@@ -938,15 +938,38 @@ export function rememberSongKey(librarySongId, key, meta = {}) {
     } catch { /* optional */ }
 }
 
+// The name of each library song's default tab, learned from the library when a tab opens (the sibling order is read
+// synchronously, so it uses what is known; without it the remembered-key order stands).
+const defaultTabNames = new Map();
+
+/** Entries with the one whose tab name is `defaultTabName` first; the rest keep their order. */
+export function defaultTabFirst(entries, defaultTabName) {
+    const want = String(defaultTabName || '').toLowerCase();
+    if (!want) return entries;
+    const isDefault = (e) => String(e.tabName || '').toLowerCase() === want;
+    return [...entries.filter(isDefault), ...entries.filter((e) => !isDefault(e))];
+}
+
 function siblingSongKeys() {
     const own = getSongKey() || '';
     if (!playerState.librarySongId) return [];
     try {
         const raw = JSON.parse(localStorage.getItem(songKeysStore(playerState.librarySongId)) || '[]');
-        return raw
+        return defaultTabFirst(raw
             .map(item => (typeof item === 'string' ? { key: item } : item))
-            .filter(e => e.key && e.key.toLowerCase() !== own.toLowerCase());
+            .filter(e => e.key && e.key.toLowerCase() !== own.toLowerCase()), defaultTabNames.get(playerState.librarySongId));
     } catch { return []; }
+}
+
+function learnDefaultTabName(songId) {
+    if (!songId) return;
+    import('./libraryStore.js').then((m) => m.getSongById(songId)).then((song) => {
+        const tabs = Array.isArray(song?.tabOptions) ? song.tabOptions : [];
+        const name = (tabs.find((t) => t.id === song?.defaultTabId) || tabs[0])?.name || '';
+        if (name === (defaultTabNames.get(songId) || '')) return;
+        defaultTabNames.set(songId, name);
+        if (playerState.librarySongId === songId) window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
+    }).catch(() => {});
 }
 
 /**
@@ -964,6 +987,8 @@ export function getSyncedVideos() {
                 count: r.points.length,
                 updatedAt: r.updatedAt || 0,
                 own: !r.borrowed,
+                borrowedFrom: r.borrowed ? r.borrowedFrom : null,
+                borrowedFromTab: r.borrowed ? (siblingSongKeys().find((e) => e.key === r.borrowedFrom)?.tabName || '') : '',
                 key: getSongKey(),
                 media: r.media,
                 points: r.points,
@@ -1536,6 +1561,7 @@ export function updateActiveSong({
     const adoptId = playerState.librarySongId;
     const adoptKey = getSongKey();
     import('./audioSync/libraryAudio.js').then((m) => m.adoptLibraryAudio(adoptId, adoptKey)).catch(() => {});
+    learnDefaultTabName(adoptId);
     playerState.customQueries = { original: '', backing: '' };
     playerState.customQuery = '';
     setVideoId(null, 'song');
