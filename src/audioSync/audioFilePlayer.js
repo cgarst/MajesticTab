@@ -4,7 +4,8 @@
 // audio mode next to the synth and YouTube. Files are kept on the device (audioFileStore.js), keyed to the song, and a
 // sync record remembers each file's name, length and fingerprint so a missing file can be relinked.
 
-import { keyStorage, isPathKey } from '../folderLibraryPlayer.js';
+import { keyStorage } from '../folderLibraryPlayer.js';
+import { isPathKey } from '../folderLibraryPlayer.js';
 import { askAudioRole } from './audioRoleSheet.js';
 import { getSongKey, pauseYouTube, onYouTubeEvent, toggleYouTubePanel } from '../soundPlayer.js';
 import { pauseSynthPlayer, clearSynthHighlights, onTransportEvent } from '../gpProcessor/gpPlayer.js';
