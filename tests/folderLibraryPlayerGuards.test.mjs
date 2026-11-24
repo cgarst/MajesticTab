@@ -52,3 +52,12 @@ test('the step-3 files that reach the store need no edit: they only call loadRec
         assert.match(s, /syncStore\.js/, f);
     }
 });
+
+test('step 4: slotRecordings, jamYouTubeSync and addStems need no storage edit of their own', () => {
+    for (const f of ['audioSync/slotRecordings.js', 'jam/jamYouTubeSync.js', 'audioSync/addStems.js']) {
+        const lines = src(f).split('\n').filter((l) => /\blocalStorage\b/.test(l) && !/^\s*(\/\/|\*)/.test(l));
+        assert.deepEqual(lines, [], f);   // every song-keyed read and write goes through syncStore, the audio store, recordingMeta or the slot controller
+    }
+    assert.match(src('jam/jamYouTubeSync.js'), /loadRecord\(getSongKey\(\)/);
+    assert.match(src('audioSync/addStems.js'), /saveAudioFile\(/);   // a path song's file is added there, as a file in the song folder and a recordings entry
+});
