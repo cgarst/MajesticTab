@@ -11,6 +11,14 @@
 // A book folder (book.json) is classified like a song folder for the files that are not its PDFs: `parts.pdfs` are the book's PDFs (never
 // tabs of the book, never hashed here), `parts.scores`, `audio`, `mpak`, `sync` and `other` are as for a song. Child folders of a book are slices.
 //
+// A tab folder (decided 2026-11-24, "a folder per score"): a subfolder of a song folder with exactly one score, no song.json and no book.json
+// holds one tab of the song: `parts.tabFolders` lists { dir, score, sync } for it (`score` is its rel path, `sync` the rel paths of its
+// `sync/*.json` mapping files). Its other files are `parts.other`. A subfolder with song.json, or with several scores, or none, is
+// still flagged nested. Only a song folder (or a slice) holds tab folders, a book folder does not, and a folder is recognised as a song
+// by its own song.json or its own content, never by a tab folder alone. In practice only a folder with song.json holds tab folders: without it,
+// a folder with a score in a subfolder cannot be told from an album with loose files above song folders (an unmarked folder with a candidate
+// below it stays a container, as before), so the subfolder stays a song of its own. The writer (not built) creates song.json with the first tab folder.
+//
 // What it never does: write, delete, rename or repair anything in the store (it is handed a store and only calls list, stat and
 // changesSince), branch on a provider's name (it reads `capabilities` only), or create song.json on first sight.
 //
@@ -154,7 +162,14 @@ export async function reconcile(store, { state = null, hashFile = null, scoreExt
     for (const r of list) { const k = foldName(r.path); (byFold.get(k) || byFold.set(k, []).get(k)).push(r); }
     for (const r of list) {
         const prefix = `${r.path}/`;
-        r.parts = { songJson: false, bookJson: false, mpak: [], scores: [], pdfs: [], audio: [], packDirs: [], sync: [], other: [] };
+        const tabs = new Map();      // top-level dir name -> { dir, score, sync }
+        const tabFolderOf = (top) => {
+            if (r.kind !== 'song' || top.toLowerCase() === 'sync') return null;
+            const d = dirs.get(`${r.path}/${top}`);
+            if (!d || isPackDir(d) || isSyncDir(d) || hasFile(d, 'song.json') || hasFile(d, 'book.json')) return null;
+            return d.files.filter((f) => kind(f.name) === 'score').length === 1 ? d : null;
+        };
+        r.parts = { songJson: false, bookJson: false, mpak: [], scores: [], pdfs: [], audio: [], packDirs: [], sync: [], other: [], tabFolders: [] };
         const nested = new Set(), packDirs = new Set();
         for (const f of r.files) {
             const rel = f.path.slice(prefix.length);
@@ -171,6 +186,15 @@ export async function reconcile(store, { state = null, hashFile = null, scoreExt
                 continue;
             }
             const top = rel.slice(0, slash);
+            if (tabFolderOf(top)) {
+                const tab = tabs.get(top) || tabs.set(top, { dir: top, score: null, sync: [] }).get(top);
+                const rest = rel.slice(slash + 1), inner = rest.indexOf('/');
+                if (inner < 0) { if (kind(rest) === 'score') tab.score = rel; else r.parts.other.push(rel); continue; }
+                const sub = dirs.get(`${r.path}/${top}/${rest.slice(0, inner)}`);
+                if (sub && isSyncDir(sub) && rest.indexOf('/', inner + 1) < 0) tab.sync.push(rel);
+                else { nested.add(`${top}/${rest.slice(0, inner)}`); r.parts.other.push(rel); }
+                continue;
+            }
             const d = dirs.get(`${r.path}/${top}`);
             if (d && isSyncDir(d) && top === baseOf(d.path) && rel.indexOf('/', slash + 1) < 0) r.parts.sync.push(rel);
             else if (d && isPackDir(d)) packDirs.add(top);
@@ -178,10 +202,12 @@ export async function reconcile(store, { state = null, hashFile = null, scoreExt
         }
         r.parts.packDirs = [...packDirs].sort();
         for (const k of Object.keys(r.parts)) if (Array.isArray(r.parts[k])) r.parts[k].sort();
+        r.parts.tabFolders = [...tabs.values()].sort((a, b) => (a.dir < b.dir ? -1 : 1)).map((t) => ({ ...t, sync: t.sync.sort() }));
         if (r.kind === 'both-markers') r.flags.push({ code: 'both-markers' });
         for (const dir of [...nested].sort()) r.flags.push({ code: 'nested-folder', dir });
         const nameIssues = [];
         for (const seg of r.path.split('/')) { const p = layoutNameProblems(seg, { kind: 'folder' }); if (p.length) nameIssues.push({ name: seg, problems: p }); }
+        for (const t of r.parts.tabFolders) { const p = layoutNameProblems(t.dir, { kind: 'folder' }); if (p.length) nameIssues.push({ name: t.dir, problems: p }); }
         for (const f of r.files) { const p = layoutNameProblems(baseOf(f.path), { kind: 'file' }); if (p.length) nameIssues.push({ name: f.rel, problems: p }); }
         if (nameIssues.length) r.flags.push({ code: 'name-problem', names: nameIssues });
 
@@ -199,7 +225,7 @@ export async function reconcile(store, { state = null, hashFile = null, scoreExt
         // A book may hold song-like files (scores, audio, packs, sync/) besides its PDFs and book.json: they are classified as for a song.
         r.scoreHashes = {};
         if (r.kind === 'song' || r.kind === 'book') {
-            for (const rel of r.parts.scores) {
+            for (const rel of [...r.parts.scores, ...r.parts.tabFolders.map((t) => t.score).filter(Boolean)]) {
                 const f = r.files.find((x) => x.rel === rel);
                 const key = hashKey(f);
                 liveHashKeys.add(key);

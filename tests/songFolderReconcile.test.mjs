@@ -66,7 +66,7 @@ test('sync/ and a directory-form pack belong to their song; another folder insid
     const s = await tree({
         'A/B/S/song.json': '{}', 'A/B/S/sync/yt-abc.json': '{}',
         'A/B/S/old/manifest.json': '{}', 'A/B/S/old/score/a.gp5': 's',
-        'A/B/S/extras/more.gp5': 'm',
+        'A/B/S/extras/more.gp5': 'm', 'A/B/S/extras/other.gp5': 'o',   // two scores, so not a tab folder
     });
     const r = await reconcile(s);
     assert.deepEqual(r.songs, ['A/B/S']);
@@ -74,7 +74,7 @@ test('sync/ and a directory-form pack belong to their song; another folder insid
     assert.deepEqual(song.parts.sync, ['sync/yt-abc.json']);
     assert.deepEqual(song.parts.packDirs, ['old']);
     assert.deepEqual(song.flags.filter((f) => f.code === 'nested-folder'), [{ code: 'nested-folder', dir: 'extras' }]);
-    assert.deepEqual(song.parts.other, ['extras/more.gp5']);
+    assert.deepEqual(song.parts.other, ['extras/more.gp5', 'extras/other.gp5']);
 });
 
 test('text files are scores: a stray .txt, .abc or .atex makes a song; the extension list can be narrowed', async () => {
@@ -253,4 +253,42 @@ test('a PDF in a song folder is still a score (a tab), only a book\'s PDFs are t
     const r = await reconcile(s);
     assert.deepEqual(byPath(r)['A/B/Song'].parts.scores, ['s.pdf']);
     assert.deepEqual(byPath(r)['A/B/Song'].parts.pdfs, []);
+});
+
+test('a tab folder: one score, no song.json or book.json; its sync/ holds that score\'s mappings; the score is hashed', async () => {
+    const s = await tree({
+        'A/B/S/song.json': '{}', 'A/B/S/Lead/Lead.gp5': 'lead', 'A/B/S/Lead/sync/yt-abc.json': '{}', 'A/B/S/Lead/sync/yt-def.json': '{}', 'A/B/S/Lead/notes.jpg': 'img',
+        'A/B/S/Bass/Bass.gp5': 'bass',
+        'A/B/S/Both/a.gp5': 'a', 'A/B/S/Both/b.gp5': 'b',
+        'A/B/S/Marked/song.json': '{}', 'A/B/S/Marked/m.gp5': 'm',
+        'A/B/S/Empty/readme.jpg': 'r',
+        'A/B/S/Deep/D.gp5': 'd', 'A/B/S/Deep/other/x.json': '{}',
+        'A/B/S/sync/song-level.json': '{}', 'A/B/S/Loose.gp5': 'loose',
+    });
+    const calls = watch(s);
+    const hashed = [];
+    const r = await reconcile(s, { hashFile: async (p) => { hashed.push(p); return `h:${p}`; } });
+    assert.deepEqual(r.songs, ['A/B/S'], 'a tab folder is never a song of its own');
+    const song = byPath(r)['A/B/S'];
+    assert.deepEqual(song.parts.tabFolders, [
+        { dir: 'Bass', score: 'Bass/Bass.gp5', sync: [] },
+        { dir: 'Deep', score: 'Deep/D.gp5', sync: [] },
+        { dir: 'Lead', score: 'Lead/Lead.gp5', sync: ['Lead/sync/yt-abc.json', 'Lead/sync/yt-def.json'] },
+    ]);
+    assert.deepEqual(song.parts.scores, ['Loose.gp5']);
+    assert.deepEqual(song.parts.sync, ['sync/song-level.json'], 'the song-level sync/ keeps working');
+    assert.deepEqual(song.flags.filter((f) => f.code === 'nested-folder').map((f) => f.dir), ['Both', 'Deep/other', 'Empty', 'Marked']);
+    assert.ok(song.parts.other.includes('Lead/notes.jpg'));
+    assert.equal(song.scoreHashes['Lead/Lead.gp5'], 'h:A/B/S/Lead/Lead.gp5');
+    assert.equal(song.scoreHashes['Loose.gp5'], 'h:A/B/S/Loose.gp5');
+    assert.equal(hashed.includes('A/B/S/Both/a.gp5'), false);
+    assert.equal(calls.writes, 0);
+});
+
+test('without song.json a folder holding only a score folder is not a song (the score folder is), and a book folder has no tab folders', async () => {
+    const s = await tree({ 'A/B/S/Lead/Lead.gp5': 'l', 'A/B/Books/K/book.json': '{}', 'A/B/Books/K/k.pdf': 'p', 'A/B/Books/K/T/t.gp5': 't' });
+    const r = await reconcile(s);
+    assert.deepEqual(r.songs, ['A/B/Books/K/T', 'A/B/S/Lead'], 'as before: the folder that holds the score is the song');
+    assert.deepEqual(byPath(r)['A/B/Books/K'].parts.tabFolders, []);
+    assert.equal(byPath(r)['A/B/Books/K/T'].kind, 'song', 'a book\'s child folder is a slice');
 });
