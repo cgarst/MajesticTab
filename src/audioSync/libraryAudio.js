@@ -7,6 +7,7 @@
 
 import { slotFileKey, slotSourceKey } from './slotKeys.js';
 import { ownSongKey } from '../songKey.js';
+import { isPathKey } from '../folderLibraryPlayer.js';
 
 const REGISTRY = (songId) => `audio_lib_${songId}`;
 const SONG_KEYS = (songId) => `yt_song_keys_${songId}`;
@@ -162,6 +163,7 @@ export function preferredSlot(songKey) {
  */
 export function adoptUnassignedAudio(songKey, files) {
     if (!songKey || !files?.length) return false;
+    if (isPathKey(songKey)) return false;   // folder library (flag on): the song's own `selected` decides the slots, nothing is filled in on open
     const enc = encodeURIComponent(String(songKey).toLowerCase());
     const used = new Set(SLOTS.map((slot) => read(slotFileKey(songKey, slot))).filter(Boolean));
     let changed = false;

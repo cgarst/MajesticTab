@@ -1,0 +1,249 @@
+// Run with: node --test tests/folderLibraryPlayer.test.mjs
+// Wiring step 3: the player reads and writes a path song's mappings, recordings and chosen recordings through the folder library.
+// Fake IndexedDB, injected library and storage; nothing runs in a browser (the player, the sheets and the audio panel are not importable in node).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
+import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
+import { buildMpak, concatParts, sha256 } from '../src/mpak/core/index.js';
+import { pathPlayerKey, keyStorage, forgetPathContexts, pathWritesDone, pathAudioFile, pathAudioList, makePathKey } from '../src/folderLibraryPlayer.js';
+import { loadRecord, listRecords, listOwnRecords, saveRecord, deleteRecord, loadRestorePoint } from '../src/audioSync/syncStore.js';
+import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
+
+const u8 = (s) => new TextEncoder().encode(s);
+const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
+const P = (...ms) => ms.map((timeMs, bar) => ({ timeMs, bar, occurrence: 0, pos: 0, source: 'manual' }));
+const mapping = (points, extra = {}) => JSON.stringify({ version: 1, recording: 'yt-abc123abc12', anchorType: 'bar', points, ...extra });
+const yt = { id: 'yt-abc123abc12', role: 'original', sources: [{ type: 'youtube', videoId: 'abc123abc12' }] };
+const T = 'Band/Album/Tune', L = 'Band/Album/Loose Tune', K = 'Band/Album/Packed';
+const noPack = async () => { throw new Error('no pack'); };
+
+// a localStorage that records every call, to prove a path song never reaches it
+const spy = () => { const calls = []; const m = new Map(); globalThis.localStorage = { getItem: (k) => (calls.push(['get', k]), m.has(k) ? m.get(k) : null), setItem: (k, v) => (calls.push(['set', k]), m.set(k, v)), removeItem: (k) => (calls.push(['remove', k]), m.delete(k)) }; return calls; };
+
+async function setup(on = true) {
+    forgetPathContexts();
+    const fake = createFakeIndexedDb();
+    const s = createIndexedDbStore(fake);
+    await s.open({ create: true });
+    const lead = await sha256(u8('lead score')), bass = await sha256(u8('bass score')), loose = await sha256(u8('loose score'));
+    await s.write(`${T}/Lead/Lead.gp5`, u8('lead score'));
+    await s.write(`${T}/Lead/sync/yt-abc123abc12.json`, u8(mapping(P(0, 1000), { scoreSha256: lead })));
+    await s.write(`${T}/Bass/Bass.gp5`, u8('bass score'));
+    await s.write(`${T}/audio.mp3`, u8('fake audio bytes'));
+    await saveSongJson(s, T, { base: null, next: { ...newSongJson(), defaultTab: lead, recordings: [yt, { id: 'file1', role: 'backing', sources: [{ type: 'file', path: 'audio.mp3' }] }], selected: { original: 'yt-abc123abc12' } } });
+    await s.write(`${L}/Loose Tune.gp5`, u8('loose score'));
+    // a pack with audio and its own mapping
+    const a = u8('e|---0---|');
+    const audio = new Uint8Array(300000).map((_, i) => i % 251);
+    const sync = u8(JSON.stringify({ version: 1, recording: 'r1', anchorType: 'bar', points: P(0, 900) }));
+    const manifest = { format: 'mpak', version: 1, id: 'real-1', song: { title: 'Packed', artist: 'Band' },
+        scores: [{ id: 'main', path: 'score/a.txt', format: 'txt', sha256: await sha256(a), size: a.length }],
+        recordings: [{ id: 'r1', role: 'original', sources: [{ type: 'file', path: 'audio/a.bin', size: audio.length, sha256: await sha256(audio) }], sync: { main: 'sync/r1.json' } }],
+        entries: { 'sync/r1.json': { size: sync.length, sha256: await sha256(sync) } } };
+    await s.write(`${K}/Packed.mpak`, await concatParts((await buildMpak(manifest, { 'score/a.txt': a, 'audio/a.bin': audio, 'sync/r1.json': sync })).parts));
+    s.close();
+    const lib = createFolderLibrary({ storage: flag(on), ...fake, readPack: undefined });
+    await lib.refresh();
+    const dump = async () => { const t = createIndexedDbStore(fake); await t.open({}); const out = {}; for (const e of await t.list('')) out[e.path] = new TextDecoder().decode(await t.read(e.path)).slice(0, 4000); t.close(); return out; };
+    const open = (path, tabId, title = 'Tune') => { globalThis.majesticFolderLibrary = lib; return pathPlayerKey({ librarySongId: path, tabId, artist: 'Band', title }, lib); };
+    return { lib, lead, bass, loose, packSha: await sha256(a), dump, open, store: async () => { const t = createIndexedDbStore(fake); await t.open({}); return t; } };
+}
+const yMedia = { kind: 'youtube', videoId: 'abc123abc12' };
+
+test('flag off or a non-path id: no path key, so the old code runs', async () => {
+    const { lib } = await setup(false);
+    assert.equal(pathPlayerKey({ librarySongId: T, tabId: 'x', artist: 'a', title: 'b' }, lib), null);
+    const on = await setup(true);
+    assert.equal(pathPlayerKey({ librarySongId: 'song_12_3', artist: 'a', title: 'b' }, on.lib), null);
+    assert.equal(pathPlayerKey({ librarySongId: null }, on.lib), null);
+    // an artist and title that hold a slash are not a path key (no mark)
+    assert.equal(loadRecord('AC/DC - Thunderstruck', yMedia, { getItem: () => null, length: 0, key: () => null }), null);
+});
+
+test('a tab folder\'s mapping is read for its own score; a mapping of another score marks the tab stale and is still used', async () => {
+    const { lib, lead, dump, open, store } = await setup();
+    const key = open(T, lead);
+    const rec = loadRecord(key, yMedia);
+    assert.equal(rec.points.length, 2);
+    assert.equal(rec.points[1].barIndex, 1);
+    assert.ok(!rec.mappingStale && !rec.borrowed);
+    assert.deepEqual(listRecords(key).map((r) => r.media.videoId ?? r.media.kind), ['abc123abc12']);
+    assert.equal(loadRestorePoint(key, yMedia), null);
+    // the score changed since the mapping was made
+    const t = await store();
+    await t.write(`${T}/Lead/sync/yt-abc123abc12.json`, u8(mapping(P(0, 1000), { scoreSha256: 'f'.repeat(64) })));
+    t.close();
+    await lib.refresh();
+    const stale = loadRecord(key, yMedia);
+    assert.equal(stale.mappingStale, true);
+    assert.equal(stale.points.length, 2);
+    assert.ok(await dump());
+});
+
+test('another tab reads the default tab\'s bar mapping through (borrowed), and its list marks it', async () => {
+    const { bass, open } = await setup();
+    const key = open(T, bass);
+    const rec = loadRecord(key, yMedia);
+    assert.equal(rec.borrowed, true);
+    assert.equal(listOwnRecords(key).length, 0);
+    assert.equal(listRecords(key).length, 1);
+});
+
+test('selected recordings reach the slots; the file recording is the backing audio', async () => {
+    const { lead, open } = await setup();
+    const calls = spy();
+    const key = open(T, lead);
+    const enc = encodeURIComponent(key.toLowerCase());
+    assert.equal(keyStorage.getItem(`yt_track_${enc}_original`), 'abc123abc12');
+    assert.equal(keyStorage.getItem(`yt_track_${enc}_backing`), null);
+    assert.equal(keyStorage.getItem(`audio_file_${enc}_backing`), null, 'not selected: nothing chosen');
+    assert.equal(pathAudioList(key).length, 1);
+    assert.equal(calls.length, 0, 'localStorage never touched');
+});
+
+test('a path song never writes localStorage; any other key still goes to it', async () => {
+    const { lead, open } = await setup();
+    const calls = spy();
+    const key = open(T, lead);
+    const enc = encodeURIComponent(key.toLowerCase());
+    for (const k of [`yt_track_${enc}_original`, `yt_none_${enc}_original`, `yt_pick_${enc}_backing`, `stem_mutes_${enc}_original`, `real_audio_source_${enc}_original`, `audio_file_last_${enc}`]) { keyStorage.setItem(k, 'x'); keyStorage.removeItem(k); keyStorage.getItem(k); }
+    assert.equal(calls.length, 0);
+    keyStorage.setItem('audio_file_plain%20key_original', 'z');
+    assert.deepEqual(calls, [['set', 'audio_file_plain%20key_original']]);
+});
+
+test('read only: opening and reading change nothing in the library', async () => {
+    const { lead, dump, open } = await setup();
+    const before = JSON.stringify(await dump());
+    const key = open(T, lead);
+    loadRecord(key, yMedia); listRecords(key); keyStorage.getItem(`yt_track_${encodeURIComponent(key.toLowerCase())}_original`);
+    await pathWritesDone(key);
+    assert.equal(JSON.stringify(await dump()), before);
+});
+
+test('audio: a file in the song folder is read from the library; a pack\'s audio is read in place, range reads only', async () => {
+    const { lib, lead, packSha, open } = await setup();
+    const key = open(T, lead);
+    const meta = pathAudioList(key)[0];
+    const f = await pathAudioFile(meta.id);
+    assert.equal(new TextDecoder().decode(new Uint8Array(f.data)), 'fake audio bytes');
+    assert.equal(f.type, 'audio/mpeg');
+    const pk = open(K, packSha, 'Packed');
+    const pm = pathAudioList(pk)[0];
+    assert.match(pm.name, /a\.bin/);
+    let most = 0, total = 0;
+    const lib2 = { ...lib, enabled: true, getSong: (p) => lib.getSong(p), readFile: (p) => lib.readFile(p), fileSource: async (p) => { const s = await lib.fileSource(p); total = s.size; return { ...s, read: async (a, b) => { most = Math.max(most, b - a); return s.read(a, b); } }; } };
+    const ctxKey = pathPlayerKey({ librarySongId: K, tabId: packSha, artist: 'Band', title: 'Packed' }, lib2);
+    const pf = await pathAudioFile(pathAudioList(ctxKey)[0].id);
+    assert.equal(pf.data.byteLength, 300000);
+    assert.equal(new Uint8Array(pf.data)[251], 0);
+    assert.ok(most > 0 && most < total, 'the archive is read by ranges, never whole');
+    assert.equal(await pathAudioFile('libaudio~nope|x'), null);
+});
+
+test('writes: a tab folder\'s edit goes to its own sync folder with the score hash; a borrowing tab copies on write', async () => {
+    const { lib, lead, bass, dump, open } = await setup();
+    const k = open(T, bass);
+    const rec = saveRecord(k, yMedia, [{ barIndex: 0, occurrence: 0, pos: 0, timeMs: 0, source: 'manual' }, { barIndex: 1, occurrence: 0, pos: 0, timeMs: 777, source: 'manual' }]);
+    assert.equal(rec.points.length, 2);
+    assert.equal(loadRecord(k, yMedia).points[1].timeMs, 777, 'read back at once');
+    assert.ok(!loadRecord(k, yMedia).borrowed);
+    await pathWritesDone(k);
+    const files = await dump();
+    const w = JSON.parse(files[`${T}/Bass/sync/yt-abc123abc12.json`]);
+    assert.equal(w.scoreSha256, bass);
+    assert.equal(w.recording, 'yt-abc123abc12');
+    assert.equal(w.points[1].timeMs, 777);
+    assert.equal(w.points[1].bar, 1);
+    assert.ok(JSON.parse(files[`${T}/Lead/sync/yt-abc123abc12.json`]).scoreSha256 === lead, 'the other tab\'s mapping is untouched');
+    assert.equal(JSON.parse(files[`${T}/song.json`]).sync.length, 0, 'a tab folder\'s mapping is found by its place, not named');
+    assert.equal(lib.getSong(T).recordings[0].syncs.find((x) => x.score === bass).points, 2, 'the merged view has it after the write');
+});
+
+test('writes: a loose score\'s and a pack recording\'s mapping go to the song-level sync folder and are named in song.json; the pack is untouched', async () => {
+    const { lead, loose, packSha, dump, open, lib } = await setup();
+    const before = await dump();
+    const lk = open(L, loose, 'Loose Tune');
+    assert.ok(saveRecord(lk, yMedia, [{ barIndex: 0, occurrence: 0, pos: 0, timeMs: 5, source: 'manual' }]));
+    await pathWritesDone(lk);
+    let files = await dump();
+    assert.equal(JSON.parse(files[`${L}/sync/yt-abc123abc12.json`]).scoreSha256, loose);
+    const sj = JSON.parse(files[`${L}/song.json`]);
+    assert.deepEqual(sj.sync, [{ recording: 'yt-abc123abc12', score: loose, file: 'sync/yt-abc123abc12.json' }]);
+    assert.deepEqual(sj.recordings.map((r) => r.id), ['yt-abc123abc12'], 'a video the song did not have becomes a recording');
+    // the pack's recording: edit the in-pack mapping
+    const pk = open(K, packSha, 'Packed');
+    const pmedia = pathAudioList(pk)[0];
+    // a pack's audio file recording has a local media id; map it
+    const media = { kind: 'local', audioId: pmedia.id, name: pmedia.name, durationMs: null, fingerprint: '' };
+    assert.equal(loadRecord(pk, media).points.length, 2);
+    assert.ok(saveRecord(pk, media, [{ barIndex: 0, occurrence: 0, pos: 0, timeMs: 1, source: 'manual' }, { barIndex: 1, occurrence: 0, pos: 0, timeMs: 2, source: 'manual' }, { barIndex: 2, occurrence: 0, pos: 0, timeMs: 3, source: 'manual' }]));
+    await pathWritesDone(pk);
+    files = await dump();
+    assert.equal(JSON.parse(files[`${K}/sync/r1.json`]).points.length, 3);
+    assert.deepEqual(JSON.parse(files[`${K}/song.json`]).sync, [{ recording: 'r1', score: packSha, file: 'sync/r1.json' }]);
+    assert.equal(files[`${K}/Packed.mpak`], before[`${K}/Packed.mpak`], 'the pack is not written');
+    const rec = lib.getSong(K).recordings.find((r) => r.id === 'r1');
+    assert.equal(rec.syncs[0].points, 3, 'the person\'s mapping wins over the pack\'s');
+    assert.equal(lib.getSong(K).recordings.length, 1, 'no second recording for the disagreeing mapping');
+    assert.ok(lead);
+});
+
+test('clearing a mapping writes it empty (nothing is deleted)', async () => {
+    const { lead, dump, open } = await setup();
+    const k = open(T, lead);
+    deleteRecord(k, yMedia);
+    assert.equal(loadRecord(k, yMedia), null);
+    await pathWritesDone(k);
+    const files = await dump();
+    assert.deepEqual(JSON.parse(files[`${T}/Lead/sync/yt-abc123abc12.json`]).points, []);
+});
+
+test('a change another writer made to the mapping file is not overwritten (ifVersion): reported, kept', async () => {
+    const { lead, dump, open, store } = await setup();
+    const k = open(T, lead);
+    const pt = (t) => [{ barIndex: 0, occurrence: 0, pos: 0, timeMs: t, source: 'manual' }];
+    saveRecord(k, yMedia, pt(10));
+    await pathWritesDone(k);
+    const t = await store();
+    await t.write(`${T}/Lead/sync/yt-abc123abc12.json`, u8(mapping(P(0, 4242), { scoreSha256: lead })));   // another device
+    t.close();
+    let failed = null;
+    globalThis.window = { dispatchEvent: (e) => { failed = e.detail; } };
+    globalThis.CustomEvent = class { constructor(n, o) { this.type = n; this.detail = o?.detail; } };
+    const warn = console.warn; console.warn = () => {};
+    saveRecord(k, yMedia, pt(99));
+    await pathWritesDone(k);
+    console.warn = warn; delete globalThis.window;
+    assert.equal(failed?.reason, 'conflict');
+    assert.equal(JSON.parse((await dump())[`${T}/Lead/sync/yt-abc123abc12.json`]).points[1].timeMs, 4242);
+});
+
+test('choosing a recording: a picked video is written to song.json selected; a default the player fills in is not', async () => {
+    const { lead, dump, open } = await setup();
+    spy();
+    const k = open(T, lead);
+    const enc = encodeURIComponent(k.toLowerCase());
+    keyStorage.setItem(`yt_track_${enc}_backing`, 'zzzzzzzzzzz');   // automatic default: memory only
+    await pathWritesDone(k);
+    assert.equal(JSON.parse((await dump())[`${T}/song.json`]).selected.backing, undefined);
+    keyStorage.setItem(`yt_track_${enc}_backing`, 'zzzzzzzzzzz');
+    keyStorage.setItem(`yt_pick_${enc}_backing`, '1');   // the person picked it
+    await pathWritesDone(k);
+    const sj = JSON.parse((await dump())[`${T}/song.json`]);
+    assert.equal(sj.selected.backing, 'yt-zzzzzzzzzzz');
+    assert.ok(sj.recordings.some((r) => r.id === 'yt-zzzzzzzzzzz' && r.sources[0].videoId === 'zzzzzzzzzzz'));
+    assert.equal(sj.selected.original, 'yt-abc123abc12', 'the other choice is kept');
+    // removing the video clears the choice
+    keyStorage.removeItem(`yt_track_${enc}_backing`);
+    keyStorage.setItem(`yt_pick_${enc}_backing`, '1');
+    await pathWritesDone(k);
+    assert.equal(JSON.parse((await dump())[`${T}/song.json`]).selected.backing, undefined);
+    // an audio file picked for a slot
+    const am = pathAudioList(k)[0];
+    keyStorage.setItem(`audio_file_${enc}_backing`, am.id);
+    await pathWritesDone(k);
+    assert.equal(JSON.parse((await dump())[`${T}/song.json`]).selected.backing, 'file1');
+});

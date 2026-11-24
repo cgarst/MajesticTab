@@ -1,0 +1,326 @@
+// folderLibraryPlayer.js
+// What the player reads and writes for a song opened by path, with the folder-library flag on (plan: song-folder-library-plan.md,
+// wiring step 3). The player keeps everything under a "song key" string; for a path song that key names the folder and the tab, so
+// the places that already take a key (syncStore, audioFileStore, the slot choices) can ask this module instead of localStorage:
+//   * reads come from the merged view (`getSong(path)`), through `syncFor` with the mappingStale rule, so the player sees the
+//     song's recordings, the selected ones and each recording's mapping for the open score;
+//   * a write is applied here at once (an overlay the reads see) and handed to the library, which writes it to its own IndexedDB
+//     store (a `<Tab>/sync/<recording id>.json` or the song-level `sync/`, and song.json with ifVersion), never to a per-key record;
+//   * every other localStorage entry a path key would make stays in memory for the session (`keyStorage`), so no per-key record is made.
+// Flag off: `pathPlayerKey` is null, no key carries the mark, and every function here answers "not a path key" at once, so the
+// callers' old code runs unchanged. The word for the person is "mapping"; on disk and in code it stays sync.
+import { pathLibrary, getFolderLibrary, isLibraryPath } from './folderLibraryPath.js';
+import { syncFor } from './storage/songFolderMerge.js';
+
+export const PATH_KEY_MARK = 'folderlib~';
+const AUDIO_MARK = 'libaudio~';
+const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
+const lower = (s) => String(s).toLowerCase();
+
+const registry = new Map();   // lower-cased song key -> context { key, path, tabId, lib, overlay, created, selected, session }
+
+// ---- keys -------------------------------------------------------------------------------------------------------------------
+
+/** `folderlib~<encoded path>|<tab id> <Artist - Title>`: one key per tab of a path song, readable after the mark is dropped. */
+export function makePathKey(path, tabId, base) {
+    return `${PATH_KEY_MARK}${encodeURIComponent(path)}|${tabId || ''} ${base || ''}`.trimEnd();
+}
+export const isPathKey = (key) => typeof key === 'string' && key.includes(PATH_KEY_MARK);
+/** A key as a person reads it (the mark and the path are dropped). */
+export const plainPathKey = (key) => (typeof key === 'string' && key.startsWith(PATH_KEY_MARK) ? key.replace(/^folderlib~\S+ ?/, '') : key);
+
+/** The song key for the reader's state when it holds a path song (flag on); null otherwise, so the caller's own key stands. */
+export function pathPlayerKey(ps, lib = getFolderLibrary()) {
+    if (!ps || !pathLibrary(ps.librarySongId, lib)) return null;
+    const base = [ps.artist, ps.title].filter(Boolean).join(' - ') || ps.filename || '';
+    const key = makePathKey(ps.librarySongId, ps.tabId, base);
+    const id = lower(key);
+    let ctx = [...registry.values()].find((c) => c.path === ps.librarySongId && (c.tabId || '') === (ps.tabId || ''));
+    if (!ctx) ctx = { path: ps.librarySongId, tabId: ps.tabId || null, lib, overlay: new Map(), created: new Map(), selected: {}, session: new Map(), restore: new Map(), keys: new Set() };
+    ctx.lib = lib;
+    ctx.keys.add(id);
+    registry.set(id, ctx);
+    return key;
+}
+
+/** The context for a key the player uses: the song key itself, `score:<sha256>:<song key>` or `text:<song key>`. Null for any other key. */
+export function pathCtxOf(key) {
+    if (!isPathKey(key)) return null;
+    const i = key.indexOf(PATH_KEY_MARK);
+    const ctx = registry.get(lower(key.slice(i)));
+    if (!ctx || !pathLibrary(ctx.path, ctx.lib)) return null;
+    const m = /^score:([0-9a-f]{64}):/i.exec(key);
+    return { ctx, scoreSha: m ? m[1].toLowerCase() : ctx.tabId, scoreKey: key.startsWith('score:') || key.startsWith('text:') };
+}
+
+export const forgetPathContexts = () => registry.clear();
+
+// ---- recordings as media ----------------------------------------------------------------------------------------------------
+
+export const pathAudioId = (path, recordingId) => `${AUDIO_MARK}${encodeURIComponent(path)}|${encodeURIComponent(recordingId)}`;
+export function parsePathAudioId(id) {
+    if (typeof id !== 'string' || !id.startsWith(AUDIO_MARK)) return null;
+    const [p, r] = id.slice(AUDIO_MARK.length).split('|');
+    try { return { path: decodeURIComponent(p), recordingId: decodeURIComponent(r) }; } catch { return null; }
+}
+export const isPathAudioId = (id) => typeof id === 'string' && id.startsWith(AUDIO_MARK);
+
+export function mediaKeyOf(media) {
+    if (media?.kind === 'youtube' && media.videoId) return `yt_${media.videoId}`;
+    if (media?.kind === 'local' && media.audioId) return `local_${media.audioId}`;
+    return null;
+}
+
+const mimeOf = (name) => ({ mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac', webm: 'audio/webm' }[(/\.([^.]+)$/.exec(name || '') || [])[1]?.toLowerCase()] || 'audio/mpeg');
+
+/** The media a view recording stands for: its first YouTube source and its first audio file. A stem set is not listed (stems are wiring step 4). */
+export function mediaOfRecording(path, rec) {
+    const out = [];
+    const yt = rec.sources.find((s) => s.type === 'youtube' && s.videoId);
+    if (yt) out.push({ kind: 'youtube', videoId: yt.videoId });
+    const file = !rec.stems && rec.sources.find((s) => s.type === 'file' && s.path);
+    if (file) out.push({ kind: 'local', audioId: pathAudioId(path, rec.id), name: baseName(file.path), durationMs: null, fingerprint: file.sha256 || '' });
+    return out;
+}
+
+const viewOf = (ctx) => ctx.lib.getSong(ctx.path);
+
+/** [{ recordingId, role, media, created? }] for the open song: the view's recordings, then those this session made. */
+export function listMedia(ctx) {
+    const view = viewOf(ctx);
+    const out = [];
+    for (const rec of view?.recordings || []) for (const media of mediaOfRecording(ctx.path, rec)) out.push({ recordingId: rec.id, role: rec.role, media });
+    for (const c of ctx.created.values()) if (!out.some((o) => mediaKeyOf(o.media) === mediaKeyOf(c.media))) out.push(c);
+    return out;
+}
+
+export const findMedia = (ctx, media) => listMedia(ctx).find((o) => mediaKeyOf(o.media) === mediaKeyOf(media)) || null;
+
+// ---- mappings (sync records) ------------------------------------------------------------------------------------------------
+
+const scoreOf = (view, sha) => (view?.scores || []).find((s) => s.sha256 === sha) || null;
+
+/**
+ * The stored form of one recording's mapping for the open score: { version: 2, media, anchorType, points, updatedAt } with Music Pack points,
+ * plus `mappingStale` and `borrowedFrom` (the default tab's bar mapping a tab reads through). Null when there is none. A bar mapping answers
+ * for the song key, a PDF or text one for the `score:` key, as in the old store.
+ */
+export function mappingRecord(key, media) {
+    const hit = pathCtxOf(key);
+    return hit ? buildRecord(hit.ctx, hit.scoreSha, hit.scoreKey, media, key) : null;
+}
+
+function buildRecord(ctx, scoreSha, scoreKey, media, key) {
+    const found = findMedia(ctx, media);
+    if (!found) return null;
+    const over = ctx.overlay.get(`${found.recordingId}|${scoreSha}`);
+    if (over) return over.points.length ? { version: 2, media, anchorType: over.anchorType, points: over.points, updatedAt: over.updatedAt, restore: over.restore } : null;
+    const e = syncFor(viewOf(ctx), found.recordingId, scoreSha);
+    if (!e || (e.anchorType === 'bar') === scoreKey) return null;
+    return {
+        version: 2, media, anchorType: e.anchorType, points: e.data.points, updatedAt: 0,
+        ...(e.stale === true ? { mappingStale: true } : {}), ...(e.borrowedFrom ? { borrowedFrom: key } : {}),
+    };
+}
+
+/** Every PDF or text mapping of a recording over all scores of the open song (what the old store found under `score:<sha256>:<key>`). */
+export function pdfMappingRecords(key, media) {
+    const hit = pathCtxOf(key);
+    if (!hit) return null;
+    return (viewOf(hit.ctx)?.scores || []).map((sc) => buildRecord(hit.ctx, sc.sha256, true, media, key)).filter(Boolean);
+}
+
+/**
+ * Applies a saved mapping at once (the overlay the reads see) and queues its write. `stored` is { anchorType, points (Music Pack points),
+ * updatedAt, restore? }. A YouTube video the song does not have yet becomes a recording `yt-<videoId>`. Returns false when the recording cannot be named
+ * (an audio file the song does not hold: adding audio is not built).
+ */
+export function commitMapping(key, media, stored) {
+    const hit = pathCtxOf(key);
+    if (!hit) return false;
+    const { ctx, scoreSha } = hit;
+    let found = findMedia(ctx, media);
+    if (!found && media?.kind === 'youtube') {
+        found = { recordingId: `yt-${media.videoId}`, role: 'original', media, created: true };
+        ctx.created.set(found.recordingId, found);
+    }
+    if (!found || !scoreSha) return false;
+    ctx.overlay.set(`${found.recordingId}|${scoreSha}`, stored);
+    const newRecording = found.created && !viewOf(ctx)?.recordings.some((r) => r.id === found.recordingId)
+        ? { id: found.recordingId, role: found.role || 'original', sources: [{ type: 'youtube', videoId: media.videoId }] } : null;
+    queueWrite(ctx, () => ctx.lib.writeMapping(ctx.path, { scoreSha, recordingId: found.recordingId, anchorType: stored.anchorType, points: stored.points, newRecording }));
+    return true;
+}
+
+/** Every recording of the open song that has a mapping for this key, as mappingRecord gives it. */
+export function mappingRecords(key) {
+    const hit = pathCtxOf(key);
+    if (!hit) return null;
+    return listMedia(hit.ctx).map((o) => mappingRecord(key, o.media)).filter(Boolean);
+}
+
+// ---- selected recordings ---------------------------------------------------------------------------------------------------
+
+/** The recording id chosen for a role ('original' | 'backing'): this session's choice first, then the song's. */
+export function selectedRecordingId(ctx, role) {
+    if (role in ctx.selected) return ctx.selected[role];
+    return viewOf(ctx)?.selected?.[role] ?? null;
+}
+
+/** The media chosen for a role and kind ('youtube' | 'local'), or null. */
+export function selectedMedia(ctx, role, kind) {
+    const id = selectedRecordingId(ctx, role);
+    return id ? listMedia(ctx).find((o) => o.recordingId === id && o.media.kind === kind)?.media ?? null : null;
+}
+
+/** Audio files of the open song, as the audio store lists them. */
+export function pathAudioList(key) {
+    const hit = pathCtxOf(key);
+    if (!hit) return null;
+    return listMedia(hit.ctx).filter((o) => o.media.kind === 'local').map((o) => ({
+        id: o.media.audioId, name: o.media.name, type: mimeOf(o.media.name), size: 0, durationMs: null, fingerprint: o.media.fingerprint,
+        peaks: null, songKeys: [key], savedAt: 0, pathAudio: true,
+    }));
+}
+
+/** The context of any registered tab of a song path (audio bytes do not depend on the tab). */
+export const ctxOfPath = (path) => [...registry.values()].find((c) => c.path === path && pathLibrary(c.path, c.lib)) || null;
+
+/**
+ * The bytes of a library recording's audio file: a file in the song folder, or a file inside one of the song's packs read in place
+ * (the archive is opened through range reads and only that entry is taken; it is never unpacked or copied).
+ * @param deps.openPack  async (source) -> opened pack with `file(path)`; default the app's own reader
+ */
+export async function pathAudioFile(id, { openPack } = {}) {
+    const ref = parsePathAudioId(id);
+    const ctx = ref && ctxOfPath(ref.path);
+    if (!ctx) return null;
+    const rec = viewOf(ctx)?.recordings.find((r) => r.id === ref.recordingId);
+    const src = rec?.sources.find((s) => s.type === 'file' && s.path);
+    if (!src) return null;
+    const meta = { id, name: baseName(src.path), type: mimeOf(src.path), size: 0, durationMs: null, fingerprint: src.sha256 || '', peaks: null, songKeys: [], savedAt: 0 };
+    // the file in the song folder first; else the entry of a pack that holds the recording (a source with a hash is keyed by its hash, so the pack comes from the origins)
+    let bytes = null;
+    try { bytes = await ctx.lib.readFile?.(`${ctx.path}/${src.path}`); } catch { bytes = null; }
+    if (!bytes) {
+        for (const o of rec.origins.filter((x) => x.kind === 'pack')) {
+            try {
+                const source = await ctx.lib.fileSource?.(`${ctx.path}/${o.pack}`);
+                if (!source) continue;
+                const open = openPack || (await import('./mpak/core/index.js')).openMpak;
+                bytes = await (await open(source)).file(src.path);
+                if (bytes) break;
+            } catch { bytes = null; }
+        }
+    }
+    if (!bytes) return null;
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    const data = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
+    return { ...meta, size: data.byteLength, data };
+}
+
+/** The audio files of a path song are read through the library; a write to the audio store for one is refused (adding audio is the folder rules' job, not built). */
+export const refusePathAudioWrite = (idOrKey) => isPathKey(idOrKey) || isPathAudioId(idOrKey);
+
+// ---- keyStorage: localStorage for the slot choices, in memory for a path song ---------------------------------------------------
+
+const SLOT_PATTERNS = [
+    { re: /^yt_track_(.+)_(original|backing)$/, kind: 'youtube', write: 'if-picked' },
+    { re: /^audio_file_last_(.+)$/, kind: 'local', role: 'original', write: 'never' },   // set on every load: it never becomes a choice
+    { re: /^audio_file_(.+)_(original|backing)$/, kind: 'local', write: 'always' },
+];
+const PICK_RE = /^yt_pick_(.+)_(original|backing)$/;
+
+function ctxOfStorageKey(k) {
+    if (typeof k !== 'string' || !k.includes(PATH_KEY_MARK)) return null;
+    for (const [id, ctx] of registry) if (k.includes(encodeURIComponent(id)) && pathLibrary(ctx.path, ctx.lib)) return ctx;
+    return null;
+}
+function slotOf(k, ctx) {
+    for (const p of SLOT_PATTERNS) {
+        const m = p.re.exec(k);
+        if (m && [...ctx.keys].some((id) => encodeURIComponent(id) === m[1])) return { kind: p.kind, role: p.role || m[2], write: p.write, enc: m[1] };
+    }
+    return null;
+}
+
+/** Writes for one song run one after the other; a failed one is reported on `window` (folderlibrary:write-failed) and logged, and the session keeps the change in memory. */
+function queueWrite(ctx, run) {
+    ctx.queue = (ctx.queue || Promise.resolve()).then(run).then((out) => {
+        if (out && out.ok === false) fail(ctx, out.reason);
+        return out;
+    }, (err) => { fail(ctx, err?.message || 'error'); });
+    return ctx.queue;
+}
+function fail(ctx, reason) {
+    console.warn('[Folder library] a change was not saved:', reason);
+    try { globalThis.window?.dispatchEvent?.(new CustomEvent('folderlibrary:write-failed', { detail: { path: ctx.path, reason } })); } catch { /* optional */ }
+}
+/** Resolves when every write queued for the open song has finished (tests, and the player before it closes). */
+export const pathWritesDone = (key) => pathCtxOf(key)?.ctx.queue || Promise.resolve();
+
+/**
+ * `localStorage` for the keys that name a song: a path song's keys never reach the device storage. A slot choice (the video or the audio file a
+ * slot plays) reads from the song's `selected`. It is written back there only when the person made it: a video that was picked (the pick marker the
+ * player sets for an explicit choice) and an audio file picked for a slot. What the player fills in by itself (the synced default, the last file
+ * loaded) stays in memory. Any other entry lives in memory until the page closes. Any other key goes straight to localStorage.
+ */
+export const keyStorage = {
+    getItem(k) {
+        const ctx = ctxOfStorageKey(k);
+        if (!ctx) return localStorage.getItem(k);
+        if (ctx.session.has(k)) return ctx.session.get(k);
+        const slot = slotOf(k, ctx);
+        if (!slot) return null;
+        const m = selectedMedia(ctx, slot.role, slot.kind);
+        return m ? (slot.kind === 'youtube' ? m.videoId : m.audioId) : null;
+    },
+    setItem(k, v) {
+        const ctx = ctxOfStorageKey(k);
+        if (!ctx) return localStorage.setItem(k, v);
+        ctx.session.set(k, String(v));
+        const pick = PICK_RE.exec(k);
+        if (pick) {   // the person chose a video: the track set so far is their choice
+            const track = ctx.session.get(`yt_track_${pick[1]}_${pick[2]}`);
+            if (track) chooseMedia(ctx, pick[2], { kind: 'youtube', videoId: track });
+            else if (track === '') chooseMedia(ctx, pick[2], null, 'youtube');
+            return;
+        }
+        const slot = slotOf(k, ctx);
+        if (!slot || slot.write === 'never') return;
+        if (slot.write === 'if-picked' && !ctx.session.get(`yt_pick_${slot.enc}_${slot.role}`)) return;
+        chooseMedia(ctx, slot.role, slot.kind === 'youtube' ? { kind: 'youtube', videoId: String(v) } : { kind: 'local', audioId: String(v) });
+    },
+    removeItem(k) {
+        const ctx = ctxOfStorageKey(k);
+        if (!ctx) return localStorage.removeItem(k);
+        ctx.session.delete(k);
+        const slot = slotOf(k, ctx);
+        if (!slot) return;
+        ctx.session.set(k, '');   // an empty entry reads as "none", ahead of the song's own choice
+        if (slot.write === 'never') return;
+        if (slot.write === 'if-picked' && !ctx.session.get(`yt_pick_${slot.enc}_${slot.role}`)) return;
+        chooseMedia(ctx, slot.role, null, slot.kind);
+    },
+};
+
+/** Makes `media` the recording for `role` (a YouTube video not yet in the song is added as a recording), or clears the role. */
+function chooseMedia(ctx, role, media, clearKind = null) {
+    if (!media) {
+        const cur = selectedRecordingId(ctx, role);
+        const found = cur && listMedia(ctx).find((o) => o.recordingId === cur && o.media.kind === clearKind);
+        if (found) { ctx.selected[role] = null; queueWrite(ctx, () => ctx.lib.setSelected(ctx.path, { role, recordingId: null })); }
+        return;
+    }
+    let found = findMedia(ctx, media);
+    if (!found && media.kind === 'youtube') {
+        found = { recordingId: `yt-${media.videoId}`, role, media, created: true };
+        ctx.created.set(found.recordingId, found);
+    }
+    if (!found) return;
+    ctx.selected[role] = found.recordingId;
+    const newRecording = found.created ? { id: found.recordingId, role, sources: [{ type: 'youtube', videoId: media.videoId }] } : null;
+    queueWrite(ctx, () => ctx.lib.setSelected(ctx.path, { role, recordingId: found.recordingId, newRecording }));
+}
+
+export { isLibraryPath };
