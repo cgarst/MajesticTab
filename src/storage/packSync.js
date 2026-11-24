@@ -440,6 +440,10 @@ export async function applyPackSync({ store, local, baselines, location, hybrid 
     const plan = planned.items;
     const nextItems = { ...(base?.items || {}) };
     const out = { uploaded: 0, downloaded: 0, merged: 0, removedHere: 0, removedThere: 0, conflicts: 0, failed: [] };
+    // What happened to each planned item, for the sync report: the plan's detail (key, kind, name, action, conflict, size)
+    // plus how it ended. `how` marks a receive that only filled in the library (`listed`) or fetched files the cloud already
+    // had for offline use (`offline`), which is a sync mode doing its job and not a change in the cloud.
+    const outcomes = [];
     const tombstones = { version: 1, items: { ...(read.tombstones.items || {}) } };
     let tombstonesChanged = false;
     const deletedRemote = new Set();
@@ -494,12 +498,29 @@ export async function applyPackSync({ store, local, baselines, location, hybrid 
     const order = [ITEM_ACTION.DOWNLOAD, ITEM_ACTION.MERGE, ITEM_ACTION.UPLOAD, ITEM_ACTION.DELETE_LOCAL, ITEM_ACTION.DELETE_REMOTE];
     const sorted = [...plan].sort((a, b) => order.indexOf(a.action) - order.indexOf(b.action));
     let n = 0;
+    // A pack that is only in the store has no name in the listing; the library records on either side hold its song title
+    const songsByPack = new Map();
+    for (const song of [...(localRecords?.library?.songs || []), ...(read.remoteLibrary?.songs || [])]) {
+        const id = song.packId || song.id;
+        if (id && !songsByPack.has(id)) songsByPack.set(id, song);
+    }
+    if (!read.remoteLibrary && plan.some((i) => i.kind === 'pack' && i.name === i.id)) {
+        try {
+            const doc = await readJsonIfExists(store, LIBRARY_PATH);
+            for (const song of (doc ? fromLibraryDoc(doc).songs || [] : [])) { const id = song.packId || song.id; if (id && !songsByPack.has(id)) songsByPack.set(id, song); }
+        } catch (_) { /* names are for the report only */ }
+    }
+    const songFor = (item) => (item.kind === 'pack' ? songsByPack.get(item.id) : null);
     const runItem = async (item) => {
         onProgress({ current: ++n, total: sorted.length, name: item.name, action: item.action });
         const rVersion = read.remote.get(item.key)?.version;
+        const song = songFor(item);
+        const outcome = { key: item.key, kind: item.kind, id: item.id, name: song?.title || item.name, ...(song?.artist ? { artist: song.artist } : {}), action: item.action, size: item.size || 0, isNew: Boolean(item.isNew), conflict: Boolean(item.conflict), ok: true };
+        outcomes.push(outcome);
         try {
             if (item.conflict) out.conflicts++;
             if (item.action === ITEM_ACTION.DOWNLOAD) {
+                if (item.kind === 'pack' && mine.get(item.key)?.remoteOnly) outcome.how = hybrid && !keepLocalPacks.has(item.id) ? 'listed' : 'offline';
                 await download(item);
                 nextItems[item.key] = { l: undefined, r: rVersion }; needsFp.add(item.key);
                 out.downloaded++;
@@ -512,6 +533,7 @@ export async function applyPackSync({ store, local, baselines, location, hybrid 
                     // The store's copy is in here now; send the result back only if it holds something the store's copy lacks
                     if (item.kind === 'pack' && await differsFromStore(local, packs, item, { hybrid: itemHybrid })) {
                         await upload(item, rVersion);
+                        outcome.sentBack = true;
                         nextItems[item.key] = { l: undefined, r: await remoteVersion(item.key) };
                     } else nextItems[item.key] = { l: undefined, r: rVersion };
                 }
@@ -536,7 +558,9 @@ export async function applyPackSync({ store, local, baselines, location, hybrid 
             }
         } catch (err) {
             // A conflict means another device wrote this pack since the plan: leave it for the next sync, which will merge
-            out.failed.push({ key: item.key, reason: err instanceof ConflictError ? 'changed elsewhere during the sync' : err.message });
+            const reason = err instanceof ConflictError ? 'changed elsewhere during the sync' : err.message;
+            outcome.ok = false; outcome.reason = reason;
+            out.failed.push({ key: item.key, reason });
         }
     };
     // Run heavy whole-file blobs (SoundFonts, Classtab archive) one at a time after packs so iOS WKWebView doesn't OOM.
@@ -566,7 +590,7 @@ export async function applyPackSync({ store, local, baselines, location, hybrid 
 
     baselines.set(location, { syncedAt: Date.now(), items: nextItems, records: records.fps });
     const { fps, ...recordStats } = records;
-    return { ...out, records: recordStats };
+    return { ...out, items: outcomes, records: recordStats };
 }
 
 /**
