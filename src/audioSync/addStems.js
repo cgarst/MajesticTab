@@ -15,6 +15,7 @@ import { adoptStemSet } from './audioFilePlayer.js';
 import { setSlotSource } from './realAudioController.js';
 import { guessInstrument, labelsFromNames, INSTRUMENTS } from './stemGuess.js';
 import { showToast } from '../utils/toast.js';
+import { pathAddStems } from '../folderLibraryPlayer.js';
 
 const MODAL = 'addStemsModal';
 const PHONE_WARN_AT = 8;
@@ -130,6 +131,16 @@ function openSheet(files) {
         const songKey = getSongKey();
         const saved = [];
         try {
+            // Folder library (flag on, a path song): the set becomes a stem group folder with stems.json; nothing is saved to the audio store and the old grouping is not used
+            const inFolder = await pathAddStems(songKey, { stems: rows.map((r) => ({ name: r.file.name, type: r.file.type || 'audio/mpeg', data: r.data, label: r.label.trim() || 'Stem', instrument: r.instrument, durationMs: r.analysed?.durationMs ?? null })) });
+            if (inFolder) {
+                setSlotSource('local', 'original');
+                setSlotSource('local', 'backing');
+                await adoptStemSet(inFolder.lead);
+                closeModal(MODAL);
+                showToast(`Added ${inFolder.count} stems`);
+                return;
+            }
             for (let i = 0; i < rows.length; i++) {
                 add.textContent = `Saving ${i + 1} of ${rows.length}…`;
                 const r = rows[i];

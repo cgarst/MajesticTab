@@ -11,6 +11,8 @@ import { ConflictError, readText, writeText } from './storage/contract.js';
 import { updateSongJson, stableStringify } from './storage/songJson.js';
 import { cleanLayoutName, uniqueName, foldName } from './storage/layoutNames.js';
 import { sha256 } from './mpak/core/index.js';
+import { saveStemsJson, newStemsJson } from './storage/stemsJson.js';
+import { stemGroupId } from './storage/songFolderMerge.js';
 
 const dec = (b) => new TextDecoder().decode(b);
 
@@ -113,4 +115,53 @@ export async function writeAudio(store, view, { name, data, role = 'original' },
     }, songBaseline ? { baseline: songBaseline.get() } : {});
     songBaseline?.set(saved.doc ? { doc: saved.doc, version: saved.version } : null);
     return { ok: true, recordingId, path, sha256: hash, size: bytes.byteLength, added: true };
+}
+
+/**
+ * Adds a set of stems to a path song as a stem group: a folder `<Song>/<Group name>/` with the audio files and a `stems.json` (stemsJson.js) listing each file's
+ * name, instrument, sha256 and size. Writes only to `store`; nothing is written into song.json (the pick is the person's, through writeSelected) or a pack.
+ * Order: stems.json first (the intended files with their hashes), then each file, each verified by reading it back (size and sha256). A failure stops the add and
+ * deletes nothing: what was written stays, and the result says what is there and what is not, so the half-made group shows as a stem recording with missing files
+ * (view.missing) and the person decides. A set whose sha256 values equal those of a stem group the song already has is not added again.
+ * @param req  { groupName?: string (default 'Stems'), mix?: recording id, stems: [{ name (file name), label?, instrument?, data }] }
+ * @returns { ok: true, added, recordingId, dir, leadFile, files }
+ *        | { ok: false, reason, dir?, stemsJson: boolean, written: [file], notWritten: [file], partial: boolean }
+ */
+export async function writeStemGroup(store, view, { groupName = 'Stems', mix = null, stems }) {
+    if (!Array.isArray(stems) || !stems.length) return { ok: false, reason: 'no-files', stemsJson: false, written: [], notWritten: [], partial: false };
+    const items = [];
+    for (const s of stems) {
+        const bytes = s.data instanceof Uint8Array ? s.data : new Uint8Array(s.data);
+        if (!bytes.byteLength) return { ok: false, reason: 'empty-file', stemsJson: false, written: [], notWritten: [], partial: false };
+        items.push({ s, bytes, hash: await sha256(bytes) });
+    }
+    const wanted = items.map((i) => i.hash).sort().join(',');
+    const same = view.recordings.find((r) => r.stemGroup && r.sources.map((x) => x.sha256 || '').sort().join(',') === wanted);
+    if (same) return { ok: true, added: false, recordingId: same.id, dir: same.stemGroup.dir, leadFile: same.stemGroup.stems[0]?.file ?? null, files: same.stemGroup.stems.map((x) => x.file) };
+
+    const prefix = `${view.path}/`;
+    const top = new Set((await store.list(prefix)).map((e) => foldName(e.path.slice(prefix.length).split('/')[0])));
+    top.add('sync');
+    const dir = uniqueName(cleanLayoutName(groupName, { kind: 'folder', fallback: 'Stems' }), top, { kind: 'folder' });
+    const folder = `${view.path}/${dir}`;
+    const taken = new Set(['stems.json']);
+    for (const i of items) { i.file = uniqueName(cleanLayoutName(i.s.name, { kind: 'file', fallback: 'Stem' }), taken, { kind: 'file' }); taken.add(foldName(i.file)); }
+    const fail = (reason, written, stemsJson) => ({
+        ok: false, reason, dir, stemsJson, written, notWritten: items.map((i) => i.file).filter((f) => !written.includes(f)), partial: stemsJson || written.length > 0,
+    });
+    const written = [];
+    try {
+        const doc = { ...newStemsJson(), ...(mix ? { mix } : {}), stems: items.map((i) => ({ file: i.file, name: i.s.label || i.file.replace(/\.[^.]+$/, ''), instrument: i.s.instrument || 'other', sha256: i.hash, size: i.bytes.byteLength })) };
+        await saveStemsJson(store, folder, { base: null, baseVersion: null, next: doc });
+    } catch (err) { return fail(err instanceof ConflictError ? 'conflict' : (err?.message || 'error'), written, false); }
+    for (const i of items) {
+        const path = `${folder}/${i.file}`;
+        try {
+            await store.write(path, i.bytes, { ifVersion: null });
+            const back = await store.stat(path);
+            if (!back || back.size !== i.bytes.byteLength || (await sha256(await store.read(path))) !== i.hash) return fail('verify-failed', written, true);
+            written.push(i.file);
+        } catch (err) { return fail(err instanceof ConflictError ? 'conflict' : (err?.message || 'error'), written, true); }
+    }
+    return { ok: true, added: true, recordingId: stemGroupId(dir), dir, leadFile: items[0].file, files: items.map((i) => i.file) };
 }

@@ -74,9 +74,22 @@ export function mediaKeyOf(media) {
 
 const mimeOf = (name) => ({ mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac', webm: 'audio/webm' }[(/\.([^.]+)$/.exec(name || '') || [])[1]?.toLowerCase()] || 'audio/mpeg');
 
-/** The media a view recording stands for: its first YouTube source and its first audio file. A stem set is not listed (stems are wiring step 4). */
-export function mediaOfRecording(path, rec) {
+/** The stem files of a stem group recording that are in the folder (a listed file that is gone is left out): [{ file, name, instrument, audioId, sha256 }], in stems.json order. */
+export function stemGroupFiles(view, rec) {
+    if (!rec?.stemGroup) return [];
+    const gone = new Set((view?.missing || []).filter((m) => m.recording === rec.id).map((m) => m.path));
+    return rec.stemGroup.stems.filter((x) => !gone.has(x.path)).map((x) => ({
+        file: x.file, name: x.name, instrument: x.instrument, audioId: pathAudioId(view.path, `${rec.id}/${x.file}`), sha256: rec.sources.find((s) => s.path === x.path)?.sha256 || '',
+    }));
+}
+
+/** The media a view recording stands for: its first YouTube source and its first audio file; a stem group (stems.json folder) stands for each of its stem files. */
+export function mediaOfRecording(path, rec, view = null) {
     const out = [];
+    if (rec.stemGroup) {
+        for (const f of stemGroupFiles(view || { path, missing: [] }, rec)) out.push({ kind: 'local', audioId: f.audioId, name: f.file, durationMs: null, fingerprint: f.sha256 });
+        return out;
+    }
     const yt = rec.sources.find((s) => s.type === 'youtube' && s.videoId);
     if (yt) out.push({ kind: 'youtube', videoId: yt.videoId });
     const file = !rec.stems && rec.sources.find((s) => s.type === 'file' && s.path);
@@ -90,7 +103,7 @@ const viewOf = (ctx) => ctx.lib.getSong(ctx.path);
 export function listMedia(ctx) {
     const view = viewOf(ctx);
     const out = [];
-    for (const rec of view?.recordings || []) for (const media of mediaOfRecording(ctx.path, rec)) out.push({ recordingId: rec.id, role: rec.role, media });
+    for (const rec of view?.recordings || []) for (const media of mediaOfRecording(ctx.path, rec, view)) out.push({ recordingId: rec.id, role: rec.role, media });
     for (const c of ctx.created.values()) if (!out.some((o) => mediaKeyOf(o.media) === mediaKeyOf(c.media))) out.push(c);
     return out;
 }
@@ -196,8 +209,9 @@ export async function pathAudioFile(id, { openPack } = {}) {
     const ref = parsePathAudioId(id);
     const ctx = ref && ctxOfPath(ref.path);
     if (!ctx) return null;
-    const rec = viewOf(ctx)?.recordings.find((r) => r.id === ref.recordingId);
-    const src = rec?.sources.find((s) => s.type === 'file' && s.path);
+    const slash = ref.recordingId.indexOf('/');   // `<stem group id>/<file>`: one stem file of a stem group (a recording id never holds a slash)
+    const rec = viewOf(ctx)?.recordings.find((r) => r.id === (slash < 0 ? ref.recordingId : ref.recordingId.slice(0, slash)));
+    const src = slash < 0 ? rec?.sources.find((s) => s.type === 'file' && s.path) : rec?.sources.find((s) => s.type === 'file' && s.path === `${rec.stemGroup?.dir}/${ref.recordingId.slice(slash + 1)}`);
     if (!src) return null;
     const meta = { id, name: baseName(src.path), type: mimeOf(src.path), size: 0, durationMs: null, fingerprint: src.sha256 || '', peaks: null, songKeys: [], savedAt: 0 };
     // the file in the song folder first; else the entry of a pack that holds the recording (a source with a hash is keyed by its hash, so the pack comes from the origins)
@@ -239,6 +253,30 @@ export async function pathSaveAudio(key, { name, type, data, durationMs = null }
     };
 }
 
+/** What the person reads when a set of stems could not be added completely (the add flow's own error line). */
+export const stemsNotAdded = (out, total) => (out?.partial && out.written?.length
+    ? `Only ${out.written.length} of ${total} stems were saved. The folder "${out.dir}" was left as it is.`
+    : out?.partial ? `The stems were not saved. The folder "${out.dir}" was left as it is.` : 'The stems were not added');
+
+/**
+ * Adds a set of stems to the open path song as a stem group folder (a folder with the audio files and a stems.json, see folderLibraryWrite.writeStemGroup), written to the
+ * flag-gated library store only. `stems` is [{ name, type, data, label, instrument, durationMs }]. Resolves { lead: the first stem's audio-store metadata (what adoptStemSet takes),
+ * count, added } or null when the open song is not a path song (the caller's own flow runs). Throws, with the add flow's own text, when the set was not saved completely: nothing
+ * is deleted, so a half-made group stays in the folder and shows as a stem recording with missing files.
+ */
+export async function pathAddStems(key, { stems, groupName = 'Stems' }) {
+    const hit = pathCtxOf(key);
+    if (!hit) return null;
+    const { ctx } = hit;
+    const out = await queueWrite(ctx, () => ctx.lib.addStems(ctx.path, { groupName, stems: stems.map((s) => ({ name: s.name, label: s.label, instrument: s.instrument, data: s.data })) }), 'stems');
+    if (!out?.ok) throw new Error(stemsNotAdded(out, stems.length));
+    const view = viewOf(ctx);
+    const rec = view?.recordings.find((r) => r.id === out.recordingId);
+    const lead = stemGroupFiles(view, rec).find((f) => f.file === out.leadFile);
+    if (!lead) throw new Error('The stems were not added');
+    return { lead: { id: lead.audioId, name: lead.file, type: stems[0].type || mimeOf(lead.file), size: stems[0].data.byteLength, durationMs: stems[0].durationMs ?? null, fingerprint: lead.sha256, peaks: null, songKeys: [key], savedAt: Date.now(), pathAudio: true }, count: out.files.length, added: out.added };
+}
+
 /** The audio files of a path song are read through the library; a write to the audio store for one is refused (adding audio is the folder rules' job, not built). */
 export const refusePathAudioWrite = (idOrKey) => isPathKey(idOrKey) || isPathAudioId(idOrKey);
 
@@ -269,6 +307,22 @@ export const MAPPING_NOT_SAVED = 'The mapping was not saved';
 let notifyFailure = (message) => { try { showToast(message, 'error', 6000, 'folderlibrary-write-failed'); } catch { /* no page to show it on */ } };
 /** Tests: replaces the function that shows the message (returns the old one). */
 export function setWriteFailureNotifier(fn) { const old = notifyFailure; notifyFailure = fn; return old; }
+
+/** The recording meta a path song's stem groups give, in the shape of recordingMeta.js: { `local_<audioId>`: meta }. The folder is the truth for these: they are never stored in the device-local entry. */
+function stemGroupMetas(ctx) {
+    const view = viewOf(ctx);
+    const out = {};
+    for (const rec of view?.recordings || []) {
+        const files = stemGroupFiles(view, rec);
+        if (!files.length) continue;
+        const leadKey = `local_${files[0].audioId}`;
+        out[leadKey] = { role: 'original', label: rec.label || 'Stems', ...(files.length > 1 ? { stems: files.map((f) => ({ audioId: f.audioId, label: f.name, ...(f.instrument ? { instrument: f.instrument } : {}) })) } : {}) };
+        files.slice(1).forEach((f) => { out[`local_${f.audioId}`] = { role: 'stem', stemOf: leadKey, label: f.name, ...(f.instrument ? { instrument: f.instrument } : {}) }; });
+    }
+    return out;
+}
+const isRecMetaKey = (k) => k.startsWith('rec_meta_');
+const parseMap = (text) => { try { const v = JSON.parse(text || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } };
 
 /** Writes for one song run one after the other; a failed one is logged, a failed mapping write shows MAPPING_NOT_SAVED, and the session keeps the change in memory. */
 function queueWrite(ctx, run, what = 'other') {
@@ -314,7 +368,11 @@ export const keyStorage = {
         const ctx = ctxOfStorageKey(k);
         if (!ctx) return localStorage.getItem(k);
         if (ctx.session.has(k)) return ctx.session.get(k);
-        if (DEVICE_LOCAL_RE.test(k)) return deviceRead()[k] ?? null;
+        if (DEVICE_LOCAL_RE.test(k)) {
+            const own = deviceRead()[k] ?? null;
+            const derived = isRecMetaKey(k) ? stemGroupMetas(ctx) : {};
+            return Object.keys(derived).length ? JSON.stringify({ ...parseMap(own), ...derived }) : own;   // a stem group's meta comes from its folder, over the device-local entry
+        }
         const slot = slotOf(k, ctx);
         if (!slot) return null;
         const m = selectedMedia(ctx, slot.role, slot.kind);
@@ -323,7 +381,17 @@ export const keyStorage = {
     setItem(k, v) {
         const ctx = ctxOfStorageKey(k);
         if (!ctx) return localStorage.setItem(k, v);
-        if (DEVICE_LOCAL_RE.test(k)) { ctx.session.delete(k); deviceWrite((all) => { all[k] = String(v); }); return; }
+        if (DEVICE_LOCAL_RE.test(k)) {
+            ctx.session.delete(k);
+            let text = String(v);
+            if (isRecMetaKey(k)) {   // what the folder gives is not stored here
+                const map = parseMap(text);
+                for (const d of Object.keys(stemGroupMetas(ctx))) delete map[d];
+                text = Object.keys(map).length ? JSON.stringify(map) : '';
+            }
+            deviceWrite((all) => { if (text) all[k] = text; else delete all[k]; });
+            return;
+        }
         ctx.session.set(k, String(v));
         const pick = PICK_RE.exec(k);
         if (pick) {   // the person chose a video: the track set so far is their choice

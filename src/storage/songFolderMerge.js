@@ -45,6 +45,15 @@ const baseName = (path) => path.slice(path.lastIndexOf('/') + 1);
 const fileExt = (name) => { const i = name.lastIndexOf('.'); return i > 0 ? name.slice(i + 1).toLowerCase() : ''; };
 const FORMAT_OF_EXT = { atex: 'alphatex', mid: 'midi' };
 
+/** The recording id of a stem group folder: `sg-<folder name>`, with characters a spec recording id does not allow turned into `-` and a short hash of the name added then. */
+export function stemGroupId(dir) {
+    const slug = dir.replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 40);
+    if (slug === dir) return `sg-${slug}`;
+    let h = 2166136261;
+    for (const ch of dir) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+    return `sg-${slug}-${h.toString(16).padStart(8, '0')}`;
+}
+
 /** A sync file's own check (shape only; ids are not required to be spec-safe here, see the note on colon ids). */
 export function checkSyncData(data) {
     if (!isObj(data)) return 'not an object';
@@ -314,9 +323,7 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
             else if (e.size !== undefined && e.size !== f.size) problems.push({ code: 'audio-size-differs', path: rel });
         }
         if (!stems.length) { problems.push({ code: 'stem-group-empty', dir: g.dir }); continue; }
-        const slug = g.dir.replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 40);
-        let h = 2166136261; for (const ch of g.dir) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
-        let id = slug === g.dir ? `sg-${slug}` : `sg-${slug}-${h.toString(16).padStart(8, '0')}`;
+        let id = stemGroupId(g.dir);
         for (let n = 2; usedIds.has(id); n++) id = `${id}-${n}`;
         usedIds.add(id); stemIds.add(id);
         for (const m of missing) if (m.stemGroup === g.dir && m.recording === null) m.recording = id;

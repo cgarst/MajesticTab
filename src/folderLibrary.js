@@ -17,7 +17,7 @@ import { loadSongView } from './storage/songFolderMerge.js';
 import { createPackSummaryReader } from './storage/songFolderPackReader.js';
 import { storeSource } from './storage/packStore.js';
 import { sha256 } from './mpak/core/index.js';
-import { writeMappingFile, writeSelected, writeAudio } from './folderLibraryWrite.js';
+import { writeMappingFile, writeSelected, writeAudio, writeStemGroup } from './folderLibraryWrite.js';
 import { readSongJson } from './storage/songJson.js';
 
 export const FOLDER_LIBRARY_FLAG_KEY = 'majestictab_folder_library';
@@ -202,6 +202,17 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (!view) return null;
             const out = await writeAudio(store, view, req, baseFor(path));
             if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
+        },
+        /**
+         * Adds a set of stems to a path song as a stem group folder with stems.json (see writeStemGroup). The tree is read again after anything was written, also after a half-made add
+         * (the result says what is there), so the merged view shows it. Null with the flag off.
+         */
+        async addStems(path, req) {
+            const view = on() && store ? views.get(path) : null;
+            if (!view) return null;
+            const out = await writeStemGroup(store, view, req);
+            if (out.ok || out.partial) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
         },
         /** Collisions, flags and Unfiled files, each { kind, ... }. */
