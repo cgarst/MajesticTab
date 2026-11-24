@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
     storageKey, normalizeRecord, loadRecord, saveRecord, deleteRecord, listRecords,
-    collectAudioSync, mergeAudioSync, clearAudioSync
+    collectAudioSync, mergeAudioSync, clearAudioSync, setSiblingKeysResolver
 } from '../../src/audioSync/syncStore.js';
 
 function fakeStorage() {
@@ -252,4 +252,18 @@ test('a stem with no points of its own plays with its parent\'s', async () => {
         assert.equal(got.points.length, 2);
         assert.equal(loadRecord('Song', local, s), null);
     } finally { setStemParentResolver(null); }
+});
+
+test('read-through borrows only bar points of a sibling tab, never text or PDF points', () => {
+    const s = fakeStorage();
+    saveRecord('Song - B', yt, [{ id: 'p', barIndex: 0, timeMs: 1000 }], s);
+    saveRecord('Song - C', local, [{ id: 'q', page: 2, x: 0.1, y: 0.2, timeMs: 1000 }], s, Date.now(), 'pdf');
+    setSiblingKeysResolver((k) => (k === 'Song - A' ? ['Song - C', 'Song - B'] : []));
+    try {
+        const rec = loadRecord('Song - A', yt, s);
+        assert.equal(rec.borrowed, true);
+        assert.equal(rec.borrowedFrom, 'Song - B');
+        assert.equal(loadRecord('Song - A', local, s), null, 'a PDF record is not read through');
+        assert.deepEqual(listRecords('Song - A', s).map((r) => r.anchorType), ['bar']);
+    } finally { setSiblingKeysResolver(null); }
 });

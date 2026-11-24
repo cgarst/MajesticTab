@@ -214,6 +214,13 @@ function siblingKeysOf(songKey) {
     try { return (siblingKeysResolver(songKey) || []).filter((k) => k && String(k).toLowerCase() !== String(songKey).toLowerCase()); } catch { return []; }
 }
 
+/**
+ * Only bar points are read through: the open tab's song key is the key of Guitar Pro bars, so a sibling's text or PDF points
+ * (placed by page or line, kept under a score key) do not fit it. Points that run past the end of this score are dropped
+ * per point when the player resolves them (pointCheck.js `resolvePoints`), as for the tab's own points.
+ */
+const canBorrow = (rec) => rec.anchorType === 'bar';
+
 function loadOwnRecord(songKey, media, storage) {
     const key = storageKey(songKey, media);
     if (!key) return null;
@@ -229,7 +236,7 @@ export function loadRecord(songKey, media, storage = recordStorage) {
     if (own) return own;
     for (const sibling of siblingKeysOf(songKey)) {
         const rec = loadRecordOfKey(sibling, media, storage);
-        if (rec?.points.length) return { ...rec, borrowed: true, borrowedFrom: sibling };
+        if (rec?.points.length && canBorrow(rec)) return { ...rec, borrowed: true, borrowedFrom: sibling };
     }
     return null;
 }
@@ -320,7 +327,7 @@ export function listRecords(songKey, storage = recordStorage) {
     for (const sibling of siblings) {
         for (const rec of listOwnRecords(sibling, storage)) {
             const m = mediaKey(rec.media);
-            if (!m || have.has(m)) continue;
+            if (!m || have.has(m) || !canBorrow(rec)) continue;
             have.add(m);
             borrowed.push({ ...rec, borrowed: true, borrowedFrom: sibling });
         }
