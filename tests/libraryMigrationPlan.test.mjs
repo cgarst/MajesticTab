@@ -217,3 +217,91 @@ test('custom music has its own top-level folder with no Unknown Album level', ()
     assert.deepEqual(dest(plan, 'f1'), ['Custom Music/Autumn Leaves/Autumn Leaves.pdf']);
     assert.deepEqual(dest(plan, 'f2'), ['Custom Music/Jazz/Equinox/Equinox.pdf']);
 });
+
+// --- a PDF shared by two or more songs exists only as a book ---
+const pdfTab = (id, fid, name, extra = {}) => tab(id, fid, name, { fileType: 'pdf', ...extra });
+
+test('two songs sharing a PDF: it becomes a book under the first-added song, both are slices with their own artist and album', () => {
+    const input = deepFreeze({
+        songs: [
+            song('s2', 'Two', 'Artist B', 'Album B', [pdfTab('t2', 'p1', 'Chords.pdf', { startPage: 5, endPage: 8 })]),
+            song('s1', 'One', 'Artist A', 'Album A', [pdfTab('t1', 'p1', 'Chords.pdf', { startPage: 1, endPage: 4 })]),
+        ],
+        storedFiles: [file('p1', 'Chords.pdf', 5e6)],
+        setlists: [{ id: 'l1', items: [{ id: 'i1', songId: 's2', tabId: 't2' }] }],
+    });
+    const plan = planLibraryMigration(input);
+    assert.deepEqual(plan.moves.map((m) => [m.op, m.role, m.songId, m.to]), [['move', 'book-pdf', 's1', 'Artist A/Album A/Books/Chords/Chords.pdf']]);
+    const book = plan.songs.find((x) => x.kind === 'book');
+    assert.equal(book.path, 'Artist A/Album A/Books/Chords');
+    const s1 = plan.songs.find((x) => x.songId === 's1' && x.kind === 'slice');
+    const s2 = plan.songs.find((x) => x.songId === 's2' && x.kind === 'slice');
+    assert.equal(s1.path, 'Artist A/Album A/Books/Chords/One');
+    assert.deepEqual(s1.overrides, { artist: 'Artist A', album: 'Album A' });
+    assert.equal(s2.path, 'Artist A/Album A/Books/Chords/Two');
+    assert.deepEqual(s2.overrides, { artist: 'Artist B', album: 'Album B' });
+    assert.deepEqual(plan.unmapped, []);
+    assert.equal(plan.references[0].to, s2.path);
+    assert.equal(describeMigrationPlan(plan).counts.slices, 2);
+    assert.equal(describeMigrationPlan(plan).counts.filesToCopy, 0);
+});
+
+test('three songs sharing a PDF make one book and three slices; a tab without page range is the whole range', () => {
+    const plan = planLibraryMigration({
+        songs: [1, 2, 3].map((n) => song(`s${n}`, `Song ${n}`, 'A', 'B', [pdfTab(`t${n}`, 'p1', 'x.pdf', n === 2 ? {} : { startPage: n, endPage: n + 1 })])),
+        storedFiles: [file('p1', 'x.pdf')],
+    });
+    assert.equal(plan.moves.length, 1);
+    assert.equal(plan.songs.filter((x) => x.kind === 'book').length, 1);
+    assert.deepEqual(plan.songs.filter((x) => x.kind === 'slice').map((x) => x.path), ['A/B/Books/x/Song 1', 'A/B/Books/x/Song 2', 'A/B/Books/x/Song 3']);
+});
+
+test('a PDF used by one song only stays an ordinary score; a PDF already a container book is not made a second book', () => {
+    const one = planLibraryMigration({ songs: [song('s1', 'S', 'A', 'B', [pdfTab('t1', 'p1', 'x.pdf')])], storedFiles: [file('p1', 'x.pdf')] });
+    assert.deepEqual(one.moves.map((m) => [m.role, m.to]), [['score', 'A/B/S/x.pdf']]);
+    const container = song('c1', 'Bk', 'V', 'R', [pdfTab('ct', 'p1', 'x.pdf')], { isAlbumTabContainer: true });
+    const plan = planLibraryMigration({ songs: [container, song('s1', 'S', 'A', 'B', [pdfTab('t1', 'p1', 'x.pdf')]), song('s2', 'T', 'A', 'B', [pdfTab('t2', 'p1', 'x.pdf')])], storedFiles: [file('p1', 'x.pdf')] });
+    assert.equal(plan.songs.filter((x) => x.kind === 'book').length, 1);
+    assert.deepEqual(plan.moves.map((m) => [m.op, m.role]), [['move', 'book-pdf'], ['copy', 'score'], ['copy', 'score']], 'unchanged: whole-file tabs of a container PDF are copies');
+    assert.equal(plan.songs.find((x) => x.songId === 's1').kind, 'song');
+});
+
+test('a shared non-PDF file keeps the copy behaviour', () => {
+    const plan = planLibraryMigration({
+        songs: [song('s1', 'One', 'A', 'B', [tab('t1', 'g1', 'x.gp5')]), song('s2', 'Two', 'A', 'B', [tab('t2', 'g1', 'x.gp5')])],
+        storedFiles: [file('g1', 'x.gp5')],
+    });
+    assert.deepEqual(plan.moves.map((m) => [m.op, m.role]), [['move', 'score'], ['copy', 'score']]);
+    assert.deepEqual(plan.songs.map((x) => x.kind), ['song', 'song']);
+});
+
+test('a song that mixes the shared PDF with another tab stays an ordinary song and the case is listed', () => {
+    const plan = planLibraryMigration({
+        songs: [
+            song('s1', 'One', 'A', 'B', [pdfTab('t1', 'p1', 'x.pdf', { startPage: 1, endPage: 2 })]),
+            song('s2', 'Two', 'A', 'B', [pdfTab('t2', 'p1', 'x.pdf', { startPage: 3, endPage: 4 }), tab('t3', 'g1', 'two.gp5')]),
+            song('s3', 'Three', 'A', 'B', [pdfTab('t4', 'p1', 'x.pdf', { startPage: 5, endPage: 6 })]),
+        ],
+        storedFiles: [file('p1', 'x.pdf'), file('g1', 'two.gp5')],
+    });
+    assert.equal(plan.songs.find((x) => x.songId === 's2').kind, 'song');
+    assert.equal(plan.songs.find((x) => x.songId === 's1' && x.kind !== 'book').kind, 'slice');
+    assert.equal(plan.songs.find((x) => x.songId === 's3').kind, 'slice');
+    assert.deepEqual(dest(plan, 'g1'), ['A/B/Two/two.gp5']);
+    assert.deepEqual(plan.unmapped.map((u) => [u.kind, u.songId, u.tabId]), [['book-range-in-mixed-song', 's2', 't2']]);
+    assert.equal(plan.moves.filter((m) => m.fromId === 'p1').length, 1);
+});
+
+test('two shared PDFs with the same name get separate book folders, and every path is valid', () => {
+    const plan = planLibraryMigration({
+        songs: [
+            song('s1', 'One', 'A', 'B', [pdfTab('t1', 'p1', 'Book.pdf'), pdfTab('t1b', 'p2', 'Book.pdf')]),
+            song('s2', 'Two', 'A', 'B', [pdfTab('t2', 'p1', 'Book.pdf')]),
+            song('s3', 'Three', 'A', 'B', [pdfTab('t3', 'p2', 'Book.pdf')]),
+        ],
+        storedFiles: [file('p1', 'Book.pdf'), file('p2', 'Book.pdf')],
+    });
+    const pdfs = plan.moves.filter((m) => m.role === 'book-pdf').map((m) => m.to);
+    assert.equal(new Set(pdfs).size, 2);
+    for (const m of plan.moves) assert.doesNotThrow(() => checkStorePath(m.to));
+});

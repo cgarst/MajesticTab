@@ -33,6 +33,10 @@
 //   - two records for one title, artist and album are NOT merged (that is a duplicate-finder action); the later gets " (2)";
 //   - a tab with no stored file (opened from a drive or from disk) is left alone and listed, never given a path;
 //   - an album container's PDF becomes a book (Artist/Album/Books/<name>/), its other tabs become loose files at album level;
+//   - a stored PDF used by tabs of two or more songs (and not already a container's book) becomes a book under the first-added song's
+//     Artist/Album/Books/<name>/ (a `book-pdf` move); each song that used it is a slice (whole range when its tab has no pages), carrying its
+//     own artist and album in `overrides`. Non-PDF shared files keep `copy`. A song that mixes the PDF with other tabs stays ordinary and its tab
+//     is listed as 'book-range-in-mixed-song'. A custom song with no album puts the book under Custom Music/Books/<name>/.
 //   - a song that mixes range tabs of a book with ordinary tabs becomes an ordinary song and its range tabs are listed.
 // Folder identity is NFC and case-folded (foldName). Nothing is renamed that the layout would not also create.
 import { cleanLayoutName, uniqueName, foldName, layoutNameProblems } from './layoutNames.js';
@@ -104,23 +108,9 @@ export function planLibraryMigration(oldState = {}) {
             const fileName = stored.name || tab.name;
             const isPdf = extOf(fileName) === 'pdf' || String(tab.fileType).toLowerCase() === 'pdf';
             if (isPdf && !bookByFileId.has(tab.fileStoreId)) {
-                const booksDir = sharedFolder(albumPath, 'Books', 'Books');
-                const bookName = claim(join(albumPath, booksDir), cleanLayoutName(stripExt(text(tab.name) || text(fileName)), { kind: 'folder', fallback: 'Book' }), { owner: c.id });
-                let finalName = bookName.name;
-                if (!bookName.fresh) {
-                    finalName = uniqueName(finalName, takenIn(join(albumPath, booksDir)), { kind: 'folder' });
-                    claim(join(albumPath, booksDir), finalName, { owner: c.id });
-                }
-                const bookPath = join(albumPath, booksDir, finalName);
-                const pdfName = fileNameIn(bookPath, fileName, tab);
-                if (!pathUsable(join(bookPath, pdfName.name))) { unmapped.push({ kind: 'path-invalid', songId: c.id, tabId: tab.id, path: join(bookPath, pdfName.name) }); continue; }
-                bookByFileId.set(tab.fileStoreId, { path: bookPath, containerId: c.id });
-                const move = { op: 'move', store: 'stored_files', fromId: tab.fileStoreId, to: join(bookPath, pdfName.name), role: 'book-pdf', songId: c.id, tabId: tab.id, name: stored.name || text(tab.name), size: stored.size ?? null, warnings: pdfName.warnings };
-                moves.push(move);
-                placed.set(tab.fileStoreId, move.to);
-                pathOfTab.set(`${c.id}\u0000${tab.id}`, move.to);
+                const bookPath = placeBook(albumPath, c.id, tab, stored, fileName);
+                if (!bookPath) continue;
                 plan.books.push(bookPath);
-                songsOut.push({ songId: c.id, tabId: tab.id, kind: 'book', path: bookPath, files: 1, needsSongJson: false, overrides: {} });
             } else {
                 const name = fileNameIn(albumPath, fileName, tab);
                 if (!pathUsable(join(albumPath, name.name))) { unmapped.push({ kind: 'path-invalid', songId: c.id, tabId: tab.id, path: join(albumPath, name.name) }); continue; }
@@ -135,21 +125,47 @@ export function planLibraryMigration(oldState = {}) {
         pathOfSong.set(c.id, albumPath);
     }
 
+    // --- 1b. a PDF that two or more songs use becomes a book; each song that used it becomes a slice (step 2) ---
+    // A shared file exists only as a book (plan: "shared files exist only as books"). The book goes under the first song's (by addedAt, then id)
+    // Artist/Album/Books/<name>/. A song that mixes the PDF with other tabs stays an ordinary song; step 2 lists its tab. Non-PDF files keep `copy`.
+    const sharedPdfIds = new Set();
+    {
+        const users = new Map();            // stored file id -> { songIds:Set, first: { song, tab } }
+        for (const s of songsIn) {
+            if (s.isAlbumTabContainer) continue;
+            for (const tab of asArray(s.tabOptions)) {
+                if (tab.fileStoreId == null || bookByFileId.has(tab.fileStoreId)) continue;
+                const stored = storedById.get(tab.fileStoreId);
+                if (!stored) continue;
+                if (!(extOf(stored.name || tab.name) === 'pdf' || String(tab.fileType).toLowerCase() === 'pdf')) continue;
+                let u = users.get(tab.fileStoreId);
+                if (!u) { u = { songIds: new Set(), first: { song: s, tab, stored } }; users.set(tab.fileStoreId, u); }
+                u.songIds.add(s.id);
+            }
+        }
+        for (const [fileId, u] of users) {
+            if (u.songIds.size < 2) continue;
+            const { song, tab, stored } = u.first;
+            const home = rawHome(song);
+            const artistDir = sharedFolder('', home.artistRaw, 'Unknown Artist');
+            const albumDir = home.noAlbumLevel ? '' : sharedFolder(artistDir, home.albumRaw, 'Unknown Album');
+            referenced.add(fileId);
+            if (placeBook(join(artistDir, albumDir), song.id, tab, stored, stored.name || tab.name)) sharedPdfIds.add(fileId);
+        }
+    }
+
     // --- 2. ordinary songs and slices ---
     for (const s of songsIn) {
         if (s.isAlbumTabContainer) continue;
         const tabs = asArray(s.tabOptions);
-        const isRange = (t) => Boolean(t.isAlbumRange) && t.fileStoreId != null;
+        const isRange = (t) => t.fileStoreId != null && (Boolean(t.isAlbumRange) || sharedPdfIds.has(t.fileStoreId));
         const rangeTabs = tabs.filter(isRange);
         const bookIds = new Set(rangeTabs.map((t) => t.fileStoreId));
         const sliceOf = rangeTabs.length > 0 && rangeTabs.length === tabs.length && bookIds.size === 1 && bookByFileId.has(rangeTabs[0].fileStoreId)
             ? bookByFileId.get(rangeTabs[0].fileStoreId) : null;
 
         const title = text(s.title) || 'Untitled Song';
-        const artistRaw = text(s.artist) || (s.isCustom ? 'Custom Music' : 'Unknown Artist');
-        const albumRaw = text(s.album) || (s.isCustom ? text(s.folderPath) : '') || 'Unknown Album';
-        // Custom music has its own top-level folder: Custom Music/<Song>, or Custom Music/<its folder>/<Song>. It gets no "Unknown Album" level.
-        const isCustomSong = Boolean(s.isCustom) || (artistRaw === 'Custom Music' && !text(s.album));
+        const { artistRaw, albumRaw, noAlbumLevel } = rawHome(s);
         const overrides = {};
         let folderPath;
 
@@ -161,7 +177,7 @@ export function planLibraryMigration(oldState = {}) {
             if (name.collided) conflicts.push({ kind: 'same-folder', path: folderPath, songIds: [name.owner, s.id], resolved: 'suffix' });
         } else {
             const artistDir = sharedFolder('', artistRaw, 'Unknown Artist');
-            const albumDir = isCustomSong && !(text(s.album) || text(s.folderPath)) ? '' : sharedFolder(artistDir, albumRaw, 'Unknown Album');
+            const albumDir = noAlbumLevel ? '' : sharedFolder(artistDir, albumRaw, 'Unknown Album');
             const parent = join(artistDir, albumDir);
             const name = songFolderName(parent, title, s.id);
             folderPath = join(parent, name.name);
@@ -243,6 +259,37 @@ export function planLibraryMigration(oldState = {}) {
     return { moves, conflicts, unmapped, songs: songsOut, references, notes };
 
     // ---- helpers (closures over the registries above) ----
+    /** Places one PDF as a book under `<albumPath>/Books/<name>/` with a `book-pdf` move. Returns the book path, or null when the path is unusable. */
+    function placeBook(albumPath, ownerId, tab, stored, fileName) {
+        const booksDir = sharedFolder(albumPath, 'Books', 'Books');
+        const booksPath = join(albumPath, booksDir);
+        const bookName = claim(booksPath, cleanLayoutName(stripExt(text(tab.name) || text(fileName)), { kind: 'folder', fallback: 'Book' }), { owner: ownerId });
+        let finalName = bookName.name;
+        if (!bookName.fresh) {
+            finalName = uniqueName(finalName, takenIn(booksPath), { kind: 'folder' });
+            claim(booksPath, finalName, { owner: ownerId });
+        }
+        const bookPath = join(booksPath, finalName);
+        const pdfName = fileNameIn(bookPath, fileName, tab);
+        if (!pathUsable(join(bookPath, pdfName.name))) { unmapped.push({ kind: 'path-invalid', songId: ownerId, tabId: tab.id, path: join(bookPath, pdfName.name) }); return null; }
+        bookByFileId.set(tab.fileStoreId, { path: bookPath, containerId: ownerId });
+        const move = { op: 'move', store: 'stored_files', fromId: tab.fileStoreId, to: join(bookPath, pdfName.name), role: 'book-pdf', songId: ownerId, tabId: tab.id, name: stored.name || text(tab.name), size: stored.size ?? null, warnings: pdfName.warnings };
+        moves.push(move);
+        placed.set(tab.fileStoreId, move.to);
+        pathOfTab.set(`${ownerId}\u0000${tab.id}`, move.to);
+        songsOut.push({ songId: ownerId, tabId: tab.id, kind: 'book', path: bookPath, files: 1, needsSongJson: false, overrides: {} });
+        return bookPath;
+    }
+
+    /** The artist, album and custom-music facts of a song record, as the library words them. */
+    function rawHome(s) {
+        const artistRaw = text(s.artist) || (s.isCustom ? 'Custom Music' : 'Unknown Artist');
+        const albumRaw = text(s.album) || (s.isCustom ? text(s.folderPath) : '') || 'Unknown Album';
+        // Custom music has its own top-level folder: Custom Music/<Song>, or Custom Music/<its folder>/<Song>. It gets no "Unknown Album" level.
+        const isCustomSong = Boolean(s.isCustom) || (artistRaw === 'Custom Music' && !text(s.album));
+        return { artistRaw, albumRaw, isCustomSong, noAlbumLevel: isCustomSong && !(text(s.album) || text(s.folderPath)) };
+    }
+
     function songFolderName(parent, title, songId) {
         const cleaned = cleanLayoutName(title, { kind: 'folder', fallback: 'Untitled Song' });
         const got = claim(parent, cleaned, { owner: songId });
