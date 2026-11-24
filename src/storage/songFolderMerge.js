@@ -14,6 +14,13 @@
 //    without song.json naming them. A mapping file that records a score sha256 (`scoreSha256`, or a 64-hex `score`) which is no longer the
 //    score's: the score gets `mappingStale: true`, the mapping is still used, never dropped and never rewritten. `tabs` in song.json may be
 //    keyed by sha256 or by the tab folder's name; both are applied (the folder name last). The UI wording is not decided here.
+//  - a stem group (a folder with stems.json, see songFolderReconcile.js) is one recording with role `stem`: id `sg-<folder name>` (characters the spec's
+//    recording ids do not allow become `-`, with a short hash of the name added then), `sources` the group's stem files (paths relative to the song folder),
+//    `stems` the same files in the spec's stem shape ({ id, label, sources, stem: { instrument } }), `stemGroup` { dir, mix, stems }, `origins`
+//    [{ kind: 'stems-folder', dir, file }]. It is never merged with another recording (it has no source in common with one by construction). stems.json
+//    is app-side: nothing here writes it, nothing puts it in an exported pack. song.json records only the pick (`selected`). A stems.json that cannot be
+//    read gives no recording (a problem, and its files are not listed as stray); a listed file that is gone is `missing`; an audio file in the folder that
+//    stems.json does not list is unmapped audio (rel path `<folder>/<file>`).
 //  - song.json's removed list hides what a pack provides (packs are read-only); ignored hides files from the unmapped list.
 //
 // Choices where stage 2 left a decision open (the option that changes less behaviour was taken):
@@ -29,6 +36,7 @@
 import { readIfExists, textDecoder } from './contract.js';
 import { readSongJson } from './songJson.js';
 import { readBookJson } from './bookJson.js';
+import { readStemsJson } from './stemsJson.js';
 import { stableStringify } from './songJson.js';
 
 const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
@@ -69,16 +77,18 @@ function sourceKey(src, ctx) {
  * @param input.packs        [{ rel, summary, error }]
  * @param input.syncData     { [rel]: parsed sync file | { error } } for the files song.json names
  * @param input.tabSyncData  { [rel]: parsed sync file | { error } } for the `<Tab>/sync/*.json` files of the tab folders (`parts.tabFolders`)
+ * @param input.stemsData    { [dir]: { doc, problems, readOnly } | { error } } for the stem groups (`parts.stemGroups`): the parsed stems.json of each
  * @param input.scoreHashes  { [rel]: sha256 } of loose scores
  * @param input.book         null, or { path, doc, problems, pdfs: [{ rel, sha256 }] } when the folder is a slice of a book
  * @param input.kind         'song' (default) or 'book': a book folder is merged like a song from its non-PDF files; its PDFs are listed under `pdfs`, not as scores
  * @param input.bookDoc      for kind 'book': the parsed book.json, or null
  */
-export function buildSongView({ path, files = [], parts, songJson = null, packs = [], syncData = {}, tabSyncData = {}, scoreHashes = {}, book = null, kind = 'song', bookDoc = null }) {
+export function buildSongView({ path, files = [], parts, songJson = null, packs = [], syncData = {}, tabSyncData = {}, stemsData = {}, scoreHashes = {}, book = null, kind = 'song', bookDoc = null }) {
     const problems = [];
     if (songJson && !songJson.doc) problems.push({ code: 'song-json-unreadable', detail: songJson.problems });
     else if (songJson?.readOnly) problems.push({ code: 'song-json-newer-version' });
-    for (const p of songJson?.problems || []) if (songJson.doc) problems.push({ code: 'song-json', detail: p });
+    // song.json records only the pick of a stem group: its id is no entry of `recordings`, so parse's "selected-unknown-recording" does not apply to it (the view checks `selected` itself below)
+    for (const p of songJson?.problems || []) if (songJson.doc && !((parts.stemGroups || []).length && typeof p === 'string' && p.startsWith('selected-unknown-recording:sg-'))) problems.push({ code: 'song-json', detail: p });
     const doc = songJson?.doc || null;   // a newer-version file is read as far as it is understood and never written
     const fileByRel = new Map(files.map((f) => [f.rel, f]));
     const segs = path.split('/');
@@ -280,6 +290,46 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
         extra.forEach((syncs, i) => recordings.push({ ...view, id: uniqueId(`${view.id}-${i + 2}`), alternateSyncOf: view.id, syncs, origins: view.origins }));
     }
 
+    // ---- stem groups: one recording each, from stems.json (not grouped with other recordings: they share no source by construction)
+    const stemUnmappedAudio = [];
+    const stemIds = new Set();
+    for (const g of parts.stemGroups || []) {
+        const sd = stemsData[g.dir];
+        if (!sd || sd.error || !sd.doc) { problems.push({ code: 'stems-json-unreadable', dir: g.dir, detail: sd?.error || sd?.problems || 'missing' }); continue; }
+        if (sd.readOnly) problems.push({ code: 'stems-json-newer-version', dir: g.dir });
+        for (const p of sd.problems || []) if (p !== 'newer-version') problems.push({ code: 'stems-json', dir: g.dir, detail: p });
+        const listed = new Set();
+        const stems = [], gsources = [];
+        for (const e of sd.doc.stems || []) {
+            if (!isObj(e) || typeof e.file !== 'string' || !e.file || e.file.includes('/')) continue;   // reported by the parse; kept in the file, not played
+            const rel = `${g.dir}/${e.file}`;
+            listed.add(rel);
+            const src = { type: 'file', path: rel, ...(e.size !== undefined ? { size: e.size } : {}), ...(e.sha256 ? { sha256: e.sha256 } : {}) };
+            src.key = e.sha256 ? `a:${e.sha256}` : `f:${rel}`;
+            gsources.push(src);
+            stems.push({ id: `${g.dir}/${e.file}`, label: e.name ?? e.file.replace(/\.[^.]+$/, ''), sources: [{ ...src }], stem: { ...(e.instrument ? { instrument: e.instrument } : {}) }, file: e.file });
+            audioInUse.add(rel);
+            const f = fileByRel.get(rel);
+            if (!f) missing.push({ recording: null, path: rel, stemGroup: g.dir });
+            else if (e.size !== undefined && e.size !== f.size) problems.push({ code: 'audio-size-differs', path: rel });
+        }
+        if (!stems.length) { problems.push({ code: 'stem-group-empty', dir: g.dir }); continue; }
+        const slug = g.dir.replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 40);
+        let h = 2166136261; for (const ch of g.dir) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+        let id = slug === g.dir ? `sg-${slug}` : `sg-${slug}-${h.toString(16).padStart(8, '0')}`;
+        for (let n = 2; usedIds.has(id); n++) id = `${id}-${n}`;
+        usedIds.add(id); stemIds.add(id);
+        for (const m of missing) if (m.stemGroup === g.dir && m.recording === null) m.recording = id;
+        const mix = typeof sd.doc.mix === 'string' ? sd.doc.mix : null;
+        if (mix && !recordings.some((r) => r.id === mix)) problems.push({ code: 'stems-mix-unknown', dir: g.dir, mix });
+        recordings.push({
+            id, key: `sg:${g.dir}`, role: 'stem', label: g.dir, sources: gsources, origins: [{ kind: 'stems-folder', dir: g.dir, file: g.stemsJson }],
+            syncFrom: undefined, syncOffsetMs: undefined, stems, stemGroup: { dir: g.dir, mix, stems: stems.map((x) => ({ file: x.file, path: `${g.dir}/${x.file}`, name: x.label, instrument: x.stem.instrument ?? null })) },
+            alternateSyncOf: null, syncs: [],
+        });
+        for (const rel of g.audio) if (!listed.has(rel)) stemUnmappedAudio.push(rel);
+    }
+
     // ---- removed hides what packs provide; matches a score hash, a recording id or a source key
     const removedSet = new Set(doc?.removed || []);
     const hidden = { scores: [], recordings: [] };
@@ -296,7 +346,7 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
     // ---- files that are not mapped
     const ignored = new Set(doc?.ignored || []);
     const namedSync = new Set((doc?.sync || []).map((e) => e?.file));
-    const unmapped = { audio: parts.audio.filter((rel) => !audioInUse.has(rel) && !ignored.has(rel)), other: parts.other.filter((rel) => !ignored.has(rel)) };
+    const unmapped = { audio: [...parts.audio.filter((rel) => !audioInUse.has(rel) && !ignored.has(rel)), ...stemUnmappedAudio.filter((rel) => !ignored.has(rel))], other: parts.other.filter((rel) => !ignored.has(rel)) };
     const unnamedSync = parts.sync.filter((rel) => !namedSync.has(rel));
     const sanity = !shownScores.length && !shownRecordings.length && !(kind === 'book' && (parts.pdfs || []).length);
     if (sanity) problems.push({ code: 'nothing-usable' });
@@ -364,6 +414,15 @@ export async function loadSongView(store, root, { readPack, cache = null, bookRo
             tabSyncData[file] = err ? { error: err } : data;
         } catch (err) { tabSyncData[file] = { error: err.message }; }
     }
+    const stemsData = {};
+    for (const g of root.parts.stemGroups || []) {
+        if (!g.stemsJson) continue;
+        try {
+            const stored = await readStemsJson(store, `${root.path}/${g.dir}`);
+            stemsData[g.dir] = stored ? { doc: stored.doc, problems: stored.problems, readOnly: stored.readOnly } : { error: 'missing' };
+            if (stored && !stored.doc) stemsData[g.dir] = { error: stored.problems.join(',') };
+        } catch (err) { stemsData[g.dir] = { error: err.message }; }
+    }
     let bookDoc = null;
     if (root.kind === 'book' && root.parts.bookJson) bookDoc = (await readBookJson(store, root.path))?.doc ?? null;
     let book = null;
@@ -380,7 +439,7 @@ export async function loadSongView(store, root, { readPack, cache = null, bookRo
         book = { path: bookRoot.path, doc: stored?.doc ?? null, pdfs };
     }
     const view = buildSongView({
-        path: root.path, files: root.files, parts: root.parts, songJson, packs, syncData, tabSyncData, scoreHashes: root.scoreHashes || {}, book, kind: root.kind === 'book' ? 'book' : 'song', bookDoc,
+        path: root.path, files: root.files, parts: root.parts, songJson, packs, syncData, tabSyncData, stemsData, scoreHashes: root.scoreHashes || {}, book, kind: root.kind === 'book' ? 'book' : 'song', bookDoc,
     });
     cache?.set(root.path, { fingerprint: root.fingerprint, book: bookRoot?.fingerprint ?? null, view });
     return { view, fromCache: false };

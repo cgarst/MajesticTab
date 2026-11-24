@@ -19,6 +19,11 @@
 // a folder with a score in a subfolder cannot be told from an album with loose files above song folders (an unmarked folder with a candidate
 // below it stays a container, as before), so the subfolder stays a song of its own. The writer (not built) creates song.json with the first tab folder.
 //
+// A stem group (decided 2026-11-24, wiring step 3b): a subfolder of a song folder that holds `stems.json` (stemsJson.js) and no score, song.json, book.json or
+// pack manifest is one stem recording: `parts.stemGroups` lists { dir, stemsJson (rel path), audio (rel paths) } for it. Its audio and its stems.json are not
+// `parts.other` (so they are not listed as stray); anything else in it still is. A folder with stems.json AND a score is not guessed: it is flagged
+// `stem-group-and-score` (with `dir`), is not a tab folder and not a stem group, and its files stay as they were for a nested folder.
+//
 // What it never does: write, delete, rename or repair anything in the store (it is handed a store and only calls list, stat and
 // changesSince), branch on a provider's name (it reads `capabilities` only), or create song.json on first sight.
 //
@@ -124,7 +129,9 @@ export async function reconcile(store, { state = null, hashFile = null, scoreExt
     const isPackDir = (d) => hasFile(d, 'manifest.json') && !hasFile(d, 'song.json') && !hasFile(d, 'book.json');
     const isSyncDir = (d) => baseOf(d.path).toLowerCase() === 'sync' && d.subdirs.size === 0 && d.files.length > 0 && d.files.every((f) => extOf(f.name) === 'json');
     const hasContent = (d) => d.files.some((f) => ['mpak', 'score', 'audio'].includes(kind(f.name))) || [...d.subdirs].some((s) => isPackDir(dirs.get(s)));
-    const isCandidate = (d) => !isPackDir(d) && !isSyncDir(d) && (hasFile(d, 'song.json') || hasFile(d, 'book.json') || hasContent(d));
+    // a folder with stems.json (and no song.json or book.json) is never a song of its own: it is a stem group of the song around it, or flagged there (see the header)
+    const isStemsDir = (d) => hasFile(d, 'stems.json') && !hasFile(d, 'song.json') && !hasFile(d, 'book.json') && !isPackDir(d) && !isSyncDir(d);
+    const isCandidate = (d) => !isPackDir(d) && !isSyncDir(d) && !isStemsDir(d) && (hasFile(d, 'song.json') || hasFile(d, 'book.json') || hasContent(d));
 
     const withCandidateBelow = new Set();
     for (const d of dirs.values()) {
@@ -163,13 +170,26 @@ export async function reconcile(store, { state = null, hashFile = null, scoreExt
     for (const r of list) {
         const prefix = `${r.path}/`;
         const tabs = new Map();      // top-level dir name -> { dir, score, sync }
+        const groups = new Map();    // top-level dir name -> { dir, stemsJson, audio }
+        const scoreAndStems = new Set();
+        const stemDirOf = (top) => {   // the folder when it is a plain candidate for a stem group (stems.json, not a song, book or pack)
+            if (r.kind !== 'song' || top.toLowerCase() === 'sync') return null;
+            const d = dirs.get(`${r.path}/${top}`);
+            return d && !isPackDir(d) && !isSyncDir(d) && !hasFile(d, 'song.json') && !hasFile(d, 'book.json') && hasFile(d, 'stems.json') ? d : null;
+        };
+        const stemGroupOf = (top) => {
+            const d = stemDirOf(top);
+            if (!d) return null;
+            if (d.files.some((f) => kind(f.name) === 'score')) { scoreAndStems.add(top); return null; }
+            return d;
+        };
         const tabFolderOf = (top) => {
             if (r.kind !== 'song' || top.toLowerCase() === 'sync') return null;
             const d = dirs.get(`${r.path}/${top}`);
-            if (!d || isPackDir(d) || isSyncDir(d) || hasFile(d, 'song.json') || hasFile(d, 'book.json')) return null;
+            if (!d || isPackDir(d) || isSyncDir(d) || hasFile(d, 'song.json') || hasFile(d, 'book.json') || hasFile(d, 'stems.json')) return null;
             return d.files.filter((f) => kind(f.name) === 'score').length === 1 ? d : null;
         };
-        r.parts = { songJson: false, bookJson: false, mpak: [], scores: [], pdfs: [], audio: [], packDirs: [], sync: [], other: [], tabFolders: [] };
+        r.parts = { songJson: false, bookJson: false, mpak: [], scores: [], pdfs: [], audio: [], packDirs: [], sync: [], other: [], tabFolders: [], stemGroups: [] };
         const nested = new Set(), packDirs = new Set();
         for (const f of r.files) {
             const rel = f.path.slice(prefix.length);
@@ -186,6 +206,15 @@ export async function reconcile(store, { state = null, hashFile = null, scoreExt
                 continue;
             }
             const top = rel.slice(0, slash);
+            if (stemGroupOf(top)) {
+                const g = groups.get(top) || groups.set(top, { dir: top, stemsJson: null, audio: [] }).get(top);
+                const rest = rel.slice(slash + 1);
+                if (rest.includes('/')) { nested.add(`${top}/${rest.slice(0, rest.indexOf('/'))}`); r.parts.other.push(rel); }
+                else if (rest.toLowerCase() === 'stems.json') g.stemsJson = rel;
+                else if (kind(rest) === 'audio') g.audio.push(rel);
+                else r.parts.other.push(rel);
+                continue;
+            }
             if (tabFolderOf(top)) {
                 const tab = tabs.get(top) || tabs.set(top, { dir: top, score: null, sync: [] }).get(top);
                 const rest = rel.slice(slash + 1), inner = rest.indexOf('/');
@@ -202,12 +231,14 @@ export async function reconcile(store, { state = null, hashFile = null, scoreExt
         }
         r.parts.packDirs = [...packDirs].sort();
         for (const k of Object.keys(r.parts)) if (Array.isArray(r.parts[k])) r.parts[k].sort();
+        r.parts.stemGroups = [...groups.values()].sort((a, b) => (a.dir < b.dir ? -1 : 1)).map((g) => ({ ...g, audio: g.audio.sort() }));
         r.parts.tabFolders = [...tabs.values()].sort((a, b) => (a.dir < b.dir ? -1 : 1)).map((t) => ({ ...t, sync: t.sync.sort() }));
         if (r.kind === 'both-markers') r.flags.push({ code: 'both-markers' });
         for (const dir of [...nested].sort()) r.flags.push({ code: 'nested-folder', dir });
+        for (const dir of [...scoreAndStems].sort()) r.flags.push({ code: 'stem-group-and-score', dir });
         const nameIssues = [];
         for (const seg of r.path.split('/')) { const p = layoutNameProblems(seg, { kind: 'folder' }); if (p.length) nameIssues.push({ name: seg, problems: p }); }
-        for (const t of r.parts.tabFolders) { const p = layoutNameProblems(t.dir, { kind: 'folder' }); if (p.length) nameIssues.push({ name: t.dir, problems: p }); }
+        for (const t of [...r.parts.tabFolders, ...r.parts.stemGroups]) { const p = layoutNameProblems(t.dir, { kind: 'folder' }); if (p.length) nameIssues.push({ name: t.dir, problems: p }); }
         for (const f of r.files) { const p = layoutNameProblems(baseOf(f.path), { kind: 'file' }); if (p.length) nameIssues.push({ name: f.rel, problems: p }); }
         if (nameIssues.length) r.flags.push({ code: 'name-problem', names: nameIssues });
 
