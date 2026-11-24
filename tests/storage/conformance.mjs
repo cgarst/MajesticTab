@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    NotFoundError, ConflictError, BadPathError, readText, writeText, readJson, updateJson, readIfExists, writePackDir, deletePackDir,
+    NotFoundError, ConflictError, BadPathError, readText, writeText, readJson, updateJson, readIfExists, writePackDir, deletePackDir, moveFile,
 } from '../../src/storage/contract.js';
 
 const bytes = (...n) => new Uint8Array(n);
@@ -203,6 +203,76 @@ export function runConformance(name, makeStore) {
         await writePackDir(s, 'packs/ab', { 'manifest.json': bytes(1) });
         await deletePackDir(s, 'packs/a');
         assert.deepEqual(sorted(await s.list('packs/')), ['packs/ab/manifest.json']);
+    });
+
+    // Move is optional: a store either has the capability and the method, or neither. moveFile() works on every store.
+    t('move exists exactly when the move capability is set', async (s) => {
+        assert.equal(typeof s.move === 'function', !!s.capabilities.move);
+    });
+
+    t('moveFile moves bytes to a new path, creating folders, and the source is gone', async (s) => {
+        const before = await s.write('m/a/src.bin', bytes(1, 2, 3, 4));
+        const { version } = await moveFile(s, 'm/a/src.bin', 'm/b/c/dst.bin');
+        assert.deepEqual([...await s.read('m/b/c/dst.bin')], [1, 2, 3, 4]);
+        assert.equal((await s.stat('m/b/c/dst.bin')).version, version);
+        assert.equal((await s.stat('m/b/c/dst.bin')).size, 4);
+        assert.equal(await s.stat('m/a/src.bin'), null);
+        assert.deepEqual(sorted(await s.list('m/')), ['m/b/c/dst.bin']);
+        assert.equal(typeof before.version, 'string');
+    });
+
+    t('moveFile of a missing source throws NotFoundError and writes nothing', async (s) => {
+        await assert.rejects(() => moveFile(s, 'nope.bin', 'dst.bin'), NotFoundError);
+        assert.equal(await s.stat('dst.bin'), null);
+    });
+
+    t('moveFile never overwrites an existing destination', async (s) => {
+        await s.write('s.bin', bytes(1));
+        await s.write('d.bin', bytes(2));
+        await assert.rejects(() => moveFile(s, 's.bin', 'd.bin'), ConflictError);
+        assert.deepEqual([...await s.read('s.bin')], [1]);
+        assert.deepEqual([...await s.read('d.bin')], [2]);
+    });
+
+    t('moveFile honours ifVersion on the source', async (s) => {
+        const { version } = await s.write('iv.bin', bytes(1));
+        await s.write('iv.bin', bytes(2));
+        await assert.rejects(() => moveFile(s, 'iv.bin', 'iv2.bin', { ifVersion: version }), ConflictError);
+        assert.deepEqual([...await s.read('iv.bin')], [2]);
+        assert.equal(await s.stat('iv2.bin'), null);
+        const now = (await s.stat('iv.bin')).version;
+        await moveFile(s, 'iv.bin', 'iv2.bin', { ifVersion: now });
+        assert.deepEqual([...await s.read('iv2.bin')], [2]);
+    });
+
+    t('moveFile onto itself changes nothing, and an empty or large file moves whole', async (s) => {
+        await s.write('same.bin', bytes(5));
+        await moveFile(s, 'same.bin', 'same.bin');
+        assert.deepEqual([...await s.read('same.bin')], [5]);
+        await s.write('e.bin', new Uint8Array(0));
+        await moveFile(s, 'e.bin', 'e2.bin');
+        assert.equal((await s.stat('e2.bin')).size, 0);
+        const big = new Uint8Array(1024 * 1024).map((_, i) => i % 249);
+        await s.write('big.bin', big);
+        await moveFile(s, 'big.bin', 'x/big2.bin');
+        assert.deepEqual(await s.read('x/big2.bin'), big);
+    });
+
+    t('moveFile refuses unsafe paths', async (s) => {
+        await s.write('ok.bin', bytes(1));
+        await assert.rejects(() => moveFile(s, 'ok.bin', 'a/../b'), BadPathError);
+        await assert.rejects(() => moveFile(s, 'ok.bin', 'a:b'), BadPathError);
+        await assert.rejects(() => moveFile(s, '/ok.bin', 'b'), BadPathError);
+        assert.deepEqual([...await s.read('ok.bin')], [1]);
+    });
+
+    t('a move that fails to write leaves the source in place', async (s) => {
+        if (typeof s.failNext !== 'function') return;
+        await s.write('keep.bin', bytes(7));
+        s.failNext(s.capabilities.move ? 'move' : 'write', new Error('network down'), s.capabilities.move ? 'keep.bin' : 'moved.bin');
+        await assert.rejects(() => moveFile(s, 'keep.bin', 'moved.bin'), /network down/);
+        assert.deepEqual([...await s.read('keep.bin')], [7]);
+        assert.equal(await s.stat('moved.bin'), null);
     });
 
     // The change feed is optional: a store either has the capability and the method, or neither.

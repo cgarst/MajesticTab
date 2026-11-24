@@ -285,7 +285,7 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
 
     const store = {
         label, location: rootLabel || (rootName ? `${base.split(/[\\/]/).pop()} / ${rootName}` : base),
-        capabilities: { [CAPABILITIES.rangeRead]: false, [CAPABILITIES.conditionalWrite]: false, [CAPABILITIES.cheapList]: true, [CAPABILITIES.realFolders]: true },
+        capabilities: { [CAPABILITIES.rangeRead]: false, [CAPABILITIES.conditionalWrite]: false, [CAPABILITIES.cheapList]: true, [CAPABILITIES.realFolders]: true, [CAPABILITIES.move]: true },
 
         async open({ create } = {}) {
             if (create) { await api().mkdir(rootDir, { recursive: true }); return true; }
@@ -342,16 +342,37 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
                 return true;
             }
             await api().remove(abs(path));
-            let [dir] = splitPath(path);
-            while (dir) {
-                const left = await names(abs(dir));
-                if (!left || left.length) break;
-                try { await api().remove(abs(dir)); } catch (_) { break; }
-                verified.delete(dir);
-                [dir] = splitPath(dir);
-            }
+            await pruneEmptyDirs(splitPath(path)[0]);
             return true;
         },
+
+        // A rename on the same volume: the bytes, the mtime and the inode stay, so the version carries over. Never
+        // replaces an existing file (rename would on Unix), so the destination is checked first and its case twins too.
+        async move(from, to, { ifVersion } = {}) {
+            checkStorePath(from);
+            checkStorePath(to);
+            await checkVersion(store, from, ifVersion, 'moving');
+            if (from === to) return { version: (await store.stat(from))?.version };
+            if (icloud && !(await statPath(from)) && (await evictedEntry(from))) await fetchEvicted(from);
+            if (!(await statPath(from))) throw new NotFoundError(`No such file: ${from}`);
+            if (await store.stat(to)) throw new ConflictError(`${to} already exists`);
+            await checkTwins(to);
+            const [dir] = splitPath(to);
+            if (dir) await api().mkdir(abs(dir), { recursive: true });
+            await api().rename(abs(from), abs(to));
+            await pruneEmptyDirs(splitPath(from)[0]);
+            return { version: (await statPath(to)).version };
+        },
     };
+
+    async function pruneEmptyDirs(dir) {
+        while (dir) {
+            const left = await names(abs(dir));
+            if (!left || left.length) break;
+            try { await api().remove(abs(dir)); } catch (_) { break; }
+            verified.delete(dir);
+            [dir] = splitPath(dir);
+        }
+    }
     return store;
 }

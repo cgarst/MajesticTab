@@ -58,3 +58,21 @@ test('native store: empty folders are pruned after the last delete', async () =>
 });
 
 test.after(async () => { for (const d of tmpRoots) await fsp.rm(d, { recursive: true, force: true }); });
+
+test('native folder store: move is a rename that keeps the version, and prunes the emptied folder', async () => {
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'mt-move-'));
+    try {
+        const s = createNativeFolderStore(dir, { fs: nodeTauriFs });
+        await s.open({ create: true });
+        assert.equal(s.capabilities.move, true);
+        const { version } = await s.write('old/dir/f.bin', new Uint8Array([1, 2]));
+        const moved = await s.move('old/dir/f.bin', 'new/f.bin', { ifVersion: version });
+        assert.equal(moved.version, version);
+        assert.deepEqual((await s.list()).map((e) => e.path), ['new/f.bin']);
+        await assert.rejects(() => fsp.stat(path.join(dir, 'MajesticTab Library', 'old')), /ENOENT/);
+        await s.write('new/g.bin', new Uint8Array([3]));
+        await assert.rejects(() => s.move('new/f.bin', 'new/g.bin'), /already exists/);
+        await assert.rejects(() => s.move('new/f.bin', 'new/G.bin'), /collides|already exists/);
+        assert.deepEqual([...await s.read('new/f.bin')], [1, 2]);
+    } finally { await fsp.rm(dir, { recursive: true, force: true }); }
+});

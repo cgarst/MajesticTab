@@ -16,6 +16,7 @@
 //   write(path, bytes, { ifVersion }?) -> { version }             bytes may be Uint8Array or Blob; creates folders; replaces atomically
 //   delete(path, { ifVersion }?) -> boolean                       true when a file was removed; absent is not an error
 //   changesSince(token)?  -> { changes, token }                   only on a store with the `changeFeed` capability, see below
+//   move(from, to, { ifVersion }?)? -> { version }                only on a store with the `move` capability, see below; callers use moveFile()
 //
 // Versions are opaque strings (an ETag, a generation, "mtime:size"). Only equality means anything. A write with
 // `ifVersion: string` succeeds only while the file still has that version; `ifVersion: null` only while the file does
@@ -30,6 +31,12 @@
 // `{ changes: null, token }`: "unknown", with a fresh starting token. The caller then does a full list() and diffs it
 // against its own baseline (see changeFeed.js). A token is opaque and belongs to one location; nothing is written to the store.
 // A store without the `changeFeed` capability has no changesSince method at all.
+//
+// Move (optional). `move(from, to, { ifVersion })` renames one file inside the store. `ifVersion` is the version `from` must
+// still have. It throws NotFoundError when `from` is absent, ConflictError when `to` already exists (a move never
+// overwrites) or `from` has another version, and BadPathError for an unsafe path. It returns the version of `to`. Moving
+// a path onto itself changes nothing. A store without the `move` capability has no move method; callers use moveFile(),
+// which falls back to copy, verify, then delete the source, so the source is never removed before the copy is checked.
 //
 // Writes are atomic per file: a reader sees the old bytes or the new bytes, never a mixture. A pack in directory form
 // (SPEC section 3.2) relies on that and on writing manifest.json last.
@@ -46,6 +53,8 @@ export const CAPABILITIES = Object.freeze({
     realFolders: 'realFolders',
     /** changesSince(token) is available (Drive's changes.list, WebDAV sync-collection). Without it callers always take a full list(). */
     changeFeed: 'changeFeed',
+    /** move(from, to) is one native step (a rename, one transaction). Without it moveFile() copies, verifies and then deletes. */
+    move: 'move',
 });
 
 export class StorageError extends Error {
@@ -161,6 +170,40 @@ export async function deletePackDir(store, dir) {
     checkStorePath(dir);
     await store.delete(`${dir}/manifest.json`);
     for (const entry of await store.list(`${dir}/`)) await store.delete(entry.path);
+}
+
+/**
+ * Moves one file from `from` to `to` on any store. Uses the store's own `move` when it has the capability; otherwise copies,
+ * verifies the copy (size, and that the source was not changed meanwhile), and only then deletes the source, with the
+ * source version as the condition. A failure before the delete leaves the source untouched; a copy that fails
+ * verification is removed again. Reads the file whole, so a very large file costs its size in memory on the fallback path.
+ * Never overwrites: an existing `to` is a ConflictError. Case-only renames on a case-insensitive store need a native move.
+ * Returns { version } of `to`.
+ */
+export async function moveFile(store, from, to, { ifVersion } = {}) {
+    checkStorePath(from);
+    checkStorePath(to);
+    if (store.capabilities?.[CAPABILITIES.move] && typeof store.move === 'function') return store.move(from, to, { ifVersion });
+    const source = await store.stat(from);
+    if (!source) throw new NotFoundError(`No such file: ${from}`);
+    if (ifVersion !== undefined && source.version !== ifVersion) throw new ConflictError(`Version mismatch moving ${from}`, source.version);
+    if (from === to) return { version: source.version };
+    const bytes = await store.read(from);
+    let written;
+    try { written = await store.write(to, bytes, { ifVersion: null }); } catch (err) {
+        if (err instanceof ConflictError) throw new ConflictError(`${to} already exists`, err.current);
+        throw err;
+    }
+    const copy = await store.stat(to);
+    const after = await store.stat(from);
+    if (!copy || copy.size !== source.size || bytes.length !== source.size || !after || after.version !== source.version) {
+        // The copy is ours (written with ifVersion: null), so removing it cannot take anything the user had
+        await store.delete(to, { ifVersion: written.version }).catch(() => {});
+        if (after && after.version !== source.version) throw new ConflictError(`${from} changed while it was being moved`, after.version);
+        throw new StorageError(`The copy of ${from} could not be verified; the original was kept`);
+    }
+    await store.delete(from, { ifVersion: source.version });
+    return { version: copy.version };
 }
 
 /** Runs `fn` over `items` with at most `limit` in flight. */

@@ -17,7 +17,7 @@ export function createMemoryStore({ label = 'memory', capabilities = {} } = {}) 
 
     const caps = {
         [CAPABILITIES.rangeRead]: true, [CAPABILITIES.conditionalWrite]: true,
-        [CAPABILITIES.cheapList]: true, [CAPABILITIES.realFolders]: false, [CAPABILITIES.changeFeed]: true, ...capabilities,
+        [CAPABILITIES.cheapList]: true, [CAPABILITIES.realFolders]: false, [CAPABILITIES.changeFeed]: true, [CAPABILITIES.move]: true, ...capabilities,
     };
     const entryOf = (path, f) => ({ path, size: f.bytes.length, version: f.version, modifiedTime: f.modifiedTime });
     const maybeFail = (op, path) => {
@@ -99,6 +99,23 @@ export function createMemoryStore({ label = 'memory', capabilities = {} } = {}) 
             const latest = new Map();
             for (const entry of log) if (entry.seq > since) latest.set(entry.path, entry.kind);
             return { changes: [...latest].map(([path, kind]) => ({ path, kind })), ...now };
+        };
+    }
+    if (caps[CAPABILITIES.move]) {
+        store.move = async function move(from, to, { ifVersion } = {}) {
+            checkStorePath(from);
+            checkStorePath(to);
+            maybeFail('move', from);
+            const f = files.get(from);
+            if (!f) throw new NotFoundError(`No such file: ${from}`);
+            if (ifVersion !== undefined && f.version !== ifVersion) throw new ConflictError(`Version mismatch moving ${from}`, f.version);
+            if (from === to) return { version: f.version };
+            if (files.has(to)) throw new ConflictError(`${to} already exists`, files.get(to).version);
+            files.delete(from);
+            files.set(to, { ...f, version: `v${++counter}` });
+            record(from, 'removed');
+            record(to, 'changed');
+            return { version: files.get(to).version };
         };
     }
     return store;
