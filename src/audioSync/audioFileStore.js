@@ -15,7 +15,7 @@ export const MAX_AUDIO_BYTES = 250 * 1024 * 1024;
 
 const FINGERPRINT_BYTES = 1024 * 1024;
 
-import { isPathKey, isPathAudioId, pathAudioList, pathAudioFile } from '../folderLibraryPlayer.js';
+import { isPathKey, isPathAudioId, pathAudioList, pathAudioFile, pathSaveAudio } from '../folderLibraryPlayer.js';
 
 let dbPromise = null;
 
@@ -118,7 +118,11 @@ async function loadMetaCache() {
  * Returns the metadata record (no audio).
  */
 export async function saveAudioFile({ name, type, data, songKey, durationMs = null, peaks = null, id = null, generatedFrom = null }) {
-    if (isPathKey(songKey) || isPathAudioId(id)) throw new Error('Adding audio to a song in the folder library is not available yet');   // folder library (flag on): not built, and never a record in this store
+    if (isPathKey(songKey) && !isPathAudioId(id)) {   // folder library (flag on): a file in the song folder and a recordings entry, never a record in this store
+        if (data.byteLength > MAX_AUDIO_BYTES) throw new Error('That audio file is too large');
+        return pathSaveAudio(songKey, { name, type, data, durationMs });
+    }
+    if (isPathKey(songKey) || isPathAudioId(id)) throw new Error('Adding audio to a song in the folder library is not available yet');
     if (data.byteLength > MAX_AUDIO_BYTES) throw new Error('That audio file is too large');
     const fingerprint = await fingerprintOf(data);
     const existing = (await listAudioFiles()).find(r => r.fingerprint === fingerprint && r.size === data.byteLength);

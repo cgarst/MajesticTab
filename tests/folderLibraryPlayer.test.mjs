@@ -261,3 +261,39 @@ test('the Song menu lists a path song\'s scores from the merged view (read only)
     const menu = readFileSync(new URL('../src/utils/readerViewMenu.js', import.meta.url), 'utf8');
     assert.ok(menu.indexOf('pathScoreTabs(file.librarySongId)') > 0 && menu.indexOf('pathScoreTabs(file.librarySongId)') < menu.indexOf('await getSongById(file.librarySongId)'), 'the path guard comes before the old branch');
 });
+
+test('adding audio to a path song writes a file in the song folder and a recordings entry with sha256 and size; it is reused, not chosen, and never a per-key record', async () => {
+    const { saveAudioFile, getAudioFile, listAudioFilesForSong } = await import('../src/audioSync/audioFileStore.js');
+    const calls = spy();
+    const { lead, dump, open } = await setup();
+    const k = open(T, lead);
+    const bytes = u8('a new take');
+    const meta = await saveAudioFile({ name: 'new take.mp3', type: 'audio/mpeg', data: bytes.buffer.slice(0), songKey: k });
+    const files = await dump();
+    assert.ok(files[`${T}/new take.mp3`] === 'a new take', 'the file is in the song folder');
+    const doc = JSON.parse(files[`${T}/song.json`]);
+    const rec = doc.recordings.find((r) => r.sources.some((s) => s.path === 'new take.mp3'));
+    assert.deepEqual(rec.sources[0], { type: 'file', path: 'new take.mp3', size: bytes.length, sha256: await sha256(bytes) });
+    assert.equal(rec.role, 'original');
+    assert.equal(doc.selected.original, 'yt-abc123abc12', 'the earlier choice is untouched: adding does not choose');
+    assert.equal(meta.fingerprint, await sha256(bytes));
+    assert.equal(new TextDecoder().decode((await getAudioFile(meta.id)).data), 'a new take');
+    assert.ok((await listAudioFilesForSong(k)).some((a) => a.id === meta.id));
+    const again = await saveAudioFile({ name: 'copy of take.mp3', type: 'audio/mpeg', data: bytes.buffer.slice(0), songKey: k });
+    assert.equal(again.id, meta.id, 'the same bytes are one recording');
+    assert.equal(Object.keys(await dump()).filter((p) => p.startsWith(`${T}/`) && p.endsWith('.mp3')).length, 2);   // audio.mp3 and the new take
+    assert.deepEqual(calls.filter(([, key]) => /audio|rec_meta/.test(key)), [], 'nothing reached localStorage');
+    delete globalThis.localStorage;
+});
+
+test('a name already in the song folder is not overwritten', async () => {
+    const { saveAudioFile } = await import('../src/audioSync/audioFileStore.js');
+    spy();
+    const { lead, dump, open } = await setup();
+    const k = open(T, lead);
+    await saveAudioFile({ name: 'audio.mp3', type: 'audio/mpeg', data: u8('other bytes').buffer.slice(0), songKey: k });
+    const files = await dump();
+    assert.equal(files[`${T}/audio.mp3`], 'fake audio bytes');
+    assert.equal(files[`${T}/audio (2).mp3`], 'other bytes');
+    delete globalThis.localStorage;
+});

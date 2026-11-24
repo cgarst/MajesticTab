@@ -9,6 +9,8 @@
 // A mapping the person clears is written with no points (nothing is deleted). Pure over a store, so the tests use memoryStore.
 import { ConflictError, readText, writeText } from './storage/contract.js';
 import { updateSongJson, stableStringify } from './storage/songJson.js';
+import { cleanLayoutName, uniqueName, foldName } from './storage/layoutNames.js';
+import { sha256 } from './mpak/core/index.js';
 
 const dec = (b) => new TextDecoder().decode(b);
 
@@ -81,4 +83,34 @@ export async function writeSelected(store, view, { role, recordingId, newRecordi
     }, songBaseline ? { baseline: songBaseline.get() } : {});
     songBaseline?.set(saved.doc ? { doc: saved.doc, version: saved.version } : null);
     return { ok: true };
+}
+
+/**
+ * Adds an audio file to a path song: the file goes into the song folder (a name that is not taken, never over another file) and song.json gets a
+ * `recordings` entry for it with its sha256 and size. A file already in the song (same sha256 and size) is reused, nothing is written. The new
+ * recording is not chosen for any role: that is the person's explicit pick. Writes only to `store` (the flag-gated library store).
+ * @param req  { name, data (ArrayBuffer | Uint8Array), role?: 'original' | 'backing' (default 'original') }
+ * @returns { ok: true, recordingId, path, sha256, size, added } | { ok: false, reason }
+ */
+export async function writeAudio(store, view, { name, data, role = 'original' }, { songBaseline } = {}) {
+    const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+    if (!bytes.byteLength) return { ok: false, reason: 'empty-file' };
+    const hash = await sha256(bytes);
+    const known = view.recordings.find((r) => !r.stems && r.sources.some((s) => s.type === 'file' && s.sha256 === hash && (s.size == null || s.size === bytes.byteLength)));
+    if (known) {
+        const src = known.sources.find((s) => s.type === 'file' && s.sha256 === hash);
+        return { ok: true, recordingId: known.id, path: `${view.path}/${src.path}`, sha256: hash, size: bytes.byteLength, added: false };
+    }
+    const taken = new Set((await store.list(`${view.path}/`)).filter((e) => !e.path.slice(view.path.length + 1).includes('/')).map((e) => foldName(e.path.slice(view.path.length + 1))));
+    const file = uniqueName(cleanLayoutName(name, { kind: 'file', fallback: 'Audio' }), taken, { kind: 'file' });
+    const path = `${view.path}/${file}`;
+    try { await store.write(path, bytes, { ifVersion: null }); } catch (err) { if (err instanceof ConflictError) return { ok: false, reason: 'conflict' }; throw err; }
+    const ids = new Set(view.recordings.map((r) => r.id));
+    let recordingId = `a-${hash.slice(0, 8)}`;
+    for (let i = 2; ids.has(recordingId); i++) recordingId = `a-${hash.slice(0, 8)}-${i}`;
+    const saved = await updateSongJson(store, view.path, (doc) => {
+        if (!doc.recordings.some((r) => r?.id === recordingId)) doc.recordings.push({ id: recordingId, role: role === 'backing' ? 'backing' : 'original', sources: [{ type: 'file', path: file, size: bytes.byteLength, sha256: hash }] });
+    }, songBaseline ? { baseline: songBaseline.get() } : {});
+    songBaseline?.set(saved.doc ? { doc: saved.doc, version: saved.version } : null);
+    return { ok: true, recordingId, path, sha256: hash, size: bytes.byteLength, added: true };
 }

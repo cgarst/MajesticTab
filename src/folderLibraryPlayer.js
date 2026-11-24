@@ -220,6 +220,25 @@ export async function pathAudioFile(id, { openPack } = {}) {
     return { ...meta, size: data.byteLength, data };
 }
 
+/**
+ * Adds an audio file to the open path song (flag on): a file in the song folder and a `recordings` entry in song.json (folderLibraryWrite.writeAudio),
+ * written to the flag-gated library store only. The recording is not chosen for a slot here. Resolves the metadata the audio store gives a path audio file
+ * (its id is the one `getAudioFile` reads). Throws when the file cannot be added, so the caller's own error message shows.
+ */
+export async function pathSaveAudio(key, { name, type, data, durationMs = null }) {
+    const hit = pathCtxOf(key);
+    if (!hit) throw new Error('Adding audio is not available for this song');
+    const { ctx } = hit;
+    const out = await queueWrite(ctx, () => ctx.lib.addAudio(ctx.path, { name, data }), 'audio');
+    if (!out?.ok) throw new Error('The audio file was not added');
+    const rec = viewOf(ctx)?.recordings.find((r) => r.id === out.recordingId);
+    const src = rec?.sources.find((x) => x.type === 'file');
+    return {
+        id: pathAudioId(ctx.path, out.recordingId), name: baseName(src?.path || name), type: type || mimeOf(name), size: out.size, durationMs,
+        fingerprint: out.sha256, peaks: null, songKeys: [key], savedAt: Date.now(), pathAudio: true,
+    };
+}
+
 /** The audio files of a path song are read through the library; a write to the audio store for one is refused (adding audio is the folder rules' job, not built). */
 export const refusePathAudioWrite = (idOrKey) => isPathKey(idOrKey) || isPathAudioId(idOrKey);
 
@@ -256,7 +275,7 @@ function queueWrite(ctx, run, what = 'other') {
     ctx.queue = (ctx.queue || Promise.resolve()).then(run).then((out) => {
         if (out && out.ok === false) fail(ctx, out.reason, what);
         return out;
-    }, (err) => { fail(ctx, err?.message || 'error', what); });
+    }, (err) => { fail(ctx, err?.message || 'error', what); return { ok: false, reason: err?.message || 'error' }; });
     return ctx.queue;
 }
 function fail(ctx, reason, what) {

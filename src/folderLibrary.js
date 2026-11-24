@@ -17,7 +17,7 @@ import { loadSongView } from './storage/songFolderMerge.js';
 import { createPackSummaryReader } from './storage/songFolderPackReader.js';
 import { storeSource } from './storage/packStore.js';
 import { sha256 } from './mpak/core/index.js';
-import { writeMappingFile, writeSelected } from './folderLibraryWrite.js';
+import { writeMappingFile, writeSelected, writeAudio } from './folderLibraryWrite.js';
 import { readSongJson } from './storage/songJson.js';
 
 export const FOLDER_LIBRARY_FLAG_KEY = 'majestictab_folder_library';
@@ -193,6 +193,14 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             const view = on() && store ? views.get(path) : null;
             if (!view) return null;
             const out = await writeSelected(store, view, req, baseFor(path));
+            if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
+        },
+        /** Adds an audio file to a path song (a file in the song folder and a recordings entry in song.json; see writeAudio). Null with the flag off. */
+        async addAudio(path, req) {
+            const view = on() && store ? views.get(path) : null;
+            if (!view) return null;
+            const out = await writeAudio(store, view, req, baseFor(path));
             if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
         },
