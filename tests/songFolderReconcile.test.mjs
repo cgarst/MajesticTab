@@ -77,11 +77,10 @@ test('sync/ and a directory-form pack belong to their song; another folder insid
     assert.deepEqual(song.parts.other, ['extras/more.gp5']);
 });
 
-test('text files are not scores under the plan table; the extension list can be widened', async () => {
+test('text files are scores: a stray .txt, .abc or .atex makes a song; the extension list can be narrowed', async () => {
     const s = await tree({ 'A/B/OnlyText/notes.txt': 't', 'A/B/Abc/tune.abc': 'x' });
-    assert.deepEqual((await reconcile(s)).songs, []);
-    const wide = await reconcile(s, { scoreExtensions: ['txt', 'abc'] });
-    assert.deepEqual(wide.songs.sort(), ['A/B/Abc', 'A/B/OnlyText']);
+    assert.deepEqual((await reconcile(s)).songs.sort(), ['A/B/Abc', 'A/B/OnlyText']);
+    assert.deepEqual((await reconcile(s, { scoreExtensions: ['pdf'] })).songs, []);
 });
 
 test('invisible files never change a song and never count as files', async () => {

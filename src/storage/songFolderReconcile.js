@@ -17,10 +17,8 @@ import { CAPABILITIES, checkStorePath } from './contract.js';
 import { detectChanges } from './changeFeed.js';
 import { foldName, isInvisibleFile, layoutNameProblems, listingFingerprint } from './layoutNames.js';
 
-/** The plan's table of scores ("Files that are not mapped"). .txt, .abc, .atex and .midi are NOT listed: see the note below. */
-export const SCORE_EXTENSIONS = Object.freeze(['gp', 'gp3', 'gp4', 'gp5', 'gpx', 'musicxml', 'mxl', 'mscz', 'mid', 'pdf']);
-// Stage 2 decision 1 (text tabs) is not settled. The option that changes less behaviour is the plan's table as written: a .txt, .abc or
-// .atex is "anything else, not mapped" and shows in the unmapped list. Pass `scoreExtensions` to add them once it is decided.
+/** The plan's table of scores ("Files that are not mapped"), plus the spec's text scores. Decided 2026-11-24: every .txt in a song folder is a tab (a stray notes.txt too). */
+export const SCORE_EXTENSIONS = Object.freeze(['gp', 'gp3', 'gp4', 'gp5', 'gpx', 'musicxml', 'mxl', 'mscz', 'mid', 'pdf', 'txt', 'abc', 'atex']);
 export const AUDIO_EXTENSIONS = Object.freeze(['flac', 'mp3', 'm4a', 'ogg', 'opus', 'wav']);
 /** Top-level names that are not artists (layout 2.6). The old structure's names stay reserved until stage 6 finishes. */
 export const RESERVED_TOP_LEVEL = Object.freeze(['_library', 'soundfonts', 'classtab', 'profile.json', 'packs', 'library.json', 'blobs', 'manifests', 'tombstones.json']);

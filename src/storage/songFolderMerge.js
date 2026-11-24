@@ -12,7 +12,7 @@
 //  - song.json's removed list hides what a pack provides (packs are read-only); ignored hides files from the unmapped list.
 //
 // Choices where stage 2 left a decision open (the option that changes less behaviour was taken):
-//  - A text tab (.txt, .abc, .atex) is not a score unless the caller widens the extension list (see songFolderReconcile.js).
+//  - A text tab (.txt, .abc, .atex) is a score by extension (decided 2026-11-24; see songFolderReconcile.js).
 //  - Sync files song.json does not name are listed (`unnamedSync`) and not used: upkeep decides, nothing is adopted silently.
 //  - A re-saved score (new hash) leaves its sync file and tab entry pointing at a hash no score has: they are listed under
 //    `orphaned`, never carried over by guess.
