@@ -15,6 +15,7 @@ import { createIndexedDbStore } from './storage/indexedDbStore.js';
 import { reconcile } from './storage/songFolderReconcile.js';
 import { loadSongView } from './storage/songFolderMerge.js';
 import { createPackSummaryReader } from './storage/songFolderPackReader.js';
+import { storeSource } from './storage/packStore.js';
 import { sha256 } from './mpak/core/index.js';
 
 export const FOLDER_LIBRARY_FLAG_KEY = 'majestictab_folder_library';
@@ -148,6 +149,12 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         getSong(path) { return on() ? views.get(path) ?? null : null; },
         /** Bytes of one file in the library (read only). Null with the flag off or before the first refresh. */
         async readFile(path) { return on() && store ? store.read(path) : null; },
+        /** A range-read byte source over one file, `{ name, size, read(start, end) }`, so an archive is opened in place and never read whole. Null with the flag off, before the first refresh or for a missing file. */
+        async fileSource(path) {
+            if (!on() || !store) return null;
+            const entry = await store.stat(path);
+            return entry ? { name: path.slice(path.lastIndexOf('/') + 1), ...storeSource(store, path, entry.size) } : null;
+        },
         /** Collisions, flags and Unfiled files, each { kind, ... }. */
         needsAttention() {
             if (!on()) return EMPTY;

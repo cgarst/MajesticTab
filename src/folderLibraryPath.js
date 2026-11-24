@@ -63,22 +63,45 @@ export function resolveByPath(path, tabRef = null, lib = getFolderLibrary()) {
     };
 }
 
-/** A File for the tab's score, for the existing loadFile; null when it cannot be had (a pack, a missing PDF, a read failure). Reads only. */
-export async function fileForPath(path, tabRef = null, lib = getFolderLibrary()) {
+/**
+ * A File for the tab's score, for the existing loadFile; null when it cannot be had (a missing PDF, an unreadable pack, a score kept outside the pack). Reads only.
+ * A score in a pack is read in place: the archive is opened through range reads and only that score's bytes are taken (never unpacked, no audio read). The file
+ * carries no `mpakStandalone` or `mpakPackId`, so no temporary pack storage is made, and applyMpakExtras is not run: the pack's sync and recordings reach the player
+ * through resolveByPath(...).syncFor (wiring step 3), not through the old per-key stores.
+ */
+export async function fileForPath(path, tabRef = null, lib = getFolderLibrary(), { unpack } = {}) {
     const r = resolveByPath(path, tabRef, lib);
     const ref = r?.scoreBytesRef;
-    if (!ref?.path || ref.kind === 'pack' || typeof lib.readFile !== 'function') return null;
-    let bytes;
-    try { bytes = await lib.readFile(ref.path); } catch { return null; }
-    if (!bytes) return null;
-    const file = new File([bytes], baseName(ref.path));
+    if (!ref?.path) return null;
+    let file;
+    if (ref.kind === 'pack') {
+        file = await packScoreFile(lib, ref, unpack);
+        if (!file) return null;
+    } else {
+        if (typeof lib.readFile !== 'function') return null;
+        let bytes;
+        try { bytes = await lib.readFile(ref.path); } catch { return null; }
+        if (!bytes) return null;
+        file = new File([bytes], baseName(ref.path));
+    }
     const v = r.view;
     Object.assign(file, {
         songTitle: v.title, librarySongTitle: v.title, artist: v.artist || '', album: v.album || '',
         tabId: r.score.sha256, tabName: file.name, librarySongId: path,
-        startPage: ref.startPage ?? null, endPage: ref.endPage ?? null,
+        startPage: ref.startPage ?? file.startPage ?? null, endPage: ref.endPage ?? file.endPage ?? null,
     });
     return file;
+}
+
+async function packScoreFile(lib, ref, unpack) {
+    try {
+        const source = typeof lib.fileSource === 'function' ? await lib.fileSource(ref.path) : null;
+        if (!source) return null;
+        const open = unpack || (await import('./mpak.js')).unpackMpak;
+        const u = await open(source);
+        const hit = [{ score: u.score, file: u.tabFile }, ...(u.otherScores || [])].find((x) => x.score.id === ref.packScoreId);
+        return hit?.file || null;   // the merged view chose the score; a pack whose chosen score cannot be shown does not fall back to another
+    } catch { return null; }
 }
 
 /** The library row's media tags from the merged view (same four flags as songLibraryTags.mediaTags). */
