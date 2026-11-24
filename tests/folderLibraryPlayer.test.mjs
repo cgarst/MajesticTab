@@ -108,7 +108,7 @@ test('a path song never writes localStorage; any other key still goes to it', as
     const calls = spy();
     const key = open(T, lead);
     const enc = encodeURIComponent(key.toLowerCase());
-    for (const k of [`yt_track_${enc}_original`, `yt_none_${enc}_original`, `yt_pick_${enc}_backing`, `stem_mutes_${enc}_original`, `real_audio_source_${enc}_original`, `audio_file_last_${enc}`]) { keyStorage.setItem(k, 'x'); keyStorage.removeItem(k); keyStorage.getItem(k); }
+    for (const k of [`yt_track_${enc}_original`, `yt_none_${enc}_original`, `yt_pick_${enc}_backing`, `real_audio_source_${enc}_original`, `audio_file_last_${enc}`]) { keyStorage.setItem(k, 'x'); keyStorage.removeItem(k); keyStorage.getItem(k); }
     assert.equal(calls.length, 0);
     keyStorage.setItem('audio_file_plain%20key_original', 'z');
     assert.deepEqual(calls, [['set', 'audio_file_plain%20key_original']]);
@@ -295,5 +295,41 @@ test('a name already in the song folder is not overwritten', async () => {
     const files = await dump();
     assert.equal(files[`${T}/audio.mp3`], 'fake audio bytes');
     assert.equal(files[`${T}/audio (2).mp3`], 'other bytes');
+    delete globalThis.localStorage;
+});
+
+test('stem mutes, levels, recording meta and video history of a path song are kept on this device under one key of their own, never in the library', async () => {
+    const { DEVICE_LOCAL_KEY, setDeviceLocalStorage } = await import('../src/folderLibraryPlayer.js');
+    const { setMutedIds, getMutedIds, setLevel, getLevels, resetMutedIds } = await import('../src/audioSync/stemSet.js');
+    const { setRecordingMeta, getRecordingMeta } = await import('../src/audioSync/recordingMeta.js');
+    const { rememberVideo, listHistory } = await import('../src/audioSync/videoHistory.js');
+    const calls = spy();
+    const { lead, dump, open } = await setup();
+    const k = open(T, lead);
+    const before = JSON.stringify(await dump());
+    const stems = [{ audioId: 'a1', instrument: 'guitar' }, { audioId: 'a2', instrument: 'bass' }];
+    const media = { kind: 'local', audioId: 'a1', name: 'a1.mp3', fingerprint: 'f' };
+    setMutedIds(k, 'original', ['a2']); setLevel(k, 'original', 'a1', 0.5);
+    setRecordingMeta(k, media, { role: 'original', label: 'Mix' });
+    rememberVideo(k, 'original', 'abc123abc12');
+    // a new page load: the registry is empty, the song opens again
+    forgetPathContexts();
+    const k2 = open(T, lead);
+    assert.equal(k2, k);
+    assert.deepEqual(getMutedIds(k2, 'original', stems, 'guitar'), ['a2']);
+    assert.deepEqual(getLevels(k2, 'original'), { a1: 0.5 });
+    assert.equal(getRecordingMeta(k2, media).label, 'Mix');
+    assert.deepEqual(listHistory(k2, 'original').map((h) => h.videoId), ['abc123abc12']);
+    resetMutedIds(k2, 'original');
+    assert.deepEqual(getMutedIds(k2, 'original', stems, 'guitar'), []);
+    const keys = new Set(calls.filter(([op]) => op === 'set').map(([, key]) => key));
+    assert.deepEqual([...keys], [DEVICE_LOCAL_KEY], 'only the one device-local entry is written');
+    assert.equal(JSON.stringify(await dump()), before, 'song.json and the folder are untouched');
+    // the key matches none of the prefixes the backup and the sweeps take (source patterns; the backup code is not importable in node)
+    const { readFileSync } = await import('node:fs');
+    const backup = readFileSync(new URL('../src/backupRestore.js', import.meta.url), 'utf8');
+    assert.ok(!backup.includes(DEVICE_LOCAL_KEY));
+    for (const prefix of ['yt_track_', 'yt_videos_', 'rec_meta_', 'audio_sync_', 'gp_tab_strings_', 'tab_downloader_', 'audio_file_']) assert.ok(!DEVICE_LOCAL_KEY.startsWith(prefix));
+    setDeviceLocalStorage(null);
     delete globalThis.localStorage;
 });

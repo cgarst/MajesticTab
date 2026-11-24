@@ -285,17 +285,36 @@ function fail(ctx, reason, what) {
 /** Resolves when every write queued for the open song has finished (tests, and the player before it closes). */
 export const pathWritesDone = (key) => pathCtxOf(key)?.ctx.queue || Promise.resolve();
 
+// Device-local per-song entries of a path song: stem mutes and levels, per-song recording meta and the video history. They are keyed by the full key
+// (so by the song's path), kept on this device only, in ONE localStorage entry of their own. That entry is in no backup list and no per-key prefix
+// the backup or the sync sweeps, so it never leaves the device (settings never sync) and nothing is written into song.json or a pack for them.
+export const DEVICE_LOCAL_KEY = 'majestictab_folderlib_device';
+const DEVICE_LOCAL_RE = /^(stem_mutes_|stem_levels_|rec_meta_|yt_videos_)/;
+let deviceStorageOverride = null;
+/** Tests: the storage the device-local entry lives in (anything with getItem/setItem); null restores localStorage. */
+export const setDeviceLocalStorage = (st) => { deviceStorageOverride = st; };
+const deviceStorage = () => { try { return deviceStorageOverride || globalThis.localStorage || null; } catch { return null; } };
+function deviceRead() {
+    try { const v = JSON.parse(deviceStorage()?.getItem(DEVICE_LOCAL_KEY) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }
+}
+function deviceWrite(mutate) {
+    const all = deviceRead();
+    mutate(all);
+    try { if (Object.keys(all).length) deviceStorage()?.setItem(DEVICE_LOCAL_KEY, JSON.stringify(all)); else deviceStorage()?.removeItem(DEVICE_LOCAL_KEY); } catch { /* optional: it then stays in memory */ }
+}
+
 /**
  * `localStorage` for the keys that name a song: a path song's keys never reach the device storage. A slot choice (the video or the audio file a
  * slot plays) reads from the song's `selected`. It is written back there only when the person made it: a video that was picked (the pick marker the
  * player sets for an explicit choice) and an audio file picked for a slot. What the player fills in by itself (the synced default, the last file
- * loaded) stays in memory. Any other entry lives in memory until the page closes. Any other key goes straight to localStorage.
+ * loaded) stays in memory. The device-local entries (DEVICE_LOCAL_RE) are kept on this device under a key of their own. Any other entry lives in memory until the page closes. Any other key goes straight to localStorage.
  */
 export const keyStorage = {
     getItem(k) {
         const ctx = ctxOfStorageKey(k);
         if (!ctx) return localStorage.getItem(k);
         if (ctx.session.has(k)) return ctx.session.get(k);
+        if (DEVICE_LOCAL_RE.test(k)) return deviceRead()[k] ?? null;
         const slot = slotOf(k, ctx);
         if (!slot) return null;
         const m = selectedMedia(ctx, slot.role, slot.kind);
@@ -304,6 +323,7 @@ export const keyStorage = {
     setItem(k, v) {
         const ctx = ctxOfStorageKey(k);
         if (!ctx) return localStorage.setItem(k, v);
+        if (DEVICE_LOCAL_RE.test(k)) { ctx.session.delete(k); deviceWrite((all) => { all[k] = String(v); }); return; }
         ctx.session.set(k, String(v));
         const pick = PICK_RE.exec(k);
         if (pick) {   // the person chose a video: the track set so far is their choice
@@ -321,6 +341,7 @@ export const keyStorage = {
         const ctx = ctxOfStorageKey(k);
         if (!ctx) return localStorage.removeItem(k);
         ctx.session.delete(k);
+        if (DEVICE_LOCAL_RE.test(k)) { deviceWrite((all) => { delete all[k]; }); return; }
         const slot = slotOf(k, ctx);
         if (!slot) return;
         ctx.session.set(k, '');   // an empty entry reads as "none", ahead of the song's own choice
