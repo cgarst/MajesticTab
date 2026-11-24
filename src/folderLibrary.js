@@ -146,6 +146,8 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         /** Songs and books, as merged views, ordered by path. Empty with the flag off or before the first refresh. */
         listSongs() { return on() ? [...views.values()].sort((a, b) => (a.path < b.path ? -1 : 1)) : EMPTY; },
         getSong(path) { return on() ? views.get(path) ?? null : null; },
+        /** Bytes of one file in the library (read only). Null with the flag off or before the first refresh. */
+        async readFile(path) { return on() && store ? store.read(path) : null; },
         /** Collisions, flags and Unfiled files, each { kind, ... }. */
         needsAttention() {
             if (!on()) return EMPTY;
