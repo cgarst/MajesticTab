@@ -6306,3 +6306,11 @@ html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active)
 .sf-link:hover, .sf-link:focus-visible { text-decoration: underline; }
 .sf-nested { margin-left: 20px; padding-top: 4px; padding-bottom: 4px; background: var(--s2); }
 @media (hover: hover) { .sf-nested:hover { background: var(--s3); } }
+
+/* Sync report: songs grouped with what happened to each (syncUi.js, syncReportView.js) */
+#syncModal .sync-report-list { list-style: none; margin: 12px 0 0; padding: 0; }
+#syncModal .sync-report-row, #syncModal .sync-report-open { display: block; width: 100%; text-align: left; padding: 8px 12px; border: 0; background: transparent; color: var(--ink); border-radius: var(--r-control, 8px); font: inherit; }
+#syncModal .sync-report-open { min-height: 44px; cursor: pointer; }
+#syncModal .sync-report-open:hover, #syncModal .sync-report-open:focus-visible { background: var(--s2); }
+#syncModal .sync-report-name { display: block; font-size: 14px; overflow-wrap: anywhere; }
+#syncModal .sync-report-row .sync-hint, #syncModal .sync-report-open .sync-hint { display: block; margin-top: 2px; }

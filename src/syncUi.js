@@ -16,6 +16,8 @@ import { webdavConfigFormHtml, saveWebDavConfigFromForm } from './webdavUi.js';
 import { getS3Config, clearS3Config } from './s3Client.js';
 import { getWebDavConfig, clearWebDavConfig } from './webdavClient.js';
 import { showToast, dismissToast } from './utils/toast.js';
+import { buildSyncReport, loadHistory, recordReport, quietLine } from './syncReport.js';
+import { reportBodyHtml, historyHtml } from './syncReportView.js';
 import {
     DRIVE, FOLDER, ICLOUD, S3, WEBDAV, MASS_REMOVAL_SHARE, MASS_REMOVAL_MIN,
     getTarget, setTarget, providerOf, rememberLocation, lastSyncedAt, appVersion,
@@ -424,7 +426,25 @@ function updateProgress({ phase, current, total, text }) {
     setProgress(phase === 'pull' ? share * 50 : 50 + share * 49, text);
 }
 
-function showDone(target, r, { title = 'Sync complete' } = {}) {
+/** The report of the sync that just ended, kept on this device (the last 20) and shown in the done view. */
+function reportOf(r, target, source = 'manual') {
+    const report = buildSyncReport(r, { source, target: String(target || '') });
+    recordReport(localStorage, report);
+    return report;
+}
+
+function showDone(target, r, { title = 'Sync complete', report = null } = {}) {
+    if (report && r.items) {
+        const view = reportBodyHtml(report, { where: targetLabel(target), escape: escapeHtml, formatBytes });
+        const failed = report.counts.failed;
+        reloadOnClose = Boolean(r.downloaded || r.merged || r.removedHere || r.records?.pulled || r.records?.removedHere);
+        frame(`<div class="task-status" role="status"><strong>${escapeHtml(title)}</strong>
+            <span class="task-status-detail">${view.head || 'Library and settings are up to date.'}</span></div>
+            ${failed ? notice(`${failed} song${failed === 1 ? '' : 's'} could not be synced and will be tried again next time.`, { error: true }) : ''}
+            ${view.list}`,
+            { subtitle: `Synced with ${targetLabel(target)}`, footer: button('history', 'Recent syncs') + button('close', 'Done', { primary: true }) });
+        return;
+    }
     const lines = [
         r.downloaded && `Received ${r.downloaded} song${r.downloaded === 1 ? '' : 's'}`,
         r.merged && `Combined ${r.merged} song${r.merged === 1 ? '' : 's'} with the copy there`,
@@ -439,6 +459,48 @@ function showDone(target, r, { title = 'Sync complete' } = {}) {
         <span class="task-status-detail">${lines.length ? lines.map(escapeHtml).join('<br>') : 'Library and settings are up to date.'}</span></div>
         ${failed.length ? notice(`${failed.length} song${failed.length === 1 ? '' : 's'} could not be synced and will be tried again next time: ${escapeHtml(failed.map((f) => f.reason).filter((v, i, a) => a.indexOf(v) === i).join('; '))}`, { error: true }) : ''}`,
         { subtitle: `Synced with ${targetLabel(target)}`, footer: button('close', 'Done', { primary: true }) });
+}
+
+/** The recent syncs on this device (not synced), newest first. Not verified in a browser. */
+function showHistory() {
+    const target = getTarget();
+    frame(historyHtml(loadHistory(localStorage), { where: target ? targetLabel(target) : 'the cloud', escape: escapeHtml }),
+        { subtitle: 'Recent syncs on this device', footer: button('close', 'Done', { primary: true }) });
+}
+
+function showPastReport(index) {
+    const report = loadHistory(localStorage)[index];
+    if (!report) return showHistory();
+    const target = getTarget();
+    const view = reportBodyHtml(report, { where: target ? targetLabel(target) : 'the cloud', escape: escapeHtml, formatBytes });
+    frame(`<div class="task-status" role="status"><strong>${escapeHtml(new Date(report.at).toLocaleString())}</strong>
+        <span class="task-status-detail">${view.head || 'Nothing changed.'}</span></div>${view.list}`,
+        { subtitle: report.source === 'auto' ? 'Automatic sync' : 'Manual sync', footer: button('history', 'Recent syncs') + button('close', 'Done', { primary: true }) });
+}
+
+/** Opens the Sync task on the list of recent syncs (Settings, Cloud storage, and the auto sync notice). */
+export async function openSyncHistory() {
+    const back = await import('./backupRestore.js');
+    const host = await back.getSettingsDataHost('sync');
+    if (!host) return;
+    back.closeBackupModal();
+    reset();
+    getModal();
+    reloadOnClose = false;
+    host.appendChild(modal);
+    modal.style.display = 'block';
+    back.setTaskOpenState('sync');
+    wireModal();
+    showHistory();
+}
+
+function wireModal() {
+    if (modal.dataset.wired) return;
+    modal.dataset.wired = '1';
+    modal.addEventListener('click', (e) => {
+        const action = e.target.closest('[data-sync-action]')?.dataset.syncAction;
+        if (action) handleAction(action);
+    });
 }
 
 function showError(message, note = '') {
@@ -534,7 +596,7 @@ async function apply({ quiet = false } = {}) {
         rememberLocation(location(target, store));
         onManualSyncComplete();
         context = null;
-        showDone(target, result, { title: quiet ? 'Everything is in sync' : 'Sync complete' });
+        showDone(target, result, { title: quiet ? 'Everything is in sync' : 'Sync complete', report: reportOf(result, target) });
         refreshSyncStatus();
     } catch (err) {
         if (mine !== session) return;
@@ -641,6 +703,8 @@ async function evictHeavy() {
 async function handleAction(action) {
     try {
         if (action === 'close') return closeSyncModal();
+        if (action === 'history') return showHistory();
+        if (action.startsWith('open-report:')) return showPastReport(Number(action.slice(12)));
         if (action === 'upgrade') return upgrade();
         if (action === 'retry') return start({ interactive: true });
         if (action === 'apply') return apply();
@@ -799,13 +863,7 @@ export async function openSyncModal() {
     host.appendChild(modal);
     modal.style.display = 'block';
     back.setTaskOpenState('sync');
-    if (!modal.dataset.wired) {
-        modal.dataset.wired = '1';
-        modal.addEventListener('click', (e) => {
-            const action = e.target.closest('[data-sync-action]')?.dataset.syncAction;
-            if (action) handleAction(action);
-        });
-    }
+    wireModal();
     await start();
 }
 
@@ -991,6 +1049,13 @@ export function initSync() {
         if (e.detail?.state !== 'sync' || modal?.style.display !== 'block') return;
         sessionStorage.removeItem(AUTO_AUTH_KEY);
         start({ interactive: true });
+    });
+    // Auto sync wrote its report; when something changed, one quiet line with a way to read it
+    window.addEventListener('majestictab:sync-report', (e) => {
+        const report = e.detail;
+        const line = quietLine(report, targetLabel(getTarget()));
+        if (!line || isPlayerBusyForAutoSyncToast()) return;
+        showToast(line, report.counts?.failed ? 'warning' : 'info', 6000, 'auto-sync-report', { label: 'View', onClick: () => openSyncHistory() });
     });
     window.addEventListener(STATE_CHANGED_EVENT, (e) => {
         refreshSyncStatus();

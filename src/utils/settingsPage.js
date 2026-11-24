@@ -473,7 +473,13 @@ export function initSettingsPage() {
     };
     const syncTask = taskRow('sync', 'Sync with cloud storage', 'Keep this device and your backup location matching.', 'Not synced');
     panes.appearance.appendChild(group('Library', makeHideNoTabSongsRow()));
-    panes.cloud.appendChild(group('Cloud storage', ...syncTask, makeAutoSyncRow(), makeHybridSyncRow(), makeEvictLocalFilesRow()));
+    const historyBtn = el('button', 'btn btn-sm srow-ghost srow-hit', 'View');
+    historyBtn.type = 'button';
+    historyBtn.setAttribute('aria-label', 'View recent syncs');
+    historyBtn.addEventListener('click', async () => (await import('../syncUi.js')).openSyncHistory());
+    const historyRow = row('Recent syncs', 'What the last syncs sent, received, combined or removed. Kept on this device only.', historyBtn);
+    historyRow.classList.add('srow-task');
+    panes.cloud.appendChild(group('Cloud storage', ...syncTask, makeAutoSyncRow(), historyRow, makeHybridSyncRow(), makeEvictLocalFilesRow()));
     // Storage first: what is on this device and what is in cloud storage
     panes.library.appendChild(createStorageDiagram());
     panes.library.appendChild(taskGroup('Back up and restore',

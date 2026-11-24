@@ -65,6 +65,7 @@ export function createAutoSyncController(deps) {
         appVersion: readVersion,
         onRememberLocation,
         onPulledChanges,
+        onReport,
         onStateChange,
         isOnline = () => true,
         isBusy = () => false,
@@ -170,6 +171,7 @@ export function createAutoSyncController(deps) {
             onRememberLocation?.(loc);
             setState({ status: 'idle', reason: null, detail: null, progress: null });
 
+            if (result?.items) onReport?.(result);
             const pulled = (result?.downloaded || 0) + (result?.merged || 0) + (result?.deletedLocal || 0);
             if (pulled > 0 || result?.recordsChanged) {
                 onPulledChanges?.(result);
@@ -341,6 +343,15 @@ function getController() {
         onStateChange: (state) => {
             try {
                 window.dispatchEvent(new CustomEvent(STATE_CHANGED_EVENT, { detail: state }));
+            } catch (_) {}
+        },
+        // The same report a manual sync keeps: stored on this device (the last 20), announced for a quiet line in the UI
+        onReport: async (result) => {
+            try {
+                const { buildSyncReport, recordReport } = await import('./syncReport.js');
+                const report = buildSyncReport(result, { source: 'auto' });
+                recordReport(localStorage, report);
+                window.dispatchEvent(new CustomEvent('majestictab:sync-report', { detail: report }));
             } catch (_) {}
         },
         onPulledChanges: () => {
