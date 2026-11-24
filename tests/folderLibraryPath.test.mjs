@@ -131,3 +131,9 @@ test('flag off, wiring: every call site is guarded by pathLibrary(...) and keeps
     assert.match(src('saveToLibrary.js'), /!file\.librarySongId/);
     assert.equal(src('folderLibraryPath.js').includes('http'), false, 'no url in a src comment');
 });
+
+test('an id with a slash is a path unless it is escaped with a scheme such as id:', () => {
+    assert.equal(isLibraryPath('Band/Album/Song'), true);
+    assert.equal(isLibraryPath('id:Band/Album/Song'), false);
+    assert.equal(isLibraryPath('/abs/path'), false);
+});

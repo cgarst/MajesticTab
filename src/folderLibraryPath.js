@@ -6,7 +6,8 @@
 // (installed by installFolderLibraryHook with the flag on), or one passed in for tests.
 import { syncFor as mergeSyncFor } from './storage/songFolderMerge.js';
 
-/** A path id has a folder separator, is not absolute and carries no URL scheme. Today's ids (song_..., tab_..., pack ids) never do. */
+/** A path id has a folder separator, is not absolute and carries no URL scheme. Today's ids (song_..., tab_..., pack ids) never do.
+ *  Escape: an id that must stay an old record id although it holds a "/" is written with a scheme, for example `id:a/b`; folder names never contain a colon (it becomes `_`), so no path can look like that. */
 export const isLibraryPath = (id) => typeof id === 'string' && id.includes('/') && !id.startsWith('/') && !/^[a-z][a-z0-9+.-]*:/i.test(id);
 
 export const getFolderLibrary = () => globalThis.majesticFolderLibrary || null;
