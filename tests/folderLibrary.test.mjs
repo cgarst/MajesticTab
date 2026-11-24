@@ -2,7 +2,7 @@
 // src/folderLibrary.js on the fake IndexedDB (tests/storage/fakeIndexedDb.mjs). Not run in a browser.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFolderLibrary, isFolderLibraryEnabled, installFolderLibraryHook, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary, isFolderLibraryEnabled, installFolderLibraryHook, setFolderLibraryEnabled, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
 import { saveBookJson, newBookJson } from '../src/storage/bookJson.js';
@@ -143,4 +143,17 @@ test('the cache never touches the existing majestictab_db', async () => {
     await lib.refresh();
     assert.ok(calls.every(([, name]) => name !== 'majestictab_db'));
     assert.deepEqual([...new Set(calls.map(([, n]) => n))].sort(), ['majestictab_library_cache', 'majestictab_library_files']);
+});
+
+test('setFolderLibraryEnabled writes "1" on and removes the key off, and reports an unwritable storage', () => {
+    const data = new Map();
+    const st = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, String(v)), removeItem: (k) => data.delete(k) };
+    assert.equal(isFolderLibraryEnabled(st), false);
+    assert.equal(setFolderLibraryEnabled(true, st), true);
+    assert.equal(data.get(FOLDER_LIBRARY_FLAG_KEY), '1');
+    assert.equal(isFolderLibraryEnabled(st), true);
+    assert.equal(setFolderLibraryEnabled(false, st), true);
+    assert.equal(data.has(FOLDER_LIBRARY_FLAG_KEY), false);
+    assert.equal(setFolderLibraryEnabled(true, { setItem() { throw new Error('full'); } }), false);
+    assert.equal(setFolderLibraryEnabled(true, null), false);
 });

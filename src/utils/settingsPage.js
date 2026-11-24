@@ -12,6 +12,7 @@ import { isNative } from '../webSearch.js';
 import { initWebSearchSettings } from './webSearchSettings.js';
 import { isHideNoTabSongsEnabled, setHideNoTabSongsEnabled } from '../libraryModal.js';
 import { isAutoSyncEnabled, setAutoSyncEnabled, triggerAutoSync, STATE_CHANGED_EVENT } from '../autoSync.js';
+import { isFolderLibraryEnabled, setFolderLibraryEnabled } from '../folderLibrary.js';
 import { isHybridSyncEnabled, setHybridSyncEnabled } from '../packSyncLocal.js';
 import { getSyncPlaceLabel, evictLocalFilesFromSettings, estimateReclaimableForTarget } from '../syncUi.js';
 import { formatBytes } from '../backupRestore.js';
@@ -216,6 +217,16 @@ function makeHybridSyncRow() {
             setHybridSyncEnabled(!checked);
             window.dispatchEvent(new CustomEvent('sync:hybridChanged', { detail: { enabled: !checked } }));
         },
+    });
+}
+
+function makeFolderLibraryRow() {
+    return makeSwitchRow({
+        id: 'folderLibrarySwitch',
+        title: 'Folder library (preview)',
+        help: 'Reads your library as a folder tree on this device. It does not change your current library. Takes effect the next time MajesticTab starts.',
+        checked: isFolderLibraryEnabled(),
+        onChange: (checked) => { setFolderLibraryEnabled(checked); },
     });
 }
 
@@ -500,6 +511,7 @@ export function initSettingsPage() {
         taskRow('rebuild', 'Packs with extra audio', 'Find songs whose pack holds audio of other songs, and send them again.', 'Review', false, 'Review packs with extra audio')
     ];
     advancedTasks.forEach((t) => t.forEach((n) => advancedRows.appendChild(n)));
+    advancedRows.appendChild(makeFolderLibraryRow());
     const advancedBtn = el('button', 'btn btn-sm srow-ghost srow-hit', 'Show');
     advancedBtn.type = 'button';
     advancedBtn.setAttribute('aria-expanded', 'false');
@@ -512,7 +524,7 @@ export function initSettingsPage() {
         advancedBtn.setAttribute('aria-expanded', String(open));
         advancedBtn.textContent = open ? 'Hide' : 'Show';
     });
-    const advancedRow = row('Advanced procedures', 'Duplicates, tab sets, missing files and other repairs.', advancedBtn);
+    const advancedRow = row('Advanced procedures', 'Duplicates, tab sets, missing files, other repairs and previews.', advancedBtn);
     advancedRow.classList.add('srow-task');
     const upkeep = taskGroup('Upkeep',
         ...[taskRow('reload', 'Reload library metadata', 'Refresh covers, durations and album details.', 'Reload'),

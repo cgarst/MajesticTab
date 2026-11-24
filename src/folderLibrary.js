@@ -29,6 +29,14 @@ export function isFolderLibraryEnabled(storage = safeStorage()) {
     try { return storage?.getItem(FOLDER_LIBRARY_FLAG_KEY) === '1'; } catch { return false; }
 }
 
+/** Writes the flag: "1" when on, the key removed when off. An unwritable storage changes nothing and returns false. */
+export function setFolderLibraryEnabled(on, storage = safeStorage()) {
+    try {
+        if (on) storage.setItem(FOLDER_LIBRARY_FLAG_KEY, '1'); else storage.removeItem(FOLDER_LIBRARY_FLAG_KEY);
+        return true;
+    } catch { return false; }
+}
+
 const request = (r) => new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
 
 /** The reconcile cache on its own database: per-file rows in `files`, and `kv` for the token, songs and hashes. */
