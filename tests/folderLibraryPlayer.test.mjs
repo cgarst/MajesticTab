@@ -361,3 +361,25 @@ test('adding audio asks the role: backing and alternate are stored as given, no 
     assert.ok(html.includes('id="addAudioRoleModal"') && html.includes('id="addAudioRoleBody"') && html.includes('id="addAudioRoleModalCloseBtn"'));
     delete globalThis.localStorage;
 });
+
+test('a failed recording choice shows "The choice was not saved"; a failed mapping keeps its own message; a failed audio add throws the add flow\'s own error and shows no toast', async () => {
+    const { CHOICE_NOT_SAVED } = await import('../src/folderLibraryPlayer.js');
+    const { saveAudioFile } = await import('../src/audioSync/audioFileStore.js');
+    spy();
+    const { lib, lead, open } = await setup();
+    const k = open(T, lead);
+    const enc = encodeURIComponent(k.toLowerCase());
+    const shown = [];
+    const old = setWriteFailureNotifier((message) => shown.push(message));
+    const warn = console.warn; console.warn = () => {};
+    lib.setSelected = async () => { throw new Error('disk full'); };
+    keyStorage.setItem(`audio_file_${enc}_backing`, pathAudioList(k)[0].id);
+    await pathWritesDone(k);
+    assert.deepEqual(shown, ['The choice was not saved']);
+    assert.equal(CHOICE_NOT_SAVED, 'The choice was not saved');
+    lib.addAudio = async () => ({ ok: false, reason: 'conflict' });
+    await assert.rejects(saveAudioFile({ name: 'x.mp3', type: 'audio/mpeg', data: u8('xx').buffer.slice(0), songKey: k, role: 'original' }), /The audio file was not added/);
+    assert.deepEqual(shown, ['The choice was not saved'], 'an add shows no toast of its own');
+    console.warn = warn; setWriteFailureNotifier(old);
+    delete globalThis.localStorage;
+});

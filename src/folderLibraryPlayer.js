@@ -307,6 +307,8 @@ function slotOf(k, ctx) {
 
 /** What the person reads when a mapping write fails (the status line; "mapping" is the UI word for linking audio or video to a score, agents/ui-copy.md). */
 export const MAPPING_NOT_SAVED = 'The mapping was not saved';
+/** What the person reads when the choice of a recording for a part could not be written to the song folder. */
+export const CHOICE_NOT_SAVED = 'The choice was not saved';
 let notifyFailure = (message) => { try { showToast(message, 'error', 6000, 'folderlibrary-write-failed'); } catch { /* no page to show it on */ } };
 /** Tests: replaces the function that shows the message (returns the old one). */
 export function setWriteFailureNotifier(fn) { const old = notifyFailure; notifyFailure = fn; return old; }
@@ -338,6 +340,7 @@ function queueWrite(ctx, run, what = 'other') {
 function fail(ctx, reason, what) {
     console.warn('[Folder library] a change was not saved:', reason);
     if (what === 'mapping') notifyFailure(MAPPING_NOT_SAVED, { path: ctx.path, reason });
+    else if (what === 'choice') notifyFailure(CHOICE_NOT_SAVED, { path: ctx.path, reason });   // a failed audio add or stem add shows the add flow's own error instead (it throws)
 }
 /** Resolves when every write queued for the open song has finished (tests, and the player before it closes). */
 export const pathWritesDone = (key) => pathCtxOf(key)?.ctx.queue || Promise.resolve();
@@ -427,7 +430,7 @@ function chooseMedia(ctx, role, media, clearKind = null) {
     if (!media) {
         const cur = selectedRecordingId(ctx, role);
         const found = cur && listMedia(ctx).find((o) => o.recordingId === cur && o.media.kind === clearKind);
-        if (found) { ctx.selected[role] = null; queueWrite(ctx, () => ctx.lib.setSelected(ctx.path, { role, recordingId: null })); }
+        if (found) { ctx.selected[role] = null; queueWrite(ctx, () => ctx.lib.setSelected(ctx.path, { role, recordingId: null }), 'choice'); }
         return;
     }
     let found = findMedia(ctx, media);
@@ -438,7 +441,7 @@ function chooseMedia(ctx, role, media, clearKind = null) {
     if (!found) return;
     ctx.selected[role] = found.recordingId;
     const newRecording = found.created ? { id: found.recordingId, role, sources: [{ type: 'youtube', videoId: media.videoId }] } : null;
-    queueWrite(ctx, () => ctx.lib.setSelected(ctx.path, { role, recordingId: found.recordingId, newRecording }));
+    queueWrite(ctx, () => ctx.lib.setSelected(ctx.path, { role, recordingId: found.recordingId, newRecording }), 'choice');
 }
 
 export { isLibraryPath };
