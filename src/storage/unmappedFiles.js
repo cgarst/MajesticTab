@@ -17,7 +17,7 @@
 // Choices (the option that changes less behaviour):
 //  - Duration tolerance: within max(3 s, 2 %) of the song's length matches; more than 10 % away is "differs"; in between says nothing.
 //  - A relink candidate needs a size on the missing entry (a song.json source written by the app has one); with none, there is no candidate.
-//  - Text files (.txt .abc .atex) above song level are not "Unfiled scores" (a README there is not a tab): the upkeep scan lists them.
+//  - Text files (.txt .abc .atex) above song level are Unfiled scores like any other score.
 import { AUDIO_EXTENSIONS, fileKind } from './songFolderReconcile.js';
 import { foldName } from './layoutNames.js';
 
@@ -164,7 +164,7 @@ export function classifyUnfiled(reconciled, { meta = {} } = {}) {
     let otherCount = 0;
     for (const u of reconciled.unfiled) {
         const name = baseName(u.path), kind = fileKind(name);
-        const listed = kind === 'audio' || (kind === 'score' && !TEXT_EXTENSIONS.includes(extOf(name)));
+        const listed = kind === 'audio' || kind === 'score';
         if (!listed) { otherCount++; continue; }
         const stem = foldName(stemOf(name));
         const suggestedSongs = [];

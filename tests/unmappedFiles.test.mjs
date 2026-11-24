@@ -82,10 +82,10 @@ test('a file above song level is Unfiled, with the songs it may belong to; other
     const s = await open({ [`${F}/Tune.gp5`]: 'score', 'Band/Album/Tune live.flac': 'aa', 'Band/Album/notes.txt': 't', 'Band/Album/cover.jpg': 'i', 'Band/Album/Other.gp5': 'sc', 'Band/readme.txt': 'r' });
     const { r } = await everything(s);
     const u = classifyUnfiled(r);
-    assert.deepEqual(u.items.map((i) => [i.path, i.kind]), [['Band/Album/Other.gp5', 'score'], ['Band/Album/Tune live.flac', 'audio']]);
+    assert.deepEqual(u.items.map((i) => [i.path, i.kind]), [['Band/Album/Other.gp5', 'score'], ['Band/Album/Tune live.flac', 'audio'], ['Band/Album/notes.txt', 'score'], ['Band/readme.txt', 'score']]);
     assert.deepEqual(u.items[1].suggestedSongs, [{ song: F, reason: 'name-matches-title' }]);
     assert.deepEqual(u.items[1].songsInFolder, [F]);
-    assert.equal(u.otherCount, 3);
+    assert.equal(u.otherCount, 1);
 });
 
 test('assignment plans: original, backing, alternate each write path, size and sha256; applying changes only the copy', async () => {
@@ -94,11 +94,12 @@ test('assignment plans: original, backing, alternate each write path, size and s
     const p = planAssignAudio(doc, { role: 'backing', file: f, label: 'No guitar' });
     assert.equal(p.ok, true);
     assert.deepEqual(p.recordings, [{ id: `backing-${'a'.repeat(8)}`, role: 'backing', label: 'No guitar', sources: [{ type: 'file', path: 'a.flac', size: 10, sha256: H('a') }] }]);
-    assert.equal(p.select, null);
+    assert.deepEqual(p.select, { backing: `backing-${'a'.repeat(8)}` });
+    assert.equal(planAssignAudio(doc, { role: 'backing', file: f, select: false }).select, null);
     const next = applyPlan(doc, p);
     assert.deepEqual(doc.recordings, []);
     assert.equal(next.recordings.length, 1);
-    assert.deepEqual(next.selected, undefined);
+    assert.deepEqual(next.selected, { backing: p.recordings[0].id });
     assert.deepEqual(applyPlan(next, p), next, 'applying twice adds nothing');
     const sel = planAssignAudio(doc, { role: 'original', file: f, select: true });
     assert.deepEqual(applyPlan(doc, sel).selected, { original: sel.recordings[0].id });
@@ -218,7 +219,7 @@ test('the upkeep scan lists leftovers with path, size, time and actions; system 
     const log = noWrites(s);
     const out = scanUpkeep(r, { views });
     const by = (k) => out.rows.filter((x) => x.kind === k).map((x) => x.path);
-    assert.deepEqual(by('other-file'), ['Band/Album/Notes.txt', `${F}/photo.jpg`, 'Band/Album/cover.jpg'], 'bundle.zip is ignored; a text above song level is other');
+    assert.deepEqual(by('other-file'), [`${F}/photo.jpg`, 'Band/Album/cover.jpg'], 'bundle.zip is ignored; a text above song level is an Unfiled score');
     assert.deepEqual(by('conflicted-copy'), [`${F}/Tune (1).gp5`, `${F}/take (1).flac`]);
     assert.deepEqual(by('partial-upload'), [`${F}/x.flac.part`, 'Band/Album/up.mp3.part']);
     assert.deepEqual(by('unnamed-sync'), [`${F}/sync/stray.json`]);
@@ -229,14 +230,14 @@ test('the upkeep scan lists leftovers with path, size, time and actions; system 
     assert.deepEqual(photo.actions, [{ action: 'delete', paths: [`${F}/photo.jpg`] }, { action: 'keep', ignore: { folder: F, doc: 'song.json', entry: 'photo.jpg', createsDoc: false } }]);
     assert.deepEqual(out.rows.find((x) => x.path === 'Band/Album/cover.jpg').actions, [{ action: 'delete', paths: ['Band/Album/cover.jpg'] }], 'no Keep above song level');
     assert.deepEqual(out.rows.find((x) => x.kind === 'missing-entry').actions, []);
-    assert.deepEqual(out.counts.byKind, { 'other-file': 3, 'conflicted-copy': 2, 'partial-upload': 2, 'unnamed-sync': 1, 'missing-entry': 1 });
+    assert.deepEqual(out.counts.byKind, { 'other-file': 2, 'conflicted-copy': 2, 'partial-upload': 2, 'unnamed-sync': 1, 'missing-entry': 1 });
     assert.deepEqual(log, []);
     // Keep goes through planIgnore
     const keep = photo.actions[1].ignore;
     assert.deepEqual(applyPlan(newSongJson(), planIgnore(newSongJson(), [keep.entry])).ignored, ['photo.jpg']);
 });
 
-test('a tab folder\'s sync files are named by the folder; its other files are listed; a book keeps its sync files', async () => {
+test('a tab folder\'s sync files are named by the folder; its other files are listed; a book\'s unnamed sync files are listed', async () => {
     const s = await open({
         [`${F}/Tune.gp5`]: 'x', [`${F}/Lead/Lead.gp5`]: 'lead', [`${F}/Lead/sync/yt-abc.json`]: '{}', [`${F}/Lead/cover.png`]: 'p',
         'Band/Album/Books/Book/book.pdf': 'pdf', 'Band/Album/Books/Book/book.json': '{"format":"majestictab_book","version":1}', 'Band/Album/Books/Book/sync/a.json': '{}',
@@ -244,7 +245,7 @@ test('a tab folder\'s sync files are named by the folder; its other files are li
     await saveSongJson(s, F, { base: null, next: newSongJson() });
     const { r, views } = await everything(s);
     const out = scanUpkeep(r, { views });
-    assert.deepEqual(out.rows.map((x) => [x.kind, x.path]), [['other-file', `${F}/Lead/cover.png`]]);
+    assert.deepEqual(out.rows.map((x) => [x.kind, x.path]), [['unnamed-sync', 'Band/Album/Books/Book/sync/a.json'], ['other-file', `${F}/Lead/cover.png`]]);
 });
 
 test('folders: both markers, nothing usable, a slice without its PDF, bad names, a folder that is empty', async () => {

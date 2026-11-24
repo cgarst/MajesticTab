@@ -17,7 +17,7 @@
 //  - 'relink'      a renamed or moved file: the recording's source path changes, size and sha256 stay as recorded (nothing is hashed)
 //  - 'move-unfiled' a file above song level goes into a song folder: `steps` are moves for the caller to run after confirmation
 // Choices (the option that changes less behaviour):
-//  - `selected` is changed only when the caller passes `select: true` (original and backing only); the default leaves it alone.
+//  - Original and backing are selected by default (`select: false` opts out); alternate and stem sets never change `selected`.
 //    `shouldSelect(view, role)` says when the interface may ask for it: no recording of that role is shown and none is selected.
 //  - Assigning a path that `ignored` holds takes it out of `ignored` (the person changed their mind); an ignore plan never removes anything.
 //  - A file that is already mapped (same path, or the same sha256 in another recording) is refused, not duplicated.
@@ -72,7 +72,7 @@ export function shouldSelect(view, role) {
  * @param doc    the song.json document the plan is made for (read-only here; a new one has `newSongJson()` shape)
  * @param input  { role, file: { path, size, sha256 }, label?, select? }
  */
-export function planAssignAudio(doc, { role, file, label, select = false } = {}) {
+export function planAssignAudio(doc, { role, file, label, select = true } = {}) {
     if (!ROLES.includes(role)) return fail('unknown-role');
     const problems = fileProblems(file);
     const used = filesOf(doc);

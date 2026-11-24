@@ -24,7 +24,7 @@
 // that is not a delete or a keep (a name to fix, both markers, a missing PDF); `suggestedName` and `detail` carry what is known.
 //
 // Choices (the option that changes less behaviour):
-//  - A book folder's own `sync/` files are not listed as unnamed: book.json does not name sync files, and the plan puts a book's mappings there.
+//  - A book folder's own `sync/` files are listed as unnamed like a song's.
 //  - Above song level there is no song.json, so a file there can be deleted but Keep cannot be remembered (no `keep` action); the interface may dismiss it for the session.
 //  - A song folder with nothing usable offers Delete only when it holds no `.mpak` and no unreadable pack (a damaged pack is never suggested for deletion).
 //  - A missing entry offers no delete: removing the entry is a song.json change that needs its own plan (not built).
@@ -82,7 +82,7 @@ export function scanUpkeep(reconciled, { views = {}, folders = null } = {}) {
             const orig = copyOriginalName(rel);
             if (orig && root.scoreHashes[orig] === sha && !seen.has(rel)) { mark(rel); rowFor('conflicted-copy', rel, { copyOf: orig, sameContent: true }); }
         }
-        if (root.kind !== 'book') for (const rel of view.unnamedSync) rowFor('unnamed-sync', rel);
+        for (const rel of view.unnamedSync) rowFor('unnamed-sync', rel);
         for (const m of view.missing) {
             add({ kind: 'missing-entry', path: `${root.path}/${m.path}`, level: 'song', folder: root.path, rel: m.path, recording: m.recording, actions: [] });
         }
@@ -102,7 +102,7 @@ export function scanUpkeep(reconciled, { views = {}, folders = null } = {}) {
     // ---- above song level: files the folders do not own
     for (const u of reconciled.unfiled) {
         const name = baseName(u.path), kind = fileKind(name);
-        const isOther = kind === 'other' || kind === 'song.json' || kind === 'book.json' || (kind === 'score' && TEXT_EXTENSIONS.includes(extOf(name)));
+        const isOther = kind === 'other' || kind === 'song.json' || kind === 'book.json';
         if (!isOther) continue;
         fileRow(isPartial(name) ? 'partial-upload' : looksLikeCopy(name) ? 'conflicted-copy' : 'other-file', u.path, { level: 'above-song', folder: u.dir, actions: [{ action: 'delete', paths: [u.path] }] });
     }
