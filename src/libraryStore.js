@@ -8,6 +8,7 @@ import { canReplaceTuning } from './utils/tabTuningMeta.js';
 import { getAlbumTracks, searchMusicBrainz, fetchMusicBrainz, getCoverArtUrl, isDvdOrBlurayMedium, isVinylOrTapeMedium, filterInstrumentalBonusDiscs, lookupMusicBrainzByIds } from './musicbrainz.js';
 import { takeTabs } from './tabSets.js';
 import { baseSongKey, ownSongKey, assignOwnSongKey } from './songKey.js';
+import { pathLibrary, activePathSong } from './folderLibraryPath.js';
 
 // Album tab containers keep the id they were stored under when libraries had collections ("album_tab_default_...").
 const ALBUM_TAB_ID_SCOPE = 'default';
@@ -1379,6 +1380,7 @@ export async function resolveAndSaveOrMergeSong(
  * Update library song and its attached tab tuning & string count on the fly when score is parsed
  */
 export async function updateLibrarySongFromScore({ fileName, title, artist, album, primaryTuning, stringCount, tunings }) {
+    if (activePathSong()) return false;   // folder library (flag on): the open song is not a record of the old library
     if (!primaryTuning && !stringCount) return false;
     try {
         const songs = await getAllSongs();
@@ -1474,6 +1476,7 @@ export async function addRecentOpened(fileInfo) {
 
     // Only files opened from the library are recorded; a file opened directly is not matched to a library tab by name
     if (!fileInfo.librarySongId) return null;
+    if (pathLibrary(fileInfo.librarySongId)) return null;   // folder library (flag on): a path open adds no recents entry
 
     try {
         const song = await getSongById(fileInfo.librarySongId);
@@ -1643,6 +1646,7 @@ export async function getRecents(limit = MAX_RECENTS_LIMIT) {
  * For PDF and TXT files, positionUnit is 'page' and scrollRatio (0..1) preserves continuous scroll.
  */
 export async function updateRecentPosition(lastBar, totalBars, { positionUnit = null, scrollRatio = null } = {}) {
+    if (activePathSong()) return;   // folder library (flag on): no recents entry exists for a path song, so the latest one is not another song's to change
     if (!lastBar && !totalBars) return;
     try {
         const db = await getDB();

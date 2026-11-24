@@ -44,6 +44,7 @@ import { initSecureStore } from './secureStore.js';
 import { initSyncRecordStore } from './audioSync/syncRecordStore.js';
 import { migrateS3Secret } from './s3Client.js';
 import { openLibraryModal, closeLibraryModal, isLibraryOpen } from './libraryModal.js';
+import { pathLibrary } from './folderLibraryPath.js';
 import { addRecentOpened, updateRecentPosition, migrateCorruptedCustomContainers } from './libraryStore.js';
 import { inferTuningFromTextOrName, detectFileMetadata, getInstrumentMode, setInstrumentMode, getDefaultGpStringCount, setDefaultGpStringCount } from './utils/tuningUtils.js';
 import { initBackupRestore } from './backupRestore.js';
@@ -1382,6 +1383,7 @@ async function loadPDF(file) {
  * until the user chooses "Save to Library".
  */
 export function recordFileToRecents(file) {
+    if (pathLibrary(file.librarySongId)) return;   // folder library (flag on): a path open adds no recents entry
     const buildRecentPayload = (primaryTuning, stringCount, tunings) => ({
         id: (file.librarySongId && file.tabId) 
             ? `${file.librarySongId}_tab_${file.tabId}` 
@@ -1451,6 +1453,7 @@ export async function loadFile(file, { hideMenu = true, keepMode = false } = {})
         scoreTitle: file.songTitle || '',
         scoreArtist: file.songTitle ? (file.artist || '') : '',
         librarySongId: file.librarySongId,
+        tabId: file.tabId || null,
         packId: file.mpakPackId || null,
         tabName: file.tabName || file.name,
         sourceWebsite: file.sourceWebsite || null,

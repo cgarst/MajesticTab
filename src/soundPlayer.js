@@ -13,6 +13,7 @@ import { showToast } from './utils/toast.js';
 import { updateGlobalRewindButton, setActiveAudioMode } from './utils/navigationUtils.js';
 import { packSongKey, plainSongKey } from './mpakSession.js';
 import { ownSongKey } from './songKey.js';
+import { setActiveLibraryId } from './folderLibraryPath.js';
 import { isRemoveMode, setRecordingsPresent, REC_REMOVE_MODE_EVENT } from './audioSync/removeMode.js';
 import { showSheet, closeSheet, resetPeek, isVideoShown, visibleVideoRect, onSheetChange, onSheetMove, onSheetTransition, initYtSheet } from './ytSheet.js';
 
@@ -1535,7 +1536,8 @@ export function updateActiveSong({
     tabName = '',
     sourceWebsite = null,
     sourceUrl = null,
-    packId = null
+    packId = null,
+    tabId = null
 } = {}) {
     if (activeSearchController) {
         activeSearchController.abort();
@@ -1547,6 +1549,8 @@ export function updateActiveSong({
     playerState.title = title;
     playerState.filename = filename;
     playerState.librarySongId = librarySongId || null;
+    setActiveLibraryId(librarySongId);
+    playerState.tabId = tabId || null;
     playerState.packId = packId || null;
     playerState.tabName = tabName || filename || '';
     playerState.sourceWebsite = sourceWebsite || null;

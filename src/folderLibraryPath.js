@@ -17,6 +17,11 @@ export function pathLibrary(id, lib = getFolderLibrary()) {
     try { return lib?.enabled && isLibraryPath(id) ? lib : null; } catch { return null; }
 }
 
+let activeId = null;
+/** The id of the song the reader has open (set when a file loads). A path song never touches the recents or the old library records. */
+export function setActiveLibraryId(id) { activeId = id || null; }
+export const activePathSong = (lib = getFolderLibrary()) => pathLibrary(activeId, lib) !== null;
+
 const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
 
 function pickScore(view, tabRef) {
