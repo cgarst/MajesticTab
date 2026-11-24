@@ -25,12 +25,14 @@
 //
 // Choices (the option that changes less behaviour):
 //  - A book folder's own `sync/` files are listed as unnamed like a song's.
-//  - Above song level there is no song.json, so a file there can be deleted but Keep cannot be remembered (no `keep` action); the interface may dismiss it for the session.
+//  - Above song level Keep is remembered in `_library/ignored/` (`keepFile` in libraryRecords.js): the row's keep action is { action: 'keep', ignoreRecord: { path, size } },
+//    and the caller passes the kept list as `ignored` so a kept file with the same size is not listed again (a changed size asks again).
 //  - A song folder with nothing usable offers Delete only when it holds no `.mpak` and no unreadable pack (a damaged pack is never suggested for deletion).
 //  - A missing entry offers no delete: removing the entry is a song.json change that needs its own plan (not built).
 //  - Windows' 260-character path limit is not checked here.
 import { fileKind, RESERVED_TOP_LEVEL } from './songFolderReconcile.js';
 import { cleanLayoutName, foldName, isInvisibleFile, layoutNameProblems } from './layoutNames.js';
+import { ignoredIndex, isIgnored } from './libraryRecords.js';
 import { copyOriginalName, looksLikeCopy, TEXT_EXTENSIONS } from './unmappedFiles.js';
 
 const baseName = (path) => path.slice(path.lastIndexOf('/') + 1);
@@ -40,7 +42,8 @@ const PARTIAL = /(\.part|\.partial|\.crdownload|\.download|\.tmp|~)$/i;
 const isPartial = (name) => PARTIAL.test(name);
 const lookup = (views, path) => (views instanceof Map ? views.get(path) : views?.[path]);
 
-export function scanUpkeep(reconciled, { views = {}, folders = null } = {}) {
+export function scanUpkeep(reconciled, { views = {}, folders = null, ignored = [] } = {}) {
+    const kept = ignoredIndex(ignored);
     const table = reconciled.state?.table || {};
     const reserved = new Set(RESERVED_TOP_LEVEL.map(foldName));
     const rows = [];
@@ -103,8 +106,8 @@ export function scanUpkeep(reconciled, { views = {}, folders = null } = {}) {
     for (const u of reconciled.unfiled) {
         const name = baseName(u.path), kind = fileKind(name);
         const isOther = kind === 'other' || kind === 'song.json' || kind === 'book.json';
-        if (!isOther) continue;
-        fileRow(isPartial(name) ? 'partial-upload' : looksLikeCopy(name) ? 'conflicted-copy' : 'other-file', u.path, { level: 'above-song', folder: u.dir, actions: [{ action: 'delete', paths: [u.path] }] });
+        if (!isOther || isIgnored(kept, u.path, table[u.path]?.size ?? null)) continue;
+        fileRow(isPartial(name) ? 'partial-upload' : looksLikeCopy(name) ? 'conflicted-copy' : 'other-file', u.path, { level: 'above-song', folder: u.dir, actions: [{ action: 'delete', paths: [u.path] }, { action: 'keep', ignoreRecord: { path: u.path, size: table[u.path]?.size ?? null } }] });
     }
     // partial uploads are invisible files for reconcile (it never reads them), so they come from the listing
     for (const path of Object.keys(table)) {

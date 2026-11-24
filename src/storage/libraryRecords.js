@@ -6,6 +6,7 @@
 //   _library/recents/<device>.json     one device's last N opens; only that device writes it, readers merge them
 //   _library/pins/<hash>.json          a pinned artist, Classical composer or piece: { kind, name, pinnedAt } (a piece also has `composer`)
 //   _library/tombstones/<hash>.json    a deletion: { path, deletedAt }
+//   _library/ignored/<hash>.json       a file above song level the person chose to Keep in the upkeep scan: { path, size, ignoredAt }
 //
 // A song's pin is not here: it lives in the song's own song.json (`pinned`).
 // The hash in a pin or tombstone file name is only a portable file name (no case, accent or character trouble in a path). The identity
@@ -53,6 +54,7 @@ export const stemFor = (id, prefix) => (SAFE_STEM.test(id) && !/\.json$/i.test(i
 export const pinIdentity = (pin) => (pin.kind === 'piece' ? `piece\u0000${foldText(pin.composer)}\u0001${foldText(pin.name)}` : `${pin.kind}\u0000${foldText(pin.name)}`);
 export const pinFileStem = (pin) => nameHash(pinIdentity(pin));
 export const tombstoneFileStem = (path) => nameHash(String(path).normalize('NFC').toLowerCase());
+export const ignoreFileStem = (path) => nameHash(String(path).normalize('NFC').toLowerCase());
 export const setlistFileStem = (id) => stemFor(String(id), 's');
 export const deviceFileStem = (device) => stemFor(String(device), 'd');
 
@@ -95,6 +97,11 @@ const checkPin = (doc, problems) => {
 const checkTombstone = (doc, problems) => {
     if (typeof doc.path !== 'string' || !doc.path) problems.push('tombstone-without-path');
     if (num(doc.deletedAt) === null) problems.push('tombstone-without-time');
+};
+const checkIgnore = (doc, problems) => {
+    if (typeof doc.path !== 'string' || !doc.path) problems.push('ignore-without-path');
+    if (num(doc.ignoredAt) === null) problems.push('ignore-without-time');
+    if (doc.size !== null && doc.size !== undefined && num(doc.size) === null) problems.push('ignore-bad-size');
 };
 
 // ---- merges (base is the document ours was made from, null when we meant to create it) ------------------------------------------
@@ -158,11 +165,15 @@ export function mergeRecents(base, ours, theirs, { limit = RECENTS_LIMIT } = {})
 export const mergePin = (base, ours, theirs) => ({ ...theirs, ...ours, pinnedAt: Math.min(num(ours.pinnedAt) ?? Infinity, num(theirs.pinnedAt) ?? Infinity) });
 export const mergeTombstone = (base, ours, theirs) => ({ ...theirs, ...ours, deletedAt: Math.max(num(ours.deletedAt) ?? 0, num(theirs.deletedAt) ?? 0) });
 
+/** Two devices keeping the same file: the earlier time and the later size stay. */
+export const mergeIgnore = (base, ours, theirs) => ({ ...theirs, ...ours, ignoredAt: Math.min(num(ours.ignoredAt) ?? Infinity, num(theirs.ignoredAt) ?? Infinity), size: num(ours.size) ?? num(theirs.size) });
+
 const ORDERS = {
     setlist: ['format', 'version', 'id', 'name', 'createdAt', 'updatedAt', 'entries'],
     recents: ['format', 'version', 'device', 'updatedAt', 'entries'],
     pin: ['format', 'version', 'kind', 'name', 'composer', 'pinnedAt'],
     tombstone: ['format', 'version', 'path', 'deletedAt'],
+    ignore: ['format', 'version', 'path', 'size', 'ignoredAt'],
 };
 
 export const KINDS = Object.freeze({
@@ -170,6 +181,7 @@ export const KINDS = Object.freeze({
     recents: { dir: 'recents', format: 'majestictab_recents', parse: parseKind('majestictab_recents', checkRecents), merge: mergeRecents },
     pin: { dir: 'pins', format: 'majestictab_pin', parse: parseKind('majestictab_pin', checkPin), merge: mergePin },
     tombstone: { dir: 'tombstones', format: 'majestictab_tombstone', parse: parseKind('majestictab_tombstone', checkTombstone), merge: mergeTombstone },
+    ignore: { dir: 'ignored', format: 'majestictab_ignore', parse: parseKind('majestictab_ignore', checkIgnore), merge: mergeIgnore },
 });
 for (const [name, k] of Object.entries(KINDS)) k.serialize = (doc) => serializeFormatFile(doc, ORDERS[name]);
 
@@ -182,6 +194,7 @@ export function newPin({ kind, name, composer }, now) {
     const pin = { format: KINDS.pin.format, version: RECORD_VERSION, kind, name, ...(kind === 'piece' ? { composer } : {}), pinnedAt: now };
     return pin;
 }
+export const newIgnore = (path, size, now) => ({ format: KINDS.ignore.format, version: RECORD_VERSION, path, size: num(size), ignoredAt: now });
 export const newTombstone = (path, now) => ({ format: KINDS.tombstone.format, version: RECORD_VERSION, path, deletedAt: now });
 
 // ---- reading and writing ---------------------------------------------------------------------------------------------------
@@ -194,7 +207,7 @@ const usable = (stored) => stored && stored.doc && !stored.readOnly;
 /** The identity a file name stands for, so a hash collision is caught instead of one record replacing another. */
 function identityOf(kind, doc) {
     if (kind === 'pin') return pinIdentity(doc);
-    if (kind === 'tombstone') return String(doc.path).normalize('NFC').toLowerCase();
+    if (kind === 'tombstone' || kind === 'ignore') return String(doc.path).normalize('NFC').toLowerCase();
     if (kind === 'setlist') return doc.id;
     return doc.device;
 }
@@ -305,4 +318,29 @@ export async function readPins(store) {
         unreadable,
         problems: records.filter((r) => !isGood(r)).map((r) => ({ path: r.path, problems: r.problems })),
     };
+}
+
+// ---- ignored files (Keep above song level) --------------------------------------------------------------------------------------
+
+/** Remembers that a file above song level was kept. A file whose size later differs is asked about again (see `isIgnored`). */
+export function keepFile(store, path, size, { now = Date.now() } = {}) {
+    if (!str(path).trim()) throw new LibraryRecordError('Not a path');
+    return updateRecord(store, 'ignore', ignoreFileStem(path), () => newIgnore(path, size, now), (d) => { d.size = num(size); return d; });
+}
+export const unkeepFile = (store, path) => deleteRecord(store, 'ignore', ignoreFileStem(path));
+
+/** All kept files: { items: [{ path, size }], unreadable }. */
+export async function readIgnored(store) {
+    const { records, unreadable } = await listRecords(store, 'ignore');
+    return { items: records.filter((r) => r.problems.every((p) => p === 'newer-version')).map((r) => ({ path: r.doc.path, size: r.doc.size })), unreadable };
+}
+
+/** Index for `isIgnored`: folded path to size. */
+export const ignoredIndex = (items) => new Map(items.map((i) => [String(i.path).normalize('NFC').toLowerCase(), i.size]));
+/** True when the file was kept and has the same size now (an unknown size on either side counts as the same). */
+export function isIgnored(index, path, size) {
+    const key = String(path).normalize('NFC').toLowerCase();
+    if (!index.has(key)) return false;
+    const kept = index.get(key);
+    return kept == null || size == null || kept === size;
 }

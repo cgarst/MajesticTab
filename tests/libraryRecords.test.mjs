@@ -225,3 +225,19 @@ test('nameHash is stable and 28 hex characters', () => {
     assert.notEqual(nameHash('abc'), nameHash('abd'));
     assert.equal(setlistFileStem('plain_id-1'), 'plain_id-1');
 });
+
+test('Keep above song level is one small record per path; a changed size asks again; two keeps merge', async () => {
+    const s = await open();
+    const { keepFile, unkeepFile, readIgnored, ignoredIndex, isIgnored, ignoreFileStem } = await import('../src/storage/libraryRecords.js');
+    await keepFile(s, 'Band/Album/cover.jpg', 10, { now: 5 });
+    await keepFile(s, 'band/album/COVER.jpg', 10, { now: 9 });
+    const { items } = await readIgnored(s);
+    assert.deepEqual(items, [{ path: 'Band/Album/cover.jpg', size: 10 }]);
+    assert.ok([...s.dump().keys()].includes(`_library/ignored/${ignoreFileStem('Band/Album/cover.jpg')}.json`));
+    const idx = ignoredIndex(items);
+    assert.equal(isIgnored(idx, 'Band/Album/cover.jpg', 10), true);
+    assert.equal(isIgnored(idx, 'Band/Album/cover.jpg', 11), false);
+    assert.equal(isIgnored(idx, 'Band/Album/other.jpg', 10), false);
+    await unkeepFile(s, 'Band/Album/cover.jpg');
+    assert.deepEqual((await readIgnored(s)).items, []);
+});

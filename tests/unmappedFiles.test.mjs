@@ -228,7 +228,7 @@ test('the upkeep scan lists leftovers with path, size, time and actions; system 
     const photo = out.rows.find((x) => x.path === `${F}/photo.jpg`);
     assert.deepEqual([photo.size, typeof photo.modifiedTime, photo.level], [3, 'string', 'song']);
     assert.deepEqual(photo.actions, [{ action: 'delete', paths: [`${F}/photo.jpg`] }, { action: 'keep', ignore: { folder: F, doc: 'song.json', entry: 'photo.jpg', createsDoc: false } }]);
-    assert.deepEqual(out.rows.find((x) => x.path === 'Band/Album/cover.jpg').actions, [{ action: 'delete', paths: ['Band/Album/cover.jpg'] }], 'no Keep above song level');
+    assert.deepEqual(out.rows.find((x) => x.path === 'Band/Album/cover.jpg').actions, [{ action: 'delete', paths: ['Band/Album/cover.jpg'] }, { action: 'keep', ignoreRecord: { path: 'Band/Album/cover.jpg', size: 1 } }], 'Keep above song level is an ignore record');
     assert.deepEqual(out.rows.find((x) => x.kind === 'missing-entry').actions, []);
     assert.deepEqual(out.counts.byKind, { 'other-file': 2, 'conflicted-copy': 2, 'partial-upload': 2, 'unnamed-sync': 1, 'missing-entry': 1 });
     assert.deepEqual(log, []);
@@ -297,4 +297,17 @@ test('a name the store refuses is reported as unreadable, not guessed', async ()
     const { r, views } = await everything(s);
     const out = scanUpkeep(r, { views });
     assert.deepEqual(out.rows.filter((x) => x.kind === 'unreadable-name').map((x) => [x.path, x.actions]), [[`${F}/we:ird.jpg`, []]]);
+});
+
+test('above song level Keep is a record action, and a kept file of the same size is not listed again', async () => {
+    const s = await open({ [`${F}/Tune.gp5`]: 'score', 'Band/Album/cover.jpg': 'c', 'Band/Album/more.png': 'mm' });
+    await saveSongJson(s, F, { base: null, next: newSongJson() });
+    const { r, views } = await everything(s);
+    const first = scanUpkeep(r, { views });
+    const row = first.rows.find((x) => x.path === 'Band/Album/cover.jpg');
+    assert.deepEqual(row.actions.find((a) => a.action === 'keep'), { action: 'keep', ignoreRecord: { path: 'Band/Album/cover.jpg', size: 1 } });
+    const again = scanUpkeep(r, { views, ignored: [{ path: 'Band/Album/cover.jpg', size: 1 }] });
+    assert.deepEqual(again.rows.filter((x) => x.kind === 'other-file').map((x) => x.path), ['Band/Album/more.png']);
+    const changed = scanUpkeep(r, { views, ignored: [{ path: 'Band/Album/cover.jpg', size: 99 }] });
+    assert.ok(changed.rows.some((x) => x.path === 'Band/Album/cover.jpg'));
 });
