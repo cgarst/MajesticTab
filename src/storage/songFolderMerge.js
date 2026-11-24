@@ -12,6 +12,8 @@
 //  - song.json's removed list hides what a pack provides (packs are read-only); ignored hides files from the unmapped list.
 //
 // Choices where stage 2 left a decision open (the option that changes less behaviour was taken):
+//  - A book folder is merged like a song from its non-PDF files (kind 'book'); its PDFs are `pdfs` of the view, never tabs of the book. book.json
+//    holds no song fields, so a book's recordings and sync files need song.json, which a book folder may not have (both markers are flagged).
 //  - A text tab (.txt, .abc, .atex) is a score by extension (decided 2026-11-24; see songFolderReconcile.js).
 //  - Sync files song.json does not name are listed (`unnamedSync`) and not used: upkeep decides, nothing is adopted silently.
 //  - A re-saved score (new hash) leaves its sync file and tab entry pointing at a hash no score has: they are listed under
@@ -62,8 +64,10 @@ function sourceKey(src, ctx) {
  * @param input.syncData     { [rel]: parsed sync file | { error } } for the files song.json names
  * @param input.scoreHashes  { [rel]: sha256 } of loose scores
  * @param input.book         null, or { path, doc, problems, pdfs: [{ rel, sha256 }] } when the folder is a slice of a book
+ * @param input.kind         'song' (default) or 'book': a book folder is merged like a song from its non-PDF files; its PDFs are listed under `pdfs`, not as scores
+ * @param input.bookDoc      for kind 'book': the parsed book.json, or null
  */
-export function buildSongView({ path, files = [], parts, songJson = null, packs = [], syncData = {}, scoreHashes = {}, book = null }) {
+export function buildSongView({ path, files = [], parts, songJson = null, packs = [], syncData = {}, scoreHashes = {}, book = null, kind = 'song', bookDoc = null }) {
     const problems = [];
     if (songJson && !songJson.doc) problems.push({ code: 'song-json-unreadable', detail: songJson.problems });
     else if (songJson?.readOnly) problems.push({ code: 'song-json-newer-version' });
@@ -74,10 +78,12 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
     const over = doc?.song || {};
 
     // ---- identity: the folder names, with song.json overrides (a slice has no artist or album in its path)
+    // A book folder sits at Artist/Album/Books/<name>, so its album and artist are the two names above "Books".
+    const bookHome = kind === 'book' && segs.length >= 4 && segs[segs.length - 2] === 'Books';
     const identity = {
         title: over.title ?? segs[segs.length - 1],
-        album: over.album ?? (book ? null : (segs.length >= 2 ? segs[segs.length - 2] : null)),
-        artist: over.artist ?? (book ? null : (segs.length >= 3 ? segs[segs.length - 3] : null)),
+        album: over.album ?? (book ? null : bookHome ? segs[segs.length - 3] : kind === 'book' ? null : (segs.length >= 2 ? segs[segs.length - 2] : null)),
+        artist: over.artist ?? (book ? null : bookHome ? segs[segs.length - 4] : kind === 'book' ? null : (segs.length >= 3 ? segs[segs.length - 3] : null)),
         ids: over.ids ?? null,
     };
     if (book && (!over.artist || !over.album)) problems.push({ code: 'slice-needs-artist-and-album' });
@@ -240,11 +246,11 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
     const namedSync = new Set((doc?.sync || []).map((e) => e?.file));
     const unmapped = { audio: parts.audio.filter((rel) => !audioInUse.has(rel) && !ignored.has(rel)), other: parts.other.filter((rel) => !ignored.has(rel)) };
     const unnamedSync = parts.sync.filter((rel) => !namedSync.has(rel));
-    const sanity = !shownScores.length && !shownRecordings.length;
+    const sanity = !shownScores.length && !shownRecordings.length && !(kind === 'book' && (parts.pdfs || []).length);
     if (sanity) problems.push({ code: 'nothing-usable' });
 
     return {
-        path, ...identity, hasSongJson: !!doc, pinned: doc?.pinned === true,
+        path, kind, ...(kind === 'book' ? { pdfs: [...(parts.pdfs || [])].sort(), hasBookJson: !!bookDoc } : {}), ...identity, hasSongJson: !!doc, pinned: doc?.pinned === true,
         scores: shownScores, defaultTab, recordings: shownRecordings, selected,
         packIds: [...new Set(readPacks.map((p) => p.summary?.id).filter(Boolean))],
         unmapped, unnamedSync, missing, orphaned, hidden, ignored: [...ignored], problems,
@@ -297,12 +303,14 @@ export async function loadSongView(store, root, { readPack, cache = null, bookRo
             syncData[e.file] = err ? { error: err } : data;
         } catch (err) { syncData[e.file] = { error: err.message }; }
     }
+    let bookDoc = null;
+    if (root.kind === 'book' && root.parts.bookJson) bookDoc = (await readBookJson(store, root.path))?.doc ?? null;
     let book = null;
     if (root.parentBook && bookRoot) {
         const stored = bookRoot.parts.bookJson ? await readBookJson(store, bookRoot.path) : null;
         const pdfs = [];
         const wanted = new Set(Object.keys(stored?.doc?.pdfs || {}));
-        for (const rel of bookRoot.parts.scores.filter((r) => fileExt(r) === 'pdf')) {
+        for (const rel of (bookRoot.parts.pdfs ?? bookRoot.parts.scores.filter((r) => fileExt(r) === 'pdf'))) {
             const f = bookRoot.files.find((x) => x.rel === rel);
             let sha = hashes[hashKey(f)] || null;
             if (!sha && hashFile && wanted.size) { sha = await hashFile(f.path, f); hashes[hashKey(f)] = sha; }
@@ -311,7 +319,7 @@ export async function loadSongView(store, root, { readPack, cache = null, bookRo
         book = { path: bookRoot.path, doc: stored?.doc ?? null, pdfs };
     }
     const view = buildSongView({
-        path: root.path, files: root.files, parts: root.parts, songJson, packs, syncData, scoreHashes: root.scoreHashes || {}, book,
+        path: root.path, files: root.files, parts: root.parts, songJson, packs, syncData, scoreHashes: root.scoreHashes || {}, book, kind: root.kind === 'book' ? 'book' : 'song', bookDoc,
     });
     cache?.set(root.path, { fingerprint: root.fingerprint, book: bookRoot?.fingerprint ?? null, view });
     return { view, fromCache: false };

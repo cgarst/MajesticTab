@@ -8,6 +8,9 @@
 // injected `hashFile`, and matches a vanished folder with an appeared one whose file list (relative names and sizes) is the same,
 // which is a rename made outside the app.
 //
+// A book folder (book.json) is classified like a song folder for the files that are not its PDFs: `parts.pdfs` are the book's PDFs (never
+// tabs of the book, never hashed here), `parts.scores`, `audio`, `mpak`, `sync` and `other` are as for a song. Child folders of a book are slices.
+//
 // What it never does: write, delete, rename or repair anything in the store (it is handed a store and only calls list, stat and
 // changesSince), branch on a provider's name (it reads `capabilities` only), or create song.json on first sight.
 //
@@ -151,7 +154,7 @@ export async function reconcile(store, { state = null, hashFile = null, scoreExt
     for (const r of list) { const k = foldName(r.path); (byFold.get(k) || byFold.set(k, []).get(k)).push(r); }
     for (const r of list) {
         const prefix = `${r.path}/`;
-        r.parts = { songJson: false, bookJson: false, mpak: [], scores: [], audio: [], packDirs: [], sync: [], other: [] };
+        r.parts = { songJson: false, bookJson: false, mpak: [], scores: [], pdfs: [], audio: [], packDirs: [], sync: [], other: [] };
         const nested = new Set(), packDirs = new Set();
         for (const f of r.files) {
             const rel = f.path.slice(prefix.length);
@@ -162,7 +165,7 @@ export async function reconcile(store, { state = null, hashFile = null, scoreExt
                 if (k === 'song.json') r.parts.songJson = true;
                 else if (k === 'book.json') r.parts.bookJson = true;
                 else if (k === 'mpak') r.parts.mpak.push(rel);
-                else if (k === 'score') r.parts.scores.push(rel);
+                else if (k === 'score') (r.kind === 'book' && extOf(rel) === 'pdf' ? r.parts.pdfs : r.parts.scores).push(rel);   // a book's PDFs are the book's, not tabs
                 else if (k === 'audio') r.parts.audio.push(rel);
                 else r.parts.other.push(rel);
                 continue;
@@ -192,9 +195,10 @@ export async function reconcile(store, { state = null, hashFile = null, scoreExt
         r.fingerprint = listingFingerprint(r.files);
         const before = prev[r.path];
         r.changed = !before || before.fingerprint !== r.fingerprint;
-        // Loose scores are hashed once per path+size+version; a book's PDF is not (it can be large; hashed on first open of a slice)
+        // Loose scores are hashed once per path+size+version; a book's PDF is not (it can be large; hashed on first open of a slice).
+        // A book may hold song-like files (scores, audio, packs, sync/) besides its PDFs and book.json: they are classified as for a song.
         r.scoreHashes = {};
-        if (r.kind === 'song') {
+        if (r.kind === 'song' || r.kind === 'book') {
             for (const rel of r.parts.scores) {
                 const f = r.files.find((x) => x.rel === rel);
                 const key = hashKey(f);

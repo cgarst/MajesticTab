@@ -223,3 +223,34 @@ test('reconcile reads capabilities, never the provider name', async () => {
     assert.equal(b.readPlan.packTail, 'whole');
     assert.deepEqual(a.songs, b.songs);
 });
+
+test('a book folder with song-like files: PDFs are the book\'s, scores are hashed, audio, packs and sync are classified, child folders are slices', async () => {
+    const s = await tree({
+        'A/B/Books/K/book.json': '{}', 'A/B/Books/K/k.pdf': 'pdf', 'A/B/Books/K/extra.pdf': 'pdf2',
+        'A/B/Books/K/Tune.gp5': 'score', 'A/B/Books/K/take.flac': 'audio', 'A/B/Books/K/pack.mpak': 'zip',
+        'A/B/Books/K/sync/rec.json': '{}', 'A/B/Books/K/notes.jpg': 'img',
+        'A/B/Books/K/Blackbird/song.json': '{}',
+    });
+    const calls = watch(s);
+    const hashed = [];
+    const r = await reconcile(s, { hashFile: async (p) => { hashed.push(p); return `h:${p}`; } });
+    const k = byPath(r)['A/B/Books/K'];
+    assert.equal(k.kind, 'book');
+    assert.deepEqual(k.parts.pdfs, ['extra.pdf', 'k.pdf']);
+    assert.deepEqual(k.parts.scores, ['Tune.gp5']);
+    assert.deepEqual(k.parts.audio, ['take.flac']);
+    assert.deepEqual(k.parts.mpak, ['pack.mpak']);
+    assert.deepEqual(k.parts.sync, ['sync/rec.json']);
+    assert.deepEqual(k.parts.other, ['notes.jpg']);
+    assert.deepEqual(k.flags, []);
+    assert.deepEqual(hashed, ['A/B/Books/K/Tune.gp5'], 'the PDFs are not hashed');
+    assert.equal(byPath(r)['A/B/Books/K/Blackbird'].parentBook, 'A/B/Books/K');
+    assert.equal(calls.writes, 0);
+});
+
+test('a PDF in a song folder is still a score (a tab), only a book\'s PDFs are the book\'s', async () => {
+    const s = await tree({ 'A/B/Song/s.pdf': 'pdf' });
+    const r = await reconcile(s);
+    assert.deepEqual(byPath(r)['A/B/Song'].parts.scores, ['s.pdf']);
+    assert.deepEqual(byPath(r)['A/B/Song'].parts.pdfs, []);
+});

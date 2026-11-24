@@ -239,6 +239,37 @@ test('a book slice finds its PDF in the parent folder by sha256 and reports a mi
     assert.deepEqual(slice.view.scores[0].bookRange, { startPage: 41, endPage: 43, pdfFound: true });
     const none = await loadSongView(s, r.roots.find((x) => x.path === `${B}/Gone`), { bookRoot, hashes: r.state.hashes });
     assert.ok(none.view.problems.some((p) => p.code === 'slice-needs-artist-and-album') === false);
-    const lost = (await loadSongView(s, { ...r.roots.find((x) => x.path === `${B}/Blackbird`), fingerprint: 'x' }, { bookRoot: { ...bookRoot, parts: { ...bookRoot.parts, scores: [] } } })).view;
+    const lost = (await loadSongView(s, { ...r.roots.find((x) => x.path === `${B}/Blackbird`), fingerprint: 'x' }, { bookRoot: { ...bookRoot, parts: { ...bookRoot.parts, scores: [], pdfs: [] } } })).view;
     assert.ok(lost.problems.some((p) => p.code === 'book-pdf-missing'));
+});
+
+test('a book folder is merged like a song from its non-PDF files; its PDFs are the book\'s, not scores', async () => {
+    const pdf = u8('%PDF the book');
+    const sha = await sha256(pdf);
+    const B = 'Band/Album/Books/Fake Book';
+    const s = await open({ [`${B}/fake.pdf`]: pdf, [`${B}/Tune.gp5`]: 'score', [`${B}/take.flac`]: 'audio', [`${B}/photo.jpg`]: 'img' });
+    await saveBookJson(s, B, { base: null, next: { ...newBookJson(), pdfs: { [sha]: { label: 'Vol 1' } } } });
+    await saveSongJson(s, `${B}/Blackbird`, { base: null, next: { ...newSongJson(), song: { artist: 'The Beatles', album: 'White Album' }, tabs: { [sha]: { book: sha, startPage: 1, endPage: 2 } } } });
+    const r = await reconcile(s, { hashFile: hashFile(s) });
+    const bookRoot = r.roots.find((x) => x.path === B);
+    const { view } = await loadSongView(s, bookRoot, { hashes: r.state.hashes });
+    assert.equal(view.kind, 'book');
+    assert.deepEqual(view.pdfs, ['fake.pdf']);
+    assert.equal(view.hasBookJson, true);
+    assert.deepEqual([view.artist, view.album, view.title], ['Band', 'Album', 'Fake Book']);
+    assert.deepEqual(view.scores.map((x) => x.format), ['gp5'], 'only the score is a tab');
+    assert.deepEqual(view.unmapped, { audio: ['take.flac'], other: ['photo.jpg'] });
+    assert.ok(!view.problems.some((p) => p.code === 'nothing-usable'));
+    // the child folder is still a slice that finds the PDF
+    const slice = await loadSongView(s, r.roots.find((x) => x.path === `${B}/Blackbird`), { bookRoot, hashFile: hashFile(s), hashes: r.state.hashes });
+    assert.equal(slice.view.scores[0].bookRange.pdfFound, true);
+});
+
+test('a book with only its PDF has nothing usable to complain about', async () => {
+    const s = await open({ 'A/B/Books/K/k.pdf': '%PDF', 'A/B/Books/K/book.json': '{"format":"x"}' });
+    const r = await reconcile(s, { hashFile: hashFile(s) });
+    const { view } = await loadSongView(s, r.roots.find((x) => x.path === 'A/B/Books/K'), {});
+    assert.deepEqual(view.scores, []);
+    assert.deepEqual(view.pdfs, ['k.pdf']);
+    assert.ok(!view.problems.some((p) => p.code === 'nothing-usable'));
 });
