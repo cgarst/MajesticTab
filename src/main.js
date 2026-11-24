@@ -79,6 +79,10 @@ import { initTabletopRows } from './utils/tabletopRows.js';
 import { initTabletopLayout } from './utils/tabletopLayout.js';
 import { initBookMode } from './utils/bookMode.js';
 import { initLicenseText } from './utils/licenseText.js';
+import { installFolderLibraryHook } from './folderLibrary.js';
+
+// Developer hook for the folder library: only when the device-local flag is on, and it reads nothing until refresh() is called.
+installFolderLibraryHook();
 
 // Initialize iOS audio unlock and session configuration as early as possible
 initIOSAudioUnlock();

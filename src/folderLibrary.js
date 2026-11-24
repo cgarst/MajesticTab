@@ -1,0 +1,164 @@
+// folderLibrary.js
+// The one entry point to the folder-tree library (plan: song-folder-library-plan.md). It is OFF unless the device-local flag
+// `majestictab_folder_library` is "1". With the flag off every call returns an empty result at once and touches nothing: no database
+// is opened, nothing is read or written, and importing this file has no side effect. The flag lives on this device only: its key is
+// not in BACKUP_SETTINGS_KEYS and is never synced. The storage the flag is read from is injectable (anything with getItem), as in
+// storage/feedState.js.
+//
+// With the flag on: opens the library's own IndexedDB store (storage/indexedDbStore.js, database `majestictab_library_files`, never
+// `majestictab_db`), runs reconcile over it, builds a merged view per song and book with the pack reader, and keeps the reconcile
+// cache in a second own database (`majestictab_library_cache`): one row per file (path, size, version, modifiedTime) plus the feed
+// token, the per-song fingerprints and the hashes of loose scores. The cache is only a cache: it is never synced, and losing it costs
+// one full listing. The result is read only. Nothing here migrates, imports or changes the existing library; the live library
+// (libraryStore.js, fileStore.js) is not touched and does not call this file.
+import { createIndexedDbStore } from './storage/indexedDbStore.js';
+import { reconcile } from './storage/songFolderReconcile.js';
+import { loadSongView } from './storage/songFolderMerge.js';
+import { createPackSummaryReader } from './storage/songFolderPackReader.js';
+import { sha256 } from './mpak/core/index.js';
+
+export const FOLDER_LIBRARY_FLAG_KEY = 'majestictab_folder_library';
+export const FOLDER_LIBRARY_CACHE_DB = 'majestictab_library_cache';
+const FILES = 'files';
+const KV = 'kv';
+
+const safeStorage = () => { try { return globalThis.localStorage || null; } catch { return null; } };
+
+/** True only when the flag reads "1". An unreadable storage is "off". */
+export function isFolderLibraryEnabled(storage = safeStorage()) {
+    try { return storage?.getItem(FOLDER_LIBRARY_FLAG_KEY) === '1'; } catch { return false; }
+}
+
+const request = (r) => new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+
+/** The reconcile cache on its own database: per-file rows in `files`, and `kv` for the token, songs and hashes. */
+export function createCacheTable({ indexedDB: factory, IDBKeyRange: _range, name = FOLDER_LIBRARY_CACHE_DB } = {}) {
+    let db = null;
+    const idb = () => factory || globalThis.indexedDB;
+    async function open() {
+        if (db) return db;
+        if (!idb()) throw new Error('IndexedDB is not available here');
+        db = await new Promise((resolve, reject) => {
+            const req = idb().open(name, 1);
+            req.onupgradeneeded = () => {
+                req.result.createObjectStore(FILES, { keyPath: 'path' });
+                req.result.createObjectStore(KV, { keyPath: 'key' });
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+        });
+        return db;
+    }
+    return {
+        /** The saved reconcile state, or null when there is none. */
+        async load() {
+            const d = await open();
+            const tx = d.transaction([FILES, KV], 'readonly');
+            const [rows, kv] = await Promise.all([request(tx.objectStore(FILES).getAll()), request(tx.objectStore(KV).getAll())]);
+            const meta = Object.fromEntries(kv.map((r) => [r.key, r.value]));
+            if (!meta.saved) return null;
+            return {
+                table: Object.fromEntries(rows.map(({ path, ...e }) => [path, e])),
+                token: meta.token ?? null, songs: meta.songs || {}, hashes: meta.hashes || {},
+            };
+        },
+        /** Replaces the saved state in one transaction: changed rows are put, rows no longer listed are deleted. */
+        async save(state) {
+            const d = await open();
+            const tx = d.transaction([FILES, KV], 'readwrite');
+            const files = tx.objectStore(FILES), kv = tx.objectStore(KV);
+            const done = new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = () => reject(tx.error); });
+            done.catch(() => {});
+            const old = new Map((await request(files.getAll())).map((r) => [r.path, r]));
+            const puts = [];
+            for (const [path, e] of Object.entries(state.table)) {
+                const o = old.get(path);
+                if (!o || o.size !== e.size || o.version !== e.version || o.modifiedTime !== e.modifiedTime) puts.push(request(files.put({ path, ...e })));
+                old.delete(path);
+            }
+            for (const path of old.keys()) puts.push(request(files.delete(path)));
+            puts.push(request(kv.put({ key: 'token', value: state.token ?? null })));
+            puts.push(request(kv.put({ key: 'songs', value: state.songs || {} })));
+            puts.push(request(kv.put({ key: 'hashes', value: state.hashes || {} })));
+            puts.push(request(kv.put({ key: 'saved', value: true })));
+            await Promise.all(puts);
+            await done;
+        },
+        close() { try { db?.close(); } catch { /* already closed */ } db = null; },
+    };
+}
+
+const EMPTY = Object.freeze([]);
+
+/**
+ * @param deps.storage    flag storage (getItem); default localStorage
+ * @param deps.indexedDB, deps.IDBKeyRange   injected factory for tests; default the globals
+ * @param deps.readPack   pack reader for the merge; default the range-read reader
+ * @param deps.createStore   tests only: returns the store to read (default the IndexedDB adapter)
+ * @param deps.hashFile   async (path, entry) -> sha256; default reads the file from the store
+ */
+export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: range, readPack, hashFile, cacheName, createStore } = {}) {
+    let store = null, cache = null, state = null, started = null;
+    let views = new Map(), roots = [], issues = [], unfiled = [];
+    const viewCache = new Map();
+    const on = () => isFolderLibraryEnabled(storage === undefined ? safeStorage() : storage);
+
+    async function refreshNow() {
+        if (!store) {
+            store = createStore ? createStore() : createIndexedDbStore({ indexedDB: factory, IDBKeyRange: range });
+            cache = createCacheTable({ indexedDB: factory, IDBKeyRange: range, name: cacheName });
+            await store.open({ create: true });
+            state = await cache.load();
+        }
+        const hash = hashFile || (async (path) => sha256(await store.read(path)));
+        const result = await reconcile(store, { state, hashFile: hash });
+        state = result.state;
+        const reader = readPack || createPackSummaryReader();
+        const byPath = new Map(result.roots.map((r) => [r.path, r]));
+        const next = new Map();
+        for (const r of result.roots) {
+            if (r.hidden || r.kind === 'both-markers') continue;
+            const bookRoot = r.parentBook ? byPath.get(r.parentBook) : null;
+            const { view } = await loadSongView(store, r, { readPack: reader, cache: viewCache, bookRoot, hashFile: hash, hashes: state.hashes });
+            next.set(r.path, view);
+        }
+        for (const p of [...viewCache.keys()]) if (!byPath.has(p)) viewCache.delete(p);
+        await cache.save(state);
+        views = next; roots = result.roots; issues = result.issues; unfiled = result.unfiled;
+    }
+
+    return {
+        get enabled() { return on(); },
+        /** Opens the stores and reads the tree. Does nothing with the flag off. Calls in progress are shared. */
+        refresh() {
+            if (!on()) return Promise.resolve(false);
+            if (!started) started = refreshNow().then(() => true).finally(() => { started = null; });
+            return started;
+        },
+        /** Songs and books, as merged views, ordered by path. Empty with the flag off or before the first refresh. */
+        listSongs() { return on() ? [...views.values()].sort((a, b) => (a.path < b.path ? -1 : 1)) : EMPTY; },
+        getSong(path) { return on() ? views.get(path) ?? null : null; },
+        /** Collisions, flags and Unfiled files, each { kind, ... }. */
+        needsAttention() {
+            if (!on()) return EMPTY;
+            const out = [];
+            for (const i of issues) out.push({ kind: 'issue', ...i });
+            for (const r of roots) {
+                if (r.kind === 'both-markers' && !r.flags.length) out.push({ kind: 'flag', path: r.path, code: 'both-markers' });
+                for (const f of r.flags) if (f.code !== 'case-twin') out.push({ kind: 'flag', path: r.path, ...f });
+                if (r.hidden) out.push({ kind: 'hidden', path: r.path });
+            }
+            for (const u of unfiled) out.push({ kind: 'unfiled', ...u });
+            return out;
+        },
+        close() { store?.close(); cache?.close(); store = null; cache = null; },
+    };
+}
+
+/** Developer hook: with the flag on, `window.majesticFolderLibrary` is the library, for looking at the result in the console. */
+export function installFolderLibraryHook(target = globalThis, deps = {}) {
+    if (!isFolderLibraryEnabled(deps.storage === undefined ? undefined : deps.storage)) return null;
+    const lib = createFolderLibrary(deps);
+    target.majesticFolderLibrary = lib;
+    return lib;
+}
