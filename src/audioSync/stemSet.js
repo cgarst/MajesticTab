@@ -10,6 +10,7 @@
 // Both sounds play the same set and differ only in what starts muted: Original starts with the full band, Backing starts
 // without the guitar (without the bass in bass mode). The person's own choice, once made, is kept per sound.
 
+import { keyStorage } from '../folderLibraryPlayer.js';
 import { createDecodedMixSource } from './decodedMixSource.js';
 import { createLocalMixSource } from './localMixSource.js';
 import { getAudioMeta, getAudioFile } from './audioFileStore.js';
@@ -38,7 +39,7 @@ export function lockedMutedIds(stems, slot, instrumentMode = 'guitar') {
 }
 
 /** The muted part ids of a sound: the person's choice when there is one, else the default; the locked parts are always muted. Ids of parts the set no longer has are dropped. */
-export function getMutedIds(songKey, slot, stems, instrumentMode, storage = localStorage) {
+export function getMutedIds(songKey, slot, stems, instrumentMode, storage = keyStorage) {
     const known = new Set((stems || []).map((s) => s.audioId));
     try {
         const raw = JSON.parse(storage.getItem(mutesKey(songKey, slot)) || 'null');
@@ -47,13 +48,13 @@ export function getMutedIds(songKey, slot, stems, instrumentMode, storage = loca
     return defaultMutedIds(stems, slot, instrumentMode);
 }
 
-export function setMutedIds(songKey, slot, ids, storage = localStorage) {
+export function setMutedIds(songKey, slot, ids, storage = keyStorage) {
     try { storage.setItem(mutesKey(songKey, slot), JSON.stringify([...new Set(ids)])); } catch { /* optional */ }
     announce();
 }
 
 /** Forgets the person's choice for a sound, so it starts from its default again. */
-export function resetMutedIds(songKey, slot, storage = localStorage) {
+export function resetMutedIds(songKey, slot, storage = keyStorage) {
     try { storage.removeItem(mutesKey(songKey, slot)); } catch { /* optional */ }
     announce();
 }
@@ -61,7 +62,7 @@ export function resetMutedIds(songKey, slot, storage = localStorage) {
 const levelsKey = (songKey, slot) => `stem_levels_${encodeURIComponent(String(songKey).toLowerCase())}_${slot}`;
 
 /** The person's levels for a sound, `{ audioId: 0..1.5 }`; a stem not in it is at 1. */
-export function getLevels(songKey, slot, storage = localStorage) {
+export function getLevels(songKey, slot, storage = keyStorage) {
     try {
         const raw = JSON.parse(storage.getItem(levelsKey(songKey, slot)) || '{}');
         const out = {};
@@ -70,7 +71,7 @@ export function getLevels(songKey, slot, storage = localStorage) {
     } catch { return {}; }
 }
 
-export function setLevel(songKey, slot, audioId, level, storage = localStorage) {
+export function setLevel(songKey, slot, audioId, level, storage = keyStorage) {
     const all = getLevels(songKey, slot, storage);
     if (level === 1) delete all[audioId]; else all[audioId] = level;
     try {
@@ -78,7 +79,7 @@ export function setLevel(songKey, slot, audioId, level, storage = localStorage) 
     } catch { /* optional */ }
 }
 
-export function resetLevels(songKey, slot, storage = localStorage) {
+export function resetLevels(songKey, slot, storage = keyStorage) {
     try { storage.removeItem(levelsKey(songKey, slot)); } catch { /* optional */ }
 }
 

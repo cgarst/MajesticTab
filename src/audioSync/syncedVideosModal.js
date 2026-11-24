@@ -102,6 +102,8 @@ export function openManageSyncedVideosModal() {
                 originText = 'Original map for this tab';
             }
 
+            if (v.mappingStale) originText += ' · This score changed. Check the mapping.';   // folder library: the mapping was made for another version of the score; it is still used
+
             const row = document.createElement('div');
             row.className = 'synced-video-row';
             row.setAttribute('role', 'listitem');
