@@ -35,6 +35,7 @@ import {
     getSaveProviders, saveToProvider, getPreferredStorage
 } from './fileProviders.js';
 import { showToast } from './utils/toast.js';
+import { clearDeviceLocalEntry } from './folderLibraryPlayer.js';
 import { holdSync } from './autoSync.js';
 import { isFolderBackupSupported } from './folderBackup.js';
 import { isIcloudDriveSupported } from './icloudDrive.js';
@@ -1030,6 +1031,7 @@ async function deleteAllAppDataHeld() {
         }
     }
     for (const k of keysToRemove) localStorage.removeItem(k);
+    clearDeviceLocalEntry();   // the folder library's per-song entry on this device (stem mutes and levels, recording meta, video history of a path song)
     clearAudioSync();
 
     // 4. Reset UI preferences to defaults

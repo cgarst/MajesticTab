@@ -383,3 +383,19 @@ test('a failed recording choice shows "The choice was not saved"; a failed mappi
     console.warn = warn; setWriteFailureNotifier(old);
     delete globalThis.localStorage;
 });
+
+test('"Reset data" clears the device-local per-song entry with the other per-song caches (source pattern for the call site)', async () => {
+    const { DEVICE_LOCAL_KEY, setDeviceLocalStorage, clearDeviceLocalEntry } = await import('../src/folderLibraryPlayer.js');
+    const { readFileSync } = await import('node:fs');
+    const m = new Map([[DEVICE_LOCAL_KEY, '{"stem_mutes_x":"[]"}'], ['other', '1']]);
+    setDeviceLocalStorage({ getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) });
+    clearDeviceLocalEntry();
+    assert.equal(m.has(DEVICE_LOCAL_KEY), false);
+    assert.equal(m.get('other'), '1', 'nothing else is touched');
+    clearDeviceLocalEntry();   // already gone: no error
+    setDeviceLocalStorage(null);
+    const src = readFileSync(new URL('../src/backupRestore.js', import.meta.url), 'utf8');
+    const reset = src.slice(src.indexOf('async function deleteAllAppDataHeld()'));
+    assert.ok(reset.indexOf('clearDeviceLocalEntry();') > reset.indexOf('for (const k of keysToRemove) localStorage.removeItem(k);') && reset.indexOf('clearDeviceLocalEntry();') < reset.indexOf('clearAudioSync();'));
+    assert.ok(!src.includes(DEVICE_LOCAL_KEY), 'the key is in no backup list');
+});

@@ -354,6 +354,8 @@ let deviceStorageOverride = null;
 /** Tests: the storage the device-local entry lives in (anything with getItem/setItem); null restores localStorage. */
 export const setDeviceLocalStorage = (st) => { deviceStorageOverride = st; };
 const deviceStorage = () => { try { return deviceStorageOverride || globalThis.localStorage || null; } catch { return null; } };
+/** "Reset data" clears the device-local per-song entry with the other per-song caches. Safe with the flag off (the key is then absent). */
+export function clearDeviceLocalEntry() { try { deviceStorage()?.removeItem(DEVICE_LOCAL_KEY); } catch { /* nothing to clear */ } }
 function deviceRead() {
     try { const v = JSON.parse(deviceStorage()?.getItem(DEVICE_LOCAL_KEY) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }
 }
