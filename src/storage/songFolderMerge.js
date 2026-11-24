@@ -9,6 +9,11 @@
 //  - two sync files for the same recording and score that disagree keep BOTH: the second becomes an extra recording on the same
 //    sources (`alternateSyncOf`). No "newest wins". Identical points are one sync with both origins listed;
 //  - packs with different ids in one folder are one song;
+//  - a tab folder (a subfolder with one score, see songFolderReconcile.js) holds one tab of the song: its score is a score like any other (the
+//    same sha256 as a loose file or a pack score is one score, with one more source), and its `sync/*.json` files are that score's mappings, read
+//    without song.json naming them. A mapping file that records a score sha256 (`scoreSha256`, or a 64-hex `score`) which is no longer the
+//    score's: the score gets `mappingStale: true`, the mapping is still used, never dropped and never rewritten. `tabs` in song.json may be
+//    keyed by sha256 or by the tab folder's name; both are applied (the folder name last). The UI wording is not decided here.
 //  - song.json's removed list hides what a pack provides (packs are read-only); ignored hides files from the unmapped list.
 //
 // Choices where stage 2 left a decision open (the option that changes less behaviour was taken):
@@ -28,6 +33,7 @@ import { stableStringify } from './songJson.js';
 
 const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
 const SYNC_ANCHORS = new Set(['bar', 'tick', 'pdf', 'text']);
+const baseName = (path) => path.slice(path.lastIndexOf('/') + 1);
 const fileExt = (name) => { const i = name.lastIndexOf('.'); return i > 0 ? name.slice(i + 1).toLowerCase() : ''; };
 const FORMAT_OF_EXT = { atex: 'alphatex', mid: 'midi' };
 
@@ -62,12 +68,13 @@ function sourceKey(src, ctx) {
  * @param input.songJson     result of readSongJson (or null when there is none)
  * @param input.packs        [{ rel, summary, error }]
  * @param input.syncData     { [rel]: parsed sync file | { error } } for the files song.json names
+ * @param input.tabSyncData  { [rel]: parsed sync file | { error } } for the `<Tab>/sync/*.json` files of the tab folders (`parts.tabFolders`)
  * @param input.scoreHashes  { [rel]: sha256 } of loose scores
  * @param input.book         null, or { path, doc, problems, pdfs: [{ rel, sha256 }] } when the folder is a slice of a book
  * @param input.kind         'song' (default) or 'book': a book folder is merged like a song from its non-PDF files; its PDFs are listed under `pdfs`, not as scores
  * @param input.bookDoc      for kind 'book': the parsed book.json, or null
  */
-export function buildSongView({ path, files = [], parts, songJson = null, packs = [], syncData = {}, scoreHashes = {}, book = null, kind = 'song', bookDoc = null }) {
+export function buildSongView({ path, files = [], parts, songJson = null, packs = [], syncData = {}, tabSyncData = {}, scoreHashes = {}, book = null, kind = 'song', bookDoc = null }) {
     const problems = [];
     if (songJson && !songJson.doc) problems.push({ code: 'song-json-unreadable', detail: songJson.problems });
     else if (songJson?.readOnly) problems.push({ code: 'song-json-newer-version' });
@@ -117,6 +124,16 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
         const s = addScore(sha || `pending:${rel}`, { sha256: sha, format: FORMAT_OF_EXT[ext] ?? ext }, { kind: 'loose', path: rel });
         if (!sha) s.hashPending = true;
     }
+    const folderToKey = new Map();   // tab folder name -> its score's key
+    for (const t of parts.tabFolders || []) {
+        if (!t.score) continue;
+        const sha = scoreHashes[t.score] || null;
+        const ext = fileExt(t.score);
+        const s = addScore(sha || `pending:${t.score}`, { sha256: sha, format: FORMAT_OF_EXT[ext] ?? ext }, { kind: 'tab-folder', dir: t.dir, path: t.score });
+        if (!sha) s.hashPending = true;
+        s.folder ??= t.dir;
+        folderToKey.set(t.dir, sha || `pending:${t.score}`);
+    }
     if (book && doc) {
         for (const [key, entry] of Object.entries(doc.tabs)) {
             const bookKey = isObj(entry) && typeof entry.book === 'string' ? entry.book : key;
@@ -129,17 +146,21 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
             if (!pdf) problems.push({ code: 'book-pdf-missing', book: book.path, sha256: bookKey });
         }
     }
-    for (const [key, entry] of Object.entries(doc?.tabs || {})) {
+    // tabs: by sha256 first, then by tab folder name (the more specific one is applied last)
+    const tabEntries = Object.entries(doc?.tabs || {});
+    for (const [key, entry] of [...tabEntries.filter(([k]) => !folderToKey.has(k) || scores.has(k)), ...tabEntries.filter(([k]) => folderToKey.has(k) && !scores.has(k))]) {
         if (!isObj(entry)) continue;
-        const s = scores.get(key);
+        const s = scores.get(key) ?? scores.get(folderToKey.get(key));
         if (s) Object.assign(s, { label: entry.label ?? s.label, meta: entry });
     }
     const scoreList = [...scores.values()];
     const known = new Set(scoreList.map((s) => s.sha256).filter(Boolean));
     const orphaned = { tabs: [], sync: [] };
-    for (const key of Object.keys(doc?.tabs || {})) if (!scores.has(key)) orphaned.tabs.push(key);
-    const defaultTab = doc?.defaultTab && scores.has(doc.defaultTab) ? doc.defaultTab : (scoreList[0]?.sha256 ?? null);
-    if (doc?.defaultTab && !scores.has(doc.defaultTab)) problems.push({ code: 'default-tab-unknown', sha256: doc.defaultTab });
+    const resolveTab = (key) => (scores.has(key) ? key : folderToKey.get(key));
+    for (const key of Object.keys(doc?.tabs || {})) if (!resolveTab(key) || !scores.has(resolveTab(key))) orphaned.tabs.push(key);
+    const wantDefault = doc?.defaultTab ? resolveTab(doc.defaultTab) : null;
+    const defaultTab = wantDefault && scores.has(wantDefault) ? scores.get(wantDefault).sha256 : (scoreList[0]?.sha256 ?? null);
+    if (doc?.defaultTab && !(wantDefault && scores.has(wantDefault))) problems.push({ code: 'default-tab-unknown', sha256: doc.defaultTab });
 
     // ---- recordings: song.json first (the user's picks), then each pack; grouped by shared source
     const cands = [];
@@ -160,6 +181,18 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
         if (data.recording !== undefined && data.recording !== e.recording) problems.push({ code: 'sync-recording-mismatch', file: e.file });
         c.syncs.push({ score: e.score, data, origin: where });
     }
+    // mappings of the tab folders: attached to the folder's score; read whether or not song.json names them
+    const tabSyncs = [];
+    for (const t of parts.tabFolders || []) {
+        const scoreSha = t.score ? scoreHashes[t.score] || null : null;
+        for (const file of t.sync || []) {
+            const data = tabSyncData[file];
+            if (!data || data.error) { problems.push({ code: 'sync-file-unreadable', file, detail: data?.error || 'missing' }); continue; }
+            const recorded = [data.scoreSha256, data.score].find((v) => typeof v === 'string' && /^[0-9a-f]{64}$/i.test(v))?.toLowerCase() ?? null;
+            const recording = typeof data.recording === 'string' ? data.recording : baseName(file).replace(/\.json$/i, '');
+            tabSyncs.push({ recording, file, dir: t.dir, scoreSha, recorded, data });
+        }
+    }
     for (const p of readPacks) {
         if (!p.summary) continue;
         const sha = (id) => scoreIdToSha.get(`${p.rel}\n${id}`);
@@ -174,6 +207,16 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
             }
             cands.push({ origin: { kind: 'pack', pack: p.rel, id: rec.id }, id: rec.id, rec, sources, syncs });
         }
+    }
+    // a tab folder's mapping comes first: it is the user's own, and the first of several that disagree stays on the recording
+    for (const t of tabSyncs) {
+        const c = cands.find((x) => x.id === t.recording);
+        const origin = { kind: 'tab-folder', dir: t.dir, file: t.file };
+        if (!c) { orphaned.sync.push({ ...origin, recording: t.recording, score: t.scoreSha, reason: 'unknown-recording' }); continue; }
+        if (!t.scoreSha) { orphaned.sync.push({ ...origin, recording: t.recording, score: null, reason: 'score-hash-pending' }); continue; }
+        const stale = !!t.recorded && t.recorded !== t.scoreSha;
+        if (stale) { scores.get(t.scoreSha).mappingStale = true; origin.stale = true; origin.recordedScore = t.recorded; }
+        c.syncs.unshift({ score: t.scoreSha, data: t.data, origin });
     }
     // group by shared source key (union-find over candidate indexes)
     const parent = cands.map((_, i) => i);
@@ -222,6 +265,7 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
         const extra = [];
         for (const variants of perScore.values()) variants.forEach((v, i) => {
             const entry = { score: v.score, anchorType: v.data.anchorType, points: v.data.points.length, data: v.data, origins: v.origins };
+            if (v.origins.some((o) => o.stale)) entry.stale = true;
             if (i === 0) view.syncs.push(entry); else (extra[i - 1] ||= []).push(entry);
         });
         recordings.push(view);
@@ -303,6 +347,15 @@ export async function loadSongView(store, root, { readPack, cache = null, bookRo
             syncData[e.file] = err ? { error: err } : data;
         } catch (err) { syncData[e.file] = { error: err.message }; }
     }
+    const tabSyncData = {};
+    for (const t of root.parts.tabFolders || []) for (const file of t.sync || []) {
+        try {
+            const bytes = await readIfExists(store, `${root.path}/${file}`);
+            const data = bytes ? JSON.parse(textDecoder.decode(bytes)) : null;
+            const err = data ? checkSyncData(data) : 'missing';
+            tabSyncData[file] = err ? { error: err } : data;
+        } catch (err) { tabSyncData[file] = { error: err.message }; }
+    }
     let bookDoc = null;
     if (root.kind === 'book' && root.parts.bookJson) bookDoc = (await readBookJson(store, root.path))?.doc ?? null;
     let book = null;
@@ -319,7 +372,7 @@ export async function loadSongView(store, root, { readPack, cache = null, bookRo
         book = { path: bookRoot.path, doc: stored?.doc ?? null, pdfs };
     }
     const view = buildSongView({
-        path: root.path, files: root.files, parts: root.parts, songJson, packs, syncData, scoreHashes: root.scoreHashes || {}, book, kind: root.kind === 'book' ? 'book' : 'song', bookDoc,
+        path: root.path, files: root.files, parts: root.parts, songJson, packs, syncData, tabSyncData, scoreHashes: root.scoreHashes || {}, book, kind: root.kind === 'book' ? 'book' : 'song', bookDoc,
     });
     cache?.set(root.path, { fingerprint: root.fingerprint, book: bookRoot?.fingerprint ?? null, view });
     return { view, fromCache: false };

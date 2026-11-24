@@ -273,3 +273,95 @@ test('a book with only its PDF has nothing usable to complain about', async () =
     assert.deepEqual(view.pdfs, ['k.pdf']);
     assert.ok(!view.problems.some((p) => p.code === 'nothing-usable'));
 });
+
+// ---- tab folders (a folder per score) ----
+const tf = async (score = 'lead score') => ({ sha: await sha256(u8(score)) });
+const mapping = (points, extra = {}) => JSON.stringify({ version: 1, recording: 'yt-abc123abc12', anchorType: 'bar', points, ...extra });
+const ytRec = { id: 'yt-abc123abc12', role: 'original', sources: [{ type: 'youtube', videoId: 'abc123abc12' }] };
+
+test('a tab folder\'s score is a tab of the song and its sync/ files are that score\'s mappings, with no song.json naming them', async () => {
+    const { sha } = await tf();
+    const s = await open({ [`${F}/Lead/Lead.gp5`]: 'lead score', [`${F}/Lead/sync/yt-abc123abc12.json`]: mapping(P(0, 1000), { scoreSha256: sha }) });
+    await saveSongJson(s, F, { base: null, next: { ...newSongJson(), recordings: [ytRec] } });
+    const { view } = await load(s);
+    assert.equal(view.scores.length, 1);
+    assert.equal(view.scores[0].sha256, sha);
+    assert.equal(view.scores[0].folder, 'Lead');
+    assert.deepEqual(view.scores[0].sources, [{ kind: 'tab-folder', dir: 'Lead', path: 'Lead/Lead.gp5' }]);
+    assert.notEqual(view.scores[0].mappingStale, true);
+    const sy = syncFor(view, 'yt-abc123abc12', sha);
+    assert.equal(sy.points, 2);
+    assert.deepEqual(sy.origins, [{ kind: 'tab-folder', dir: 'Lead', file: 'Lead/sync/yt-abc123abc12.json' }]);
+    assert.deepEqual(view.unnamedSync, []);
+    assert.deepEqual(view.unmapped.other, []);
+});
+
+test('the same score as a loose file, in a tab folder and in a pack is one score', async () => {
+    const { sha } = await tf();
+    const s = await open({ [`${F}/song.json`]: JSON.stringify(newSongJson()), [`${F}/a.mpak`]: 'x', [`${F}/Loose.gp5`]: 'lead score', [`${F}/Lead/Lead.gp5`]: 'lead score' });
+    const a = pack({ scores: [{ id: 's1', sha256: sha, format: 'gp5', path: 'score/a.gp5' }] });
+    a.recordings = [];
+    const { view } = await load(s, F, { readPack: fakeReader({ 'a.mpak': a }) });
+    assert.equal(view.scores.length, 1);
+    assert.deepEqual(view.scores[0].sources.map((x) => x.kind), ['pack', 'loose', 'tab-folder']);
+});
+
+test('a mapping that records another score sha256 marks the tab mappingStale; the mapping is still used and nothing is written', async () => {
+    const { sha } = await tf();
+    const s = await open({ [`${F}/Lead/Lead.gp5`]: 'lead score', [`${F}/Lead/sync/yt-abc123abc12.json`]: mapping(P(0, 1000), { scoreSha256: 'a'.repeat(64) }) });
+    await saveSongJson(s, F, { base: null, next: { ...newSongJson(), recordings: [ytRec] } });
+    const writes = [];
+    for (const op of ['write', 'delete', 'move']) { const f = s[op].bind(s); s[op] = (...a) => { writes.push(op); return f(...a); }; }
+    const { view } = await load(s);
+    assert.equal(view.scores[0].mappingStale, true);
+    const sy = syncFor(view, 'yt-abc123abc12', sha);
+    assert.equal(sy.stale, true);
+    assert.equal(sy.points, 2, 'still used');
+    assert.equal(sy.origins[0].recordedScore, 'a'.repeat(64));
+    assert.deepEqual(view.orphaned, { tabs: [], sync: [] });
+    assert.deepEqual(writes, []);
+});
+
+test('a mapping that records no sha256, or the matching one, is not stale', async () => {
+    const { sha } = await tf();
+    const s = await open({ [`${F}/Lead/Lead.gp5`]: 'lead score', [`${F}/Lead/sync/yt-abc123abc12.json`]: mapping(P(0, 1000)), [`${F}/Bass/Bass.gp5`]: 'bass score', [`${F}/Bass/sync/yt-abc123abc12.json`]: mapping(P(0, 500), { scoreSha256: await sha256(u8('bass score')) }) });
+    await saveSongJson(s, F, { base: null, next: { ...newSongJson(), recordings: [ytRec] } });
+    const { view } = await load(s);
+    assert.equal(view.scores.length, 2);
+    assert.ok(view.scores.every((x) => !x.mappingStale));
+    assert.equal(syncFor(view, 'yt-abc123abc12', sha).data.points[1].timeMs, 1000);
+});
+
+test('tabs in song.json may be keyed by tab folder name or by sha256, and defaultTab may be either', async () => {
+    const { sha } = await tf();
+    const bass = await sha256(u8('bass score'));
+    const s = await open({ [`${F}/Lead/Lead.gp5`]: 'lead score', [`${F}/Bass/Bass.gp5`]: 'bass score' });
+    await saveSongJson(s, F, { base: null, next: { ...newSongJson(), tabs: { Lead: { label: 'Lead guitar' }, [bass]: { label: 'Bass line' }, Gone: { label: 'x' } }, defaultTab: 'Bass' } });
+    const { view } = await load(s);
+    assert.equal(view.scores.find((x) => x.sha256 === sha).label, 'Lead guitar');
+    assert.equal(view.scores.find((x) => x.sha256 === bass).label, 'Bass line');
+    assert.equal(view.defaultTab, bass, 'a folder-name defaultTab resolves to the score sha256');
+    assert.deepEqual(view.orphaned.tabs, ['Gone']);
+    assert.ok(!view.problems.some((p) => p.code === 'default-tab-unknown'));
+});
+
+test('a tab folder mapping for an unknown recording is orphaned, an unreadable one is a problem, and one matches a pack recording by id', async () => {
+    const { sha } = await tf();
+    const s = await open({ [`${F}/song.json`]: JSON.stringify(newSongJson()), [`${F}/a.mpak`]: 'x', [`${F}/Lead/Lead.gp5`]: 'lead score', [`${F}/Lead/sync/nope.json`]: mapping(P(0, 5), { recording: 'nope' }), [`${F}/Lead/sync/bad.json`]: '{"version":2}', [`${F}/Lead/sync/r1.json`]: mapping(P(0, 7), { recording: 'r1' }) });
+    const a = pack({ scores: [{ id: 's1', sha256: sha, format: 'gp5', path: 'score/a.gp5' }] });
+    a.recordings[0].sync = {};
+    const { view } = await load(s, F, { readPack: fakeReader({ 'a.mpak': a }) });
+    assert.deepEqual(view.orphaned.sync.map((o) => [o.file, o.reason]), [['Lead/sync/nope.json', 'unknown-recording']]);
+    assert.ok(view.problems.some((p) => p.code === 'sync-file-unreadable' && p.file === 'Lead/sync/bad.json'));
+    assert.equal(syncFor(view, 'r1', sha).data.points[1].timeMs, 7);
+});
+
+test('a tab folder mapping that disagrees with the song-level one keeps both; the tab folder\'s stays on the recording', async () => {
+    const { sha } = await tf();
+    const s = await open({ [`${F}/Lead/Lead.gp5`]: 'lead score', [`${F}/Lead/sync/yt-abc123abc12.json`]: mapping(P(0, 1000)), [`${F}/sync/old.json`]: mapping(P(0, 1300)) });
+    await saveSongJson(s, F, { base: null, next: { ...newSongJson(), recordings: [ytRec], sync: [{ recording: 'yt-abc123abc12', score: sha, file: 'sync/old.json' }] } });
+    const { view } = await load(s);
+    assert.equal(view.recordings.length, 2);
+    assert.equal(view.recordings[0].syncs[0].data.points[1].timeMs, 1000);
+    assert.equal(view.recordings[1].alternateSyncOf, view.recordings[0].id);
+});
