@@ -171,14 +171,15 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
         cands.push({ origin: { kind: 'song.json', id: rec.id }, id: rec.id, rec, sources, syncs: [] });
     }
     const fromSongJson = new Map(cands.map((c) => [c.id, c]));
+    const packSideSyncs = [];   // song.json sync entries for a recording id that only a pack has (a mapping edited for a pack's recording)
     for (const e of doc?.sync || []) {
         if (!isObj(e)) continue;
         const c = fromSongJson.get(e.recording);
         const data = syncData[e.file];
         const where = { kind: 'song.json', file: e.file };
         if (!data || data.error) { problems.push({ code: 'sync-file-unreadable', file: e.file, detail: data?.error || 'missing' }); continue; }
-        if (!c) { orphaned.sync.push({ ...where, recording: e.recording, score: e.score, reason: 'unknown-recording' }); continue; }
         if (data.recording !== undefined && data.recording !== e.recording) problems.push({ code: 'sync-recording-mismatch', file: e.file });
+        if (!c) { packSideSyncs.push({ e, data, where }); continue; }   // a recording only a pack holds is looked for once the packs are read
         c.syncs.push({ score: e.score, data, origin: where });
     }
     // mappings of the tab folders: attached to the folder's score; read whether or not song.json names them
@@ -207,6 +208,13 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
             }
             cands.push({ origin: { kind: 'pack', pack: p.rel, id: rec.id }, id: rec.id, rec, sources, syncs });
         }
+    }
+    // a song-level mapping of a pack's recording is the person's own edit: it comes before the pack's own, as a tab folder's does
+    for (const { e, data, where } of packSideSyncs) {
+        const c = cands.find((x) => x.id === e.recording && x.origin.kind === 'pack');
+        if (!c) { orphaned.sync.push({ ...where, recording: e.recording, score: e.score, reason: 'unknown-recording' }); continue; }
+        c.syncs = c.syncs.filter((x) => x.score !== e.score);   // an edit of the pack's own mapping replaces it for that score; the pack is never written
+        c.syncs.unshift({ score: e.score, data, origin: where });
     }
     // a tab folder's mapping comes first: it is the user's own, and the first of several that disagree stays on the recording
     for (const t of tabSyncs) {

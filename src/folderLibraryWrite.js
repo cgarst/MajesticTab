@@ -1,0 +1,81 @@
+// folderLibraryWrite.js
+// The writes a song opened by path makes, onto the folder library's own store (the flag-gated IndexedDB library, never library.json,
+// libraryStore.js or a per-key record), under the folder rules of the plan ("a folder per score"):
+//   * a mapping of a score that lives in its own tab folder goes to `<Tab>/sync/<recording id>.json`;
+//   * a mapping of a loose score, or of a recording a pack holds, goes to the song-level `sync/` and is named in song.json `sync`;
+//   * a mapping file records its score as `scoreSha256`; the pack is never written, the folder and its score are never moved;
+//   * song.json changes go through updateSongJson (ifVersion, a three-way merge on a conflict); a mapping file is written with ifVersion
+//     and a conflict with another writer's different content is reported, never overwritten.
+// A mapping the person clears is written with no points (nothing is deleted). Pure over a store, so the tests use memoryStore.
+import { ConflictError, readText, writeText } from './storage/contract.js';
+import { updateSongJson, stableStringify } from './storage/songJson.js';
+
+const dec = (b) => new TextDecoder().decode(b);
+
+function targetFor(view, score, rec, scoreSha) {
+    const hit = rec?.syncs.find((s) => s.score === scoreSha)?.origins.find((o) => (o.kind === 'tab-folder' || o.kind === 'song.json') && o.file);
+    if (hit) return { rel: hit.file, named: hit.kind === 'song.json', inTab: hit.kind === 'tab-folder' };
+    const tab = score.sources.find((s) => s.kind === 'tab-folder');
+    if (tab) return { rel: null, named: false, inTab: true, tabDir: tab.dir };
+    return { rel: null, named: false };
+}
+
+/**
+ * Writes the mapping of one recording for one score.
+ * @param view  the merged view of the song (before the edit)
+ * @param req   { scoreSha, recordingId, anchorType, points (Music Pack points), newRecording?: song.json recording entry to add }
+ * @param versions  Map path -> version last seen by this session (updated here), for ifVersion
+ * @returns { ok: true, path } | { ok: false, reason: 'unknown-score' | 'alternate-mapping' | 'unknown-recording' | 'conflict' }
+ */
+export async function writeMappingFile(store, view, { scoreSha, recordingId, anchorType, points, newRecording = null }, versions = new Map()) {
+    const score = (view.scores || []).find((s) => s.sha256 === scoreSha);
+    if (!score) return { ok: false, reason: 'unknown-score' };
+    const rec = view.recordings.find((r) => r.id === recordingId) || null;
+    if (rec?.alternateSyncOf) return { ok: false, reason: 'alternate-mapping' };
+    if (!rec && !newRecording) return { ok: false, reason: 'unknown-recording' };
+    let t = targetFor(view, score, rec, scoreSha);
+    if (t.tabDir) t = { ...t, rel: `${t.tabDir}/sync/${recordingId}.json` };
+    else if (!t.rel) {
+        const used = new Set([...view.recordings.flatMap((r) => r.syncs.flatMap((s) => s.origins.map((o) => o.file))), ...(view.unnamedSync || [])]);
+        t = { rel: used.has(`sync/${recordingId}.json`) ? `sync/${recordingId}-${scoreSha.slice(0, 8)}.json` : `sync/${recordingId}.json`, named: false, inTab: false };
+    }
+    const path = `${view.path}/${t.rel}`;
+
+    const entry = await store.stat(path);
+    let prev = null;
+    if (entry) { try { prev = JSON.parse(await readText(store, path)); } catch { prev = null; } }
+    const data = { ...(prev && typeof prev === 'object' && !Array.isArray(prev) ? prev : {}), version: 1, recording: recordingId, anchorType, scoreSha256: scoreSha, points };
+    const text = JSON.stringify(data, null, 2) + '\n';
+    const ifVersion = versions.has(path) ? versions.get(path) : (entry ? entry.version : null);
+    try {
+        const { version } = await writeText(store, path, text, { ifVersion });
+        versions.set(path, version);
+    } catch (err) {
+        if (!(err instanceof ConflictError)) throw err;
+        const now = await store.stat(path);
+        let stored = null;
+        if (now) { try { stored = JSON.parse(await readText(store, path)); } catch { stored = null; } }
+        if (!stored || stableStringify({ a: stored.anchorType, p: stored.points }) !== stableStringify({ a: anchorType, p: points })) return { ok: false, reason: 'conflict' };
+        versions.set(path, now.version);   // the other writer wrote the same mapping: nothing to do
+    }
+
+    if ((!t.inTab && !t.named) || newRecording) {   // a song-level mapping is named in song.json; a tab folder's is found by its place
+        await updateSongJson(store, view.path, (doc) => {
+            if (newRecording && !doc.recordings.some((r) => r?.id === newRecording.id)) doc.recordings.push(newRecording);
+            if (!t.inTab && !doc.sync.some((e) => e?.file === t.rel)) doc.sync.push({ recording: recordingId, score: scoreSha, file: t.rel });
+        });
+    }
+    return { ok: true, path };
+}
+
+/** Chooses (or clears, with `recordingId: null`) the recording for a role in song.json `selected`, adding `newRecording` when it is not in the song yet. */
+export async function writeSelected(store, view, { role, recordingId, newRecording = null }) {
+    if (role !== 'original' && role !== 'backing') return { ok: false, reason: 'unknown-role' };
+    await updateSongJson(store, view.path, (doc) => {
+        if (newRecording && !doc.recordings.some((r) => r?.id === newRecording.id)) doc.recordings.push(newRecording);
+        const sel = doc.selected && typeof doc.selected === 'object' ? doc.selected : {};
+        if (recordingId == null) delete sel[role]; else sel[role] = recordingId;
+        if (Object.keys(sel).length) doc.selected = sel; else delete doc.selected;
+    });
+    return { ok: true };
+}

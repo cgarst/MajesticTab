@@ -9,7 +9,7 @@
 // `majestictab_db`), runs reconcile over it, builds a merged view per song and book with the pack reader, and keeps the reconcile
 // cache in a second own database (`majestictab_library_cache`): one row per file (path, size, version, modifiedTime) plus the feed
 // token, the per-song fingerprints and the hashes of loose scores. The cache is only a cache: it is never synced, and losing it costs
-// one full listing. The result is read only. Nothing here migrates, imports or changes the existing library; the live library
+// one full listing. The tree is read only except `writeMapping` and `setSelected` (wiring step 3: a path song's mappings and chosen recordings, to this library's own store only). Nothing here migrates, imports or changes the existing library; the live library
 // (libraryStore.js, fileStore.js) is not touched and does not call this file.
 import { createIndexedDbStore } from './storage/indexedDbStore.js';
 import { reconcile } from './storage/songFolderReconcile.js';
@@ -17,6 +17,7 @@ import { loadSongView } from './storage/songFolderMerge.js';
 import { createPackSummaryReader } from './storage/songFolderPackReader.js';
 import { storeSource } from './storage/packStore.js';
 import { sha256 } from './mpak/core/index.js';
+import { writeMappingFile, writeSelected } from './folderLibraryWrite.js';
 
 export const FOLDER_LIBRARY_FLAG_KEY = 'majestictab_folder_library';
 export const FOLDER_LIBRARY_CACHE_DB = 'majestictab_library_cache';
@@ -110,6 +111,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
     let store = null, cache = null, state = null, started = null;
     let views = new Map(), roots = [], issues = [], unfiled = [];
     const viewCache = new Map();
+    const versions = new Map();   // mapping file path -> version this session last wrote or saw, for ifVersion
     const on = () => isFolderLibraryEnabled(storage === undefined ? safeStorage() : storage);
 
     async function refreshNow() {
@@ -154,6 +156,25 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (!on() || !store) return null;
             const entry = await store.stat(path);
             return entry ? { name: path.slice(path.lastIndexOf('/') + 1), ...storeSource(store, path, entry.size) } : null;
+        },
+        /**
+         * Writes one recording's mapping for one score of a path song (see folderLibraryWrite.js), then reads the tree again so the merged view has it.
+         * Null with the flag off, before the first refresh or for an unknown song. Resolves { ok } or { ok: false, reason }.
+         */
+        async writeMapping(path, req) {
+            const view = on() && store ? views.get(path) : null;
+            if (!view) return null;
+            const out = await writeMappingFile(store, view, req, versions);
+            if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
+        },
+        /** Chooses or clears the recording for a role in a path song's song.json `selected`. Null with the flag off. */
+        async setSelected(path, req) {
+            const view = on() && store ? views.get(path) : null;
+            if (!view) return null;
+            const out = await writeSelected(store, view, req);
+            if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
         },
         /** Collisions, flags and Unfiled files, each { kind, ... }. */
         needsAttention() {
