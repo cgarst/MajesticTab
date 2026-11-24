@@ -15,12 +15,21 @@
 //   read(path, { range: { start, end } }?) -> Uint8Array          end is exclusive; throws NotFoundError
 //   write(path, bytes, { ifVersion }?) -> { version }             bytes may be Uint8Array or Blob; creates folders; replaces atomically
 //   delete(path, { ifVersion }?) -> boolean                       true when a file was removed; absent is not an error
+//   changesSince(token)?  -> { changes, token }                   only on a store with the `changeFeed` capability, see below
 //
 // Versions are opaque strings (an ETag, a generation, "mtime:size"). Only equality means anything. A write with
 // `ifVersion: string` succeeds only while the file still has that version; `ifVersion: null` only while the file does
 // not exist. Failing either throws ConflictError and changes nothing. Omitting ifVersion overwrites without a check.
 // A backend with `conditionalWrite: false` still honours ifVersion by checking before it writes, which narrows the race
 // without closing it; callers that need the guarantee read the capability.
+//
+// Change feed (optional). `changesSince(token)` answers "what changed since this token" without a full list(). It returns
+// `{ changes: [{ path, kind: 'changed' | 'removed' }], token }`: each path once, with its latest kind (a path written and
+// then deleted is 'removed'; a path that is new counts as 'changed'), and a fresh token to ask with next time. When the
+// store cannot say (no token yet, the token is older than the feed keeps, or the store rejects it) it returns
+// `{ changes: null, token }`: "unknown", with a fresh starting token. The caller then does a full list() and diffs it
+// against its own baseline (see changeFeed.js). A token is opaque and belongs to one location; nothing is written to the store.
+// A store without the `changeFeed` capability has no changesSince method at all.
 //
 // Writes are atomic per file: a reader sees the old bytes or the new bytes, never a mixture. A pack in directory form
 // (SPEC section 3.2) relies on that and on writing manifest.json last.
@@ -35,6 +44,8 @@ export const CAPABILITIES = Object.freeze({
     cheapList: 'cheapList',
     /** Files are visible to the user as real files and folders and may be edited or moved outside the app. */
     realFolders: 'realFolders',
+    /** changesSince(token) is available (Drive's changes.list, WebDAV sync-collection). Without it callers always take a full list(). */
+    changeFeed: 'changeFeed',
 });
 
 export class StorageError extends Error {

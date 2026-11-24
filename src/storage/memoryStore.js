@@ -9,10 +9,15 @@ export function createMemoryStore({ label = 'memory', capabilities = {} } = {}) 
     let counter = 0;
     let opened = false;
     const failures = [];
+    // The change feed: every write and delete is logged with a sequence number. A token is `m<seq>` (the last entry seen);
+    // `feedFloor` is the oldest seq a token may still start from, so expiring the feed makes older tokens unknown.
+    const log = [];
+    let feedFloor = 0;
+    const record = (path, kind) => log.push({ seq: ++counter, path, kind });
 
     const caps = {
         [CAPABILITIES.rangeRead]: true, [CAPABILITIES.conditionalWrite]: true,
-        [CAPABILITIES.cheapList]: true, [CAPABILITIES.realFolders]: false, ...capabilities,
+        [CAPABILITIES.cheapList]: true, [CAPABILITIES.realFolders]: false, [CAPABILITIES.changeFeed]: true, ...capabilities,
     };
     const entryOf = (path, f) => ({ path, size: f.bytes.length, version: f.version, modifiedTime: f.modifiedTime });
     const maybeFail = (op, path) => {
@@ -20,12 +25,14 @@ export function createMemoryStore({ label = 'memory', capabilities = {} } = {}) 
         if (i >= 0) throw failures.splice(i, 1)[0].error;
     };
 
-    return {
+    const store = {
         label, location: 'memory', capabilities: caps,
         /** Test hook: the next `op` ('write'|'read'|'delete'|'list') on a path under `path` throws `error`. */
         failNext(op, error = new Error('injected failure'), path = '') { failures.push({ op, error, path }); },
         /** Test hook: every file, for assertions. */
         dump() { return new Map([...files].map(([p, f]) => [p, f.bytes])); },
+        /** Test hook: the feed forgets its history, so every token issued so far reads as unknown. */
+        expireFeed() { feedFloor = counter; log.length = 0; },
 
         async open({ create } = {}) {
             if (!opened && !create) return false;
@@ -66,6 +73,7 @@ export function createMemoryStore({ label = 'memory', capabilities = {} } = {}) 
             }
             const stored = { bytes: new Uint8Array(await toBytes(bytes)), version: `v${++counter}`, modifiedTime: new Date().toISOString() };
             files.set(path, stored);
+            record(path, 'changed');
             return { version: stored.version };
         },
 
@@ -76,7 +84,22 @@ export function createMemoryStore({ label = 'memory', capabilities = {} } = {}) 
             if (ifVersion !== undefined && (f ? f.version : null) !== ifVersion) {
                 throw new ConflictError(`Version mismatch deleting ${path}`, f ? f.version : null);
             }
-            return files.delete(path);
+            const removed = files.delete(path);
+            if (removed) record(path, 'removed');
+            return removed;
         },
     };
+
+    if (caps[CAPABILITIES.changeFeed]) {
+        store.changesSince = async function changesSince(token) {
+            maybeFail('changesSince', '');
+            const now = { token: `m${counter}` };
+            const since = typeof token === 'string' && /^m\d+$/.test(token) ? Number(token.slice(1)) : null;
+            if (since === null || since < feedFloor || since > counter) return { changes: null, ...now };
+            const latest = new Map();
+            for (const entry of log) if (entry.seq > since) latest.set(entry.path, entry.kind);
+            return { changes: [...latest].map(([path, kind]) => ({ path, kind })), ...now };
+        };
+    }
+    return store;
 }

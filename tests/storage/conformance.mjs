@@ -204,4 +204,61 @@ export function runConformance(name, makeStore) {
         await deletePackDir(s, 'packs/a');
         assert.deepEqual(sorted(await s.list('packs/')), ['packs/ab/manifest.json']);
     });
+
+    // The change feed is optional: a store either has the capability and the method, or neither.
+    t('changesSince exists exactly when the changeFeed capability is set', async (s) => {
+        assert.equal(typeof s.changesSince === 'function', !!s.capabilities.changeFeed);
+    });
+
+    const feed = (title, fn) => t(`change feed: ${title}`, async (s) => { if (s.capabilities.changeFeed) await fn(s); });
+
+    feed('a first call with no token is unknown and hands back a starting token', async (s) => {
+        await s.write('a.bin', bytes(1));
+        const first = await s.changesSince(null);
+        assert.equal(first.changes, null);
+        assert.equal(typeof first.token, 'string');
+        assert.deepEqual((await s.changesSince(first.token)).changes, []);
+    });
+
+    feed('a normal feed reports what was written and deleted since the token, each path once', async (s) => {
+        await s.write('keep.bin', bytes(1));
+        await s.write('gone.bin', bytes(1));
+        const { token } = await s.changesSince(null);
+        await s.write('new/file.bin', bytes(2));
+        await s.write('keep.bin', bytes(3));
+        await s.delete('gone.bin');
+        const answer = await s.changesSince(token);
+        const byPath = Object.fromEntries(answer.changes.map((c) => [c.path, c.kind]));
+        assert.deepEqual(byPath, { 'new/file.bin': 'changed', 'keep.bin': 'changed', 'gone.bin': 'removed' });
+        assert.equal(answer.changes.length, 3);
+        assert.deepEqual((await s.changesSince(answer.token)).changes, []);
+    });
+
+    feed('a path reported twice is listed once with its latest kind', async (s) => {
+        const { token } = await s.changesSince(null);
+        await s.write('t.bin', bytes(1));
+        await s.write('t.bin', bytes(2));
+        await s.write('u.bin', bytes(1));
+        await s.delete('u.bin');
+        const byPath = Object.fromEntries((await s.changesSince(token)).changes.map((c) => [c.path, c.kind]));
+        assert.deepEqual(byPath, { 't.bin': 'changed', 'u.bin': 'removed' });
+    });
+
+    feed('an expired token is unknown, with a fresh token that works', async (s) => {
+        if (typeof s.expireFeed !== 'function') return;
+        const { token } = await s.changesSince(null);
+        await s.write('e.bin', bytes(1));
+        s.expireFeed();
+        const answer = await s.changesSince(token);
+        assert.equal(answer.changes, null);
+        assert.deepEqual((await s.changesSince(answer.token)).changes, []);
+    });
+
+    feed('a token the store rejects is unknown, never an error', async (s) => {
+        for (const bad of ['garbage', '', 'm-1', 'm999999999', 42, {}]) {
+            const answer = await s.changesSince(bad);
+            assert.equal(answer.changes, null, `token ${JSON.stringify(bad)}`);
+            assert.equal(typeof answer.token, 'string');
+        }
+    });
 }
