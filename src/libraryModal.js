@@ -22,7 +22,8 @@ import {
 import { rankCatalogArtists, rankCatalogAlbums, rankCatalogSongs, splitCatalogArtists } from './catalogRank.js';
 import { getStoredFile, saveStoredFile } from './fileStore.js';
 import { loadFile, getCurrentFile } from './main.js';
-import { openFromProvider, getFileProviders } from './fileProviders.js';
+import { openFromProvider, getFileProviders, openLibraryPath } from './fileProviders.js';
+import { pathLibrary } from './folderLibraryPath.js';
 import { renderOpenFileView } from './openFileModal.js';
 import { renderSetlistsView, openAddToSetlistModal } from './setlistUi.js';
 import { detectFileMetadata, getTuningInfo, tuningMatchesQuery, setCustomTuningName, isTuningMatchingInstrument, visibleTuningsForSong, visibleTuningLabel } from './utils/tuningUtils.js';
@@ -4513,6 +4514,7 @@ function matchSongInAlbum(songs, fileName) {
  */
 /** Open a library song's tab by id (null tabId = default tab), optionally as part of a setlist. */
 export async function openLibraryTab(songId, tabId = null, setlistContext = {}) {
+    if (pathLibrary(songId)) return openLibraryPath(songId, tabId, setlistContext, { beforeLoad: () => closeLibraryModal() });   // folder library only
     const song = await getSongById(songId);
     if (!song?.tabOptions?.length) return false;
     const tab = (tabId && song.tabOptions.find(t => t.id === tabId))
@@ -5133,6 +5135,8 @@ function renderAddAlbumTracksList(tracks, existingSongMap = new Map(), artistNam
 // -----------------------------------------------------------------------------
 /** Opens a recent item's tab: its library song and tab first, then the stored file. */
 export async function openRecentItem(r) {
+        // Folder library only (flag on, path id): a recent that holds a song path opens by path, nothing is recorded
+        if (pathLibrary(r.librarySongId) && await openLibraryPath(r.librarySongId, r.tabId || null, {}, { beforeLoad: () => closeLibraryModal() })) return;
 
         // 1. If associated with a library song, load that specific tab
         if (r.librarySongId) {

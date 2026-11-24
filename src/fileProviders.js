@@ -17,6 +17,7 @@ import { isSupportedTabFile } from './utils/fileHandlingUtils.js';
 import { isMpakFile, openMpak, unpackMpak, applyMpakExtras } from './mpak.js';
 import { showToast } from './utils/toast.js';
 import { songKeyFor, ownSongKey } from './songKey.js';
+import { fileForPath } from './folderLibraryPath.js';
 
 const providers = new Map();
 
@@ -130,6 +131,20 @@ export async function openLocalFile(file) {
         return;
     }
     await loadFile(file);
+}
+
+/**
+ * Opens a folder-library song by path (flag on, path id; the caller checks with pathLibrary). Reads only. `beforeLoad` runs once the file is in hand.
+ * @returns {Promise<boolean>} false when the score cannot be read here (a pack, a missing file)
+ */
+export async function openLibraryPath(path, tabRef = null, context = {}, { beforeLoad } = {}) {
+    const file = await fileForPath(path, tabRef);
+    if (!file) return false;
+    file.setlistId = context.setlistId || null;
+    file.setlistItemId = context.setlistItemId || null;
+    beforeLoad?.();
+    await loadFile(file);
+    return true;
 }
 
 async function openMpakSafely(file) {
