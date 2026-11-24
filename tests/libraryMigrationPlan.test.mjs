@@ -205,3 +205,15 @@ test('an empty or malformed snapshot plans nothing and does not throw', () => {
         assert.deepEqual([plan.moves, plan.songs], [[], []]);
     }
 });
+
+test('custom music has its own top-level folder with no Unknown Album level', () => {
+    const plan = planLibraryMigration({
+        songs: [
+            song('s1', 'Autumn Leaves', 'Custom Music', '', [tab('t1', 'f1', 'Autumn Leaves.pdf')]),
+            song('s2', 'Equinox', 'Custom Music', '', [tab('t2', 'f2', 'Equinox.pdf')], { isCustom: true, folderPath: 'Jazz' }),
+        ],
+        storedFiles: [file('f1', 'Autumn Leaves.pdf'), file('f2', 'Equinox.pdf')],
+    });
+    assert.deepEqual(dest(plan, 'f1'), ['Custom Music/Autumn Leaves/Autumn Leaves.pdf']);
+    assert.deepEqual(dest(plan, 'f2'), ['Custom Music/Jazz/Equinox/Equinox.pdf']);
+});

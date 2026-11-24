@@ -148,6 +148,8 @@ export function planLibraryMigration(oldState = {}) {
         const title = text(s.title) || 'Untitled Song';
         const artistRaw = text(s.artist) || (s.isCustom ? 'Custom Music' : 'Unknown Artist');
         const albumRaw = text(s.album) || (s.isCustom ? text(s.folderPath) : '') || 'Unknown Album';
+        // Custom music has its own top-level folder: Custom Music/<Song>, or Custom Music/<its folder>/<Song>. It gets no "Unknown Album" level.
+        const isCustomSong = Boolean(s.isCustom) || (artistRaw === 'Custom Music' && !text(s.album));
         const overrides = {};
         let folderPath;
 
@@ -159,12 +161,12 @@ export function planLibraryMigration(oldState = {}) {
             if (name.collided) conflicts.push({ kind: 'same-folder', path: folderPath, songIds: [name.owner, s.id], resolved: 'suffix' });
         } else {
             const artistDir = sharedFolder('', artistRaw, 'Unknown Artist');
-            const albumDir = sharedFolder(artistDir, albumRaw, 'Unknown Album');
+            const albumDir = isCustomSong && !(text(s.album) || text(s.folderPath)) ? '' : sharedFolder(artistDir, albumRaw, 'Unknown Album');
             const parent = join(artistDir, albumDir);
             const name = songFolderName(parent, title, s.id);
             folderPath = join(parent, name.name);
             if (artistDir !== artistRaw) overrides.artist = artistRaw;
-            if (albumDir !== albumRaw) overrides.album = albumRaw;
+            if (albumDir && albumDir !== albumRaw) overrides.album = albumRaw;
             if (name.name !== title) overrides.title = title;
             if (name.collided) conflicts.push({ kind: 'same-folder', path: folderPath, songIds: [name.owner, s.id], resolved: 'suffix' });
         }
