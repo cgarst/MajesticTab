@@ -24,6 +24,7 @@ import { toSyncPoints, fromSyncPoints } from './audioSync/syncStore.js';
 import { fitBarPoints } from './audioSync/fitBarPoints.js';
 import { unitsToPoints, scoreSyncKey, legacyScoreSyncKey, textBlocksOf } from './audioSync/anchors.js';
 import { songKeyFor, ownSongKey } from './songKey.js';
+import { pathLibrary } from './folderLibraryPath.js';
 
 export const MPAK_FORMAT = 'mpak';
 export const MPAK_VERSION = 1;
@@ -1225,6 +1226,7 @@ export function mapRecordingsToSlots(manifest) {
  * the given `songKey` and `aliasKeys` (or the currently active reader's songKey when omitted).
  */
 export async function applyMpakExtras(data, opened, options = {}) {
+    if (pathLibrary(options.songId)) return;   // folder library (flag on): the pack's audio and sync are read through the merged view (wiring step 3), never copied into the per-key stores
     const { saveAudioFile, linkAudioFile, setAudioPeaks } = await import('./audioSync/audioFileStore.js');
     const { decodePeaks } = await import('./audioSync/peaks.js');
     const { attachLibraryAudio, attachLibraryAudioAlternate } = await import('./audioSync/libraryAudio.js');
@@ -1716,6 +1718,7 @@ export async function saveMpakToLibrary(input, options = {}) {
         : await unpackMpak(input);
     const { header, part, tabFile } = unpacked;
 
+    if (pathLibrary(targetSongId)) return null;   // folder library (flag on): a pack write to a path song is wiring step 3, not done here
     const { getSongById, findSongByPackId, setSongPackId, resolveAndSaveOrMergeSong, mapOpenFileToSong } = await import('./libraryStore.js');
 
     let song = null;
