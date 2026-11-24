@@ -4,7 +4,8 @@
 // audio mode next to the synth and YouTube. Files are kept on the device (audioFileStore.js), keyed to the song, and a
 // sync record remembers each file's name, length and fingerprint so a missing file can be relinked.
 
-import { keyStorage } from '../folderLibraryPlayer.js';
+import { keyStorage, isPathKey } from '../folderLibraryPlayer.js';
+import { askAudioRole } from './audioRoleSheet.js';
 import { getSongKey, pauseYouTube, onYouTubeEvent, toggleYouTubePanel } from '../soundPlayer.js';
 import { pauseSynthPlayer, clearSynthHighlights, onTransportEvent } from '../gpProcessor/gpPlayer.js';
 import { setActiveAudioMode, updateGlobalAudioControls } from '../utils/navigationUtils.js';
@@ -371,7 +372,7 @@ function mediaOf(meta) {
     return { kind: 'local', audioId: meta.id, name: meta.name, durationMs: meta.durationMs ?? null, fingerprint: meta.fingerprint };
 }
 
-async function addFile(file, { relink = null } = {}) {
+async function addFile(file, { relink = null, role = null } = {}) {
     if (file.size > MAX_AUDIO_BYTES) {
         setStatus(`That file is too large (limit ${Math.round(MAX_AUDIO_BYTES / 1048576)} MB)`);
         return;
@@ -406,21 +407,22 @@ async function addFile(file, { relink = null } = {}) {
         setStatus('Saving...');
         const meta = await saveAudioFile({
             name: file.name, type: file.type || 'audio/mpeg', data, songKey,
-            durationMs: analysed?.durationMs ?? null, peaks: analysed?.peaks ?? null
+            durationMs: analysed?.durationMs ?? null, peaks: analysed?.peaks ?? null, ...(role ? { role } : {})
         });
-        await finishAdd(meta);
+        await finishAdd(meta, { role });
     } catch (e) {
         console.warn('[Audio File] could not add the file:', e);
         setStatus(e?.message || 'Could not save that file');
     }
 }
 
-async function finishAdd(meta) {
+async function finishAdd(meta, { role = null } = {}) {
     useFileSource();
     if (!state.songFinal) state.pendingAdds.push({ id: meta.id, key: getSongKey() });
-    const slot = state.currentSlot || 'original';
+    // A path song's file added with a role (the person said what it is) goes to the part that role belongs to; an alternate is not chosen for either part
+    const slot = role ? (role === 'alternate' ? null : role) : (state.currentSlot || 'original');
     try {
-        keyStorage.setItem(SLOT_FILE_KEY(getSongKey(), slot), meta.id);
+        if (slot) keyStorage.setItem(SLOT_FILE_KEY(getSongKey(), slot), meta.id);
         if (slot === 'original') keyStorage.setItem(LAST_FILE_KEY(getSongKey()), meta.id);
     } catch { /* optional */ }
     destroySource();
@@ -964,7 +966,10 @@ export function initAudioFilePlayer() {
         const relink = state.relinkTarget;
         state.relinkTarget = null;
         input.value = '';
-        if (file) addFile(file, { relink });
+        if (!file) return;
+        // Folder library (flag on, a path song): the person says what the recording is first; nothing is picked for them
+        if (!relink && isPathKey(getSongKey())) askAudioRole(file.name).then((role) => { if (role) addFile(file, { role }); });
+        else addFile(file, { relink });
     });
     $('afPlayBtn')?.addEventListener('click', () => playPauseAudioFile());
     window.addEventListener(REC_REMOVE_MODE_EVENT, () => { disarm(); render(); });

@@ -6125,6 +6125,9 @@ body.phone-reader .yt-add-to .btn { min-height: 44px; }
 .add-stems-file > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .add-stems-meta { font-size: 12px; color: var(--ink2); }
 .add-stems-notes p { margin: 0 0 6px; font-size: 13px; color: var(--ink); }
+.add-audio-role-row { display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: var(--r-control); background: var(--s2); cursor: pointer; min-height: 44px; }
+.add-audio-role-row:hover, .add-audio-role-row:has(input:checked) { background: var(--s3); }
+.add-audio-role-text { display: flex; flex-direction: column; min-width: 0; font-size: 13px; color: var(--ink); }
 .add-stems-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .add-stems-go:disabled { opacity: .5; }
 @media (max-width: 640px) {

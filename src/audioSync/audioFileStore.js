@@ -117,10 +117,10 @@ async function loadMetaCache() {
  * the song) instead of saved twice. `info` carries what the caller measured: `{ durationMs, peaks }`.
  * Returns the metadata record (no audio).
  */
-export async function saveAudioFile({ name, type, data, songKey, durationMs = null, peaks = null, id = null, generatedFrom = null }) {
+export async function saveAudioFile({ name, type, data, songKey, durationMs = null, peaks = null, id = null, generatedFrom = null, role = null }) {
     if (isPathKey(songKey) && !isPathAudioId(id)) {   // folder library (flag on): a file in the song folder and a recordings entry, never a record in this store
         if (data.byteLength > MAX_AUDIO_BYTES) throw new Error('That audio file is too large');
-        return pathSaveAudio(songKey, { name, type, data, durationMs });
+        return pathSaveAudio(songKey, { name, type, data, durationMs, role });
     }
     if (isPathKey(songKey) || isPathAudioId(id)) throw new Error('Adding audio to a song in the folder library is not available yet');
     if (data.byteLength > MAX_AUDIO_BYTES) throw new Error('That audio file is too large');

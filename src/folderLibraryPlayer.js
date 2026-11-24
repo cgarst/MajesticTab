@@ -15,6 +15,8 @@ import { showToast } from './utils/toast.js';
 
 export const PATH_KEY_MARK = 'folderlib~';
 const AUDIO_MARK = 'libaudio~';
+/** The kinds of recording a person can say an added audio file is. */
+export const AUDIO_ROLES = Object.freeze(['original', 'backing', 'alternate']);
 const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
 const lower = (s) => String(s).toLowerCase();
 
@@ -239,11 +241,12 @@ export async function pathAudioFile(id, { openPack } = {}) {
  * written to the flag-gated library store only. The recording is not chosen for a slot here. Resolves the metadata the audio store gives a path audio file
  * (its id is the one `getAudioFile` reads). Throws when the file cannot be added, so the caller's own error message shows.
  */
-export async function pathSaveAudio(key, { name, type, data, durationMs = null }) {
+export async function pathSaveAudio(key, { name, type, data, durationMs = null, role = null }) {
     const hit = pathCtxOf(key);
     if (!hit) throw new Error('Adding audio is not available for this song');
+    if (!AUDIO_ROLES.includes(role)) throw new Error('Choose what this recording is');   // no automatic role: the add flow asks (audioRoleSheet.js)
     const { ctx } = hit;
-    const out = await queueWrite(ctx, () => ctx.lib.addAudio(ctx.path, { name, data }), 'audio');
+    const out = await queueWrite(ctx, () => ctx.lib.addAudio(ctx.path, { name, data, role }), 'audio');
     if (!out?.ok) throw new Error('The audio file was not added');
     const rec = viewOf(ctx)?.recordings.find((r) => r.id === out.recordingId);
     const src = rec?.sources.find((x) => x.type === 'file');

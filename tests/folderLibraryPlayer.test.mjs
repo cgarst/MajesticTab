@@ -268,7 +268,7 @@ test('adding audio to a path song writes a file in the song folder and a recordi
     const { lead, dump, open } = await setup();
     const k = open(T, lead);
     const bytes = u8('a new take');
-    const meta = await saveAudioFile({ name: 'new take.mp3', type: 'audio/mpeg', data: bytes.buffer.slice(0), songKey: k });
+    const meta = await saveAudioFile({ name: 'new take.mp3', type: 'audio/mpeg', data: bytes.buffer.slice(0), songKey: k, role: 'original' });
     const files = await dump();
     assert.ok(files[`${T}/new take.mp3`] === 'a new take', 'the file is in the song folder');
     const doc = JSON.parse(files[`${T}/song.json`]);
@@ -279,7 +279,7 @@ test('adding audio to a path song writes a file in the song folder and a recordi
     assert.equal(meta.fingerprint, await sha256(bytes));
     assert.equal(new TextDecoder().decode((await getAudioFile(meta.id)).data), 'a new take');
     assert.ok((await listAudioFilesForSong(k)).some((a) => a.id === meta.id));
-    const again = await saveAudioFile({ name: 'copy of take.mp3', type: 'audio/mpeg', data: bytes.buffer.slice(0), songKey: k });
+    const again = await saveAudioFile({ name: 'copy of take.mp3', type: 'audio/mpeg', data: bytes.buffer.slice(0), songKey: k, role: 'original' });
     assert.equal(again.id, meta.id, 'the same bytes are one recording');
     assert.equal(Object.keys(await dump()).filter((p) => p.startsWith(`${T}/`) && p.endsWith('.mp3')).length, 2);   // audio.mp3 and the new take
     assert.deepEqual(calls.filter(([, key]) => /audio|rec_meta/.test(key)), [], 'nothing reached localStorage');
@@ -291,7 +291,7 @@ test('a name already in the song folder is not overwritten', async () => {
     spy();
     const { lead, dump, open } = await setup();
     const k = open(T, lead);
-    await saveAudioFile({ name: 'audio.mp3', type: 'audio/mpeg', data: u8('other bytes').buffer.slice(0), songKey: k });
+    await saveAudioFile({ name: 'audio.mp3', type: 'audio/mpeg', data: u8('other bytes').buffer.slice(0), songKey: k, role: 'backing' });
     const files = await dump();
     assert.equal(files[`${T}/audio.mp3`], 'fake audio bytes');
     assert.equal(files[`${T}/audio (2).mp3`], 'other bytes');
@@ -331,5 +331,33 @@ test('stem mutes, levels, recording meta and video history of a path song are ke
     assert.ok(!backup.includes(DEVICE_LOCAL_KEY));
     for (const prefix of ['yt_track_', 'yt_videos_', 'rec_meta_', 'audio_sync_', 'gp_tab_strings_', 'tab_downloader_', 'audio_file_']) assert.ok(!DEVICE_LOCAL_KEY.startsWith(prefix));
     setDeviceLocalStorage(null);
+    delete globalThis.localStorage;
+});
+
+test('adding audio asks the role: backing and alternate are stored as given, no role is refused, and nothing is picked automatically', async () => {
+    const { saveAudioFile } = await import('../src/audioSync/audioFileStore.js');
+    const { AUDIO_ROLES } = await import('../src/folderLibraryPlayer.js');
+    const { readFileSync } = await import('node:fs');
+    spy();
+    const { lead, dump, open } = await setup();
+    const k = open(T, lead);
+    assert.deepEqual([...AUDIO_ROLES], ['original', 'backing', 'alternate']);
+    await assert.rejects(saveAudioFile({ name: 'a.mp3', type: 'audio/mpeg', data: u8('one').buffer.slice(0), songKey: k }), /Choose what this recording is/);
+    await saveAudioFile({ name: 'two.mp3', type: 'audio/mpeg', data: u8('two').buffer.slice(0), songKey: k, role: 'backing' });
+    await saveAudioFile({ name: 'three.mp3', type: 'audio/mpeg', data: u8('three').buffer.slice(0), songKey: k, role: 'alternate' });
+    await saveAudioFile({ name: 'four.mp3', type: 'audio/mpeg', data: u8('four').buffer.slice(0), songKey: k, role: 'surprise' }).catch(() => null);
+    const files = await dump();
+    const doc = JSON.parse(files[`${T}/song.json`]);
+    assert.equal(doc.recordings.find((r) => r.sources[0].path === 'two.mp3').role, 'backing');
+    assert.equal(doc.recordings.find((r) => r.sources[0].path === 'three.mp3').role, 'alternate');
+    assert.ok(!files[`${T}/one.mp3`] && !files[`${T}/four.mp3`] && !files[`${T}/a.mp3`], 'a refused add writes nothing');
+    assert.equal(doc.selected.original, 'yt-abc123abc12');
+    assert.equal(doc.selected.backing, undefined, 'nothing was chosen');
+    // source patterns: the sheet is asked only for a path song and not for a relink, the old call follows
+    const src = readFileSync(new URL('../src/audioSync/audioFilePlayer.js', import.meta.url), 'utf8');
+    assert.match(src, /if \(!relink && isPathKey\(getSongKey\(\)\)\) askAudioRole\(file\.name\)\.then\(\(role\) => \{ if \(role\) addFile\(file, \{ role \}\); \}\);\n\s*else addFile\(file, \{ relink \}\);/);
+    assert.match(src, /const slot = role \? \(role === 'alternate' \? null : role\) : \(state\.currentSlot \|\| 'original'\);/);
+    const html = readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
+    assert.ok(html.includes('id="addAudioRoleModal"') && html.includes('id="addAudioRoleBody"') && html.includes('id="addAudioRoleModalCloseBtn"'));
     delete globalThis.localStorage;
 });
