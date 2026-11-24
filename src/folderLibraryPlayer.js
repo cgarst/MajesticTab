@@ -11,6 +11,7 @@
 // callers' old code runs unchanged. The word for the person is "mapping"; on disk and in code it stays sync.
 import { pathLibrary, getFolderLibrary, isLibraryPath } from './folderLibraryPath.js';
 import { syncFor } from './storage/songFolderMerge.js';
+import { showToast } from './utils/toast.js';
 
 export const PATH_KEY_MARK = 'folderlib~';
 const AUDIO_MARK = 'libaudio~';
@@ -148,7 +149,7 @@ export function commitMapping(key, media, stored) {
     ctx.overlay.set(`${found.recordingId}|${scoreSha}`, stored);
     const newRecording = found.created && !viewOf(ctx)?.recordings.some((r) => r.id === found.recordingId)
         ? { id: found.recordingId, role: found.role || 'original', sources: [{ type: 'youtube', videoId: media.videoId }] } : null;
-    queueWrite(ctx, () => ctx.lib.writeMapping(ctx.path, { scoreSha, recordingId: found.recordingId, anchorType: stored.anchorType, points: stored.points, newRecording }));
+    queueWrite(ctx, () => ctx.lib.writeMapping(ctx.path, { scoreSha, recordingId: found.recordingId, anchorType: stored.anchorType, points: stored.points, newRecording }), 'mapping');
     return true;
 }
 
@@ -244,17 +245,23 @@ function slotOf(k, ctx) {
     return null;
 }
 
-/** Writes for one song run one after the other; a failed one is reported on `window` (folderlibrary:write-failed) and logged, and the session keeps the change in memory. */
-function queueWrite(ctx, run) {
+/** What the person reads when a mapping write fails (the status line; "mapping" is the UI word for linking audio or video to a score, agents/ui-copy.md). */
+export const MAPPING_NOT_SAVED = 'The mapping was not saved';
+let notifyFailure = (message) => { try { showToast(message, 'error', 6000, 'folderlibrary-write-failed'); } catch { /* no page to show it on */ } };
+/** Tests: replaces the function that shows the message (returns the old one). */
+export function setWriteFailureNotifier(fn) { const old = notifyFailure; notifyFailure = fn; return old; }
+
+/** Writes for one song run one after the other; a failed one is logged, a failed mapping write shows MAPPING_NOT_SAVED, and the session keeps the change in memory. */
+function queueWrite(ctx, run, what = 'other') {
     ctx.queue = (ctx.queue || Promise.resolve()).then(run).then((out) => {
-        if (out && out.ok === false) fail(ctx, out.reason);
+        if (out && out.ok === false) fail(ctx, out.reason, what);
         return out;
-    }, (err) => { fail(ctx, err?.message || 'error'); });
+    }, (err) => { fail(ctx, err?.message || 'error', what); });
     return ctx.queue;
 }
-function fail(ctx, reason) {
+function fail(ctx, reason, what) {
     console.warn('[Folder library] a change was not saved:', reason);
-    try { globalThis.window?.dispatchEvent?.(new CustomEvent('folderlibrary:write-failed', { detail: { path: ctx.path, reason } })); } catch { /* optional */ }
+    if (what === 'mapping') notifyFailure(MAPPING_NOT_SAVED, { path: ctx.path, reason });
 }
 /** Resolves when every write queued for the open song has finished (tests, and the player before it closes). */
 export const pathWritesDone = (key) => pathCtxOf(key)?.ctx.queue || Promise.resolve();

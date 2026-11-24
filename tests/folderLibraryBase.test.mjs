@@ -89,3 +89,30 @@ test('fileForPath takes the base when the song opens', async () => {
     assert.ok(file);
     assert.equal(noted, T);
 });
+
+// ---- the failed-write message (wiring step 3b) ----
+import { pathPlayerKey, commitMapping, pathWritesDone, setWriteFailureNotifier, MAPPING_NOT_SAVED, forgetPathContexts } from '../src/folderLibraryPlayer.js';
+
+test('a failed mapping write shows "The mapping was not saved"; a good one shows nothing', async () => {
+    forgetPathContexts();
+    const { lib, sha, other } = await setup();
+    globalThis.majesticFolderLibrary = lib;
+    const shown = [];
+    const old = setWriteFailureNotifier((m) => shown.push(m));
+    const warn = console.warn; console.warn = () => {};
+    try {
+        await lib.noteOpened(T);
+        const key = pathPlayerKey({ librarySongId: T, tabId: sha, artist: 'Band', title: 'Tune' }, lib);
+        const media = { kind: 'youtube', videoId: 'abc123abc12' };
+        const stored = (ms) => ({ anchorType: 'bar', points: P(...ms), updatedAt: 1 });
+        assert.equal(commitMapping(key, media, stored([0, 2000])), true);
+        await pathWritesDone(key);
+        assert.deepEqual(shown, []);
+        const t = await other();
+        await t.write(`${T}/Lead/sync/yt-abc123abc12.json`, u8(mapping(P(0, 4444))));
+        assert.equal(commitMapping(key, media, stored([0, 3000])), true);
+        await pathWritesDone(key);
+        assert.deepEqual(shown, [MAPPING_NOT_SAVED]);
+        assert.equal(MAPPING_NOT_SAVED, 'The mapping was not saved');
+    } finally { setWriteFailureNotifier(old); console.warn = warn; forgetPathContexts(); delete globalThis.majesticFolderLibrary; }
+});

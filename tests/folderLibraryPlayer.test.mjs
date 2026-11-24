@@ -7,7 +7,7 @@ import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibra
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
 import { buildMpak, concatParts, sha256 } from '../src/mpak/core/index.js';
-import { pathPlayerKey, keyStorage, forgetPathContexts, pathWritesDone, pathAudioFile, pathAudioList, makePathKey } from '../src/folderLibraryPlayer.js';
+import { pathPlayerKey, keyStorage, forgetPathContexts, pathWritesDone, pathAudioFile, pathAudioList, makePathKey, setWriteFailureNotifier } from '../src/folderLibraryPlayer.js';
 import { loadRecord, listRecords, listOwnRecords, saveRecord, deleteRecord, loadRestorePoint } from '../src/audioSync/syncStore.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 
@@ -211,13 +211,13 @@ test('a change another writer made to the mapping file is not overwritten (ifVer
     await t.write(`${T}/Lead/sync/yt-abc123abc12.json`, u8(mapping(P(0, 4242), { scoreSha256: lead })));   // another device
     t.close();
     let failed = null;
-    globalThis.window = { dispatchEvent: (e) => { failed = e.detail; } };
-    globalThis.CustomEvent = class { constructor(n, o) { this.type = n; this.detail = o?.detail; } };
+    const oldNotify = setWriteFailureNotifier((message, detail) => { failed = { ...detail, message }; });
     const warn = console.warn; console.warn = () => {};
     saveRecord(k, yMedia, pt(99));
     await pathWritesDone(k);
-    console.warn = warn; delete globalThis.window;
+    console.warn = warn; setWriteFailureNotifier(oldNotify);
     assert.equal(failed?.reason, 'conflict');
+    assert.equal(failed?.message, 'The mapping was not saved');
     assert.equal(JSON.parse((await dump())[`${T}/Lead/sync/yt-abc123abc12.json`]).points[1].timeMs, 4242);
 });
 
