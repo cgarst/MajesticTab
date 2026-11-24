@@ -121,3 +121,23 @@ export function tagsFromView(view) {
         mapped: recs.some((r) => r.syncs.length > 0),
     };
 }
+
+/**
+ * The scores of a path song for the Song menu's score list (read only, from the merged view's `scores`, so a pack song's other scores are there too):
+ * `[{ id (the score's sha256, what openLibraryTab takes as a tab), name, startPage, endPage }]`, in the view's order. Null with the flag off, for a
+ * non-path id or an unknown song. A score with no sha256 yet (hash pending) is left out: it cannot be opened by id.
+ */
+export function pathScoreTabs(path, lib = getFolderLibrary()) {
+    if (!pathLibrary(path, lib)) return null;
+    const view = lib.getSong(path);
+    if (!view) return null;
+    const kind = (f) => (f === 'pdf' ? 'PDF' : f === 'txt' ? 'Text' : 'Score');
+    return (view.scores || []).filter((s) => s.sha256).map((s) => {
+        const src = s.sources[0] || {};
+        const file = src.path ? baseName(src.path).replace(/\.[^.]+$/, '') : '';
+        return {
+            id: s.sha256, name: s.label || s.folder || file || kind(s.format),
+            startPage: s.bookRange?.startPage ?? null, endPage: s.bookRange?.endPage ?? null,
+        };
+    });
+}

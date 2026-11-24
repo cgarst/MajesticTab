@@ -247,3 +247,17 @@ test('choosing a recording: a picked video is written to song.json selected; a d
     await pathWritesDone(k);
     assert.equal(JSON.parse((await dump())[`${T}/song.json`]).selected.backing, 'file1');
 });
+
+test('the Song menu lists a path song\'s scores from the merged view (read only); flag off or a non-path id gives none', async () => {
+    const { pathScoreTabs } = await import('../src/folderLibraryPath.js');
+    const { lib, lead, bass, packSha } = await setup(true);
+    const tabs = pathScoreTabs(T, lib);
+    assert.deepEqual(tabs.map((t) => t.name).sort(), ['Bass', 'Lead']);
+    assert.deepEqual(tabs.map((t) => t.id).sort(), [lead, bass].sort());
+    assert.equal(pathScoreTabs(K, lib)[0].id, packSha);   // a pack song's score is listed from the view as well
+    assert.equal(pathScoreTabs('song_1_2', lib), null);
+    assert.equal(pathScoreTabs(T, (await setup(false)).lib), null);
+    const { readFileSync } = await import('node:fs');
+    const menu = readFileSync(new URL('../src/utils/readerViewMenu.js', import.meta.url), 'utf8');
+    assert.ok(menu.indexOf('pathScoreTabs(file.librarySongId)') > 0 && menu.indexOf('pathScoreTabs(file.librarySongId)') < menu.indexOf('await getSongById(file.librarySongId)'), 'the path guard comes before the old branch');
+});
