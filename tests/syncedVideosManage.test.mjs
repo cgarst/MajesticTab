@@ -70,7 +70,8 @@ const {
     saveRecord,
     loadRecord,
     deleteRecord,
-    listRecords
+    listRecords,
+    listOwnRecords
 } = await import('../src/audioSync/syncStore.js');
 const {
     getSongKey,
@@ -92,7 +93,7 @@ test('extractSourceWebsite extracts friendly names and clean hostnames', () => {
     assert.equal(extractSourceWebsite(null), null);
 });
 
-test('getSyncedVideos returns only own synced videos and does not mix in sibling tabs automatically', async () => {
+test('getSyncedVideos reads the videos of a sibling tab through, marked as not its own, without copying them', async () => {
     store = {};
     const songId = 'song_123';
 
@@ -125,11 +126,10 @@ test('getSyncedVideos returns only own synced videos and does not mix in sibling
     });
     const keyB = getSongKey();
 
-    // Tab B's own synced videos should ONLY contain vidB1, not vidA1!
-    const ownVideos = getSyncedVideos();
-    assert.equal(ownVideos.length, 1);
-    assert.equal(ownVideos[0].videoId, 'vidB1');
-    assert.equal(ownVideos[0].own, true);
+    // Tab B reads Tab A's video through (nothing is copied): vidB1 is its own, vidA1 is borrowed
+    const videos = getSyncedVideos();
+    assert.deepEqual(videos.map((v) => [v.videoId, v.own]).sort(), [['vidA1', false], ['vidB1', true]]);
+    assert.deepEqual(listOwnRecords(keyB).map((r) => r.media.videoId), ['vidB1'], 'no copy of the sibling points is stored');
 
     // Sibling videos should offer vidA1 with origin indicating Tab A
     const siblingVideos = await getSiblingSyncedVideos();

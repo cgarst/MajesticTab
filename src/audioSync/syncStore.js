@@ -202,6 +202,18 @@ let slotMediaResolver = null;
 /** The player registers `(songKey) => ({ original, backing })` (media descriptors or null) so the store knows which recording is which. */
 export function setSlotMediaResolver(fn) { slotMediaResolver = fn; }
 
+let siblingKeysResolver = null;
+/**
+ * The player registers `(songKey) => [other tab keys of the same song]`, empty for any key but the open tab's. A tab with no
+ * points of its own for a recording reads the song's other tabs (in that order) and shows their points as `borrowed: true`.
+ * Nothing is copied: a save goes to the tab's own key (copy on write), so there is one stored copy per edit, not one per tab.
+ */
+export function setSiblingKeysResolver(fn) { siblingKeysResolver = fn; }
+function siblingKeysOf(songKey) {
+    if (!siblingKeysResolver) return [];
+    try { return (siblingKeysResolver(songKey) || []).filter((k) => k && String(k).toLowerCase() !== String(songKey).toLowerCase()); } catch { return []; }
+}
+
 function loadOwnRecord(songKey, media, storage) {
     const key = storageKey(songKey, media);
     if (!key) return null;
@@ -213,6 +225,17 @@ function loadOwnRecord(songKey, media, storage) {
  * (marked `inherited`) when the song's option is on; saving after an edit stores them under the backing track.
  */
 export function loadRecord(songKey, media, storage = recordStorage) {
+    const own = loadRecordOfKey(songKey, media, storage);
+    if (own) return own;
+    for (const sibling of siblingKeysOf(songKey)) {
+        const rec = loadRecordOfKey(sibling, media, storage);
+        if (rec?.points.length) return { ...rec, borrowed: true, borrowedFrom: sibling };
+    }
+    return null;
+}
+
+/** A record stored for exactly this key (or inherited within it from a stem's parent or the original), never from another tab. */
+function loadRecordOfKey(songKey, media, storage) {
     const stored = loadOwnRecord(songKey, media, storage);
     // A record with no points (cleared, but holding a restore point) is not a synced recording
     const own = stored?.points.length ? stored : null;
@@ -284,8 +307,29 @@ export function deleteRecord(songKey, media, storage = recordStorage) {
     }
 }
 
-/** Every stored record of a song, newest first. */
+/**
+ * Every record of a song, newest first: the tab's own, then the points of the song's other tabs for recordings the tab has none
+ * for (marked `borrowed: true`; see setSiblingKeysResolver).
+ */
 export function listRecords(songKey, storage = recordStorage) {
+    const own = listOwnRecords(songKey, storage);
+    const siblings = siblingKeysOf(songKey);
+    if (!siblings.length) return own;
+    const have = new Set(own.map((r) => mediaKey(r.media)));
+    const borrowed = [];
+    for (const sibling of siblings) {
+        for (const rec of listOwnRecords(sibling, storage)) {
+            const m = mediaKey(rec.media);
+            if (!m || have.has(m)) continue;
+            have.add(m);
+            borrowed.push({ ...rec, borrowed: true, borrowedFrom: sibling });
+        }
+    }
+    return [...own, ...borrowed].sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/** Every record stored under exactly this key, newest first. */
+export function listOwnRecords(songKey, storage = recordStorage) {
     const prefix = `${AUDIO_SYNC_PREFIX}${encodeURIComponent(String(songKey).toLowerCase())}_`;
     const out = [];
     for (let i = 0; i < storage.length; i++) {

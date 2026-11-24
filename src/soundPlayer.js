@@ -4,7 +4,7 @@ import { pauseSynthPlayer, clearSynthHighlights, toggleSynthPanel, toggleScoreOp
 import { showPanel, hidePanel, placePanel } from './utils/readerPanels.js';
 import { getMasterVolume, onMasterVolume } from './utils/masterVolume.js';
 import { isReaderLoading } from './utils/loadingCard.js';
-import { songHasSyncPoints, listRecords, saveRecord, deleteRecord, mediaKey, SYNC_CHANGED_EVENT } from './audioSync/syncStore.js';
+import { songHasSyncPoints, listRecords, listOwnRecords, saveRecord, deleteRecord, mediaKey, setSiblingKeysResolver, SYNC_CHANGED_EVENT } from './audioSync/syncStore.js';
 import { songHasLocalAudio, songHasLocalSlot, preferredSlot } from './audioSync/libraryAudio.js';
 import { slotSourceKey } from './audioSync/slotKeys.js';
 import { listHistory, rememberVideo, forgetVideo } from './audioSync/videoHistory.js';
@@ -963,7 +963,7 @@ export function getSyncedVideos() {
                 label: r.media.label || '',
                 count: r.points.length,
                 updatedAt: r.updatedAt || 0,
-                own: true,
+                own: !r.borrowed,
                 key: getSongKey(),
                 media: r.media,
                 points: r.points,
@@ -972,30 +972,12 @@ export function getSyncedVideos() {
     } catch { return []; }
 }
 
-/**
- * Automatically adopt sync points from sibling tabs of the same library song
- * if the current tab doesn't have any sync points under its own key.
- */
-export function adoptSiblingSyncPoints(targetKey = getSongKey()) {
-    if (!targetKey || !playerState.librarySongId) return false;
-    try {
-        const siblings = siblingSongKeys();
-        let adopted = 0;
-        for (const sib of siblings) {
-            if (!sib?.key) continue;
-            const records = listRecords(sib.key);
-            for (const r of records) {
-                if (r.media?.kind === 'youtube' && r.points?.length) {
-                    saveRecord(targetKey, r.media, r.points);
-                    adopted++;
-                }
-            }
-        }
-        return adopted > 0;
-    } catch {
-        return false;
-    }
-}
+// A tab with no sync points of its own for a recording shows the song's other tabs' points (read through, never copied).
+setSiblingKeysResolver((songKey) => {
+    const own = getSongKey() || '';
+    if (!own || String(songKey).toLowerCase() !== own.toLowerCase()) return [];
+    return siblingSongKeys().map((e) => e.key);
+});
 
 /**
  * Available synced videos on sibling tabs of the same library song.
@@ -1003,7 +985,7 @@ export function adoptSiblingSyncPoints(targetKey = getSongKey()) {
 export async function getSiblingSyncedVideos() {
     const own = getSongKey() || '';
     if (!playerState.librarySongId) return [];
-    const ownRecords = listRecords(own);
+    const ownRecords = listOwnRecords(own);
     const siblingEntries = [];
 
     // From remembered score keys
@@ -1106,7 +1088,7 @@ export function copySyncedVideoFromSibling(siblingVideo) {
  */
 export function deleteSyncedVideos(videoIds) {
     if (!Array.isArray(videoIds) || !videoIds.length || !getSongKey()) return 0;
-    const records = listRecords(getSongKey());
+    const records = listOwnRecords(getSongKey());
     let deletedCount = 0;
     let deletedActive = false;
 
@@ -1554,9 +1536,6 @@ export function updateActiveSong({
     const adoptId = playerState.librarySongId;
     const adoptKey = getSongKey();
     import('./audioSync/libraryAudio.js').then((m) => m.adoptLibraryAudio(adoptId, adoptKey)).catch(() => {});
-    if (adoptId && adoptKey && !getSyncedVideos().length) {
-        adoptSiblingSyncPoints(adoptKey);
-    }
     playerState.customQueries = { original: '', backing: '' };
     playerState.customQuery = '';
     setVideoId(null, 'song');
