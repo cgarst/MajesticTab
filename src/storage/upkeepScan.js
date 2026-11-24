@@ -13,7 +13,7 @@
 // 'conflicted-copy' (`Song (1).flac`, "conflicted copy", " - Copy": a second copy of a file that exists, unmapped, or a score with the same
 // sha256), 'partial-upload' (`.part`, `.crdownload`, `.partial`, `.tmp`, a trailing `~`), 'unnamed-sync' (a `sync/` file song.json does not
 // name; a tab folder's `<Tab>/sync/` is named by the tab folder), 'missing-entry' (a song.json entry whose file is gone), 'empty-folder',
-// 'nothing-usable' (a song folder with nothing to play), 'both-markers' (song.json and book.json), 'book-pdf-missing' (a slice whose book PDF
+// 'nothing-usable' (a song folder with nothing to play), 'both-markers' (song.json and book.json), 'stem-group-and-score' (a folder with stems.json and a score, never guessed), 'book-pdf-missing' (a slice whose book PDF
 // is not there), 'name-problem' (a hand-made name that breaks the portable rules, layoutNames.js), 'unreadable-name' (the store lists a name it refuses).
 // System files (.DS_Store, Thumbs.db, desktop.ini, AppleDouble `._` files) are hidden and never listed; so is a hidden case twin's folder.
 //
@@ -99,6 +99,7 @@ export function scanUpkeep(reconciled, { views = {}, folders = null, ignored = [
             const risky = root.parts.mpak.length > 0 || view.problems.some((p) => p.code === 'pack-unreadable');
             add({ kind: 'nothing-usable', path: root.path, size: total, modifiedTime: latest, level: 'song', folder: root.path, files: root.files.length, actions: risky ? [] : [{ action: 'delete', paths: root.files.map((f) => f.path) }], detail: risky ? 'holds-a-pack' : null });
         }
+        for (const f of root.flags) if (f.code === 'stem-group-and-score') add({ kind: 'stem-group-and-score', path: `${root.path}/${f.dir}`, level: 'song', folder: root.path, dir: f.dir, actions: [] });   // stems.json and a score in one folder: a person decides
         if (root.flags.some((f) => f.code === 'both-markers')) add({ kind: 'both-markers', path: root.path, size: total, modifiedTime: latest, level: 'song', folder: root.path, actions: [] });
     }
 

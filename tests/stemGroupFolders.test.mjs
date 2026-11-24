@@ -85,6 +85,8 @@ test('a folder with both a score and stems.json is flagged and not guessed: no t
     assert.deepEqual(root.parts.stemGroups, []);
     assert.deepEqual(root.parts.tabFolders, []);
     assert.equal(view.recordings.filter((r) => r.role === 'stem').length, 0);
+    const up = scanUpkeep({ roots: [root], unfiled: [], issues: [], state: { table: {} } }, { views: { [F]: view } });
+    assert.deepEqual(up.rows.filter((r) => r.kind === 'stem-group-and-score').map((r) => [r.path, r.actions]), [[`${F}/Mixed`, []]]);
 });
 
 test('a folder without stems.json keeps the old behaviour: a one-score subfolder is still a tab folder', async () => {
