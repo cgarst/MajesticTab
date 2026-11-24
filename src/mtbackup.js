@@ -3,7 +3,7 @@
 // The format itself (the ZIP, the packs inside, old-format detection) is storage/mtbackup.js; this file is the part that
 // knows the app's stores. Older .mtbackup files (one JSON document) are still restored by backupRestore.js; restoreAnyBackup
 // picks the right one by looking at the first bytes.
-import { getAllLibraryData, getSongById, putLibraryRecord, deleteLibraryRecord, getCollections } from './libraryStore.js';
+import { getAllLibraryData, getSongById, putLibraryRecord, deleteLibraryRecord } from './libraryStore.js';
 import { getStoredFile } from './fileStore.js';
 import { listSoundFonts, getSoundFontData, restoreSoundFontEntry } from './soundFontStore.js';
 import { listClasstab, getClasstabData, restoreClasstabEntry } from './classtab/backup.js';
@@ -168,7 +168,7 @@ const asBuffer = (u8) => u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteL
 /**
  * Restores a .mtbackup into this device. mode 'merge' adds what is missing and leaves what is here alone;
  * 'wipe' empties the device's library first.
- * Resolves to { mode, songs, skippedSongs, collections, recents, setlists, soundFonts, missing, failed: [{ id, reason }] }.
+ * Resolves to { mode, songs, skippedSongs, recents, setlists, soundFonts, missing, failed: [{ id, reason }] }.
  * A song that fails to restore is listed in `failed` and the rest carry on.
  */
 export async function restoreMtBackup(file, { mode = 'merge', onProgress = () => {} } = {}) {
@@ -178,21 +178,14 @@ export async function restoreMtBackup(file, { mode = 'merge', onProgress = () =>
     const profile = b.header.profile ? fromProfileDoc(b.header.profile) : { settings: {}, soundFonts: [] };
     if (wipe) await wipeLibraryData();
 
-    const result = { mode, songs: 0, skippedSongs: 0, collections: 0, recents: 0, setlists: 0, soundFonts: 0, missing: b.missing, failed: [] };
-
-    const haveCollections = new Set((await getCollections()).map((c) => c.id));
-    for (const c of library.collections) {
-        if (haveCollections.has(c.id)) continue;
-        await putLibraryRecord('collection', c);
-        result.collections++;
-    }
+    const result = { mode, songs: 0, skippedSongs: 0, recents: 0, setlists: 0, soundFonts: 0, missing: b.missing, failed: [] };
 
     const indexedByPack = new Map(library.songs.map((s) => [s.packId || s.id, s]));
     for (const [i, entry] of b.packs.entries()) {
         const indexed = indexedByPack.get(entry.packId) || (entry.songId && library.songs.find((s) => s.id === entry.songId)) || null;
         onProgress({ phase: 'songs', current: i + 1, total: b.packs.length, name: indexed?.title || entry.packId });
         try {
-            const saved = await saveMpakToLibrary(await b.packSource(entry), { queryMusicBrainz: false, collectionId: indexed?.collectionId });
+            const saved = await saveMpakToLibrary(await b.packSource(entry), { queryMusicBrainz: false });
             if (saved.merged && !saved.created) { result.skippedSongs++; continue; }
             if (indexed) {
                 const imported = await getSongById(saved.song.id);

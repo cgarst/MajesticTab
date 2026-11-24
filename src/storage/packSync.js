@@ -2,7 +2,7 @@
 // Two-way sync between this device and a store (contract.js) laid out as packs (see packStore.js, libraryDocs.js).
 //
 // Items are the things that move whole: a pack per song ("p:<packId>"), a SoundFont ("s:<id>"), the Classtab archive
-// ("c:<id>"). Records are the small things merged field by field: collections, songs (as the index sees them), recents,
+// ("c:<id>"). Records are the small things merged field by field: songs (as the index sees them), recents,
 // setlists and settings. Items and records are both compared three ways: this device, the store, and a baseline saved
 // after the last sync, which tells "removed since last time" from "never had it" and which side changed.
 //
@@ -34,7 +34,7 @@ import { RECORD_ACTION, fingerprintValue, stableStringify, planRecords, TAB_SOUR
  * @property {(packId: string, pack: object) => Promise<void>} applyPack     add the store's pack (a packStore.open handle) to this device, additively
  * @property {(key: string, bytes: Uint8Array, meta: object) => Promise<void>} applyBlob
  * @property {(key: string) => Promise<void>} deleteItem
- * @property {() => Promise<{library: {collections: object[], songs: object[], recents: object[], setlists: object[]}, settings: object}>} records
+ * @property {() => Promise<{library: {songs: object[], recents: object[], setlists: object[]}, settings: object}>} records
  * @property {(kind: string, record: object) => Promise<void>} putRecord
  * @property {(kind: string, id: string) => Promise<void>} deleteRecord
  * @property {(key: string, value: any) => Promise<void>} setSetting
@@ -269,7 +269,6 @@ function planFrom(read, mine, base, { hybrid = false, keepLocalPacks = new Set()
 function recordMap(library, settings) {
     const records = new Map();
     const add = (key, kind, id, label, value, time) => records.set(key, { key, kind, id, label, fp: fingerprintValue(value), value, time });
-    for (const c of library.collections || []) add(`col:${c.id}`, 'collection', c.id, c.name, c);
     for (const s of library.songs || []) { const v = portableSong(s); add(`song:${s.id}`, 'song', s.id, s.title, v); }
     for (const r of library.recents || []) add(`rec:${r.id}`, 'recent', r.id, r.title || r.name, r);
     for (const s of library.setlists || []) add(`sl:${s.id}`, 'setlist', s.id, s.name, s);
@@ -287,7 +286,7 @@ async function syncRecords({ store, local, base, freshPackIds = new Set(), remot
     const renamed = await renameImportedSongs({ store, local, remoteLibrary: knownRemoteLibrary, localRecords: knownLocalRecords });
     const mine = (!renamed && knownLocalRecords) ? knownLocalRecords : await local.records();
     // A song this sync has just created from a pack has only what the pack holds. Its record here is not an edit: the store's
-    // record, which carries what the pack cannot (pinned, collection, tab names), is taken instead and laid over it.
+    // record, which carries what the pack cannot (pinned, tab names), is taken instead and laid over it.
     const isFresh = (s) => freshPackIds.has(s.packId || s.id);
     const mineMap = recordMap({ ...mine.library, songs: (mine.library.songs || []).filter((s) => !isFresh(s)) }, mine.settings);
     let decisions = [], theirMap = new Map();
@@ -296,13 +295,13 @@ async function syncRecords({ store, local, base, freshPackIds = new Set(), remot
     // One document at a time would do for the remote writes; two keep each file's size down and its retries independent
     let remoteLibrary = null, remoteSettings = null;
     await updateJson(store, LIBRARY_PATH, (cur) => {
-        remoteLibrary = cur ? fromLibraryDoc(cur) : { collections: [], songs: [], recents: [], setlists: [] };
+        remoteLibrary = cur ? fromLibraryDoc(cur) : { songs: [], recents: [], setlists: [] };
         theirMap = recordMap(remoteLibrary, {});
         const libMine = new Map([...mineMap].filter(([, v]) => v.kind !== 'setting'));
         decisions = planRecords(libMine, theirMap, baseRecords, new Set());
         if (cur && !decisions.some((d) => d.action === RECORD_ACTION.PUSH || d.action === RECORD_ACTION.DELETE_REMOTE)) return UNCHANGED;
         const out = {};
-        for (const kind of ['collection', 'song', 'recent', 'setlist']) out[kind] = new Map();
+        for (const kind of ['song', 'recent', 'setlist']) out[kind] = new Map();
         for (const [, t] of theirMap) out[t.kind].set(t.id, t.value);
         for (const d of decisions) {
             const m = mineMap.get(d.key);
@@ -312,7 +311,7 @@ async function syncRecords({ store, local, base, freshPackIds = new Set(), remot
             } else if (d.action === RECORD_ACTION.DELETE_REMOTE) out[d.kind].delete(d.id);
         }
         return toLibraryDoc({
-            collections: [...out.collection.values()], songs: [...out.song.values()], recents: [...out.recent.values()], setlists: [...out.setlist.values()],
+            songs: [...out.song.values()], recents: [...out.recent.values()], setlists: [...out.setlist.values()],
         });
     });
 

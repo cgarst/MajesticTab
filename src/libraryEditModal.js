@@ -2,7 +2,7 @@
 // Edit mode's "Edit song" and "Edit album" dialogs for songs from the catalog: the names a song or an album is filed under.
 // A custom song keeps its own dialog (customMusicModal.js), since its folder and tuning are what it has.
 
-import { saveSongToLibrary, getSongById, getSongsByCollection } from './libraryStore.js';
+import { saveSongToLibrary, getSongById, getAllSongs } from './libraryStore.js';
 import { showToast } from './utils/toast.js';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -75,7 +75,7 @@ export async function openEditSongModal(songId, { onSaved = () => {} } = {}) {
         ],
         onSave: async (v) => {
             const current = (await getSongById(songId)) || song;
-            await saveSongToLibrary({ ...current, title: v.title, artist: v.artist, album: v.album || 'Unknown Album', trackNumber: v.track || null }, current.collectionId);
+            await saveSongToLibrary({ ...current, title: v.title, artist: v.artist, album: v.album || 'Unknown Album', trackNumber: v.track || null });
             showToast(`Saved "${v.title}"`, 'success');
             onSaved();
         }
@@ -83,9 +83,9 @@ export async function openEditSongModal(songId, { onSaved = () => {} } = {}) {
 }
 
 /** Album title, artist and year, applied to every song filed under the album (and its album-tab holder). */
-export async function openEditAlbumModal({ collectionId, artistName, albumTitle }, { onSaved = () => {} } = {}) {
+export async function openEditAlbumModal({ artistName, albumTitle }, { onSaved = () => {} } = {}) {
     const norm = (x) => (x || '').trim().toLowerCase();
-    const matches = async () => (await getSongsByCollection(collectionId))
+    const matches = async () => (await getAllSongs())
         .filter((s) => norm(s.artist) === norm(artistName) && norm(s.album) === norm(albumTitle));
     const songs = await matches();
     if (!songs.length) { showToast('Nothing to edit in this album.', 'info'); return; }
@@ -105,7 +105,7 @@ export async function openEditAlbumModal({ collectionId, artistName, albumTitle 
                     artist: v.artist,
                     title: s.isAlbumTabContainer ? v.album : s.title,
                     year: v.year || null
-                }, s.collectionId || collectionId);
+                });
             }
             showToast(`Saved "${v.album}"`, 'success');
             onSaved();

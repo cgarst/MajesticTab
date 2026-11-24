@@ -105,7 +105,7 @@ globalThis.indexedDB = {
 
 const {
     saveSongToLibrary,
-    getSongsByCollection,
+    getAllSongs,
     updateAlbumMetadataInLibrary,
     cleanTitle,
     sanitizeAlbumTabContainer,
@@ -159,9 +159,9 @@ test('updateAlbumMetadataInLibrary updates album year, mbid, tracks and duration
         recordingMbid: 'rec_mop_1'
     };
 
-    await saveSongToLibrary(song1, colId);
-    await saveSongToLibrary(song2, colId);
-    await saveSongToLibrary(songOther, colId);
+    await saveSongToLibrary(song1);
+    await saveSongToLibrary(song2);
+    await saveSongToLibrary(songOther);
 
     // Album data from MusicBrainz (as returned by getAlbumTracks)
     const albumData = {
@@ -197,11 +197,11 @@ test('updateAlbumMetadataInLibrary updates album year, mbid, tracks and duration
         ]
     };
 
-    const res = await updateAlbumMetadataInLibrary(albumData, colId);
+    const res = await updateAlbumMetadataInLibrary(albumData);
     assert.equal(res.updatedSongsCount, 2);
     assert.equal(res.totalMatchedSongs, 2);
 
-    const songsInCol = await getSongsByCollection(colId);
+    const songsInCol = await getAllSongs();
     const updated1 = songsInCol.find(s => s.id === 'song_metallica_rtl_1');
     const updated2 = songsInCol.find(s => s.id === 'song_metallica_rtl_2');
     const other = songsInCol.find(s => s.id === 'song_metallica_mop_1');
@@ -221,7 +221,7 @@ test('updateAlbumMetadataInLibrary updates album year, mbid, tracks and duration
     assert.equal(other.album, 'Master of Puppets');
 
     // Running again with identical data should detect no changes
-    const res2 = await updateAlbumMetadataInLibrary(albumData, colId);
+    const res2 = await updateAlbumMetadataInLibrary(albumData);
     assert.equal(res2.updatedSongsCount, 0);
 });
 
@@ -235,7 +235,7 @@ test('updateAlbumMetadataInLibrary handles curly quotes and fills missing trackN
         album: "Use Your Illusion I",
         year: 1999 // Reissue / wrong year
     };
-    await saveSongToLibrary(song, colId);
+    await saveSongToLibrary(song);
 
     const albumData = {
         title: "Use Your Illusion I",
@@ -253,10 +253,10 @@ test('updateAlbumMetadataInLibrary handles curly quotes and fills missing trackN
         ]
     };
 
-    const res = await updateAlbumMetadataInLibrary(albumData, colId);
+    const res = await updateAlbumMetadataInLibrary(albumData);
     assert.equal(res.updatedSongsCount, 1);
 
-    const songsInCol = await getSongsByCollection(colId);
+    const songsInCol = await getAllSongs();
     const updated = songsInCol.find(s => s.id === 'song_gnr_1');
     assert.equal(updated.year, 1991);
     assert.equal(updated.trackNumber, 4);
@@ -278,7 +278,7 @@ test('updateAlbumMetadataInLibrary also updates isAlbumTabContainer', async () =
         tabOptions: [{ name: 'Powerslave.pdf', fileStoreId: 'file_book' }]
     };
 
-    await saveSongToLibrary(albumBook, colId);
+    await saveSongToLibrary(albumBook);
 
     const albumData = {
         title: 'Powerslave',
@@ -289,10 +289,10 @@ test('updateAlbumMetadataInLibrary also updates isAlbumTabContainer', async () =
         tracks: []
     };
 
-    const res = await updateAlbumMetadataInLibrary(albumData, colId);
+    const res = await updateAlbumMetadataInLibrary(albumData);
     assert.equal(res.updatedSongsCount, 1);
 
-    const songsInCol = await getSongsByCollection(colId);
+    const songsInCol = await getAllSongs();
     const updated = songsInCol.find(s => s.id === 'book_iron_maiden_powerslave');
     assert.equal(updated.year, 1984);
     assert.equal(updated.albumMbid, 'mbid_rg_powerslave');
@@ -311,7 +311,7 @@ test('updateAlbumMetadataInLibrary does not touch custom music or custom contain
         isAlbumTabContainer: true,
         tabOptions: [{ id: 'tab_1', name: 'Jazz Real Book.pdf' }]
     };
-    await saveSongToLibrary(customContainer, colId);
+    await saveSongToLibrary(customContainer);
 
     const albumData = {
         title: 'CUSTOM',
@@ -321,10 +321,10 @@ test('updateAlbumMetadataInLibrary does not touch custom music or custom contain
         tracks: [{ title: 'Custom Music', length: 300 }]
     };
 
-    const res = await updateAlbumMetadataInLibrary(albumData, colId);
+    const res = await updateAlbumMetadataInLibrary(albumData);
     assert.equal(res.updatedSongsCount, 0);
 
-    const songsInCol = await getSongsByCollection(colId);
+    const songsInCol = await getAllSongs();
     const container = songsInCol.find(s => s.id === customContainer.id);
     assert.equal(container.artist, 'Custom Music');
     assert.equal(container.album, 'Custom Music');
@@ -378,10 +378,10 @@ test('migrateCorruptedCustomContainers repairs corrupted containers in IndexedDB
         tabOptions: [{ id: 'tab1', name: 'Jazz Real Book' }]
     };
 
-    await saveSongToLibrary(corrupted, 'default');
+    await saveSongToLibrary(corrupted);
     await migrateCorruptedCustomContainers();
 
-    const songs = await getSongsByCollection('default');
+    const songs = await getAllSongs();
     const fixed = songs.find(s => s.id === corrupted.id);
     assert.ok(fixed);
     assert.equal(fixed.artist, 'Custom Music');
@@ -408,7 +408,7 @@ test('importLibraryData automatically repairs corrupted custom container during 
     };
 
     await importLibraryData(backupData, { wipe: false });
-    const songs = await getSongsByCollection('col_restore');
+    const songs = await getAllSongs();
     const restored = songs.find(s => s.id === 'album_tab_col_restore_Custom_Music_Custom_Music');
     assert.ok(restored);
     assert.equal(restored.artist, 'Custom Music');

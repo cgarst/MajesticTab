@@ -310,7 +310,6 @@ export async function createIncrementalBackup(backend, { onProgress, carryForwar
             totalAudioSize: audioEntries.reduce((acc, f) => acc + (f.size || 0), 0),
             totalTabsSize: files.reduce((acc, f) => acc + (f.size || 0), 0),
             songsCount: libraryData.songs?.length || 0,
-            collectionsCount: libraryData.collections?.length || 0,
             recentsCount: libraryData.recents?.length || 0
         },
         settings: collectAllSettings(),

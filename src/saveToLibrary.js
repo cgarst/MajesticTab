@@ -2,7 +2,7 @@
 // "Save to Library" for a tab that was opened directly (not from the library).
 
 import { getCurrentFile } from './main.js';
-import { getCollections, saveSongToLibrary, mapOpenFileToSong, resolveAndSaveOrMergeSong, DEFAULT_COLLECTION_ID } from './libraryStore.js';
+import { saveSongToLibrary, mapOpenFileToSong, resolveAndSaveOrMergeSong } from './libraryStore.js';
 import { searchMusicBrainz, lookupMusicBrainzByIds, getPlaceholderCoverSvg, hydrateCachedImages, getSynchronousCachedArtUrl } from './musicbrainz.js';
 import { detectFileMetadata, getTuningInfo } from './utils/tuningUtils.js';
 import { showToast } from './utils/toast.js';
@@ -23,8 +23,7 @@ function refreshSaveToLibraryBtn() {
 }
 
 export async function openSaveToLibraryModal(file) {
-    const [collections, meta, unpacked] = await Promise.all([
-        getCollections(),
+    const [meta, unpacked] = await Promise.all([
         detectFileMetadata(file, file.name).catch(() => null),
         import('./mpak.js').then(m => m.getOpenedMpak(file)).catch(() => null),
     ]);
@@ -111,13 +110,6 @@ export async function openSaveToLibraryModal(file) {
             </div>
           </div>
           ${tuningLine ? `<div class="small text-muted" id="saveToLibraryTuningLine">Tuning \u00b7 ${escapeHtml(tuningLine)}.${/\.(gp[345x]?)$/i.test(file.name) ? '' : ' Change it in the Song menu.'}</div>` : ''}
-          ${collections.length > 1 ? `
-          <div>
-            <label class="form-label small text-white-50 mb-1 fw-semibold" for="saveToLibraryCollection">Collection</label>
-            <select class="form-select form-select-sm" id="saveToLibraryCollection">
-              ${collections.map(c => `<option value="${c.id}" ${c.id === DEFAULT_COLLECTION_ID ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
-            </select>
-          </div>` : ''}
         </div>
         <div class="d-flex justify-content-end gap-2 p-3 pt-0 border-0">
           <button type="button" class="btn btn-sm btn-theme-outline px-3" id="saveToLibraryCancelBtn">Cancel</button>
@@ -230,7 +222,6 @@ export async function openSaveToLibraryModal(file) {
         const isCustom = isCustomMode();
         const title = isCustom ? modal.querySelector('#saveToLibraryTitle').value.trim() : selected?.title;
         if (!title) return;
-        const collectionId = modal.querySelector('#saveToLibraryCollection')?.value || DEFAULT_COLLECTION_ID;
         confirmBtn.disabled = true;
         try {
             let song;
@@ -244,7 +235,7 @@ export async function openSaveToLibraryModal(file) {
                     tunings: savedTunings,
                     hiddenTunings: Array.isArray(file.hiddenTunings) ? file.hiddenTunings : [],
                     stringCount: meta?.stringCount || null
-                }, collectionId);
+                });
             } else {
                 const resolved = await resolveAndSaveOrMergeSong({
                     title,
@@ -258,7 +249,7 @@ export async function openSaveToLibraryModal(file) {
                     trackNumber: selected.trackNumber ?? mpakSong?.trackNumber ?? null,
                     mediumNumber: selected.mediumNumber ?? mpakSong?.mediumNumber ?? null,
                     coverUrl: selected.coverUrl || mpakSong?.coverUrl || null
-                }, collectionId, { queryMusicBrainz: true });
+                }, { queryMusicBrainz: true });
                 song = resolved.song;
                 merged = resolved.merged;
             }

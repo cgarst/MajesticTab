@@ -698,7 +698,7 @@ export async function openDrivePicker(options = {}) {
 }
 
 async function handleDriveFileSelected(fileObj, fileId, opts) {
-    const { onFileSelected, songId, targetSong, isAlbumTab, albumTitle, artistName, collectionId } = opts;
+    const { onFileSelected, songId, targetSong, isAlbumTab, albumTitle, artistName } = opts;
     const targetSongId = songId || targetSong?.id;
 
     if (typeof onFileSelected === 'function') {
@@ -749,7 +749,7 @@ async function handleDriveFileSelected(fileObj, fileId, opts) {
     }
     if (isAlbumTab && albumTitle) {
         const { addTabOptionToAlbum } = await import('./libraryStore.js');
-        await attachTab('album', (tab) => addTabOptionToAlbum(collectionId, artistName, albumTitle, tab));
+        await attachTab('album', (tab) => addTabOptionToAlbum(artistName, albumTitle, tab));
         return;
     }
 

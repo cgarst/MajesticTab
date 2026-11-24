@@ -47,7 +47,7 @@ const asData = (data) => {
 /**
  * Builds the archive.
  * @param {object} input
- * @param {object} input.library      library records ({collections, songs, recents, setlists}) as the app holds them
+ * @param {object} input.library      library records ({songs, recents, setlists}) as the app holds them
  * @param {object} input.libraryDoc   the library.json document for those records
  * @param {object} input.profileDoc   the profile.json document
  * @param {Array<{packId: string, songId?: string, data: Uint8Array|Blob}>} input.packs
@@ -78,7 +78,7 @@ export async function writeBackup({ libraryDoc, profileDoc, packs = [], soundFon
     const header = {
         app: 'MajesticTab', format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: new Date(now).toISOString(), appVersion,
         summary: {
-            songs: libraryDoc.songs.length, collections: libraryDoc.collections.length, setlists: libraryDoc.setlists.length, recents: libraryDoc.recents.length,
+            songs: libraryDoc.songs.length, setlists: libraryDoc.setlists.length, recents: libraryDoc.recents.length,
             packs: listing.packs.length, soundFonts: listing.soundFonts.length, classtab: listing.classtab.length,
             bytes: [...listing.packs, ...listing.soundFonts, ...listing.classtab].reduce((n, e) => n + (e.size || 0), 0),
         },

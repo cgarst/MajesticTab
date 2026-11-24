@@ -16,7 +16,7 @@
 // The page's state lives in this module, so leaving Tools while the lookups run does not lose them.
 
 import { fillSongTrack } from '../libraryTrackNumbers.js';
-import { getAllSongs, saveSongToLibrary, getSongById, mapOpenFileToSong, findMatchingSongInLibrary, getAlbumTabOptions, addTabOptionToAlbum, DEFAULT_COLLECTION_ID } from '../libraryStore.js';
+import { getAllSongs, saveSongToLibrary, getSongById, mapOpenFileToSong, findMatchingSongInLibrary, getAlbumTabOptions, addTabOptionToAlbum } from '../libraryStore.js';
 import { readMpak, saveMpakToLibrary } from '../mpak.js';
 import { lookupMusicBrainzByIds } from '../musicbrainz.js';
 import { saveStoredFile, getStoredFileRecord } from '../fileStore.js';
@@ -520,7 +520,7 @@ async function songFor(pick) {
         const artist = pick.artist || 'Custom Music';
         const known = state.songs.find((s) => s.isCustom && sameTitle(s.title, pick.title) && sameTitle(s.artist, artist) && sameTitle(s.album, pick.album));
         if (known) return known;
-        const song = await saveSongToLibrary({ title: pick.title, artist, album: pick.album, isCustom: true }, DEFAULT_COLLECTION_ID);
+        const song = await saveSongToLibrary({ title: pick.title, artist, album: pick.album, isCustom: true });
         state.songs.push(song);
         return song;
     }
@@ -535,7 +535,7 @@ async function songFor(pick) {
         title: pick.title, artist: pick.artist, artistMbid: pick.artistMbid, album: pick.album, albumMbid: pick.albumMbid,
         recordingMbid: pick.recordingMbid, year: pick.year, length: pick.length, coverUrl: pick.coverUrl,
         trackNumber: pick.trackNumber, mediumNumber: pick.mediumNumber, mediumTitle: pick.mediumTitle, mediumFormat: pick.mediumFormat
-    }, DEFAULT_COLLECTION_ID);
+    });
     state.songs.push(song);
     // A song found by name carries no track number: take it, and the disc, from the album's tracklist
     return fillSongTrack(song);
@@ -545,11 +545,11 @@ async function songFor(pick) {
 async function importAlbumTab(row, file) {
     const pick = row.pick;
     const artist = pick.artist || 'Custom Music';
-    const existing = await getAlbumTabOptions(DEFAULT_COLLECTION_ID, artist, pick.title);
+    const existing = await getAlbumTabOptions(artist, pick.title);
     if (existing.some((t) => t.name === file.name)) return 'skipped';
     const meta = await detectFileMetadata(file, file.name).catch(() => ({}));
     const stored = await saveStoredFile(file, 'local', { name: file.name, type: file.type, relativePath: row.entry.path });
-    await addTabOptionToAlbum(DEFAULT_COLLECTION_ID, artist, pick.title, {
+    await addTabOptionToAlbum(artist, pick.title, {
         name: file.name, providerId: 'local', relativePath: row.entry.path, fileStoreId: stored.id,
         tuning: meta?.primaryTuning, tunings: meta?.tunings, stringCount: meta?.stringCount,
         fileType: file.name.split('.').pop().toLowerCase(), isCustom: pick.source === 'custom',

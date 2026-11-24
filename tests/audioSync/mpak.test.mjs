@@ -275,7 +275,7 @@ const { scoreSyncKey, legacyScoreSyncKey } = await import('../../src/audioSync/a
 const { saveAudioFile, getAudioFile, getAudioMeta, linkAudioFile } = await import('../../src/audioSync/audioFileStore.js');
 const { saveRecord, loadRecord, listRecords } = await import('../../src/audioSync/syncStore.js');
 const { songHasLocalSlot, libraryAudioKey, readLibraryAudio } = await import('../../src/audioSync/libraryAudio.js');
-const { getSongsByCollection, getSongById, clearAllLibraryData } = await import('../../src/libraryStore.js');
+const { getAllSongs, getSongById, clearAllLibraryData } = await import('../../src/libraryStore.js');
 
 const enc = (s) => encodeURIComponent(String(s).toLowerCase());
 
@@ -609,7 +609,7 @@ test('saveMpakToLibrary queries MusicBrainz by IDs to add a new song in proper a
         assert.equal(mergeResult.created, false);
         assert.equal(mergeResult.song.id, songAfterAdd.id);
 
-        const allSongs = await getSongsByCollection();
+        const allSongs = await getAllSongs();
         assert.equal(allSongs.length, 1, 'Should merge into existing song rather than creating a duplicate');
         const songAfterMerge = await getSongById(songAfterAdd.id);
         assert.equal(songAfterMerge.tabOptions.length, 2);

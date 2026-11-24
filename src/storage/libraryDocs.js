@@ -2,8 +2,8 @@
 // The two small documents that sit beside the packs in a sync store, and the functions that move data between them
 // and the app's records. Nothing here touches IndexedDB or a store; callers pass records in and get records out.
 //
-//   library.json   what a pack cannot hold: collections, recents, setlists, and for each song the fields the pack has no
-//                  place for (pinned, addedAt, lastOpenedAt, collection, default tab, hidden tunings, cover, per-tab provenance).
+//   library.json   what a pack cannot hold: recents, setlists, and for each song the fields the pack has no
+//                  place for (pinned, addedAt, lastOpenedAt, default tab, hidden tunings, cover, per-tab provenance).
 //                  It also carries the pack's own fields (title, artist ...), as a copy, so the library lists without
 //                  opening a pack. The pack stays the authority for those: rebuildSongsFromPacks reads them back from it.
 //   profile.json   settings and the SoundFont list. Per-song settings that packs carry (recordings, sync points) are left out.
@@ -48,11 +48,10 @@ export function portableSong(song) {
     return out;
 }
 
-/** @param {{collections?: object[], songs?: object[], recents?: object[], setlists?: object[]}} data  what getAllLibraryData returns */
+/** @param {{songs?: object[], recents?: object[], setlists?: object[]}} data  what getAllLibraryData returns */
 export function toLibraryDoc(data, { now = Date.now() } = {}) {
     return {
         format: LIBRARY_FORMAT, version: DOC_VERSION, updatedAt: now,
-        collections: (data.collections || []).map((c) => ({ ...c })),
         songs: (data.songs || []).map(portableSong),
         recents: (data.recents || []).map((r) => ({ ...r })),
         setlists: (data.setlists || []).map((s) => ({ ...s })),
@@ -62,7 +61,7 @@ export function toLibraryDoc(data, { now = Date.now() } = {}) {
 export function libraryDocErrors(doc) {
     const errors = [];
     try { checkEnvelope(doc, LIBRARY_FORMAT); } catch (e) { return [e.message]; }
-    for (const kind of ['collections', 'songs', 'recents', 'setlists']) {
+    for (const kind of ['songs', 'recents', 'setlists']) {
         if (doc[kind] === undefined) continue;
         if (!Array.isArray(doc[kind])) { errors.push(`${kind} must be a list`); continue; }
         const seen = new Set();
@@ -80,7 +79,7 @@ export function fromLibraryDoc(doc) {
     const errors = libraryDocErrors(doc);
     if (errors.length) throw new DocError(errors.join('; '));
     return {
-        collections: doc.collections || [], songs: (doc.songs || []).map((s) => ({ ...s, tabOptions: Array.isArray(s.tabOptions) ? s.tabOptions : [] })),
+        songs: (doc.songs || []).map((s) => ({ ...s, tabOptions: Array.isArray(s.tabOptions) ? s.tabOptions : [] })),
         recents: doc.recents || [], setlists: doc.setlists || [],
     };
 }
@@ -133,7 +132,7 @@ function manifestTagFlags(manifest) {
  * A song record from a pack's manifest alone: the way back to a library when library.json is missing or damaged, and the way
  * a pack that someone dropped into the folder (or edited there) joins the library. `packId` is the folder name.
  */
-export function songFromManifest(packId, manifest, { collectionId = 'default', now = Date.now() } = {}) {
+export function songFromManifest(packId, manifest, { now = Date.now() } = {}) {
     const m = manifest.song || {};
     const created = Date.parse(manifest.createdAt) || now;
     const scores = (manifest.scores || []);
@@ -153,7 +152,7 @@ export function songFromManifest(packId, manifest, { collectionId = 'default', n
         }
     }
     return {
-        id: packId, packId: manifest.id === packId ? null : packId, collectionId,
+        id: packId, packId: manifest.id === packId ? null : packId,
         title: m.title || 'Untitled Song', artist: m.artist || 'Unknown Artist', artistMbid: m.artistMbid || null,
         album: m.album || 'Unknown Album', albumMbid: m.albumMbid || null, year: m.year ?? null, length: m.length ?? null,
         trackNumber: m.trackNumber ?? null, mediumNumber: m.mediumNumber || 1, mediumTitle: null, mediumFormat: null,
@@ -172,7 +171,7 @@ export function songFromManifest(packId, manifest, { collectionId = 'default', n
  * Nothing is removed: a song whose pack is absent may be remote-only or still uploading, so it is reported, not dropped.
  */
 export function reconcileLibrary(doc, packs, { now = Date.now() } = {}) {
-    const base = doc ? fromLibraryDoc(doc) : { collections: [], songs: [], recents: [], setlists: [] };
+    const base = doc ? fromLibraryDoc(doc) : { songs: [], recents: [], setlists: [] };
     const known = new Set(base.songs.map((s) => s.packId || s.id));
     const have = new Set(packs.map((p) => p.packId));
     const added = [];
@@ -234,7 +233,7 @@ export function settingsToFill(local, remote) {
 
 export const LIBRARY_PATH = 'library.json';
 export const PROFILE_PATH = 'profile.json';
-const EMPTY = () => ({ collections: [], songs: [], recents: [], setlists: [] });
+const EMPTY = () => ({ songs: [], recents: [], setlists: [] });
 
 /** The library records in the store, or empty ones when there is no library.json yet. */
 export async function readLibrary(store) {

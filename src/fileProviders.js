@@ -254,7 +254,7 @@ async function handlePickedFile(file, options = {}) {
                 sourceUrl: file.sourceUrl || null,
                 sourceWebsite: file.sourceWebsite || null
             });
-            await addTabOptionToAlbum(options.collectionId, options.artistName, options.albumTitle, {
+            await addTabOptionToAlbum(options.artistName, options.albumTitle, {
                 name: file.name,
                 providerId: 'local',
                 relativePath: file.name,

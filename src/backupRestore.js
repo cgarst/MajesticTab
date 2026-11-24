@@ -18,7 +18,7 @@ import {
     arrayBufferToBase64, arrayBufferToBase64Async, base64ToArrayBuffer
 } from './fileStore.js';
 import {
-    ensureDefaultCollection, getAllLibraryData, importLibraryData, clearAllLibraryData,
+    getAllLibraryData, importLibraryData, clearAllLibraryData,
     reloadAllLibraryMetadata, songsMissingTrackNumber, findOrphanedStoredFiles, deleteOrphanedStoredFiles, getAllSongs, deleteSongFromLibrary, removeTabOptionFromSong, updateTabOptionOnSong, findSongHome, applySongHome, mergeSongInto
 } from './libraryStore.js';
 import { findMisfiledSongs } from './libraryMixedAlbums.js';
@@ -200,7 +200,6 @@ async function* backupTextChunks(onProgress) {
         audioTooLargeCount: audioPlan.tooLarge.length,
         totalTabsSize: fileMetas.reduce((acc, f) => acc + (f.size || 0), 0),
         songsCount: libraryData.songs?.length || 0,
-        collectionsCount: libraryData.collections?.length || 0,
         recentsCount: libraryData.recents?.length || 0
     };
 
@@ -432,7 +431,6 @@ function inspectBackupContentSync(fileContent) {
     const isFullBundle = parsed.format === 'majestictab_backup' || parsed.app === 'MajesticTab';
     const files = parsed.fileStore?.files || (Array.isArray(parsed.files) ? parsed.files : []);
     const songs = parsed.library?.songs || [];
-    const collections = parsed.library?.collections || [];
     const settings = parsed.settings || {};
 
     let totalSize = parsed.summary?.totalTabsSize;
@@ -464,7 +462,6 @@ function inspectBackupContentSync(fileContent) {
         audioBytes: files.filter(f => f?.store === AUDIO_BACKUP_STORE).reduce((acc, f) => acc + (f.size || 0), 0),
         totalTabsSize: totalSize,
         songsCount: songs.length,
-        collectionsCount: collections.length,
         settingsCount: Object.keys(settings).length,
         data: parsed
     };
@@ -540,7 +537,6 @@ async function inspectBackupBlob(file) {
                         audioBytes: summary.totalAudioSize ?? 0,
                         totalTabsSize: summary.totalTabsSize ?? 0,
                         songsCount: summary.songsCount ?? 0,
-                        collectionsCount: summary.collectionsCount ?? 0,
                         file
                     };
                 } catch (_) {}
@@ -633,7 +629,7 @@ export async function restoreBackupStream(file, { mode = 'merge', onProgress } =
     let soundFontsImported = 0;
     let audioImported = 0;
     let audioSkipped = 0;
-    let libraryResults = { collectionsCount: 0, songsCount: 0, recentsCount: 0 };
+    let libraryResults = { songsCount: 0, recentsCount: 0 };
     let extensionsImported = 0;
     let settingsApplied = 0;
 
@@ -835,7 +831,6 @@ export async function restoreBackupStream(file, { mode = 'merge', onProgress } =
         soundFontsImported,
         audioImported,
         audioSkipped,
-        collectionsImported: libraryResults.collectionsCount,
         songsImported: libraryResults.songsCount,
         recentsCount: libraryResults.recentsCount,
         settingsApplied
@@ -979,7 +974,7 @@ async function restoreBackupObject(bundle, { mode = 'merge', onProgress } = {}) 
         });
     }
 
-    let libraryResults = { collectionsCount: 0, songsCount: 0, recentsCount: 0 };
+    let libraryResults = { songsCount: 0, recentsCount: 0 };
     if (bundle.library && typeof bundle.library === 'object') {
         libraryResults = await importLibraryData(bundle.library, { wipe });
     }
@@ -999,7 +994,6 @@ async function restoreBackupObject(bundle, { mode = 'merge', onProgress } = {}) 
         soundFontsImported,
         audioImported,
         audioSkipped,
-        collectionsImported: libraryResults.collectionsCount,
         songsImported: libraryResults.songsCount,
         recentsCount: libraryResults.recentsCount,
         settingsApplied
@@ -1020,7 +1014,6 @@ async function deleteAllAppDataHeld() {
     await deleteClasstab();
     await clearAllAudioFiles();
     await clearAllLibraryData();
-    await ensureDefaultCollection();
 
     // 2. Wipe settings and extensions from localStorage (keeping theme and viewing preferences intact)
     for (const key of BACKUP_SETTINGS_KEYS) {
@@ -1528,7 +1521,7 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
                     <span class="small text-white-50">Recommended</span>
                   </div>
                   <div class="text-muted" style="font-size: 0.73rem; line-height: 1.35;">
-                    Keeps everything you have and adds any tabs, songs, collections, and settings that are missing from the backup.
+                    Keeps everything you have and adds any tabs, songs, and settings that are missing from the backup.
                   </div>
                 </div>
               </label>
@@ -1619,7 +1612,7 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
                   <strong>Fill in missing only</strong> fills what is blank, such as track numbers, times and covers, and changes nothing that is already set. It removes no songs and does not read your tab files again.
                 </div>
                 <div class="text-white-50 small mt-2 pt-2 border-top border-secondary border-opacity-25" style="font-size: 0.74rem;">
-                  <i class="bi-shield-check text-success me-1"></i> Your attached tabs, custom tab assignments, and collections will remain completely intact.
+                  <i class="bi-shield-check text-success me-1"></i> Your attached tabs, and custom tab assignments will remain completely intact.
                 </div>
               </div>
             </div>
@@ -1646,7 +1639,7 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
               <i class="bi-file-earmark-x text-warning"></i> Stored files no song uses
             </div>
             <div class="text-white-50 small mb-3" style="font-size: 0.78rem; line-height: 1.45;">
-              These stored files are not attached to any song or album in your library. Removing them frees space and does not affect your songs, collections, or settings. Related Recents entries are removed too.
+              These stored files are not attached to any song or album in your library. Removing them frees space and does not affect your songs or settings. Related Recents entries are removed too.
             </div>
             <div id="orphansList"></div>
           </div>
@@ -1820,7 +1813,7 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
               Temporary cached data
             </div>
             <div class="text-white-50 small mb-3" style="font-size: 0.78rem; line-height: 1.45;">
-              Clearing cached data frees local storage without affecting your stored tab files, songs, collections, playlists, or settings.
+              Clearing cached data frees local storage without affecting your stored tab files, songs, playlists, or settings.
             </div>
             <div class="row g-2 text-white-50 small">
               <div class="col-6 col-md-3">
@@ -1897,7 +1890,7 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
               <div>
                 <div class="fw-bold text-white small mb-1">This cannot be undone</div>
                 <div class="text-white-50 small" style="font-size: 0.78rem; line-height: 1.45;">
-                  This action permanently removes all locally stored tab files, library tracks, playlists, collections, and resets all application settings to factory defaults.
+                  This action permanently removes all locally stored tab files, library tracks, playlists, and resets all application settings to factory defaults.
                 </div>
               </div>
             </div>

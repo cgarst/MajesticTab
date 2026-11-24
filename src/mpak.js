@@ -1034,14 +1034,12 @@ export async function openMpak(file, options = {}) {
             const songInfo = header.song || {};
             const pending = takeMatchingPendingBrowserTarget(songInfo);
             let targetSongId = pending?.songId || null;
-            const collectionId = pending?.collectionId || undefined;
 
             // Only a download the user started from a web search for a chosen song is saved here. Opening a file (from
             // the OS, a picker or a drop) never adds to the library: the user saves it with Save to library.
             if (targetSongId) {
                 const saved = await saveMpakToLibrary(unpacked, {
                     targetSongId,
-                    collectionId,
                     queryMusicBrainz: true,
                 });
                 if (saved?.song?.id) {
@@ -1702,7 +1700,6 @@ export async function linkImportedSets(song, tabOptions, store = null) {
  */
 export async function saveMpakToLibrary(input, options = {}) {
     const {
-        collectionId = undefined,
         targetSongId = null,
         tabName = null,
         providerId = 'local',
@@ -1738,7 +1735,7 @@ export async function saveMpakToLibrary(input, options = {}) {
     }
 
     if (!song) {
-        const resolved = await resolveAndSaveOrMergeSong(packId ? { ...(header.song || {}), id: packId } : (header.song || {}), collectionId, {
+        const resolved = await resolveAndSaveOrMergeSong(packId ? { ...(header.song || {}), id: packId } : (header.song || {}), {
             queryMusicBrainz,
             allowTextFallback,
         });

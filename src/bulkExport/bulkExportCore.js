@@ -265,7 +265,6 @@ export function songSyncSummary(candidateKeys, storage, listRecordsFn) {
  */
 export function exportMetadataCsv({
     songs = [],
-    collections = [],
     audioFiles = [],
     storedFileIds = null,
     cloudSummaries = null,
@@ -404,20 +403,17 @@ export function exportMetadataCsv({
 
 /**
  * Builds entry map for a ZIP of audio sync data: one JSON file per song and recording.
- * Output structure: [Collection/]Artist/Album/Song - <video id or audio file name>.json
+ * Output structure: Artist/Album/Song - <video id or audio file name>.json
  * Each file names the song, its tab files and the recording it is synced to (YouTube URL, or local audio file
  * name, duration and fingerprint), then carries the sync record itself.
  */
 export function buildSyncZipEntries({
     songs = [],
-    collections = [],
     storage = (typeof localStorage !== 'undefined' ? localStorage : null),
     listRecordsFn = listRecords,
     listHistoryFn = listHistory,
     exportedAt = new Date().toISOString()
 } = {}) {
-    const collectionNames = new Map(collections.map((c) => [c.id, c.name]));
-    const multipleCollections = collections.length > 1;
     const entries = {};
     const usedPaths = new Set();
     const encoder = new TextEncoder();
@@ -494,9 +490,6 @@ export function buildSyncZipEntries({
             };
 
             const parts = [];
-            if (multipleCollections && song.collectionId) {
-                parts.push(safeName(collectionNames.get(song.collectionId), 'Library'));
-            }
             parts.push(safeName(song.artist, 'Unknown Artist'));
             if (song.album) parts.push(safeName(song.album));
             parts.push(`${safeName(song.title, 'Untitled')} - ${safeName(label, 'recording')}.json`);
@@ -511,19 +504,16 @@ export function buildSyncZipEntries({
 
 /**
  * Builds entry map for creating an uncompressed or compressed ZIP of all original tab files.
- * Output structure: [Collection/]Artist/Album/filename
+ * Output structure: Artist/Album/filename
  */
 export async function buildOriginalsZipEntries({
     songs = [],
-    collections = [],
     allStoredFiles = [],
     getStoredFile,
     includeUnlinked = true,
     onProgress,
     abortSignal
 } = {}) {
-    const collectionNames = new Map(collections.map((c) => [c.id, c.name]));
-    const multipleCollections = collections.length > 1;
     const entries = {};
     const usedPaths = new Set();
     const seenFileIds = new Set();
@@ -548,9 +538,6 @@ export async function buildOriginalsZipEntries({
             seenFileIds.add(dedupeKey);
 
             const parts = [];
-            if (multipleCollections && song.collectionId) {
-                parts.push(safeName(collectionNames.get(song.collectionId), 'Library'));
-            }
             parts.push(safeName(song.artist, 'Unknown Artist'));
             if (song.album) parts.push(safeName(song.album));
             parts.push(safeName(stored.file.name || t.name, 'tab'));
@@ -586,11 +573,10 @@ export async function buildOriginalsZipEntries({
 
 /**
  * Builds entry map for creating a ZIP of all library tabs rendered to PDF.
- * Output structure: [Collection/]Artist/Album/filename.pdf
+ * Output structure: Artist/Album/filename.pdf
  */
 export async function buildLibraryPdfsZipEntries({
     songs = [],
-    collections = [],
     allStoredFiles = [],
     getStoredFile,
     renderTabToPdfFn,
@@ -598,8 +584,6 @@ export async function buildLibraryPdfsZipEntries({
     onProgress,
     abortSignal
 } = {}) {
-    const collectionNames = new Map(collections.map((c) => [c.id, c.name]));
-    const multipleCollections = collections.length > 1;
     const entries = {};
     const usedPaths = new Set();
     const seenFileIds = new Set();
@@ -642,9 +626,6 @@ export async function buildLibraryPdfsZipEntries({
             if (!pdfBytes) continue;
 
             const parts = [];
-            if (multipleCollections && song.collectionId) {
-                parts.push(safeName(collectionNames.get(song.collectionId), 'Library'));
-            }
             parts.push(safeName(song.artist, 'Unknown Artist'));
             if (song.album) parts.push(safeName(song.album));
 

@@ -5,6 +5,7 @@ export const DB_NAME = 'majestictab_db';
 export const DB_VERSION = 4;
 export const STORE_NAME = 'stored_files';
 export const STORE_SONGS = 'library_songs';
+// Legacy: collections were removed from the app. The store and the songs' collectionId index stay in the schema so no database upgrade is needed; nothing reads or writes them.
 export const STORE_COLLECTIONS = 'library_collections';
 export const STORE_RECENTS = 'library_recents';
 export const STORE_SOUNDFONTS = 'soundfonts';

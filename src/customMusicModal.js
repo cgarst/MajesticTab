@@ -26,14 +26,13 @@ const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 
 /**
  * @param {object} o
- * @param {string} o.collectionId
  * @param {string} [o.initialTitle]
  * @param {string} [o.folderPath]  folder to start in ("A/B")
  * @param {string[]} [o.folders]   existing custom folders, offered as suggestions
  * @param {object} [o.song]  an existing custom song to edit: the dialog then changes its title, folder, tuning and strings
  * @param {function({song: object|null, hasTab: boolean}): void} [o.onSaved]
  */
-export function openCustomMusicModal({ collectionId, initialTitle = '', folderPath = '', folders = [], song: editSong = null, onSaved = () => {} } = {}) {
+export function openCustomMusicModal({ initialTitle = '', folderPath = '', folders = [], song: editSong = null, onSaved = () => {} } = {}) {
     const editing = Boolean(editSong);
     if (editing) { initialTitle = editSong.title || ''; folderPath = editSong.folderPath || editSong.album || ''; }
     const initialTuning = editing ? ((editSong.tunings || [])[0] || '') : '';
@@ -135,7 +134,7 @@ export function openCustomMusicModal({ collectionId, initialTitle = '', folderPa
                     folderPath: folder,
                     tunings: tuning === initialTuning ? current.tunings : (tuning ? [tuning] : []),
                     stringCount
-                }, current.collectionId || collectionId);
+                });
                 showToast(`Saved "${title}"`, 'success');
                 close();
                 onSaved({ song: updated, hasTab: true });
@@ -153,7 +152,7 @@ export function openCustomMusicModal({ collectionId, initialTitle = '', folderPa
                     if (!/\.pdf$/i.test(file?.name || '')) { showToast('Choose a PDF to add a book.', 'warning'); return; }
                     try {
                         const meta = file.meta || {};
-                        await addTabOptionToAlbum(collectionId, 'Custom Music', folder || 'Custom Music', {
+                        await addTabOptionToAlbum('Custom Music', folder || 'Custom Music', {
                             name: title,
                             providerId: file.providerId,
                             relativePath: file.name,
@@ -179,7 +178,6 @@ export function openCustomMusicModal({ collectionId, initialTitle = '', folderPa
         try {
             const song = await saveSongToLibrary({
                 id: `song_custom_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
-                collectionId,
                 title,
                 artist: 'Custom Music',
                 album: folder,
@@ -190,7 +188,7 @@ export function openCustomMusicModal({ collectionId, initialTitle = '', folderPa
                 tabOptions: [],
                 defaultTabId: null,
                 addedAt: Date.now()
-            }, collectionId);
+            });
             showToast(`Added "${title}" to ${where}`, 'success');
             close();
             onSaved({ song, hasTab: false });

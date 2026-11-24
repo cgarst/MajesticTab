@@ -5,7 +5,7 @@
 // 2. Original tab files: All .gp, .pdf, .txt files from library and storage bundled into a ZIP
 // 3. PDF export: Runs all tabs in library through score PDF export, bundled into a ZIP
 
-import { getAllSongs, getCollections } from '../libraryStore.js';
+import { getAllSongs } from '../libraryStore.js';
 import { findDuplicateSongs } from '../libraryDuplicates.js';
 import { getAllStoredFiles, getStoredFile } from '../fileStore.js';
 import { listAudioFiles } from '../audioSync/audioFileStore.js';
@@ -36,7 +36,6 @@ const state = {
     includeUnlinkedPdfs: false,
     includeCloudData: false,
     cachedSongs: null,
-    cachedCollections: null,
     cachedStoredFiles: null,
     cachedAudioFiles: [],
     readyExport: null
@@ -61,15 +60,13 @@ export function renderBulkExportTool(container) {
 
     async function loadData() {
         try {
-            const [songs, collections, storedFiles, audioFiles] = await Promise.all([
+            const [songs, storedFiles, audioFiles] = await Promise.all([
                 getAllSongs().catch(() => []),
-                getCollections().catch(() => []),
                 getAllStoredFiles().catch(() => []),
                 listAudioFiles().catch(() => [])
             ]);
             if (!alive) return;
             state.cachedSongs = songs;
-            state.cachedCollections = collections;
             state.cachedStoredFiles = storedFiles;
             state.cachedAudioFiles = audioFiles;
             render();
@@ -95,7 +92,7 @@ export function renderBulkExportTool(container) {
 
     function renderMetadataHtml() {
         const songs = state.cachedSongs || [];
-        const metadata = exportMetadataCsv({ songs, collections: state.cachedCollections || [], audioFiles: state.cachedAudioFiles, storedFileIds: new Set((state.cachedStoredFiles || []).map((f) => f.id)) });
+        const metadata = exportMetadataCsv({ songs, audioFiles: state.cachedAudioFiles, storedFileIds: new Set((state.cachedStoredFiles || []).map((f) => f.id)) });
         const { totalSongs, songsWithOriginalVideo, songsWithBackingVideo } = metadata.stats;
         const storedIds = new Set((state.cachedStoredFiles || []).map((f) => f.id));
         const remoteOnly = songs.filter((s) => isRemoteOnlySong(s, storedIds)).length;
@@ -137,7 +134,7 @@ export function renderBulkExportTool(container) {
 
     function renderSyncHtml() {
         const songs = state.cachedSongs || [];
-        const { count, songCount } = buildSyncZipEntries({ songs, collections: state.cachedCollections || [] });
+        const { count, songCount } = buildSyncZipEntries({ songs });
         const statsText = `${count} ${count === 1 ? 'recording' : 'recordings'} mapped across ${songCount} ${songCount === 1 ? 'song' : 'songs'}`;
 
         return `
@@ -279,7 +276,6 @@ export function renderBulkExportTool(container) {
 
         try {
             const songs = state.cachedSongs || (await getAllSongs().catch(() => []));
-            const collections = state.cachedCollections || (await getCollections().catch(() => []));
             state.progressPct = 50;
             notify();
 
@@ -290,7 +286,7 @@ export function renderBulkExportTool(container) {
                 cloudSummaries = await readCloudSummaries(songs, storedFileIds, audioFiles);
                 if (cloudSummaries === false) return;
             }
-            const { csvString, count } = exportMetadataCsv({ songs, collections, audioFiles, storedFileIds, cloudSummaries });
+            const { csvString, count } = exportMetadataCsv({ songs, audioFiles, storedFileIds, cloudSummaries });
             state.progressPct = 80;
             notify();
 
@@ -321,8 +317,7 @@ export function renderBulkExportTool(container) {
 
         try {
             const songs = state.cachedSongs || (await getAllSongs().catch(() => []));
-            const collections = state.cachedCollections || (await getCollections().catch(() => []));
-            const result = buildSyncZipEntries({ songs, collections });
+            const result = buildSyncZipEntries({ songs });
             if (result.count === 0) {
                 state.statusText = 'No map data found';
                 return;
@@ -358,12 +353,10 @@ export function renderBulkExportTool(container) {
 
         try {
             const songs = state.cachedSongs || (await getAllSongs().catch(() => []));
-            const collections = state.cachedCollections || (await getCollections().catch(() => []));
             const allStored = state.cachedStoredFiles || (await getAllStoredFiles().catch(() => []));
 
             const result = await buildOriginalsZipEntries({
                 songs,
-                collections,
                 allStoredFiles: allStored,
                 getStoredFile,
                 includeUnlinked: state.includeUnlinkedOriginals,
@@ -430,14 +423,12 @@ export function renderBulkExportTool(container) {
 
         try {
             const songs = state.cachedSongs || (await getAllSongs().catch(() => []));
-            const collections = state.cachedCollections || (await getCollections().catch(() => []));
             const allStored = state.cachedStoredFiles || (await getAllStoredFiles().catch(() => []));
 
             const { renderTabFileToPdfBytes } = await import('../exportPdf.js');
 
             const result = await buildLibraryPdfsZipEntries({
                 songs,
-                collections,
                 allStoredFiles: allStored,
                 getStoredFile,
                 renderTabToPdfFn: (file, opts) => renderTabFileToPdfBytes(file, { ...opts, abortSignal: signal }),

@@ -358,7 +358,7 @@ function showReview(target, store, plan) {
         ${section(merge, { title: 'Combined with the copy there', upTo: true })}
         ${section(up, { title: `Sent to ${place}`, upTo: true })}
         <p class="sync-hint">
-            Songs, collections, recents, setlists and settings follow the newest change on either side, and a removal on one side is carried to the other. When both sides changed a song, its tabs and recordings are combined and none is dropped.
+            Songs, recents, setlists and settings follow the newest change on either side, and a removal on one side is carried to the other. When both sides changed a song, its tabs and recordings are combined and none is dropped.
         </p>`,
         {
             subtitle: `Sync with ${place}`,

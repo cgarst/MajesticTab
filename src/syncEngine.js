@@ -159,7 +159,7 @@ function sameValue(a, b) {
     return JSON.stringify(a) === JSON.stringify(b);
 }
 
-// --- records: settings, collections, songs, recents and setlists ---
+// --- records: settings, songs, recents and setlists ---
 
 const SETTING_SPECIAL = new Set([TAB_SOURCES_KEY, TAB_SOURCES_DELETED_KEY, 'audioSync']);
 
@@ -200,7 +200,7 @@ function recordViews({ settings, library }) {
         }
     }
     const lib = library || {};
-    const groups = [['collections', 'collection', 'col', c => c.name], ['songs', 'song', 'song', x => x.title || x.name],
+    const groups = [['songs', 'song', 'song', x => x.title || x.name],
         ['recents', 'recent', 'rec', x => x.title || x.name || x.fileName], ['setlists', 'setlist', 'sl', x => x.name]];
     for (const [field, kind, prefix, labelOf] of groups) {
         if (!Array.isArray(lib[field])) continue;
@@ -217,7 +217,7 @@ async function localRecordViews() {
 /** The records that apply would move, in each direction, with what each one does. */
 function compareRecords(manifest, local, base) {
     const theirs = recordViews({ settings: manifest?.settings, library: manifest?.library });
-    const skip = new Set(['setting', 'syncpoints', 'collection', 'song', 'recent', 'setlist'].filter(k => !theirs.present.has(k)));
+    const skip = new Set(['setting', 'syncpoints', 'song', 'recent', 'setlist'].filter(k => !theirs.present.has(k)));
     const records = planRecords(local.records, theirs.records, base, skip).map(({ value, ...d }) => d);
     return { records, other: describeRecords(records) };
 }
