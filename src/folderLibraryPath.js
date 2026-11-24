@@ -78,6 +78,7 @@ export async function fileForPath(path, tabRef = null, lib = getFolderLibrary(),
     const r = resolveByPath(path, tabRef, lib);
     const ref = r?.scoreBytesRef;
     if (!ref?.path) return null;
+    try { await lib.noteOpened?.(path); } catch { /* the base is then taken at the first write */ }   // the ifVersion base of this song's writes is the state when it opens
     let file;
     if (ref.kind === 'pack') {
         file = await packScoreFile(lib, ref, unpack);

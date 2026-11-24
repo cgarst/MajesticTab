@@ -237,8 +237,10 @@ export function saveSongJson(store, folder, args) {
  * Read, change, save. `change(doc)` gets a copy of the stored document (a new one when there is no file) and returns the new
  * document (or mutates and returns nothing). A file the app cannot read is never replaced.
  */
-export async function updateSongJson(store, folder, change) {
-    const stored = await readSongJson(store, folder);
+export async function updateSongJson(store, folder, change, { baseline } = {}) {
+    // `baseline` ({ doc, version } or null for "there was no file") is what the caller saw when it opened the song: the write is based on it, so a change made since then is
+    // found by ifVersion and merged entry by entry instead of being taken as the base.
+    const stored = baseline !== undefined ? baseline : await readSongJson(store, folder);
     if (stored && (!stored.doc || stored.readOnly)) throw new JsonDocError(`${folder}/song.json cannot be read by this version of the app, so it was not changed`);
     const base = stored ? stored.doc : null;
     const draft = clone(base) || newSongJson();

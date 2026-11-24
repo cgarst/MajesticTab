@@ -18,6 +18,7 @@ import { createPackSummaryReader } from './storage/songFolderPackReader.js';
 import { storeSource } from './storage/packStore.js';
 import { sha256 } from './mpak/core/index.js';
 import { writeMappingFile, writeSelected } from './folderLibraryWrite.js';
+import { readSongJson } from './storage/songJson.js';
 
 export const FOLDER_LIBRARY_FLAG_KEY = 'majestictab_folder_library';
 export const FOLDER_LIBRARY_CACHE_DB = 'majestictab_library_cache';
@@ -112,7 +113,13 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
     let views = new Map(), roots = [], issues = [], unfiled = [];
     const viewCache = new Map();
     const versions = new Map();   // mapping file path -> version this session last wrote or saw, for ifVersion
+    const opened = new Map();   // song path -> { songJson: { doc, version } | null }: what the song's files were when it opened (the ifVersion base of every later write)
     const on = () => isFolderLibraryEnabled(storage === undefined ? safeStorage() : storage);
+
+    const baseFor = (path) => {
+        const o = opened.get(path);
+        return o ? { opened: true, songBaseline: { get: () => o.songJson, set: (v) => { o.songJson = v; } } } : {};
+    };
 
     async function refreshNow() {
         if (!store) {
@@ -158,13 +165,26 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             return entry ? { name: path.slice(path.lastIndexOf('/') + 1), ...storeSource(store, path, entry.size) } : null;
         },
         /**
+         * Takes the ifVersion base of a path song's writes: the version of every file under its sync folders and of song.json, as they are now (call when the song opens;
+         * a call again re-bases, so an edit made elsewhere since is accepted). A file not listed here did not exist then. Null with the flag off or for an unknown song.
+         */
+        async noteOpened(path) {
+            if (!on() || !store || !views.has(path)) return null;
+            for (const k of [...versions.keys()]) if (k.startsWith(`${path}/`)) versions.delete(k);
+            for (const e of await store.list(`${path}/`)) if (/\/sync\/[^/]+$/.test(e.path)) versions.set(e.path, e.version);
+            let songJson = null;
+            try { const s = await readSongJson(store, path); if (s?.doc && !s.readOnly) songJson = { doc: s.doc, version: s.version }; } catch { songJson = null; }
+            opened.set(path, { songJson });
+            return true;
+        },
+        /**
          * Writes one recording's mapping for one score of a path song (see folderLibraryWrite.js), then reads the tree again so the merged view has it.
          * Null with the flag off, before the first refresh or for an unknown song. Resolves { ok } or { ok: false, reason }.
          */
         async writeMapping(path, req) {
             const view = on() && store ? views.get(path) : null;
             if (!view) return null;
-            const out = await writeMappingFile(store, view, req, versions);
+            const out = await writeMappingFile(store, view, req, versions, baseFor(path));
             if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
         },
@@ -172,7 +192,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         async setSelected(path, req) {
             const view = on() && store ? views.get(path) : null;
             if (!view) return null;
-            const out = await writeSelected(store, view, req);
+            const out = await writeSelected(store, view, req, baseFor(path));
             if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
         },

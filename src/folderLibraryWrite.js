@@ -25,9 +25,10 @@ function targetFor(view, score, rec, scoreSha) {
  * @param view  the merged view of the song (before the edit)
  * @param req   { scoreSha, recordingId, anchorType, points (Music Pack points), newRecording?: song.json recording entry to add }
  * @param versions  Map path -> version last seen by this session (updated here), for ifVersion
+ * @param base  { opened, songBaseline }: `opened` says `versions` holds what the song's files were when it opened (a file not in it did not exist then); `songBaseline` is { get(), set(v) } for song.json as it was then ({ doc, version } | null)
  * @returns { ok: true, path } | { ok: false, reason: 'unknown-score' | 'alternate-mapping' | 'unknown-recording' | 'conflict' }
  */
-export async function writeMappingFile(store, view, { scoreSha, recordingId, anchorType, points, newRecording = null }, versions = new Map()) {
+export async function writeMappingFile(store, view, { scoreSha, recordingId, anchorType, points, newRecording = null }, versions = new Map(), { opened = false, songBaseline } = {}) {
     const score = (view.scores || []).find((s) => s.sha256 === scoreSha);
     if (!score) return { ok: false, reason: 'unknown-score' };
     const rec = view.recordings.find((r) => r.id === recordingId) || null;
@@ -46,7 +47,7 @@ export async function writeMappingFile(store, view, { scoreSha, recordingId, anc
     if (entry) { try { prev = JSON.parse(await readText(store, path)); } catch { prev = null; } }
     const data = { ...(prev && typeof prev === 'object' && !Array.isArray(prev) ? prev : {}), version: 1, recording: recordingId, anchorType, scoreSha256: scoreSha, points };
     const text = JSON.stringify(data, null, 2) + '\n';
-    const ifVersion = versions.has(path) ? versions.get(path) : (entry ? entry.version : null);
+    const ifVersion = versions.has(path) ? versions.get(path) : (opened ? null : (entry ? entry.version : null));   // opened: the version seen when the song opened, not at this write
     try {
         const { version } = await writeText(store, path, text, { ifVersion });
         versions.set(path, version);
@@ -60,22 +61,24 @@ export async function writeMappingFile(store, view, { scoreSha, recordingId, anc
     }
 
     if ((!t.inTab && !t.named) || newRecording) {   // a song-level mapping is named in song.json; a tab folder's is found by its place
-        await updateSongJson(store, view.path, (doc) => {
+        const saved = await updateSongJson(store, view.path, (doc) => {
             if (newRecording && !doc.recordings.some((r) => r?.id === newRecording.id)) doc.recordings.push(newRecording);
             if (!t.inTab && !doc.sync.some((e) => e?.file === t.rel)) doc.sync.push({ recording: recordingId, score: scoreSha, file: t.rel });
-        });
+        }, songBaseline ? { baseline: songBaseline.get() } : {});
+        songBaseline?.set(saved.doc ? { doc: saved.doc, version: saved.version } : null);
     }
     return { ok: true, path };
 }
 
 /** Chooses (or clears, with `recordingId: null`) the recording for a role in song.json `selected`, adding `newRecording` when it is not in the song yet. */
-export async function writeSelected(store, view, { role, recordingId, newRecording = null }) {
+export async function writeSelected(store, view, { role, recordingId, newRecording = null }, { songBaseline } = {}) {
     if (role !== 'original' && role !== 'backing') return { ok: false, reason: 'unknown-role' };
-    await updateSongJson(store, view.path, (doc) => {
+    const saved = await updateSongJson(store, view.path, (doc) => {
         if (newRecording && !doc.recordings.some((r) => r?.id === newRecording.id)) doc.recordings.push(newRecording);
         const sel = doc.selected && typeof doc.selected === 'object' ? doc.selected : {};
         if (recordingId == null) delete sel[role]; else sel[role] = recordingId;
         if (Object.keys(sel).length) doc.selected = sel; else delete doc.selected;
-    });
+    }, songBaseline ? { baseline: songBaseline.get() } : {});
+    songBaseline?.set(saved.doc ? { doc: saved.doc, version: saved.version } : null);
     return { ok: true };
 }
