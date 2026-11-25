@@ -175,7 +175,7 @@ async function viewPlan(S) {
         const { plan } = await S.core.planConversion(S.opened, { deviceId: S.ctx.deviceId, ...S.rule });
         S.plan = plan;
         S.unreadable = [];
-        S.existing = (await S.ctx.store.list('')).length;
+        S.existing = S.core.userFileCount(await S.ctx.store.list(''));
         return { ok: true };
     }).catch((err) => ({ error: err.message }));
     if (!out) return viewIntro(S);
@@ -218,7 +218,7 @@ async function readLive(S, recordTime = null) {
     if (!S.opened || recordTime) {
         S.opened = await live.openLiveLibrary(S.deps, { exportedAt: recordTime || new Date().toISOString(), onProgress: (p) => progress(S, { label: 'Reading your library…', detail: `${p.current} of ${p.total}`, value: (p.current / Math.max(1, p.total)) * 100 }) });
     }
-    S.existing = (await S.ctx.store.list('')).length;
+    S.existing = S.core.userFileCount(await S.ctx.store.list(''));
 }
 
 const RULES = [

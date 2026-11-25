@@ -10,12 +10,12 @@ import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibra
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { readFileSync } from 'node:fs';
 import { verifyBackupArchive } from '../src/storage/mtbackup.js';
-import { planConversion, describeConversion, conversionReportText, runConversion, undoConversion, undoPlan, conversionStatus, plannedPaths, snapshotKey, MANIFEST_KEY } from '../src/storage/libraryConversion.js';
+import { planConversion, describeConversion, conversionReportText, runConversion, undoConversion, undoPlan, conversionStatus, plannedPaths, snapshotKey, MANIFEST_KEY, userFileCount } from '../src/storage/libraryConversion.js';
 import { reconcile } from '../src/storage/songFolderReconcile.js';
 import { loadSongView } from '../src/storage/songFolderMerge.js';
 import { createPackSummaryReader } from '../src/storage/songFolderPackReader.js';
 import { readSongJson } from '../src/storage/songJson.js';
-import { readPins, readAllRecents, listRecords } from '../src/storage/libraryRecords.js';
+import { readPins, readAllRecents, listRecords, pin as pinRecord } from '../src/storage/libraryRecords.js';
 
 const enc = new TextEncoder();
 const MB = (n) => `${n}`.padStart(8, '0').replace(/./g, (c) => '0123456789abcdef'[(c.charCodeAt(0) + 3) % 16]).padEnd(8, 'a') + '-0000-4000-8000-000000000000';
@@ -138,6 +138,25 @@ test('a full run converts, seals and records what it created; undo returns the s
     assert.equal(await snapshotBytes(blob), before, 'the snapshot bytes are unchanged');
     // after an undo a new conversion can start
     assert.equal((await runConversion({ snapshot: SNAP, store, kv, opened, plan })).ok, true);
+});
+
+test('the Classical pins the app copies once when the flag comes on do not block the conversion, are not overwritten, and undo keeps them; any other file still blocks it', async () => {
+    const { plan, store, kv, opened } = await setup();
+    await pinRecord(store, { kind: 'piece', composer: 'Sor', name: 'Study 1' });   // what copyOldClasstabPinsOnce writes
+    const pinFiles = await store.list('');
+    assert.equal(pinFiles.length, 1);
+    assert.equal(userFileCount(pinFiles), 0);
+    assert.equal(describeConversion(plan, { existing: userFileCount(pinFiles) }).blockers.length, 0);
+    const res = await runConversion({ snapshot: SNAP, store, kv, opened, plan, deviceId: 'dev' });
+    assert.equal(res.ok, true, JSON.stringify(res.run?.stopped));
+    assert.deepEqual((await conversionStatus(kv)).preexisting, [pinFiles[0].path]);
+    assert.equal((await store.list('')).find((e) => e.path === pinFiles[0].path).version, pinFiles[0].version, 'the pin file is left as it was');
+    assert.equal((await undoConversion({ store, kv })).ok, true);
+    assert.deepEqual((await store.list('')).map((e) => e.path), [pinFiles[0].path], 'undo keeps the pin');
+    // a file the person made still blocks a fresh run
+    await store.write('Someone/Song/a.gp', new Uint8Array([1]));
+    const refused = await runConversion({ snapshot: SNAP, store, kv, opened, plan, deviceId: 'dev' });
+    assert.deepEqual([refused.reason, refused.existing], ['not-empty', 1]);
 });
 
 test('a cancelled run stops with its verified files in place, resumes to the same tree a straight run makes, and undoes to empty', async () => {

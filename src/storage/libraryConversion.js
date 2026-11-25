@@ -166,6 +166,10 @@ export const isUnfinished = (m) => Boolean(m) && ['running', 'stopped', 'failed'
 
 const newId = () => `c-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 const idle = async (store) => (await store.list('')).map((e) => ({ path: e.path, version: e.version }));
+/** Files the app writes on its own when the flag is first on (the one-time copy of the old Classical pins, `_library/pins/`): they do not make the store "not empty", and undo keeps them. */
+export const isAutoFile = (path) => /^_library\/pins\/[^/]+\.json$/.test(path);
+/** How many files in the store count against "the conversion starts only on an empty one". */
+export const userFileCount = (entries) => entries.filter((e) => !isAutoFile(e.path)).length;
 
 /**
  * Writes the tree. Resolves { ok, state, reason?, run?, manifest }:
@@ -191,8 +195,8 @@ export async function runConversion({ store, kv, opened, plan, deviceId = null, 
         manifest = { ...manifest, state: 'running', stopped: null, sealed: null };
     } else {
         const have = await idle(store);
-        if (have.length) return { ok: false, reason: 'not-empty', existing: have.length };
-        manifest = { version: MANIFEST_VERSION, id: newId(), state: 'running', startedAt: now(), finishedAt: null, source: key, recordTime: opened.header.exportedAt, snapshot: { key: snapshot.key || null, name: snapshot.name || '', size: snapshot.size ?? null, saved: snapshot.saved || 'file', verifiedAt: snapshot.verifiedAt || null }, deviceId, rule, preexisting: [], planned: plannedPaths(plan), sealed: null, counts: null, stopped: null, summary: null };
+        if (userFileCount(have)) return { ok: false, reason: 'not-empty', existing: userFileCount(have) };
+        manifest = { version: MANIFEST_VERSION, id: newId(), state: 'running', startedAt: now(), finishedAt: null, source: key, recordTime: opened.header.exportedAt, snapshot: { key: snapshot.key || null, name: snapshot.name || '', size: snapshot.size ?? null, saved: snapshot.saved || 'file', verifiedAt: snapshot.verifiedAt || null }, deviceId, rule, preexisting: have.map((e) => e.path), planned: plannedPaths(plan), sealed: null, counts: null, stopped: null, summary: null };
     }
     await kv.put(MANIFEST_KEY, manifest);
 
