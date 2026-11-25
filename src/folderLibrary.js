@@ -25,6 +25,8 @@ import { followMove } from './folderLibraryMove.js';
 import { recordDeletion, readTombstones, tombstoneIndex, removedElsewhere } from './storage/libraryTombstones.js';
 import { planRecordsMigration, runRecordsMigration } from './storage/libraryRecordsMigration.js';
 import { collectTree, restoreTree as restoreTreeFiles } from './storage/treeBackup.js';
+import { runTreeSync, emptyBaseline } from './storage/treeSync.js';
+import { recordReport } from './syncReport.js';
 import { readIgnored, recordOpen, readAllRecents, removeRecent, clearRecents, restoreRecents, listRecords, saveSetlist, setlistFileStem, deleteRecord, pin as pinRecord, unpin as unpinRecord, readPins } from './storage/libraryRecords.js';
 
 /** The identity of a setlist's tombstone: its id with a scheme, so it can never be the path of a song folder (folder names have no colon). */
@@ -115,6 +117,20 @@ export function createCacheTable({ indexedDB: factory, IDBKeyRange: _range, name
             puts.push(request(kv.put({ key: 'hashes', value: state.hashes || {} })));
             puts.push(request(kv.put({ key: 'saved', value: true })));
             await Promise.all(puts);
+            await done;
+        },
+        /** One value of the `kv` table by key (the tree sync baseline of a location), or null. */
+        async getKv(key) {
+            const d = await open();
+            const row = await request(d.transaction([KV], 'readonly').objectStore(KV).get(key));
+            return row ? row.value : null;
+        },
+        async putKv(key, value) {
+            const d = await open();
+            const tx = d.transaction([KV], 'readwrite');
+            const done = new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = () => reject(tx.error); });
+            done.catch(() => {});
+            tx.objectStore(KV).put({ key, value });
             await done;
         },
         close() { try { db?.close(); } catch { /* already closed */ } db = null; },
@@ -360,6 +376,24 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (!on()) return null;
             const out = await restoreTreeFiles(await ensureStore(), entries, read, opts);
             if (!opts.dryRun && out.counts.added) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
+        },
+        // ---- sync of the tree with a remote store (wiring step 6, storage/treeSync.js); null with the flag off ----
+        /**
+         * One sync of the whole tree with `remote` (any store that follows the contract). The baseline of that location lives on this device only, in the cache database
+         * (never synced, in no backup). Resolves { status: 'done' | 'paused' | 'needs-confirm', plan, gate, report, baseline }: a paused auto sync and a manual sync that needs
+         * a confirmation apply nothing and save nothing. A finished run is added to the device-local history (the last 20) and the tree is read again when this device changed.
+         */
+        async syncTree(remote, { location, auto = false, confirmed = false, history = safeStorage(), onProgress } = {}) {
+            if (!on() || !remote || !location) return null;
+            await ensureStore();
+            const key = `treeSync:${location}`;
+            const baseline = (await cache.getKv(key)) || emptyBaseline();
+            const out = await runTreeSync({ local: store, remote, baseline, auto, confirmed, songRoots: roots.map((r) => r.path), target: remote.label || '', onProgress });
+            if (out.status !== 'done') return out;
+            await cache.putKv(key, out.baseline);
+            if (history && out.report.entries.length) recordReport(history, out.report);
+            if (out.plan.items.some((i) => i.direction !== 'toCloud' && i.action !== 'forget')) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
         },
         // ---- housekeeping (wiring step 5): Manage files and Needs attention; every call is null with the flag off or before the first refresh ----
