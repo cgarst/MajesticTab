@@ -71,6 +71,13 @@ const packKey = (p) => p.packId;
  * @param o.packScores Map packId -> info from readPackScores; without it no tab details are written and containers and slices are not converted
  * @param o.attachDuplicates attach a container's recording even when the target song's own pack already holds the same audio (default: skipped and reported, since it would only copy the same bytes twice)
  */
+/** A book's title: the container's, except for a Custom Music container (title, artist and album all "Custom Music"), which says nothing about the book: then the PDF's name. */
+export function bookTitleOf(container, tab) {
+    const title = text(container?.title), label = text(tab?.name).replace(/\.[A-Za-z0-9]{1,8}$/, '');
+    const generic = title && title === text(container?.artist) && title === 'Custom Music';
+    return (generic ? label : '') || title || label;
+}
+
 export function planPackBackupConversion(header, { deviceId = null, now = timeOf(header), has = () => true, packScores = null, attachDuplicates = false } = {}) {
     const library = isObj(header?.library) ? header.library : {};
     const songs = asArray(library.songs).filter((s) => isObj(s) && s.id != null);
@@ -260,7 +267,7 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
         const tab = asArray(c?.tabOptions).find((t) => t?.id === entry.tabId);
         const sha = typeof tab?.sha256 === 'string' && HEX64.test(tab.sha256) ? tab.sha256.toLowerCase() : null;
         const doc = newBookJson();
-        doc.book = { title: text(c.title) || text(tab?.name) };
+        doc.book = { title: bookTitleOf(c, tab) };
         if (text(c.artist)) doc.book.artist = text(c.artist);
         if (text(c.album)) doc.book.album = text(c.album);
         if (sha) doc.pdfs[sha] = { label: text(tab.name).replace(/\.[A-Za-z0-9]{1,8}$/, '') };

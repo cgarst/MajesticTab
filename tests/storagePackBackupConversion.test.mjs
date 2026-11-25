@@ -6,7 +6,7 @@ import { createMemoryStore } from '../src/storage/memoryStore.js';
 import { writeBackup, openBackup, blobSource } from '../src/storage/mtbackup.js';
 import { toLibraryDoc, toProfileDoc } from '../src/storage/libraryDocs.js';
 import { buildMpak, concatParts, sha256 } from '../src/mpak/core/index.js';
-import { planPackBackupConversion, readPackScores, runPackBackupConversion, backupSource, describePackConversion } from '../src/storage/packBackupConversion.js';
+import { bookTitleOf, planPackBackupConversion, readPackScores, runPackBackupConversion, backupSource, describePackConversion } from '../src/storage/packBackupConversion.js';
 import { reconcile } from '../src/storage/songFolderReconcile.js';
 import { loadSongView } from '../src/storage/songFolderMerge.js';
 import { createPackSummaryReader } from '../src/storage/songFolderPackReader.js';
@@ -374,4 +374,11 @@ test('a container with recordings and no matching song is parked; with one, its 
     assert.deepEqual(v.unmapped.audio, []);
     const again = await runPackBackupConversion(store, plan, backupSource(opened));
     assert.equal(again.counts.added, 0);
+});
+
+test('a Custom Music container is titled by its PDF, any other container by its own title', () => {
+    assert.equal(bookTitleOf({ title: 'Custom Music', artist: 'Custom Music', album: 'Custom Music' }, { name: 'Jazz Real Book.pdf' }), 'Jazz Real Book');
+    assert.equal(bookTitleOf({ title: 'Octavarium', artist: 'Dream Theater' }, { name: 'DT8 - Octavarium.pdf' }), 'Octavarium');
+    assert.equal(bookTitleOf({ title: '', artist: 'Custom Music' }, { name: 'X.pdf' }), 'X');
+    assert.equal(bookTitleOf({ title: 'Custom Music', artist: 'Custom Music' }, null), 'Custom Music');
 });
