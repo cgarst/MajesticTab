@@ -365,6 +365,10 @@ function deviceWrite(mutate) {
     try { if (Object.keys(all).length) deviceStorage()?.setItem(DEVICE_LOCAL_KEY, JSON.stringify(all)); else deviceStorage()?.removeItem(DEVICE_LOCAL_KEY); } catch { /* optional: it then stays in memory */ }
 }
 
+/** One entry of the device-local store (a string or null), for modules that keep a per-path value on this device (the resume position). */
+export const deviceLocalGet = (k) => deviceRead()[k] ?? null;
+export const deviceLocalSet = (k, v) => deviceWrite((all) => { if (v) all[k] = String(v); else delete all[k]; });
+
 /**
  * `localStorage` for the keys that name a song: a path song's keys never reach the device storage. A slot choice (the video or the audio file a
  * slot plays) reads from the song's `selected`. It is written back there only when the person made it: a video that was picked (the pick marker the

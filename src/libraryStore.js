@@ -9,6 +9,7 @@ import { getAlbumTracks, searchMusicBrainz, fetchMusicBrainz, getCoverArtUrl, is
 import { takeTabs } from './tabSets.js';
 import { baseSongKey, ownSongKey, assignOwnSongKey } from './songKey.js';
 import { pathLibrary, activePathSong } from './folderLibraryPath.js';
+import { saveFolderResume } from './folderLibraryResume.js';
 import { folderLibrarySongs, toggleFolderSongPin } from './folderLibrarySongs.js';
 import { recordPathOpen } from './folderLibraryRecents.js';
 import { folderPinnedArtists, toggleFolderArtistPin } from './folderLibraryPins.js';
@@ -1654,7 +1655,7 @@ export async function getRecents(limit = MAX_RECENTS_LIMIT) {
  * For PDF and TXT files, positionUnit is 'page' and scrollRatio (0..1) preserves continuous scroll.
  */
 export async function updateRecentPosition(lastBar, totalBars, { positionUnit = null, scrollRatio = null } = {}) {
-    if (activePathSong()) return;   // folder library (flag on): no recents entry exists for a path song, so the latest one is not another song's to change
+    if (saveFolderResume({ lastBar, totalBars, positionUnit, scrollRatio })) return;   // folder library (flag on): a path song's position is kept on this device by path; the old latest record is not another song's to change
     if (!lastBar && !totalBars) return;
     try {
         const db = await getDB();

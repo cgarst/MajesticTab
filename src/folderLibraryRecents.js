@@ -5,6 +5,7 @@
 // This REVERSES the earlier "a path open adds no recents entry" step. Nothing here touches the old recents store: with the flag off every call answers null at once.
 // Writes go to the flag-gated IndexedDB library store only, never library.json and never at startup (an open is the trigger).
 import { getFolderLibrary, pathLibrary, pathScoreTabs } from './folderLibraryPath.js';
+import { readFolderResume } from './folderLibraryResume.js';
 import { folderLibrarySongs, folderLibrarySong } from './folderLibrarySongs.js';
 
 const RECENT_DEDUPE_MS = 3000;   // one open reaches two recording call sites (loadFile and the score handler)
@@ -47,6 +48,7 @@ export async function folderRecents(limit = 15, lib = getFolderLibrary()) {
             startPage: tab?.startPage ?? null, endPage: tab?.endPage ?? null, providerId: 'folder', relativePath: e.path, librarySongId: e.path,
             songTitle: song.title, artist: song.artist, album: song.album, coverUrl: null, tuning: opt?.tuning || null, stringCount: null,
             tunings: song.tunings, hiddenTunings: [], openedAt: e.openedAt, device: e.device,
+            ...(readFolderResume(e.path) || {}),   // this device's own position (not in the recents file)
         });
         if (out.length >= limit) break;
     }
