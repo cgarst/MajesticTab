@@ -12,7 +12,7 @@
 // one full listing. The tree is read only except `writeMapping` and `setSelected` (wiring step 3: a path song's mappings and chosen recordings, to this library's own store only). Nothing here migrates, imports or changes the existing library; the live library
 // (libraryStore.js, fileStore.js) is not touched and does not call this file.
 import { libraryCounts, libraryUsage } from './folderLibraryUsage.js';
-import { createIndexedDbStore } from './storage/indexedDbStore.js';
+import { createIndexedDbStore, INDEXED_DB_STORE_NAME } from './storage/indexedDbStore.js';
 import { reconcile } from './storage/songFolderReconcile.js';
 import { loadSongView } from './storage/songFolderMerge.js';
 import { createPackSummaryReader } from './storage/songFolderPackReader.js';
@@ -529,6 +529,27 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             }
             for (const u of unfiled) out.push({ kind: 'unfiled', ...u });
             return out;
+        },
+        /**
+         * Delete all data: removes the library's own store and its cache database from this browser (the two databases only; never `majestictab_db`), after closing them.
+         * The caller has already had the person's confirmation. With the flag off it does nothing at all and answers null. Resolves { deleted: [database names] }.
+         */
+        async eraseAll() {
+            if (!on()) return null;
+            store?.close(); cache?.close(); store = null; cache = null; started = null;
+            views = new Map(); roots = []; issues = []; unfiled = []; lastState = null; state = null;
+            viewCache.clear(); versions.clear(); opened.clear();
+            const idb = factory || globalThis.indexedDB;
+            const names = [INDEXED_DB_STORE_NAME, cacheName || FOLDER_LIBRARY_CACHE_DB];
+            for (const name of names) {
+                await new Promise((resolve, reject) => {
+                    const req = idb.deleteDatabase(name);
+                    const timer = setTimeout(() => reject(new Error('The library is open in another tab. Close it and try again.')), 8000);
+                    req.onsuccess = () => { clearTimeout(timer); resolve(); };
+                    req.onerror = () => { clearTimeout(timer); reject(req.error); };
+                });
+            }
+            return { deleted: names };
         },
         close() { store?.close(); cache?.close(); store = null; cache = null; },
     };

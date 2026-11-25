@@ -1016,6 +1016,7 @@ async function deleteAllAppDataHeld() {
     await deleteClasstab();
     await clearAllAudioFiles();
     await clearAllLibraryData();
+    try { await globalThis.majesticFolderLibrary?.eraseAll?.(); } catch (err) { throw new Error(`The folder library could not be erased. ${err.message || err}`); }   // flag on: the library's own store and cache database; flag off: nothing
 
     // 2. Wipe settings and extensions from localStorage (keeping theme and viewing preferences intact)
     for (const key of BACKUP_SETTINGS_KEYS) {
@@ -1870,13 +1871,13 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
             <div class="row g-2 text-white-50 small">
               <div class="col-4">
                 <div class="p-2 rounded-2 backup-stat-card">
-                  <div class="text-white fw-bold fs-6" id="deleteStatTabs">${storedFiles.length}</div>
-                  <div class="text-truncate text-white-50" style="font-size:0.72rem;">Stored tabs (${formatBytes(tabsTotalSize)})</div>
+                  <div class="text-white fw-bold fs-6" id="deleteStatTabs">${folderStats ? folderStats.counts.files : storedFiles.length}</div>
+                  <div class="text-truncate text-white-50" style="font-size:0.72rem;">${folderStats ? `Library files (${formatBytes(folderStats.counts.bytes)})` : `Stored tabs (${formatBytes(tabsTotalSize)})`}</div>
                 </div>
               </div>
               <div class="col-4">
                 <div class="p-2 rounded-2 backup-stat-card">
-                  <div class="text-white fw-bold fs-6" id="deleteStatSongs">${libraryData.songs?.length || 0}</div>
+                  <div class="text-white fw-bold fs-6" id="deleteStatSongs">${folderStats ? folderStats.counts.songs : (libraryData.songs?.length || 0)}</div>
                   <div class="text-truncate text-white-50" style="font-size:0.72rem;">Library songs</div>
                 </div>
               </div>

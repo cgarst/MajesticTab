@@ -123,6 +123,11 @@ export function createFakeIndexedDb() {
         failures: [], queue: new TxQueue(),
         /** Test hook: the next request made inside any transaction fails with `error` (the transaction aborts and rolls back). */
         failNextRequest(error = domError('QuotaExceededError', 'quota')) { factory.failures.push(error); },
+        deleteDatabase(name) {
+            const req = new FakeRequest();
+            later(() => { databases.delete(name); req.result = undefined; req.onsuccess?.({ target: req }); });
+            return req;
+        },
         databases: () => Promise.resolve([...databases.keys()].map((name) => ({ name }))),
         open(name, version = 1) {
             const req = new FakeRequest();

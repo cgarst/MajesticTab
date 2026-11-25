@@ -53,3 +53,29 @@ test('callers: the diagram and the backup card use the figures only when the lib
     assert.match(src('utils/storageUsage.js'), /if \(!lib\?\.enabled\) return null;/);
     assert.match(src('backupRestore.js'), /folderStats\n?\s*\? /);
 });
+
+test('Delete all data: eraseAll removes the library store and its cache database and nothing else; flag off does nothing', async () => {
+    const fake = createFakeIndexedDb();
+    const s = createIndexedDbStore(fake);
+    await s.open({ create: true });
+    await s.write('Band/Album/Tune/Tune.gp5', u8('score'));
+    s.close();
+    await new Promise((resolve, reject) => { const r = fake.indexedDB.open('majestictab_db', 1); r.onsuccess = resolve; r.onerror = reject; });   // the old library database
+    const names = async () => (await fake.indexedDB.databases()).map((d) => d.name).sort();
+    const off = createFolderLibrary({ storage: flag(false), ...fake, readPack: noPack });
+    assert.equal(await off.eraseAll(), null);
+    assert.deepEqual(await names(), ['majestictab_db', 'majestictab_library_files']);
+    const lib = createFolderLibrary({ storage: flag(true), ...fake, readPack: noPack });
+    await lib.refresh();
+    assert.ok((await names()).includes('majestictab_library_cache'));
+    assert.deepEqual((await lib.eraseAll()).deleted, ['majestictab_library_files', 'majestictab_library_cache']);
+    assert.deepEqual(await names(), ['majestictab_db']);
+    assert.equal(lib.listSongs().length, 0, 'the lists are empty after the erase');
+});
+
+test('Delete all data: the flow erases the library after the old data, and the card counts the library when the flag is on', () => {
+    const b = src('backupRestore.js');
+    assert.ok(b.indexOf('await clearAllLibraryData();\n    try { await globalThis.majesticFolderLibrary?.eraseAll?.()') > 0);
+    assert.match(b, /id="deleteStatSongs">\$\{folderStats \? folderStats\.counts\.songs/);
+    assert.match(b, /Library files \(\$\{formatBytes\(folderStats\.counts\.bytes\)\}\)/);
+});
