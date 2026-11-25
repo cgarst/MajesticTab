@@ -37,10 +37,10 @@ async function primaryTabFile(song) {
  * A pack of one library song: `{ packId, blob }`, or null when the song has no tab stored on this device (it is then
  * in library.json only). Used by the backup, and by sync when it writes songs to a store.
  */
-export async function buildSongPack(song) {
+export async function buildSongPack(song, { readOnly = false } = {}) {
     const file = await primaryTabFile(song);
     if (!file) return null;
-    const built = await buildMpak(file, { song, songKey: songKeyOf(song) });
+    const built = await buildMpak(file, { song, songKey: songKeyOf(song), ...(readOnly ? { readOnly: true } : {}) });
     return { packId: built.packId, blob: built.blob };
 }
 
@@ -104,10 +104,11 @@ async function packFromSyncStore(songs, packs, skipped, onProgress, spool) {
  * Builds a .mtbackup of everything on this device. Resolves to { blob, filename, summary, skipped } where `skipped` lists
  * songs whose pack could not be built (the rest of the backup is still written).
  * `includeTree: false` leaves the folder library out even with the flag on (the conversion's snapshot is the old library only, in the flag-off format);
+ * `readOnly: true` writes nothing to the old library (no dangling recent is purged, no song is given a pack id): the conversion's snapshot must leave it exactly as it was.
  * `spoolPacks: true` moves each built pack to a temporary file as it is made, so a large library is not held in memory (the default is unchanged).
  */
-export async function createMtBackup({ onProgress = () => {}, includeTree = true, spoolPacks = false } = {}) {
-    const records = await getAllLibraryData();
+export async function createMtBackup({ onProgress = () => {}, includeTree = true, spoolPacks = false, readOnly = false } = {}) {
+    const records = await getAllLibraryData(readOnly ? { purge: false } : undefined);
     const packs = [], skipped = [];
     const unpacked = []; // songs with a tab and no file of it on this device (hybrid sync gives the files up to the cloud copy)
     let n = 0;
@@ -115,7 +116,7 @@ export async function createMtBackup({ onProgress = () => {}, includeTree = true
     for (const song of records.songs) {
         onProgress({ phase: 'songs', current: ++n, total: records.songs.length, name: song.title });
         try {
-            const pack = await buildSongPack(song);
+            const pack = await buildSongPack(song, readOnly ? { readOnly: true } : undefined);
             if (pack) packs.push({ packId: pack.packId, songId: song.id, data: earlySpool ? await earlySpool.put(pack.packId, pack.blob) : pack.blob });
             else if ((song.tabOptions || []).length) unpacked.push(song);
         } catch (err) {
@@ -126,7 +127,7 @@ export async function createMtBackup({ onProgress = () => {}, includeTree = true
     const spool = earlySpool || await openSpool();
     try { await packFromSyncStore(unpacked, packs, skipped, onProgress, spool); } catch (err) { await spool.release(); throw err; }
     // Read again: building a pack may have given a song a pack id of its own
-    const library = await getAllLibraryData();
+    const library = await getAllLibraryData(readOnly ? { purge: false } : undefined);
     await fillTabHashes(library.songs);
 
     onProgress({ phase: 'soundfonts', current: 0, total: 0 });

@@ -284,14 +284,20 @@ test('wiring by source: the row exists only with the flag on, a running sync and
     assert.match(settings, /\.\.\.\(isFolderLibraryEnabled\(\) \? \[taskRow\('convert', 'Convert this library'/);
     assert.match(settings, /if \(tab === 'convert'\) return \(await import\('\.\.\/conversionUi\.js'\)\)\.toggleConversionTask\(slot\)/);
     const ui = src('conversionUi.js');
+    const mt = src('mtbackup.js');
     assert.match(ui, /if \(isSyncRunning\(\)\) \{ say\(S\.box, 'error', 'A sync is running\./);
     assert.match(ui, /holdSync\(fn\)/);
-    assert.match(ui, /includeTree: false, spoolPacks: true/);
+    assert.match(ui, /includeTree: false, spoolPacks: true, readOnly: true/);
+    // the snapshot writes nothing to the old library: no recents purge, no new pack id on a song (both found in the browser run)
+    assert.match(mt, /readOnly = false \} = \{\}\) \{\n    const records = await getAllLibraryData\(readOnly \? \{ purge: false \} : undefined\);/);
+    assert.match(mt, /buildSongPack\(song, readOnly \? \{ readOnly: true \} : undefined\)/);
+    assert.match(src('mpak.js'), /if \(!options\.readOnly && libSong\?\.id && !isPackId\(libSong\.id\) && libSong\.packId !== packId\)/);
+    assert.match(src('libraryStore.js'), /if \(purge && idsToPurge\.length > 0\)/);
+    assert.match(src('libraryStore.js'), /getRecents\(limit = MAX_RECENTS_LIMIT, \{ purge = true \} = \{\}\)/);
     assert.match(ui, /Your cloud copy of the old library is not changed\./);
     assert.doesNotMatch(ui, /googleDrive|syncTree|packSync|saveFileToDrive|openSyncStore/, 'the screen starts no cloud work');
     assert.match(src('syncUi.js'), /if \(isConversionBusy\(\)\) return showError\(/);
-    const mt = src('mtbackup.js');
-    assert.match(mt, /createMtBackup\(\{ onProgress = \(\) => \{\}, includeTree = true, spoolPacks = false \} = \{\}\)/, 'both options default to the old behaviour');
+    assert.match(mt, /createMtBackup\(\{ onProgress = \(\) => \{\}, includeTree = true, spoolPacks = false, readOnly = false \} = \{\}\)/, 'every option defaults to the old behaviour');
     assert.match(mt, /const folderLib = includeTree \? getFolderLibrary\(\) : null;/);
     assert.ok(!src('storage/libraryConversion.js').match(/localStorage|document\.|indexedDB/), 'the core touches no old store, DOM or browser storage');
 });

@@ -506,7 +506,8 @@ export async function buildMpak(file, options = {}) {
     let packId = options.id || (isPackId(libSong?.id) ? libSong.id : null) || (isPackId(libSong?.packId) ? libSong.packId : null)
         || (isPackId(file?.mpakId) ? file.mpakId : null);
     if (!packId) packId = libSong?.id ? (globalThis.crypto?.randomUUID?.() || await derivedPackId(primary.entry.sha256)).toLowerCase() : await derivedPackId(primary.entry.sha256);
-    if (libSong?.id && !isPackId(libSong.id) && libSong.packId !== packId) {
+    // options.readOnly (the conversion's snapshot): the old library is not written, so the song keeps no new pack id
+    if (!options.readOnly && libSong?.id && !isPackId(libSong.id) && libSong.packId !== packId) {
         try { await (await import('./libraryStore.js')).setSongPackId(libSong.id, packId); } catch { /* the id is still written to this pack */ }
     }
 

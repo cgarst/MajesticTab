@@ -1582,7 +1582,7 @@ export async function addRecentOpened(fileInfo) {
  * Get list of recents sorted newest first (only for valid library songs)
  * Capped at MAX_RECENTS_LIMIT (15) by default.
  */
-export async function getRecents(limit = MAX_RECENTS_LIMIT) {
+export async function getRecents(limit = MAX_RECENTS_LIMIT, { purge = true } = {}) {
     const db = await getDB();
     const rawRecents = await new Promise((resolve, reject) => {
         const tx = db.transaction(STORE_RECENTS, 'readonly');
@@ -1646,7 +1646,7 @@ export async function getRecents(limit = MAX_RECENTS_LIMIT) {
         }
     }
 
-    if (idsToPurge.length > 0) {
+    if (purge && idsToPurge.length > 0) {   // purge: false reads only (the conversion's snapshot must not change the old library)
         try {
             await new Promise((resolve) => {
                 const tx = db.transaction(STORE_RECENTS, 'readwrite');
@@ -1766,9 +1766,9 @@ export async function getAllSongs() {
 /**
  * Export all library data (songs, recents and setlists)
  */
-export async function getAllLibraryData() {
+export async function getAllLibraryData({ purge = true } = {}) {
     const songs = await getAllSongs();
-    const recents = await getRecents(500);
+    const recents = await getRecents(500, { purge });
     const setlists = await getAllSetlists();
     return {
         songs,

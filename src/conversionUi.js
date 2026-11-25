@@ -105,7 +105,7 @@ async function guard(S, fn) {
 
 async function viewIntro(S) {
     let songs = null;
-    try { songs = (await (await import('./libraryStore.js')).getAllLibraryData()).songs.length; } catch { songs = null; }
+    try { songs = (await (await import('./libraryStore.js')).getAllSongs()).length; } catch { songs = null; }
     show(S,
         lead('Copy your library into the folder library. First MajesticTab saves a snapshot of your current library to a file you keep, then it copies everything into the new library on this device.'),
         list([...(songs === null ? [] : [['Songs in your current library', String(songs)]]), ['Snapshot', 'A backup file in the old format'], ['Takes', 'A few minutes for a large library']]),
@@ -132,7 +132,7 @@ async function startSnapshot(S, { skip = false } = {}) {
         progress(S, { label: 'Packaging your library…' });
         const { createMtBackup } = await import('./mtbackup.js');
         const made = await createMtBackup({
-            includeTree: false, spoolPacks: true,
+            includeTree: false, spoolPacks: true, readOnly: true,
             onProgress: ({ phase, current, total, name: n }) => {
                 if (phase === 'songs' && total > 0) progress(S, { label: 'Packaging your library…', detail: `${current} of ${total}${n ? ` · ${n}` : ''}`, value: (current / total) * 70 });
                 else if (phase === 'cloud' && total > 0) progress(S, { label: 'Fetching songs kept in the cloud…', detail: `${current} of ${total}`, value: 70 + (current / total) * 10 });
