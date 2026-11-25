@@ -378,3 +378,22 @@ test('packRule "signals": songs the records can tell are decided by it, the ones
     await runConversion({ snapshot: SNAP, store: st, kv, opened, plan, rule: { packRule: 'signals', ambiguous: 'pack' }, shouldStop: () => ++n > 2 });
     assert.equal((await runConversion({ snapshot: SNAP, store: st, kv, opened, plan, rule: { packRule: 'loose', ambiguous: 'pack' }, resume: true })).reason, 'other-rule');
 });
+
+test('containerRecordings "song": recordings of an album container whose album has no song of that title get a song folder of their own instead of being parked', async () => {
+    const { opened } = await fixture();
+    const header = JSON.parse(JSON.stringify(opened.header));
+    header.library.songs = header.library.songs.filter((s) => s.id !== 'p2');
+    header.packs = header.packs.filter((p) => p.packId !== 'p2');
+    const scores = await readPackScores(opened);
+    const parked = planPackBackupConversion(header, { deviceId: 'dev', packScores: scores });
+    assert.equal(parked.parked.length, 1);
+    const made = planPackBackupConversion(header, { deviceId: 'dev', packScores: scores, containerRecordings: 'song' });
+    assert.equal(made.parked.length, 0);
+    const sj = made.songJson.find((j) => j.path === 'Dream Theater/Octavarium/Octavarium/song.json');
+    assert.ok(sj, 'a song folder for the container\'s recordings');
+    assert.equal(sj.doc.recordings.length, 1);
+    assert.deepEqual(sj.doc.song, { title: 'Octavarium', artist: 'Dream Theater', album: 'Octavarium' });
+    assert.ok(made.files.some((f) => f.kind === 'recording-audio' && f.to === 'Dream Theater/Octavarium/Octavarium/a.bin'));
+    const store = await newStore();
+    assert.equal((await runPackBackupConversion(store, made, backupSource(opened))).ok, true);
+});

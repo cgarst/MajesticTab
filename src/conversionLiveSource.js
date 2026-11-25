@@ -32,6 +32,7 @@ const YT = /^[A-Za-z0-9_-]{11}$/;
 /** The app's own store functions (browser only). */
 export async function defaultLiveDeps() {
     const lib = await import('./libraryStore.js');
+    const setlistStore = await import('./setlistStore.js');
     const files = await import('./fileStore.js');
     const audio = await import('./audioSync/audioFileStore.js');
     const libAudio = await import('./audioSync/libraryAudio.js');
@@ -41,6 +42,7 @@ export async function defaultLiveDeps() {
     const { collectAllSettings } = await import('./backupRestore.js');
     const { buildMpak } = await import('./mpak.js');
     const { listHistory } = await import('./audioSync/videoHistory.js');
+    const syncStore = await import('./audioSync/syncStore.js');
     const enc = encodeURIComponent;
     const primaryFile = async (song) => {
         const tabs = song.tabOptions || [];
@@ -57,7 +59,7 @@ export async function defaultLiveDeps() {
     return {
         getAllSongs: lib.getAllSongs,
         getRecents: () => lib.getRecents(500, { purge: false }),
-        getAllSetlists: lib.getAllSetlists,
+        getAllSetlists: setlistStore.getAllSetlists,
         settings: () => collectAllSettings(),
         listSoundFonts: sf.listSoundFonts,
         getSoundFontData: sf.getSoundFontData,
@@ -66,7 +68,17 @@ export async function defaultLiveDeps() {
         storedFileBytes: async (id) => { const s = await files.getStoredFile(id); return s?.file ? new Uint8Array(await s.file.arrayBuffer()) : null; },
         listAudio: audio.listAudioFiles,
         audioBytes: async (id) => toBytes((await audio.getAudioFile(id))?.data),
-        songKeys: (song) => [keys.songKeyFor(song), ...libAudio.songAudioKeys(song)].filter(Boolean),
+        // every key the song's data can be filed under: its own key, the plain "Artist - Title" key (a song that was given an own key keeps older data under the plain one),
+        // the keys it remembers, and the names of its tab files (an import files audio under them too)
+        songKeys: (song) => [...new Set([keys.songKeyFor(song), keys.baseSongKey(song), ...libAudio.songAudioKeys(song),
+            ...(song.tabOptions || []).map((t) => String(t?.name || '').replace(/\.[A-Za-z0-9]{1,8}$/, '').trim())].filter(Boolean))],
+        /** The two keys the reader's own data (slots, mappings, videos) can be under, most specific first. */
+        mainKeys: (song) => [...new Set([keys.songKeyFor(song), keys.baseSongKey(song)].filter(Boolean))],
+        keyHasData: (k) => {
+            try { if (syncStore.listOwnRecords(k).length) return true; } catch { /* none */ }
+            try { for (const slot of SLOTS) if (localStorage.getItem(`audio_file_${enc(k)}_${slot}`) || localStorage.getItem(`yt_track_${enc(k)}_${slot}`)) return true; } catch { /* none */ }
+            return false;
+        },
         attachedAudio: (song) => libAudio.readLibraryAudio(song.id).map((e) => e.audioId),
         videos: (songKey) => {
             const out = [];
@@ -77,10 +89,10 @@ export async function defaultLiveDeps() {
             }
             return out;
         },
-        describeSong: async (song, { forceAudioIds, createdAt }) => {
+        describeSong: async (song, { forceAudioIds, createdAt, songKey }) => {
             const file = await primaryFile(song);
             if (!file) return null;
-            return buildMpak(file, { song, songKey: keys.songKeyFor(song), readOnly: true, describe: true, forceAudioIds, createdAt });
+            return buildMpak(file, { song, songKey: songKey || keys.songKeyFor(song), readOnly: true, describe: true, forceAudioIds, createdAt });
         },
     };
 }
@@ -127,7 +139,10 @@ export async function openLiveLibrary(deps, { exportedAt = new Date().toISOStrin
     for (const s of songs) {
         onProgress({ phase: 'songs', current: ++n, total: songs.length, name: s.title });
         const own = ownAudio.get(s.id);
-        const desc = asArray(s.tabOptions).some((t) => t.fileStoreId) ? await deps.describeSong(s, { forceAudioIds: own, createdAt }) : null;
+        // the key the song's slots, mappings and videos are under: its own key, else the plain one when only that holds data (a song given an own key later)
+        const mains = deps.mainKeys ? deps.mainKeys(s) : [];
+        const dataKey = mains.find((k) => (byKey.get(lower(k)) || []).length || deps.keyHasData?.(k)) || mains[0];
+        const desc = asArray(s.tabOptions).some((t) => t.fileStoreId) ? await deps.describeSong(s, { forceAudioIds: own, createdAt, songKey: dataKey }) : null;
         const archive = `live:${s.id}`;
         if (desc) {
             const files = new Map();

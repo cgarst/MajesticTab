@@ -51,10 +51,10 @@ export function plannedPaths(plan) {
  * `packRule` and `ambiguous` are the planner's (see planPackBackupConversion): how a song that has a pack is stored. No rule is built into the run; the caller chooses and a resume must pass the same one.
  * Resolves { plan, scores } where `scores` has the packs that did not open (listed by describeConversion).
  */
-export async function planConversion(opened, { deviceId = null, onProgress = () => {}, packRule = 'pack', ambiguous = 'pack', scores: known = null } = {}) {
+export async function planConversion(opened, { deviceId = null, onProgress = () => {}, packRule = 'pack', ambiguous = 'pack', scores: known = null, containerRecordings = opened?.live ? 'song' : 'park' } = {}) {
     checkBackupHeader(opened.header);
     const scores = known || (opened.live ? opened.packScores : await readPackScores(opened, { onProgress }));
-    const plan = planPackBackupConversion(opened.header, { deviceId, has: opened.has, packScores: scores, onProgress, packRule, ambiguous, extraRecordings: opened.extraRecordings || null });
+    const plan = planPackBackupConversion(opened.header, { deviceId, has: opened.has, packScores: scores, onProgress, packRule, ambiguous, extraRecordings: opened.extraRecordings || null, containerRecordings });
     return { plan, scores };
 }
 
