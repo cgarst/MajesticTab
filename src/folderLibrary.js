@@ -11,6 +11,7 @@
 // token, the per-song fingerprints and the hashes of loose scores. The cache is only a cache: it is never synced, and losing it costs
 // one full listing. The tree is read only except `writeMapping` and `setSelected` (wiring step 3: a path song's mappings and chosen recordings, to this library's own store only). Nothing here migrates, imports or changes the existing library; the live library
 // (libraryStore.js, fileStore.js) is not touched and does not call this file.
+import { libraryCounts, libraryUsage } from './folderLibraryUsage.js';
 import { createIndexedDbStore } from './storage/indexedDbStore.js';
 import { reconcile } from './storage/songFolderReconcile.js';
 import { loadSongView } from './storage/songFolderMerge.js';
@@ -396,6 +397,12 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (history && out.report.entries.length) recordReport(history, out.report);
             if (out.plan.items.some((i) => i.direction !== 'toCloud' && i.action !== 'forget')) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
+        },
+        /** What the store holds, for Settings and the backup card: { entries: [{ path, size }], counts, usage }. One listing, no file is read. Null with the flag off or before the store is open. */
+        async stats() {
+            if (!on() || !store) return null;
+            const entries = (await store.list('')).map((e) => ({ path: e.path, size: e.size }));
+            return { entries, counts: libraryCounts(entries, [...views.values()]), usage: libraryUsage(entries) };
         },
         // ---- export (wiring step 6, storage/folderExport.js); null with the flag off or for an unknown song. Nothing is written to the library. ----
         /** "Export as .mpak" for one path song: { blob, filename, manifest, warnings, counts } (a spec-valid single pack built from the merged view). Throws when the song has no readable score. */

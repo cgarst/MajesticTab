@@ -30,8 +30,23 @@ function localCacheBytes() {
     return chars * 2;
 }
 
+/** The folder library's store figures (see folderLibraryUsage.js), read after the tree has been read once; null with the flag off. */
+export async function folderLibraryStats() {
+    try {
+        const lib = (await import('../folderLibraryPath.js')).getFolderLibrary();
+        if (!lib?.enabled) return null;
+        if (!lib.snapshot?.()) await lib.refresh();
+        return await lib.stats();
+    } catch (err) { console.warn('[Storage] Folder library figures failed', err); return null; }
+}
+
 /** What this device holds, by kind. */
 export async function readDeviceUsage() {
+    const folder = await folderLibraryStats();
+    if (folder) {   // folder library (flag on): the library store is what this device holds, not the old stores
+        const { artCacheBytes } = await import('../musicbrainz.js');
+        return { ...emptyUsage(), ...folder.usage, cache: (await artCacheBytes()) + localCacheBytes() };
+    }
     const [{ getAllStoredFiles }, { listAudioFiles }, { listSoundFonts }, { listClasstab }, { artCacheBytes }] = await Promise.all([
         import('../fileStore.js'), import('../audioSync/audioFileStore.js'), import('../soundFontStore.js'), import('../classtab/backup.js'), import('../musicbrainz.js'),
     ]);

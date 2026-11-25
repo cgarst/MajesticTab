@@ -1362,6 +1362,7 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
         getAllLibraryData()
     ]);
     const tabsTotalSize = storedFiles.reduce((acc, f) => acc + (f.size || 0), 0);
+    const folderStats = await (await import('./utils/storageUsage.js')).folderLibraryStats();   // folder library (flag on): the card counts its store; null with the flag off
 
     const songsMissingDuration = (libraryData.songs || []).filter(s => !s.length || s.length <= 0).length;
     const songsMissingCover = (libraryData.songs || []).filter(s => !s.coverUrl || s.coverUrl.includes('data:image/svg+xml')).length;
@@ -1392,7 +1393,9 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
           <div class="backup-summary-box p-3 rounded-3 mb-3">
             <div class="small fw-semibold text-white mb-2">In this backup</div>
             <div class="text-white-50 small">
-              <span class="text-white fw-medium">${libraryData.songs?.length || 0}</span> songs · <span class="text-white fw-medium">${storedFiles.length}</span> tabs (${formatBytes(tabsTotalSize)}) · setlists and app settings
+              ${folderStats
+                ? `<span class="text-white fw-medium">${folderStats.counts.songs}</span> songs · <span class="text-white fw-medium">${folderStats.counts.tabs}</span> tabs · <span class="text-white fw-medium">${folderStats.counts.files}</span> files (${formatBytes(folderStats.counts.bytes)}) · setlists and app settings`
+                : `<span class="text-white fw-medium">${libraryData.songs?.length || 0}</span> songs · <span class="text-white fw-medium">${storedFiles.length}</span> tabs (${formatBytes(tabsTotalSize)}) · setlists and app settings`}
             </div>
             <div class="text-white-50 small mt-1" style="font-size: 0.75rem;">One .mtbackup file. Each song is a standard .mpak inside it, with its recordings and sync points.</div>
             <div class="text-white-50 small mt-2" id="backupLastLine" style="font-size: 0.75rem;"></div>
