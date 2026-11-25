@@ -19,6 +19,8 @@ import { storeSource } from './storage/packStore.js';
 import { sha256 } from './mpak/core/index.js';
 import { writeMappingFile, writeSelected, writeAudio, writeStemGroup } from './folderLibraryWrite.js';
 import { readSongJson } from './storage/songJson.js';
+import * as housekeeping from './folderLibraryHousekeeping.js';
+import { readIgnored } from './storage/libraryRecords.js';
 
 export const FOLDER_LIBRARY_FLAG_KEY = 'majestictab_folder_library';
 export const FOLDER_LIBRARY_CACHE_DB = 'majestictab_library_cache';
@@ -110,7 +112,7 @@ const EMPTY = Object.freeze([]);
  */
 export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: range, readPack, hashFile, cacheName, createStore } = {}) {
     let store = null, cache = null, state = null, started = null;
-    let views = new Map(), roots = [], issues = [], unfiled = [];
+    let views = new Map(), roots = [], issues = [], unfiled = [], lastState = null;
     const viewCache = new Map();
     const versions = new Map();   // mapping file path -> version this session last wrote or saw, for ifVersion
     const opened = new Map();   // song path -> { songJson: { doc, version } | null }: what the song's files were when it opened (the ifVersion base of every later write)
@@ -142,7 +144,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         }
         for (const p of [...viewCache.keys()]) if (!byPath.has(p)) viewCache.delete(p);
         await cache.save(state);
-        views = next; roots = result.roots; issues = result.issues; unfiled = result.unfiled;
+        views = next; roots = result.roots; issues = result.issues; unfiled = result.unfiled; lastState = result.state;
     }
 
     return {
@@ -213,6 +215,45 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (!view) return null;
             const out = await writeStemGroup(store, view, req);
             if (out.ok || out.partial) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
+        },
+        // ---- housekeeping (wiring step 5): Manage files and Needs attention; every call is null with the flag off or before the first refresh ----
+        /** What reconcile and the merge last computed, for the housekeeping functions: { reconciled: { roots, unfiled, issues, state }, views }. */
+        snapshot() { return on() && store && lastState ? { reconciled: { roots, unfiled, issues, state: lastState }, views } : null; },
+        /** Manage files for one song: unmapped audio and other files, missing entries with relink candidates, the Unfiled files beside it. Reads only. */
+        manage(path, opts) { const snap = this.snapshot(); return snap ? housekeeping.manageData(snap, path, opts) : null; },
+        /** The library's Needs attention list: upkeep rows, Unfiled files, collisions and flags. Reads the kept list from `_library/ignored/`. */
+        async upkeep() {
+            const snap = this.snapshot();
+            if (!snap) return null;
+            let ignored = [];
+            try { ignored = (await readIgnored(store)).items; } catch { ignored = []; }
+            return { ...housekeeping.upkeepData(snap, { attention: this.needsAttention(), ignored }), ignored };
+        },
+        /** One housekeeping write for a path song or the tree (see folderLibraryHousekeeping.js), then the tree is read again. Null with the flag off. */
+        async housekeep(op, path, req = {}) {
+            const snap = this.snapshot();
+            if (!snap) return null;
+            const root = roots.find((r) => r.path === path), view = views.get(path);
+            const ctx = { root, view };
+            if (path !== null && path !== undefined && (!root || !view) && op !== 'moveUnfiled' && op !== 'delete' && op !== 'keepRow') return null;
+            let out;
+            switch (op) {
+                case 'assign': out = await housekeeping.assignAudio(store, ctx, req, baseFor(path)); break;
+                case 'ignore': out = await housekeeping.ignoreAudio(store, ctx, req, baseFor(path)); break;
+                case 'stemSet': out = await housekeeping.assignStemSet(store, ctx, req); break;
+                case 'relink': out = await housekeeping.relinkEntry(store, snap, ctx, req, baseFor(path)); break;
+                case 'moveUnfiled': out = await housekeeping.moveUnfiled(store, snap, req); break;
+                case 'keepRow': out = await housekeeping.keepRow(store, req.row, req.action, baseFor(req.action?.ignore?.folder)); break;
+                case 'delete': {
+                    let ignored = [];
+                    try { ignored = (await readIgnored(store)).items; } catch { ignored = []; }
+                    out = await housekeeping.deleteOffered(store, snap, housekeeping.upkeepData(snap, { attention: [], ignored }).rows, req);
+                    break;
+                }
+                default: return null;
+            }
+            if (out.ok || out.partial || out.deleted?.length) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
         },
         /** Collisions, flags and Unfiled files, each { kind, ... }. */
