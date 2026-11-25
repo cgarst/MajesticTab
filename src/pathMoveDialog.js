@@ -4,7 +4,7 @@
 // `confirmed: true` to the library (folderLibrary.planMove / applyMove / planDelete / applyDelete, storage/pathMove.js). The words come from pathMoveModel.js (tested in node).
 // Never reached with the flag off: libraryEditModal.js and libraryModal.js guard with pathLibrary() before calling in.
 import { getFolderLibrary } from './folderLibraryPath.js';
-import { folderLibrarySong } from './folderLibrarySongs.js';
+import { folderLibrarySong, sliceOf } from './folderLibrarySongs.js';
 import { refreshFolderPins } from './folderLibraryPins.js';
 import { followDeviceLocal } from './folderLibraryRename.js';
 import { targetPath } from './storage/pathMove.js';
@@ -116,7 +116,10 @@ export async function openPathEditSong(songId, { onSaved = () => {}, lib = getFo
     if (lib.noteOpened) { try { await lib.noteOpened(songId); } catch { /* the write reads the file itself */ } }
     const custom = song.isCustom;
     const facts = [{ key: 'track', label: 'Track number', value: song.trackNumber ?? '' }, { key: 'year', label: 'Year', value: song.year ?? '' }];
-    const fields = [...(custom
+    const slice = sliceOf(songId);   // a slice stays in its book's folder: only its title can change its place
+    const fields = [...(slice
+        ? [{ key: 'title', label: 'Title', value: song.title, required: true }]
+        : custom
         ? [{ key: 'title', label: 'Title', value: song.title, required: true }, { key: 'folder', label: 'Folder', value: song.album || '' }]
         : [{ key: 'title', label: 'Title', value: song.title, required: true }, { key: 'artist', label: 'Artist', value: song.artist, required: true }, { key: 'album', label: 'Album', value: song.album }]), ...facts];
     const ui = mount({ title: 'Edit song', subtitle: 'Where the song is filed in your library' });
@@ -133,7 +136,7 @@ export async function openPathEditSong(songId, { onSaved = () => {}, lib = getFo
             const parsed = parseFacts({ track: v.track, year: v.year });
             if (parsed.error) { show(parsed.error); return; }
             const changed = factsChanged(parsed, song);
-            const to = targetPath(custom ? { artist: CUSTOM, title: v.title, folder: v.folder } : { artist: v.artist, album: v.album, title: v.title });
+            const to = slice ? `${slice.parent}/${targetPath({ artist: CUSTOM, title: v.title }).split('/').pop()}` : targetPath(custom ? { artist: CUSTOM, title: v.title, folder: v.folder } : { artist: v.artist, album: v.album, title: v.title });
             if (to === songId) {   // the name is as it was: only the track number and year can have changed
                 if (changed && !(await saveFacts(lib, songId, parsed))) { ui.close(); return; }
                 if (changed) { showToast(`Saved "${v.title}"`, 'success'); onSaved(); }

@@ -19,12 +19,19 @@ export const LIBRARY_NOT_READ = 'The library could not be read';
 /** The next read of the folder library's songs reads the tree again (the library opened). */
 export function markFolderLibraryStale() { stale = true; }
 
+/** The book a song folder is a slice of, by its place (`.../Books/<book>/<song>`): { book, parent } or null. */
+export function sliceOf(path) {
+    const segs = String(path).split('/');
+    return segs.length >= 4 && segs[segs.length - 3] === 'Books' ? { book: segs[segs.length - 2], parent: segs.slice(0, -1).join('/') } : null;
+}
+
 /** One merged view as the record the library views expect. Null for a book (not listed in this slice). */
 export function viewToSong(view, tabs = null) {
     if (!view || view.kind === 'book') return null;
     const segs = view.path.split('/');
     const isCustom = segs[0] === CUSTOM;
-    const folder = isCustom && segs.length > 2 ? segs.slice(1, -1).join('/') : '';
+    const slice = sliceOf(view.path);
+    const folder = isCustom && slice ? slice.book : isCustom && segs.length > 2 ? segs.slice(1, -1).join('/') : '';   // a slice of a book is filed under the book's name
     const scoreByHash = new Map((view.scores || []).map((s) => [s.sha256, s]));
     const tabOptions = (tabs || []).map((t) => {
         const meta = scoreByHash.get(t.id)?.meta || {};
