@@ -26,6 +26,7 @@ import { recordDeletion, readTombstones, tombstoneIndex, removedElsewhere } from
 import { planRecordsMigration, runRecordsMigration } from './storage/libraryRecordsMigration.js';
 import { collectTree, restoreTree as restoreTreeFiles } from './storage/treeBackup.js';
 import { runTreeSync, emptyBaseline } from './storage/treeSync.js';
+import { exportSongAsMpak, exportTreeAsMpaks, exportTreeFiles } from './storage/folderExport.js';
 import { recordReport } from './syncReport.js';
 import { readIgnored, recordOpen, readAllRecents, removeRecent, clearRecents, restoreRecents, listRecords, saveSetlist, setlistFileStem, deleteRecord, pin as pinRecord, unpin as unpinRecord, readPins } from './storage/libraryRecords.js';
 
@@ -395,6 +396,17 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (history && out.report.entries.length) recordReport(history, out.report);
             if (out.plan.items.some((i) => i.direction !== 'toCloud' && i.action !== 'forget')) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
+        },
+        // ---- export (wiring step 6, storage/folderExport.js); null with the flag off or for an unknown song. Nothing is written to the library. ----
+        /** "Export as .mpak" for one path song: { blob, filename, manifest, warnings, counts } (a spec-valid single pack built from the merged view). Throws when the song has no readable score. */
+        async exportMpak(path) {
+            const view = on() && store ? views.get(path) : null;
+            return view ? exportSongAsMpak(store, view) : null;
+        },
+        /** Bulk export of every song as a pack, each handed to `sink({ name, blob, path })` as it is made (see exportTreeAsMpaks); `mode: 'files'` hands over the tree's files as they are instead. */
+        async exportAll({ sink, onProgress, mode = 'mpak' } = {}) {
+            if (!on() || !store) return null;
+            return mode === 'files' ? exportTreeFiles(store, { sink, onProgress }) : exportTreeAsMpaks(store, this.listSongs(), { sink, onProgress });
         },
         // ---- housekeeping (wiring step 5): Manage files and Needs attention; every call is null with the flag off or before the first refresh ----
         /** What reconcile and the merge last computed, for the housekeeping functions: { reconciled: { roots, unfiled, issues, state }, views }. */

@@ -1,0 +1,304 @@
+// storage/folderExport.js
+// Export from the folder library, wiring step 6.
+//
+//   exportSongAsMpak(store, view)      "Export as .mpak": a spec-valid single pack built from the merged song view (the one place the merge is written out)
+//   exportTreeAsMpaks(store, views, o) bulk export: one pack per song, handed to `sink` one at a time so the caller never holds them all
+//   exportTreeFiles(store, o)          bulk export of the tree as it is: every file at its path (no pack is built)
+//   packsToBlob(entries)               a .zip (Stored) of { name, data } entries
+//
+// Nothing is written into the library, and nothing is added to a pack that the spec does not have: the manifest is made of spec fields only (it is checked
+// with the reference validator before it is returned), a sync file is rebuilt from the spec's own fields (version, recording, score, anchorType, updatedAt,
+// points, revisionId, videoId), so the app-side `scoreSha256` and any other extra field of a mapping file is stripped. The app-side `stems.json`, `selected`,
+// `pinned`, `defaultTab` and `removed` are not exported as fields; the default tab only decides which score is first. MusicPakSpec is not touched.
+// What the merged view does not hold is not carried: a pack's beat files, instruments and tunings, `scoreTracks`, `origin`, embedded audio and alternate scores
+// (each is reported in `warnings` when the view shows it was there). A book slice carries the whole parent PDF with its page range, because the spec cannot hold only the pages.
+import {
+    openMpak, buildMpak, zipParts, sha256, derivedPackId, validateManifest, validateSync, ANCHOR,
+} from '../mpak/core/index.js';
+import { storeSource } from './packStore.js';
+
+const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+const SYNC_FIELDS = ['updatedAt', 'revisionId', 'videoId'];
+const CHUNK = 1 << 20;
+const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
+
+/** An id the spec accepts (1 to 64 of A-Z a-z 0-9 _ -), unique among `used`. */
+function makeId(raw, used, fallback) {
+    let id = String(raw ?? '').replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 56) || fallback;
+    let out = id, n = 2;
+    while (used.has(out)) out = `${id}-${n++}`;
+    used.add(out);
+    return out;
+}
+const safeEntryName = (name) => String(name).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/^[. ]+/, '').slice(0, 120) || 'file';
+
+/** A sync file in the spec's shape only. Anything the app added (scoreSha256, a 64-hex `score`, other keys) is left out. */
+export function specSyncFile(data, { recording, score }) {
+    const out = { version: 1, recording, score, anchorType: data.anchorType };
+    for (const k of SYNC_FIELDS) if (data[k] !== undefined) out[k] = data[k];
+    out.points = data.points;
+    return out;
+}
+
+/**
+ * Builds a pack from a song view.
+ * @param store  the library store (songs are read by path)
+ * @param view   a song view from loadSongView/folderLibrary.getSong (kind 'song')
+ * @param o.now  Date.now() (for createdAt), o.generator { name, version }
+ * Resolves { blob, filename, manifest, warnings: [{ code, ... }], counts: { scores, recordings, sync, audioFiles } }. Throws Error('nothing to export: ...') when no score could be read
+ * (a pack needs at least one score).
+ */
+export async function exportSongAsMpak(store, view, { now = Date.now(), generator = { name: 'MajesticTab' } } = {}) {
+    if (!view || view.kind === 'book') throw new Error('nothing to export: a book is not a song');
+    const warnings = [];
+    const warn = (code, extra = {}) => warnings.push({ code, ...extra });
+    const files = new Map();            // archive path -> bytes | { source, start, end }
+    const usedArchive = new Set();
+    const archivePath = (dir, name) => { let p = `${dir}/${safeEntryName(name)}`, n = 2; while (usedArchive.has(p.toLowerCase())) p = `${dir}/${n++}-${safeEntryName(name)}`; usedArchive.add(p.toLowerCase()); return p; };
+    const packs = new Map();            // pack rel -> opened pack
+    const openPack = async (rel) => {
+        if (!packs.has(rel)) {
+            const path = `${view.path}/${rel}`;
+            const st = await store.stat(path);
+            if (!st) throw new Error(`${rel} is gone`);
+            packs.set(rel, { opened: await openMpak(storeSource(store, path, st.size)), source: storeSource(store, path, st.size) });
+        }
+        return packs.get(rel);
+    };
+
+    // ---- scores: the default tab first, each read from the first source that yields bytes with the right hash
+    const scoreIds = new Set(), scoreIdBySha = new Map(), manifestScores = [];
+    const ordered = [...view.scores].sort((a, b) => (b.sha256 === view.defaultTab) - (a.sha256 === view.defaultTab));
+    for (const sc of ordered) {
+        if (!(sc.format in ANCHOR)) { warn('score-format-unknown', { sha256: sc.sha256, format: sc.format }); continue; }
+        if (sc.alternates?.length) warn('alternates-not-exported', { sha256: sc.sha256, count: sc.alternates.length });
+        let bytes = null, usedSource = null;
+        for (const src of sc.sources) {
+            try {
+                let got = null;
+                if (src.kind === 'loose' || src.kind === 'tab-folder') got = await store.read(`${view.path}/${src.path}`);
+                else if (src.kind === 'pack') got = (await openPack(src.pack)).opened.scoreBytes(src.packScoreId);
+                else if (src.kind === 'book' && src.pdf) got = await store.read(`${src.book}/${src.pdf}`);
+                if (!got) continue;
+                if (sc.sha256 && (await sha256(got)) !== sc.sha256) { warn('score-hash-differs', { sha256: sc.sha256, source: src.path || src.pack }); continue; }
+                bytes = got; usedSource = src; break;
+            } catch (err) { warn('score-unreadable', { sha256: sc.sha256, source: src.path || src.pack, reason: err.message }); }
+        }
+        if (!bytes) { warn('score-skipped', { sha256: sc.sha256, reason: 'its file could not be read' }); continue; }
+        const sha = sc.sha256 || await sha256(bytes);
+        const id = makeId(manifestScores.length ? `s${manifestScores.length + 1}` : 'main', scoreIds, 'main');
+        const ext = sc.format === 'alphatex' ? 'atex' : sc.format === 'midi' ? 'mid' : sc.format;
+        const path = archivePath('score', usedSource.path ? baseName(usedSource.path) : `${id}.${ext}`);
+        files.set(path, bytes);
+        const entry = { id, path, format: sc.format, sha256: sha, size: bytes.length };
+        if (typeof sc.label === 'string' && sc.label) entry.label = sc.label;
+        if (usedSource.kind === 'book' && sc.bookRange) {
+            if (Number.isInteger(sc.bookRange.startPage)) entry.startPage = sc.bookRange.startPage;
+            if (Number.isInteger(sc.bookRange.endPage)) entry.endPage = sc.bookRange.endPage;
+            warn('book-pdf-whole', { sha256: sha });
+        }
+        manifestScores.push(entry);
+        scoreIdBySha.set(sha, id);
+    }
+    if (!manifestScores.length) throw new Error('nothing to export: this song has no score that could be read');
+    const scoreFormat = new Map(manifestScores.map((s) => [s.id, s.format]));
+
+    // ---- audio sources: a file is embedded once however many recordings name it
+    const audioByKey = new Map();
+    let audioFiles = 0;
+    const embedAudio = async (src, packRel, packIsFallback = false) => {
+        const identity = src.sha256 ? `a:${src.sha256}` : `${packRel ?? ''}#${src.path}`;
+        if (audioByKey.has(identity)) return audioByKey.get(identity);
+        let data, size, sha = src.sha256;
+        // a recording that a pack provides names its audio inside the pack; one that song.json names, in the folder. When both name it, the folder's file is used if it is there.
+        if (packRel && packIsFallback && await store.stat(`${view.path}/${src.path}`)) packRel = null;
+        if (packRel) {
+            const { opened, source } = await openPack(packRel);
+            const range = opened.range(src.path);
+            if (range) { data = { source, start: range.start, end: range.end }; size = range.end - range.start; }
+            else { data = await opened.file(src.path); size = data.length; }
+        } else {
+            const path = `${view.path}/${src.path}`;
+            const st = await store.stat(path);
+            if (!st) throw new Error(`${src.path} is gone`);
+            size = st.size;
+            data = sha ? { source: storeSource(store, path, st.size), start: 0, end: st.size } : await store.read(path);
+        }
+        if (!sha) { sha = await sha256(data instanceof Uint8Array ? data : await readRange(data)); }
+        const archive = archivePath('audio', baseName(src.path));
+        files.set(archive, data);
+        audioFiles++;
+        const out = { path: archive, size, sha256: sha };
+        audioByKey.set(identity, out);
+        return out;
+    };
+    const specSources = async (sources, packRel, recId, packIsFallback = false) => {
+        const out = [];
+        for (const src of sources || []) {
+            try {
+                if (src.type === 'youtube' && src.videoId) out.push({ type: 'youtube', videoId: src.videoId, ...(src.offsetMs !== undefined ? { offsetMs: src.offsetMs } : {}) });
+                else if (src.type === 'url' && src.url) out.push({ type: 'url', url: src.url, ...(src.mime ? { mime: src.mime } : {}), ...(src.offsetMs !== undefined ? { offsetMs: src.offsetMs } : {}) });
+                else if (src.type === 'file' && src.path) {
+                    const packOf = typeof src.key === 'string' && src.key.startsWith('pf:') ? src.key.slice(3, src.key.indexOf('#')) : null;
+                    const e = await embedAudio(src, packOf || packRel, !packOf && packIsFallback);
+                    out.push({ type: 'file', path: e.path, size: e.size, sha256: e.sha256, ...(src.mime ? { mime: src.mime } : {}), ...(src.offsetMs !== undefined ? { offsetMs: src.offsetMs } : {}), ...(src.durationMs !== undefined ? { durationMs: src.durationMs } : {}) });
+                } else warn('source-not-exported', { recording: recId, type: src.type });
+            } catch (err) { warn('source-skipped', { recording: recId, path: src.path, reason: err.message }); }
+        }
+        return out;
+    };
+
+    // ---- recordings; ids are made spec-safe and mapped for syncFrom
+    const recIds = new Set(), idMap = new Map(), syncEntries = {};
+    const manifestRecordings = [];
+    const pick = Object.values(view.selected || {});
+    const recs = [...view.recordings].sort((a, b) => pick.includes(b.id) - pick.includes(a.id));
+    for (const rec of recs) {
+        const stemGroup = rec.stemGroup;
+        if (stemGroup || (rec.role === 'stem' && rec.stems?.length)) {
+            // a stem group folder: each stem file is a recording of its own with role stem (the mix link and levels are app-side and not exported)
+            for (const st of rec.stems || []) {
+                const id = makeId(`${rec.id}-${st.label || st.id}`, recIds, 'stem');
+                const sources = await specSources(st.sources, null, id);
+                if (!sources.length) continue;
+                manifestRecordings.push({ id, role: 'stem', label: st.label || id, sources, ...(st.stem?.instrument ? { stem: { instrument: st.stem.instrument } } : {}) });
+            }
+            continue;
+        }
+        const packOrigin = rec.origins?.find((o) => o.kind === 'pack');
+        const id = makeId(rec.id, recIds, 'rec');
+        idMap.set(rec.id, id);
+        const out = { id, role: typeof rec.role === 'string' && rec.role ? rec.role : 'alternate' };
+        if (typeof rec.label === 'string' && rec.label) out.label = rec.label;
+        out.sources = await specSources(rec.sources, packOrigin ? packOrigin.pack : null, id, true);
+        if (rec.stems?.length && packOrigin) {
+            const stems = [];
+            for (const st of rec.stems) {
+                const sources = await specSources(st.sources, packOrigin.pack, id);
+                if (sources.length && ID_RE.test(st.id)) stems.push({ id: st.id, ...(st.label ? { label: st.label } : {}), sources, ...(st.stem ? { stem: st.stem } : {}) });
+            }
+            if (stems.length) out.stems = stems;
+        }
+        const sync = {};
+        for (const s of rec.syncs || []) {
+            const scoreId = scoreIdBySha.get(s.score);
+            if (!scoreId || sync[scoreId]) { if (!scoreId) warn('sync-score-missing', { recording: id }); continue; }
+            const data = specSyncFile(s.data, { recording: id, score: scoreId });
+            const errs = validateSync(data, scoreFormat.get(scoreId));
+            if (errs.length) { warn('sync-invalid', { recording: id, score: scoreId, reason: errs[0] }); continue; }
+            const text = new TextEncoder().encode(`${JSON.stringify(data, null, 2)}\n`);
+            const path = archivePath('sync', `${id}-${scoreId}.json`);
+            files.set(path, text);
+            sync[scoreId] = path;
+            syncEntries[path] = { size: text.length, sha256: await sha256(text) };
+        }
+        if (Object.keys(sync).length) out.sync = sync;
+        if (rec.syncFrom) out.__syncFrom = [rec.syncFrom, rec.syncOffsetMs];
+        manifestRecordings.push(out);
+    }
+    for (const r of manifestRecordings) {
+        if (!r.__syncFrom) continue;
+        const [from, offset] = r.__syncFrom;
+        delete r.__syncFrom;
+        const mapped = idMap.get(from);
+        if (mapped && mapped !== r.id) { r.syncFrom = mapped; if (Number.isInteger(offset)) r.syncOffsetMs = offset; } else warn('syncFrom-dropped', { recording: r.id });
+    }
+    const keepRecordings = manifestRecordings.filter((r) => {
+        if (r.sources.length || r.sync || r.stems || r.syncFrom) return true;
+        warn('recording-skipped', { recording: r.id, reason: 'nothing of it could be exported' });
+        return false;
+    });
+    // a syncFrom that points at a recording that was dropped is dropped too
+    const kept = new Set(keepRecordings.map((r) => r.id));
+    for (const r of keepRecordings) if (r.syncFrom && !kept.has(r.syncFrom)) { delete r.syncFrom; delete r.syncOffsetMs; warn('syncFrom-dropped', { recording: r.id }); }
+
+    // ---- the manifest: spec fields only
+    const song = {};
+    if (view.title) song.title = view.title;
+    if (view.artist) song.artist = view.artist;
+    if (view.album) song.album = view.album;
+    if (Number.isInteger(view.year)) song.year = view.year;
+    if (Number.isInteger(view.trackNumber) && view.trackNumber >= 0) song.trackNumber = view.trackNumber;
+    const ids = {};
+    if (typeof view.ids?.isrc === 'string') ids.isrc = view.ids.isrc;
+    const mb = Object.fromEntries(['recording', 'artist', 'release', 'releaseGroup'].filter((k) => UUID.test(view.ids?.musicbrainz?.[k] ?? '')).map((k) => [k, view.ids.musicbrainz[k]]));
+    if (Object.keys(mb).length) ids.musicbrainz = mb;
+    if (Object.keys(ids).length) song.ids = ids;
+    const onePackId = view.packIds?.length === 1 && ID_RE.test(view.packIds[0]) ? view.packIds[0] : null;
+    // sync files of recordings that were dropped are not archived
+    const wanted = new Set(keepRecordings.flatMap((r) => Object.values(r.sync || {})));
+    for (const p of [...files.keys()]) if (p.startsWith('sync/') && !wanted.has(p)) files.delete(p);
+    const manifest = {
+        format: 'mpak', version: 1, id: onePackId || await derivedPackId(manifestScores[0].sha256),
+        createdAt: new Date(now).toISOString(), generator,
+        song, scores: manifestScores, ...(keepRecordings.length ? { recordings: keepRecordings } : {}),
+        ...(wanted.size ? { entries: Object.fromEntries([...wanted].map((p) => [p, syncEntries[p]])) } : {}),
+    };
+    const errs = validateManifest(manifest);
+    if (errs.length) throw new Error(`the pack would not be valid: ${errs[0]}`);
+
+    const { parts } = await buildMpak(manifest, files);
+    const blob = await partsToBlob(parts, 'application/vnd.mpak+zip');
+    const filename = `${safeEntryName([view.artist, view.title].filter(Boolean).join(' - ') || baseName(view.path))}.mpak`;
+    return { blob, filename, manifest, warnings, counts: { scores: manifestScores.length, recordings: keepRecordings.length, sync: wanted.size, audioFiles } };
+}
+
+async function readRange({ source, start, end }) {
+    const out = new Uint8Array(end - start);
+    for (let at = start; at < end; at += CHUNK) out.set(await source.read(at, Math.min(end, at + CHUNK)), at - start);
+    return out;
+}
+
+/** A Blob from zip parts: byte parts as they are, source ranges read in 1 MiB steps. */
+async function partsToBlob(parts, type) {
+    const chunks = [];
+    for (const part of parts) {
+        if (part instanceof Uint8Array) chunks.push(part);
+        else for (let at = part.start; at < part.end; at += CHUNK) chunks.push(await part.source.read(at, Math.min(part.end, at + CHUNK)));
+    }
+    return new Blob(chunks, { type });
+}
+
+/**
+ * Bulk export: one pack per song view. Each finished pack goes to `sink({ name, blob, path })` at once and is not kept, so a large library is never all in memory.
+ * A song that cannot be exported is listed in `failed` with its reason and the rest carry on. Books are not songs and are listed in `skipped`.
+ * Resolves { exported, failed: [{ path, reason }], skipped: [{ path, reason }], warnings: [{ path, code, ... }] }.
+ */
+export async function exportTreeAsMpaks(store, views, { sink, onProgress = () => {}, now = Date.now() } = {}) {
+    const out = { exported: 0, failed: [], skipped: [], warnings: [] };
+    let n = 0;
+    for (const view of views) {
+        onProgress({ phase: 'export', current: ++n, total: views.length, name: view.path });
+        if (view.kind === 'book') { out.skipped.push({ path: view.path, reason: 'a book is not a song' }); continue; }
+        try {
+            const r = await exportSongAsMpak(store, view, { now });
+            await sink({ name: `${view.path}.mpak`, blob: r.blob, path: view.path });
+            out.exported++;
+            for (const w of r.warnings) out.warnings.push({ path: view.path, ...w });
+        } catch (err) { out.failed.push({ path: view.path, reason: err.message }); }
+    }
+    return out;
+}
+
+/** The tree as it is, for a zip: every visible file at its path with its bytes (`_library` and the old sync layout left out). Files are handed to `sink({ name, data })` one at a time. */
+export async function exportTreeFiles(store, { sink, onProgress = () => {} } = {}) {
+    const { treeSkipReason } = await import('./treeBackup.js');
+    const listed = (await store.list('')).sort((a, b) => (a.path < b.path ? -1 : 1)).filter((e) => !e.path.startsWith('_library/') && !treeSkipReason(e.path));
+    const failed = [];
+    let n = 0, exported = 0;
+    for (const e of listed) {
+        onProgress({ phase: 'export', current: ++n, total: listed.length, name: e.path });
+        try { await sink({ name: e.path, data: await store.read(e.path) }); exported++; } catch (err) { failed.push({ path: e.path, reason: err.message }); }
+    }
+    return { exported, failed };
+}
+
+/** A Stored .zip of [{ name, data }] (data: Uint8Array or Blob), for a bulk export of packs or files. */
+export async function packsToBlob(entries) {
+    const list = [];
+    for (const e of entries) list.push({ name: e.name, store: true, data: e.data instanceof Uint8Array ? e.data : new Uint8Array(await e.data.arrayBuffer()) });
+    const { parts } = await zipParts(list);
+    return partsToBlob(parts, 'application/zip');
+}
+
