@@ -8,7 +8,8 @@ import { canReplaceTuning } from './utils/tabTuningMeta.js';
 import { getAlbumTracks, searchMusicBrainz, fetchMusicBrainz, getCoverArtUrl, isDvdOrBlurayMedium, isVinylOrTapeMedium, filterInstrumentalBonusDiscs, lookupMusicBrainzByIds } from './musicbrainz.js';
 import { takeTabs } from './tabSets.js';
 import { baseSongKey, ownSongKey, assignOwnSongKey } from './songKey.js';
-import { pathLibrary, activePathSong } from './folderLibraryPath.js';
+import { pathLibrary, activePathSong, getFolderLibrary } from './folderLibraryPath.js';
+import { reloadFolderLibraryMetadata } from './folderLibraryMusicBrainz.js';
 import { saveFolderResume } from './folderLibraryResume.js';
 import { folderLibrarySongs, toggleFolderSongPin, toggleFolderSongPinResult, folderAlbumBookTabs } from './folderLibrarySongs.js';
 import { recordPathOpen } from './folderLibraryRecents.js';
@@ -2352,6 +2353,7 @@ export function songsMissingTrackNumber(songs) {
  *   removed, and the stored tab files are not read again
  */
 export async function reloadAllLibraryMetadata({ onProgress = () => {}, signal = null, forceRefresh = true, fillOnly = false } = {}) {
+    if (getFolderLibrary()?.enabled) return reloadFolderLibraryMetadata({ onProgress, signal, fillOnly });   // folder library (flag on): years and ids go to song.json; the old records are not read or changed
     if (forceRefresh) {
         try {
             for (let i = sessionStorage.length - 1; i >= 0; i--) {

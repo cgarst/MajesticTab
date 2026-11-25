@@ -107,6 +107,35 @@ export async function writeSongFacts(store, view, { trackNumber, year }, { songB
     return { ok: true, trackNumber: saved.doc?.song?.trackNumber ?? null, year: saved.doc?.song?.year ?? null };
 }
 
+/**
+ * What MusicBrainz found for a path song, written to its song.json `song`: the year and `ids.musicbrainz` (recording, artist, releaseGroup). FILLS ONLY: a year or an id
+ * the person (or a pack) already put there is never replaced, and other `ids` entries are kept. Nothing is written when nothing is blank. Same ifVersion rules as every
+ * song.json write. The cover is not stored: it is derived from the release group id and kept in the device-local art cache.
+ * @returns { ok: true, wrote: { year, ids: [keys] } } | { ok: false, reason: 'not-a-song' | 'bad-value' }
+ */
+export async function writeSongMusicBrainz(store, view, { year, ids } = {}, { songBaseline } = {}) {
+    if (!view || view.kind === 'book') return { ok: false, reason: 'not-a-song' };
+    const okYear = year == null || (Number.isInteger(year) && year >= 1000 && year <= 2999);
+    const mb = ids && typeof ids === 'object' ? ids : {};
+    const clean = {};
+    for (const k of ['recording', 'artist', 'releaseGroup', 'release']) if (mb[k] != null && mb[k] !== '') clean[k] = String(mb[k]);
+    if (!okYear || Object.values(clean).some((v) => !/^[0-9a-f-]{36}$/i.test(v))) return { ok: false, reason: 'bad-value' };
+    const wrote = { year: false, ids: [] };
+    const saved = await updateSongJson(store, view.path, (doc) => {
+        wrote.year = false; wrote.ids = [];
+        const song = doc.song && typeof doc.song === 'object' ? doc.song : {};
+        if (year != null && song.year == null) { song.year = year; wrote.year = true; }
+        const sids = song.ids && typeof song.ids === 'object' && !Array.isArray(song.ids) ? song.ids : {};
+        const have = sids.musicbrainz && typeof sids.musicbrainz === 'object' && !Array.isArray(sids.musicbrainz) ? sids.musicbrainz : {};
+        const next = { ...have };
+        for (const [k, v] of Object.entries(clean)) if (next[k] == null || next[k] === '') { next[k] = v; wrote.ids.push(k); }
+        if (wrote.ids.length) { sids.musicbrainz = next; song.ids = sids; }
+        if (wrote.year || wrote.ids.length) doc.song = song;
+    }, songBaseline ? { baseline: songBaseline.get() } : {});
+    songBaseline?.set(saved.doc ? { doc: saved.doc, version: saved.version } : null);
+    return { ok: true, wrote: { year: wrote.year, ids: [...wrote.ids] } };
+}
+
 /** Chooses (or clears, with `recordingId: null`) the recording for a role in song.json `selected`, adding `newRecording` when it is not in the song yet. */
 export async function writeSelected(store, view, { role, recordingId, newRecording = null }, { songBaseline } = {}) {
     if (role !== 'original' && role !== 'backing') return { ok: false, reason: 'unknown-role' };

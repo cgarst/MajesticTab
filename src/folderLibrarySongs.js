@@ -9,6 +9,7 @@ import { dropStaleResume } from './folderLibraryResume.js';
 import { showToast } from './utils/toast.js';
 import { refreshFolderPins } from './folderLibraryPins.js';
 import { copyOldClasstabPinsOnce } from './folderLibraryPinsCopy.js';
+import { coverUrlOf } from './folderLibraryMusicBrainz.js';
 
 const CUSTOM = 'Custom Music';
 let stale = true;   // the tree is read at the first use and again after the library opens (markFolderLibraryStale), never at startup
@@ -39,7 +40,7 @@ export function viewToSong(view, tabs = null) {
         id: view.path, title: view.title || segs[segs.length - 1],
         artist: isCustom ? CUSTOM : (view.artist || ''), album: isCustom ? folder : (view.album || ''),
         artistMbid: null, albumMbid: null, year: view.year ?? null, length: null, trackNumber: view.trackNumber ?? null, mediumNumber: 1,
-        coverUrl: null, tunings, hiddenTunings: [], stringCount: null,
+        coverUrl: coverUrlOf(view.ids), tunings, hiddenTunings: [], stringCount: null,
         tabOptions, defaultTabId: tabOptions.find((t) => t.id === view.defaultTab)?.id ?? tabOptions[0]?.id ?? null,
         pinned: view.pinned === true, packId: null, isCustom, folderPath: isCustom ? folder || null : null,
         isAlbumTabContainer: false, addedAt: null, lastOpenedAt: null, fromFolderLibrary: true,

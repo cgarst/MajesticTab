@@ -17,7 +17,7 @@ import { loadSongView } from './storage/songFolderMerge.js';
 import { createPackSummaryReader } from './storage/songFolderPackReader.js';
 import { storeSource } from './storage/packStore.js';
 import { sha256 } from './mpak/core/index.js';
-import { writeMappingFile, writeSelected, writeAudio, writeStemGroup, writePinned, writeSongFacts } from './folderLibraryWrite.js';
+import { writeMappingFile, writeSelected, writeAudio, writeStemGroup, writePinned, writeSongFacts, writeSongMusicBrainz } from './folderLibraryWrite.js';
 import { readSongJson } from './storage/songJson.js';
 import * as housekeeping from './folderLibraryHousekeeping.js';
 import { planFolderMove, planFolderDelete, runFolderMove, runFolderDelete } from './storage/pathMove.js';
@@ -243,6 +243,14 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (!view) return null;
             const out = await writeSongFacts(store, view, req, baseFor(path));
             if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
+        },
+        /** Fills the year and MusicBrainz ids of a path song in its song.json (see writeSongMusicBrainz; never replaces a value that is there), then reads the tree again only when something was written. Null with the flag off. */
+        async setSongMusicBrainz(path, req) {
+            const view = on() && store ? views.get(path) : null;
+            if (!view) return null;
+            const out = await writeSongMusicBrainz(store, view, req, baseFor(path));
+            if (out.ok && (out.wrote.year || out.wrote.ids.length)) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
         },
         /** Adds an audio file to a path song (a file in the song folder and a recordings entry in song.json; see writeAudio). Null with the flag off. */
