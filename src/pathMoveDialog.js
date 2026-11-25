@@ -140,7 +140,11 @@ export async function openPathEditSong(songId, { onSaved = () => {}, lib = getFo
                 ui.close();
                 return;
             }
-            confirmMove({ lib, from: songId, to, title: v.title, ui, back: show, onDone: () => { onSaved(); }, before: changed ? () => saveFacts(lib, songId, parsed) : null });
+            // a name that song.json carries (a song with no file, or a real name the folder cannot hold) is renamed with the folder, else the list keeps showing the old one
+            const names = custom ? { title: v.title } : { title: v.title, artist: v.artist, album: v.album };
+            const withNames = lib.getSong?.(songId)?.hasSongJson === true;
+            const write = { ...(changed ? parsed : {}), ...(withNames ? { names } : {}) };
+            confirmMove({ lib, from: songId, to, title: v.title, ui, back: show, onDone: () => { onSaved(); }, before: changed || withNames ? () => saveFacts(lib, songId, write) : null });
         });
     };
     show();

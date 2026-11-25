@@ -89,6 +89,17 @@ test('a song.json this app cannot read is not replaced and the write throws (the
     assert.match(new TextDecoder().decode(await s.read(`${T}/song.json`)), /"version":99/);
 });
 
+test('names: a title, artist or album that song.json already carries follows a rename; a name it does not carry is not added, track and year stay', async () => {
+    const { lib, fake } = await library();
+    const s = createIndexedDbStore(fake); await s.open({ create: true });
+    await updateSongJson(s, T, (d) => { d.song = { title: 'Old', album: 'Old album', trackNumber: 2 }; });
+    await lib.refresh();
+    const out = await lib.setSongFacts(T, { names: { title: 'New', artist: 'Someone', album: 'New album' } });
+    assert.equal(out.ok, true);
+    assert.deepEqual((await readJson(fake, T)).song, { title: 'New', album: 'New album', trackNumber: 2 });
+    assert.match(src('pathMoveDialog.js'), /hasSongJson === true/);
+});
+
 test('words: parseFacts and factsChanged', () => {
     assert.deepEqual(parseFacts({ track: ' 4 ', year: '1998' }), { trackNumber: 4, year: 1998 });
     assert.deepEqual(parseFacts({ track: '', year: '' }), { trackNumber: null, year: null });

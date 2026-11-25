@@ -90,7 +90,7 @@ export async function writePinned(store, view, pinned, { songBaseline } = {}) {
  * a conflict). A value of null removes it; `song` is removed when it ends up empty. Undefined leaves a field alone. A value that is not a whole number (track 1 to 999, year 1000 to 2999)
  * is refused with { ok: false, reason: 'bad-value' } and nothing is written. A book folder has no song.json: { ok: false, reason: 'not-a-song' }.
  */
-export async function writeSongFacts(store, view, { trackNumber, year }, { songBaseline } = {}) {
+export async function writeSongFacts(store, view, { trackNumber, year, names }, { songBaseline } = {}) {
     if (!view || view.kind === 'book') return { ok: false, reason: 'not-a-song' };
     const okTrack = (v) => v === undefined || v === null || (Number.isInteger(v) && v >= 1 && v <= 999);
     const okYear = (v) => v === undefined || v === null || (Number.isInteger(v) && v >= 1000 && v <= 2999);
@@ -101,6 +101,8 @@ export async function writeSongFacts(store, view, { trackNumber, year }, { songB
             if (v === undefined) continue;
             if (v === null) delete song[k]; else song[k] = v;
         }
+        // `names` ({ title, artist, album }): a name that song.json already carries follows a rename, so the folder and the facts agree (song.json wins over the folder name in the view)
+        for (const k of ['title', 'artist', 'album']) if (typeof names?.[k] === 'string' && names[k] && typeof song[k] === 'string' && song[k].trim()) song[k] = names[k];
         if (Object.keys(song).length) doc.song = song; else delete doc.song;
     }, songBaseline ? { baseline: songBaseline.get() } : {});
     songBaseline?.set(saved.doc ? { doc: saved.doc, version: saved.version } : null);
