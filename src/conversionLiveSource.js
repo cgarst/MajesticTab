@@ -89,10 +89,10 @@ export async function defaultLiveDeps() {
             }
             return out;
         },
-        describeSong: async (song, { forceAudioIds, createdAt, songKey }) => {
+        describeSong: async (song, { forceAudioIds, excludeAudioIds, createdAt, songKey }) => {
             const file = await primaryFile(song);
             if (!file) return null;
-            return buildMpak(file, { song, songKey: songKey || keys.songKeyFor(song), readOnly: true, describe: true, forceAudioIds, createdAt });
+            return buildMpak(file, { song, songKey: songKey || keys.songKeyFor(song), readOnly: true, describe: true, forceAudioIds, excludeAudioIds, createdAt });
         },
     };
 }
@@ -131,8 +131,12 @@ export async function openLiveLibrary(deps, { exportedAt = new Date().toISOStrin
         for (const k of deps.songKeys(s)) for (const m of byKey.get(lower(k)) || []) ids.add(m.id);
         for (const id of deps.attachedAudio(s)) if (metaById.has(id)) ids.add(id);
         ownAudio.set(s.id, [...ids]);
-        for (const id of ids) claimed.set(id, (claimed.get(id) || 0) + 1);
+        for (const id of ids) { if (!claimed.has(id)) claimed.set(id, []); claimed.get(id).push(s); }
     }
+    // a file that more than one song claims goes to none of them: it is listed with the songs it matched (a tab name two songs share, a key two songs remember)
+    const clashIds = new Set([...claimed].filter(([, list]) => list.length > 1).map(([id]) => id));
+    for (const [sid, ids] of ownAudio) ownAudio.set(sid, ids.filter((id) => !clashIds.has(id)));
+    const clashes = [...clashIds].map((id) => ({ id, name: metaById.get(id)?.name || id, size: metaById.get(id)?.size || 0, songs: claimed.get(id).map((x) => [x.artist, x.title].filter(Boolean).join(' - ') || x.id) }));
 
     const packs = [], packScores = new Map(), extraRecordings = new Map(), refs = new Map(), placed = new Set();
     n = 0;
@@ -142,7 +146,7 @@ export async function openLiveLibrary(deps, { exportedAt = new Date().toISOStrin
         // the key the song's slots, mappings and videos are under: its own key, else the plain one when only that holds data (a song given an own key later)
         const mains = deps.mainKeys ? deps.mainKeys(s) : [];
         const dataKey = mains.find((k) => (byKey.get(lower(k)) || []).length || deps.keyHasData?.(k)) || mains[0];
-        const desc = asArray(s.tabOptions).some((t) => t.fileStoreId) ? await deps.describeSong(s, { forceAudioIds: own, createdAt, songKey: dataKey }) : null;
+        const desc = asArray(s.tabOptions).some((t) => t.fileStoreId) ? await deps.describeSong(s, { forceAudioIds: own, excludeAudioIds: [...clashIds], createdAt, songKey: dataKey }) : null;
         const archive = `live:${s.id}`;
         if (desc) {
             const files = new Map();
@@ -211,8 +215,8 @@ export async function openLiveLibrary(deps, { exportedAt = new Date().toISOStrin
         summary: { songs: songs.length, setlists: setlists.length, recents: recents.length, packs: packs.length, soundFonts: soundFonts.length, classtab: classtab.length, bytes: [...packs, ...soundFonts, ...classtab].reduce((a, e) => a + (e.size || e.estimate || 0), 0) },
         library: toLibraryDoc(library, { now }), profile: toProfileDoc({ settings, soundFonts: fonts }, { now }), packs, soundFonts, classtab,
     };
-    const unplaced = audioMetas.filter((m) => !placed.has(m.id)).map((m) => ({ id: m.id, name: m.name, size: m.size, songKeys: m.songKeys }));
-    const audit = { audioTotal: audioMetas.length, placed: placed.size, unplaced, shared: [...claimed.values()].filter((c) => c > 1).length };
+    const unplaced = audioMetas.filter((m) => !placed.has(m.id) && !clashIds.has(m.id)).map((m) => ({ id: m.id, name: m.name, size: m.size, songKeys: m.songKeys }));
+    const audit = { audioTotal: audioMetas.length, placed: placed.size, unplaced, clashes };
 
     /** Bytes of one entry of a virtual pack. */
     async function* entryChunks(archive, entry) {

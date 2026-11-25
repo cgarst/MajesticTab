@@ -524,6 +524,8 @@ export async function buildMpak(file, options = {}) {
     };
 
     const usedNames = new Set();
+    // options.excludeAudioIds (the conversion's reader): files that match more than one song go to none, so no pack of this song takes them
+    const excluded = new Set(options.excludeAudioIds || []);
     const packedAudio = new Set(); // ids of the audio files already in the pack
     const packedHashes = new Set(); // and their hashes: the same bytes stored twice go in once
     const attachSyncs = (recording, mediaId, syncRecsMap = null) => {
@@ -577,7 +579,7 @@ export async function buildMpak(file, options = {}) {
                 if (stems) {
                     const loadedStems = [];
                     for (const s of stems) {
-                        const rec = await getAudioFile(s.audioId);
+                        const rec = excluded.has(s.audioId) ? null : await getAudioFile(s.audioId);
                         if (rec?.data) loadedStems.push({ stem: s, rec });
                     }
                     if (loadedStems.length >= 2) {
@@ -642,7 +644,7 @@ export async function buildMpak(file, options = {}) {
             if (source === 'local') {
                 let id = localStorage.getItem(`audio_file_${enc(songKey)}_${slot}`);
                 if (!id && slot === 'original') id = localStorage.getItem(`audio_file_last_${enc(songKey)}`);
-                const rec = id ? await getAudioFile(id) : null;
+                const rec = id && !excluded.has(id) ? await getAudioFile(id) : null;
                 // The backing slot can hold one of the set's own stems (both sounds play the set): that one is already packed
                 if (rec?.data && !(packedStemSet && packedAudio.has(id))) {
                     sources.push(await packAudioBytes(rec, `${slot}.audio`));
@@ -687,7 +689,7 @@ export async function buildMpak(file, options = {}) {
         const keys = [...new Set([songKey, ...(libSong?.id ? songAudioKeys(libSong) : [])].filter(Boolean))]
             .filter((k) => k === songKey || !otherKeys.has(k.toLowerCase()));
         const candidates = new Map(); // audio id -> slot
-        const add = (id, slot) => { if (id && !candidates.has(id) && !packedAudio.has(id)) candidates.set(id, slot); };
+        const add = (id, slot) => { if (id && !excluded.has(id) && !candidates.has(id) && !packedAudio.has(id)) candidates.set(id, slot); };
         for (const k of keys) {
             for (const slot of SLOTS) add(localStorage.getItem(`audio_file_${enc(k)}_${slot}`), slot);
             add(localStorage.getItem(`audio_file_last_${enc(k)}`), 'original');
