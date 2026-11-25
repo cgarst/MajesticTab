@@ -1,0 +1,77 @@
+// Run with: node --test tests/folderLibraryBooks.test.mjs
+// Books with the folder library flag on: an album book from book.json (one tab option per PDF), opened whole through its path. libraryModal.js and libraryStore.js
+// cannot be imported in node, so their hooks are checked by source patterns only. Nothing here runs in a browser.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
+import { saveBookJson, newBookJson } from '../src/storage/bookJson.js';
+import { sha256 } from '../src/mpak/core/index.js';
+import { folderLibrarySongs, folderAlbumBookTabs, markFolderLibraryStale } from '../src/folderLibrarySongs.js';
+import { resolveByPath, fileForPath } from '../src/folderLibraryPath.js';
+import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
+
+const u8 = (s) => new TextEncoder().encode(s);
+const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
+const noPack = async () => { throw new Error('no pack'); };
+const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
+const B = 'Band/Album/Books/Fake Book', B2 = 'Custom Music/Etudes/Books/Etude Book';
+
+async function library(on = true, { bookJson = true } = {}) {
+    const fake = createFakeIndexedDb();
+    const s = createIndexedDbStore(fake);
+    await s.open({ create: true });
+    const pdf = u8('%PDF book'); const psha = await sha256(pdf);
+    await s.write(`${B}/fake.pdf`, pdf);
+    if (bookJson) await saveBookJson(s, B, { base: null, next: { ...newBookJson(), book: { title: 'The Fake Book' }, pdfs: { [psha]: { label: 'Volume 1', pages: 100 } } } });
+    await s.write(`${B2}/a.pdf`, u8('%PDF a')); await s.write(`${B2}/b.pdf`, u8('%PDF b'));
+    await saveBookJson(s, B2, { base: null, next: newBookJson() });
+    s.close();
+    return createFolderLibrary({ storage: flag(on), ...fake, readPack: noPack });
+}
+
+test('an album book: one tab option per PDF, with book.json label and pages for a one-PDF book, the file name otherwise', async () => {
+    const lib = await library(); markFolderLibraryStale();
+    await folderLibrarySongs(lib);
+    const tabs = folderAlbumBookTabs('Band', 'Album', lib);
+    assert.deepEqual(tabs.map((t) => [t.id, t.name, t.fileType, t.folderBookPath, t.pages]), [['fake.pdf', 'Volume 1.pdf', 'pdf', B, 100]]);
+    const custom = folderAlbumBookTabs('Custom Music', 'Etudes', lib);
+    assert.deepEqual(custom.map((t) => t.name), ['a.pdf', 'b.pdf']);
+    assert.deepEqual(folderAlbumBookTabs('Band', 'Other', lib), []);
+    assert.equal(folderAlbumBookTabs('band', 'ALBUM', lib).length, 1, 'names match without case');
+});
+
+test('flag off: null at once (the caller reads the old album record); before the first read an empty list', async () => {
+    assert.equal(folderAlbumBookTabs('Band', 'Album', await library(false)), null);
+    assert.equal(folderAlbumBookTabs('Band', 'Album', null), null);
+    const lib = await library();
+    assert.deepEqual(folderAlbumBookTabs('Band', 'Album', lib), []);
+});
+
+test('a book is no song row, and opening a book PDF reads the whole file with no song id (no recents record)', async () => {
+    const lib = await library(); markFolderLibraryStale();
+    const songs = await folderLibrarySongs(lib);
+    assert.equal(songs.some((s) => s.id === B), false);
+    const r = resolveByPath(B, 'fake.pdf', lib);
+    assert.equal(r.scoreBytesRef.kind, 'book-file'); assert.equal(r.scoreBytesRef.path, `${B}/fake.pdf`);
+    const file = await fileForPath(B, 'fake.pdf', lib);
+    assert.equal(file.name, 'fake.pdf'); assert.equal(file.librarySongId, null); assert.equal(file.songTitle, 'The Fake Book');
+    assert.equal(new TextDecoder().decode(await file.arrayBuffer()), '%PDF book');
+    assert.equal((await fileForPath(B, null, lib)).name, 'fake.pdf', 'the only PDF opens with no name given');
+    assert.equal(await fileForPath(B2, null, lib), null, 'two PDFs and none named: nothing opens');
+    assert.equal(await fileForPath(B, 'missing.pdf', lib), null);
+});
+
+test('a PDF that cannot be read answers null (the caller toasts)', async () => {
+    const lib = await library(); markFolderLibraryStale(); await folderLibrarySongs(lib);
+    const failing = Object.create(lib, { readFile: { value: async () => { throw new Error('gone'); } } });
+    assert.equal(await fileForPath(B, 'fake.pdf', failing), null);
+});
+
+test('source patterns: the hooks are flag-gated and books cannot be changed here', () => {
+    const store = src('libraryStore.js'), modal = src('libraryModal.js');
+    assert.match(store, /const folderBooks = folderAlbumBookTabs\(artistName, albumTitle\);[\s\S]{0,160}if \(folderBooks\) return folderBooks;/);
+    assert.match(modal, /tabOption\?\.folderBookPath && pathLibrary\(tabOption\.folderBookPath\)[\s\S]{0,300}showToast\(BOOK_NOT_OPENED, 'error'\)/);
+    assert.equal((modal.match(/getFolderLibrary\(\)\?\.enabled\) \{ showToast\(BOOKS_NOT_CHANGED/g) || []).length, 3);
+});

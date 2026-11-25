@@ -23,9 +23,9 @@ import { rankCatalogArtists, rankCatalogAlbums, rankCatalogSongs, splitCatalogAr
 import { getStoredFile, saveStoredFile } from './fileStore.js';
 import { loadFile, getCurrentFile } from './main.js';
 import { openFromProvider, getFileProviders, openLibraryPath } from './fileProviders.js';
-import { pathLibrary } from './folderLibraryPath.js';
+import { pathLibrary, getFolderLibrary } from './folderLibraryPath.js';
 import { folderRecents, removeFolderRecent, clearFolderRecents, restoreFolderRecents } from './folderLibraryRecents.js';
-import { folderLibrarySong, markFolderLibraryStale } from './folderLibrarySongs.js';
+import { folderLibrarySong, markFolderLibraryStale, BOOK_NOT_OPENED, BOOKS_NOT_CHANGED } from './folderLibrarySongs.js';
 import { renderOpenFileView } from './openFileModal.js';
 import { renderSetlistsView, openAddToSetlistModal } from './setlistUi.js';
 import { detectFileMetadata, getTuningInfo, tuningMatchesQuery, setCustomTuningName, isTuningMatchingInstrument, visibleTuningsForSong, visibleTuningLabel } from './utils/tuningUtils.js';
@@ -4004,6 +4004,7 @@ function setupSongRowActions(container) {
 
     // Create songs from page ranges of a whole-book PDF in a custom folder
     container.querySelector('#addSongsFromBookPdfBtn')?.addEventListener('click', async () => {
+        if (getFolderLibrary()?.enabled) { showToast(BOOKS_NOT_CHANGED, 'info'); return; }   // folder library (flag on): the books are folders; this flow writes the old records
         const folderTitle = getBookFolderTitle();
         if (!selectedArtist || !folderTitle) return;
         const albumTabs = await getAlbumTabOptions(selectedArtist.name, folderTitle);
@@ -4127,6 +4128,7 @@ function setupSongRowActions(container) {
     container.querySelectorAll('.remove-album-tab-chip-btn').forEach(btn => {
         btn.addEventListener('click', async (e) => {
             e.stopPropagation();
+            if (getFolderLibrary()?.enabled) { showToast(BOOKS_NOT_CHANGED, 'info'); return; }   // folder library (flag on): books cannot be changed here yet
             const folderTitle = getBookFolderTitle();
             if (!selectedArtist || !folderTitle) return;
             const tabId = btn.dataset.tabId;
@@ -4142,6 +4144,7 @@ function setupSongRowActions(container) {
         btn.addEventListener('click', async (e) => {
             e.stopPropagation();
             if (!selectedArtist) return;
+            if (getFolderLibrary()?.enabled) { showToast(BOOKS_NOT_CHANGED, 'info'); return; }   // folder library (flag on): books cannot be changed here yet
             const artistName = selectedArtist.name;
             const albumTitle = btn.dataset.albumTitle;
             const containerId = getAlbumTabSongId(artistName, albumTitle);
@@ -4546,6 +4549,11 @@ export async function openLibraryTab(songId, tabId = null, setlistContext = {}) 
 
 async function loadSongTab(song, tabOption, setlistContext = {}) {
     if (pathLibrary(song?.id)) return openLibraryPath(song.id, tabOption?.id ?? null, setlistContext, { beforeLoad: () => closeLibraryModal() });   // folder library (flag on): a path song opens from the folder
+    if (tabOption?.folderBookPath && pathLibrary(tabOption.folderBookPath)) {   // folder library (flag on): an album book opens as its PDF, whole
+        const opened = await openLibraryPath(tabOption.folderBookPath, tabOption.id, setlistContext, { beforeLoad: () => closeLibraryModal() });
+        if (!opened) showToast(BOOK_NOT_OPENED, 'error');
+        return opened;
+    }
     try {
         let file = null;
         if (tabOption.fileStoreId) {

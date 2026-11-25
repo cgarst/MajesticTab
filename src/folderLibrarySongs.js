@@ -3,7 +3,7 @@
 // existing views (Artists, Tunings, rows, search, pinned) read their songs from the folder library instead of the old records, in the record shape they already expect.
 // The old records are not read, merged or changed while the flag is on (exclusive); with the flag off every function here answers null at once and the old code runs.
 // A song's id is its folder path (wiring step 1's path-id rule), a tab's id is its score sha256, so opening goes through the path guards that exist. Nothing here writes.
-// Books (kind 'book') are not listed yet: their slices are, as songs with a page-range tab. Unfiled files are not songs; they live in Settings, Data management.
+// Books (kind 'book') are no song rows: their slices are, as songs with a page-range tab, and a book is an album book (folderAlbumBookTabs: one tab option per PDF, opened whole). Unfiled files are not songs; they live in Settings, Data management.
 import { getFolderLibrary, pathLibrary, pathScoreTabs } from './folderLibraryPath.js';
 import { dropStaleResume } from './folderLibraryResume.js';
 import { showToast } from './utils/toast.js';
@@ -86,3 +86,26 @@ export async function toggleFolderSongPinResult(id, lib = getFolderLibrary(), to
 export async function toggleFolderSongPin(id, lib = getFolderLibrary(), toast = showToast) {
     return (await toggleFolderSongPinResult(id, lib, toast))?.pinned ?? null;
 }
+
+const sameName = (a, b) => String(a ?? '').normalize('NFC').toLowerCase() === String(b ?? '').normalize('NFC').toLowerCase();
+
+/**
+ * The album books of one album, from the folder library's books: one old-shape tab option per PDF ({ id: the PDF's path inside the book, name, fileType 'pdf', folderBookPath }),
+ * in the order of the tree. The book's artist and album are book.json's, else the names above its `Books` folder. Null with the flag off (the caller reads the old record);
+ * an empty list when the tree has not been read or the album has no book. Reads nothing: it uses the snapshot of the last read.
+ */
+export function folderAlbumBookTabs(artistName, albumTitle, lib = getFolderLibrary()) {
+    if (!lib?.enabled) return null;
+    if (!lib.snapshot?.()) return [];
+    const out = [];
+    for (const v of lib.listSongs()) {
+        if (v.kind !== 'book' || !sameName(v.artist, artistName) || !sameName(v.album, albumTitle)) continue;
+        for (const pdf of v.bookInfo?.pdfs || []) {
+            out.push({ id: pdf.rel, name: `${pdf.label}.pdf`, fileType: 'pdf', isPdf: true, providerId: 'folder', folderBookPath: v.path, pages: pdf.pages });
+        }
+    }
+    return out;
+}
+
+export const BOOK_NOT_OPENED = 'The book could not be opened';
+export const BOOKS_NOT_CHANGED = 'Books cannot be renamed, moved or removed here yet';

@@ -78,6 +78,23 @@ function sourceKey(src, ctx) {
 }
 
 /**
+ * What the library lists of a book: { title, pdfs: [{ rel, label, pages }] }. A book's PDFs are not hashed when the tree is read (they can be large), so book.json's
+ * per-PDF label and page count (keyed by sha256) are used only when the book holds one PDF and book.json describes one; otherwise the label is the file name.
+ */
+function bookInfoOf(pdfRels, bookDoc, segs) {
+    const rels = [...pdfRels].sort();
+    const described = Object.values(bookDoc?.pdfs || {});
+    const only = rels.length === 1 && described.length === 1 && isObj(described[0]) ? described[0] : null;
+    return {
+        title: typeof bookDoc?.book?.title === 'string' && bookDoc.book.title ? bookDoc.book.title : segs[segs.length - 1],
+        pdfs: rels.map((rel) => ({
+            rel, label: (only && typeof only.label === 'string' && only.label) || rel.slice(rel.lastIndexOf('/') + 1).replace(/\.pdf$/i, ''),
+            pages: only && Number.isInteger(only.pages) ? only.pages : null,
+        })),
+    };
+}
+
+/**
  * Builds the song view. Pure: everything it needs is passed in.
  * @param input.path         the song folder path
  * @param input.files        [{ rel, size }] visible files of the folder
@@ -110,8 +127,8 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
         title: over.title ?? segs[segs.length - 1],
         year: Number.isInteger(over.year) ? over.year : null,
         trackNumber: Number.isInteger(over.trackNumber) ? over.trackNumber : null,
-        album: over.album ?? (book ? null : bookHome ? segs[segs.length - 3] : kind === 'book' ? null : (segs.length >= 2 ? segs[segs.length - 2] : null)),
-        artist: over.artist ?? (book ? null : bookHome ? segs[segs.length - 4] : kind === 'book' ? null : (segs.length >= 3 ? segs[segs.length - 3] : null)),
+        album: over.album ?? (kind === 'book' ? bookDoc?.book?.album : null) ?? (book ? null : bookHome ? segs[segs.length - 3] : kind === 'book' ? null : (segs.length >= 2 ? segs[segs.length - 2] : null)),
+        artist: over.artist ?? (kind === 'book' ? bookDoc?.book?.artist : null) ?? (book ? null : bookHome ? segs[segs.length - 4] : kind === 'book' ? null : (segs.length >= 3 ? segs[segs.length - 3] : null)),
         ids: over.ids ?? null,
     };
     if (book && (!over.artist || !over.album)) problems.push({ code: 'slice-needs-artist-and-album' });
@@ -361,7 +378,7 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
     if (sanity) problems.push({ code: 'nothing-usable' });
 
     return {
-        path, kind, ...(kind === 'book' ? { pdfs: [...(parts.pdfs || [])].sort(), hasBookJson: !!bookDoc } : {}), ...identity, hasSongJson: !!doc, pinned: doc?.pinned === true,
+        path, kind, ...(kind === 'book' ? { pdfs: [...(parts.pdfs || [])].sort(), hasBookJson: !!bookDoc, bookInfo: bookInfoOf(parts.pdfs || [], bookDoc, segs) } : {}), ...identity, hasSongJson: !!doc, pinned: doc?.pinned === true,
         scores: shownScores, defaultTab, recordings: shownRecordings, selected,
         packIds: [...new Set(readPacks.map((p) => p.summary?.id).filter(Boolean))],
         unmapped, unnamedSync, missing, orphaned, hidden, ignored: [...ignored], problems,

@@ -58,6 +58,11 @@ export function resolveByPath(path, tabRef = null, lib = getFolderLibrary()) {
     if (!pathLibrary(path, lib)) return null;
     const view = lib.getSong(path);
     if (!view) return null;
+    if (view.kind === 'book') {   // a book is opened as one PDF (its own file, whole): `tabRef` is the PDF's path in the book folder, and the only PDF when none is named
+        const pdfs = view.bookInfo?.pdfs || [];
+        const pdf = pdfs.find((p) => p.rel === tabRef) || (!tabRef && pdfs.length === 1 ? pdfs[0] : null);
+        return { path, view, score: pdf ? { sha256: null, format: 'pdf', label: pdf.label } : null, scoreBytesRef: pdf ? { kind: 'book-file', path: `${path}/${pdf.rel}`, format: 'pdf' } : null, recordings: [], selected: null, syncFor: () => null };
+    }
     const score = pickScore(view, tabRef);
     return {
         path, view, score,
@@ -80,7 +85,8 @@ export async function fileForPath(path, tabRef = null, lib = getFolderLibrary(),
     const r = resolveByPath(path, tabRef, lib);
     const ref = r?.scoreBytesRef;
     if (!ref?.path) return null;
-    try { await lib.noteOpened?.(path); } catch { /* the base is then taken at the first write */ }   // the ifVersion base of this song's writes is the state when it opens
+    const isBook = r.view?.kind === 'book';   // a book opens as a plain PDF: no recents record, no writes, no song id
+    if (!isBook) try { await lib.noteOpened?.(path); } catch { /* the base is then taken at the first write */ }   // the ifVersion base of this song's writes is the state when it opens
     let file;
     if (ref.kind === 'pack') {
         file = await packScoreFile(lib, ref, unpack);
@@ -94,8 +100,8 @@ export async function fileForPath(path, tabRef = null, lib = getFolderLibrary(),
     }
     const v = r.view;
     Object.assign(file, {
-        songTitle: v.title, librarySongTitle: v.title, artist: v.artist || '', album: v.album || '',
-        tabId: r.score.sha256, tabName: file.name, librarySongId: path,
+        songTitle: isBook ? (v.bookInfo?.title || v.title) : v.title, librarySongTitle: isBook ? (v.bookInfo?.title || v.title) : v.title, artist: v.artist || '', album: v.album || '',
+        tabId: r.score?.sha256 ?? null, tabName: file.name, librarySongId: isBook ? null : path,
         startPage: ref.startPage ?? file.startPage ?? null, endPage: ref.endPage ?? file.endPage ?? null,
     });
     return file;

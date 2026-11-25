@@ -10,7 +10,7 @@ import { takeTabs } from './tabSets.js';
 import { baseSongKey, ownSongKey, assignOwnSongKey } from './songKey.js';
 import { pathLibrary, activePathSong } from './folderLibraryPath.js';
 import { saveFolderResume } from './folderLibraryResume.js';
-import { folderLibrarySongs, toggleFolderSongPin, toggleFolderSongPinResult } from './folderLibrarySongs.js';
+import { folderLibrarySongs, toggleFolderSongPin, toggleFolderSongPinResult, folderAlbumBookTabs } from './folderLibrarySongs.js';
 import { recordPathOpen } from './folderLibraryRecents.js';
 import { folderPinnedArtists, toggleFolderArtistPin } from './folderLibraryPins.js';
 
@@ -969,6 +969,8 @@ export function getAlbumTabSongId(artistName, albumTitle) {
  * Get album-level tab options
  */
 export async function getAlbumTabOptions(artistName, albumTitle) {
+    const folderBooks = folderAlbumBookTabs(artistName, albumTitle);   // folder library (flag on): the album's books are its book folders, never the old record
+    if (folderBooks) return folderBooks;
     const albumSongId = getAlbumTabSongId(artistName, albumTitle);
     const albumRecord = await getSongById(albumSongId);
     return albumRecord?.tabOptions || [];
