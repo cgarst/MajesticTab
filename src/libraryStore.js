@@ -9,6 +9,7 @@ import { getAlbumTracks, searchMusicBrainz, fetchMusicBrainz, getCoverArtUrl, is
 import { takeTabs } from './tabSets.js';
 import { baseSongKey, ownSongKey, assignOwnSongKey } from './songKey.js';
 import { pathLibrary, activePathSong } from './folderLibraryPath.js';
+import { folderLibrarySongs } from './folderLibrarySongs.js';
 
 // Album tab containers keep the id they were stored under when libraries had collections ("album_tab_default_...").
 const ALBUM_TAB_ID_SCOPE = 'default';
@@ -95,7 +96,7 @@ export function isArtistPinned(artistName) {
  * Return library organized as Artist > Album > Song hierarchy
  */
 export async function getLibraryHierarchy() {
-    const songs = await getAllSongs();
+    const songs = (await folderLibrarySongs()) ?? await getAllSongs();   // folder library (flag on): its songs only, never the old records
 
     const artistMap = new Map();
 
@@ -292,7 +293,7 @@ export async function getLibraryHierarchy() {
  * Return library organized by Tuning groups -> Song lists
  */
 export async function getLibraryTuningsHierarchy(instrumentMode = getInstrumentMode()) {
-    const songs = await getAllSongs();
+    const songs = (await folderLibrarySongs()) ?? await getAllSongs();   // folder library (flag on): its songs only
     const tuningMap = new Map();
 
     for (const song of songs) {

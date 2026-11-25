@@ -24,6 +24,7 @@ import { getStoredFile, saveStoredFile } from './fileStore.js';
 import { loadFile, getCurrentFile } from './main.js';
 import { openFromProvider, getFileProviders, openLibraryPath } from './fileProviders.js';
 import { pathLibrary } from './folderLibraryPath.js';
+import { folderLibrarySong, markFolderLibraryStale } from './folderLibrarySongs.js';
 import { renderOpenFileView } from './openFileModal.js';
 import { renderSetlistsView, openAddToSetlistModal } from './setlistUi.js';
 import { detectFileMetadata, getTuningInfo, tuningMatchesQuery, setCustomTuningName, isTuningMatchingInstrument, visibleTuningsForSong, visibleTuningLabel } from './utils/tuningUtils.js';
@@ -466,6 +467,7 @@ export async function openLibraryModal(initialView = 'library') {
     pauseYouTube();
     pauseAudioFile();
     initLibraryTopBar();
+    markFolderLibraryStale();   // folder library (flag on): the tree is read again when the library opens
     // 'tunings' is the Tunings tab of the library view
     const wantTunings = initialView === 'tunings';
     if (wantTunings) {
@@ -3640,6 +3642,9 @@ async function toggleSongTabsPicker(anchor, songId, mode, { forceOpen = false } 
     });
 }
 
+/** A song to play or add to a setlist: a path id (folder library, flag on) is read from the folder library, any other id from the old records. */
+const getPlayableSong = (id) => (pathLibrary(id) ? Promise.resolve(folderLibrarySong(id)) : getSongById(id));
+
 function renderSongRow(song, options = {}) {
     if (isHideNoTabSongsEnabled() && !options.forceShow && (!song?.tabOptions || song.tabOptions.length === 0)) {
         return '';
@@ -3877,7 +3882,7 @@ function setupSongRowActions(container) {
     container.querySelectorAll('.add-to-setlist-btn').forEach(btn => {
         btn.addEventListener('click', async (e) => {
             e.stopPropagation();
-            const song = await getSongById(btn.dataset.songId);
+            const song = await getPlayableSong(btn.dataset.songId);
             const tab = song?.tabOptions && ((song.defaultTabId && song.tabOptions.find(t => t.id === song.defaultTabId)) || song.tabOptions[0]);
             if (song && tab) openAddToSetlistModal({ songId: song.id, tabId: tab.id, title: song.title });
         });
@@ -3947,7 +3952,7 @@ function setupSongRowActions(container) {
         card.addEventListener('click', async (e) => {
             if (e.target.closest('.navigate-to-album-btn') || e.target.closest('.pin-song-btn')) return;
             const songId = card.dataset.songId;
-            const song = await getSongById(songId);
+            const song = await getPlayableSong(songId);
             if (song && song.tabOptions?.length > 0) {
                 const targetTab = (song.defaultTabId && song.tabOptions.find(t => t.id === song.defaultTabId)) || song.tabOptions[0];
                 await loadSongTab(song, targetTab);
@@ -3973,7 +3978,7 @@ function setupSongRowActions(container) {
     container.querySelectorAll('.play-default-tab-btn').forEach(btn => {
         btn.addEventListener('click', async () => {
             const songId = btn.dataset.songId;
-            const song = await getSongById(songId);
+            const song = await getPlayableSong(songId);
             if (song && song.tabOptions?.length > 0) {
                 const targetTab = (song.defaultTabId && song.tabOptions.find(t => t.id === song.defaultTabId)) || song.tabOptions[0];
                 await loadSongTab(song, targetTab);
@@ -4279,7 +4284,7 @@ function setupSongRowActions(container) {
         // Click row's empty space (outside actions) to play default tab
         const handleRowClick = async (e) => {
             if (e.target.closest('button, .tab-row, .dropdown, a, input')) return;
-            const song = await getSongById(songId);
+            const song = await getPlayableSong(songId);
             if (song && song.tabOptions?.length > 0) {
                 const targetTab = (song.defaultTabId && song.tabOptions.find(t => t.id === song.defaultTabId)) || song.tabOptions[0];
                 await loadSongTab(song, targetTab);
@@ -4524,6 +4529,7 @@ export async function openLibraryTab(songId, tabId = null, setlistContext = {}) 
 }
 
 async function loadSongTab(song, tabOption, setlistContext = {}) {
+    if (pathLibrary(song?.id)) return openLibraryPath(song.id, tabOption?.id ?? null, setlistContext, { beforeLoad: () => closeLibraryModal() });   // folder library (flag on): a path song opens from the folder
     try {
         let file = null;
         if (tabOption.fileStoreId) {

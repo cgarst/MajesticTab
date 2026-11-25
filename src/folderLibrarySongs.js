@@ -1,0 +1,59 @@
+// folderLibrarySongs.js
+// Read-only adapter (plan: song-folder-library-plan.md, "Decided 2026-11-24 (library list)"). With the device-local flag `majestictab_folder_library` ON the library's
+// existing views (Artists, Tunings, rows, search, pinned) read their songs from the folder library instead of the old records, in the record shape they already expect.
+// The old records are not read, merged or changed while the flag is on (exclusive); with the flag off every function here answers null at once and the old code runs.
+// A song's id is its folder path (wiring step 1's path-id rule), a tab's id is its score sha256, so opening goes through the path guards that exist. Nothing here writes.
+// Books (kind 'book') are not listed yet: their slices are, as songs with a page-range tab. Unfiled files are not songs; they live in Settings, Data management.
+import { getFolderLibrary, pathScoreTabs } from './folderLibraryPath.js';
+
+const CUSTOM = 'Custom Music';
+let stale = true;   // the tree is read at the first use and again after the library opens (markFolderLibraryStale), never at startup
+
+/** The next read of the folder library's songs reads the tree again (the library opened). */
+export function markFolderLibraryStale() { stale = true; }
+
+/** One merged view as the record the library views expect. Null for a book (not listed in this slice). */
+export function viewToSong(view, tabs = null) {
+    if (!view || view.kind === 'book') return null;
+    const segs = view.path.split('/');
+    const isCustom = segs[0] === CUSTOM;
+    const folder = isCustom && segs.length > 2 ? segs.slice(1, -1).join('/') : '';
+    const scoreByHash = new Map((view.scores || []).map((s) => [s.sha256, s]));
+    const tabOptions = (tabs || []).map((t) => {
+        const meta = scoreByHash.get(t.id)?.meta || {};
+        const ext = (scoreByHash.get(t.id)?.format || '').toLowerCase();
+        return {
+            id: t.id, name: t.name, fileType: ext || undefined,
+            startPage: t.startPage, endPage: t.endPage,
+            tuning: meta.tuning || null, sha256: t.id, providerId: 'folder',
+        };
+    });
+    const tunings = [...new Set(tabOptions.map((t) => t.tuning).filter(Boolean))];
+    return {
+        id: view.path, title: view.title || segs[segs.length - 1],
+        artist: isCustom ? CUSTOM : (view.artist || ''), album: isCustom ? folder : (view.album || ''),
+        artistMbid: null, albumMbid: null, year: null, length: null, trackNumber: null, mediumNumber: 1,
+        coverUrl: null, tunings, hiddenTunings: [], stringCount: null,
+        tabOptions, defaultTabId: tabOptions.find((t) => t.id === view.defaultTab)?.id ?? tabOptions[0]?.id ?? null,
+        pinned: view.pinned === true, packId: null, isCustom, folderPath: isCustom ? folder || null : null,
+        isAlbumTabContainer: false, addedAt: null, lastOpenedAt: null, fromFolderLibrary: true,
+    };
+}
+
+/**
+ * Every listed song as an old-shape record, from the folder library. Null when the flag is off (the caller reads the old records).
+ * Reads the tree when it has not been read yet or the library opened since; a failed read keeps what was loaded and warns.
+ */
+export async function folderLibrarySongs(lib = getFolderLibrary()) {
+    if (!lib?.enabled) return null;
+    if (stale || !lib.snapshot?.()) {
+        try { await lib.refresh(); stale = false; } catch (err) { console.warn('Folder library could not be read:', err); }
+    }
+    return lib.listSongs().map((v) => viewToSong(v, pathScoreTabs(v.path, lib))).filter(Boolean);
+}
+
+/** One song by id (a path), as a record. Null when the flag is off or the id is not a listed path (the caller reads the old record). */
+export function folderLibrarySong(id, lib = getFolderLibrary()) {
+    const tabs = pathScoreTabs(id, lib);
+    return tabs ? viewToSong(lib.getSong(id), tabs) : null;
+}
