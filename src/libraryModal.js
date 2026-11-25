@@ -23,7 +23,7 @@ import { rankCatalogArtists, rankCatalogAlbums, rankCatalogSongs, splitCatalogAr
 import { getStoredFile, saveStoredFile } from './fileStore.js';
 import { loadFile, getCurrentFile } from './main.js';
 import { openFromProvider, getFileProviders, openLibraryPath } from './fileProviders.js';
-import { pathLibrary } from './folderLibraryPath.js';
+import { pathLibrary, getFolderLibrary } from './folderLibraryPath.js';
 import { renderOpenFileView } from './openFileModal.js';
 import { renderSetlistsView, openAddToSetlistModal } from './setlistUi.js';
 import { detectFileMetadata, getTuningInfo, tuningMatchesQuery, setCustomTuningName, isTuningMatchingInstrument, visibleTuningsForSong, visibleTuningLabel } from './utils/tuningUtils.js';
@@ -939,6 +939,7 @@ async function renderViewContent(content, { keepScroll = false } = {}) {
     }
     if (activeView === 'library') {
         await renderLibraryBrowseView(content, { keepScroll, keepSongsScroll: keepScroll });
+        if (getFolderLibrary()?.enabled) import('./folderLibraryList.js').then((m) => m.mountFolderLibraryList(content, { lib: getFolderLibrary(), open: (p) => openLibraryTab(p) })).catch(() => {});   // folder library (flag on) only
     } else if (activeView === 'recents') {
         // Recents is a group in the library list now; the old route opens it there
         activeView = 'library';
