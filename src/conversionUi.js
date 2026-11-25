@@ -170,7 +170,7 @@ const say0 = (kind, text) => { const s = el('div', `task-status task-status-${ki
 
 async function viewPlan(S) {
     const out = await guard(S, async () => {
-        S.rule = S.rule || { packRule: 'signals', ambiguous: 'pack' };
+        S.rule = S.rule || { packRule: 'signals', ambiguous: 'loose' };
         await readLive(S);
         const { plan } = await S.core.planConversion(S.opened, { deviceId: S.ctx.deviceId, ...S.rule });
         S.plan = plan;
@@ -225,7 +225,7 @@ async function readLive(S, recordTime = null) {
 }
 
 const RULES = [
-    ['signals', 'pack', 'By how each song was added', 'Songs that came from a pack stay packs and songs added as files become files. Anything unclear stays a pack and is listed.'],
+    ['signals', 'loose', 'By how each song was added', 'Songs that came from a pack stay packs and songs added as files become files. Anything unclear becomes files, as the old library kept it, and is listed.'],
     ['pack', 'pack', 'Every song as a pack', 'Each song is one pack file, exactly as the snapshot holds it.'],
     ['loose', 'pack', 'Every song as loose files', 'Scores, audio and mappings are taken out of the packs and stored as plain files.'],
 ];
