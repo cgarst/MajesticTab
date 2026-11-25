@@ -14,6 +14,7 @@ import { sha256 } from './mpak/core/index.js';
 import { writeBackup, openBackup, backupKind, blobSource } from './storage/mtbackup.js';
 import { openSpool } from './storage/spool.js';
 import { songKeyFor } from './songKey.js';
+import { getFolderLibrary } from './folderLibraryPath.js';
 
 const songKeyOf = songKeyFor;
 
@@ -138,15 +139,25 @@ export async function createMtBackup({ onProgress = () => {} } = {}) {
         if (data) classtab.push({ id: c.id, name: c.name || 'classtab.zip', data: new Uint8Array(data) });
     }
 
+    // Folder library (flag on only): the tree's files go in the same archive, as `tree/<path>`; flag off, `tree` stays null and the archive is exactly the old one
+    let tree = null, treeSkipped = [];
+    const folderLib = getFolderLibrary();
+    if (folderLib?.enabled) {
+        try {
+            const got = await folderLib.backupTree({ keep: (path, bytes) => spool.put(path, new Blob([bytes])), onProgress });
+            if (got) { tree = { device: got.device, files: got.files }; treeSkipped = got.skipped; }
+        } catch (err) { await spool.release(); throw err; }
+    }
+
     onProgress({ phase: 'writing', current: 0, total: 0 });
     const now = Date.now();
     const blob = await writeBackup({
         libraryDoc: toLibraryDoc(library, { now }),
         profileDoc: toProfileDoc({ settings: collectAllSettings(), soundFonts: fonts }, { now }),
-        packs, soundFonts, classtab, now,
+        packs, soundFonts, classtab, tree, now,
     }).catch(async (err) => { await spool.release(); throw err; });
     const day = new Date(now).toISOString().slice(0, 10);
-    return { blob, filename: `MajesticTab-backup-${day}.mtbackup`, summary: { songs: library.songs.length, packs: packs.length, soundFonts: soundFonts.length }, skipped,
+    return { blob, filename: `MajesticTab-backup-${day}.mtbackup`, summary: { songs: library.songs.length, packs: packs.length, soundFonts: soundFonts.length, ...(tree ? { treeFiles: tree.files.length } : {}) }, skipped, ...(tree ? { treeSkipped } : {}),
         /** Frees the temporary files behind `blob`. Call it once the blob is saved. */
         release: () => spool.release() };
 }
@@ -226,6 +237,14 @@ export async function restoreMtBackup(file, { mode = 'merge', onProgress = () =>
     }
     for (const entry of b.classtab) {
         await restoreClasstabEntry({ id: entry.id, name: entry.name, fetchData: async () => asBuffer(await b.read(entry)) }, { wipe });
+    }
+    // Folder library files: restored only with the flag on, create-only (nothing is replaced, and a wipe never empties the tree); with the flag off they are left in the file
+    if (b.tree.length) {
+        const folderLib = getFolderLibrary();
+        if (folderLib?.enabled) {
+            onProgress({ phase: 'tree', current: 0, total: b.tree.length });
+            result.tree = await folderLib.restoreTree(b.tree, (entry) => b.readTree(entry), { onProgress });
+        } else result.treeSkipped = b.tree.length;
     }
     applyRestoredPreferences();
     return result;

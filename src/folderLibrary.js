@@ -24,6 +24,7 @@ import { planFolderMove, planFolderDelete, runFolderMove, runFolderDelete } from
 import { followMove } from './folderLibraryMove.js';
 import { recordDeletion, readTombstones, tombstoneIndex, removedElsewhere } from './storage/libraryTombstones.js';
 import { planRecordsMigration, runRecordsMigration } from './storage/libraryRecordsMigration.js';
+import { collectTree, restoreTree as restoreTreeFiles } from './storage/treeBackup.js';
 import { readIgnored, recordOpen, readAllRecents, removeRecent, clearRecents, restoreRecents, listRecords, saveSetlist, setlistFileStem, deleteRecord, pin as pinRecord, unpin as unpinRecord, readPins } from './storage/libraryRecords.js';
 
 /** The identity of a setlist's tombstone: its id with a scheme, so it can never be the path of a song folder (folder names have no colon). */
@@ -346,6 +347,20 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (!['composer', 'piece'].includes(spec?.kind)) return null;
             if (pinned) await pinRecord(await ensureStore(), spec); else await unpinRecord(await ensureStore(), spec);
             return true;
+        },
+        // ---- backup and restore of the tree (wiring step 6, storage/treeBackup.js); null with the flag off ----
+        /** Every file a backup carries (the song tree and `_library/`, this device's recents only): { device, files: [{ path, size, sha256, data }], skipped: [{ path, reason }] }. `keep(path, bytes)` may move the bytes to disk. Reads only. */
+        async backupTree({ keep, onProgress } = {}) {
+            if (!on()) return null;
+            const device = deviceId || deviceName();
+            return { device, ...(await collectTree(await ensureStore(), { device, keep, onProgress })) };
+        },
+        /** Restores backup entries ([{ path, size, sha256 }], `read(entry)` gives the bytes) into this library's own store: create-only, verified, nothing replaced. Reads the tree again after a write. Null with the flag off. */
+        async restoreTree(entries, read, opts = {}) {
+            if (!on()) return null;
+            const out = await restoreTreeFiles(await ensureStore(), entries, read, opts);
+            if (!opts.dryRun && out.counts.added) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
         },
         // ---- housekeeping (wiring step 5): Manage files and Needs attention; every call is null with the flag off or before the first refresh ----
         /** What reconcile and the merge last computed, for the housekeeping functions: { reconciled: { roots, unfiled, issues, state }, views }. */

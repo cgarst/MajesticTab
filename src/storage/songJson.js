@@ -143,6 +143,7 @@ function mergeFields(base = {}, ours = {}, theirs = {}) {
 
 const sourceKey = (s) => (isObj(s) ? `${s.type}|${s.path ?? s.videoId ?? s.url ?? s.sha256 ?? ''}` : stableStringify(s));
 function mergeRecording(base, ours, theirs) {
+    base = base || {};   // a merge with no known base (two copies met for the first time) has no entry to start from
     const merged = mergeFields(base, ours, theirs);
     if (Array.isArray(ours.sources) || Array.isArray(theirs.sources)) {
         const lists = [base.sources || [], ours.sources || [], theirs.sources || []];
@@ -170,7 +171,7 @@ export function mergeSongJson(base, ours, theirs) {
     if (Object.keys(selected).length) out.selected = clone(selected); else delete out.selected;
     const tabs = mergeKeyed(
         Object.entries(b.tabs || {}), Object.entries(ours.tabs || {}), Object.entries(theirs.tabs || {}), ([k]) => k,
-        ([k, bt], [, ot], [, tt]) => [k, mergeFields(bt, ot, tt)],
+        (be, [k, ot], [, tt]) => [k, mergeFields(be?.[1], ot, tt)],
     );
     out.tabs = clone(Object.fromEntries(tabs));
     out.recordings = clone(mergeKeyed(b.recordings || [], ours.recordings || [], theirs.recordings || [], (r) => r?.id, mergeRecording));
