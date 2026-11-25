@@ -71,3 +71,21 @@ export function resultText(out, { what = 'move', title = '' } = {}) {
     if (out?.stuck?.length) return { kind: 'danger', text: `Some files could not be put back. ${plural(out.stuck.length, 'file', 'files')} are in ${out.to ? where(out.to) : 'the new folder'}.` };
     return { kind: 'danger', text: 'Nothing was moved. No files were lost.' };
 }
+
+export const FACTS_NOT_SAVED = 'The track number and year were not saved';
+export const FACTS_BAD_TRACK = 'The track number must be a whole number from 1 to 999.';
+export const FACTS_BAD_YEAR = 'The year must be four digits, such as 1998.';
+
+/** The track number and year typed in Edit song: { trackNumber, year } (null = empty) or { error }. Pure. */
+export function parseFacts({ track = '', year = '' } = {}) {
+    const t = String(track).trim(), y = String(year).trim();
+    if (t && !/^\d{1,3}$/.test(t)) return { error: FACTS_BAD_TRACK };
+    if (y && !/^\d{4}$/.test(y)) return { error: FACTS_BAD_YEAR };
+    const trackNumber = t ? Number(t) : null, yr = y ? Number(y) : null;
+    if (trackNumber === 0) return { error: FACTS_BAD_TRACK };
+    if (yr !== null && yr < 1000) return { error: FACTS_BAD_YEAR };
+    return { trackNumber, year: yr };
+}
+
+/** True when the typed track or year differs from what the song has now. */
+export const factsChanged = (facts, song) => (facts.trackNumber ?? null) !== (song?.trackNumber ?? null) || (facts.year ?? null) !== (song?.year ?? null);

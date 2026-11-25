@@ -108,6 +108,8 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
     const bookHome = kind === 'book' && segs.length >= 4 && segs[segs.length - 2] === 'Books';
     const identity = {
         title: over.title ?? segs[segs.length - 1],
+        year: Number.isInteger(over.year) ? over.year : null,
+        trackNumber: Number.isInteger(over.trackNumber) ? over.trackNumber : null,
         album: over.album ?? (book ? null : bookHome ? segs[segs.length - 3] : kind === 'book' ? null : (segs.length >= 2 ? segs[segs.length - 2] : null)),
         artist: over.artist ?? (book ? null : bookHome ? segs[segs.length - 4] : kind === 'book' ? null : (segs.length >= 3 ? segs[segs.length - 3] : null)),
         ids: over.ids ?? null,

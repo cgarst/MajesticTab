@@ -17,7 +17,7 @@ import { loadSongView } from './storage/songFolderMerge.js';
 import { createPackSummaryReader } from './storage/songFolderPackReader.js';
 import { storeSource } from './storage/packStore.js';
 import { sha256 } from './mpak/core/index.js';
-import { writeMappingFile, writeSelected, writeAudio, writeStemGroup, writePinned } from './folderLibraryWrite.js';
+import { writeMappingFile, writeSelected, writeAudio, writeStemGroup, writePinned, writeSongFacts } from './folderLibraryWrite.js';
 import { readSongJson } from './storage/songJson.js';
 import * as housekeeping from './folderLibraryHousekeeping.js';
 import { planFolderMove, planFolderDelete, runFolderMove, runFolderDelete } from './storage/pathMove.js';
@@ -234,6 +234,14 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             const view = on() && store ? views.get(path) : null;
             if (!view) return null;
             const out = await writePinned(store, view, pinned === true, baseFor(path));
+            if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
+        },
+        /** Sets the track number and year of a path song (`song` in its song.json, see writeSongFacts), then reads the tree again. Null with the flag off or for an unknown song. */
+        async setSongFacts(path, req) {
+            const view = on() && store ? views.get(path) : null;
+            if (!view) return null;
+            const out = await writeSongFacts(store, view, req, baseFor(path));
             if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
         },

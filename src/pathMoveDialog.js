@@ -8,7 +8,7 @@ import { folderLibrarySong } from './folderLibrarySongs.js';
 import { refreshFolderPins } from './folderLibraryPins.js';
 import { followDeviceLocal } from './folderLibraryRename.js';
 import { targetPath } from './storage/pathMove.js';
-import { moveSummary, deleteSummary, resultText, planProblemText } from './pathMoveModel.js';
+import { moveSummary, deleteSummary, resultText, planProblemText, parseFacts, factsChanged, FACTS_NOT_SAVED } from './pathMoveModel.js';
 import { esc } from './pathFilesModel.js';
 import { showToast } from './utils/toast.js';
 
@@ -72,8 +72,8 @@ const noteHtml = (s) => `
   </div>`;
 
 /** Plans the move, shows what changes, and applies it when the person confirms. `back` returns to the form. */
-async function confirmMove({ lib, from, to, title, ui, back, onDone }) {
-    const plan = await lib.planMove(from, to);
+async function confirmMove({ lib, from, to, title, ui, back, onDone, before = null }) {
+    let plan = await lib.planMove(from, to);
     if (!plan) { showToast(resultText({}, { what: 'move' }).text, 'danger'); ui.close(); return; }
     if (!plan.ok) { back(planProblemText(plan.problems)); return; }
     ui.body.innerHTML = noteHtml(moveSummary(plan));
@@ -82,6 +82,11 @@ async function confirmMove({ lib, from, to, title, ui, back, onDone }) {
     go.focus({ preventScroll: true });
     go.addEventListener('click', async () => {
         go.disabled = true;
+        if (before) {   // the track number and year are written first (into the song's own song.json, which then moves with the folder); a failure stops the move. The write changes song.json, so the plan is made again
+            if (!(await before())) { ui.close(); return; }
+            plan = await lib.planMove(from, to);
+            if (!plan?.ok) { showToast(plan ? planProblemText(plan.problems) : resultText({}, { what: 'move' }).text, 'error'); ui.close(); return; }
+        }
         let out;
         try { out = await lib.applyMove(plan, { confirmed: true }); } catch (err) { console.warn('[Move]', err); out = { ok: false, reason: 'error' }; }
         if (out?.ok || out?.moved?.length) { try { followDeviceLocal(plan.from, plan.to); await refreshFolderPins(lib); } catch (err) { console.warn('[Move] device entries', err); } }
@@ -92,27 +97,50 @@ async function confirmMove({ lib, from, to, title, ui, back, onDone }) {
     });
 }
 
-/** Edit song for a path song: title, artist and album (a Custom Music song: title and folder). Saving moves the song folder. */
+/** Writes the track number and year of a path song; a failure shows FACTS_NOT_SAVED (same style as the other failed writes) and answers false. */
+async function saveFacts(lib, songId, facts) {
+    let out = null;
+    try { out = await lib.setSongFacts(songId, facts); } catch (err) { console.warn('[Edit song]', err); }
+    if (!out?.ok) { showToast(FACTS_NOT_SAVED, 'error'); return false; }
+    return true;
+}
+
+/**
+ * Edit song for a path song: title, artist, album (a Custom Music song: title and folder), track number and year. A changed name moves the song folder after a note that says what
+ * changes; the track number and year are written to song.json (ifVersion, base taken when the song opened) and, when the name also changed, before the move. Only the track number
+ * and year changed: written at once, no second step.
+ */
 export async function openPathEditSong(songId, { onSaved = () => {}, lib = getFolderLibrary() } = {}) {
     const song = folderLibrarySong(songId, lib);
     if (!lib?.enabled || !song) return false;
+    if (lib.noteOpened) { try { await lib.noteOpened(songId); } catch { /* the write reads the file itself */ } }
     const custom = song.isCustom;
-    const fields = custom
+    const facts = [{ key: 'track', label: 'Track number', value: song.trackNumber ?? '' }, { key: 'year', label: 'Year', value: song.year ?? '' }];
+    const fields = [...(custom
         ? [{ key: 'title', label: 'Title', value: song.title, required: true }, { key: 'folder', label: 'Folder', value: song.album || '' }]
-        : [{ key: 'title', label: 'Title', value: song.title, required: true }, { key: 'artist', label: 'Artist', value: song.artist, required: true }, { key: 'album', label: 'Album', value: song.album }];
+        : [{ key: 'title', label: 'Title', value: song.title, required: true }, { key: 'artist', label: 'Artist', value: song.artist, required: true }, { key: 'album', label: 'Album', value: song.album }]), ...facts];
     const ui = mount({ title: 'Edit song', subtitle: 'Where the song is filed in your library' });
     const show = (error = '') => {
         ui.body.innerHTML = formHtml(fields.map((f) => ({ ...f, value: ui.values?.[f.key] ?? f.value })), error);
         ui.body.querySelector('[data-close]').addEventListener('click', ui.close);
         ui.body.querySelector('input')?.focus();
-        ui.body.querySelector('[data-form]').addEventListener('submit', (e) => {
+        ui.body.querySelector('[data-form]').addEventListener('submit', async (e) => {
             e.preventDefault();
             const v = {};
             for (const f of fields) v[f.key] = ui.body.querySelector(`#pm_${f.key}`).value.trim();
-            if (fields.some((f) => f.required && !v[f.key])) { show(''); return; }
             ui.values = v;
+            if (fields.some((f) => f.required && !v[f.key])) { show(''); return; }
+            const parsed = parseFacts({ track: v.track, year: v.year });
+            if (parsed.error) { show(parsed.error); return; }
+            const changed = factsChanged(parsed, song);
             const to = targetPath(custom ? { artist: CUSTOM, title: v.title, folder: v.folder } : { artist: v.artist, album: v.album, title: v.title });
-            confirmMove({ lib, from: songId, to, title: v.title, ui, back: show, onDone: () => { onSaved(); } });
+            if (to === songId) {   // the name is as it was: only the track number and year can have changed
+                if (changed && !(await saveFacts(lib, songId, parsed))) { ui.close(); return; }
+                if (changed) { showToast(`Saved "${v.title}"`, 'success'); onSaved(); }
+                ui.close();
+                return;
+            }
+            confirmMove({ lib, from: songId, to, title: v.title, ui, back: show, onDone: () => { onSaved(); }, before: changed ? () => saveFacts(lib, songId, parsed) : null });
         });
     };
     show();

@@ -85,6 +85,28 @@ export async function writePinned(store, view, pinned, { songBaseline } = {}) {
     return { ok: true, pinned: saved.doc?.pinned === true };
 }
 
+/**
+ * Sets the track number and the year of a path song in `song` of its song.json (the same override object as title, artist and album), through updateSongJson (ifVersion, merged on
+ * a conflict). A value of null removes it; `song` is removed when it ends up empty. Undefined leaves a field alone. A value that is not a whole number (track 1 to 999, year 1000 to 2999)
+ * is refused with { ok: false, reason: 'bad-value' } and nothing is written. A book folder has no song.json: { ok: false, reason: 'not-a-song' }.
+ */
+export async function writeSongFacts(store, view, { trackNumber, year }, { songBaseline } = {}) {
+    if (!view || view.kind === 'book') return { ok: false, reason: 'not-a-song' };
+    const okTrack = (v) => v === undefined || v === null || (Number.isInteger(v) && v >= 1 && v <= 999);
+    const okYear = (v) => v === undefined || v === null || (Number.isInteger(v) && v >= 1000 && v <= 2999);
+    if (!okTrack(trackNumber) || !okYear(year)) return { ok: false, reason: 'bad-value' };
+    const saved = await updateSongJson(store, view.path, (doc) => {
+        const song = doc.song && typeof doc.song === 'object' ? doc.song : {};
+        for (const [k, v] of [['trackNumber', trackNumber], ['year', year]]) {
+            if (v === undefined) continue;
+            if (v === null) delete song[k]; else song[k] = v;
+        }
+        if (Object.keys(song).length) doc.song = song; else delete doc.song;
+    }, songBaseline ? { baseline: songBaseline.get() } : {});
+    songBaseline?.set(saved.doc ? { doc: saved.doc, version: saved.version } : null);
+    return { ok: true, trackNumber: saved.doc?.song?.trackNumber ?? null, year: saved.doc?.song?.year ?? null };
+}
+
 /** Chooses (or clears, with `recordingId: null`) the recording for a role in song.json `selected`, adding `newRecording` when it is not in the song yet. */
 export async function writeSelected(store, view, { role, recordingId, newRecording = null }, { songBaseline } = {}) {
     if (role !== 'original' && role !== 'backing') return { ok: false, reason: 'unknown-role' };
