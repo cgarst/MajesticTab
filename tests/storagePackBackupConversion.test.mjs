@@ -153,6 +153,14 @@ test('run: every file is copied byte for byte, the tree opens, and a second run 
     assert.equal(run2.counts.unchanged, plan.files.length + plan.songJson.length + 1);
     assert.deepEqual(writes, [], 'a re-run writes nothing');
     assert.equal(run2.records.written.length, 0);
+
+    // a re-plan later (another process, another moment) is the same plan, so profile.json and the records are found equal too
+    await new Promise((r) => setTimeout(r, 5));
+    const plan3 = planPackBackupConversion(opened.header, { deviceId: 'dev', packScores: await readPackScores(opened) });
+    assert.deepEqual(plan3.profile, plan.profile);
+    const run3 = await runPackBackupConversion(store, plan3, backupSource(opened));
+    assert.equal(run3.ok, true, JSON.stringify(run3.files.filter((f) => f.change !== 'unchanged')));
+    assert.equal(run3.counts.added, 0);
 });
 
 test('a failure stops the run, puts the failed file back, and the next run continues', async () => {

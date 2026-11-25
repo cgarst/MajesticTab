@@ -42,6 +42,12 @@ const enc = new TextEncoder();
 /** The settings a sync carries that still live in profile.json (pins go to `_library/pins`, per-song data is in the packs). */
 export const PROFILE_SETTING_KEYS = Object.freeze(['majestictab_tab_sources', 'majestictab_tab_sources_deleted']);
 
+/** The default record time: when the backup was made, so planning the same backup twice gives the same files (a re-run finds them equal). */
+function timeOf(header) {
+    const t = Date.parse(header?.exportedAt);
+    return Number.isFinite(t) ? t : (typeof header?.library?.updatedAt === 'number' ? header.library.updatedAt : 0);
+}
+
 /** The id a pack is filed under: the song's `packId`, else its own id. */
 const packKey = (p) => p.packId;
 
@@ -49,11 +55,11 @@ const packKey = (p) => p.packId;
  * Plans the conversion. Pure: the header is never changed, nothing is read or written.
  * @param header  parsed backup.json ({ library, profile, packs, soundFonts, classtab })
  * @param o.deviceId   the device the recents belong to (without it recents are reported, not planned)
- * @param o.now        time used for the new records
+ * @param o.now        time used for the new records (default: the backup's own time, so a second plan of the same backup is identical)
  * @param o.has        (archivePath) => boolean: whether the archive holds that entry (entries it lacks are listed as unmapped, not copied)
  * @param o.packScores Map packId -> { hashes: Set|string[] } from readPackScores; without it no tab details are written
  */
-export function planPackBackupConversion(header, { deviceId = null, now = Date.now(), has = () => true, packScores = null } = {}) {
+export function planPackBackupConversion(header, { deviceId = null, now = timeOf(header), has = () => true, packScores = null } = {}) {
     const library = isObj(header?.library) ? header.library : {};
     const songs = asArray(library.songs).filter((s) => isObj(s) && s.id != null);
     const packs = asArray(header?.packs).filter((p) => isObj(p) && typeof p.path === 'string');
