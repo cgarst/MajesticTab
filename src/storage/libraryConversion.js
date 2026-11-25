@@ -61,11 +61,14 @@ export async function planConversion(opened, { deviceId = null, onProgress = () 
  * The dry run in plain words. `existing` is how many files the library store holds now. Pure.
  * Returns { counts, summary: [string] (what will be made), parked: [string] (what is not carried, and why), notices: [string] (what stays as it is), blockers: [string] (why it cannot start) }.
  */
+const FIELD = { length: 'length', mediumNumber: 'disc number', coverUrl: 'cover link' };
 export function describeConversion(plan, { existing = 0, unreadablePacks = [], resuming = false } = {}) {
     const c = plan.counts;
+    const total = c.songs + c.slices;                       // every song folder, slices of books included
+    const noFile = Math.max(0, total - c.packFiles - c.slices);
     const summary = [
-        `${plural(c.songs, 'song')} will get a folder: ${c.songsWithPack} with their pack, ${plural(c.slices, 'slice')} of a book and ${c.songsWithoutPack} with only a description.`,
-        `${plural(c.books, 'book')} (${plural(c.bookFiles, 'PDF')} taken out of album containers).`,
+        `${plural(total, 'song')} will get a folder: ${c.packFiles} with their pack, ${plural(c.slices, 'slice')} of a book and ${noFile} with only a description.`,
+        `${plural(c.books, 'book')}${c.bookFiles ? `, with ${plural(c.bookFiles, 'PDF')} taken out of ${plural(c.containers, 'album container')}` : ''}.`,
         `${plural(c.packFiles, 'pack')}, ${plural(c.soundfonts, 'SoundFont')} and ${plural(c.classtab, 'Classical tab archive')} will be copied exactly as they are, ${gb(c.bytes)} in all.`,
         `${plural(c.setlists, 'setlist')} with ${plural(c.setlistEntries, 'entry', 'entries')}, ${plural(c.recents, 'recent open')}, ${plural(c.pins, 'pin')} and ${plural(c.songPins, 'pinned song')}.`,
     ];
@@ -73,18 +76,27 @@ export function describeConversion(plan, { existing = 0, unreadablePacks = [], r
     for (const k of asArray(plan.conflicts)) parked.push(k.kind === 'same-folder' ? `Two songs share the folder name ${k.path.replace(/ \(\d+\)$/, '')}: the later one will be named ${k.path}. Nothing is merged.` : `Two folder names differ only in case (${k.used} and ${k.other}); both use ${k.used}.`);
     for (const u of asArray(plan.unmapped)) parked.push(`Not carried: ${u.title || u.path || u.packId || u.kind || 'an item'}${u.reason ? ` (${u.reason})` : u.kind ? ` (${u.kind})` : ''}.`);
     if (asArray(plan.parked).length) parked.push(`${plural(plan.parked.length, 'recording')} of album containers have no song to go to and stay only in the snapshot.`);
-    if (asArray(plan.alreadyThere).length) parked.push(`${plural(plan.alreadyThere.length, 'recording')} of album containers are not copied again because the song's own pack already holds the same audio.`);
+    if (asArray(plan.alreadyThere).length) parked.push(`${plural(plan.alreadyThere.length, 'recording')} of album containers are not copied again, because the song's own pack already holds the same audio.`);
     const ru = plan.records?.unmapped || [];
-    const droppedRecents = ru.filter((x) => x.kind === 'recent').length;
-    if (droppedRecents) parked.push(`${plural(droppedRecents, 'recent open')} cannot point at a song folder (a whole book opened as a PDF) and are not carried.`);
-    const otherUnmapped = ru.length - droppedRecents;
-    if (otherUnmapped) parked.push(`${plural(otherUnmapped, 'record')} could not be carried (setlist entries or pins of songs the library no longer has).`);
-    for (const n of asArray(plan.notes)) parked.push(n);
+    const KIND = {
+        'recent-unknown-song': (n) => `${plural(n, 'recent open')} cannot point at a song folder (a whole book opened as a PDF) and ${n === 1 ? 'is' : 'are'} not carried.`,
+        'setlist-entry-unknown-song': (n) => `${plural(n, 'setlist entry', 'setlist entries')} name a song the library no longer has and ${n === 1 ? 'is' : 'are'} not carried.`,
+        'pinned-container': (n) => `${plural(n, 'pinned album container')} ${n === 1 ? 'is' : 'are'} not carried (a book has no pin).`,
+    };
+    const counted = {};
+    for (const x of ru) counted[x.kind] = (counted[x.kind] || 0) + 1;
+    for (const [kind, n] of Object.entries(counted)) parked.push(KIND[kind] ? KIND[kind](n) : `${plural(n, 'record')} (${kind}) could not be carried.`);
+    for (const n of asArray(plan.notes)) {
+        if (/^\d+ album container|^\d+ song\(s\) whose tabs are page ranges|^\d+ recording\(s\) of container/.test(n)) continue;   // said above in plain words
+        const m = /^(\w+) is not carried for (\d+) song\(s\)/.exec(n);
+        const t = /^(\d+) tab\(s\) were not written/.exec(n);
+        parked.push(m ? `The ${FIELD[m[1]] || m[1]} of ${plural(Number(m[2]), 'song')} is not carried: the folder library has no place for it.` : t ? `${plural(Number(t[1]), 'tab')} keep${t[1] === '1' ? 's' : ''} none of ${t[1] === '1' ? 'its' : 'their'} details (label, tuning), because the tab is not a score of the song's pack.` : /^collections are not carried/.test(n) ? 'Collections are not carried: the folder library has none.' : n);
+    }
     for (const p of unreadablePacks) parked.push(`The pack for ${p.name} could not be read (${p.reason}); its song is converted without a score.`);
     const notices = [
         'Your current library on this device is not changed or removed.',
         'Your cloud copy of the old library is not changed.',
-        'Nothing is sent to the cloud while the conversion runs. Library sync for the new library stays paused until you start it.',
+        'Nothing is sent to the cloud while the conversion runs.',
         'You can undo the conversion. Undo removes only what the conversion made.',
     ];
     const blockers = [];
@@ -143,7 +155,9 @@ export async function runConversion({ store, kv, opened, plan, deviceId = null, 
         ...manifest, state: run.ok ? 'done' : cancelled ? 'stopped' : 'failed', finishedAt: now(), sealed,
         counts: { ...run.counts, records: run.records ? { written: run.records.written.length, existing: run.records.existing.length } : null, files: Object.keys(sealed).length, bytesWritten: run.bytesWritten },
         stopped: run.stopped || null,
-        summary: { planned: manifest.planned.length, created: Object.keys(sealed).length, kept: run.files.filter((f) => f.change === 'kept').map((f) => ({ path: f.path, reason: f.reason })) },
+        // what a done screen can say after a reload, when the plan is gone: the counts and the parked lines of the dry run
+        summary: { planned: manifest.planned.length, created: Object.keys(sealed).length, songs: plan.counts.songs + plan.counts.slices, books: plan.counts.books, bytes: plan.counts.bytes, parked: describeConversion(plan).parked,
+            kept: run.files.filter((f) => f.change === 'kept').map((f) => ({ path: f.path, reason: f.reason })) },
     };
     await kv.put(MANIFEST_KEY, manifest);
     return { ok: run.ok, state: manifest.state, run, manifest };

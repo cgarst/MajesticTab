@@ -6,6 +6,9 @@ import { createMemoryStore } from '../src/storage/memoryStore.js';
 import { writeBackup, openBackup, blobSource } from '../src/storage/mtbackup.js';
 import { toLibraryDoc, toProfileDoc } from '../src/storage/libraryDocs.js';
 import { buildMpak, concatParts, sha256 } from '../src/mpak/core/index.js';
+import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
+import { readFileSync } from 'node:fs';
 import { verifyBackupArchive } from '../src/storage/mtbackup.js';
 import { planConversion, describeConversion, runConversion, undoConversion, undoPlan, conversionStatus, plannedPaths, snapshotKey, MANIFEST_KEY } from '../src/storage/libraryConversion.js';
 import { reconcile } from '../src/storage/songFolderReconcile.js';
@@ -97,7 +100,7 @@ test('the dry run counts, names the parked items in words and says the old libra
     const { plan, store } = await setup();
     const d = describeConversion(plan, { existing: 0 });
     assert.equal(d.blockers.length, 0);
-    assert.ok(d.summary[0].startsWith('5 songs will get a folder'));
+    assert.ok(d.summary[0].startsWith('6 songs will get a folder: 2 with their pack, 1 slice of a book and 3 with only a description.'), d.summary[0]);
     assert.ok(d.summary.some((l) => /4 packs|3 packs/.test(l) || /pack/.test(l)));
     assert.ok(d.parked.some((l) => /share the folder name/.test(l)));
     assert.ok(d.notices.includes('Your cloud copy of the old library is not changed.'));
@@ -244,4 +247,51 @@ test('a crashed run (manifest still running, nothing sealed) is undone from the 
     assert.equal((await runConversion({ store, kv, opened, plan, resume: true })).reason, 'undo-unfinished');
     assert.equal((await undoConversion({ store, kv })).ok, true);
     assert.equal((await store.list('')).length, 0);
+});
+
+const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
+const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
+
+test('the library hands the conversion its store and a device-local table only with the flag on; convert then undo through it empties the store and the lists', async () => {
+    const fake = createFakeIndexedDb();
+    const names = async () => (await fake.indexedDB.databases()).map((d) => d.name).sort();
+    const off = createFolderLibrary({ storage: flag(false), ...fake });
+    assert.equal(await off.conversionContext(), null);
+    assert.deepEqual(await names(), [], 'flag off opens no database');
+    const lib = createFolderLibrary({ storage: flag(true), ...fake, deviceId: 'dev' });
+    const ctx = await lib.conversionContext();
+    assert.equal(ctx.deviceId, 'dev');
+    await ctx.kv.put('x', { a: 1 });
+    assert.deepEqual(await ctx.kv.get('x'), { a: 1 });
+    await ctx.kv.delete('x');
+    assert.equal(await ctx.kv.get('x'), null);
+    const { plan, opened } = await setup();
+    const res = await runConversion({ store: ctx.store, kv: ctx.kv, opened, plan, deviceId: ctx.deviceId });
+    assert.equal(res.ok, true);
+    await lib.refresh();
+    assert.equal(lib.listSongs().length, 6 + 1, 'six songs (one a slice) and one book are listed');
+    // the manifest survives a refresh (a refresh saves the reconcile cache, which must leave other rows alone)
+    assert.equal((await conversionStatus(ctx.kv)).state, 'done');
+    assert.equal((await undoConversion({ store: ctx.store, kv: ctx.kv })).ok, true);
+    await lib.refresh();
+    assert.equal(lib.listSongs().length, 0);
+    assert.equal((await ctx.store.list('')).length, 0);
+    assert.equal(await conversionStatus(ctx.kv), null);
+});
+
+test('wiring by source: the row exists only with the flag on, a running sync and the sync screen are guarded, the snapshot is the old format without the tree', () => {
+    const settings = src('utils/settingsPage.js');
+    assert.match(settings, /\.\.\.\(isFolderLibraryEnabled\(\) \? \[taskRow\('convert', 'Convert this library'/);
+    assert.match(settings, /if \(tab === 'convert'\) return \(await import\('\.\.\/conversionUi\.js'\)\)\.toggleConversionTask\(slot\)/);
+    const ui = src('conversionUi.js');
+    assert.match(ui, /if \(isSyncRunning\(\)\) \{ say\(S\.box, 'error', 'A sync is running\./);
+    assert.match(ui, /holdSync\(fn\)/);
+    assert.match(ui, /includeTree: false, spoolPacks: true/);
+    assert.match(ui, /Your cloud copy of the old library is not changed\./);
+    assert.doesNotMatch(ui, /googleDrive|syncTree|packSync|saveFileToDrive|openSyncStore/, 'the screen starts no cloud work');
+    assert.match(src('syncUi.js'), /if \(isConversionBusy\(\)\) return showError\(/);
+    const mt = src('mtbackup.js');
+    assert.match(mt, /createMtBackup\(\{ onProgress = \(\) => \{\}, includeTree = true, spoolPacks = false \} = \{\}\)/, 'both options default to the old behaviour');
+    assert.match(mt, /const folderLib = includeTree \? getFolderLibrary\(\) : null;/);
+    assert.ok(!src('storage/libraryConversion.js').match(/localStorage|document\.|indexedDB/), 'the core touches no old store, DOM or browser storage');
 });

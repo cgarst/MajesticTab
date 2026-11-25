@@ -103,24 +103,27 @@ async function packFromSyncStore(songs, packs, skipped, onProgress, spool) {
 /**
  * Builds a .mtbackup of everything on this device. Resolves to { blob, filename, summary, skipped } where `skipped` lists
  * songs whose pack could not be built (the rest of the backup is still written).
+ * `includeTree: false` leaves the folder library out even with the flag on (the conversion's snapshot is the old library only, in the flag-off format);
+ * `spoolPacks: true` moves each built pack to a temporary file as it is made, so a large library is not held in memory (the default is unchanged).
  */
-export async function createMtBackup({ onProgress = () => {} } = {}) {
+export async function createMtBackup({ onProgress = () => {}, includeTree = true, spoolPacks = false } = {}) {
     const records = await getAllLibraryData();
     const packs = [], skipped = [];
     const unpacked = []; // songs with a tab and no file of it on this device (hybrid sync gives the files up to the cloud copy)
     let n = 0;
+    const earlySpool = spoolPacks ? await openSpool() : null;
     for (const song of records.songs) {
         onProgress({ phase: 'songs', current: ++n, total: records.songs.length, name: song.title });
         try {
             const pack = await buildSongPack(song);
-            if (pack) packs.push({ packId: pack.packId, songId: song.id, data: pack.blob });
+            if (pack) packs.push({ packId: pack.packId, songId: song.id, data: earlySpool ? await earlySpool.put(pack.packId, pack.blob) : pack.blob });
             else if ((song.tabOptions || []).length) unpacked.push(song);
         } catch (err) {
             console.warn('[mtbackup] could not pack', song.title, err);
             skipped.push({ id: song.id, title: song.title, reason: err.message });
         }
     }
-    const spool = await openSpool();
+    const spool = earlySpool || await openSpool();
     try { await packFromSyncStore(unpacked, packs, skipped, onProgress, spool); } catch (err) { await spool.release(); throw err; }
     // Read again: building a pack may have given a song a pack id of its own
     const library = await getAllLibraryData();
@@ -141,7 +144,7 @@ export async function createMtBackup({ onProgress = () => {} } = {}) {
 
     // Folder library (flag on only): the tree's files go in the same archive, as `tree/<path>`; flag off, `tree` stays null and the archive is exactly the old one
     let tree = null, treeSkipped = [];
-    const folderLib = getFolderLibrary();
+    const folderLib = includeTree ? getFolderLibrary() : null;
     if (folderLib?.enabled) {
         try {
             const got = await folderLib.backupTree({ keep: (path, bytes) => spool.put(path, new Blob([bytes])), onProgress });

@@ -20,6 +20,7 @@ import { buildSyncReport, loadHistory, recordReport, quietLine } from './syncRep
 import { reportBodyHtml, historyHtml } from './syncReportView.js';
 import { treeReportBody, treeReviewText } from './syncTreeView.js';
 import { getFolderLibrary } from './folderLibraryPath.js';
+import { isConversionBusy } from './conversionBusy.js';
 import {
     DRIVE, FOLDER, ICLOUD, S3, WEBDAV, MASS_REMOVAL_SHARE, MASS_REMOVAL_MIN,
     getTarget, setTarget, providerOf, rememberLocation, lastSyncedAt, appVersion,
@@ -545,6 +546,7 @@ async function start({ interactive = false } = {}) {
     const mine = ++session;
     const target = getTarget();
     if (!target) return showChooseLocation();
+    if (isConversionBusy()) return showError('The library is being converted, so sync is paused.', 'Try again when the conversion has finished.');   // converting writes the new library; no cloud writes meanwhile
     const setStep = showChecking(target);
     try {
         const opened = await openLocation(target, mine, setStep, interactive);

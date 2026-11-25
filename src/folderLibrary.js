@@ -135,6 +135,15 @@ export function createCacheTable({ indexedDB: factory, IDBKeyRange: _range, name
             tx.objectStore(KV).put({ key, value });
             await done;
         },
+        /** Removes one value of the `kv` table (the conversion manifest when an undo has finished). */
+        async deleteKv(key) {
+            const d = await open();
+            const tx = d.transaction([KV], 'readwrite');
+            const done = new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = () => reject(tx.error); });
+            done.catch(() => {});
+            tx.objectStore(KV).delete(key);
+            await done;
+        },
         close() { try { db?.close(); } catch { /* already closed */ } db = null; },
     };
 }
@@ -383,6 +392,16 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (!['composer', 'piece'].includes(spec?.kind)) return null;
             if (pinned) await pinRecord(await ensureStore(), spec); else await unpinRecord(await ensureStore(), spec);
             return true;
+        },
+        // ---- conversion of the old library (stage 6, storage/libraryConversion.js); null with the flag off ----
+        /**
+         * The parts the in-app conversion works on: the library's own store, a small key-value table for the manifest (the cache database: this device only, in no backup and no sync) and this
+         * device's name for the recents file. Null with the flag off. The conversion writes to the store directly; call `refresh()` afterwards so the lists show the result (or the undo).
+         */
+        async conversionContext() {
+            if (!on()) return null;
+            const st = await ensureStore();
+            return { store: st, kv: { get: (k) => cache.getKv(k), put: (k, v) => cache.putKv(k, v), delete: (k) => cache.deleteKv(k) }, deviceId: deviceId || deviceName() };
         },
         // ---- backup and restore of the tree (wiring step 6, storage/treeBackup.js); null with the flag off ----
         /** Every file a backup carries (the song tree and `_library/`, this device's recents only): { device, files: [{ path, size, sha256, data }], skipped: [{ path, reason }] }. `keep(path, bytes)` may move the bytes to disk. Reads only. */
