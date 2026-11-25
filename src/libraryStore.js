@@ -387,6 +387,14 @@ export async function getLibraryTuningsHierarchy(instrumentMode = getInstrumentM
 let plainKeysSeen = null;
 const plainKeyOf = (song) => baseSongKey(song).toLowerCase();
 export function forgetPlainSongKeys() { plainKeysSeen = null; }
+/** A song left the library: its artist and title no longer count as taken. Without this, a restore or a pack sync (which adds a song under a passing id, removes it and puts the record back
+ *  under its own id) gave the song a key of its own, and its audio choices, still under the plain key, were left out of its packs. */
+function unnoteSong(song) {
+    if (!plainKeysSeen || !song || song.isCustom || song.isAlbumTabContainer) return;
+    const key = plainKeyOf(song);
+    const n = plainKeysSeen.get(key) || 0;
+    if (n > 1) plainKeysSeen.set(key, n - 1); else plainKeysSeen.delete(key);
+}
 
 /**
  * Called for a song that has just been added to the library. When another song already has its artist and title (the studio
@@ -538,6 +546,7 @@ export async function deleteAlbumFromLibrary(artistName, albumTitle, songIds = [
         tx.oncomplete = () => resolve(true);
         tx.onerror = () => reject(tx.error);
     });
+    for (const s of [...songsToDelete, ...extraSongs.filter((x) => !songsToDelete.some((y) => y.id === x.id))]) unnoteSong(s);
     await deleteOrphanedStoredFiles(fileIds);
     return true;
 }
@@ -556,6 +565,7 @@ export async function deleteSongFromLibrary(songId, { keepAudio = false } = {}) 
         req.onsuccess = () => resolve(true);
         req.onerror = () => reject(req.error);
     });
+    unnoteSong(gone);
     await deleteOrphanedStoredFiles(fileIds);
     if (gone && !keepAudio) await purgeAudioOf(gone);
     return true;
@@ -1802,12 +1812,14 @@ export async function deleteLibraryRecord(kind, id) {
     if (kind === 'setlist') return deleteSetlist(id);
     const name = RECORD_STORES[kind];
     if (!name) throw new Error(`Unknown library record kind: ${kind}`);
+    const gone = kind === 'song' ? await getSongById(id) : null;
     const db = await getDB();
     await new Promise((resolve, reject) => {
         const req = db.transaction(name, 'readwrite').objectStore(name).delete(id);
         req.onsuccess = () => resolve();
         req.onerror = () => reject(req.error);
     });
+    unnoteSong(gone);
 }
 
 /**

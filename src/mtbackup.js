@@ -3,7 +3,7 @@
 // The format itself (the ZIP, the packs inside, old-format detection) is storage/mtbackup.js; this file is the part that
 // knows the app's stores. Older .mtbackup files (one JSON document) are still restored by backupRestore.js; restoreAnyBackup
 // picks the right one by looking at the first bytes.
-import { getAllLibraryData, getSongById, putLibraryRecord, deleteLibraryRecord } from './libraryStore.js';
+import { getAllLibraryData, getAllSongs, getSongById, putLibraryRecord, deleteLibraryRecord } from './libraryStore.js';
 import { getStoredFile } from './fileStore.js';
 import { listSoundFonts, getSoundFontData, restoreSoundFontEntry } from './soundFontStore.js';
 import { listClasstab, getClasstabData, restoreClasstabEntry } from './classtab/backup.js';
@@ -13,10 +13,12 @@ import { toLibraryDoc, toProfileDoc, fromLibraryDoc, fromProfileDoc, applyIndexT
 import { sha256 } from './mpak/core/index.js';
 import { writeBackup, openBackup, backupKind, blobSource } from './storage/mtbackup.js';
 import { openSpool } from './storage/spool.js';
-import { songKeyFor } from './songKey.js';
+import { dataSongKey, keyHasData } from './songDataKey.js';
+import { listOwnRecords } from './audioSync/syncStore.js';
 import { getFolderLibrary } from './folderLibraryPath.js';
 
-const songKeyOf = songKeyFor;
+/** The key a song's pack reads its audio choices, videos and sync points from (songDataKey.js: the plain key for a song given an own key by mistake). */
+export const packSongKey = (song) => dataSongKey(song, { hasData: (k) => keyHasData(k, { listOwnRecords }), others: () => getAllSongs() });
 
 /** The tab of a song that goes in its pack: the default tab when its file is stored here, else the first stored one. */
 async function primaryTabFile(song) {
@@ -40,7 +42,7 @@ async function primaryTabFile(song) {
 export async function buildSongPack(song, { readOnly = false } = {}) {
     const file = await primaryTabFile(song);
     if (!file) return null;
-    const built = await buildMpak(file, { song, songKey: songKeyOf(song), ...(readOnly ? { readOnly: true } : {}) });
+    const built = await buildMpak(file, { song, songKey: await packSongKey(song), ...(readOnly ? { readOnly: true } : {}) });
     return { packId: built.packId, blob: built.blob };
 }
 
