@@ -367,6 +367,7 @@ function deviceWrite(mutate) {
 
 /** One entry of the device-local store (a string or null), for modules that keep a per-path value on this device (the resume position). */
 export const deviceLocalGet = (k) => deviceRead()[k] ?? null;
+export const deviceLocalKeys = () => Object.keys(deviceRead());
 export const deviceLocalSet = (k, v) => deviceWrite((all) => { if (v) all[k] = String(v); else delete all[k]; });
 
 /**

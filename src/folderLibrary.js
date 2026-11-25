@@ -21,6 +21,7 @@ import { writeMappingFile, writeSelected, writeAudio, writeStemGroup, writePinne
 import { readSongJson } from './storage/songJson.js';
 import * as housekeeping from './folderLibraryHousekeeping.js';
 import { recordDeletion, readTombstones, tombstoneIndex, removedElsewhere } from './storage/libraryTombstones.js';
+import { planRecordsMigration, runRecordsMigration } from './storage/libraryRecordsMigration.js';
 import { readIgnored, recordOpen, readAllRecents, removeRecent, clearRecents, restoreRecents, listRecords, saveSetlist, setlistFileStem, deleteRecord, pin as pinRecord, unpin as unpinRecord, readPins } from './storage/libraryRecords.js';
 
 /** The identity of a setlist's tombstone: its id with a scheme, so it can never be the path of a song folder (folder names have no colon). */
@@ -307,6 +308,12 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         async readPins() {
             if (!on()) return null;
             return readPins(await ensureStore());
+        },
+        /** Copies the old Classical pins (the raw value of `majestictab_classtab_pins`) into `_library/pins`, create-only (an existing pin file is left alone, never replaced), by the same planner as the stage 4b migration so that run finds them there and does not copy twice. Returns the run report, or null with the flag off. */
+        async copyClasstabPins(raw) {
+            if (!on()) return null;
+            const plan = planRecordsMigration({ library: {}, migration: { songs: [] }, settings: { majestictab_classtab_pins: raw } });
+            return runRecordsMigration(await ensureStore(), { setlists: [], pins: plan.pins, tombstones: [], recents: null, songPins: [] });
         },
         /** Pins (`pinned: true`) or unpins an artist by name in `_library/pins` (synced with the library, one file per pin). Null with the flag off. */
         async pinArtist(name, pinned) {
