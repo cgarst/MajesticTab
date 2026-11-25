@@ -20,10 +20,11 @@ import { sha256 } from './mpak/core/index.js';
 import { writeMappingFile, writeSelected, writeAudio, writeStemGroup } from './folderLibraryWrite.js';
 import { readSongJson } from './storage/songJson.js';
 import * as housekeeping from './folderLibraryHousekeeping.js';
-import { readIgnored } from './storage/libraryRecords.js';
+import { readIgnored, recordOpen, readAllRecents } from './storage/libraryRecords.js';
 
 export const FOLDER_LIBRARY_FLAG_KEY = 'majestictab_folder_library';
 export const FOLDER_LIBRARY_CACHE_DB = 'majestictab_library_cache';
+export const FOLDER_LIBRARY_DEVICE_KEY = 'majestictab_library_device_id';   // device-local name of this device's `_library/recents` file; in no backup or sync list
 const FILES = 'files';
 const KV = 'kv';
 
@@ -41,6 +42,18 @@ export function setFolderLibraryEnabled(on, storage = safeStorage()) {
         return true;
     } catch { return false; }
 }
+
+/** This device's stable name for its recents file: made once, kept in localStorage (device-local, never synced), in memory when the storage cannot be written. */
+export function deviceName(storage = safeStorage()) {
+    try {
+        const have = storage?.getItem(FOLDER_LIBRARY_DEVICE_KEY);
+        if (have) return have;
+        const made = `d-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
+        storage?.setItem(FOLDER_LIBRARY_DEVICE_KEY, made);
+        return made;
+    } catch { return memoryDevice; }
+}
+const memoryDevice = `d-${Math.random().toString(36).slice(2, 10)}`;
 
 const request = (r) => new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
 
@@ -110,7 +123,7 @@ const EMPTY = Object.freeze([]);
  * @param deps.createStore   tests only: returns the store to read (default the IndexedDB adapter)
  * @param deps.hashFile   async (path, entry) -> sha256; default reads the file from the store
  */
-export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: range, readPack, hashFile, cacheName, createStore } = {}) {
+export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: range, readPack, hashFile, cacheName, createStore, deviceId } = {}) {
     let store = null, cache = null, state = null, started = null;
     let views = new Map(), roots = [], issues = [], unfiled = [], lastState = null;
     const viewCache = new Map();
@@ -123,13 +136,25 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         return o ? { opened: true, songBaseline: { get: () => o.songJson, set: (v) => { o.songJson = v; } } } : {};
     };
 
-    async function refreshNow() {
-        if (!store) {
-            store = createStore ? createStore() : createIndexedDbStore({ indexedDB: factory, IDBKeyRange: range });
-            cache = createCacheTable({ indexedDB: factory, IDBKeyRange: range, name: cacheName });
-            await store.open({ create: true });
-            state = await cache.load();
+    /** Opens the library's own store (not the tree read) once; the library records (`_library/`) are read and written through it. */
+    let opening = null;
+    function ensureStore() {
+        if (store) return Promise.resolve(store);
+        if (!opening) {
+            opening = (async () => {
+                const made = createStore ? createStore() : createIndexedDbStore({ indexedDB: factory, IDBKeyRange: range });
+                cache = createCacheTable({ indexedDB: factory, IDBKeyRange: range, name: cacheName });
+                await made.open({ create: true });
+                state = await cache.load();
+                store = made;
+                return made;
+            })().finally(() => { opening = null; });
         }
+        return opening;
+    }
+
+    async function refreshNow() {
+        await ensureStore();
         const hash = hashFile || (async (path) => sha256(await store.read(path)));
         const result = await reconcile(store, { state, hashFile: hash });
         state = result.state;
@@ -216,6 +241,17 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             const out = await writeStemGroup(store, view, req);
             if (out.ok || out.partial) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
+        },
+        // ---- library records (`_library/`), flag on only, to this library's own store; each call is null with the flag off ----
+        /** Records an open of a path song in this device's `_library/recents` file (newest first, one entry per path, the last 15). */
+        async recordOpen(path, sha256 = null) {
+            if (!on() || !path) return null;
+            return recordOpen(await ensureStore(), deviceId || deviceName(), { path, sha256: sha256 || null });
+        },
+        /** The opens of every device merged (idle device files are only listed, never removed): [{ path, sha256, openedAt, device }]. */
+        async readRecents(limit) {
+            if (!on()) return null;
+            return (await readAllRecents(await ensureStore(), limit ? { limit } : undefined)).entries;
         },
         // ---- housekeeping (wiring step 5): Manage files and Needs attention; every call is null with the flag off or before the first refresh ----
         /** What reconcile and the merge last computed, for the housekeeping functions: { reconciled: { roots, unfiled, issues, state }, views }. */

@@ -10,6 +10,7 @@ import { takeTabs } from './tabSets.js';
 import { baseSongKey, ownSongKey, assignOwnSongKey } from './songKey.js';
 import { pathLibrary, activePathSong } from './folderLibraryPath.js';
 import { folderLibrarySongs } from './folderLibrarySongs.js';
+import { recordPathOpen } from './folderLibraryRecents.js';
 
 // Album tab containers keep the id they were stored under when libraries had collections ("album_tab_default_...").
 const ALBUM_TAB_ID_SCOPE = 'default';
@@ -1477,7 +1478,7 @@ export async function addRecentOpened(fileInfo) {
 
     // Only files opened from the library are recorded; a file opened directly is not matched to a library tab by name
     if (!fileInfo.librarySongId) return null;
-    if (pathLibrary(fileInfo.librarySongId)) return null;   // folder library (flag on): a path open adds no recents entry
+    if (pathLibrary(fileInfo.librarySongId)) { await recordPathOpen(fileInfo); return null; }   // folder library (flag on): a path open is recorded in this device's `_library/recents` file, never in the old store
 
     try {
         const song = await getSongById(fileInfo.librarySongId);

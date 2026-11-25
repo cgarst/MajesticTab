@@ -45,6 +45,7 @@ import { initSyncRecordStore } from './audioSync/syncRecordStore.js';
 import { migrateS3Secret } from './s3Client.js';
 import { openLibraryModal, closeLibraryModal, isLibraryOpen } from './libraryModal.js';
 import { pathLibrary } from './folderLibraryPath.js';
+import { recordPathOpen } from './folderLibraryRecents.js';
 import { addRecentOpened, updateRecentPosition, migrateCorruptedCustomContainers } from './libraryStore.js';
 import { inferTuningFromTextOrName, detectFileMetadata, getInstrumentMode, setInstrumentMode, getDefaultGpStringCount, setDefaultGpStringCount } from './utils/tuningUtils.js';
 import { initBackupRestore } from './backupRestore.js';
@@ -1383,7 +1384,7 @@ async function loadPDF(file) {
  * until the user chooses "Save to Library".
  */
 export function recordFileToRecents(file) {
-    if (pathLibrary(file.librarySongId)) return;   // folder library (flag on): a path open adds no recents entry
+    if (pathLibrary(file.librarySongId)) { recordPathOpen(file); return; }   // folder library (flag on): a path open is recorded in this device's `_library/recents` file, never in the old store
     const buildRecentPayload = (primaryTuning, stringCount, tunings) => ({
         id: (file.librarySongId && file.tabId) 
             ? `${file.librarySongId}_tab_${file.tabId}` 

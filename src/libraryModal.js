@@ -9,7 +9,7 @@ import {
     saveSongToLibrary, addAlbumToLibrary, deleteSongFromLibrary,
     deleteAlbumFromLibrary, getSongById, addTabOptionToSong, updateTabOptionOnSong, moveTabOptionToSong, getAllSongs, setDefaultTabOption,
     togglePinSong, toggleArtistPinned, isArtistPinned, getAlbumTabOptions, addTabOptionToAlbum, removeTabOptionFromAlbum, setDefaultAlbumTabOption, getAlbumTabSongId,
-    getRecents, clearRecents, deleteRecentItem, getRecentItem, restoreRecentItem, addRecentOpened, updateRecentPosition,
+    getRecents as getLegacyRecents, clearRecents, deleteRecentItem, getRecentItem, restoreRecentItem, addRecentOpened, updateRecentPosition,
     updateAlbumMetadataInLibrary, cleanTitle
 } from './libraryStore.js';
 import { retargetSetlistTab } from './setlistStore.js';
@@ -24,6 +24,7 @@ import { getStoredFile, saveStoredFile } from './fileStore.js';
 import { loadFile, getCurrentFile } from './main.js';
 import { openFromProvider, getFileProviders, openLibraryPath } from './fileProviders.js';
 import { pathLibrary } from './folderLibraryPath.js';
+import { folderRecents } from './folderLibraryRecents.js';
 import { folderLibrarySong, markFolderLibraryStale } from './folderLibrarySongs.js';
 import { renderOpenFileView } from './openFileModal.js';
 import { renderSetlistsView, openAddToSetlistModal } from './setlistUi.js';
@@ -3642,6 +3643,8 @@ async function toggleSongTabsPicker(anchor, songId, mode, { forceOpen = false } 
     });
 }
 
+/** Recents: the folder library's (merged across devices) with the flag on, else the old store, unchanged. */
+const getRecents = async (limit) => (await folderRecents(limit)) ?? getLegacyRecents(limit);
 /** A song to play or add to a setlist: a path id (folder library, flag on) is read from the folder library, any other id from the old records. */
 const getPlayableSong = (id) => (pathLibrary(id) ? Promise.resolve(folderLibrarySong(id)) : getSongById(id));
 
@@ -5354,7 +5357,7 @@ function bindRecentRows(container, rerender) {
     container.querySelectorAll('.add-recent-to-setlist-btn').forEach(btn => {
         btn.addEventListener('click', async (e) => {
             e.stopPropagation();
-            const song = await getSongById(btn.dataset.songId);
+            const song = await getPlayableSong(btn.dataset.songId);
             const tabId = (btn.dataset.tabId && song?.tabOptions?.some(t => t.id === btn.dataset.tabId))
                 ? btn.dataset.tabId
                 : ((song?.defaultTabId && song.tabOptions.find(t => t.id === song.defaultTabId)) || song?.tabOptions?.[0])?.id;
