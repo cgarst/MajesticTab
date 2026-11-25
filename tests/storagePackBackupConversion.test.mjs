@@ -101,6 +101,7 @@ test('the plan places each pack at Artist/Album/Song, never changes its input, a
     assert.equal(slice.doc.defaultTab, Object.keys(slice.doc.tabs)[0]);
     assert.deepEqual(slice.doc.recordings, [{ id: 'orig', role: 'original', sources: [{ type: 'youtube', videoId: 'abcdefghijk' }] }]);
     assert.equal(plan.files.some((f) => f.archive === 'packs/sl1.mpak'), false);
+    assert.equal(plan.unmapped.some((u) => u.kind === 'pack-not-placed'), false, 'a pack the tree does not copy on purpose (container, slice) is not reported as unplaced');
     // two records for one folder still get " (2)" and a conflict (no pack: Quiet twice)
     assert.deepEqual(plan.conflicts.map((c) => [c.kind, c.path]), [['same-folder', 'Nobody/Nothing/Quiet (2)']]);
     assert.equal(to['soundfonts/sf1'] ?? plan.files.find((f) => f.kind === 'soundfont').to, 'soundfonts/sf1');

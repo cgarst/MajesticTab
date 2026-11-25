@@ -189,7 +189,7 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
         if (p) { files.push({ kind: 'pack', archive: p.path, to: m.to, size: p.size ?? 0, songId: m.songId }); placedPacks.add(p.packId); }
         else if (x) { files.push({ kind: m.role === 'book-pdf' ? 'book-pdf' : 'album-file', archive: x.archive, entry: x.entry, to: m.to, size: x.size, sha256: x.sha256, songId: m.songId }); placedPacks.add(x.packId); }
     }
-    for (const p of packOf.values()) if (!placedPacks.has(p.packId) && !bySongId.get(p.songId ?? '')?.isAlbumTabContainer && !songs.some((x) => x.isAlbumTabContainer && packOf.get(x.id) === p)) unmapped.push({ kind: 'pack-not-placed', packId: p.packId, path: p.path });
+    for (const p of packOf.values()) if (!placedPacks.has(p.packId) && !songs.some((x) => (x.isAlbumTabContainer || sliceOf.has(x.id)) && packOf.get(x.id) === p)) unmapped.push({ kind: 'pack-not-placed', packId: p.packId, path: p.path });
     const used = new Set(files.map((f) => f.to.toLowerCase()));
     for (const [kind, dir, list] of [['soundfont', 'soundfonts', header?.soundFonts], ['classtab', 'classtab', header?.classtab]]) {
         for (const e of asArray(list)) {
