@@ -7,7 +7,7 @@ import { getAllLibraryData, getSongById, putLibraryRecord, deleteLibraryRecord }
 import { getStoredFile } from './fileStore.js';
 import { listSoundFonts, getSoundFontData, restoreSoundFontEntry } from './soundFontStore.js';
 import { listClasstab, getClasstabData, restoreClasstabEntry } from './classtab/backup.js';
-import { buildMpak, saveMpakToLibrary } from './mpak.js';
+import { buildMpak, saveMpakToLibrary, peaksSettled } from './mpak.js';
 import { collectAllSettings, applyRestoredSettings, applyRestoredPreferences, wipeLibraryData, restoreBackup } from './backupRestore.js';
 import { toLibraryDoc, toProfileDoc, fromLibraryDoc, fromProfileDoc, applyIndexToSong } from './storage/libraryDocs.js';
 import { sha256 } from './mpak/core/index.js';
@@ -201,6 +201,7 @@ export async function restoreMtBackup(file, { mode = 'merge', onProgress = () =>
         onProgress({ phase: 'songs', current: i + 1, total: b.packs.length, name: indexed?.title || entry.packId });
         try {
             const saved = await saveMpakToLibrary(await b.packSource(entry), { queryMusicBrainz: false });
+            await peaksSettled();   // this pack's waveforms are decoded before the next pack is read, so a backup of many long recordings never holds them all at once
             if (saved.merged && !saved.created) { result.skippedSongs++; continue; }
             if (indexed) {
                 const imported = await getSongById(saved.song.id);
