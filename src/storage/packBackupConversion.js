@@ -25,8 +25,10 @@
 //   - soundfonts/<id> and classtab/<id> keep the old store layout ("unchanged" in the plan): the file is named by the id, the list is in profile.json.
 //   - profile.json carries only what syncs (the search providers and their deleted markers) and the SoundFont list; the other settings are device-local.
 // Not carried (no place for it in the tree): collections, length, mediumNumber, coverUrl, addedAt and lastOpenedAt, per-song tunings lists. The counts are in `notes`.
-import { openMpak, sha256 } from '../mpak/core/index.js';
-import { checkStorePath, ConflictError } from './contract.js';
+import { openMpak } from '../mpak/core/index.js';
+import { checkStorePath, ConflictError, writeChunks } from './contract.js';
+import { createSha256 } from './sha256Stream.js';
+import { tee, hashChunks, hashStored, chunksOf } from './streamFiles.js';
 import { planLibraryMigration } from './libraryMigrationPlan.js';
 import { planRecordsMigration, runRecordsMigration } from './libraryRecordsMigration.js';
 import { newSongJson, serializeSongJson } from './songJson.js';
@@ -211,36 +213,52 @@ export async function readPackScores(opened, { onProgress = () => {} } = {}) {
     return out;
 }
 
-/** A conversion source over openBackup's result: `read(archive)` gives one entry's bytes (CRC checked). */
-export const backupSource = (opened) => ({ read: (archive) => opened.read({ path: archive }), has: (archive) => opened.has(archive) });
+/**
+ * A conversion source over openBackup's result: `chunks(file)` gives one planned file's bytes as an async iterable of pieces (nothing is held whole). A copied
+ * entry is read from the archive with its CRC-32 checked at the end of the stream; a file taken out of a pack (`entry`) is read from that pack's own archive
+ * entry the same way. `has(archive)` says whether the archive holds an entry.
+ */
+export const backupSource = (opened) => ({
+    has: (archive) => opened.has(archive),
+    chunks: (f) => {
+        if (!f.entry) return opened.chunks({ path: f.archive });
+        return (async function* () {
+            const pack = await openMpak(await opened.packSource({ path: f.archive }));
+            yield* chunksOf(pack.stream(f.entry));
+        })();
+    },
+});
 
 const isConflict = (err) => err instanceof ConflictError || /already exists|conflict/i.test(String(err?.message));
 
+/** Copies one planned file: stream the source into the store (hashing on the way), then read the copy back in pieces and compare. */
 async function copyOne(store, f, source, { verifyHashMax }) {
-    let bytes = await source.read(f.archive);
-    if (f.size && bytes.length !== f.size) return { change: 'failed', reason: `the backup entry is ${bytes.length} bytes, the backup says ${f.size}` };
-    const size = bytes.length;
-    const want = await sha256(bytes);
     const there = await store.stat(f.to);
     if (there) {
-        let equal = false;
-        if (there.size === size) { try { equal = (await sha256(await store.read(f.to))) === want; } catch { equal = false; } }
-        return equal ? { change: 'unchanged', size, sha256: want } : { change: 'kept', size, sha256: want, reason: 'a different file is already here, so it was not replaced' };
+        // Already here: equal (same size and hash as the source, both read in pieces) is "unchanged"; anything else is kept, never replaced
+        const src = await hashChunks(source.chunks(f));
+        if (f.sha256 && src.sha256 !== f.sha256) return { change: 'failed', size: src.size, reason: 'the bytes in the backup do not match the hash the pack records' };
+        const dst = there.size === src.size ? await hashStored(store, f.to) : null;
+        return dst && dst.sha256 === src.sha256 ? { change: 'unchanged', size: src.size, sha256: src.sha256 } : { change: 'kept', size: src.size, sha256: src.sha256, reason: 'a different file is already here, so it was not replaced' };
     }
+    const h = createSha256(), counter = { size: 0 };
     let written;
-    try { written = await store.write(f.to, bytes, { ifVersion: null }); } catch (err) {
-        if (isConflict(err)) return { change: 'kept', size, sha256: want, reason: 'a file appeared here while converting, so it was not replaced' };
+    try { written = await writeChunks(store, f.to, tee(source.chunks(f), h, counter), { ifVersion: null }); } catch (err) {
+        if (isConflict(err)) return { change: 'kept', reason: 'a file appeared here while converting, so it was not replaced' };
         throw err;
     }
-    bytes = null;       // let the source bytes go before the copy is read back
-    const back = await store.stat(f.to);
-    let ok = !!back && back.size === size;
-    if (ok && size <= verifyHashMax) { try { ok = (await sha256(await store.read(f.to))) === want; } catch { ok = false; } }
-    if (!ok) {
+    const want = h.digest(), size = counter.size;
+    const undo = async (reason) => {
         // the copy is ours (written with ifVersion null), so removing it cannot take anything the person had
         await store.delete(f.to, { ifVersion: written.version }).catch(() => {});
-        return { change: 'failed', size, sha256: want, reason: 'the copy could not be verified and was removed' };
-    }
+        return { change: 'failed', size, sha256: want, reason };
+    };
+    if (f.size && size !== f.size) return undo(`the source is ${size} bytes, the backup says ${f.size}; the copy was removed`);
+    if (f.sha256 && want !== f.sha256) return undo('the bytes taken from the pack do not match the hash the pack records; the copy was removed');
+    const back = await store.stat(f.to);
+    let ok = !!back && back.size === size;
+    if (ok && size <= verifyHashMax) { try { ok = (await hashStored(store, f.to)).sha256 === want; } catch { ok = false; } }
+    if (!ok) return undo('the copy could not be verified and was removed');
     return { change: 'added', size, sha256: want };
 }
 
@@ -257,9 +275,9 @@ async function putText(store, path, content) {
 
 /**
  * Writes the plan to `store`. Create-only (nothing is replaced), verified (size and sha256 of every copied file, text files read back), resumable
- * (a file already there and equal is "unchanged" and is not written again), and it stops at the first failure: that file is put back (removed, it was
+ * (a file already there and equal is "unchanged" and is not written again), and streaming: no file is held whole, and it stops at the first failure: that file is put back (removed, it was
  * ours) and the files before it stay, so a second run continues. The source is only read. Order: content, then song.json and profile.json, then `_library/`.
- * @param source  { read(archive) -> bytes }, see backupSource
+ * @param source  { chunks(file) -> async iterable of Uint8Array }, see backupSource
  * @param o.verifyHashMax  bytes up to which a copy is read back and hashed (larger ones by size); default: every file
  * @param o.onProgress  ({ phase, current, total, name })
  * Resolves { ok, stopped: { path, reason } | null, files: [{ path, kind, change, size, sha256?, reason? }], counts, records, bytesWritten }.

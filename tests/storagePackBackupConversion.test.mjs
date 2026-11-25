@@ -146,7 +146,7 @@ test('run: every file is copied byte for byte, the tree opens, and a second run 
 
     // second run: nothing is written again
     const writes = [];
-    const spy = new Proxy(store, { get: (t, k) => (k === 'write' ? (...a) => { writes.push(a[0]); return t.write(...a); } : t[k]) });
+    const spy = new Proxy(store, { get: (t, k) => ((k === 'write' || k === 'writeChunks') ? (...a) => { writes.push(a[0]); return t[k](...a); } : t[k]) });
     const run2 = await runPackBackupConversion(spy, plan, backupSource(opened));
     assert.equal(run2.ok, true);
     assert.equal(run2.counts.added, 0);
@@ -186,7 +186,8 @@ test('a copy that does not read back the same is removed and the run stops', asy
     const { opened } = await fixture();
     const plan = planPackBackupConversion(opened.header, { deviceId: 'dev' });
     const store = await newStore();
-    const bad = new Proxy(store, { get: (t, k) => (k === 'write' ? (p, bytes, o) => t.write(p, p.endsWith('.mpak') ? bytes.map((b, i) => (i === 10 ? b ^ 1 : b)) : bytes, o) : t[k]) });
+    const flip = async function* (chunks) { let first = true; for await (let c of chunks) { if (first) { c = c.slice(); c[10] ^= 1; first = false; } yield c; } };
+    const bad = new Proxy(store, { get: (t, k) => (k === 'writeChunks' ? (p, chunks, o) => t.writeChunks(p, p.endsWith('.mpak') ? flip(chunks) : chunks, o) : t[k]) });
     const run = await runPackBackupConversion(bad, plan, backupSource(opened));
     assert.equal(run.ok, false);
     assert.match(run.stopped.reason, /could not be verified/);
@@ -212,4 +213,23 @@ test('an entry the archive lacks, and a pack with no song, are listed and not co
     const plan = planPackBackupConversion(header, { deviceId: 'dev', has: (p) => p !== 'soundfonts/Piano.sf2' && opened.has(p) });
     assert.ok(plan.unmapped.some((u) => u.kind === 'pack-without-song'));
     assert.equal(plan.files.some((f) => f.archive === 'packs/orphan.mpak'), false);
+});
+
+test('the copy streams: the source is read in pieces and the store gets writeChunks; a store without streaming takes the fallback and ends the same', async () => {
+    const { opened } = await fixture();
+    const plan = planPackBackupConversion(opened.header, { deviceId: 'dev' });
+    let pieces = 0;
+    const counting = { ...backupSource(opened), chunks: (f) => (async function* () { for await (const c of backupSource(opened).chunks(f)) { pieces++; yield c; } })() };
+    const a = await newStore();
+    const calls = [];
+    const spy = new Proxy(a, { get: (t, k) => (k === 'writeChunks' ? (...x) => { calls.push(x[0]); return t.writeChunks(...x); } : k === 'read' ? () => { throw new Error('no whole read expected'); } : t[k]) });
+    // song.json and records are small text files and are read whole; only the copied files are checked here
+    const run = await runPackBackupConversion(spy, { ...plan, songJson: [], profile: null, records: { setlists: [], pins: [], tombstones: [], recents: null, songPins: [] } }, counting);
+    assert.equal(run.ok, true, JSON.stringify(run.stopped));
+    assert.equal(calls.length, plan.files.length);
+    assert.ok(pieces >= plan.files.length);
+    const b = createMemoryStore({ capabilities: { stream: false } }); await b.open({ create: true });
+    const run2 = await runPackBackupConversion(b, plan, backupSource(opened));
+    assert.equal(run2.ok, true);
+    for (const f of plan.files) assert.deepEqual(await b.read(f.to), await a.dump().get(f.to));
 });

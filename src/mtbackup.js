@@ -243,7 +243,7 @@ export async function restoreMtBackup(file, { mode = 'merge', onProgress = () =>
         const folderLib = getFolderLibrary();
         if (folderLib?.enabled) {
             onProgress({ phase: 'tree', current: 0, total: b.tree.length });
-            result.tree = await folderLib.restoreTree(b.tree, (entry) => b.readTree(entry), { onProgress });
+            result.tree = await folderLib.restoreTree(b.tree, (entry) => b.readTree(entry), { onProgress, chunks: (entry) => b.chunks(entry) });
         } else result.treeSkipped = b.tree.length;
     }
     applyRestoredPreferences();

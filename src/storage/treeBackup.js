@@ -14,7 +14,9 @@
 // checked again in the store (size always, content hash up to `verifyHashMax` bytes); a copy that does not verify is removed again.
 // A file that is already there and equal is "unchanged"; one that differs is "kept" and reported, never replaced. Settings are not in the
 // tree: they do not sync and the existing profile document carries the ones a backup keeps.
-import { checkStorePath, ConflictError, NotFoundError } from './contract.js';
+import { checkStorePath, ConflictError, NotFoundError, writeChunks } from './contract.js';
+import { createSha256 } from './sha256Stream.js';
+import { tee, hashStored } from './streamFiles.js';
 import { sha256 } from '../mpak/core/index.js';
 import { LIBRARY_DIR, recordPath, deviceFileStem } from './libraryRecords.js';
 import { isInvisibleFile, foldName } from './layoutNames.js';
@@ -66,13 +68,14 @@ const orderKey = (path) => {
 /**
  * Restores `entries` ([{ path, size, sha256 }]) into `store`, create-only.
  * @param read   async (entry) -> bytes of that file from the backup
+ * @param o.chunks         optional, async (entry) -> async iterable of the file's pieces: the file is then copied and hashed in pieces and never held whole (`read` is not used)
  * @param o.dryRun        plan only: nothing is read from the backup or written
  * @param o.verifyHashMax  bytes up to which the stored copy is read back and hashed (larger files are verified by size)
  * @param o.onProgress
  * Resolves { entries: [{ path, change: 'added' | 'unchanged' | 'kept' | 'skipped' | 'failed', direction: 'toDevice', size, reason }], counts }.
  * `kept` is a file that is already there and differs (never replaced); `skipped` is a path that cannot be restored here.
  */
-export async function restoreTree(store, entries, read, { dryRun = false, verifyHashMax = 32 << 20, onProgress = () => {} } = {}) {
+export async function restoreTree(store, entries, read, { dryRun = false, verifyHashMax = 32 << 20, onProgress = () => {}, chunks = null } = {}) {
     const present = new Map();
     for (const e of await store.list('')) present.set(foldPath(e.path), e);
     const out = [];
@@ -89,12 +92,30 @@ export async function restoreTree(store, entries, read, { dryRun = false, verify
         if (there) {
             if (dryRun) { note(e, there.size === e.size ? 'unchanged' : 'kept', there.size === e.size ? undefined : 'a different file is already here'); continue; }
             let equal = false;
-            if (there.size === e.size) { try { equal = (await sha256(await store.read(e.path))) === e.sha256; } catch { equal = false; } }
+            if (there.size === e.size) { try { equal = (chunks ? (await hashStored(store, e.path)).sha256 : await sha256(await store.read(e.path))) === e.sha256; } catch { equal = false; } }
             if (equal) note(e, 'unchanged'); else note(e, 'kept', 'a different file is already here, so it was not replaced');
             continue;
         }
         if (dryRun) { note(e, 'added'); continue; }
         try {
+            if (chunks) {
+                // streaming: hashed on the way in, then the copy is read back in pieces; a source that does not match is removed again like any copy that fails
+                const h = createSha256(), counter = { size: 0 };
+                let written;
+                try { written = await writeChunks(store, e.path, tee(await chunks(e), h, counter), { ifVersion: null }); } catch (err) {
+                    if (err instanceof ConflictError) { note(e, 'kept', 'a file appeared here while restoring, so it was not replaced'); continue; }
+                    throw err;
+                }
+                const undo = async (reason) => { await store.delete(e.path, { ifVersion: written.version }).catch(() => {}); note(e, 'failed', reason); };
+                if (counter.size !== e.size || h.digest() !== e.sha256) { await undo('the file in the backup is damaged'); continue; }
+                const back = await store.stat(e.path);
+                let ok = !!back && back.size === e.size;
+                if (ok && e.size <= verifyHashMax) { try { ok = (await hashStored(store, e.path)).sha256 === e.sha256; } catch { ok = false; } }
+                if (!ok) { await undo('the copy could not be verified and was removed'); continue; }
+                present.set(foldPath(e.path), { path: e.path, size: e.size });
+                note(e, 'added');
+                continue;
+            }
             const bytes = await read(e);
             if (bytes.length !== e.size || (await sha256(bytes)) !== e.sha256) { note(e, 'failed', 'the file in the backup is damaged'); continue; }
             let written;

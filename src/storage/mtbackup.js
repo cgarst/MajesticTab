@@ -152,7 +152,7 @@ export async function openBackup(source) {
         readTree: (entry) => readWhole(need(entry.archive)),
         has: (path) => byName.has(path),
         /** One entry as an async iterable of pieces (never held whole); its size and CRC-32 are checked when the iteration ends, and a mismatch throws there. */
-        chunks: (entry) => chunksOf(entryStream(source, need(entry.path ?? entry.archive), { limits: BACKUP_LIMITS })),
+        chunks: (entry) => chunksOf(entryStream(source, need(entry.archive ?? entry.path), { limits: BACKUP_LIMITS })),
         read: (entry) => readWhole(need(entry.path)),
         packSource: async (entry) => {
             const e = need(entry.path);

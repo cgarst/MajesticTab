@@ -101,6 +101,24 @@ test('restore into an empty store is create-only and verified: every file comes 
     assert.ok(order.findIndex((p) => p.startsWith('_library/')) > order.indexOf('Band/Album/One/song.json'));
 });
 
+test('a streaming restore (chunks) comes back byte for byte without a whole read of the backup entries, and a damaged entry is removed again', async () => {
+    const s = await sourceLibrary();
+    const tree = await collectTree(s, { device: 'mine' });
+    const b = await openBackup(blobSource(await writeBackup({ libraryDoc: libraryDoc(), profileDoc: toProfileDoc({}), tree: { device: 'mine', files: tree.files } })));
+    const target = createMemoryStore(); await target.open({ create: true });
+    const out = await restoreTree(target, b.tree, () => { throw new Error('must not read whole'); }, { chunks: (e) => b.chunks(e) });
+    assert.equal(out.counts.failed, 0); assert.equal(out.counts.added, tree.files.length);
+    for (const f of tree.files) assert.deepEqual(await target.read(f.path), await s.read(f.path), f.path);
+    const again = await restoreTree(target, b.tree, () => { throw new Error('must not read whole'); }, { chunks: (e) => b.chunks(e) });
+    assert.equal(again.counts.unchanged, tree.files.length);
+    // an entry whose bytes do not match its recorded hash: the copy is removed and reported
+    const other = createMemoryStore(); await other.open({ create: true });
+    const bad = b.tree.map((e) => (e.path.endsWith('one.gp5') ? { ...e, sha256: 'f'.repeat(64) } : e));
+    const res = await restoreTree(other, bad, null, { chunks: (e) => b.chunks(e) });
+    assert.equal(res.entries.find((e) => e.path.endsWith('one.gp5')).change, 'failed');
+    assert.equal(await other.stat('Band/Album/One/one.gp5'), null);
+});
+
 test('restore never replaces: an equal file is unchanged, a different one is kept and reported, a case twin is skipped', async () => {
     const s = await sourceLibrary();
     const tree = await collectTree(s, { device: 'mine' });
