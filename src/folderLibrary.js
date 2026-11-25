@@ -20,7 +20,7 @@ import { sha256 } from './mpak/core/index.js';
 import { writeMappingFile, writeSelected, writeAudio, writeStemGroup, writePinned } from './folderLibraryWrite.js';
 import { readSongJson } from './storage/songJson.js';
 import * as housekeeping from './folderLibraryHousekeeping.js';
-import { readIgnored, recordOpen, readAllRecents, listRecords, saveSetlist, setlistFileStem, deleteRecord, pin as pinRecord, unpin as unpinRecord, readPins } from './storage/libraryRecords.js';
+import { readIgnored, recordOpen, readAllRecents, removeRecent, clearRecents, restoreRecents, listRecords, saveSetlist, setlistFileStem, deleteRecord, pin as pinRecord, unpin as unpinRecord, readPins } from './storage/libraryRecords.js';
 
 export const FOLDER_LIBRARY_FLAG_KEY = 'majestictab_folder_library';
 export const FOLDER_LIBRARY_CACHE_DB = 'majestictab_library_cache';
@@ -255,6 +255,21 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         async recordOpen(path, sha256 = null) {
             if (!on() || !path) return null;
             return recordOpen(await ensureStore(), deviceId || deviceName(), { path, sha256: sha256 || null });
+        },
+        /** Removes a path from THIS device's recents file only. { entry } (null when this device had no such entry) or null with the flag off. */
+        async removeRecent(path) {
+            if (!on() || !path) return null;
+            return removeRecent(await ensureStore(), deviceId || deviceName(), path);
+        },
+        /** Empties THIS device's recents file only. { entries } (what was there) or null with the flag off. */
+        async clearRecents() {
+            if (!on()) return null;
+            return clearRecents(await ensureStore(), deviceId || deviceName());
+        },
+        /** Undo: puts removed entries back into this device's file. Null with the flag off. */
+        async restoreRecents(entries) {
+            if (!on()) return null;
+            return restoreRecents(await ensureStore(), deviceId || deviceName(), entries);
         },
         /** The opens of every device merged (idle device files are only listed, never removed): [{ path, sha256, openedAt, device }]. */
         async readRecents(limit) {

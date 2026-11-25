@@ -52,3 +52,34 @@ export async function folderRecents(limit = 15, lib = getFolderLibrary()) {
     }
     return out;
 }
+
+// ---- editing: Remove from Recents, Clear history, Undo. They edit THIS device's own file only; another device's file is never touched. ----
+
+const pathOfRecentId = (id) => (typeof id === 'string' && id.endsWith('_recent') ? id.slice(0, -'_recent'.length) : null);
+
+/**
+ * Remove one item (the row id is `<path>_recent`). Null with the flag off. Otherwise { entry, stillShown }: `entry` is what this device's file held (null when the
+ * item comes from another device's file only), `stillShown` is true when another device's file still lists the path, so the merged view keeps showing it.
+ */
+export async function removeFolderRecent(id, lib = getFolderLibrary()) {
+    if (!lib?.enabled) return null;
+    const path = pathOfRecentId(id);
+    if (!path) return null;
+    const out = await lib.removeRecent(path);
+    const rest = (await lib.readRecents(50)) || [];
+    return { entry: out ? out.entry : null, stillShown: rest.some((e) => e.path === path) };
+}
+
+/** Clear history: empties this device's file. Null with the flag off. Otherwise { entries, stillShown } (stillShown: other devices' files still list something). */
+export async function clearFolderRecents(lib = getFolderLibrary()) {
+    if (!lib?.enabled) return null;
+    const out = await lib.clearRecents();
+    const rest = (await lib.readRecents(50)) || [];
+    return { entries: out ? out.entries : [], stillShown: rest.length > 0 };
+}
+
+/** Undo of a remove or clear: puts the entries back into this device's file. Null with the flag off. */
+export async function restoreFolderRecents(entries, lib = getFolderLibrary()) {
+    if (!lib?.enabled) return null;
+    return lib.restoreRecents(entries);
+}

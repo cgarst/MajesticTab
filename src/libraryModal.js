@@ -24,7 +24,7 @@ import { getStoredFile, saveStoredFile } from './fileStore.js';
 import { loadFile, getCurrentFile } from './main.js';
 import { openFromProvider, getFileProviders, openLibraryPath } from './fileProviders.js';
 import { pathLibrary } from './folderLibraryPath.js';
-import { folderRecents } from './folderLibraryRecents.js';
+import { folderRecents, removeFolderRecent, clearFolderRecents, restoreFolderRecents } from './folderLibraryRecents.js';
 import { folderLibrarySong, markFolderLibraryStale } from './folderLibrarySongs.js';
 import { renderOpenFileView } from './openFileModal.js';
 import { renderSetlistsView, openAddToSetlistModal } from './setlistUi.js';
@@ -5325,6 +5325,18 @@ function bindRecentRows(container, rerender) {
         btn.addEventListener('click', async (e) => {
             e.stopPropagation();
             const id = btn.dataset.recentId;
+            // Folder library (flag on): edit this device's own recents file only; the old store is not touched.
+            const folderOut = await removeFolderRecent(id).catch(() => undefined);
+            if (folderOut !== null) {
+                if (folderOut === undefined) { showToast('The item was not removed', 'error'); return; }
+                const gone = folderOut.entry;
+                showToast(folderOut.stillShown ? 'Removed here. Another device still lists it.' : 'Removed item from recents', 'info', 6000, null, gone ? {
+                    label: 'Undo',
+                    onClick: async () => { await restoreFolderRecents([gone]); await rerender(); }
+                } : null);
+                await rerender();
+                return;
+            }
             const removed = await getRecentItem(id);
             await deleteRecentItem(id);
             showToast('Removed item from recents', 'info', 6000, null, removed ? {
@@ -5338,6 +5350,19 @@ function bindRecentRows(container, rerender) {
     const clearBtn = container.querySelector('#clearRecentsBtn');
     clearBtn?.addEventListener('click', async () => {
         if (clearBtn.dataset.confirming === 'true') {
+            // Folder library (flag on): empty this device's own recents file only; the old store is not touched.
+            const folderOut = await clearFolderRecents().catch(() => undefined);
+            if (folderOut === undefined) { showToast('The history was not cleared', 'error'); return; }
+            if (folderOut !== null) {
+                isRecentsEditMode = false;
+                const was = folderOut.entries;
+                showToast(folderOut.stillShown ? 'Cleared here. Other devices still list items.' : 'Cleared recent history', 'info', 6000, null, was.length ? {
+                    label: 'Undo',
+                    onClick: async () => { await restoreFolderRecents(was); await rerender(); }
+                } : null);
+                await rerender();
+                return;
+            }
             await clearRecents();
             isRecentsEditMode = false;
             showToast('Cleared recent history', 'info');

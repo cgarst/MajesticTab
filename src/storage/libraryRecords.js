@@ -154,7 +154,11 @@ export function mergeSetlist(base, ours, theirs) {
 /** The newest open of each path wins; newest first, capped. */
 export function mergeRecents(base, ours, theirs, { limit = RECENTS_LIMIT } = {}) {
     const byPath = new Map();
-    for (const e of [...(theirs.entries || []), ...(ours.entries || [])]) {
+    // An entry this writer removed (in the base, not in ours) stays removed unless the other writer opened it again since the base.
+    const oursPaths = new Set((ours.entries || []).map((e) => e.path));
+    const baseAt = new Map(((base && base.entries) || []).map((e) => [e.path, e.openedAt]));
+    const theirKept = (theirs.entries || []).filter((e) => oursPaths.has(e.path) || !baseAt.has(e.path) || e.openedAt > baseAt.get(e.path));
+    for (const e of [...theirKept, ...(ours.entries || [])]) {
         const cur = byPath.get(e.path);
         if (!cur || e.openedAt >= cur.openedAt) byPath.set(e.path, e);
     }
@@ -276,6 +280,46 @@ export function recordOpen(store, device, entry, { now = Date.now(), limit = REC
         const open = { ...entry, openedAt: num(entry.openedAt) ?? now };
         const rest = d.entries.filter((e) => e.path !== open.path);
         d.entries = [open, ...rest].sort((a, b) => b.openedAt - a.openedAt).slice(0, limit);
+        d.updatedAt = now;
+        return d;
+    });
+}
+
+/** Removes the entry for `path` from this device's file (other devices' files are never edited). Returns { entry } (what was removed, or null) or null when there is no file. */
+export async function removeRecent(store, device, path) {
+    let entry = null;
+    const out = await updateRecentsOf(store, device, (d) => { entry = d.entries.find((e) => e.path === path) || null; d.entries = d.entries.filter((e) => e.path !== path); });
+    return out ? { entry } : null;
+}
+
+/** Empties this device's file. Returns { entries } (what was there) or null when there is no file. */
+export async function clearRecents(store, device) {
+    let entries = [];
+    const out = await updateRecentsOf(store, device, (d) => { entries = d.entries; d.entries = []; });
+    return out ? { entries } : null;
+}
+
+/** Puts back entries removed from this device's file (Undo): the newest of each path, newest first, capped. */
+export async function restoreRecents(store, device, entries, { limit = RECENTS_LIMIT, now = Date.now() } = {}) {
+    const back = (entries || []).filter((e) => isObj(e) && typeof e.path === 'string' && e.path && num(e.openedAt) !== null).map(({ device: _d, ...e }) => e);
+    if (!back.length) return null;
+    return updateRecord(store, 'recents', deviceFileStem(device), () => newRecents(device, now), (d) => {
+        if (d.device !== device) throw new LibraryRecordError(`${recordPath('recents', deviceFileStem(device))} belongs to device ${d.device}; only that device writes it`);
+        const byPath = new Map(d.entries.map((e) => [e.path, e]));
+        for (const e of back) { const cur = byPath.get(e.path); if (!cur || e.openedAt > cur.openedAt) byPath.set(e.path, e); }
+        d.entries = [...byPath.values()].sort((a, b) => b.openedAt - a.openedAt).slice(0, limit);
+        d.updatedAt = now;
+        return d;
+    });
+}
+
+// Changes this device's existing file only (a missing file means nothing to remove: no file is created).
+async function updateRecentsOf(store, device, change, now = Date.now()) {
+    const stem = deviceFileStem(device);
+    if (!(await readRecord(store, 'recents', stem))) return null;
+    return updateRecord(store, 'recents', stem, () => newRecents(device, now), (d) => {
+        if (d.device !== device) throw new LibraryRecordError(`${recordPath('recents', stem)} belongs to device ${d.device}; only that device writes it`);
+        change(d);
         d.updatedAt = now;
         return d;
     });
