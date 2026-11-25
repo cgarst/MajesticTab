@@ -15,9 +15,11 @@
 // The paths come from planLibraryMigration (libraryMigrationPlan.js), fed a synthetic snapshot in which each pack is one stored file and
 // the song's only tab; the .mpak is copied byte for byte (never unpacked, nothing added to it). Choices where the plan leaves one (recorded in
 // MajesticTab-local/overnight/trial-conversion.md):
-//   - an album container (isAlbumTabContainer) is converted as an ordinary song with its pack: the pack holds the PDF, which is not unpacked
-//     (a book folder would need the PDF as a file), so it is `Artist/Album/<Title>/<Title>.mpak`. The later of two records for one folder gets " (2)"
-//     and a `same-folder` conflict is reported (Dream Theater / Octavarium / Octavarium in the trial). Nothing is merged.
+//   - an album container (isAlbumTabContainer) becomes a BOOK, by the planner's own rule: `Artist/Album/Books/<tab name>/` holding the PDF as its own file
+//     and a book.json (book title, artist, album, and the PDF's label under its sha256). The PDF is taken out of the pack's own score entry, byte for byte,
+//     and its sha256 must equal the one the pack records. The container's pack itself is NOT copied; if it also holds recordings (audio, sync) they are
+//     listed in `parked` and in the notes, never dropped silently (the data stays in the backup). A container tab that is not a PDF becomes a loose file at
+//     album level, as the planner places it. Containers need `packScores` (their score list comes from the manifest).
 //   - every song gets a song.json when it has a pack and something the pack cannot say (year, MusicBrainz ids, pin, real names, tab details),
 //     and a song with no pack always gets one (a folder exists only while a file is in it), holding what the record knew.
 //   - song.json `tabs` carries a tab's details only when the tab's sha256 is a score of the song's pack (otherwise it would be an orphan entry): checked
@@ -25,13 +27,14 @@
 //   - soundfonts/<id> and classtab/<id> keep the old store layout ("unchanged" in the plan): the file is named by the id, the list is in profile.json.
 //   - profile.json carries only what syncs (the search providers and their deleted markers) and the SoundFont list; the other settings are device-local.
 // Not carried (no place for it in the tree): collections, length, mediumNumber, coverUrl, addedAt and lastOpenedAt, per-song tunings lists. The counts are in `notes`.
-import { openMpak } from '../mpak/core/index.js';
+import { openMpak, readDirectory, readEntry } from '../mpak/core/index.js';
 import { checkStorePath, ConflictError, writeChunks } from './contract.js';
 import { createSha256 } from './sha256Stream.js';
 import { tee, hashChunks, hashStored, chunksOf } from './streamFiles.js';
 import { planLibraryMigration } from './libraryMigrationPlan.js';
 import { planRecordsMigration, runRecordsMigration } from './libraryRecordsMigration.js';
 import { newSongJson, serializeSongJson } from './songJson.js';
+import { newBookJson, serializeBookJson } from './bookJson.js';
 import { toProfileDoc } from './libraryDocs.js';
 import { cleanLayoutName } from './layoutNames.js';
 
@@ -81,11 +84,36 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
     }
 
     // the synthetic snapshot for the existing planner: one stored file per pack, the pack as the song's only tab, containers as ordinary songs
-    const storedFiles = [], synth = [];
+    const storedFiles = [], synth = [], fromPack = new Map(), parked = [];
     for (const s of songs) {
         const p = packOf.get(s.id);
         const stem = cleanLayoutName(text(s.title) || 'Untitled Song', { kind: 'folder', fallback: 'Untitled Song', maxChars: 80 });
-        const copy = { ...s, isAlbumTabContainer: false, tabOptions: [] };
+        if (s.isAlbumTabContainer) {
+            // a container is a book: each tab is a file taken out of its pack's score entry (the pack itself is not copied)
+            const copy = { ...s, tabOptions: [] };
+            const info = p ? packScores?.get(p.packId) : null;
+            if (p && !info) unmapped.push({ kind: 'container-needs-pack-scores', songId: s.id, packId: p.packId });
+            else if (p && info.error) unmapped.push({ kind: 'container-pack-unreadable', songId: s.id, packId: p.packId, reason: info.error });
+            else if (p) {
+                for (const t of asArray(s.tabOptions)) {
+                    const sha = typeof t?.sha256 === 'string' && HEX64.test(t.sha256) ? t.sha256.toLowerCase() : null;
+                    const sc = sha ? info.scores.find((x) => x.sha256 === sha) : null;
+                    if (!sc) { unmapped.push({ kind: 'container-tab-not-in-pack', songId: s.id, tabId: t?.id ?? null, name: text(t?.name) }); continue; }
+                    const ext = (/\.([A-Za-z0-9]{1,8})$/.exec(text(sc.path)) || [])[1] || text(sc.format) || 'pdf';
+                    const name = /\.[A-Za-z0-9]{1,8}$/.test(text(t.name)) ? text(t.name) : `${text(t.name) || stem}.${ext.toLowerCase()}`;
+                    const id = `pack-score:${p.packId}:${sc.sha256}`;
+                    storedFiles.push({ id, name, size: sc.size ?? 0, type: 'application/octet-stream' });
+                    fromPack.set(id, { archive: p.path, entry: sc.path, size: sc.size ?? 0, sha256: sc.sha256, packId: p.packId });
+                    copy.tabOptions.push({ ...t, fileStoreId: id, name, fileType: ext.toLowerCase() });
+                }
+                const r = info.recordings;
+                const extra = info.scores.filter((x) => !asArray(s.tabOptions).some((t) => typeof t?.sha256 === 'string' && t.sha256.toLowerCase() === x.sha256));
+                if (r.count || extra.length) parked.push({ kind: 'container-pack-data', songId: s.id, packId: p.packId, title: text(s.title), recordings: r.count, audioFiles: r.files, audioBytes: r.fileBytes, syncFiles: r.sync, otherScores: extra.length, packBytes: p.size ?? 0 });
+            }
+            synth.push(copy);
+            continue;
+        }
+        const copy = { ...s, tabOptions: [] };
         if (p) {
             const id = `pack:${p.packId}`;
             storedFiles.push({ id, name: `${stem}.mpak`, size: p.size ?? 0, type: 'application/x-mpak' });
@@ -96,8 +124,9 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
     const migration = planLibraryMigration({ songs: synth, storedFiles, setlists: asArray(library.setlists), recents: asArray(library.recents) });
     for (const c of migration.conflicts) conflicts.push(c);
     for (const u of migration.unmapped) unmapped.push(u);
-    const containers = songs.filter((s) => s.isAlbumTabContainer).map((s) => s.id);
-    if (containers.length) notes.push(`${containers.length} album container(s) are converted as ordinary songs with their pack (the PDF stays inside the pack)`);
+    const containers = songs.filter((s) => s.isAlbumTabContainer);
+    if (containers.length) notes.push(`${containers.length} album container(s) become books: their PDFs are taken out of the pack's own score entries and the container packs are not copied`);
+    for (const k of parked) notes.push(`the pack of container "${k.title}" also holds ${k.recordings} recording(s) (${k.audioFiles} audio file(s), ${(k.audioBytes / 1e6).toFixed(1)} MB, ${k.syncFiles} sync file(s)) and ${k.otherScores} other score(s); they are NOT in the tree (they stay in the backup)`);
 
     // files
     const files = [];
@@ -105,11 +134,11 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
     const placedPacks = new Set();
     for (const m of migration.moves) {
         const p = packById.get(m.fromId);
-        if (!p) continue;
-        files.push({ kind: 'pack', archive: p.path, to: m.to, size: p.size ?? 0, songId: m.songId });
-        placedPacks.add(p.packId);
+        const x = fromPack.get(m.fromId);
+        if (p) { files.push({ kind: 'pack', archive: p.path, to: m.to, size: p.size ?? 0, songId: m.songId }); placedPacks.add(p.packId); }
+        else if (x) { files.push({ kind: m.role === 'book-pdf' ? 'book-pdf' : 'album-file', archive: x.archive, entry: x.entry, to: m.to, size: x.size, sha256: x.sha256, songId: m.songId }); placedPacks.add(x.packId); }
     }
-    for (const p of packOf.values()) if (!placedPacks.has(p.packId)) unmapped.push({ kind: 'pack-not-placed', packId: p.packId, path: p.path });
+    for (const p of packOf.values()) if (!placedPacks.has(p.packId) && !bySongId.get(p.songId ?? '')?.isAlbumTabContainer && !songs.some((x) => x.isAlbumTabContainer && packOf.get(x.id) === p)) unmapped.push({ kind: 'pack-not-placed', packId: p.packId, path: p.path });
     const used = new Set(files.map((f) => f.to.toLowerCase()));
     for (const [kind, dir, list] of [['soundfont', 'soundfonts', header?.soundFonts], ['classtab', 'classtab', header?.classtab]]) {
         for (const e of asArray(list)) {
@@ -123,6 +152,21 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
             used.add(to.toLowerCase());
             files.push({ kind, archive: e.path, to, size: e.size ?? 0 });
         }
+    }
+
+    // book.json for each book: the container's title, artist and album, and the PDF's label under its sha256
+    const bookJson = [];
+    for (const entry of migration.songs) {
+        if (entry.kind !== 'book') continue;
+        const c = bySongId.get(entry.songId);
+        const tab = asArray(c?.tabOptions).find((t) => t?.id === entry.tabId);
+        const sha = typeof tab?.sha256 === 'string' && HEX64.test(tab.sha256) ? tab.sha256.toLowerCase() : null;
+        const doc = newBookJson();
+        doc.book = { title: text(c.title) || text(tab?.name) };
+        if (text(c.artist)) doc.book.artist = text(c.artist);
+        if (text(c.album)) doc.book.album = text(c.album);
+        if (sha) doc.pdfs[sha] = { label: text(tab.name).replace(/\.[A-Za-z0-9]{1,8}$/, '') };
+        bookJson.push({ path: `${entry.path}/book.json`, doc, songId: entry.songId });
     }
 
     // song.json
@@ -180,22 +224,25 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
     if (Object.keys(settings).length || fonts.length) profile = { path: 'profile.json', doc: toProfileDoc({ settings, soundFonts: fonts }, { now }) };
 
     // records: setlists, this device's recents, pins (artists, Classical composers and pieces) and song pins, by the existing planner
-    const records = planRecordsMigration({ library, migration, settings: rawSettings, deviceId, now });
+    const containerIds = new Set(containers.map((c) => c.id));
+    const recordsMigration = { ...migration, references: migration.references.filter((r) => !containerIds.has(r.from)), songs: migration.songs.filter((x) => !containerIds.has(x.songId)) };
+    const records = planRecordsMigration({ library, migration: recordsMigration, settings: rawSettings, deviceId, now });
 
     const counts = {
-        songs: migration.songs.filter((s) => s.kind === 'song' && !s.invalid).length,
-        songsWithPack: packOf.size, songsWithoutPack: noPackSongs,
-        packFiles: files.filter((f) => f.kind === 'pack').length, soundfonts: files.filter((f) => f.kind === 'soundfont').length, classtab: files.filter((f) => f.kind === 'classtab').length,
+        songs: migration.songs.filter((s) => s.kind === 'song' && !s.invalid).length, books: bookJson.length, parked: parked.length,
+        songsWithPack: [...packOf.keys()].filter((id) => !containers.some((c) => c.id === id)).length, containers: containers.length, songsWithoutPack: noPackSongs,
+        packFiles: files.filter((f) => f.kind === 'pack').length, bookFiles: files.filter((f) => f.kind === 'book-pdf' || f.kind === 'album-file').length, soundfonts: files.filter((f) => f.kind === 'soundfont').length, classtab: files.filter((f) => f.kind === 'classtab').length,
         bytes: files.reduce((n, f) => n + (f.size || 0), 0), songJson: songJson.length, tabsCarried, tabsDropped,
         setlists: records.setlists.length, setlistEntries: records.setlists.reduce((n, l) => n + l.doc.entries.length, 0), recents: records.recents ? records.recents.doc.entries.length : 0,
         pins: records.pins.length, songPins: records.songPins.length, conflicts: conflicts.length, unmapped: unmapped.length,
     };
-    return { files, songJson, profile, records, songs: migration.songs, references: migration.references, conflicts, unmapped, notes, counts };
+    return { files, songJson, bookJson, parked, profile, records, songs: migration.songs, references: migration.references, conflicts, unmapped, notes, counts };
 }
 
 /**
- * Reads each pack's manifest and primary score from the archive (never audio, one pack at a time) for the score hashes. `opened` is openBackup's result.
- * Resolves a Map packId -> { hashes: Set<string>, id } or { error } for a pack that does not open.
+ * Reads each pack's manifest.json from the archive (no score, no audio, one pack at a time). `opened` is openBackup's result.
+ * Resolves a Map packId -> { id, hashes: Set<string> (every score and alternate sha256), scores: [{ id, path, format, size, sha256 }],
+ * recordings: { count, files, fileBytes, sync } } or { error } for a pack that does not open.
  */
 export async function readPackScores(opened, { onProgress = () => {} } = {}) {
     const out = new Map();
@@ -204,10 +251,24 @@ export async function readPackScores(opened, { onProgress = () => {} } = {}) {
     for (const entry of list) {
         onProgress({ phase: 'scores', current: ++n, total: list.length, name: entry.packId });
         try {
-            const m = await openMpak(await opened.packSource(entry));
-            const hashes = new Set();
-            for (const sc of m.manifest.scores || []) { if (sc.sha256) hashes.add(String(sc.sha256).toLowerCase()); for (const a of sc.alternates || []) if (a.sha256) hashes.add(String(a.sha256).toLowerCase()); }
-            out.set(entry.packId, { hashes, id: m.manifest.id ?? null });
+            const src = await opened.packSource(entry);
+            const dir = await readDirectory(src);
+            const e = dir.find((x) => x.name === 'manifest.json');
+            if (!e) throw new Error('the pack has no manifest.json');
+            const manifest = JSON.parse(new TextDecoder().decode(await readEntry(src, e)));
+            const hashes = new Set(), scores = [];
+            for (const sc of manifest.scores || []) {
+                if (sc.sha256) hashes.add(String(sc.sha256).toLowerCase());
+                for (const a of sc.alternates || []) if (a.sha256) hashes.add(String(a.sha256).toLowerCase());
+                scores.push({ id: sc.id, path: sc.path, format: sc.format, size: sc.size, sha256: sc.sha256 ? String(sc.sha256).toLowerCase() : null });
+            }
+            const rec = { count: 0, files: 0, fileBytes: 0, sync: 0 };
+            for (const r of manifest.recordings || []) {
+                rec.count++;
+                for (const src2 of [...asArray(r.sources), ...asArray(r.stems)]) if (src2?.type === 'file' || src2?.path) { rec.files++; rec.fileBytes += Number(src2.size) || 0; }
+                rec.sync += Object.keys(isObj(r.sync) ? r.sync : {}).length;
+            }
+            out.set(entry.packId, { hashes, id: manifest.id ?? null, scores, recordings: rec });
         } catch (err) { out.set(entry.packId, { error: err.message }); }
     }
     return out;
@@ -286,7 +347,7 @@ export async function runPackBackupConversion(store, plan, source, { verifyHashM
     const out = { ok: false, stopped: null, files: [], counts: { added: 0, unchanged: 0, kept: 0, failed: 0 }, records: null, bytesWritten: 0 };
     const note = (path, kind, r) => { out.files.push({ path, kind, ...r }); out.counts[r.change]++; if (r.change === 'added') out.bytesWritten += r.size || 0; };
     const stop = (path, reason) => { out.stopped = { path, reason }; return out; };
-    const total = plan.files.length + plan.songJson.length + (plan.profile ? 1 : 0);
+    const total = plan.files.length + asArray(plan.bookJson).length + plan.songJson.length + (plan.profile ? 1 : 0);
     let n = 0;
     for (const f of [...plan.files].sort((a, b) => (a.to < b.to ? -1 : 1))) {
         if (shouldStop()) return stop(f.to, 'stopped');
@@ -296,16 +357,16 @@ export async function runPackBackupConversion(store, plan, source, { verifyHashM
         note(f.to, f.kind, r);
         if (r.change === 'failed') return stop(f.to, r.reason);
     }
-    for (const j of [...plan.songJson, ...(plan.profile ? [plan.profile] : [])]) {
+    for (const j of [...asArray(plan.bookJson), ...plan.songJson, ...(plan.profile ? [plan.profile] : [])]) {
         if (shouldStop()) return stop(j.path, 'stopped');
         onProgress({ phase: 'song.json', current: ++n, total, name: j.path });
         let r;
         try {
-            const content = j.path === 'profile.json' ? `${JSON.stringify(j.doc, null, 2)}\n` : serializeSongJson(j.doc);
+            const content = j.path === 'profile.json' ? `${JSON.stringify(j.doc, null, 2)}\n` : j.path.endsWith('/book.json') ? serializeBookJson(j.doc) : serializeSongJson(j.doc);
             const change = await putText(store, j.path, content);
             r = { change, size: content.length, ...(change === 'kept' ? { reason: 'a different file is already here, so it was not replaced' } : {}) };
         } catch (err) { r = { change: 'failed', reason: err.message }; }
-        note(j.path, j.path === 'profile.json' ? 'profile' : 'song.json', r);
+        note(j.path, j.path === 'profile.json' ? 'profile' : j.path.endsWith('/book.json') ? 'book.json' : 'song.json', r);
         if (r.change === 'failed') return stop(j.path, r.reason);
     }
     onProgress({ phase: 'records', current: total, total, name: '_library' });
@@ -319,7 +380,7 @@ export async function runPackBackupConversion(store, plan, source, { verifyHashM
 export function describePackConversion(plan) {
     const c = plan.counts;
     const lines = [
-        `${c.songs} songs would get a folder: ${c.songsWithPack} with their pack and ${c.songsWithoutPack} with a song.json only.`,
+        `${c.songs} songs would get a folder: ${c.songsWithPack} with their pack and ${c.songsWithoutPack} with a song.json only. ${c.containers} album container(s) become ${c.books} book(s) with ${c.bookFiles} file(s) taken out of their packs.`,
         `${c.packFiles} packs, ${c.soundfonts} SoundFonts and ${c.classtab} Classical archive(s) would be copied (${(c.bytes / 1e9).toFixed(2)} GB), byte for byte.`,
         `${c.songJson} song.json files, ${c.setlists} setlists with ${c.setlistEntries} entries, ${c.recents} recents, ${c.pins} pins and ${c.songPins} pinned songs.`,
     ];
