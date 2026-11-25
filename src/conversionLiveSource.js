@@ -133,9 +133,8 @@ export async function openLiveLibrary(deps, { exportedAt = new Date().toISOStrin
         ownAudio.set(s.id, [...ids]);
         for (const id of ids) { if (!claimed.has(id)) claimed.set(id, []); claimed.get(id).push(s); }
     }
-    // a file that more than one song claims goes to none of them: it is listed with the songs it matched (a tab name two songs share, a key two songs remember)
+    // a file that more than one song claims (a tab name two songs share, a key two songs remember) goes to each of them, and the dry run lists it with the songs it matched
     const clashIds = new Set([...claimed].filter(([, list]) => list.length > 1).map(([id]) => id));
-    for (const [sid, ids] of ownAudio) ownAudio.set(sid, ids.filter((id) => !clashIds.has(id)));
     const clashes = [...clashIds].map((id) => ({ id, name: metaById.get(id)?.name || id, size: metaById.get(id)?.size || 0, songs: claimed.get(id).map((x) => [x.artist, x.title].filter(Boolean).join(' - ') || x.id) }));
 
     const packs = [], packScores = new Map(), extraRecordings = new Map(), refs = new Map(), placed = new Set();
@@ -146,7 +145,7 @@ export async function openLiveLibrary(deps, { exportedAt = new Date().toISOStrin
         // the key the song's slots, mappings and videos are under: its own key, else the plain one when only that holds data (a song given an own key later)
         const mains = deps.mainKeys ? deps.mainKeys(s) : [];
         const dataKey = mains.find((k) => (byKey.get(lower(k)) || []).length || deps.keyHasData?.(k)) || mains[0];
-        const desc = asArray(s.tabOptions).some((t) => t.fileStoreId) ? await deps.describeSong(s, { forceAudioIds: own, excludeAudioIds: [...clashIds], createdAt, songKey: dataKey }) : null;
+        const desc = asArray(s.tabOptions).some((t) => t.fileStoreId) ? await deps.describeSong(s, { forceAudioIds: own, createdAt, songKey: dataKey }) : null;
         const archive = `live:${s.id}`;
         if (desc) {
             const files = new Map();
@@ -215,7 +214,7 @@ export async function openLiveLibrary(deps, { exportedAt = new Date().toISOStrin
         summary: { songs: songs.length, setlists: setlists.length, recents: recents.length, packs: packs.length, soundFonts: soundFonts.length, classtab: classtab.length, bytes: [...packs, ...soundFonts, ...classtab].reduce((a, e) => a + (e.size || e.estimate || 0), 0) },
         library: toLibraryDoc(library, { now }), profile: toProfileDoc({ settings, soundFonts: fonts }, { now }), packs, soundFonts, classtab,
     };
-    const unplaced = audioMetas.filter((m) => !placed.has(m.id) && !clashIds.has(m.id)).map((m) => ({ id: m.id, name: m.name, size: m.size, songKeys: m.songKeys }));
+    const unplaced = audioMetas.filter((m) => !placed.has(m.id)).map((m) => ({ id: m.id, name: m.name, size: m.size, songKeys: m.songKeys }));
     const audit = { audioTotal: audioMetas.length, placed: placed.size, unplaced, clashes };
 
     /** Bytes of one entry of a virtual pack. */

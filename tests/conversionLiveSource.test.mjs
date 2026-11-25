@@ -11,15 +11,14 @@ import { readSongJson } from '../src/storage/songJson.js';
 
 const enc = new TextEncoder();
 const bytes = (s, n = 0) => { const b = new Uint8Array(n || s.length); if (n) for (let i = 0; i < n; i++) b[i] = (i * 7 + s.charCodeAt(0)) % 251; else b.set(enc.encode(s)); return b; };
-function withClash(deps) {
+function withClash(deps, audio) {
     // two songs with a tab named "Intro", and a file filed under that name: it matches both
     const extra = { meta: { id: 'a5', name: 'intro.mp3', type: 'audio/mpeg', size: 700, songKeys: ['Intro'] }, data: bytes('e', 700) };
+    audio.set('a5', extra);   // the faked buildMpak reads the same store
     const songs0 = deps.getAllSongs;
     return {
         ...deps,
         getAllSongs: async () => [...(await songs0()), { id: 's4', title: 'Prelude', artist: 'Band A', album: 'One', defaultTabId: 't4', tabOptions: [{ id: 't4', name: 'Intro.gp5', fileStoreId: 'f1', fileType: 'gp' }] }, { id: 's5', title: 'Opening', artist: 'Band B', album: 'Two', defaultTabId: 't5', tabOptions: [{ id: 't5', name: 'Intro.gp5', fileStoreId: 'f2', fileType: 'gp' }] }],
-        listAudio: async () => [...(await deps.listAudio()), structuredClone(extra.meta)],
-        audioBytes: async (id) => (id === 'a5' ? extra.data : deps.audioBytes(id)),
         songKeys: (s) => [`${s.artist} - ${s.title}`, ...s.tabOptions.map((t) => t.name.replace(/\.[^.]+$/, ''))],
     };
 }
@@ -73,7 +72,7 @@ function fakeStores() {
         },
     };
     const snapshotOf = async () => JSON.stringify([...stored].map(([k, v]) => [k, [...v]])) + JSON.stringify([...audio].map(([k, v]) => [k, v.meta, [...v.data]])) + JSON.stringify(songs);
-    return { deps, calls, snapshotOf };
+    return { deps, calls, snapshotOf, audio };
 }
 const AT = '2026-11-24T00:00:00.000Z';
 
@@ -154,16 +153,17 @@ test('restore: waveforms are decoded one file at a time and a restore waits for 
     assert.match(readFileSync(new URL('../src/mtbackup.js', import.meta.url), 'utf8'), /saveMpakToLibrary\(await b\.packSource\(entry\), \{ queryMusicBrainz: false \}\);\n\s+await peaksSettled\(\);/);
 });
 
-test('a recording that matches more than one song (a tab name two songs share) goes to none of them and the dry run names the songs it matched', async () => {
-    const { deps } = fakeStores();
-    const live = await openLiveLibrary(withClash(deps), { exportedAt: AT });
+test('a recording that matches more than one song (a tab name two songs share) goes to each of them and the dry run names the songs it matched', async () => {
+    const { deps, audio } = fakeStores();
+    const live = await openLiveLibrary(withClash(deps, audio), { exportedAt: AT });
     assert.deepEqual(live.audit.clashes.map((c) => [c.name, c.songs]), [['intro.mp3', ['Band A - Prelude', 'Band B - Opening']]]);
     assert.ok(!live.audit.unplaced.some((u) => u.id === 'a5'), 'listed as a clash, not as a file of no song');
-    for (const [, v] of live.packScores) assert.ok(!v.manifestRecordings.some((r) => r.sources.some((x) => x.path === 'audio/intro.mp3')));
     const { plan } = await planConversion(live, { deviceId: 'dev', packRule: 'loose' });
-    assert.equal(plan.files.some((f) => f.to.endsWith('/intro.mp3')), false, 'no song gets the file');
+    const copies = plan.files.filter((f) => f.to.endsWith('/intro.mp3')).map((f) => f.to.split('/')[0]).sort();
+    assert.deepEqual(copies, ['Band A', 'Band B'], 'each song gets its own copy');
     const d = describeConversion(plan, { audit: live.audit });
-    assert.ok(d.parked.includes('Not carried: intro.mp3 (1 KB) matches more than one song (Band A - Prelude, Band B - Opening), so it goes to none of them.'), d.parked.join('\n'));
+    assert.ok(d.summary.includes('1 audio file (intro.mp3; 1 KB) matches 2 songs (Band A - Prelude, Band B - Opening). Each of them gets a copy.'), d.summary.join('\n'));
+    assert.ok(!d.parked.some((p) => p.includes('intro.mp3')), d.parked.join('\n'));
     // and the files that match one song still go to it
     assert.ok(live.audit.placed >= 3);
 });

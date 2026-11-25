@@ -104,7 +104,6 @@ export function describeConversion(plan, { existing = 0, unreadablePacks = [], r
         const t = /^(\d+) tab\(s\) were not written/.exec(n);
         parked.push(m ? `The ${FIELD[m[1]] || m[1]} of ${plural(Number(m[2]), 'song')} is not carried: the folder library has no place for it.` : t ? `${plural(Number(t[1]), 'tab')} keep${t[1] === '1' ? 's' : ''} none of ${t[1] === '1' ? 'its' : 'their'} details (label, tuning), because the tab is not a score of the song's pack.` : /^collections are not carried/.test(n) ? 'Collections are not carried: the folder library has none.' : n);
     }
-    for (const c of asArray(audit?.clashes)) parked.push(`Not carried: ${c.name} (${gb(c.size || 0)}) matches more than one song (${c.songs.join(', ')}), so it goes to none of them.`);
     if (audit?.unplaced?.length) parked.push(`${plural(audit.unplaced.length, 'audio file')} in your library belong${audit.unplaced.length === 1 ? 's' : ''} to no song and ${audit.unplaced.length === 1 ? 'is' : 'are'} not carried: ${audit.unplaced.slice(0, 5).map((u) => u.name).join(', ')}${audit.unplaced.length > 5 ? ', …' : ''}.`);
     for (const p of unreadablePacks) parked.push(`The pack for ${p.name} could not be read (${p.reason}); its song is converted without a score.`);
     const notices = [
@@ -120,6 +119,17 @@ export function describeConversion(plan, { existing = 0, unreadablePacks = [], r
         const setAside = asArray(plan.parked).reduce((n, k) => n + asArray(k.items).reduce((m, it) => m + it.files.length, 0), 0);
         const carried = Math.max(0, audit.placed - setAside);
         summary.push(`${plural(carried, 'audio file')} of ${audit.audioTotal} in your library go${carried === 1 ? 'es' : ''} to ${carried === 1 ? 'its song' : 'their songs'}.`);
+        // a file more than one song matched goes to each: one line per set of songs
+        const groups = new Map();
+        for (const c of asArray(audit.clashes)) {
+            const key = c.songs.join('\u0000');
+            if (!groups.has(key)) groups.set(key, { songs: c.songs, files: [], size: 0 });
+            const g = groups.get(key); g.files.push(c.name); g.size += c.size || 0;
+        }
+        for (const g of groups.values()) {
+            const names = g.files.length > 5 ? `${g.files.slice(0, 5).join(', ')}, …` : g.files.join(', ');
+            summary.push(`${plural(g.files.length, 'audio file')} (${names}; ${gb(g.size)}) match${g.files.length === 1 ? 'es' : ''} ${g.songs.length} songs (${g.songs.join(', ')}). Each of them gets a copy.`);
+        }
     }
     return { counts: c, summary, parked, notices, blockers, audit, rule: { mode: rule.mode, ambiguous: rule.ambiguous, counts: rule.counts }, ambiguousList };
 }
