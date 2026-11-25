@@ -4,7 +4,7 @@
 // saved to the library (the open file then carries librarySongId) the library pin is shown instead.
 
 import { getCurrentFile } from './main.js';
-import { getSongById, togglePinSong } from './libraryStore.js';
+import { getSongById, togglePinSongChecked } from './libraryStore.js';
 import { pathLibrary } from './folderLibraryPath.js';
 import { folderLibrarySong } from './folderLibrarySongs.js';
 import { isPiecePinned, togglePiecePin } from './classtab/pins.js';
@@ -37,8 +37,8 @@ export function setupSongPinButton() {
         const target = await pinTarget(file);
         if (!target) return;
         if (target.kind === 'library') {
-            const pinned = await togglePinSong(file.librarySongId);
-            showToast(pinned ? 'Pinned in your library' : 'Unpinned from your library', 'info');
+            const { pinned, ok } = await togglePinSongChecked(file.librarySongId);
+            if (ok) showToast(pinned ? 'Pinned in your library' : 'Unpinned from your library', 'info');
         } else {
             const pinned = togglePiecePin(file.artist, file.songTitle);
             showToast(pinned ? 'Pinned in Classical tab browser' : 'Unpinned from Classical tab browser', 'info');

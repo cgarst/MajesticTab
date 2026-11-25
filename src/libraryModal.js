@@ -8,7 +8,7 @@ import {
     getLibraryHierarchy, getLibraryTuningsHierarchy,
     saveSongToLibrary, addAlbumToLibrary, deleteSongFromLibrary,
     deleteAlbumFromLibrary, getSongById, addTabOptionToSong, updateTabOptionOnSong, moveTabOptionToSong, getAllSongs, setDefaultTabOption,
-    togglePinSong, toggleArtistPinned, isArtistPinned, getAlbumTabOptions, addTabOptionToAlbum, removeTabOptionFromAlbum, setDefaultAlbumTabOption, getAlbumTabSongId,
+    togglePinSongChecked, toggleArtistPinnedChecked, isArtistPinned, getAlbumTabOptions, addTabOptionToAlbum, removeTabOptionFromAlbum, setDefaultAlbumTabOption, getAlbumTabSongId,
     getRecents as getLegacyRecents, clearRecents, deleteRecentItem, getRecentItem, restoreRecentItem, addRecentOpened, updateRecentPosition,
     updateAlbumMetadataInLibrary, cleanTitle
 } from './libraryStore.js';
@@ -1961,8 +1961,8 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
         btn.addEventListener('click', async (e) => {
             e.stopPropagation();
             const artistName = btn.dataset.artistName;
-            const pinned = toggleArtistPinned(artistName);
-            showToast(pinned ? `Pinned ${artistName}` : `Unpinned ${artistName}`, 'info');
+            const { pinned, ok } = await toggleArtistPinnedChecked(artistName);
+            if (ok) showToast(pinned ? `Pinned ${artistName}` : `Unpinned ${artistName}`, 'info');
             renderLibraryBrowseView(container, { keepScroll: true, keepSongsScroll: true });
         });
     });
@@ -3916,8 +3916,8 @@ function setupSongRowActions(container) {
         btn.addEventListener('click', async (e) => {
             e.stopPropagation();
             const songId = btn.dataset.songId;
-            const pinned = await togglePinSong(songId);
-            showToast(pinned ? 'Song pinned' : 'Song unpinned', 'info');
+            const { pinned, ok } = await togglePinSongChecked(songId);
+            if (ok) showToast(pinned ? 'Song pinned' : 'Song unpinned', 'info');
             await renderView({ keepScroll: true });
         });
     });

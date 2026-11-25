@@ -30,24 +30,22 @@ test('flag off: no cache answer (the caller reads the old device key), no read, 
     const { lib } = await library(false);
     assert.equal(folderPinnedArtists(lib), null);
     assert.equal(folderPinnedArtists(null), null);
-    assert.equal(toggleFolderArtistPin('Band', lib), null);
+    assert.equal(await toggleFolderArtistPin('Band', lib), null);
     assert.equal(await refreshFolderPins(lib), false);
     assert.equal(await lib.readPins(), null);
     assert.equal(await lib.pinArtist('Band', true), null);
 });
 
-test('flag on: a toggle answers at once and writes a pin record; unpin deletes it; the cache is the answer for the views', async () => {
+test('flag on: a toggle writes a pin record and answers its real state; unpin deletes it; the cache is the answer for the views', async () => {
     resetFolderPins();
     const { lib, fake } = await library();
-    assert.equal(toggleFolderArtistPin('Band', lib), true);
+    assert.deepEqual(await toggleFolderArtistPin('Band', lib), { pinned: true, ok: true });
     assert.deepEqual([...folderPinnedArtists(lib)], ['Band']);
-    await tick();
     const check = createIndexedDbStore(fake); await check.open({ create: true });
     const { records } = await listRecords(check, 'pin');
     assert.deepEqual(records.map((r) => [r.doc.kind, r.doc.name]), [['artist', 'Band']]);
     assert.deepEqual((await lib.readPins()).artists, ['Band']);
-    assert.equal(toggleFolderArtistPin('Band', lib), false);
-    await tick();
+    assert.deepEqual(await toggleFolderArtistPin('Band', lib), { pinned: false, ok: true });
     assert.deepEqual((await listRecords(check, 'pin')).records, []);
     assert.equal(folderPinnedArtists(lib).size, 0);
 });
@@ -63,12 +61,11 @@ test('a pin made on another device arrives when the tree is read; the cache is n
     assert.deepEqual([...folderPinnedArtists(lib)], ['Elsewhere']);
 });
 
-test('a write that fails puts the pin back and shows the toast', async () => {
+test('a write that fails leaves the pin as it was, toasts, and says it failed so the caller does not toast success', async () => {
     resetFolderPins();
     const toasts = [];
     const lib = { enabled: true, pinArtist: async () => { throw new Error('disk full'); } };
-    assert.equal(toggleFolderArtistPin('Band', lib, (m, t) => toasts.push([m, t])), true);
-    await tick();
+    assert.deepEqual(await toggleFolderArtistPin('Band', lib, (m, t) => toasts.push([m, t])), { pinned: false, ok: false });
     assert.deepEqual([...folderPinnedArtists(lib)], []);
     assert.deepEqual(toasts, [[ARTIST_PIN_NOT_SAVED, 'error']]);
 });
@@ -76,6 +73,11 @@ test('a write that fails puts the pin back and shows the toast', async () => {
 test('source patterns: the old device-key code follows its guards; the key is not synced or backed up by this change', () => {
     const ls = src('libraryStore.js');
     assert.match(ls, /export function getPinnedArtists\(\) \{\n\s+const folderPins = folderPinnedArtists\(\);[^\n]*\n\s+if \(folderPins\) return folderPins;\n\s+try \{\n\s+const raw = localStorage\.getItem\(PINNED_ARTISTS_STORAGE_KEY\);/);
-    assert.match(ls, /export function toggleArtistPinned\(artistName\) \{\n\s+if \(!artistName\) return false;\n\s+const folderPinned = toggleFolderArtistPin\(artistName\);[^\n]*\n\s+if \(folderPinned !== null\) return folderPinned;\n\s+const pinned = getPinnedArtists\(\);/);
+    assert.match(ls, /export function toggleArtistPinned\(artistName\) \{\n\s+if \(!artistName\) return false;\n\s+const pinned = getPinnedArtists\(\);/);
+    assert.match(ls, /export async function toggleArtistPinnedChecked\(artistName\) \{\n\s+const folder = await toggleFolderArtistPin\(artistName\);\n\s+return folder \|\| \{ pinned: toggleArtistPinned\(artistName\), ok: true \};/);
+    // the callers toast only on success
+    assert.match(src('libraryModal.js'), /const \{ pinned, ok \} = await toggleArtistPinnedChecked\(artistName\);\n\s+if \(ok\) showToast/);
+    assert.match(src('libraryModal.js'), /const \{ pinned, ok \} = await togglePinSongChecked\(songId\);\n\s+if \(ok\) showToast/);
+    assert.match(src('songPin.js'), /const \{ pinned, ok \} = await togglePinSongChecked\(file\.librarySongId\);\n\s+if \(ok\) showToast/);
     assert.doesNotMatch(src('folderLibraryPins.js').split('\n').filter((l) => !l.startsWith('//')).join('\n'), /localStorage|majestictab_pinned_artists/);
 });

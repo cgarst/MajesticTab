@@ -3,7 +3,7 @@
 // record (libraryRecords.pin / unpin / readPins) in the flag-gated IndexedDB library store, which syncs with the library, instead of the device key
 // `majestictab_pinned_artists` (that key is neither read nor written with the flag on; its value stays for when the flag is off). Pins are library data, not settings.
 // The library views ask "is this artist pinned" synchronously, so the pins are read into a small cache when the library's tree is read (folderLibrarySongs) and a toggle updates
-// the cache at once and writes behind it; a write that fails puts the cache back and shows PIN_NOT_SAVED. With the flag off every call answers null.
+// the cache changes when a toggle's write has succeeded; a write that fails leaves it and shows ARTIST_PIN_NOT_SAVED. With the flag off every call answers null.
 import { getFolderLibrary } from './folderLibraryPath.js';
 import { showToast } from './utils/toast.js';
 
@@ -21,17 +21,22 @@ export function folderPinnedArtists(lib = getFolderLibrary()) {
     return lib?.enabled ? new Set(cache) : null;
 }
 
-/** Toggles an artist pin: answers the new state at once (null with the flag off), writes behind it. */
-export function toggleFolderArtistPin(name, lib = getFolderLibrary(), toast = showToast) {
+/**
+ * Toggles an artist pin and answers { pinned, ok } once the write has finished (null with the flag off). The pin shows its real state: the cache changes only after the write
+ * succeeded, and a write that fails leaves it as it was, shows ARTIST_PIN_NOT_SAVED and answers { pinned: unchanged, ok: false } (the caller toasts only on ok).
+ */
+export async function toggleFolderArtistPin(name, lib = getFolderLibrary(), toast = showToast) {
     if (!lib?.enabled || !name) return null;
-    const next = !cache.has(name);
-    if (next) cache.add(name); else cache.delete(name);
-    Promise.resolve().then(() => lib.pinArtist(name, next)).catch((err) => {
+    const was = cache.has(name);
+    try {
+        await lib.pinArtist(name, !was);
+        if (was) cache.delete(name); else cache.add(name);
+        return { pinned: !was, ok: true };
+    } catch (err) {
         console.warn('Artist pin was not saved:', err);
-        if (next) cache.delete(name); else cache.add(name);
         toast(ARTIST_PIN_NOT_SAVED, 'error');
-    });
-    return next;
+        return { pinned: was, ok: false };
+    }
 }
 
 /** Tests: the cache back to empty. */

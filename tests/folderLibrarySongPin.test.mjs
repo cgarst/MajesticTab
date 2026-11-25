@@ -87,3 +87,14 @@ test('source patterns: the old toggle follows its path guard; the Song menu read
     assert.match(src('songPin.js'), /pathLibrary\(file\.librarySongId\) \? folderLibrarySong\(file\.librarySongId\) : await getSongById\(file\.librarySongId\)/);
     assert.doesNotMatch(src('folderLibrarySongs.js'), /saveSongToLibrary|getSongById|localStorage/);
 });
+
+test('the result form says ok only when the write was saved, so the callers toast success only then', async () => {
+    const { toggleFolderSongPinResult } = await import('../src/folderLibrarySongs.js');
+    const toasts = [];
+    const bad = { enabled: true, getSong: () => ({ pinned: false }), setPinned: async () => { throw new Error('x'); } };
+    assert.deepEqual(await toggleFolderSongPinResult('A/B/C', bad, (m, t) => toasts.push([m, t])), { pinned: false, ok: false });
+    assert.deepEqual(toasts, [[PIN_NOT_SAVED, 'error']]);
+    const good = { enabled: true, getSong: () => ({ pinned: false }), setPinned: async () => ({ ok: true, pinned: true }) };
+    assert.deepEqual(await toggleFolderSongPinResult('A/B/C', good, () => assert.fail('no toast')), { pinned: true, ok: true });
+    assert.equal(await toggleFolderSongPinResult('A/B/C', { enabled: false }), null);
+});

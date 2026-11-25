@@ -10,7 +10,7 @@ import { takeTabs } from './tabSets.js';
 import { baseSongKey, ownSongKey, assignOwnSongKey } from './songKey.js';
 import { pathLibrary, activePathSong } from './folderLibraryPath.js';
 import { saveFolderResume } from './folderLibraryResume.js';
-import { folderLibrarySongs, toggleFolderSongPin } from './folderLibrarySongs.js';
+import { folderLibrarySongs, toggleFolderSongPin, toggleFolderSongPinResult } from './folderLibrarySongs.js';
 import { recordPathOpen } from './folderLibraryRecents.js';
 import { folderPinnedArtists, toggleFolderArtistPin } from './folderLibraryPins.js';
 
@@ -73,10 +73,15 @@ export function getPinnedArtists() {
     }
 }
 
+/** The artist pin toggle for the UI: { pinned, ok }. With the folder library flag on it is a `_library/pins` record (never the device key) and `ok` is false when the write failed
+ *  (the pin then shows its unchanged state and the caller toasts only on ok); flag off it is toggleArtistPinned. */
+export async function toggleArtistPinnedChecked(artistName) {
+    const folder = await toggleFolderArtistPin(artistName);
+    return folder || { pinned: toggleArtistPinned(artistName), ok: true };
+}
+
 export function toggleArtistPinned(artistName) {
     if (!artistName) return false;
-    const folderPinned = toggleFolderArtistPin(artistName);   // folder library (flag on): a `_library/pins` record, never the device key
-    if (folderPinned !== null) return folderPinned;
     const pinned = getPinnedArtists();
     let isNowPinned = false;
     if (pinned.has(artistName)) {
@@ -745,6 +750,11 @@ export async function setDefaultTabOption(songId, tabId) {
     }
     await saveSongToLibrary(song);
     return true;
+}
+
+/** The song pin toggle for the UI: { pinned, ok }; `ok` is false when a folder library pin write failed (the caller toasts only on ok). Flag off it is togglePinSong. */
+export async function togglePinSongChecked(songId) {
+    return (await toggleFolderSongPinResult(songId)) || { pinned: await togglePinSong(songId), ok: true };
 }
 
 /**

@@ -65,16 +65,22 @@ export function folderLibrarySong(id, lib = getFolderLibrary()) {
 export const PIN_NOT_SAVED = 'The pin was not saved';
 
 /**
- * The song pin toggle for a path song (library writes 3): writes `pinned` in the song's song.json through the folder library (ifVersion, merged on a conflict) and answers the new
- * state. Null with the flag off or for a non-path id (the caller's old toggle runs). A write that fails shows PIN_NOT_SAVED and answers the unchanged state.
+ * The song pin toggle for a path song (library writes 3): writes `pinned` in the song's song.json through the folder library (ifVersion, merged on a conflict) and answers
+ * { pinned, ok }. Null with the flag off or for a non-path id (the caller's old toggle runs). A write that fails shows PIN_NOT_SAVED and answers the unchanged state with
+ * ok false, so the caller shows its own "pinned" toast only on ok.
  */
-export async function toggleFolderSongPin(id, lib = getFolderLibrary(), toast = showToast) {
+export async function toggleFolderSongPinResult(id, lib = getFolderLibrary(), toast = showToast) {
     if (!pathLibrary(id, lib)) return null;
     const was = lib.getSong(id)?.pinned === true;
     try {
         const out = await lib.setPinned(id, !was);
-        if (out?.ok) return out.pinned;
+        if (out?.ok) return { pinned: out.pinned, ok: true };
     } catch (err) { console.warn('Folder library pin was not saved:', err); }
     toast(PIN_NOT_SAVED, 'error');
-    return was;
+    return { pinned: was, ok: false };
+}
+
+/** The state alone (see toggleFolderSongPinResult); null with the flag off. */
+export async function toggleFolderSongPin(id, lib = getFolderLibrary(), toast = showToast) {
+    return (await toggleFolderSongPinResult(id, lib, toast))?.pinned ?? null;
 }
