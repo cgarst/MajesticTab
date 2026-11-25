@@ -96,8 +96,13 @@ export function scanUpkeep(reconciled, { views = {}, folders = null, ignored = [
         const total = root.files.reduce((n, f) => n + (f.size || 0), 0);
         const latest = root.files.map((f) => f.modifiedTime).filter(Boolean).sort().pop() ?? null;
         if (view.problems.some((p) => p.code === 'nothing-usable') && root.kind === 'song') {
-            const risky = root.parts.mpak.length > 0 || view.problems.some((p) => p.code === 'pack-unreadable');
-            add({ kind: 'nothing-usable', path: root.path, size: total, modifiedTime: latest, level: 'song', folder: root.path, files: root.files.length, actions: risky ? [] : [{ action: 'delete', paths: root.files.map((f) => f.path) }], detail: risky ? 'holds-a-pack' : null });
+            // A folder that holds only its song.json is a metadata-only song (a song with no tab yet, as a converted library has many): that is a
+            // normal state, not a problem, and its song.json is never offered for deletion. Other files in such a folder are listed without song.json.
+            const loose = root.files.filter((f) => f.rel !== 'song.json');
+            if (loose.length) {
+                const risky = root.parts.mpak.length > 0 || view.problems.some((p) => p.code === 'pack-unreadable');
+                add({ kind: 'nothing-usable', path: root.path, size: loose.reduce((n, f) => n + (f.size || 0), 0), modifiedTime: latest, level: 'song', folder: root.path, files: loose.length, actions: risky ? [] : [{ action: 'delete', paths: loose.map((f) => f.path) }], detail: risky ? 'holds-a-pack' : null });
+            }
         }
         for (const f of root.flags) if (f.code === 'stem-group-and-score') add({ kind: 'stem-group-and-score', path: `${root.path}/${f.dir}`, level: 'song', folder: root.path, dir: f.dir, actions: [] });   // stems.json and a score in one folder: a person decides
         if (root.flags.some((f) => f.code === 'both-markers')) add({ kind: 'both-markers', path: root.path, size: total, modifiedTime: latest, level: 'song', folder: root.path, actions: [] });

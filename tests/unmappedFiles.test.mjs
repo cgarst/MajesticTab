@@ -248,6 +248,19 @@ test('a tab folder\'s sync files are named by the folder; its other files are li
     assert.deepEqual(out.rows.map((x) => [x.kind, x.path]), [['unnamed-sync', 'Band/Album/Books/Book/sync/a.json'], ['other-file', `${F}/Lead/cover.png`]]);
 });
 
+test('a metadata-only song (song.json with facts, no file) is never listed or offered for deletion; stray files beside it are, without song.json', async () => {
+    const s = await open({
+        'A/B/Meta/song.json': '{"format":"majestictab_song","version":1,"song":{"title":"Meta: Real","year":1999},"pinned":true}',
+        'A/B/Stray/song.json': '{"format":"majestictab_song","version":1,"song":{"year":1999}}', 'A/B/Stray/notes.xyz': 'x',
+    });
+    const { r, views } = await everything(s);
+    const out = scanUpkeep(r, { views });
+    assert.equal(out.rows.some((x) => x.path === 'A/B/Meta' || x.path.startsWith('A/B/Meta/')), false);
+    const stray = out.rows.find((x) => x.kind === 'nothing-usable' && x.path === 'A/B/Stray');
+    assert.ok(stray);
+    for (const row of out.rows) for (const a of row.actions) if (a.action === 'delete') assert.ok(!a.paths.some((p) => p.endsWith('/song.json')), 'song.json is never deleted');
+});
+
 test('folders: both markers, nothing usable, a slice without its PDF, bad names, a folder that is empty', async () => {
     const s = await open({
         'A/B/Both/song.json': '{"format":"majestictab_song","version":1}', 'A/B/Both/book.json': '{"format":"majestictab_book","version":1}',
@@ -261,7 +274,7 @@ test('folders: both markers, nothing usable, a slice without its PDF, bad names,
     const out = scanUpkeep(r, { views, folders: ['A', 'A/B', 'A/B/Hollow', 'A/B/Fine', 'A/B/Hollow/Deeper', 'profile.json'] });
     const kinds = Object.fromEntries(out.rows.map((x) => [`${x.kind}|${x.path}`, x]));
     assert.ok(kinds['both-markers|A/B/Both']); assert.deepEqual(kinds['both-markers|A/B/Both'].actions, []);
-    assert.deepEqual(kinds['nothing-usable|A/B/Empty song'].actions, [{ action: 'delete', paths: ['A/B/Empty song/song.json'] }]);
+    assert.equal(kinds['nothing-usable|A/B/Empty song'], undefined, 'a song.json-only folder is a metadata-only song, not a problem, and is never offered for deletion');
     assert.deepEqual(kinds['nothing-usable|A/B/Damaged']?.actions ?? [], [], 'a damaged pack is never suggested for deletion');
     assert.ok(hasSlicePdf);
     assert.deepEqual(kinds['name-problem|A/B/ lead'].problems, ['leading-space']);
