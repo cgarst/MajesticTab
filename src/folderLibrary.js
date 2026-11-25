@@ -20,6 +20,8 @@ import { sha256 } from './mpak/core/index.js';
 import { writeMappingFile, writeSelected, writeAudio, writeStemGroup, writePinned } from './folderLibraryWrite.js';
 import { readSongJson } from './storage/songJson.js';
 import * as housekeeping from './folderLibraryHousekeeping.js';
+import { planFolderMove, planFolderDelete, runFolderMove, runFolderDelete } from './storage/pathMove.js';
+import { followMove } from './folderLibraryMove.js';
 import { recordDeletion, readTombstones, tombstoneIndex, removedElsewhere } from './storage/libraryTombstones.js';
 import { planRecordsMigration, runRecordsMigration } from './storage/libraryRecordsMigration.js';
 import { readIgnored, recordOpen, readAllRecents, removeRecent, clearRecents, restoreRecents, listRecords, saveSetlist, setlistFileStem, deleteRecord, pin as pinRecord, unpin as unpinRecord, readPins } from './storage/libraryRecords.js';
@@ -367,6 +369,51 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             }
             if (out.ok || out.partial || out.deleted?.length) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
+        },
+        // ---- renames, moves and deletes of path songs (confirmed writer, storage/pathMove.js); each call is null with the flag off or before the first refresh ----
+        /**
+         * What moving the folder `from` (a song, an album or an artist) to `to` would do: the files and where they go, what is in the way, what is refused. Writes nothing.
+         * See planFolderMove. `to` is adjusted to the spelling of folders that already exist.
+         */
+        async planMove(from, to) {
+            if (!on() || !store || !lastState) return null;
+            return planFolderMove({ files: await store.list(`${from}/`), known: Object.keys(lastState.table || {}), roots, from, to });
+        },
+        /**
+         * Applies a plan from planMove, only with `confirmed: true`: the files are moved (each copy verified before its source goes; a failed run puts back what it moved), then the
+         * references follow (setlist entries, this device's recents, kept files, an artist's pin, a tombstone for each old song path), then the tree is read again. A reference that could
+         * not be updated is a warning and never undoes the move. Resolves { ok, ...run, updated, warnings, from, to, songs } .
+         */
+        async applyMove(plan, { confirmed = false } = {}) {
+            if (!on() || !store || !lastState) return null;
+            const run = await runFolderMove(store, plan, { confirmed });
+            if (!run.ok) { if (run.moved?.length) { if (started) await started.catch(() => {}); await this.refresh(); } return { ...run, from: plan?.from, to: plan?.to }; }
+            const followed = await followMove(store, { from: plan.from, to: plan.to, songs: plan.songs, deviceId: deviceId || deviceName() });
+            if (started) await started.catch(() => {});
+            await this.refresh();
+            return { ...run, ...followed, from: plan.from, to: plan.to, songs: plan.songs, changes: run.moved.map((path, i) => ({ path: plan.files[i].from, to: path, change: 'moved' })) };
+        },
+        /**
+         * The metadata enrichment move (Unknown Album gets the real album): plans the move of a song to `to` and, when the plan has no problem, applies it without asking (decided 2026-11-24).
+         * A plan with a problem (a name already taken, a book) changes nothing and is returned for Needs attention. Resolves the applyMove result or { ok: false, reason: 'plan', problems }.
+         */
+        async enrichMove(path, to) {
+            const plan = await this.planMove(path, to);
+            if (!plan) return null;
+            if (!plan.ok) return { ok: false, reason: 'plan', problems: plan.problems, from: path, to: plan.to };
+            return this.applyMove(plan, { confirmed: true });
+        },
+        /** What deleting the song folder `path` and everything in it would remove (see planFolderDelete). Writes nothing. */
+        async planDelete(path) {
+            if (!on() || !store || !lastState) return null;
+            return planFolderDelete({ files: await store.list(`${path}/`), roots, path });
+        },
+        /** Applies a plan from planDelete only with `confirmed: true`: a tombstone first, then every file with the version the plan saw (song.json last), then the tree is read again. */
+        async applyDelete(plan, { confirmed = false } = {}) {
+            if (!on() || !store || !lastState) return null;
+            const out = await runFolderDelete(store, plan, { confirmed });
+            if (out.ok || out.deleted?.length) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return { ...out, song: plan?.path };
         },
         /** Collisions, flags and Unfiled files, each { kind, ... }. */
         needsAttention() {
