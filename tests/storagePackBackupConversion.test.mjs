@@ -16,7 +16,7 @@ import { readPins, readAllRecents, listRecords } from '../src/storage/libraryRec
 const enc = new TextEncoder();
 const MB = (n) => `${n}`.padStart(8, '0').replace(/./g, (c) => '0123456789abcdef'[(c.charCodeAt(0) + 3) % 16]).padEnd(8, 'a') + '-0000-4000-8000-000000000000';
 
-async function pack(id, title, artist, score, { pdf = false, audio = 0 } = {}) {
+async function pack(id, title, artist, score, { pdf = false, audio = 0, youtube = null, sync = false } = {}) {
     const bytes = enc.encode(score);
     const path = pdf ? 'score/Book.pdf' : 'score/a.gp5';
     const manifest = { format: 'mpak', version: 1, id, song: { title, artist }, scores: [{ id: 'main', path, format: pdf ? 'pdf' : 'gp5', sha256: await sha256(bytes), size: bytes.length }] };
@@ -26,32 +26,39 @@ async function pack(id, title, artist, score, { pdf = false, audio = 0 } = {}) {
         manifest.recordings = [{ id: 'r1', role: 'original', sources: [{ type: 'file', path: 'audio/a.bin', size: audio, sha256: await sha256(a) }] }];
         files['audio/a.bin'] = a;
     }
+    if (sync && manifest.recordings) {
+        manifest.recordings[0].sync = { main: 'sync/r1.json' };
+        files['sync/r1.json'] = enc.encode(JSON.stringify({ version: 1, anchorType: 'bar', points: [{ time: 1, bar: 1 }] }));
+    }
+    if (youtube) manifest.recordings = [{ id: 'orig', role: 'original', sources: [{ type: 'youtube', videoId: youtube }] }];
     return { blob: new Blob([await concatParts((await buildMpak(manifest, files)).parts)]), sha: await sha256(bytes), bytes };
 }
 
 /** A small pack backup: 3 songs with packs (one a container, one the same folder as another), 2 songs with no pack, a setlist, a recent, pins. */
-async function fixture() {
+async function fixture({ songAudio = false } = {}) {
     const a = await pack('p1', 'Blackbird', 'The Beatles', 'score one');
-    const b = await pack('p2', 'Octavarium', 'Dream Theater', 'score two');
+    const b = await pack('p2', 'Octavarium', 'Dream Theater', 'score two', { audio: songAudio ? 5000 : 0 });
     const c = await pack('album_c', 'Octavarium', 'Dream Theater', 'pdf bytes of the book', { pdf: true, audio: 5000 });
+    const sl = await pack('sl1', 'Equinox', 'Dream Theater', 'pdf bytes of the book', { pdf: true, youtube: 'abcdefghijk' });
     const tab = (id, sha, extra = {}) => ({ id, name: `${id}.gp5`, providerId: 'local', fileType: 'gp', sha256: sha, tuning: 'E Standard', stringCount: 6, ...extra });
     const songs = [
         { id: 'p1', title: 'Blackbird', artist: 'The Beatles', album: 'White Album', year: 1968, trackNumber: 11, artistMbid: MB(1), albumMbid: MB(2), recordingMbid: MB(3), pinned: true, addedAt: 1, defaultTabId: 't1b', tabOptions: [tab('t1a', a.sha), tab('t1b', 'f'.repeat(64)), tab('t1c', a.sha.replace(/^./, '0'))], packId: 'p1' },
         { id: 'p2', title: 'Octavarium', artist: 'Dream Theater', album: 'Octavarium', addedAt: 3, tabOptions: [tab('t2', b.sha)] },
         { id: 'album_c', title: 'Octavarium', artist: 'Dream Theater', album: 'Octavarium', isAlbumTabContainer: true, addedAt: 2, tabOptions: [{ ...tab('t3', c.sha, { fileType: 'pdf' }), name: 'Octavarium Book.pdf' }] },
+        { id: 'sl1', title: 'Equinox', artist: 'Dream Theater', album: '', addedAt: 7, defaultTabId: 'tsl', tabOptions: [{ ...tab('tsl', c.sha, { fileType: 'pdf' }), name: 'Equinox (pp. 3-5)', isAlbumRange: true, startPage: 3, endPage: 5 }] },
         { id: 's6', title: 'Quiet', artist: 'Nobody', album: 'Nothing', addedAt: 6, tabOptions: [] },
         { id: 's4', title: 'AC/DC: Live?', artist: 'AC/DC', album: '', year: 1990, addedAt: 4, tabOptions: [] },
         { id: 's5', title: 'Quiet', artist: 'Nobody', album: 'Nothing', addedAt: 5, tabOptions: [] },
     ];
     const library = {
         collections: [{ id: 'default' }], songs,
-        recents: [{ id: 'r1', librarySongId: 'p1', tabId: 't1a', openedAt: 900 }],
+        recents: [{ id: 'r1', librarySongId: 'p1', tabId: 't1a', openedAt: 900 }, { id: 'r2', librarySongId: 'sl1', tabId: 'tsl', openedAt: 950 }, { id: 'r3', librarySongId: 'album_c', tabId: 't3', openedAt: 960 }],
         setlists: [{ id: 'setlist_1', name: 'Friday', items: [{ id: 'i1', songId: 'p1', tabId: 't1a' }, { id: 'i2', songId: 's5' }, { id: 'i3', songId: 'gone' }] }],
     };
     const settings = { majestictab_pinned_artists: ['Dream Theater'], majestictab_classtab_pins: { composers: [], pieces: [{ composer: 'Sor', title: 'Study 1' }] }, majestictab_tab_sources: [{ id: 'g', name: 'Google' }], instrumentMode: 'x' };
     const blob = await writeBackup({
         libraryDoc: toLibraryDoc(library), profileDoc: toProfileDoc({ settings }),
-        packs: [{ packId: 'p1', songId: 'p1', data: a.blob }, { packId: 'p2', songId: 'p2', data: b.blob }, { packId: 'album_c', songId: 'album_c', data: c.blob }],
+        packs: [{ packId: 'p1', songId: 'p1', data: a.blob }, { packId: 'p2', songId: 'p2', data: b.blob }, { packId: 'album_c', songId: 'album_c', data: c.blob }, { packId: 'sl1', songId: 'sl1', data: sl.blob }],
         soundFonts: [{ id: 'sf1', name: 'Piano.sf2', addedAt: 5, data: new Uint8Array([1, 2, 3, 4]) }],
         classtab: [{ id: 'archive', name: 'Classical tab archive', data: new Uint8Array([9, 8, 7]) }],
     });
@@ -77,10 +84,23 @@ test('the plan places each pack at Artist/Album/Song, never changes its input, a
     assert.equal(plan.bookJson[0].path, 'Dream Theater/Octavarium/Books/Octavarium Book/book.json');
     assert.deepEqual(plan.bookJson[0].doc.book, { title: 'Octavarium', artist: 'Dream Theater', album: 'Octavarium' });
     assert.deepEqual(Object.values(plan.bookJson[0].doc.pdfs), [{ label: 'Octavarium Book' }]);
-    // the container's pack holds a recording: reported, not dropped silently
-    assert.equal(plan.parked.length, 1);
-    assert.deepEqual([plan.parked[0].recordings, plan.parked[0].audioFiles, plan.parked[0].audioBytes], [1, 1, 5000]);
-    assert.ok(plan.notes.some((n) => /container "Octavarium" also holds 1 recording/.test(n)));
+    // the container's pack holds a recording: it is attached to the song with the same title, artist and album (not parked, not dropped)
+    assert.equal(plan.parked.length, 0);
+    const audio = plan.files.find((f) => f.kind === 'recording-audio');
+    assert.deepEqual([audio.to, audio.archive, audio.entry, audio.size], ['Dream Theater/Octavarium/Octavarium/a.bin', 'packs/album_c.mpak', 'audio/a.bin', 5000]);
+    assert.equal(audio.sha256.length, 64);
+    const octa = plan.songJson.find((j) => j.songId === 'p2').doc;
+    assert.deepEqual(octa.recordings.map((r) => [r.id, r.role, r.sources[0].path]), [['r1', 'original', 'a.bin']]);
+    assert.equal(plan.counts.attachedRecordings, 2, 'the container recording and the slice\'s own video recording');
+    // the slice: a folder under the book, its own song.json with the page range, the artist and album the path cannot say, and its recording; its pack is not copied
+    assert.equal(plan.counts.slices, 1);
+    const slice = plan.songJson.find((j) => j.songId === 'sl1');
+    assert.equal(slice.path, 'Dream Theater/Octavarium/Books/Octavarium Book/Equinox/song.json');
+    assert.deepEqual(slice.doc.song, { artist: 'Dream Theater', album: 'Octavarium' });
+    assert.deepEqual(Object.values(slice.doc.tabs), [{ label: 'Equinox (pp. 3-5)', startPage: 3, endPage: 5, tuning: 'E Standard', stringCount: 6 }]);
+    assert.equal(slice.doc.defaultTab, Object.keys(slice.doc.tabs)[0]);
+    assert.deepEqual(slice.doc.recordings, [{ id: 'orig', role: 'original', sources: [{ type: 'youtube', videoId: 'abcdefghijk' }] }]);
+    assert.equal(plan.files.some((f) => f.archive === 'packs/sl1.mpak'), false);
     // two records for one folder still get " (2)" and a conflict (no pack: Quiet twice)
     assert.deepEqual(plan.conflicts.map((c) => [c.kind, c.path]), [['same-folder', 'Nobody/Nothing/Quiet (2)']]);
     assert.equal(to['soundfonts/sf1'] ?? plan.files.find((f) => f.kind === 'soundfont').to, 'soundfonts/sf1');
@@ -118,10 +138,12 @@ test('song.json: no-pack songs always get one, pack songs only when there is som
 
 test('records come from the existing planner: setlists, this device\'s recents, artist and Classical pins, song pins', async () => {
     const { opened } = await fixture();
-    const plan = planPackBackupConversion(opened.header, { deviceId: 'dev', now: 7 });
+    const plan = planPackBackupConversion(opened.header, { deviceId: 'dev', now: 7, packScores: await readPackScores(opened) });
     assert.equal(plan.records.setlists.length, 1);
     assert.deepEqual(plan.records.setlists[0].doc.entries.map((e) => e.path), ['The Beatles/White Album/Blackbird', 'Nobody/Nothing/Quiet']);
-    assert.equal(plan.records.recents.doc.entries[0].path, 'The Beatles/White Album/Blackbird');
+    // a recent of a range tab resolves to the slice's folder; a recent of the book itself (a container) has no song to point at
+    assert.deepEqual(plan.records.recents.doc.entries.map((e) => e.path), ['Dream Theater/Octavarium/Books/Octavarium Book/Equinox', 'The Beatles/White Album/Blackbird']);
+    assert.ok(plan.records.unmapped.some((u) => u.kind === 'recent-unknown-song' && u.songId === 'album_c'));
     assert.deepEqual(plan.records.pins.map((p) => p.doc.kind).sort(), ['artist', 'piece']);
     assert.equal(plan.records.songPins.length, 1);
     assert.ok(plan.records.unmapped.some((u) => u.kind === 'setlist-entry-unknown-song'));
@@ -148,7 +170,7 @@ test('run: every file is copied byte for byte, the tree opens, and a second run 
 
     // open it with the folder library's own reader
     const rec = await reconcile(store, {});
-    assert.equal(rec.roots.length, 6);
+    assert.equal(rec.roots.length, 7);
     // the container is a book folder: the PDF is the pack's own score entry byte for byte, with a book.json that names it
     const bookRoot = rec.roots.find((r) => r.path === 'Dream Theater/Octavarium/Books/Octavarium Book');
     assert.equal(bookRoot.kind, 'book');
@@ -162,11 +184,23 @@ test('run: every file is copied byte for byte, the tree opens, and a second run 
     assert.equal(view.scores.length, 1);
     assert.equal(view.problems.length, 0, JSON.stringify(view.problems));
     const quiet = rec.roots.find((r) => r.path === 'Nobody/Nothing/Quiet');
-    assert.equal((await loadSongView(store, quiet, { readPack: createPackSummaryReader() })).view.title, 'Quiet');
+    const quietView = (await loadSongView(store, quiet, { readPack: createPackSummaryReader() })).view;
+    assert.equal(quietView.title, 'Quiet');
     assert.equal((await readSongJson(store, 'The Beatles/White Album/Blackbird')).doc.pinned, true);
     const pins = await readPins(store);
     assert.deepEqual([pins.artists, pins.pieces], [['Dream Theater'], [{ composer: 'Sor', title: 'Study 1' }]]);
-    assert.equal((await readAllRecents(store)).entries.length, 1);
+    assert.equal((await readAllRecents(store)).entries.length, 2);
+    // the slice finds its PDF in the book by hash and keeps its page range; the song that got the container's recording has it, with the audio file in use
+    const sliceRoot = rec.roots.find((r) => r.path === 'Dream Theater/Octavarium/Books/Octavarium Book/Equinox');
+    const sv = (await loadSongView(store, sliceRoot, { bookRoot, hashFile: async (p) => sha256(await store.read(p)), hashes: rec.state.hashes })).view;
+    assert.deepEqual([sv.scores[0].bookRange.pdfFound, sv.scores[0].bookRange.startPage, sv.scores[0].bookRange.endPage], [true, 3, 5]);
+    assert.deepEqual(sv.recordings.map((r) => r.id), ['orig']);
+    assert.equal(sv.problems.length, 0, JSON.stringify(sv.problems));
+    const octaRoot = rec.roots.find((r) => r.path === 'Dream Theater/Octavarium/Octavarium');
+    const ov = (await loadSongView(store, octaRoot, { readPack: createPackSummaryReader() })).view;
+    assert.equal(ov.recordings.some((r) => r.sources.some((x) => x.path === 'a.bin')), true);
+    assert.deepEqual(ov.unmapped.audio, []);
+    assert.equal(quietView.problems.some((p) => p.code === 'nothing-usable'), false, 'a metadata-only song says what it is');
     assert.equal((await listRecords(store, 'setlist')).records.length, 1);
 
     // second run: nothing is written again
@@ -292,4 +326,51 @@ test('a container tab that is not a PDF becomes a loose album-level file, and a 
     withGp.set('album_c', { ...real, scores: [...real.scores, { id: 'x', path: 'score/Other.gp5', format: 'gp5', size: real.scores[0].size, sha256: 'c'.repeat(64) }] });
     const plan2 = planPackBackupConversion(header, { deviceId: 'dev', packScores: withGp });
     assert.equal(plan2.files.find((f) => f.kind === 'album-file').to, 'Dream Theater/Octavarium/Other.gp5');
+});
+
+
+test('a container recording the matching song\'s own pack already holds is not copied again (reported); attachDuplicates copies it anyway', async () => {
+    const { opened } = await fixture({ songAudio: true });
+    const packScores = await readPackScores(opened);
+    const plan = planPackBackupConversion(opened.header, { deviceId: 'dev', packScores });
+    assert.equal(plan.alreadyThere.length, 1);
+    assert.deepEqual([plan.alreadyThere[0].from, plan.alreadyThere[0].to, plan.alreadyThere[0].bytes], ['Octavarium', 'Octavarium', 5000]);
+    assert.equal(plan.files.some((f) => f.kind === 'recording-audio'), false);
+    assert.equal(plan.counts.attachedRecordings, 1, 'only the slice\'s own video recording');
+    assert.ok(plan.notes.some((n) => /already in the matching song's own pack/.test(n)));
+    const forced = planPackBackupConversion(opened.header, { deviceId: 'dev', packScores, attachDuplicates: true });
+    assert.equal(forced.counts.attachedRecordings, 2);
+    assert.equal(forced.files.filter((f) => f.kind === 'recording-audio').length, 1);
+});
+
+test('a container with recordings and no matching song is parked; with one, its audio, recording and sync file are attached byte for byte and the tree reads them', async () => {
+    const c = await pack('album_c', 'Book', 'Band', 'pdf bytes', { pdf: true, audio: 3000, sync: true });
+    const lib = (extra) => ({ songs: [{ id: 'album_c', title: 'Book', artist: 'Band', album: 'Rec', isAlbumTabContainer: true, addedAt: 1, tabOptions: [{ id: 't', name: 'Book.pdf', fileType: 'pdf', sha256: c.sha }] }, ...extra], recents: [], setlists: [] });
+    const make = async (extra) => openBackup(blobSource(await writeBackup({ libraryDoc: toLibraryDoc(lib(extra)), profileDoc: toProfileDoc({}), packs: [{ packId: 'album_c', songId: 'album_c', data: c.blob }] })));
+    const lone = await make([]);
+    const parkedPlan = planPackBackupConversion(lone.header, { packScores: await readPackScores(lone) });
+    assert.equal(parkedPlan.parked.length, 1);
+    assert.equal(parkedPlan.parked[0].syncFiles, 1);
+    assert.equal(parkedPlan.files.some((f) => f.kind === 'recording-audio'), false);
+
+    const opened = await make([{ id: 'song1', title: 'Book', artist: 'Band', album: 'Rec', addedAt: 2, tabOptions: [] }]);
+    const plan = planPackBackupConversion(opened.header, { packScores: await readPackScores(opened) });
+    assert.equal(plan.parked.length, 0);
+    const audio = plan.files.find((f) => f.kind === 'recording-audio');
+    assert.equal(audio.to, 'Band/Rec/Book/a.bin');
+    const store = await newStore();
+    const run = await runPackBackupConversion(store, plan, backupSource(opened));
+    assert.equal(run.ok, true, JSON.stringify(run.stopped));
+    assert.deepEqual(await store.read('Band/Rec/Book/a.bin'), new Uint8Array(3000).map((_, i) => i % 251));
+    const doc = JSON.parse(new TextDecoder().decode(await store.read('Band/Rec/Book/song.json')));
+    assert.deepEqual(doc.recordings.map((r) => [r.id, r.sources[0].path, r.sync]), [['r1', 'a.bin', undefined]]);
+    assert.deepEqual(doc.sync.map((e) => [e.recording, e.file]), [['r1', 'sync/r1.main.json']]);
+    assert.equal(JSON.parse(new TextDecoder().decode(await store.read('Band/Rec/Book/sync/r1.main.json'))).anchorType, 'bar');
+    const r = await reconcile(store, {});
+    const v = (await loadSongView(store, r.roots.find((x) => x.path === 'Band/Rec/Book'), {})).view;
+    assert.equal(v.recordings.length, 1);
+    // the sync entry names the container's PDF hash; it shows on a song that has that score (here the song has none), so it is kept as an entry and file, not dropped
+    assert.deepEqual(v.unmapped.audio, []);
+    const again = await runPackBackupConversion(store, plan, backupSource(opened));
+    assert.equal(again.counts.added, 0);
 });
