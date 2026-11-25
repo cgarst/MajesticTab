@@ -4,6 +4,7 @@
 // whenever user action is required (auth, folder permission, upgrade, or unusual mass removals).
 import { StoreTooNewError } from './storage/storeInfo.js';
 import { ConflictError } from './storage/contract.js';
+import { treePausedDetail } from './syncTreeView.js';
 
 export const AUTO_SYNC_KEY = 'majestictab_auto_sync';
 export const DATA_CHANGED_EVENT = 'majestictab:data-changed';
@@ -62,6 +63,7 @@ export function createAutoSyncController(deps) {
         isHybrid,
         planPackSync: planSync,
         applyPackSync: applySync,
+        treeSync = null,   // folder library (flag on only): async ({ store, location }) -> a syncTree result, or null to take the pack path below
         appVersion: readVersion,
         onRememberLocation,
         onPulledChanges,
@@ -128,6 +130,26 @@ export function createAutoSyncController(deps) {
             }
             const { legacy, store } = opened;
             const loc = locOf(target, store);
+
+            if (treeSync) {
+                const tree = await treeSync({ store, location: loc });
+                if (tree) {
+                    if (tree.status === 'paused') {
+                        // more than 20 songs would change: nothing was applied; the person runs it by hand
+                        setState({ status: 'paused', reason: 'needs-review', detail: treePausedDetail(tree.gate), progress: null });
+                        return { status: 'paused', reason: 'needs-review' };
+                    }
+                    if (tree.status !== 'done') {
+                        setState({ status: 'paused', reason: 'needs-review', detail: tree.gate ? treePausedDetail(tree.gate) : null, progress: null });
+                        return { status: 'paused', reason: 'needs-review' };
+                    }
+                    onRememberLocation?.(loc);
+                    setState({ status: 'idle', reason: null, detail: null, progress: null });
+                    if (tree.report?.entries?.length) onReport?.({ treeReport: tree.report });
+                    if (tree.plan.items.some((i) => i.ok !== false && i.direction !== 'toCloud' && i.action !== 'forget' && i.action !== 'skip')) onPulledChanges?.(tree);
+                    return { status: 'ok', result: tree };
+                }
+            }
 
             const probed = await probe({ legacy, current: store });
             if (checkUpgrade(probed) || probed.partial) {
@@ -336,6 +358,14 @@ function getController() {
             backend.rememberLocation(loc);
             return res;
         },
+        // Folder library (flag on only): the tree is synced instead of the packs; null with the flag off, so the pack path runs unchanged
+        treeSync: async ({ store, location }) => {
+            const { getFolderLibrary } = await import('./folderLibraryPath.js');
+            const lib = getFolderLibrary();
+            if (!lib?.enabled) return null;
+            await lib.refresh();
+            return lib.syncTree(store, { location, auto: true, history: null });
+        },
         appVersion: async () => (await load()).backend.appVersion(),
         onRememberLocation: () => {},
         isOnline: () => (typeof navigator === 'undefined' ? true : navigator.onLine !== false),
@@ -349,7 +379,7 @@ function getController() {
         onReport: async (result) => {
             try {
                 const { buildSyncReport, recordReport } = await import('./syncReport.js');
-                const report = buildSyncReport(result, { source: 'auto' });
+                const report = result.treeReport ? { ...result.treeReport, source: 'auto' } : buildSyncReport(result, { source: 'auto' });
                 recordReport(localStorage, report);
                 window.dispatchEvent(new CustomEvent('majestictab:sync-report', { detail: report }));
             } catch (_) {}

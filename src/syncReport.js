@@ -12,6 +12,8 @@
 //   sentBack   a merge whose combined result was also written to the cloud
 // A report is stored as the last 20 per device; it is never synced and its key is not in BACKUP_SETTINGS_KEYS.
 
+import { treeSummary } from './syncTreeView.js';
+
 export const REPORT_HISTORY_KEY = 'majestictab_sync_reports';
 export const REPORT_HISTORY_MAX = 20;
 /** Entries kept per stored report, so 20 reports of a large first sync stay small. The counts always cover all of them. */
@@ -123,7 +125,7 @@ export function summarizeCounts(c, where = 'the cloud') {
 /** The one quiet line auto sync shows. Null when nothing changed. */
 export function quietLine(report, where = 'the cloud') {
     if (!reportHasChanges(report)) return null;
-    const s = summarizeCounts(report.counts, where);
+    const s = report.tree ? treeSummary(report.counts, where) : summarizeCounts(report.counts, where);   // a folder-library report has `tree` (flag on only)
     return s ? `Synced: ${s}` : 'Synced: library and settings updated';
 }
 

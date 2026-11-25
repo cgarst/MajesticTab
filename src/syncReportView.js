@@ -2,6 +2,7 @@
 // HTML for the sync report: the done view, the list of recent syncs and one past report. Builds strings only (no DOM,
 // no storage), with the escaping and size formatting passed in, so it runs under node. syncUi.js puts the result on screen.
 import { groupBySong, describeEntry, summarizeCounts } from './syncReport.js';
+import { treeReportBody, treeSummary } from './syncTreeView.js';
 
 const GROUP_ROWS_SHOWN = 200;
 
@@ -11,6 +12,7 @@ function whenText(at) {
 
 /** Counts line, then songs grouped with what happened to each. */
 export function reportBodyHtml(report, { where = 'the cloud', escape = String, formatBytes = (n) => `${n} B` } = {}) {
+    if (report.tree) return treeReportBody(report, { where, escape, formatBytes });   // a report of the folder library's sync (flag on only); the old reports have no `tree`
     const c = report.counts || {};
     const lines = [summarizeCounts(c, where)];
     if (c.offline) lines.push(`${c.offline} downloaded for offline use`);
@@ -32,7 +34,7 @@ export function reportBodyHtml(report, { where = 'the cloud', escape = String, f
 export function historyHtml(history, { where = 'the cloud', escape = String } = {}) {
     if (!history.length) return '<p class="sync-hint">No syncs recorded on this device yet.</p>';
     return `<ul class="sync-report-list">${history.map((r, i) => {
-        const text = summarizeCounts(r.counts || {}, where) || 'Nothing changed';
+        const text = (r.tree ? treeSummary(r.counts || {}, where) : summarizeCounts(r.counts || {}, where)) || 'Nothing changed';
         return `<li><button type="button" class="sync-report-open" data-sync-action="open-report:${i}"><span class="sync-report-name">${escape(whenText(r.at))}</span><span class="sync-hint">${escape(`${r.source === 'auto' ? 'Automatic' : 'Manual'} · ${text}`)}</span></button></li>`;
     }).join('')}</ul>`;
 }

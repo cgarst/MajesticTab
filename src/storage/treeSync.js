@@ -331,7 +331,7 @@ export function countTreeEntries(entries) {
 export function buildTreeSyncReport(result, { at = Date.now(), source = 'manual', target = '', planned = false, songRoots = null } = {}) {
     const entries = (result.items || []).filter((i) => i.action !== 'forget' && !i.equal).map((i) => entryOf(i, planned, songRoots));
     const songs = new Set(entries.filter((e) => e.change !== 'skipped' && !e.path.startsWith(`${LIBRARY_DIR}/`)).map((e) => e.key)).size;
-    return { at, source, target, entries, counts: countTreeEntries(entries), songs, records: { pulled: 0, pushed: 0, removedHere: 0, removedThere: 0 }, ...(planned ? { planned: true } : {}) };
+    return { at, source, target, tree: true, entries, counts: countTreeEntries(entries), songs, records: { pulled: 0, pushed: 0, removedHere: 0, removedThere: 0 }, ...(planned ? { planned: true } : {}) };
 }
 
 /** Plain words for one tree entry (sentence case); `where` names the cloud side. */

@@ -18,6 +18,8 @@ import { getWebDavConfig, clearWebDavConfig } from './webdavClient.js';
 import { showToast, dismissToast } from './utils/toast.js';
 import { buildSyncReport, loadHistory, recordReport, quietLine } from './syncReport.js';
 import { reportBodyHtml, historyHtml } from './syncReportView.js';
+import { treeReportBody, treeReviewText } from './syncTreeView.js';
+import { getFolderLibrary } from './folderLibraryPath.js';
 import {
     DRIVE, FOLDER, ICLOUD, S3, WEBDAV, MASS_REMOVAL_SHARE, MASS_REMOVAL_MIN,
     getTarget, setTarget, providerOf, rememberLocation, lastSyncedAt, appVersion,
@@ -549,6 +551,10 @@ async function start({ interactive = false } = {}) {
         if (!opened || mine !== session) return;
         const { legacy, store } = opened;
 
+        // Folder library (flag on only): the tree is synced instead of the packs, see startTree
+        const folderLib = getFolderLibrary();
+        if (folderLib?.enabled) return startTree(folderLib, target, store, mine, setStep);
+
         setStep('Looking at what is stored there...');
         const probe = await probeLocation({ legacy, current: store });
         if (mine !== session) return;
@@ -603,6 +609,65 @@ async function apply({ quiet = false } = {}) {
         console.error('[Sync] Failed:', err);
         showError(err.message, failureNote(target));
     }
+}
+
+// --- the folder library's sync (flag on only; not verified in a browser) ---
+
+/** Runs one sync of the tree with the opened store. A sync that would change more than 20 songs shows the list first and waits for "Sync now". */
+async function startTree(lib, target, store, mine, setStep, { confirmed = false } = {}) {
+    context = { tree: true, lib, target, store };
+    const place = where(target);
+    try {
+        setStep('Comparing the library folders...');
+        await lib.refresh();
+        const out = await runWithSyncLock(() => lib.syncTree(store, {
+            location: location(target, store), auto: false, confirmed,
+            onProgress: (p) => { if (mine === session && p.total > 0) setStep(`${p.current} of ${p.total}`); },
+        }));
+        stopChecking();
+        if (mine !== session) return;
+        if (!out) return showError('The library folders could not be synced on this device.');
+        if (out.status === 'needs-confirm') return showTreeReview(target, store, out);
+        rememberLocation(location(target, store));
+        onManualSyncComplete();
+        context = null;
+        const view = treeReportBody(out.report, { where: place, escape: escapeHtml, formatBytes });
+        const failed = out.report.counts.failed;
+        reloadOnClose = out.plan.items.some((i) => i.ok !== false && i.direction !== 'toCloud' && i.action !== 'forget' && i.action !== 'skip');
+        frame(`<div class="task-status" role="status"><strong>${out.report.entries.length ? 'Sync complete' : 'Everything is in sync'}</strong>
+            <span class="task-status-detail">${view.head || 'The library folders are up to date.'}</span></div>
+            ${failed ? notice(`${failed} file${failed === 1 ? '' : 's'} could not be synced and will be tried again next time.`, { error: true }) : ''}
+            ${view.list}`,
+            { subtitle: `Synced with ${place}`, footer: button('history', 'Recent syncs') + button('close', 'Done', { primary: true }) });
+        refreshSyncStatus();
+    } catch (err) {
+        stopChecking();
+        if (mine !== session) return;
+        console.error('[Sync] Folder library sync failed:', err);
+        showError(err.message, failureNote(target));
+    }
+}
+
+/** The list of what would change, shown only when more than 20 songs would. Nothing has been applied. */
+function showTreeReview(target, store, out) {
+    const place = where(target);
+    const text = treeReviewText(out.gate, out.report, place);
+    const view = treeReportBody(out.report, { where: place, escape: escapeHtml, formatBytes });
+    frame(`
+        <div class="sync-head"><div class="min-w-0"><div class="sync-location" title="${escapeHtml(store.location)}">${escapeHtml(store.location)}</div></div>
+        <div class="sync-head-actions">${textAction('switch', 'Change location')}</div></div>
+        <div class="task-status task-status-error" role="alert"><strong>${escapeHtml(text.title)}</strong><span class="task-status-detail">${escapeHtml(text.note)}</span></div>
+        <p class="sync-hint">${view.head}</p>
+        ${view.list}`,
+        { subtitle: `Sync with ${place}`, footer: button('close', 'Cancel') + button('apply', 'Sync now', { primary: true }) });
+}
+
+/** "Sync now" on the review above: the same run, confirmed. */
+function applyTree() {
+    const { lib, target, store } = context;
+    const mine = ++session;
+    const setStep = showChecking(target, { title: `Syncing the library folders with ${where(target)}`, subtitle: `Sync with ${where(target)}` });
+    return startTree(lib, target, store, mine, setStep, { confirmed: true });
 }
 
 /** Overwrites the remote store with this device's library after confirmation. */
@@ -707,7 +772,7 @@ async function handleAction(action) {
         if (action.startsWith('open-report:')) return showPastReport(Number(action.slice(12)));
         if (action === 'upgrade') return upgrade();
         if (action === 'retry') return start({ interactive: true });
-        if (action === 'apply') return apply();
+        if (action === 'apply') return context?.tree ? applyTree() : apply();
         if (action === 'evict-local-heavy') return evictHeavy();
         if (action === 'replace-remote' && context) return showConfirmReplace(context.target, context.store);
         if (action === 'back-to-review' && context) return showReview(context.target, context.store, context.plan);
