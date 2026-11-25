@@ -20,7 +20,7 @@ import { sha256 } from './mpak/core/index.js';
 import { writeMappingFile, writeSelected, writeAudio, writeStemGroup, writePinned } from './folderLibraryWrite.js';
 import { readSongJson } from './storage/songJson.js';
 import * as housekeeping from './folderLibraryHousekeeping.js';
-import { readIgnored, recordOpen, readAllRecents, listRecords, saveSetlist, setlistFileStem, deleteRecord } from './storage/libraryRecords.js';
+import { readIgnored, recordOpen, readAllRecents, listRecords, saveSetlist, setlistFileStem, deleteRecord, pin as pinRecord, unpin as unpinRecord, readPins } from './storage/libraryRecords.js';
 
 export const FOLDER_LIBRARY_FLAG_KEY = 'majestictab_folder_library';
 export const FOLDER_LIBRARY_CACHE_DB = 'majestictab_library_cache';
@@ -276,6 +276,18 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         async deleteSetlist(id) {
             if (!on()) return null;
             await deleteRecord(await ensureStore(), 'setlist', setlistFileStem(id));
+            return true;
+        },
+        /** Every `_library/pins` record: { artists: [name], composers, pieces, unreadable, problems }. Null with the flag off. */
+        async readPins() {
+            if (!on()) return null;
+            return readPins(await ensureStore());
+        },
+        /** Pins (`pinned: true`) or unpins an artist by name in `_library/pins` (synced with the library, one file per pin). Null with the flag off. */
+        async pinArtist(name, pinned) {
+            if (!on()) return null;
+            const spec = { kind: 'artist', name };
+            if (pinned) await pinRecord(await ensureStore(), spec); else await unpinRecord(await ensureStore(), spec);
             return true;
         },
         // ---- housekeeping (wiring step 5): Manage files and Needs attention; every call is null with the flag off or before the first refresh ----

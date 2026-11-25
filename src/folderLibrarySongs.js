@@ -6,6 +6,7 @@
 // Books (kind 'book') are not listed yet: their slices are, as songs with a page-range tab. Unfiled files are not songs; they live in Settings, Data management.
 import { getFolderLibrary, pathLibrary, pathScoreTabs } from './folderLibraryPath.js';
 import { showToast } from './utils/toast.js';
+import { refreshFolderPins } from './folderLibraryPins.js';
 
 const CUSTOM = 'Custom Music';
 let stale = true;   // the tree is read at the first use and again after the library opens (markFolderLibraryStale), never at startup
@@ -48,7 +49,7 @@ export function viewToSong(view, tabs = null) {
 export async function folderLibrarySongs(lib = getFolderLibrary()) {
     if (!lib?.enabled) return null;
     if (stale || !lib.snapshot?.()) {
-        try { await lib.refresh(); stale = false; } catch (err) { console.warn('Folder library could not be read:', err); }
+        try { await lib.refresh(); stale = false; await refreshFolderPins(lib); } catch (err) { console.warn('Folder library could not be read:', err); }
     }
     return lib.listSongs().map((v) => viewToSong(v, pathScoreTabs(v.path, lib))).filter(Boolean);
 }

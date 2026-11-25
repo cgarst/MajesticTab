@@ -11,6 +11,7 @@ import { baseSongKey, ownSongKey, assignOwnSongKey } from './songKey.js';
 import { pathLibrary, activePathSong } from './folderLibraryPath.js';
 import { folderLibrarySongs, toggleFolderSongPin } from './folderLibrarySongs.js';
 import { recordPathOpen } from './folderLibraryRecents.js';
+import { folderPinnedArtists, toggleFolderArtistPin } from './folderLibraryPins.js';
 
 // Album tab containers keep the id they were stored under when libraries had collections ("album_tab_default_...").
 const ALBUM_TAB_ID_SCOPE = 'default';
@@ -61,6 +62,8 @@ export async function deleteOrphanedStoredFiles(candidateIds) {
 export const PINNED_ARTISTS_STORAGE_KEY = 'majestictab_pinned_artists';
 
 export function getPinnedArtists() {
+    const folderPins = folderPinnedArtists();   // folder library (flag on): `_library/pins`, never the device key
+    if (folderPins) return folderPins;
     try {
         const raw = localStorage.getItem(PINNED_ARTISTS_STORAGE_KEY);
         return new Set(raw ? JSON.parse(raw) : []);
@@ -71,6 +74,8 @@ export function getPinnedArtists() {
 
 export function toggleArtistPinned(artistName) {
     if (!artistName) return false;
+    const folderPinned = toggleFolderArtistPin(artistName);   // folder library (flag on): a `_library/pins` record, never the device key
+    if (folderPinned !== null) return folderPinned;
     const pinned = getPinnedArtists();
     let isNowPinned = false;
     if (pinned.has(artistName)) {
