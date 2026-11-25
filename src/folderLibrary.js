@@ -17,7 +17,7 @@ import { loadSongView } from './storage/songFolderMerge.js';
 import { createPackSummaryReader } from './storage/songFolderPackReader.js';
 import { storeSource } from './storage/packStore.js';
 import { sha256 } from './mpak/core/index.js';
-import { writeMappingFile, writeSelected, writeAudio, writeStemGroup } from './folderLibraryWrite.js';
+import { writeMappingFile, writeSelected, writeAudio, writeStemGroup, writePinned } from './folderLibraryWrite.js';
 import { readSongJson } from './storage/songJson.js';
 import * as housekeeping from './folderLibraryHousekeeping.js';
 import { readIgnored, recordOpen, readAllRecents, listRecords, saveSetlist, setlistFileStem, deleteRecord } from './storage/libraryRecords.js';
@@ -220,6 +220,14 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             const view = on() && store ? views.get(path) : null;
             if (!view) return null;
             const out = await writeSelected(store, view, req, baseFor(path));
+            if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
+        },
+        /** Pins or unpins a path song (`pinned` in its song.json, see writePinned), then reads the tree again so the lists show it. Null with the flag off or for an unknown song. */
+        async setPinned(path, pinned) {
+            const view = on() && store ? views.get(path) : null;
+            if (!view) return null;
+            const out = await writePinned(store, view, pinned === true, baseFor(path));
             if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
         },

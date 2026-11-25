@@ -5,6 +5,8 @@
 
 import { getCurrentFile } from './main.js';
 import { getSongById, togglePinSong } from './libraryStore.js';
+import { pathLibrary } from './folderLibraryPath.js';
+import { folderLibrarySong } from './folderLibrarySongs.js';
 import { isPiecePinned, togglePiecePin } from './classtab/pins.js';
 import { showToast } from './utils/toast.js';
 
@@ -12,7 +14,7 @@ import { showToast } from './utils/toast.js';
 async function pinTarget(file) {
     if (!file) return null;
     if (file.librarySongId) {
-        const song = await getSongById(file.librarySongId);
+        const song = pathLibrary(file.librarySongId) ? folderLibrarySong(file.librarySongId) : await getSongById(file.librarySongId);   // folder library (flag on): a path song is read from it
         return song ? { kind: 'library', pinned: Boolean(song.pinned) } : null;
     }
     if (file.classtabTab && file.artist && file.songTitle) {

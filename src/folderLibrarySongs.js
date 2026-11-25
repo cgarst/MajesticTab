@@ -4,7 +4,8 @@
 // The old records are not read, merged or changed while the flag is on (exclusive); with the flag off every function here answers null at once and the old code runs.
 // A song's id is its folder path (wiring step 1's path-id rule), a tab's id is its score sha256, so opening goes through the path guards that exist. Nothing here writes.
 // Books (kind 'book') are not listed yet: their slices are, as songs with a page-range tab. Unfiled files are not songs; they live in Settings, Data management.
-import { getFolderLibrary, pathScoreTabs } from './folderLibraryPath.js';
+import { getFolderLibrary, pathLibrary, pathScoreTabs } from './folderLibraryPath.js';
+import { showToast } from './utils/toast.js';
 
 const CUSTOM = 'Custom Music';
 let stale = true;   // the tree is read at the first use and again after the library opens (markFolderLibraryStale), never at startup
@@ -56,4 +57,21 @@ export async function folderLibrarySongs(lib = getFolderLibrary()) {
 export function folderLibrarySong(id, lib = getFolderLibrary()) {
     const tabs = pathScoreTabs(id, lib);
     return tabs ? viewToSong(lib.getSong(id), tabs) : null;
+}
+
+export const PIN_NOT_SAVED = 'The pin was not saved';
+
+/**
+ * The song pin toggle for a path song (library writes 3): writes `pinned` in the song's song.json through the folder library (ifVersion, merged on a conflict) and answers the new
+ * state. Null with the flag off or for a non-path id (the caller's old toggle runs). A write that fails shows PIN_NOT_SAVED and answers the unchanged state.
+ */
+export async function toggleFolderSongPin(id, lib = getFolderLibrary(), toast = showToast) {
+    if (!pathLibrary(id, lib)) return null;
+    const was = lib.getSong(id)?.pinned === true;
+    try {
+        const out = await lib.setPinned(id, !was);
+        if (out?.ok) return out.pinned;
+    } catch (err) { console.warn('Folder library pin was not saved:', err); }
+    toast(PIN_NOT_SAVED, 'error');
+    return was;
 }

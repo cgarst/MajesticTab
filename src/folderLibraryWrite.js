@@ -74,6 +74,17 @@ export async function writeMappingFile(store, view, { scoreSha, recordingId, anc
     return { ok: true, path };
 }
 
+/**
+ * Pins or unpins a path song: `pinned: true` in its song.json (the key is removed when unpinned; absent = not pinned), through updateSongJson (ifVersion, merged on a conflict).
+ * A book folder has no song.json and is refused. Resolves { ok: true, pinned } or { ok: false, reason: 'not-a-song' }.
+ */
+export async function writePinned(store, view, pinned, { songBaseline } = {}) {
+    if (!view || view.kind === 'book') return { ok: false, reason: 'not-a-song' };
+    const saved = await updateSongJson(store, view.path, (doc) => { if (pinned) doc.pinned = true; else delete doc.pinned; }, songBaseline ? { baseline: songBaseline.get() } : {});
+    songBaseline?.set(saved.doc ? { doc: saved.doc, version: saved.version } : null);
+    return { ok: true, pinned: saved.doc?.pinned === true };
+}
+
 /** Chooses (or clears, with `recordingId: null`) the recording for a role in song.json `selected`, adding `newRecording` when it is not in the song yet. */
 export async function writeSelected(store, view, { role, recordingId, newRecording = null }, { songBaseline } = {}) {
     if (role !== 'original' && role !== 'backing') return { ok: false, reason: 'unknown-role' };

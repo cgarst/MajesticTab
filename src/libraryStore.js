@@ -9,7 +9,7 @@ import { getAlbumTracks, searchMusicBrainz, fetchMusicBrainz, getCoverArtUrl, is
 import { takeTabs } from './tabSets.js';
 import { baseSongKey, ownSongKey, assignOwnSongKey } from './songKey.js';
 import { pathLibrary, activePathSong } from './folderLibraryPath.js';
-import { folderLibrarySongs } from './folderLibrarySongs.js';
+import { folderLibrarySongs, toggleFolderSongPin } from './folderLibrarySongs.js';
 import { recordPathOpen } from './folderLibraryRecents.js';
 
 // Album tab containers keep the id they were stored under when libraries had collections ("album_tab_default_...").
@@ -745,6 +745,7 @@ export async function setDefaultTabOption(songId, tabId) {
  * Toggle pin status of a song
  */
 export async function togglePinSong(songId) {
+    if (pathLibrary(songId)) return toggleFolderSongPin(songId);   // folder library (flag on): the pin is `pinned` in the song's song.json
     const song = await getSongById(songId);
     if (!song) return false;
     song.pinned = !Boolean(song.pinned);
