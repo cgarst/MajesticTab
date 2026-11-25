@@ -107,7 +107,9 @@ test('call sites: songFilesDialog guards a path song first and its old code foll
     assert.ok(head > 0 && guard > head && old > guard, 'the guard comes before the old first line');
     assert.match(f, /if \(pathLib\) return \(await import\('\.\/pathFilesDialog\.js'\)\)\.openPathFilesDialog/);
     const s = src('utils/settingsPage.js');
-    assert.match(s, /if \(isFolderLibraryEnabled\(\)\) advancedRows\.appendChild\(makeNeedsAttentionRow\(\)\)/);
+    assert.match(s, /\.\.\.\(isFolderLibraryEnabled\(\) \? \[makeNeedsAttentionRow\(\)\] : \[\]\)\], advancedRow\)/);
+    assert.doesNotMatch(s, /advancedRows\.appendChild\(makeNeedsAttentionRow/);   // not under Advanced procedures
+    assert.ok(s.indexOf("taskGroup('Upkeep'") < s.indexOf('makeNeedsAttentionRow()]'));   // in the Data management pane's Upkeep group
 });
 
 test('the dialog only sends confirmed: true from a confirm step, writes only through folderLibrary.housekeep, and never opens a store or touches library.json', () => {

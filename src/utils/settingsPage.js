@@ -529,7 +529,6 @@ export function initSettingsPage() {
     ];
     advancedTasks.forEach((t) => t.forEach((n) => advancedRows.appendChild(n)));
     advancedRows.appendChild(makeFolderLibraryRow());
-    if (isFolderLibraryEnabled()) advancedRows.appendChild(makeNeedsAttentionRow());   // folder library (flag on) only
     const advancedBtn = el('button', 'btn btn-sm srow-ghost srow-hit', 'Show');
     advancedBtn.type = 'button';
     advancedBtn.setAttribute('aria-expanded', 'false');
@@ -546,7 +545,8 @@ export function initSettingsPage() {
     advancedRow.classList.add('srow-task');
     const upkeep = taskGroup('Upkeep',
         ...[taskRow('reload', 'Reload library metadata', 'Refresh covers, durations and album details.', 'Reload'),
-            taskRow('orphans', 'Orphaned files', 'Find stored files that nothing in your library uses.', 'Review', false, 'Review orphaned files')], advancedRow);
+            taskRow('orphans', 'Orphaned files', 'Find stored files that nothing in your library uses.', 'Review', false, 'Review orphaned files'),
+            ...(isFolderLibraryEnabled() ? [makeNeedsAttentionRow()] : [])], advancedRow);   // Needs attention: folder library (flag on) only
     upkeep.querySelector('.srows').appendChild(advancedRows);
     panes.library.appendChild(upkeep);
     // Classical tab sits in Data management, above the Danger zone; renderClasstabPane fills it
