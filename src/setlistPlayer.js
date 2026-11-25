@@ -1,7 +1,7 @@
 // setlistPlayer.js
 // Plays a setlist: queues its tabs in order and drives the Previous/Next buttons and [ ] shortcuts.
 
-import { getSetlist } from './setlistStore.js';
+import { getSetlist } from './setlistSource.js';
 import { getSongById } from './libraryStore.js';
 import { openLibraryTab } from './libraryModal.js';
 import { showToast } from './utils/toast.js';

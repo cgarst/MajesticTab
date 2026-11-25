@@ -4,8 +4,8 @@
 import {
     getAllSetlists, createSetlist, renameSetlist, deleteSetlist,
     addToSetlist, addManyToSetlist, removeFromSetlist, moveSetlistItem
-} from './setlistStore.js';
-import { getSongById, getAllSongs, getRecents } from './libraryStore.js';
+} from './setlistSource.js';
+import { songById as getSongById, allSongs as getAllSongs, recents as getRecents } from './setlistSource.js';
 import { getPlaceholderCoverSvg, hydrateCachedImages, getSynchronousCachedArtUrl } from './musicbrainz.js';
 import { playSetlist } from './setlistPlayer.js';
 import { libraryHeaderHtml, libraryListToolbarHtml, libraryEmptyStateHtml, setlistsEmptyWelcomeHtml, libraryPaneHeadHtml, bindTwoPaneFilter } from './libraryModal.js';

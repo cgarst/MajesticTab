@@ -20,7 +20,7 @@ import { sha256 } from './mpak/core/index.js';
 import { writeMappingFile, writeSelected, writeAudio, writeStemGroup } from './folderLibraryWrite.js';
 import { readSongJson } from './storage/songJson.js';
 import * as housekeeping from './folderLibraryHousekeeping.js';
-import { readIgnored, recordOpen, readAllRecents } from './storage/libraryRecords.js';
+import { readIgnored, recordOpen, readAllRecents, listRecords, saveSetlist, setlistFileStem, deleteRecord } from './storage/libraryRecords.js';
 
 export const FOLDER_LIBRARY_FLAG_KEY = 'majestictab_folder_library';
 export const FOLDER_LIBRARY_CACHE_DB = 'majestictab_library_cache';
@@ -252,6 +252,23 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         async readRecents(limit) {
             if (!on()) return null;
             return (await readAllRecents(await ensureStore(), limit ? { limit } : undefined)).entries;
+        },
+        /** Every `_library/setlists` record that can be read: [{ id, name, createdAt, updatedAt, entries: [{ id, path, sha256 }] }]. Null with the flag off. */
+        async readSetlists() {
+            if (!on()) return null;
+            const { records } = await listRecords(await ensureStore(), 'setlist');
+            return records.filter((r) => r.problems.every((p) => p === 'newer-version')).map((r) => r.doc);
+        },
+        /** Changes one setlist record (created when it is not there) with a per-entry merge on a conflict; `change(doc)` edits or returns the document. Null with the flag off. */
+        async saveSetlist(id, change) {
+            if (!on()) return null;
+            return (await saveSetlist(await ensureStore(), id, change)).doc;
+        },
+        /** Deletes one setlist record. Null with the flag off. */
+        async deleteSetlist(id) {
+            if (!on()) return null;
+            await deleteRecord(await ensureStore(), 'setlist', setlistFileStem(id));
+            return true;
         },
         // ---- housekeeping (wiring step 5): Manage files and Needs attention; every call is null with the flag off or before the first refresh ----
         /** What reconcile and the merge last computed, for the housekeeping functions: { reconciled: { roots, unfiled, issues, state }, views }. */
