@@ -10,6 +10,7 @@ import { canDownloadArchive, downloadArchive, readLocalZip, CLASSTAB_HOME, CLASS
 import { composerList, browse, pieceFacts, composerHeading, passesFilters, composerHasEra, catalogEras, nameParts, FILTERS, MORE_FILTERS } from './catalog.js';
 import { resolvePins, isPiecePinned, isComposerPinned, togglePiecePin, toggleComposerPin } from './pins.js';
 import { showToast } from '../utils/toast.js';
+import { isPathKey } from '../folderLibraryPlayer.js';
 
 export const CLASSTAB_SOURCE = 'Classtab';
 const MAX_ROWS = 400;
@@ -41,6 +42,7 @@ async function openExternal(url) {
 export async function linkOriginalVideo(songKey, piece) {
     const url = piece.video_links?.[0]?.url;
     if (!songKey || !url) return;
+    if (isPathKey(songKey)) return;   // folder library (flag on): a path song's video choice is its recordings, never a per-key entry
     const { extractVideoId } = await import('../soundPlayer.js');
     const id = extractVideoId(url);
     if (!id) return; // Vimeo links are not played in the app; the row menu still opens them

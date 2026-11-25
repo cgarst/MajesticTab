@@ -11,6 +11,7 @@
 // The page's state lives in this module, so leaving Tools does not lose a review.
 
 import { getAllSongs, getSongById } from '../libraryStore.js';
+import { pathLibrary } from '../folderLibraryPath.js';
 import { showToast } from '../utils/toast.js';
 import { saveAudioFile, listAudioFiles, MAX_AUDIO_BYTES } from '../audioSync/audioFileStore.js';
 import { AUDIO_FILES_CHANGED_EVENT } from '../audioSync/audioBackup.js';
@@ -228,6 +229,7 @@ async function runImport() {
             return;
         }
         try {
+            if (pathLibrary(row.pick.songId)) { row.note = 'Bulk import does not add audio to folder library songs yet'; throw new Error(row.note); }   // folder library (flag on): parked, see NEEDS-DECISION
             const song = await getSongById(row.pick.songId);
             if (!song) throw new Error('The song is no longer in the library');
             const file = await row.entry.getFile();
