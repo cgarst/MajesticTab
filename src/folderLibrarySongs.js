@@ -108,5 +108,21 @@ export function folderAlbumBookTabs(artistName, albumTitle, lib = getFolderLibra
     return out;
 }
 
+/**
+ * Gives the grouped artists the folder library's books so the artist rows count them (the old records carried them in album container songs, which
+ * the folder library has none of): each album without tab options gets its album books, and a custom artist's root books are the books of its
+ * 'Custom Music' album. Changes the records in place; does nothing with the flag off.
+ */
+export function addFolderBooksToArtists(artists, lib = getFolderLibrary()) {
+    if (!lib?.enabled || !lib.snapshot?.()) return artists;
+    for (const artist of artists) {
+        for (const album of artist.albums || []) {
+            if (!(album.tabOptions || []).length) album.tabOptions = folderAlbumBookTabs(artist.name, album.title, lib) || [];
+        }
+        if (artist.isCustom && !artist.rootBooks) artist.rootBooks = (folderAlbumBookTabs(artist.name, 'Custom Music', lib) || []).length;
+    }
+    return artists;
+}
+
 export const BOOK_NOT_OPENED = 'The book could not be opened';
 export const BOOKS_NOT_CHANGED = 'Books cannot be renamed, moved or removed here yet';

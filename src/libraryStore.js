@@ -11,7 +11,7 @@ import { baseSongKey, ownSongKey, assignOwnSongKey } from './songKey.js';
 import { pathLibrary, activePathSong, getFolderLibrary } from './folderLibraryPath.js';
 import { reloadFolderLibraryMetadata } from './folderLibraryMusicBrainz.js';
 import { saveFolderResume } from './folderLibraryResume.js';
-import { folderLibrarySongs, toggleFolderSongPin, toggleFolderSongPinResult, folderAlbumBookTabs } from './folderLibrarySongs.js';
+import { folderLibrarySongs, toggleFolderSongPin, toggleFolderSongPinResult, folderAlbumBookTabs, addFolderBooksToArtists } from './folderLibrarySongs.js';
 import { recordPathOpen } from './folderLibraryRecents.js';
 import { folderPinnedArtists, toggleFolderArtistPin } from './folderLibraryPins.js';
 
@@ -275,6 +275,8 @@ export async function getLibraryHierarchy() {
             albums
         };
     });
+
+    addFolderBooksToArtists(artists);   // folder library (flag on): the books are book folders, counted on the artist rows
 
     // Sort artists: pinned artists first, then alphabetically
     artists.sort((a, b) => {

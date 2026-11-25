@@ -8,7 +8,7 @@ import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibra
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveBookJson, newBookJson } from '../src/storage/bookJson.js';
 import { sha256 } from '../src/mpak/core/index.js';
-import { folderLibrarySongs, folderAlbumBookTabs, markFolderLibraryStale } from '../src/folderLibrarySongs.js';
+import { folderLibrarySongs, folderAlbumBookTabs, addFolderBooksToArtists, markFolderLibraryStale } from '../src/folderLibrarySongs.js';
 import { resolveByPath, fileForPath } from '../src/folderLibraryPath.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 
@@ -74,4 +74,16 @@ test('source patterns: the hooks are flag-gated and books cannot be changed here
     assert.match(store, /const folderBooks = folderAlbumBookTabs\(artistName, albumTitle\);[\s\S]{0,160}if \(folderBooks\) return folderBooks;/);
     assert.match(modal, /tabOption\?\.folderBookPath && pathLibrary\(tabOption\.folderBookPath\)[\s\S]{0,300}showToast\(BOOK_NOT_OPENED, 'error'\)/);
     assert.equal((modal.match(/getFolderLibrary\(\)\?\.enabled\) \{ showToast\(BOOKS_NOT_CHANGED/g) || []).length, 3);
+});
+
+test('the artist rows count the folder library\'s books: albums get their book tabs, flag off changes nothing', async () => {
+    const lib = await library(); markFolderLibraryStale();
+    await folderLibrarySongs(lib);
+    const make = () => [{ name: 'Band', isCustom: false, rootBooks: 0, albums: [{ title: 'Album', tabOptions: [] }] },
+        { name: 'Custom Music', isCustom: true, rootBooks: 0, albums: [{ title: 'Etudes', tabOptions: [] }] }];
+    const on = addFolderBooksToArtists(make(), lib);
+    assert.equal(on[0].albums[0].tabOptions.length, 1);
+    assert.equal(on[1].albums[0].tabOptions.length, 2);
+    const off = addFolderBooksToArtists(make(), await library(false));
+    assert.equal(off[0].albums[0].tabOptions.length, 0);
 });
