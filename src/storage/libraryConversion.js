@@ -51,10 +51,10 @@ export function plannedPaths(plan) {
  * `packRule` and `ambiguous` are the planner's (see planPackBackupConversion): how a song that has a pack is stored. No rule is built into the run; the caller chooses and a resume must pass the same one.
  * Resolves { plan, scores } where `scores` has the packs that did not open (listed by describeConversion).
  */
-export async function planConversion(opened, { deviceId = null, onProgress = () => {}, packRule = 'pack', ambiguous = 'pack', scores: known = null, containerRecordings = opened?.live ? 'song' : 'park' } = {}) {
+export async function planConversion(opened, { deviceId = null, onProgress = () => {}, packRule = 'pack', ambiguous = 'pack', scores: known = null } = {}) {
     checkBackupHeader(opened.header);
     const scores = known || (opened.live ? opened.packScores : await readPackScores(opened, { onProgress }));
-    const plan = planPackBackupConversion(opened.header, { deviceId, has: opened.has, packScores: scores, onProgress, packRule, ambiguous, extraRecordings: opened.extraRecordings || null, containerRecordings });
+    const plan = planPackBackupConversion(opened.header, { deviceId, has: opened.has, packScores: scores, onProgress, packRule, ambiguous, extraRecordings: opened.extraRecordings || null });
     return { plan, scores };
 }
 
@@ -80,7 +80,14 @@ export function describeConversion(plan, { existing = 0, unreadablePacks = [], r
     if (ambiguousList.length) parked.push(`${plural(ambiguousList.length, 'song')} cannot be told apart by how they were added; ${rule.ambiguous === 'loose' ? 'they become loose files' : 'they stay packs'} (the list is below).`);
     for (const k of asArray(plan.conflicts)) parked.push(k.kind === 'same-folder' ? `Two songs share the folder name ${k.path.replace(/ \(\d+\)$/, '')}: the later one will be named ${k.path}. Nothing is merged.` : `Two folder names differ only in case (${k.used} and ${k.other}); both use ${k.used}.`);
     for (const u of asArray(plan.unmapped)) parked.push(`Not carried: ${u.title || u.path || u.packId || u.kind || 'an item'}${u.reason ? ` (${u.reason})` : u.kind ? ` (${u.kind})` : ''}.`);
-    if (asArray(plan.parked).length) parked.push(`${plural(plan.parked.length, 'recording')} of album containers have no song to go to and stay only in the snapshot.`);
+    // recordings of an album container whose album has no song of that title: not carried, each file named with its size
+    for (const k of asArray(plan.parked)) {
+        for (const it of asArray(k.items)) {
+            const what = it.files.length ? it.files.map((f) => `${f.name} · ${gb(f.size)}`).join(', ') : `${plural(it.videos, 'video')}`;
+            parked.push(`Not carried: ${it.label || it.id} from the album container ${k.title} (${what}). The album has no song of that title to take it.`);
+        }
+        if (!asArray(k.items).length) parked.push(`${plural(k.recordings, 'recording')} of the album container ${k.title} have no song to go to and are not carried.`);
+    }
     if (asArray(plan.alreadyThere).length) parked.push(`${plural(plan.alreadyThere.length, 'recording')} of album containers are not copied again, because the song's own pack already holds the same audio.`);
     const ru = plan.records?.unmapped || [];
     const KIND = {
@@ -92,11 +99,12 @@ export function describeConversion(plan, { existing = 0, unreadablePacks = [], r
     for (const x of ru) counted[x.kind] = (counted[x.kind] || 0) + 1;
     for (const [kind, n] of Object.entries(counted)) parked.push(KIND[kind] ? KIND[kind](n) : `${plural(n, 'record')} (${kind}) could not be carried.`);
     for (const n of asArray(plan.notes)) {
-        if (/^\d+ album container|^\d+ song\(s\) whose tabs are page ranges|^\d+ recording\(s\) of container/.test(n)) continue;   // said above in plain words
+        if (/^\d+ album container|^\d+ song\(s\) whose tabs are page ranges|^\d+ recording\(s\) of container|^the pack of container /.test(n)) continue;   // said above in plain words
         const m = /^(\w+) is not carried for (\d+) song\(s\)/.exec(n);
         const t = /^(\d+) tab\(s\) were not written/.exec(n);
         parked.push(m ? `The ${FIELD[m[1]] || m[1]} of ${plural(Number(m[2]), 'song')} is not carried: the folder library has no place for it.` : t ? `${plural(Number(t[1]), 'tab')} keep${t[1] === '1' ? 's' : ''} none of ${t[1] === '1' ? 'its' : 'their'} details (label, tuning), because the tab is not a score of the song's pack.` : /^collections are not carried/.test(n) ? 'Collections are not carried: the folder library has none.' : n);
     }
+    for (const c of asArray(audit?.clashes)) parked.push(`Not carried: ${c.name} (${gb(c.size || 0)}) matches more than one song (${c.songs.join(', ')}), so it goes to none of them.`);
     if (audit?.unplaced?.length) parked.push(`${plural(audit.unplaced.length, 'audio file')} in your library belong${audit.unplaced.length === 1 ? 's' : ''} to no song and ${audit.unplaced.length === 1 ? 'is' : 'are'} not carried: ${audit.unplaced.slice(0, 5).map((u) => u.name).join(', ')}${audit.unplaced.length > 5 ? ', …' : ''}.`);
     for (const p of unreadablePacks) parked.push(`The pack for ${p.name} could not be read (${p.reason}); its song is converted without a score.`);
     const notices = [

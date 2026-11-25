@@ -97,10 +97,8 @@ export function packSignal(song) {
  *                    (song, signal) => 'pack' | 'loose'. Every song's decision and why is returned in `plan.rule.songs`, so a dry run can list them.
  * @param o.extraRecordings  Map songId -> { archive, info } for a song that has recordings but no pack (the live reader: audio or videos of a song with no tab file); they are
  *                    attached to its folder like a slice's (audio files, song.json recordings), never dropped.
- * @param o.containerRecordings  recordings of an album container whose album has no song of the same title: 'park' (the default: listed, not in the tree) or 'song' (a song folder
- *                    `Artist/Album/<container title>` is made for them, with the container's facts; mappings that name the book's PDF are kept as files beside them).
  */
-export function planPackBackupConversion(header, { deviceId = null, now = timeOf(header), has = () => true, packScores = null, attachDuplicates = false, packRule = 'pack', ambiguous = 'pack', extraRecordings = null, containerRecordings = 'park' } = {}) {
+export function planPackBackupConversion(header, { deviceId = null, now = timeOf(header), has = () => true, packScores = null, attachDuplicates = false, packRule = 'pack', ambiguous = 'pack', extraRecordings = null } = {}) {
     const library = isObj(header?.library) ? header.library : {};
     const songs = asArray(library.songs).filter((s) => isObj(s) && s.id != null);
     const packs = asArray(header?.packs).filter((p) => isObj(p) && typeof p.path === 'string');
@@ -201,20 +199,6 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
         }
         synth.push(copy);
     }
-    // containers whose recordings have no song to go to get one of their own, when asked (the live reader carries every audio file)
-    const identityOf0 = (x) => [x.title, x.artist, x.album].map((v) => foldName(text(v).trim())).join('\u0001');
-    const madeFor = new Map();
-    if (containerRecordings === 'song') {
-        for (const c of songs.filter((x) => x.isAlbumTabContainer)) {
-            const info = packScores?.get(packOf.get(c.id)?.packId);
-            if (!info || info.error || !asArray(info.manifestRecordings).length) continue;
-            if (songs.some((x) => !x.isAlbumTabContainer && !sliceOf.has(x.id) && identityOf0(x) === identityOf0(c))) continue;
-            const made = { id: `${c.id}#recordings`, title: text(c.title), artist: text(c.artist), album: text(c.album), tabOptions: [] };
-            madeFor.set(c.id, made);
-            synth.push(made);
-            bySongId.set(made.id, made);
-        }
-    }
     const migration = planLibraryMigration({ songs: synth, storedFiles, setlists: asArray(library.setlists), recents: asArray(library.recents) });
     for (const c of migration.conflicts) conflicts.push(c);
     for (const u of migration.unmapped) unmapped.push(u);
@@ -243,7 +227,7 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
             // a song stored as loose files keeps every recording of its pack: audio as files beside the score, the recording entries in song.json, the mappings in sync/
             for (const rec of info.manifestRecordings) attachTo(s.id, { rec, info, archive: p.path, from: text(s.title) });
         } else if (s.isAlbumTabContainer && info && !info.error && info.recordings.count) {
-            const target = songs.find((x) => !x.isAlbumTabContainer && !sliceOf.has(x.id) && identityOf(x) === identityOf(s)) || madeFor.get(s.id) || null;
+            const target = songs.find((x) => !x.isAlbumTabContainer && !sliceOf.has(x.id) && identityOf(x) === identityOf(s));
             const own = target ? packScores?.get(packOf.get(target.id)?.packId) : null;
             const have = new Set(own && !own.error ? own.manifestRecordings.flatMap(keysOf) : []);
             const left = [];
@@ -253,7 +237,7 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
                 else left.push(rec);
             }
             if (target) for (const rec of left) attachTo(target.id, { rec, info, archive: p.path, from: text(s.title) });
-            else if (left.length) parked.push({ kind: 'container-pack-data', songId: s.id, packId: p.packId, title: text(s.title), recordings: left.length, audioFiles: left.reduce((n, r) => n + sourcesOf(r).filter((x) => x.type === 'file').length, 0), audioBytes: left.reduce((n, r) => n + sourcesOf(r).reduce((m, x) => m + (Number(x.size) || 0), 0), 0), syncFiles: left.reduce((n, r) => n + Object.keys(isObj(r.sync) ? r.sync : {}).length, 0), otherScores: 0, packBytes: p.size ?? 0 });
+            else if (left.length) parked.push({ kind: 'container-pack-data', songId: s.id, packId: p.packId, title: text(s.title), recordings: left.length, audioFiles: left.reduce((n, r) => n + sourcesOf(r).filter((x) => x.type === 'file').length, 0), audioBytes: left.reduce((n, r) => n + sourcesOf(r).reduce((m, x) => m + (Number(x.size) || 0), 0), 0), syncFiles: left.reduce((n, r) => n + Object.keys(isObj(r.sync) ? r.sync : {}).length, 0), otherScores: 0, packBytes: p.size ?? 0 , items: left.map((r) => ({ id: r.id, label: text(r.label), files: sourcesOf(r).filter((x) => x.type === 'file').map((x) => ({ name: text(x.path).split('/').pop(), size: Number(x.size) || 0 })), videos: sourcesOf(r).filter((x) => x.type === 'youtube').length })) });
         }
     }
     for (const k of parked) notes.push(`the pack of container "${k.title}" holds ${k.recordings} recording(s) (${k.audioFiles} audio file(s), ${(k.audioBytes / 1e6).toFixed(1)} MB) with no song of the same title, artist and album to attach them to; they are NOT in the tree (they stay in the backup)`);
