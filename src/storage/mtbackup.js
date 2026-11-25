@@ -161,3 +161,40 @@ export async function openBackup(source) {
         },
     };
 }
+
+/**
+ * Checks a finished backup file against what was meant to be written, without reading any pack: the format is the flag-off version 3 (no tree), the archive has exactly
+ * one entry for the header and one for each pack, SoundFont and Classical archive it lists, each entry has the size the header gives, the sizes add up to the summary's bytes,
+ * and the counts equal `expected` ({ songs, packs, soundFonts } as the backup run reported them). A pack is read later, with its CRC-32, when something uses the backup.
+ * Resolves { ok, problems: [string], entries, bytes, header }; never throws for a damaged file (that is a problem).
+ */
+export async function verifyBackupArchive(source, expected = {}) {
+    const problems = [];
+    let entries = [], header = null;
+    try {
+        entries = await readDirectory(source, BACKUP_LIMITS);
+        const head = entries.find((e) => e.name === BACKUP_HEADER);
+        if (!head) throw new MpakError('there is no backup.json in the file');
+        header = checkBackupHeader(JSON.parse(dec.decode(await readEntry(source, head, { limits: BACKUP_LIMITS }))));
+    } catch (err) {
+        return { ok: false, problems: [`The file does not open as a backup: ${err.message}`], entries: entries.length, bytes: 0, header: null };
+    }
+    const byName = new Map(entries.map((e) => [e.name, e]));
+    if (header.version !== BACKUP_VERSION) problems.push(`the backup is format ${header.version}, not the old library's format ${BACKUP_VERSION}`);
+    const listed = [...(header.packs || []), ...(header.soundFonts || []), ...(header.classtab || [])];
+    let bytes = 0;
+    for (const e of listed) {
+        const hit = byName.get(e.path);
+        if (!hit) { problems.push(`${e.path} is missing from the file`); continue; }
+        if (typeof e.size === 'number' && hit.usize !== e.size) problems.push(`${e.path} is ${hit.usize} bytes in the file but ${e.size} in the list`);
+        bytes += hit.usize;
+    }
+    if (entries.length !== listed.length + 1) problems.push(`the file has ${entries.length} entries, the list names ${listed.length + 1}`);
+    const s = header.summary || {};
+    if (s.bytes !== undefined && s.bytes !== bytes) problems.push(`the sizes add up to ${bytes} bytes, the summary says ${s.bytes}`);
+    for (const [key, have] of [['songs', header.library?.songs?.length], ['packs', (header.packs || []).length], ['soundFonts', (header.soundFonts || []).length]]) {
+        if (expected[key] !== undefined && expected[key] !== have) problems.push(`the file holds ${have} ${key}, the backup run made ${expected[key]}`);
+    }
+    if (expected.size !== undefined && source.size !== expected.size) problems.push(`the file is ${source.size} bytes, the backup was ${expected.size}`);
+    return { ok: problems.length === 0, problems, entries: entries.length, bytes, header };
+}

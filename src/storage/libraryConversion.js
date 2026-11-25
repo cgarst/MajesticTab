@@ -1,0 +1,202 @@
+// storage/libraryConversion.js
+// The in-app conversion of the old library into the folder library (plan stage 6), as plain functions on injected parts so they run in node: a store that follows
+// contract.js (the library's own IndexedDB store in the app), a small key-value table for the manifest (the device-local cache database), and an opened snapshot
+// (openBackup's result). Nothing here knows the flag, the DOM or the old stores; nothing here touches the old library or any cloud.
+//
+// The conversion reads the SNAPSHOT, a .mtbackup version 3 made from the old library just before (the flag-off format), not the live stores. Reasons: the converter
+// has only ever been run and verified on that format (packBackupConversion.js, real 8.9 GB backup); what was verified is exactly what is converted; a resumed run reads
+// the same file again, so the same bytes give the same files ("unchanged"); and the old stores are never read twice, so a change to them while it runs cannot split the result.
+//
+//   snapshotKey(header)                      a short name of one snapshot (its time and counts), kept in the manifest so a resume can tell it is the same file
+//   planConversion(opened, { deviceId })     reads each pack's manifest and plans the files (planPackBackupConversion); pure otherwise
+//   describeConversion(plan, { existing })   the dry run in plain sentences: { counts, summary, parked, notices, blockers }
+//   runConversion({ store, kv, opened, plan, ... })   writes the tree; manifest first; stops at the first failure; cancel; resumable; seals the versions at the end
+//   undoPlan / undoConversion({ store, kv })  removes only what the conversion created (planned paths that were not in the store before), nothing else
+//   conversionStatus(kv)                     the manifest, or null
+//
+// The manifest (kv key `conversion:manifest`, on this device only, in no backup and no sync):
+//   { version, id, state: 'running' | 'stopped' | 'failed' | 'done' | 'undoing', startedAt, finishedAt, snapshot: { key, name, size, saved: 'file' | 'download' | 'none' },
+//     deviceId, preexisting: [path], planned: [path], sealed: { path: version } | null, counts, stopped, summary }
+// `planned` is every path the plan writes; `preexisting` is what the store held before the first write (a fresh run starts only on an empty store, so it is empty then).
+// What the conversion created is planned minus preexisting, whatever state it stopped in, so an interrupted or crashed run can be undone without a record of each write.
+// `sealed` is the version of every created file once the run ended: a file whose version differs at undo time was changed since and is kept unless the caller says otherwise.
+import { checkBackupHeader } from './mtbackup.js';
+import { planPackBackupConversion, readPackScores, backupSource, runPackBackupConversion, describePackConversion } from './packBackupConversion.js';
+import { recordPath } from './libraryRecords.js';
+
+export const MANIFEST_KEY = 'conversion:manifest';
+const MANIFEST_VERSION = 1;
+const asArray = (v) => (Array.isArray(v) ? v : []);
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const gb = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
+
+/** A short name of one snapshot: its time and counts. The same file always has the same key; a backup made again later does not. */
+export const snapshotKey = (header) => `${header?.exportedAt || ''}|${header?.summary?.songs ?? ''}|${header?.summary?.packs ?? ''}|${header?.summary?.bytes ?? ''}`;
+
+/** Every path the plan writes (song and book files, song.json, profile.json, sync files, and the `_library/` records). */
+export function plannedPaths(plan) {
+    const out = new Set();
+    for (const f of asArray(plan.files)) out.add(f.to);
+    for (const j of [...asArray(plan.bookJson), ...asArray(plan.textFiles), ...asArray(plan.songJson)]) out.add(j.path);
+    if (plan.profile) out.add(plan.profile.path);
+    const r = plan.records || {};
+    for (const [kind, items] of [['setlist', r.setlists], ['pin', r.pins], ['tombstone', r.tombstones]]) for (const { stem } of asArray(items)) out.add(recordPath(kind, stem));
+    if (r.recents) out.add(recordPath('recents', r.recents.stem));
+    return [...out].sort();
+}
+
+/**
+ * Plans the conversion of an opened snapshot: reads each pack's manifest (never audio), then plans the files. Deterministic for one snapshot and device
+ * (record times come from the snapshot's own time), which is what lets a second run find the first run's files equal.
+ * Resolves { plan, scores } where `scores` has the packs that did not open (listed by describeConversion).
+ */
+export async function planConversion(opened, { deviceId = null, onProgress = () => {} } = {}) {
+    checkBackupHeader(opened.header);
+    const scores = await readPackScores(opened, { onProgress });
+    const plan = planPackBackupConversion(opened.header, { deviceId, has: opened.has, packScores: scores, onProgress });
+    return { plan, scores };
+}
+
+/**
+ * The dry run in plain words. `existing` is how many files the library store holds now. Pure.
+ * Returns { counts, summary: [string] (what will be made), parked: [string] (what is not carried, and why), notices: [string] (what stays as it is), blockers: [string] (why it cannot start) }.
+ */
+export function describeConversion(plan, { existing = 0, unreadablePacks = [], resuming = false } = {}) {
+    const c = plan.counts;
+    const summary = [
+        `${plural(c.songs, 'song')} will get a folder: ${c.songsWithPack} with their pack, ${plural(c.slices, 'slice')} of a book and ${c.songsWithoutPack} with only a description.`,
+        `${plural(c.books, 'book')} (${plural(c.bookFiles, 'PDF')} taken out of album containers).`,
+        `${plural(c.packFiles, 'pack')}, ${plural(c.soundfonts, 'SoundFont')} and ${plural(c.classtab, 'Classical tab archive')} will be copied exactly as they are, ${gb(c.bytes)} in all.`,
+        `${plural(c.setlists, 'setlist')} with ${plural(c.setlistEntries, 'entry', 'entries')}, ${plural(c.recents, 'recent open')}, ${plural(c.pins, 'pin')} and ${plural(c.songPins, 'pinned song')}.`,
+    ];
+    const parked = [];
+    for (const k of asArray(plan.conflicts)) parked.push(k.kind === 'same-folder' ? `Two songs share the folder name ${k.path.replace(/ \(\d+\)$/, '')}: the later one will be named ${k.path}. Nothing is merged.` : `Two folder names differ only in case (${k.used} and ${k.other}); both use ${k.used}.`);
+    for (const u of asArray(plan.unmapped)) parked.push(`Not carried: ${u.title || u.path || u.packId || u.kind || 'an item'}${u.reason ? ` (${u.reason})` : u.kind ? ` (${u.kind})` : ''}.`);
+    if (asArray(plan.parked).length) parked.push(`${plural(plan.parked.length, 'recording')} of album containers have no song to go to and stay only in the snapshot.`);
+    if (asArray(plan.alreadyThere).length) parked.push(`${plural(plan.alreadyThere.length, 'recording')} of album containers are not copied again because the song's own pack already holds the same audio.`);
+    const ru = plan.records?.unmapped || [];
+    const droppedRecents = ru.filter((x) => x.kind === 'recent').length;
+    if (droppedRecents) parked.push(`${plural(droppedRecents, 'recent open')} cannot point at a song folder (a whole book opened as a PDF) and are not carried.`);
+    const otherUnmapped = ru.length - droppedRecents;
+    if (otherUnmapped) parked.push(`${plural(otherUnmapped, 'record')} could not be carried (setlist entries or pins of songs the library no longer has).`);
+    for (const n of asArray(plan.notes)) parked.push(n);
+    for (const p of unreadablePacks) parked.push(`The pack for ${p.name} could not be read (${p.reason}); its song is converted without a score.`);
+    const notices = [
+        'Your current library on this device is not changed or removed.',
+        'Your cloud copy of the old library is not changed.',
+        'Nothing is sent to the cloud while the conversion runs. Library sync for the new library stays paused until you start it.',
+        'You can undo the conversion. Undo removes only what the conversion made.',
+    ];
+    const blockers = [];
+    if (existing > 0 && !resuming) blockers.push(`The new library already holds ${plural(existing, 'file')}. The conversion starts only on an empty one, so it never mixes with files you made yourself. Delete the new library under Delete all data, or undo the earlier conversion, then try again.`);
+    return { counts: c, summary, parked, notices, blockers };
+}
+
+// ---- the manifest ----
+
+export const conversionStatus = async (kv) => (await kv.get(MANIFEST_KEY)) || null;
+
+/** True while a manifest says the conversion is not finished and not removed: 'running' (interrupted if no run is live), 'stopped', 'failed' or 'undoing'. */
+export const isUnfinished = (m) => Boolean(m) && ['running', 'stopped', 'failed', 'undoing'].includes(m.state);
+
+const newId = () => `c-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+const idle = async (store) => (await store.list('')).map((e) => ({ path: e.path, version: e.version }));
+
+/**
+ * Writes the tree. Resolves { ok, state, reason?, run?, manifest }:
+ *   refused (nothing written, no manifest changed): reason 'sync-running', 'already-converted', 'undo-unfinished', 'unfinished' (a run is waiting: pass resume), 'other-snapshot', 'not-empty'
+ *   otherwise the manifest is saved first, the files are written create-only and verified, and the state ends as 'done', 'stopped' (cancelled) or 'failed' (the file that failed is removed again; the earlier files stay so a resume continues).
+ * @param o.snapshot  { name, size, saved } what to remember about the snapshot file
+ * @param o.resume    continue an unfinished run (the same snapshot is required)
+ * @param o.isSyncRunning  () => boolean; a running sync refuses the conversion
+ */
+export async function runConversion({ store, kv, opened, plan, deviceId = null, snapshot = {}, resume = false, shouldStop = () => false, onProgress = () => {}, isSyncRunning = () => false, verifyHashMax = Infinity, now = Date.now }) {
+    if (isSyncRunning()) return { ok: false, reason: 'sync-running' };
+    const key = snapshotKey(opened.header);
+    let manifest = await conversionStatus(kv);
+    if (manifest?.state === 'done') return { ok: false, reason: 'already-converted', manifest };
+    if (manifest?.state === 'undoing') return { ok: false, reason: 'undo-unfinished', manifest };
+    if (manifest) {
+        if (!resume) return { ok: false, reason: 'unfinished', manifest };
+        if (manifest.snapshot?.key !== key) return { ok: false, reason: 'other-snapshot', manifest };
+        manifest = { ...manifest, state: 'running', stopped: null, sealed: null };
+    } else {
+        const have = await idle(store);
+        if (have.length) return { ok: false, reason: 'not-empty', existing: have.length };
+        manifest = { version: MANIFEST_VERSION, id: newId(), state: 'running', startedAt: now(), finishedAt: null, snapshot: { key, name: snapshot.name || '', size: snapshot.size ?? null, saved: snapshot.saved || 'file' }, deviceId, preexisting: [], planned: plannedPaths(plan), sealed: null, counts: null, stopped: null, summary: null };
+    }
+    await kv.put(MANIFEST_KEY, manifest);
+
+    let run;
+    try {
+        run = await runPackBackupConversion(store, plan, backupSource(opened), { onProgress, shouldStop, verifyHashMax });
+    } catch (err) {
+        run = { ok: false, stopped: { path: '', reason: err.message }, files: [], counts: { added: 0, unchanged: 0, kept: 0, failed: 1 }, records: null, bytesWritten: 0 };
+    }
+    onProgress({ phase: 'sealing', current: 0, total: 0, name: '' });
+    const created = new Set(manifest.planned);
+    for (const p of manifest.preexisting) created.delete(p);
+    const sealed = {};
+    for (const e of await store.list('')) if (created.has(e.path)) sealed[e.path] = e.version;
+    const cancelled = run.stopped?.reason === 'stopped';
+    manifest = {
+        ...manifest, state: run.ok ? 'done' : cancelled ? 'stopped' : 'failed', finishedAt: now(), sealed,
+        counts: { ...run.counts, records: run.records ? { written: run.records.written.length, existing: run.records.existing.length } : null, files: Object.keys(sealed).length, bytesWritten: run.bytesWritten },
+        stopped: run.stopped || null,
+        summary: { planned: manifest.planned.length, created: Object.keys(sealed).length, kept: run.files.filter((f) => f.change === 'kept').map((f) => ({ path: f.path, reason: f.reason })) },
+    };
+    await kv.put(MANIFEST_KEY, manifest);
+    return { ok: run.ok, state: manifest.state, run, manifest };
+}
+
+// ---- undo ----
+
+/**
+ * What an undo would do, without changing anything: { manifest, remove: [path], changed: [path] (kept unless removeChanged), missing: n, addedSince: [path] (files that are not the
+ * conversion's: never touched) }. Null when there is no manifest.
+ */
+export async function undoPlan({ store, kv }) {
+    const manifest = await conversionStatus(kv);
+    if (!manifest) return null;
+    const pre = new Set(manifest.preexisting);
+    const mine = new Set(manifest.planned.filter((p) => !pre.has(p)));
+    const have = new Map((await store.list('')).map((e) => [e.path, e.version]));
+    const remove = [], changed = [], addedSince = [];
+    let missing = 0;
+    for (const p of mine) {
+        if (!have.has(p)) { missing++; continue; }
+        if (manifest.sealed && manifest.sealed[p] !== undefined && manifest.sealed[p] !== have.get(p)) changed.push(p); else remove.push(p);
+    }
+    for (const p of have.keys()) if (!mine.has(p) && !pre.has(p)) addedSince.push(p);
+    return { manifest, remove: remove.sort(), changed: changed.sort(), missing, addedSince: addedSince.sort() };
+}
+
+/**
+ * Removes what the conversion created: every planned path that was not in the store before, one file at a time with the version it has now (a file changed meanwhile is a
+ * conflict and is kept). Files changed since the run ended are kept unless `removeChanged`. The manifest is marked 'undoing' first, so an interrupted undo is finished by running it again,
+ * and removed at the end when nothing of the conversion is left. The old library is never read or written. Resolves { ok, removed, kept: [{ path, reason }], missing, addedSince, left }.
+ */
+export async function undoConversion({ store, kv, removeChanged = false, shouldStop = () => false, onProgress = () => {}, isSyncRunning = () => false }) {
+    if (isSyncRunning()) return { ok: false, reason: 'sync-running' };
+    const plan = await undoPlan({ store, kv });
+    if (!plan) return { ok: false, reason: 'nothing-to-undo' };
+    const manifest = { ...plan.manifest, state: 'undoing' };
+    await kv.put(MANIFEST_KEY, manifest);
+    const have = new Map((await store.list('')).map((e) => [e.path, e.version]));
+    const todo = [...plan.remove, ...(removeChanged ? plan.changed : [])];
+    const kept = removeChanged ? [] : plan.changed.map((path) => ({ path, reason: 'changed since the conversion' }));
+    let removed = 0, n = 0;
+    for (const path of todo) {
+        if (shouldStop()) { kept.push({ path, reason: 'stopped' }); break; }
+        onProgress({ phase: 'undo', current: ++n, total: todo.length, name: path });
+        try { if (await store.delete(path, { ifVersion: have.get(path) })) removed++; } catch (err) { kept.push({ path, reason: err.message }); }
+    }
+    const after = await undoPlan({ store, kv });
+    const left = after.remove.length + (removeChanged ? after.changed.length : 0);
+    // Only files the person changed are left: they are theirs now and the conversion is over; anything else left (stopped, a failed delete) keeps the manifest so undo can run again
+    if (left === 0) await kv.delete(MANIFEST_KEY); else await kv.put(MANIFEST_KEY, { ...manifest, state: 'undoing' });
+    const ok = left === 0;
+    return { ok, removed, kept, missing: plan.missing, addedSince: plan.addedSince, left };
+}
+
+export { describePackConversion };

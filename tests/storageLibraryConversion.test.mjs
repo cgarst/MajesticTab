@@ -1,0 +1,247 @@
+// Run with: node --test tests/storageLibraryConversion.test.mjs
+// The in-app conversion core (src/storage/libraryConversion.js) on a synthetic snapshot and memoryStore: dry run, run, cancel, resume, failure, undo. No real data, no browser.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createMemoryStore } from '../src/storage/memoryStore.js';
+import { writeBackup, openBackup, blobSource } from '../src/storage/mtbackup.js';
+import { toLibraryDoc, toProfileDoc } from '../src/storage/libraryDocs.js';
+import { buildMpak, concatParts, sha256 } from '../src/mpak/core/index.js';
+import { verifyBackupArchive } from '../src/storage/mtbackup.js';
+import { planConversion, describeConversion, runConversion, undoConversion, undoPlan, conversionStatus, plannedPaths, snapshotKey, MANIFEST_KEY } from '../src/storage/libraryConversion.js';
+import { reconcile } from '../src/storage/songFolderReconcile.js';
+import { loadSongView } from '../src/storage/songFolderMerge.js';
+import { createPackSummaryReader } from '../src/storage/songFolderPackReader.js';
+import { readSongJson } from '../src/storage/songJson.js';
+import { readPins, readAllRecents, listRecords } from '../src/storage/libraryRecords.js';
+
+const enc = new TextEncoder();
+const MB = (n) => `${n}`.padStart(8, '0').replace(/./g, (c) => '0123456789abcdef'[(c.charCodeAt(0) + 3) % 16]).padEnd(8, 'a') + '-0000-4000-8000-000000000000';
+
+async function pack(id, title, artist, score, { pdf = false, audio = 0, youtube = null, sync = false } = {}) {
+    const bytes = enc.encode(score);
+    const path = pdf ? 'score/Book.pdf' : 'score/a.gp5';
+    const manifest = { format: 'mpak', version: 1, id, song: { title, artist }, scores: [{ id: 'main', path, format: pdf ? 'pdf' : 'gp5', sha256: await sha256(bytes), size: bytes.length }] };
+    const files = { [path]: bytes };
+    if (audio) {
+        const a = new Uint8Array(audio).map((_, i) => i % 251);
+        manifest.recordings = [{ id: 'r1', role: 'original', sources: [{ type: 'file', path: 'audio/a.bin', size: audio, sha256: await sha256(a) }] }];
+        files['audio/a.bin'] = a;
+    }
+    if (sync && manifest.recordings) {
+        manifest.recordings[0].sync = { main: 'sync/r1.json' };
+        files['sync/r1.json'] = enc.encode(JSON.stringify({ version: 1, anchorType: 'bar', points: [{ time: 1, bar: 1 }] }));
+    }
+    if (youtube) manifest.recordings = [{ id: 'orig', role: 'original', sources: [{ type: 'youtube', videoId: youtube }] }];
+    return { blob: new Blob([await concatParts((await buildMpak(manifest, files)).parts)]), sha: await sha256(bytes), bytes };
+}
+
+/** A small pack backup: 3 songs with packs (one a container, one the same folder as another), 2 songs with no pack, a setlist, a recent, pins. */
+async function fixture({ songAudio = false } = {}) {
+    const a = await pack('p1', 'Blackbird', 'The Beatles', 'score one');
+    const b = await pack('p2', 'Octavarium', 'Dream Theater', 'score two', { audio: songAudio ? 5000 : 0 });
+    const c = await pack('album_c', 'Octavarium', 'Dream Theater', 'pdf bytes of the book', { pdf: true, audio: 5000 });
+    const sl = await pack('sl1', 'Equinox', 'Dream Theater', 'pdf bytes of the book', { pdf: true, youtube: 'abcdefghijk' });
+    const tab = (id, sha, extra = {}) => ({ id, name: `${id}.gp5`, providerId: 'local', fileType: 'gp', sha256: sha, tuning: 'E Standard', stringCount: 6, ...extra });
+    const songs = [
+        { id: 'p1', title: 'Blackbird', artist: 'The Beatles', album: 'White Album', year: 1968, trackNumber: 11, artistMbid: MB(1), albumMbid: MB(2), recordingMbid: MB(3), pinned: true, addedAt: 1, defaultTabId: 't1b', tabOptions: [tab('t1a', a.sha), tab('t1b', 'f'.repeat(64)), tab('t1c', a.sha.replace(/^./, '0'))], packId: 'p1' },
+        { id: 'p2', title: 'Octavarium', artist: 'Dream Theater', album: 'Octavarium', addedAt: 3, tabOptions: [tab('t2', b.sha)] },
+        { id: 'album_c', title: 'Octavarium', artist: 'Dream Theater', album: 'Octavarium', isAlbumTabContainer: true, addedAt: 2, tabOptions: [{ ...tab('t3', c.sha, { fileType: 'pdf' }), name: 'Octavarium Book.pdf' }] },
+        { id: 'sl1', title: 'Equinox', artist: 'Dream Theater', album: '', addedAt: 7, defaultTabId: 'tsl', tabOptions: [{ ...tab('tsl', c.sha, { fileType: 'pdf' }), name: 'Equinox (pp. 3-5)', isAlbumRange: true, startPage: 3, endPage: 5 }] },
+        { id: 's6', title: 'Quiet', artist: 'Nobody', album: 'Nothing', addedAt: 6, tabOptions: [] },
+        { id: 's4', title: 'AC/DC: Live?', artist: 'AC/DC', album: '', year: 1990, addedAt: 4, tabOptions: [] },
+        { id: 's5', title: 'Quiet', artist: 'Nobody', album: 'Nothing', addedAt: 5, tabOptions: [] },
+    ];
+    const library = {
+        collections: [{ id: 'default' }], songs,
+        recents: [{ id: 'r1', librarySongId: 'p1', tabId: 't1a', openedAt: 900 }, { id: 'r2', librarySongId: 'sl1', tabId: 'tsl', openedAt: 950 }, { id: 'r3', librarySongId: 'album_c', tabId: 't3', openedAt: 960 }],
+        setlists: [{ id: 'setlist_1', name: 'Friday', items: [{ id: 'i1', songId: 'p1', tabId: 't1a' }, { id: 'i2', songId: 's5' }, { id: 'i3', songId: 'gone' }] }],
+    };
+    const settings = { majestictab_pinned_artists: ['Dream Theater'], majestictab_classtab_pins: { composers: [], pieces: [{ composer: 'Sor', title: 'Study 1' }] }, majestictab_tab_sources: [{ id: 'g', name: 'Google' }], instrumentMode: 'x' };
+    const blob = await writeBackup({
+        libraryDoc: toLibraryDoc(library), profileDoc: toProfileDoc({ settings }),
+        packs: [{ packId: 'p1', songId: 'p1', data: a.blob }, { packId: 'p2', songId: 'p2', data: b.blob }, { packId: 'album_c', songId: 'album_c', data: c.blob }, { packId: 'sl1', songId: 'sl1', data: sl.blob }],
+        soundFonts: [{ id: 'sf1', name: 'Piano.sf2', addedAt: 5, data: new Uint8Array([1, 2, 3, 4]) }],
+        classtab: [{ id: 'archive', name: 'Classical tab archive', data: new Uint8Array([9, 8, 7]) }],
+    });
+    const opened = await openBackup(blobSource(blob));
+    return { blob, opened, packBlobs: { p1: a.blob, p2: b.blob, album_c: c.blob }, hashes: { a: a.sha }, bookBytes: c.bytes };
+}
+const newStore = async () => { const s = createMemoryStore(); await s.open({ create: true }); return s; };
+const newKv = () => { const m = new Map(); return { get: async (k) => (m.has(k) ? JSON.parse(JSON.stringify(m.get(k))) : null), put: async (k, v) => { m.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k) => { m.delete(k); }, _m: m }; };
+const listing = async (store) => (await store.list('')).map((e) => `${e.path}:${e.size}`).sort();
+const setup = async () => {
+    const fx = await fixture();
+    const { plan } = await planConversion(fx.opened, { deviceId: 'dev' });
+    return { ...fx, plan, store: await newStore(), kv: newKv() };
+};
+const snapshotBytes = async (blob) => sha256(new Uint8Array(await blob.arrayBuffer()));
+
+test('verifyBackupArchive accepts the backup it was made from and names what is wrong with a damaged or mismatched one', async () => {
+    const { blob, opened } = await fixture();
+    const good = await verifyBackupArchive(blobSource(blob), { songs: 7, packs: 4, soundFonts: 1, size: blob.size });
+    assert.deepEqual(good.problems, []);
+    assert.equal(good.ok, true);
+    assert.equal(good.entries, 1 + 4 + 1 + 1);
+    assert.equal(good.bytes, opened.header.summary.bytes);
+    const wrong = await verifyBackupArchive(blobSource(blob), { songs: 8, packs: 5, size: blob.size + 1 });
+    assert.equal(wrong.ok, false);
+    assert.equal(wrong.problems.length, 3);
+    const cut = await verifyBackupArchive(blobSource(blob.slice(0, blob.size - 40)), {});
+    assert.equal(cut.ok, false);
+    assert.match(cut.problems[0], /does not open as a backup/);
+    const junk = await verifyBackupArchive(blobSource(new Blob([new Uint8Array(500)])), {});
+    assert.equal(junk.ok, false);
+});
+
+test('the dry run counts, names the parked items in words and says the old library and the cloud copy are not changed', async () => {
+    const { plan, store } = await setup();
+    const d = describeConversion(plan, { existing: 0 });
+    assert.equal(d.blockers.length, 0);
+    assert.ok(d.summary[0].startsWith('5 songs will get a folder'));
+    assert.ok(d.summary.some((l) => /4 packs|3 packs/.test(l) || /pack/.test(l)));
+    assert.ok(d.parked.some((l) => /share the folder name/.test(l)));
+    assert.ok(d.notices.includes('Your cloud copy of the old library is not changed.'));
+    assert.ok(d.notices.includes('Your current library on this device is not changed or removed.'));
+    // a store that already holds files blocks a fresh start, but not a resume
+    assert.equal(describeConversion(plan, { existing: 3 }).blockers.length, 1);
+    assert.equal(describeConversion(plan, { existing: 3, resuming: true }).blockers.length, 0);
+    assert.equal((await store.list('')).length, 0, 'describing writes nothing');
+});
+
+test('a full run converts, seals and records what it created; undo returns the store to empty and removes the manifest; the snapshot is untouched', async () => {
+    const { plan, store, kv, opened, blob } = await setup();
+    const before = await snapshotBytes(blob);
+    const res = await runConversion({ store, kv, opened, plan, deviceId: 'dev', snapshot: { name: 's.mtbackup', size: blob.size } });
+    assert.equal(res.ok, true, JSON.stringify(res.run?.stopped));
+    assert.equal(res.state, 'done');
+    const m = await conversionStatus(kv);
+    assert.equal(m.state, 'done');
+    assert.deepEqual(m.planned, plannedPaths(plan));
+    assert.equal(Object.keys(m.sealed).length, (await store.list('')).length, 'every file in the store is one the conversion made and sealed');
+    assert.ok(m.snapshot.key === snapshotKey(opened.header));
+    // a second run is refused while the first stands
+    assert.equal((await runConversion({ store, kv, opened, plan })).reason, 'already-converted');
+    // undo: dry plan first, then the real thing
+    const up = await undoPlan({ store, kv });
+    assert.equal(up.remove.length, (await store.list('')).length);
+    assert.deepEqual([up.changed.length, up.addedSince.length], [0, 0]);
+    const u = await undoConversion({ store, kv });
+    assert.equal(u.ok, true);
+    assert.equal(u.removed, up.remove.length);
+    assert.equal((await store.list('')).length, 0, 'the store is empty again');
+    assert.equal(await conversionStatus(kv), null);
+    assert.equal(await snapshotBytes(blob), before, 'the snapshot bytes are unchanged');
+    // after an undo a new conversion can start
+    assert.equal((await runConversion({ store, kv, opened, plan })).ok, true);
+});
+
+test('a cancelled run stops with its verified files in place, resumes to the same tree a straight run makes, and undoes to empty', async () => {
+    const { plan, store, kv, opened } = await setup();
+    const straight = await newStore();
+    await runConversion({ store: straight, kv: newKv(), opened, plan });
+    let seen = 0;
+    const r1 = await runConversion({ store, kv, opened, plan, shouldStop: () => ++seen > 3 });
+    assert.equal(r1.ok, false);
+    assert.equal(r1.state, 'stopped');
+    const partial = (await store.list('')).length;
+    assert.ok(partial > 0 && partial < (await straight.list('')).length);
+    assert.equal((await conversionStatus(kv)).state, 'stopped');
+    // a new start without resume is refused, with the manifest left alone
+    assert.equal((await runConversion({ store, kv, opened, plan })).reason, 'unfinished');
+    const r2 = await runConversion({ store, kv, opened, plan, resume: true });
+    assert.equal(r2.ok, true);
+    assert.ok(r2.run.counts.unchanged >= 3, 'files already there and equal are skipped, not written again');
+    assert.deepEqual(await listing(store), await listing(straight));
+    // partial run, undone
+    const s2 = await newStore(), kv2 = newKv();
+    seen = 0;
+    await runConversion({ store: s2, kv: kv2, opened, plan, shouldStop: () => ++seen > 5 });
+    assert.ok((await s2.list('')).length > 0);
+    const u = await undoConversion({ store: s2, kv: kv2 });
+    assert.equal(u.ok, true);
+    assert.equal((await s2.list('')).length, 0);
+    assert.equal(await conversionStatus(kv2), null);
+});
+
+test('the first failure stops the run, the failed file is put back, earlier files stay, and resume or undo both work', async () => {
+    const { plan, store, kv, opened } = await setup();
+    const victim = plan.files.filter((f) => f.kind === 'pack').map((f) => f.to).sort()[1];
+    const flaky = { ...opened, chunks: (e) => opened.chunks(e) };
+    const source = opened.chunks;
+    let broken = true;
+    flaky.chunks = (e) => (broken && e.path === plan.files.find((f) => f.to === victim).archive ? (async function* () { yield new Uint8Array(10); throw new Error('the source failed'); })() : source(e));
+    const res = await runConversion({ store, kv, opened: flaky, plan });
+    assert.equal(res.ok, false);
+    assert.equal(res.state, 'failed');
+    assert.equal(res.run.stopped.path, victim);
+    assert.equal(await store.stat(victim), null, 'the failed file is not left behind');
+    assert.ok((await store.list('')).length > 0, 'the files before it stay');
+    assert.equal((await conversionStatus(kv)).state, 'failed');
+    broken = false;
+    const again = await runConversion({ store, kv, opened: flaky, plan, resume: true });
+    assert.equal(again.ok, true);
+    // and a failed run can be undone instead
+    const s2 = await newStore(), kv2 = newKv();
+    broken = true;
+    await runConversion({ store: s2, kv: kv2, opened: flaky, plan });
+    assert.equal((await undoConversion({ store: s2, kv: kv2 })).ok, true);
+    assert.equal((await s2.list('')).length, 0);
+});
+
+test('refusals write nothing: a running sync, a store that is not empty, a resume with another snapshot', async () => {
+    const { plan, store, kv, opened } = await setup();
+    const r = await runConversion({ store, kv, opened, plan, isSyncRunning: () => true });
+    assert.equal(r.reason, 'sync-running');
+    assert.equal((await store.list('')).length, 0);
+    assert.equal(await conversionStatus(kv), null);
+    assert.equal((await undoConversion({ store, kv, isSyncRunning: () => true })).reason, 'sync-running');
+    await store.write('Mine/Song/a.gp5', new Uint8Array([1]), { ifVersion: null });
+    const n = await runConversion({ store, kv, opened, plan });
+    assert.deepEqual([n.ok, n.reason, n.existing], [false, 'not-empty', 1]);
+    assert.equal((await store.list('')).length, 1);
+    assert.equal(await conversionStatus(kv), null);
+    // resume with a manifest from another snapshot
+    const fresh = await newStore();
+    await kv.put(MANIFEST_KEY, { state: 'stopped', snapshot: { key: 'other' }, planned: [], preexisting: [] });
+    assert.equal((await runConversion({ store: fresh, kv, opened, plan, resume: true })).reason, 'other-snapshot');
+    assert.equal((await fresh.list('')).length, 0);
+});
+
+test('undo never touches a file the person added, and keeps a converted file that was changed since unless told to remove it', async () => {
+    const { plan, store, kv, opened } = await setup();
+    await runConversion({ store, kv, opened, plan });
+    await store.write('My Band/My Song/take.mp3', new Uint8Array([7, 7]), { ifVersion: null });   // added later
+    const sj = (await store.list('')).find((e) => e.path.endsWith('Blackbird/song.json'));
+    await store.write(sj.path, new TextEncoder().encode('{"changed":true}'), { ifVersion: sj.version });   // changed later
+    const up = await undoPlan({ store, kv });
+    assert.deepEqual(up.addedSince, ['My Band/My Song/take.mp3']);
+    assert.deepEqual(up.changed, [sj.path]);
+    const u = await undoConversion({ store, kv });
+    assert.equal(u.ok, true);
+    assert.deepEqual(u.kept.map((k) => k.path), [sj.path]);
+    assert.deepEqual((await store.list('')).map((e) => e.path).sort(), ['My Band/My Song/take.mp3', sj.path].sort());
+    assert.equal(await conversionStatus(kv), null, 'what is left is the person\'s now');
+    // with removeChanged the changed file goes too (the added one still stays)
+    const s2 = await newStore(), kv2 = newKv();
+    await runConversion({ store: s2, kv: kv2, opened, plan });
+    const sj2 = (await s2.list('')).find((e) => e.path.endsWith('Blackbird/song.json'));
+    await s2.write(sj2.path, new TextEncoder().encode('{"changed":true}'), { ifVersion: sj2.version });
+    const u2 = await undoConversion({ store: s2, kv: kv2, removeChanged: true });
+    assert.equal(u2.ok, true);
+    assert.equal((await s2.list('')).length, 0);
+});
+
+test('a crashed run (manifest still running, nothing sealed) is undone from the plan alone, and an undo that stopped is finished by running it again', async () => {
+    const { plan, store, kv, opened } = await setup();
+    let seen = 0;
+    await runConversion({ store, kv, opened, plan, shouldStop: () => ++seen > 4 });
+    const m = await conversionStatus(kv);
+    await kv.put(MANIFEST_KEY, { ...m, state: 'running', sealed: null });   // as if the page died before the end
+    let stop = 0;
+    const part = await undoConversion({ store, kv, shouldStop: () => ++stop > 1 });
+    assert.equal(part.ok, false);
+    assert.equal((await conversionStatus(kv)).state, 'undoing');
+    assert.equal((await runConversion({ store, kv, opened, plan, resume: true })).reason, 'undo-unfinished');
+    assert.equal((await undoConversion({ store, kv })).ok, true);
+    assert.equal((await store.list('')).length, 0);
+});
