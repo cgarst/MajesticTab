@@ -11,6 +11,8 @@ import { refreshFolderPins } from './folderLibraryPins.js';
 const CUSTOM = 'Custom Music';
 let stale = true;   // the tree is read at the first use and again after the library opens (markFolderLibraryStale), never at startup
 
+export const LIBRARY_NOT_READ = 'The library could not be read';
+
 /** The next read of the folder library's songs reads the tree again (the library opened). */
 export function markFolderLibraryStale() { stale = true; }
 
@@ -44,12 +46,12 @@ export function viewToSong(view, tabs = null) {
 
 /**
  * Every listed song as an old-shape record, from the folder library. Null when the flag is off (the caller reads the old records).
- * Reads the tree when it has not been read yet or the library opened since; a failed read keeps what was loaded and warns.
+ * Reads the tree when it has not been read yet or the library opened since; a failed read keeps what was loaded, warns in the console and shows the toast LIBRARY_NOT_READ (one toast id, so a repeat replaces it), and is tried again at the next call.
  */
-export async function folderLibrarySongs(lib = getFolderLibrary()) {
+export async function folderLibrarySongs(lib = getFolderLibrary(), toast = showToast) {
     if (!lib?.enabled) return null;
     if (stale || !lib.snapshot?.()) {
-        try { await lib.refresh(); stale = false; await refreshFolderPins(lib); } catch (err) { console.warn('Folder library could not be read:', err); }
+        try { await lib.refresh(); stale = false; await refreshFolderPins(lib); } catch (err) { console.warn('Folder library could not be read:', err); toast(LIBRARY_NOT_READ, 'error', 6000, 'folder-library-read'); }
     }
     return lib.listSongs().map((v) => viewToSong(v, pathScoreTabs(v.path, lib))).filter(Boolean);
 }

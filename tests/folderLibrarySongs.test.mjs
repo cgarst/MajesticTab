@@ -95,3 +95,26 @@ test('source patterns: the two views read the adapter first, the old records onl
     assert.equal((modal.match(/getPlayableSong\(/g) || []).length, 5);   // five read-only play or add-to-setlist sites (the fifth is the Recents row's add to setlist, library writes 1)
     assert.doesNotMatch(modal, /folderLibraryList|Folder library \(preview\)/);
 });
+
+test('library writes 5: a failed tree read shows the toast "The library could not be read", keeps what was loaded and is tried again', async () => {
+    const { lib } = await library();
+    markFolderLibraryStale();
+    const toasts = [];
+    const toast = (...a) => toasts.push(a);
+    const good = await folderLibrarySongs(lib, toast);
+    assert.ok(good.length > 0);
+    assert.deepEqual(toasts, []);   // a good read shows nothing
+    markFolderLibraryStale();
+    const broken = Object.create(lib, { refresh: { value: async () => { throw new Error('store unreadable'); } } });
+    const kept = await folderLibrarySongs(broken, toast);
+    assert.equal(kept.length, good.length);   // what was loaded stays listed
+    assert.deepEqual(toasts, [['The library could not be read', 'error', 6000, 'folder-library-read']]);
+    await folderLibrarySongs(lib, toast);   // still stale: read again, and nothing more is shown
+    assert.equal(toasts.length, 1);
+    markFolderLibraryStale();
+    const empty = createFolderLibrary({ storage: flag(true), ...createFakeIndexedDb(), readPack: noPack, createStore: () => ({ open: async () => { throw new Error('IndexedDB is not available here'); }, close() {} }) });
+    assert.deepEqual(await folderLibrarySongs(empty, toast), []);
+    assert.equal(toasts.length, 2);   // a first read that fails is not a silently empty list
+    assert.equal(await folderLibrarySongs({ enabled: false }, toast), null);   // flag off: no toast, no read
+    assert.equal(toasts.length, 2);
+});
