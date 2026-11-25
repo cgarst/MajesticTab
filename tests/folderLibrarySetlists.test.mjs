@@ -99,3 +99,32 @@ test('source patterns: the list, picker and player read through setlistSource; t
         assert.match(s, new RegExp(`export const ${name} = \\(\\.\\.\\.a\\) => \\{ const l = on\\(\\); return l \\? folder\\.${name}\\(l, \\.\\.\\.a\\) : legacy\\.${name}\\(\\.\\.\\.a\\); \\};`));
     }
 });
+
+test('deleting a setlist writes a tombstone for its id; an out-of-date copy of the file stays hidden and cannot be edited back', async () => {
+    const { listRecords: lr } = await import('../src/storage/libraryRecords.js');
+    const { readTombstones } = await import('../src/storage/libraryTombstones.js');
+    const { setlistTombstonePath } = await import('../src/folderLibrary.js');
+    const fake = createFakeIndexedDb();
+    const a = library(true, fake).lib, b = library(true, fake).lib;
+    const made = await sl.createSetlist(a, 'Doomed');
+    await sl.addToSetlist(a, made.id, 'Band/Album/One', H);
+    const st = createIndexedDbStore(fake); await st.open({ create: true });
+    const copy = (await lr(st, 'setlist')).records[0];          // what an out-of-date device still holds
+    const bytes = await st.read(copy.path);
+    await sl.deleteSetlist(a, made.id);
+    const tombs = (await readTombstones(st)).docs;
+    assert.deepEqual(tombs.map((t) => t.path), [setlistTombstonePath(made.id)]);
+    assert.ok(tombs[0].deletedAt >= made.createdAt);
+    assert.deepEqual(await sl.getAllSetlists(a), []);
+    // the old copy arrives again (a stale device uploads it): both devices keep ignoring it
+    await st.write(copy.path, bytes);
+    assert.deepEqual(await sl.getAllSetlists(a), []);
+    assert.deepEqual(await sl.getAllSetlists(b), []);
+    // and an edit through the library does not re-create or revive it
+    assert.equal(await b.saveSetlist(made.id, (d) => { d.name = 'Back'; }), null);
+    assert.equal(await sl.addToSetlist(b, made.id, 'Band/Album/Two', H), null);
+    // another setlist is not affected
+    const keep = await sl.createSetlist(a, 'Keep');
+    assert.equal((await sl.getAllSetlists(a)).length, 1);
+    assert.equal(keep.name, 'Keep');
+});

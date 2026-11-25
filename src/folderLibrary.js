@@ -20,8 +20,11 @@ import { sha256 } from './mpak/core/index.js';
 import { writeMappingFile, writeSelected, writeAudio, writeStemGroup, writePinned } from './folderLibraryWrite.js';
 import { readSongJson } from './storage/songJson.js';
 import * as housekeeping from './folderLibraryHousekeeping.js';
+import { recordDeletion, readTombstones, tombstoneIndex, removedElsewhere } from './storage/libraryTombstones.js';
 import { readIgnored, recordOpen, readAllRecents, removeRecent, clearRecents, restoreRecents, listRecords, saveSetlist, setlistFileStem, deleteRecord, pin as pinRecord, unpin as unpinRecord, readPins } from './storage/libraryRecords.js';
 
+/** The identity of a setlist's tombstone: its id with a scheme, so it can never be the path of a song folder (folder names have no colon). */
+export const setlistTombstonePath = (id) => `setlist:${id}`;
 export const FOLDER_LIBRARY_FLAG_KEY = 'majestictab_folder_library';
 export const FOLDER_LIBRARY_CACHE_DB = 'majestictab_library_cache';
 export const FOLDER_LIBRARY_DEVICE_KEY = 'majestictab_library_device_id';   // device-local name of this device's `_library/recents` file; in no backup or sync list
@@ -279,17 +282,24 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         /** Every `_library/setlists` record that can be read: [{ id, name, createdAt, updatedAt, entries: [{ id, path, sha256 }] }]. Null with the flag off. */
         async readSetlists() {
             if (!on()) return null;
-            const { records } = await listRecords(await ensureStore(), 'setlist');
-            return records.filter((r) => r.problems.every((p) => p === 'newer-version')).map((r) => r.doc);
+            const st = await ensureStore();
+            const { records } = await listRecords(st, 'setlist');
+            const index = tombstoneIndex((await readTombstones(st)).docs);   // a setlist with a tombstone newer than the setlist itself is deleted: out-of-date copies stay hidden
+            return records.filter((r) => r.problems.every((p) => p === 'newer-version'))
+                .filter((r) => !removedElsewhere({ path: setlistTombstonePath(r.doc.id), itemTime: r.doc.createdAt ?? 0, index }))
+                .map((r) => r.doc);
         },
         /** Changes one setlist record (created when it is not there) with a per-entry merge on a conflict; `change(doc)` edits or returns the document. Null with the flag off. */
         async saveSetlist(id, change) {
             if (!on()) return null;
-            return (await saveSetlist(await ensureStore(), id, change)).doc;
+            const st = await ensureStore();
+            if (removedElsewhere({ path: setlistTombstonePath(id), itemTime: 0, index: tombstoneIndex((await readTombstones(st)).docs) })) return null;   // deleted: an out-of-date caller does not bring it back
+            return (await saveSetlist(st, id, change)).doc;
         },
-        /** Deletes one setlist record. Null with the flag off. */
+        /** Deletes one setlist record and writes its tombstone first (a failed tombstone throws and deletes nothing), so a device with an old copy cannot bring it back. Null with the flag off. */
         async deleteSetlist(id) {
             if (!on()) return null;
+            await recordDeletion(await ensureStore(), setlistTombstonePath(id));
             await deleteRecord(await ensureStore(), 'setlist', setlistFileStem(id));
             return true;
         },
