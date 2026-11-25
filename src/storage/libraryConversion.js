@@ -124,6 +124,30 @@ export function describeConversion(plan, { existing = 0, unreadablePacks = [], r
     return { counts: c, summary, parked, notices, blockers, audit, rule: { mode: rule.mode, ambiguous: rule.ambiguous, counts: rule.counts }, ambiguousList };
 }
 
+const RULE_NAME = { signals: 'By how each song was added', pack: 'Every song as a pack', loose: 'Every song as loose files' };
+const SIGNAL_HEAD = { ambiguous: 'Cannot be told apart', pack: 'Came from a pack', loose: 'Added as files' };
+
+/**
+ * The dry run as plain text, for "Save list": the summary, every song that has a pack with how it is stored and why, and everything not carried. Pure.
+ * `d` is describeConversion's result for the same plan; `when` is the time printed at the top.
+ */
+export function conversionReportText(plan, d, { when = '', snapshot = '' } = {}) {
+    const rule = plan.rule || { songs: [], mode: 'pack' };
+    const lines = ['MajesticTab: dry run of Convert this library', ...(when ? [when] : []), ...(snapshot ? [`Snapshot: ${snapshot}`] : []), `How songs are stored: ${RULE_NAME[rule.mode] || rule.mode}`, '', 'Summary'];
+    for (const s of d.summary) lines.push(`- ${s}`);
+    const name = (x) => `${x.title || 'Untitled'}${x.artist ? ` · ${x.artist}` : ''}`;
+    const songs = asArray(rule.songs).slice().sort((a, b) => name(a).localeCompare(name(b)));
+    for (const kind of ['ambiguous', 'pack', 'loose']) {
+        const group = songs.filter((x) => x.signal === kind);
+        if (!group.length) continue;
+        lines.push('', `${SIGNAL_HEAD[kind]} (${group.length})`);
+        for (const x of group) lines.push(`- ${name(x)}\t${x.decision === 'loose' ? 'Loose files' : 'Pack'}\t${x.why || ''}`);
+    }
+    if (d.parked.length) { lines.push('', 'Not carried, or named differently'); for (const p of d.parked) lines.push(`- ${p}`); }
+    if (d.blockers.length) { lines.push('', 'Cannot start'); for (const b of d.blockers) lines.push(`- ${b}`); }
+    return `${lines.join('\n')}\n`;
+}
+
 // ---- the manifest ----
 
 export const conversionStatus = async (kv) => (await kv.get(MANIFEST_KEY)) || null;

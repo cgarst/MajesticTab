@@ -10,7 +10,7 @@ import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibra
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { readFileSync } from 'node:fs';
 import { verifyBackupArchive } from '../src/storage/mtbackup.js';
-import { planConversion, describeConversion, runConversion, undoConversion, undoPlan, conversionStatus, plannedPaths, snapshotKey, MANIFEST_KEY } from '../src/storage/libraryConversion.js';
+import { planConversion, describeConversion, conversionReportText, runConversion, undoConversion, undoPlan, conversionStatus, plannedPaths, snapshotKey, MANIFEST_KEY } from '../src/storage/libraryConversion.js';
 import { reconcile } from '../src/storage/songFolderReconcile.js';
 import { loadSongView } from '../src/storage/songFolderMerge.js';
 import { createPackSummaryReader } from '../src/storage/songFolderPackReader.js';
@@ -397,4 +397,22 @@ test('recordings of an album container whose album has no song of that title are
     // the song exists: the recording attaches to it, nothing is parked
     const withSong = planPackBackupConversion(opened.header, { deviceId: 'dev', packScores: scores });
     assert.equal(withSong.parked.length, 0);
+});
+
+test('conversionReportText lists every song with a pack, grouped by how it was added, with the decision and why', () => {
+    const plan = { rule: { mode: 'signals', songs: [
+        { title: 'Zeta', artist: 'B', signal: 'pack', why: 'a tab records the pack it came from', decision: 'pack' },
+        { title: 'Alpha', artist: 'A', signal: 'ambiguous', why: 'it has a pack id but no tab names a pack', decision: 'pack' },
+        { title: 'Mid', artist: '', signal: 'loose', why: 'it has no pack id and no tab names a pack', decision: 'loose' },
+    ] } };
+    const d = { summary: ['3 songs will get a folder.'], parked: ['Not carried: x.'], blockers: [] };
+    const text = conversionReportText(plan, d, { when: 'now', snapshot: 'snap.mtbackup' });
+    assert.match(text, /How songs are stored: By how each song was added/);
+    assert.match(text, /Snapshot: snap\.mtbackup/);
+    assert.ok(text.indexOf('Cannot be told apart (1)') < text.indexOf('Came from a pack (1)'));
+    assert.ok(text.indexOf('Came from a pack (1)') < text.indexOf('Added as files (1)'));
+    assert.match(text, /- Alpha · A\tPack\tit has a pack id but no tab names a pack/);
+    assert.match(text, /- Mid\tLoose files\t/);
+    assert.match(text, /Not carried, or named differently\n- Not carried: x\./);
+    assert.doesNotMatch(text, /Cannot start/);
 });

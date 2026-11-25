@@ -199,7 +199,18 @@ async function viewPlan(S) {
         d.parked.length > 12 ? el('p', 'conv-more', `and ${d.parked.length - 12} more`) : null,
         notes(d.notices),
         d.blockers.length ? say0('error', d.blockers[0]) : null,
-        actions(convertBtn, button('Cancel', () => viewIntro(S))));
+        actions(convertBtn, button('Save list', () => saveReport(S, d), { id: 'convSaveListBtn' }), button('Cancel', () => viewIntro(S))));
+}
+
+/** "Save list": the whole dry run as a text file (every song with a pack, how it is stored and why, and what is not carried). Writes nothing to the library. */
+function saveReport(S, d) {
+    const text = S.core.conversionReportText(S.plan, d, { when: day(Date.now()), snapshot: S.snapshot?.name || '' });
+    const a = el('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+    a.download = `MajesticTab-dry-run-${new Date().toISOString().slice(0, 10)}.txt`;
+    a.style.display = 'none';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 
 /** Reads the live library once per screen (the conversion's source). A resume passes the record time the first run used. */
