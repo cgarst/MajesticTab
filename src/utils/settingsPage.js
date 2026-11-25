@@ -230,6 +230,23 @@ function makeFolderLibraryRow() {
     });
 }
 
+// Folder library only (flag on): the list of files and folders that need a look. Built by the caller only with the flag on; the old rows are unchanged.
+function makeNeedsAttentionRow() {
+    const btn = el('button', 'btn btn-sm srow-ghost srow-hit', 'Review');
+    btn.type = 'button';
+    btn.setAttribute('aria-label', 'Review the folder library: needs attention');
+    btn.addEventListener('click', async () => {
+        const { getFolderLibrary } = await import('../folderLibraryPath.js');
+        const lib = getFolderLibrary();
+        if (!lib) { (await import('./toast.js')).showToast('Restart MajesticTab, then try again.', 'warning'); return; }
+        const { openNeedsAttentionDialog } = await import('../pathFilesDialog.js');
+        openNeedsAttentionDialog({ lib });
+    });
+    const r = row('Needs attention', 'Unfiled files, extra files and folders in the folder library that need a look. Nothing is deleted or moved until you confirm.', btn);
+    r.classList.add('srow-task');
+    return r;
+}
+
 function makeEvictLocalFilesRow() {
     const btn = el('button', 'btn btn-sm srow-ghost srow-hit', 'Remove');
     btn.type = 'button';
@@ -512,6 +529,7 @@ export function initSettingsPage() {
     ];
     advancedTasks.forEach((t) => t.forEach((n) => advancedRows.appendChild(n)));
     advancedRows.appendChild(makeFolderLibraryRow());
+    if (isFolderLibraryEnabled()) advancedRows.appendChild(makeNeedsAttentionRow());   // folder library (flag on) only
     const advancedBtn = el('button', 'btn btn-sm srow-ghost srow-hit', 'Show');
     advancedBtn.type = 'button';
     advancedBtn.setAttribute('aria-expanded', 'false');

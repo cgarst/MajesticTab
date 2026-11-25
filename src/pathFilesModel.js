@@ -1,0 +1,183 @@
+// pathFilesModel.js
+// What Manage files (one path song) and Needs attention (the whole folder library) show, as plain data and HTML strings: no DOM, no store, so node can test the
+// words, the rows and the markup rules. pathFilesDialog.js draws it and runs the actions. Only used with the folder library flag on; the old dialog never calls it.
+// Look rules (agents/ui-principles.md, ui-layout.md, ui-copy.md): rows not cards, tone steps not outlines, no pills or decorative glyphs, text actions in the ghost
+// style, sentence case, no filled button (the dialog has no primary action). Words: "mapping" for a score's links, never "sync" ("sync" is cloud sync only).
+
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+export const ROLE_LABEL = { original: 'Original recording', backing: 'Backing track', alternate: 'Alternate version', stem: 'Stem' };
+/** The choices Assign offers, in the order shown. Nothing is preselected. */
+export const ASSIGN_CHOICES = Object.freeze([
+    ['original', 'Original recording', 'The recording the song is played from.'],
+    ['backing', 'Backing track', 'A track to play along with.'],
+    ['alternate', 'Alternate version', 'Another version, such as a live take.'],
+]);
+
+export function formatSize(bytes) {
+    if (!Number.isFinite(bytes) || bytes <= 0) return '';
+    if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+}
+export function formatDate(ms) {
+    const t = typeof ms === 'string' ? Date.parse(ms) : ms;
+    if (!t || !Number.isFinite(t)) return '';
+    try { return new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }); } catch { return ''; }
+}
+export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const nice = (list) => list.length <= 1 ? list.join('') : `${list.slice(0, -1).join(', ')} or ${list[list.length - 1]}`;
+const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
+
+/** One suggestion as a sentence (data from unmappedFiles.suggestForAudio). Never applied; the person chooses. */
+export function suggestionText(s) {
+    const roles = (s.roles || []).map((r) => (r === 'stem' ? (s.instrument ? `a ${s.instrument} stem` : 'a stem') : ROLE_LABEL[r].toLowerCase()));
+    if (s.reason === 'filename') return `The file name suggests ${nice(roles)}.`;
+    if (s.reason === 'tag-title') return 'The title in the file matches the song.';
+    if (s.reason === 'duration-matches-length') return 'The length matches the song.';
+    if (s.reason === 'duration-differs-from-length') return 'The length differs a lot from the song, so it may be another version.';
+    return '';
+}
+
+/** What an upkeep row, a collision or a flag is, in words. */
+const KIND_TEXT = {
+    'other-file': 'Not part of a song.',
+    'conflicted-copy': 'Looks like a second copy of another file.',
+    'partial-upload': 'An unfinished upload.',
+    'unnamed-sync': 'A mapping file the song does not list.',
+    'nothing-usable': 'A song folder with nothing to play.',
+    'empty-folder': 'An empty folder.',
+    'missing-entry': 'The song lists a file that is not there.',
+    'both-markers': 'Marked as both a song and a book. Nothing is done with it until one marker is removed.',
+    'book-pdf-missing': 'A song cut from a book, but the book\'s PDF is not there.',
+    'name-problem': 'The name may not work on every device.',
+    'unreadable-name': 'The name cannot be read here.',
+    'stem-group-and-score': 'A stems folder that also holds a score. Nothing is guessed.',
+    'case-twin': 'Two folders whose names differ only in capital letters.',
+    'nested-folder': 'A song folder inside another song folder.',
+    hidden: 'Not shown, because another folder has the same name in different capitals.',
+};
+export const kindText = (kind) => KIND_TEXT[kind] || 'Needs a look.';
+
+const rowMeta = (r) => [r.size ? formatSize(r.size) : '', formatDate(r.modifiedTime)].filter(Boolean);
+
+/**
+ * Manage files for one song, as sections of rows. `data` is `folderLibrary.manage(path)`, `upkeepRows` the song's own rows of `folderLibrary.upkeep()`.
+ * A row: { id, name, notes: [text], meta: [text], acts: [{ act, label, danger?, data? }], select? }.
+ */
+export function songSections(data, upkeepRows = []) {
+    const out = [];
+    const audio = data.unmapped.audio.map((a) => ({
+        id: `audio:${a.rel}`, name: a.rel, rel: a.rel, select: true,
+        meta: [formatSize(a.size), formatDate(a.modifiedTime)].filter(Boolean),
+        notes: [...(a.flags.includes('looks-like-a-copy') ? [a.flags.includes('copy-of-existing-file') ? 'Looks like a second copy of a file in this folder.' : 'The name looks like a copy.'] : []), ...a.suggestions.map(suggestionText).filter(Boolean)],
+        acts: [{ act: 'assign', label: 'Assign' }, { act: 'ignore', label: 'Ignore' }],
+    }));
+    out.push({ key: 'audio', title: 'Audio not yet assigned', rows: audio, empty: 'Every audio file in this folder is assigned.', stemAction: audio.length >= 2 });
+    const missing = data.unmapped.missing.map((m) => ({
+        id: `missing:${m.recording}:${m.path}`, name: m.path, meta: ['Listed by the song, not found'],
+        notes: [m.relink.length ? (m.ambiguous ? 'More than one file has the same size. Pick the right one.' : 'A file of the same size is here.') : m.relinkReason === 'no-size-recorded' ? 'No size was recorded, so no file can be matched.' : 'No file of that size was found.'],
+        acts: m.relink.map((c, i) => ({ act: 'relink', label: `Relink to ${baseName(c.path)}${c.needsMove ? ' (move it here)' : ''}`, data: { recording: m.recording, from: m.path, i } })),
+    }));
+    const missingSync = data.unmapped.missingSync.map((m) => ({ id: `missing-sync:${m.file}`, name: m.file, meta: ['Mapping file listed by the song, not found'], notes: [], acts: [] }));
+    out.push({ key: 'missing', title: 'Missing files', rows: [...missing, ...missingSync], empty: '', hideEmpty: true });
+    const other = upkeepRows.filter((r) => r.kind !== 'missing-entry' && r.actions.some((a) => a.action === 'delete' || a.action === 'keep')).map((r) => ({
+        id: `${r.kind}:${r.path}`, name: r.rel || baseName(r.path), meta: rowMeta(r), notes: [kindText(r.kind)],
+        acts: [...(r.actions.some((a) => a.action === 'delete') ? [{ act: 'delete', label: 'Delete', danger: true, data: { paths: r.actions.find((a) => a.action === 'delete').paths } }] : []),
+            ...(r.actions.some((a) => a.action === 'keep') ? [{ act: 'keep', label: 'Keep', data: { rowId: r.id } }] : [])],
+    }));
+    out.push({ key: 'other', title: 'Other files', rows: other, empty: 'No other files.', hideEmpty: true });
+    const unfiled = data.unfiled.map((u) => ({
+        id: `unfiled:${u.path}`, name: u.name, meta: [formatSize(u.size), formatDate(u.modifiedTime)].filter(Boolean),
+        notes: [u.suggestedSongs.some((s) => s.song === data.path) ? 'The name matches this song.' : 'Sits above the songs, in the same folder.', ...u.suggestions.map(suggestionText).filter(Boolean)],
+        acts: [{ act: 'move-in', label: 'Move into this song', data: { path: u.path } }],
+    }));
+    out.push({ key: 'unfiled', title: 'Unfiled files nearby', rows: unfiled, empty: '', hideEmpty: true });
+    return out;
+}
+
+/** The library's Needs attention list as sections. `data` is `folderLibrary.upkeep()`. */
+export function attentionSections(data) {
+    const unfiled = data.unfiled.map((u) => {
+        const songs = (u.suggestedSongs.length ? u.suggestedSongs.map((s) => s.song) : u.songsInFolder).slice(0, 3);
+        return {
+            id: `unfiled:${u.path}`, name: u.name, meta: [u.dir, formatSize(u.size)].filter(Boolean),
+            notes: [u.suggestedSongs.length ? 'The name matches a song in the same folder.' : 'Not in a song folder.', ...u.suggestions.map(suggestionText).filter(Boolean)],
+            acts: [...songs.map((s) => ({ act: 'move-to', label: `Move to ${baseName(s)}`, data: { path: u.path, folder: s } })),
+                { act: 'make-song', label: 'Make a song', data: { path: u.path, title: baseName(u.path).replace(/\.[^.]+$/, '') } },
+                { act: 'keep-unfiled', label: 'Keep', data: { path: u.path, size: u.size } }],
+        };
+    });
+    const withActions = data.rows.filter((r) => r.actions.length);
+    const noActions = data.rows.filter((r) => !r.actions.length);
+    const files = withActions.map((r) => ({
+        id: r.id, name: r.rel || baseName(r.path) || r.path, meta: [r.level === 'above-song' ? r.folder : (r.folder ? baseName(r.folder) : ''), ...rowMeta(r)].filter(Boolean),
+        notes: [kindText(r.kind)],
+        acts: [...(r.actions.some((a) => a.action === 'delete') ? [{ act: 'delete', label: 'Delete', danger: true, data: { paths: r.actions.find((a) => a.action === 'delete').paths } }] : []),
+            ...(r.actions.some((a) => a.action === 'keep') ? [{ act: 'keep', label: 'Keep', data: { rowId: r.id } }] : [])],
+    }));
+    const decide = [
+        ...noActions.map((r) => ({ id: r.id, name: r.path, meta: rowMeta(r), notes: [kindText(r.kind), ...(r.suggestedName ? [`Suggested name: ${r.suggestedName}`] : [])], acts: [] })),
+        ...data.others.map((o, i) => ({ id: `other:${i}:${o.path}`, name: o.path, meta: [], notes: [kindText(o.code || o.kind)], acts: [] })),
+    ];
+    return [
+        { key: 'unfiled', title: 'Unfiled files', rows: unfiled, empty: 'No unfiled files.' },
+        { key: 'files', title: 'Other files', rows: files, empty: 'No other files.' },
+        { key: 'decide', title: 'Needs your decision', rows: decide, empty: 'Nothing to decide.' },
+    ];
+}
+
+/** What a failed housekeeping call says to the person (the reason codes are folderLibraryHousekeeping.js's). */
+export function failText(out) {
+    if (!out) return 'Could not do that. Nothing was changed.';
+    const p = out.problems || [];
+    if (p.some((x) => String(x).startsWith('same-audio-already-mapped'))) return 'That audio is already a recording of this song. Nothing was changed.';
+    if (p.some((x) => String(x).startsWith('already-mapped'))) return 'That file is already a recording of this song. Nothing was changed.';
+    if (out.reason === 'changed') return 'The file changed while this list was open. Nothing was changed. Try again.';
+    if (out.reason === 'not-offered') return 'That file can no longer be deleted from here. Nothing was changed.';
+    if (out.reason === 'pack-never-deleted') return 'A music pack is never deleted from here.';
+    if (out.reason === 'song-json-unreadable') return 'This song\'s file was made by a newer version, so it was not changed.';
+    if (out.reason === 'book-folder') return 'A book folder has no recordings to assign.';
+    if (out.partial) return 'Stopped part way. Files already moved are listed; nothing else was changed.';
+    return 'Could not do that. Nothing was changed.';
+}
+
+// ---- markup ------------------------------------------------------------------------------------------------------------------------
+
+const actButton = (a) => `<button type="button" class="tabpick-act${a.danger ? ' tabpick-danger' : ''}" data-act="${esc(a.act)}"${a.data ? ` data-d='${esc(JSON.stringify(a.data))}'` : ''}>${esc(a.label)}</button>`;
+
+/**
+ * One row. `state`: { pending: { rid, act, text, confirm, go }, chosen (the role picked in an open Assign), selected: Set (stem set ticks) }.
+ * An open Assign shows the three kinds with nothing preselected and the Assign button off until one is picked; a pending delete or move shows its note and a
+ * Cancel and a confirm button (the second step).
+ */
+export function rowHtml(r, state = {}) {
+    const open = state.pending && state.pending.rid === r.id ? state.pending : null;
+    const meta = r.meta.filter(Boolean).join(' · ');
+    let tail;
+    if (open && open.act === 'assign') {
+        tail = `<div class="sf-confirm" role="group" aria-label="Assign ${esc(r.name)}">
+            <span class="sf-confirm-note">What is this file?</span>
+            <div role="radiogroup" aria-label="Kind of recording">${ASSIGN_CHOICES.map(([role, label, hint]) => `<label class="add-audio-role-row"><input type="radio" name="pfRole" value="${role}"${state.chosen === role ? ' checked' : ''}><span class="add-audio-role-text"><span>${esc(label)}</span><span class="add-stems-meta">${esc(hint)}</span></span></label>`).join('')}</div>
+            <div class="sf-acts"><button type="button" class="tabpick-act" data-act="cancel">Cancel</button><button type="button" class="tabpick-act" data-act="assign-go"${state.chosen ? '' : ' disabled'}>Assign</button></div></div>`;
+    } else if (open) {
+        tail = `<div class="sf-confirm" role="group" aria-label="${esc(open.label || 'Confirm')}"><span class="sf-confirm-note">${esc(open.text)}</span>
+            <div class="sf-acts"><button type="button" class="tabpick-act" data-act="cancel">Cancel</button><button type="button" class="tabpick-act${open.danger ? ' tabpick-danger' : ''}" data-act="${esc(open.go)}">${esc(open.confirm)}</button></div></div>`;
+    } else tail = `<div class="sf-acts">${r.acts.map(actButton).join('')}</div>`;
+    const tick = r.select ? `<input type="checkbox" class="form-check-input flex-shrink-0" data-act="tick" aria-label="Select ${esc(r.name)} for a stem set"${state.selected?.has(r.rel) ? ' checked' : ''}>` : '';
+    return `<li class="sf-row" data-rid="${esc(r.id)}">${tick}<div class="sf-text"><span class="sf-name">${esc(r.name)}</span>${meta ? `<span class="sf-meta">${esc(meta)}</span>` : ''}${r.notes.filter(Boolean).map((n) => `<span class="sf-detail">${esc(n)}</span>`).join('')}</div>${tail}</li>`;
+}
+
+/** The sections as markup. A section with `hideEmpty` and no rows is left out; the stem set action sits under the audio rows once two are ticked. */
+export function sectionsHtml(sections, state = {}) {
+    return sections.map((s) => {
+        if (!s.rows.length && s.hideEmpty) return '';
+        const ticked = state.selected?.size || 0;
+        const stem = s.stemAction && ticked >= 2
+            ? (state.pending?.rid === '#stemset'
+                ? `<div class="sf-bulk sf-confirm" role="group" aria-label="Make a stem set"><span class="sf-confirm-note">${esc(state.pending.text)}</span><div class="sf-acts"><button type="button" class="tabpick-act" data-act="cancel">Cancel</button><button type="button" class="tabpick-act" data-act="stemset-go">Make stem set</button></div></div>`
+                : `<div class="sf-bulk"><span class="sf-confirm-note">${esc(plural(ticked, 'file', 'files'))} selected.</span><button type="button" class="tabpick-act" data-act="stemset">Make a stem set</button></div>`)
+            : '';
+        return `<section class="sf-section" aria-labelledby="pf_${esc(s.key)}"><h6 class="sf-heading" id="pf_${esc(s.key)}">${esc(s.title)}${s.rows.length ? `<span class="sf-count"> · ${s.rows.length}</span>` : ''}</h6>
+            ${s.rows.length ? `<ul class="sf-list">${s.rows.map((r) => rowHtml(r, state)).join('')}</ul>` : `<p class="sf-empty">${esc(s.empty)}</p>`}${stem}</section>`;
+    }).join('');
+}
