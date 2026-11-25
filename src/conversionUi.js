@@ -108,10 +108,10 @@ async function viewIntro(S) {
     let songs = null;
     try { songs = (await (await import('./libraryStore.js')).getAllSongs()).length; } catch { songs = null; }
     show(S,
-        lead('Copy your library into the folder library. First MajesticTab saves a snapshot of your current library to a file you keep. Then it copies your library into the new one on this device.'),
+        lead('First MajesticTab saves a snapshot of your current library to a file you keep. Then it copies your library into the new one on this device.'),
         list([...(songs === null ? [] : [['Songs in your current library', String(songs)]]), ['Snapshot', 'A backup file you keep, checked before anything is copied'], ['Takes', 'A few minutes for a large library']]),
         notes(['Your current library on this device is not changed or removed.', 'Your cloud copy of the old library is not changed.', 'You can undo the conversion.']),
-        actions(button('Save a snapshot', () => startSnapshot(S), { primary: true, id: 'convSnapshotBtn' }), S.close && button('Close', S.close)));
+        actions(button('Save a snapshot', () => startSnapshot(S), { primary: true, id: 'convSnapshotBtn' })));
 }
 
 async function startSnapshot(S) {
@@ -295,8 +295,7 @@ function viewUnfinished(S, m, { ms } = {}) {
         notes(['Continue reads your library again and copies what is not there yet.', 'Your current library is not changed.', 'Your cloud copy of the old library is not changed.']),
         actions(
             canContinue ? button('Continue', () => continueRun(S, m), { primary: true }) : null,
-            button('Undo conversion', () => viewUndoConfirm(S, m)),
-            S.close && button('Close', S.close)));
+            button('Undo conversion', () => viewUndoConfirm(S, m))));
 }
 
 async function continueRun(S, m) {
@@ -321,7 +320,7 @@ function viewDone(S, m, { ms = null, justNow = false } = {}) {
         dropped.length ? list(dropped.slice(0, 12)) : null,
         dropped.length > 12 ? el('p', 'conv-more', `and ${dropped.length - 12} more`) : null,
         notes(['Your current library on this device was not changed or removed.', 'Your cloud copy of the old library was not changed.']),
-        actions(button('Undo conversion', () => viewUndoConfirm(S, m), { id: 'convUndoBtn' }), S.close && button('Close', S.close)));
+        actions(button('Undo conversion', () => viewUndoConfirm(S, m), { id: 'convUndoBtn' })));
 }
 
 async function viewUndoConfirm(S, m) {
@@ -351,5 +350,5 @@ async function doUndo(S, m, { removeChanged }) {
     show(S,
         lead(`Undone. ${plural(res.removed, 'file')} removed in ${seconds(Date.now() - t0)}.`),
         notes([res.kept.length ? `${plural(res.kept.length, 'changed file')} stayed in the new library.` : 'The new library holds no converted files now.', 'Your current library was not touched.']),
-        actions(button('Convert again', () => render(S.box.parentElement, S.close), { primary: false }), S.close && button('Close', S.close)));
+        actions(button('Convert again', () => render(S.box.parentElement, S.close), { primary: false })));
 }
