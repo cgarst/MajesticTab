@@ -5,8 +5,10 @@
 // A song's id is its folder path (wiring step 1's path-id rule), a tab's id is its score sha256, so opening goes through the path guards that exist. Nothing here writes.
 // Books (kind 'book') are not listed yet: their slices are, as songs with a page-range tab. Unfiled files are not songs; they live in Settings, Data management.
 import { getFolderLibrary, pathLibrary, pathScoreTabs } from './folderLibraryPath.js';
+import { dropStaleResume } from './folderLibraryResume.js';
 import { showToast } from './utils/toast.js';
-import { refreshFolderPins, copyOldClasstabPinsOnce } from './folderLibraryPins.js';
+import { refreshFolderPins } from './folderLibraryPins.js';
+import { copyOldClasstabPinsOnce } from './folderLibraryPinsCopy.js';
 
 const CUSTOM = 'Custom Music';
 let stale = true;   // the tree is read at the first use and again after the library opens (markFolderLibraryStale), never at startup
@@ -51,7 +53,7 @@ export function viewToSong(view, tabs = null) {
 export async function folderLibrarySongs(lib = getFolderLibrary(), toast = showToast) {
     if (!lib?.enabled) return null;
     if (stale || !lib.snapshot?.()) {
-        try { await lib.refresh(); stale = false; await refreshFolderPins(lib); await copyOldClasstabPinsOnce(lib); } catch (err) { console.warn('Folder library could not be read:', err); toast(LIBRARY_NOT_READ, 'error', 6000, 'folder-library-read'); }
+        try { await lib.refresh(); stale = false; await refreshFolderPins(lib); await copyOldClasstabPinsOnce(lib); try { dropStaleResume(lib.listSongs().map((v) => v.path)); } catch { /* optional */ } } catch (err) { console.warn('Folder library could not be read:', err); toast(LIBRARY_NOT_READ, 'error', 6000, 'folder-library-read'); }
     }
     return lib.listSongs().map((v) => viewToSong(v, pathScoreTabs(v.path, lib))).filter(Boolean);
 }

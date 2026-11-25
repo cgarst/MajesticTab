@@ -4,7 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
-import { copyOldClasstabPinsOnce, CLASSTAB_PINS_COPIED_KEY, folderClasstabPins, resetFolderPins } from '../src/folderLibraryPins.js';
+import { folderClasstabPins, resetFolderPins } from '../src/folderLibraryPins.js';
+import { copyOldClasstabPinsOnce, CLASSTAB_PINS_COPIED_KEY } from '../src/folderLibraryPinsCopy.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
