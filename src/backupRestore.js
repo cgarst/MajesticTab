@@ -36,6 +36,7 @@ import {
 } from './fileProviders.js';
 import { showToast } from './utils/toast.js';
 import { clearDeviceLocalEntry } from './folderLibraryPlayer.js';
+import { backupTreeNote, restoreInspectNote, restoreTreeParts } from './folderLibraryText.js';
 import { holdSync } from './autoSync.js';
 import { isFolderBackupSupported } from './folderBackup.js';
 import { isIcloudDriveSupported } from './icloudDrive.js';
@@ -2926,7 +2927,8 @@ function attachModalHandlers(modal, options = {}) {
             try { localStorage.setItem(LAST_BACKUP_KEY, String(Date.now())); } catch { /* storage unavailable */ }
             showLastBackup();
             const note = made.skipped.length ? ` · ${made.skipped.length} song${made.skipped.length === 1 ? '' : 's'} could not be packed: ${made.skipped.slice(0, 3).map(x => x.title).join(', ')}${made.skipped.length > 3 ? '…' : ''}` : '';
-            showTaskResult(backupStatusAlert, made.skipped.length ? 'warn' : 'done', `Backup saved (${formatBytes(savedBytes)}) · ${made.summary.packs} song${made.summary.packs === 1 ? '' : 's'}${note}`);
+            const treeNote = backupTreeNote(made);   // library folders (flag on only); empty text otherwise
+            showTaskResult(backupStatusAlert, made.skipped.length || treeNote.warn ? 'warn' : 'done', `Backup saved (${formatBytes(savedBytes)}) · ${made.summary.packs} song${made.summary.packs === 1 ? '' : 's'}${note}${treeNote.text}`);
             btn.textContent = 'Saved';
             setTimeout(() => {
                 backupProviderBtns.forEach((b) => { b.disabled = false; });
@@ -3558,6 +3560,7 @@ function attachModalHandlers(modal, options = {}) {
                     const parts = [`<span class="text-white fw-medium">${i.songs}</span> song${i.songs === 1 ? '' : 's'}`];
                     if (i.soundFonts) parts.push(`<span class="text-white fw-medium">${i.soundFonts}</span> SoundFont${i.soundFonts === 1 ? '' : 's'}`);
                     if (i.setlists) parts.push(`<span class="text-white fw-medium">${i.setlists}</span> setlist${i.setlists === 1 ? '' : 's'}`);
+                    if (restoreInspectNote(i)) parts.push(restoreInspectNote(i));
                     parts.push(formatBytes(i.bytes || 0));
                     packCounts.innerHTML = parts.join(' · ') + (i.missing?.length ? `<div class="text-warning mt-1">${i.missing.length} file${i.missing.length === 1 ? ' is' : 's are'} missing from this backup. The rest can be restored.</div>` : '');
                 }
@@ -3673,7 +3676,9 @@ function attachModalHandlers(modal, options = {}) {
                 if (r.setlists) parts.push(`${r.setlists} setlist${r.setlists === 1 ? '' : 's'}`);
                 if (r.failed.length) parts.push(`${r.failed.length} could not be restored`);
                 if (r.missing.length) parts.push(`${r.missing.length} missing from the file`);
-                showTaskResult(restoreStatusAlert, r.failed.length || r.missing.length ? 'warn' : 'done',
+                const treeParts = restoreTreeParts(r);   // library folders (a backup with a tree); nothing otherwise
+                parts.push(...treeParts.parts);
+                showTaskResult(restoreStatusAlert, r.failed.length || r.missing.length || treeParts.warn ? 'warn' : 'done',
                     `<strong>${mode === 'wipe' ? 'Restored, replacing what was here' : 'Restored and merged'}</strong><span class="task-status-detail">${escapeHtml(parts.join(' · ') || 'Everything was already up to date')}</span>`,
                     { html: true });
                 try { const { renderLibraryModal } = await import('./libraryModal.js'); await renderLibraryModal(); } catch (e) { console.warn('Could not refresh library view:', e); }

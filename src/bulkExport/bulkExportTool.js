@@ -22,6 +22,8 @@ import {
     safeName,
     uniquePath
 } from './bulkExportCore.js';
+import { getFolderLibrary } from '../folderLibraryPath.js';
+import { TREE_MODES, TREE_MODE_TEXT, TREE_ACTION_LABEL, runTreeExport, treeExportStatus, treeExportDetails } from './bulkExportTree.js';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -88,6 +90,72 @@ export function renderBulkExportTool(container) {
           <button type="button" class="be-mode-btn" data-mode="originals" role="tab" aria-selected="${state.activeMode === 'originals'}" ${state.running ? 'disabled' : ''}>Original tab files</button>
           <button type="button" class="be-mode-btn" data-mode="pdf" role="tab" aria-selected="${state.activeMode === 'pdf'}" ${state.running ? 'disabled' : ''}>PDF export</button>
         </div>`;
+    }
+
+    // ---- folder library (flag on only): these two modes replace the old ones, which read the old library ----
+    const treeLibrary = () => { const lib = getFolderLibrary(); return lib?.enabled ? lib : null; };
+
+    function renderTreeModesHtml() {
+        return `
+        <div class="be-modes" role="tablist" aria-label="Bulk export modes">
+          ${TREE_MODES.map((m) => `<button type="button" class="be-mode-btn" data-mode="${m.id}" role="tab" aria-selected="${state.activeMode === m.id}" ${state.running ? 'disabled' : ''}>${m.label}</button>`).join('')}
+        </div>`;
+    }
+
+    function renderTreeHtml() {
+        const mode = state.activeMode;
+        const lib = treeLibrary();
+        const songs = lib ? lib.listSongs().filter((s) => s.kind !== 'book').length : 0;
+        const details = state.treeDetails || [];
+        return `
+        <div class="be-section">
+          <p class="ct-sub">${esc(TREE_MODE_TEXT[mode])}</p>
+          <div class="be-card"><div class="be-stats-row"><span class="be-stats-label">${songs} ${songs === 1 ? 'song' : 'songs'}</span></div></div>
+          <div class="be-actions">
+            <button type="button" class="btn btn-sm btn-theme-primary" data-act="export-tree" ${state.running || songs === 0 ? 'disabled' : ''}>${TREE_ACTION_LABEL[mode]}</button>
+            ${state.readyExport?.mode === mode && !state.running ? `<button type="button" class="btn btn-sm btn-theme-outline" data-act="share-ready">Save or share (${esc(state.readyExport.filename)})</button>` : ''}
+            ${state.running ? '<button type="button" class="ct-text" data-act="cancel">Cancel</button>' : ''}
+            ${state.statusText ? `<span class="be-status" role="status">${esc(state.statusText)}</span>` : ''}
+          </div>
+          ${details.length && !state.running ? `<ul class="be-info-sub">${details.map((d) => `<li>${esc(d)}</li>`).join('')}</ul>` : ''}
+        </div>`;
+    }
+
+    async function handleExportTree() {
+        const lib = treeLibrary();
+        if (state.running || !lib) return;
+        const mode = state.activeMode;
+        state.running = true;
+        state.abortController = new AbortController();
+        state.statusText = 'Reading the library…';
+        state.progressPct = 5;
+        state.treeDetails = [];
+        notify();
+        try {
+            await lib.refresh();
+            const result = await runTreeExport({
+                lib, mode, signal: state.abortController.signal,
+                onProgress: ({ current, total, name }) => { state.progressPct = Math.round((current / Math.max(1, total)) * 85); state.statusText = `${current} of ${total}${name ? ` · ${name}` : ''}`; notify(); },
+            });
+            if (result.blob) {
+                state.statusText = 'Saving ZIP…';
+                state.progressPct = 95;
+                notify();
+                const file = new File([result.blob], result.filename, { type: 'application/zip' });
+                state.readyExport = { file, filename: result.filename, mode };
+                await saveOrDownloadBlob(file, result.filename);
+                state.progressPct = 100;
+            }
+            state.statusText = treeExportStatus(result, mode);
+            state.treeDetails = treeExportDetails(result);
+        } catch (err) {
+            console.error('[BulkExport] Error exporting the library folders:', err);
+            state.statusText = 'Export failed';
+        } finally {
+            state.running = false;
+            state.abortController = null;
+            notify();
+        }
     }
 
     function renderMetadataHtml() {
@@ -223,6 +291,11 @@ export function renderBulkExportTool(container) {
                </div>`
             : '';
 
+        if (treeLibrary()) {
+            if (!TREE_MODES.some((m) => m.id === state.activeMode)) state.activeMode = 'packs';
+            root.innerHTML = `${renderTreeModesHtml()}${progressBarHtml}${renderTreeHtml()}`;
+            return;
+        }
         let modeContentHtml = '';
         if (state.activeMode === 'metadata') modeContentHtml = renderMetadataHtml();
         else if (state.activeMode === 'sync') modeContentHtml = renderSyncHtml();
@@ -500,7 +573,8 @@ export function renderBulkExportTool(container) {
         if (!actBtn) return;
         const act = actBtn.dataset.act;
 
-        if (act === 'export-metadata') handleExportMetadata();
+        if (act === 'export-tree') handleExportTree();
+        else if (act === 'export-metadata') handleExportMetadata();
         else if (act === 'export-sync') handleExportSync();
         else if (act === 'export-originals') handleExportOriginals();
         else if (act === 'export-library-pdfs') handleExportLibraryPdfs();

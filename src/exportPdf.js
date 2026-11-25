@@ -3,6 +3,7 @@ import { getActiveLazy } from './pdfProcessor/lazyPages.js';
 import { gpState } from './gpProcessor/gpHandler.js';
 import { showToast } from './utils/toast.js';
 import { isIOSDevice } from './utils/iosAudioUnlock.js';
+import { exportWarningLine } from './folderLibraryText.js';
 
 let cachedAlphaTabFontCssPromise = null;
 async function getAlphaTabFontCss() {
@@ -581,7 +582,12 @@ export async function exportMpakFile() {
   }
   try {
     const folderPack = await folderSongPack();   // a folder-library song (flag on, path id): the pack is built from its merged view; null otherwise
-    if (folderPack) return await exportFileOut(folderPack.blob, folderPack.filename);
+    if (folderPack) {
+      const saved = await exportFileOut(folderPack.blob, folderPack.filename);
+      const warned = exportWarningLine(folderPack.warnings);
+      if (saved && warned) showToast(warned, 'warning', 9000);   // what the pack could not carry; proposed wording, see NEEDS-DECISION.md
+      return saved;
+    }
     const { buildMpak } = await import('./mpak.js');
     const { blob, filename } = await buildMpak(currentFile);
     return await exportFileOut(blob, filename);
