@@ -221,6 +221,7 @@ test('a real .mpak is read by range requests (the tail, not the whole file) thro
     assert.equal(view.scores[0].sources.length, 2);
     assert.equal(view.recordings[0].syncs[0].points, 2);
     assert.equal(view.recordings[0].sources.length, 2);
+    assert.deepEqual(view.missing, [], 'audio inside the pack is the pack\'s own file, not a missing one');
 });
 
 test('a book slice finds its PDF in the parent folder by sha256 and reports a missing one', async () => {

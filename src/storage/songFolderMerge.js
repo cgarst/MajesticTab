@@ -277,6 +277,8 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
     const recordings = [];
     const audioInUse = new Set();
     const missing = [];
+    // an audio file a pack holds (known by its hash) lives inside the pack: it is not a file the folder has to hold
+    const inPack = new Set(cands.filter((c) => c.origin.kind === 'pack').flatMap((c) => c.sources.map((s) => s.key)));
     for (const group of groups.values()) {
         const lead = group.find((c) => c.origin.kind === 'song.json') || group[0];
         const sources = [];
@@ -285,6 +287,7 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
             if (s.type !== 'file' || s.key.startsWith('pf:')) continue;
             if (!s.path) continue;
             audioInUse.add(s.path);
+            if (inPack.has(s.key)) continue;
             const f = fileByRel.get(s.path);
             if (!f) missing.push({ recording: lead.id, path: s.path });
             else if (s.size !== undefined && s.size !== f.size) problems.push({ code: 'audio-size-differs', path: s.path });
