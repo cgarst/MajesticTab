@@ -192,10 +192,10 @@ export function mergeSongJson(base, ours, theirs) {
 export async function readFormatFile(store, path, parse) {
     const entry = await store.stat(path);
     if (!entry) return null;
+    // The version is taken BEFORE the bytes are read: a write landing between the stat and the read leaves old bytes with an old version,
+    // so a save based on them conflicts and merges. A stat after the read would pair old bytes with the newer version and overwrite silently.
     const text = await readText(store, path);
-    // The version belongs to the bytes just read: a write after this read with that version fails if the file moved on.
-    const current = await store.stat(path);
-    return { ...parse(text), version: current ? current.version : entry.version };
+    return { ...parse(text), version: entry.version };
 }
 
 /**

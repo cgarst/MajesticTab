@@ -164,3 +164,27 @@ test('book.json: parse, keep unknown fields, merge pdfs and ignored from two cli
     assert.deepEqual(merged.ignored.sort(), ['a.jpg', 'b.jpg']);
     assert.equal(b.doc.pdfs[SHA_A].pages, 300);
 });
+
+test('a write that lands between the stat and the read of readFormatFile is not lost: the version is taken before the bytes', async () => {
+    const store = await open();
+    const sha = SHA_A;
+    await updateSongJson(store, F, (d) => { d.tabs[sha] = { label: 'one' }; });
+    // A writer slips in right after our bytes were read (the read answers the old bytes, then the other write lands).
+    const racy = Object.create(store);
+    let armed = true;
+    racy.read = async (path, opts) => {
+        const bytes = await store.read(path, opts);
+        if (armed) {
+            armed = false;
+            await updateSongJson(store, F, (d) => { d.tabs[SHA_B] = { label: 'other device' }; });
+        }
+        return bytes;
+    };
+    const seen = await readSongJson(racy, F);
+    assert.equal(seen.doc.tabs[SHA_B], undefined, 'the bytes read are the old ones');
+    // Our edit, based on what we read, must not silently replace the other device's entry.
+    const result = await saveSongJson(store, F, { base: seen.doc, baseVersion: seen.version, next: { ...seen.doc, tabs: { ...seen.doc.tabs, [SHA_C]: { label: 'mine' } } } });
+    assert.equal(result.merged, true, 'the stale version is a conflict that merges');
+    const final = (await readSongJson(store, F)).doc;
+    assert.deepEqual(Object.keys(final.tabs).sort(), [sha, SHA_B, SHA_C].sort());
+});
