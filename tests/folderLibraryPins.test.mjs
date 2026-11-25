@@ -81,3 +81,43 @@ test('source patterns: the old device-key code follows its guards; the key is no
     assert.match(src('songPin.js'), /const \{ pinned, ok \} = await togglePinSongChecked\(file\.librarySongId\);\n\s+if \(ok\) showToast/);
     assert.doesNotMatch(src('folderLibraryPins.js').split('\n').filter((l) => !l.startsWith('//')).join('\n'), /localStorage|majestictab_pinned_artists/);
 });
+
+test('Classical tab composer and piece pins are _library/pins records (kind composer, piece) with the flag on; null with it off', async () => {
+    const { folderClasstabPins, toggleFolderClasstabPin } = await import('../src/folderLibraryPins.js');
+    resetFolderPins();
+    const off = (await library(false)).lib;
+    assert.equal(folderClasstabPins(off), null);
+    assert.equal(await toggleFolderClasstabPin('Bach', null, off), null);
+    assert.equal(await off.pinKind({ kind: 'composer', name: 'Bach' }, true), null);
+    const { lib, fake } = await library();
+    assert.deepEqual(await toggleFolderClasstabPin('Bach', null, lib), { pinned: true, ok: true });
+    assert.deepEqual(await toggleFolderClasstabPin('Bach', 'Chaconne', lib), { pinned: true, ok: true });
+    assert.deepEqual(folderClasstabPins(lib), { composers: ['Bach'], pieces: [{ composer: 'Bach', title: 'Chaconne' }] });
+    const check = createIndexedDbStore(fake); await check.open({ create: true });
+    const kinds = (await listRecords(check, 'pin')).records.map((r) => [r.doc.kind, r.doc.name, r.doc.composer ?? null]).sort();
+    assert.deepEqual(kinds, [['composer', 'Bach', null], ['piece', 'Chaconne', 'Bach']]);
+    // a pin made elsewhere arrives when the library is read, and artist pins are untouched
+    resetFolderPins();
+    await refreshFolderPins(lib);
+    assert.deepEqual(folderClasstabPins(lib).composers, ['Bach']);
+    assert.equal(folderPinnedArtists(lib).size, 0);
+    // unpin with another spelling of the same letters (pins compare folded)
+    assert.deepEqual(await toggleFolderClasstabPin('BACH', 'chaconne', lib), { pinned: false, ok: true });
+    assert.deepEqual(await toggleFolderClasstabPin('bach', null, lib), { pinned: false, ok: true });
+    assert.deepEqual((await listRecords(check, 'pin')).records, []);
+    // a failed write leaves the pin as it was and toasts
+    const toasts = [];
+    const bad = { enabled: true, pinKind: async () => { throw new Error('x'); } };
+    resetFolderPins();
+    assert.deepEqual(await toggleFolderClasstabPin('Bach', null, bad, (m, t) => toasts.push([m, t])), { pinned: false, ok: false });
+    assert.deepEqual(folderClasstabPins(bad).composers, []);
+    assert.deepEqual(toasts, [[ARTIST_PIN_NOT_SAVED, 'error']]);
+});
+
+test('source patterns: Classical pins read the folder cache first, the device-key code follows; callers toast only on success', () => {
+    const cp = src('classtab/pins.js');
+    assert.match(cp, /function read\(\) \{\n\s+const folder = folderClasstabPins\(\);[^\n]*\n\s+if \(folder\) return folder;\n\s+try \{\n\s+const v = JSON\.parse\(localStorage\.getItem\(CLASSTAB_PINS_KEY\)/);
+    assert.match(src('songPin.js'), /const \{ pinned, ok \} = await togglePiecePinChecked\(file\.artist, file\.songTitle\);\n\s+if \(ok\) showToast/);
+    assert.match(src('classtab/classtabTool.js'), /await toggleComposerPinChecked\(c\.name\)/);
+    assert.match(src('classtab/classtabTool.js'), /await togglePiecePinChecked\(composer\.name, piece\.title\)/);
+});

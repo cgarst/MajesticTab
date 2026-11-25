@@ -8,7 +8,7 @@ import {
 } from './archive.js';
 import { canDownloadArchive, downloadArchive, readLocalZip, CLASSTAB_HOME, CLASSTAB_ZIP_URL } from './download.js';
 import { composerList, browse, pieceFacts, composerHeading, passesFilters, composerHasEra, catalogEras, nameParts, FILTERS, MORE_FILTERS } from './catalog.js';
-import { resolvePins, isPiecePinned, isComposerPinned, togglePiecePin, toggleComposerPin } from './pins.js';
+import { resolvePins, isPiecePinned, isComposerPinned, togglePiecePinChecked, toggleComposerPinChecked } from './pins.js';
 import { showToast } from '../utils/toast.js';
 import { isPathKey } from '../folderLibraryPlayer.js';
 
@@ -447,7 +447,7 @@ export function renderClasstabTool(container, { onDepth } = {}) {
         const pinComp = e.target.closest('[data-pincomp]');
         if (pinComp) {
             const c = state.rec.composers[Number(pinComp.dataset.pincomp)];
-            if (c) toggleComposerPin(c.name);
+            if (c) await toggleComposerPinChecked(c.name);
             render({ keepPiecesScroll: true });
             return;
         }
@@ -490,7 +490,7 @@ export function renderClasstabTool(container, { onDepth } = {}) {
         }
         else if (act === 'pin') {
             const { composer, piece } = findPiece(btn.dataset.key);
-            if (composer && piece) togglePiecePin(composer.name, piece.title);
+            if (composer && piece) await togglePiecePinChecked(composer.name, piece.title);
             render({ keepPiecesScroll: true });
         }
         else if (act === 'menu') { state.menuFor = state.menuFor === btn.dataset.key ? null : btn.dataset.key; render({ keepPiecesScroll: true }); }

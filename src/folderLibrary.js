@@ -315,6 +315,13 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (pinned) await pinRecord(await ensureStore(), spec); else await unpinRecord(await ensureStore(), spec);
             return true;
         },
+        /** Pins or unpins a Classical tab composer ({ kind: 'composer', name }) or piece ({ kind: 'piece', composer, name: title }) in `_library/pins`. Null with the flag off. */
+        async pinKind(spec, pinned) {
+            if (!on()) return null;
+            if (!['composer', 'piece'].includes(spec?.kind)) return null;
+            if (pinned) await pinRecord(await ensureStore(), spec); else await unpinRecord(await ensureStore(), spec);
+            return true;
+        },
         // ---- housekeeping (wiring step 5): Manage files and Needs attention; every call is null with the flag off or before the first refresh ----
         /** What reconcile and the merge last computed, for the housekeeping functions: { reconciled: { roots, unfiled, issues, state }, views }. */
         snapshot() { return on() && store && lastState ? { reconciled: { roots, unfiled, issues, state: lastState }, views } : null; },

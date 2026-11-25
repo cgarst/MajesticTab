@@ -9,11 +9,12 @@ import { showToast } from './utils/toast.js';
 
 export const ARTIST_PIN_NOT_SAVED = 'The pin was not saved';
 let cache = new Set();
+let classtabCache = { composers: [], pieces: [] };   // Classical tab pins: composer names and { composer, title }
 
 /** Reads the artist pins from the library (flag on) into the cache. A failed read keeps what was loaded. */
 export async function refreshFolderPins(lib = getFolderLibrary()) {
     if (!lib?.enabled) return false;
-    try { cache = new Set((await lib.readPins())?.artists || []); return true; } catch (err) { console.warn('Pinned artists could not be read:', err); return false; }
+    try { const pins = await lib.readPins(); cache = new Set(pins?.artists || []); classtabCache = { composers: [...(pins?.composers || [])], pieces: [...(pins?.pieces || [])] }; return true; } catch (err) { console.warn('Pinned artists could not be read:', err); return false; }
 }
 
 /** The pinned artist names as a Set, from the folder library; null with the flag off (the caller reads the old device key). An unloaded cache is an empty set, never the old key. */
@@ -39,5 +40,34 @@ export async function toggleFolderArtistPin(name, lib = getFolderLibrary(), toas
     }
 }
 
-/** Tests: the cache back to empty. */
-export const resetFolderPins = () => { cache = new Set(); };
+const fold = (v) => String(v ?? '').normalize('NFD').replace(/\p{M}/gu, '').normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** The Classical tab pins from the folder library ({ composers: [name], pieces: [{ composer, title }] }); null with the flag off (the caller reads the old device key). */
+export function folderClasstabPins(lib = getFolderLibrary()) {
+    return lib?.enabled ? { composers: [...classtabCache.composers], pieces: classtabCache.pieces.map((p) => ({ ...p })) } : null;
+}
+
+/**
+ * Toggles a Classical tab composer pin (`piece` null) or piece pin as a `_library/pins` record (kind composer or piece) and answers { pinned, ok } after the write (null with the flag
+ * off). Like artist pins: the cache changes only when the write succeeded, a failure toasts ARTIST_PIN_NOT_SAVED and answers ok false.
+ */
+export async function toggleFolderClasstabPin(composer, title = null, lib = getFolderLibrary(), toast = showToast) {
+    if (!lib?.enabled || !composer) return null;
+    const piece = title !== null && title !== undefined;
+    const was = piece
+        ? classtabCache.pieces.some((p) => fold(p.composer) === fold(composer) && fold(p.title) === fold(title))
+        : classtabCache.composers.some((c) => fold(c) === fold(composer));
+    try {
+        await lib.pinKind(piece ? { kind: 'piece', composer, name: title } : { kind: 'composer', name: composer }, !was);
+        if (piece) classtabCache.pieces = was ? classtabCache.pieces.filter((p) => !(fold(p.composer) === fold(composer) && fold(p.title) === fold(title))) : [...classtabCache.pieces, { composer, title }];
+        else classtabCache.composers = was ? classtabCache.composers.filter((c) => fold(c) !== fold(composer)) : [...classtabCache.composers, composer];
+        return { pinned: !was, ok: true };
+    } catch (err) {
+        console.warn('Classical tab pin was not saved:', err);
+        toast(ARTIST_PIN_NOT_SAVED, 'error');
+        return { pinned: was, ok: false };
+    }
+}
+
+/** Tests: the caches back to empty. */
+export const resetFolderPins = () => { cache = new Set(); classtabCache = { composers: [], pieces: [] }; };

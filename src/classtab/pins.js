@@ -8,12 +8,15 @@
 // Pins are kept in localStorage and travel with the backup's settings.
 
 import { foldText } from './catalog.js';
+import { folderClasstabPins, toggleFolderClasstabPin } from '../folderLibraryPins.js';
 
 export const CLASSTAB_PINS_KEY = 'majestictab_classtab_pins';
 
 const norm = (s) => foldText(s).replace(/\s+/g, ' ').trim();
 
 function read() {
+    const folder = folderClasstabPins();   // folder library (flag on): `_library/pins` records, never the device key
+    if (folder) return folder;
     try {
         const v = JSON.parse(localStorage.getItem(CLASSTAB_PINS_KEY) || 'null');
         return {
@@ -39,6 +42,21 @@ export function isPiecePinned(composerName, title) {
     const c = norm(composerName);
     const t = norm(title);
     return read().pieces.some((p) => norm(p.composer) === c && norm(p.title) === t);
+}
+
+/** The toggles for the UI: { pinned, ok }. With the folder library flag on the pin is a `_library/pins` record (composer or piece) and `ok` is false when the write failed (the caller toasts
+ *  only on ok); flag off they are toggleComposerPin and togglePiecePin. */
+export async function toggleComposerPinChecked(composerName) {
+    const out = await toggleFolderClasstabPin(composerName);
+    if (!out) return { pinned: toggleComposerPin(composerName), ok: true };
+    window.dispatchEvent(new CustomEvent('classtabPinsChanged'));
+    return out;
+}
+export async function togglePiecePinChecked(composerName, title) {
+    const out = await toggleFolderClasstabPin(composerName, title);
+    if (!out) return { pinned: togglePiecePin(composerName, title), ok: true };
+    window.dispatchEvent(new CustomEvent('classtabPinsChanged'));
+    return out;
 }
 
 /** @returns {boolean} whether the composer is pinned afterwards */

@@ -7,7 +7,7 @@ import { getCurrentFile } from './main.js';
 import { getSongById, togglePinSongChecked } from './libraryStore.js';
 import { pathLibrary } from './folderLibraryPath.js';
 import { folderLibrarySong } from './folderLibrarySongs.js';
-import { isPiecePinned, togglePiecePin } from './classtab/pins.js';
+import { isPiecePinned, togglePiecePinChecked } from './classtab/pins.js';
 import { showToast } from './utils/toast.js';
 
 /** @returns {Promise<{kind: 'library'|'classtab', pinned: boolean}|null>} what Pin would do for the open file */
@@ -40,8 +40,8 @@ export function setupSongPinButton() {
             const { pinned, ok } = await togglePinSongChecked(file.librarySongId);
             if (ok) showToast(pinned ? 'Pinned in your library' : 'Unpinned from your library', 'info');
         } else {
-            const pinned = togglePiecePin(file.artist, file.songTitle);
-            showToast(pinned ? 'Pinned in Classical tab browser' : 'Unpinned from Classical tab browser', 'info');
+            const { pinned, ok } = await togglePiecePinChecked(file.artist, file.songTitle);
+            if (ok) showToast(pinned ? 'Pinned in Classical tab browser' : 'Unpinned from Classical tab browser', 'info');
         }
         refresh();
     });
