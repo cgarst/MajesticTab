@@ -48,12 +48,13 @@ export function plannedPaths(plan) {
 /**
  * Plans the conversion of an opened snapshot: reads each pack's manifest (never audio), then plans the files. Deterministic for one snapshot and device
  * (record times come from the snapshot's own time), which is what lets a second run find the first run's files equal.
+ * `packRule` and `ambiguous` are the planner's (see planPackBackupConversion): how a song that has a pack is stored. No rule is built into the run; the caller chooses and a resume must pass the same one.
  * Resolves { plan, scores } where `scores` has the packs that did not open (listed by describeConversion).
  */
-export async function planConversion(opened, { deviceId = null, onProgress = () => {} } = {}) {
+export async function planConversion(opened, { deviceId = null, onProgress = () => {}, packRule = 'pack', ambiguous = 'pack', scores: known = null } = {}) {
     checkBackupHeader(opened.header);
-    const scores = await readPackScores(opened, { onProgress });
-    const plan = planPackBackupConversion(opened.header, { deviceId, has: opened.has, packScores: scores, onProgress });
+    const scores = known || await readPackScores(opened, { onProgress });
+    const plan = planPackBackupConversion(opened.header, { deviceId, has: opened.has, packScores: scores, onProgress, packRule, ambiguous });
     return { plan, scores };
 }
 
@@ -65,14 +66,18 @@ const FIELD = { length: 'length', mediumNumber: 'disc number', coverUrl: 'cover 
 export function describeConversion(plan, { existing = 0, unreadablePacks = [], resuming = false } = {}) {
     const c = plan.counts;
     const total = c.songs + c.slices;                       // every song folder, slices of books included
-    const noFile = Math.max(0, total - c.packFiles - c.slices);
+    const noFile = Math.max(0, total - c.packFiles - c.looseSongs - c.slices);
     const summary = [
-        `${plural(total, 'song')} will get a folder: ${c.packFiles} with their pack, ${plural(c.slices, 'slice')} of a book and ${noFile} with only a description.`,
+        `${plural(total, 'song')} will get a folder: ${c.packFiles} with their pack${c.looseSongs ? `, ${c.looseSongs} as loose files` : ''}, ${plural(c.slices, 'slice')} of a book and ${noFile} with only a description.`,
         `${plural(c.books, 'book')}${c.bookFiles ? `, with ${plural(c.bookFiles, 'PDF')} taken out of ${plural(c.containers, 'album container')}` : ''}.`,
         `${plural(c.packFiles, 'pack')}, ${plural(c.soundfonts, 'SoundFont')} and ${plural(c.classtab, 'Classical tab archive')} will be copied exactly as they are, ${gb(c.bytes)} in all.`,
         `${plural(c.setlists, 'setlist')} with ${plural(c.setlistEntries, 'entry', 'entries')}, ${plural(c.recents, 'recent open')}, ${plural(c.pins, 'pin')} and ${plural(c.songPins, 'pinned song')}.`,
     ];
     const parked = [];
+    const rule = plan.rule || { counts: { pack: 0, loose: 0, ambiguous: 0 }, songs: [], mode: 'pack' };
+    const ambiguousList = rule.songs.filter((x) => x.signal === 'ambiguous').map((x) => ({ songId: x.songId, title: x.title, artist: x.artist, decision: x.decision, why: x.why }));
+    if (c.looseFiles) summary.push(`${plural(c.looseSongs, 'song')} stored as loose files: ${plural(c.looseFiles, 'score file')} taken out of their packs, with their audio, mappings and recordings.`);
+    if (ambiguousList.length) parked.push(`${plural(ambiguousList.length, 'song')} cannot be told apart by how they were added; ${rule.ambiguous === 'loose' ? 'they become loose files' : 'they stay packs'} (the list is below).`);
     for (const k of asArray(plan.conflicts)) parked.push(k.kind === 'same-folder' ? `Two songs share the folder name ${k.path.replace(/ \(\d+\)$/, '')}: the later one will be named ${k.path}. Nothing is merged.` : `Two folder names differ only in case (${k.used} and ${k.other}); both use ${k.used}.`);
     for (const u of asArray(plan.unmapped)) parked.push(`Not carried: ${u.title || u.path || u.packId || u.kind || 'an item'}${u.reason ? ` (${u.reason})` : u.kind ? ` (${u.kind})` : ''}.`);
     if (asArray(plan.parked).length) parked.push(`${plural(plan.parked.length, 'recording')} of album containers have no song to go to and stay only in the snapshot.`);
@@ -101,7 +106,7 @@ export function describeConversion(plan, { existing = 0, unreadablePacks = [], r
     ];
     const blockers = [];
     if (existing > 0 && !resuming) blockers.push(`The new library already holds ${plural(existing, 'file')}. The conversion starts only on an empty one, so it never mixes with files you made yourself. Delete the new library under Delete all data, or undo the earlier conversion, then try again.`);
-    return { counts: c, summary, parked, notices, blockers };
+    return { counts: c, summary, parked, notices, blockers, rule: { mode: rule.mode, ambiguous: rule.ambiguous, counts: rule.counts }, ambiguousList };
 }
 
 // ---- the manifest ----
@@ -119,23 +124,25 @@ const idle = async (store) => (await store.list('')).map((e) => ({ path: e.path,
  *   refused (nothing written, no manifest changed): reason 'sync-running', 'already-converted', 'undo-unfinished', 'unfinished' (a run is waiting: pass resume), 'other-snapshot', 'not-empty'
  *   otherwise the manifest is saved first, the files are written create-only and verified, and the state ends as 'done', 'stopped' (cancelled) or 'failed' (the file that failed is removed again; the earlier files stay so a resume continues).
  * @param o.snapshot  { name, size, saved } what to remember about the snapshot file
+ * @param o.rule      { packRule, ambiguous } as used to plan; kept in the manifest, and a resume with another rule is refused ('other-rule') because it would plan other files
  * @param o.resume    continue an unfinished run (the same snapshot is required)
  * @param o.isSyncRunning  () => boolean; a running sync refuses the conversion
  */
-export async function runConversion({ store, kv, opened, plan, deviceId = null, snapshot = {}, resume = false, shouldStop = () => false, onProgress = () => {}, isSyncRunning = () => false, verifyHashMax = Infinity, now = Date.now }) {
+export async function runConversion({ store, kv, opened, plan, deviceId = null, snapshot = {}, rule = null, resume = false, shouldStop = () => false, onProgress = () => {}, isSyncRunning = () => false, verifyHashMax = Infinity, now = Date.now }) {
     if (isSyncRunning()) return { ok: false, reason: 'sync-running' };
     const key = snapshotKey(opened.header);
     let manifest = await conversionStatus(kv);
     if (manifest?.state === 'done') return { ok: false, reason: 'already-converted', manifest };
     if (manifest?.state === 'undoing') return { ok: false, reason: 'undo-unfinished', manifest };
     if (manifest) {
+        if (resume && manifest.rule && rule && (manifest.rule.packRule !== rule.packRule || manifest.rule.ambiguous !== rule.ambiguous)) return { ok: false, reason: 'other-rule', manifest };
         if (!resume) return { ok: false, reason: 'unfinished', manifest };
         if (manifest.snapshot?.key !== key) return { ok: false, reason: 'other-snapshot', manifest };
         manifest = { ...manifest, state: 'running', stopped: null, sealed: null };
     } else {
         const have = await idle(store);
         if (have.length) return { ok: false, reason: 'not-empty', existing: have.length };
-        manifest = { version: MANIFEST_VERSION, id: newId(), state: 'running', startedAt: now(), finishedAt: null, snapshot: { key, name: snapshot.name || '', size: snapshot.size ?? null, saved: snapshot.saved || 'file' }, deviceId, preexisting: [], planned: plannedPaths(plan), sealed: null, counts: null, stopped: null, summary: null };
+        manifest = { version: MANIFEST_VERSION, id: newId(), state: 'running', startedAt: now(), finishedAt: null, snapshot: { key, name: snapshot.name || '', size: snapshot.size ?? null, saved: snapshot.saved || 'file' }, deviceId, rule, preexisting: [], planned: plannedPaths(plan), sealed: null, counts: null, stopped: null, summary: null };
     }
     await kv.put(MANIFEST_KEY, manifest);
 

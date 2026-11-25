@@ -174,8 +174,9 @@ const say0 = (kind, text) => { const s = el('div', `task-status task-status-${ki
 async function viewPlan(S) {
     const out = await guard(S, async () => {
         progress(S, { label: 'Looking at the snapshot…' });
-        const { plan, scores } = await S.core.planConversion(S.opened, { deviceId: S.ctx.deviceId, onProgress: (p) => { if (p.phase === 'scores') progress(S, { label: 'Looking at the snapshot…', detail: `${p.current} of ${p.total}`, value: (p.current / p.total) * 100 }); } });
-        S.plan = plan;
+        S.rule = S.rule || { packRule: 'signals', ambiguous: 'pack' };
+        const { plan, scores } = await S.core.planConversion(S.opened, { deviceId: S.ctx.deviceId, ...S.rule, scores: S.scores || null, onProgress: (p) => { if (p.phase === 'scores') progress(S, { label: 'Looking at the snapshot…', detail: `${p.current} of ${p.total}`, value: (p.current / p.total) * 100 }); } });
+        S.plan = plan; S.scores = scores;
         S.unreadable = [...scores].filter(([, v]) => v.error).map(([name, v]) => ({ name, reason: v.error }));
         S.existing = (await S.ctx.store.list('')).length;
         return { ok: true };
@@ -193,12 +194,37 @@ async function viewPlan(S) {
         lead(snapLine),
         S.snapshot.skipped?.length ? notes([`${plural(S.snapshot.skipped.length, 'song')} could not be packed and are converted without their files: ${S.snapshot.skipped.slice(0, 3).map((x) => x.title).join(', ')}${S.snapshot.skipped.length > 3 ? ', …' : ''}.`]) : null,
         list(d.summary),
+        ruleChoice(S),
+        d.ambiguousList.length ? el('p', 'conv-sub', `Songs that cannot be told apart (${d.ambiguousList.length})`) : null,
+        d.ambiguousList.length ? list(d.ambiguousList.slice(0, 12).map((x) => [`${x.title || 'Untitled'}${x.artist ? ` · ${x.artist}` : ''}`, x.decision === 'loose' ? 'Loose files' : 'Pack'])) : null,
+        d.ambiguousList.length > 12 ? el('p', 'conv-more', `and ${d.ambiguousList.length - 12} more`) : null,
         d.parked.length ? el('p', 'conv-sub', 'Not carried, or named differently') : null,
         d.parked.length ? list(d.parked.slice(0, 12)) : null,
         d.parked.length > 12 ? el('p', 'conv-more', `and ${d.parked.length - 12} more`) : null,
         notes(d.notices),
         d.blockers.length ? say0('error', d.blockers[0]) : null,
         actions(convertBtn, button('Cancel', () => { S.release?.(); S.release = null; viewIntro(S); })));
+}
+
+const RULES = [
+    ['signals', 'pack', 'By how each song was added', 'Songs that came from a pack stay packs and songs added as files become files. Anything unclear stays a pack and is listed.'],
+    ['pack', 'pack', 'Every song as a pack', 'Each song is one pack file, exactly as the snapshot holds it.'],
+    ['loose', 'pack', 'Every song as loose files', 'Scores, audio and mappings are taken out of the packs and stored as plain files.'],
+];
+/** The choice of how songs are stored. Changing it plans again from the same snapshot; nothing is written. */
+function ruleChoice(S) {
+    const wrap = el('div', 'conv-rules');
+    wrap.setAttribute('role', 'radiogroup');
+    wrap.setAttribute('aria-label', 'How songs are stored');
+    for (const [mode, amb, label, help] of RULES) {
+        const row = el('label', 'conv-row conv-choice');
+        const input = el('input'); input.type = 'radio'; input.name = 'convRule'; input.checked = S.rule.packRule === mode;
+        input.addEventListener('change', () => { S.rule = { packRule: mode, ambiguous: amb }; viewPlan(S); });
+        const text = el('span', 'conv-text'); text.append(el('span', 'conv-choice-title', label), el('span', 'conv-choice-help', help));
+        row.append(input, text);
+        wrap.appendChild(row);
+    }
+    return wrap;
 }
 
 // ---- 3. run ----
@@ -209,7 +235,7 @@ async function startRun(S, { resume }) {
     const res = await guard(S, async () => {
         progress(S, { label: 'Converting…', value: 0, onCancel: () => {} });
         return S.core.runConversion({
-            store: S.ctx.store, kv: S.ctx.kv, opened: S.opened, plan: S.plan, deviceId: S.ctx.deviceId, resume,
+            store: S.ctx.store, kv: S.ctx.kv, opened: S.opened, plan: S.plan, deviceId: S.ctx.deviceId, rule: S.rule, resume,
             snapshot: { name: S.snapshot?.name || '', size: S.snapshot?.size ?? null, saved: S.snapshot?.saved || 'none' },
             shouldStop: () => S.stop,
             isSyncRunning: () => false,   // the guard already refused a running sync and holds auto sync off
@@ -238,6 +264,7 @@ function viewRefused(S, res) {
         'already-converted': 'This library was already converted. Open this task again to see it.',
         'undo-unfinished': 'An undo was started and not finished. Open this task again to finish it.',
         unfinished: 'An earlier conversion was not finished. Open this task again to continue or undo it.',
+        'other-rule': 'The unfinished conversion used another way of storing songs, so it cannot continue with this one. Undo it and start again.',
         'other-snapshot': 'That is not the snapshot the unfinished conversion was started from.',
         'not-empty': 'The new library already holds files, so the conversion did not start.',
         error: `The conversion could not start. ${res.message || ''}`,
@@ -278,7 +305,7 @@ function chooseSnapshot(S, m) {
             if (S.core.snapshotKey(opened.header) !== m.snapshot?.key) { show(S, say0('error', `That is not the snapshot this conversion was started from (made ${day(opened.header.exportedAt)}). Choose ${m.snapshot?.name || 'the file you saved'}.`), actions(button('Back', () => viewUnfinished(S, m), { primary: true }))); return; }
             S.opened = opened;
             S.snapshot = { name: file.name, size: file.size, saved: 'file' };
-            const out = await guard(S, async () => { const r = await S.core.planConversion(opened, { deviceId: S.ctx.deviceId }); S.plan = r.plan; return true; }).catch(() => null);
+            const out = await guard(S, async () => { S.rule = m.rule || { packRule: 'pack', ambiguous: 'pack' }; const r = await S.core.planConversion(opened, { deviceId: S.ctx.deviceId, ...S.rule }); S.plan = r.plan; return true; }).catch(() => null);
             if (out) startRun(S, { resume: true });
         } catch (err) { show(S, say0('error', `That file could not be read. ${err.message}`), actions(button('Back', () => viewUnfinished(S, m), { primary: true }))); }
     }, { once: true });

@@ -295,3 +295,74 @@ test('wiring by source: the row exists only with the flag on, a running sync and
     assert.match(mt, /const folderLib = includeTree \? getFolderLibrary\(\) : null;/);
     assert.ok(!src('storage/libraryConversion.js').match(/localStorage|document\.|indexedDB/), 'the core touches no old store, DOM or browser storage');
 });
+
+import { packSignal, planPackBackupConversion, readPackScores, runPackBackupConversion, backupSource } from '../src/storage/packBackupConversion.js';
+const TD = new TextDecoder();
+
+test('packSignal: a tab with an origin came from a pack, a song with no pack id and no origin is loose files, a pack id without an origin cannot be told', () => {
+    assert.equal(packSignal({ tabOptions: [{ origin: 'Band' }] }).kind, 'pack');
+    assert.equal(packSignal({ tabOptions: [{ name: 'a.gp5' }] }).kind, 'loose');
+    assert.equal(packSignal({ packId: 'x', tabOptions: [{ name: 'a.gp5' }] }).kind, 'ambiguous');
+    assert.equal(packSignal({ packId: 'x', tabOptions: [{ origin: 'o' }] }).kind, 'pack');
+    assert.equal(packSignal({ tabOptions: [] }).kind, 'loose');
+});
+
+test('packRule: the default copies every pack as it was; "loose" takes the score and the audio out of the pack into files with the recording in song.json; nothing else changes', async () => {
+    const { opened, bookBytes } = await fixture({ songAudio: true });
+    const scores = await readPackScores(opened);
+    const pk = planPackBackupConversion(opened.header, { deviceId: 'dev', packScores: scores });
+    assert.equal(pk.counts.looseSongs, 0);
+    assert.ok(pk.files.some((f) => f.kind === 'pack' && f.to.endsWith('Octavarium/Octavarium/Octavarium.mpak')));
+    const ls = planPackBackupConversion(opened.header, { deviceId: 'dev', packScores: scores, packRule: 'loose' });
+    assert.equal(ls.files.filter((f) => f.kind === 'pack').length, 0, 'no .mpak is copied');
+    assert.equal(ls.counts.looseSongs, 2);
+    const score = ls.files.find((f) => f.kind === 'loose-score' && f.to.startsWith('Dream Theater/Octavarium/Octavarium/'));
+    assert.match(score.to, /\/[^/]+\.gp5$/);
+    assert.equal(score.sha256.length, 64);
+    const octa = ls.songJson.find((j) => j.songId === 'p2').doc;
+    assert.ok(octa.recordings.some((r) => r.sources[0].path === 'a.bin'), 'the recording is in song.json with a folder-relative file');
+    assert.ok(ls.files.some((f) => f.kind === 'recording-audio' && f.to === 'Dream Theater/Octavarium/Octavarium/a.bin'));
+    // run it: the score is the original file byte for byte (not a pack), and the song reads as a song with a loose score
+    const store = await newStore();
+    const res = await runPackBackupConversion(store, ls, backupSource(opened));
+    assert.equal(res.ok, true, JSON.stringify(res.stopped));
+    assert.equal(TD.decode(await store.read(score.to)), 'score two');
+    const rec = await reconcile(store, {});
+    const root = rec.roots.find((r) => r.path === 'Dream Theater/Octavarium/Octavarium');
+    const { view } = await loadSongView(store, root, { readPack: createPackSummaryReader(), hashFile: async (p) => sha256(await store.read(p)) });
+    assert.equal(view.scores.length, 1);
+    assert.equal(view.scores[0].sources[0].kind, 'loose');
+    assert.equal(view.problems?.length ?? 0, 0);
+    // the book PDF and the slice do not follow the rule: a container is still a book, a slice still a slice
+    assert.equal(ls.counts.books, 1);
+    assert.equal(ls.counts.slices, 1);
+    void bookBytes;
+});
+
+test('packRule "signals": songs the records can tell are decided by it, the ones they cannot go to `ambiguous` and are listed per song; the dry run says so', async () => {
+    const { opened } = await fixture();
+    const header = JSON.parse(JSON.stringify(opened.header));
+    const p1 = header.library.songs.find((s) => s.id === 'p1');
+    p1.packId = 'p1';                                    // carries a pack id, no tab names a pack: cannot be told
+    const p2 = header.library.songs.find((s) => s.id === 'p2');
+    p2.tabOptions[0].origin = 'Dream Theater';            // a pack import
+    const scores = await readPackScores(opened);
+    const plan = planPackBackupConversion(header, { deviceId: 'dev', packScores: scores, packRule: 'signals' });
+    const by = Object.fromEntries(plan.rule.songs.map((x) => [x.songId, x]));
+    assert.deepEqual([by.p1.signal, by.p1.decision], ['ambiguous', 'pack']);
+    assert.deepEqual([by.p2.signal, by.p2.decision], ['pack', 'pack']);
+    assert.equal(plan.counts.looseSongs, 0);
+    const d = describeConversion(plan);
+    assert.deepEqual(d.ambiguousList.map((x) => x.title), ['Blackbird']);
+    assert.ok(d.parked.some((l) => /cannot be told apart by how they were added; they stay packs/.test(l)));
+    const loose = planPackBackupConversion(header, { deviceId: 'dev', packScores: scores, packRule: 'signals', ambiguous: 'loose' });
+    assert.equal(loose.rule.songs.find((x) => x.songId === 'p1').decision, 'loose');
+    assert.equal(loose.counts.looseSongs, 1);
+    // a function decides too, and a manifest refuses a resume with another rule
+    const fn = planPackBackupConversion(header, { deviceId: 'dev', packScores: scores, packRule: (s) => (s.id === 'p2' ? 'loose' : 'pack') });
+    assert.deepEqual(fn.rule.songs.filter((x) => x.decision === 'loose').map((x) => x.songId), ['p2']);
+    const st = await newStore(), kv = newKv();
+    let n = 0;
+    await runConversion({ store: st, kv, opened, plan, rule: { packRule: 'signals', ambiguous: 'pack' }, shouldStop: () => ++n > 2 });
+    assert.equal((await runConversion({ store: st, kv, opened, plan, rule: { packRule: 'loose', ambiguous: 'pack' }, resume: true })).reason, 'other-rule');
+});
