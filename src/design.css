@@ -6317,10 +6317,3 @@ html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active)
 #syncModal .sync-report-open:hover, #syncModal .sync-report-open:focus-visible { background: var(--s2); }
 #syncModal .sync-report-name { display: block; font-size: 14px; overflow-wrap: anywhere; }
 #syncModal .sync-report-row .sync-hint, #syncModal .sync-report-open .sync-hint { display: block; margin-top: 2px; }
-
-/* Folder library (preview) block in the library page: reuses the sf-* rows; only the open button and the search field are new. Flat, tone steps only. */
-.fl-preview { margin: 0 0 8px; }
-.fl-open { appearance: none; background: none; border: 0; text-align: left; color: inherit; font: inherit; padding: 0; cursor: pointer; min-height: 40px; justify-content: center; }
-.fl-open:focus-visible { outline: 2px solid var(--ink2); outline-offset: 2px; }
-.fl-search { background: var(--s2); color: var(--ink); border: 0; }
-.sf-heading:has(.tabpick-act) { display: flex; align-items: center; justify-content: space-between; }
