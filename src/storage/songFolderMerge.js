@@ -374,7 +374,9 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
     const namedSync = new Set((doc?.sync || []).map((e) => e?.file));
     const unmapped = { audio: [...parts.audio.filter((rel) => !audioInUse.has(rel) && !ignored.has(rel)), ...stemUnmappedAudio.filter((rel) => !ignored.has(rel))], other: parts.other.filter((rel) => !ignored.has(rel)) };
     const unnamedSync = parts.sync.filter((rel) => !namedSync.has(rel));
-    const sanity = !shownScores.length && !shownRecordings.length && !(kind === 'book' && (parts.pdfs || []).length);
+    // A song.json that carries song facts (a title, artist or album) describes a song that exists without a file yet (a metadata-only song): usable, not flagged.
+    const hasFacts = ['title', 'artist', 'album'].some((k) => typeof over[k] === 'string' && over[k].trim());
+    const sanity = !shownScores.length && !shownRecordings.length && !(kind === 'book' && (parts.pdfs || []).length) && !hasFacts;
     if (sanity) problems.push({ code: 'nothing-usable' });
 
     return {

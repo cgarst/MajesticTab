@@ -365,3 +365,16 @@ test('a tab folder mapping that disagrees with the song-level one keeps both; th
     assert.equal(view.recordings[0].syncs[0].data.points[1].timeMs, 1000);
     assert.equal(view.recordings[1].alternateSyncOf, view.recordings[0].id);
 });
+
+// ---- metadata-only songs ----
+test('a song.json with song facts (title, artist or album) and no file is usable; a bare song.json and an empty-facts one are still flagged', async () => {
+    const doc = (song) => JSON.stringify({ format: 'majestictab_song', version: 1, ...(song ? { song } : {}) });
+    const s = await open({
+        'A/B/Facts/song.json': doc({ title: 'Real: Title' }), 'A/B/Artist only/song.json': doc({ artist: 'X' }), 'A/B/Album only/song.json': doc({ album: 'Y' }),
+        'A/B/Bare/song.json': doc(null), 'A/B/Year only/song.json': doc({ year: 1999 }), 'A/B/Blank/song.json': doc({ title: '  ', artist: '' }),
+    });
+    const r = await reconcile(s, { hashFile: hashFile(s) });
+    const flagged = {};
+    for (const root of r.roots) flagged[root.path] = (await loadSongView(s, root, {})).view.problems.some((p) => p.code === 'nothing-usable');
+    assert.deepEqual(flagged, { 'A/B/Facts': false, 'A/B/Artist only': false, 'A/B/Album only': false, 'A/B/Bare': true, 'A/B/Year only': true, 'A/B/Blank': true });
+});
