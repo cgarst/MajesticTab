@@ -95,7 +95,7 @@ export function mediaOfRecording(path, rec, view = null) {
     const yt = rec.sources.find((s) => s.type === 'youtube' && s.videoId);
     if (yt) out.push({ kind: 'youtube', videoId: yt.videoId });
     const file = !rec.stems && rec.sources.find((s) => s.type === 'file' && s.path);
-    if (file) out.push({ kind: 'local', audioId: pathAudioId(path, rec.id), name: baseName(file.path), durationMs: null, fingerprint: file.sha256 || '' });
+    if (file) out.push({ kind: 'local', audioId: pathAudioId(path, rec.id), name: baseName(file.path), durationMs: file.durationMs ?? null, size: file.size || 0, fingerprint: file.sha256 || '' });
     return out;
 }
 
@@ -194,7 +194,7 @@ export function pathAudioList(key) {
     const hit = pathCtxOf(key);
     if (!hit) return null;
     return listMedia(hit.ctx).filter((o) => o.media.kind === 'local').map((o) => ({
-        id: o.media.audioId, name: o.media.name, type: mimeOf(o.media.name), size: 0, durationMs: null, fingerprint: o.media.fingerprint,
+        id: o.media.audioId, name: o.media.name, type: mimeOf(o.media.name), size: o.media.size || 0, durationMs: o.media.durationMs ?? null, fingerprint: o.media.fingerprint,
         peaks: null, songKeys: [key], savedAt: 0, pathAudio: true,
     }));
 }

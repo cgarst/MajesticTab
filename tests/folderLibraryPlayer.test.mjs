@@ -133,6 +133,7 @@ test('audio: a file in the song folder is read from the library; a pack\'s audio
     const pk = open(K, packSha, 'Packed');
     const pm = pathAudioList(pk)[0];
     assert.match(pm.name, /a\.bin/);
+    assert.equal(pm.size, 300000, 'the list shows the size the pack records, not 0');
     let most = 0, total = 0;
     const lib2 = { ...lib, enabled: true, getSong: (p) => lib.getSong(p), readFile: (p) => lib.readFile(p), fileSource: async (p) => { const s = await lib.fileSource(p); total = s.size; return { ...s, read: async (a, b) => { most = Math.max(most, b - a); return s.read(a, b); } }; } };
     const ctxKey = pathPlayerKey({ librarySongId: K, tabId: packSha, artist: 'Band', title: 'Packed' }, lib2);
