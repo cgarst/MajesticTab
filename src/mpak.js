@@ -431,6 +431,7 @@ export async function buildMpak(file, options = {}) {
         const format = inferTabFormat(sFile);
         const sName = sFile.name || `score.${format}`;
         let bytes = new Uint8Array(await sFile.arrayBuffer());
+        const asStored = bytes;   // options.describe: a score kept as it is stored is handed back by reference, not as bytes
         // The tab's own hash names its sync records, even when the bytes are converted below
         const openSha256 = await sha256(bytes);
         // The same file twice (and the same pages of it) is one score
@@ -448,7 +449,7 @@ export async function buildMpak(file, options = {}) {
         // A song from a book goes in with only its own pages (options.trimPdf false keeps the whole book and the range)
         const trimmed = format === 'pdf' && options.trimPdf !== false ? await trimPdfToRange(bytes, input.startPage, input.endPage) : null;
         if (trimmed) bytes = trimmed.bytes;
-        files.set(path, bytes);
+        files.set(path, options.describe && bytes === asStored && typeof sFile.slice === 'function' ? { blob: sFile, length: bytes.length } : bytes);
         const entry = { id, path, format, sha256: await sha256(bytes), name: sName };
         if (input.label) entry.label = input.label;
         if (typeof input.origin === 'string' && input.origin) entry.origin = input.origin; // SPEC section 6.4
@@ -505,7 +506,7 @@ export async function buildMpak(file, options = {}) {
     // for its packs, else the one the file was opened with. A song that has none gets one now, kept for its later packs.
     let packId = options.id || (isPackId(libSong?.id) ? libSong.id : null) || (isPackId(libSong?.packId) ? libSong.packId : null)
         || (isPackId(file?.mpakId) ? file.mpakId : null);
-    if (!packId) packId = libSong?.id ? (globalThis.crypto?.randomUUID?.() || await derivedPackId(primary.entry.sha256)).toLowerCase() : await derivedPackId(primary.entry.sha256);
+    if (!packId) packId = libSong?.id && !options.describe ? (globalThis.crypto?.randomUUID?.() || await derivedPackId(primary.entry.sha256)).toLowerCase() : await derivedPackId(primary.entry.sha256);   // describe: the same song gives the same id every time
     // options.readOnly (the conversion's snapshot): the old library is not written, so the song keeps no new pack id
     if (!options.readOnly && libSong?.id && !isPackId(libSong.id) && libSong.packId !== packId) {
         try { await (await import('./libraryStore.js')).setSongPackId(libSong.id, packId); } catch { /* the id is still written to this pack */ }
@@ -515,7 +516,7 @@ export async function buildMpak(file, options = {}) {
         format: MPAK_FORMAT,
         version: MPAK_VERSION,
         id: packId,
-        createdAt: new Date().toISOString(),
+        createdAt: options.createdAt || new Date().toISOString(),
         generator: { name: 'MajesticTab' },
         ...(buildManifestSong(normSong) ? { song: buildManifestSong(normSong) } : {}),
         scores: manifestScores,
@@ -547,7 +548,7 @@ export async function buildMpak(file, options = {}) {
         if (usedNames.has(audioName.toLowerCase())) audioName = `${rec.id.slice(0, 8)}-${audioName}`;
         usedNames.add(audioName.toLowerCase());
         const audioPath = `audio/${audioName}`;
-        files.set(audioPath, audioBytes);
+        files.set(audioPath, options.describe ? { audioId: rec.id, length: audioBytes.length } : audioBytes);
         const fileSrc = { type: 'file', path: audioPath, mime: rec.type || 'audio/mpeg', sha256: hash };
         if (Number.isFinite(rec.durationMs) && rec.durationMs >= 0) fileSrc.durationMs = rec.durationMs;
         packedAudio.add(rec.id);
@@ -693,12 +694,15 @@ export async function buildMpak(file, options = {}) {
         }
         if (libSong?.id) for (const e of readLibraryAudio(libSong.id)) add(e.audioId, e.slot);
         for (const k of keys) for (const meta of await listAudioFilesForSong(k)) add(meta.id, 'original');
+        // options.forceAudioIds (the conversion's reader): files the audio store itself links to this song go in whatever the slots and keys above say
+        const forced = new Set(options.forceAudioIds || []);
+        for (const id of forced) add(id, 'original');
 
         // A file linked only to other songs' keys is theirs, however it reached this song (an attachment by id included)
         const ownKeys = new Set(keys.flatMap((k) => [k.toLowerCase(), enc(k).toLowerCase()]));
         let n = 0;
         for (const [id, slot] of candidates) {
-            if (isForeignAudio(await getAudioMeta(id), ownKeys)) continue;
+            if (!forced.has(id) && isForeignAudio(await getAudioMeta(id), ownKeys)) continue;
             const rec = await getAudioFile(id);
             if (!rec?.data) continue;
             const audioBytes = new Uint8Array(rec.data);
@@ -709,7 +713,7 @@ export async function buildMpak(file, options = {}) {
             if (usedNames.has(audioName.toLowerCase())) audioName = `${id.slice(0, 8)}-${audioName}`;
             usedNames.add(audioName.toLowerCase());
             const audioPath = `audio/${audioName}`;
-            files.set(audioPath, audioBytes);
+            files.set(audioPath, options.describe ? { audioId: id, length: audioBytes.length } : audioBytes);
             const fileSrc = { type: 'file', path: audioPath, mime: rec.type || 'audio/mpeg', sha256: hash };
             if (Number.isFinite(rec.durationMs) && rec.durationMs >= 0) fileSrc.durationMs = rec.durationMs;
             n += 1;
@@ -828,6 +832,9 @@ export async function buildMpak(file, options = {}) {
     }
     if (Object.keys(entries).length) manifest.entries = entries;
 
+    // options.describe (the conversion's reader): the manifest and the files without building the pack; scores kept as stored and audio are references
+    // ({ blob } / { audioId }, with `length`), sync files are bytes. Writes nothing and holds no audio in memory.
+    if (options.describe) return { manifest, files, packId };
     const { parts } = await coreBuildMpak(manifest, files);
     const clean = (s) => String(s || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim();
     const artist = clean(normSong.artist);

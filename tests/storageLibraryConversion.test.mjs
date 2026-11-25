@@ -70,6 +70,7 @@ async function fixture({ songAudio = false } = {}) {
     return { blob, opened, packBlobs: { p1: a.blob, p2: b.blob, album_c: c.blob }, hashes: { a: a.sha }, bookBytes: c.bytes };
 }
 const newStore = async () => { const s = createMemoryStore(); await s.open({ create: true }); return s; };
+const SNAP = { verified: true, key: 'k', name: 'snap.mtbackup', saved: 'file' };
 const newKv = () => { const m = new Map(); return { get: async (k) => (m.has(k) ? JSON.parse(JSON.stringify(m.get(k))) : null), put: async (k, v) => { m.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k) => { m.delete(k); }, _m: m }; };
 const listing = async (store) => (await store.list('')).map((e) => `${e.path}:${e.size}`).sort();
 const setup = async () => {
@@ -114,16 +115,17 @@ test('the dry run counts, names the parked items in words and says the old libra
 test('a full run converts, seals and records what it created; undo returns the store to empty and removes the manifest; the snapshot is untouched', async () => {
     const { plan, store, kv, opened, blob } = await setup();
     const before = await snapshotBytes(blob);
-    const res = await runConversion({ store, kv, opened, plan, deviceId: 'dev', snapshot: { name: 's.mtbackup', size: blob.size } });
+    const res = await runConversion({ snapshot: SNAP, store, kv, opened, plan, deviceId: 'dev', snapshot: { ...SNAP, name: 's.mtbackup', size: blob.size } });
     assert.equal(res.ok, true, JSON.stringify(res.run?.stopped));
     assert.equal(res.state, 'done');
     const m = await conversionStatus(kv);
     assert.equal(m.state, 'done');
     assert.deepEqual(m.planned, plannedPaths(plan));
     assert.equal(Object.keys(m.sealed).length, (await store.list('')).length, 'every file in the store is one the conversion made and sealed');
-    assert.ok(m.snapshot.key === snapshotKey(opened.header));
+    assert.equal(m.source, snapshotKey(opened.header));
+    assert.equal(m.snapshot.key, 'k');
     // a second run is refused while the first stands
-    assert.equal((await runConversion({ store, kv, opened, plan })).reason, 'already-converted');
+    assert.equal((await runConversion({ snapshot: SNAP, store, kv, opened, plan })).reason, 'already-converted');
     // undo: dry plan first, then the real thing
     const up = await undoPlan({ store, kv });
     assert.equal(up.remove.length, (await store.list('')).length);
@@ -135,30 +137,30 @@ test('a full run converts, seals and records what it created; undo returns the s
     assert.equal(await conversionStatus(kv), null);
     assert.equal(await snapshotBytes(blob), before, 'the snapshot bytes are unchanged');
     // after an undo a new conversion can start
-    assert.equal((await runConversion({ store, kv, opened, plan })).ok, true);
+    assert.equal((await runConversion({ snapshot: SNAP, store, kv, opened, plan })).ok, true);
 });
 
 test('a cancelled run stops with its verified files in place, resumes to the same tree a straight run makes, and undoes to empty', async () => {
     const { plan, store, kv, opened } = await setup();
     const straight = await newStore();
-    await runConversion({ store: straight, kv: newKv(), opened, plan });
+    await runConversion({ snapshot: SNAP, store: straight, kv: newKv(), opened, plan });
     let seen = 0;
-    const r1 = await runConversion({ store, kv, opened, plan, shouldStop: () => ++seen > 3 });
+    const r1 = await runConversion({ snapshot: SNAP, store, kv, opened, plan, shouldStop: () => ++seen > 3 });
     assert.equal(r1.ok, false);
     assert.equal(r1.state, 'stopped');
     const partial = (await store.list('')).length;
     assert.ok(partial > 0 && partial < (await straight.list('')).length);
     assert.equal((await conversionStatus(kv)).state, 'stopped');
     // a new start without resume is refused, with the manifest left alone
-    assert.equal((await runConversion({ store, kv, opened, plan })).reason, 'unfinished');
-    const r2 = await runConversion({ store, kv, opened, plan, resume: true });
+    assert.equal((await runConversion({ snapshot: SNAP, store, kv, opened, plan })).reason, 'unfinished');
+    const r2 = await runConversion({ snapshot: SNAP, store, kv, opened, plan, resume: true });
     assert.equal(r2.ok, true);
     assert.ok(r2.run.counts.unchanged >= 3, 'files already there and equal are skipped, not written again');
     assert.deepEqual(await listing(store), await listing(straight));
     // partial run, undone
     const s2 = await newStore(), kv2 = newKv();
     seen = 0;
-    await runConversion({ store: s2, kv: kv2, opened, plan, shouldStop: () => ++seen > 5 });
+    await runConversion({ snapshot: SNAP, store: s2, kv: kv2, opened, plan, shouldStop: () => ++seen > 5 });
     assert.ok((await s2.list('')).length > 0);
     const u = await undoConversion({ store: s2, kv: kv2 });
     assert.equal(u.ok, true);
@@ -173,7 +175,7 @@ test('the first failure stops the run, the failed file is put back, earlier file
     const source = opened.chunks;
     let broken = true;
     flaky.chunks = (e) => (broken && e.path === plan.files.find((f) => f.to === victim).archive ? (async function* () { yield new Uint8Array(10); throw new Error('the source failed'); })() : source(e));
-    const res = await runConversion({ store, kv, opened: flaky, plan });
+    const res = await runConversion({ snapshot: SNAP, store, kv, opened: flaky, plan });
     assert.equal(res.ok, false);
     assert.equal(res.state, 'failed');
     assert.equal(res.run.stopped.path, victim);
@@ -181,38 +183,40 @@ test('the first failure stops the run, the failed file is put back, earlier file
     assert.ok((await store.list('')).length > 0, 'the files before it stay');
     assert.equal((await conversionStatus(kv)).state, 'failed');
     broken = false;
-    const again = await runConversion({ store, kv, opened: flaky, plan, resume: true });
+    const again = await runConversion({ snapshot: SNAP, store, kv, opened: flaky, plan, resume: true });
     assert.equal(again.ok, true);
     // and a failed run can be undone instead
     const s2 = await newStore(), kv2 = newKv();
     broken = true;
-    await runConversion({ store: s2, kv: kv2, opened: flaky, plan });
+    await runConversion({ snapshot: SNAP, store: s2, kv: kv2, opened: flaky, plan });
     assert.equal((await undoConversion({ store: s2, kv: kv2 })).ok, true);
     assert.equal((await s2.list('')).length, 0);
 });
 
 test('refusals write nothing: a running sync, a store that is not empty, a resume with another snapshot', async () => {
     const { plan, store, kv, opened } = await setup();
-    const r = await runConversion({ store, kv, opened, plan, isSyncRunning: () => true });
+    assert.equal((await runConversion({ store, kv, opened, plan })).reason, 'no-snapshot', 'no conversion without a checked snapshot');
+    assert.equal((await runConversion({ store, kv, opened, plan, snapshot: { verified: false } })).reason, 'no-snapshot');
+    const r = await runConversion({ snapshot: SNAP, store, kv, opened, plan, isSyncRunning: () => true });
     assert.equal(r.reason, 'sync-running');
     assert.equal((await store.list('')).length, 0);
     assert.equal(await conversionStatus(kv), null);
     assert.equal((await undoConversion({ store, kv, isSyncRunning: () => true })).reason, 'sync-running');
     await store.write('Mine/Song/a.gp5', new Uint8Array([1]), { ifVersion: null });
-    const n = await runConversion({ store, kv, opened, plan });
+    const n = await runConversion({ snapshot: SNAP, store, kv, opened, plan });
     assert.deepEqual([n.ok, n.reason, n.existing], [false, 'not-empty', 1]);
     assert.equal((await store.list('')).length, 1);
     assert.equal(await conversionStatus(kv), null);
     // resume with a manifest from another snapshot
     const fresh = await newStore();
     await kv.put(MANIFEST_KEY, { state: 'stopped', snapshot: { key: 'other' }, planned: [], preexisting: [] });
-    assert.equal((await runConversion({ store: fresh, kv, opened, plan, resume: true })).reason, 'other-snapshot');
+    assert.equal((await runConversion({ snapshot: SNAP, store: fresh, kv, opened, plan, resume: true })).reason, 'other-snapshot');
     assert.equal((await fresh.list('')).length, 0);
 });
 
 test('undo never touches a file the person added, and keeps a converted file that was changed since unless told to remove it', async () => {
     const { plan, store, kv, opened } = await setup();
-    await runConversion({ store, kv, opened, plan });
+    await runConversion({ snapshot: SNAP, store, kv, opened, plan });
     await store.write('My Band/My Song/take.mp3', new Uint8Array([7, 7]), { ifVersion: null });   // added later
     const sj = (await store.list('')).find((e) => e.path.endsWith('Blackbird/song.json'));
     await store.write(sj.path, new TextEncoder().encode('{"changed":true}'), { ifVersion: sj.version });   // changed later
@@ -226,7 +230,7 @@ test('undo never touches a file the person added, and keeps a converted file tha
     assert.equal(await conversionStatus(kv), null, 'what is left is the person\'s now');
     // with removeChanged the changed file goes too (the added one still stays)
     const s2 = await newStore(), kv2 = newKv();
-    await runConversion({ store: s2, kv: kv2, opened, plan });
+    await runConversion({ snapshot: SNAP, store: s2, kv: kv2, opened, plan });
     const sj2 = (await s2.list('')).find((e) => e.path.endsWith('Blackbird/song.json'));
     await s2.write(sj2.path, new TextEncoder().encode('{"changed":true}'), { ifVersion: sj2.version });
     const u2 = await undoConversion({ store: s2, kv: kv2, removeChanged: true });
@@ -237,14 +241,14 @@ test('undo never touches a file the person added, and keeps a converted file tha
 test('a crashed run (manifest still running, nothing sealed) is undone from the plan alone, and an undo that stopped is finished by running it again', async () => {
     const { plan, store, kv, opened } = await setup();
     let seen = 0;
-    await runConversion({ store, kv, opened, plan, shouldStop: () => ++seen > 4 });
+    await runConversion({ snapshot: SNAP, store, kv, opened, plan, shouldStop: () => ++seen > 4 });
     const m = await conversionStatus(kv);
     await kv.put(MANIFEST_KEY, { ...m, state: 'running', sealed: null });   // as if the page died before the end
     let stop = 0;
     const part = await undoConversion({ store, kv, shouldStop: () => ++stop > 1 });
     assert.equal(part.ok, false);
     assert.equal((await conversionStatus(kv)).state, 'undoing');
-    assert.equal((await runConversion({ store, kv, opened, plan, resume: true })).reason, 'undo-unfinished');
+    assert.equal((await runConversion({ snapshot: SNAP, store, kv, opened, plan, resume: true })).reason, 'undo-unfinished');
     assert.equal((await undoConversion({ store, kv })).ok, true);
     assert.equal((await store.list('')).length, 0);
 });
@@ -266,7 +270,7 @@ test('the library hands the conversion its store and a device-local table only w
     await ctx.kv.delete('x');
     assert.equal(await ctx.kv.get('x'), null);
     const { plan, opened } = await setup();
-    const res = await runConversion({ store: ctx.store, kv: ctx.kv, opened, plan, deviceId: ctx.deviceId });
+    const res = await runConversion({ snapshot: SNAP, store: ctx.store, kv: ctx.kv, opened, plan, deviceId: ctx.deviceId });
     assert.equal(res.ok, true);
     await lib.refresh();
     assert.equal(lib.listSongs().length, 6 + 1, 'six songs (one a slice) and one book are listed');
@@ -288,6 +292,8 @@ test('wiring by source: the row exists only with the flag on, a running sync and
     assert.match(ui, /if \(isSyncRunning\(\)\) \{ say\(S\.box, 'error', 'A sync is running\./);
     assert.match(ui, /holdSync\(fn\)/);
     assert.match(ui, /includeTree: false, spoolPacks: true, readOnly: true/);
+    assert.doesNotMatch(ui, /Skip the snapshot|without a snapshot|viewSkip/, 'the snapshot cannot be skipped');
+    assert.match(ui, /openLiveLibrary\(S\.deps/, 'the conversion reads the live library');
     // the snapshot writes nothing to the old library: no recents purge, no new pack id on a song (both found in the browser run)
     assert.match(mt, /readOnly = false \} = \{\}\) \{\n    const records = await getAllLibraryData\(readOnly \? \{ purge: false \} : undefined\);/);
     assert.match(mt, /buildSongPack\(song, readOnly \? \{ readOnly: true \} : undefined\)/);
@@ -369,6 +375,6 @@ test('packRule "signals": songs the records can tell are decided by it, the ones
     assert.deepEqual(fn.rule.songs.filter((x) => x.decision === 'loose').map((x) => x.songId), ['p2']);
     const st = await newStore(), kv = newKv();
     let n = 0;
-    await runConversion({ store: st, kv, opened, plan, rule: { packRule: 'signals', ambiguous: 'pack' }, shouldStop: () => ++n > 2 });
-    assert.equal((await runConversion({ store: st, kv, opened, plan, rule: { packRule: 'loose', ambiguous: 'pack' }, resume: true })).reason, 'other-rule');
+    await runConversion({ snapshot: SNAP, store: st, kv, opened, plan, rule: { packRule: 'signals', ambiguous: 'pack' }, shouldStop: () => ++n > 2 });
+    assert.equal((await runConversion({ snapshot: SNAP, store: st, kv, opened, plan, rule: { packRule: 'loose', ambiguous: 'pack' }, resume: true })).reason, 'other-rule');
 });

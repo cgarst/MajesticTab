@@ -1,11 +1,11 @@
 // conversionUi.js
 // Settings, Data management, "Convert this library" (folder library flag on only): the screen of the in-app conversion of the old library (plan stage 6).
 // It opens in place under its row like the other data tasks. The rules of the work are in storage/libraryConversion.js (tested in node); this file is the steps the person sees:
-//   1. Snapshot  a full backup of the current library in the old flag-off format, written to a file the person picks and read back and checked; skipping it is a second, warned step.
-//   2. Look      a dry run on the snapshot: counts, folder names that clash, what is not carried, and what stays as it is. Nothing is written.
-//   3. Convert   progress and Cancel; stops at the first failure; can be continued from the same snapshot file.
+//   1. Snapshot  a full backup of the current library in the old flag-off format, written to a file the person picks and read back and checked. Always required.
+//   2. Look      the live library is read (conversionLiveSource.js, read only) and a dry run shows counts, folder names that clash, what is not carried, and what stays as it is.
+//   3. Convert   from the live library; progress and Cancel; stops at the first failure; Continue reads the library again and skips what is there.
 //   4. Done      counts and what was parked, with "Undo conversion" (two steps) that removes only what the conversion made.
-// The old library and the cloud copy are never changed: this file reads the old stores only through createMtBackup, and no cloud write is started (auto sync is held, the manual sync screen is paused).
+// The old library and the cloud copy are never changed: the old stores are only read (createMtBackup readOnly, the live reader), and no cloud write is started (auto sync is held, the manual sync screen is paused).
 import { getFolderLibrary } from './folderLibraryPath.js';
 import { setConversionBusy } from './conversionBusy.js';
 
@@ -21,6 +21,7 @@ const lazy = {
     core: () => import('./storage/libraryConversion.js'),
     backupFile: () => import('./storage/mtbackup.js'),
     sync: () => import('./autoSync.js'),
+    live: () => import('./conversionLiveSource.js'),
 };
 
 /** Opens the task under its row, or closes it when it is open (and nothing is running). */
@@ -107,24 +108,17 @@ async function viewIntro(S) {
     let songs = null;
     try { songs = (await (await import('./libraryStore.js')).getAllSongs()).length; } catch { songs = null; }
     show(S,
-        lead('Copy your library into the folder library. First MajesticTab saves a snapshot of your current library to a file you keep, then it copies everything into the new library on this device.'),
-        list([...(songs === null ? [] : [['Songs in your current library', String(songs)]]), ['Snapshot', 'A backup file in the old format'], ['Takes', 'A few minutes for a large library']]),
+        lead('Copy your library into the folder library. First MajesticTab saves a snapshot of your current library to a file you keep. Then it copies your library into the new one on this device.'),
+        list([...(songs === null ? [] : [['Songs in your current library', String(songs)]]), ['Snapshot', 'A backup file you keep, checked before anything is copied'], ['Takes', 'A few minutes for a large library']]),
         notes(['Your current library on this device is not changed or removed.', 'Your cloud copy of the old library is not changed.', 'You can undo the conversion.']),
-        actions(button('Save a snapshot', () => startSnapshot(S), { primary: true, id: 'convSnapshotBtn' }), button('Skip the snapshot', () => viewSkip(S)), S.close && button('Close', S.close)));
+        actions(button('Save a snapshot', () => startSnapshot(S), { primary: true, id: 'convSnapshotBtn' }), S.close && button('Close', S.close)));
 }
 
-function viewSkip(S) {
-    show(S,
-        lead('Convert without a snapshot?'),
-        notes(['Without a snapshot there is no backup file of your library outside this device.', 'A stopped conversion cannot be continued after MajesticTab closes. You would undo it and start again.', 'Your current library is still not changed.']),
-        actions(button('Save a snapshot', () => startSnapshot(S), { primary: true }), button('Convert without a snapshot', () => startSnapshot(S, { skip: true })), button('Back', () => viewIntro(S))));
-}
-
-async function startSnapshot(S, { skip = false } = {}) {
+async function startSnapshot(S) {
     // The save dialog needs the click that started this, so the file is chosen before the long packaging step
     let handle = null;
     const name = `MajesticTab-snapshot-${new Date().toISOString().slice(0, 10)}.mtbackup`;
-    if (!skip && typeof window.showSaveFilePicker === 'function') {
+    if (typeof window.showSaveFilePicker === 'function') {
         try { handle = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: 'MajesticTab backup', accept: { 'application/zip': ['.mtbackup'] } }] }); } catch (err) { if (err?.name === 'AbortError') return; handle = null; }
     }
     const out = await guard(S, async () => {
@@ -141,15 +135,15 @@ async function startSnapshot(S, { skip = false } = {}) {
         });
         S.made = made;
         S.release = () => made.release?.();
-        let source = made.blob, saved = 'none';
-        if (!skip && handle) {
+        let source = made.blob, saved = 'download';
+        if (handle) {
             const w = await handle.createWritable();
             let n = 0;
             const counter = new TransformStream({ transform(chunk, c) { n += chunk.byteLength; progress(S, { label: 'Saving the snapshot…', detail: `${size(n)} of ${size(made.blob.size)}`, value: 80 + (n / made.blob.size) * 15 }); c.enqueue(chunk); } });
             await made.blob.stream().pipeThrough(counter).pipeTo(w);
             source = await handle.getFile();     // the file as it is on disk, read back for the check
             saved = 'file';
-        } else if (!skip) {
+        } else {
             const a = el('a'); a.href = URL.createObjectURL(made.blob); a.download = name; a.style.display = 'none'; document.body.appendChild(a); a.click(); a.remove();
             setTimeout(() => URL.revokeObjectURL(a.href), 60000);
             saved = 'download';
@@ -158,9 +152,12 @@ async function startSnapshot(S, { skip = false } = {}) {
         const { blobSource, verifyBackupArchive, openBackup } = await lazy.backupFile();
         const check = await verifyBackupArchive(blobSource(source), { songs: made.summary.songs, packs: made.summary.packs, soundFonts: made.summary.soundFonts, size: made.blob.size });
         if (!check.ok) return { error: `The snapshot did not pass its check. Nothing was converted. ${check.problems.slice(0, 3).join(' ')}` };
-        if (saved === 'file') { await made.release?.(); S.release = null; }   // the file on disk is the source from here on; the temporary copy is freed
-        S.opened = await openBackup(blobSource(source));
-        S.snapshot = { name: saved === 'file' ? handle.name : saved === 'download' ? name : '', size: made.blob.size, saved, songs: made.summary.songs, packs: made.summary.packs, seconds: Date.now() - t0, skipped: made.skipped };
+        if (saved === 'file') { await made.release?.(); S.release = null; }   // the saved file was read back and checked; the temporary copy is freed
+        const snapHeader = (await openBackup(blobSource(source))).header;
+        if (saved === 'download') setTimeout(() => made.release?.(), 30 * 60 * 1000);   // the browser may still be reading the download
+        S.release = null;
+        const core = await lazy.core();
+        S.snapshot = { verified: true, verifiedAt: Date.now(), key: core.snapshotKey(snapHeader), name: saved === 'file' ? handle.name : name, size: made.blob.size, saved, songs: made.summary.songs, packs: made.summary.packs, seconds: Date.now() - t0, skipped: made.skipped };
         return { ok: true };
     }).catch((err) => ({ error: `The snapshot could not be made. Nothing was converted. ${err.message}` }));
     if (!out) return viewIntro(S);
@@ -173,26 +170,25 @@ const say0 = (kind, text) => { const s = el('div', `task-status task-status-${ki
 
 async function viewPlan(S) {
     const out = await guard(S, async () => {
-        progress(S, { label: 'Looking at the snapshot…' });
         S.rule = S.rule || { packRule: 'signals', ambiguous: 'pack' };
-        const { plan, scores } = await S.core.planConversion(S.opened, { deviceId: S.ctx.deviceId, ...S.rule, scores: S.scores || null, onProgress: (p) => { if (p.phase === 'scores') progress(S, { label: 'Looking at the snapshot…', detail: `${p.current} of ${p.total}`, value: (p.current / p.total) * 100 }); } });
-        S.plan = plan; S.scores = scores;
-        S.unreadable = [...scores].filter(([, v]) => v.error).map(([name, v]) => ({ name, reason: v.error }));
+        await readLive(S);
+        const { plan } = await S.core.planConversion(S.opened, { deviceId: S.ctx.deviceId, ...S.rule });
+        S.plan = plan;
+        S.unreadable = [];
         S.existing = (await S.ctx.store.list('')).length;
         return { ok: true };
     }).catch((err) => ({ error: err.message }));
     if (!out) return viewIntro(S);
-    if (out.error) { show(S, say0('error', `The snapshot could not be read. ${out.error}`), actions(button('Back', () => viewIntro(S), { primary: true }))); return; }
-    const d = S.core.describeConversion(S.plan, { existing: S.existing, unreadablePacks: S.unreadable });
+    if (out.error) { show(S, say0('error', `Your library could not be read. Nothing was converted. ${out.error}`), actions(button('Back', () => viewIntro(S), { primary: true }))); return; }
+    const d = S.core.describeConversion(S.plan, { existing: S.existing, unreadablePacks: S.unreadable, audit: S.opened.audit });
     const snap = S.snapshot;
     const convertBtn = button('Convert', () => startRun(S, { resume: false }), { primary: true, id: 'convRunBtn' });
     convertBtn.disabled = d.blockers.length > 0;
     const snapLine = snap.saved === 'file' ? `Snapshot saved and checked: ${snap.name}, ${size(snap.size)}, ${plural(snap.songs, 'song')}.`
-        : snap.saved === 'download' ? `Snapshot checked and downloaded as ${snap.name} (${size(snap.size)}). Look for it in your downloads. MajesticTab cannot see where the browser put it.`
-        : 'No snapshot was saved.';
+        : `Snapshot checked and downloaded as ${snap.name} (${size(snap.size)}). Look for it in your downloads. MajesticTab cannot see where the browser put it.`;
     show(S,
         lead(snapLine),
-        S.snapshot.skipped?.length ? notes([`${plural(S.snapshot.skipped.length, 'song')} could not be packed and are converted without their files: ${S.snapshot.skipped.slice(0, 3).map((x) => x.title).join(', ')}${S.snapshot.skipped.length > 3 ? ', …' : ''}.`]) : null,
+        S.snapshot.skipped?.length ? notes([`${plural(S.snapshot.skipped.length, 'song')} could not be put in the snapshot. They are still converted from your library: ${S.snapshot.skipped.slice(0, 3).map((x) => x.title).join(', ')}${S.snapshot.skipped.length > 3 ? ', …' : ''}.`]) : null,
         list(d.summary),
         ruleChoice(S),
         d.ambiguousList.length ? el('p', 'conv-sub', `Songs that cannot be told apart (${d.ambiguousList.length})`) : null,
@@ -203,7 +199,18 @@ async function viewPlan(S) {
         d.parked.length > 12 ? el('p', 'conv-more', `and ${d.parked.length - 12} more`) : null,
         notes(d.notices),
         d.blockers.length ? say0('error', d.blockers[0]) : null,
-        actions(convertBtn, button('Cancel', () => { S.release?.(); S.release = null; viewIntro(S); })));
+        actions(convertBtn, button('Cancel', () => viewIntro(S))));
+}
+
+/** Reads the live library once per screen (the conversion's source). A resume passes the record time the first run used. */
+async function readLive(S, recordTime = null) {
+    progress(S, { label: 'Reading your library…' });
+    const live = await lazy.live();
+    if (!S.deps) S.deps = await live.defaultLiveDeps();
+    if (!S.opened || recordTime) {
+        S.opened = await live.openLiveLibrary(S.deps, { exportedAt: recordTime || new Date().toISOString(), onProgress: (p) => progress(S, { label: 'Reading your library…', detail: `${p.current} of ${p.total}`, value: (p.current / Math.max(1, p.total)) * 100 }) });
+    }
+    S.existing = (await S.ctx.store.list('')).length;
 }
 
 const RULES = [
@@ -236,7 +243,7 @@ async function startRun(S, { resume }) {
         progress(S, { label: 'Converting…', value: 0, onCancel: () => {} });
         return S.core.runConversion({
             store: S.ctx.store, kv: S.ctx.kv, opened: S.opened, plan: S.plan, deviceId: S.ctx.deviceId, rule: S.rule, resume,
-            snapshot: { name: S.snapshot?.name || '', size: S.snapshot?.size ?? null, saved: S.snapshot?.saved || 'none' },
+            snapshot: S.snapshot,
             shouldStop: () => S.stop,
             isSyncRunning: () => false,   // the guard already refused a running sync and holds auto sync off
             onProgress: (p) => {
@@ -254,7 +261,7 @@ async function startRun(S, { resume }) {
     S.ms = ms;
     S.run = res;
     const manifest = await S.core.conversionStatus(S.ctx.kv);
-    if (res.ok) { S.release?.(); S.release = null; window.dispatchEvent(new CustomEvent('libraryDataChanged')); return viewDone(S, manifest, { ms, justNow: true }); }
+    if (res.ok) { window.dispatchEvent(new CustomEvent('libraryDataChanged')); return viewDone(S, manifest, { ms, justNow: true }); }
     return viewUnfinished(S, manifest, { ms });
 }
 
@@ -265,7 +272,8 @@ function viewRefused(S, res) {
         'undo-unfinished': 'An undo was started and not finished. Open this task again to finish it.',
         unfinished: 'An earlier conversion was not finished. Open this task again to continue or undo it.',
         'other-rule': 'The unfinished conversion used another way of storing songs, so it cannot continue with this one. Undo it and start again.',
-        'other-snapshot': 'That is not the snapshot the unfinished conversion was started from.',
+        'other-snapshot': 'The unfinished conversion was started from another source. Undo it and start again.',
+        'no-snapshot': 'Save a snapshot first. The conversion starts only after the snapshot is saved and checked.',
         'not-empty': 'The new library already holds files, so the conversion did not start.',
         error: `The conversion could not start. ${res.message || ''}`,
     }[res.reason] || 'The conversion did not start.';
@@ -280,36 +288,23 @@ function viewUnfinished(S, m, { ms } = {}) {
         : m.state === 'failed' ? `The conversion stopped${where}: ${m.stopped?.reason || 'an error'}. The file that failed was removed; the files before it were kept.`
         : m.state === 'stopped' ? 'The conversion was cancelled. The files copied so far were kept.'
         : 'A conversion was started and did not finish.';
-    const canContinue = m.state !== 'undoing';
-    const have = S.opened && S.core.snapshotKey(S.opened.header) === m.snapshot?.key;
-    const noSnapshot = m.snapshot?.saved === 'none';
+    const canContinue = m.state !== 'undoing' && m.source === 'live';
     show(S,
         lead(state),
-        list([['Started', day(m.startedAt)], ...(m.counts ? [['Files in the new library', String(m.counts.files)]] : []), ['Snapshot', m.snapshot?.name || (noSnapshot ? 'None was saved' : 'Downloaded')]]),
-        canContinue && !have ? notes([noSnapshot ? 'This conversion was started without a snapshot, so it cannot be continued after MajesticTab closes. Undo it and start again.' : `To continue, choose the same snapshot file again (${m.snapshot?.name || 'the file you saved'}).`]) : null,
-        notes(['Your current library is not changed.', 'Your cloud copy of the old library is not changed.']),
+        list([['Started', day(m.startedAt)], ...(m.counts ? [['Files in the new library', String(m.counts.files)]] : []), ['Snapshot', m.snapshot?.name || 'Saved']]),
+        notes(['Continue reads your library again and copies what is not there yet.', 'Your current library is not changed.', 'Your cloud copy of the old library is not changed.']),
         actions(
-            canContinue && (have || !noSnapshot) ? button(have ? 'Continue' : 'Choose the snapshot file', () => (have ? startRun(S, { resume: true }) : chooseSnapshot(S, m)), { primary: true }) : null,
+            canContinue ? button('Continue', () => continueRun(S, m), { primary: true }) : null,
             button('Undo conversion', () => viewUndoConfirm(S, m)),
             S.close && button('Close', S.close)));
 }
 
-function chooseSnapshot(S, m) {
-    const input = el('input'); input.type = 'file'; input.accept = '.mtbackup'; input.style.display = 'none'; document.body.appendChild(input);
-    input.addEventListener('change', async () => {
-        const file = input.files?.[0]; input.remove();
-        if (!file) return;
-        try {
-            const { blobSource, openBackup } = await lazy.backupFile();
-            const opened = await openBackup(blobSource(file));
-            if (S.core.snapshotKey(opened.header) !== m.snapshot?.key) { show(S, say0('error', `That is not the snapshot this conversion was started from (made ${day(opened.header.exportedAt)}). Choose ${m.snapshot?.name || 'the file you saved'}.`), actions(button('Back', () => viewUnfinished(S, m), { primary: true }))); return; }
-            S.opened = opened;
-            S.snapshot = { name: file.name, size: file.size, saved: 'file' };
-            const out = await guard(S, async () => { S.rule = m.rule || { packRule: 'pack', ambiguous: 'pack' }; const r = await S.core.planConversion(opened, { deviceId: S.ctx.deviceId, ...S.rule }); S.plan = r.plan; return true; }).catch(() => null);
-            if (out) startRun(S, { resume: true });
-        } catch (err) { show(S, say0('error', `That file could not be read. ${err.message}`), actions(button('Back', () => viewUnfinished(S, m), { primary: true }))); }
-    }, { once: true });
-    input.click();
+async function continueRun(S, m) {
+    S.rule = m.rule || { packRule: 'pack', ambiguous: 'pack' };
+    S.snapshot = { ...m.snapshot, verified: true };
+    const out = await guard(S, async () => { await readLive(S, m.recordTime); const r = await S.core.planConversion(S.opened, { deviceId: S.ctx.deviceId, ...S.rule }); S.plan = r.plan; return true; })
+        .catch((err) => { show(S, say0('error', `Your library could not be read. ${err.message}`), actions(button('Back', () => viewUnfinished(S, m), { primary: true }))); return null; });
+    if (out) startRun(S, { resume: true });
 }
 
 function viewDone(S, m, { ms = null, justNow = false } = {}) {
@@ -319,8 +314,8 @@ function viewDone(S, m, { ms = null, justNow = false } = {}) {
     const dropped = sum.parked || [];
     show(S,
         lead(justNow ? `Converted. ${plural(sum.songs ?? 0, 'song')} and ${plural(sum.books ?? 0, 'book')} are in the new library.` : `Converted ${day(m.finishedAt)}. ${plural(sum.songs ?? 0, 'song')} and ${plural(sum.books ?? 0, 'book')}.`),
-        list([['Files written', String(m.counts?.files ?? sum.created ?? 0)], ['Size', size(sum.bytes || m.counts?.bytesWritten || 0)], ['Songs and books now listed', String(inLibrary)],
-            ...(ms ? [['Time', seconds(ms)]] : []), ['Snapshot', m.snapshot?.name || (m.snapshot?.saved === 'none' ? 'None was saved' : 'Downloaded')]]),
+        list([['Files written', String(m.counts?.files ?? sum.created ?? 0)], ['Size', size(m.counts?.bytesWritten || sum.bytes || 0)], ['Songs and books now listed', String(inLibrary)],
+            ...(ms ? [['Time', seconds(ms)]] : []), ['Snapshot', m.snapshot?.name || 'Saved']]),
         sum.kept?.length ? notes([`${plural(sum.kept.length, 'file')} already in the new library differed and were kept as they were.`]) : null,
         dropped.length ? el('p', 'conv-sub', 'Not carried, or named differently') : null,
         dropped.length ? list(dropped.slice(0, 12)) : null,
@@ -352,7 +347,6 @@ async function doUndo(S, m, { removeChanged }) {
     if (!res) return;
     try { await S.lib.refresh(); } catch { /* the lists read the store again next time */ }
     window.dispatchEvent(new CustomEvent('libraryDataChanged'));
-    S.release?.(); S.release = null;
     if (res.reason || (!res.ok && res.left)) { show(S, say0('error', res.reason === 'sync-running' ? 'A sync is running. Wait for it to finish, then try again.' : `The undo did not finish: ${res.message || `${plural(res.left, 'file')} left`}. Open it again to finish.`), actions(button('Close', S.close, { primary: true }))); return; }
     show(S,
         lead(`Undone. ${plural(res.removed, 'file')} removed in ${seconds(Date.now() - t0)}.`),

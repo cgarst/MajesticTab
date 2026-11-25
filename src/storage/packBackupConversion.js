@@ -95,8 +95,10 @@ export function packSignal(song) {
  * @param o.packRule  how a song that has a pack is stored: 'pack' (the default: the .mpak is copied byte for byte), 'loose' (its score files, audio and mappings are taken out of the pack and stored as
  *                    loose files, recordings in song.json, mappings in sync/), 'signals' (by packSignal: a song of kind 'ambiguous' takes `o.ambiguous`, 'pack' unless told otherwise), or a function
  *                    (song, signal) => 'pack' | 'loose'. Every song's decision and why is returned in `plan.rule.songs`, so a dry run can list them.
+ * @param o.extraRecordings  Map songId -> { archive, info } for a song that has recordings but no pack (the live reader: audio or videos of a song with no tab file); they are
+ *                    attached to its folder like a slice's (audio files, song.json recordings), never dropped.
  */
-export function planPackBackupConversion(header, { deviceId = null, now = timeOf(header), has = () => true, packScores = null, attachDuplicates = false, packRule = 'pack', ambiguous = 'pack' } = {}) {
+export function planPackBackupConversion(header, { deviceId = null, now = timeOf(header), has = () => true, packScores = null, attachDuplicates = false, packRule = 'pack', ambiguous = 'pack', extraRecordings = null } = {}) {
     const library = isObj(header?.library) ? header.library : {};
     const songs = asArray(library.songs).filter((s) => isObj(s) && s.id != null);
     const packs = asArray(header?.packs).filter((p) => isObj(p) && typeof p.path === 'string');
@@ -218,6 +220,9 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
         if (sliceOf.has(s.id)) {
             if (!info || info.error) { unmapped.push({ kind: 'slice-pack-unreadable', songId: s.id }); continue; }
             for (const rec of info.manifestRecordings) attachTo(s.id, { rec, info, archive: p.path, from: text(s.title) });
+        } else if (!p && extraRecordings?.has(s.id)) {
+            const x = extraRecordings.get(s.id);
+            for (const rec of x.info.manifestRecordings) attachTo(s.id, { rec, info: x.info, archive: x.archive, from: text(s.title) });
         } else if (looseSet.has(s.id)) {
             // a song stored as loose files keeps every recording of its pack: audio as files beside the score, the recording entries in song.json, the mappings in sync/
             for (const rec of info.manifestRecordings) attachTo(s.id, { rec, info, archive: p.path, from: text(s.title) });
@@ -245,7 +250,7 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
     for (const m of migration.moves) {
         const p = packById.get(m.fromId);
         const x = fromPack.get(m.fromId);
-        if (p) { files.push({ kind: 'pack', archive: p.path, to: m.to, size: p.size ?? 0, songId: m.songId }); placedPacks.add(p.packId); }
+        if (p) { files.push({ kind: 'pack', archive: p.path, to: m.to, size: p.size ?? 0, ...(p.estimate ? { estimate: p.estimate } : {}), songId: m.songId }); placedPacks.add(p.packId); }
         else if (x) { files.push({ kind: x.kind || (m.role === 'book-pdf' ? 'book-pdf' : 'album-file'), archive: x.archive, entry: x.entry, to: m.to, size: x.size, sha256: x.sha256, songId: m.songId }); placedPacks.add(x.packId); }
     }
     for (const p of packOf.values()) if (!placedPacks.has(p.packId) && !songs.some((x) => (x.isAlbumTabContainer || sliceOf.has(x.id)) && packOf.get(x.id) === p)) unmapped.push({ kind: 'pack-not-placed', packId: p.packId, path: p.path });
@@ -409,7 +414,7 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
         songs: migration.songs.filter((s) => s.kind === 'song' && !s.invalid).length, books: bookJson.length, parked: parked.length, slices, attachedRecordings, attachedBytes, alreadyThere: alreadyThere.length,
         songsWithPack: [...packOf.keys()].filter((id) => !containers.some((c) => c.id === id)).length, containers: containers.length, songsWithoutPack: noPackSongs,
         packFiles: files.filter((f) => f.kind === 'pack').length, bookFiles: files.filter((f) => f.kind === 'book-pdf' || f.kind === 'album-file').length, recordingFiles: files.filter((f) => f.kind === 'recording-audio').length, soundfonts: files.filter((f) => f.kind === 'soundfont').length, classtab: files.filter((f) => f.kind === 'classtab').length,
-        bytes: files.reduce((n, f) => n + (f.size || 0), 0), songJson: songJson.length, tabsCarried, tabsDropped,
+        bytes: files.reduce((n, f) => n + (f.size || f.estimate || 0), 0), songJson: songJson.length, tabsCarried, tabsDropped,
         setlists: records.setlists.length, setlistEntries: records.setlists.reduce((n, l) => n + l.doc.entries.length, 0), recents: records.recents ? records.recents.doc.entries.length : 0,
         pins: records.pins.length, songPins: records.songPins.length, conflicts: conflicts.length, unmapped: unmapped.length,
     };

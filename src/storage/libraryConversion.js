@@ -3,9 +3,9 @@
 // contract.js (the library's own IndexedDB store in the app), a small key-value table for the manifest (the device-local cache database), and an opened snapshot
 // (openBackup's result). Nothing here knows the flag, the DOM or the old stores; nothing here touches the old library or any cloud.
 //
-// The conversion reads the SNAPSHOT, a .mtbackup version 3 made from the old library just before (the flag-off format), not the live stores. Reasons: the converter
-// has only ever been run and verified on that format (packBackupConversion.js, real 8.9 GB backup); what was verified is exactly what is converted; a resumed run reads
-// the same file again, so the same bytes give the same files ("unchanged"); and the old stores are never read twice, so a change to them while it runs cannot split the result.
+// The app converts from the LIVE stores (conversionLiveSource.js, read only: `opened.live`, with its own `source`). A snapshot of the old library (.mtbackup version 3) is
+// required first as the safety copy and is checked (verifyBackupArchive), but it is not what is converted. A backup opened with openBackup can still be the source (tests,
+// tools): then a resume needs the same file. A live resume reads the stores again with the record time kept in the manifest, so the same data gives the same files.
 //
 //   snapshotKey(header)                      a short name of one snapshot (its time and counts), kept in the manifest so a resume can tell it is the same file
 //   planConversion(opened, { deviceId })     reads each pack's manifest and plans the files (planPackBackupConversion); pure otherwise
@@ -53,8 +53,8 @@ export function plannedPaths(plan) {
  */
 export async function planConversion(opened, { deviceId = null, onProgress = () => {}, packRule = 'pack', ambiguous = 'pack', scores: known = null } = {}) {
     checkBackupHeader(opened.header);
-    const scores = known || await readPackScores(opened, { onProgress });
-    const plan = planPackBackupConversion(opened.header, { deviceId, has: opened.has, packScores: scores, onProgress, packRule, ambiguous });
+    const scores = known || (opened.live ? opened.packScores : await readPackScores(opened, { onProgress }));
+    const plan = planPackBackupConversion(opened.header, { deviceId, has: opened.has, packScores: scores, onProgress, packRule, ambiguous, extraRecordings: opened.extraRecordings || null });
     return { plan, scores };
 }
 
@@ -63,7 +63,7 @@ export async function planConversion(opened, { deviceId = null, onProgress = () 
  * Returns { counts, summary: [string] (what will be made), parked: [string] (what is not carried, and why), notices: [string] (what stays as it is), blockers: [string] (why it cannot start) }.
  */
 const FIELD = { length: 'length', mediumNumber: 'disc number', coverUrl: 'cover link' };
-export function describeConversion(plan, { existing = 0, unreadablePacks = [], resuming = false } = {}) {
+export function describeConversion(plan, { existing = 0, unreadablePacks = [], resuming = false, audit = null } = {}) {
     const c = plan.counts;
     const total = c.songs + c.slices;                       // every song folder, slices of books included
     const noFile = Math.max(0, total - c.packFiles - c.looseSongs - c.slices);
@@ -97,6 +97,7 @@ export function describeConversion(plan, { existing = 0, unreadablePacks = [], r
         const t = /^(\d+) tab\(s\) were not written/.exec(n);
         parked.push(m ? `The ${FIELD[m[1]] || m[1]} of ${plural(Number(m[2]), 'song')} is not carried: the folder library has no place for it.` : t ? `${plural(Number(t[1]), 'tab')} keep${t[1] === '1' ? 's' : ''} none of ${t[1] === '1' ? 'its' : 'their'} details (label, tuning), because the tab is not a score of the song's pack.` : /^collections are not carried/.test(n) ? 'Collections are not carried: the folder library has none.' : n);
     }
+    if (audit?.unplaced?.length) parked.push(`${plural(audit.unplaced.length, 'audio file')} in your library belong${audit.unplaced.length === 1 ? 's' : ''} to no song and ${audit.unplaced.length === 1 ? 'is' : 'are'} not carried: ${audit.unplaced.slice(0, 5).map((u) => u.name).join(', ')}${audit.unplaced.length > 5 ? ', …' : ''}.`);
     for (const p of unreadablePacks) parked.push(`The pack for ${p.name} could not be read (${p.reason}); its song is converted without a score.`);
     const notices = [
         'Your current library on this device is not changed or removed.',
@@ -106,7 +107,8 @@ export function describeConversion(plan, { existing = 0, unreadablePacks = [], r
     ];
     const blockers = [];
     if (existing > 0 && !resuming) blockers.push(`The new library already holds ${plural(existing, 'file')}. The conversion starts only on an empty one, so it never mixes with files you made yourself. Delete the new library under Delete all data, or undo the earlier conversion, then try again.`);
-    return { counts: c, summary, parked, notices, blockers, rule: { mode: rule.mode, ambiguous: rule.ambiguous, counts: rule.counts }, ambiguousList };
+    if (audit) summary.push(`${plural(audit.placed, 'audio file')} of ${audit.audioTotal} in your library go${audit.placed === 1 ? 'es' : ''} to ${audit.placed === 1 ? 'its song' : 'their songs'}.`);
+    return { counts: c, summary, parked, notices, blockers, audit, rule: { mode: rule.mode, ambiguous: rule.ambiguous, counts: rule.counts }, ambiguousList };
 }
 
 // ---- the manifest ----
@@ -128,27 +130,29 @@ const idle = async (store) => (await store.list('')).map((e) => ({ path: e.path,
  * @param o.resume    continue an unfinished run (the same snapshot is required)
  * @param o.isSyncRunning  () => boolean; a running sync refuses the conversion
  */
-export async function runConversion({ store, kv, opened, plan, deviceId = null, snapshot = {}, rule = null, resume = false, shouldStop = () => false, onProgress = () => {}, isSyncRunning = () => false, verifyHashMax = Infinity, now = Date.now }) {
+export async function runConversion({ store, kv, opened, plan, deviceId = null, snapshot = null, rule = null, resume = false, shouldStop = () => false, onProgress = () => {}, isSyncRunning = () => false, verifyHashMax = Infinity, now = Date.now }) {
     if (isSyncRunning()) return { ok: false, reason: 'sync-running' };
-    const key = snapshotKey(opened.header);
+    // A snapshot of the old library, saved and checked, is required before anything is written (there is no way round it)
+    if (!snapshot || snapshot.verified !== true) return { ok: false, reason: 'no-snapshot' };
+    const key = opened.live ? 'live' : snapshotKey(opened.header);
     let manifest = await conversionStatus(kv);
     if (manifest?.state === 'done') return { ok: false, reason: 'already-converted', manifest };
     if (manifest?.state === 'undoing') return { ok: false, reason: 'undo-unfinished', manifest };
     if (manifest) {
         if (resume && manifest.rule && rule && (manifest.rule.packRule !== rule.packRule || manifest.rule.ambiguous !== rule.ambiguous)) return { ok: false, reason: 'other-rule', manifest };
         if (!resume) return { ok: false, reason: 'unfinished', manifest };
-        if (manifest.snapshot?.key !== key) return { ok: false, reason: 'other-snapshot', manifest };
+        if ((manifest.source || manifest.snapshot?.key) !== key) return { ok: false, reason: 'other-snapshot', manifest };
         manifest = { ...manifest, state: 'running', stopped: null, sealed: null };
     } else {
         const have = await idle(store);
         if (have.length) return { ok: false, reason: 'not-empty', existing: have.length };
-        manifest = { version: MANIFEST_VERSION, id: newId(), state: 'running', startedAt: now(), finishedAt: null, snapshot: { key, name: snapshot.name || '', size: snapshot.size ?? null, saved: snapshot.saved || 'file' }, deviceId, rule, preexisting: [], planned: plannedPaths(plan), sealed: null, counts: null, stopped: null, summary: null };
+        manifest = { version: MANIFEST_VERSION, id: newId(), state: 'running', startedAt: now(), finishedAt: null, source: key, recordTime: opened.header.exportedAt, snapshot: { key: snapshot.key || null, name: snapshot.name || '', size: snapshot.size ?? null, saved: snapshot.saved || 'file', verifiedAt: snapshot.verifiedAt || null }, deviceId, rule, preexisting: [], planned: plannedPaths(plan), sealed: null, counts: null, stopped: null, summary: null };
     }
     await kv.put(MANIFEST_KEY, manifest);
 
     let run;
     try {
-        run = await runPackBackupConversion(store, plan, backupSource(opened), { onProgress, shouldStop, verifyHashMax });
+        run = await runPackBackupConversion(store, plan, opened.source || backupSource(opened), { onProgress, shouldStop, verifyHashMax });
     } catch (err) {
         run = { ok: false, stopped: { path: '', reason: err.message }, files: [], counts: { added: 0, unchanged: 0, kept: 0, failed: 1 }, records: null, bytesWritten: 0 };
     }
