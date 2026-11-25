@@ -23,8 +23,10 @@ test('the person\'s choice is kept per sound and beats the default; reset brings
     setMutedIds('Song', 'backing', ['g1', 'g2', 'd', 'gone'], s);
     assert.deepEqual(getMutedIds('Song', 'backing', stems, 'guitar', s), ['g1', 'g2', 'd']); // an id the set lost is dropped
     assert.deepEqual(getMutedIds('Song', 'original', stems, 'guitar', s), []);
-    setMutedIds('Song', 'backing', [], s); // an empty choice is a choice: everything heard
-    assert.deepEqual(getMutedIds('Song', 'backing', stems, 'guitar', s), []);
+    setMutedIds('Song', 'backing', [], s); // an empty choice is a choice: everything heard, except the guitar Backing always mutes (unmuting it is Full band's job)
+    assert.deepEqual(getMutedIds('Song', 'backing', stems, 'guitar', s), ['g1', 'g2']);
+    setMutedIds('Song', 'original', [], s); // under Original nothing is locked, so an empty choice hears every stem
+    assert.deepEqual(getMutedIds('Song', 'original', stems, 'guitar', s), []);
     resetMutedIds('Song', 'backing', s);
     assert.deepEqual(getMutedIds('Song', 'backing', stems, 'guitar', s), ['g1', 'g2']);
 });
