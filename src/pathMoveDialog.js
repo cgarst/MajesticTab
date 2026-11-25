@@ -8,7 +8,7 @@ import { folderLibrarySong, sliceOf } from './folderLibrarySongs.js';
 import { refreshFolderPins } from './folderLibraryPins.js';
 import { followDeviceLocal } from './folderLibraryRename.js';
 import { targetPath } from './storage/pathMove.js';
-import { moveSummary, deleteSummary, resultText, planProblemText, parseFacts, factsChanged, FACTS_NOT_SAVED } from './pathMoveModel.js';
+import { moveSummary, deleteSummary, resultText, planProblemText, parseFacts, factsChanged, FACTS_NOT_SAVED, NAMES_NOT_SAVED } from './pathMoveModel.js';
 import { esc } from './pathFilesModel.js';
 import { showToast } from './utils/toast.js';
 
@@ -72,7 +72,7 @@ const noteHtml = (s) => `
   </div>`;
 
 /** Plans the move, shows what changes, and applies it when the person confirms. `back` returns to the form. */
-async function confirmMove({ lib, from, to, title, ui, back, onDone, before = null }) {
+async function confirmMove({ lib, from, to, title, ui, back, onDone, before = null, undo = null }) {
     let plan = await lib.planMove(from, to);
     if (!plan) { showToast(resultText({}, { what: 'move' }).text, 'danger'); ui.close(); return; }
     if (!plan.ok) { back(planProblemText(plan.problems)); return; }
@@ -90,6 +90,8 @@ async function confirmMove({ lib, from, to, title, ui, back, onDone, before = nu
         let out;
         try { out = await lib.applyMove(plan, { confirmed: true }); } catch (err) { console.warn('[Move]', err); out = { ok: false, reason: 'error' }; }
         if (out?.ok || out?.moved?.length) { try { followDeviceLocal(plan.from, plan.to); await refreshFolderPins(lib); } catch (err) { console.warn('[Move] device entries', err); } }
+        // what `before` wrote is put back when nothing moved (a move that left files behind keeps its writes, the files are where the result says)
+        if (!out?.ok && !out?.moved?.length && !out?.stuck?.length && undo) { try { await undo(); } catch (err) { console.warn('[Move] undo', err); } }
         const r = resultText(out, { what: 'move', title });
         showToast(r.text, r.kind);
         ui.close();
@@ -176,7 +178,22 @@ export async function openPathEditAlbum({ artistName, albumTitle }, { onSaved = 
             if (fields.some((f) => f.required && !v[f.key])) { show(''); return; }
             ui.values = v;
             const to = custom ? targetPath({ artist: CUSTOM, title: v.album }) : targetPath({ artist: v.artist, album: v.album, title: 'x' }).split('/').slice(0, 2).join('/');
-            confirmMove({ lib, from, to, title: v.album, ui, back: show, onDone: () => { onSaved(); } });
+            // an album of a real artist: the album and artist names that its songs' song.json files carry follow the folder, written as one batch before the move and put back when the move fails
+            const named = custom ? [] : songs.filter((s) => lib.getSong?.(s.path)?.hasSongJson === true);
+            const writeAll = async (items) => lib.setSongNames(items);
+            const before = async () => {
+                const r = await writeAll(named.map((s) => ({ path: s.path, names: { artist: v.artist, album: v.album } })));
+                if (!r || r.ok) return true;
+                if (r.done.length) await writeAll(named.filter((s) => r.done.includes(s.path)).map((s) => ({ path: s.path, names: { artist: s.artist, album: s.album } })));
+                showToast(NAMES_NOT_SAVED, 'error');
+                return false;
+            };
+            const undo = () => writeAll(named.map((s) => ({ path: s.path, names: { artist: s.artist, album: s.album } })));
+            confirmMove({
+                lib, from, to, title: v.album, ui, back: show, onDone: () => { onSaved(); },
+                before: named.length ? before : null,
+                undo: named.length ? undo : null,
+            });
         });
     };
     show();

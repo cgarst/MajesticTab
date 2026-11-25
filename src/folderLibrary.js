@@ -264,6 +264,24 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
         },
+        /**
+         * Writes names (title, artist, album that song.json already carries; see writeSongFacts `names`) into several songs, then reads the tree once. `items` is [{ path, names }].
+         * Each write is ifVersion-checked like every song.json write. Resolves { ok, done: [path], failed: [{ path, error }] }; null with the flag off.
+         */
+        async setSongNames(items) {
+            if (!on() || !store) return null;
+            const done = [], failed = [];
+            for (const { path, names } of items) {
+                const view = views.get(path);
+                if (!view) { failed.push({ path, error: 'unknown song' }); continue; }
+                try {
+                    const out = await writeSongFacts(store, view, { names }, baseFor(path));
+                    if (out.ok) done.push(path); else failed.push({ path, error: out.reason });
+                } catch (err) { failed.push({ path, error: err?.message || String(err) }); }
+            }
+            if (done.length) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return { ok: failed.length === 0, done, failed };
+        },
         /** Fills the year and MusicBrainz ids of a path song in its song.json (see writeSongMusicBrainz; never replaces a value that is there), then reads the tree again only when something was written. Null with the flag off. */
         async setSongMusicBrainz(path, req) {
             const view = on() && store ? views.get(path) : null;

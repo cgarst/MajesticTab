@@ -72,6 +72,7 @@ export function resultText(out, { what = 'move', title = '' } = {}) {
     return { kind: 'danger', text: 'Nothing was moved. No files were lost.' };
 }
 
+export const NAMES_NOT_SAVED = 'The album name was not saved in every song, so nothing was moved';
 export const FACTS_NOT_SAVED = 'The track number and year were not saved';
 export const FACTS_BAD_TRACK = 'The track number must be a whole number from 1 to 999.';
 export const FACTS_BAD_YEAR = 'The year must be four digits, such as 1998.';
