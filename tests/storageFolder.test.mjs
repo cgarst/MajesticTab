@@ -23,6 +23,28 @@ runConformance('native folder store (real disk)', async () => {
     return s;
 });
 
+runConformance('native folder store without file handles (fallback streaming)', async () => {
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'mt-store-'));
+    tmpRoots.push(dir);
+    const { open: _open, ...noHandles } = nodeTauriFs;
+    const s = createNativeFolderStore(dir, { fs: noHandles });
+    await s.open({ create: true });
+    return s;
+});
+
+test('native store: streaming is on when the fs has file handles and writes the pieces through a temporary file', async () => {
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'mt-store-'));
+    tmpRoots.push(dir);
+    const s = createNativeFolderStore(dir, { fs: nodeTauriFs });
+    await s.open({ create: true });
+    assert.equal(s.capabilities.stream, true);
+    let seenPartial = false;
+    async function* pieces() { yield new Uint8Array([1, 2]); seenPartial = (await fsp.readdir(path.join(dir, 'MajesticTab Library', 'p'))).some((n) => n.endsWith('.part')); yield new Uint8Array([3]); }
+    await s.writeChunks('p/q.bin', pieces(), { ifVersion: null });
+    assert.equal(seenPartial, true);
+    assert.deepEqual((await fsp.readdir(path.join(dir, 'MajesticTab Library', 'p'))), ['q.bin']);
+});
+
 test('native store: open without create is false until created, partial files never show in list', async () => {
     const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'mt-store-'));
     tmpRoots.push(dir);

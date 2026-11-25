@@ -11,7 +11,8 @@
 // read in place (a range of the file), not extracted.
 //
 // Older .mtbackup files are one JSON document (versions 1 and 2). backupKind() tells the two apart by the first bytes.
-import { zipParts, readDirectory, readEntry, bytesSource, MpakError, LIMITS } from '../mpak/core/index.js';
+import { zipParts, readDirectory, readEntry, entryStream, bytesSource, MpakError, LIMITS } from '../mpak/core/index.js';
+import { chunksOf } from './streamFiles.js';
 import { LIBRARY_FORMAT, PROFILE_FORMAT } from './libraryDocs.js';
 
 export const BACKUP_FORMAT = 'majestictab_backup';
@@ -150,6 +151,8 @@ export async function openBackup(source) {
         /** One tree file's bytes (a Stored entry is read by range, not decompressed). */
         readTree: (entry) => readWhole(need(entry.archive)),
         has: (path) => byName.has(path),
+        /** One entry as an async iterable of pieces (never held whole); its size and CRC-32 are checked when the iteration ends, and a mismatch throws there. */
+        chunks: (entry) => chunksOf(entryStream(source, need(entry.path ?? entry.archive), { limits: BACKUP_LIMITS })),
         read: (entry) => readWhole(need(entry.path)),
         packSource: async (entry) => {
             const e = need(entry.path);

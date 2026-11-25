@@ -283,9 +283,11 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
         }
     }
 
+    // Streaming needs file handles (the Tauri fs plugin's `open`: read(buffer), write(bytes), seek, close); a fs without them uses the helpers' fallback
+    const canStream = typeof (fs || (typeof window !== 'undefined' ? window.__TAURI__?.fs : null))?.open === 'function';
     const store = {
         label, location: rootLabel || (rootName ? `${base.split(/[\\/]/).pop()} / ${rootName}` : base),
-        capabilities: { [CAPABILITIES.rangeRead]: false, [CAPABILITIES.conditionalWrite]: false, [CAPABILITIES.cheapList]: true, [CAPABILITIES.realFolders]: true, [CAPABILITIES.move]: true },
+        capabilities: { [CAPABILITIES.rangeRead]: false, [CAPABILITIES.conditionalWrite]: false, [CAPABILITIES.cheapList]: true, [CAPABILITIES.realFolders]: true, [CAPABILITIES.move]: true, [CAPABILITIES.stream]: canStream },
 
         async open({ create } = {}) {
             if (create) { await api().mkdir(rootDir, { recursive: true }); return true; }
@@ -312,6 +314,58 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
             }
             const whole = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
             return range ? whole.slice(Math.max(0, range.start ?? 0), Math.min(whole.length, range.end ?? whole.length)) : whole.slice();
+        },
+
+        // Pieces of a file (a range of it), read through a file handle: never more than one piece in memory
+        async *readChunks(path, { range, chunkSize = 1 << 20 } = {}) {
+            checkStorePath(path);
+            let fh;
+            try { fh = await api().open(abs(path), { read: true }); } catch (err) {
+                if (!isMissing(err)) throw err;
+                if (!(await evictedEntry(path))) throw new NotFoundError(`No such file: ${path}`);
+                await fetchEvicted(path);
+                fh = await api().open(abs(path), { read: true });
+            }
+            try {
+                const size = (await fh.stat()).size;
+                let at = Math.max(0, range?.start ?? 0);
+                const end = Math.min(size, range?.end ?? size);
+                if (at > 0) await fh.seek(at, 0);
+                while (at < end) {
+                    const buf = new Uint8Array(Math.min(chunkSize, end - at));
+                    let got = 0;
+                    while (got < buf.length) {
+                        const n = await fh.read(got ? buf.subarray(got) : buf);
+                        if (!n) break;
+                        got += n;
+                    }
+                    if (!got) break;
+                    at += got;
+                    yield got === buf.length ? buf : buf.slice(0, got);
+                }
+            } finally { await fh.close(); }
+        },
+
+        // The same temporary name and rename as write(), with the pieces written as they arrive; a failing piece source leaves no file
+        async writeChunks(path, chunks, { ifVersion } = {}) {
+            checkStorePath(path);
+            await checkVersion(store, path, ifVersion, 'writing');
+            await checkTwins(path);
+            const [dir] = splitPath(path);
+            if (dir) await api().mkdir(abs(dir), { recursive: true });
+            const partial = `${abs(path)}${PART_SUFFIX}`;
+            let fh = null;
+            try {
+                fh = await api().open(partial, { write: true, create: true, truncate: true });
+                for await (const c of chunks) await fh.write(c);
+                await fh.close(); fh = null;
+                await api().rename(partial, abs(path));
+            } catch (err) {
+                if (fh) { try { await fh.close(); } catch (_) {} }
+                try { await api().remove(partial); } catch (_) {}
+                throw err;
+            }
+            return { version: (await statPath(path)).version };
         },
 
         async write(path, bytes, { ifVersion } = {}) {
@@ -364,6 +418,8 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
             return { version: (await statPath(to)).version };
         },
     };
+
+    if (!canStream) { delete store.readChunks; delete store.writeChunks; }
 
     async function pruneEmptyDirs(dir) {
         while (dir) {

@@ -57,3 +57,10 @@ test('native move records one removal and one change in the feed', async () => {
     const byPath = Object.fromEntries((await s.changesSince(token)).changes.map((c) => [c.path, c.kind]));
     assert.deepEqual(byPath, { 'a.bin': 'removed', 'b.bin': 'changed' });
 });
+
+// ... and with no native streaming, so readChunks and writeChunks take their fallbacks
+runConformance('memory store without native streaming', async () => {
+    const s = createMemoryStore({ capabilities: { stream: false } });
+    await s.open({ create: true });
+    return s;
+});

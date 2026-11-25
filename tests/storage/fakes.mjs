@@ -32,7 +32,7 @@ class FakeFileHandle {
     async createWritable() {
         const self = this; let pending = null;
         return {
-            async write(b) { pending = new Uint8Array(b); },
+            async write(b) { pending = b instanceof Blob ? new Uint8Array(await b.arrayBuffer()) : new Uint8Array(b); },
             async close() { self.data.bytes = pending ?? new Uint8Array(0); self.data.mtime = ++self.clock.t; },
             async abort() { pending = null; },
         };
@@ -49,5 +49,17 @@ export const nodeTauriFs = {
     async writeFile(p, b) { await fsp.writeFile(p, b); },
     async rename(a, b) { await fsp.rename(a, b); },
     async remove(p) { await fsp.rm(p, { recursive: true }); },
+    // The shape of the Tauri fs plugin's FileHandle: read(buffer) -> bytes read or null at the end, write(bytes), seek(offset, whence 0 = start), stat(), close()
+    async open(p, o = {}) {
+        const fh = await fsp.open(p, o.write ? (o.truncate ? 'w' : 'a') : 'r');
+        let pos = 0;
+        return {
+            async read(buf) { const { bytesRead } = await fh.read(buf, 0, buf.length, pos); pos += bytesRead; return bytesRead || null; },
+            async write(bytes) { const { bytesWritten } = await fh.write(bytes, 0, bytes.length, o.write ? null : pos); return bytesWritten; },
+            async seek(offset) { pos = offset; return pos; },
+            async stat() { const s = await fh.stat(); return { size: s.size }; },
+            async close() { await fh.close(); },
+        };
+    },
 };
 export { path };

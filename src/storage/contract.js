@@ -38,6 +38,11 @@
 // a path onto itself changes nothing. A store without the `move` capability has no move method; callers use moveFile(),
 // which falls back to copy, verify, then delete the source, so the source is never removed before the copy is checked.
 //
+// Streaming (optional). `readChunks(path, { range, chunkSize })` returns an async iterable of Uint8Array pieces of the file (or of the
+// range) and `writeChunks(path, chunks, { ifVersion })` writes an (async) iterable of pieces as one file, atomically like write(); both exist only
+// on a store with the `stream` capability, and neither holds the whole file in memory. Callers use the readChunks()/writeChunks() functions below,
+// which fall back to range reads and to one write of the collected pieces (a Blob where there is one) on a store without the capability.
+//
 // Writes are atomic per file: a reader sees the old bytes or the new bytes, never a mixture. A pack in directory form
 // (SPEC section 3.2) relies on that and on writing manifest.json last.
 
@@ -55,6 +60,8 @@ export const CAPABILITIES = Object.freeze({
     changeFeed: 'changeFeed',
     /** move(from, to) is one native step (a rename, one transaction). Without it moveFile() copies, verifies and then deletes. */
     move: 'move',
+    /** readChunks(path) and writeChunks(path, chunks) move a file in pieces, so a large file is never held whole (a local file, memory). Without it the helpers fall back. */
+    stream: 'stream',
 });
 
 export class StorageError extends Error {
@@ -204,6 +211,45 @@ export async function moveFile(store, from, to, { ifVersion } = {}) {
     }
     await store.delete(from, { ifVersion: source.version });
     return { version: copy.version };
+}
+
+export const STREAM_CHUNK = 1 << 20;
+
+/**
+ * The file (or `range`) as an async iterable of Uint8Array pieces of at most `chunkSize` bytes. Uses the store's own `readChunks` when it has the
+ * `stream` capability; otherwise range reads (a store with `rangeRead`), otherwise one read handed out in pieces. Throws NotFoundError for a missing file.
+ */
+export async function* readChunks(store, path, { range, chunkSize = STREAM_CHUNK } = {}) {
+    checkStorePath(path);
+    if (store.capabilities?.[CAPABILITIES.stream] && typeof store.readChunks === 'function') { yield* store.readChunks(path, { range, chunkSize }); return; }
+    const info = await store.stat(path);
+    if (!info) throw new NotFoundError(`No such file: ${path}`);
+    const start = Math.max(0, range?.start ?? 0);
+    const end = Math.min(info.size, range?.end ?? info.size);
+    if (store.capabilities?.[CAPABILITIES.rangeRead]) {
+        for (let at = start; at < end; at += chunkSize) yield await store.read(path, { range: { start: at, end: Math.min(end, at + chunkSize) } });
+        return;
+    }
+    const whole = await store.read(path);
+    for (let at = start; at < end; at += chunkSize) yield whole.subarray(at, Math.min(end, at + chunkSize));
+}
+
+/**
+ * Writes `chunks` (an iterable or async iterable of Uint8Array) as one file, with the same ifVersion rules as write(). Native on a store with the
+ * `stream` capability (never more than a piece in memory); otherwise the pieces are collected into a Blob where there is one (so a browser can keep
+ * them out of the page's memory) or one array, and written with write(). Returns { version }. A chunk source that throws writes nothing.
+ */
+export async function writeChunks(store, path, chunks, { ifVersion } = {}) {
+    checkStorePath(path);
+    if (store.capabilities?.[CAPABILITIES.stream] && typeof store.writeChunks === 'function') return store.writeChunks(path, chunks, { ifVersion });
+    const parts = [];
+    let total = 0;
+    for await (const c of chunks) { parts.push(c.slice()); total += c.length; }
+    if (typeof Blob !== 'undefined') return store.write(path, new Blob(parts), ifVersion === undefined ? {} : { ifVersion });
+    const all = new Uint8Array(total);
+    let at = 0;
+    for (const c of parts) { all.set(c, at); at += c.length; }
+    return store.write(path, all, ifVersion === undefined ? {} : { ifVersion });
 }
 
 /** Runs `fn` over `items` with at most `limit` in flight. */

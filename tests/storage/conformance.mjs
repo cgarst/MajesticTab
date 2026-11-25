@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    NotFoundError, ConflictError, BadPathError, readText, writeText, readJson, updateJson, readIfExists, writePackDir, deletePackDir, moveFile,
+    NotFoundError, ConflictError, BadPathError, readText, writeText, readJson, updateJson, readIfExists, writePackDir, deletePackDir, moveFile, readChunks, writeChunks,
 } from '../../src/storage/contract.js';
 
 const bytes = (...n) => new Uint8Array(n);
@@ -273,6 +273,69 @@ export function runConformance(name, makeStore) {
         await assert.rejects(() => moveFile(s, 'keep.bin', 'moved.bin'), /network down/);
         assert.deepEqual([...await s.read('keep.bin')], [7]);
         assert.equal(await s.stat('moved.bin'), null);
+    });
+
+    // Streaming is optional: a store either has the capability and both methods, or neither. readChunks()/writeChunks() work on every store.
+    t('readChunks and writeChunks exist exactly when the stream capability is set', async (s) => {
+        assert.equal(typeof s.readChunks === 'function', !!s.capabilities.stream);
+        assert.equal(typeof s.writeChunks === 'function', !!s.capabilities.stream);
+    });
+
+    t('readChunks hands a file out in pieces no larger than chunkSize that add up to the file, and honours a range', async (s) => {
+        const big = new Uint8Array(300 * 1024 + 17).map((_, i) => i % 253);
+        await s.write('c/big.bin', big);
+        const pieces = [];
+        for await (const c of readChunks(s, 'c/big.bin', { chunkSize: 100 * 1024 })) pieces.push(c);
+        assert.ok(pieces.length >= 4 && pieces.every((c) => c.length <= 100 * 1024 && c.length > 0));
+        assert.deepEqual(Buffer.concat(pieces), Buffer.from(big));
+        const part = [];
+        for await (const c of readChunks(s, 'c/big.bin', { range: { start: 1000, end: 250000 }, chunkSize: 64 * 1024 })) part.push(c);
+        assert.deepEqual(Buffer.concat(part), Buffer.from(big.subarray(1000, 250000)));
+        await s.write('c/empty.bin', new Uint8Array(0));
+        const none = [];
+        for await (const c of readChunks(s, 'c/empty.bin')) none.push(c);
+        assert.equal(none.reduce((n, c) => n + c.length, 0), 0);
+    });
+
+    t('readChunks of a missing file throws NotFoundError and of an unsafe path BadPathError', async (s) => {
+        await assert.rejects(async () => { for await (const _ of readChunks(s, 'nope.bin')) { /* nothing */ } }, NotFoundError);
+        await assert.rejects(async () => { for await (const _ of readChunks(s, 'a/../b')) { /* nothing */ } }, BadPathError);
+    });
+
+    t('writeChunks writes the pieces as one file, creating folders, from a sync or an async iterable', async (s) => {
+        const a = new Uint8Array(200 * 1024).map((_, i) => i % 251), b = bytes(9, 8, 7);
+        const { version } = await writeChunks(s, 'w/x/y.bin', [a, b]);
+        assert.equal(typeof version, 'string');
+        assert.deepEqual(Buffer.from(await s.read('w/x/y.bin')), Buffer.concat([a, b]));
+        assert.equal((await s.stat('w/x/y.bin')).size, a.length + 3);
+        async function* gen() { yield bytes(1); yield bytes(2, 3); }
+        await writeChunks(s, 'w/z.bin', gen());
+        assert.deepEqual([...await s.read('w/z.bin')], [1, 2, 3]);
+        await writeChunks(s, 'w/empty.bin', []);
+        assert.equal((await s.read('w/empty.bin')).length, 0);
+    });
+
+    t('writeChunks honours ifVersion: null never replaces, a matching version does, a stale one conflicts', async (s) => {
+        await s.write('v.bin', bytes(1));
+        await assert.rejects(() => writeChunks(s, 'v.bin', [bytes(2)], { ifVersion: null }), ConflictError);
+        assert.deepEqual([...await s.read('v.bin')], [1]);
+        const { version } = await s.stat('v.bin');
+        const next = await writeChunks(s, 'v.bin', [bytes(3), bytes(4)], { ifVersion: version });
+        assert.deepEqual([...await s.read('v.bin')], [3, 4]);
+        await assert.rejects(() => writeChunks(s, 'v.bin', [bytes(5)], { ifVersion: version }), ConflictError);
+        assert.notEqual(next.version, version);
+        await writeChunks(s, 'fresh.bin', [bytes(1)], { ifVersion: null });
+        assert.deepEqual([...await s.read('fresh.bin')], [1]);
+    });
+
+    t('writeChunks from a source that fails part way writes nothing and leaves an existing file as it was', async (s) => {
+        async function* broken() { yield bytes(1, 2); throw new Error('source failed'); }
+        await assert.rejects(() => writeChunks(s, 'f/new.bin', broken()), /source failed/);
+        assert.equal(await s.stat('f/new.bin'), null);
+        await s.write('f/old.bin', bytes(5));
+        await assert.rejects(() => writeChunks(s, 'f/old.bin', broken()), /source failed/);
+        assert.deepEqual([...await s.read('f/old.bin')], [5]);
+        assert.deepEqual((await s.list('f/')).map((e) => e.path).sort(), ['f/old.bin']);
     });
 
     // The change feed is optional: a store either has the capability and the method, or neither.

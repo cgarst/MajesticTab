@@ -17,7 +17,7 @@ export function createMemoryStore({ label = 'memory', capabilities = {} } = {}) 
 
     const caps = {
         [CAPABILITIES.rangeRead]: true, [CAPABILITIES.conditionalWrite]: true,
-        [CAPABILITIES.cheapList]: true, [CAPABILITIES.realFolders]: false, [CAPABILITIES.changeFeed]: true, [CAPABILITIES.move]: true, ...capabilities,
+        [CAPABILITIES.cheapList]: true, [CAPABILITIES.realFolders]: false, [CAPABILITIES.changeFeed]: true, [CAPABILITIES.move]: true, [CAPABILITIES.stream]: true, ...capabilities,
     };
     const entryOf = (path, f) => ({ path, size: f.bytes.length, version: f.version, modifiedTime: f.modifiedTime });
     const maybeFail = (op, path) => {
@@ -99,6 +99,35 @@ export function createMemoryStore({ label = 'memory', capabilities = {} } = {}) 
             const latest = new Map();
             for (const entry of log) if (entry.seq > since) latest.set(entry.path, entry.kind);
             return { changes: [...latest].map(([path, kind]) => ({ path, kind })), ...now };
+        };
+    }
+    if (caps[CAPABILITIES.stream]) {
+        store.readChunks = async function* readChunks(path, { range, chunkSize = 1 << 20 } = {}) {
+            checkStorePath(path);
+            maybeFail('read', path);
+            const f = files.get(path);
+            if (!f) throw new NotFoundError(`No such file: ${path}`);
+            const start = Math.max(0, range?.start ?? 0);
+            const end = Math.min(f.bytes.length, range?.end ?? f.bytes.length);
+            for (let at = start; at < end; at += chunkSize) yield f.bytes.slice(at, Math.min(end, at + chunkSize));
+        };
+        store.writeChunks = async function writeChunks(path, chunks, { ifVersion } = {}) {
+            checkStorePath(path);
+            maybeFail('write', path);
+            const f = files.get(path);
+            if (ifVersion !== undefined && (f ? f.version : null) !== ifVersion) throw new ConflictError(`Version mismatch writing ${path}`, f ? f.version : null);
+            const parts = [];
+            let total = 0;
+            for await (const c of chunks) { parts.push(c.slice()); total += c.length; }
+            const bytes = new Uint8Array(total);
+            let at = 0;
+            for (const c of parts) { bytes.set(c, at); at += c.length; }
+            const now = files.get(path);
+            if (ifVersion !== undefined && (now ? now.version : null) !== ifVersion) throw new ConflictError(`Version mismatch writing ${path}`, now ? now.version : null);
+            const stored = { bytes, version: `v${++counter}`, modifiedTime: new Date().toISOString() };
+            files.set(path, stored);
+            record(path, 'changed');
+            return { version: stored.version };
         };
     }
     if (caps[CAPABILITIES.move]) {
