@@ -77,7 +77,6 @@ export function describeConversion(plan, { existing = 0, unreadablePacks = [], r
     const rule = plan.rule || { counts: { pack: 0, loose: 0, ambiguous: 0 }, songs: [], mode: 'pack' };
     const ambiguousList = rule.songs.filter((x) => x.signal === 'ambiguous').map((x) => ({ songId: x.songId, title: x.title, artist: x.artist, decision: x.decision, why: x.why }));
     if (c.looseFiles) summary.push(`${plural(c.looseSongs, 'song')} stored as loose files: ${plural(c.looseFiles, 'score file')} taken out of their packs, with their audio, mappings and recordings.`);
-    if (ambiguousList.length) parked.push(`${plural(ambiguousList.length, 'song')} cannot be told apart by how they were added; ${rule.ambiguous === 'loose' ? 'they become loose files' : 'they stay packs'} (listed above).`);
     for (const k of asArray(plan.conflicts)) parked.push(k.kind === 'same-folder' ? `Two songs share the folder name ${k.path.replace(/ \(\d+\)$/, '')}: the later one will be named ${k.path}. Nothing is merged.` : `Two folder names differ only in case (${k.used} and ${k.other}); both use ${k.used}.`);
     for (const u of asArray(plan.unmapped)) parked.push(`Not carried: ${u.title || u.path || u.packId || u.kind || 'an item'}${u.reason ? ` (${u.reason})` : u.kind ? ` (${u.kind})` : ''}.`);
     // recordings of an album container whose album has no song of that title: not carried, each file named with its size
@@ -135,7 +134,7 @@ export function describeConversion(plan, { existing = 0, unreadablePacks = [], r
 }
 
 const RULE_NAME = { signals: 'By how each song was added', pack: 'Every song as a pack', loose: 'Every song as loose files' };
-const SIGNAL_HEAD = { ambiguous: 'Cannot be told apart', pack: 'Came from a pack', loose: 'Added as files' };
+const SIGNAL_HEAD = { ambiguous: 'No record of how it was added', pack: 'Came from a pack', loose: 'Added as files' };
 
 /**
  * The dry run as plain text, for "Save list": the summary, every song that has a pack with how it is stored and why, and everything not carried. Pure.

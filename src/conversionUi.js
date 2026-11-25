@@ -191,9 +191,6 @@ async function viewPlan(S) {
         S.snapshot.skipped?.length ? notes([`${plural(S.snapshot.skipped.length, 'song')} could not be put in the snapshot. They are still converted from your library: ${S.snapshot.skipped.slice(0, 3).map((x) => x.title).join(', ')}${S.snapshot.skipped.length > 3 ? ', …' : ''}.`]) : null,
         list(d.summary),
         ruleChoice(S),
-        d.ambiguousList.length ? el('p', 'conv-sub', `Songs that cannot be told apart (${d.ambiguousList.length})`) : null,
-        d.ambiguousList.length ? list(d.ambiguousList.slice(0, 12).map((x) => [`${x.title || 'Untitled'}${x.artist ? ` · ${x.artist}` : ''}`, x.decision === 'loose' ? 'Loose files' : 'Pack'])) : null,
-        d.ambiguousList.length > 12 ? el('p', 'conv-more', `and ${d.ambiguousList.length - 12} more`) : null,
         d.parked.length ? el('p', 'conv-sub', 'Not carried, or named differently') : null,
         d.parked.length ? list(d.parked.slice(0, 12)) : null,
         d.parked.length > 12 ? el('p', 'conv-more', `and ${d.parked.length - 12} more`) : null,
@@ -225,7 +222,7 @@ async function readLive(S, recordTime = null) {
 }
 
 const RULES = [
-    ['signals', 'loose', 'By how each song was added', 'Songs that came from a pack stay packs and songs added as files become files. Anything unclear becomes files, as the old library kept it, and is listed.'],
+    ['signals', 'loose', 'By how each song was added', 'Songs that came from a pack stay packs and songs added as files become files. Anything unclear becomes files, as the old library kept it. Save list shows how each song is stored.'],
     ['pack', 'pack', 'Every song as a pack', 'Each song is one pack file, exactly as the snapshot holds it.'],
     ['loose', 'pack', 'Every song as loose files', 'Scores, audio and mappings are taken out of the packs and stored as plain files.'],
 ];

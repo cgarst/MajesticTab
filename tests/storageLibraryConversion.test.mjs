@@ -366,7 +366,7 @@ test('packRule "signals": songs the records can tell are decided by it, the ones
     assert.equal(plan.counts.looseSongs, 0);
     const d = describeConversion(plan);
     assert.deepEqual(d.ambiguousList.map((x) => x.title), ['Blackbird']);
-    assert.ok(d.parked.some((l) => /cannot be told apart by how they were added; they stay packs/.test(l)));
+    assert.ok(!d.parked.some((l) => /told apart/.test(l)), 'an unclear song is not a warning: the counts and Save list say how it is stored');
     const loose = planPackBackupConversion(header, { deviceId: 'dev', packScores: scores, packRule: 'signals', ambiguous: 'loose' });
     assert.equal(loose.rule.songs.find((x) => x.songId === 'p1').decision, 'loose');
     assert.equal(loose.counts.looseSongs, 1);
@@ -409,7 +409,7 @@ test('conversionReportText lists every song with a pack, grouped by how it was a
     const text = conversionReportText(plan, d, { when: 'now', snapshot: 'snap.mtbackup' });
     assert.match(text, /How songs are stored: By how each song was added/);
     assert.match(text, /Snapshot: snap\.mtbackup/);
-    assert.ok(text.indexOf('Cannot be told apart (1)') < text.indexOf('Came from a pack (1)'));
+    assert.ok(text.indexOf('No record of how it was added (1)') < text.indexOf('Came from a pack (1)'));
     assert.ok(text.indexOf('Came from a pack (1)') < text.indexOf('Added as files (1)'));
     assert.match(text, /- Alpha · A\tPack\tit has a pack id but no tab names a pack/);
     assert.match(text, /- Mid\tLoose files\t/);
