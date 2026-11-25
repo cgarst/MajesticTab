@@ -1,0 +1,73 @@
+// pathMoveModel.js
+// The words of the folder library's edit, move and delete of a path song (flag on; storage/pathMove.js). Pure, tested in node; the dialog is pathMoveDialog.js.
+// Sentence case, no "&" (agents/ui-copy.md). A move is confirmed in a second step that says what changes; a delete says what is removed and that it cannot be undone.
+import { formatSize, plural } from './pathFilesModel.js';
+
+/** Why a plan was refused, as a sentence the person can act on. */
+export const PLAN_PROBLEM_TEXT = Object.freeze({
+    'same-path': 'That is the name it already has.',
+    exists: 'Something with that name is already in the library. Choose another name.',
+    'parent-is-file': 'A file in the library already has part of that name. Choose another name.',
+    'into-itself': 'It cannot be moved into itself.',
+    depth: 'That name cannot be used here.',
+    reserved: 'That name is kept for the library.',
+    book: 'A book is changed in Manage files.',
+    'nothing-there': 'The files are not in the library any more.',
+    'not-a-song': 'Only a song can be deleted here.',
+    'holds-other-songs': 'This folder holds other songs. Delete them one at a time.',
+});
+const NAME_TEXT = 'That name cannot be used. Leave out slashes and these characters: : * ? " < > |';
+
+export function planProblemText(problems = []) {
+    for (const p of problems) {
+        if (PLAN_PROBLEM_TEXT[p]) return PLAN_PROBLEM_TEXT[p];
+        if (String(p).startsWith('name:')) return NAME_TEXT;
+    }
+    return 'That cannot be done.';
+}
+
+const where = (path) => path.split('/').join(' / ');
+
+/** The second step of a move: what moves and what follows it. */
+export function moveSummary(plan) {
+    const songs = plan.songs?.length || 0;
+    const what = plan.level === 'song' ? plural(plan.count, 'file', 'files') : `${plural(songs, 'song', 'songs')} (${plural(plan.count, 'file', 'files')})`;
+    return {
+        title: `Move to ${where(plan.to)}?`,
+        lines: [
+            `${what}, ${formatSize(plan.bytes)}, move from ${where(plan.from)}.`,
+            'Setlists, recents and pins that use it follow. Each file is checked after it is copied, and nothing is removed until it is.',
+        ],
+        confirm: 'Move',
+        back: 'Back',
+    };
+}
+
+/** The confirmation of a delete. */
+export function deleteSummary(plan, title) {
+    const packs = plan.packs ? ` It includes ${plural(plan.packs, 'pack', 'packs')}.` : '';
+    return {
+        title: `Delete "${title}"?`,
+        lines: [`This deletes its folder, ${plural(plan.count, 'file', 'files')} and ${formatSize(plan.bytes)}, from your library.${packs} It cannot be undone.`],
+        confirm: 'Delete files',
+        back: 'Cancel',
+    };
+}
+
+/** The toast or status after a move or delete. `out` is applyMove, applyDelete or a refused plan. */
+export function resultText(out, { what = 'move', title = '' } = {}) {
+    if (out?.ok) {
+        const warn = out.warnings?.length ? ` ${plural(out.warnings.length, 'list', 'lists')} could not be updated.` : '';
+        return { kind: warn ? 'info' : 'success', text: (what === 'delete' ? `Deleted "${title}".` : `Moved "${title}".`) + warn };
+    }
+    switch (out?.reason) {
+        case 'not-confirmed': return { kind: 'danger', text: 'Nothing was changed.' };
+        case 'plan': return { kind: 'danger', text: planProblemText(out.problems) };
+        case 'changed': return { kind: 'danger', text: 'A file changed in the meantime. Nothing was lost. Try again.' };
+        case 'exists': return { kind: 'danger', text: PLAN_PROBLEM_TEXT.exists };
+        default: break;
+    }
+    if (what === 'delete') return { kind: 'danger', text: out?.deleted?.length ? `Some files could not be deleted. ${plural(out.kept?.length || 0, 'file', 'files')} are still in the library.` : 'Nothing was deleted.' };
+    if (out?.stuck?.length) return { kind: 'danger', text: `Some files could not be put back. ${plural(out.stuck.length, 'file', 'files')} are in ${out.to ? where(out.to) : 'the new folder'}.` };
+    return { kind: 'danger', text: 'Nothing was moved. No files were lost.' };
+}

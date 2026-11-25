@@ -4,6 +4,7 @@
 
 import { saveSongToLibrary, getSongById, getAllSongs } from './libraryStore.js';
 import { showToast } from './utils/toast.js';
+import { pathLibrary } from './folderLibraryPath.js';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -62,6 +63,7 @@ function openDialog({ title, subtitle, fields, onSave }) {
 
 /** Title, artist, album and track number of one song. */
 export async function openEditSongModal(songId, { onSaved = () => {} } = {}) {
+    if (pathLibrary(songId)) return (await import('./pathMoveDialog.js')).openPathEditSong(songId, { onSaved });   // folder library (flag on, path id): the edit moves the song folder; otherwise the code below runs unchanged
     const song = await getSongById(songId);
     if (!song) return;
     openDialog({
@@ -84,6 +86,7 @@ export async function openEditSongModal(songId, { onSaved = () => {} } = {}) {
 
 /** Album title, artist and year, applied to every song filed under the album (and its album-tab holder). */
 export async function openEditAlbumModal({ artistName, albumTitle }, { onSaved = () => {} } = {}) {
+    if (pathLibrary(`${artistName}/${albumTitle}`)) return (await import('./pathMoveDialog.js')).openPathEditAlbum({ artistName, albumTitle }, { onSaved });   // folder library (flag on): the edit moves the album folder
     const norm = (x) => (x || '').trim().toLowerCase();
     const matches = async () => (await getAllSongs())
         .filter((s) => norm(s.artist) === norm(artistName) && norm(s.album) === norm(albumTitle));

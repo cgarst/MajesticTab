@@ -3760,7 +3760,7 @@ function renderSongRow(song, options = {}) {
               <li><button class="dropdown-item small ${song.isCustom ? 'edit-custom-song-btn' : 'edit-song-btn'}" data-song-id="${song.id}">Edit song\u2026</button></li>
               <li><button class="dropdown-item small manage-song-files-btn" data-song-id="${song.id}">Manage files\u2026</button></li>
               <li><hr class="dropdown-divider"></li>
-              <li><button class="dropdown-item small text-danger delete-song-btn" data-song-id="${song.id}">Remove from library</button></li>
+              <li><button class="dropdown-item small text-danger delete-song-btn" data-song-id="${song.id}">${song.fromFolderLibrary ? 'Delete song\u2026' : 'Remove from library'}</button></li>
             </ul>
           </div>
         </div>
@@ -4222,6 +4222,7 @@ function setupSongRowActions(container) {
     container.querySelectorAll('.edit-custom-song-btn').forEach(btn => {
         btn.addEventListener('click', async (e) => {
             e.stopPropagation();
+            if (pathLibrary(btn.dataset.songId)) { const { openEditSongModal } = await import('./libraryEditModal.js'); return openEditSongModal(btn.dataset.songId, { onSaved: () => window.dispatchEvent(new CustomEvent('libraryDataChanged')) }); }   // folder library (flag on): the edit moves the song folder
             const song = await getSongById(btn.dataset.songId);
             if (!song) return;
             const { openCustomMusicModal } = await import('./customMusicModal.js');
@@ -4244,6 +4245,18 @@ function setupSongRowActions(container) {
         btn.addEventListener('click', async (e) => {
             e.stopPropagation();
             const songId = btn.dataset.songId;
+            if (pathLibrary(songId)) {   // folder library (flag on): deleting a song deletes its folder, after a note that says what goes (pathMoveDialog.js)
+                const { openPathDelete } = await import('./pathMoveDialog.js');
+                return openPathDelete(songId, { onDeleted: async () => {
+                    const hierarchy = await getLibraryHierarchy();   // as below: leave an album or artist that has no songs left
+                    const currentArtist = hierarchy.artists.find(a => a.name === selectedArtist?.name);
+                    const currentAlbum = currentArtist?.albums.find(a => a.title === selectedAlbum?.title);
+                    let selectionChanged = false;
+                    if (selectedAlbum && (!currentAlbum || currentAlbum.songs.length === 0)) { selectedAlbum = null; selectionChanged = true; }
+                    if (!currentArtist || (currentArtist.songs.length === 0 && currentArtist.albums.length === 0)) { selectedArtist = null; selectedAlbum = null; selectedFolderPath = []; selectionChanged = true; }
+                    await renderView({ keepScroll: !selectionChanged });
+                } });
+            }
             if (btn.dataset.confirming === 'true') {
                 await deleteSongFromLibrary(songId);
                 const hierarchy = await getLibraryHierarchy();
