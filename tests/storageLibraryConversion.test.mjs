@@ -393,6 +393,7 @@ test('recordings of an album container whose album has no song of that title are
     const d = describeConversion(plan);
     assert.ok(d.parked.includes('Not carried: r1 from the album container Octavarium (a.bin · 5 KB). The album has no song of that title to take it.'), d.parked.join('\n'));
     assert.equal(d.parked.filter((l) => /the pack of container/.test(l)).length, 0, 'the planner\'s own note is not repeated');
+    assert.ok(describeConversion(plan, { audit: { audioTotal: 3, placed: 3, unplaced: [], clashes: [] } }).summary.includes('2 audio files of 3 in your library go to their songs.'), 'the set-aside file is not counted as carried');
     // the song exists: the recording attaches to it, nothing is parked
     const withSong = planPackBackupConversion(opened.header, { deviceId: 'dev', packScores: scores });
     assert.equal(withSong.parked.length, 0);

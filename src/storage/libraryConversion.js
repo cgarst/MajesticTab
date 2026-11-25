@@ -115,7 +115,12 @@ export function describeConversion(plan, { existing = 0, unreadablePacks = [], r
     ];
     const blockers = [];
     if (existing > 0 && !resuming) blockers.push(`The new library already holds ${plural(existing, 'file')}. The conversion starts only on an empty one, so it never mixes with files you made yourself. Delete the new library under Delete all data, or undo the earlier conversion, then try again.`);
-    if (audit) summary.push(`${plural(audit.placed, 'audio file')} of ${audit.audioTotal} in your library go${audit.placed === 1 ? 'es' : ''} to ${audit.placed === 1 ? 'its song' : 'their songs'}.`);
+    if (audit) {
+        // a file of an album container that is set aside does not reach a song, though the reader found it
+        const setAside = asArray(plan.parked).reduce((n, k) => n + asArray(k.items).reduce((m, it) => m + it.files.length, 0), 0);
+        const carried = Math.max(0, audit.placed - setAside);
+        summary.push(`${plural(carried, 'audio file')} of ${audit.audioTotal} in your library go${carried === 1 ? 'es' : ''} to ${carried === 1 ? 'its song' : 'their songs'}.`);
+    }
     return { counts: c, summary, parked, notices, blockers, audit, rule: { mode: rule.mode, ambiguous: rule.ambiguous, counts: rule.counts }, ambiguousList };
 }
 
