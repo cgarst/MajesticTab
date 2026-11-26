@@ -36,3 +36,43 @@ export async function dataSongKey(song, { hasData, others }) {
     const shared = (await others()).some((s) => s.id !== song.id && !s.isCustom && !s.isAlbumTabContainer && baseSongKey(s).toLowerCase() === lower);
     return shared ? key : plain;
 }
+
+/**
+ * The own keys given by mistake: a song's own key (`audio_key_<id>`) that holds nothing while no other song has the song's artist and title, or the own key of a song the library no
+ * longer has that holds nothing. Removing them puts the song back on its plain key, where its data is. A key that holds something, or a song that shares its name, is never touched.
+ * Pure but for reading `storage`; returns [{ songId, key }].
+ */
+export function mistakenOwnKeys(songs, { hasData, storage = globalThis.localStorage }) {
+    const byId = new Map(songs.map((s) => [s.id, s]));
+    const named = new Map();
+    for (const s of songs) {
+        if (s.isCustom || s.isAlbumTabContainer) continue;
+        const k = baseSongKey(s).toLowerCase();
+        if (k) named.set(k, (named.get(k) || 0) + 1);
+    }
+    const out = [];
+    const prefix = 'audio_key_';
+    const keys = [];
+    for (let i = 0; i < storage.length; i++) { const k = storage.key(i); if (k && k.startsWith(prefix)) keys.push(k); }
+    for (const k of keys) {
+        const songId = k.slice(prefix.length);
+        const key = storage.getItem(k);
+        if (!key || hasData(key)) continue;
+        const song = byId.get(songId);
+        if (song && (named.get(baseSongKey(song).toLowerCase()) || 0) > 1) continue;   // a real second song of that name
+        out.push({ songId, key });
+    }
+    return out;
+}
+
+/** Removes the own keys given by mistake (see mistakenOwnKeys). Run at start, after the sync points are loaded, so `hasData` sees them. Returns how many were removed. */
+export async function removeMistakenOwnKeys({ getAllSongs, listOwnRecords, listAudioFiles = async () => [], storage = globalThis.localStorage }) {
+    // a key is in use when the reader's slots or sync points hold something under it, any other stored entry names it (recording details, video history, ...), or an audio file is filed under it
+    const names = [];
+    for (let i = 0; i < storage.length; i++) { const k = storage.key(i); if (k && !k.startsWith('audio_key_')) names.push(k); }
+    const filed = new Set((await listAudioFiles()).flatMap((m) => (Array.isArray(m?.songKeys) ? m.songKeys : [])).map((k) => String(k).toLowerCase()));
+    const inUse = (k) => keyHasData(k, { storage, listOwnRecords }) || filed.has(k.toLowerCase()) || names.some((n) => n.includes(k) || n.includes(enc(k)));
+    const found = mistakenOwnKeys(await getAllSongs(), { hasData: inUse, storage });
+    for (const { songId } of found) storage.removeItem(`audio_key_${songId}`);
+    return found.length;
+}

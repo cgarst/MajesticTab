@@ -975,6 +975,14 @@ async function initAppInner() {
     migrateGoogleAuth();
     // @googleDrive:end
     migrateCorruptedCustomContainers().catch(console.warn);
+    // Own keys a restore or a pack sync gave by mistake (songDataKey.js): every start, since an older backup brings them back
+    import('./songDataKey.js').then(async ({ removeMistakenOwnKeys }) => {
+        const { getAllSongs } = await import('./libraryStore.js');
+        const { listOwnRecords } = await import('./audioSync/syncStore.js');
+        const { listAudioFiles } = await import('./audioSync/audioFileStore.js');
+        const n = await removeMistakenOwnKeys({ getAllSongs, listOwnRecords, listAudioFiles });
+        if (n) console.log(`[Migration] Removed ${n} song key(s) given by mistake.`);
+    }).catch(console.warn);
 
     initIOSAudioUnlock();
     setupExportPDFButton();
