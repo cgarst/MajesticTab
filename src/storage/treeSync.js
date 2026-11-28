@@ -56,6 +56,9 @@ export function syncSkipReason(path) {
     // the cloud's conversion marker (conversionMarker.js) is read and written on the cloud side only: a device's copy would be re-sent or kept twice
     if (path === CONVERSION_MARKER_PATH) return 'the conversion marker, kept in the cloud only';
     if (TREE_BACKUP_EXCLUDED_TOP.includes(path.split('/')[0])) return 'not part of the song tree';
+    // the old layout's own top-level files, which share the location: store.json (what the location holds) and profile.json (its settings and
+    // SoundFont list, read by older versions of the app) are never taken into the song tree nor written from it
+    if (path === 'store.json' || path === 'profile.json') return 'a file of the old library in the same location';
     return null;
 }
 

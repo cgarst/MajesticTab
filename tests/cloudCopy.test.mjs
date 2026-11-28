@@ -111,3 +111,16 @@ test('a small sync never reads the old layout\'s manifests, and a store without 
     const res = await runTreeSync({ local: big, remote: plain, baseline: emptyBaseline(), confirmed: true });
     assert.equal(res.report.counts.sent, 1);
 });
+
+test('tree sync never touches the old layout\'s store.json or profile.json in the same location (found in the two-device run)', async () => {
+    const remote = await mem(), local = await mem();
+    await remote.write('store.json', enc.encode('{"format":"majestictab_store"}'));
+    await remote.write('profile.json', enc.encode('{"format":"old profile"}'));
+    await local.write('profile.json', enc.encode('{"format":"converted profile"}'));
+    await local.write('Band/Album/Song/song.json', enc.encode('{"format":"majestictab_song","version":1,"tabs":{}}'));
+    const out = await runTreeSync({ local, remote, baseline: emptyBaseline(), confirmed: true });
+    assert.equal(out.report.counts.failed, 0);
+    assert.deepEqual(out.plan.items.map((i) => i.path), ['Band/Album/Song/song.json']);
+    assert.equal(await local.stat('store.json'), null, 'the old layout\'s store.json is not taken into the song tree');
+    assert.equal(new TextDecoder().decode(await remote.read('profile.json')), '{"format":"old profile"}', 'the old layout\'s profile.json is left as it is');
+});
