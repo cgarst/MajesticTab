@@ -29,7 +29,9 @@ import { followMove } from './folderLibraryMove.js';
 import { recordDeletion, readTombstones, tombstoneIndex, removedElsewhere } from './storage/libraryTombstones.js';
 import { planRecordsMigration, runRecordsMigration } from './storage/libraryRecordsMigration.js';
 import { collectTree, restoreTree as restoreTreeFiles } from './storage/treeBackup.js';
-import { runTreeSync, emptyBaseline, treeBaselineKey } from './storage/treeSync.js';
+import { runTreeSync, emptyBaseline, treeBaselineKey, CLOUD_ONLY } from './storage/treeSync.js';
+import { keepRule, planEviction, applyEviction, fetchCloudOnly, CloudOnlyError } from './storage/onlineOnly.js';
+import { createCloudOnlyView } from './storage/cloudOnlyView.js';
 import { markAfterTreeSync } from './storage/conversionMarker.js';
 import { exportSongAsMpak, exportTreeAsMpaks, exportTreeFiles } from './storage/folderExport.js';
 import { recordReport } from './syncReport.js';
@@ -161,8 +163,12 @@ const EMPTY = Object.freeze([]);
  * @param deps.createStore   tests only: returns the store to read (default the IndexedDB adapter)
  * @param deps.hashFile   async (path, entry) -> sha256; default reads the file from the store
  */
-export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: range, readPack, hashFile, cacheName, createStore, deviceId } = {}) {
+export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: range, readPack, hashFile, cacheName, createStore, deviceId, openRemote = null } = {}) {
     let store = null, cache = null, state = null, started = null;
+    // Online-only (storage/onlineOnly.js): `raw` is this device's bytes and what tree sync works on; `store` is the view that also shows the files
+    // kept in the cloud only (storage/cloudOnlyView.js). `cloud` caches which files those are, from the current sync location's baseline.
+    let raw = null, cloud = null;
+    const CURRENT_LOCATION_KEY = 'treeSync:current';
     let views = new Map(), roots = [], issues = [], unfiled = [], lastState = null;
     const pendingPaths = new Set();
     const viewCache = new Map();
@@ -186,11 +192,58 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
                 cache = createCacheTable({ indexedDB: factory, IDBKeyRange: range, name: made.cacheName || cacheName });
                 await made.open({ create: true });
                 state = await cache.load();
-                store = made;
-                return made;
+                raw = made;
+                store = createCloudOnlyView(made, { cloudFiles, fetch: fetchOne, removeCloudOnly });
+                return store;
             })().finally(() => { opening = null; });
         }
         return opening;
+    }
+
+    // ---- online-only (storage/onlineOnly.js) ----
+    /** Files kept in the cloud only: Map path -> { size }, from the current location's baseline. */
+    async function cloudFiles() {
+        if (cloud) return cloud.files;
+        const location = await cache.getKv(CURRENT_LOCATION_KEY);
+        const base = location ? await cache.getKv(treeBaselineKey(location)) : null;
+        const files = new Map(Object.entries(base?.files || {}).filter(([, b]) => b?.l === CLOUD_ONLY).map(([p, b]) => [p, { size: b.size || 0 }]));
+        cloud = { location, files };
+        return files;
+    }
+    /** This device's sync location, opened without asking (the conversion prompt's opener by default): { remote, location } or null. */
+    const openLocation = async () => (openRemote ? openRemote() : (await import('./conversionPrompt.js')).openSyncLocation());
+    /** Opening a cloud-only file: brought down from the current location, written here, and recorded in its baseline. */
+    async function fetchOne(path) {
+        await cloudFiles();
+        const location = cloud.location;
+        let place = null;
+        try { place = await openLocation(); } catch { place = null; }
+        if (!place?.remote) throw new CloudOnlyError('This file is in your cloud library. Connect to the internet to open it.', { path, offline: true });
+        if (place.location !== location) throw new CloudOnlyError('This file is in the cloud location you synced with before. Sync with it again to open it.', { path });
+        const key = treeBaselineKey(location);
+        const out = await fetchCloudOnly({ local: raw, remote: place.remote, baseline: (await cache.getKv(key)) || emptyBaseline(), path });
+        await cache.putKv(key, out.baseline);
+        cloud = null;
+        return out.bytes;
+    }
+    /** A cloud-only file removed in the library (a delete the person asked for): the next sync removes it in the cloud too. Read fresh, so a baseline reset meanwhile (undo) is never turned into removals. */
+    async function removeCloudOnly(path) {
+        const location = await cache.getKv(CURRENT_LOCATION_KEY);
+        if (!location) return;
+        const key = treeBaselineKey(location);
+        const base = await cache.getKv(key);
+        if (base?.files?.[path]?.l !== CLOUD_ONLY) { cloud = null; return; }
+        await cache.putKv(key, { ...base, files: { ...base.files, [path]: { ...base.files[path], l: 'removed-here' } } });
+        cloud = null;
+    }
+    /** "Keep all files on device" off (the old library's switch, the same key): online-only. Off with no storage (tests, and before the app sets it). */
+    const onlineOnlyOn = () => { const st = storage === undefined ? safeStorage() : storage; try { return Boolean(st) && st.getItem('majestictab_sync_hybrid') !== '0'; } catch { return false; } };
+    /** The folders this device keeps whole: pinned songs and songs in setlists. */
+    async function keepRoots() {
+        const pinned = [...views.values()].filter((v) => v.pinned).map((v) => v.path);
+        let lists = [];
+        try { lists = (await listRecords(raw, 'setlist')).records.map((r) => r.doc).filter(Boolean); } catch { lists = []; }
+        return [...pinned, ...lists.flatMap((l) => (l.entries || []).map((e) => e.path))];
     }
 
     async function refreshNow() {
@@ -458,14 +511,19 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         async conversionContext() {
             if (!on()) return null;
             const st = await ensureStore();
-            return { store: st, kv: { get: (k) => cache.getKv(k), put: (k, v) => cache.putKv(k, v), delete: (k) => cache.deleteKv(k) }, deviceId: deviceId || deviceName() };
+            // a write here may reset a sync baseline (undo of a download): the cloud-only cache is read again
+            return { store: st, kv: { get: (k) => cache.getKv(k), put: (k, v) => { cloud = null; return cache.putKv(k, v); }, delete: (k) => { cloud = null; return cache.deleteKv(k); } }, deviceId: deviceId || deviceName() };
         },
         // ---- backup and restore of the tree (wiring step 6, storage/treeBackup.js); null with the flag off ----
         /** Every file a backup carries (the song tree and `_library/`, this device's recents only): { device, files: [{ path, size, sha256, data }], skipped: [{ path, reason }] }. `keep(path, bytes)` may move the bytes to disk. Reads only. */
         async backupTree({ keep, onProgress } = {}) {
             if (!on()) return null;
             const device = deviceId || deviceName();
-            return { device, ...(await collectTree(await ensureStore(), { device, keep, onProgress })) };
+            await ensureStore();
+            // what is on this device: a file kept in the cloud only is listed as skipped, never downloaded for the backup
+            const out = await collectTree(raw, { device, keep, onProgress });
+            const inCloud = [...(await cloudFiles()).keys()].filter((p) => !out.files.some((f) => f.path === p)).map((path) => ({ path, reason: 'kept in your cloud library, not on this device' }));
+            return { device, ...out, skipped: [...(out.skipped || []), ...inCloud] };
         },
         /** Restores backup entries ([{ path, size, sha256 }], `read(entry)` gives the bytes) into this library's own store: create-only, verified, nothing replaced. Reads the tree again after a write. Null with the flag off. */
         async restoreTree(entries, read, opts = {}) {
@@ -485,11 +543,28 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             await ensureStore();
             const key = treeBaselineKey(location);
             const baseline = (await cache.getKv(key)) || emptyBaseline();
-            const out = await runTreeSync({ local: store, remote, baseline, auto, confirmed, songRoots: roots.map((r) => r.path), target: remote.label || '', onProgress, shouldStop });
+            // online-only: the device's own bytes are synced (never the view), and what it does not keep stays in the cloud
+            const onlineOnly = onlineOnlyOn() ? keepRule({ keepRoots: await keepRoots() }) : null;
+            const out = await runTreeSync({ local: raw, remote, baseline, auto, confirmed, songRoots: roots.map((r) => r.path), target: remote.label || '', onProgress, shouldStop, onlineOnly });
             if (out.status !== 'done') return out;
             await cache.putKv(key, out.baseline);
+            await cache.putKv(CURRENT_LOCATION_KEY, location);
+            cloud = null;
             if (history && out.report.entries.length) recordReport(history, out.report);
             if (out.plan.items.some((i) => i.direction !== 'toCloud' && i.action !== 'forget')) { if (started) await started.catch(() => {}); await this.refresh(); }
+            // online-only: descriptions or setlists that came down can make more songs kept (pinned, in a setlist); their recordings follow now,
+            // not at the next sync, so a downloaded pinned song is complete at once
+            if (onlineOnly && !out.stopped && out.plan.items.some((i) => i.direction === 'toDevice' && /(^|\/)song\.json$|^_library\/setlists\//.test(i.path))) {
+                const again = keepRule({ keepRoots: await keepRoots() });
+                const more = await runTreeSync({ local: raw, remote, baseline: out.baseline, confirmed: true, songRoots: roots.map((r) => r.path), target: remote.label || '', onProgress, shouldStop, onlineOnly: again });
+                if (more.status === 'done') {
+                    await cache.putKv(key, more.baseline);
+                    cloud = null;
+                    if (history && more.report.entries.length) recordReport(history, more.report);
+                    if (more.plan.items.some((i) => i.direction !== 'toCloud' && i.action !== 'forget')) await this.refresh();
+                    out.report.entries.push(...more.report.entries);
+                }
+            }
             // The cloud hand-over (conversionMarker.js): a device that converted its own library leaves the marker after its first complete sync here
             if (!out.stopped) {
                 try {
@@ -499,10 +574,40 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             }
             return out;
         },
+        /**
+         * "Remove local copies" (online-only): removes the bytes here of files this device does not keep and the cloud holds at the same version as at
+         * the last sync with `location`; never pinned songs or songs in setlists. Resolves { removed: [path], freed, failed } or null with the flag off.
+         */
+        async evictTree(remote, { location } = {}) {
+            if (!on() || !remote || !location) return null;
+            await ensureStore();
+            const key = treeBaselineKey(location);
+            const baseline = (await cache.getKv(key)) || emptyBaseline();
+            const items = planEviction({ local: await raw.list(''), remote: await remote.list(''), baseline, onlineOnly: keepRule({ keepRoots: await keepRoots() }) });
+            const out = await applyEviction(raw, baseline, items);
+            await cache.putKv(key, out.baseline);
+            await cache.putKv(CURRENT_LOCATION_KEY, location);
+            cloud = null;
+            if (out.removed.length) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return { removed: out.removed, freed: out.freed, failed: out.failed };
+        },
+        /** What "Remove local copies" would free, from the last sync's baseline (no cloud is read): { files, bytes }. */
+        async estimateEviction() {
+            if (!on()) return null;
+            await ensureStore();
+            const location = await cache.getKv(CURRENT_LOCATION_KEY);
+            if (!location) return { files: 0, bytes: 0 };
+            const baseline = (await cache.getKv(treeBaselineKey(location))) || emptyBaseline();
+            const remote = Object.entries(baseline.files || {}).filter(([, b]) => b?.r != null).map(([path, b]) => ({ path, version: b.r }));
+            const items = planEviction({ local: await raw.list(''), remote, baseline, onlineOnly: keepRule({ keepRoots: await keepRoots() }) });
+            return { files: items.length, bytes: items.reduce((n, i) => n + i.size, 0) };
+        },
+        /** Is this file kept in the cloud only (opening it downloads it)? */
+        async isCloudOnly(path) { if (!on()) return false; await ensureStore(); return (await cloudFiles()).has(path); },
         /** What the store holds, for Settings and the backup card: { entries: [{ path, size }], counts, usage }. One listing, no file is read. Null with the flag off or before the store is open. */
         async stats() {
             if (!on() || !store) return null;
-            const entries = (await store.list('')).map((e) => ({ path: e.path, size: e.size }));
+            const entries = (await raw.list('')).map((e) => ({ path: e.path, size: e.size }));   // what is on this device (not the cloud-only files)
             return { entries, counts: libraryCounts(entries, [...views.values()]), usage: libraryUsage(entries) };
         },
         // ---- export (wiring step 6, storage/folderExport.js); null with the flag off or for an unknown song. Nothing is written to the library. ----

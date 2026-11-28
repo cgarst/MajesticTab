@@ -1,0 +1,111 @@
+// Run with: node --test tests/folderLibraryOnlineOnly.test.mjs
+// Online-only through the folder library itself: a sync with "Keep all files on device" off leaves recordings of songs that are not pinned or in
+// a setlist in the cloud; the library still lists them and Manage files does not call them missing; opening one brings it down (offline says
+// so); Remove local copies frees only what the cloud holds; a delete the person asks for reaches the cloud; an undo of a download never does.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createMemoryStore } from '../src/storage/memoryStore.js';
+import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
+import { CLOUD_ONLY, treeBaselineKey } from '../src/storage/treeSync.js';
+import { KEEP_ALWAYS_BYTES } from '../src/storage/onlineOnly.js';
+import { runDownload, undoConversion } from '../src/storage/libraryConversion.js';
+
+const enc = new TextEncoder();
+const big = (c) => { const b = new Uint8Array(KEEP_ALWAYS_BYTES + 5000); b.fill(c.charCodeAt(0)); return b; };
+const SONG = (extra = {}) => enc.encode(JSON.stringify({ format: 'majestictab_song', version: 1, tabs: {}, ...extra }));
+const LOC = 'test|cloud';
+const A = 'Band/Album/Alpha', B = 'Band/Album/Beta';
+const noPack = async () => { throw new Error('no pack in this test'); };
+
+async function setup({ hybrid = true } = {}) {
+    const remote = createMemoryStore(); await remote.open({ create: true });
+    for (const [p, b] of [[`${A}/song.json`, SONG()], [`${A}/Alpha.gp`, enc.encode('score a')], [`${A}/alpha.mp3`, big('a')],
+        [`${B}/song.json`, SONG({ pinned: true })], [`${B}/Beta.gp`, enc.encode('score b')], [`${B}/beta.mp3`, big('b')]]) await remote.write(p, b, { ifVersion: null });
+    const local = createMemoryStore(); await local.open({ create: true });
+    const ls = new Map([[FOLDER_LIBRARY_FLAG_KEY, '1'], ['majestictab_sync_hybrid', hybrid ? '1' : '0']]);
+    let online = true;
+    const lib = createFolderLibrary({
+        storage: { getItem: (k) => (ls.has(k) ? ls.get(k) : null) }, ...createFakeIndexedDb(), readPack: noPack,
+        createStore: async () => local, hashFile: async (p) => `h:${p}`,
+        openRemote: async () => (online ? { remote, location: LOC } : null),
+    });
+    await lib.refresh();
+    return { lib, remote, local, setOnline: (v) => { online = v; } };
+}
+const paths = async (s) => (await s.list('')).map((e) => e.path).sort();
+const deletions = (out) => out.plan.items.filter((i) => i.action === 'delete-remote');
+
+test('a download with online-only: recordings of a song that is not pinned stay in the cloud; the library still lists the song with its recording', async () => {
+    const t = await setup();
+    // one sync: the descriptions come down, and the pinned song's recording follows in the same sync
+    const first = await t.lib.syncTree(t.remote, { location: LOC, confirmed: true, history: null });
+    assert.equal(first.status, 'done');
+    const here = await paths(t.local);
+    assert.ok(!here.includes(`${A}/alpha.mp3`), 'not on the device');
+    assert.ok(here.includes(`${B}/beta.mp3`), 'the pinned song is whole');
+    assert.ok(here.includes(`${A}/Alpha.gp`), 'scores always come down');
+    const view = await t.lib.conversionContext();
+    const listed = (await view.store.list('')).map((e) => e.path);
+    assert.ok(listed.includes(`${A}/alpha.mp3`), 'the library\'s view lists it');
+    assert.equal((await view.store.stat(`${A}/alpha.mp3`)).version, CLOUD_ONLY);
+    assert.equal(await t.lib.isCloudOnly(`${A}/alpha.mp3`), true);
+    const stats = await t.lib.stats();
+    assert.ok(!stats.entries.some((e) => e.path === `${A}/alpha.mp3`), 'storage use counts only what is on the device');
+    assert.ok(t.lib.listSongs().some((s) => s.path === A), 'the song is listed');
+});
+
+test('opening a cloud-only recording brings it down; offline it says so and writes nothing', async () => {
+    const t = await setup();
+    await t.lib.syncTree(t.remote, { location: LOC, confirmed: true, history: null });
+    const { store } = await t.lib.conversionContext();
+    t.setOnline(false);
+    await assert.rejects(store.read(`${A}/alpha.mp3`), (e) => e.name === 'CloudOnlyError' && e.offline && /Connect to the internet/.test(e.message));
+    assert.ok(!(await paths(t.local)).includes(`${A}/alpha.mp3`));
+    t.setOnline(true);
+    const bytes = await store.read(`${A}/alpha.mp3`);
+    assert.equal(bytes.length, KEEP_ALWAYS_BYTES + 5000);
+    assert.ok((await paths(t.local)).includes(`${A}/alpha.mp3`), 'now on the device');
+    assert.equal(await t.lib.isCloudOnly(`${A}/alpha.mp3`), false);
+    const next = await t.lib.syncTree(t.remote, { location: LOC, confirmed: true, history: null });
+    assert.equal(next.plan.items.some((i) => i.path === `${A}/alpha.mp3`), false, 'the opened file needs nothing more');
+    assert.equal(next.plan.items.length, 0, 'the next sync is quiet: the pinned song came down whole in the first one');
+    assert.equal(deletions(next).length, 0);
+});
+
+test('Remove local copies frees only what the cloud holds, never the pinned song; the syncs after it remove nothing in the cloud', async () => {
+    const t = await setup({ hybrid: false });   // everything comes down first
+    await t.lib.syncTree(t.remote, { location: LOC, confirmed: true, history: null });
+    await t.lib.refresh();
+    assert.ok((await paths(t.local)).includes(`${A}/alpha.mp3`));
+    const est = await t.lib.estimateEviction();
+    assert.equal(est.files, 1);
+    const ev = await t.lib.evictTree(t.remote, { location: LOC });
+    assert.deepEqual(ev.removed, [`${A}/alpha.mp3`], 'not the pinned Beta, not scores or descriptions');
+    for (let i = 0; i < 3; i++) assert.equal(deletions(await t.lib.syncTree(t.remote, { location: LOC, confirmed: true, history: null })).length, 0);
+    assert.equal((await t.remote.list('')).length, 6, 'the cloud keeps every file');
+});
+
+test('a delete the person asks for removes a cloud-only file in the cloud at the next sync', async () => {
+    const t = await setup();
+    await t.lib.syncTree(t.remote, { location: LOC, confirmed: true, history: null });
+    const { store } = await t.lib.conversionContext();
+    assert.equal(await store.delete(`${A}/alpha.mp3`), true);
+    const next = await t.lib.syncTree(t.remote, { location: LOC, confirmed: true, history: null });
+    assert.deepEqual(deletions(next).map((i) => i.path), [`${A}/alpha.mp3`]);
+    assert.equal(await t.remote.stat(`${A}/alpha.mp3`), null);
+});
+
+test('undo of a download under online-only removes nothing in the cloud: the reset baseline is never turned into removals', async () => {
+    const t = await setup();
+    const ctx = await t.lib.conversionContext();
+    const res = await runDownload({ kv: ctx.kv, store: ctx.store, location: LOC, syncTree: ({ shouldStop, onProgress }) => t.lib.syncTree(t.remote, { location: LOC, confirmed: true, history: null, shouldStop, onProgress }) });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    assert.equal(await t.lib.isCloudOnly(`${A}/alpha.mp3`), true);
+    const undo = await undoConversion({ store: ctx.store, kv: ctx.kv });
+    assert.equal(undo.ok, true, JSON.stringify(undo));
+    assert.deepEqual(await ctx.kv.get(treeBaselineKey(LOC)), { at: 0, files: {} }, 'the baseline was forgotten, and not marked afterwards');
+    const next = await t.lib.syncTree(t.remote, { location: LOC, confirmed: true, history: null });
+    assert.equal(deletions(next).length, 0);
+    assert.equal((await t.remote.list('')).length, 6);
+});
