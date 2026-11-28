@@ -27,6 +27,7 @@ import { pathLibrary, getFolderLibrary } from './folderLibraryPath.js';
 import { folderRecents, removeFolderRecent, clearFolderRecents, restoreFolderRecents } from './folderLibraryRecents.js';
 import { folderLibrarySong, markFolderLibraryStale, BOOK_NOT_OPENED, BOOKS_NOT_CHANGED } from './folderLibrarySongs.js';
 import { renderOpenFileView } from './openFileModal.js';
+import { libraryHere } from './libraryHere.js';
 import { renderSetlistsView, openAddToSetlistModal } from './setlistUi.js';
 import { detectFileMetadata, getTuningInfo, tuningMatchesQuery, setCustomTuningName, isTuningMatchingInstrument, visibleTuningsForSong, visibleTuningLabel } from './utils/tuningUtils.js';
 import { renderTuningBarsSvg } from './utils/tuningVisual.js';
@@ -945,6 +946,12 @@ async function renderViewContent(content, { keepScroll = false } = {}) {
     parkSettingsPage();
     if (activeView === 'settings') {
         mountSettingsPage(content);
+        return;
+    }
+    // A browser without its library flag (libraryHere.js): the Library destination is Open a file, and Setlists is not there
+    if (!libraryHere() && ['library', 'recents', 'setlists', 'openFile'].includes(activeView)) {
+        activeView = 'library';
+        renderOpenFileView(content, { onBack: null });
         return;
     }
     if (activeView === 'library') {
@@ -2163,10 +2170,14 @@ const LIBRARY_TABS = [
     { id: 'tunings', label: 'Tunings', title: 'Browse songs by guitar and bass tuning', icon: 'bi-sliders' }
 ];
 
+// A browser without its library flag (libraryHere.js) has Open and Tools: no library, no setlists
+const OPEN_TAB = { id: 'library', label: 'Open', title: 'Open a tab file', icon: 'bi-folder2-open' };
+const libraryTabs = () => (libraryHere() ? LIBRARY_TABS : [OPEN_TAB, ...LIBRARY_TABS.filter((t) => t.id === 'tools')]);
+
 // Desktop view switcher shared by every library page header (phones use the bottom nav instead)
 export function libraryViewSwitchHtml(activeTab = null) {
     return `<div class="hud-pill-group lib-view-switch" role="group" aria-label="Library views">
-      ${LIBRARY_TABS.filter(t => t.id !== 'tunings').map(t => `<button type="button" class="btn btn-sm ${t.id === activeTab ? 'active' : ''}" data-lib-tab="${t.id}" title="${t.title}"><i class="${t.icon}"></i><span class="lib-view-switch-label">${t.label}</span></button>`).join('')}
+      ${libraryTabs().filter(t => t.id !== 'tunings').map(t => `<button type="button" class="btn btn-sm ${t.id === activeTab ? 'active' : ''}" data-lib-tab="${t.id}" title="${t.title}"><i class="${t.icon}"></i><span class="lib-view-switch-label">${t.label}</span></button>`).join('')}
     </div>`;
 }
 
@@ -2279,8 +2290,9 @@ export function webCtaBannerHtml() {
     return `
     <section class="web-cta-banner${collapsed ? ' is-collapsed' : ''}" id="webCtaBanner" aria-label="Install MajesticTab">
       <div class="web-cta-content">
-        <div class="web-cta-title">Browser storage is temporary</div>
-        <div class="web-cta-desc">Tabs and sync points saved in the browser can be cleared by your system when storage is low or browsing data is cleared. Install MajesticTab for permanent offline storage, local Jam hosting, a secure credential store, and iCloud sync for Apple devices.</div>
+        ${libraryHere() ? `<div class="web-cta-title">Browser storage is temporary</div>
+        <div class="web-cta-desc">Tabs and sync points saved in the browser can be cleared by your system when storage is low or browsing data is cleared. Install MajesticTab for permanent offline storage, local Jam hosting, a secure credential store, and iCloud sync for Apple devices.</div>` : `<div class="web-cta-title">Keep a library in the app</div>
+        <div class="web-cta-desc">This browser opens tab files without saving them. Install MajesticTab to keep a library with recordings and sync points, sync it across devices, and host Jam.</div>`}
       </div>
       <div class="web-cta-actions">
         <a href="https://majestictab.zathu.net/#download" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-theme-primary web-cta-btn">Get the app</a>
@@ -2587,14 +2599,14 @@ function syncLibraryBottomNav() {
     let nav = document.getElementById('libraryBottomNav');
     if (!nav) {
         const tabHtml = (t) => `<button type="button" class="library-nav-tab" data-lib-tab="${t.id}"><i class="${t.icon}"></i><span>${t.label}</span></button>`;
-        const [lib, setlists, tools] = LIBRARY_TABS; // Tunings is a Browse by row inside Library, not a destination
+        const tabs = libraryTabs().filter((t) => t.id !== 'tunings'); // Tunings is a Browse by row inside Library, not a destination
         nav = document.createElement('nav');
         nav.id = 'libraryBottomNav';
         nav.className = 'library-bottom-nav';
         nav.setAttribute('aria-label', 'Library');
         nav.setAttribute('data-tauri-drag-region', '');
         // Phones: bottom tab bar. Wide windows: left rail (CSS). Settings sits last; Add music stays in each list's toolbar.
-        nav.innerHTML = `${tabHtml(lib)}${tabHtml(setlists)}${tabHtml(tools)}
+        nav.innerHTML = `${tabs.map(tabHtml).join('')}
           <button type="button" class="library-nav-tab library-nav-settings" id="libraryNavSettingsBtn"><i class="bi-gear"></i><span>Settings</span></button>`;
         nav.addEventListener('click', (e) => {
             // Settings is a destination like the rest: one path, and the view decides what is on screen

@@ -11,12 +11,12 @@ globalThis.MutationObserver = class { observe() {} disconnect() {} };
 globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
 
 // Minimal DOM / Web APIs for Node test environment
-const lsMap = new Map();
+const lsMap = new Map([['majestictab_browser_library', '1']]);   // a browser that keeps a library (libraryHere.js)
 globalThis.localStorage = {
     getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
     setItem: (k, v) => lsMap.set(k, String(v)),
     removeItem: (k) => lsMap.delete(k),
-    clear: () => lsMap.clear(),
+    clear: () => { lsMap.clear(); lsMap.set('majestictab_browser_library', '1'); },   // a browser that keeps a library (libraryHere.js)
     key: (i) => Array.from(lsMap.keys())[i] ?? null,
     get length() { return lsMap.size; }
 };
@@ -396,7 +396,7 @@ test('normalizeMpakSong normalizes direct and nested MusicBrainz IDs', () => {
 });
 
 test('buildMpak and readMpak roundtrip MusicBrainz IDs and song metadata', async () => {
-    lsMap.clear();
+    globalThis.localStorage.clear();
     const tabContent = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4]);
     const tabFile = new File([tabContent], 'Holy Wars.gp', { type: 'application/octet-stream' });
 
@@ -435,7 +435,7 @@ test('buildMpak and readMpak roundtrip MusicBrainz IDs and song metadata', async
 });
 
 test('unpackMpak and applyMpakExtras populate both original and backing local audio slots and sync points', async () => {
-    lsMap.clear();
+    globalThis.localStorage.clear();
     const tabBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 10, 20, 30]);
     const origBytes = new Uint8Array(64).fill(0x11);
     const backBytes = new Uint8Array(96).fill(0x22);
@@ -496,7 +496,7 @@ test('unpackMpak and applyMpakExtras populate both original and backing local au
 });
 
 test('saveMpakToLibrary queries MusicBrainz by IDs to add a new song in proper album/artist hierarchy, and merges when saving another .mpak for the same song', async () => {
-    lsMap.clear();
+    globalThis.localStorage.clear();
     ssMap.clear();
     await clearAllLibraryData();
 
@@ -623,7 +623,7 @@ test('saveMpakToLibrary queries MusicBrainz by IDs to add a new song in proper a
 });
 
 test('an .mpak saved for a web-search target song attaches the inner tab and both audio slots to it', async () => {
-    lsMap.clear();
+    globalThis.localStorage.clear();
     await clearAllLibraryData();
     globalThis.window.__TAURI__ = {
         core: { invoke: async () => false },
@@ -678,7 +678,7 @@ test('an .mpak saved for a web-search target song attaches the inner tab and bot
 });
 
 test('openWebSearch records the pending target and missingTabsTool serializes batch payloads', async () => {
-    lsMap.clear();
+    globalThis.localStorage.clear();
     let openedUrl = null;
     globalThis.window.__TAURI__ = {
         core: { invoke: async () => false },
@@ -716,7 +716,7 @@ test('openWebSearch records the pending target and missingTabsTool serializes ba
 });
 
 test('buildMpak roundtrips local audio, youtube fallback, tuning, and sync points in v1 format, and unpackMpak handles externalPath + page range', async () => {
-    lsMap.clear();
+    globalThis.localStorage.clear();
     const songKey = 'Opeth - Windowpane';
     const audioBytes = new Uint8Array(64).fill(0x55).buffer;
     const savedAudio = await saveAudioFile({
@@ -775,7 +775,7 @@ test('buildMpak roundtrips local audio, youtube fallback, tuning, and sync point
 });
 
 test('buildMpak packs every audio file of the song, not only the active slot files, and an import lists them', async () => {
-    lsMap.clear();
+    globalThis.localStorage.clear();
     const songKey = 'Dream Theater - Another Day';
     const otherKey = 'Another Day';
     const save = (name, fill, key) => saveAudioFile({ name, type: 'audio/mpeg', data: new Uint8Array(32).fill(fill).buffer, songKey: key });
@@ -802,7 +802,7 @@ test('buildMpak packs every audio file of the song, not only the active slot fil
 });
 
 test('a pack\'s temporary storage is removed with the pack, and a library song of the same name keeps its own', async () => {
-    lsMap.clear();
+    globalThis.localStorage.clear();
     const { newPackId, packSongKey, clearPackStorage, plainSongKey } = await import('../../src/mpakSession.js');
     const base = 'Dream Theater - Another Day';
     const id = newPackId();
@@ -832,7 +832,7 @@ test('a pack\'s temporary storage is removed with the pack, and a library song o
 });
 
 test('applyMpakExtras keeps every synced YouTube recording, not only the original and backing slots', async () => {
-    lsMap.clear();
+    globalThis.localStorage.clear();
     const point = (bar, timeMs) => ({ timeMs, bar, occurrence: 0, pos: 0 });
     const syncs = {
         v1: { anchorType: 'bar', points: [point(0, 1000), point(1, 3000)] },
@@ -870,7 +870,7 @@ test('applyMpakExtras keeps every synced YouTube recording, not only the origina
 });
 
 test('a list of bar times is left out when the score\'s played bars cannot be read, and the other recordings still attach', async () => {
-    lsMap.clear();
+    globalThis.localStorage.clear();
     const youtube = (id, videoId, role) => ({ id, role, label: id, sources: [{ type: 'youtube', videoId }] });
     const data = {
         scores: [{ id: 'gp5', format: 'gp5', sha256: 'a'.repeat(64) }],
@@ -890,7 +890,7 @@ test('a list of bar times is left out when the score\'s played bars cannot be re
 });
 
 test('a pack with no original plays its default recording in the original slot, and finds its sync points there', async () => {
-    lsMap.clear();
+    globalThis.localStorage.clear();
     const point = (page, timeMs) => ({ timeMs, page, x: 0.25, y: 0.5 });
     const yt = (id, videoId, role, extra = {}) => ({ id, role, label: id, sources: [{ type: 'youtube', videoId }], ...extra });
     const data = {
@@ -913,7 +913,7 @@ test('a pack with no original plays its default recording in the original slot, 
 });
 
 test('a pack whose first recording is a stem leaves the original slot empty', async () => {
-    lsMap.clear();
+    globalThis.localStorage.clear();
     const yt = (id, videoId, role) => ({ id, role, label: id, sources: [{ type: 'youtube', videoId }] });
     const data = { scores: [{ id: 'tab', format: 'pdf', sha256: 'c'.repeat(64) }], recordings: [yt('g1', 'BBBBBBBBBBB', 'stem'), yt('band', 'AAAAAAAAAAA', 'backing')] };
     await applyMpakExtras(data, { entries: [], sync: () => null }, { songKey: 'Band - Song2', applyToActiveReader: false });
@@ -963,7 +963,7 @@ async function textFixture() {
 }
 
 test('a text tab\'s sync points are stored as lines, written to the archive as they are, and read back the same', async () => {
-    lsMap.clear();
+    globalThis.localStorage.clear();
     const { text, systems, file } = await textFixture();
     const songKey = 'Band - Text Song';
     localStorage.setItem(`yt_track_${enc(songKey)}_original`, 'dQw4w9WgXcQ');
@@ -980,7 +980,7 @@ test('a text tab\'s sync points are stored as lines, written to the archive as t
     assert.deepEqual(doc.points.map((p) => [p.line, p.col, p.timeMs]), [[systems[0].line, 3, 1000], [systems[1].line, undefined, 5000]], 'the column is kept');
     assert.deepEqual(opened.warnings, []);
 
-    lsMap.clear();
+    globalThis.localStorage.clear();
     await applyMpakExtras(header, opened, { songKey: 'Other - Key', applyToActiveReader: false });
     const back = loadRecord(scoreSyncKey('Other - Key', header.scores[0].sha256), YT);
     assert.equal(back.anchorType, 'text');
@@ -989,7 +989,7 @@ test('a text tab\'s sync points are stored as lines, written to the archive as t
 });
 
 test('a PDF tab\'s sync points are stored as pages of the PDF, written as they are, and read back the same', async () => {
-    lsMap.clear();
+    globalThis.localStorage.clear();
     const songKey = 'Book - Song';
     localStorage.setItem(`yt_track_${enc(songKey)}_original`, 'dQw4w9WgXcQ');
     const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]);
@@ -1009,14 +1009,14 @@ test('a PDF tab\'s sync points are stored as pages of the PDF, written as they a
     assert.deepEqual([doc.points[1].x, doc.points[1].y], [0.25, 0.5], 'a position on the page is kept');
     assert.deepEqual(opened.warnings, []);
 
-    lsMap.clear();
+    globalThis.localStorage.clear();
     await applyMpakExtras(header, opened, { songKey: 'Other - Book', applyToActiveReader: false });
     const back = loadRecord(scoreSyncKey('Other - Book', header.scores[0].sha256), YT);
     assert.deepEqual(back.points.map((p) => p.page), [12, 14, 12]);
 });
 
 test('a version 1 record of units is converted to lines and pages when a tab is exported', async () => {
-    lsMap.clear();
+    globalThis.localStorage.clear();
     const { systems, file } = await textFixture();
     const { storageKey } = await import('../../src/audioSync/syncStore.js');
     const { recordStorage } = await import('../../src/audioSync/syncRecordStore.js');
@@ -1043,7 +1043,7 @@ test('a version 1 record of units is converted to lines and pages when a tab is 
 });
 
 test('the text and the PDF tab of one song keep separate sync points, and a legacy shared record is still exported', async () => {
-    lsMap.clear();
+    globalThis.localStorage.clear();
     const { systems, file: txt } = await textFixture();
     const songKey = 'Band - Both';
     localStorage.setItem(`yt_track_${enc(songKey)}_original`, 'dQw4w9WgXcQ');
@@ -1060,7 +1060,7 @@ test('the text and the PDF tab of one song keep separate sync points, and a lega
     assert.deepEqual([p.anchorType, p.points.map((x) => x.page)], ['pdf', [2]]);
 
     // a record from before the key named the score: used by the tab of its kind, not by the other
-    lsMap.clear();
+    globalThis.localStorage.clear();
     localStorage.setItem(`yt_track_${enc(songKey)}_original`, 'dQw4w9WgXcQ');
     saveRecord(legacyScoreSyncKey(songKey), YT, [{ id: 'l', page: 3, timeMs: 300, source: 'tap' }], undefined, undefined, 'pdf');
     assert.deepEqual((await unpackMpak((await buildMpak(pdf, meta)).blob)).opened.sync('original').points.map((x) => x.page), [3]);
@@ -1086,7 +1086,7 @@ async function multiScoreFixture(songKey) {
 }
 
 test('buildMpak writes every score of the song with its own sync, and an import attaches each under its own key', async () => {
-    lsMap.clear();
+    globalThis.localStorage.clear();
     const songKey = 'Band - Multi';
     const { gp, pdf, txt, systems } = await multiScoreFixture(songKey);
     const { blob } = await buildMpak(gp, {
@@ -1106,7 +1106,7 @@ test('buildMpak writes every score of the song with its own sync, and an import 
     assert.deepEqual(opened.sync('original', 'txt').points.map((p) => p.line), [systems[0].line]);
     assert.equal(opened.sync('original', 'pdf').score, 'pdf');
 
-    lsMap.clear();
+    globalThis.localStorage.clear();
     await applyMpakExtras(header, opened, { songKey: 'Other - Multi', applyToActiveReader: false });
     assert.deepEqual(loadRecord('Other - Multi', YT).points.map((p) => p.barIndex), [0, 1]);
     assert.deepEqual(loadRecord(scoreSyncKey('Other - Multi', header.scores[1].sha256), YT).points.map((p) => p.page), [1, 2]);
@@ -1114,7 +1114,7 @@ test('buildMpak writes every score of the song with its own sync, and an import 
 });
 
 test('a backing track that shares the original\'s points does so for every score', async () => {
-    lsMap.clear();
+    globalThis.localStorage.clear();
     const songKey = 'Band - Shared';
     const { gp, pdf } = await multiScoreFixture(songKey);
     const { setSyncSharedFromOriginal, isSyncSharedFromOriginal } = await import('../../src/audioSync/syncStore.js');
@@ -1127,14 +1127,14 @@ test('a backing track that shares the original\'s points does so for every score
     assert.equal(backing.sync, undefined);
     assert.equal(opened.sync('backing', 'pdf').points.length, 2, 'the backing track resolves the original\'s points for the PDF');
 
-    lsMap.clear();
+    globalThis.localStorage.clear();
     await applyMpakExtras(header, opened, { songKey: 'Other - Shared', applyToActiveReader: false });
     assert.ok(isSyncSharedFromOriginal('Other - Shared'));
     assert.ok(isSyncSharedFromOriginal(scoreSyncKey('Other - Shared', header.scores[1].sha256)));
 });
 
 test('saveMpakToLibrary adds every score the app can show as a tab of the song, and exporting that tab finds the others', async () => {
-    lsMap.clear();
+    globalThis.localStorage.clear();
     await clearAllLibraryData();
     const songKey = 'Band - Library';
     const { gp, pdf } = await multiScoreFixture(songKey);
@@ -1152,7 +1152,7 @@ test('saveMpakToLibrary adds every score the app can show as a tab of the song, 
 });
 
 test('saveMpakToLibrary attaches fileStoreId and sha256 to an existing remote-only tab without sha256', async () => {
-    lsMap.clear();
+    globalThis.localStorage.clear();
     await clearAllLibraryData();
     const { saveSongToLibrary } = await import('../../src/libraryStore.js');
 
@@ -1188,7 +1188,7 @@ test('saveMpakToLibrary attaches fileStoreId and sha256 to an existing remote-on
 });
 
 test('saveMpakToLibrary and buildMpak roundtrip a stem-only pack with all stems and instruments', async () => {
-    lsMap.clear();
+    globalThis.localStorage.clear();
     await clearAllLibraryData();
     const { buildMpak: coreBuildMpak, sha256 } = await import('../../src/mpak/core/index.js');
     const { listRecordingMeta } = await import('../../src/audioSync/recordingMeta.js');
@@ -1246,7 +1246,7 @@ test('saveMpakToLibrary and buildMpak roundtrip a stem-only pack with all stems 
 });
 
 test('a recording\'s own label and role come back out of a pack that was taken in, not the file name', async () => {
-    lsMap.clear();
+    globalThis.localStorage.clear();
     await clearAllLibraryData();
     const { buildMpak: coreBuildMpak, sha256 } = await import('../../src/mpak/core/index.js');
     const { getStoredFile } = await import('../../src/fileStore.js');
@@ -1279,7 +1279,7 @@ test('a recording\'s own label and role come back out of a pack that was taken i
 
 // A song whose two sounds share one stem set, and a pack that has a backing recording of its own
 async function applyStemsAndBacking(seed) {
-    lsMap.clear();
+    globalThis.localStorage.clear();
     const { setRecordingMeta } = await import('../../src/audioSync/recordingMeta.js');
     const songKey = 'Band - Stems Song';
     const lead = await saveAudioFile({ name: 'lead.m4a', type: 'audio/mp4', data: new Uint8Array(8).fill(1).buffer, songKey });
@@ -1314,7 +1314,7 @@ test('a backing file the person chose stays in the Backing slot when a pack with
 });
 
 test('a stem pack with a backing video, taken in again for the song it first made without audio, is still one set of stems', async () => {
-    lsMap.clear();
+    globalThis.localStorage.clear();
     await clearAllLibraryData();
     const { buildMpak: coreBuildMpak, sha256 } = await import('../../src/mpak/core/index.js');
     const { listRecordingMeta } = await import('../../src/audioSync/recordingMeta.js');
@@ -1353,7 +1353,7 @@ test('a stem pack with a backing video, taken in again for the song it first mad
 });
 
 test('a stem pack with a backing video, taken in again for a song whose Original already plays a video, is still one set of stems', async () => {
-    lsMap.clear();
+    globalThis.localStorage.clear();
     await clearAllLibraryData();
     const { buildMpak: coreBuildMpak, sha256 } = await import('../../src/mpak/core/index.js');
     const { listRecordingMeta } = await import('../../src/audioSync/recordingMeta.js');
@@ -1407,7 +1407,7 @@ test('stems beside an alternate full-mix file are still a set of stems; beside a
 });
 
 for (const nested of [false, true]) test(`stems split from the pack's mix (${nested ? 'its stem layer' : 'recordings naming it with stemOf, the form before the stem layer'}) come in as one set beside it, and an export keeps the stem layer`, async () => {
-    lsMap.clear();
+    globalThis.localStorage.clear();
     await clearAllLibraryData();
     const { buildMpak: coreBuildMpak, sha256 } = await import('../../src/mpak/core/index.js');
     const { listRecordingMeta } = await import('../../src/audioSync/recordingMeta.js');

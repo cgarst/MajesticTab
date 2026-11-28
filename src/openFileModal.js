@@ -25,11 +25,12 @@ export function renderOpenFileView(container, { onBack }) {
 
     container.innerHTML = `
     <div class="library-page-container open-file-view">
-      <div class="lib-view-switch-row">${libraryViewSwitchHtml()}</div>
-      <button type="button" class="btn btn-sm open-file-back" id="openFileBackBtn"><i class="bi-chevron-left" aria-hidden="true"></i> Library</button>
+      <div class="lib-view-switch-row">${libraryViewSwitchHtml(onBack ? null : 'library')}</div>
+      ${onBack ? `<button type="button" class="btn btn-sm open-file-back" id="openFileBackBtn"><i class="bi-chevron-left" aria-hidden="true"></i> Library</button>` : ''}
       ${libraryPageTitleHtml({
         title: 'Open a tab file',
-        subtitle: 'Play a file without adding it to your library.'
+        // No onBack: a browser that keeps no library (libraryHere.js), where this is the home screen
+        subtitle: onBack ? 'Play a file without adding it to your library.' : 'Play a file from your device. This browser doesn\u2019t save it.'
       })}
       <div class="open-file-body">
       <div class="open-file-dropzone" id="openFileDropzone" role="button" tabindex="0" aria-label="${canDrop ? 'Drop a tab file here or browse your device' : 'Browse your device for a tab file'}">
@@ -69,7 +70,7 @@ export function renderOpenFileView(container, { onBack }) {
     </div>
     `;
 
-    container.querySelector('#openFileBackBtn')?.addEventListener('click', onBack);
+    if (onBack) container.querySelector('#openFileBackBtn')?.addEventListener('click', onBack);
 
     // Drop zone: click/keyboard opens the file picker, drop opens the file directly
     const dropzone = container.querySelector('#openFileDropzone');

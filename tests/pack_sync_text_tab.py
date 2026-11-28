@@ -89,6 +89,7 @@ async () => {
   await lib.mapOpenFileToSong(new File([new TextEncoder().encode('e|---5---|\n')], 'two.txt', { type: 'text/plain' }), s2.id, 'two', 'local', 'two.txt');
   const g = await sl.createSetlist('Gig'); await sl.addToSetlist(g.id, s1.id, null);
   localStorage.setItem('majestictab_theme', 'dark');
+  localStorage.setItem('majestictab_browser_library', '1');   // a browser keeps a library only with this flag (src/libraryHere.js)
   return { songKey, tabSha };
 }
 """

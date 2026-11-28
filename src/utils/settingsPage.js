@@ -17,6 +17,7 @@ import { isHybridSyncEnabled, setHybridSyncEnabled } from '../packSyncLocal.js';
 import { getSyncPlaceLabel, evictLocalFilesFromSettings, estimateReclaimableForTarget } from '../syncUi.js';
 import { formatBytes } from '../backupRestore.js';
 import { createStorageDiagram } from './storageUsage.js';
+import { libraryHere, isApp, isBrowserLibraryOn, setBrowserLibraryOn } from '../libraryHere.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -38,7 +39,7 @@ const $ = (id) => document.getElementById(id);
 }
 
 const SECTIONS = [
-    { id: 'cloud', label: 'Cloud sync', icon: 'bi-cloud' },
+    { id: 'cloud', label: 'Cloud sync', icon: 'bi-cloud', needsLibrary: true },
     { id: 'library', label: 'Data management', icon: 'bi-collection' },
     { id: 'player', label: 'Player', icon: 'bi-person' },
     { id: 'appearance', label: 'Appearance', icon: 'bi-palette' },
@@ -220,6 +221,18 @@ function makeHybridSyncRow() {
     });
 }
 
+// Browsers only: keep a library in this browser (libraryHere.js). Off: files open directly and nothing is saved; a library saved here before stays
+// in the browser's storage, hidden, and comes back when this is turned on. The app reloads so every screen starts with the new answer.
+function makeBrowserLibraryRow() {
+    return makeSwitchRow({
+        id: 'browserLibrarySwitch',
+        title: 'Library in this browser (preview)',
+        help: 'Save songs, setlists and recordings in this browser. When off, files open without being saved, and a library saved here before is kept but hidden. MajesticTab reloads when you change this.',
+        checked: isBrowserLibraryOn(),
+        onChange: (checked) => { setBrowserLibraryOn(checked); setTimeout(() => globalThis.location.reload(), 300); },
+    });
+}
+
 function makeFolderLibraryRow() {
     return makeSwitchRow({
         id: 'folderLibrarySwitch',
@@ -344,6 +357,7 @@ export function initSettingsPage() {
     const panes = {};
     SECTIONS.forEach((s) => {
         if (s.nativeOnly && !isNative()) return;
+        if (s.needsLibrary && !libraryHere()) return;   // a browser without its library flag (libraryHere.js) has nothing to sync
         const b = el('button', '', `<i class="${s.icon}" aria-hidden="true"></i><span>${s.label}</span><i class="bi-chevron-right chev" aria-hidden="true"></i>`);
         b.type = 'button';
         b.dataset.section = s.id;
@@ -502,17 +516,20 @@ export function initSettingsPage() {
         return g;
     };
     const syncTask = taskRow('sync', 'Sync with cloud storage', 'Keep this device and your backup location matching.', 'Not synced');
-    panes.appearance.appendChild(group('Library', makeHideNoTabSongsRow()));
+    if (libraryHere()) panes.appearance.appendChild(group('Library', makeHideNoTabSongsRow()));
     const historyBtn = el('button', 'btn btn-sm srow-ghost srow-hit', 'View');
     historyBtn.type = 'button';
     historyBtn.setAttribute('aria-label', 'View recent syncs');
     historyBtn.addEventListener('click', async () => (await import('../syncUi.js')).openSyncHistory());
     const historyRow = row('Recent syncs', 'What the last syncs sent, received, combined or removed. Kept on this device only.', historyBtn);
     historyRow.classList.add('srow-task');
-    panes.cloud.appendChild(group('Cloud storage', ...syncTask, makeAutoSyncRow(), historyRow, makeHybridSyncRow(), makeEvictLocalFilesRow()));
+    if (panes.cloud) panes.cloud.appendChild(group('Cloud storage', ...syncTask, makeAutoSyncRow(), historyRow, makeHybridSyncRow(), makeEvictLocalFilesRow()));
+    if (!isApp()) panes.library.appendChild(group('Library', makeBrowserLibraryRow()));
+    // A browser without its library flag (libraryHere.js): no library groups; the Classical tab and the Danger zone stay
+    const libraryRows = libraryHere();
     // Storage first: what is on this device and what is in cloud storage
-    panes.library.appendChild(createStorageDiagram());
-    panes.library.appendChild(taskGroup('Back up and restore',
+    if (libraryRows) panes.library.appendChild(createStorageDiagram());
+    if (libraryRows) panes.library.appendChild(taskGroup('Back up and restore',
         ...[taskRow('backup', 'Create a backup', 'Save your library to one file you keep.', 'Create'),
             taskRow('restore', 'Restore from a backup', 'Bring a backup file back.', 'Restore'),
             ...(isFolderLibraryEnabled() ? [taskRow('convert', 'Convert this library', 'Copy your current library into the folder library. A snapshot is saved first, nothing is removed, and you can undo it.', 'Convert', false, 'Convert this library'),
@@ -552,7 +569,7 @@ export function initSettingsPage() {
             taskRow('orphans', 'Orphaned files', 'Find stored files that nothing in your library uses.', 'Review', false, 'Review orphaned files'),
             ...(isFolderLibraryEnabled() ? [makeNeedsAttentionRow()] : [])], advancedRow);   // Needs attention: folder library (flag on) only
     upkeep.querySelector('.srows').appendChild(advancedRows);
-    panes.library.appendChild(upkeep);
+    if (libraryRows) panes.library.appendChild(upkeep);
     // Classical tab sits in Data management, above the Danger zone; renderClasstabPane fills it
     const classtabHost = el('div', 'classtab-host');
     panes.library.appendChild(classtabHost);
@@ -767,7 +784,7 @@ export function initSettingsPage() {
     });
     // Wide: a section is always showing. Narrow: start on the list.
     const wide = () => window.matchMedia('(min-width: 900px)').matches;
-    show('cloud');
+    show(panes.cloud ? 'cloud' : 'library');
     if (!wide()) {
         wrap.dataset.pane = 'list';
         shell.dataset.pane = 'list';

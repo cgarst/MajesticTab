@@ -198,6 +198,7 @@ def run_suite(b, label, root_path, target, action, legacy_handle_expr):
       const backend = fb.createFolderBackend(handle);
       const plan = await se.planSync(backend); await se.applySync(backend, plan);
       localStorage.setItem('majestictab_sync_target', {target!r});
+      localStorage.setItem('majestictab_browser_library', '1');   // a browser keeps a library only with this flag (src/libraryHere.js)
     }}""")
     open_sync(C); wait_for(C, 'Upgrade this backup location', errs=ec)
     click(C, 'upgrade'); wait_for(C, 'Everything is in sync|Sync complete|Sync stopped', timeout=120000, errs=ec)
@@ -222,7 +223,7 @@ def run_suite(b, label, root_path, target, action, legacy_handle_expr):
     D, ed, ctx3 = new_tauri_page(b, call2)
     if target == 'folder':
         D.evaluate(f"localStorage.setItem('majestictab_backup_folder_path', {root_path!r});")
-    D.evaluate(f"localStorage.setItem('majestictab_sync_target', {target!r});")
+    D.evaluate(f"localStorage.setItem('majestictab_sync_target', {target!r}); localStorage.setItem('majestictab_browser_library', '1');")
     open_sync(D); wait_for(D, 'Sync now', errs=ed)
     t = text(D)
     check(f'{label} upgrade: fresh device sees 2 to receive', 'Upgrade this backup' not in t and re.search(r'2\s*to receive', t) is not None, t[:300])

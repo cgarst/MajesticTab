@@ -50,6 +50,6 @@ test('the Recents list carries this device position, and the recents file does n
 });
 
 test('hook: updateRecentPosition saves the folder position first, the old record update follows', () => {
-    assert.match(src('libraryStore.js'), /if \(saveFolderResume\(\{ lastBar, totalBars, positionUnit, scrollRatio \}\)\) return;[^\n]*\n\s+if \(!lastBar && !totalBars\) return;\n\s+try \{\n\s+const db = await getDB\(\);/);
+    assert.match(src('libraryStore.js'), /if \(saveFolderResume\(\{ lastBar, totalBars, positionUnit, scrollRatio \}\)\) return;[^\n]*\n\s+if \(!lastBar && !totalBars\) return;\n\s+if \(!libraryHere\(\)\) return;[^\n]*\n\s+try \{\n\s+const db = await getDB\(\);/);
     assert.doesNotMatch(src('folderLibraryResume.js'), /BACKUP_SETTINGS_KEYS|recordOpen|localStorage/);
 });

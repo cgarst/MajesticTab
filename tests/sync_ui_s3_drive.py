@@ -95,6 +95,7 @@ def seed_s3_config(pg, endpoint):
         accessKeyId: 'testkey', secretAccessKey: 'testsecret', prefix: '', pathStyle: true
       }));
       localStorage.setItem('majestictab_sync_target', 's3');
+      localStorage.setItem('majestictab_browser_library', '1');   // a browser keeps a library only with this flag (src/libraryHere.js)
     }""", endpoint)
 
 def seed_drive_auth(pg):

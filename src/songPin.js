@@ -4,6 +4,7 @@
 // saved to the library (the open file then carries librarySongId) the library pin is shown instead.
 
 import { getCurrentFile } from './main.js';
+import { libraryHere } from './libraryHere.js';
 import { getSongById, togglePinSongChecked } from './libraryStore.js';
 import { pathLibrary } from './folderLibraryPath.js';
 import { folderLibrarySong } from './folderLibrarySongs.js';
@@ -27,7 +28,7 @@ export function setupSongPinButton() {
     const btn = document.getElementById('songPinBtn');
     if (!btn) return;
     const refresh = async () => {
-        const target = await pinTarget(getCurrentFile());
+        const target = libraryHere() ? await pinTarget(getCurrentFile()) : null;   // pins are library data (libraryHere.js)
         btn.style.display = target ? '' : 'none';
         if (target) btn.textContent = target.pinned ? 'Unpin' : 'Pin';
     };

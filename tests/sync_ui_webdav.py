@@ -48,6 +48,7 @@ def device(b, dav_url):
     pg.evaluate("""(url) => {
       localStorage.setItem('majestictab_webdav_config', JSON.stringify({ url, username: '', password: '', folder: 'music' }));
       localStorage.setItem('majestictab_sync_target', 'webdav');
+      localStorage.setItem('majestictab_browser_library', '1');   // a browser keeps a library only with this flag (src/libraryHere.js)
     }""", dav_url)
     return pg, errs
 

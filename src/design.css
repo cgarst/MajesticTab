@@ -6345,3 +6345,12 @@ html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active)
 .conv-choice .conv-text { display: grid; gap: 2px; }
 .conv-choice-help { color: var(--ink2); font-size: 13px; }
 @media (max-width: 576px) { .conv-choice { flex-direction: row; } }
+
+/* A browser without its library flag (libraryHere.js): files open read-only. A pack's own recordings and sync points play;
+   adding a recording or a video, removing one, and editing or tapping sync points are not offered. */
+html.no-library #realAudioAdd,
+html.no-library #recRemoveBtn,
+html.no-library .rec-sync-proxy,
+html.no-library .rec-actions {
+    display: none !important;
+}

@@ -27,6 +27,8 @@
 // as `anchorType: 'unit'`, with the unit in `unit`, and textSync.js upgrades it.
 
 import { recordStorage } from './syncRecordStore.js';
+import { libraryHere } from '../libraryHere.js';
+import { isPackKey } from '../mpakSession.js';
 import { pathCtxOf, mappingRecord, mappingRecords, pdfMappingRecords, commitMapping } from '../folderLibraryPlayer.js';
 
 /** Fired on `window` when a recording's sync points change. */
@@ -288,6 +290,7 @@ export function loadRestorePoint(songKey, media, storage = recordStorage) {
  */
 export function saveRecord(songKey, media, points, storage = recordStorage, now = Date.now(), anchorType = anchorTypeOf(points), { restoreTo = null, holdPrevious = false } = {}) {
     if (pathCtxOf(songKey)) return savePathRecord(songKey, media, points, now, anchorType, { restoreTo, holdPrevious });   // folder library (flag on): to the library store, not a per-key record
+    if (!libraryHere() && !isPackKey(songKey)) return null;   // a browser without its library flag keeps only what an opened pack carries (libraryHere.js)
     const key = storageKey(songKey, media);
     if (!key) return null;
     const record = normalizeRecord({ version: AUDIO_SYNC_VERSION, media, anchorType, points, updatedAt: now });

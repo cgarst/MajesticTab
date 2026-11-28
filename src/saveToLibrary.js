@@ -2,6 +2,7 @@
 // "Save to Library" for a tab that was opened directly (not from the library).
 
 import { getCurrentFile } from './main.js';
+import { libraryHere } from './libraryHere.js';
 import { saveSongToLibrary, mapOpenFileToSong, resolveAndSaveOrMergeSong } from './libraryStore.js';
 import { searchMusicBrainz, lookupMusicBrainzByIds, getPlaceholderCoverSvg, hydrateCachedImages, getSynchronousCachedArtUrl } from './musicbrainz.js';
 import { detectFileMetadata, getTuningInfo } from './utils/tuningUtils.js';
@@ -14,7 +15,7 @@ function escapeHtml(str) {
 }
 
 function isSavableFile(file) {
-    return Boolean(file && file.name && !file.librarySongId && !file.jamTransient && typeof file.arrayBuffer === 'function');
+    return Boolean(libraryHere() && file && file.name && !file.librarySongId && !file.jamTransient && typeof file.arrayBuffer === 'function');
 }
 
 function refreshSaveToLibraryBtn() {

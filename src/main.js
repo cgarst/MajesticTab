@@ -82,9 +82,11 @@ import { initTabletopLayout } from './utils/tabletopLayout.js';
 import { initBookMode } from './utils/bookMode.js';
 import { initLicenseText } from './utils/licenseText.js';
 import { installFolderLibraryHook } from './folderLibrary.js';
+import { libraryHere } from './libraryHere.js';
 
 // Developer hook for the folder library: only when the device-local flag is on, and it reads nothing until refresh() is called.
-installFolderLibraryHook();
+if (libraryHere()) installFolderLibraryHook();   // a browser without its library flag keeps no library (libraryHere.js)
+document.documentElement?.classList?.toggle?.('no-library', !libraryHere());   // hides the controls that add to a library (style.css)
 
 // Initialize iOS audio unlock and session configuration as early as possible
 initIOSAudioUnlock();
@@ -805,7 +807,7 @@ function setupSettings() {
 
     // Initialize Backup & Restore
     initBackupRestore();
-    initSync();
+    if (libraryHere()) initSync();   // no auto sync in a browser without its library flag
 
     // Quit button in Settings > About: native desktop apps only (Windows, macOS, Linux), never Android, iOS or the web
     if (canQuitApp()) {
@@ -974,6 +976,8 @@ async function initAppInner() {
     // @googleDrive:begin
     migrateGoogleAuth();
     // @googleDrive:end
+    // A browser without its library flag (libraryHere.js) reads and changes nothing in the library it may have saved before
+    if (libraryHere()) {
     migrateCorruptedCustomContainers().catch(console.warn);
     // Own keys a restore or a pack sync gave by mistake (songDataKey.js): every start, since an older backup brings them back
     import('./songDataKey.js').then(async ({ removeMistakenOwnKeys }) => {
@@ -983,6 +987,7 @@ async function initAppInner() {
         const n = await removeMistakenOwnKeys({ getAllSongs, listOwnRecords, listAudioFiles });
         if (n) console.log(`[Migration] Removed ${n} song key(s) given by mistake.`);
     }).catch(console.warn);
+    }
 
     initIOSAudioUnlock();
     setupExportPDFButton();
@@ -1002,7 +1007,7 @@ async function initAppInner() {
     initAudioFilePlayer();
     initAddStems();
     initRealAudioController();
-    import('./audioSync/libraryAudio.js').then((m) => m.adoptAllUnassignedAudio()).catch(() => {});
+    if (libraryHere()) import('./audioSync/libraryAudio.js').then((m) => m.adoptAllUnassignedAudio()).catch(() => {});
     initSynthPlayer();
     initMidiSynthUi(getCurrentFile);
     initClasstabSongMenu(getCurrentFile);
@@ -1393,6 +1398,7 @@ async function loadPDF(file) {
  */
 export function recordFileToRecents(file) {
     if (pathLibrary(file.librarySongId)) { recordPathOpen(file); return; }   // folder library (flag on): a path open is recorded in this device's `_library/recents` file, never in the old store
+    if (!libraryHere()) return;   // a browser without its library flag keeps no recents (libraryHere.js)
     const buildRecentPayload = (primaryTuning, stringCount, tunings) => ({
         id: (file.librarySongId && file.tabId) 
             ? `${file.librarySongId}_tab_${file.tabId}` 

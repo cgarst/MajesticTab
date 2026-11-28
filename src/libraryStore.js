@@ -11,6 +11,7 @@ import { baseSongKey, ownSongKey, assignOwnSongKey } from './songKey.js';
 import { pathLibrary, activePathSong, getFolderLibrary } from './folderLibraryPath.js';
 import { reloadFolderLibraryMetadata } from './folderLibraryMusicBrainz.js';
 import { saveFolderResume } from './folderLibraryResume.js';
+import { libraryHere } from './libraryHere.js';
 import { folderLibrarySongs, toggleFolderSongPin, toggleFolderSongPinResult, folderAlbumBookTabs, addFolderBooksToArtists } from './folderLibrarySongs.js';
 import { recordPathOpen } from './folderLibraryRecents.js';
 import { folderPinnedArtists, toggleFolderArtistPin } from './folderLibraryPins.js';
@@ -1511,6 +1512,7 @@ function recentIdForSong(songId) {
  */
 export async function addRecentOpened(fileInfo) {
     if (!fileInfo || typeof fileInfo !== 'object') return null;
+    if (!libraryHere()) return null;   // a browser without its library flag keeps no recents (libraryHere.js)
 
     // Only files opened from the library are recorded; a file opened directly is not matched to a library tab by name
     if (!fileInfo.librarySongId) return null;
@@ -1686,6 +1688,7 @@ export async function getRecents(limit = MAX_RECENTS_LIMIT, { purge = true } = {
 export async function updateRecentPosition(lastBar, totalBars, { positionUnit = null, scrollRatio = null } = {}) {
     if (saveFolderResume({ lastBar, totalBars, positionUnit, scrollRatio })) return;   // folder library (flag on): a path song's position is kept on this device by path; the old latest record is not another song's to change
     if (!lastBar && !totalBars) return;
+    if (!libraryHere()) return;   // no folder library either then: saveFolderResume did nothing
     try {
         const db = await getDB();
         return new Promise((resolve) => {

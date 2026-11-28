@@ -16,6 +16,8 @@ export const MAX_AUDIO_BYTES = 250 * 1024 * 1024;
 const FINGERPRINT_BYTES = 1024 * 1024;
 
 import { isPathKey, isPathAudioId, pathAudioList, pathAudioFile, pathSaveAudio } from '../folderLibraryPlayer.js';
+import { libraryHere } from '../libraryHere.js';
+import { isPackKey } from '../mpakSession.js';
 
 let dbPromise = null;
 
@@ -122,6 +124,8 @@ export async function saveAudioFile({ name, type, data, songKey, durationMs = nu
         if (data.byteLength > MAX_AUDIO_BYTES) throw new Error('That audio file is too large');
         return pathSaveAudio(songKey, { name, type, data, durationMs, role });
     }
+    // a browser without its library flag keeps only what an opened pack carries (libraryHere.js)
+    if (!libraryHere() && !isPackKey(songKey)) throw new Error('Recordings are kept only in a library');
     if (isPathKey(songKey) || isPathAudioId(id)) throw new Error('Adding audio to a song in the folder library is not available yet');
     if (data.byteLength > MAX_AUDIO_BYTES) throw new Error('That audio file is too large');
     const fingerprint = await fingerprintOf(data);
