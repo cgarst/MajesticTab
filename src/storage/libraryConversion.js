@@ -23,6 +23,7 @@
 import { checkBackupHeader } from './mtbackup.js';
 import { planPackBackupConversion, readPackScores, backupSource, runPackBackupConversion, describePackConversion } from './packBackupConversion.js';
 import { recordPath } from './libraryRecords.js';
+import { emptyBaseline, treeBaselineKey } from './treeSync.js';
 
 export const MANIFEST_KEY = 'conversion:manifest';
 const MANIFEST_VERSION = 1;
@@ -233,7 +234,7 @@ export async function runConversion({ store, kv, opened, plan, deviceId = null, 
  */
 export async function undoPlan({ store, kv }) {
     const manifest = await conversionStatus(kv);
-    if (!manifest || manifest.source === 'download') return null;   // a downloaded library is never undone (see runDownload)
+    if (!manifest) return null;
     const pre = new Set(manifest.preexisting);
     const mine = new Set(manifest.planned.filter((p) => !pre.has(p)));
     const have = new Map((await store.list('')).map((e) => [e.path, e.version]));
@@ -254,11 +255,17 @@ export async function undoPlan({ store, kv }) {
  */
 export async function undoConversion({ store, kv, removeChanged = false, shouldStop = () => false, onProgress = () => {}, isSyncRunning = () => false }) {
     if (isSyncRunning()) return { ok: false, reason: 'sync-running' };
-    if ((await conversionStatus(kv))?.source === 'download') return { ok: false, reason: 'downloaded' };
     const plan = await undoPlan({ store, kv });
     if (!plan) return { ok: false, reason: 'nothing-to-undo' };
     // The old library was removed (oldLibraryRemoval.js): the converted library is the only copy, so it is never undone
     if (plan.manifest.oldRemovedAt) return { ok: false, reason: 'old-removed' };
+    // A downloaded library (runDownload) is undone on this device only. Its files are also the cloud library, so the baseline of that sync location is
+    // forgotten first, in this same step and before any file is removed: the next sync then sees the cloud files as new and downloads them, and never
+    // takes the removals here as deletions to send.
+    if (plan.manifest.source === 'download') {
+        if (!plan.manifest.location) return { ok: false, reason: 'no-location' };
+        await kv.put(treeBaselineKey(plan.manifest.location), emptyBaseline());
+    }
     const manifest = { ...plan.manifest, state: 'undoing' };
     await kv.put(MANIFEST_KEY, manifest);
     const have = new Map((await store.list('')).map((e) => [e.path, e.version]));
@@ -293,7 +300,8 @@ export async function markOldLibraryRemoved(kv, now = Date.now()) {
  * `syncTree({ shouldStop, onProgress })` runs one confirmed tree sync with the sync location into this device's new library (folderLibrary.syncTree).
  * The manifest says source 'download', so the prompt does not come back and the old library can be removed later; the old library is not touched.
  * A stopped or partly failed download stays 'stopped' and the next run continues it (tree sync plans again what is missing).
- * A downloaded library is never undone: its files are the cloud library, and removing them here would make the next sync remove them from the cloud.
+ * The files it brought are remembered (`planned`, and `sealed` once complete), so undoConversion can remove them from this device only, by the same rules
+ * as a conversion's undo; that undo first forgets the location's sync baseline so nothing reaches the cloud.
  * @returns { ok, state, counts } | { ok: false, reason: 'converted-here' | 'sync-running' | 'not-synced', manifest? }
  */
 export async function runDownload({ kv, store, syncTree, marker = null, location = '', shouldStop = () => false, onProgress = () => {}, isSyncRunning = () => false, now = Date.now }) {
@@ -311,10 +319,15 @@ export async function runDownload({ kv, store, syncTree, marker = null, location
     try { out = await syncTree({ shouldStop, onProgress }); } catch (err) { out = { error: err?.message || String(err) }; }
     const counts = out?.report?.counts || null;
     const complete = out?.status === 'done' && !out.stopped && !counts?.failed;
-    const files = (await store.list('')).length;
+    const listed = await store.list('');
+    const files = listed.length;
+    // what this download brought (for undo): every file that was not here before it started; sealed with its version once the download is complete
+    const pre = new Set(manifest.preexisting);
+    const brought = listed.filter((e) => !pre.has(e.path));
+    const planned = [...new Set([...(manifest.planned || []), ...brought.map((e) => e.path)])].sort();
     const next = complete
-        ? { ...manifest, state: 'done', finishedAt: now(), counts: { files, received: counts?.received ?? 0 }, summary: { songs: marker?.songs ?? null, books: 0 } }
-        : { ...manifest, state: 'stopped', counts: { files, received: counts?.received ?? 0 },
+        ? { ...manifest, planned, sealed: Object.fromEntries(brought.map((e) => [e.path, e.version])), state: 'done', finishedAt: now(), counts: { files, received: counts?.received ?? 0 }, summary: { songs: marker?.songs ?? null, books: 0 } }
+        : { ...manifest, planned, state: 'stopped', counts: { files, received: counts?.received ?? 0 },
             stopped: { reason: out?.error || (out?.stopped ? 'cancelled' : counts?.failed ? `${counts.failed} file${counts.failed === 1 ? '' : 's'} could not be downloaded` : (out?.status ? `the sync did not run (${out.status})` : 'the sync location could not be read')) } };
     await kv.put(MANIFEST_KEY, next);
     if (!out || out.error || !out.status) return { ok: false, reason: 'not-synced', manifest: next };

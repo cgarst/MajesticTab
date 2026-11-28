@@ -35,6 +35,8 @@ const foldPath = (p) => p.split('/').map(foldName).join('/');
 const toMs = (t) => { const n = typeof t === 'number' ? t : Date.parse(t); return Number.isFinite(n) ? n : null; };
 
 export const emptyBaseline = () => ({ at: 0, files: {} });
+/** Where this device keeps the baseline of one sync location (folderLibrary's cache table, this device only). */
+export const treeBaselineKey = (location) => `treeSync:${location}`;
 
 /** Why a path is not synced as part of the tree, or null. (The old sync layout's folders share a remote with the tree and are not touched here.) */
 export function syncSkipReason(path) {

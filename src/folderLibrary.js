@@ -29,7 +29,7 @@ import { followMove } from './folderLibraryMove.js';
 import { recordDeletion, readTombstones, tombstoneIndex, removedElsewhere } from './storage/libraryTombstones.js';
 import { planRecordsMigration, runRecordsMigration } from './storage/libraryRecordsMigration.js';
 import { collectTree, restoreTree as restoreTreeFiles } from './storage/treeBackup.js';
-import { runTreeSync, emptyBaseline } from './storage/treeSync.js';
+import { runTreeSync, emptyBaseline, treeBaselineKey } from './storage/treeSync.js';
 import { markAfterTreeSync } from './storage/conversionMarker.js';
 import { exportSongAsMpak, exportTreeAsMpaks, exportTreeFiles } from './storage/folderExport.js';
 import { recordReport } from './syncReport.js';
@@ -483,7 +483,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         async syncTree(remote, { location, auto = false, confirmed = false, history = safeStorage(), onProgress, shouldStop } = {}) {
             if (!on() || !remote || !location) return null;
             await ensureStore();
-            const key = `treeSync:${location}`;
+            const key = treeBaselineKey(location);
             const baseline = (await cache.getKv(key)) || emptyBaseline();
             const out = await runTreeSync({ local: store, remote, baseline, auto, confirmed, songRoots: roots.map((r) => r.path), target: remote.label || '', onProgress, shouldStop });
             if (out.status !== 'done') return out;

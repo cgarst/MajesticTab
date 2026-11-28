@@ -293,7 +293,8 @@ test('folderLibrary.syncTree: null with the flag off; with it on the baseline pe
 test('the sync baseline key is not a backup or sync settings key (source pattern)', async () => {
     const { readFileSync } = await import('node:fs');
     const lib = readFileSync(new URL('../src/folderLibrary.js', import.meta.url), 'utf8');
-    assert.ok(lib.includes('treeSync:${location}'));
+    assert.ok(lib.includes('const key = treeBaselineKey(location);'));
+    assert.ok(readFileSync(new URL('../src/storage/treeSync.js', import.meta.url), 'utf8').includes('export const treeBaselineKey = (location) => `treeSync:${location}`;'));
     const backup = readFileSync(new URL('../src/backupRestore.js', import.meta.url), 'utf8');
     assert.ok(!backup.includes('treeSync'));
 });

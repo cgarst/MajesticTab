@@ -7,10 +7,11 @@ import { createMemoryStore } from '../src/storage/memoryStore.js';
 import { runTreeSync, syncSkipReason, emptyBaseline } from '../src/storage/treeSync.js';
 import { CONVERSION_MARKER_PATH, readConversionMarker, writeConversionMarker, markAfterTreeSync } from '../src/storage/conversionMarker.js';
 import { MANIFEST_KEY, conversionStatus, runDownload, undoConversion, undoPlan } from '../src/storage/libraryConversion.js';
+import { treeBaselineKey } from '../src/storage/treeSync.js';
 
 const u8 = (s) => new TextEncoder().encode(s);
 const mem = async () => { const s = createMemoryStore(); await s.open({ create: true }); return s; };
-const kvOf = (m) => { const map = new Map(m ? [[MANIFEST_KEY, m]] : []); return { get: async (k) => map.get(k) ?? null, put: async (k, v) => map.set(k, v) }; };
+const kvOf = (m) => { const map = new Map(m ? [[MANIFEST_KEY, m]] : []); return { get: async (k) => map.get(k) ?? null, put: async (k, v) => map.set(k, v), delete: async (k) => map.delete(k) }; };
 const SONG = '{"format":"majestictab_song","version":1,"tabs":{}}';
 
 test('the marker: absent reads null; written once, create-only; never replaced; junk reads null', async () => {
@@ -55,7 +56,7 @@ test('markAfterTreeSync: only a device that converted, after a complete sync, on
     assert.equal(await markAfterTreeSync({ kv, remote: other, location: 'loc2', report, songs: 2, device: 'Mac' }), 'exists', 'another device was first there: kept');
 });
 
-test('runDownload: the converted library comes down; done, never undone; a stop continues; a device that converted here is refused', async () => {
+test('runDownload: the converted library comes down; done; a stop continues; a device that converted here is refused', async () => {
     const remote = await mem();
     for (const p of ['A/X/One/song.json', 'A/X/Two/song.json']) await remote.write(p, u8(SONG), { ifVersion: null });
     await remote.write('A/X/One/one.gp', u8('gp'), { ifVersion: null });
@@ -74,9 +75,7 @@ test('runDownload: the converted library comes down; done, never undone; a stop 
     assert.deepEqual((await local.list('')).map((e) => e.path).sort(), ['A/X/One/one.gp', 'A/X/One/song.json', 'A/X/Two/song.json'], 'the marker itself stays in the cloud');
     const m = await conversionStatus(kv);
     assert.deepEqual([m.state, m.source, m.marker.device], ['done', 'download', 'Mac']);
-    assert.equal(await undoPlan({ store: local, kv }), null);
-    assert.equal((await undoConversion({ store: local, kv })).reason, 'downloaded');
-    assert.equal((await local.list('')).length, 3, 'nothing removed');
+    assert.deepEqual(m.planned, ['A/X/One/one.gp', 'A/X/One/song.json', 'A/X/Two/song.json'], 'what the download brought, for its undo');
     assert.equal((await runDownload({ kv, store: local, syncTree })).already, true);
     assert.equal((await runDownload({ kv: kvOf({ state: 'done', source: 'live' }), store: local, syncTree })).reason, 'converted-here');
     assert.equal((await runDownload({ kv: kvOf(null), store: local, syncTree, isSyncRunning: () => true })).reason, 'sync-running');
@@ -88,9 +87,67 @@ test('wiring: the download screens are their own module; the conversion screen o
     const dl = src('conversionDownloadUi.js');
     assert.match(dl, /S\.core\.runDownload\(\{/);
     assert.match(dl, /auto: false, confirmed: true, shouldStop, onProgress/);
-    assert.doesNotMatch(dl, /Undo conversion/, 'a downloaded library has no undo');
+    assert.match(dl, /H\.button\('Undo', \(\) => H\.undo\(S, m\)/, 'a downloaded library has Undo, local only');
+    assert.match(dl, /Undo removes this library from this device only\. Your cloud library stays as it is\./);
     const ui = src('conversionUi.js');
     assert.match(ui, /if \(prompt\?\.download\) return \(await download\(\)\)\.viewDownload\(S, H, prompt\.download\);/);
     assert.match(src('folderLibrary.js'), /if \(!out\.stopped\) \{\n\s*try \{\n\s*await markAfterTreeSync\(/);
     assert.match(src('conversionPrompt.js'), /await showConversionPrompt\(lib, state\)/);
+});
+
+test('Undo of a download is local only: the baseline is forgotten first, the cloud keeps every file and the next sync brings them back; added and changed files follow the conversion undo rules', async () => {
+    const remote = await mem();
+    const files = { 'A/X/One/song.json': SONG, 'A/X/One/one.gp': 'gp1', 'A/X/Two/song.json': SONG, 'A/X/Two/two.gp': 'gp2', '_library/setlists/s1.json': '{"id":"s1","name":"Set","items":[]}' };
+    for (const [p, t] of Object.entries(files)) await remote.write(p, u8(t), { ifVersion: null });
+    await writeConversionMarker(remote, { at: 10, device: 'Mac', songs: 2 });
+    const local = await mem(), kv = kvOf(null), location = 'drive|lib';
+    // the same baseline table folderLibrary.syncTree uses: the manifest's kv, under treeBaselineKey(location)
+    const syncTree = async ({ shouldStop, onProgress } = {}) => {
+        const baseline = (await kv.get(treeBaselineKey(location))) || emptyBaseline();
+        const out = await runTreeSync({ local, remote, baseline, confirmed: true, shouldStop, onProgress });
+        if (out.status === 'done') await kv.put(treeBaselineKey(location), out.baseline);
+        return out;
+    };
+    assert.equal((await runDownload({ kv, store: local, syncTree, marker: { at: 10, device: 'Mac', songs: 2 }, location })).ok, true);
+    assert.ok(Object.keys((await kv.get(treeBaselineKey(location))).files).length > 0, 'the download left a baseline');
+    // after the download: the person adds a file, and changes one downloaded file
+    await local.write('A/X/One/notes.txt', u8('mine'), { ifVersion: null });
+    const two = await local.stat('A/X/Two/two.gp');
+    await local.write('A/X/Two/two.gp', u8('gp2 changed here'), { ifVersion: two.version });
+    const plan = await undoPlan({ store: local, kv });
+    assert.deepEqual(plan.changed, ['A/X/Two/two.gp']);
+    assert.deepEqual(plan.addedSince, ['A/X/One/notes.txt']);
+    const undo = await undoConversion({ store: local, kv });
+    assert.equal(undo.ok, true, JSON.stringify(undo));
+    assert.deepEqual((await local.list('')).map((e) => e.path).sort(), ['A/X/One/notes.txt', 'A/X/Two/two.gp'], 'the added file and the changed file stay');
+    assert.deepEqual(await kv.get(treeBaselineKey(location)), emptyBaseline(), 'the baseline of that location is forgotten');
+    assert.equal(await conversionStatus(kv), null, 'back to the startup prompt state');
+    const cloudBefore = (await remote.list('')).map((e) => e.path).sort();
+    // the next sync to the same location: nothing is removed from the cloud, the library comes back
+    const next = await syncTree();
+    assert.equal(next.status, 'done');
+    assert.equal(next.plan.items.some((i) => i.action === 'delete-remote'), false, 'no deletion reaches the cloud');
+    assert.deepEqual((await remote.list('')).map((e) => e.path).filter((p) => !p.includes('(conflict')).sort(), [...cloudBefore, 'A/X/One/notes.txt'].sort(), 'the cloud keeps every file (and receives the added one)');
+    assert.equal(new TextDecoder().decode(await remote.read('A/X/One/one.gp')), 'gp1');
+    const back = (await local.list('')).map((e) => e.path);
+    for (const p of Object.keys(files)) assert.ok(back.includes(p), `${p} is back on the device`);
+    // with the removal and a full undo: the box ticked removes the changed file too, and still nothing leaves the cloud
+    const local2 = await mem(), kv2 = kvOf(null);
+    const sync2 = async () => { const b = (await kv2.get(treeBaselineKey(location))) || emptyBaseline(); const o = await runTreeSync({ local: local2, remote, baseline: b, confirmed: true }); if (o.status === 'done') await kv2.put(treeBaselineKey(location), o.baseline); return o; };
+    await runDownload({ kv: kv2, store: local2, syncTree: sync2, location });
+    const t = await local2.stat('A/X/One/one.gp');
+    await local2.write('A/X/One/one.gp', u8('changed'), { ifVersion: t.version });
+    assert.equal((await undoConversion({ store: local2, kv: kv2, removeChanged: true })).ok, true);
+    assert.equal((await local2.list('')).length, 0);
+    const n2 = await sync2();
+    assert.equal(n2.plan.items.some((i) => i.action === 'delete-remote'), false);
+    assert.equal(new TextDecoder().decode(await remote.read('A/X/One/one.gp')), 'gp1', 'the cloud copy is untouched');
+});
+
+test('an undo of a download with no location is refused (it could not forget the baseline)', async () => {
+    const local = await mem();
+    await local.write('A/B/C/song.json', u8(SONG), { ifVersion: null });
+    const kv = kvOf({ state: 'done', source: 'download', location: '', preexisting: [], planned: ['A/B/C/song.json'], sealed: null });
+    assert.equal((await undoConversion({ store: local, kv })).reason, 'no-location');
+    assert.equal((await local.list('')).length, 1);
 });

@@ -2,8 +2,9 @@
 // The cloud hand-over, step 1 (storage/conversionMarker.js, decided 2026-11-28): one device converts, the others download. A device whose sync
 // location holds the marker another device left after converting is offered that library at its startup prompt (conversionPrompt.js) instead of
 // converting its own. Download runs a confirmed tree sync into the empty new library (runDownload in storage/libraryConversion.js), with progress
-// and Cancel; a stopped download continues from what is there. The old library is not touched and stays removable later. A downloaded library has
-// no undo: its files are the cloud library, and removing them here would make the next sync remove them from the cloud.
+// and Cancel; a stopped download continues from what is there. The old library is not touched and stays removable later. Undo (decided 2026-11-28:
+// local only) removes the downloaded files from this device by the conversion undo's rules, after forgetting the location's sync baseline, so the
+// cloud is never changed and a later sync downloads the library again.
 // Changes made on this device after the other device converted are not carried over yet (step 2); the screen says so.
 // The building blocks (show, list, progress, guard...) come from conversionUi.js as `H`, so both screens look and behave the same.
 
@@ -68,6 +69,7 @@ export function viewDownloadDone(S, H, m, { justNow = false, ms = null } = {}) {
         H.lead(`${justNow ? 'Downloaded.' : `Downloaded ${H.day(m.finishedAt)}.`} This is the library converted ${convertedWhere(H, m.marker)}.`),
         H.list([['Files in the new library', String(m.counts?.files ?? 0)], ['Songs and books now listed', String(S.lib.listSongs().length)], ...(ms ? [['Time', H.seconds(ms)]] : [])]),
         H.notes([m.oldRemovedAt ? `The old library was removed ${H.day(m.oldRemovedAt)}.` : 'Your current library on this device was not changed or removed.',
-            'A downloaded library has no undo: its files are your cloud library.']),
-        H.actions(S.prompt ? H.button('Open your library', () => S.prompt.done(), { primary: true, id: 'convOpenBtn' }) : null));
+            'Undo removes this library from this device only. Your cloud library stays as it is.']),
+        H.actions(S.prompt ? H.button('Open your library', () => S.prompt.done(), { primary: true, id: 'convOpenBtn' }) : null,
+            m.oldRemovedAt ? null : H.button('Undo', () => H.undo(S, m), { id: 'convUndoBtn' })));
 }

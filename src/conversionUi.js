@@ -114,7 +114,7 @@ async function guard(S, fn) {
 }
 
 // The building blocks the download screens share (conversionDownloadUi.js)
-const H = { show, lead, list, notes, button, actions, progress, guard, say0: (kind, text) => say0(kind, text), day, seconds, render: (...a) => render(...a) };
+const H = { show, lead, list, notes, button, actions, progress, guard, say0: (kind, text) => say0(kind, text), day, seconds, render: (...a) => render(...a), undo: (S, m) => viewUndoConfirm(S, m) };
 
 // ---- 1. intro and snapshot ----
 
@@ -359,28 +359,36 @@ async function viewUndoConfirm(S, m) {
     const plan = await S.core.undoPlan({ store: S.ctx.store, kv: S.ctx.kv });
     if (!plan) { show(S, say0('info', 'There is nothing to undo.'), actions(button('Close', S.close, { primary: true }))); return; }
     let box = null;
-    const check = plan.changed.length ? (() => { const wrap = el('div', 'confirm-check'); box = el('input'); box.type = 'checkbox'; box.id = 'convUndoChanged'; const label = el('label', '', `Also remove the ${plural(plan.changed.length, 'file')} changed since the conversion`); label.htmlFor = box.id; wrap.append(box, label); return wrap; })() : null;
+    // A downloaded library (conversionDownloadUi.js) is removed from this device only; the cloud library stays as it is
+    const dl = m.source === 'download';
+    const what = dl ? 'downloaded' : 'converted';
+    const check = plan.changed.length ? (() => { const wrap = el('div', 'confirm-check'); box = el('input'); box.type = 'checkbox'; box.id = 'convUndoChanged'; const label = el('label', '', `Also remove the ${plural(plan.changed.length, 'file')} changed since the ${dl ? 'download' : 'conversion'}`); label.htmlFor = box.id; wrap.append(box, label); return wrap; })() : null;
     show(S,
-        lead(`Remove the converted library? ${plural(plan.remove.length, 'file')} that the conversion made will be removed from the new library.`),
-        notes(['Your current library is not changed. It is exactly as it was.', 'Your cloud copy of the old library is not changed.',
-            ...(plan.changed.length ? [`${plural(plan.changed.length, 'converted file')} changed since, such as a pin or a mapping you made in the new library. They stay unless you tick the box below.`] : []),
+        lead(dl ? `Remove the downloaded library from this device? ${plural(plan.remove.length, 'file')} will be removed here. Your cloud library stays as it is.`
+            : `Remove the converted library? ${plural(plan.remove.length, 'file')} that the conversion made will be removed from the new library.`),
+        notes([...(dl ? ['Only this device changes. Your cloud library is not changed, and a later sync on this device downloads it again.'] : []),
+            'Your current library is not changed. It is exactly as it was.', ...(dl ? [] : ['Your cloud copy of the old library is not changed.']),
+            ...(plan.changed.length ? [`${plural(plan.changed.length, `${what} file`)} changed since, such as a pin or a mapping you made in the new library. They stay unless you tick the box below.`] : []),
             ...(plan.addedSince.length ? [`${plural(plan.addedSince.length, 'file')} you added to the new library yourself stay.`] : [])]),
         check,
-        actions(button('Remove the converted library', () => doUndo(S, m, { removeChanged: Boolean(box?.checked) }), { danger: true, id: 'convUndoConfirmBtn' }), button('Keep it', () => (m.state === 'done' ? viewDone(S, m) : viewUnfinished(S, m)), { primary: true })));
+        actions(button(`Remove the ${what} library`, () => doUndo(S, m, { removeChanged: Boolean(box?.checked) }), { danger: true, id: 'convUndoConfirmBtn' }), button('Keep it', () => (m.state === 'done' ? viewDone(S, m) : viewUnfinished(S, m)), { primary: true })));
 }
 
 async function doUndo(S, m, { removeChanged }) {
     const t0 = Date.now();
+    const dl = m.source === 'download';
+    const label = dl ? 'Removing the downloaded library from this device…' : 'Removing the converted library…';
     const res = await guard(S, async () => {
-        progress(S, { label: 'Removing the converted library…', value: 0 });
-        return S.core.undoConversion({ store: S.ctx.store, kv: S.ctx.kv, removeChanged, shouldStop: () => S.stop, onProgress: (p) => progress(S, { label: 'Removing the converted library…', detail: `${p.current} of ${p.total}`, value: (p.current / Math.max(1, p.total)) * 100 }) });
+        progress(S, { label, value: 0 });
+        return S.core.undoConversion({ store: S.ctx.store, kv: S.ctx.kv, removeChanged, shouldStop: () => S.stop, onProgress: (p) => progress(S, { label, detail: `${p.current} of ${p.total}`, value: (p.current / Math.max(1, p.total)) * 100 }) });
     }).catch((err) => ({ ok: false, message: err.message }));
     if (!res) return;
     try { await S.lib.refresh(); } catch { /* the lists read the store again next time */ }
     window.dispatchEvent(new CustomEvent('libraryDataChanged'));
     if (res.reason || (!res.ok && res.left)) { show(S, say0('error', res.reason === 'sync-running' ? 'A sync is running. Wait for it to finish, then try again.' : `The undo did not finish: ${res.message || `${plural(res.left, 'file')} left`}. Open it again to finish.`), actions(button('Close', S.close, { primary: true }))); return; }
     show(S,
-        lead(`Undone. ${plural(res.removed, 'file')} removed in ${seconds(Date.now() - t0)}.`),
-        notes([res.kept.length ? `${plural(res.kept.length, 'changed file')} stayed in the new library.` : 'The new library holds no converted files now.', 'Your current library was not touched.']),
-        actions(button('Convert again', () => render(S.box.parentElement, S.close), { primary: false })));
+        lead(`Undone. ${plural(res.removed, 'file')} removed${dl ? ' from this device' : ''} in ${seconds(Date.now() - t0)}.`),
+        notes([res.kept.length ? `${plural(res.kept.length, 'changed file')} stayed in the new library.` : `The new library holds no ${dl ? 'downloaded' : 'converted'} files now.`,
+            ...(dl ? ['Your cloud library was not changed.'] : []), 'Your current library was not touched.']),
+        actions(button(dl ? 'Back' : 'Convert again', () => render(S.box.parentElement, S.close, { prompt: S.prompt }), { primary: false })));
 }
