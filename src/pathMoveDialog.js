@@ -163,36 +163,56 @@ export async function openPathEditAlbum({ artistName, albumTitle }, { onSaved = 
     const from = `${artistName}/${albumTitle}`;
     const songs = lib.listSongs().filter((v) => v.kind !== 'book' && (v.path === from || v.path.startsWith(`${from}/`)));
     if (!songs.length) { showToast('Nothing to edit in this album.', 'info'); return false; }
+    const years = [...new Set(songs.map((s) => s.year).filter(Boolean))];
     const fields = custom
         ? [{ key: 'album', label: 'Folder', value: albumTitle, required: true }]
-        : [{ key: 'album', label: 'Album title', value: albumTitle, required: true }, { key: 'artist', label: 'Artist', value: artistName, required: true }];
+        : [{ key: 'album', label: 'Album title', value: albumTitle, required: true }, { key: 'artist', label: 'Artist', value: artistName, required: true }, { key: 'year', label: 'Year', value: years.length === 1 ? years[0] : '' }];
     const ui = mount({ title: 'Edit album', subtitle: `${songs.length} ${songs.length === 1 ? 'song' : 'songs'} change with it` });
     const show = (error = '') => {
         ui.body.innerHTML = formHtml(fields.map((f) => ({ ...f, value: ui.values?.[f.key] ?? f.value })), error);
         ui.body.querySelector('[data-close]').addEventListener('click', ui.close);
         ui.body.querySelector('input')?.focus();
-        ui.body.querySelector('[data-form]').addEventListener('submit', (e) => {
+        ui.body.querySelector('[data-form]').addEventListener('submit', async (e) => {
             e.preventDefault();
             const v = {};
             for (const f of fields) v[f.key] = ui.body.querySelector(`#pm_${f.key}`).value.trim();
             if (fields.some((f) => f.required && !v[f.key])) { show(''); return; }
             ui.values = v;
+            // the album's year goes to every song in it; an empty field leaves each song's year as it is
+            const parsedYear = custom || !v.year ? { year: undefined } : parseFacts({ year: v.year });
+            if (parsedYear.error) { show(parsedYear.error); return; }
+            const year = parsedYear.year === null ? undefined : parsedYear.year;
+            const yearChanged = year !== undefined && songs.some((s) => (s.year ?? null) !== year);
             const to = custom ? targetPath({ artist: CUSTOM, title: v.album }) : targetPath({ artist: v.artist, album: v.album, title: 'x' }).split('/').slice(0, 2).join('/');
+            if (to === from) {   // only the year can have changed
+                if (yearChanged) {
+                    const r = await lib.setSongNames(songs.map((s) => ({ path: s.path, year })));
+                    if (r && !r.ok) { showToast(FACTS_NOT_SAVED, 'error'); ui.close(); return; }
+                    showToast(`Saved "${v.album}"`, 'success');
+                    onSaved();
+                }
+                ui.close();
+                return;
+            }
             // an album of a real artist: the album and artist names that its songs' song.json files carry follow the folder, written as one batch before the move and put back when the move fails
             const named = custom ? [] : songs.filter((s) => lib.getSong?.(s.path)?.hasSongJson === true);
             const writeAll = async (items) => lib.setSongNames(items);
+            // what is written before the move: the names song.json carries, and the album's year when it changed; put back as it was when the move fails
+            const targets = custom ? [] : songs.filter((s) => named.includes(s) || yearChanged);
+            const forward = targets.map((s) => ({ path: s.path, ...(named.includes(s) ? { names: { artist: v.artist, album: v.album } } : {}), ...(yearChanged ? { year } : {}) }));
+            const backward = (paths) => targets.filter((s) => !paths || paths.includes(s.path)).map((s) => ({ path: s.path, ...(named.includes(s) ? { names: { artist: s.artist, album: s.album } } : {}), ...(yearChanged ? { year: s.year ?? null } : {}) }));
             const before = async () => {
-                const r = await writeAll(named.map((s) => ({ path: s.path, names: { artist: v.artist, album: v.album } })));
+                const r = await writeAll(forward);
                 if (!r || r.ok) return true;
-                if (r.done.length) await writeAll(named.filter((s) => r.done.includes(s.path)).map((s) => ({ path: s.path, names: { artist: s.artist, album: s.album } })));
+                if (r.done.length) await writeAll(backward(r.done));
                 showToast(NAMES_NOT_SAVED, 'error');
                 return false;
             };
-            const undo = () => writeAll(named.map((s) => ({ path: s.path, names: { artist: s.artist, album: s.album } })));
+            const undo = () => writeAll(backward());
             confirmMove({
                 lib, from, to, title: v.album, ui, back: show, onDone: () => { onSaved(); },
-                before: named.length ? before : null,
-                undo: named.length ? undo : null,
+                before: targets.length ? before : null,
+                undo: targets.length ? undo : null,
             });
         });
     };

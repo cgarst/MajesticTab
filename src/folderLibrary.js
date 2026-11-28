@@ -313,11 +313,11 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         async setSongNames(items) {
             if (!on() || !store) return null;
             const done = [], failed = [];
-            for (const { path, names } of items) {
+            for (const { path, names, year } of items) {   // year: an album's year, written to each song (undefined leaves it)
                 const view = views.get(path);
                 if (!view) { failed.push({ path, error: 'unknown song' }); continue; }
                 try {
-                    const out = await writeSongFacts(store, view, { names }, baseFor(path));
+                    const out = await writeSongFacts(store, view, { names, year }, baseFor(path));
                     if (out.ok) done.push(path); else failed.push({ path, error: out.reason });
                 } catch (err) { failed.push({ path, error: err?.message || String(err) }); }
             }

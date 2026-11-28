@@ -333,3 +333,14 @@ test('a Classical piece: its MIDI beside the text tab is the tab\'s synth (not a
     assert.equal(again.added.length, 0);
     assert.equal((await (await lib.conversionContext()).store.list('Custom Music/Classical tab/Romance/')).length, 3, 'tab, MIDI and song.json');
 });
+
+test('setSongNames with a year: an album\'s year goes to each song in one batch, a song\'s track number stays', async () => {
+    const fake = createFakeIndexedDb();
+    const lib = createFolderLibrary({ storage: flag(true), ...fake, readPack: noPack });
+    await lib.refresh();
+    await lib.addMusic({ song: { artist: 'A', album: 'B', title: 'One', trackNumber: 1, year: 1990 } });
+    await lib.addMusic({ song: { artist: 'A', album: 'B', title: 'Two', trackNumber: 2 } });
+    const r = await lib.setSongNames([{ path: 'A/B/One', year: 1994 }, { path: 'A/B/Two', year: 1994 }]);
+    assert.equal(r.ok, true);
+    assert.deepEqual(['A/B/One', 'A/B/Two'].map((p) => [lib.getSong(p).year, lib.getSong(p).trackNumber]), [[1994, 1], [1994, 2]]);
+});
