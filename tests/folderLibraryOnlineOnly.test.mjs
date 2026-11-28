@@ -109,3 +109,28 @@ test('undo of a download under online-only removes nothing in the cloud: the res
     assert.equal(deletions(next).length, 0);
     assert.equal((await t.remote.list('')).length, 6);
 });
+
+test('opening through the library says it is downloading (and why not, offline); Manage files does not call a cloud-only recording missing', async () => {
+    const t = await setup();
+    await t.lib.syncTree(t.remote, { location: LOC, confirmed: true, history: null });
+    await t.lib.refresh();
+    const seen = [];
+    const saved = { dispatchEvent: globalThis.dispatchEvent, CustomEvent: globalThis.CustomEvent };
+    globalThis.CustomEvent = class { constructor(type, o) { this.type = type; this.detail = o?.detail; } };
+    globalThis.dispatchEvent = (e) => { seen.push([e.type, e.detail.phase]); return true; };
+    try {
+        t.setOnline(false);
+        await assert.rejects(t.lib.readFile(`${A}/alpha.mp3`));
+        t.setOnline(true);
+        assert.ok((await t.lib.readFile(`${A}/alpha.mp3`)).length > 0);
+        assert.ok((await t.lib.readFile(`${A}/Alpha.gp`)).length > 0, 'a file on the device: no event');
+    } finally { globalThis.dispatchEvent = saved.dispatchEvent; globalThis.CustomEvent = saved.CustomEvent; }
+    assert.deepEqual(seen, [['folderLibrary:cloudFetch', 'start'], ['folderLibrary:cloudFetch', 'error'], ['folderLibrary:cloudFetch', 'start'], ['folderLibrary:cloudFetch', 'done']]);
+    const t2 = await setup();
+    await t2.lib.syncTree(t2.remote, { location: LOC, confirmed: true, history: null });
+    await t2.lib.refresh();
+    const m = t2.lib.manage(A);
+    assert.ok(m, 'Manage files has the song');
+    assert.ok(m.root.files.some((f) => f.path === `${A}/alpha.mp3`), 'the song folder lists the cloud-only recording (what "missing" is measured against)');
+    assert.equal(JSON.stringify(m.unmapped?.missing || []).includes('alpha.mp3'), false, 'and it is not listed as missing');
+});

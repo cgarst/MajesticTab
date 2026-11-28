@@ -852,6 +852,8 @@ async function handleAction(action) {
 export async function estimateReclaimableForTarget() {
     const target = getTarget();
     if (!target) return { bytes: 0, files: 0 };
+    const folderLib = getFolderLibrary();
+    if (folderLib?.enabled) return (await folderLib.estimateEviction()) || { bytes: 0, files: 0 };   // the folder library: its own files kept in the cloud (storage/onlineOnly.js)
     return estimateReclaimableLocalBytes(target);
 }
 
@@ -864,6 +866,17 @@ export async function evictLocalFilesFromSettings() {
         const opened = await openLocation(target, mine, () => {}, true);
         if (!opened?.store || mine !== session) {
             if (mine === session && !opened) return openSyncModal();
+            return;
+        }
+        // The folder library: recordings and book PDFs of songs that are not pinned or in a setlist, when the cloud has them as they are here
+        const folderLib = getFolderLibrary();
+        if (folderLib?.enabled) {
+            const out = await runWithSyncLock(() => folderLib.evictTree(opened.store, { location: location(target, opened.store) }));
+            if (out?.removed?.length) {
+                const mb = out.freed >= 1024 * 1024 ? ` (${(out.freed / (1024 * 1024)).toFixed(1)} MB)` : '';
+                showToast(`Removed local copies of ${out.removed.length} file${out.removed.length === 1 ? '' : 's'} from this device${mb}. They stay in ${where(target)} and download when you open them.`, 'success');
+                window.dispatchEvent(new CustomEvent('library:refresh'));
+            } else showToast(`No local files in ${where(target)} to remove.`, 'info');
             return;
         }
         const res = await evictLocalHeavyAssets({

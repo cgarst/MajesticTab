@@ -86,7 +86,14 @@ import { libraryHere } from './libraryHere.js';
 
 // Developer hook for the folder library: only when the device-local flag is on, and it reads nothing until refresh() is called.
 if (libraryHere()) installFolderLibraryHook();   // a browser without its library flag keeps no library (libraryHere.js)
-document.documentElement?.classList?.toggle?.('no-library', !libraryHere());   // hides the controls that add to a library (style.css)
+document.documentElement?.classList?.toggle?.('no-library', !libraryHere());
+// Online-only (storage/onlineOnly.js): opening a recording or a book kept in the cloud only downloads it first; say so, and why when it can't
+window.addEventListener?.('folderLibrary:cloudFetch', (e) => {
+    const { phase, message } = e.detail || {};
+    if (phase === 'start') showToast('Downloading from your cloud library…', 'info', 30000, 'cloud-fetch');
+    else if (phase === 'done') showToast('Downloaded to this device.', 'success', 1500, 'cloud-fetch');
+    else if (phase === 'error') showToast(message || 'This file could not be downloaded.', 'warning', 6000, 'cloud-fetch');
+});   // hides the controls that add to a library (style.css)
 
 // Initialize iOS audio unlock and session configuration as early as possible
 initIOSAudioUnlock();

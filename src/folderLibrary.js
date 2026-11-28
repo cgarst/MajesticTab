@@ -290,7 +290,18 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         listSongs() { return on() ? [...views.values()].sort((a, b) => (a.path < b.path ? -1 : 1)) : EMPTY; },
         getSong(path) { return on() ? views.get(path) ?? null : null; },
         /** Bytes of one file in the library (read only). Null with the flag off or before the first refresh. */
-        async readFile(path) { return on() && store ? store.read(path) : null; },
+        /**
+         * A file's bytes. A file kept in the cloud only (online-only) is brought down first; `folderLibrary:cloudFetch` events ({ phase: 'start' |
+         * 'done' | 'error', path, message }) let the app show that it is downloading, and why it could not.
+         */
+        async readFile(path) {
+            if (!on() || !store) return null;
+            const fromCloud = (await cloudFiles()).has(path) && !(await raw.stat(path));
+            if (!fromCloud) return store.read(path);
+            const say = (phase, message = '') => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:cloudFetch', { detail: { phase, path, message } })); } catch { /* no events here (tests) */ } };
+            say('start');
+            try { const bytes = await store.read(path); say('done'); return bytes; } catch (err) { say('error', err?.message || 'It could not be downloaded.'); throw err; }
+        },
         /** A range-read byte source over one file, `{ name, size, read(start, end) }`, so an archive is opened in place and never read whole. Null with the flag off, before the first refresh or for a missing file. */
         async fileSource(path) {
             if (!on() || !store) return null;
