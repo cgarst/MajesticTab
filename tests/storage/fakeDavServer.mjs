@@ -76,6 +76,19 @@ export async function startFakeDav({ caseInsensitive = false, etags = true, pref
             }
             res.writeHead(200).end(f.bytes); return;
         }
+        case 'COPY': {   // RFC 4918: Destination is an absolute URL; Overwrite: F refuses a file in the way (412)
+            if (fileKey === undefined) { res.writeHead(404).end(); return; }
+            const dest = new URL(req.headers.destination || '', 'http://x');
+            if (!dest.pathname.startsWith(prefix)) { res.writeHead(502).end(); return; }
+            const to = decodeURIComponent(dest.pathname.slice(prefix.length)).split('/').filter(Boolean).join('/');
+            if (find(dirs, parentOf(to)) === undefined) { res.writeHead(409).end(); return; }
+            const there = find(files, to);
+            if (there !== undefined && /^F$/i.test(req.headers.overwrite || 'T')) { res.writeHead(412).end(); return; }
+            const src = files.get(fileKey);
+            files.set(there ?? to, { bytes: Buffer.from(src.bytes), etag: src.etag + 'c', modified: new Date() });
+            res.writeHead(there !== undefined ? 204 : 201).end();
+            return;
+        }
         case 'DELETE':
             if (fileKey !== undefined) { files.delete(fileKey); res.writeHead(204).end(); return; }
             if (dirKey !== undefined && dirKey !== '') {

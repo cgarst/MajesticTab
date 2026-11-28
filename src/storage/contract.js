@@ -38,6 +38,13 @@
 // a path onto itself changes nothing. A store without the `move` capability has no move method; callers use moveFile(),
 // which falls back to copy, verify, then delete the source, so the source is never removed before the copy is checked.
 //
+// Copy (optional, the cloud hand-over: "copy in the cloud"). `copy(from, to, { ifVersion })` copies one file inside the store, on the service's
+// side (S3 CopyObject, Drive files.copy, WebDAV COPY, a file copy in a local folder), so no byte travels through the device. `ifVersion` is the
+// version `to` must have (null: `to` must not exist). It throws NotFoundError when `from` is absent and ConflictError when `to` is in the way.
+// It returns { version, size, contentHash?, sourceHash? }: the copy's version and size, and, where the service reports one, the content hash of
+// the copy and of the source (Drive's md5Checksum, S3's ETag of a single-part object), which match for a faithful copy. A store without the
+// `copy` capability has no copy method, and callers upload instead.
+//
 // Streaming (optional). `readChunks(path, { range, chunkSize })` returns an async iterable of Uint8Array pieces of the file (or of the
 // range) and `writeChunks(path, chunks, { ifVersion })` writes an (async) iterable of pieces as one file, atomically like write(); both exist only
 // on a store with the `stream` capability, and neither holds the whole file in memory. Callers use the readChunks()/writeChunks() functions below,
@@ -60,6 +67,8 @@ export const CAPABILITIES = Object.freeze({
     changeFeed: 'changeFeed',
     /** move(from, to) is one native step (a rename, one transaction). Without it moveFile() copies, verifies and then deletes. */
     move: 'move',
+    /** copy(from, to) copies a file on the service's side, with no bytes through the device. Without it callers upload. */
+    copy: 'copy',
     /** readChunks(path) and writeChunks(path, chunks) move a file in pieces, so a large file is never held whole (a local file, memory). Without it the helpers fall back. */
     stream: 'stream',
 });

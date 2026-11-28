@@ -23,6 +23,8 @@ async function hmac(key, data) {
 // RFC 3986 encoding, which is what SigV4 expects (encodeURIComponent leaves !'()* alone)
 const encodeRfc3986 = (value) => encodeURIComponent(value).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 const encodeKey = (key) => key.split('/').map(encodeRfc3986).join('/');
+/** The x-amz-copy-source value of an object in the configured bucket: "/<bucket>/<key>", URL-encoded. */
+export const s3CopySource = (config, key) => `/${encodeRfc3986(config.bucket)}/${encodeKey(key)}`;
 
 // --- configuration ---
 
@@ -113,7 +115,9 @@ async function signedFetch(config, method, key, { query, body, headers = {} } = 
     const isBlob = typeof Blob !== 'undefined' && body instanceof Blob;
     const payloadHash = body ? (isBlob ? 'UNSIGNED-PAYLOAD' : await sha256Hex(body)) : EMPTY_SHA256;
 
-    const signed = { host, 'x-amz-content-sha256': payloadHash, 'x-amz-date': amzDate };
+    // every x-amz-* header goes into the signature (S3 refuses unsigned ones, such as x-amz-copy-source for a copy)
+    const amz = Object.fromEntries(Object.entries(headers).filter(([k]) => /^x-amz-/i.test(k)).map(([k, v]) => [k.toLowerCase(), String(v).trim()]));
+    const signed = { ...amz, host, 'x-amz-content-sha256': payloadHash, 'x-amz-date': amzDate };
     const signedNames = Object.keys(signed).sort();
     const canonicalHeaders = signedNames.map(n => `${n}:${signed[n]}\n`).join('');
     const canonicalRequest = [method, path, queryString, canonicalHeaders, signedNames.join(';'), payloadHash].join('\n');

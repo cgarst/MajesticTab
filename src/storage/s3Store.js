@@ -8,7 +8,7 @@ import {
     CAPABILITIES, NotFoundError, ConflictError, StorageError, checkStorePath, checkStorePrefix,
 } from './contract.js';
 import { STORE_ROOT_NAME } from './storeInfo.js';
-import { request } from '../s3Client.js';
+import { request, s3CopySource } from '../s3Client.js';
 
 const decodeXml = (text) => text
     .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
@@ -38,7 +38,7 @@ export function createS3Store(config, { rootName = STORE_ROOT_NAME, request: sen
     const key = (path) => `${base}${path}`;
     const caps = {
         [CAPABILITIES.rangeRead]: true, [CAPABILITIES.conditionalWrite]: conditional,
-        [CAPABILITIES.cheapList]: true, [CAPABILITIES.realFolders]: false,
+        [CAPABILITIES.cheapList]: true, [CAPABILITIES.realFolders]: false, [CAPABILITIES.copy]: true,
     };
     let opened = false;
     const etagOf = (res) => res.headers.get('etag') || '';
@@ -148,6 +148,27 @@ export function createS3Store(config, { rootName = STORE_ROOT_NAME, request: sen
             let version = etagOf(res);
             if (!version) version = (await head(path))?.version || '';
             return { version };
+        },
+
+        // CopyObject inside the bucket. The destination's version is checked first (a copy is not conditional on every server). S3 may answer
+        // 200 with an <Error> body, so the body is read. The ETags of source and copy are reported as content hashes only for single-part objects
+        // (a multipart ETag carries a "-<parts>" suffix and is no hash of the content).
+        async copy(from, to, { ifVersion } = {}) {
+            checkStorePath(from); checkStorePath(to);
+            const src = await head(from);
+            if (!src) throw new NotFoundError(`No such file: ${from}`);
+            if (ifVersion !== undefined) await checkVersion(to, ifVersion);
+            const res = await send(config, 'PUT', key(to), { headers: { 'x-amz-copy-source': s3CopySource(config, key(from)) } });
+            const text = res.ok ? await res.text().catch(() => '') : '';
+            if (!res.ok || /<Error>/.test(text)) {
+                const err = new StorageError(`Copying ${from.split('/').pop()} failed (${res.status})${tag(text, 'Message') ? `: ${tag(text, 'Message')}` : ''}`);
+                err.status = res.status;
+                throw err;
+            }
+            const made = await head(to);
+            if (!made) throw new StorageError(`Copying ${from.split('/').pop()} left nothing at ${to}`);
+            const single = (v) => (/^"?[0-9a-f]{32}"?$/i.test(String(v || '')) ? bare(v) : null);
+            return { version: made.version, size: made.size, contentHash: single(made.version), sourceHash: single(src.version) };
         },
 
         async delete(path, { ifVersion } = {}) {

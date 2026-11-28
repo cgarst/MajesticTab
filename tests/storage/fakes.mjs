@@ -48,6 +48,7 @@ export const nodeTauriFs = {
     async readFile(p) { return new Uint8Array(await fsp.readFile(p)); },
     async writeFile(p, b) { await fsp.writeFile(p, b); },
     async rename(a, b) { await fsp.rename(a, b); },
+    async copyFile(a, b) { await fsp.copyFile(a, b); },
     async remove(p) { await fsp.rm(p, { recursive: true }); },
     // The shape of the Tauri fs plugin's FileHandle: read(buffer) -> bytes read or null at the end, write(bytes), seek(offset, whence 0 = start), stat(), close()
     async open(p, o = {}) {

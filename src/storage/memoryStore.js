@@ -17,7 +17,7 @@ export function createMemoryStore({ label = 'memory', capabilities = {} } = {}) 
 
     const caps = {
         [CAPABILITIES.rangeRead]: true, [CAPABILITIES.conditionalWrite]: true,
-        [CAPABILITIES.cheapList]: true, [CAPABILITIES.realFolders]: false, [CAPABILITIES.changeFeed]: true, [CAPABILITIES.move]: true, [CAPABILITIES.stream]: true, ...capabilities,
+        [CAPABILITIES.cheapList]: true, [CAPABILITIES.realFolders]: false, [CAPABILITIES.changeFeed]: true, [CAPABILITIES.move]: true, [CAPABILITIES.stream]: true, [CAPABILITIES.copy]: true, ...capabilities,
     };
     const entryOf = (path, f) => ({ path, size: f.bytes.length, version: f.version, modifiedTime: f.modifiedTime });
     const maybeFail = (op, path) => {
@@ -145,6 +145,21 @@ export function createMemoryStore({ label = 'memory', capabilities = {} } = {}) 
             record(from, 'removed');
             record(to, 'changed');
             return { version: files.get(to).version };
+        };
+    }
+    if (caps[CAPABILITIES.copy]) {
+        store.copy = async function copy(from, to, { ifVersion } = {}) {
+            checkStorePath(from);
+            checkStorePath(to);
+            maybeFail('copy', from);
+            const f = files.get(from);
+            if (!f) throw new NotFoundError(`No such file: ${from}`);
+            const t = files.get(to);
+            if (ifVersion !== undefined && (t ? t.version : null) !== ifVersion) throw new ConflictError(`Version mismatch copying to ${to}`, t ? t.version : null);
+            const stored = { bytes: f.bytes.slice(), version: `v${++counter}`, modifiedTime: new Date().toISOString() };
+            files.set(to, stored);
+            record(to, 'changed');
+            return { version: stored.version, size: stored.bytes.length };
         };
     }
     return store;

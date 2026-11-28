@@ -43,7 +43,7 @@ export function createDriveStore({ fetch: call, apiError = defaultApiError, root
     if (typeof call !== 'function') throw new TypeError('createDriveStore needs an authenticated fetch');
     const caps = {
         [CAPABILITIES.rangeRead]: true, [CAPABILITIES.conditionalWrite]: false,
-        [CAPABILITIES.cheapList]: false, [CAPABILITIES.realFolders]: true,
+        [CAPABILITIES.cheapList]: false, [CAPABILITIES.realFolders]: true, [CAPABILITIES.copy]: true,
     };
     const fileIds = new Map();     // path -> Drive file id, filled by list() so a read skips the name lookup; dropped on a miss, write or delete
     const folderIds = new Map();   // '' (the store root) and 'packs/abc' -> Drive folder id
@@ -277,6 +277,31 @@ export function createDriveStore({ fetch: call, apiError = defaultApiError, root
                 }
                 return { version: String(saved.version) };
             }
+        },
+
+        // files.copy inside the same Drive: a new file at `to` (create only: a file already there is left to an upload, which replaces it in
+        // place). Drive reports md5Checksum for the source and the copy; they match for a faithful copy.
+        async copy(from, to, { ifVersion } = {}) {
+            checkStorePath(from); checkStorePath(to);
+            const { file: src } = await locate(from);
+            if (!src) throw new NotFoundError(`No such file: ${from}`);
+            const { parentId, file, twin } = await locate(to, { create: true });
+            if (twin) throw new ConflictError(`"${twin.name}" already exists and differs from "${to.split('/').pop()}" only in case`);
+            if (file) throw new ConflictError(`${to} already exists`, String(file.version));
+            if (ifVersion !== undefined && ifVersion !== null) throw new ConflictError(`${to} changed since it was read`, null);
+            const name = to.slice(to.lastIndexOf('/') + 1);
+            const srcInfo = await json(await call(`${API}/${src.id}?fields=${encodeURIComponent('id,size,md5Checksum')}`), `Checking ${from.split('/').pop()}`);
+            const made = await json(await call(`${API}/${src.id}/copy?fields=${encodeURIComponent(`${FIELDS},md5Checksum`)}`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, parents: [parentId] }),
+            }), `Copying ${from.split('/').pop()}`);
+            // two devices creating the same file at once leave two files: the oldest stays, this copy goes
+            const rivals = (await named(parentId, name)).exact.filter((f) => f.mimeType !== FOLDER).sort(oldestFirst);
+            if (rivals.length > 1 && rivals[0].id !== made.id) {
+                await call(`${API}/${made.id}`, { method: 'DELETE' }).catch(() => {});
+                throw new ConflictError(`${to} was created by another device`, String(rivals[0].version));
+            }
+            fileIds.set(to, made.id);
+            return { version: String(made.version), size: Number(made.size) || 0, contentHash: made.md5Checksum || null, sourceHash: srcInfo.md5Checksum || null };
         },
 
         async delete(path, { ifVersion } = {}) {

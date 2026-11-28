@@ -4,6 +4,7 @@
 // Like the real thing it lets two files share a name, compares `name =` without regard to case, pages its listings,
 // and bumps a per-file `version` on every content change.
 import http from 'node:http';
+import crypto from 'node:crypto';
 
 export async function startFakeDrive({ pageSize = 2, port = 0 } = {}) {
     const items = new Map();   // id -> { id, name, mimeType, parents:[id], bytes, version, createdTime, modifiedTime }
@@ -11,7 +12,8 @@ export async function startFakeDrive({ pageSize = 2, port = 0 } = {}) {
     let n = 0;
     let clock = Date.parse('2026-01-01T00:00:00Z');
     const stamp = () => new Date(clock += 1000).toISOString();
-    const meta = (f) => ({ id: f.id, name: f.name, mimeType: f.mimeType, size: f.bytes ? String(f.bytes.length) : undefined, version: String(f.version), modifiedTime: f.modifiedTime, createdTime: f.createdTime });
+    const md5 = (b) => crypto.createHash('md5').update(b).digest('hex');
+    const meta = (f) => ({ id: f.id, name: f.name, mimeType: f.mimeType, size: f.bytes ? String(f.bytes.length) : undefined, version: String(f.version), modifiedTime: f.modifiedTime, createdTime: f.createdTime, ...(f.bytes ? { md5Checksum: md5(f.bytes) } : {}) });
     const make = (name, mimeType, parents, bytes) => {
         const f = { id: `id${++n}`, name, mimeType, parents, bytes, version: 1, createdTime: stamp(), modifiedTime: '' };
         f.modifiedTime = f.createdTime;
@@ -58,6 +60,15 @@ export async function startFakeDrive({ pageSize = 2, port = 0 } = {}) {
             if (m.parents?.[0] !== 'root' && !items.has(m.parents?.[0])) return send(404, { error: { code: 404 } });
             return send(200, meta(make(m.name, 'application/octet-stream', m.parents, Buffer.from(split(parts[1]), 'latin1'))));
         }
+        // files.copy: a new file with the source's bytes in the parents given
+        const cm = /^\/drive\/v3\/files\/([^/]+)\/copy$/.exec(path);
+        if (req.method === 'POST' && cm) {
+            const src = items.get(cm[1]);
+            if (!src) return send(404, { error: { code: 404, message: 'File not found' } });
+            const m2 = JSON.parse(body.toString());
+            if (m2.parents?.[0] !== 'root' && !items.has(m2.parents?.[0])) return send(404, { error: { code: 404 } });
+            return send(200, meta(make(m2.name || src.name, src.mimeType, m2.parents || src.parents, Buffer.from(src.bytes))));
+        }
         const m = /^\/(upload\/)?drive\/v3\/files\/([^/]+)$/.exec(path);
         const f = m && items.get(m[2]);
         if (!f) return send(404, { error: { code: 404, message: 'File not found' } });
@@ -69,6 +80,7 @@ export async function startFakeDrive({ pageSize = 2, port = 0 } = {}) {
             for (const x of [...items.values()]) if (x.id === f.id || (f.mimeType.endsWith('folder') && x.parents.includes(f.id))) items.delete(x.id);
             return res.writeHead(204).end();
         }
+        if (req.method === 'GET' && url.searchParams.get('alt') !== 'media') return send(200, meta(f));
         if (req.method === 'GET' && url.searchParams.get('alt') === 'media') {
             const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
             if (range) {

@@ -285,9 +285,10 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
 
     // Streaming needs file handles (the Tauri fs plugin's `open`: read(buffer), write(bytes), seek, close); a fs without them uses the helpers' fallback
     const canStream = typeof (fs || (typeof window !== 'undefined' ? window.__TAURI__?.fs : null))?.open === 'function';
+    const canCopy = typeof (fs || (typeof window !== 'undefined' ? window.__TAURI__?.fs : null))?.copyFile === 'function';
     const store = {
         label, location: rootLabel || (rootName ? `${base.split(/[\\/]/).pop()} / ${rootName}` : base),
-        capabilities: { [CAPABILITIES.rangeRead]: false, [CAPABILITIES.conditionalWrite]: false, [CAPABILITIES.cheapList]: true, [CAPABILITIES.realFolders]: true, [CAPABILITIES.move]: true, [CAPABILITIES.stream]: canStream },
+        capabilities: { [CAPABILITIES.rangeRead]: false, [CAPABILITIES.conditionalWrite]: false, [CAPABILITIES.cheapList]: true, [CAPABILITIES.realFolders]: true, [CAPABILITIES.move]: true, [CAPABILITIES.stream]: canStream, [CAPABILITIES.copy]: canCopy },
 
         async open({ create } = {}) {
             if (create) { await api().mkdir(rootDir, { recursive: true }); return true; }
@@ -400,6 +401,22 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
             return true;
         },
 
+        // A file copy inside the folder (a local or iCloud folder used as the sync location): the bytes never pass through the app. Create only;
+        // the size is checked by the caller (no content hash here).
+        async copy(from, to, { ifVersion } = {}) {
+            checkStorePath(from); checkStorePath(to);
+            if (icloud && !(await statPath(from)) && (await evictedEntry(from))) await fetchEvicted(from);
+            if (!(await statPath(from))) throw new NotFoundError(`No such file: ${from}`);
+            const there = await store.stat(to);
+            if (there || (ifVersion !== undefined && ifVersion !== null)) throw new ConflictError(`${to} already exists`, there ? there.version : null);
+            await checkTwins(to);
+            const [dir] = splitPath(to);
+            if (dir) await api().mkdir(abs(dir), { recursive: true });
+            await api().copyFile(abs(from), abs(to));
+            const made = await statPath(to);
+            return { version: made.version, size: made.size, contentHash: null, sourceHash: null };
+        },
+
         // A rename on the same volume: the bytes, the mtime and the inode stay, so the version carries over. Never
         // replaces an existing file (rename would on Unix), so the destination is checked first and its case twins too.
         async move(from, to, { ifVersion } = {}) {
@@ -420,6 +437,7 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
     };
 
     if (!canStream) { delete store.readChunks; delete store.writeChunks; }
+    if (!canCopy) delete store.copy;
 
     async function pruneEmptyDirs(dir) {
         while (dir) {
