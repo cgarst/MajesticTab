@@ -1,0 +1,76 @@
+// libraryLocation.js
+// Where this device keeps the folder library (decided 2026-11-28):
+//   - the desktop app: a visible folder, by default Music/MajesticTab, which the person can change
+//   - the iOS app: "MajesticTab Library" in the app's Documents folder (On My iPhone in Files)
+//   - the Android app: the app's own folder
+//   - a web browser: IndexedDB (the store it always used)
+// A device whose library is already in IndexedDB (an earlier version, or a conversion made before this) keeps using it until the person moves it
+// ("Move your library into a folder"): every file is copied and checked, the device switches, and only then is the old copy cleared. The same copy
+// runs when the desktop folder is changed. Both keys are device-local: never backed up, never synced.
+import { createNativeFolderStore } from './storage/folderStore.js';
+import { createIndexedDbStore } from './storage/indexedDbStore.js';
+import { copyStore, clearStore } from './storage/storeCopy.js';
+
+export const LIBRARY_FOLDER_KEY = 'majestictab_library_folder';   // the folder chosen on the desktop (empty: the default)
+export const LIBRARY_PLACE_KEY = 'majestictab_library_place';     // 'folder' once this device's library lives in its folder
+
+const ls = () => { try { return globalThis.localStorage || null; } catch { return null; } };
+const get = (k) => { try { return ls()?.getItem(k) || null; } catch { return null; } };
+const set = (k, v) => { try { if (v == null) ls()?.removeItem(k); else ls()?.setItem(k, v); } catch { /* storage unavailable */ } };
+
+/** True in the app (Tauri with its fs plugin), where the library can live in a real folder. */
+export const folderPlaceAvailable = () => Boolean(globalThis.window?.__TAURI__?.core?.invoke && globalThis.window?.__TAURI__?.fs);
+const invoke = (cmd, args) => globalThis.window.__TAURI__.core.invoke(cmd, args);
+
+/** The library folder's absolute path (made when missing and allowed for the app's file access). `chosen`: a folder the person picked (desktop). */
+export async function libraryFolderRoot(chosen = get(LIBRARY_FOLDER_KEY)) {
+    return invoke('library_folder_root', { chosen: chosen || null });
+}
+
+/** The store over a library folder: the folder itself is the library's root (artist folders directly in it). */
+export function folderLibraryStore(root) {
+    const store = createNativeFolderStore(root, { rootName: null, label: 'your library folder', rootLabel: root });
+    return Object.assign(store, { libraryPlace: { kind: 'folder', root }, cacheName: `majestictab_library_cache:${root}` });
+}
+
+const idbLibraryStore = (deps) => Object.assign(createIndexedDbStore(deps), { libraryPlace: { kind: 'app-storage', root: null } });
+
+/**
+ * The store this device's folder library opens (folderLibrary's createStore). In the app: its folder, unless the library is still in IndexedDB
+ * (then IndexedDB, until the person moves it). In a browser: IndexedDB.
+ */
+export async function libraryStoreForThisDevice(deps = {}) {
+    if (!folderPlaceAvailable()) return idbLibraryStore(deps);
+    if (get(LIBRARY_PLACE_KEY) !== 'folder') {
+        const idb = idbLibraryStore(deps);
+        await idb.open({ create: true });
+        const any = (await idb.list('')).length > 0;
+        if (any) return idb;                      // a library is there: it stays until it is moved
+        idb.close?.();
+        set(LIBRARY_PLACE_KEY, 'folder');         // nothing to move: the library starts in its folder
+    }
+    return folderLibraryStore(await libraryFolderRoot());
+}
+
+/**
+ * Moves the library to a folder: from IndexedDB into this device's folder, or (desktop) from the current folder into `toFolder`.
+ * Every file is copied and checked; only after a complete copy does the device switch and the old place get cleared. A stopped or failed copy
+ * leaves the old place as it was and in use (the files already copied stay in the new folder, and a second run takes them as copied).
+ * @returns { ok, copied, already, total, bytes, root, cleared } | { ok: false, ... }
+ */
+export async function moveLibrary({ from, toFolder = null, onProgress, shouldStop, deps = {} } = {}) {
+    if (!folderPlaceAvailable()) return { ok: false, reason: 'no-folder-here' };
+    const root = await libraryFolderRoot(toFolder);
+    const target = folderLibraryStore(root);
+    await target.open({ create: true });
+    if (from?.libraryPlace?.kind === 'folder' && from.libraryPlace.root === root) return { ok: false, reason: 'same-folder', root };
+    const source = from || idbLibraryStore(deps);
+    if (!from) await source.open({ create: true });
+    const out = await copyStore(source, target, { onProgress, shouldStop });
+    if (!out.ok) return { ...out, root };
+    set(LIBRARY_PLACE_KEY, 'folder');
+    if (toFolder) set(LIBRARY_FOLDER_KEY, toFolder);
+    let cleared = 0;
+    try { cleared = await clearStore(source); } catch (err) { return { ...out, ok: true, root, cleared, clearFailed: err?.message || String(err) }; }
+    return { ...out, root, cleared };
+}

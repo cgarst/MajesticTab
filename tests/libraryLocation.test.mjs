@@ -1,0 +1,90 @@
+// Run with: node --test tests/libraryLocation.test.mjs
+// Where the folder library lives (libraryLocation.js) and moving it (storage/storeCopy.js): a browser keeps IndexedDB; the app uses its folder, except
+// while a library is still in IndexedDB; a move copies and checks every file, switches, and only then clears the old place.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import os from 'node:os';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import { createMemoryStore } from '../src/storage/memoryStore.js';
+import { copyStore, clearStore } from '../src/storage/storeCopy.js';
+import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
+import { nodeTauriFs } from './storage/fakes.mjs';
+
+const u8 = (s) => new TextEncoder().encode(s);
+const mem = async () => { const s = createMemoryStore(); await s.open({ create: true }); return s; };
+
+test('copyStore: every file copied and checked; a second run takes them as copied; a different file at a path stops it; clearStore empties the source', async () => {
+    const a = await mem(), b = await mem();
+    await a.write('X/Y/Z/z.gp', u8('score'));
+    await a.write('X/Y/Z/song.json', u8('{}'));
+    await a.write('_library/pins/p.json', u8('{"pin":1}'));
+    const seen = [];
+    const out = await copyStore(a, b, { onProgress: (p) => seen.push(p.done) });
+    assert.deepEqual([out.ok, out.copied, out.already, out.total], [true, 3, 0, 3]);
+    assert.deepEqual(seen, [1, 2, 3]);
+    assert.equal(new TextDecoder().decode(await b.read('X/Y/Z/z.gp')), 'score');
+    const again = await copyStore(a, b);
+    assert.deepEqual([again.ok, again.copied, again.already], [true, 0, 3], 'a resumed copy writes nothing twice');
+    await b.write('X/Y/Z/z.gp', u8('other'), {});
+    const clash = await copyStore(a, b);
+    assert.equal(clash.ok, false);
+    assert.equal(clash.problem.path, 'X/Y/Z/z.gp');
+    assert.equal((await a.list('')).length, 3, 'the source is never touched by a copy');
+    assert.equal(await clearStore(a), 3);
+    assert.equal((await a.list('')).length, 0);
+    const stop = await copyStore(b, await mem(), { shouldStop: () => true });
+    assert.deepEqual([stop.ok, stop.stopped], [false, true]);
+});
+
+async function withApp(fn) {
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'mt-libloc-'));
+    const ls = new Map();
+    globalThis.localStorage = { getItem: (k) => (ls.has(k) ? ls.get(k) : null), setItem: (k, v) => ls.set(k, String(v)), removeItem: (k) => ls.delete(k) };
+    const calls = [];
+    globalThis.window = { __TAURI__: { fs: nodeTauriFs, core: { invoke: async (cmd, args) => { calls.push([cmd, args]); const root = args.chosen || path.join(dir, 'Music', 'MajesticTab'); await fsp.mkdir(root, { recursive: true }); return root; } } } };
+    try { await fn({ dir, ls, calls }); } finally { delete globalThis.window; delete globalThis.localStorage; await fsp.rm(dir, { recursive: true, force: true }); }
+}
+
+test('the app: an empty IndexedDB means the library starts in its folder; a library still in IndexedDB stays there until it is moved; the move switches and clears', async () => {
+    const loc = await import('../src/libraryLocation.js');
+    await withApp(async ({ dir, ls }) => {
+        const fake = createFakeIndexedDb();
+        const s1 = await loc.libraryStoreForThisDevice(fake);
+        assert.equal(s1.libraryPlace.kind, 'folder');
+        assert.equal(s1.libraryPlace.root, path.join(dir, 'Music', 'MajesticTab'));
+        assert.equal(ls.get(loc.LIBRARY_PLACE_KEY), 'folder');
+    });
+    await withApp(async ({ dir, ls }) => {
+        const fake = createFakeIndexedDb();
+        const { createIndexedDbStore } = await import('../src/storage/indexedDbStore.js');
+        const old = createIndexedDbStore(fake); await old.open({ create: true });
+        await old.write('Band/Album/Song/song.gp', u8('gp'));
+        await old.write('Band/Album/Song/song.json', u8('{"format":"majestictab_song","version":1,"tabs":{}}'));
+        const s = await loc.libraryStoreForThisDevice(fake);
+        assert.equal(s.libraryPlace.kind, 'app-storage', 'the library already there stays in use');
+        assert.equal(ls.get(loc.LIBRARY_PLACE_KEY), undefined);
+        const moved = await loc.moveLibrary({ from: s });
+        assert.equal(moved.ok, true, JSON.stringify(moved));
+        assert.equal(moved.copied, 2);
+        assert.equal(moved.cleared, 2, 'the old copy is cleared after the checked copy');
+        assert.equal(await fsp.readFile(path.join(dir, 'Music', 'MajesticTab', 'Band', 'Album', 'Song', 'song.gp'), 'utf8'), 'gp', 'a real file in the folder');
+        assert.equal(ls.get(loc.LIBRARY_PLACE_KEY), 'folder');
+        const next = await loc.libraryStoreForThisDevice(fake);
+        assert.equal(next.libraryPlace.kind, 'folder');
+        assert.deepEqual((await next.list('')).map((e) => e.path).sort(), ['Band/Album/Song/song.gp', 'Band/Album/Song/song.json']);
+        // the desktop folder changes: the same copy, then the old folder is cleared and the new one remembered
+        const other = path.join(dir, 'Elsewhere');
+        const change = await loc.moveLibrary({ from: next, toFolder: other });
+        assert.equal(change.ok, true, JSON.stringify(change));
+        assert.equal(ls.get(loc.LIBRARY_FOLDER_KEY), other);
+        assert.equal(await fsp.readFile(path.join(other, 'Band', 'Album', 'Song', 'song.gp'), 'utf8'), 'gp');
+        assert.equal((await next.list('')).length, 0);
+    });
+});
+
+test('a browser keeps IndexedDB', async () => {
+    const loc = await import('../src/libraryLocation.js');
+    const s = await loc.libraryStoreForThisDevice(createFakeIndexedDb());
+    assert.equal(s.libraryPlace.kind, 'app-storage');
+});

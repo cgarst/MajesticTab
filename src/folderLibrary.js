@@ -180,8 +180,9 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         if (store) return Promise.resolve(store);
         if (!opening) {
             opening = (async () => {
-                const made = createStore ? createStore() : createIndexedDbStore({ indexedDB: factory, IDBKeyRange: range });
-                cache = createCacheTable({ indexedDB: factory, IDBKeyRange: range, name: cacheName });
+                // createStore may be async (libraryLocation.js: the app's folder or IndexedDB); a store in a folder keeps its own cache table
+                const made = await (createStore ? createStore() : createIndexedDbStore({ indexedDB: factory, IDBKeyRange: range }));
+                cache = createCacheTable({ indexedDB: factory, IDBKeyRange: range, name: made.cacheName || cacheName });
                 await made.open({ create: true });
                 state = await cache.load();
                 store = made;
@@ -221,6 +222,10 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
 
     return {
         get enabled() { return on(); },
+        /** Where this library lives: { kind: 'folder', root } or { kind: 'app-storage' }; null before the store is opened. */
+        place() { return store?.libraryPlace || (store ? { kind: 'app-storage', root: null } : null); },
+        /** The open store (for moving the library: libraryLocation.moveLibrary). Null before it is opened. */
+        currentStore() { return store; },
         /** Opens the stores and reads the tree. Does nothing with the flag off. Calls in progress are shared. */
         refresh() {
             if (!on()) return Promise.resolve(false);
@@ -652,7 +657,11 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
 /** Developer hook: with the flag on, `window.majesticFolderLibrary` is the library, for looking at the result in the console. */
 export function installFolderLibraryHook(target = globalThis, deps = {}) {
     if (!isFolderLibraryEnabled(deps.storage === undefined ? undefined : deps.storage)) return null;
-    const lib = createFolderLibrary(deps);
+    // where the library lives on this device (libraryLocation.js): the app's folder, or IndexedDB in a browser and until a library there is moved
+    const createStore = deps.createStore || (async () => (await import('./libraryLocation.js')).libraryStoreForThisDevice({
+        indexedDB: deps.indexedDB || globalThis.indexedDB, IDBKeyRange: deps.IDBKeyRange || globalThis.IDBKeyRange,
+    }));
+    const lib = createFolderLibrary({ ...deps, createStore });
     target.majesticFolderLibrary = lib;
     return lib;
 }
