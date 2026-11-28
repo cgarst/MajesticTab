@@ -60,5 +60,6 @@ test('each guard is the first line of its function and the old code follows (sou
     assert.match(bulk, /try \{\n\s+if \(pathLibrary\(row\.pick\.songId\)\) \{ row\.note = [^\n]+throw new Error\(row\.note\); \}[^\n]*\n\s+const song = await getSongById\(row\.pick\.songId\);/);
     const ct = src('classtab/classtabTool.js');
     assert.match(ct, /if \(!songKey \|\| !url\) return;\n    if \(isPathKey\(songKey\)\) return;/);
-    assert.doesNotMatch(src('bulkImport/bulkImportTool.js'), /folderLibrary/, 'the bulk import tool itself is unchanged: bulk import into the folder tree is parked');
+    // bulk import into the folder tree is parked: with the flag on the tool refuses before it reads or writes anything (it would write the hidden old library)
+    assert.match(src('bulkImport/bulkImportTool.js'), /async function runImport\(\) \{\n[^\n]*\n    const \{ getFolderLibrary \} = await import\('\.\.\/folderLibraryPath\.js'\);\n    if \(getFolderLibrary\(\)\?\.enabled\) \{ showToast\([^)]*\); return; \}/);
 });
