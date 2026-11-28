@@ -5,11 +5,25 @@
 // and Cancel; a stopped download continues from what is there. The old library is not touched and stays removable later. Undo (decided 2026-11-28:
 // local only) removes the downloaded files from this device by the conversion undo's rules, after forgetting the location's sync baseline, so the
 // cloud is never changed and a later sync downloads the library again.
-// Changes made on this device after the other device converted are not carried over yet (step 2); the screen says so.
+// Step 2 (conversionLateEdits.js): what changed in this device's old library after the other device read its own is carried over after the
+// download (counted before Download, listed after), and what can't be carried is said, with the reason.
 // The building blocks (show, list, progress, guard...) come from conversionUi.js as `H`, so both screens look and behave the same.
 
 const convertedWhere = (H, mk) => `on ${mk?.device || 'another device'}${mk?.at ? ` on ${H.day(mk.at)}` : ''}`;
-const notCarried = 'Songs changed on this device since then are not in the download. They stay in your current library.';
+const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
+/** What changed here after the conversion (read only), or null when it can't be read. */
+async function lateEditsOf(place, marker) {
+    try { return await (await import('./conversionLateEdits.js')).collectLateEdits({ marker, location: place?.location || '', remote: place?.remote || null }); } catch (err) { console.warn('[conversion] could not look for changes made here after the conversion', err); return null; }
+}
+/** One line for the offer: what will be carried over. */
+function carryLine(late) {
+    if (!late) return 'Changes made on this device after that conversion could not be checked, so none will be carried over.';
+    if (!late.known) return late.notCarried[0];
+    const n = late.carry.length, l = late.setlists.length;
+    if (!n && !l) return 'Nothing on this device changed after that conversion.';
+    return `${[n ? plural(n, 'song') : '', l ? plural(l, 'setlist') : ''].filter(Boolean).join(' and ')} changed on this device after that conversion. ${n + l === 1 ? 'It is' : 'They are'} added to the downloaded library.`;
+}
 
 /** The sync location to download from: the one the prompt found, or (Settings, a later start) this device's location opened again. */
 async function downloadPlace(S) {
@@ -17,11 +31,12 @@ async function downloadPlace(S) {
     try { return await (await import('./conversionPrompt.js')).openSyncLocation(); } catch { return null; }
 }
 
-export function viewDownload(S, H, d) {
+export async function viewDownload(S, H, d) {
+    const late = await lateEditsOf(await downloadPlace(S), d.marker);   // a count before Download; read only, and read again when it starts
     H.show(S,
         H.lead(`Your library was converted ${convertedWhere(H, d.marker)}. Download it to this device.`),
         H.list([...(Number.isFinite(d.marker?.songs) ? [['Songs and books', String(d.marker.songs)]] : []), ['Takes', 'A while for a large library']]),
-        H.notes(['Your current library is not changed or removed. You can remove it later in Settings to free the space.', notCarried]),
+        H.notes(['Your current library is not changed or removed. You can remove it later in Settings to free the space.', carryLine(late)]),
         H.actions(H.button('Download', () => startDownload(S, H, d), { primary: true, id: 'convDownloadBtn' }),
             S.prompt ? H.button('Not now', () => S.prompt.later(), { id: 'convLaterBtn' }) : null));
 }
@@ -37,8 +52,16 @@ async function startDownload(S, H, d) {
     const label = 'Downloading your library…';
     const res = await H.guard(S, async () => {
         H.progress(S, { label, value: 0, onCancel: () => {} });
+        const marker = d?.marker || null;
         return S.core.runDownload({
-            kv: S.ctx.kv, store: S.ctx.store, marker: d?.marker || null, location: place.location,
+            kv: S.ctx.kv, store: S.ctx.store, marker, location: place.location,
+            // step 2: after the download, what changed here after the conversion (read again now), written create-only, merged or as conflict copies
+            carry: async ({ shouldStop }) => {
+                const late = await lateEditsOf(place, marker);
+                if (!late) return { known: false, carried: [], setlists: [], deleted: [], notCarried: ['Changes made on this device after the conversion could not be read, so none were carried over.'] };
+                H.progress(S, { label: 'Adding what changed on this device…' });
+                return (await import('./conversionLateEdits.js')).carryLateEdits({ store: S.ctx.store, late, rule: marker?.rule || null, deviceId: S.ctx.deviceId, shouldStop });
+            },
             syncTree: ({ shouldStop, onProgress }) => S.lib.syncTree(place.remote, { location: place.location, auto: false, confirmed: true, shouldStop, onProgress }),
             shouldStop: () => S.stop,
             onProgress: (p) => { if (p.total > 0) H.progress(S, { label, detail: `${p.current} of ${p.total}${p.name ? ` · ${p.name.split('/').pop()}` : ''}`, value: (p.current / p.total) * 100 }); },
@@ -64,10 +87,36 @@ export function viewDownloadUnfinished(S, H, m) {
             S.prompt ? H.button('Not now', () => S.prompt.later(), { id: 'convLaterBtn' }) : null));
 }
 
+/** What the download carried over from this device, and what it didn't (with why): the manifest's `carried` report. */
+function carriedNodes(H, c) {
+    if (!c) return [];
+    if (c.error) return [H.notes([`Changes made on this device after the conversion could not all be added: ${c.error}`])];
+    const out = [];
+    const songs = c.carried || [];
+    if (songs.length || (c.setlists || []).length) {
+        out.push(H.sub('Added from this device'));
+        out.push(H.list([...songs.slice(0, 20).map((x) => [x.name, x.why.join(', ')]), ...(c.setlists || []).map((l) => [l.name, 'setlist changed'])]));
+        if (songs.length > 20) out.push(H.more(`and ${songs.length - 20} more`));
+        const w = c.written;
+        if (w?.copies?.length) out.push(H.notes([`${plural(w.copies.length, 'file')} differed from the downloaded one. Both are kept: this device's copy is named "(conflict …)".`]));
+        if (w?.failed?.length) out.push(H.notes([`${plural(w.failed.length, 'file')} could not be added: ${w.failed.slice(0, 3).map((f) => f.path.split('/').pop()).join(', ')}.`]));
+        if (w?.stopped) out.push(H.notes(['Adding them was cancelled part way.']));
+    }
+    const not = [...(c.notCarried || [])];
+    if ((c.deleted || []).length) {
+        out.push(H.sub('Removed on this device, still in the new library'));
+        out.push(H.list(c.deleted.slice(0, 20)));
+        if (c.deleted.length > 20) out.push(H.more(`and ${c.deleted.length - 20} more`));
+    }
+    if (not.length) { out.push(H.sub('Not carried over')); out.push(H.notes(not)); }
+    return out;
+}
+
 export function viewDownloadDone(S, H, m, { justNow = false, ms = null } = {}) {
     H.show(S,
         H.lead(`${justNow ? 'Downloaded.' : `Downloaded ${H.day(m.finishedAt)}.`} This is the library converted ${convertedWhere(H, m.marker)}.`),
         H.list([['Files in the new library', String(m.counts?.files ?? 0)], ['Songs and books now listed', String(S.lib.listSongs().length)], ...(ms ? [['Time', H.seconds(ms)]] : [])]),
+        ...carriedNodes(H, m.carried),
         H.notes([m.oldRemovedAt ? `The old library was removed ${H.day(m.oldRemovedAt)}.` : 'Your current library on this device was not changed or removed.',
             'Undo removes this library from this device only. Your cloud library stays as it is.']),
         H.actions(S.prompt ? H.button('Open your library', () => S.prompt.done(), { primary: true, id: 'convOpenBtn' }) : null,

@@ -114,7 +114,7 @@ async function guard(S, fn) {
 }
 
 // The building blocks the download screens share (conversionDownloadUi.js)
-const H = { show, lead, list, notes, button, actions, progress, guard, say0: (kind, text) => say0(kind, text), day, seconds, render: (...a) => render(...a), undo: (S, m) => viewUndoConfirm(S, m) };
+const H = { show, lead, list, notes, button, actions, progress, guard, say0: (kind, text) => say0(kind, text), day, seconds, render: (...a) => render(...a), undo: (S, m) => viewUndoConfirm(S, m), sub: (text) => el('p', 'conv-sub', text), more: (text) => el('p', 'conv-more', text) };
 
 // ---- 1. intro and snapshot ----
 

@@ -206,3 +206,15 @@ test('Undo, local only, removes what was carried too; the cloud keeps everything
     assert.deepEqual((await remote.list('')).map((e) => e.path).sort(), cloudBefore, 'the cloud is unchanged');
     assert.ok((await local.list('')).some((e) => e.path === 'The Beatles/White Album/Blackbird/song.json'), 'the library comes back');
 });
+
+test('wiring: the download screen counts before Download, carries after it, and lists what was and was not carried', async () => {
+    const fs = await import('node:fs');
+    const dl = fs.readFileSync(new URL('../src/conversionDownloadUi.js', import.meta.url), 'utf8');
+    assert.match(dl, /const late = await lateEditsOf\(await downloadPlace\(S\), d\.marker\);/);
+    assert.match(dl, /carry: async \(\{ shouldStop \}\) => \{/);
+    assert.match(dl, /carryLateEdits\(\{ store: S\.ctx\.store, late, rule: marker\?\.rule \|\| null/);
+    assert.match(dl, /H\.sub\('Added from this device'\)/);
+    assert.match(dl, /H\.sub\('Removed on this device, still in the new library'\)/);
+    assert.match(dl, /H\.sub\('Not carried over'\)/);
+    assert.doesNotMatch(fs.readFileSync(new URL('../src/conversionLateEdits.js', import.meta.url), 'utf8'), /\.(write|delete|put)\(|saveSong|deleteSong|setItem/, 'the old library is only read');
+});
