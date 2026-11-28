@@ -43,7 +43,11 @@ async function render(slot) {
     const bytes = files.reduce((n, f) => n + (f.size || 0), 0);
     const amount = `${plural(files.length, 'file')}, ${size(bytes)}`;
     if (!loc.folderPlaceAvailable()) {
-        box.append(el('p', 'conv-lead', `This browser keeps your library in its own storage (${amount}). In the MajesticTab app it lives in a folder you can open.`));
+        const kept = await loc.keepBrowserStorage();
+        box.append(
+            el('p', 'conv-lead', `This browser keeps your library in its own storage (${amount}). In the MajesticTab app it lives in a folder you can open.`),
+            el('p', 'conv-sub', kept === true ? 'The browser keeps it until you clear this site\'s data.' : 'The browser may clear it when space runs low or after weeks without a visit. Back it up, or use the app.'),
+        );
         return;
     }
     if (place?.kind === 'folder') {

@@ -39,8 +39,18 @@ const idbLibraryStore = (deps) => Object.assign(createIndexedDbStore(deps), { li
  * The store this device's folder library opens (folderLibrary's createStore). In the app: its folder, unless the library is still in IndexedDB
  * (then IndexedDB, until the person moves it). In a browser: IndexedDB.
  */
+/**
+ * In a browser: asks the browser to keep this site's storage (so a large library is not cleared when space runs low; Safari may still clear it after
+ * weeks without a visit). Answers whether storage is kept: true, false, or null when the browser cannot say. Never throws.
+ */
+export async function keepBrowserStorage() {
+    const s = globalThis.navigator?.storage;
+    if (!s?.persist) return null;
+    try { return (await s.persisted?.()) || (await s.persist()); } catch { return null; }
+}
+
 export async function libraryStoreForThisDevice(deps = {}) {
-    if (!folderPlaceAvailable()) return idbLibraryStore(deps);
+    if (!folderPlaceAvailable()) { keepBrowserStorage(); return idbLibraryStore(deps); }
     if (get(LIBRARY_PLACE_KEY) !== 'folder') {
         const idb = idbLibraryStore(deps);
         await idb.open({ create: true });
