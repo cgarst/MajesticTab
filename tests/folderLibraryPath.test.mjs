@@ -10,6 +10,7 @@ import { saveBookJson, newBookJson } from '../src/storage/bookJson.js';
 import { sha256 } from '../src/mpak/core/index.js';
 import { isLibraryPath, pathLibrary, resolveByPath, fileForPath, tagsFromView } from '../src/folderLibraryPath.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
+import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 
 const u8 = (s) => new TextEncoder().encode(s);
 const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
@@ -109,7 +110,7 @@ test('tagsFromView reads the four flags from the merged view', async () => {
     assert.deepEqual(tagsFromView(lib.getSong(T)), { hasAudioFile: false, hasYouTube: true, hasStems: false, mapped: true });
 });
 
-test('flag off: pathLibrary, resolveByPath and fileForPath all answer null, so every old branch is taken', async () => {
+test('flag off: pathLibrary, resolveByPath and fileForPath all answer null, so every old branch is taken', () => noLibrary(async () => {
     const { lib } = await library(false);
     assert.equal(lib.enabled, false);
     assert.equal(pathLibrary(T, lib), null);
@@ -118,7 +119,7 @@ test('flag off: pathLibrary, resolveByPath and fileForPath all answer null, so e
     assert.equal(await lib.readFile(`${T}/Lead/Lead.gp5`), null);
     assert.equal(pathLibrary(T, null), null, 'no library installed at all');
     assert.equal(pathLibrary('song_1', { enabled: true }), null, 'flag on, id not a path: old branch');
-});
+}));
 
 test('flag off, wiring: every call site is guarded by pathLibrary(...) and keeps the old code after it', () => {
     const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');

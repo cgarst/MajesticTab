@@ -277,9 +277,11 @@ const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')
 test('the library hands the conversion its store and a device-local table only with the flag on; convert then undo through it empties the store and the lists', async () => {
     const fake = createFakeIndexedDb();
     const names = async () => (await fake.indexedDB.databases()).map((d) => d.name).sort();
-    const off = createFolderLibrary({ storage: flag(false), ...fake });
-    assert.equal(await off.conversionContext(), null);
-    assert.deepEqual(await names(), [], 'flag off opens no database');
+    await noLibrary(async () => {   // a device that keeps no library
+        const off = createFolderLibrary({ storage: flag(false), ...fake });
+        assert.equal(await off.conversionContext(), null);
+        assert.deepEqual(await names(), [], 'no library here: no database is opened');
+    });
     const lib = createFolderLibrary({ storage: flag(true), ...fake, deviceId: 'dev' });
     const ctx = await lib.conversionContext();
     assert.equal(ctx.deviceId, 'dev');
@@ -303,7 +305,8 @@ test('the library hands the conversion its store and a device-local table only w
 
 test('wiring by source: the row exists only with the flag on, a running sync and the sync screen are guarded, the snapshot is the old format without the tree', () => {
     const settings = src('utils/settingsPage.js');
-    assert.match(settings, /\.\.\.\(isFolderLibraryEnabled\(\) \? \[taskRow\('convert', 'Convert this library'/);
+    assert.match(settings, /\n\s*taskRow\('convert', 'Convert this library'/, 'Convert is always offered where there is a library (no flag)');
+    assert.doesNotMatch(settings, /isFolderLibraryEnabled|Folder library \(preview\)/, 'the preview switch is gone');
     assert.match(settings, /if \(tab === 'convert'\) return \(await import\('\.\.\/conversionUi\.js'\)\)\.toggleConversionTask\(slot\)/);
     const ui = src('conversionUi.js');
     const mt = src('mtbackup.js');
@@ -327,6 +330,7 @@ test('wiring by source: the row exists only with the flag on, a running sync and
 });
 
 import { packSignal, planPackBackupConversion, readPackScores, runPackBackupConversion, backupSource } from '../src/storage/packBackupConversion.js';
+import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 const TD = new TextDecoder();
 
 test('packSignal: a tab with an origin came from a pack, a song with no pack id and no origin is loose files, a pack id without an origin cannot be told', () => {

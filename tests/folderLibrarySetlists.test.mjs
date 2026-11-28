@@ -10,6 +10,7 @@ import { listRecords, recordPath, setlistFileStem } from '../src/storage/library
 import * as sl from '../src/folderLibrarySetlists.js';
 import * as source from '../src/setlistSource.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
+import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 
 const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
 const noPack = async () => { throw new Error('no pack'); };
@@ -18,13 +19,13 @@ const H = 'a'.repeat(64);
 
 const library = (on = true, fake = createFakeIndexedDb()) => ({ fake, lib: createFolderLibrary({ storage: flag(on), ...fake, readPack: noPack, deviceId: 'd1' }) });
 
-test('flag off: no setlist record is read or written, the library store is not opened', async () => {
+test('flag off: no setlist record is read or written, the library store is not opened', () => noLibrary(async () => {
     const { lib, fake } = library(false);
     assert.equal(await lib.readSetlists(), null);
     assert.equal(await lib.saveSetlist('x', () => {}), null);
     assert.equal(await lib.deleteSetlist('x'), null);
     assert.equal(fake.indexedDB.databases ? (await fake.indexedDB.databases?.())?.length ?? 0 : 0, 0);
-});
+}));
 
 test('flag on: create, add (entries are { id, path, sha256 }), move, remove, rename and delete go to _library/setlists', async () => {
     const { lib, fake } = library();

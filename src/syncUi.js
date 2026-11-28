@@ -553,7 +553,7 @@ async function start({ interactive = false } = {}) {
         if (!opened || mine !== session) return;
         const { legacy, store } = opened;
 
-        // Folder library (flag on only): the tree is synced instead of the packs, see startTree
+        // The folder library: the tree is synced, see startTree (the pack path below is for a device with no folder library)
         const folderLib = getFolderLibrary();
         if (folderLib?.enabled) return startTree(folderLib, target, store, mine, setStep);
 
@@ -613,7 +613,7 @@ async function apply({ quiet = false } = {}) {
     }
 }
 
-// --- the folder library's sync (flag on only; not verified in a browser) ---
+// --- the folder library's sync ---
 
 /** Runs one sync of the tree with the opened store. A sync that would change more than 20 songs shows the list first and waits for "Sync now". */
 async function startTree(lib, target, store, mine, setStep, { confirmed = false } = {}) {

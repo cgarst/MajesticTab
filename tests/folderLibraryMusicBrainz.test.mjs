@@ -10,6 +10,7 @@ import { saveSongJson, newSongJson, readSongJson } from '../src/storage/songJson
 import { enrichFolderSong, reloadFolderLibraryMetadata, coverUrlOf, needsMusicBrainz, isPlaceholderAlbum } from '../src/folderLibraryMusicBrainz.js';
 import { viewToSong } from '../src/folderLibrarySongs.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
+import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 
 const u8 = (s) => new TextEncoder().encode(s);
 const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
@@ -71,12 +72,12 @@ test('a placeholder album moves to the real one only with move on and a clean pl
     assert.notEqual(noMove.status, 'moved');
 });
 
-test('flag off and books: nothing happens', async () => {
+test('flag off and books: nothing happens', () => noLibrary(async () => {
     assert.equal(await enrichFolderSong(T, { lib: await library(false), lookup: async () => found('Tune') }), null);
     assert.equal(await reloadFolderLibraryMetadata({ lib: await library(false) }), null);
     assert.equal(needsMusicBrainz({ kind: 'book', path: 'a/b/c', title: 't', artist: 'a' }), false);
     assert.equal(needsMusicBrainz({ kind: 'song', path: 'Custom Music/x', title: 't', artist: 'Custom Music' }), false);
-});
+}));
 
 test('the reload counts what was filled, moves only when not fill-only, and stops on abort', async () => {
     const lib = await library();

@@ -8,6 +8,7 @@ import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { buildMpak, concatParts, sha256 } from '../src/mpak/core/index.js';
 import { fileForPath, resolveByPath } from '../src/folderLibraryPath.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
+import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 
 const u8 = (s) => new TextEncoder().encode(s);
 const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
@@ -77,11 +78,11 @@ test('a pack whose chosen score is kept outside it gives null (the caller report
     assert.equal(await fileForPath(F, 'ext', lib), null);
 });
 
-test('flag off: no pack is read, no source is offered', async () => {
+test('flag off: no pack is read, no source is offered', () => noLibrary(async () => {
     const { lib } = await library(false);
     assert.equal(await fileForPath(F, null, lib), null);
     assert.equal(await lib.fileSource(`${F}/Tune.mpak`), null);
-});
+}));
 
 test('wiring: the pack write paths refuse a path id behind pathLibrary, the old code unchanged after', () => {
     const m = readFileSync(new URL('../src/mpak.js', import.meta.url), 'utf8');

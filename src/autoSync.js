@@ -63,7 +63,7 @@ export function createAutoSyncController(deps) {
         isHybrid,
         planPackSync: planSync,
         applyPackSync: applySync,
-        treeSync = null,   // folder library (flag on only): async ({ store, location }) -> a syncTree result, or null to take the pack path below
+        treeSync = null,   // the folder library: async ({ store, location }) -> a syncTree result; null (no library on this device) takes the pack path below
         appVersion: readVersion,
         onRememberLocation,
         onPulledChanges,
@@ -358,7 +358,7 @@ function getController() {
             backend.rememberLocation(loc);
             return res;
         },
-        // Folder library (flag on only): the tree is synced instead of the packs; null with the flag off, so the pack path runs unchanged
+        // The folder library: the tree is synced; null only on a device that keeps no library (which never syncs), so the pack path no longer runs in the app
         treeSync: async ({ store, location }) => {
             const { getFolderLibrary } = await import('./folderLibraryPath.js');
             const lib = getFolderLibrary();

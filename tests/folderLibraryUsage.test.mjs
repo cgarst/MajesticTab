@@ -7,6 +7,7 @@ import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibra
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { libraryUsage, libraryCounts } from '../src/folderLibraryUsage.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
+import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 
 const u8 = (s) => new TextEncoder().encode(s);
 const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
@@ -45,7 +46,7 @@ test('flag on: stats gives the store\'s figures; flag off: null', async () => {
     assert.equal(st.counts.files, 4);
     assert.equal(st.counts.bytes, 7 + 1000 + 7 + 500);
     assert.deepEqual(st.usage, { tabs: 14, audio: 1000, fonts: 500, classtab: 0 });
-    assert.equal(await (await library(false)).stats(), null);
+    await noLibrary(async () => assert.equal(await (await library(false)).stats(), null));   // a device that keeps no library
 });
 
 test('callers: the diagram and the backup card use the figures only when the library gives them', () => {
@@ -62,8 +63,7 @@ test('Delete all data: eraseAll removes the library store and its cache database
     s.close();
     await new Promise((resolve, reject) => { const r = fake.indexedDB.open('majestictab_db', 1); r.onsuccess = resolve; r.onerror = reject; });   // the old library database
     const names = async () => (await fake.indexedDB.databases()).map((d) => d.name).sort();
-    const off = createFolderLibrary({ storage: flag(false), ...fake, readPack: noPack });
-    assert.equal(await off.eraseAll(), null);
+    await noLibrary(async () => assert.equal(await createFolderLibrary({ storage: flag(false), ...fake, readPack: noPack }).eraseAll(), null));   // a device that keeps no library
     assert.deepEqual(await names(), ['majestictab_db', 'majestictab_library_files']);
     const lib = createFolderLibrary({ storage: flag(true), ...fake, readPack: noPack });
     await lib.refresh();

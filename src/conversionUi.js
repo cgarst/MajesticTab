@@ -1,5 +1,5 @@
 // conversionUi.js
-// Settings, Data management, "Convert this library" (folder library flag on only): the screen of the in-app conversion of the old library (plan stage 6).
+// Settings, Data management, "Convert this library", and the startup prompt (conversionPrompt.js): the screen of the in-app conversion of the old library (plan stage 6).
 // It opens in place under its row like the other data tasks. The rules of the work are in storage/libraryConversion.js (tested in node); this file is the steps the person sees:
 //   1. Backup    optional (decided 2026-11-28): a full backup of the current library in the old flag-off format, written to a file the person picks and read back and checked.
 //   2. Look      the live library is read (conversionLiveSource.js, read only) and a dry run shows counts, folder names that clash, what is not carried, and what stays as it is.

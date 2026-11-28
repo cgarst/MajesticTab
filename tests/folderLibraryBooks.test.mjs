@@ -11,6 +11,7 @@ import { sha256 } from '../src/mpak/core/index.js';
 import { folderLibrarySongs, folderAlbumBookTabs, addFolderBooksToArtists, markFolderLibraryStale, sliceOf, viewToSong } from '../src/folderLibrarySongs.js';
 import { resolveByPath, fileForPath } from '../src/folderLibraryPath.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
+import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 
 const u8 = (s) => new TextEncoder().encode(s);
 const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
@@ -42,8 +43,8 @@ test('an album book: one tab option per PDF, with book.json label and pages for 
     assert.equal(folderAlbumBookTabs('band', 'ALBUM', lib).length, 1, 'names match without case');
 });
 
-test('flag off: null at once (the caller reads the old album record); before the first read an empty list', async () => {
-    assert.equal(folderAlbumBookTabs('Band', 'Album', await library(false)), null);
+test('no library here: null at once (the caller reads the old album record); before the first read an empty list', async () => {
+    await noLibrary(async () => assert.equal(folderAlbumBookTabs('Band', 'Album', await library(false)), null));
     assert.equal(folderAlbumBookTabs('Band', 'Album', null), null);
     const lib = await library();
     assert.deepEqual(folderAlbumBookTabs('Band', 'Album', lib), []);

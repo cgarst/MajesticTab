@@ -7,6 +7,7 @@ import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibra
 import { folderClasstabPins, resetFolderPins } from '../src/folderLibraryPins.js';
 import { copyOldClasstabPinsOnce, CLASSTAB_PINS_COPIED_KEY } from '../src/folderLibraryPinsCopy.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
+import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 const OLD = JSON.stringify({ composers: ['Bach'], pieces: [{ composer: 'Bach', title: 'Prelude' }] });
@@ -43,9 +44,11 @@ test('create-only: an existing pin record is not replaced, and unpinning later i
 });
 
 test('flag off does nothing; nothing to copy sets the marker; a failing write leaves it unset and does not throw', async () => {
-    const off = mk(false, { majestictab_classtab_pins: OLD });
-    assert.equal(await copyOldClasstabPinsOnce(lib(off), off), false);
-    assert.equal(off.getItem(CLASSTAB_PINS_COPIED_KEY), null);
+    await noLibrary(async () => {   // a device that keeps no library: nothing is copied
+        const off = mk(false, { majestictab_classtab_pins: OLD });
+        assert.equal(await copyOldClasstabPinsOnce(lib(off), off), false);
+        assert.equal(off.getItem(CLASSTAB_PINS_COPIED_KEY), null);
+    });
     const none = mk(true);
     await copyOldClasstabPinsOnce(lib(none), none);
     assert.ok(none.getItem(CLASSTAB_PINS_COPIED_KEY));

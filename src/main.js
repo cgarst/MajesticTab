@@ -84,7 +84,7 @@ import { initLicenseText } from './utils/licenseText.js';
 import { installFolderLibraryHook } from './folderLibrary.js';
 import { libraryHere } from './libraryHere.js';
 
-// Developer hook for the folder library: only when the device-local flag is on, and it reads nothing until refresh() is called.
+// The folder library: the library wherever this device keeps one (libraryHere.js); it reads nothing until refresh() is called.
 if (libraryHere()) installFolderLibraryHook();   // a browser without its library flag keeps no library (libraryHere.js)
 // a SoundFont of the folder library kept in the cloud comes down when it is selected (folderLibraryDeviceSync.js)
 if (globalThis.majesticFolderLibrary?.enabled) import('./folderLibraryDeviceSync.js').then((m) => m.installSelectedFontFetch(globalThis.majesticFolderLibrary)).catch(() => {});

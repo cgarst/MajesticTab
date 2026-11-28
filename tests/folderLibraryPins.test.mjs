@@ -10,6 +10,7 @@ import { listRecords, pin } from '../src/storage/libraryRecords.js';
 import { refreshFolderPins, folderPinnedArtists, toggleFolderArtistPin, resetFolderPins, ARTIST_PIN_NOT_SAVED } from '../src/folderLibraryPins.js';
 import { folderLibrarySongs, markFolderLibraryStale } from '../src/folderLibrarySongs.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
+import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 
 const u8 = (s) => new TextEncoder().encode(s);
 const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
@@ -25,7 +26,7 @@ async function library(on = true, fake = createFakeIndexedDb()) {
     return { fake, lib: createFolderLibrary({ storage: flag(on), ...fake, readPack: noPack }) };
 }
 
-test('flag off: no cache answer (the caller reads the old device key), no read, no write', async () => {
+test('flag off: no cache answer (the caller reads the old device key), no read, no write', () => noLibrary(async () => {
     resetFolderPins();
     const { lib } = await library(false);
     assert.equal(folderPinnedArtists(lib), null);
@@ -34,7 +35,7 @@ test('flag off: no cache answer (the caller reads the old device key), no read, 
     assert.equal(await refreshFolderPins(lib), false);
     assert.equal(await lib.readPins(), null);
     assert.equal(await lib.pinArtist('Band', true), null);
-});
+}));
 
 test('flag on: a toggle writes a pin record and answers its real state; unpin deletes it; the cache is the answer for the views', async () => {
     resetFolderPins();
@@ -85,10 +86,12 @@ test('source patterns: the old device-key code follows its guards; the key is no
 test('Classical tab composer and piece pins are _library/pins records (kind composer, piece) with the flag on; null with it off', async () => {
     const { folderClasstabPins, toggleFolderClasstabPin } = await import('../src/folderLibraryPins.js');
     resetFolderPins();
-    const off = (await library(false)).lib;
-    assert.equal(folderClasstabPins(off), null);
-    assert.equal(await toggleFolderClasstabPin('Bach', null, off), null);
-    assert.equal(await off.pinKind({ kind: 'composer', name: 'Bach' }, true), null);
+    await noLibrary(async () => {   // a device that keeps no library
+        const off = (await library(false)).lib;
+        assert.equal(folderClasstabPins(off), null);
+        assert.equal(await toggleFolderClasstabPin('Bach', null, off), null);
+        assert.equal(await off.pinKind({ kind: 'composer', name: 'Bach' }, true), null);
+    });
     const { lib, fake } = await library();
     assert.deepEqual(await toggleFolderClasstabPin('Bach', null, lib), { pinned: true, ok: true });
     assert.deepEqual(await toggleFolderClasstabPin('Bach', 'Chaconne', lib), { pinned: true, ok: true });

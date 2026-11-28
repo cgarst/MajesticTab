@@ -99,7 +99,7 @@ test('failure text is plain and says nothing was changed', () => {
     assert.match(failText({ reason: 'error' }), /Nothing was changed/);
 });
 
-test('call sites: songFilesDialog guards a path song first and its old code follows unchanged; Settings shows the row only with the flag on', () => {
+test('call sites: songFilesDialog guards a path song first and its old code follows unchanged; Settings always shows the row', () => {
     const f = src('songFilesDialog.js');
     const head = f.indexOf('export async function openSongFilesDialog(songId');
     const guard = f.indexOf('const pathLib = pathLibrary(songId);', head);
@@ -107,7 +107,7 @@ test('call sites: songFilesDialog guards a path song first and its old code foll
     assert.ok(head > 0 && guard > head && old > guard, 'the guard comes before the old first line');
     assert.match(f, /if \(pathLib\) return \(await import\('\.\/pathFilesDialog\.js'\)\)\.openPathFilesDialog/);
     const s = src('utils/settingsPage.js');
-    assert.match(s, /\.\.\.\(isFolderLibraryEnabled\(\) \? \[makeNeedsAttentionRow\(\)\] : \[\]\)\], advancedRow\)/);
+    assert.match(s, /taskRow\('reload', 'Reload library metadata'[^\n]*\n\s*makeNeedsAttentionRow\(\)\]\);/, 'Needs attention is always there (no flag), beside Reload');
     assert.doesNotMatch(s, /advancedRows\.appendChild\(makeNeedsAttentionRow/);   // not under Advanced procedures
     assert.ok(s.indexOf("taskGroup('Upkeep'") < s.indexOf('makeNeedsAttentionRow()]'));   // in the Data management pane's Upkeep group
 });

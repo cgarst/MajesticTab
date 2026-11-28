@@ -10,6 +10,7 @@ import { buildMpak, concatParts, sha256 } from '../src/mpak/core/index.js';
 import { pathPlayerKey, keyStorage, forgetPathContexts, pathWritesDone, pathAudioFile, pathAudioList, makePathKey, setWriteFailureNotifier } from '../src/folderLibraryPlayer.js';
 import { loadRecord, listRecords, listOwnRecords, saveRecord, deleteRecord, loadRestorePoint } from '../src/audioSync/syncStore.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
+import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 
 const u8 = (s) => new TextEncoder().encode(s);
 const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
@@ -52,7 +53,7 @@ async function setup(on = true) {
 }
 const yMedia = { kind: 'youtube', videoId: 'abc123abc12' };
 
-test('flag off or a non-path id: no path key, so the old code runs', async () => {
+test('flag off or a non-path id: no path key, so the old code runs', () => noLibrary(async () => {
     const { lib } = await setup(false);
     assert.equal(pathPlayerKey({ librarySongId: T, tabId: 'x', artist: 'a', title: 'b' }, lib), null);
     const on = await setup(true);
@@ -60,7 +61,7 @@ test('flag off or a non-path id: no path key, so the old code runs', async () =>
     assert.equal(pathPlayerKey({ librarySongId: null }, on.lib), null);
     // an artist and title that hold a slash are not a path key (no mark)
     assert.equal(loadRecord('AC/DC - Thunderstruck', yMedia, { getItem: () => null, length: 0, key: () => null }), null);
-});
+}));
 
 test('a tab folder\'s mapping is read for its own score; a mapping of another score marks the tab stale and is still used', async () => {
     const { lib, lead, dump, open, store } = await setup();
@@ -257,7 +258,7 @@ test('the Song menu lists a path song\'s scores from the merged view (read only)
     assert.deepEqual(tabs.map((t) => t.id).sort(), [lead, bass].sort());
     assert.equal(pathScoreTabs(K, lib)[0].id, packSha);   // a pack song's score is listed from the view as well
     assert.equal(pathScoreTabs('song_1_2', lib), null);
-    assert.equal(pathScoreTabs(T, (await setup(false)).lib), null);
+    await noLibrary(async () => assert.equal(pathScoreTabs(T, (await setup(false)).lib), null));   // a device that keeps no library
     const { readFileSync } = await import('node:fs');
     const menu = readFileSync(new URL('../src/utils/readerViewMenu.js', import.meta.url), 'utf8');
     assert.ok(menu.indexOf('pathScoreTabs(file.librarySongId)') > 0 && menu.indexOf('pathScoreTabs(file.librarySongId)') < menu.indexOf('await getSongById(file.librarySongId)'), 'the path guard comes before the old branch');

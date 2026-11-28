@@ -9,6 +9,7 @@ import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { recordOpen, listRecords, mergeRecents } from '../src/storage/libraryRecords.js';
 import { removeFolderRecent, clearFolderRecents, restoreFolderRecents, resetRecentDedupe } from '../src/folderLibraryRecents.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
+import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 
 const u8 = (s) => new TextEncoder().encode(s);
 const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
@@ -32,14 +33,14 @@ async function setup(on = true) {
     return { lib, files };
 }
 
-test('flag off: every edit answers null and touches nothing', async () => {
+test('flag off: every edit answers null and touches nothing', () => noLibrary(async () => {
     const { lib, files } = await setup(false);
     assert.equal(await removeFolderRecent(`${T}_recent`, lib), null);
     assert.equal(await clearFolderRecents(lib), null);
     assert.equal(await restoreFolderRecents([{ path: T, openedAt: 1 }], lib), null);
     assert.equal(await removeFolderRecent(`${T}_recent`, null), null);
     assert.deepEqual(await files(), { tablet: [T2], phone: [T2, T] });
-});
+}));
 
 test('remove deletes the entry from this device file only, and Undo restores it', async () => {
     resetRecentDedupe();

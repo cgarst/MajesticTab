@@ -11,6 +11,7 @@ import { saveBookJson, newBookJson } from '../src/storage/bookJson.js';
 import { sha256 } from '../src/mpak/core/index.js';
 import { viewToSong, folderLibrarySongs, folderLibrarySong, markFolderLibraryStale } from '../src/folderLibrarySongs.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
+import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 
 const u8 = (s) => new TextEncoder().encode(s);
 const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
@@ -39,13 +40,13 @@ async function library(on = true) {
     return { lib: wrapped, calls };
 }
 
-test('flag off: null at once, no read, so the old records are read (byte for byte the old path)', async () => {
+test('flag off: null at once, no read, so the old records are read (byte for byte the old path)', () => noLibrary(async () => {
     const { lib, calls } = await library(false);
     assert.equal(await folderLibrarySongs(lib), null);
     assert.equal(folderLibrarySong('Band/Album/Tune', lib), null);
     assert.equal(await folderLibrarySongs(null), null);   // no hook installed either
     assert.equal(calls.refresh, 0);
-});
+}));
 
 test('flag on: songs come as old-shape records with the path as id, the score sha as tab id, pinned from song.json', async () => {
     const { lib } = await library();

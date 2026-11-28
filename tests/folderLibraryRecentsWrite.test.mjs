@@ -11,6 +11,7 @@ import { recordOpen, listRecords, recordPath, deviceFileStem } from '../src/stor
 import { recordPathOpen, folderRecents, resetRecentDedupe } from '../src/folderLibraryRecents.js';
 import { markFolderLibraryStale } from '../src/folderLibrarySongs.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
+import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 
 const u8 = (s) => new TextEncoder().encode(s);
 const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
@@ -29,7 +30,7 @@ async function library(on = true, deviceId = 'phone') {
     return { lib, fake };
 }
 
-test('flag off: nothing is recorded, nothing is read, the store is never opened', async () => {
+test('flag off: nothing is recorded, nothing is read, the store is never opened', () => noLibrary(async () => {
     resetRecentDedupe();
     const { lib } = await library(false);
     assert.equal(await recordPathOpen({ path: T }, lib), null);
@@ -38,7 +39,7 @@ test('flag off: nothing is recorded, nothing is read, the store is never opened'
     assert.equal(await folderRecents(15, lib), null);
     assert.equal(await folderRecents(15, null), null);
     assert.equal(await recordPathOpen({ path: T }, null), null);
-});
+}));
 
 test('flag on: an open of a path song is recorded in this device file, newest first, one entry per path', async () => {
     resetRecentDedupe();

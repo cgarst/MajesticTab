@@ -12,7 +12,6 @@ import { isNative } from '../webSearch.js';
 import { initWebSearchSettings } from './webSearchSettings.js';
 import { isHideNoTabSongsEnabled, setHideNoTabSongsEnabled } from '../libraryModal.js';
 import { isAutoSyncEnabled, setAutoSyncEnabled, triggerAutoSync, STATE_CHANGED_EVENT } from '../autoSync.js';
-import { isFolderLibraryEnabled, setFolderLibraryEnabled } from '../folderLibrary.js';
 import { isHybridSyncEnabled, setHybridSyncEnabled } from '../packSyncLocal.js';
 import { getSyncPlaceLabel, evictLocalFilesFromSettings, estimateReclaimableForTarget } from '../syncUi.js';
 import { formatBytes } from '../backupRestore.js';
@@ -233,17 +232,7 @@ function makeBrowserLibraryRow() {
     });
 }
 
-function makeFolderLibraryRow() {
-    return makeSwitchRow({
-        id: 'folderLibrarySwitch',
-        title: 'Folder library (preview)',
-        help: 'Reads your library as a folder tree on this device. It does not change your current library. Takes effect the next time MajesticTab starts.',
-        checked: isFolderLibraryEnabled(),
-        onChange: (checked) => { setFolderLibraryEnabled(checked); },
-    });
-}
-
-// Folder library only (flag on): the list of files and folders that need a look. Built by the caller only with the flag on; the old rows are unchanged.
+// The list of files and folders in the library that need a look.
 function makeNeedsAttentionRow() {
     const btn = el('button', 'btn btn-sm srow-ghost srow-hit', 'Review');
     btn.type = 'button';
@@ -501,8 +490,8 @@ export function initSettingsPage() {
                 return btn.getAttribute('aria-expanded') === 'true' ? sync.closeSyncModal() : sync.openSyncModal();
             }
             if (tab === 'tabsets') return (await import('../tabSetsUi.js')).toggleTabSetsTask(slot);
-            if (tab === 'convert') return (await import('../conversionUi.js')).toggleConversionTask(slot);   // folder library (flag on) only
-            if (tab === 'libplace') return (await import('../libraryPlaceUi.js')).toggleLibraryPlaceTask(slot);   // folder library (flag on) only
+            if (tab === 'convert') return (await import('../conversionUi.js')).toggleConversionTask(slot);
+            if (tab === 'libplace') return (await import('../libraryPlaceUi.js')).toggleLibraryPlaceTask(slot);
             if (tab === 'oldlib') return (await import('../oldLibraryRemovalUi.js')).toggleOldLibraryTask(slot);   // after a finished conversion only
             if (tab === 'oldlayout') return (await import('../oldLayoutRemovalUi.js')).toggleOldLayoutTask(slot);   // the old layout in the sync location
             const mod = await import('../backupRestore.js');
@@ -540,51 +529,21 @@ export function initSettingsPage() {
     if (libraryRows) panes.library.appendChild(taskGroup('Back up and restore',
         ...[taskRow('backup', 'Create a backup', 'Save your library to one file you keep.', 'Create'),
             taskRow('restore', 'Restore from a backup', 'Bring a backup file back.', 'Restore'),
-            ...(isFolderLibraryEnabled() ? [taskRow('convert', 'Convert this library', 'Copy your current library into the folder library. A snapshot is saved first, nothing is removed, and you can undo it.', 'Convert', false, 'Convert this library'),
-                taskRow('libplace', 'Library folder', 'Where this device keeps your library, and moving it to another folder.', 'Open', false, 'Library folder')] : [])]));   // flag on only
-    // Upkeep: the two everyday tasks stay in view; the repairs sit behind "Advanced procedures"
-    const advancedRows = el('div', 'srows-advanced');
-    advancedRows.hidden = true;
-    const advancedTasks = [
-        taskRow('duplicates', 'Duplicate songs', 'Find songs listed more than once, such as a second disc of the same album, and merge or remove the extra copies.', 'Review', false, 'Review duplicate songs'),
-        taskRow('mixedalbums', 'Mixed-up albums', 'Find songs filed under the wrong album, such as one given another album\'s year, and move them back.', 'Review', false, 'Review mixed-up albums'),
-        taskRow('tabsets', 'Tab sets', 'Put the notation and tablature of one part in a single row, so a song lists once.', 'Review', false, 'Review tab sets'),
-        taskRow('dupetabs', 'Duplicate tabs', 'Find tabs stored twice under one song, whatever they are called.', 'Review', false, 'Review duplicate tabs'),
-        taskRow('missing', 'Missing files', 'Find tabs whose file is no longer stored on this device.', 'Review', false, 'Review missing files'),
-        taskRow('stemrepair', 'Stems listed as audio', 'Find stems still listed as recordings of their own beside their set and file them as stems, and remove a second file of a part the set already has.', 'Review', false, 'Review stems listed as audio'),
-        taskRow('stalesync', 'Sync points of removed tabs', 'Find sync points kept for tabs that are no longer in a song, and delete them.', 'Review', false, 'Review sync points of removed tabs'),
-        taskRow('syncshrink', 'Map records', 'Shrink map points that older imports saved more than once.', 'Review', false, 'Review map records'),
-        taskRow('rebuild', 'Packs with extra audio', 'Find songs whose pack holds audio of other songs, and send them again.', 'Review', false, 'Review packs with extra audio')
-    ];
-    advancedTasks.forEach((t) => t.forEach((n) => advancedRows.appendChild(n)));
-    advancedRows.appendChild(makeFolderLibraryRow());
-    const advancedBtn = el('button', 'btn btn-sm srow-ghost srow-hit', 'Show');
-    advancedBtn.type = 'button';
-    advancedBtn.setAttribute('aria-expanded', 'false');
-    advancedBtn.setAttribute('aria-label', 'Advanced procedures');
-    advancedBtn.addEventListener('click', () => {
-        const open = advancedBtn.getAttribute('aria-expanded') !== 'true';
-        // Closing also closes a task that is open inside, so nothing is left running out of sight
-        if (!open) advancedRows.querySelectorAll('.srow-task button[aria-expanded="true"]').forEach((b) => b.click());
-        advancedRows.hidden = !open;
-        advancedBtn.setAttribute('aria-expanded', String(open));
-        advancedBtn.textContent = open ? 'Hide' : 'Show';
-    });
-    const advancedRow = row('Advanced procedures', 'Duplicates, tab sets, missing files, other repairs and previews.', advancedBtn);
-    advancedRow.classList.add('srow-task');
+            taskRow('convert', 'Convert this library', 'Copy your library from its earlier form into folders. Your earlier library is not changed, and you can undo it.', 'Convert', false, 'Convert this library'),
+            taskRow('libplace', 'Library folder', 'Where this device keeps your library, and moving it to another folder.', 'Open', false, 'Library folder')]));
+    // Upkeep for the library in folders. The earlier library's repairs (duplicates, tab sets, missing files, orphaned files and the rest) are not
+    // offered: they work on the library from before the conversion, which stays only as the source of a conversion
     const upkeep = taskGroup('Upkeep',
         ...[taskRow('reload', 'Reload library metadata', 'Refresh covers, durations and album details.', 'Reload'),
-            taskRow('orphans', 'Orphaned files', 'Find stored files that nothing in your library uses.', 'Review', false, 'Review orphaned files'),
-            ...(isFolderLibraryEnabled() ? [makeNeedsAttentionRow()] : [])], advancedRow);   // Needs attention: folder library (flag on) only
-    upkeep.querySelector('.srows').appendChild(advancedRows);
+            makeNeedsAttentionRow()]);
     if (libraryRows) panes.library.appendChild(upkeep);
     // Classical tab sits in Data management, above the Danger zone; renderClasstabPane fills it
     const classtabHost = el('div', 'classtab-host');
     panes.library.appendChild(classtabHost);
-    // Remove the old library (oldLibraryRemoval.js): shown only after a finished conversion on a device with no cloud sync set up
+    // Remove the old library (oldLibraryRemoval.js): shown only after a finished conversion
     const oldLibTask = taskRow('oldlib', 'Remove the old library', 'Frees the space your library took before it was converted.', 'Remove', true, 'Remove the old library');
     oldLibTask[0].hidden = true;
-    if (libraryRows && isFolderLibraryEnabled()) {
+    if (libraryRows) {
         import('../oldLibraryRemoval.js').then(async (m) => {
             const { getFolderLibrary } = await import('../folderLibraryPath.js');
             if (!(await m.oldLibraryRemovable(getFolderLibrary()))) return;

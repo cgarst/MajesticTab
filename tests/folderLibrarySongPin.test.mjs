@@ -10,6 +10,7 @@ import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { readSongJson, saveSongJson, newSongJson, updateSongJson } from '../src/storage/songJson.js';
 import { folderLibrarySongs, markFolderLibraryStale, toggleFolderSongPin, PIN_NOT_SAVED } from '../src/folderLibrarySongs.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
+import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 
 const u8 = (s) => new TextEncoder().encode(s);
 const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
@@ -32,13 +33,13 @@ async function library(on = true) {
 }
 const readJson = async (fake, path) => { const s = createIndexedDbStore(fake); await s.open({}); return (await readSongJson(s, path))?.doc ?? null; };
 
-test('flag off: the toggle answers null at once and nothing is read or written', async () => {
+test('flag off: the toggle answers null at once and nothing is read or written', () => noLibrary(async () => {
     const { lib } = await library(false);
     assert.equal(await toggleFolderSongPin(T, lib), null);
     assert.equal(await toggleFolderSongPin(T, null), null);
     assert.equal(await lib.setPinned(T, true), null);
     assert.equal(await toggleFolderSongPin('song_123', { enabled: true }), null);   // an old record id is never a path
-});
+}));
 
 test('flag on: pin writes pinned: true into song.json, the pinned list reads it, unpin removes the key', async () => {
     const { lib, fake } = await library();

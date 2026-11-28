@@ -2,7 +2,8 @@
 // src/folderLibrary.js on the fake IndexedDB (tests/storage/fakeIndexedDb.mjs). Not run in a browser.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFolderLibrary, isFolderLibraryEnabled, installFolderLibraryHook, setFolderLibraryEnabled, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary, isFolderLibraryEnabled, installFolderLibraryHook, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
 import { saveBookJson, newBookJson } from '../src/storage/bookJson.js';
@@ -38,7 +39,7 @@ async function populate(fake) {
     return s;
 }
 
-test('flag off: nothing is opened, read or written, and every call is empty', async () => {
+test('no library here (a browser without its library flag): nothing is opened, read or written, and every call is empty', () => noLibrary(async () => {
     const { fake, calls } = spyFake();
     const lib = createFolderLibrary({ storage: flag(false), ...fake, readPack: noPack });
     assert.equal(lib.enabled, false);
@@ -51,13 +52,14 @@ test('flag off: nothing is opened, read or written, and every call is empty', as
     const target = {};
     assert.equal(installFolderLibraryHook(target, { storage: flag(false) }), null);
     assert.equal('majesticFolderLibrary' in target, false);
-});
+}));
 
-test('the flag is off unless it reads exactly 1, and an unreadable storage is off', () => {
-    assert.equal(isFolderLibraryEnabled({ getItem: () => null }), false);
-    assert.equal(isFolderLibraryEnabled({ getItem: () => 'true' }), false);
-    assert.equal(isFolderLibraryEnabled({ getItem: () => { throw new Error('blocked'); } }), false);
-    assert.equal(isFolderLibraryEnabled(flag(true)), true);
+test('the folder library is on wherever there is a library; the earlier switch in storage is ignored', async () => {
+    assert.equal(isFolderLibraryEnabled(), true, 'here (node, as the app) a library is kept');
+    await noLibrary(async () => {
+        globalThis.localStorage.getItem = (k) => (k === FOLDER_LIBRARY_FLAG_KEY ? '1' : null);   // the old preview switch left on
+        assert.equal(isFolderLibraryEnabled(), false, 'a browser without its library flag keeps none, whatever the old switch says');
+    });
 });
 
 test('flag key is not in the backup settings and no file under src/ other than the module reads it', async () => {
@@ -145,20 +147,7 @@ test('the cache never touches the existing majestictab_db', async () => {
     assert.deepEqual([...new Set(calls.map(([, n]) => n))].sort(), ['majestictab_library_cache', 'majestictab_library_files']);
 });
 
-test('setFolderLibraryEnabled writes "1" on and removes the key off, and reports an unwritable storage', () => {
-    const data = new Map();
-    const st = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, String(v)), removeItem: (k) => data.delete(k) };
-    assert.equal(isFolderLibraryEnabled(st), false);
-    assert.equal(setFolderLibraryEnabled(true, st), true);
-    assert.equal(data.get(FOLDER_LIBRARY_FLAG_KEY), '1');
-    assert.equal(isFolderLibraryEnabled(st), true);
-    assert.equal(setFolderLibraryEnabled(false, st), true);
-    assert.equal(data.has(FOLDER_LIBRARY_FLAG_KEY), false);
-    assert.equal(setFolderLibraryEnabled(true, { setItem() { throw new Error('full'); } }), false);
-    assert.equal(setFolderLibraryEnabled(true, null), false);
-});
-
-test('addMusic: a new song shows in the library at once with its score; the same score again adds nothing; a song with no tab is listed; flag off does nothing', async () => {
+test('addMusic: a new song shows in the library at once with its score; the same score again adds nothing; a song with no tab is listed; no library here does nothing', async () => {
     const fake = createFakeIndexedDb();
     const lib = createFolderLibrary({ storage: flag(true), ...fake, readPack: noPack });
     await lib.refresh();
@@ -174,8 +163,10 @@ test('addMusic: a new song shows in the library at once with its score; the same
     const bare = await lib.addMusic({ song: { artist: 'Haken', album: 'Virus', title: 'Invasion', trackNumber: 1 } });
     assert.equal(bare.ok, true);
     assert.ok(lib.getSong('Haken/Virus/Invasion'), 'a song with only song.json is listed');
-    const off = createFolderLibrary({ storage: flag(false), ...createFakeIndexedDb(), readPack: noPack });
-    assert.equal(await off.addMusic({ song: { artist: 'A', album: 'B', title: 'C' } }), null);
+    await noLibrary(async () => {   // a device that keeps no library
+        const off = createFolderLibrary({ storage: flag(false), ...createFakeIndexedDb(), readPack: noPack });
+        assert.equal(await off.addMusic({ song: { artist: 'A', album: 'B', title: 'C' } }), null);
+    });
 });
 
 test('addAlbumToFolder: one song.json folder per track, read once at the end, a second add of the album adds nothing new', async () => {

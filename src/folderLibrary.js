@@ -1,17 +1,16 @@
 // folderLibrary.js
-// The one entry point to the folder-tree library (plan: song-folder-library-plan.md). It is OFF unless the device-local flag
-// `majestictab_folder_library` is "1". With the flag off every call returns an empty result at once and touches nothing: no database
-// is opened, nothing is read or written, and importing this file has no side effect. The flag lives on this device only: its key is
-// not in BACKUP_SETTINGS_KEYS and is never synced. The storage the flag is read from is injectable (anything with getItem), as in
-// storage/feedState.js.
+// The one entry point to the folder-tree library (plan: song-folder-library-plan.md): the library wherever this device keeps one
+// (libraryHere.js: the app always, a browser only with its library flag). Where there is none (a browser without the flag, or "Not now" at the
+// conversion prompt) every call returns an empty result at once and touches nothing, and importing this file has no side effect.
 //
-// With the flag on: opens the library's own IndexedDB store (storage/indexedDbStore.js, database `majestictab_library_files`, never
+// It: opens the library's own IndexedDB store (storage/indexedDbStore.js, database `majestictab_library_files`, never
 // `majestictab_db`), runs reconcile over it, builds a merged view per song and book with the pack reader, and keeps the reconcile
 // cache in a second own database (`majestictab_library_cache`): one row per file (path, size, version, modifiedTime) plus the feed
 // token, the per-song fingerprints and the hashes of loose scores. The cache is only a cache: it is never synced, and losing it costs
 // one full listing. The tree is read only except `writeMapping` and `setSelected` (wiring step 3: a path song's mappings and chosen recordings, to this library's own store only). Nothing here migrates, imports or changes the existing library; the live library
 // (libraryStore.js, fileStore.js) is not touched and does not call this file.
 import { libraryCounts, libraryUsage } from './folderLibraryUsage.js';
+import { libraryHere } from './libraryHere.js';
 import { createIndexedDbStore, INDEXED_DB_STORE_NAME } from './storage/indexedDbStore.js';
 import { addToSongFolder, songFolderFor } from './storage/songFolderAdd.js';
 import { addBookToFolder, addSlicesToBook, setSongBookPages } from './storage/bookFolderAdd.js';
@@ -40,7 +39,7 @@ import { readIgnored, recordOpen, readAllRecents, removeRecent, clearRecents, re
 
 /** The identity of a setlist's tombstone: its id with a scheme, so it can never be the path of a song folder (folder names have no colon). */
 export const setlistTombstonePath = (id) => `setlist:${id}`;
-export const FOLDER_LIBRARY_FLAG_KEY = 'majestictab_folder_library';
+export const FOLDER_LIBRARY_FLAG_KEY = 'majestictab_folder_library';   // the earlier preview switch: no longer read (left in storage, it is ignored)
 export const FOLDER_LIBRARY_CACHE_DB = 'majestictab_library_cache';
 export const FOLDER_LIBRARY_DEVICE_KEY = 'majestictab_library_device_id';   // device-local name of this device's `_library/recents` file; in no backup or sync list
 const FILES = 'files';
@@ -48,18 +47,11 @@ const KV = 'kv';
 
 const safeStorage = () => { try { return globalThis.localStorage || null; } catch { return null; } };
 
-/** True only when the flag reads "1". An unreadable storage is "off". */
-export function isFolderLibraryEnabled(storage = safeStorage()) {
-    try { return storage?.getItem(FOLDER_LIBRARY_FLAG_KEY) === '1'; } catch { return false; }
-}
-
-/** Writes the flag: "1" when on, the key removed when off. An unwritable storage changes nothing and returns false. */
-export function setFolderLibraryEnabled(on, storage = safeStorage()) {
-    try {
-        if (on) storage.setItem(FOLDER_LIBRARY_FLAG_KEY, '1'); else storage.removeItem(FOLDER_LIBRARY_FLAG_KEY);
-        return true;
-    } catch { return false; }
-}
+/**
+ * The folder library is the library wherever this device keeps one (libraryHere.js): the app always, a browser with its library flag. The
+ * earlier per-device switch (FOLDER_LIBRARY_FLAG_KEY, "Folder library (preview)") is no longer read; a value left in storage is ignored.
+ */
+export function isFolderLibraryEnabled() { return libraryHere(); }
 
 /** This device's stable name for its recents file: made once, kept in localStorage (device-local, never synced), in memory when the storage cannot be written. */
 export function deviceName(storage = safeStorage()) {
@@ -189,7 +181,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
     const viewCache = new Map();
     const versions = new Map();   // mapping file path -> version this session last wrote or saw, for ifVersion
     const opened = new Map();   // song path -> { songJson: { doc, version } | null }: what the song's files were when it opened (the ifVersion base of every later write)
-    const on = () => isFolderLibraryEnabled(storage === undefined ? safeStorage() : storage);
+    const on = () => isFolderLibraryEnabled();
 
     const baseFor = (path) => {
         const o = opened.get(path);
@@ -948,7 +940,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
 
 /** Developer hook: with the flag on, `window.majesticFolderLibrary` is the library, for looking at the result in the console. */
 export function installFolderLibraryHook(target = globalThis, deps = {}) {
-    if (!isFolderLibraryEnabled(deps.storage === undefined ? undefined : deps.storage)) return null;
+    if (!isFolderLibraryEnabled()) return null;
     // where the library lives on this device (libraryLocation.js): the app's folder, or IndexedDB in a browser and until a library there is moved
     const createStore = deps.createStore || (async () => (await import('./libraryLocation.js')).libraryStoreForThisDevice({
         indexedDB: deps.indexedDB || globalThis.indexedDB, IDBKeyRange: deps.IDBKeyRange || globalThis.IDBKeyRange,

@@ -264,12 +264,15 @@ test('helpers: conflictName and mergeKindOf', () => {
 // ---- the folder library entry point ----
 import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
+import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
 const noPack = async () => { throw new Error('no pack'); };
 
 test('folderLibrary.syncTree: null with the flag off; with it on the baseline persists on the device and a second run has nothing to do', async () => {
-    const off = createFolderLibrary({ storage: flag(false), ...createFakeIndexedDb(), readPack: noPack, deviceId: 'd1' });
-    assert.equal(await off.syncTree(await mk(), { location: 'x' }), null);
+    await noLibrary(async () => {   // a device that keeps no library
+        const off = createFolderLibrary({ storage: flag(false), ...createFakeIndexedDb(), readPack: noPack, deviceId: 'd1' });
+        assert.equal(await off.syncTree(await mk(), { location: 'x' }), null);
+    });
 
     const fake = createFakeIndexedDb();
     const lib = createFolderLibrary({ storage: flag(true), ...fake, readPack: noPack, deviceId: 'd1' });
