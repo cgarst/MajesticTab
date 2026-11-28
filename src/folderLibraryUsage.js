@@ -8,7 +8,7 @@ export function libraryUsage(entries = []) {
     const out = { tabs: 0, audio: 0, fonts: 0, classtab: 0 };
     for (const e of entries) {
         const size = Number(e.size) || 0;
-        if (e.path.startsWith('soundfonts/')) out.fonts += size;
+        if (e.path.startsWith('soundfonts/') || e.path.startsWith('_library/soundfonts/')) out.fonts += size;   // the earlier place and the folder library's own (librarySettings.js)
         else if (e.path.startsWith('classtab/')) out.classtab += size;
         else if (AUDIO.test(e.path)) out.audio += size;
         else out.tabs += size;

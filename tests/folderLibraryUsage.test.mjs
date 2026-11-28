@@ -20,7 +20,7 @@ async function library(on = true) {
     await s.write('Band/Album/Tune/Tune.gp5', u8('score a'));
     await s.write('Band/Album/Tune/take.mp3', new Uint8Array(1000));
     await s.write('Band/Album/Other/Other.gp5', u8('score b'));
-    await s.write('soundfonts/sf_1', new Uint8Array(500));
+    await s.write('_library/soundfonts/sf_1.sf2', new Uint8Array(500));   // where the folder library keeps SoundFonts
     s.close();
     const lib = createFolderLibrary({ storage: flag(on), ...fake, readPack: noPack });
     if (on) await lib.refresh();
