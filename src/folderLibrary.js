@@ -30,6 +30,7 @@ import { recordDeletion, readTombstones, tombstoneIndex, removedElsewhere } from
 import { planRecordsMigration, runRecordsMigration } from './storage/libraryRecordsMigration.js';
 import { collectTree, restoreTree as restoreTreeFiles } from './storage/treeBackup.js';
 import { runTreeSync, emptyBaseline } from './storage/treeSync.js';
+import { markAfterTreeSync } from './storage/conversionMarker.js';
 import { exportSongAsMpak, exportTreeAsMpaks, exportTreeFiles } from './storage/folderExport.js';
 import { recordReport } from './syncReport.js';
 import { readIgnored, recordOpen, readAllRecents, removeRecent, clearRecents, restoreRecents, listRecords, saveSetlist, setlistFileStem, deleteRecord, pin as pinRecord, unpin as unpinRecord, readPins } from './storage/libraryRecords.js';
@@ -479,16 +480,22 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
          * (never synced, in no backup). Resolves { status: 'done' | 'paused' | 'needs-confirm', plan, gate, report, baseline }: a paused auto sync and a manual sync that needs
          * a confirmation apply nothing and save nothing. A finished run is added to the device-local history (the last 20) and the tree is read again when this device changed.
          */
-        async syncTree(remote, { location, auto = false, confirmed = false, history = safeStorage(), onProgress } = {}) {
+        async syncTree(remote, { location, auto = false, confirmed = false, history = safeStorage(), onProgress, shouldStop } = {}) {
             if (!on() || !remote || !location) return null;
             await ensureStore();
             const key = `treeSync:${location}`;
             const baseline = (await cache.getKv(key)) || emptyBaseline();
-            const out = await runTreeSync({ local: store, remote, baseline, auto, confirmed, songRoots: roots.map((r) => r.path), target: remote.label || '', onProgress });
+            const out = await runTreeSync({ local: store, remote, baseline, auto, confirmed, songRoots: roots.map((r) => r.path), target: remote.label || '', onProgress, shouldStop });
             if (out.status !== 'done') return out;
             await cache.putKv(key, out.baseline);
             if (history && out.report.entries.length) recordReport(history, out.report);
             if (out.plan.items.some((i) => i.direction !== 'toCloud' && i.action !== 'forget')) { if (started) await started.catch(() => {}); await this.refresh(); }
+            // The cloud hand-over (conversionMarker.js): a device that converted its own library leaves the marker after its first complete sync here
+            if (!out.stopped) {
+                try {
+                    await markAfterTreeSync({ kv: { get: (k) => cache.getKv(k), put: (k, v) => cache.putKv(k, v) }, remote, location, report: out.report, songs: this.listSongs().length, device: deviceId || deviceName() });
+                } catch (err) { console.warn('[sync] the conversion marker could not be written; the next sync tries again', err); }
+            }
             return out;
         },
         /** What the store holds, for Settings and the backup card: { entries: [{ path, size }], counts, usage }. One listing, no file is read. Null with the flag off or before the store is open. */

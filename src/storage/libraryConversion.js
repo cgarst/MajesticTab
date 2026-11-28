@@ -233,7 +233,7 @@ export async function runConversion({ store, kv, opened, plan, deviceId = null, 
  */
 export async function undoPlan({ store, kv }) {
     const manifest = await conversionStatus(kv);
-    if (!manifest) return null;
+    if (!manifest || manifest.source === 'download') return null;   // a downloaded library is never undone (see runDownload)
     const pre = new Set(manifest.preexisting);
     const mine = new Set(manifest.planned.filter((p) => !pre.has(p)));
     const have = new Map((await store.list('')).map((e) => [e.path, e.version]));
@@ -254,6 +254,7 @@ export async function undoPlan({ store, kv }) {
  */
 export async function undoConversion({ store, kv, removeChanged = false, shouldStop = () => false, onProgress = () => {}, isSyncRunning = () => false }) {
     if (isSyncRunning()) return { ok: false, reason: 'sync-running' };
+    if ((await conversionStatus(kv))?.source === 'download') return { ok: false, reason: 'downloaded' };
     const plan = await undoPlan({ store, kv });
     if (!plan) return { ok: false, reason: 'nothing-to-undo' };
     // The old library was removed (oldLibraryRemoval.js): the converted library is the only copy, so it is never undone
@@ -285,4 +286,37 @@ export async function markOldLibraryRemoved(kv, now = Date.now()) {
     if (!m || m.state !== 'done') return false;
     await kv.put(MANIFEST_KEY, { ...m, oldRemovedAt: now });
     return true;
+}
+
+/**
+ * The cloud hand-over, step 1 (conversionMarker.js): this device downloads a library another device converted, in place of converting its own.
+ * `syncTree({ shouldStop, onProgress })` runs one confirmed tree sync with the sync location into this device's new library (folderLibrary.syncTree).
+ * The manifest says source 'download', so the prompt does not come back and the old library can be removed later; the old library is not touched.
+ * A stopped or partly failed download stays 'stopped' and the next run continues it (tree sync plans again what is missing).
+ * A downloaded library is never undone: its files are the cloud library, and removing them here would make the next sync remove them from the cloud.
+ * @returns { ok, state, counts } | { ok: false, reason: 'converted-here' | 'sync-running' | 'not-synced', manifest? }
+ */
+export async function runDownload({ kv, store, syncTree, marker = null, location = '', shouldStop = () => false, onProgress = () => {}, isSyncRunning = () => false, now = Date.now }) {
+    if (isSyncRunning()) return { ok: false, reason: 'sync-running' };
+    let manifest = await conversionStatus(kv);
+    if (manifest && manifest.source !== 'download') return { ok: false, reason: 'converted-here', manifest };
+    if (manifest?.state === 'done') return { ok: true, state: 'done', counts: manifest.counts, already: true };
+    if (!manifest) {
+        const have = await store.list('');
+        manifest = { version: MANIFEST_VERSION, id: newId(), state: 'running', source: 'download', startedAt: now(), finishedAt: null, location, marker,
+            snapshot: { key: null, name: '', size: null, saved: 'none', verifiedAt: null }, preexisting: have.map((e) => e.path), planned: [], sealed: null, counts: null, stopped: null, summary: null };
+    } else manifest = { ...manifest, state: 'running', stopped: null, location: location || manifest.location, marker: marker || manifest.marker };
+    await kv.put(MANIFEST_KEY, manifest);
+    let out;
+    try { out = await syncTree({ shouldStop, onProgress }); } catch (err) { out = { error: err?.message || String(err) }; }
+    const counts = out?.report?.counts || null;
+    const complete = out?.status === 'done' && !out.stopped && !counts?.failed;
+    const files = (await store.list('')).length;
+    const next = complete
+        ? { ...manifest, state: 'done', finishedAt: now(), counts: { files, received: counts?.received ?? 0 }, summary: { songs: marker?.songs ?? null, books: 0 } }
+        : { ...manifest, state: 'stopped', counts: { files, received: counts?.received ?? 0 },
+            stopped: { reason: out?.error || (out?.stopped ? 'cancelled' : counts?.failed ? `${counts.failed} file${counts.failed === 1 ? '' : 's'} could not be downloaded` : (out?.status ? `the sync did not run (${out.status})` : 'the sync location could not be read')) } };
+    await kv.put(MANIFEST_KEY, next);
+    if (!out || out.error || !out.status) return { ok: false, reason: 'not-synced', manifest: next };
+    return { ok: complete, state: next.state, counts: next.counts, stopped: Boolean(out.stopped) };
 }

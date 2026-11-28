@@ -22,6 +22,7 @@ import { TREE_BACKUP_EXCLUDED_TOP } from './treeBackup.js';
 import { parseSongJson, serializeSongJson, mergeSongJson } from './songJson.js';
 import { KINDS, LIBRARY_DIR, pinIdentity } from './libraryRecords.js';
 import { readTombstones, tombstoneIndex } from './libraryTombstones.js';
+import { CONVERSION_MARKER_PATH } from './conversionMarker.js';
 
 export const SYNC_PREVIEW_SONGS = 20;
 /** Mergeable JSON files up to this size keep their text in the baseline, as the base of the next three-way merge (a few KB each). */
@@ -38,6 +39,8 @@ export const emptyBaseline = () => ({ at: 0, files: {} });
 /** Why a path is not synced as part of the tree, or null. (The old sync layout's folders share a remote with the tree and are not touched here.) */
 export function syncSkipReason(path) {
     if (isInvisibleFile(path)) return 'a system file';
+    // the cloud's conversion marker (conversionMarker.js) is read and written on the cloud side only: a device's copy would be re-sent or kept twice
+    if (path === CONVERSION_MARKER_PATH) return 'the conversion marker, kept in the cloud only';
     if (TREE_BACKUP_EXCLUDED_TOP.includes(path.split('/')[0])) return 'not part of the song tree';
     return null;
 }
@@ -183,11 +186,13 @@ function mergeTexts(path, localText, remoteText, baseText) {
  * Applies a plan. Never throws for one file: a failure is that file's item (`ok: false`, `reason`) and the baseline keeps its old entry for it.
  * Returns { items: [{ ...planned, ok, reason?, size, ... }], baseline }.
  */
-export async function applyTreeSync(plan, { local, remote, baseline = emptyBaseline(), now = Date.now(), onProgress = () => {} } = {}) {
+export async function applyTreeSync(plan, { local, remote, baseline = emptyBaseline(), now = Date.now(), onProgress = () => {}, shouldStop = () => false } = {}) {
     const files = { ...(baseline.files || {}) };
     const done = [];
     let n = 0;
     for (const planned of plan.items) {
+        // a stop between files: what was applied keeps its baseline entry, the rest is planned again by the next sync
+        if (shouldStop()) return { items: done, baseline: { at: now, files }, stopped: true };
         onProgress({ phase: 'files', current: ++n, total: plan.items.length, name: planned.path });
         const it = { ...planned };
         try {
@@ -281,7 +286,7 @@ async function ensureCopy(store, path, bytes) {
  * @param o.songRoots   the song folders (reconcile's roots), to count songs exactly
  * Resolves { status: 'done' | 'paused' | 'needs-confirm', plan, gate, report, baseline }. `baseline` is what to save (the old one unless something was applied).
  */
-export async function runTreeSync({ local, remote, baseline = emptyBaseline(), auto = false, confirmed = false, songRoots = null, now = Date.now(), target = '', onProgress } = {}) {
+export async function runTreeSync({ local, remote, baseline = emptyBaseline(), auto = false, confirmed = false, songRoots = null, now = Date.now(), target = '', onProgress, shouldStop } = {}) {
     const [l, r] = [await local.list(''), await remote.list('')];
     const tombstones = await readTombstoneIndex(local, remote);
     const plan = planTreeSync({ local: l, remote: r, baseline, tombstones });
@@ -289,8 +294,8 @@ export async function runTreeSync({ local, remote, baseline = emptyBaseline(), a
     const source = auto ? 'auto' : 'manual';
     if (gate.action === 'pause') return { status: 'paused', plan, gate, baseline, report: buildTreeSyncReport(plan, { at: now, source, target, planned: true, songRoots }) };
     if (gate.action === 'confirm' && !confirmed) return { status: 'needs-confirm', plan, gate, baseline, report: buildTreeSyncReport(plan, { at: now, source, target, planned: true, songRoots }) };
-    const applied = await applyTreeSync(plan, { local, remote, baseline, now, onProgress });
-    return { status: 'done', plan, gate, baseline: applied.baseline, report: buildTreeSyncReport(applied, { at: now, source, target, songRoots }) };
+    const applied = await applyTreeSync(plan, { local, remote, baseline, now, onProgress, shouldStop });
+    return { status: 'done', plan, gate, baseline: applied.baseline, stopped: Boolean(applied.stopped), report: buildTreeSyncReport(applied, { at: now, source, target, songRoots }) };
 }
 
 // ---- the report (plan "Sync feedback"): entries { path, change, direction, size, reason }, shaped so syncReport.js's history and view read them ----
