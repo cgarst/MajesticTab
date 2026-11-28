@@ -86,6 +86,8 @@ import { libraryHere } from './libraryHere.js';
 
 // Developer hook for the folder library: only when the device-local flag is on, and it reads nothing until refresh() is called.
 if (libraryHere()) installFolderLibraryHook();   // a browser without its library flag keeps no library (libraryHere.js)
+// a SoundFont of the folder library kept in the cloud comes down when it is selected (folderLibraryDeviceSync.js)
+if (globalThis.majesticFolderLibrary?.enabled) import('./folderLibraryDeviceSync.js').then((m) => m.installSelectedFontFetch(globalThis.majesticFolderLibrary)).catch(() => {});
 document.documentElement?.classList?.toggle?.('no-library', !libraryHere());
 // Online-only (storage/onlineOnly.js): opening a recording or a book kept in the cloud only downloads it first; say so, and why when it can't
 window.addEventListener?.('folderLibrary:cloudFetch', (e) => {

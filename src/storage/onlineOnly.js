@@ -8,13 +8,15 @@
 //                   files) and book PDFs can stay in the cloud. What the library list reads from them is kept in the device's cache instead
 //                   (folderLibrary.js): a pack's summary, and a score's or book PDF's hash (the list matches scores to song.json by hash).
 //                   Kept always: song.json, book.json, `_library/` records, any file up to KEEP_ALWAYS_BYTES; and every file of a pinned song,
-//                   a song in a setlist, or a book one of them uses
+//                   a song in a setlist, or a book one of them uses. SoundFonts (`_library/soundfonts/`) can stay in the cloud too, except the
+//                   ones this device has selected (`keepPrefixes`)
 //   planEviction    "Remove local copies": files here whose bytes are in the cloud at the same version as at the last sync, and that this device
 //                   does not keep
 //   applyEviction   removes those bytes here only (each removal checked against its version) and marks them cloud-only in the baseline
 //   fetchCloudOnly  opening a cloud-only file: its bytes come down, are written here, and the baseline records them as here again
 import { CLOUD_ONLY, syncSkipReason, isCloudOnlyVersion } from './treeSync.js';
 import { NotFoundError } from './contract.js';
+import { isFontFilePath } from './librarySettings.js';
 
 export const KEEP_ALWAYS_BYTES = 64 << 10;
 const LIBRARY_PREFIX = '_library/';
@@ -24,18 +26,20 @@ const SCORE = /\.(gp|gp3|gp4|gp5|gpx|musicxml|mxl|mscz|mid|pdf|txt|abc|atex)$/i;
 /** Is this a file the list hashes (a loose score, or a book's PDF)? Its hash is cached so it can stay in the cloud. */
 export const isHashedPath = (path) => SCORE.test(path);
 /** May this file stay in the cloud only? Recordings, packs, loose scores and book PDFs. */
-export const canBeCloudOnly = (path) => MEDIA.test(path) || isPackPath(path) || SCORE.test(path);
+export const canBeCloudOnly = (path) => MEDIA.test(path) || isPackPath(path) || SCORE.test(path) || isFontFilePath(path);   // SoundFonts in `_library/soundfonts/` too
 
 /**
  * What this device keeps. `keepRoots`: the folders of pinned songs and songs in setlists. `keepAll`: the switch is on (everything stays here).
  * A book folder is kept when a kept song is in the same album or folder, since its slices and album songs read their pages from the book's PDF.
  */
-export function keepRule({ keepRoots = [], keepAll = false } = {}) {
+export function keepRule({ keepRoots = [], keepPrefixes = [], keepAll = false } = {}) {
     const roots = [...new Set(keepRoots.filter(Boolean))];
     const bookOwners = new Set(roots.map((r) => r.split('/').slice(0, -1).join('/')));   // the album (or Custom Music folder) of each kept song
     const keep = (path, size = 0) => {
         if (keepAll) return true;
         if (!canBeCloudOnly(path)) return true;
+        if (keepPrefixes.some((p) => path.startsWith(p))) return true;   // single files this device keeps (the SoundFonts it has selected)
+        if (isFontFilePath(path)) return (Number(size) || 0) <= KEEP_ALWAYS_BYTES;
         if (path.startsWith(LIBRARY_PREFIX) || /\.json$/i.test(path) || (Number(size) || 0) <= KEEP_ALWAYS_BYTES) return true;
         if (roots.some((r) => path.startsWith(`${r}/`))) return true;
         const b = path.indexOf('/Books/');

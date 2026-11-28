@@ -152,7 +152,7 @@ export function initSoundFontPanel() {
         list.replaceChildren(...fonts.map((f, i) => buildRow({
             id: f.id,
             name: f.name,
-            detail: f.builtin ? 'General MIDI' : formatSize(f.size),
+            detail: f.builtin ? 'General MIDI' : f.inCloud ? `${formatSize(f.size)} · in the cloud, downloads when selected` : formatSize(f.size),   // a folder library font kept in the cloud
             checked: selected.has(f.id),
             editing,
             deletable: !f.builtin,

@@ -53,12 +53,21 @@ export function isSoundFontData(buffer) {
     return tag(0) === 'RIFF' && tag(8) === 'sfbk';
 }
 
-/** @returns {Promise<Array<{id:string,name:string,size:number,addedAt:number}>>} Metadata only, oldest first. */
+/**
+ * @returns {Promise<Array<{id:string,name:string,size:number,addedAt:number,inCloud?:boolean}>>} Metadata only, oldest first. `inCloud`: a font
+ * of the folder library kept in the cloud only (no bytes here yet; selecting it brings it down, folderLibraryDeviceSync.js).
+ */
 export async function listSoundFonts() {
     const all = await request('readonly', s => s.getAll());
     return (all || [])
-        .map(({ id, name, size, addedAt }) => ({ id, name, size, addedAt }))
+        .map(({ id, name, size, addedAt, inCloud }) => ({ id, name, size, addedAt, ...(inCloud ? { inCloud: true } : {}) }))
         .sort((a, b) => a.addedAt - b.addedAt);
+}
+
+/** Stores a font record as it is (the folder library's fonts keep their ids): `data` null with `inCloud` lists a font whose bytes are in the cloud. */
+export async function putSoundFontRecord({ id, name, size, addedAt, data = null, inCloud = false }) {
+    await request('readwrite', s => s.put({ id, name, size: size || data?.byteLength || 0, addedAt: addedAt || Date.now(), data, ...(inCloud && !data ? { inCloud: true } : {}) }));
+    emitChange();
 }
 
 export async function getSoundFontData(id) {

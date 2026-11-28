@@ -176,7 +176,7 @@ const EMPTY = Object.freeze([]);
  * @param deps.createStore   tests only: returns the store to read (default the IndexedDB adapter)
  * @param deps.hashFile   async (path, entry) -> sha256; default reads the file from the store
  */
-export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: range, readPack, hashFile, cacheName, createStore, deviceId, openRemote = null } = {}) {
+export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: range, readPack, hashFile, cacheName, createStore, deviceId, openRemote = null, deviceSync } = {}) {
     let store = null, cache = null, state = null, started = null;
     // Online-only (storage/onlineOnly.js): `raw` is this device's bytes and what tree sync works on; `store` is the view that also shows the files
     // kept in the cloud only (storage/cloudOnlyView.js). `cloud` caches which files those are, from the current sync location's baseline.
@@ -333,6 +333,27 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
     }
     /** "Keep all files on device" off (the old library's switch, the same key): online-only. Off with no storage (tests, and before the app sets it). */
     const onlineOnlyOn = () => { const st = storage === undefined ? safeStorage() : storage; try { return Boolean(st) && st.getItem('majestictab_sync_hybrid') !== '0'; } catch { return false; } };
+    /**
+     * What a sync carries besides songs (folderLibraryDeviceSync.js): search providers and SoundFonts, with this device's own stores. `deviceSync`:
+     * { deps } (tests), null (none), or unset: this device's stores in a browser or the app, none elsewhere (node).
+     */
+    let deviceSyncLoaded = null;
+    async function deviceSyncOf() {
+        if (deviceSync === null) return null;
+        if (!deviceSyncLoaded) {
+            deviceSyncLoaded = (async () => {
+                if (deviceSync === undefined && (typeof window === 'undefined' || !globalThis.indexedDB)) return null;
+                const mod = await import('./folderLibraryDeviceSync.js');
+                return { mod, deps: deviceSync?.deps || await mod.defaultDeviceDeps() };
+            })().catch((err) => { console.warn('[sync] settings and SoundFonts are not synced on this device', err); return null; });
+        }
+        return deviceSyncLoaded;
+    }
+    /** What this device keeps whole: pinned songs, songs in setlists, and the SoundFonts it has selected. */
+    async function currentKeepRule() {
+        const ds = await deviceSyncOf();
+        return keepRule({ keepRoots: await keepRoots(), keepPrefixes: ds ? ds.mod.keptFontPrefixes(ds.deps) : [] });
+    }
     /** The folders this device keeps whole: pinned songs and songs in setlists. */
     async function keepRoots() {
         const pinned = [...views.values()].filter((v) => v.pinned).map((v) => v.path);
@@ -660,8 +681,11 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             await ensureStore();
             const key = treeBaselineKey(location);
             const baseline = (await cache.getKv(key)) || emptyBaseline();
+            // search providers and SoundFonts: this device's into the tree first (folderLibraryDeviceSync.js)
+            const ds = await deviceSyncOf();
+            if (ds) { try { await ds.mod.beforeTreeSync({ raw, view: store, remote, deps: ds.deps }); cloud = null; } catch (err) { console.warn('[sync] settings and SoundFonts were not prepared', err); } }
             // online-only: the device's own bytes are synced (never the view), and what it does not keep stays in the cloud
-            const onlineOnly = onlineOnlyOn() ? keepRule({ keepRoots: await keepRoots() }) : null;
+            const onlineOnly = onlineOnlyOn() ? await currentKeepRule() : null;
             const out = await runTreeSync({ local: raw, remote, baseline, auto, confirmed, songRoots: roots.map((r) => r.path), target: remote.label || '', onProgress, shouldStop, onlineOnly });
             if (out.status !== 'done') return out;
             await cache.putKv(key, out.baseline);
@@ -674,7 +698,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             // online-only: descriptions or setlists that came down can make more songs kept (pinned, in a setlist); their recordings follow now,
             // not at the next sync, so a downloaded pinned song is complete at once
             if (onlineOnly && !out.stopped && out.plan.items.some((i) => i.direction === 'toDevice' && /(^|\/)song\.json$|^_library\/setlists\//.test(i.path))) {
-                const again = keepRule({ keepRoots: await keepRoots() });
+                const again = await currentKeepRule();
                 const more = await runTreeSync({ local: raw, remote, baseline: out.baseline, confirmed: true, songRoots: roots.map((r) => r.path), target: remote.label || '', onProgress, shouldStop, onlineOnly: again });
                 if (more.status === 'done') {
                     await cache.putKv(key, more.baseline);
@@ -686,6 +710,8 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
                     out.report.entries.push(...more.report.entries);
                 }
             }
+            // search providers and SoundFonts from the tree into this device's stores
+            if (ds && !out.stopped) { try { await ds.mod.afterTreeSync({ raw, deps: ds.deps }); } catch (err) { console.warn('[sync] settings and SoundFonts were not applied', err); } }
             // The cloud hand-over (conversionMarker.js): a device that converted its own library leaves the marker after its first complete sync here
             if (!out.stopped) {
                 try {
@@ -704,7 +730,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             await ensureStore();
             const key = treeBaselineKey(location);
             const baseline = (await cache.getKv(key)) || emptyBaseline();
-            const items = planEviction({ local: await raw.list(''), remote: await remote.list(''), baseline, onlineOnly: keepRule({ keepRoots: await keepRoots() }) });
+            const items = planEviction({ local: await raw.list(''), remote: await remote.list(''), baseline, onlineOnly: await currentKeepRule() });
             // a pack's summary is kept (read from its bytes now when there is none) before the bytes go, so the list still shows its song
             const base = basePackReader();
             for (const it of items.filter((x) => isPackPath(x.path))) {
@@ -736,7 +762,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (!location) return { files: 0, bytes: 0 };
             const baseline = (await cache.getKv(treeBaselineKey(location))) || emptyBaseline();
             const remote = Object.entries(baseline.files || {}).filter(([, b]) => b?.r != null).map(([path, b]) => ({ path, version: b.r }));
-            const items = planEviction({ local: await raw.list(''), remote, baseline, onlineOnly: keepRule({ keepRoots: await keepRoots() }) });
+            const items = planEviction({ local: await raw.list(''), remote, baseline, onlineOnly: await currentKeepRule() });
             return { files: items.length, bytes: items.reduce((n, i) => n + i.size, 0) };
         },
         /** Is this file kept in the cloud only (opening it downloads it)? */
