@@ -256,6 +256,8 @@ export async function undoConversion({ store, kv, removeChanged = false, shouldS
     if (isSyncRunning()) return { ok: false, reason: 'sync-running' };
     const plan = await undoPlan({ store, kv });
     if (!plan) return { ok: false, reason: 'nothing-to-undo' };
+    // The old library was removed (oldLibraryRemoval.js): the converted library is the only copy, so it is never undone
+    if (plan.manifest.oldRemovedAt) return { ok: false, reason: 'old-removed' };
     const manifest = { ...plan.manifest, state: 'undoing' };
     await kv.put(MANIFEST_KEY, manifest);
     const have = new Map((await store.list('')).map((e) => [e.path, e.version]));
@@ -276,3 +278,11 @@ export async function undoConversion({ store, kv, removeChanged = false, shouldS
 }
 
 export { describePackConversion };
+
+/** Notes in the manifest that the old library was removed after a finished conversion: from then on undo is refused. */
+export async function markOldLibraryRemoved(kv, now = Date.now()) {
+    const m = await conversionStatus(kv);
+    if (!m || m.state !== 'done') return false;
+    await kv.put(MANIFEST_KEY, { ...m, oldRemovedAt: now });
+    return true;
+}

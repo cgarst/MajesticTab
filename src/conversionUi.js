@@ -337,9 +337,9 @@ function viewDone(S, m, { ms = null, justNow = false } = {}) {
         dropped.length ? el('p', 'conv-sub', 'Not carried, or named differently') : null,
         dropped.length ? list(dropped.slice(0, 12)) : null,
         dropped.length > 12 ? el('p', 'conv-more', `and ${dropped.length - 12} more`) : null,
-        notes(['Your current library on this device was not changed or removed.', 'Your cloud copy of the old library was not changed.']),
+        notes([m.oldRemovedAt ? `The old library was removed ${day(m.oldRemovedAt)}.` : 'Your current library on this device was not changed or removed.', 'Your cloud copy of the old library was not changed.']),
         actions(S.prompt ? button('Open your library', () => S.prompt.done(), { primary: true, id: 'convOpenBtn' }) : null,
-            button('Undo conversion', () => viewUndoConfirm(S, m), { id: 'convUndoBtn' })));
+            m.oldRemovedAt ? null : button('Undo conversion', () => viewUndoConfirm(S, m), { id: 'convUndoBtn' })));   // the old library was removed: nothing to undo to
 }
 
 async function viewUndoConfirm(S, m) {

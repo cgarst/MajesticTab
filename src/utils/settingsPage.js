@@ -503,6 +503,7 @@ export function initSettingsPage() {
             if (tab === 'tabsets') return (await import('../tabSetsUi.js')).toggleTabSetsTask(slot);
             if (tab === 'convert') return (await import('../conversionUi.js')).toggleConversionTask(slot);   // folder library (flag on) only
             if (tab === 'libplace') return (await import('../libraryPlaceUi.js')).toggleLibraryPlaceTask(slot);   // folder library (flag on) only
+            if (tab === 'oldlib') return (await import('../oldLibraryRemovalUi.js')).toggleOldLibraryTask(slot);   // after a finished conversion only
             const mod = await import('../backupRestore.js');
             if (btn.getAttribute('aria-expanded') === 'true') mod.closeBackupModal();
             else mod.openBackupModal(tab);
@@ -573,8 +574,21 @@ export function initSettingsPage() {
     // Classical tab sits in Data management, above the Danger zone; renderClasstabPane fills it
     const classtabHost = el('div', 'classtab-host');
     panes.library.appendChild(classtabHost);
+    // Remove the old library (oldLibraryRemoval.js): shown only after a finished conversion on a device with no cloud sync set up
+    const oldLibTask = taskRow('oldlib', 'Remove the old library', 'Frees the space your library took before it was converted.', 'Remove', true, 'Remove the old library');
+    oldLibTask[0].hidden = true;
+    if (libraryRows && isFolderLibraryEnabled()) {
+        import('../oldLibraryRemoval.js').then(async (m) => {
+            const { getFolderLibrary } = await import('../folderLibraryPath.js');
+            if (!(await m.oldLibraryRemovable(getFolderLibrary()))) return;
+            const used = await m.oldLibrarySize();
+            const help = oldLibTask[0].querySelector('.st span');
+            if (help) help.textContent = `Frees ${formatBytes(used.bytes)} your library took before it was converted.`;
+            oldLibTask[0].hidden = false;
+        }).catch(() => {});
+    }
     const danger = taskGroup('Danger zone',
-        ...[taskRow('cache', 'Clear cached data', 'Covers and downloads, kept only to load faster.', 'Clear', true),
+        ...[...oldLibTask, taskRow('cache', 'Clear cached data', 'Covers and downloads, kept only to load faster.', 'Clear', true),
             taskRow('delete', 'Delete all data', 'Removes your library, setlists and settings from this device.', 'Delete', true)]);
     danger.classList.add('danger');
     panes.library.appendChild(danger);

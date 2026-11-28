@@ -33,3 +33,18 @@ test('Not now: this run has no library and is not asked again; a new session ask
         assert.equal(h.libraryHere(), true, 'the next start has its library and asks again');
     } finally { delete globalThis.window; delete globalThis.sessionStorage; }
 });
+
+test('the old library: removable only after a finished conversion with no cloud sync; once removed, undo is refused', async () => {
+    const core = await import('../src/storage/libraryConversion.js');
+    const { oldLibraryRemovable } = await import('../src/oldLibraryRemoval.js');
+    assert.equal(await oldLibraryRemovable(libWith({ state: 'done' }), { syncTarget: null }), true);
+    assert.equal(await oldLibraryRemovable(libWith({ state: 'done' }), { syncTarget: 's3' }), false, 'not with cloud sync set up, until the hand-over exists');
+    assert.equal(await oldLibraryRemovable(libWith({ state: 'stopped' }), { syncTarget: null }), false);
+    assert.equal(await oldLibraryRemovable(libWith(null), { syncTarget: null }), false);
+    const kv = kvOf({ state: 'done', planned: [], preexisting: [] });
+    assert.equal(await core.markOldLibraryRemoved(kv, 5), true);
+    assert.equal((await core.conversionStatus(kv)).oldRemovedAt, 5);
+    const store = { list: async () => [] };
+    const undo = await core.undoConversion({ store, kv });
+    assert.equal(undo.reason, 'old-removed');
+});
