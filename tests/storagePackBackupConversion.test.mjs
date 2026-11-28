@@ -104,7 +104,7 @@ test('the plan places each pack at Artist/Album/Song, never changes its input, a
     assert.equal(plan.unmapped.some((u) => u.kind === 'pack-not-placed'), false, 'a pack the tree does not copy on purpose (container, slice) is not reported as unplaced');
     // two records for one folder still get " (2)" and a conflict (no pack: Quiet twice)
     assert.deepEqual(plan.conflicts.map((c) => [c.kind, c.path]), [['same-folder', 'Nobody/Nothing/Quiet (2)']]);
-    assert.equal(to['soundfonts/sf1'] ?? plan.files.find((f) => f.kind === 'soundfont').to, 'soundfonts/sf1');
+    assert.equal(plan.files.find((f) => f.kind === 'soundfont').to, '_library/soundfonts/sf1.sf2', 'a SoundFont goes where the folder library syncs it');
     assert.equal(plan.files.find((f) => f.kind === 'classtab').to, 'classtab/archive');
     assert.equal(plan.counts.songs, 5);
     assert.equal(plan.counts.songsWithoutPack, 3);
@@ -148,9 +148,12 @@ test('records come from the existing planner: setlists, this device\'s recents, 
     assert.deepEqual(plan.records.pins.map((p) => p.doc.kind).sort(), ['artist', 'piece']);
     assert.equal(plan.records.songPins.length, 1);
     assert.ok(plan.records.unmapped.some((u) => u.kind === 'setlist-entry-unknown-song'));
-    assert.equal(plan.profile.doc.settings.instrumentMode, undefined, 'device-local settings stay out of profile.json');
-    assert.ok(plan.profile.doc.settings.majestictab_tab_sources);
-    assert.equal(plan.profile.doc.soundFonts[0].id, 'sf1');
+    assert.equal(plan.profile, null, 'nothing is written to profile.json (the old layout\'s)');
+    const providers = plan.textFiles.find((t) => t.path === '_library/settings/search-providers.json');
+    assert.ok(providers, 'the search providers go to their own file in _library/');
+    assert.ok(!/instrumentMode/.test(providers.content), 'device-local settings stay out');
+    assert.ok(JSON.parse(providers.content).sources.length >= 0);
+    assert.equal(JSON.parse(plan.textFiles.find((t) => t.path === '_library/soundfonts/sf1.json').content).id, 'sf1', 'the SoundFont is described beside it');
     assert.ok(describePackConversion(plan).lines.length >= 3);
 });
 
@@ -164,7 +167,7 @@ test('run: every file is copied byte for byte, the tree opens, and a second run 
     assert.equal(run1.counts.failed, 0);
     const packFile = plan.files.find((f) => f.archive === 'packs/p1.mpak');
     assert.deepEqual(await store.read(packFile.to), new Uint8Array(await packBlobs.p1.arrayBuffer()));
-    assert.deepEqual([...await store.read('soundfonts/sf1')], [1, 2, 3, 4]);
+    assert.deepEqual([...await store.read('_library/soundfonts/sf1.sf2')], [1, 2, 3, 4]);
     assert.deepEqual([...await store.read('classtab/archive')], [9, 8, 7]);
     // the archive was only read
     assert.deepEqual(new Uint8Array(await blob.arrayBuffer()), before);
@@ -210,7 +213,7 @@ test('run: every file is copied byte for byte, the tree opens, and a second run 
     const run2 = await runPackBackupConversion(spy, plan, backupSource(opened));
     assert.equal(run2.ok, true);
     assert.equal(run2.counts.added, 0);
-    assert.equal(run2.counts.unchanged, plan.files.length + plan.bookJson.length + plan.songJson.length + 1);
+    assert.equal(run2.counts.unchanged, plan.files.length + plan.bookJson.length + plan.songJson.length + plan.textFiles.length);   // the providers file and the SoundFont description replace profile.json
     assert.deepEqual(writes, [], 'a re-run writes nothing');
     assert.equal(run2.records.written.length, 0);
 
@@ -284,7 +287,7 @@ test('the copy streams: the source is read in pieces and the store gets writeChu
     const calls = [];
     const spy = new Proxy(a, { get: (t, k) => (k === 'writeChunks' ? (...x) => { calls.push(x[0]); return t.writeChunks(...x); } : k === 'read' ? () => { throw new Error('no whole read expected'); } : t[k]) });
     // song.json and records are small text files and are read whole; only the copied files are checked here
-    const run = await runPackBackupConversion(spy, { ...plan, songJson: [], profile: null, records: { setlists: [], pins: [], tombstones: [], recents: null, songPins: [] } }, counting);
+    const run = await runPackBackupConversion(spy, { ...plan, songJson: [], textFiles: [], profile: null, records: { setlists: [], pins: [], tombstones: [], recents: null, songPins: [] } }, counting);
     assert.equal(run.ok, true, JSON.stringify(run.stopped));
     assert.equal(calls.length, plan.files.length);
     assert.ok(pieces >= plan.files.length);

@@ -23,6 +23,7 @@ import { parseSongJson, serializeSongJson, mergeSongJson } from './songJson.js';
 import { KINDS, LIBRARY_DIR, pinIdentity } from './libraryRecords.js';
 import { readTombstones, tombstoneIndex } from './libraryTombstones.js';
 import { CONVERSION_MARKER_PATH } from './conversionMarker.js';
+import { PROVIDERS_PATH, parseProviders, serializeProviders, mergeProviders, fontIdOfPath, isFontFilePath } from './librarySettings.js';
 import { buildCopySources, COPY_MIN_BYTES, COPY_PLAN_MIN_BYTES } from './cloudCopy.js';
 
 export const SYNC_PREVIEW_SONGS = 20;
@@ -67,12 +68,15 @@ const RECORD_DIRS = { setlists: 'setlist', recents: 'recents', pins: 'pin', tomb
 /** How a file that changed on both sides is combined: { kind: 'song' | <library record kind> } or null (keep both). */
 export function mergeKindOf(path) {
     if (/(^|\/)song\.json$/.test(path)) return { kind: 'song' };
+    if (path === PROVIDERS_PATH) return { kind: 'providers' };   // the search providers (librarySettings.js): merged entry by entry, deletions kept
     const m = path.match(new RegExp(`^${LIBRARY_DIR}/([^/]+)/[^/]+\\.json$`));
     return m && RECORD_DIRS[m[1]] ? { kind: RECORD_DIRS[m[1]] } : null;
 }
-const opsOf = (kind) => (kind === 'song' ? { parse: parseSongJson, serialize: serializeSongJson, merge: mergeSongJson } : { parse: KINDS[kind].parse, serialize: KINDS[kind].serialize, merge: KINDS[kind].merge });
+const opsOf = (kind) => (kind === 'song' ? { parse: parseSongJson, serialize: serializeSongJson, merge: mergeSongJson }
+    : kind === 'providers' ? { parse: parseProviders, serialize: serializeProviders, merge: mergeProviders }
+    : { parse: KINDS[kind].parse, serialize: KINDS[kind].serialize, merge: KINDS[kind].merge });
 const identityOf = (kind, doc) => {
-    if (kind === 'song') return '';
+    if (kind === 'song' || kind === 'providers') return '';
     if (kind === 'pin') return pinIdentity(doc);
     if (kind === 'tombstone' || kind === 'ignore') return String(doc.path).normalize('NFC').toLowerCase();
     if (kind === 'setlist') return doc.id;
@@ -192,7 +196,12 @@ async function checkedWrite(store, path, bytes, ifVersion) {
 async function tryCopy(it, { remote, bytes, copySources }) {
     if (!copySources || typeof remote.copy !== 'function' || it.remote || bytes.length < COPY_MIN_BYTES) return null;
     let src;
-    try { src = (await copySources())?.get(await sha256(bytes)); } catch { return null; }
+    try {
+        const index = await copySources();
+        src = index?.get(await sha256(bytes));
+        const fontId = fontIdOfPath(it.path);
+        if (!src && fontId && isFontFilePath(it.path)) src = index?.fonts?.get(fontId);   // a SoundFont: the old layout's copy of the same id
+    } catch { return null; }
     if (!src || src.size !== bytes.length || src.path === it.path) return null;
     try {
         const out = await remote.copy(src.path, it.path, { ifVersion: null });

@@ -5,6 +5,8 @@
 //   blobs/<sha256>.bin               the older backup layout: named by the sha256 of its bytes
 //   packs/<id>/manifest.json         each pack in directory form lists its scores and audio files with sha256 and size (packStore.expectedFiles);
 //                                    an entry counts only when the file is listed there with that size
+//   soundfonts/<id>                  the old layout's SoundFonts, by id (the same ids as `_library/soundfonts/<id>.<ext>`; no hash is recorded, so
+//                                    the size must match too, and the copy is checked by size and the service's content hashes as for any copy)
 // Only the same store (one location) is ever a source: nothing is copied across services.
 import { expectedFiles } from './packStore.js';
 
@@ -16,9 +18,13 @@ export const COPY_MIN_BYTES = 256 << 10;
 /** A sync builds the index only when what it uploads adds up to this: reading every pack's manifest is worth it for a library, not for a song. */
 export const COPY_PLAN_MIN_BYTES = 32 << 20;
 
-/** sha256 -> { path, size } of every file the old layout in `remote` holds. Reads the listings and the pack manifests only. */
+/** sha256 -> { path, size } of every file the old layout in `remote` holds, and `.fonts`: SoundFont id -> { path, size }. Reads the listings and the pack manifests only. */
 export async function buildCopySources(remote) {
     const sources = new Map();
+    sources.fonts = new Map();
+    let fonts = [];
+    try { fonts = await remote.list('soundfonts/'); } catch { fonts = []; }
+    for (const e of fonts) { const m = /^soundfonts\/([^/]+?)(?:\.sf[23])?$/i.exec(e.path); if (m) sources.fonts.set(m[1], { path: e.path, size: e.size }); }
     let blobs = [];
     try { blobs = await remote.list('blobs/'); } catch { blobs = []; }
     for (const e of blobs) { const m = BLOB.exec(e.path); if (m) sources.set(m[1], { path: e.path, size: e.size }); }

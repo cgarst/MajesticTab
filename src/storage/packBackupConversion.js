@@ -30,8 +30,10 @@
 //     and a song with no pack always gets one (a folder exists only while a file is in it), holding what the record knew.
 //   - song.json `tabs` carries a tab's details only when the tab's sha256 is a score of the song's pack (otherwise it would be an orphan entry): checked
 //     against the pack's own manifest. Without `packScores` no tab entry is written.
-//   - soundfonts/<id> and classtab/<id> keep the old store layout ("unchanged" in the plan): the file is named by the id, the list is in profile.json.
-//   - profile.json carries only what syncs (the search providers and their deleted markers) and the SoundFont list; the other settings are device-local.
+//   - SoundFonts go to `_library/soundfonts/<id>.<ext>` with `<id>.json` (name, size, date), where the folder library syncs them (librarySettings.js);
+//     classtab/<id> keeps the old store layout (the file is named by the id).
+//   - the search providers and their deleted markers, the only setting that syncs, go to `_library/settings/search-providers.json`; the other
+//     settings are device-local. Nothing is written to profile.json, which belongs to the old layout.
 // Not carried (no place for it in the tree): collections, length, mediumNumber, coverUrl, addedAt and lastOpenedAt, per-song tunings lists. The counts are in `notes`.
 import { openMpak, readDirectory, readEntry } from '../mpak/core/index.js';
 import { checkStorePath, ConflictError, writeChunks } from './contract.js';
@@ -41,7 +43,7 @@ import { planLibraryMigration } from './libraryMigrationPlan.js';
 import { planRecordsMigration, runRecordsMigration } from './libraryRecordsMigration.js';
 import { newSongJson, serializeSongJson } from './songJson.js';
 import { newBookJson, serializeBookJson } from './bookJson.js';
-import { toProfileDoc } from './libraryDocs.js';
+import { PROVIDERS_PATH, serializeProviders, newProviders, fontFilePath, fontMetaPath, serializeFontMeta } from './librarySettings.js';
 import { cleanLayoutName, uniqueName, foldName } from './layoutNames.js';
 
 const asArray = (v) => (Array.isArray(v) ? v : []);
@@ -255,10 +257,11 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
     }
     for (const p of packOf.values()) if (!placedPacks.has(p.packId) && !songs.some((x) => (x.isAlbumTabContainer || sliceOf.has(x.id)) && packOf.get(x.id) === p)) unmapped.push({ kind: 'pack-not-placed', packId: p.packId, path: p.path });
     const used = new Set(files.map((f) => f.to.toLowerCase()));
+    const fontMetas = [];
     for (const [kind, dir, list] of [['soundfont', 'soundfonts', header?.soundFonts], ['classtab', 'classtab', header?.classtab]]) {
         for (const e of asArray(list)) {
             const id = text(e?.id);
-            const to = `${dir}/${id}`;
+            const to = kind === 'soundfont' ? fontFilePath(id, e?.name) : `${dir}/${id}`;
             let bad = null;
             if (!id || id.includes('/')) bad = 'bad-id'; else { try { checkStorePath(to); } catch { bad = 'path-invalid'; } }
             if (bad) { unmapped.push({ kind: `${kind}-${bad}`, id }); continue; }
@@ -266,6 +269,7 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
             if (used.has(to.toLowerCase())) { unmapped.push({ kind: `${kind}-name-clash`, id }); continue; }
             used.add(to.toLowerCase());
             files.push({ kind, archive: e.path, to, size: e.size ?? 0 });
+            if (kind === 'soundfont') fontMetas.push({ path: fontMetaPath(id), content: serializeFontMeta({ id, name: e.name, size: e.size, addedAt: e.addedAt }) });
         }
     }
 
@@ -398,12 +402,13 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
     for (const [k, n] of Object.entries(dropped)) if (n) notes.push(`${k} is not carried for ${n} song(s) (no place for it in the tree)`);
     if (asArray(library.collections).length) notes.push('collections are not carried (decided: no collections in the tree)');
 
-    // profile.json
-    let profile = null;
+    // the search providers (the only setting that syncs) and the SoundFont descriptions, in `_library/` (never profile.json)
+    const profile = null;
     const rawSettings = isObj(header?.profile?.settings) ? header.profile.settings : {};
     const settings = Object.fromEntries(PROFILE_SETTING_KEYS.filter((k) => rawSettings[k] !== undefined).map((k) => [k, rawSettings[k]]));
-    const fonts = asArray(header?.soundFonts).map((f) => ({ id: f.id, name: f.name, size: f.size, addedAt: f.addedAt, ...(f.sha256 ? { sha256: f.sha256 } : {}) }));
-    if (Object.keys(settings).length || fonts.length) profile = { path: 'profile.json', doc: toProfileDoc({ settings, soundFonts: fonts }, { now }) };
+    const parseMaybe = (v) => { if (typeof v !== 'string') return v; try { return JSON.parse(v); } catch { return null; } };
+    if (Object.keys(settings).length) textFiles.push({ path: PROVIDERS_PATH, content: serializeProviders(newProviders(parseMaybe(settings[PROFILE_SETTING_KEYS[0]]), parseMaybe(settings[PROFILE_SETTING_KEYS[1]]))) });
+    textFiles.push(...fontMetas);
 
     // records: setlists, this device's recents, pins (artists, Classical composers and pieces) and song pins, by the existing planner
     const containerIds = new Set(containers.map((c) => c.id));
