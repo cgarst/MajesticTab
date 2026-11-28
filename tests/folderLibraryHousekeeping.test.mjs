@@ -223,3 +223,80 @@ test('upkeep: lists the whole tree and the Unfiled files with suggested songs, a
     assert.ok(up.counts.total >= 3);
     assert.ok(up.rows.every((r) => r.actions.length >= 0));
 });
+
+test('remove a recording the person added: song.json entry, picks and mapping entries go, then its file and mapping file; a recording the merge shows once goes as one', async () => {
+    const pts = JSON.stringify({ version: 1, recording: 'a-main', anchorType: 'bar', points: [{ timeMs: 0, bar: 0 }, { timeMs: 900, bar: 1 }] });
+    const { lib, peek } = await setup({
+        files: { [`${T}/sync/a-main.json`]: pts },
+        doc: {
+            recordings: [
+                { id: 'a-main', role: 'original', sources: [{ type: 'file', path: 'Tune.flac' }] },
+                { id: 'a-alt', role: 'alternate', sources: [{ type: 'file', path: 'Tune backing.flac' }] },
+                { id: 'a-same', role: 'alternate', sources: [{ type: 'file', path: 'Tune backing.flac' }, { type: 'youtube', videoId: 'abcdefghijk' }] },
+            ],
+            selected: { original: 'a-main' },
+            sync: [{ recording: 'a-main', score: null, file: 'sync/a-main.json' }],
+        },
+    });
+    const sec = (await import('../src/pathFilesModel.js')).songSections(lib.manage(T), []).find((s) => s.key === 'recordings');
+    // a-alt and a-same name the same audio file, so the merge shows them as one recording (one row)
+    assert.deepEqual(sec.rows.map((r) => r.id).sort(), ['rec:a-alt', 'rec:a-main']);
+    assert.equal((await lib.housekeep('removeRecording', T, { recordingId: 'a-main' })).reason, 'not-confirmed');
+    const out = await lib.housekeep('removeRecording', T, { recordingId: 'a-main', confirmed: true });
+    assert.equal(out.ok, true, JSON.stringify(out));
+    const { t, out: files } = await peek();
+    assert.ok(!files[`${T}/Tune.flac`], 'its audio file is gone');
+    assert.ok(!files[`${T}/sync/a-main.json`], 'its mapping file is gone');
+    const { doc } = await readSongJson(t, T);
+    assert.ok(!doc.recordings.some((r) => r.id === 'a-main'));
+    assert.deepEqual(doc.sync, []);
+    assert.equal(doc.selected?.original, undefined, 'the pick that named it is cleared');
+    t.close();
+    // the merged recording goes as one: both song.json entries that named its file, and the file
+    const both = await lib.housekeep('removeRecording', T, { recordingId: 'a-alt', confirmed: true });
+    assert.equal(both.ok, true);
+    const after = await peek();
+    assert.ok(!after.out[`${T}/Tune backing.flac`]);
+    assert.deepEqual((await readSongJson(after.t, T)).doc.recordings, []);
+    after.t.close();
+    assert.equal((await lib.housekeep('removeRecording', T, { recordingId: 'nope', confirmed: true })).reason, 'unknown-recording');
+});
+
+test('remove a missing entry: the source goes; a recording left with none goes with its picks; only a listed missing entry can be removed', async () => {
+    const { lib, peek } = await setup({
+        doc: {
+            recordings: [
+                { id: 'a-gone', role: 'original', sources: [{ type: 'file', path: 'gone.flac', size: 10 }] },
+                { id: 'a-two', role: 'alternate', sources: [{ type: 'file', path: 'gone too.flac', size: 11 }, { type: 'file', path: 'Tune.flac' }] },
+            ],
+            selected: { original: 'a-gone' },
+        },
+    });
+    const m = lib.manage(T);
+    const sec = (await import('../src/pathFilesModel.js')).songSections(m, []).find((s) => s.key === 'missing');
+    assert.ok(sec.rows.some((r) => r.acts.some((a) => a.act === 'remove-missing')), 'offered when nothing can be relinked');
+    assert.equal((await lib.housekeep('removeMissing', T, { recordingId: 'a-gone', path: 'Tune.flac', confirmed: true })).reason, 'not-missing');
+    assert.equal((await lib.housekeep('removeMissing', T, { recordingId: 'a-gone', path: 'gone.flac', confirmed: true })).ok, true);
+    assert.equal((await lib.housekeep('removeMissing', T, { recordingId: 'a-two', path: 'gone too.flac', confirmed: true })).ok, true);
+    const { t } = await peek();
+    const { doc } = await readSongJson(t, T);
+    assert.deepEqual(doc.recordings.map((r) => [r.id, r.sources.map((s) => s.path)]), [['a-two', ['Tune.flac']]]);
+    assert.equal(doc.selected?.original, undefined);
+    t.close();
+});
+
+test('Needs attention: deletable files can be ticked and deleted together with one confirm', async () => {
+    const { lib, peek } = await setup({ files: { 'Band/Album/a.part': 'x', 'Band/Album/b (conflicted copy).txt': 'y' } });
+    const model = await import('../src/pathFilesModel.js');
+    const secs = model.attentionSections(await lib.upkeep());
+    const files = secs.find((s) => s.key === 'files');
+    const ticks = files.rows.filter((r) => r.select);
+    assert.ok(files.bulkDelete && ticks.length >= 2, JSON.stringify(files.rows.map((r) => r.name)));
+    const html = model.sectionsHtml(secs, { selected: new Set(ticks.map((r) => r.selectKey)) });
+    assert.match(html, /data-act="bulk-delete">Delete selected</);
+    const paths = ticks.flatMap((r) => r.paths);
+    const out = await lib.housekeep('delete', null, { paths, confirmed: true });
+    assert.equal(out.ok, true, JSON.stringify(out));
+    const { out: left } = await peek();
+    for (const p of paths) assert.ok(!left[p], `${p} deleted`);
+});

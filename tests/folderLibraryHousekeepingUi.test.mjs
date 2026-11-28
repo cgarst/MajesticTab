@@ -117,7 +117,7 @@ test('the dialog only sends confirmed: true from a confirm step, writes only thr
     const all = f.split('\n');
     const hits = all.map((l, i) => [l, i]).filter(([l]) => l.includes('confirmed: true') && !l.trim().startsWith('//'));
     assert.ok(hits.length >= 4);
-    for (const [l, i] of hits) assert.ok(all.slice(Math.max(0, i - 4), i + 1).some((x) => /act === '(delete|stemset|relink|move)-go'/.test(x)), `not in a confirm handler: ${l}`);
+    for (const [l, i] of hits) assert.ok(all.slice(Math.max(0, i - 4), i + 1).some((x) => /act === '(delete|stemset|relink|move|remove-rec|remove-missing|bulk-delete)-go'/.test(x)), `not in a confirm handler: ${l}`);
     assert.doesNotMatch(f, /libraryStore|fileStore|localStorage|indexedDB|createIndexedDbStore|saveSongToLibrary/);
     assert.match(f, /if \(!lib\?\.enabled/, 'both entry points stop with the flag off');
     const m = src('pathFilesModel.js');

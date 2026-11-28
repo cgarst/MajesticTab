@@ -6,7 +6,7 @@
 // Never reached with the flag off: songFilesDialog.js and the Settings row guard before calling in.
 import { getFolderLibrary } from './folderLibraryPath.js';
 import { showToast } from './utils/toast.js';
-import { songSections, attentionSections, sectionsHtml, failText, ROLE_LABEL, plural, esc } from './pathFilesModel.js';
+import { songSections, attentionSections, sectionsHtml, failText, removeRecordingText, ROLE_LABEL, plural, esc } from './pathFilesModel.js';
 
 function mount({ id, labelId, title, subtitle }) {
     document.getElementById(id)?.remove();
@@ -122,6 +122,16 @@ export async function openPathFilesDialog(path, { onChanged = null, lib = getFol
             const c = state.pending.cand;
             return run(() => lib.housekeep('relink', path, { recordingId: c.recording, from: c.from, to: c.to, confirmed: true }), () => 'Moved and relinked');
         }
+        if (act === 'remove-rec' && row) { state.pending = { rid: row.id, act: 'remove-rec', label: `Remove ${row.name}`, text: removeRecordingText(d), confirm: 'Remove', go: 'remove-rec-go', danger: true, recording: d.recording }; paint(); return; }
+        if (act === 'remove-rec-go' && state.pending?.recording) {
+            const recordingId = state.pending.recording;
+            return run(() => lib.housekeep('removeRecording', path, { recordingId, confirmed: true }), (o) => (o.kept?.length ? 'Removed. A file that changed meanwhile was kept.' : 'Removed'));
+        }
+        if (act === 'remove-missing' && row) { state.pending = { rid: row.id, act: 'remove-missing', label: `Remove ${row.name}`, text: 'Removes this entry from the song. The file is already gone; nothing else changes.', confirm: 'Remove', go: 'remove-missing-go', danger: true, cand: { recording: d.recording, from: d.from } }; paint(); return; }
+        if (act === 'remove-missing-go' && state.pending?.cand) {
+            const c = state.pending.cand;
+            return run(() => lib.housekeep('removeMissing', path, { recordingId: c.recording, path: c.from, confirmed: true }), () => 'Removed from the song');
+        }
         if (act === 'move-in' && row) { state.pending = { rid: row.id, act: 'move', label: `Move ${row.name}`, text: 'Moves this file into the song folder. The copy is checked before the original is removed.', confirm: 'Move', go: 'move-go', files: [d.path] }; paint(); return; }
         if (act === 'move-go' && state.pending?.files) {
             const files = state.pending.files;
@@ -137,12 +147,14 @@ export async function openPathFilesDialog(path, { onChanged = null, lib = getFol
 export async function openNeedsAttentionDialog({ onChanged = null, lib = getFolderLibrary() } = {}) {
     if (!lib?.enabled) return false;
     const { body } = mount({ id: 'needsAttentionModal', labelId: 'naTitle', title: 'Needs attention', subtitle: 'Folder library' });
-    const state = { pending: null };
+    const state = { pending: null, selected: new Set() };   // selected: the ticked rows to delete together
     let sections = [], upkeep = null, busy = false;
     const load = async () => {
         await lib.refresh();
         upkeep = await lib.upkeep();
         sections = upkeep ? attentionSections(upkeep) : [];
+        const ids = new Set(sections.flatMap((s) => s.rows).filter((r) => r.select).map((r) => r.selectKey));
+        for (const k of [...state.selected]) if (!ids.has(k)) state.selected.delete(k);
         paint();
     };
     const paint = () => {
@@ -160,11 +172,22 @@ export async function openNeedsAttentionDialog({ onChanged = null, lib = getFold
         state.pending = null; busy = false;
         await load();
     };
+    body.addEventListener('change', (e) => {
+        if (e.target.dataset?.act !== 'tick') return;
+        const r = rowOf(e.target);
+        if (r?.selectKey) { if (e.target.checked) state.selected.add(r.selectKey); else state.selected.delete(r.selectKey); state.pending = null; paint(); }
+    });
     body.addEventListener('click', async (e) => {
         const btn = e.target.closest('button[data-act]');
         if (!btn || busy) return;
         const act = btn.dataset.act, d = dataOf(btn), row = rowOf(btn);
         if (act === 'cancel') { state.pending = null; paint(); return; }
+        if (act === 'bulk-delete') { state.pending = { rid: '#bulkdelete', text: `Deletes ${plural(state.selected.size, 'file', 'files')} from the folder library. This cannot be undone.` }; paint(); return; }
+        if (act === 'bulk-delete-go') {
+            const rows = sections.flatMap((s) => s.rows).filter((r) => r.select && state.selected.has(r.selectKey));
+            const paths = rows.flatMap((r) => r.paths);
+            return run(() => lib.housekeep('delete', null, { paths, confirmed: true }), (o) => `Deleted ${plural(o.deleted.length, 'file', 'files')}`).then(() => state.selected.clear());
+        }
         if (act === 'delete' && row) { state.pending = { rid: row.id, label: `Delete ${row.name}`, text: 'Deletes this file from the folder library. This cannot be undone.', confirm: 'Delete', go: 'delete-go', danger: true, paths: d.paths }; paint(); return; }
         if (act === 'delete-go' && state.pending?.paths) { const paths = state.pending.paths; return run(() => lib.housekeep('delete', null, { paths, confirmed: true }), () => 'Deleted'); }
         if (act === 'keep') {

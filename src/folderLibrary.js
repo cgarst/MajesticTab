@@ -531,6 +531,8 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
                 case 'relink': out = await housekeeping.relinkEntry(store, snap, ctx, req, baseFor(path)); break;
                 case 'moveUnfiled': out = await housekeeping.moveUnfiled(store, snap, req); break;
                 case 'keepRow': out = await housekeeping.keepRow(store, req.row, req.action, baseFor(req.action?.ignore?.folder)); break;
+                case 'removeRecording': out = await housekeeping.removeRecording(store, snap, ctx, req, baseFor(path)); break;
+                case 'removeMissing': out = await housekeeping.removeMissing(store, ctx, req, baseFor(path)); break;
                 case 'delete': {
                     let ignored = [];
                     try { ignored = (await readIgnored(store)).items; } catch { ignored = []; }

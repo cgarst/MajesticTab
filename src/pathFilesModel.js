@@ -76,10 +76,28 @@ export function songSections(data, upkeepRows = []) {
     const missing = data.unmapped.missing.map((m) => ({
         id: `missing:${m.recording}:${m.path}`, name: m.path, meta: ['Listed by the song, not found'],
         notes: [m.relink.length ? (m.ambiguous ? 'More than one file has the same size. Pick the right one.' : 'A file of the same size is here.') : m.relinkReason === 'no-size-recorded' ? 'No size was recorded, so no file can be matched.' : 'No file of that size was found.'],
-        acts: m.relink.map((c, i) => ({ act: 'relink', label: `Relink to ${baseName(c.path)}${c.needsMove ? ' (move it here)' : ''}`, data: { recording: m.recording, from: m.path, i } })),
+        acts: [...m.relink.map((c, i) => ({ act: 'relink', label: `Relink to ${baseName(c.path)}${c.needsMove ? ' (move it here)' : ''}`, data: { recording: m.recording, from: m.path, i } })),
+            // nothing to relink to: the entry can go (decided 2026-11-28)
+            ...(!m.relink.length && m.recording ? [{ act: 'remove-missing', label: 'Remove from the song', danger: true, data: { recording: m.recording, from: m.path } }] : [])],
     }));
     const missingSync = data.unmapped.missingSync.map((m) => ({ id: `missing-sync:${m.file}`, name: m.file, meta: ['Mapping file listed by the song, not found'], notes: [], acts: [] }));
     out.push({ key: 'missing', title: 'Missing files', rows: [...missing, ...missingSync], empty: '', hideEmpty: true });
+    // recordings the person added (song.json or a stem group folder, never a pack's): each can be removed with its files and mappings (decided 2026-11-28)
+    const added = (data.view?.recordings || []).filter((r) => !r.alternateSyncOf && !r.origins.some((o) => o.kind === 'pack') && (r.origins.some((o) => o.kind === 'song.json') || r.stemGroup));
+    const mappingsOf = (r) => (data.view.recordings || []).filter((x) => x.id === r.id || x.alternateSyncOf === r.id).reduce((n, x) => n + (x.syncs || []).length, 0);
+    out.push({
+        key: 'recordings', title: 'Recordings you added', hideEmpty: true, empty: '',
+        rows: added.map((r) => {
+            const file = (r.sources || []).find((s) => s.type === 'file' && s.path)?.path;
+            const yt = (r.sources || []).find((s) => s.type === 'youtube')?.videoId;
+            const maps = mappingsOf(r);
+            return {
+                id: `rec:${r.id}`, name: r.label || (r.stemGroup ? r.stemGroup.dir : file ? baseName(file) : yt ? `YouTube video ${yt}` : r.id),
+                meta: [ROLE_NAME[r.role] || '', maps ? plural(maps, 'mapping', 'mappings') : ''].filter(Boolean), notes: [],
+                acts: [{ act: 'remove-rec', label: 'Remove', danger: true, data: { recording: r.id, files: r.stemGroup ? 'folder' : file ? 'file' : 'none', maps } }],
+            };
+        }),
+    });
     const other = upkeepRows.filter((r) => r.kind !== 'missing-entry' && r.actions.some((a) => a.action === 'delete' || a.action === 'keep')).map((r) => ({
         id: `${r.kind}:${r.path}`, name: r.rel || baseName(r.path), meta: rowMeta(r), notes: [kindText(r.kind)],
         acts: [...(r.actions.some((a) => a.action === 'delete') ? [{ act: 'delete', label: 'Delete', danger: true, data: { paths: r.actions.find((a) => a.action === 'delete').paths } }] : []),
@@ -93,6 +111,15 @@ export function songSections(data, upkeepRows = []) {
     }));
     out.push({ key: 'unfiled', title: 'Unfiled files nearby', rows: unfiled, empty: '', hideEmpty: true });
     return out;
+}
+
+const ROLE_NAME = { original: 'Original', backing: 'Backing', alternate: 'Alternate', stem: 'Stem set' };
+
+/** The note before a recording is removed: what goes with it. */
+export function removeRecordingText({ files = 'file', maps = 0 } = {}) {
+    const what = files === 'folder' ? 'its folder of stems' : files === 'file' ? 'its file' : '';
+    const parts = [what, maps ? `its ${plural(maps, 'mapping', 'mappings')}` : ''].filter(Boolean);
+    return `Removes this recording${parts.length ? ` with ${parts.join(' and ')}` : ''} from the song. This cannot be undone.`;
 }
 
 /** The library's Needs attention list as sections. `data` is `folderLibrary.upkeep()`. */
@@ -111,6 +138,8 @@ export function attentionSections(data) {
     const noActions = data.rows.filter((r) => !r.actions.length);
     const files = withActions.map((r) => ({
         id: r.id, name: r.rel || baseName(r.path) || r.path, meta: [r.level === 'above-song' ? r.folder : (r.folder ? baseName(r.folder) : ''), ...rowMeta(r)].filter(Boolean),
+        // a deletable file can be ticked, so several are deleted with one confirm (decided 2026-11-28)
+        ...(r.actions.some((a) => a.action === 'delete') ? { select: true, selectKey: r.id, selectLabel: 'Select for deleting', paths: r.actions.find((a) => a.action === 'delete').paths } : {}),
         notes: [kindText(r.kind)],
         acts: [...(r.actions.some((a) => a.action === 'delete') ? [{ act: 'delete', label: 'Delete', danger: true, data: { paths: r.actions.find((a) => a.action === 'delete').paths } }] : []),
             ...(r.actions.some((a) => a.action === 'keep') ? [{ act: 'keep', label: 'Keep', data: { rowId: r.id } }] : [])],
@@ -121,7 +150,7 @@ export function attentionSections(data) {
     ];
     return [
         { key: 'unfiled', title: 'Unfiled files', rows: unfiled, empty: 'No unfiled files.' },
-        { key: 'files', title: 'Other files', rows: files, empty: 'No other files.' },
+        { key: 'files', title: 'Other files', rows: files, empty: 'No other files.', bulkDelete: files.some((f) => f.select) },
         { key: 'decide', title: 'Needs your decision', rows: decide, empty: 'Nothing to decide.' },
     ];
 }
@@ -163,7 +192,8 @@ export function rowHtml(r, state = {}) {
         tail = `<div class="sf-confirm" role="group" aria-label="${esc(open.label || 'Confirm')}"><span class="sf-confirm-note">${esc(open.text)}</span>
             <div class="sf-acts"><button type="button" class="tabpick-act" data-act="cancel">Cancel</button><button type="button" class="tabpick-act${open.danger ? ' tabpick-danger' : ''}" data-act="${esc(open.go)}">${esc(open.confirm)}</button></div></div>`;
     } else tail = `<div class="sf-acts">${r.acts.map(actButton).join('')}</div>`;
-    const tick = r.select ? `<input type="checkbox" class="form-check-input flex-shrink-0" data-act="tick" aria-label="Select ${esc(r.name)} for a stem set"${state.selected?.has(r.rel) ? ' checked' : ''}>` : '';
+    const key = r.selectKey ?? r.rel;
+    const tick = r.select ? `<input type="checkbox" class="form-check-input flex-shrink-0" data-act="tick" aria-label="${esc(r.selectLabel ? `${r.selectLabel}: ${r.name}` : `Select ${r.name} for a stem set`)}"${state.selected?.has(key) ? ' checked' : ''}>` : '';
     return `<li class="sf-row" data-rid="${esc(r.id)}">${tick}<div class="sf-text"><span class="sf-name">${esc(r.name)}</span>${meta ? `<span class="sf-meta">${esc(meta)}</span>` : ''}${r.notes.filter(Boolean).map((n) => `<span class="sf-detail">${esc(n)}</span>`).join('')}</div>${tail}</li>`;
 }
 
@@ -177,7 +207,12 @@ export function sectionsHtml(sections, state = {}) {
                 ? `<div class="sf-bulk sf-confirm" role="group" aria-label="Make a stem set"><span class="sf-confirm-note">${esc(state.pending.text)}</span><div class="sf-acts"><button type="button" class="tabpick-act" data-act="cancel">Cancel</button><button type="button" class="tabpick-act" data-act="stemset-go">Make stem set</button></div></div>`
                 : `<div class="sf-bulk"><span class="sf-confirm-note">${esc(plural(ticked, 'file', 'files'))} selected.</span><button type="button" class="tabpick-act" data-act="stemset">Make a stem set</button></div>`)
             : '';
+        const del = s.bulkDelete && ticked >= 1
+            ? (state.pending?.rid === '#bulkdelete'
+                ? `<div class="sf-bulk sf-confirm" role="group" aria-label="Delete selected"><span class="sf-confirm-note">${esc(state.pending.text)}</span><div class="sf-acts"><button type="button" class="tabpick-act" data-act="cancel">Cancel</button><button type="button" class="tabpick-act tabpick-danger" data-act="bulk-delete-go">Delete</button></div></div>`
+                : `<div class="sf-bulk"><span class="sf-confirm-note">${esc(plural(ticked, 'file', 'files'))} selected.</span><button type="button" class="tabpick-act tabpick-danger" data-act="bulk-delete">Delete selected</button></div>`)
+            : '';
         return `<section class="sf-section" aria-labelledby="pf_${esc(s.key)}"><h6 class="sf-heading" id="pf_${esc(s.key)}">${esc(s.title)}${s.rows.length ? `<span class="sf-count"> · ${s.rows.length}</span>` : ''}</h6>
-            ${s.rows.length ? `<ul class="sf-list">${s.rows.map((r) => rowHtml(r, state)).join('')}</ul>` : `<p class="sf-empty">${esc(s.empty)}</p>`}${stem}</section>`;
+            ${s.rows.length ? `<ul class="sf-list">${s.rows.map((r) => rowHtml(r, state)).join('')}</ul>` : `<p class="sf-empty">${esc(s.empty)}</p>`}${stem}${del}</section>`;
     }).join('');
 }

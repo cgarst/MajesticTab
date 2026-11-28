@@ -255,3 +255,85 @@ export async function deleteOffered(store, snap, rows, { paths, confirmed = fals
     }
     return { ok: true, deleted, kept: [] };
 }
+
+// ---- write: remove a recording the person added, or a missing entry ---------------------------------------------------------------
+
+/** The song.json recording ids of a view recording (an alternate mapping row shares its lead's id). */
+const songJsonIds = (rec) => (rec?.origins || []).filter((o) => o.kind === 'song.json').map((o) => o.id);
+
+/** Drops a recording id from a song.json draft: its entry, its song-level mapping entries and any role picking it. */
+function dropRecording(draft, id) {
+    draft.recordings = (draft.recordings || []).filter((r) => r?.id !== id);
+    draft.sync = (draft.sync || []).filter((e) => e?.recording !== id);
+    for (const [role, pick] of Object.entries(draft.selected || {})) if (pick === id) delete draft.selected[role];
+    return draft;
+}
+
+/**
+ * Removes a recording the person added to a song (decided 2026-11-28): only one song.json holds, never a pack's (the pack is never written).
+ * First song.json drops its entry, its mapping entries and any role that picked it; then its files in the song folder go: its audio files that
+ * no other recording uses, and its mapping files, each with the version the list saw (a file changed since is kept and reported). A stem group
+ * goes with its folder. Needs `confirmed: true`.
+ * @param req { recordingId, confirmed }
+ * @returns { ok, deleted: [path], kept: [path] } | { ok: false, reason }
+ */
+export async function removeRecording(store, snap, { root, view }, { recordingId, confirmed = false }, opts = {}) {
+    if (confirmed !== true) return { ok: false, reason: 'not-confirmed' };
+    const rec = (view?.recordings || []).find((r) => r.id === recordingId);
+    if (!rec) return { ok: false, reason: 'unknown-recording' };
+    if (rec.origins.some((o) => o.kind === 'pack')) return { ok: false, reason: 'in-pack' };
+    const ids = songJsonIds(rec), group = rec.stemGroup?.dir || null;
+    if (!ids.length && !group) return { ok: false, reason: 'not-removable' };
+    const table = snap?.reconciled?.state?.table || {};
+    const inFolder = (rel) => `${root.path}/${rel}`;
+    // its files: audio sources no other recording names, its mapping files, and a stem group's whole folder
+    const usedElsewhere = new Set(view.recordings.filter((r) => r.id !== rec.id && r.alternateSyncOf !== rec.id).flatMap((r) => (r.sources || []).filter((s) => s.type === 'file' && s.path).map((s) => s.path)));
+    const files = new Set();
+    for (const s of rec.sources || []) if (s.type === 'file' && s.path && !usedElsewhere.has(s.path) && !group) files.add(inFolder(s.path));
+    for (const r of view.recordings.filter((x) => x.id === rec.id || x.alternateSyncOf === rec.id)) {
+        for (const sy of r.syncs || []) for (const o of sy.origins || []) {
+            if (o.kind === 'song.json' && o.file) files.add(inFolder(o.file));
+            if (o.kind === 'tab-folder' && o.file) files.add(inFolder(o.file));
+        }
+    }
+    if (group) for (const p of Object.keys(table)) if (p.startsWith(`${inFolder(group)}/`)) files.add(p);
+    try {
+        if (ids.length || group) {
+            await songDocUpdate(store, root, (draft) => {
+                // every mapping file song.json lists for the recording goes too, also one the view could not attach to a score
+                for (const e of draft.sync || []) if (ids.includes(e?.recording) && typeof e.file === 'string') files.add(inFolder(e.file));
+                for (const id of ids) dropRecording(draft, id);
+                if (group) for (const [role, pick] of Object.entries(draft.selected || {})) if (pick === rec.id) delete draft.selected[role];
+                return draft;
+            }, opts);
+        }
+    } catch (err) { return failure(err); }
+    const deleted = [], kept = [];
+    for (const p of [...files].sort()) {
+        if (!table[p]) continue;   // already gone
+        try { await store.delete(p, { ifVersion: table[p].version }); deleted.push(p); } catch (err) { if (err instanceof ConflictError) kept.push(p); else return { ...failure(err), deleted, kept: [...files].filter((x) => !deleted.includes(x)) }; }
+    }
+    return { ok: true, deleted, kept };
+}
+
+/**
+ * "Remove from the song" for a missing entry (a file song.json names that is not there, with nothing to relink to): the source goes from its recording;
+ * a recording left with no source goes with its mapping entries and picks. Only song.json changes (the file is already gone). Needs `confirmed: true`.
+ * @param req { recordingId, path (the missing source's path in the song folder), confirmed }
+ */
+export async function removeMissing(store, { root, view }, { recordingId, path, confirmed = false }, opts = {}) {
+    if (confirmed !== true) return { ok: false, reason: 'not-confirmed' };
+    if (!(view?.missing || []).some((m) => m.recording === recordingId && m.path === path)) return { ok: false, reason: 'not-missing' };
+    try {
+        let changed = false;
+        await songDocUpdate(store, root, (draft) => {
+            const entry = (draft.recordings || []).find((r) => r?.id === recordingId);
+            if (!entry) return draft;
+            entry.sources = (entry.sources || []).filter((s) => !(s?.type === 'file' && s.path === path));
+            if (!entry.sources.length) dropRecording(draft, recordingId);
+            changed = true;
+            return draft;
+        }, opts);
+        return changed ? { ok: true } : { ok: false, reason: 'not-in-song-json' };
+    } catch (err) { return failure(err); }
+}
