@@ -83,7 +83,10 @@ export function songSections(data, upkeepRows = []) {
     const missingSync = data.unmapped.missingSync.map((m) => ({ id: `missing-sync:${m.file}`, name: m.file, meta: ['Mapping file listed by the song, not found'], notes: [], acts: [] }));
     out.push({ key: 'missing', title: 'Missing files', rows: [...missing, ...missingSync], empty: '', hideEmpty: true });
     // recordings the person added (song.json or a stem group folder, never a pack's): each can be removed with its files and mappings (decided 2026-11-28)
-    const added = (data.view?.recordings || []).filter((r) => !r.alternateSyncOf && !r.origins.some((o) => o.kind === 'pack') && (r.origins.some((o) => o.kind === 'song.json') || r.stemGroup));
+    // a recording whose files are all missing is listed under Missing files only
+    const missingPaths = new Set((data.view?.missing || []).map((m) => m.path));
+    const allMissing = (r) => { const f = (r.sources || []).filter((x) => x.type === 'file' && x.path); return f.length > 0 && f.length === (r.sources || []).length && f.every((x) => missingPaths.has(x.path)); };
+    const added = (data.view?.recordings || []).filter((r) => !r.alternateSyncOf && !allMissing(r) && !r.origins.some((o) => o.kind === 'pack') && (r.origins.some((o) => o.kind === 'song.json') || r.stemGroup));
     const mappingsOf = (r) => (data.view.recordings || []).filter((x) => x.id === r.id || x.alternateSyncOf === r.id).reduce((n, x) => n + (x.syncs || []).length, 0);
     out.push({
         key: 'recordings', title: 'Recordings you added', hideEmpty: true, empty: '',
