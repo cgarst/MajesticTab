@@ -81,3 +81,16 @@ test('runDownload: the converted library comes down; done, never undone; a stop 
     assert.equal((await runDownload({ kv: kvOf({ state: 'done', source: 'live' }), store: local, syncTree })).reason, 'converted-here');
     assert.equal((await runDownload({ kv: kvOf(null), store: local, syncTree, isSyncRunning: () => true })).reason, 'sync-running');
 });
+
+test('wiring: the download screens are their own module; the conversion screen only hands over to them', async () => {
+    const fs = await import('node:fs');
+    const src = (p) => fs.readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8');
+    const dl = src('conversionDownloadUi.js');
+    assert.match(dl, /S\.core\.runDownload\(\{/);
+    assert.match(dl, /auto: false, confirmed: true, shouldStop, onProgress/);
+    assert.doesNotMatch(dl, /Undo conversion/, 'a downloaded library has no undo');
+    const ui = src('conversionUi.js');
+    assert.match(ui, /if \(prompt\?\.download\) return \(await download\(\)\)\.viewDownload\(S, H, prompt\.download\);/);
+    assert.match(src('folderLibrary.js'), /if \(!out\.stopped\) \{\n\s*try \{\n\s*await markAfterTreeSync\(/);
+    assert.match(src('conversionPrompt.js'), /await showConversionPrompt\(lib, state\)/);
+});

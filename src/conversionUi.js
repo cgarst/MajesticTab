@@ -1,11 +1,12 @@
 // conversionUi.js
 // Settings, Data management, "Convert this library" (folder library flag on only): the screen of the in-app conversion of the old library (plan stage 6).
 // It opens in place under its row like the other data tasks. The rules of the work are in storage/libraryConversion.js (tested in node); this file is the steps the person sees:
-//   1. Snapshot  a full backup of the current library in the old flag-off format, written to a file the person picks and read back and checked. Always required.
+//   1. Backup    optional (decided 2026-11-28): a full backup of the current library in the old flag-off format, written to a file the person picks and read back and checked.
 //   2. Look      the live library is read (conversionLiveSource.js, read only) and a dry run shows counts, folder names that clash, what is not carried, and what stays as it is.
 //   3. Convert   from the live library; progress and Cancel; stops at the first failure; Continue reads the library again and skips what is there.
 //   4. Done      counts and what was parked, with "Undo conversion" (two steps) that removes only what the conversion made.
 // The old library and the cloud copy are never changed: the old stores are only read (createMtBackup readOnly, the live reader), and no cloud write is started (auto sync is held, the manual sync screen is paused).
+// A device whose sync location holds a library another device converted is offered to download it instead (conversionDownloadUi.js, cloud hand-over step 1).
 import { getFolderLibrary } from './folderLibraryPath.js';
 import { setConversionBusy } from './conversionBusy.js';
 
@@ -16,6 +17,9 @@ const seconds = (ms) => (ms >= 90000 ? `${Math.round(ms / 60000)} min` : `${Math
 const day = (t) => { try { return new Date(t).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
 
 let running = false;   // a conversion, a snapshot or an undo is in progress: the row cannot close the task under it
+
+// The download of a library another device converted (the cloud hand-over) is its own module: this screen starts no cloud work
+const download = () => import('./conversionDownloadUi.js');
 
 const lazy = {
     core: () => import('./storage/libraryConversion.js'),
@@ -33,7 +37,10 @@ export async function toggleConversionTask(slot) {
     await render(slot, () => { if (!running) setTaskOpenState(null); });
 }
 
-/** Draws the conversion into `slot`. `prompt` ({ later, done }): the full-screen prompt at startup (conversionPrompt.js) adds Not now and Open your library. */
+/**
+ * Draws the conversion into `slot`. `prompt` ({ later, done, download }): the full-screen prompt at startup (conversionPrompt.js) adds Not now and
+ * Open your library; `download` ({ marker, remote, location }) offers the library another device converted in place of converting this one.
+ */
 export async function renderConversion(slot, close, opts) { return render(slot, close, opts); }
 
 async function render(slot, close, { prompt = null } = {}) {
@@ -49,6 +56,7 @@ async function render(slot, close, { prompt = null } = {}) {
     const manifest = await core.conversionStatus(ctx.kv);
     if (manifest?.state === 'done') return viewDone(S, manifest);
     if (manifest) return viewUnfinished(S, manifest);
+    if (prompt?.download) return (await download()).viewDownload(S, H, prompt.download);
     return viewIntro(S);
 }
 
@@ -104,6 +112,9 @@ async function guard(S, fn) {
     running = true; setConversionBusy(true); S.stop = false;
     try { return await holdSync(fn); } finally { running = false; setConversionBusy(false); }
 }
+
+// The building blocks the download screens share (conversionDownloadUi.js)
+const H = { show, lead, list, notes, button, actions, progress, guard, say0: (kind, text) => say0(kind, text), day, seconds, render: (...a) => render(...a) };
 
 // ---- 1. intro and snapshot ----
 
@@ -301,6 +312,7 @@ function viewRefused(S, res) {
 const backupName = (m) => (m.snapshot?.saved === 'none' ? 'None' : m.snapshot?.name || 'Saved');
 
 function viewUnfinished(S, m, { ms } = {}) {
+    if (m.source === 'download') return download().then((d) => d.viewDownloadUnfinished(S, H, m));
     const where = m.stopped?.path ? ` at ${m.stopped.path.split('/').slice(-2).join('/')}` : '';
     const state = m.state === 'undoing' ? 'An undo was started and not finished.'
         : m.state === 'failed' ? `The conversion stopped${where}: ${m.stopped?.reason || 'an error'}. The file that failed was removed; the files before it were kept.`
@@ -325,6 +337,7 @@ async function continueRun(S, m) {
 }
 
 function viewDone(S, m, { ms = null, justNow = false } = {}) {
+    if (m.source === 'download') return download().then((d) => d.viewDownloadDone(S, H, m, { justNow }));
     const sum = m.summary || {};
     const songs = S.lib.listSongs();
     const inLibrary = songs.length;
