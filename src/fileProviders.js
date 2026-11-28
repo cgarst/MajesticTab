@@ -17,7 +17,7 @@ import { isSupportedTabFile } from './utils/fileHandlingUtils.js';
 import { isMpakFile, openMpak, unpackMpak, applyMpakExtras } from './mpak.js';
 import { showToast } from './utils/toast.js';
 import { songKeyFor, ownSongKey } from './songKey.js';
-import { fileForPath } from './folderLibraryPath.js';
+import { fileForPath, pathLibrary } from './folderLibraryPath.js';
 
 const providers = new Map();
 
@@ -210,6 +210,29 @@ async function handlePickedFile(file, options = {}) {
 
     const targetId = options.songId || options.targetSong?.id;
     const isAlbumTab = Boolean(options.isAlbumTab && options.albumTitle);
+
+    // Folder library (flag on): a path song gets the score, or the whole .mpak as it is, in its folder; nothing goes to the old stores
+    if (targetId && pathLibrary(targetId)) {
+        try {
+            const { folderLibraryOn } = await import('./folderLibraryAdd.js');
+            const meta = mpakBundle ? null : await detectFileMetadata(file, file.name).catch(() => null);
+            const req = mpakBundle?.packFile
+                ? { path: targetId, pack: { name: mpakBundle.packFile.name, data: new Uint8Array(await mpakBundle.packFile.arrayBuffer()), scoreHashes: (mpakBundle.header?.scores || []).map((x) => x.sha256).filter(Boolean) } }
+                : { path: targetId, scores: [{ name: file.name, data: new Uint8Array(await file.arrayBuffer()), label: file.name, tuning: file.tabTuning?.tuning || meta?.primaryTuning || null, stringCount: meta?.stringCount || null, sourceUrl: file.sourceUrl || null, sourceWebsite: file.sourceWebsite || null }] };
+            const out = await folderLibraryOn()?.addMusic(req);
+            if (!out?.ok) throw new Error(out?.reason || 'not added');
+            const added = out.added.length > 0 || Boolean(out.pack?.added);
+            if (!options.quiet) {
+                showToast(added ? `Added "${file.name}" to song` : `The song already has "${file.name}"`, added ? 'success' : 'info');
+                window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+            }
+            return true;
+        } catch (err) {
+            console.warn('Could not add the file to the song folder:', err);
+            showToast('Error attaching tab file', 'error');
+            return false;
+        }
+    }
 
     if (targetId) {
         try {

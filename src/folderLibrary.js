@@ -309,7 +309,8 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (started) await started.catch(() => {});
             if (!views.size) await this.refresh();
             const known = [...views.keys()];
-            const target = views.get(songFolderFor(req.song || {}, known).path);
+            const target = views.get(req.path || songFolderFor(req.song || {}, known).path);
+            if (req.path && !target) return { ok: false, reason: 'unknown-song', path: req.path, added: [], skipped: [] };
             const have = target ? (target.scores || []).map((x) => x.sha256).filter(Boolean) : [];
             const out = await addToSongFolder(await ensureStore(), { ...req, known, have });
             if (out.ok && (out.created || out.added.length || out.pack?.added)) await this.refresh();

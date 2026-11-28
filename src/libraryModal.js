@@ -656,6 +656,13 @@ export async function handleGetTabSingleSong(songItem, { addOnly = false, naviga
         }
     }
 
+    if (!targetSong && getFolderLibrary()?.enabled) {   // folder library (flag on): a song with no tab yet is its folder with song.json
+        const { songMetaOf } = await import('./folderLibraryAdd.js');
+        const out = await getFolderLibrary().addMusic({ song: songMetaOf({ title, artist, album: songItem.album || '', recordingMbid: songItem.recordingMbid || songItem.id || '', artistMbid: songItem.artistMbid || '', year: songItem.year || null, trackNumber: songItem.trackNumber || null }) });
+        if (!out?.ok) { showToast(`Could not add "${title}" to the library`, 'error'); return null; }
+        targetSong = folderLibrarySong(out.path);
+        window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+    }
     if (!targetSong) {
         targetSong = await saveSongToLibrary({
             title,
@@ -4410,6 +4417,16 @@ function setupSongRowActions(container) {
                 if (isMpakFile(file)) {
                     try {
                         const matchedSong = matchSongInAlbum(selectedAlbum.songs, file.name);
+                        if (getFolderLibrary()?.enabled) {   // folder library (flag on): onto its song's folder, or a song of its own in this album
+                            if (matchedSong && await attachFileToSong(file, matchedSong.id)) { addedCount++; continue; }
+                            if (matchedSong) continue;
+                            const { addMpakFileAsSong } = await import('./folderLibraryAdd.js');
+                            const out = await addMpakFileAsSong(file, selectedAlbum.isCustom ? { isCustom: true, folderPath: selectedAlbum.folderPath || null } : { artist: selectedArtist?.name, album: selectedAlbum.title || selectedAlbum.name });
+                            if (!out?.ok) throw new Error('Could not add .mpak song file');
+                            showToast(`Added "${file.name}" to library`, 'success');
+                            addedCount++;
+                            continue;
+                        }
                         await saveMpakToLibrary(file, {
                             targetSongId: matchedSong?.id || null
                         });
@@ -4448,6 +4465,7 @@ function setupSongRowActions(container) {
  */
 async function attachFileToSong(file, songId) {
     if (!file) return false;
+    if (pathLibrary(songId)) return (await import('./fileProviders.js')).attachTabToSong(file, { id: songId });   // folder library (flag on): into the song's folder
     if (isMpakFile(file)) {
         try {
             await saveMpakToLibrary(file, {

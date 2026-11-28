@@ -223,6 +223,32 @@ export async function openSaveToLibraryModal(file) {
         const title = isCustom ? modal.querySelector('#saveToLibraryTitle').value.trim() : selected?.title;
         if (!title) return;
         confirmBtn.disabled = true;
+        // Folder library (flag on): the score, or the .mpak it came from, goes into its song folder; the song then opens from there
+        const { folderLibraryOn, saveOpenFileToFolder, songMetaOf } = await import('./folderLibraryAdd.js');
+        if (folderLibraryOn()) {
+            try {
+                const songMeta = isCustom
+                    ? songMetaOf({ title, artist: modal.querySelector('#saveToLibraryArtist').value.trim(), isCustom: true, folderPath: albumInput.value.trim() })
+                    : songMetaOf({
+                        title, artist: selected.artist, album: selected.album || mpakSong?.album || null,
+                        recordingMbid: selected.recordingMbid || mpakSong?.recordingMbid, artistMbid: selected.artistMbid || mpakSong?.artistMbid, albumMbid: selected.albumMbid || mpakSong?.albumMbid,
+                        year: selected.year ?? mpakSong?.year ?? null, trackNumber: selected.trackNumber ?? mpakSong?.trackNumber ?? null,
+                    });
+                const out = await saveOpenFileToFolder(file, songMeta, { tuning: savedTunings[0] || null, stringCount: meta?.stringCount || null, label: file.tabName || file.name });
+                if (!out?.ok) throw new Error(out?.reason || 'not saved');
+                closeModal();
+                window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+                const { openLibraryPath } = await import('./fileProviders.js');
+                await openLibraryPath(out.path, out.tabRef);
+                refreshSaveToLibraryBtn();
+                showToast(out.created ? `Saved "${title}" to your library.` : out.added ? `Added ${unpacked ? 'pack' : 'tab'} to "${title}" in your library.` : `"${title}" already has this ${unpacked ? 'pack' : 'tab'}.`, 'success');
+            } catch (err) {
+                console.error('[SaveToLibrary] Failed:', err);
+                confirmBtn.disabled = false;
+                showToast('Could not save to library.', 'error');
+            }
+            return;
+        }
         try {
             let song;
             let merged = false;

@@ -985,7 +985,8 @@ export async function unpackMpak(input, options = {}) {
         .map((sc) => ({ score: sc, bytes: opened.scoreBytes(sc.id) }))
         .filter((x) => x.bytes)
         .map((x) => ({ score: x.score, file: scoreFileOf(x.score, x.bytes) }));
-    return { header, opened, part: opened, tabFile, score, otherScores, packName: input?.name || '' };
+    // packFile: the pack as it was given (a File or Blob), so the folder library can keep it byte for byte
+    return { header, opened, part: opened, tabFile, score, otherScores, packName: input?.name || '', packFile: input && typeof input.arrayBuffer === 'function' ? input : null };
 }
 
 const PENDING_BROWSER_TARGET_KEY = 'majestictab_pending_browser_target';
@@ -1048,7 +1049,16 @@ export async function openMpak(file, options = {}) {
 
             // Only a download the user started from a web search for a chosen song is saved here. Opening a file (from
             // the OS, a picker or a drop) never adds to the library: the user saves it with Save to library.
-            if (targetSongId) {
+            if (targetSongId && pathLibrary(targetSongId)) {
+                // folder library (flag on): the pack goes into the song's folder as it is, and the song then opens from there
+                const { folderLibraryOn } = await import('./folderLibraryAdd.js');
+                const out = await folderLibraryOn()?.addMusic({ path: targetSongId, pack: { name: file?.name || 'Song.mpak', data: new Uint8Array(await file.arrayBuffer()), scoreHashes: (header.scores || []).map((x) => x.sha256).filter(Boolean) } });
+                if (out?.ok) {
+                    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+                    const { openLibraryPath } = await import('./fileProviders.js');
+                    if (await openLibraryPath(targetSongId, unpacked.score?.sha256 || null)) return;
+                }
+            } else if (targetSongId) {
                 const saved = await saveMpakToLibrary(unpacked, {
                     targetSongId,
                     queryMusicBrainz: true,

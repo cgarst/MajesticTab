@@ -78,6 +78,7 @@ function tabDetails(s) {
 /**
  * Adds to a song folder.
  * @param store   the library's store (contract.js)
+ * @param req.path    the song folder to add to (a song already in the library), instead of finding it from `song`
  * @param req.song    { title, artist, album, isCustom?, folderPath?, year?, trackNumber?, recordingMbid?, artistMbid?, albumMbid? }
  * @param req.scores  [{ name, data, label?, tuning?, stringCount?, sourceUrl?, sourceWebsite? }]  score files (any SCORE_EXTENSIONS)
  * @param req.pack    { name, data, scoreHashes?: [sha256] } a .mpak, kept as it is; `scoreHashes` (its scores) make a second add of the same pack, or of a score it holds, a no-op
@@ -87,8 +88,9 @@ function tabDetails(s) {
  * @returns { ok: true, path, created, added: [{ sha256, file }], skipped: [{ sha256, file, reason }], pack: { file, added } | null, defaultTab }
  *        | { ok: false, reason, path, added, skipped }
  */
-export async function addToSongFolder(store, { song, scores = [], pack = null, known = [], have = null, makeDefault = true }) {
-    const { path, existing } = songFolderFor(song, known);
+export async function addToSongFolder(store, { song = {}, path: into = null, scores = [], pack = null, known = [], have = null, makeDefault = true }) {
+    // `path`: the song folder itself (a song the library already lists); otherwise the folder is found or made from `song`
+    const { path, existing } = into ? { path: into, existing: true } : songFolderFor(song, known);
     const prefix = `${path}/`;
     const listing = await store.list(prefix);
     const top = listing.filter((e) => !e.path.slice(prefix.length).includes('/'));
