@@ -17,13 +17,16 @@ export async function readConversionMarker(remote) {
     try {
         const m = JSON.parse(new TextDecoder().decode(bytes));
         if (m?.format !== FORMAT || !m.at) return null;
-        return { at: m.at, device: String(m.device || ''), songs: Number.isFinite(m.songs) ? m.songs : null };
+        return { at: m.at, device: String(m.device || ''), songs: Number.isFinite(m.songs) ? m.songs : null,
+            // step 2: when the converting device read its old library (late edits on other devices are measured from it) and how it stored songs;
+            // a marker written before step 2 has neither, and then nothing is carried over
+            sourceAt: Number.isFinite(m.sourceAt) ? m.sourceAt : null, rule: m.rule && typeof m.rule === 'object' ? m.rule : null };
     } catch { return null; }
 }
 
 /** Writes the marker, create-only. 'written', or 'exists' when one is there already (it is never replaced). */
-export async function writeConversionMarker(remote, { at, device, songs }) {
-    const text = JSON.stringify({ format: FORMAT, version: 1, at, device: device || '', songs: songs ?? null }, null, 2);
+export async function writeConversionMarker(remote, { at, device, songs, sourceAt = null, rule = null }) {
+    const text = JSON.stringify({ format: FORMAT, version: 1, at, device: device || '', songs: songs ?? null, ...(Number.isFinite(sourceAt) ? { sourceAt } : {}), ...(rule ? { rule } : {}) }, null, 2);
     try { await remote.write(CONVERSION_MARKER_PATH, new TextEncoder().encode(text), { ifVersion: null }); return 'written'; } catch (err) {
         if (err instanceof ConflictError || err?.name === 'ConflictError') return 'exists';
         throw err;
@@ -41,7 +44,10 @@ export async function markAfterTreeSync({ kv, remote, location, report, songs, d
     if (!m || m.state !== 'done' || m.source === 'download' || !location) return null;
     if (m.markers?.[location]) return null;
     if (report?.counts?.failed) return null;
-    const out = await writeConversionMarker(remote, { at: m.finishedAt || now, device, songs });
+    // the source time: when this device read its old library for the conversion (the live read's record time), else when the conversion started
+    const read = Date.parse(m.recordTime);
+    const sourceAt = Number.isFinite(read) ? read : (Number.isFinite(m.startedAt) ? m.startedAt : null);
+    const out = await writeConversionMarker(remote, { at: m.finishedAt || now, device, songs, sourceAt, rule: m.rule || null });
     await kv.put(MANIFEST_KEY, { ...m, markers: { ...(m.markers || {}), [location]: now } });
     return out;
 }

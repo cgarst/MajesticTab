@@ -173,7 +173,8 @@ const textOf = (bytes) => textDecoder.decode(bytes);
 const keepBase = (path, bytes) => (mergeKindOf(path) && bytes.length <= BASE_TEXT_MAX ? { base: textOf(bytes) } : {});
 
 /** Combines two copies of a song.json or a library record. Returns { text } to write, or { why } when they must be kept as two files. */
-function mergeTexts(path, localText, remoteText, baseText) {
+/** Combines two copies of a mergeable JSON file (song.json, `_library/` records); `baseText` null is a two-way merge. { text } or { why } when they cannot be combined. */
+export function mergeTexts(path, localText, remoteText, baseText) {
     const { kind } = mergeKindOf(path);
     const ops = opsOf(kind);
     let l, r, b = null;

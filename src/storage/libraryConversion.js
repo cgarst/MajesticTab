@@ -300,11 +300,13 @@ export async function markOldLibraryRemoved(kv, now = Date.now()) {
  * `syncTree({ shouldStop, onProgress })` runs one confirmed tree sync with the sync location into this device's new library (folderLibrary.syncTree).
  * The manifest says source 'download', so the prompt does not come back and the old library can be removed later; the old library is not touched.
  * A stopped or partly failed download stays 'stopped' and the next run continues it (tree sync plans again what is missing).
+ * `carry()` (step 2, lateEdits.js) runs once after a complete download and carries over what changed here after the conversion; its report is kept in
+ * the manifest (`carried`) for the download screen.
  * The files it brought are remembered (`planned`, and `sealed` once complete), so undoConversion can remove them from this device only, by the same rules
  * as a conversion's undo; that undo first forgets the location's sync baseline so nothing reaches the cloud.
  * @returns { ok, state, counts } | { ok: false, reason: 'converted-here' | 'sync-running' | 'not-synced', manifest? }
  */
-export async function runDownload({ kv, store, syncTree, marker = null, location = '', shouldStop = () => false, onProgress = () => {}, isSyncRunning = () => false, now = Date.now }) {
+export async function runDownload({ kv, store, syncTree, carry = null, marker = null, location = '', shouldStop = () => false, onProgress = () => {}, isSyncRunning = () => false, now = Date.now }) {
     if (isSyncRunning()) return { ok: false, reason: 'sync-running' };
     let manifest = await conversionStatus(kv);
     if (manifest && manifest.source !== 'download') return { ok: false, reason: 'converted-here', manifest };
@@ -319,6 +321,13 @@ export async function runDownload({ kv, store, syncTree, marker = null, location
     try { out = await syncTree({ shouldStop, onProgress }); } catch (err) { out = { error: err?.message || String(err) }; }
     const counts = out?.report?.counts || null;
     const complete = out?.status === 'done' && !out.stopped && !counts?.failed;
+    // Step 2: after a complete download, what changed on this device after the conversion is carried over (lateEdits.js), once. It is written
+    // before the download's files are sealed, so undo treats the carried files and merges as part of the download.
+    let carried = manifest.carried || null;
+    if (complete && carry && !carried) {
+        try { carried = await carry({ shouldStop, onProgress }); } catch (err) { carried = { error: err?.message || String(err) }; }
+        manifest = { ...manifest, carried };
+    }
     const listed = await store.list('');
     const files = listed.length;
     // what this download brought (for undo): every file that was not here before it started; sealed with its version once the download is complete
