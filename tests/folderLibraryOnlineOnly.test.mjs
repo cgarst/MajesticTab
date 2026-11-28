@@ -336,3 +336,20 @@ test('Remove local copies of a score keeps its hash, the list still shows it, an
     for (let i = 0; i < 3; i++) assert.equal(deletions(await sync(t)).length, 0);
     assert.ok(await t.remote.stat(`${S}/Scored.gp5`));
 });
+
+test('undo of a download removes a recording opened on demand since (it is the cloud\'s copy), and keeps one the person changed (found in the two-device run)', async () => {
+    const t = await setup();
+    const ctx = await t.lib.conversionContext();
+    const res = await runDownload({ kv: ctx.kv, store: ctx.store, location: LOC, syncTree: ({ shouldStop, onProgress }) => t.lib.syncTree(t.remote, { location: LOC, confirmed: true, history: null, shouldStop, onProgress }) });
+    assert.equal(res.ok, true);
+    await t.lib.readFile(`${A}/alpha.mp3`);   // opened: it came down
+    const { undoPlan } = await import('../src/storage/libraryConversion.js');
+    const plan = await undoPlan({ store: ctx.store, kv: ctx.kv });
+    assert.ok(plan.remove.includes(`${A}/alpha.mp3`), 'part of the download');
+    assert.ok(!plan.changed.includes(`${A}/alpha.mp3`));
+    // the same file changed by the person after it came down is theirs: kept unless ticked
+    const st = await t.local.stat(`${A}/alpha.mp3`);
+    await t.local.write(`${A}/alpha.mp3`, enc.encode('edited here'), { ifVersion: st.version });
+    const plan2 = await undoPlan({ store: ctx.store, kv: ctx.kv });
+    assert.ok(plan2.changed.includes(`${A}/alpha.mp3`));
+});

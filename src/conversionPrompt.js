@@ -43,7 +43,10 @@ export async function conversionPromptState(lib, { countOldSongs, openRemote = o
         if (place?.remote) marker = await withTimeout((await import('./storage/conversionMarker.js')).readConversionMarker(place.remote), timeoutMs);
     } catch (err) { console.warn('[conversion] the sync location could not be read; the usual prompt is shown', err); place = null; marker = null; }
     if (m) return { kind: 'download', marker: marker || m.marker || null, remote: place?.remote || null, location: place?.location || m.location || '' };
-    if (marker && place?.remote && core.userFileCount(await ctx.store.list('')) === 0) return { kind: 'download', marker, remote: place.remote, location: place.location };
+    // Another device converted: download it. Also when the new library already has files (a sync brought them, for example after an undo of a
+    // download): the download is a sync and a record, so the device gets the same library and the prompt is settled; converting is never offered
+    // on top of a library the cloud already holds.
+    if (marker && place?.remote) return { kind: 'download', marker, remote: place.remote, location: place.location };
     const count = countOldSongs || (async () => (await (await import('./libraryStore.js')).getAllSongs()).length);
     return (await count()) > 0 ? { kind: 'convert' } : null;
 }

@@ -62,7 +62,7 @@ test('the cloud marker: the prompt offers the download when another device conve
     const s0 = await conversionPromptState(libWith(null), { ...withMarker, countOldSongs: async () => 0 });
     assert.equal(s0.kind, 'download', 'a new device with no old library downloads too');
     const busy = await conversionPromptState(libWith(null, [{ path: 'A/B/C/song.json' }]), { ...withMarker, countOldSongs: async () => 12 });
-    assert.equal(busy.kind, 'convert', 'a new library that already has files is not offered the download');
+    assert.equal(busy.kind, 'download', 'a new library that already has files (brought by a sync, after an undo) is offered the download too, never a conversion on top of it (found in the two-device run)');
     assert.equal(await conversionPromptState(libWith({ state: 'done', source: 'live' }), withMarker), null);
     const own = await conversionPromptState(libWith({ state: 'stopped', source: 'live' }), withMarker);
     assert.equal(own.kind, 'convert', 'an unfinished conversion of this library stays a conversion');

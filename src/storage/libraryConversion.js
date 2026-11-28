@@ -23,7 +23,7 @@
 import { checkBackupHeader } from './mtbackup.js';
 import { planPackBackupConversion, readPackScores, backupSource, runPackBackupConversion, describePackConversion } from './packBackupConversion.js';
 import { recordPath } from './libraryRecords.js';
-import { emptyBaseline, treeBaselineKey } from './treeSync.js';
+import { emptyBaseline, treeBaselineKey, isCloudOnlyVersion } from './treeSync.js';
 
 export const MANIFEST_KEY = 'conversion:manifest';
 const MANIFEST_VERSION = 1;
@@ -240,9 +240,13 @@ export async function undoPlan({ store, kv }) {
     const have = new Map((await store.list('')).map((e) => [e.path, e.version]));
     const remove = [], changed = [], addedSince = [];
     let missing = 0;
+    // A download (online-only): a file that was in the cloud only and has been opened since came down as it is in the cloud; the sync record
+    // shows that (its device version is the one fetched), so it is the download's, not a change the person made
+    const base = manifest.source === 'download' && manifest.location ? (await kv.get(treeBaselineKey(manifest.location)))?.files || {} : {};
+    const fetchedAsIs = (p) => isCloudOnlyVersion(manifest.sealed?.[p]) && base[p]?.l === have.get(p);
     for (const p of mine) {
         if (!have.has(p)) { missing++; continue; }
-        if (manifest.sealed && manifest.sealed[p] !== undefined && manifest.sealed[p] !== have.get(p)) changed.push(p); else remove.push(p);
+        if (manifest.sealed && manifest.sealed[p] !== undefined && manifest.sealed[p] !== have.get(p) && !fetchedAsIs(p)) changed.push(p); else remove.push(p);
     }
     for (const p of have.keys()) if (!mine.has(p) && !pre.has(p)) addedSince.push(p);
     return { manifest, remove: remove.sort(), changed: changed.sort(), missing, addedSince: addedSince.sort() };
