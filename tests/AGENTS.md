@@ -51,5 +51,6 @@ python3 tests/cdp.py eval "window.__r"                # eval does not await: pol
   Wait for the `[GP Mode Switch] Page mode rendered` log before screenshotting. Screenshots are at device pixel ratio (2x on Retina).
 - **Do not grep `build/`** (Rust/Android binaries and large artifacts); restrict searches to `src/`.
 - **A browser keeps no library by default:** without `localStorage.majestictab_browser_library = '1'` (`src/libraryHere.js`) a browser shows Open and Tools only, writes nothing to the library stores except an opened pack's own recordings and sync points, and runs no sync. A browser test that needs the library sets the flag, then reloads.
+- **`cdp.py reload` can keep old ES modules:** a module the page imported before stays cached across the reload, so a page can run old code after an edit. When a change does not show, send CDP `Network.clearBrowserCache` and navigate again (or check the module's source in the page) before suspecting the app.
 - **Stop after two failed approaches:** re-read the code path and compare its assumptions against the library's actual behavior instead of probing minified code.
 - **Ignore known noise:** `Unchecked runtime.lastError`, `Tracking Prevention blocked access to storage for cdn.*`, and `AlphaTab container was invisible while autosizing`.
