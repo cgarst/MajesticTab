@@ -504,6 +504,7 @@ export function initSettingsPage() {
             if (tab === 'convert') return (await import('../conversionUi.js')).toggleConversionTask(slot);   // folder library (flag on) only
             if (tab === 'libplace') return (await import('../libraryPlaceUi.js')).toggleLibraryPlaceTask(slot);   // folder library (flag on) only
             if (tab === 'oldlib') return (await import('../oldLibraryRemovalUi.js')).toggleOldLibraryTask(slot);   // after a finished conversion only
+            if (tab === 'oldlayout') return (await import('../oldLayoutRemovalUi.js')).toggleOldLayoutTask(slot);   // the old layout in the sync location
             const mod = await import('../backupRestore.js');
             if (btn.getAttribute('aria-expanded') === 'true') mod.closeBackupModal();
             else mod.openBackupModal(tab);
@@ -524,7 +525,13 @@ export function initSettingsPage() {
     historyBtn.addEventListener('click', async () => (await import('../syncUi.js')).openSyncHistory());
     const historyRow = row('Recent syncs', 'What the last syncs sent, received, combined or removed. Kept on this device only.', historyBtn);
     historyRow.classList.add('srow-task');
-    if (panes.cloud) panes.cloud.appendChild(group('Cloud storage', ...syncTask, makeAutoSyncRow(), historyRow, makeHybridSyncRow(), makeEvictLocalFilesRow()));
+    // Remove the old library from the sync location (oldLayoutRemovalUi.js): shown only when its preconditions hold
+    const oldLayoutTask = taskRow('oldlayout', 'Remove the old library from your sync location', 'The library in its earlier layout, kept beside your library in folders. Devices with an older version of MajesticTab stop syncing until they\'re updated.', 'Remove', true, 'Remove the old library from your sync location');
+    oldLayoutTask[0].hidden = true;
+    if (panes.cloud && libraryHere()) {
+        import('../oldLayoutRemovalUi.js').then(async (m) => { const st = await m.oldLayoutStatus(); if (st.ok) oldLayoutTask[0].hidden = false; }).catch(() => {});
+    }
+    if (panes.cloud) panes.cloud.appendChild(group('Cloud storage', ...syncTask, makeAutoSyncRow(), historyRow, makeHybridSyncRow(), makeEvictLocalFilesRow(), ...oldLayoutTask));
     if (!isApp()) panes.library.appendChild(group('Library', makeBrowserLibraryRow()));
     // A browser without its library flag (libraryHere.js): no library groups; the Classical tab and the Danger zone stay
     const libraryRows = libraryHere();
