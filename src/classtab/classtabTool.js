@@ -42,7 +42,7 @@ async function openExternal(url) {
 export async function linkOriginalVideo(songKey, piece) {
     const url = piece.video_links?.[0]?.url;
     if (!songKey || !url) return;
-    if (isPathKey(songKey)) return;   // folder library (flag on): a path song's video choice is its recordings, never a per-key entry
+    if (isPathKey(songKey)) return;   // folder library: a path song's video choice is its recordings, never a per-key entry
     const { extractVideoId } = await import('../soundPlayer.js');
     const id = extractVideoId(url);
     if (!id) return; // Vimeo links are not played in the app; the row menu still opens them
@@ -91,7 +91,7 @@ export async function addPieceToLibrary(piece, composer) {
     }
     const { folderLibraryOn } = await import('../folderLibraryAdd.js');
     const folderLib = folderLibraryOn();
-    if (folderLib) {   // folder library (flag on): Custom Music/Classical tab/<piece> with the tab file; the archive's video and MIDI are not carried there yet
+    if (folderLib) {   // folder library: Custom Music/Classical tab/<piece> with the tab file; the archive's video and MIDI are not carried there yet
         const { detectFileMetadata } = await import('../utils/tuningUtils.js');
         const meta = await detectFileMetadata(file, file.name).catch(() => null);
         // the archive's first YouTube video is the Original recording; its MIDI goes beside the tab as the tab's synth (decided 2026-11-28)

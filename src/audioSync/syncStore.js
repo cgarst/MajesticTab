@@ -243,7 +243,7 @@ function loadOwnRecord(songKey, media, storage) {
  * (marked `inherited`) when the song's option is on; saving after an edit stores them under the backing track.
  */
 export function loadRecord(songKey, media, storage = recordStorage) {
-    if (pathCtxOf(songKey)) { const r = fromPathRecord(mappingRecord(songKey, media)); return r?.points.length ? r : null; }   // folder library (flag on): the merged view's mapping
+    if (pathCtxOf(songKey)) { const r = fromPathRecord(mappingRecord(songKey, media)); return r?.points.length ? r : null; }   // folder library: the merged view's mapping
     const own = loadRecordOfKey(songKey, media, storage);
     if (own) return own;
     for (const sibling of siblingKeysOf(songKey)) {
@@ -278,7 +278,7 @@ function loadRecordOfKey(songKey, media, storage) {
 
 /** The restore point of a recording, `{ points, savedAt }`, or null. */
 export function loadRestorePoint(songKey, media, storage = recordStorage) {
-    if (pathCtxOf(songKey)) return fromPathRecord(mappingRecord(songKey, media))?.restore || null;   // folder library (flag on)
+    if (pathCtxOf(songKey)) return fromPathRecord(mappingRecord(songKey, media))?.restore || null;   // folder library
     return loadOwnRecord(songKey, media, storage)?.restore || null;
 }
 
@@ -289,7 +289,7 @@ export function loadRestorePoint(songKey, media, storage = recordStorage) {
  * points the record had before into its restore point when it has none yet. Returns the record.
  */
 export function saveRecord(songKey, media, points, storage = recordStorage, now = Date.now(), anchorType = anchorTypeOf(points), { restoreTo = null, holdPrevious = false } = {}) {
-    if (pathCtxOf(songKey)) return savePathRecord(songKey, media, points, now, anchorType, { restoreTo, holdPrevious });   // folder library (flag on): to the library store, not a per-key record
+    if (pathCtxOf(songKey)) return savePathRecord(songKey, media, points, now, anchorType, { restoreTo, holdPrevious });   // folder library: to the library store, not a per-key record
     if (!libraryHere() && !isPackKey(songKey)) return null;   // a browser without its library flag keeps only what an opened pack carries (libraryHere.js)
     const key = storageKey(songKey, media);
     if (!key) return null;
@@ -337,7 +337,7 @@ function savePathRecord(songKey, media, points, now, anchorType, { restoreTo, ho
 }
 
 export function deleteRecord(songKey, media, storage = recordStorage) {
-    if (pathCtxOf(songKey)) { const had = fromPathRecord(mappingRecord(songKey, media)); if (had && !had.borrowed) savePathRecord(songKey, media, [], Date.now(), had.anchorType, {}); return; }   // folder library (flag on): the mapping is emptied, never deleted
+    if (pathCtxOf(songKey)) { const had = fromPathRecord(mappingRecord(songKey, media)); if (had && !had.borrowed) savePathRecord(songKey, media, [], Date.now(), had.anchorType, {}); return; }   // folder library: the mapping is emptied, never deleted
     const key = storageKey(songKey, media);
     if (key) {
         try {
@@ -354,7 +354,7 @@ export function deleteRecord(songKey, media, storage = recordStorage) {
  * for (marked `borrowed: true`; see setSiblingKeysResolver).
  */
 export function listRecords(songKey, storage = recordStorage) {
-    if (pathCtxOf(songKey)) return pathRecords(mappingRecords(songKey)).sort((a, b) => b.updatedAt - a.updatedAt);   // folder library (flag on)
+    if (pathCtxOf(songKey)) return pathRecords(mappingRecords(songKey)).sort((a, b) => b.updatedAt - a.updatedAt);   // folder library
     const own = listOwnRecords(songKey, storage);
     const siblings = siblingKeysOf(songKey);
     if (!siblings.length) return own;
@@ -373,7 +373,7 @@ export function listRecords(songKey, storage = recordStorage) {
 
 /** Every record stored under exactly this key, newest first. */
 export function listOwnRecords(songKey, storage = recordStorage) {
-    if (pathCtxOf(songKey)) return pathRecords(mappingRecords(songKey)).filter((r) => !r.borrowed).sort((a, b) => b.updatedAt - a.updatedAt);   // folder library (flag on)
+    if (pathCtxOf(songKey)) return pathRecords(mappingRecords(songKey)).filter((r) => !r.borrowed).sort((a, b) => b.updatedAt - a.updatedAt);   // folder library
     const prefix = `${AUDIO_SYNC_PREFIX}${encodeURIComponent(String(songKey).toLowerCase())}_`;
     const out = [];
     for (let i = 0; i < storage.length; i++) {
@@ -388,7 +388,7 @@ export function listOwnRecords(songKey, storage = recordStorage) {
 
 /** Every stored `pdf` record for `songKey` and `media` (under `score:<sha256>:<songKey>` or `text:<songKey>`), newest first. */
 export function listPdfRecordsForMedia(songKey, media, storage = recordStorage) {
-    if (pathCtxOf(songKey)) return pathRecords(pdfMappingRecords(songKey, media)).filter((r) => r.anchorType === 'pdf');   // folder library (flag on)
+    if (pathCtxOf(songKey)) return pathRecords(pdfMappingRecords(songKey, media)).filter((r) => r.anchorType === 'pdf');   // folder library
     const own = listOwnPdfRecordsForMedia(songKey, media, storage);
     if (own.length || !stemParentResolver) return own;
     // A stem whose map equals its parent's has no record of its own (it plays with the parent's), so its PDF map is the parent's

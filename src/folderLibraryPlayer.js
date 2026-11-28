@@ -1,5 +1,5 @@
 // folderLibraryPlayer.js
-// What the player reads and writes for a song opened by path, with the folder-library flag on (plan: song-folder-library-plan.md,
+// What the player reads and writes for a song opened by path (plan: song-folder-library-plan.md,
 // wiring step 3). The player keeps everything under a "song key" string; for a path song that key names the folder and the tab, so
 // the places that already take a key (syncStore, audioFileStore, the slot choices) can ask this module instead of localStorage:
 //   * reads come from the merged view (`getSong(path)`), through `syncFor` with the mappingStale rule, so the player sees the
@@ -32,7 +32,7 @@ export const isPathKey = (key) => typeof key === 'string' && key.includes(PATH_K
 /** A key as a person reads it (the mark and the path are dropped). */
 export const plainPathKey = (key) => (typeof key === 'string' && key.startsWith(PATH_KEY_MARK) ? key.replace(/^folderlib~\S+ ?/, '') : key);
 
-/** The song key for the reader's state when it holds a path song (flag on); null otherwise, so the caller's own key stands. */
+/** The song key for the reader's state when it holds a path song; null otherwise, so the caller's own key stands. */
 export function pathPlayerKey(ps, lib = getFolderLibrary()) {
     if (!ps || !pathLibrary(ps.librarySongId, lib)) return null;
     const base = [ps.artist, ps.title].filter(Boolean).join(' - ') || ps.filename || '';
@@ -237,7 +237,7 @@ export async function pathAudioFile(id, { openPack } = {}) {
 }
 
 /**
- * Adds an audio file to the open path song (flag on): a file in the song folder and a `recordings` entry in song.json (folderLibraryWrite.writeAudio),
+ * Adds an audio file to the open path song: a file in the song folder and a `recordings` entry in song.json (folderLibraryWrite.writeAudio),
  * written to the flag-gated library store only. The recording is not chosen for a slot here. Resolves the metadata the audio store gives a path audio file
  * (its id is the one `getAudioFile` reads). Throws when the file cannot be added, so the caller's own error message shows.
  */
@@ -354,7 +354,7 @@ let deviceStorageOverride = null;
 /** Tests: the storage the device-local entry lives in (anything with getItem/setItem); null restores localStorage. */
 export const setDeviceLocalStorage = (st) => { deviceStorageOverride = st; };
 const deviceStorage = () => { try { return deviceStorageOverride || globalThis.localStorage || null; } catch { return null; } };
-/** "Reset data" clears the device-local per-song entry with the other per-song caches. Safe with the flag off (the key is then absent). */
+/** "Reset data" clears the device-local per-song entry with the other per-song caches. Safe where this device keeps no library (the key is then absent). */
 export function clearDeviceLocalEntry() { try { deviceStorage()?.removeItem(DEVICE_LOCAL_KEY); } catch { /* nothing to clear */ } }
 function deviceRead() {
     try { const v = JSON.parse(deviceStorage()?.getItem(DEVICE_LOCAL_KEY) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }

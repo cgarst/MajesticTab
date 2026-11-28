@@ -92,7 +92,7 @@ export function renderBulkExportTool(container) {
         </div>`;
     }
 
-    // ---- folder library (flag on only): these two modes replace the old ones, which read the old library ----
+    // ---- folder library: these two modes replace the old ones, which read the old library ----
     const treeLibrary = () => { const lib = getFolderLibrary(); return lib?.enabled ? lib : null; };
 
     function renderTreeModesHtml() {

@@ -1,12 +1,12 @@
 // folderLibraryMusicBrainz.js
-// MusicBrainz for songs of the folder library (flag on; plan "Decided 2026-11-24 (library source)": years in song.json, covers in a device-local cache).
+// MusicBrainz for songs of the folder library (plan "Decided 2026-11-24 (library source)": years in song.json, covers in a device-local cache).
 //   * The year and the ids (`song.ids.musicbrainz`: recording, artist, releaseGroup) are FILLED into the song's song.json; a value that is already there is never replaced.
 //   * The cover is not stored anywhere in the library: it is the Cover Art Archive URL of the release group, shown through the art cache the library already has (the Cache API,
 //     this device only, never synced, never in a pack or a backup). `coverUrlOf` derives it.
 //   * A song whose album folder is a placeholder ("Unknown Album" and the like) and that MusicBrainz places on a real album is moved to that album by the confirmed move writer
 //     (`enrichMove`), only when its plan is clean; otherwise nothing moves and the problem is returned.
 // A lookup answer is used only when its title and artist are the song's (a text match that names another song is dropped). The lookup is injected for tests. Nothing here
-// runs with the flag off: every function answers null at once.
+// runs where this device keeps no library: every function answers null at once.
 import { getFolderLibrary } from './folderLibraryPath.js';
 import { cleanLayoutName } from './storage/layoutNames.js';
 import { getCoverArtUrl, lookupMusicBrainzByIds } from './musicbrainz.js';
@@ -36,7 +36,7 @@ export function needsMusicBrainz(view) {
 
 /**
  * Enriches one song. Resolves { path, status, ... }:
- *   'unavailable'  flag off, an unknown song, a book
+ *   'unavailable'  no library here, an unknown song, a book
  *   'skipped'      nothing to fill, or the lookup found nothing or another song
  *   'filled'       { year, ids }  what was written (a value already there is kept)
  *   'moved'        also { to }    the folder was moved to its real album (`move: true` and a clean plan)
@@ -82,7 +82,7 @@ export async function enrichFolderSong(path, { lib = getFolderLibrary(), lookup 
 }
 
 /**
- * The library's Reload metadata for the folder library (the old reload reads the old records, which stay untouched with the flag on): goes over the songs that need something, one
+ * The library's Reload metadata for the folder library (the old reload reads the old records, which stay untouched): goes over the songs that need something, one
  * lookup at a time (MusicBrainz's rate limit is enforced by the client), and answers the stats shape the Reload dialog shows. `fillOnly` is the "fill in blanks" button: it never
  * moves a folder. Stops between songs when `signal` aborts.
  */

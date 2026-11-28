@@ -62,7 +62,7 @@ test('each guard is the first line of its function and the old code follows (sou
     assert.match(ct, /if \(!songKey \|\| !url\) return;\n    if \(isPathKey\(songKey\)\) return;/);
     // bulk import with the flag on: songs and matching come from the folder library, and each row goes through the song folder or book writer, never the old records
     const bi = src('bulkImport/bulkImportTool.js');
-    assert.match(bi, /if \(lib\) \{   \/\/ folder library \(flag on\)[^\n]*\n\s+const r = await importToFolder\(lib, row, file\);/);
+    assert.match(bi, /if \(lib\) \{   \/\/ folder library[^\n]*\n\s+const r = await importToFolder\(lib, row, file\);/);
     assert.match(bi, /return \(await folderLibrarySongs\(\)\.catch\(\(\) => null\)\) \?\? await getAllSongs\(\);/);
     const tf = bi.slice(bi.indexOf('async function importToFolder'), bi.indexOf('/** A tab book goes on the album'));
     assert.doesNotMatch(tf, /saveSongToLibrary|mapOpenFileToSong|saveMpakToLibrary|addTabOptionToAlbum|saveStoredFile/);

@@ -566,7 +566,7 @@ export async function exportSourceTabFile() {
   return exportFileOut(currentFile, filename);
 }
 
-/** The pack of the open song when it is a folder-library song (the flag is on and its id is a path), else null: the caller's own code then runs unchanged. */
+/** The pack of the open song when it is a folder-library song (its id is a path), else null: the caller's own code then runs unchanged. */
 async function folderSongPack() {
   const { activePathId, getFolderLibrary } = await import('./folderLibraryPath.js');
   const id = activePathId();
@@ -581,7 +581,7 @@ export async function exportMpakFile() {
     return false;
   }
   try {
-    const folderPack = await folderSongPack();   // a folder-library song (flag on, path id): the pack is built from its merged view; null otherwise
+    const folderPack = await folderSongPack();   // a folder-library song (path id): the pack is built from its merged view; null otherwise
     if (folderPack) {
       const saved = await exportFileOut(folderPack.blob, folderPack.filename);
       const warned = exportWarningLine(folderPack.warnings);

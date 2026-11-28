@@ -1,6 +1,6 @@
 // setlistSource.js
-// The setlist list, picker and player read setlists through this file. With the folder library flag OFF every call is the old setlistStore.js call, unchanged (the same
-// function, the same arguments). With the flag ON it is the folder library's `_library/setlists` record (folderLibrarySetlists.js) and the old store is not touched.
+// The setlist list, picker and player read setlists through this file. Where this device keeps no library every call is the old setlistStore.js call, unchanged (the same
+// function, the same arguments). Otherwise it is the folder library's `_library/setlists` record (folderLibrarySetlists.js) and the old store is not touched.
 // The song and recents reads the picker needs follow the same rule: a path id and the recents come from the folder library, any other id from the old records.
 import * as legacy from './setlistStore.js';
 import * as folder from './folderLibrarySetlists.js';
@@ -21,9 +21,9 @@ export const addManyToSetlist = (...a) => { const l = on(); return l ? folder.ad
 export const removeFromSetlist = (...a) => { const l = on(); return l ? folder.removeFromSetlist(l, ...a) : legacy.removeFromSetlist(...a); };
 export const moveSetlistItem = (...a) => { const l = on(); return l ? folder.moveSetlistItem(l, ...a) : legacy.moveSetlistItem(...a); };
 
-/** A song for a setlist row: a path id from the folder library (flag on), any other id from the old records. */
+/** A song for a setlist row: a path id from the folder library, any other id from the old records. */
 export const songById = (id) => (pathLibrary(id) ? Promise.resolve(folderLibrarySong(id)) : getSongById(id));
-/** The picker's songs: the folder library's only with the flag on (the old records are not listed), else the old records. */
+/** The picker's songs: the folder library's only (the old records are not listed), else the old records. */
 export const allSongs = async () => (await folderLibrarySongs()) ?? getAllSongs();
-/** The picker's recents: merged across devices with the flag on, else the old store. */
+/** The picker's recents: merged across devices else the old store. */
 export const recents = async (limit) => (await folderRecents(limit)) ?? getLegacyRecents(limit);

@@ -120,7 +120,7 @@ async function loadMetaCache() {
  * Returns the metadata record (no audio).
  */
 export async function saveAudioFile({ name, type, data, songKey, durationMs = null, peaks = null, id = null, generatedFrom = null, role = null }) {
-    if (isPathKey(songKey) && !isPathAudioId(id)) {   // folder library (flag on): a file in the song folder and a recordings entry, never a record in this store
+    if (isPathKey(songKey) && !isPathAudioId(id)) {   // folder library: a file in the song folder and a recordings entry, never a record in this store
         if (data.byteLength > MAX_AUDIO_BYTES) throw new Error('That audio file is too large');
         return pathSaveAudio(songKey, { name, type, data, durationMs, role });
     }
@@ -151,7 +151,7 @@ export async function listAudioFiles() {
 }
 
 export async function listAudioFilesForSong(songKey) {
-    if (isPathKey(songKey)) return pathAudioList(songKey) || [];   // folder library (flag on): the song's recordings from the merged view
+    if (isPathKey(songKey)) return pathAudioList(songKey) || [];   // folder library: the song's recordings from the merged view
     return (await listAudioFiles()).filter(r => r.songKeys.includes(songKey));
 }
 
@@ -163,12 +163,12 @@ export async function getAudioMeta(id) {
 
 /** The full record including `data`, or null. */
 export async function getAudioFile(id) {
-    if (isPathAudioId(id)) return pathAudioFile(id);   // folder library (flag on): the file in the song folder, or an entry of one of its packs read in place
+    if (isPathAudioId(id)) return pathAudioFile(id);   // folder library: the file in the song folder, or an entry of one of its packs read in place
     return (await request('readonly', s => s.get(id))) || null;
 }
 
 export async function linkAudioFile(id, songKey) {
-    if (isPathAudioId(id)) return;   // folder library (flag on): the library's audio is not a record of this store
+    if (isPathAudioId(id)) return;   // folder library: the library's audio is not a record of this store
     const rec = await getAudioFile(id);
     if (!rec || rec.songKeys.includes(songKey)) return;
     rec.songKeys = [...rec.songKeys, songKey];
@@ -178,7 +178,7 @@ export async function linkAudioFile(id, songKey) {
 
 /** Moves a file's link from one song key to another (the file is kept). */
 export async function relinkAudioFile(id, fromKey, toKey) {
-    if (isPathAudioId(id)) return;   // folder library (flag on): the library's audio is not a record of this store
+    if (isPathAudioId(id)) return;   // folder library: the library's audio is not a record of this store
     const rec = await getAudioFile(id);
     if (!rec) return;
     rec.songKeys = [...new Set([...rec.songKeys.filter(k => k !== fromKey), toKey])];
@@ -188,7 +188,7 @@ export async function relinkAudioFile(id, fromKey, toKey) {
 
 /** Removes the file for a song; the audio itself is deleted when no song uses it any more. */
 export async function unlinkAudioFile(id, songKey) {
-    if (isPathAudioId(id)) return;   // folder library (flag on): the library's audio is not a record of this store
+    if (isPathAudioId(id)) return;   // folder library: the library's audio is not a record of this store
     const rec = await getAudioFile(id);
     if (!rec) return;
     rec.songKeys = rec.songKeys.filter(k => k !== songKey);
@@ -204,7 +204,7 @@ export async function putAudioRecord(record) {
 
 /** Stores the waveform of a file that was restored without one. */
 export async function setAudioPeaks(id, peaks, durationMs = null) {
-    if (isPathAudioId(id)) return;   // folder library (flag on): the library's audio is not a record of this store
+    if (isPathAudioId(id)) return;   // folder library: the library's audio is not a record of this store
     const rec = await getAudioFile(id);
     if (!rec) return;
     rec.peaks = peaks;

@@ -15,7 +15,7 @@ export const CLASSTAB_PINS_KEY = 'majestictab_classtab_pins';
 const norm = (s) => foldText(s).replace(/\s+/g, ' ').trim();
 
 function read() {
-    const folder = folderClasstabPins();   // folder library (flag on): `_library/pins` records, never the device key
+    const folder = folderClasstabPins();   // folder library: `_library/pins` records, never the device key
     if (folder) return folder;
     try {
         const v = JSON.parse(localStorage.getItem(CLASSTAB_PINS_KEY) || 'null');
@@ -44,8 +44,8 @@ export function isPiecePinned(composerName, title) {
     return read().pieces.some((p) => norm(p.composer) === c && norm(p.title) === t);
 }
 
-/** The toggles for the UI: { pinned, ok }. With the folder library flag on the pin is a `_library/pins` record (composer or piece) and `ok` is false when the write failed (the caller toasts
- *  only on ok); flag off they are toggleComposerPin and togglePiecePin. */
+/** The toggles for the UI: { pinned, ok }. With the folder library the pin is a `_library/pins` record (composer or piece) and `ok` is false when the write failed (the caller toasts
+ *  only on ok); where this device keeps no library they are toggleComposerPin and togglePiecePin. */
 export async function toggleComposerPinChecked(composerName) {
     const out = await toggleFolderClasstabPin(composerName);
     if (!out) return { pinned: toggleComposerPin(composerName), ok: true };

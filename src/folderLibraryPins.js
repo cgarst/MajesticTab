@@ -1,9 +1,9 @@
 // folderLibraryPins.js
-// Pinned artists of the folder library (plan: "Decided 2026-11-24 (library source, flag on, exclusive)"). With the device-local flag ON an artist pin is a `_library/pins`
-// record (libraryRecords.pin / unpin / readPins) in the flag-gated IndexedDB library store, which syncs with the library, instead of the device key
-// `majestictab_pinned_artists` (that key is neither read nor written with the flag on; its value stays for when the flag is off). Pins are library data, not settings.
+// Pinned artists of the folder library (plan: "Decided 2026-11-24 (library source, flag on, exclusive)"). An artist pin is a `_library/pins`
+// record (libraryRecords.pin / unpin / readPins) in the library's own store, which syncs with the library, instead of the device key
+// `majestictab_pinned_artists` (that key is neither read nor written; its value stays for a device that keeps no library). Pins are library data, not settings.
 // The library views ask "is this artist pinned" synchronously, so the pins are read into a small cache when the library's tree is read (folderLibrarySongs) and a toggle updates
-// the cache changes when a toggle's write has succeeded; a write that fails leaves it and shows ARTIST_PIN_NOT_SAVED. With the flag off every call answers null.
+// the cache changes when a toggle's write has succeeded; a write that fails leaves it and shows ARTIST_PIN_NOT_SAVED. Where this device keeps no library every call answers null.
 import { getFolderLibrary } from './folderLibraryPath.js';
 import { showToast } from './utils/toast.js';
 
@@ -11,19 +11,19 @@ export const ARTIST_PIN_NOT_SAVED = 'The pin was not saved';
 let cache = new Set();
 let classtabCache = { composers: [], pieces: [] };   // Classical tab pins: composer names and { composer, title }
 
-/** Reads the artist pins from the library (flag on) into the cache. A failed read keeps what was loaded. */
+/** Reads the artist pins from the library into the cache. A failed read keeps what was loaded. */
 export async function refreshFolderPins(lib = getFolderLibrary()) {
     if (!lib?.enabled) return false;
     try { const pins = await lib.readPins(); cache = new Set(pins?.artists || []); classtabCache = { composers: [...(pins?.composers || [])], pieces: [...(pins?.pieces || [])] }; return true; } catch (err) { console.warn('Pinned artists could not be read:', err); return false; }
 }
 
-/** The pinned artist names as a Set, from the folder library; null with the flag off (the caller reads the old device key). An unloaded cache is an empty set, never the old key. */
+/** The pinned artist names as a Set, from the folder library; null where this device keeps no library (the caller reads the old device key). An unloaded cache is an empty set, never the old key. */
 export function folderPinnedArtists(lib = getFolderLibrary()) {
     return lib?.enabled ? new Set(cache) : null;
 }
 
 /**
- * Toggles an artist pin and answers { pinned, ok } once the write has finished (null with the flag off). The pin shows its real state: the cache changes only after the write
+ * Toggles an artist pin and answers { pinned, ok } once the write has finished (null where this device keeps no library). The pin shows its real state: the cache changes only after the write
  * succeeded, and a write that fails leaves it as it was, shows ARTIST_PIN_NOT_SAVED and answers { pinned: unchanged, ok: false } (the caller toasts only on ok).
  */
 export async function toggleFolderArtistPin(name, lib = getFolderLibrary(), toast = showToast) {
@@ -42,7 +42,7 @@ export async function toggleFolderArtistPin(name, lib = getFolderLibrary(), toas
 
 const fold = (v) => String(v ?? '').normalize('NFD').replace(/\p{M}/gu, '').normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
 
-/** The Classical tab pins from the folder library ({ composers: [name], pieces: [{ composer, title }] }); null with the flag off (the caller reads the old device key). */
+/** The Classical tab pins from the folder library ({ composers: [name], pieces: [{ composer, title }] }); null where this device keeps no library (the caller reads the old device key). */
 export function folderClasstabPins(lib = getFolderLibrary()) {
     return lib?.enabled ? { composers: [...classtabCache.composers], pieces: classtabCache.pieces.map((p) => ({ ...p })) } : null;
 }

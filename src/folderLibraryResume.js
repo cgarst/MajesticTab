@@ -1,5 +1,5 @@
 // folderLibraryResume.js
-// The resume position (bar or page, scroll) of a path song opened from Recents, with the folder library flag on. It is device-local and keyed by path, in the same
+// The resume position (bar or page, scroll) of a path song opened from Recents, with the folder library. It is device-local and keyed by path, in the same
 // device-local entry as the stem levels (`majestictab_folderlib_device`, in no backup or sync list), NOT in the `_library/recents` file: settings never sync.
 import { deviceLocalGet, deviceLocalSet, deviceLocalKeys } from './folderLibraryPlayer.js';
 import { activePathId } from './folderLibraryPath.js';

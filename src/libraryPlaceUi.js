@@ -1,5 +1,5 @@
 // libraryPlaceUi.js
-// Settings, Data management, "Library folder" (folder library flag on): where this device keeps the folder library (libraryLocation.js), and moving it.
+// Settings, Data management, "Library folder" (folder library): where this device keeps the folder library (libraryLocation.js), and moving it.
 //   - In a folder: the folder's path; on the desktop "Change folder" picks another one and moves the library there.
 //   - Still in the app's own storage (a library made before it lived in a folder): "Move into a folder" moves it to this device's folder.
 // A move copies and checks every file, switches, clears the old place, then reloads the app so the library opens from its new place. It holds cloud

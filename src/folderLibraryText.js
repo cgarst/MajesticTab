@@ -1,5 +1,5 @@
 // folderLibraryText.js
-// The words the folder library adds to backup, restore and export (wiring step 6 UI), flag on only. Pure strings, no DOM, so they run under node.
+// The words the folder library adds to backup, restore and export (wiring step 6 UI). Pure strings, no DOM, so they run under node.
 // Each function returns '' (or an empty list) when the folder library played no part, so a caller can append the result without a flag check and the
 // old text stays exactly as it was. Words follow agents/ui-copy.md: sentence case, "mapping" for audio or video to score, "sync" only for cloud sync.
 // The export-warning wording is PROPOSED and waits for the user's approval (NEEDS-DECISION.md, wiring step 6).

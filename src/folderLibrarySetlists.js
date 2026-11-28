@@ -1,9 +1,9 @@
 // folderLibrarySetlists.js
-// Setlists of the folder library (plan: "Decided 2026-11-24 (library source, flag on, exclusive)"). With the device-local flag ON the setlist list, picker and player read
-// and write `_library/setlists` records (libraryRecords.saveSetlist, merged entry by entry on a conflict) in the flag-gated IndexedDB library store, and the old setlists
+// Setlists of the folder library (plan: "Decided 2026-11-24 (library source, flag on, exclusive)"). The setlist list, picker and player read
+// and write `_library/setlists` records (libraryRecords.saveSetlist, merged entry by entry on a conflict) in the library's own store, and the old setlists
 // (setlistStore.js, IndexedDB `setlists`) are neither read, written nor deleted (hidden). An entry is { id, path, sha256 }: the song's folder path and the sha256 of the
 // score. The UI keeps its old shape, so this adapter presents a record as { id, name, items: [{ id, songId: path, tabId: sha256 }], createdAt, updatedAt } and every
-// function here is the same call as in setlistStore.js with the library as the first argument. Nothing here runs with the flag off (setlistSource.js picks the old store).
+// function here is the same call as in setlistStore.js with the library as the first argument. Nothing here runs where this device keeps no library (setlistSource.js picks the old store).
 
 const genId = (prefix) => `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 

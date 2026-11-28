@@ -15,7 +15,7 @@ import { showToast } from './utils/toast.js';
 async function pinTarget(file) {
     if (!file) return null;
     if (file.librarySongId) {
-        const song = pathLibrary(file.librarySongId) ? folderLibrarySong(file.librarySongId) : await getSongById(file.librarySongId);   // folder library (flag on): a path song is read from it
+        const song = pathLibrary(file.librarySongId) ? folderLibrarySong(file.librarySongId) : await getSongById(file.librarySongId);   // folder library: a path song is read from it
         return song ? { kind: 'library', pinned: Boolean(song.pinned) } : null;
     }
     if (file.classtabTab && file.artist && file.songTitle) {

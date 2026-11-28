@@ -1016,7 +1016,7 @@ async function deleteAllAppDataHeld() {
     await deleteClasstab();
     await clearAllAudioFiles();
     await clearAllLibraryData();
-    try { await globalThis.majesticFolderLibrary?.eraseAll?.(); } catch (err) { throw new Error(`The folder library could not be erased. ${err.message || err}`); }   // flag on: the library's own store and cache database; flag off: nothing
+    try { await globalThis.majesticFolderLibrary?.eraseAll?.(); } catch (err) { throw new Error(`The folder library could not be erased. ${err.message || err}`); }   // the folder library's own store and cache database; where this device keeps no library: nothing
 
     // 2. Wipe settings and extensions from localStorage (keeping theme and viewing preferences intact)
     for (const key of BACKUP_SETTINGS_KEYS) {
@@ -1370,7 +1370,7 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
         getAllLibraryData()
     ]);
     const tabsTotalSize = storedFiles.reduce((acc, f) => acc + (f.size || 0), 0);
-    const folderStats = await (await import('./utils/storageUsage.js')).folderLibraryStats();   // folder library (flag on): the card counts its store; null with the flag off
+    const folderStats = await (await import('./utils/storageUsage.js')).folderLibraryStats();   // folder library: the card counts its store; null where this device keeps no library
 
     const songsMissingDuration = (libraryData.songs || []).filter(s => !s.length || s.length <= 0).length;
     const songsMissingCover = (libraryData.songs || []).filter(s => !s.coverUrl || s.coverUrl.includes('data:image/svg+xml')).length;
@@ -2940,7 +2940,7 @@ function attachModalHandlers(modal, options = {}) {
             try { localStorage.setItem(LAST_BACKUP_KEY, String(Date.now())); } catch { /* storage unavailable */ }
             showLastBackup();
             const note = made.skipped.length ? ` · ${made.skipped.length} song${made.skipped.length === 1 ? '' : 's'} could not be packed: ${made.skipped.slice(0, 3).map(x => x.title).join(', ')}${made.skipped.length > 3 ? '…' : ''}` : '';
-            const treeNote = backupTreeNote(made);   // library folders (flag on only); empty text otherwise
+            const treeNote = backupTreeNote(made);   // library folders; empty text otherwise
             showTaskResult(backupStatusAlert, made.skipped.length || treeNote.warn ? 'warn' : 'done', `Backup saved (${formatBytes(savedBytes)}) · ${made.summary.packs} song${made.summary.packs === 1 ? '' : 's'}${note}${treeNote.text}`);
             btn.textContent = 'Saved';
             setTimeout(() => {

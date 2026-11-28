@@ -125,7 +125,7 @@ export function summarizeCounts(c, where = 'the cloud') {
 /** The one quiet line auto sync shows. Null when nothing changed. */
 export function quietLine(report, where = 'the cloud') {
     if (!reportHasChanges(report)) return null;
-    const s = report.tree ? treeSummary(report.counts, where) : summarizeCounts(report.counts, where);   // a folder-library report has `tree` (flag on only)
+    const s = report.tree ? treeSummary(report.counts, where) : summarizeCounts(report.counts, where);   // a folder-library report has `tree`
     return s ? `Synced: ${s}` : 'Synced: library and settings updated';
 }
 

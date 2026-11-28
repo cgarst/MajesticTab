@@ -33,7 +33,7 @@ import { listAudioFiles, fingerprintOfHead } from '../audioSync/audioFileStore.j
 import { libraryAudioKey, songAudioKeys, keysOfOtherSongs, readLibraryAudio } from '../audioSync/libraryAudio.js';
 import { listRecords, mediaKey } from '../audioSync/syncStore.js';
 
-// Folder library (flag on): the songs it lists, never the old records; matching and "already has a tab" use them, and the import writes song folders
+// Folder library: the songs it lists, never the old records; matching and "already has a tab" use them, and the import writes song folders
 const folderLib = async () => { const { getFolderLibrary } = await import('../folderLibraryPath.js'); const lib = getFolderLibrary(); return lib?.enabled ? lib : null; };
 async function librarySongs() {
     const { folderLibrarySongs } = await import('../folderLibrarySongs.js');
@@ -625,7 +625,7 @@ async function runImport() {
         if (controller.signal.aborted) break;
         try {
             const file = await row.entry.getFile();
-            if (lib) {   // folder library (flag on): through the song folder and book writers (the same bytes are never added twice)
+            if (lib) {   // folder library: through the song folder and book writers (the same bytes are never added twice)
                 const r = await importToFolder(lib, row, file);
                 if (r === 'skipped') { row.imported = 'skipped'; row.note = 'Already added'; skipped++; } else { row.imported = 'done'; added++; }
                 state.importDone++;

@@ -1,6 +1,6 @@
 // storage/treeSync.js
 // Sync of the folder library tree between two stores that follow contract.js (this device's library store and a remote one), wiring step 6.
-// Pure with respect to the app: the tests use a pair of memoryStores. Nothing here runs unless a caller with the flag on calls it, and
+// Pure with respect to the app: the tests use a pair of memoryStores. Nothing here runs unless a caller calls it, and
 // nothing touches the existing pack sync (storage/packSync.js); settings never sync and are not in the tree.
 //
 // How it decides (per file, from the two listings and the baseline this device kept from the last sync of this location):

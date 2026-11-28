@@ -147,7 +147,7 @@ export function openCustomMusicModal({ initialTitle = '', folderPath = '', folde
 
         const { folderLibraryOn } = await import('./folderLibraryAdd.js');
         const folderLib = folderLibraryOn();
-        if (folderLib && bookEl.checked) {   // folder library (flag on): the PDF becomes a book folder under Custom Music, named as typed
+        if (folderLib && bookEl.checked) {   // folder library: the PDF becomes a book folder under Custom Music, named as typed
             openFromProvider('local', {
                 noStore: true,
                 onFileSelected: async (file) => {
@@ -168,7 +168,7 @@ export function openCustomMusicModal({ initialTitle = '', folderPath = '', folde
             });
             return;
         }
-        if (folderLib) {   // folder library (flag on): a song folder under Custom Music with song.json; its tab is added next (the picker)
+        if (folderLib) {   // folder library: a song folder under Custom Music with song.json; its tab is added next (the picker)
             try {
                 const out = await folderLib.addMusic({ song: { title, isCustom: true, folderPath: folder || null } });
                 if (!out?.ok) throw new Error(out?.reason || 'not added');

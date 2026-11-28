@@ -1,5 +1,5 @@
 // pathMoveModel.js
-// The words of the folder library's edit, move and delete of a path song (flag on; storage/pathMove.js). Pure, tested in node; the dialog is pathMoveDialog.js.
+// The words of the folder library's edit, move and delete of a path song (storage/pathMove.js). Pure, tested in node; the dialog is pathMoveDialog.js.
 // Sentence case, no "&" (agents/ui-copy.md). A move is confirmed in a second step that says what changes; a delete says what is removed and that it cannot be undone.
 import { formatSize, plural } from './pathFilesModel.js';
 

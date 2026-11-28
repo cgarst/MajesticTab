@@ -1,5 +1,5 @@
 // folderLibraryAdd.js
-// The app's ways of adding music, routed into the folder library (flag on) through folderLibrary.addMusic (storage/songFolderAdd.js). Each helper returns null with the flag off,
+// The app's ways of adding music, routed into the folder library through folderLibrary.addMusic (storage/songFolderAdd.js). Each helper returns null where this device keeps no library,
 // so the caller keeps its old path. Nothing here writes the old library.
 import { getFolderLibrary } from './folderLibraryPath.js';
 
@@ -22,7 +22,7 @@ export function songMetaOf(s = {}, extra = {}) {
 
 /**
  * Saves an open file (a score, or the .mpak it came from) into its song folder. `song` is the song facts (songMetaOf). `tab` carries the tab's details (tuning, string count, label).
- * Returns { ok, path, tabRef (the score's sha256 to open), added } or { ok: false, reason }, or null with the flag off.
+ * Returns { ok, path, tabRef (the score's sha256 to open), added } or { ok: false, reason }, or null where this device keeps no library.
  */
 export async function saveOpenFileToFolder(file, song, tab = {}) {
     const lib = folderLibraryOn();
@@ -46,7 +46,7 @@ export async function saveOpenFileToFolder(file, song, tab = {}) {
 
 /**
  * Adds a .mpak file as a song of its own (its song facts from the pack, `extra` overriding them, e.g. the album it was dropped on), kept as it is.
- * Returns the writer's result, or null with the flag off.
+ * Returns the writer's result, or null where this device keeps no library.
  */
 export async function addMpakFileAsSong(file, extra = {}) {
     const lib = folderLibraryOn();
@@ -59,7 +59,7 @@ export async function addMpakFileAsSong(file, extra = {}) {
 
 /**
  * Adds an album's tracks (already filtered by the caller) as songs with no tab yet: a folder with song.json per track. The tree is read once at the end.
- * Returns the songs in the shape the library lists them ({ id: path, title, ... }), or null with the flag off.
+ * Returns the songs in the shape the library lists them ({ id: path, title, ... }), or null where this device keeps no library.
  */
 export async function addAlbumToFolder(albumData = {}, tracks = []) {
     const lib = folderLibraryOn();
@@ -81,7 +81,7 @@ export async function addAlbumToFolder(albumData = {}, tracks = []) {
 
 /**
  * Adds a PDF as a book of an album (`<Artist>/<Album>/Books/<name>/`); for the Custom Music artist the album is its folder (`Custom Music/[<folder>/]Books/<name>/`).
- * Only a PDF is a book. Returns the writer's result ({ ok, path, created, pdf }) or { ok: false, reason: 'not-a-pdf' }, or null with the flag off.
+ * Only a PDF is a book. Returns the writer's result ({ ok, path, created, pdf }) or { ok: false, reason: 'not-a-pdf' }, or null where this device keeps no library.
  */
 export async function addBookFile(file, { artistName = '', albumTitle = '', name = '' } = {}) {
     const lib = folderLibraryOn();

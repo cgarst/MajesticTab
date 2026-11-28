@@ -1,5 +1,5 @@
 // folderLibraryMove.js
-// The references a rename or move of a path song has to follow (plan: "Renames"). With the folder library flag on only (its caller, folderLibrary.js, checks the flag), to the
+// The references a rename or move of a path song has to follow (plan: "Renames"). With the folder library only (its caller, folderLibrary.js, checks the flag), to the
 // library's own store only. A move is delete-old plus add-new: the old song path gets a tombstone, setlist entries and THIS device's recents entries are rewritten, kept files
 // and an artist's pin follow a folder rename. Other devices' recents files are never edited (they heal by score hash, or the entry drops out when it is not found). Each
 // step is tried on its own; a step that fails is returned as a warning and never undoes the move (the files have moved and are verified).

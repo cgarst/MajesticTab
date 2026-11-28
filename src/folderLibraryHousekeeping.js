@@ -1,5 +1,5 @@
 // folderLibraryHousekeeping.js
-// What a person does about files that are not mapped, in the folder library (flag on, path songs only; plan: song-folder-library-plan.md,
+// What a person does about files that are not mapped, in the folder library (path songs only; plan: song-folder-library-plan.md,
 // stage 5, wiring step 5). Two halves, both over a store and a snapshot of what reconcile and the merge computed:
 //   READ   `manageData` (one song: unmapped audio and other files, missing entries with relink candidates, the Unfiled files beside it) and
 //          `upkeepData` (the whole tree: upkeep rows, Unfiled files, collisions and flags). Pure over the snapshot.

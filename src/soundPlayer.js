@@ -393,7 +393,7 @@ function getStorageKey(mode = playerState.trackMode) {
 
 /** Identity of the loaded song (artist and title, or the file name); also keys the song's audio sync data. */
 export function getSongKey() {
-    const pathKey = pathPlayerKey(playerState);   // folder library (flag on, a path song): the key that names the folder and the tab; null otherwise
+    const pathKey = pathPlayerKey(playerState);   // folder library (a path song): the key that names the folder and the tab; null otherwise
     if (pathKey) return pathKey;
     // A library song that shares its artist and title with another has a key of its own
     const own = !playerState.packId && playerState.librarySongId ? ownSongKey(playerState.librarySongId) : null;
@@ -922,7 +922,7 @@ async function loadCurrentTrack(autoplay = false, { videoId: forcedVideoId = nul
 const songKeysStore = (id) => `yt_song_keys_${id}`;
 export function rememberSongKey(librarySongId, key, meta = {}) {
     if (!librarySongId || !key) return;
-    if (pathLibrary(librarySongId)) return;   // folder library (flag on): a path song's tabs are in the merged view, nothing is remembered per key
+    if (pathLibrary(librarySongId)) return;   // folder library: a path song's tabs are in the merged view, nothing is remembered per key
     try {
         const raw = JSON.parse(localStorage.getItem(songKeysStore(librarySongId)) || '[]');
         const list = raw.map(item => (typeof item === 'string' ? { key: item } : item));
@@ -958,7 +958,7 @@ export function defaultTabFirst(entries, defaultTabName) {
 function siblingSongKeys() {
     const own = getSongKey() || '';
     if (!playerState.librarySongId) return [];
-    if (pathPlayerKey(playerState)) return [];   // folder library (flag on): other tabs read through syncFor in the merged view, no remembered keys
+    if (pathPlayerKey(playerState)) return [];   // folder library: other tabs read through syncFor in the merged view, no remembered keys
     try {
         const raw = JSON.parse(localStorage.getItem(songKeysStore(playerState.librarySongId)) || '[]');
         return defaultTabFirst(raw

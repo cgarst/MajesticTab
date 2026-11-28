@@ -50,7 +50,7 @@ function deleteNote(row) {
 }
 
 export async function openSongFilesDialog(songId, { onChanged = null } = {}) {
-    const pathLib = pathLibrary(songId);   // folder library (flag on, path id): Manage files of a path song is pathFilesDialog.js; otherwise the code below runs unchanged
+    const pathLib = pathLibrary(songId);   // folder library (path id): Manage files of a path song is pathFilesDialog.js; otherwise the code below runs unchanged
     if (pathLib) return (await import('./pathFilesDialog.js')).openPathFilesDialog(songId, { onChanged, lib: pathLib });
     const song = await getSongById(songId);
     if (!song) return;

@@ -404,21 +404,21 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         place() { return store?.libraryPlace || (store ? { kind: 'app-storage', root: null } : null); },
         /** The open store (for moving the library: libraryLocation.moveLibrary). Null before it is opened. */
         currentStore() { return store; },
-        /** Opens the stores and reads the tree. Does nothing with the flag off. Calls in progress are shared. */
+        /** Opens the stores and reads the tree. Does nothing where this device keeps no library. Calls in progress are shared. */
         refresh() {
             if (!on()) return Promise.resolve(false);
             if (!started) started = refreshNow().then(() => true).finally(() => { started = null; });
             return started;
         },
-        /** Songs and books, as merged views, ordered by path. Empty with the flag off or before the first refresh. */
+        /** Songs and books, as merged views, ordered by path. Empty where this device keeps no library or before the first refresh. */
         listSongs() { return on() ? [...views.values()].sort((a, b) => (a.path < b.path ? -1 : 1)) : EMPTY; },
         getSong(path) { return on() ? views.get(path) ?? null : null; },
-        /** Bytes of one file in the library (read only). Null with the flag off or before the first refresh. */
+        /** Bytes of one file in the library (read only). Null where this device keeps no library or before the first refresh. */
         /**
          * A file's bytes. A file kept in the cloud only (online-only) is brought down first, with `folderLibrary:cloudFetch` events (fetchOne).
          */
         async readFile(path) { return on() && store ? store.read(path) : null; },
-        /** A range-read byte source over one file, `{ name, size, read(start, end) }`, so an archive is opened in place and never read whole. Null with the flag off, before the first refresh or for a missing file. */
+        /** A range-read byte source over one file, `{ name, size, read(start, end) }`, so an archive is opened in place and never read whole. Null where this device keeps no library, before the first refresh or for a missing file. */
         async fileSource(path) {
             if (!on() || !store) return null;
             const entry = await store.stat(path);
@@ -426,7 +426,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         },
         /**
          * Takes the ifVersion base of a path song's writes: the version of every file under its sync folders and of song.json, as they are now (call when the song opens;
-         * a call again re-bases, so an edit made elsewhere since is accepted). A file not listed here did not exist then. Null with the flag off or for an unknown song.
+         * a call again re-bases, so an edit made elsewhere since is accepted). A file not listed here did not exist then. Null where this device keeps no library or for an unknown song.
          */
         async noteOpened(path) {
             if (!on() || !store || !views.has(path)) return null;
@@ -442,7 +442,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         },
         /**
          * Writes one recording's mapping for one score of a path song (see folderLibraryWrite.js), then reads the tree again so the merged view has it.
-         * Null with the flag off, before the first refresh or for an unknown song. Resolves { ok } or { ok: false, reason }.
+         * Null where this device keeps no library, before the first refresh or for an unknown song. Resolves { ok } or { ok: false, reason }.
          */
         async writeMapping(path, req) {
             const view = on() && store ? views.get(path) : null;
@@ -453,7 +453,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         },
         /**
          * Saves the text of a loose text tab (id `file:<name>`) into its file, in place. The write is conditional on the version the file had when the song opened
-         * (noteOpened), so a change made elsewhere since is never overwritten: { ok: false, reason: 'conflict' }. Null with the flag off or for an unknown song or tab.
+         * (noteOpened), so a change made elsewhere since is never overwritten: { ok: false, reason: 'conflict' }. Null where this device keeps no library or for an unknown song or tab.
          */
         async saveTextTab(path, id, bytes) {
             const view = on() && store ? views.get(path) : null;
@@ -468,7 +468,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             await this.refresh();
             return { ok: true, version: written.version };
         },
-        /** Chooses or clears the recording for a role in a path song's song.json `selected`. Null with the flag off. */
+        /** Chooses or clears the recording for a role in a path song's song.json `selected`. Null where this device keeps no library. */
         async setSelected(path, req) {
             const view = on() && store ? views.get(path) : null;
             if (!view) return null;
@@ -476,7 +476,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
         },
-        /** Pins or unpins a path song (`pinned` in its song.json, see writePinned), then reads the tree again so the lists show it. Null with the flag off or for an unknown song. */
+        /** Pins or unpins a path song (`pinned` in its song.json, see writePinned), then reads the tree again so the lists show it. Null where this device keeps no library or for an unknown song. */
         async setPinned(path, pinned) {
             const view = on() && store ? views.get(path) : null;
             if (!view) return null;
@@ -484,7 +484,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
         },
-        /** Sets the track number and year of a path song (`song` in its song.json, see writeSongFacts), then reads the tree again. Null with the flag off or for an unknown song. */
+        /** Sets the track number and year of a path song (`song` in its song.json, see writeSongFacts), then reads the tree again. Null where this device keeps no library or for an unknown song. */
         async setSongFacts(path, req) {
             const view = on() && store ? views.get(path) : null;
             if (!view) return null;
@@ -494,7 +494,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         },
         /**
          * Writes names (title, artist, album that song.json already carries; see writeSongFacts `names`) into several songs, then reads the tree once. `items` is [{ path, names }].
-         * Each write is ifVersion-checked like every song.json write. Resolves { ok, done: [path], failed: [{ path, error }] }; null with the flag off.
+         * Each write is ifVersion-checked like every song.json write. Resolves { ok, done: [path], failed: [{ path, error }] }; null where this device keeps no library.
          */
         async setSongNames(items) {
             if (!on() || !store) return null;
@@ -510,7 +510,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (done.length) { if (started) await started.catch(() => {}); await this.refresh(); }
             return { ok: failed.length === 0, done, failed };
         },
-        /** Fills the year and MusicBrainz ids of a path song in its song.json (see writeSongMusicBrainz; never replaces a value that is there), then reads the tree again only when something was written. Null with the flag off. */
+        /** Fills the year and MusicBrainz ids of a path song in its song.json (see writeSongMusicBrainz; never replaces a value that is there), then reads the tree again only when something was written. Null where this device keeps no library. */
         async setSongMusicBrainz(path, req) {
             const view = on() && store ? views.get(path) : null;
             if (!view) return null;
@@ -520,7 +520,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         },
         /**
          * Adds music: a new song folder or a score for a song already here, a .mpak kept as it is, or a song with no tab yet (song.json only); see storage/songFolderAdd.js.
-         * The tree is read again after anything was written. Returns the writer's result (path, added scores by sha256, defaultTab) or null with the flag off.
+         * The tree is read again after anything was written. Returns the writer's result (path, added scores by sha256, defaultTab) or null where this device keeps no library.
          */
         async addMusic(req, { reread = true } = {}) {   // reread false: the caller adds several and calls refresh() once
             if (!on()) return null;
@@ -536,7 +536,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (reread && out.ok && (out.created || out.added.length || out.pack?.added || !views.has(out.path))) await this.refresh();
             return out;
         },
-        /** Adds an audio file to a path song (a file in the song folder and a recordings entry in song.json; see writeAudio). Null with the flag off. */
+        /** Adds an audio file to a path song (a file in the song folder and a recordings entry in song.json; see writeAudio). Null where this device keeps no library. */
         async addAudio(path, req) {
             const view = on() && store ? views.get(path) : null;
             if (!view) return null;
@@ -546,7 +546,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         },
         /**
          * Adds a set of stems to a path song as a stem group folder with stems.json (see writeStemGroup). The tree is read again after anything was written, also after a half-made add
-         * (the result says what is there), so the merged view shows it. Null with the flag off.
+         * (the result says what is there), so the merged view shows it. Null where this device keeps no library.
          */
         async addStems(path, req) {
             const view = on() && store ? views.get(path) : null;
@@ -555,23 +555,23 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (out.ok || out.partial) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
         },
-        // ---- library records (`_library/`), flag on only, to this library's own store; each call is null with the flag off ----
+        // ---- library records (`_library/`), to this library's own store; each call is null where this device keeps no library ----
         /** Records an open of a path song in this device's `_library/recents` file (newest first, one entry per path, the last 15). */
         async recordOpen(path, sha256 = null) {
             if (!on() || !path) return null;
             return recordOpen(await ensureStore(), deviceId || deviceName(), { path, sha256: sha256 || null });
         },
-        /** Removes a path from THIS device's recents file only. { entry } (null when this device had no such entry) or null with the flag off. */
+        /** Removes a path from THIS device's recents file only. { entry } (null when this device had no such entry) or null where this device keeps no library. */
         async removeRecent(path) {
             if (!on() || !path) return null;
             return removeRecent(await ensureStore(), deviceId || deviceName(), path);
         },
-        /** Empties THIS device's recents file only. { entries } (what was there) or null with the flag off. */
+        /** Empties THIS device's recents file only. { entries } (what was there) or null where this device keeps no library. */
         async clearRecents() {
             if (!on()) return null;
             return clearRecents(await ensureStore(), deviceId || deviceName());
         },
-        /** Undo: puts removed entries back into this device's file. Null with the flag off. */
+        /** Undo: puts removed entries back into this device's file. Null where this device keeps no library. */
         async restoreRecents(entries) {
             if (!on()) return null;
             return restoreRecents(await ensureStore(), deviceId || deviceName(), entries);
@@ -581,7 +581,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (!on()) return null;
             return (await readAllRecents(await ensureStore(), limit ? { limit } : undefined)).entries;
         },
-        /** Every `_library/setlists` record that can be read: [{ id, name, createdAt, updatedAt, entries: [{ id, path, sha256 }] }]. Null with the flag off. */
+        /** Every `_library/setlists` record that can be read: [{ id, name, createdAt, updatedAt, entries: [{ id, path, sha256 }] }]. Null where this device keeps no library. */
         async readSetlists() {
             if (!on()) return null;
             const st = await ensureStore();
@@ -591,49 +591,49 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
                 .filter((r) => !removedElsewhere({ path: setlistTombstonePath(r.doc.id), itemTime: r.doc.createdAt ?? 0, index }))
                 .map((r) => r.doc);
         },
-        /** Changes one setlist record (created when it is not there) with a per-entry merge on a conflict; `change(doc)` edits or returns the document. Null with the flag off. */
+        /** Changes one setlist record (created when it is not there) with a per-entry merge on a conflict; `change(doc)` edits or returns the document. Null where this device keeps no library. */
         async saveSetlist(id, change) {
             if (!on()) return null;
             const st = await ensureStore();
             if (removedElsewhere({ path: setlistTombstonePath(id), itemTime: 0, index: tombstoneIndex((await readTombstones(st)).docs) })) return null;   // deleted: an out-of-date caller does not bring it back
             return (await saveSetlist(st, id, change)).doc;
         },
-        /** Deletes one setlist record and writes its tombstone first (a failed tombstone throws and deletes nothing), so a device with an old copy cannot bring it back. Null with the flag off. */
+        /** Deletes one setlist record and writes its tombstone first (a failed tombstone throws and deletes nothing), so a device with an old copy cannot bring it back. Null where this device keeps no library. */
         async deleteSetlist(id) {
             if (!on()) return null;
             await recordDeletion(await ensureStore(), setlistTombstonePath(id));
             await deleteRecord(await ensureStore(), 'setlist', setlistFileStem(id));
             return true;
         },
-        /** Every `_library/pins` record: { artists: [name], composers, pieces, unreadable, problems }. Null with the flag off. */
+        /** Every `_library/pins` record: { artists: [name], composers, pieces, unreadable, problems }. Null where this device keeps no library. */
         async readPins() {
             if (!on()) return null;
             return readPins(await ensureStore());
         },
-        /** Copies the old Classical pins (the raw value of `majestictab_classtab_pins`) into `_library/pins`, create-only (an existing pin file is left alone, never replaced), by the same planner as the stage 4b migration so that run finds them there and does not copy twice. Returns the run report, or null with the flag off. */
+        /** Copies the old Classical pins (the raw value of `majestictab_classtab_pins`) into `_library/pins`, create-only (an existing pin file is left alone, never replaced), by the same planner as the stage 4b migration so that run finds them there and does not copy twice. Returns the run report, or null where this device keeps no library. */
         async copyClasstabPins(raw) {
             if (!on()) return null;
             const plan = planRecordsMigration({ library: {}, migration: { songs: [] }, settings: { majestictab_classtab_pins: raw } });
             return runRecordsMigration(await ensureStore(), { setlists: [], pins: plan.pins, tombstones: [], recents: null, songPins: [] });
         },
-        /** Pins (`pinned: true`) or unpins an artist by name in `_library/pins` (synced with the library, one file per pin). Null with the flag off. */
+        /** Pins (`pinned: true`) or unpins an artist by name in `_library/pins` (synced with the library, one file per pin). Null where this device keeps no library. */
         async pinArtist(name, pinned) {
             if (!on()) return null;
             const spec = { kind: 'artist', name };
             if (pinned) await pinRecord(await ensureStore(), spec); else await unpinRecord(await ensureStore(), spec);
             return true;
         },
-        /** Pins or unpins a Classical tab composer ({ kind: 'composer', name }) or piece ({ kind: 'piece', composer, name: title }) in `_library/pins`. Null with the flag off. */
+        /** Pins or unpins a Classical tab composer ({ kind: 'composer', name }) or piece ({ kind: 'piece', composer, name: title }) in `_library/pins`. Null where this device keeps no library. */
         async pinKind(spec, pinned) {
             if (!on()) return null;
             if (!['composer', 'piece'].includes(spec?.kind)) return null;
             if (pinned) await pinRecord(await ensureStore(), spec); else await unpinRecord(await ensureStore(), spec);
             return true;
         },
-        // ---- conversion of the old library (stage 6, storage/libraryConversion.js); null with the flag off ----
+        // ---- conversion of the old library (stage 6, storage/libraryConversion.js); null where this device keeps no library ----
         /**
          * The parts the in-app conversion works on: the library's own store, a small key-value table for the manifest (the cache database: this device only, in no backup and no sync) and this
-         * device's name for the recents file. Null with the flag off. The conversion writes to the store directly; call `refresh()` afterwards so the lists show the result (or the undo).
+         * device's name for the recents file. Null where this device keeps no library. The conversion writes to the store directly; call `refresh()` afterwards so the lists show the result (or the undo).
          */
         async conversionContext() {
             if (!on()) return null;
@@ -641,7 +641,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             // a write here may reset a sync baseline (undo of a download): the cloud-only cache is read again
             return { store: st, kv: { get: (k) => cache.getKv(k), put: (k, v) => { cloud = null; return cache.putKv(k, v); }, delete: (k) => { cloud = null; return cache.deleteKv(k); } }, deviceId: deviceId || deviceName() };
         },
-        // ---- backup and restore of the tree (wiring step 6, storage/treeBackup.js); null with the flag off ----
+        // ---- backup and restore of the tree (wiring step 6, storage/treeBackup.js); null where this device keeps no library ----
         /** Every file a backup carries (the song tree and `_library/`, this device's recents only): { device, files: [{ path, size, sha256, data }], skipped: [{ path, reason }] }. `keep(path, bytes)` may move the bytes to disk. Reads only. */
         async backupTree({ keep, onProgress = () => {}, shouldStop = () => false } = {}) {
             if (!on()) return null;
@@ -671,14 +671,14 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (failure) throw failure;   // collectTree notes a failed file as skipped; a backup missing a cloud file is not written at all
             return { device, ...out };
         },
-        /** Restores backup entries ([{ path, size, sha256 }], `read(entry)` gives the bytes) into this library's own store: create-only, verified, nothing replaced. Reads the tree again after a write. Null with the flag off. */
+        /** Restores backup entries ([{ path, size, sha256 }], `read(entry)` gives the bytes) into this library's own store: create-only, verified, nothing replaced. Reads the tree again after a write. Null where this device keeps no library. */
         async restoreTree(entries, read, opts = {}) {
             if (!on()) return null;
             const out = await restoreTreeFiles(await ensureStore(), entries, read, opts);
             if (!opts.dryRun && out.counts.added) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
         },
-        // ---- sync of the tree with a remote store (wiring step 6, storage/treeSync.js); null with the flag off ----
+        // ---- sync of the tree with a remote store (wiring step 6, storage/treeSync.js); null where this device keeps no library ----
         /**
          * One sync of the whole tree with `remote` (any store that follows the contract). The baseline of that location lives on this device only, in the cache database
          * (never synced, in no backup). Resolves { status: 'done' | 'paused' | 'needs-confirm', plan, gate, report, baseline }: a paused auto sync and a manual sync that needs
@@ -731,7 +731,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         },
         /**
          * "Remove local copies" (online-only): removes the bytes here of files this device does not keep and the cloud holds at the same version as at
-         * the last sync with `location`; never pinned songs or songs in setlists. Resolves { removed: [path], freed, failed } or null with the flag off.
+         * the last sync with `location`; never pinned songs or songs in setlists. Resolves { removed: [path], freed, failed } or null where this device keeps no library.
          */
         async evictTree(remote, { location } = {}) {
             if (!on() || !remote || !location) return null;
@@ -775,13 +775,13 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         },
         /** Is this file kept in the cloud only (opening it downloads it)? */
         async isCloudOnly(path) { if (!on()) return false; await ensureStore(); return (await cloudFiles()).has(path); },
-        /** What the store holds, for Settings and the backup card: { entries: [{ path, size }], counts, usage }. One listing, no file is read. Null with the flag off or before the store is open. */
+        /** What the store holds, for Settings and the backup card: { entries: [{ path, size }], counts, usage }. One listing, no file is read. Null where this device keeps no library or before the store is open. */
         async stats() {
             if (!on() || !store) return null;
             const entries = (await raw.list('')).map((e) => ({ path: e.path, size: e.size }));   // what is on this device (not the cloud-only files)
             return { entries, counts: libraryCounts(entries, [...views.values()]), usage: libraryUsage(entries) };
         },
-        // ---- export (wiring step 6, storage/folderExport.js); null with the flag off or for an unknown song. Nothing is written to the library. ----
+        // ---- export (wiring step 6, storage/folderExport.js); null where this device keeps no library or for an unknown song. Nothing is written to the library. ----
         /** "Export as .mpak" for one path song: { blob, filename, manifest, warnings, counts } (a spec-valid single pack built from the merged view). Throws when the song has no readable score. */
         async exportMpak(path) {
             const view = on() && store ? views.get(path) : null;
@@ -792,7 +792,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (!on() || !store) return null;
             return mode === 'files' ? exportTreeFiles(store, { sink, onProgress }) : exportTreeAsMpaks(store, this.listSongs(), { sink, onProgress });
         },
-        // ---- housekeeping (wiring step 5): Manage files and Needs attention; every call is null with the flag off or before the first refresh ----
+        // ---- housekeeping (wiring step 5): Manage files and Needs attention; every call is null where this device keeps no library or before the first refresh ----
         /** What reconcile and the merge last computed, for the housekeeping functions: { reconciled: { roots, unfiled, issues, state }, views }. */
         snapshot() { return on() && store && lastState ? { reconciled: { roots, unfiled, issues, state: lastState }, views } : null; },
         /** Manage files for one song: unmapped audio and other files, missing entries with relink candidates, the Unfiled files beside it. Reads only. */
@@ -805,7 +805,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             try { ignored = (await readIgnored(store)).items; } catch { ignored = []; }
             return { ...housekeeping.upkeepData(snap, { attention: this.needsAttention(), ignored }), ignored };
         },
-        /** One housekeeping write for a path song or the tree (see folderLibraryHousekeeping.js), then the tree is read again. Null with the flag off. */
+        /** One housekeeping write for a path song or the tree (see folderLibraryHousekeeping.js), then the tree is read again. Null where this device keeps no library. */
         async housekeep(op, path, req = {}) {
             const snap = this.snapshot();
             if (!snap) return null;
@@ -833,7 +833,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (out.ok || out.partial || out.deleted?.length) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
         },
-        // ---- renames, moves and deletes of path songs (confirmed writer, storage/pathMove.js); each call is null with the flag off or before the first refresh ----
+        // ---- renames, moves and deletes of path songs (confirmed writer, storage/pathMove.js); each call is null where this device keeps no library or before the first refresh ----
         /**
          * What moving the folder `from` (a song, an album or an artist) to `to` would do: the files and where they go, what is in the way, what is refused. Writes nothing.
          * See planFolderMove. `to` is adjusted to the spelling of folders that already exist.
@@ -871,7 +871,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (!on() || !store || !lastState) return null;
             return planFolderDelete({ files: await store.list(`${path}/`), roots, path, book });
         },
-        /** Adds a book (its PDF and book.json) under its album's Books folder; see storage/bookFolderAdd.js. The tree is read again. Null with the flag off. */
+        /** Adds a book (its PDF and book.json) under its album's Books folder; see storage/bookFolderAdd.js. The tree is read again. Null where this device keeps no library. */
         async addBook(req) {
             if (!on()) return null;
             if (!lastState) await this.refresh();
@@ -879,14 +879,14 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (out.ok && out.created) await this.refresh();
             return out;
         },
-        /** Adds slices (page ranges of the book's PDF) as song folders inside a book. Null with the flag off or for an unknown book. */
+        /** Adds slices (page ranges of the book's PDF) as song folders inside a book. Null where this device keeps no library or for an unknown book. */
         async addSlices(bookPath, pdfSha, entries) {
             if (!on() || !views.has(bookPath) || views.get(bookPath).kind !== 'book') return null;
             const out = await addSlicesToBook(await ensureStore(), bookPath, pdfSha, entries);
             if (out.added.length) await this.refresh();
             return out;
         },
-        /** Sets an album song's page range of its album's book (in the song's own song.json). Null with the flag off or for an unknown song. */
+        /** Sets an album song's page range of its album's book (in the song's own song.json). Null where this device keeps no library or for an unknown song. */
         async setBookPages(songPath, pdfSha, range) {
             if (!on() || !views.has(songPath)) return null;
             const out = await setSongBookPages(await ensureStore(), songPath, pdfSha, range);
@@ -915,7 +915,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         },
         /**
          * Delete all data: removes the library's own store and its cache database from this browser (the two databases only; never `majestictab_db`), after closing them.
-         * The caller has already had the person's confirmation. With the flag off it does nothing at all and answers null. Resolves { deleted: [database names] }.
+         * The caller has already had the person's confirmation. Where this device keeps no library it does nothing at all and answers null. Resolves { deleted: [database names] }.
          */
         async eraseAll() {
             if (!on()) return null;
@@ -938,7 +938,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
     };
 }
 
-/** Developer hook: with the flag on, `window.majesticFolderLibrary` is the library, for looking at the result in the console. */
+/** Developer hook: `window.majesticFolderLibrary` is the library, for looking at the result in the console. */
 export function installFolderLibraryHook(target = globalThis, deps = {}) {
     if (!isFolderLibraryEnabled()) return null;
     // where the library lives on this device (libraryLocation.js): the app's folder, or IndexedDB in a browser and until a library there is moved

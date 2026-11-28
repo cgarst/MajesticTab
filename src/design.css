@@ -6318,7 +6318,7 @@ html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active)
 #syncModal .sync-report-name { display: block; font-size: 14px; overflow-wrap: anywhere; }
 #syncModal .sync-report-row .sync-hint, #syncModal .sync-report-open .sync-hint { display: block; margin-top: 2px; }
 
-/* ---------- Convert this library (Settings, Data management; folder library flag on only): flat rows on the task's tone, no cards, no borders ---------- */
+/* ---------- Convert this library (Settings, Data management; folder library only): flat rows on the task's tone, no cards, no borders ---------- */
 .conv { display: grid; gap: 12px; padding: 12px 0 4px; }
 .conv-lead { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink); max-width: 64ch; }
 .conv-sub { margin: 4px 0 -4px; font-size: 13px; font-weight: 600; color: var(--ink); }

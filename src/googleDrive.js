@@ -743,12 +743,12 @@ async function handleDriveFileSelected(fileObj, fileId, opts) {
     };
 
     const { pathLibrary } = await import('./folderLibraryPath.js');
-    if (targetSongId && pathLibrary(targetSongId)) {   // folder library (flag on): into the song's folder, as any picked file
+    if (targetSongId && pathLibrary(targetSongId)) {   // folder library: into the song's folder, as any picked file
         const { attachTabToSong } = await import('./fileProviders.js');
         await attachTabToSong(fileObj, { id: targetSongId });
         return;
     }
-    if (isAlbumTab && albumTitle && (await import('./folderLibraryPath.js')).getFolderLibrary()?.enabled) {   // folder library (flag on): a book of the album
+    if (isAlbumTab && albumTitle && (await import('./folderLibraryPath.js')).getFolderLibrary()?.enabled) {   // folder library: a book of the album
         const { addBookFile, bookAddText } = await import('./folderLibraryAdd.js');
         const out = await addBookFile(fileObj, { artistName, albumTitle }).catch(() => null);
         if (!out?.ok) { showToast(bookAddText(out), 'error'); return; }

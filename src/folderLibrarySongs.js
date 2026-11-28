@@ -1,7 +1,7 @@
 // folderLibrarySongs.js
 // Read-only adapter (plan: song-folder-library-plan.md, "Decided 2026-11-24 (library list)"). With the device-local flag `majestictab_folder_library` ON the library's
 // existing views (Artists, Tunings, rows, search, pinned) read their songs from the folder library instead of the old records, in the record shape they already expect.
-// The old records are not read, merged or changed while the flag is on (exclusive); with the flag off every function here answers null at once and the old code runs.
+// The old records are not read, merged or changed (exclusive); where this device keeps no library every function here answers null at once and the old code runs.
 // A song's id is its folder path (wiring step 1's path-id rule), a tab's id is its score sha256, so opening goes through the path guards that exist. Nothing here writes.
 // Books (kind 'book') are no song rows: their slices are, as songs with a page-range tab, and a book is an album book (folderAlbumBookTabs: one tab option per PDF, opened whole). Unfiled files are not songs; they live in Settings, Data management.
 import { getFolderLibrary, pathLibrary, pathScoreTabs } from './folderLibraryPath.js';
@@ -55,7 +55,7 @@ export function viewToSong(view, tabs = null) {
 }
 
 /**
- * Every listed song as an old-shape record, from the folder library. Null when the flag is off (the caller reads the old records).
+ * Every listed song as an old-shape record, from the folder library. Null where this device keeps no library (the caller reads the old records).
  * Reads the tree when it has not been read yet or the library opened since; a failed read keeps what was loaded, warns in the console and shows the toast LIBRARY_NOT_READ (one toast id, so a repeat replaces it), and is tried again at the next call.
  */
 export async function folderLibrarySongs(lib = getFolderLibrary(), toast = showToast) {
@@ -66,7 +66,7 @@ export async function folderLibrarySongs(lib = getFolderLibrary(), toast = showT
     return lib.listSongs().map((v) => viewToSong(v, pathScoreTabs(v.path, lib))).filter(Boolean);
 }
 
-/** One song by id (a path), as a record. Null when the flag is off or the id is not a listed path (the caller reads the old record). */
+/** One song by id (a path), as a record. Null where this device keeps no library or the id is not a listed path (the caller reads the old record). */
 export function folderLibrarySong(id, lib = getFolderLibrary()) {
     const tabs = pathScoreTabs(id, lib);
     return tabs ? viewToSong(lib.getSong(id), tabs) : null;
@@ -76,7 +76,7 @@ export const PIN_NOT_SAVED = 'The pin was not saved';
 
 /**
  * The song pin toggle for a path song (library writes 3): writes `pinned` in the song's song.json through the folder library (ifVersion, merged on a conflict) and answers
- * { pinned, ok }. Null with the flag off or for a non-path id (the caller's old toggle runs). A write that fails shows PIN_NOT_SAVED and answers the unchanged state with
+ * { pinned, ok }. Null where this device keeps no library or for a non-path id (the caller's old toggle runs). A write that fails shows PIN_NOT_SAVED and answers the unchanged state with
  * ok false, so the caller shows its own "pinned" toast only on ok.
  */
 export async function toggleFolderSongPinResult(id, lib = getFolderLibrary(), toast = showToast) {
@@ -90,7 +90,7 @@ export async function toggleFolderSongPinResult(id, lib = getFolderLibrary(), to
     return { pinned: was, ok: false };
 }
 
-/** The state alone (see toggleFolderSongPinResult); null with the flag off. */
+/** The state alone (see toggleFolderSongPinResult); null where this device keeps no library. */
 export async function toggleFolderSongPin(id, lib = getFolderLibrary(), toast = showToast) {
     return (await toggleFolderSongPinResult(id, lib, toast))?.pinned ?? null;
 }
@@ -99,7 +99,7 @@ const sameName = (a, b) => String(a ?? '').normalize('NFC').toLowerCase() === St
 
 /**
  * The album books of one album, from the folder library's books: one old-shape tab option per PDF ({ id: the PDF's path inside the book, name, fileType 'pdf', folderBookPath }),
- * in the order of the tree. The book's artist and album are book.json's, else the names above its `Books` folder. Null with the flag off (the caller reads the old record);
+ * in the order of the tree. The book's artist and album are book.json's, else the names above its `Books` folder. Null where this device keeps no library (the caller reads the old record);
  * an empty list when the tree has not been read or the album has no book. Reads nothing: it uses the snapshot of the last read.
  */
 export function folderAlbumBookTabs(artistName, albumTitle, lib = getFolderLibrary()) {
@@ -118,7 +118,7 @@ export function folderAlbumBookTabs(artistName, albumTitle, lib = getFolderLibra
 /**
  * Gives the grouped artists the folder library's books so the artist rows count them (the old records carried them in album container songs, which
  * the folder library has none of): each album without tab options gets its album books, and a custom artist's root books are the books of its
- * 'Custom Music' album. Changes the records in place; does nothing with the flag off.
+ * 'Custom Music' album. Changes the records in place; does nothing where this device keeps no library.
  */
 export function addFolderBooksToArtists(artists, lib = getFolderLibrary()) {
     if (!lib?.enabled || !lib.snapshot?.()) return artists;

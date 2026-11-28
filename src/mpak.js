@@ -1050,7 +1050,7 @@ export async function openMpak(file, options = {}) {
             // Only a download the user started from a web search for a chosen song is saved here. Opening a file (from
             // the OS, a picker or a drop) never adds to the library: the user saves it with Save to library.
             if (targetSongId && pathLibrary(targetSongId)) {
-                // folder library (flag on): the pack goes into the song's folder as it is, and the song then opens from there
+                // folder library: the pack goes into the song's folder as it is, and the song then opens from there
                 const { folderLibraryOn } = await import('./folderLibraryAdd.js');
                 const out = await folderLibraryOn()?.addMusic({ path: targetSongId, pack: { name: file?.name || 'Song.mpak', data: new Uint8Array(await file.arrayBuffer()), scoreHashes: (header.scores || []).map((x) => x.sha256).filter(Boolean) } });
                 if (out?.ok) {
@@ -1256,7 +1256,7 @@ function queuePeaks(job) {
 export const peaksSettled = () => peaksChain;
 
 export async function applyMpakExtras(data, opened, options = {}) {
-    if (pathLibrary(options.songId)) return;   // folder library (flag on): the pack's audio and sync are read through the merged view (wiring step 3), never copied into the per-key stores
+    if (pathLibrary(options.songId)) return;   // folder library: the pack's audio and sync are read through the merged view (wiring step 3), never copied into the per-key stores
     const { saveAudioFile, linkAudioFile, setAudioPeaks } = await import('./audioSync/audioFileStore.js');
     const { decodePeaks } = await import('./audioSync/peaks.js');
     const { attachLibraryAudio, attachLibraryAudioAlternate } = await import('./audioSync/libraryAudio.js');
@@ -1744,7 +1744,7 @@ export async function saveMpakToLibrary(input, options = {}) {
         : await unpackMpak(input);
     const { header, part, tabFile } = unpacked;
 
-    if (pathLibrary(targetSongId)) return null;   // folder library (flag on): a pack write to a path song is wiring step 3, not done here
+    if (pathLibrary(targetSongId)) return null;   // folder library: a pack write to a path song is wiring step 3, not done here
     const { getSongById, findSongByPackId, setSongPackId, resolveAndSaveOrMergeSong, mapOpenFileToSong } = await import('./libraryStore.js');
 
     let song = null;

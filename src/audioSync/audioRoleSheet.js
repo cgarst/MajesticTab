@@ -1,6 +1,6 @@
 // audioSync/audioRoleSheet.js
 // Asks what an audio file added to a song in the folder library is: Original, Backing or Alternate (decided 2026-11-24: no role is picked for the person).
-// Used only for a path song (flag on); the old add flow never calls it. Resolves the role, or null when the person cancels or closes the sheet.
+// Used only for a path song; the old add flow never calls it. Resolves the role, or null when the person cancels or closes the sheet.
 import { openModal, closeModal, wireModal } from '../gpProcessor/mixerPanel.js';
 
 const MODAL = 'addAudioRoleModal';

@@ -65,7 +65,7 @@ export async function deleteOrphanedStoredFiles(candidateIds) {
 export const PINNED_ARTISTS_STORAGE_KEY = 'majestictab_pinned_artists';
 
 export function getPinnedArtists() {
-    const folderPins = folderPinnedArtists();   // folder library (flag on): `_library/pins`, never the device key
+    const folderPins = folderPinnedArtists();   // folder library: `_library/pins`, never the device key
     if (folderPins) return folderPins;
     try {
         const raw = localStorage.getItem(PINNED_ARTISTS_STORAGE_KEY);
@@ -75,8 +75,8 @@ export function getPinnedArtists() {
     }
 }
 
-/** The artist pin toggle for the UI: { pinned, ok }. With the folder library flag on it is a `_library/pins` record (never the device key) and `ok` is false when the write failed
- *  (the pin then shows its unchanged state and the caller toasts only on ok); flag off it is toggleArtistPinned. */
+/** The artist pin toggle for the UI: { pinned, ok }. With the folder library it is a `_library/pins` record (never the device key) and `ok` is false when the write failed
+ *  (the pin then shows its unchanged state and the caller toasts only on ok); where this device keeps no library it is toggleArtistPinned. */
 export async function toggleArtistPinnedChecked(artistName) {
     const folder = await toggleFolderArtistPin(artistName);
     return folder || { pinned: toggleArtistPinned(artistName), ok: true };
@@ -110,7 +110,7 @@ export function isArtistPinned(artistName) {
  * Return library organized as Artist > Album > Song hierarchy
  */
 export async function getLibraryHierarchy() {
-    const songs = (await folderLibrarySongs()) ?? await getAllSongs();   // folder library (flag on): its songs only, never the old records
+    const songs = (await folderLibrarySongs()) ?? await getAllSongs();   // folder library: its songs only, never the old records
 
     const artistMap = new Map();
 
@@ -277,7 +277,7 @@ export async function getLibraryHierarchy() {
         };
     });
 
-    addFolderBooksToArtists(artists);   // folder library (flag on): the books are book folders, counted on the artist rows
+    addFolderBooksToArtists(artists);   // folder library: the books are book folders, counted on the artist rows
 
     // Sort artists: pinned artists first, then alphabetically
     artists.sort((a, b) => {
@@ -309,7 +309,7 @@ export async function getLibraryHierarchy() {
  * Return library organized by Tuning groups -> Song lists
  */
 export async function getLibraryTuningsHierarchy(instrumentMode = getInstrumentMode()) {
-    const songs = (await folderLibrarySongs()) ?? await getAllSongs();   // folder library (flag on): its songs only
+    const songs = (await folderLibrarySongs()) ?? await getAllSongs();   // folder library: its songs only
     const tuningMap = new Map();
 
     for (const song of songs) {
@@ -480,7 +480,7 @@ export async function addAlbumToLibrary(albumData, tracks = []) {
     let cleanTracks = tracks.filter(t => !isDvdOrBlurayMedium(t) && !(hasCdTracks && isVinylOrTapeMedium(t)));
     cleanTracks = filterInstrumentalBonusDiscs(cleanTracks);
 
-    // Folder library (flag on): each track is a song folder with song.json; nothing goes to the old stores
+    // Folder library: each track is a song folder with song.json; nothing goes to the old stores
     const folderSongs = await (await import('./folderLibraryAdd.js')).addAlbumToFolder(albumData, cleanTracks).catch((err) => { console.warn('[Library] Album not added to the folder library:', err); return []; });
     if (folderSongs) return folderSongs;
 
@@ -779,7 +779,7 @@ export async function togglePinSongChecked(songId) {
  * Toggle pin status of a song
  */
 export async function togglePinSong(songId) {
-    if (pathLibrary(songId)) return toggleFolderSongPin(songId);   // folder library (flag on): the pin is `pinned` in the song's song.json
+    if (pathLibrary(songId)) return toggleFolderSongPin(songId);   // folder library: the pin is `pinned` in the song's song.json
     const song = await getSongById(songId);
     if (!song) return false;
     song.pinned = !Boolean(song.pinned);
@@ -987,7 +987,7 @@ export function getAlbumTabSongId(artistName, albumTitle) {
  * Get album-level tab options
  */
 export async function getAlbumTabOptions(artistName, albumTitle) {
-    const folderBooks = folderAlbumBookTabs(artistName, albumTitle);   // folder library (flag on): the album's books are its book folders, never the old record
+    const folderBooks = folderAlbumBookTabs(artistName, albumTitle);   // folder library: the album's books are its book folders, never the old record
     if (folderBooks) return folderBooks;
     const albumSongId = getAlbumTabSongId(artistName, albumTitle);
     const albumRecord = await getSongById(albumSongId);
@@ -1419,7 +1419,7 @@ export async function resolveAndSaveOrMergeSong(
  * Update library song and its attached tab tuning & string count on the fly when score is parsed
  */
 export async function updateLibrarySongFromScore({ fileName, title, artist, album, primaryTuning, stringCount, tunings }) {
-    if (activePathSong()) return false;   // folder library (flag on): the open song is not a record of the old library
+    if (activePathSong()) return false;   // folder library: the open song is not a record of the old library
     if (!primaryTuning && !stringCount) return false;
     try {
         const songs = await getAllSongs();
@@ -1516,7 +1516,7 @@ export async function addRecentOpened(fileInfo) {
 
     // Only files opened from the library are recorded; a file opened directly is not matched to a library tab by name
     if (!fileInfo.librarySongId) return null;
-    if (pathLibrary(fileInfo.librarySongId)) { await recordPathOpen(fileInfo); return null; }   // folder library (flag on): a path open is recorded in this device's `_library/recents` file, never in the old store
+    if (pathLibrary(fileInfo.librarySongId)) { await recordPathOpen(fileInfo); return null; }   // folder library: a path open is recorded in this device's `_library/recents` file, never in the old store
 
     try {
         const song = await getSongById(fileInfo.librarySongId);
@@ -1686,7 +1686,7 @@ export async function getRecents(limit = MAX_RECENTS_LIMIT, { purge = true } = {
  * For PDF and TXT files, positionUnit is 'page' and scrollRatio (0..1) preserves continuous scroll.
  */
 export async function updateRecentPosition(lastBar, totalBars, { positionUnit = null, scrollRatio = null } = {}) {
-    if (saveFolderResume({ lastBar, totalBars, positionUnit, scrollRatio })) return;   // folder library (flag on): a path song's position is kept on this device by path; the old latest record is not another song's to change
+    if (saveFolderResume({ lastBar, totalBars, positionUnit, scrollRatio })) return;   // folder library: a path song's position is kept on this device by path; the old latest record is not another song's to change
     if (!lastBar && !totalBars) return;
     if (!libraryHere()) return;   // no folder library either then: saveFolderResume did nothing
     try {
@@ -2374,7 +2374,7 @@ export function songsMissingTrackNumber(songs) {
  *   removed, and the stored tab files are not read again
  */
 export async function reloadAllLibraryMetadata({ onProgress = () => {}, signal = null, forceRefresh = true, fillOnly = false } = {}) {
-    if (getFolderLibrary()?.enabled) return reloadFolderLibraryMetadata({ onProgress, signal, fillOnly });   // folder library (flag on): years and ids go to song.json; the old records are not read or changed
+    if (getFolderLibrary()?.enabled) return reloadFolderLibraryMetadata({ onProgress, signal, fillOnly });   // folder library: years and ids go to song.json; the old records are not read or changed
     if (forceRefresh) {
         try {
             for (let i = sessionStorage.length - 1; i >= 0; i--) {

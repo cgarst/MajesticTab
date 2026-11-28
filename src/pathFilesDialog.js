@@ -1,9 +1,9 @@
 // pathFilesDialog.js
-// The two screens of the folder library's housekeeping (flag on; plan: song-folder-library-plan.md, stage 5): "Manage files" for a song opened by path, and the
+// The two screens of the folder library's housekeeping (plan: song-folder-library-plan.md, stage 5): "Manage files" for a song opened by path, and the
 // library's "Needs attention" list. Both read through the flag-gated library (`folderLibrary.manage` / `upkeep`) and write only through `folderLibrary.housekeep`,
 // which goes to the library's own IndexedDB store. The words and rows come from pathFilesModel.js (tested in node); this file is the DOM and the click handling.
 // Nothing is deleted or moved without a second step: the action opens a note and a Cancel and a confirm button, and only the confirm button sends `confirmed: true`.
-// Never reached with the flag off: songFilesDialog.js and the Settings row guard before calling in.
+// Never reached where this device keeps no library: songFilesDialog.js and the Settings row guard before calling in.
 import { getFolderLibrary } from './folderLibraryPath.js';
 import { showToast } from './utils/toast.js';
 import { songSections, attentionSections, sectionsHtml, failText, removeRecordingText, ROLE_LABEL, plural, esc } from './pathFilesModel.js';
@@ -45,7 +45,7 @@ function mount({ id, labelId, title, subtitle }) {
 
 const dataOf = (btn) => { try { return JSON.parse(btn.dataset.d || '{}'); } catch { return {}; } };
 
-/** Manage files for a song opened by path. Does nothing with the flag off or for an unknown song. */
+/** Manage files for a song opened by path. Does nothing where this device keeps no library or for an unknown song. */
 export async function openPathFilesDialog(path, { onChanged = null, lib = getFolderLibrary() } = {}) {
     if (!lib?.enabled || !lib.manage(path)) return false;
     const view = lib.getSong(path);
@@ -143,7 +143,7 @@ export async function openPathFilesDialog(path, { onChanged = null, lib = getFol
     return true;
 }
 
-/** The library's Needs attention list. Does nothing with the flag off. */
+/** The library's Needs attention list. Does nothing where this device keeps no library. */
 export async function openNeedsAttentionDialog({ onChanged = null, lib = getFolderLibrary() } = {}) {
     if (!lib?.enabled) return false;
     const { body } = mount({ id: 'needsAttentionModal', labelId: 'naTitle', title: 'Needs attention', subtitle: 'Folder library' });

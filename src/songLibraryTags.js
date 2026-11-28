@@ -50,7 +50,7 @@ export function localMediaTags(song) {
 
 /** What the row shows: what this device holds, or what a device that holds it recorded on the song. */
 export function mediaTags(song) {
-    const pathLib = pathLibrary(song.id);   // folder library only (flag on, path id); otherwise the lines below run unchanged
+    const pathLib = pathLibrary(song.id);   // folder library only (path id); otherwise the lines below run unchanged
     if (pathLib?.getSong(song.id)) return tagsFromView(pathLib.getSong(song.id));
     const local = localMediaTags(song);
     return Object.fromEntries(TAG_FLAGS.map((f) => [f, local[f] || Boolean(song[f])]));

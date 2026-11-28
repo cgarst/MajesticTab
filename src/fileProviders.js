@@ -134,7 +134,7 @@ export async function openLocalFile(file) {
 }
 
 /**
- * Opens a folder-library song by path (flag on, path id; the caller checks with pathLibrary). Reads only. `beforeLoad` runs once the file is in hand.
+ * Opens a folder-library song by path (path id; the caller checks with pathLibrary). Reads only. `beforeLoad` runs once the file is in hand.
  * @returns {Promise<boolean>} false when the score cannot be read here (a pack, a missing file)
  */
 export async function openLibraryPath(path, tabRef = null, context = {}, { beforeLoad } = {}) {
@@ -212,7 +212,7 @@ async function handlePickedFile(file, options = {}) {
     const targetId = options.songId || options.targetSong?.id;
     const isAlbumTab = Boolean(options.isAlbumTab && options.albumTitle);
 
-    // Folder library (flag on): a path song gets the score, or the whole .mpak as it is, in its folder; nothing goes to the old stores
+    // Folder library: a path song gets the score, or the whole .mpak as it is, in its folder; nothing goes to the old stores
     if (targetId && pathLibrary(targetId)) {
         try {
             const { folderLibraryOn } = await import('./folderLibraryAdd.js');
@@ -286,7 +286,7 @@ async function handlePickedFile(file, options = {}) {
         }
     }
 
-    if (isAlbumTab && getFolderLibrary()?.enabled) {   // folder library (flag on): a file added to an album is a book (a PDF), in the album's Books folder
+    if (isAlbumTab && getFolderLibrary()?.enabled) {   // folder library: a file added to an album is a book (a PDF), in the album's Books folder
         try {
             const { addBookFile, bookAddText } = await import('./folderLibraryAdd.js');
             const out = await addBookFile(file, { artistName: options.artistName, albumTitle: options.albumTitle });

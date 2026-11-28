@@ -7,9 +7,9 @@ export const CLASSTAB_PINS_COPIED_KEY = 'majestictab_folderlib_classtab_copied';
 const safeStorage = () => { try { return globalThis.localStorage || null; } catch { return null; } };
 
 /**
- * The first time the flag is on: copies the old Classical pins (device key `majestictab_classtab_pins`) once into `_library/pins`, create-only. The marker is set only when nothing failed
+ * The first time the folder library runs: copies the old Classical pins (device key `majestictab_classtab_pins`) once into `_library/pins`, create-only. The marker is set only when nothing failed
  * and no file was unreadable, so a failed run is tried again at the next read. A failure never breaks the library (it only warns). The old key is left as it is. Returns true when the copy ran
- * and finished, false otherwise (flag off, already done, nothing to copy, or failed).
+ * and finished, false otherwise (no library here, already done, nothing to copy, or failed).
  */
 export async function copyOldClasstabPinsOnce(lib = getFolderLibrary(), storage = safeStorage()) {
     if (!lib?.enabled || !storage) return false;

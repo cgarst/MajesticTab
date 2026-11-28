@@ -105,7 +105,7 @@ async function packFromSyncStore(songs, packs, skipped, onProgress, spool) {
 /**
  * Builds a .mtbackup of everything on this device. Resolves to { blob, filename, summary, skipped } where `skipped` lists
  * songs whose pack could not be built (the rest of the backup is still written).
- * `includeTree: false` leaves the folder library out even with the flag on (the conversion's snapshot is the old library only, in the flag-off format);
+ * `includeTree: false` leaves the folder library out even (the conversion's snapshot is the old library only, in the earlier format);
  * `readOnly: true` writes nothing to the old library (no dangling recent is purged, no song is given a pack id): the conversion's snapshot must leave it exactly as it was.
  * `spoolPacks: true` moves each built pack to a temporary file as it is made, so a large library is not held in memory (the default is unchanged).
  */
@@ -145,7 +145,7 @@ export async function createMtBackup({ onProgress = () => {}, includeTree = true
         if (data) classtab.push({ id: c.id, name: c.name || 'classtab.zip', data: new Uint8Array(data) });
     }
 
-    // Folder library (flag on only): the tree's files go in the same archive, as `tree/<path>`; flag off, `tree` stays null and the archive is exactly the old one
+    // Folder library: the tree's files go in the same archive, as `tree/<path>`; where this device keeps no library, `tree` stays null and the archive is exactly the old one
     let tree = null, treeSkipped = [];
     const folderLib = includeTree ? getFolderLibrary() : null;
     if (folderLib?.enabled) {
@@ -245,7 +245,7 @@ export async function restoreMtBackup(file, { mode = 'merge', onProgress = () =>
     for (const entry of b.classtab) {
         await restoreClasstabEntry({ id: entry.id, name: entry.name, fetchData: async () => asBuffer(await b.read(entry)) }, { wipe });
     }
-    // Folder library files: restored only with the flag on, create-only (nothing is replaced, and a wipe never empties the tree); with the flag off they are left in the file
+    // Folder library files: restored only create-only (nothing is replaced, and a wipe never empties the tree); where this device keeps no library they are left in the file
     if (b.tree.length) {
         const folderLib = getFolderLibrary();
         if (folderLib?.enabled) {

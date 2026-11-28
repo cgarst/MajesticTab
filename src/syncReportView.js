@@ -12,7 +12,7 @@ function whenText(at) {
 
 /** Counts line, then songs grouped with what happened to each. */
 export function reportBodyHtml(report, { where = 'the cloud', escape = String, formatBytes = (n) => `${n} B` } = {}) {
-    if (report.tree) return treeReportBody(report, { where, escape, formatBytes });   // a report of the folder library's sync (flag on only); the old reports have no `tree`
+    if (report.tree) return treeReportBody(report, { where, escape, formatBytes });   // a report of the folder library's sync; the old reports have no `tree`
     const c = report.counts || {};
     const lines = [summarizeCounts(c, where)];
     if (c.offline) lines.push(`${c.offline} downloaded for offline use`);

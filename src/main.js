@@ -1408,7 +1408,7 @@ async function loadPDF(file) {
  * until the user chooses "Save to Library".
  */
 export function recordFileToRecents(file) {
-    if (pathLibrary(file.librarySongId)) { recordPathOpen(file); return; }   // folder library (flag on): a path open is recorded in this device's `_library/recents` file, never in the old store
+    if (pathLibrary(file.librarySongId)) { recordPathOpen(file); return; }   // folder library: a path open is recorded in this device's `_library/recents` file, never in the old store
     if (!libraryHere()) return;   // a browser without its library flag keeps no recents (libraryHere.js)
     const buildRecentPayload = (primaryTuning, stringCount, tunings) => ({
         id: (file.librarySongId && file.tabId) 

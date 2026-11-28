@@ -1,5 +1,5 @@
 // bulkExport/bulkExportTree.js
-// Bulk export of the folder library (wiring step 6 UI), flag on only: the Tools page shows these two modes instead of the old ones. No DOM here, so it runs under
+// Bulk export of the folder library (wiring step 6 UI): the Tools page shows these two modes instead of the old ones. No DOM here, so it runs under
 // node; bulkExportTool.js draws the page and calls runTreeExport. The library is only read.
 //   packs  one .mpak per song, bundled into one ZIP (folderLibrary.exportAll)
 //   files  the library folders as they are: every song's files at the same paths, in one ZIP (setlists, pins and recents are not files of a song and are not included)

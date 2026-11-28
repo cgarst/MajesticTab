@@ -1,7 +1,7 @@
 // storage/treeBackup.js
 // Backup and restore of the folder library (plan: song-folder-library-plan.md, wiring step 6). Pure with respect to the app: it works
-// on any store that follows contract.js, so the tests use memoryStore. Nothing here runs unless a caller with the folder-library flag on
-// calls it; the flag key is device-local and is never in a backup.
+// on any store that follows contract.js, so the tests use memoryStore. Nothing here runs unless a caller
+// calls it.
 //
 //   collectTree(store, { device, keep })  every file of the tree to put in a backup: the song and book folders with their files,
 //                                         and `_library/` (setlists, pins, tombstones, kept-file records, and THIS device's recents file).

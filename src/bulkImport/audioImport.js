@@ -229,7 +229,7 @@ async function runImport() {
             return;
         }
         try {
-            if (pathLibrary(row.pick.songId)) { row.note = 'Bulk import does not add audio to folder library songs yet'; throw new Error(row.note); }   // folder library (flag on): parked, see NEEDS-DECISION
+            if (pathLibrary(row.pick.songId)) { row.note = 'Bulk import does not add audio to folder library songs yet'; throw new Error(row.note); }   // folder library: parked, see NEEDS-DECISION
             const song = await getSongById(row.pick.songId);
             if (!song) throw new Error('The song is no longer in the library');
             const file = await row.entry.getFile();

@@ -1,8 +1,8 @@
 // pathMoveDialog.js
-// Edit song, Edit album and Delete for a song of the folder library (flag on; plan: "Decided 2026-11-24 (library writes 2)": edit, move and delete are renames, moves and
+// Edit song, Edit album and Delete for a song of the folder library (plan: "Decided 2026-11-24 (library writes 2)": edit, move and delete are renames, moves and
 // deletes in the tree). Each is two steps: the form (or the Delete button) and then a note that says exactly what will change, with a confirm button. Only the confirm button sends
 // `confirmed: true` to the library (folderLibrary.planMove / applyMove / planDelete / applyDelete, storage/pathMove.js). The words come from pathMoveModel.js (tested in node).
-// Never reached with the flag off: libraryEditModal.js and libraryModal.js guard with pathLibrary() before calling in.
+// Never reached where this device keeps no library: libraryEditModal.js and libraryModal.js guard with pathLibrary() before calling in.
 import { getFolderLibrary } from './folderLibraryPath.js';
 import { folderLibrarySong, sliceOf } from './folderLibrarySongs.js';
 import { refreshFolderPins } from './folderLibraryPins.js';

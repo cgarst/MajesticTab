@@ -30,7 +30,7 @@ function localCacheBytes() {
     return chars * 2;
 }
 
-/** The folder library's store figures (see folderLibraryUsage.js), read after the tree has been read once; null with the flag off. */
+/** The folder library's store figures (see folderLibraryUsage.js), read after the tree has been read once; null where this device keeps no library. */
 export async function folderLibraryStats() {
     try {
         const lib = (await import('../folderLibraryPath.js')).getFolderLibrary();
@@ -43,7 +43,7 @@ export async function folderLibraryStats() {
 /** What this device holds, by kind. */
 export async function readDeviceUsage() {
     const folder = await folderLibraryStats();
-    if (folder) {   // folder library (flag on): the library store is what this device holds, not the old stores
+    if (folder) {   // folder library: the library store is what this device holds, not the old stores
         const { artCacheBytes } = await import('../musicbrainz.js');
         return { ...emptyUsage(), ...folder.usage, cache: (await artCacheBytes()) + localCacheBytes() };
     }

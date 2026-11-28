@@ -1,9 +1,9 @@
 // folderLibraryPath.js
 // Read-only identity by path for the folder-tree library (plan: song-folder-library-plan.md, wiring step 1). A song's id is its folder
 // path and a tab is named by the sha256 of its score, its tab folder name or its file name. Everything here answers only when the
-// device-local flag is on (folderLibrary.enabled) AND the id looks like a path; otherwise it returns null at once and the caller's old
+// folder library is on (folderLibrary.enabled: this device keeps a library) AND the id looks like a path; otherwise it returns null at once and the caller's old
 // branch runs unchanged. Nothing here writes, migrates or opens a store. The library it reads is `window.majesticFolderLibrary`
-// (installed by installFolderLibraryHook with the flag on), or one passed in for tests.
+// (installed by installFolderLibraryHook), or one passed in for tests.
 import { syncFor as mergeSyncFor } from './storage/songFolderMerge.js';
 
 /** A path id has a folder separator, is not absolute and carries no URL scheme. Today's ids (song_..., tab_..., pack ids) never do.
@@ -12,7 +12,7 @@ export const isLibraryPath = (id) => typeof id === 'string' && id.includes('/') 
 
 export const getFolderLibrary = () => globalThis.majesticFolderLibrary || null;
 
-/** The library when the flag is on and `id` is a path; null otherwise (the old branch must run). */
+/** The library when it is on and `id` is a path; null otherwise (the old branch must run). */
 export function pathLibrary(id, lib = getFolderLibrary()) {
     try { return lib?.enabled && isLibraryPath(id) ? lib : null; } catch { return null; }
 }
@@ -21,7 +21,7 @@ let activeId = null;
 /** The id of the song the reader has open (set when a file loads). A path song never touches the recents or the old library records. */
 export function setActiveLibraryId(id) { activeId = id || null; }
 export const activePathSong = (lib = getFolderLibrary()) => pathLibrary(activeId, lib) !== null;
-/** The path of the open song when it is a path song (flag on), else null. */
+/** The path of the open song when it is a path song, else null. */
 export const activePathId = (lib = getFolderLibrary()) => (pathLibrary(activeId, lib) ? activeId : null);
 
 const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
@@ -48,7 +48,7 @@ function bytesRef(view, score) {
 }
 
 /**
- * Resolves a song path (and optionally one tab) from the library's merged view. Null with the flag off, for a non-path id or an unknown path.
+ * Resolves a song path (and optionally one tab) from the library's merged view. Null where this device keeps no library, for a non-path id or an unknown path.
  * @returns {{ path, view, score, scoreBytesRef, recordings, selected, syncFor }}
  *   syncFor(view, recordingId, scoreSha): the song's sync for that recording and score through stage 1's read-through, with `mappingStale`
  *   set when the mapping records another score (still used, never rewritten). A tab folder's mapping is `<Tab>/sync/<recording id>.json`, a
@@ -137,7 +137,7 @@ export function tagsFromView(view) {
 
 /**
  * The scores of a path song for the Song menu's score list (read only, from the merged view's `scores`, so a pack song's other scores are there too):
- * `[{ id (the score's sha256, what openLibraryTab takes as a tab), name, startPage, endPage }]`, in the view's order. Null with the flag off, for a
+ * `[{ id (the score's sha256, what openLibraryTab takes as a tab), name, startPage, endPage }]`, in the view's order. Null where this device keeps no library, for a
  * non-path id or an unknown song. A score with no sha256 yet (hash pending) is left out: it cannot be opened by id.
  */
 export function pathScoreTabs(path, lib = getFolderLibrary()) {

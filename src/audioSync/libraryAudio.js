@@ -164,7 +164,7 @@ export function preferredSlot(songKey) {
  */
 export function adoptUnassignedAudio(songKey, files) {
     if (!songKey || !files?.length) return false;
-    if (isPathKey(songKey)) return false;   // folder library (flag on): the song's own `selected` decides the slots, nothing is filled in on open
+    if (isPathKey(songKey)) return false;   // folder library: the song's own `selected` decides the slots, nothing is filled in on open
     const enc = encodeURIComponent(String(songKey).toLowerCase());
     const used = new Set(SLOTS.map((slot) => read(slotFileKey(songKey, slot))).filter(Boolean));
     let changed = false;
@@ -202,7 +202,7 @@ export async function adoptAllUnassignedAudio() {
 
 /** Records a stored file as the song's audio without touching its slots: the song's keys link it when they open, so the player lists it. */
 export function attachLibraryAudioAlternate(song, audioId, slot) {
-    if (pathLibrary(song?.id)) return;   // folder library (flag on): a path song's audio is its recordings in song.json, never a per-key attachment
+    if (pathLibrary(song?.id)) return;   // folder library: a path song's audio is its recordings in song.json, never a per-key attachment
     const list = readLibraryAudio(song.id).filter((e) => !(e.audioId === audioId && e.slot === slot));
     list.push({ audioId, slot });
     write(REGISTRY(song.id), JSON.stringify(list.slice(-20)));
@@ -210,7 +210,7 @@ export function attachLibraryAudioAlternate(song, audioId, slot) {
 
 /** Records a stored file as the song's audio and makes it the slot's file under the library key. */
 export function attachLibraryAudio(song, audioId, slot) {
-    if (pathLibrary(song?.id)) return;   // folder library (flag on): see attachLibraryAudioAlternate
+    if (pathLibrary(song?.id)) return;   // folder library: see attachLibraryAudioAlternate
     attachLibraryAudioAlternate(song, audioId, slot);
     const key = libraryAudioKey(song);
     if (key) {
@@ -225,7 +225,7 @@ export function attachLibraryAudio(song, audioId, slot) {
  * keeps nothing, so removing it does not take the files with it.
  */
 export function adoptSongAudio(from, to) {
-    if (pathLibrary(from?.id) || pathLibrary(to?.id)) return;   // folder library (flag on): a path song is never merged through per-key attachments
+    if (pathLibrary(from?.id) || pathLibrary(to?.id)) return;   // folder library: a path song is never merged through per-key attachments
     if (!from?.id || !to?.id || from.id === to.id) return;
     for (const { audioId, slot } of readLibraryAudio(from.id)) attachLibraryAudioAlternate(to, audioId, slot);
     const keys = new Set([...songAudioKeys(to), ...songAudioKeys(from)].filter((k) => k !== libraryAudioKey(to)));
@@ -241,7 +241,7 @@ export function adoptSongAudio(from, to) {
  * has no file. Nothing happens for a song with no attachment, and a slot the player set up is left alone.
  */
 export async function adoptLibraryAudio(songId, songKey) {
-    if (pathLibrary(songId)) return;   // folder library (flag on): the song's own `selected` decides the slots
+    if (pathLibrary(songId)) return;   // folder library: the song's own `selected` decides the slots
     if (!songId || !songKey) return;
     const list = readLibraryAudio(songId);
     if (!list.length) return;
@@ -292,7 +292,7 @@ export async function adoptLibraryAudio(songId, songKey) {
  * tab added again later starts clean. A key another song also remembers is left alone.
  */
 export async function purgeSongAudio(song) {
-    if (pathLibrary(song?.id)) return;   // folder library (flag on): a path song's files are its folder's, never purged from here
+    if (pathLibrary(song?.id)) return;   // folder library: a path song's files are its folder's, never purged from here
     if (!song?.id) return;
     const { listAudioFiles, unlinkAudioFile } = await import('./audioFileStore.js');
     const others = keysOfOtherSongs(song.id);

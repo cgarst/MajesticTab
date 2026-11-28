@@ -1,6 +1,6 @@
 // pathFilesModel.js
 // What Manage files (one path song) and Needs attention (the whole folder library) show, as plain data and HTML strings: no DOM, no store, so node can test the
-// words, the rows and the markup rules. pathFilesDialog.js draws it and runs the actions. Only used with the folder library flag on; the old dialog never calls it.
+// words, the rows and the markup rules. pathFilesDialog.js draws it and runs the actions. Only used with the folder library; the old dialog never calls it.
 // Look rules (agents/ui-principles.md, ui-layout.md, ui-copy.md): rows not cards, tone steps not outlines, no pills or decorative glyphs, text actions in the ghost
 // style, sentence case, no filled button (the dialog has no primary action). Words: "mapping" for a score's links, never "sync" ("sync" is cloud sync only).
 

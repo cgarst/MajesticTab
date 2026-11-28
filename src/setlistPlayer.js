@@ -17,7 +17,7 @@ function navEls() {
 }
 
 async function openItem(setlist, item) {
-    // Folder library only (flag on, path id): an item that holds a song path opens by path
+    // Folder library only (path id): an item that holds a song path opens by path
     if (pathLibrary(item.songId)) return openLibraryTab(item.songId, item.tabId, { setlistId: setlist.id, setlistItemId: item.id });
     const song = await getSongById(item.songId);
     const hasTab = song && (item.tabId ? song.tabOptions?.some(t => t.id === item.tabId) : song.tabOptions?.length);

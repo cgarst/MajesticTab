@@ -21,7 +21,7 @@ export function setBrowserLibraryOn(on, s = storage()) {
 }
 
 /**
- * True when this device keeps a library: the app, or a browser with the flag on (the settings switch reloads the app on a change).
+ * True when this device keeps a library: the app, or a browser (the settings switch reloads the app on a change).
  * Outside a browser (no window: node, the tests) there is nothing to gate, so it is true. "Not now" on the conversion prompt makes it false for this run.
  */
 export const libraryHere = () => (!globalThis.window || isApp() || isBrowserLibraryOn()) && !conversionPutOff();

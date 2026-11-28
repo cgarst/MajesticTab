@@ -163,7 +163,7 @@ export async function openBackup(source) {
 }
 
 /**
- * Checks a finished backup file against what was meant to be written, without reading any pack: the format is the flag-off version 3 (no tree), the archive has exactly
+ * Checks a finished backup file against what was meant to be written, without reading any pack: the format is the earlier version 3 (no tree), the archive has exactly
  * one entry for the header and one for each pack, SoundFont and Classical archive it lists, each entry has the size the header gives, the sizes add up to the summary's bytes,
  * and the counts equal `expected` ({ songs, packs, soundFonts } as the backup run reported them). A pack is read later, with its CRC-32, when something uses the backup.
  * Resolves { ok, problems: [string], entries, bytes, header }; never throws for a damaged file (that is a problem).

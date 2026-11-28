@@ -1,5 +1,5 @@
 // folderLibraryUsage.js
-// What the folder library store holds, for the storage diagram in Settings and the backup card (flag on only). Pure: it takes a store listing
+// What the folder library store holds, for the storage diagram in Settings and the backup card. Pure: it takes a store listing
 // ([{ path, size }]) and the listed songs, so it runs under node. Nothing is read or written here.
 const AUDIO = /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|webm)$/i;
 

@@ -968,7 +968,7 @@ export function initAudioFilePlayer() {
         state.relinkTarget = null;
         input.value = '';
         if (!file) return;
-        // Folder library (flag on, a path song): the person says what the recording is first; nothing is picked for them
+        // Folder library (a path song): the person says what the recording is first; nothing is picked for them
         if (!relink && isPathKey(getSongKey())) askAudioRole(file.name).then((role) => { if (role) addFile(file, { role }); });
         else addFile(file, { relink });
     });

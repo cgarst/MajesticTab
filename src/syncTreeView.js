@@ -1,5 +1,5 @@
 // syncTreeView.js
-// HTML and wording for the sync of the folder library tree (wiring step 6 UI), flag on only. Builds strings only (no DOM, no storage), with the escaping
+// HTML and wording for the sync of the folder library tree (wiring step 6 UI). Builds strings only (no DOM, no storage), with the escaping
 // and size formatting passed in, so it runs under node. syncUi.js puts the result on screen; syncReportView.js hands a tree report here.
 // Words follow agents/ui-copy.md: sentence case, "sync" only for cloud sync, no pills, plain grey text for sizes and counts joined by a middle dot.
 import { describeTreeEntry } from './storage/treeSync.js';

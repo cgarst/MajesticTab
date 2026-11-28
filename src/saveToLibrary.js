@@ -224,7 +224,7 @@ export async function openSaveToLibraryModal(file) {
         const title = isCustom ? modal.querySelector('#saveToLibraryTitle').value.trim() : selected?.title;
         if (!title) return;
         confirmBtn.disabled = true;
-        // Folder library (flag on): the score, or the .mpak it came from, goes into its song folder; the song then opens from there
+        // Folder library: the score, or the .mpak it came from, goes into its song folder; the song then opens from there
         const { folderLibraryOn, saveOpenFileToFolder, songMetaOf } = await import('./folderLibraryAdd.js');
         if (folderLibraryOn()) {
             try {
