@@ -145,6 +145,24 @@ export function openCustomMusicModal({ initialTitle = '', folderPath = '', folde
             return;
         }
 
+        const { folderLibraryOn } = await import('./folderLibraryAdd.js');
+        const folderLib = folderLibraryOn();
+        if (folderLib && bookEl.checked) { showToast('Books cannot be added to the folder library yet', 'info'); return; }   // books are folders there; this flow writes the old records
+        if (folderLib) {   // folder library (flag on): a song folder under Custom Music with song.json; its tab is added next (the picker)
+            try {
+                const out = await folderLib.addMusic({ song: { title, isCustom: true, folderPath: folder || null } });
+                if (!out?.ok) throw new Error(out?.reason || 'not added');
+                const { folderLibrarySong } = await import('./folderLibrarySongs.js');
+                showToast(`Added "${title}" to ${where}`, 'success');
+                close();
+                onSaved({ song: folderLibrarySong(out.path) || { id: out.path, title }, hasTab: false });
+            } catch (err) {
+                console.warn('Could not add custom music:', err);
+                showToast('Could not add that to your library', 'error');
+            }
+            return;
+        }
+
         if (bookEl.checked) {
             // A book is its PDF: ask for the file, then save it into the folder
             openFromProvider('local', {

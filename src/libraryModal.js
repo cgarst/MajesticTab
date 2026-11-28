@@ -1855,6 +1855,21 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
             showToast(`"${file.name}" is not a supported tab file (.gp, .gp3, .gp4, .gp5, .gpx, .pdf, .txt)`, 'warning');
             return;
         }
+        if (getFolderLibrary()?.enabled) {   // folder library (flag on): a song folder under Custom Music with the file in it
+            try {
+                const meta = await detectFileMetadata(file, file.name).catch(() => null);
+                const songTitle = file.name.replace(/\.[^/.]+$/, '').trim();
+                const out = await getFolderLibrary().addMusic({ song: { title: songTitle, isCustom: true, folderPath: target.folderPath || null }, scores: [{ name: file.name, data: new Uint8Array(await file.arrayBuffer()), tuning: meta?.tuning || meta?.primaryTuning || null, stringCount: meta?.stringCount || null }] });
+                if (!out?.ok) throw new Error(out?.reason || 'not added');
+                showToast(`Added "${songTitle}" to Custom Music${target.folderPath ? ' / ' + target.folderPath : ''}`, 'success');
+                window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+                renderLibraryBrowseView(container);
+            } catch (err) {
+                console.warn('Could not attach dropped file:', err);
+                showToast('Error attaching dropped file', 'error');
+            }
+            return;
+        }
         try {
             const meta = await detectFileMetadata(file, file.name);
             const stored = await saveStoredFile(file, 'local');
@@ -3597,6 +3612,10 @@ async function openAlbumPdfPagesFor(songId, tabId) {
 
 // "Enter as text": an empty .txt tab the player types into. It opens at once, and the reader asks for the text until there is some.
 async function addTextTabToSong(songId) {
+    if (pathLibrary(songId)) {   // folder library (flag on): a typed text tab is not saved back into the song folder yet, so none is made
+        showToast('Text tabs cannot be added to the folder library yet', 'info');
+        return;
+    }
     try {
         const song = await getSongById(songId);
         if (!song) return;

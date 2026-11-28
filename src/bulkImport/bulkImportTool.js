@@ -559,6 +559,9 @@ async function importAlbumTab(row, file) {
 }
 
 async function runImport() {
+    // Folder library (flag on): this tool matches against the old library and writes its records, so it does not run there yet (nothing would show)
+    const { getFolderLibrary } = await import('../folderLibraryPath.js');
+    if (getFolderLibrary()?.enabled) { showToast('Bulk import does not add to the folder library yet', 'info'); return; }
     // What already has a tab is judged by the library as it is now, before this import adds any
     state.songs = await getAllSongs().catch(() => state.songs);
     state.rows.forEach((r) => { if (!r.imported) markHadTab(r); });

@@ -89,6 +89,17 @@ export async function addPieceToLibrary(piece, composer) {
         showToast('No longer in the archive.', 'warning');
         return false;
     }
+    const { folderLibraryOn } = await import('../folderLibraryAdd.js');
+    const folderLib = folderLibraryOn();
+    if (folderLib) {   // folder library (flag on): Custom Music/Classical tab/<piece> with the tab file; the archive's video and MIDI are not carried there yet
+        const { detectFileMetadata } = await import('../utils/tuningUtils.js');
+        const meta = await detectFileMetadata(file, file.name).catch(() => null);
+        const out = await folderLib.addMusic({ song: { title: piece.title, isCustom: true, folderPath: 'Classical tab' }, scores: [{ name: file.name, data: new Uint8Array(await file.arrayBuffer()), label: piece.title, tuning: meta?.primaryTuning || null, stringCount: meta?.stringCount || 6 }] });
+        if (!out?.ok) { showToast('Could not add that to your library', 'error'); return false; }
+        window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+        showToast(`Added "${piece.title}" to your library.`, 'success');
+        return true;
+    }
     const { saveSongToLibrary, mapOpenFileToSong } = await import('../libraryStore.js');
     // The archive's flag, then the tab's own header, give the tuning (an "other tuning" piece stays not set)
     const { detectFileMetadata } = await import('../utils/tuningUtils.js');
