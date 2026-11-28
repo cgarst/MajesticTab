@@ -41,10 +41,11 @@ async function setup() {
 test('a download under online-only: descriptions and small files come down, pinned and setlist songs whole, the rest stays in the cloud', async () => {
     const t = await setup();
     assert.equal(t.first.status, 'done');
-    assert.deepEqual(await paths(t.local), [`${A}/alpha.gp`, `${A}/notes.txt`, `${A}/song.json`, `${B}/beta.mp3`, `${B}/song.json`, `${C}/gamma.m4a`, `${C}/song.json`, '_library/setlists/s1.json']);
+    assert.deepEqual(await paths(t.local), [`${A}/notes.txt`, `${A}/song.json`, `${B}/beta.mp3`, `${B}/song.json`, `${C}/gamma.m4a`, `${C}/song.json`, '_library/setlists/s1.json']);
     assert.equal(t.baseline.files[`${A}/alpha.wav`].l, CLOUD_ONLY);
     assert.equal(t.baseline.files[`${A}/alpha.mp3`].l, CLOUD_ONLY);
-    assert.equal(t.first.report.counts.listed, 2, 'reported as listed, not received');
+    assert.equal(t.first.report.counts.listed, 3, 'reported as listed, not received (two recordings and a large score)');
+    assert.equal(t.baseline.files[`${A}/alpha.gp`].l, CLOUD_ONLY, 'a large loose score too');
     assert.equal(deletions(t.first).length, 0);
     const again = await t.sync();
     assert.equal(again.plan.items.length, 0, 'a second sync does nothing: cloud-only files are here and unchanged');
@@ -79,7 +80,7 @@ test('Remove local copies: only files in the cloud at the same version, never pi
     // a file changed here since the last sync is not removed (its bytes are not in the cloud yet)
     await t.local.write(`${A}/local-edit.mp3`, big('e'), { ifVersion: null });
     const items = planEviction({ local: await t.local.list(''), remote: await t.remote.list(''), baseline: t.baseline, onlineOnly: keepRule({ keepRoots: [B, C] }) });
-    assert.deepEqual(items.map((i) => i.path), [`${A}/alpha.wav`], 'not Beta (pinned), not Gamma (setlist), not small files, not a score, not a file the cloud does not have');
+    assert.deepEqual(items.map((i) => i.path), [`${A}/alpha.wav`], 'not Beta (pinned), not Gamma (setlist), not small files, not a file the cloud does not have');
     const ev = await applyEviction(t.local, t.baseline, items);
     t.baseline = ev.baseline;
     assert.deepEqual(ev.removed, [`${A}/alpha.wav`]);
@@ -116,7 +117,7 @@ test('pinning a cloud-only song brings its files down at the next sync; unpinnin
     assert.equal(after.plan.items.length, 0, 'unpinned: nothing removed automatically');
     assert.ok((await paths(t.local)).includes(`${A}/alpha.wav`));
     const items = planEviction({ local: await t.local.list(''), remote: await t.remote.list(''), baseline: t.baseline, onlineOnly: keepRule({ keepRoots: [B, C] }) });
-    assert.deepEqual(items.map((i) => i.path).sort(), [`${A}/alpha.mp3`, `${A}/alpha.wav`], 'now eligible for removal');
+    assert.deepEqual(items.map((i) => i.path).sort(), [`${A}/alpha.gp`, `${A}/alpha.mp3`, `${A}/alpha.wav`], 'now eligible for removal');
 });
 
 test('turning "Keep all files on device" on brings every cloud-only file down', async () => {
@@ -134,10 +135,10 @@ test('a lost baseline loses the marks, and then the next sync only downloads: st
     assert.equal((await t.remote.list('')).length, 10);
 });
 
-test('recordings, packs and book PDFs can stay in the cloud; loose scores always come down, since the list hashes them', async () => {
+test('recordings, packs, loose scores and book PDFs can stay in the cloud; descriptions and other files always come down', async () => {
     const rule = keepRule({ keepRoots: [] });
-    for (const p of ['A/B/C/x.gp', 'A/B/C/x.gp5', 'A/B/C/x.pdf', 'A/B/C/x.txt', 'A/B/C/song.json', 'A/B/Books/Book/book.json']) assert.equal(rule.keep(p, 10e6), true, p);
-    for (const p of ['A/B/C/x.mp3', 'A/B/C/x.m4a', 'A/B/C/x.wav', 'A/B/C/video.mp4', 'A/B/C/x.mpak', 'A/B/Books/Book/book.pdf']) assert.equal(rule.keep(p, 10e6), false, p);
+    for (const p of ['A/B/C/song.json', 'A/B/Books/Book/book.json', 'A/B/C/stems.json', 'A/B/C/notes.doc']) assert.equal(rule.keep(p, 10e6), true, p);
+    for (const p of ['A/B/C/x.mp3', 'A/B/C/x.m4a', 'A/B/C/x.wav', 'A/B/C/video.mp4', 'A/B/C/x.mpak', 'A/B/C/x.gp', 'A/B/C/x.gp5', 'A/B/C/x.pdf', 'A/B/C/x.txt', 'A/B/Books/Book/book.pdf']) assert.equal(rule.keep(p, 10e6), false, p);
     assert.equal(rule.keep('A/B/C/tiny.mp3', 100), true, 'small files stay');
     assert.equal(keepRule({ keepRoots: ['A/B/C'] }).keep('A/B/Books/Book/book.pdf', 10e6), true, 'a book of a kept song\'s album stays');
 });

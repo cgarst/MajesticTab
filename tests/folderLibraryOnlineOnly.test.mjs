@@ -251,3 +251,88 @@ test('a backup is always complete: files kept in the cloud are read into it (not
     await t.remote.delete(`${A}/alpha.mp3`, { ifVersion: st.version });
     await assert.rejects(t.lib.backupTree({}), (e) => /could not be downloaded/.test(e.message));
 });
+
+// ---- loose scores: a .gp can stay in the cloud; the list reads its cached hash ----
+const S = 'Band/Album/Scored';
+const scoreBytes = (c) => { const b = new Uint8Array(KEEP_ALWAYS_BYTES + 3000); b.fill(c.charCodeAt(0)); return b; };
+const { sha256 } = await import('../src/mpak/core/index.js');
+
+async function scoreSetup({ hybrid = true, fake = createFakeIndexedDb(), stores = null } = {}) {
+    let remote, local;
+    if (stores) ({ remote, local } = stores); else {
+        remote = createMemoryStore(); await remote.open({ create: true });
+        await remote.write(`${S}/song.json`, SONG(), { ifVersion: null });
+        await remote.write(`${S}/Scored.gp5`, scoreBytes('x'), { ifVersion: null });
+        local = createMemoryStore(); await local.open({ create: true });
+    }
+    const ls = new Map([[FOLDER_LIBRARY_FLAG_KEY, '1'], ['majestictab_sync_hybrid', hybrid ? '1' : '0']]);
+    let online = true;
+    const lib = createFolderLibrary({   // no hashFile: real sha256 of the bytes, as in the app
+        storage: { getItem: (k) => (ls.has(k) ? ls.get(k) : null) }, ...fake, readPack: noPack,
+        createStore: async () => local, openRemote: async () => (online ? { remote, location: LOC } : null),
+    });
+    await lib.refresh();
+    return { lib, remote, local, fake, setOnline: (v) => { online = v; } };
+}
+const scoreView = (lib) => lib.listSongs().find((s) => s.path === S);
+const hasScore = (lib, sha) => JSON.stringify(scoreView(lib)?.scores || []).includes(sha);
+
+test('a cloud-only score is listed by its cached hash, read from the cloud copy at sync and not kept', async () => {
+    const t = await scoreSetup();
+    await sync(t);
+    await t.lib.refresh();
+    assert.ok(!(await paths(t.local)).includes(`${S}/Scored.gp5`), 'the score stays in the cloud');
+    assert.ok(hasScore(t.lib, await sha256(scoreBytes('x'))), 'the song is listed with its score');
+});
+
+test('opening a cloud-only score brings it down', async () => {
+    const t = await scoreSetup();
+    await sync(t);
+    const bytes = await t.lib.readFile(`${S}/Scored.gp5`);
+    assert.equal(bytes.length, KEEP_ALWAYS_BYTES + 3000);
+    assert.ok((await paths(t.local)).includes(`${S}/Scored.gp5`));
+});
+
+test('a cloud change to a cloud-only score refreshes its hash at the next sync, still without keeping it', async () => {
+    const t = await scoreSetup();
+    await sync(t);
+    const st = await t.remote.stat(`${S}/Scored.gp5`);
+    await t.remote.write(`${S}/Scored.gp5`, scoreBytes('y'), { ifVersion: st.version });
+    await sync(t);
+    await t.lib.refresh();
+    assert.ok(!(await paths(t.local)).includes(`${S}/Scored.gp5`));
+    assert.ok(hasScore(t.lib, await sha256(scoreBytes('y'))), 'the new version\'s hash');
+    assert.ok(!hasScore(t.lib, await sha256(scoreBytes('x'))));
+});
+
+test('a score whose cached hash is gone is never dropped from the list (the reconcile table still has it; with neither, it is brought down as packs are)', async () => {
+    const t = await scoreSetup();
+    await sync(t);
+    const { kv } = await t.lib.conversionContext();
+    await kv.delete(`scoreHash:${S}/Scored.gp5`);
+    const next = await scoreSetup({ fake: t.fake, stores: { remote: t.remote, local: t.local } });   // a new start: nothing in memory
+    assert.ok(hasScore(next.lib, await sha256(scoreBytes('x'))), 'still listed with its score');
+});
+
+test('pinning a song with a cloud-only score brings it down at the next sync', async () => {
+    const t = await scoreSetup();
+    await sync(t);
+    const st = await t.remote.stat(`${S}/song.json`);
+    await t.remote.write(`${S}/song.json`, SONG({ pinned: true }), { ifVersion: st.version });
+    await sync(t);
+    assert.ok((await paths(t.local)).includes(`${S}/Scored.gp5`));
+});
+
+test('Remove local copies of a score keeps its hash, the list still shows it, and the syncs after remove nothing in the cloud', async () => {
+    const t = await scoreSetup({ hybrid: false });
+    await sync(t);
+    await t.lib.refresh();
+    assert.ok((await paths(t.local)).includes(`${S}/Scored.gp5`));
+    const ev = await t.lib.evictTree(t.remote, { location: LOC });
+    assert.deepEqual(ev.removed, [`${S}/Scored.gp5`]);
+    await t.lib.refresh();
+    assert.ok(hasScore(t.lib, await sha256(scoreBytes('x'))), 'listed from the kept hash');
+    assert.ok(!(await paths(t.local)).includes(`${S}/Scored.gp5`), 'not brought back by the refresh');
+    for (let i = 0; i < 3; i++) assert.equal(deletions(await sync(t)).length, 0);
+    assert.ok(await t.remote.stat(`${S}/Scored.gp5`));
+});

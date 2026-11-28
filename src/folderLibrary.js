@@ -30,7 +30,7 @@ import { recordDeletion, readTombstones, tombstoneIndex, removedElsewhere } from
 import { planRecordsMigration, runRecordsMigration } from './storage/libraryRecordsMigration.js';
 import { collectTree, restoreTree as restoreTreeFiles } from './storage/treeBackup.js';
 import { runTreeSync, emptyBaseline, treeBaselineKey, CLOUD_ONLY, isCloudOnlyVersion } from './storage/treeSync.js';
-import { keepRule, planEviction, applyEviction, fetchCloudOnly, CloudOnlyError, isPackPath } from './storage/onlineOnly.js';
+import { keepRule, planEviction, applyEviction, fetchCloudOnly, CloudOnlyError, isPackPath, isHashedPath } from './storage/onlineOnly.js';
 import { createCloudOnlyView } from './storage/cloudOnlyView.js';
 import { markAfterTreeSync } from './storage/conversionMarker.js';
 import { exportSongAsMpak, exportTreeAsMpaks, exportTreeFiles } from './storage/folderExport.js';
@@ -272,6 +272,41 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         await cache.putKv(key, { ...base, files: { ...base.files, [path]: { ...base.files[path], l: 'removed-here' } } });
         cloud = null;
     }
+    // ---- score hashes (online-only): the list matches loose scores and book PDFs to song.json by hash; kept per path like pack summaries ----
+    // { l: the local version it was hashed from, r: the cloud version it describes, sha256 }
+    const SCORE_HASH = (path) => `scoreHash:${path}`;
+    const hashBytesOf = (path, entry, st) => (hashFile ? hashFile(path, entry) : st.read(path).then((b) => sha256(b)));
+    /** The merge's and reconcile's hasher: a cloud-only score from its cached hash (brought down when there is none yet, never dropped); any other hash is remembered. */
+    function scoreHasher() {
+        return async (path, entry = {}) => {
+            const location = cloud?.location ?? (await cache.getKv(CURRENT_LOCATION_KEY));
+            const b = location ? (await cache.getKv(treeBaselineKey(location)))?.files?.[path] : null;
+            const c = await cache.getKv(SCORE_HASH(path));
+            if (entry.cloudOnly || isCloudOnlyVersion(entry.version)) {
+                if (c && b?.r != null && c.r === b.r) return c.sha256;
+                await fetchOne(path);   // no hash for this cloud version yet: the file comes down once, so the song keeps its tab
+                const here = await raw.stat(path);
+                const sha = await hashBytesOf(path, { ...entry, version: here.version, size: here.size }, raw);
+                const after = (await cache.getKv(treeBaselineKey(location)))?.files?.[path];
+                try { await cache.putKv(SCORE_HASH(path), { l: here.version, r: after?.r ?? null, sha256: sha }); } catch { /* read again next time */ }
+                return sha;
+            }
+            const sha = await hashBytesOf(path, entry, store);
+            const r = b && b.l === entry.version ? b.r : null;
+            if (isHashedPath(path) && (!c || c.l !== entry.version || c.r !== r || c.sha256 !== sha)) { try { await cache.putKv(SCORE_HASH(path), { l: entry.version, r, sha256: sha }); } catch { /* next time */ } }
+            return sha;
+        };
+    }
+    /** After a sync: a score or book PDF left in (or changed in) the cloud only is hashed from the cloud copy (read, not kept), so the list keeps it. */
+    async function refreshScoreHashes(remote, out) {
+        for (const e of out.report.entries) {
+            if (e.change !== 'listed' || !isHashedPath(e.path)) continue;
+            const b = out.baseline.files?.[e.path];
+            if (!b || b.l !== CLOUD_ONLY) continue;
+            try { await cache.putKv(SCORE_HASH(e.path), { l: null, r: b.r, sha256: await hashBytesOf(e.path, { path: e.path, size: b.size, version: b.r }, remote) }); }
+            catch { /* the next refresh brings it down to hash it */ }
+        }
+    }
     /** After a sync: a pack left in (or changed in) the cloud only has its summary read again from the cloud copy (range reads, not the whole pack). */
     async function refreshPackSummaries(remote, out) {
         const base = basePackReader();
@@ -295,7 +330,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
 
     async function refreshNow() {
         await ensureStore();
-        const hash = hashFile || (async (path) => sha256(await store.read(path)));
+        const hash = scoreHasher();
         const result = await reconcile(store, { state, hashFile: hash });
         state = result.state;
         const reader = packReader();
@@ -620,6 +655,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             await cache.putKv(CURRENT_LOCATION_KEY, location);
             cloud = null;
             await refreshPackSummaries(remote, out);
+            await refreshScoreHashes(remote, out);
             if (history && out.report.entries.length) recordReport(history, out.report);
             if (out.plan.items.some((i) => i.direction !== 'toCloud' && i.action !== 'forget')) { if (started) await started.catch(() => {}); await this.refresh(); }
             // online-only: descriptions or setlists that came down can make more songs kept (pinned, in a setlist); their recordings follow now,
@@ -631,6 +667,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
                     await cache.putKv(key, more.baseline);
                     cloud = null;
                     await refreshPackSummaries(remote, more);
+                    await refreshScoreHashes(remote, more);
                     if (history && more.report.entries.length) recordReport(history, more.report);
                     if (more.plan.items.some((i) => i.direction !== 'toCloud' && i.action !== 'forget')) await this.refresh();
                     out.report.entries.push(...more.report.entries);
@@ -662,6 +699,14 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
                 const r = baseline.files[it.path].r;
                 if (c && c.l === it.version) { if (c.r !== r) await rememberPackSummary(it.path, { ...c, r }); continue; }
                 try { await rememberPackSummary(it.path, { l: it.version, r, summary: await base(raw, { path: it.path, size: it.size, version: it.version }) }); } catch { items.splice(items.indexOf(it), 1); }   // unreadable: kept here
+            }
+            // a score's or book PDF's hash likewise (from reconcile's own table when it has it)
+            for (const it of items.filter((x) => isHashedPath(x.path))) {
+                const c = await cache.getKv(SCORE_HASH(it.path));
+                const r = baseline.files[it.path].r;
+                if (c && c.l === it.version) { if (c.r !== r) await cache.putKv(SCORE_HASH(it.path), { ...c, r }); continue; }
+                const known = state?.hashes?.[`${it.path}\u0000${it.size}\u0000${it.version}`];
+                try { await cache.putKv(SCORE_HASH(it.path), { l: it.version, r, sha256: known || await hashBytesOf(it.path, { path: it.path, size: it.size, version: it.version }, raw) }); } catch { items.splice(items.indexOf(it), 1); }
             }
             const out = await applyEviction(raw, baseline, items);
             await cache.putKv(key, out.baseline);

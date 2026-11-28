@@ -4,11 +4,11 @@
 // it is opened. The baseline of the sync location is the one record of what is kept in the cloud only (treeSync.js CLOUD_ONLY), so a missing
 // file is never taken for a removal. Nothing in a visible folder stands in for a cloud-only file. Pure with respect to the app: stores follow
 // contract.js.
-//   keepRule        what this device keeps. Recordings (audio and video), packs (.mpak) and book PDFs can stay in the cloud. A pack's summary
-//                   (what the library list reads from its manifest) is kept in the device's cache, so the list shows its song without the pack
-//                   (folderLibrary.js). Loose scores (.gp, .pdf, .txt) always stay: the list matches each to song.json by its hash, which needs the
-//                   bytes, and they are small next to recordings and packs. Kept always as well: song.json, book.json, `_library/` records, any
-//                   file up to KEEP_ALWAYS_BYTES; and every file of a pinned song, a song in a setlist, or a book one of them uses
+//   keepRule        what this device keeps. Recordings (audio and video), packs (.mpak), loose scores (.gp, .pdf, .txt and the other score
+//                   files) and book PDFs can stay in the cloud. What the library list reads from them is kept in the device's cache instead
+//                   (folderLibrary.js): a pack's summary, and a score's or book PDF's hash (the list matches scores to song.json by hash).
+//                   Kept always: song.json, book.json, `_library/` records, any file up to KEEP_ALWAYS_BYTES; and every file of a pinned song,
+//                   a song in a setlist, or a book one of them uses
 //   planEviction    "Remove local copies": files here whose bytes are in the cloud at the same version as at the last sync, and that this device
 //                   does not keep
 //   applyEviction   removes those bytes here only (each removal checked against its version) and marks them cloud-only in the baseline
@@ -20,8 +20,11 @@ export const KEEP_ALWAYS_BYTES = 64 << 10;
 const LIBRARY_PREFIX = '_library/';
 const MEDIA = /\.(mp3|m4a|aac|wav|flac|ogg|oga|opus|aif|aiff|wma|alac|mp4|m4v|mov|webm|mkv)$/i;
 export const isPackPath = (path) => /\.mpak$/i.test(path);
-/** May this file stay in the cloud only? Recordings and packs anywhere, and the PDFs of books (read only when a slice or an album song opens). */
-export const canBeCloudOnly = (path) => MEDIA.test(path) || isPackPath(path) || (/\/Books\//.test(path) && /\.pdf$/i.test(path));
+const SCORE = /\.(gp|gp3|gp4|gp5|gpx|musicxml|mxl|mscz|mid|pdf|txt|abc|atex)$/i;
+/** Is this a file the list hashes (a loose score, or a book's PDF)? Its hash is cached so it can stay in the cloud. */
+export const isHashedPath = (path) => SCORE.test(path);
+/** May this file stay in the cloud only? Recordings, packs, loose scores and book PDFs. */
+export const canBeCloudOnly = (path) => MEDIA.test(path) || isPackPath(path) || SCORE.test(path);
 
 /**
  * What this device keeps. `keepRoots`: the folders of pinned songs and songs in setlists. `keepAll`: the switch is on (everything stays here).
