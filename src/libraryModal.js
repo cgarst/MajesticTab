@@ -5404,12 +5404,15 @@ function renderToolsView(container) {
                 url: CLASSTAB_HOME
             }
         },
-        { id: 'openfile', group: 'library', title: 'Open file' },
-        { id: 'bulkimport', group: 'library', title: 'Bulk import', readout: bulkImportReadout },
-        { id: 'missingtabs', group: 'library', title: 'Fill in missing tabs', readout: missingTabsReadout },
-        { id: 'bulkexport', group: 'library', title: 'Bulk export', readout: bulkExportReadout }
+        // a browser without its library flag (libraryHere.js): no library tools; Open is its home screen
+        ...(libraryHere() ? [
+            { id: 'openfile', group: 'library', title: 'Open file' },
+            { id: 'bulkimport', group: 'library', title: 'Bulk import', readout: bulkImportReadout },
+            { id: 'missingtabs', group: 'library', title: 'Fill in missing tabs', readout: missingTabsReadout },
+            { id: 'bulkexport', group: 'library', title: 'Bulk export', readout: bulkExportReadout },
+        ] : [])
     );
-    import('./bulkFill/missingTabsTool.js').then((m) => m.refreshMissingTabsCount()).catch(() => {});
+    if (libraryHere()) import('./bulkFill/missingTabsTool.js').then((m) => m.refreshMissingTabsCount()).catch(() => {});
     renderToolsPage(container, { tools, escapeHtml });
 }
 

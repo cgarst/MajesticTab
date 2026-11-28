@@ -6351,6 +6351,10 @@ html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active)
 html.no-library #realAudioAdd,
 html.no-library #recRemoveBtn,
 html.no-library .rec-sync-proxy,
-html.no-library .rec-actions {
+html.no-library .rec-actions,
+/* the Classical tab browser: pins and Add to library are library data */
+html.no-library .ct-pin,
+html.no-library [data-pincomp],
+html.no-library .ct-menu [data-act="add"] {
     display: none !important;
 }
