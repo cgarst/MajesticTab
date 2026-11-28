@@ -16,9 +16,9 @@ const A = 'Band/Album/Alpha', B = 'Band/Album/Beta', C = 'Band/Album/Gamma';
 
 async function cloud() {
     const r = await mem();
-    for (const [p, b] of [[`${A}/song.json`, SONG()], [`${A}/alpha.gp`, big('a')], [`${A}/alpha.mp3`, big('A', 200000)], [`${A}/notes.txt`, enc.encode('small')],
-        [`${B}/song.json`, SONG({ pinned: true })], [`${B}/beta.gp`, big('b')],
-        [`${C}/song.json`, SONG()], [`${C}/gamma.gp`, big('c')],
+    for (const [p, b] of [[`${A}/song.json`, SONG()], [`${A}/alpha.wav`, big('a')], [`${A}/alpha.mp3`, big('A', 200000)], [`${A}/notes.txt`, enc.encode('small')], [`${A}/alpha.gp`, big('s')],
+        [`${B}/song.json`, SONG({ pinned: true })], [`${B}/beta.mp3`, big('b')],
+        [`${C}/song.json`, SONG()], [`${C}/gamma.m4a`, big('c')],
         ['_library/setlists/s1.json', enc.encode('{"format":"majestictab_setlist","version":1,"id":"s1","name":"Set","entries":[]}')]]) await r.write(p, b, { ifVersion: null });
     return r;
 }
@@ -41,8 +41,8 @@ async function setup() {
 test('a download under online-only: descriptions and small files come down, pinned and setlist songs whole, the rest stays in the cloud', async () => {
     const t = await setup();
     assert.equal(t.first.status, 'done');
-    assert.deepEqual(await paths(t.local), [`${A}/notes.txt`, `${A}/song.json`, `${B}/beta.gp`, `${B}/song.json`, `${C}/gamma.gp`, `${C}/song.json`, '_library/setlists/s1.json']);
-    assert.equal(t.baseline.files[`${A}/alpha.gp`].l, CLOUD_ONLY);
+    assert.deepEqual(await paths(t.local), [`${A}/alpha.gp`, `${A}/notes.txt`, `${A}/song.json`, `${B}/beta.mp3`, `${B}/song.json`, `${C}/gamma.m4a`, `${C}/song.json`, '_library/setlists/s1.json']);
+    assert.equal(t.baseline.files[`${A}/alpha.wav`].l, CLOUD_ONLY);
     assert.equal(t.baseline.files[`${A}/alpha.mp3`].l, CLOUD_ONLY);
     assert.equal(t.first.report.counts.listed, 2, 'reported as listed, not received');
     assert.equal(deletions(t.first).length, 0);
@@ -54,18 +54,18 @@ test('a cloud-only file is never a removal here: not after many syncs, not when 
     const t = await setup();
     for (let i = 0; i < 3; i++) assert.equal(deletions(await t.sync()).length, 0);
     // a view listing that shows the cloud-only files (version CLOUD_ONLY) is not taken for bytes here
-    const plan = planTreeSync({ local: [...(await t.local.list('')), { path: `${A}/alpha.gp`, size: 9, version: CLOUD_ONLY }], remote: await t.remote.list(''), baseline: t.baseline, onlineOnly: keepRule({ keepRoots: [B, C] }) });
+    const plan = planTreeSync({ local: [...(await t.local.list('')), { path: `${A}/alpha.wav`, size: 9, version: CLOUD_ONLY }], remote: await t.remote.list(''), baseline: t.baseline, onlineOnly: keepRule({ keepRoots: [B, C] }) });
     assert.equal(plan.items.length, 0);
-    assert.equal((await t.remote.list('')).length, 9, 'the cloud keeps every file');
+    assert.equal((await t.remote.list('')).length, 10, 'the cloud keeps every file');
 });
 
 test('opening a cloud-only file brings it down; offline says so; the next sync is quiet', async () => {
     const t = await setup();
-    const out = await fetchCloudOnly({ local: t.local, remote: t.remote, baseline: t.baseline, path: `${A}/alpha.gp` });
+    const out = await fetchCloudOnly({ local: t.local, remote: t.remote, baseline: t.baseline, path: `${A}/alpha.wav` });
     assert.equal(out.bytes.length, KEEP_ALWAYS_BYTES + 1000);
     t.baseline = out.baseline;
-    assert.ok((await paths(t.local)).includes(`${A}/alpha.gp`));
-    assert.notEqual(t.baseline.files[`${A}/alpha.gp`].l, CLOUD_ONLY);
+    assert.ok((await paths(t.local)).includes(`${A}/alpha.wav`));
+    assert.notEqual(t.baseline.files[`${A}/alpha.wav`].l, CLOUD_ONLY);
     const next = await t.sync();
     assert.equal(next.plan.items.length, 0);
     const offline = { stat: async () => { throw new Error('network down'); }, read: async () => { throw new Error('network down'); } };
@@ -75,29 +75,29 @@ test('opening a cloud-only file brings it down; offline says so; the next sync i
 
 test('Remove local copies: only files in the cloud at the same version, never pinned or setlist songs; the sync after removes nothing in the cloud', async () => {
     const t = await setup();
-    t.baseline = (await fetchCloudOnly({ local: t.local, remote: t.remote, baseline: t.baseline, path: `${A}/alpha.gp` })).baseline;
+    t.baseline = (await fetchCloudOnly({ local: t.local, remote: t.remote, baseline: t.baseline, path: `${A}/alpha.wav` })).baseline;
     // a file changed here since the last sync is not removed (its bytes are not in the cloud yet)
-    await t.local.write(`${A}/local-edit.gp`, big('e'), { ifVersion: null });
+    await t.local.write(`${A}/local-edit.mp3`, big('e'), { ifVersion: null });
     const items = planEviction({ local: await t.local.list(''), remote: await t.remote.list(''), baseline: t.baseline, onlineOnly: keepRule({ keepRoots: [B, C] }) });
-    assert.deepEqual(items.map((i) => i.path), [`${A}/alpha.gp`], 'not Beta (pinned), not Gamma (setlist), not small files, not a file the cloud does not have');
+    assert.deepEqual(items.map((i) => i.path), [`${A}/alpha.wav`], 'not Beta (pinned), not Gamma (setlist), not small files, not a score, not a file the cloud does not have');
     const ev = await applyEviction(t.local, t.baseline, items);
     t.baseline = ev.baseline;
-    assert.deepEqual(ev.removed, [`${A}/alpha.gp`]);
-    assert.ok(!(await paths(t.local)).includes(`${A}/alpha.gp`));
+    assert.deepEqual(ev.removed, [`${A}/alpha.wav`]);
+    assert.ok(!(await paths(t.local)).includes(`${A}/alpha.wav`));
     const next = await t.sync();
     assert.equal(deletions(next).length, 0, 'no deletion in the cloud, ever');
-    assert.ok((await paths(t.remote)).includes(`${A}/alpha.gp`));
-    assert.ok((await paths(t.remote)).includes(`${A}/local-edit.gp`), 'the local edit is sent up as usual');
+    assert.ok((await paths(t.remote)).includes(`${A}/alpha.wav`));
+    assert.ok((await paths(t.remote)).includes(`${A}/local-edit.mp3`), 'the local edit is sent up as usual');
 });
 
 test('a cloud change to a cloud-only file stays in the cloud; a removal in the cloud only forgets it here', async () => {
     const t = await setup();
-    const st = await t.remote.stat(`${A}/alpha.gp`);
-    await t.remote.write(`${A}/alpha.gp`, big('z'), { ifVersion: st.version });
+    const st = await t.remote.stat(`${A}/alpha.wav`);
+    await t.remote.write(`${A}/alpha.wav`, big('z'), { ifVersion: st.version });
     const a = await t.sync();
-    assert.ok(!(await paths(t.local)).includes(`${A}/alpha.gp`), 'not downloaded');
-    assert.equal(t.baseline.files[`${A}/alpha.gp`].l, CLOUD_ONLY);
-    assert.equal(t.baseline.files[`${A}/alpha.gp`].r, (await t.remote.stat(`${A}/alpha.gp`)).version);
+    assert.ok(!(await paths(t.local)).includes(`${A}/alpha.wav`), 'not downloaded');
+    assert.equal(t.baseline.files[`${A}/alpha.wav`].l, CLOUD_ONLY);
+    assert.equal(t.baseline.files[`${A}/alpha.wav`].r, (await t.remote.stat(`${A}/alpha.wav`)).version);
     assert.equal(deletions(a).length, 0);
     await t.remote.delete(`${A}/alpha.mp3`);
     const b = await t.sync();
@@ -109,14 +109,14 @@ test('pinning a cloud-only song brings its files down at the next sync; unpinnin
     const t = await setup();
     t.setRoots([A, B, C]);
     const pinned = await t.sync();
-    assert.ok((await paths(t.local)).includes(`${A}/alpha.gp`) && (await paths(t.local)).includes(`${A}/alpha.mp3`));
+    assert.ok((await paths(t.local)).includes(`${A}/alpha.wav`) && (await paths(t.local)).includes(`${A}/alpha.mp3`));
     assert.ok(pinned.plan.items.some((i) => i.change === 'kept'));
     t.setRoots([B, C]);
     const after = await t.sync();
     assert.equal(after.plan.items.length, 0, 'unpinned: nothing removed automatically');
-    assert.ok((await paths(t.local)).includes(`${A}/alpha.gp`));
+    assert.ok((await paths(t.local)).includes(`${A}/alpha.wav`));
     const items = planEviction({ local: await t.local.list(''), remote: await t.remote.list(''), baseline: t.baseline, onlineOnly: keepRule({ keepRoots: [B, C] }) });
-    assert.deepEqual(items.map((i) => i.path).sort(), [`${A}/alpha.gp`, `${A}/alpha.mp3`], 'now eligible for removal');
+    assert.deepEqual(items.map((i) => i.path).sort(), [`${A}/alpha.mp3`, `${A}/alpha.wav`], 'now eligible for removal');
 });
 
 test('turning "Keep all files on device" on brings every cloud-only file down', async () => {
@@ -131,5 +131,13 @@ test('a lost baseline loses the marks, and then the next sync only downloads: st
     t.baseline = emptyBaseline();
     const out = await t.sync();
     assert.equal(deletions(out).length, 0);
-    assert.equal((await t.remote.list('')).length, 9);
+    assert.equal((await t.remote.list('')).length, 10);
+});
+
+test('only recordings and book PDFs can stay in the cloud: scores and packs always come down, since the list reads them', async () => {
+    const rule = keepRule({ keepRoots: [] });
+    for (const p of ['A/B/C/x.gp', 'A/B/C/x.gp5', 'A/B/C/x.pdf', 'A/B/C/x.txt', 'A/B/C/x.mpak', 'A/B/C/song.json', 'A/B/Books/Book/book.json']) assert.equal(rule.keep(p, 10e6), true, p);
+    for (const p of ['A/B/C/x.mp3', 'A/B/C/x.m4a', 'A/B/C/x.wav', 'A/B/C/video.mp4', 'A/B/Books/Book/book.pdf']) assert.equal(rule.keep(p, 10e6), false, p);
+    assert.equal(rule.keep('A/B/C/tiny.mp3', 100), true, 'small files stay');
+    assert.equal(keepRule({ keepRoots: ['A/B/C'] }).keep('A/B/Books/Book/book.pdf', 10e6), true, 'a book of a kept song\'s album stays');
 });

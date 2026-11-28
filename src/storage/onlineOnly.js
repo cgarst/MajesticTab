@@ -4,8 +4,10 @@
 // it is opened. The baseline of the sync location is the one record of what is kept in the cloud only (treeSync.js CLOUD_ONLY), so a missing
 // file is never taken for a removal. Nothing in a visible folder stands in for a cloud-only file. Pure with respect to the app: stores follow
 // contract.js.
-//   keepRule        what this device keeps: always the small files (song.json, book.json, `_library/` records, any .json, and files up to
-//                   KEEP_ALWAYS_BYTES), and every file of a pinned song, a song in a setlist, or a book one of them uses
+//   keepRule        what this device keeps. Only recordings (audio and video files) and book PDFs can stay in the cloud: the library list reads
+//                   every score (to hash it) and every pack's manifest when it refreshes, so a score or a pack in the cloud only would either come
+//                   down at once or drop out of the list. Kept always: scores, packs, song.json, book.json, `_library/` records, any file up to
+//                   KEEP_ALWAYS_BYTES; and every file of a pinned song, a song in a setlist, or a book one of them uses
 //   planEviction    "Remove local copies": files here whose bytes are in the cloud at the same version as at the last sync, and that this device
 //                   does not keep
 //   applyEviction   removes those bytes here only (each removal checked against its version) and marks them cloud-only in the baseline
@@ -15,6 +17,9 @@ import { NotFoundError } from './contract.js';
 
 export const KEEP_ALWAYS_BYTES = 64 << 10;
 const LIBRARY_PREFIX = '_library/';
+const MEDIA = /\.(mp3|m4a|aac|wav|flac|ogg|oga|opus|aif|aiff|wma|alac|mp4|m4v|mov|webm|mkv)$/i;
+/** May this file stay in the cloud only? Recordings anywhere, and the PDFs of books (read only when a slice or an album song opens). */
+export const canBeCloudOnly = (path) => MEDIA.test(path) || (/\/Books\//.test(path) && /\.pdf$/i.test(path));
 
 /**
  * What this device keeps. `keepRoots`: the folders of pinned songs and songs in setlists. `keepAll`: the switch is on (everything stays here).
@@ -25,6 +30,7 @@ export function keepRule({ keepRoots = [], keepAll = false } = {}) {
     const bookOwners = new Set(roots.map((r) => r.split('/').slice(0, -1).join('/')));   // the album (or Custom Music folder) of each kept song
     const keep = (path, size = 0) => {
         if (keepAll) return true;
+        if (!canBeCloudOnly(path)) return true;
         if (path.startsWith(LIBRARY_PREFIX) || /\.json$/i.test(path) || (Number(size) || 0) <= KEEP_ALWAYS_BYTES) return true;
         if (roots.some((r) => path.startsWith(`${r}/`))) return true;
         const b = path.indexOf('/Books/');
