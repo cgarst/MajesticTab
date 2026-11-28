@@ -35,6 +35,14 @@ const foldPath = (p) => p.split('/').map(foldName).join('/');
 const toMs = (t) => { const n = typeof t === 'number' ? t : Date.parse(t); return Number.isFinite(n) ? n : null; };
 
 export const emptyBaseline = () => ({ at: 0, files: {} });
+/**
+ * Online-only (decided 2026-11-28: "Keep all files on device" off, as for the old library): a file this device keeps in the cloud only has
+ * `l: CLOUD_ONLY` in the baseline and no bytes here. The baseline is the one record of it: the planner always takes such a file as present here
+ * and unchanged, so its absence never becomes a deletion in the cloud. Losing the baseline loses the mark too, and a file with no baseline is
+ * only ever downloaded, never removed.
+ */
+export const CLOUD_ONLY = 'cloud-only';
+export const isCloudOnly = (baseline, path) => baseline?.files?.[path]?.l === CLOUD_ONLY;
 /** Where this device keeps the baseline of one sync location (folderLibrary's cache table, this device only). */
 export const treeBaselineKey = (location) => `treeSync:${location}`;
 
@@ -104,11 +112,13 @@ export function removedByRecord(path, modifiedTime, index) {
  * @returns { items: [{ path, action, change, direction, size, reason?, local?, remote?, base?, maybe? }] }
  *   action: upload | download | merge | delete-local | delete-remote | compare | skip.  `compare` is "both here, no baseline": the apply step finds out whether they are equal.
  */
-export function planTreeSync({ local = [], remote = [], baseline = emptyBaseline(), tombstones = new Map() } = {}) {
+export function planTreeSync({ local = [], remote = [], baseline = emptyBaseline(), tombstones = new Map(), onlineOnly = null } = {}) {
     const L = new Map(), R = new Map();
-    for (const e of local) if (!syncSkipReason(e.path)) L.set(e.path, e);
+    for (const e of local) if (!syncSkipReason(e.path) && e.version !== CLOUD_ONLY) L.set(e.path, e);   // a listing that shows cloud-only files (the library's view) is the device's bytes only here
     for (const e of remote) if (!syncSkipReason(e.path)) R.set(e.path, e);
     const base = baseline?.files || {};
+    // a file kept in the cloud only is here, unchanged (never "removed here")
+    for (const [path, b] of Object.entries(base)) if (b?.l === CLOUD_ONLY && !L.has(path)) L.set(path, { path, size: b.size || 0, version: CLOUD_ONLY, cloudOnly: true });
     const paths = new Set([...L.keys(), ...R.keys(), ...Object.keys(base)]);
     const items = [];
     const item = (path, action, change, direction, size, extra = {}) => items.push({ path, action, change, direction, size: size ?? 0, ...extra });
@@ -127,6 +137,8 @@ export function planTreeSync({ local = [], remote = [], baseline = emptyBaseline
             if (lChanged && rChanged) item(path, 'merge', 'merged', 'toDevice', Math.max(l.size, r.size), { local: l, remote: r, base: b, reason: 'changed on both sides' });
             else if (lChanged) item(path, 'upload', 'changed', 'toCloud', l.size, { local: l, remote: r, base: b });
             else if (rChanged) item(path, 'download', 'changed', 'toDevice', r.size, { local: l, remote: r, base: b });
+            // a cloud-only file this device now keeps (pinned, in a setlist, or "Keep all files on device" on): its bytes come down
+            else if (l.cloudOnly && (!onlineOnly || onlineOnly.keep(path, r.size))) item(path, 'download', 'kept', 'toDevice', r.size, { local: l, remote: r, base: b, reason: 'kept on this device' });
             continue;
         }
         if (!l) {   // removed here
@@ -189,7 +201,7 @@ export function mergeTexts(path, localText, remoteText, baseText) {
  * Applies a plan. Never throws for one file: a failure is that file's item (`ok: false`, `reason`) and the baseline keeps its old entry for it.
  * Returns { items: [{ ...planned, ok, reason?, size, ... }], baseline }.
  */
-export async function applyTreeSync(plan, { local, remote, baseline = emptyBaseline(), now = Date.now(), onProgress = () => {}, shouldStop = () => false } = {}) {
+export async function applyTreeSync(plan, { local, remote, baseline = emptyBaseline(), now = Date.now(), onProgress = () => {}, shouldStop = () => false, onlineOnly = null } = {}) {
     const files = { ...(baseline.files || {}) };
     const done = [];
     let n = 0;
@@ -199,7 +211,7 @@ export async function applyTreeSync(plan, { local, remote, baseline = emptyBasel
         onProgress({ phase: 'files', current: ++n, total: plan.items.length, name: planned.path });
         const it = { ...planned };
         try {
-            await applyOne(it, { local, remote, files });
+            await applyOne(it, { local, remote, files, onlineOnly });
             it.ok = true;
         } catch (err) {
             it.ok = false;
@@ -210,7 +222,7 @@ export async function applyTreeSync(plan, { local, remote, baseline = emptyBasel
     return { items: done, baseline: { at: now, files } };
 }
 
-async function applyOne(it, { local, remote, files }) {
+async function applyOne(it, { local, remote, files, onlineOnly = null }) {
     const { path } = it;
     checkStorePath(path);
     if (it.action === 'forget') { delete files[path]; return; }
@@ -224,15 +236,21 @@ async function applyOne(it, { local, remote, files }) {
         return;
     }
     if (it.action === 'download') {
+        // online-only: a file with no bytes here that this device does not keep stays in the cloud; only the baseline records it
+        if (onlineOnly && (!it.local || it.local.cloudOnly) && !onlineOnly.keep(path, it.remote.size)) {
+            files[path] = { l: CLOUD_ONLY, r: it.remote.version, size: it.remote.size };
+            it.cloudOnly = true; it.size = 0;
+            return;
+        }
         const bytes = await remote.read(path);
-        const lv = await checkedWrite(local, path, bytes, it.local ? it.local.version : null);
+        const lv = await checkedWrite(local, path, bytes, it.local && !it.local.cloudOnly ? it.local.version : null);
         const rv = (await remote.stat(path))?.version ?? it.remote.version;
         files[path] = { l: lv, r: rv, size: bytes.length, ...keepBase(path, bytes) };
         it.size = bytes.length;
         return;
     }
     if (it.action === 'delete-remote') { await checkedDelete(remote, path, it.remote.version); delete files[path]; return; }
-    if (it.action === 'delete-local') { await checkedDelete(local, path, it.local.version); delete files[path]; return; }
+    if (it.action === 'delete-local') { if (!it.local.cloudOnly) await checkedDelete(local, path, it.local.version); delete files[path]; return; }   // removed in the cloud: a cloud-only file has nothing here to remove
     // merge and compare: both sides have the file and it is not known to be the same
     const [lb, rb] = await Promise.all([local.read(path), remote.read(path)]);
     const [ls, rs] = [await sha256(lb), await sha256(rb)];
@@ -289,15 +307,15 @@ async function ensureCopy(store, path, bytes) {
  * @param o.songRoots   the song folders (reconcile's roots), to count songs exactly
  * Resolves { status: 'done' | 'paused' | 'needs-confirm', plan, gate, report, baseline }. `baseline` is what to save (the old one unless something was applied).
  */
-export async function runTreeSync({ local, remote, baseline = emptyBaseline(), auto = false, confirmed = false, songRoots = null, now = Date.now(), target = '', onProgress, shouldStop } = {}) {
+export async function runTreeSync({ local, remote, baseline = emptyBaseline(), auto = false, confirmed = false, songRoots = null, now = Date.now(), target = '', onProgress, shouldStop, onlineOnly = null } = {}) {
     const [l, r] = [await local.list(''), await remote.list('')];
     const tombstones = await readTombstoneIndex(local, remote);
-    const plan = planTreeSync({ local: l, remote: r, baseline, tombstones });
+    const plan = planTreeSync({ local: l, remote: r, baseline, tombstones, onlineOnly });
     const gate = syncGate(plan, { auto, songRoots });
     const source = auto ? 'auto' : 'manual';
     if (gate.action === 'pause') return { status: 'paused', plan, gate, baseline, report: buildTreeSyncReport(plan, { at: now, source, target, planned: true, songRoots }) };
     if (gate.action === 'confirm' && !confirmed) return { status: 'needs-confirm', plan, gate, baseline, report: buildTreeSyncReport(plan, { at: now, source, target, planned: true, songRoots }) };
-    const applied = await applyTreeSync(plan, { local, remote, baseline, now, onProgress, shouldStop });
+    const applied = await applyTreeSync(plan, { local, remote, baseline, now, onProgress, shouldStop, onlineOnly });
     return { status: 'done', plan, gate, baseline: applied.baseline, stopped: Boolean(applied.stopped), report: buildTreeSyncReport(applied, { at: now, source, target, songRoots }) };
 }
 
@@ -313,6 +331,7 @@ function entryOf(it, planned, songRoots) {
     else if (it.reason) e.reason = it.reason;
     if (it.sentBack) e.sentBack = true;
     if (it.copy) e.copy = it.copy;
+    if (it.cloudOnly && e.change !== 'failed') { e.change = 'listed'; e.reason = 'kept in the cloud until it is opened'; }
     return e;
 }
 
@@ -322,6 +341,7 @@ export function countTreeEntries(entries) {
     for (const e of entries) {
         if (e.change === 'failed') c.failed++;
         else if (e.change === 'skipped') c.skipped++;
+        else if (e.change === 'listed') c.listed++;
         else if (e.change === 'conflict') { c.conflicts++; if (e.action === 'upload') c.sent++; else if (e.action === 'download') c.received++; }
         else if (e.action === 'merge') c.merged++;
         else if (e.action === 'delete-local') c.removedHere++;
