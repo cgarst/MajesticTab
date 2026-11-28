@@ -94,7 +94,13 @@ export async function addPieceToLibrary(piece, composer) {
     if (folderLib) {   // folder library (flag on): Custom Music/Classical tab/<piece> with the tab file; the archive's video and MIDI are not carried there yet
         const { detectFileMetadata } = await import('../utils/tuningUtils.js');
         const meta = await detectFileMetadata(file, file.name).catch(() => null);
-        const out = await folderLib.addMusic({ song: { title: piece.title, isCustom: true, folderPath: 'Classical tab' }, scores: [{ name: file.name, data: new Uint8Array(await file.arrayBuffer()), label: piece.title, tuning: meta?.primaryTuning || null, stringCount: meta?.stringCount || 6 }] });
+        // the archive's first YouTube video is the Original recording; its MIDI goes beside the tab as the tab's synth (decided 2026-11-28)
+        const { extractVideoId } = await import('../soundPlayer.js');
+        const videoId = piece.video_links?.[0]?.url ? extractVideoId(piece.video_links[0].url) : null;
+        const recordings = videoId ? [{ id: `yt-${videoId}`, role: 'original', sources: [{ type: 'youtube', videoId }] }] : [];
+        const midi = piece.midi_urls?.length ? await readArchiveEntry(piece.midi_urls[0]) : null;
+        const extras = midi ? [{ name: piece.midi_urls[0].split('/').pop() || 'score.mid', data: midi }] : [];
+        const out = await folderLib.addMusic({ song: { title: piece.title, isCustom: true, folderPath: 'Classical tab' }, scores: [{ name: file.name, data: new Uint8Array(await file.arrayBuffer()), label: piece.title, tuning: meta?.primaryTuning || null, stringCount: meta?.stringCount || 6 }], recordings, select: videoId ? { original: `yt-${videoId}` } : null, extras });
         if (!out?.ok) { showToast('Could not add that to your library', 'error'); return false; }
         window.dispatchEvent(new CustomEvent('libraryDataChanged'));
         showToast(`Added "${piece.title}" to your library.`, 'success');

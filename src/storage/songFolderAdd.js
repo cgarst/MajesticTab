@@ -86,10 +86,13 @@ function tabDetails(s) {
  * @param req.known   the song folder paths the library has (to reuse a folder's spelling and find the song)
  * @param req.have    sha256 values of the scores the song already has (loose or in a pack), when the caller knows them; otherwise the folder's loose files are hashed
  * @param req.makeDefault  the first added score becomes the song's default tab when it has none (default true)
+ * @param req.recordings   song.json recording entries to add (by id, an existing id is left as it is)
+ * @param req.select       { original?: id, backing?: id } picks for roles that have none yet
+ * @param req.extras       [{ name, data }] files written beside the scores with no tab entry (a text or PDF tab's synth MIDI)
  * @returns { ok: true, path, created, added: [{ sha256, file }], skipped: [{ sha256, file, reason }], pack: { file, added } | null, defaultTab }
  *        | { ok: false, reason, path, added, skipped }
  */
-export async function addToSongFolder(store, { song = {}, path: into = null, scores = [], pack = null, known = [], have = null, makeDefault = true }) {
+export async function addToSongFolder(store, { song = {}, path: into = null, scores = [], pack = null, known = [], have = null, makeDefault = true, recordings = [], select = null, extras = [] }) {
     // `path`: the song folder itself (a song the library already lists); otherwise the folder is found or made from `song`
     const { path, existing } = into ? { path: into, existing: true } : songFolderFor(song, known);
     const prefix = `${path}/`;
@@ -140,6 +143,18 @@ export async function addToSongFolder(store, { song = {}, path: into = null, sco
                 for (const h of hashes) held.add(h);
             }
         }
+        // extras: files kept beside the scores with no tab entry (a MIDI file that is a text or PDF tab's synth); the same bytes already there are not written again
+        for (const x of extras) {
+            const bytes = toBytes(x.data);
+            if (!bytes.byteLength) continue;
+            const hash = await sha256(bytes);
+            let there = false;
+            for (const e of top) {
+                if (e.size != null && e.size !== bytes.byteLength) continue;
+                try { if (await sha256(toBytes(await store.read(e.path))) === hash) { there = true; break; } } catch { /* not it */ }
+            }
+            if (!there) await writeNew(x.name, bytes, 'File');
+        }
         for (const s of scores) {
             const bytes = toBytes(s.data);
             if (!bytes.byteLength) { skipped.push({ sha256: null, file: s.name, reason: 'empty-file' }); continue; }
@@ -167,6 +182,13 @@ export async function addToSongFolder(store, { song = {}, path: into = null, sco
             if (!Object.keys(doc.song).length) delete doc.song;
             for (const a of added) if (!doc.tabs[a.sha256] && Object.keys(a.details).length) doc.tabs[a.sha256] = a.details;
             if (makeDefault && !doc.defaultTab && added.length) doc.defaultTab = added[0].sha256;
+            // recordings: song.json entries (a YouTube video), added when the id is new; `select` picks one for a role only when the role has no pick yet
+            for (const r of recordings) if (r?.id && !doc.recordings.some((x) => x?.id === r.id)) doc.recordings.push(r);
+            for (const [role, id] of Object.entries(select || {})) {
+                if (!doc.recordings.some((x) => x?.id === id)) continue;
+                doc.selected = doc.selected && typeof doc.selected === 'object' ? doc.selected : {};
+                if (!doc.selected[role]) doc.selected[role] = id;
+            }
             defaultTab = doc.defaultTab || null;
         });
         defaultTab = saved?.doc?.defaultTab ?? defaultTab;

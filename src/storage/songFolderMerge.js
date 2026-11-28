@@ -178,6 +178,17 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
         const s = addScore(sha || `pending:${rel}`, { sha256: sha, format: FORMAT_OF_EXT[ext] ?? ext }, { kind: 'loose', path: rel });
         if (!sha) s.hashPending = true;
     }
+    // a MIDI file beside a loose text or PDF score is that score's synth (as in a pack, SPEC: the MIDI of a text or PDF tab), not a tab of its own
+    let synthMidi = null;
+    {
+        const loose = [...scores.entries()].filter(([, s]) => s.sources.some((x) => x.kind === 'loose'));
+        const hasTextOrPdf = loose.some(([, s]) => s.format === 'txt' || s.format === 'pdf');
+        const midis = loose.filter(([, s]) => s.format === 'midi' && s.sources.every((x) => x.kind === 'loose'));
+        if (hasTextOrPdf && midis.length) {
+            synthMidi = midis.map(([, s]) => s.sources[0].path).sort()[0];
+            for (const [k] of midis) scores.delete(k);
+        }
+    }
     const folderToKey = new Map();   // tab folder name -> its score's key
     for (const t of parts.tabFolders || []) {
         if (!t.score) continue;
@@ -415,7 +426,7 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
 
     return {
         path, kind, ...(kind === 'book' ? { pdfs: [...(parts.pdfs || [])].sort(), hasBookJson: !!bookDoc, bookInfo: bookInfoOf(parts.pdfs || [], bookDoc, segs) } : {}), ...identity, hasSongJson: !!doc, pinned: doc?.pinned === true,
-        scores: shownScores, defaultTab, recordings: shownRecordings, selected,
+        scores: shownScores, defaultTab, recordings: shownRecordings, selected, ...(synthMidi ? { synthMidi } : {}),
         packIds: [...new Set(readPacks.map((p) => p.summary?.id).filter(Boolean))],
         unmapped, unnamedSync, missing, orphaned, hidden, ignored: [...ignored], problems,
     };

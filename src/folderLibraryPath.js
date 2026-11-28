@@ -99,6 +99,10 @@ export async function fileForPath(path, tabRef = null, lib = getFolderLibrary(),
         file = new File([bytes], baseName(ref.path));
     }
     const v = r.view;
+    // a text or PDF tab's synth MIDI kept beside it in the folder (see songFolderMerge)
+    if (!isBook && v.synthMidi && ['txt', 'pdf'].includes(r.score?.format)) {
+        try { const midi = await lib.readFile(`${path}/${v.synthMidi}`); if (midi) { file.synthMidiBytes = midi; file.synthMidiName = baseName(v.synthMidi); } } catch { /* plays with the app's synth */ }
+    }
     Object.assign(file, {
         songTitle: isBook ? (v.bookInfo?.title || v.title) : v.title, librarySongTitle: isBook ? (v.bookInfo?.title || v.title) : v.title, artist: v.artist || '', album: v.album || '',
         tabId: r.score?.sha256 ?? null, tabName: file.name, librarySongId: isBook ? null : path,

@@ -302,3 +302,34 @@ test('books: a book under the album, the same PDF again adds nothing, slices ins
     assert.equal(lib.getSong(`${b.path}/Panic Attack`), null);
     assert.ok(lib.getSong('Dream Theater/Octavarium/Octavarium'), 'the album song stays');
 });
+
+test('a Classical piece: its MIDI beside the text tab is the tab\'s synth (not a tab), its video is the Original, and opening the tab hands the MIDI to the player', async () => {
+    const fake = createFakeIndexedDb();
+    const lib = createFolderLibrary({ storage: flag(true), ...fake, readPack: noPack });
+    await lib.refresh();
+    const midi = u8('MThd fake midi');
+    const r = await lib.addMusic({
+        song: { title: 'Romance', isCustom: true, folderPath: 'Classical tab' },
+        scores: [{ name: 'romance.txt', data: u8('e|--0--|\n'), label: 'Romance' }],
+        recordings: [{ id: 'yt-abcdefghijk', role: 'original', sources: [{ type: 'youtube', videoId: 'abcdefghijk' }] }],
+        select: { original: 'yt-abcdefghijk' },
+        extras: [{ name: 'romance.mid', data: midi }],
+    });
+    assert.equal(r.ok, true);
+    const view = lib.getSong('Custom Music/Classical tab/Romance');
+    assert.deepEqual(view.scores.map((s) => s.format), ['txt'], 'the MIDI is not a tab');
+    assert.equal(view.synthMidi, 'romance.mid');
+    assert.equal(view.selected.original, 'yt-abcdefghijk');
+    assert.ok(view.recordings.some((x) => x.id === 'yt-abcdefghijk'));
+    const { fileForPath } = await import('../src/folderLibraryPath.js');
+    const file = await fileForPath('Custom Music/Classical tab/Romance', null, lib);
+    assert.deepEqual([...file.synthMidiBytes], [...midi]);
+    assert.equal(file.synthMidiName, 'romance.mid');
+    // a MIDI file alone in a song folder is still a tab
+    await lib.addMusic({ song: { artist: 'A', album: 'B', title: 'Only midi' }, scores: [{ name: 'x.mid', data: midi }] });
+    assert.deepEqual(lib.getSong('A/B/Only midi').scores.map((s) => s.format), ['midi']);
+    // adding the piece again writes nothing new
+    const again = await lib.addMusic({ song: { title: 'Romance', isCustom: true, folderPath: 'Classical tab' }, scores: [{ name: 'romance.txt', data: u8('e|--0--|\n') }], extras: [{ name: 'romance.mid', data: midi }] });
+    assert.equal(again.added.length, 0);
+    assert.equal((await (await lib.conversionContext()).store.list('Custom Music/Classical tab/Romance/')).length, 3, 'tab, MIDI and song.json');
+});
