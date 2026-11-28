@@ -96,6 +96,7 @@ function bookInfoOf(pdfRels, bookDoc, segs) {
         pdfs: rels.map((rel) => ({
             rel, label: (only && typeof only.label === 'string' && only.label) || rel.slice(rel.lastIndexOf('/') + 1).replace(/\.pdf$/i, ''),
             pages: only && Number.isInteger(only.pages) ? only.pages : null,
+            sha256: only ? Object.keys(bookDoc.pdfs)[0] : null,   // known without hashing only for a book of one described PDF
         })),
     };
 }

@@ -17,7 +17,7 @@ import { isSupportedTabFile } from './utils/fileHandlingUtils.js';
 import { isMpakFile, openMpak, unpackMpak, applyMpakExtras } from './mpak.js';
 import { showToast } from './utils/toast.js';
 import { songKeyFor, ownSongKey } from './songKey.js';
-import { fileForPath, pathLibrary } from './folderLibraryPath.js';
+import { fileForPath, pathLibrary, getFolderLibrary } from './folderLibraryPath.js';
 
 const providers = new Map();
 
@@ -187,7 +187,8 @@ async function handlePickedFile(file, options = {}) {
     if (typeof options.onFileSelected === 'function') {
         try {
             const meta = await detectFileMetadata(file, file.name);
-            const stored = await saveStoredFile(file, 'local', {
+            // noStore: the caller keeps the file itself (the folder library), so no copy goes into the old file store
+            const stored = options.noStore ? { id: null } : await saveStoredFile(file, 'local', {
                 sourceUrl: file.sourceUrl || null,
                 sourceWebsite: file.sourceWebsite || null
             });
@@ -285,6 +286,19 @@ async function handlePickedFile(file, options = {}) {
         }
     }
 
+    if (isAlbumTab && getFolderLibrary()?.enabled) {   // folder library (flag on): a file added to an album is a book (a PDF), in the album's Books folder
+        try {
+            const { addBookFile, bookAddText } = await import('./folderLibraryAdd.js');
+            const out = await addBookFile(file, { artistName: options.artistName, albumTitle: options.albumTitle });
+            if (!out?.ok) { showToast(bookAddText(out), out?.reason === 'not-a-pdf' ? 'warning' : 'error'); return; }
+            showToast(out.created ? `Added "${file.name}" to album` : `The album already has "${file.name}"`, out.created ? 'success' : 'info');
+            window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+        } catch (err) {
+            console.warn('Could not add the book:', err);
+            showToast('Error attaching album tab file', 'error');
+        }
+        return;
+    }
     if (isAlbumTab) {
         try {
             const meta = await detectFileMetadata(file, file.name);

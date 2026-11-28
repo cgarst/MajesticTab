@@ -3587,6 +3587,16 @@ function importTabFromProvider(songId, providerId) {
 
 // Pick the whole-album PDF and the page range for a song's tab (new range, or edit the one on `tabId`)
 async function openAlbumPdfPagesFor(songId, tabId) {
+    if (pathLibrary(songId)) {   // folder library (flag on): the page range of the album's book goes into the song's own song.json
+        const song = folderLibrarySong(songId);
+        if (!song) return;
+        const { folderAlbumBookTabs } = await import('./folderLibrarySongs.js');
+        const books = (selectedArtist && selectedAlbum) ? folderAlbumBookTabs(selectedArtist.name, selectedAlbum.title) || [] : [];
+        if (!books.length) { showToast('No whole-album PDF found for this album.', 'warning'); return; }
+        const existingTab = tabId ? song.tabOptions?.find((t) => t.id === tabId) : (song.tabOptions?.find((t) => t.startPage) || null);
+        openSetAlbumPdfPagesModal(song, books, existingTab, { isCustom: Boolean(selectedArtist?.isCustom) });
+        return;
+    }
     const song = await getSongById(songId);
     if (!song) return;
     const albumTabs = (selectedArtist && selectedAlbum)
@@ -4040,7 +4050,6 @@ function setupSongRowActions(container) {
 
     // Create songs from page ranges of a whole-book PDF in a custom folder
     container.querySelector('#addSongsFromBookPdfBtn')?.addEventListener('click', async () => {
-        if (getFolderLibrary()?.enabled) { showToast(BOOKS_NOT_CHANGED, 'info'); return; }   // folder library (flag on): the books are folders; this flow writes the old records
         const folderTitle = getBookFolderTitle();
         if (!selectedArtist || !folderTitle) return;
         const albumTabs = await getAlbumTabOptions(selectedArtist.name, folderTitle);
@@ -4164,10 +4173,17 @@ function setupSongRowActions(container) {
     container.querySelectorAll('.remove-album-tab-chip-btn').forEach(btn => {
         btn.addEventListener('click', async (e) => {
             e.stopPropagation();
-            if (getFolderLibrary()?.enabled) { showToast(BOOKS_NOT_CHANGED, 'info'); return; }   // folder library (flag on): books cannot be changed here yet
             const folderTitle = getBookFolderTitle();
             if (!selectedArtist || !folderTitle) return;
             const tabId = btn.dataset.tabId;
+            if (getFolderLibrary()?.enabled) {   // folder library (flag on): removing a book removes its folder, with the songs made from its pages (the note names them)
+                const { folderAlbumBookTabs } = await import('./folderLibrarySongs.js');
+                const tab = (folderAlbumBookTabs(selectedArtist.name, folderTitle) || []).find((t) => t.id === tabId);
+                if (!tab?.folderBookPath) { showToast(BOOKS_NOT_CHANGED, 'info'); return; }
+                const { openPathDeleteBook } = await import('./pathMoveDialog.js');
+                await openPathDeleteBook(tab.folderBookPath, { title: tab.name.replace(/\.pdf$/i, ''), onDeleted: () => { window.dispatchEvent(new CustomEvent('libraryDataChanged')); renderView({ keepScroll: true }); } });
+                return;
+            }
             await removeTabOptionFromAlbum(selectedArtist.name, folderTitle, tabId);
             showToast('Removed album tab', 'info');
             await renderView({ keepScroll: true });
@@ -5792,6 +5808,22 @@ export function openSetAlbumPdfPagesModal(song, albumPdfTabs = [], existingTab =
         const endPage = parseInt(endInput.value, 10) || startPage;
         const customName = (nameInput.value || '').trim() || `${selTab.name} (pp. ${startPage}-${endPage})`;
 
+        if (pathLibrary(song.id) && selTab?.folderBookPath) {   // folder library (flag on): a tab of the song naming the book's PDF and the pages
+            try {
+                const { folderBookPdfSha } = await import('./folderLibrarySongs.js');
+                const sha = await folderBookPdfSha(selTab);
+                const out = sha ? await getFolderLibrary().setBookPages(song.id, sha, { startPage, endPage, label: customName }) : null;
+                if (!out?.ok) throw new Error(out?.reason || 'the book PDF could not be read');
+                closeModal();
+                showToast(`${isEdit ? 'Updated' : 'Saved'} PDF page range for ${song.title}`, 'success');
+                window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+            } catch (err) {
+                console.warn('Could not save the page range:', err);
+                showToast('Could not save the page range', 'error');
+            }
+            await renderView();
+            return;
+        }
         if (isEdit && existingTab) {
             await updateTabOptionOnSong(song.id, existingTab.id, {
                 name: customName,
@@ -5950,6 +5982,23 @@ export function openBookPdfSongsModal(artistName, album, bookPdfs = []) {
             return;
         }
 
+        if (source.folderBookPath && getFolderLibrary()?.enabled) {   // folder library (flag on): each song is a slice, a folder inside the book naming its pages
+            try {
+                const { folderBookPdfSha } = await import('./folderLibrarySongs.js');
+                const sha = await folderBookPdfSha(source);
+                if (!sha) throw new Error('the book PDF could not be read');
+                const out = await getFolderLibrary().addSlices(source.folderBookPath, sha, entries.map((x) => ({ ...x, tuning: source.tuning || null })));
+                if (!out?.added.length) throw new Error(out?.failed?.[0]?.reason || 'not added');
+                closeModal();
+                showToast(`Added ${out.added.length} ${out.added.length === 1 ? 'song' : 'songs'} from ${source.name}`, out.failed.length ? 'warning' : 'success');
+                window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+                await renderView();
+            } catch (err) {
+                console.warn('Could not add songs from the book:', err);
+                showToast('Could not add those songs', 'error');
+            }
+            return;
+        }
         const stamp = Date.now();
         for (let i = 0; i < entries.length; i++) {
             const { title, startPage, endPage } = entries[i];

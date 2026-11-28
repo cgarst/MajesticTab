@@ -748,7 +748,14 @@ async function handleDriveFileSelected(fileObj, fileId, opts) {
         await attachTabToSong(fileObj, { id: targetSongId });
         return;
     }
-    if (isAlbumTab && albumTitle && (await import('./folderLibraryPath.js')).getFolderLibrary()?.enabled) { showToast('Books cannot be added to the folder library yet', 'info'); return; }
+    if (isAlbumTab && albumTitle && (await import('./folderLibraryPath.js')).getFolderLibrary()?.enabled) {   // folder library (flag on): a book of the album
+        const { addBookFile, bookAddText } = await import('./folderLibraryAdd.js');
+        const out = await addBookFile(fileObj, { artistName, albumTitle }).catch(() => null);
+        if (!out?.ok) { showToast(bookAddText(out), 'error'); return; }
+        showToast(`Added "${fileObj.name}" to album`, 'success');
+        window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+        return;
+    }
     if (targetSongId) {
         const { addTabOptionToSong } = await import('./libraryStore.js');
         await attachTab('song', (tab) => addTabOptionToSong(targetSongId, { ...tab, targetSong }));

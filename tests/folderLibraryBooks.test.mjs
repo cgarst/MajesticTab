@@ -73,7 +73,10 @@ test('source patterns: the hooks are flag-gated and books cannot be changed here
     const store = src('libraryStore.js'), modal = src('libraryModal.js');
     assert.match(store, /const folderBooks = folderAlbumBookTabs\(artistName, albumTitle\);[\s\S]{0,160}if \(folderBooks\) return folderBooks;/);
     assert.match(modal, /tabOption\?\.folderBookPath && pathLibrary\(tabOption\.folderBookPath\)[\s\S]{0,300}showToast\(BOOK_NOT_OPENED, 'error'\)/);
-    assert.equal((modal.match(/getFolderLibrary\(\)\?\.enabled\) \{ showToast\(BOOKS_NOT_CHANGED/g) || []).length, 3);
+    // adding songs from a book and removing a book go to the folder library (slices, the book removal note); only the album's manage menu still says not yet
+    assert.equal((modal.match(/getFolderLibrary\(\)\?\.enabled\) \{ showToast\(BOOKS_NOT_CHANGED/g) || []).length, 1);
+    assert.match(modal, /getFolderLibrary\(\)\.addSlices\(source\.folderBookPath, sha,/);
+    assert.match(modal, /openPathDeleteBook\(tab\.folderBookPath,/);
 });
 
 test('the artist rows count the folder library\'s books: albums get their book tabs, flag off changes nothing', async () => {

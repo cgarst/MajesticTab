@@ -8,7 +8,7 @@ import { folderLibrarySong, sliceOf } from './folderLibrarySongs.js';
 import { refreshFolderPins } from './folderLibraryPins.js';
 import { followDeviceLocal } from './folderLibraryRename.js';
 import { targetPath } from './storage/pathMove.js';
-import { moveSummary, deleteSummary, resultText, planProblemText, parseFacts, factsChanged, FACTS_NOT_SAVED, NAMES_NOT_SAVED } from './pathMoveModel.js';
+import { moveSummary, deleteSummary, deleteBookSummary, resultText, planProblemText, parseFacts, factsChanged, FACTS_NOT_SAVED, NAMES_NOT_SAVED } from './pathMoveModel.js';
 import { esc } from './pathFilesModel.js';
 import { showToast } from './utils/toast.js';
 
@@ -197,6 +197,29 @@ export async function openPathEditAlbum({ artistName, albumTitle }, { onSaved = 
         });
     };
     show();
+    return true;
+}
+
+/** Remove a folder library book: a note that names the songs made from its pages, then the confirm button. */
+export async function openPathDeleteBook(bookPath, { title = '', onDeleted = () => {}, lib = getFolderLibrary() } = {}) {
+    if (!lib?.enabled) return false;
+    const name = title || bookPath.slice(bookPath.lastIndexOf('/') + 1);
+    const plan = await lib.planDelete(bookPath, { book: true });
+    if (!plan) return false;
+    if (!plan.ok) { showToast(planProblemText(plan.problems), 'danger'); return false; }
+    const ui = mount({ title: 'Remove book', subtitle: name });
+    ui.body.innerHTML = noteHtml(deleteBookSummary(plan, name));
+    ui.body.querySelector('[data-back]').addEventListener('click', ui.close);
+    const go = ui.body.querySelector('[data-confirm]');
+    go.addEventListener('click', async () => {
+        go.disabled = true;
+        let out;
+        try { out = await lib.applyDelete(plan, { confirmed: true }); } catch (err) { console.warn('[Remove book]', err); out = { ok: false, reason: 'error' }; }
+        const r = resultText(out, { what: 'delete', title: name });
+        showToast(out?.ok ? `Removed "${name}".` : r.text, r.kind);
+        ui.close();
+        if (out?.ok || out?.deleted?.length) onDeleted();
+    });
     return true;
 }
 

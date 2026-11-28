@@ -74,9 +74,12 @@ test('call sites: guards come first with the old code after, and the old Remove 
 
 test('dialog: confirmed true is sent only from the confirm button, after the plan; a refused plan goes back to the form with the reason', () => {
     const d = src('pathMoveDialog.js');
-    assert.equal((d.match(/\{ confirmed: true \}/g) || []).length, 2, 'one for the move, one for the delete');
+    assert.equal((d.match(/\{ confirmed: true \}/g) || []).length, 3, 'one for the move, one for the song delete, one for the book removal');
     assert.ok(d.indexOf('lib.planMove(from, to)') < d.indexOf('lib.applyMove(plan, { confirmed: true })'));
-    assert.ok(d.indexOf('lib.planDelete(songId)') < d.indexOf('lib.applyDelete(plan, { confirmed: true })'));
+    const book = d.slice(d.indexOf('export async function openPathDeleteBook'), d.indexOf('export async function openPathDelete('));
+    assert.ok(book.indexOf('lib.planDelete(bookPath, { book: true })') < book.indexOf('lib.applyDelete(plan, { confirmed: true })'), 'the book plan comes first');
+    const song = d.slice(d.indexOf('export async function openPathDelete('));
+    assert.ok(song.indexOf('lib.planDelete(songId)') < song.indexOf('lib.applyDelete(plan, { confirmed: true })'));
     for (const m of d.match(/\bapply(Move|Delete)\(plan, \{ confirmed: true \}\)/g)) assert.ok(m);
     const afterConfirm = d.slice(d.indexOf("addEventListener('click', async () => {"));
     assert.ok(afterConfirm.includes('go.disabled = true'), 'a double click cannot send it twice');

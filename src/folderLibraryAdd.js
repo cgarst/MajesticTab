@@ -78,3 +78,22 @@ export async function addAlbumToFolder(albumData = {}, tracks = []) {
     const { folderLibrarySong } = await import('./folderLibrarySongs.js');
     return paths.map((p) => folderLibrarySong(p, lib)).filter(Boolean);
 }
+
+/**
+ * Adds a PDF as a book of an album (`<Artist>/<Album>/Books/<name>/`); for the Custom Music artist the album is its folder (`Custom Music/[<folder>/]Books/<name>/`).
+ * Only a PDF is a book. Returns the writer's result ({ ok, path, created, pdf }) or { ok: false, reason: 'not-a-pdf' }, or null with the flag off.
+ */
+export async function addBookFile(file, { artistName = '', albumTitle = '', name = '' } = {}) {
+    const lib = folderLibraryOn();
+    if (!lib) return null;
+    if (!/\.pdf$/i.test(file?.name || '')) return { ok: false, reason: 'not-a-pdf' };
+    const isCustom = artistName === 'Custom Music';
+    const folder = isCustom && albumTitle && albumTitle !== 'Custom Music' ? albumTitle : null;
+    return lib.addBook({
+        artist: isCustom ? null : artistName, album: isCustom ? null : albumTitle, isCustom, folderPath: folder,
+        name: name || file.name.replace(/\.pdf$/i, ''), pdf: { name: file.name, data: await bytesOf(file) },
+    });
+}
+
+/** The words for a book add that did not happen. */
+export const bookAddText = (out) => (out?.reason === 'not-a-pdf' ? 'Only a PDF can be added as a book' : 'Could not add the book');

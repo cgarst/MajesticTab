@@ -109,7 +109,7 @@ export function folderAlbumBookTabs(artistName, albumTitle, lib = getFolderLibra
     for (const v of lib.listSongs()) {
         if (v.kind !== 'book' || !sameName(v.artist, artistName) || !sameName(v.album, albumTitle)) continue;
         for (const pdf of v.bookInfo?.pdfs || []) {
-            out.push({ id: pdf.rel, name: `${pdf.label}.pdf`, fileType: 'pdf', isPdf: true, providerId: 'folder', folderBookPath: v.path, pages: pdf.pages });
+            out.push({ id: pdf.rel, name: `${pdf.label}.pdf`, fileType: 'pdf', isPdf: true, providerId: 'folder', folderBookPath: v.path, pages: pdf.pages, pdfSha: pdf.sha256 || null });
         }
     }
     return out;
@@ -133,3 +133,11 @@ export function addFolderBooksToArtists(artists, lib = getFolderLibrary()) {
 
 export const BOOK_NOT_OPENED = 'The book could not be opened';
 export const BOOKS_NOT_CHANGED = 'Books cannot be renamed, moved or removed here yet';
+
+/** The sha256 of a folder book's PDF (a tab option from folderAlbumBookTabs): book.json's when it is known, else the file is read and hashed. */
+export async function folderBookPdfSha(tab, lib = getFolderLibrary()) {
+    if (tab?.pdfSha) return tab.pdfSha;
+    if (!tab?.folderBookPath || !lib?.enabled) return null;
+    const bytes = await lib.readFile(`${tab.folderBookPath}/${tab.id}`);
+    return bytes ? (await import('./mpak/core/index.js')).sha256(bytes) : null;
+}

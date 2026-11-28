@@ -15,6 +15,7 @@ export const PLAN_PROBLEM_TEXT = Object.freeze({
     'nothing-there': 'The files are not in the library any more.',
     'not-a-song': 'Only a song can be deleted here.',
     'holds-other-songs': 'This folder holds other songs. Delete them one at a time.',
+    'not-a-book': 'Only a book can be removed here.',
 });
 const NAME_TEXT = 'That name cannot be used. Leave out slashes and these characters: : * ? " < > |';
 
@@ -52,6 +53,18 @@ export function deleteSummary(plan, title) {
         confirm: 'Delete files',
         back: 'Cancel',
     };
+}
+
+/** The note before a book is removed: its folder goes with every song made from its pages (each named), and their mappings. */
+export function deleteBookSummary(plan, title) {
+    const slices = (plan.slices || []).map((p) => p.slice(p.lastIndexOf('/') + 1));
+    const lines = [`This removes the book's folder, ${plural(plan.count, 'file', 'files')} and ${formatSize(plan.bytes)}, from your library. It cannot be undone.`];
+    if (slices.length) {
+        const shown = slices.length > 8 ? `${slices.slice(0, 8).join(', ')} and ${slices.length - 8} more` : slices.join(', ');
+        lines.push(`${plural(slices.length, 'song made from its pages goes', 'songs made from its pages go')} with it: ${shown}.`);
+    }
+    if (plan.mappings) lines.push(`${plural(plan.mappings, 'mapping goes', 'mappings go')} with them.`);
+    return { title: `Remove "${title}"?`, lines, confirm: 'Remove book', back: 'Cancel' };
 }
 
 /** The toast or status after a move or delete. `out` is applyMove, applyDelete or a refused plan. */
