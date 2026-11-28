@@ -2,14 +2,12 @@
 // Settings, Data management, "Remove the old library" (decided 2026-11-28): after a finished conversion the old library stays untouched until the
 // person removes it here, to free its space. Removed: the old library's tab and pack files, its audio files, its song records, recents and setlists,
 // and its sync points. Kept: SoundFonts, the Classical tab archive, settings, and everything in the new library. After it Undo conversion is refused
-// (the converted library is the only copy). Offered only on a device with no cloud sync set up, until the cloud hand-over exists: an old sync run
-// that found the old library empty must not take that as songs to remove from the cloud.
+// (the converted library is the only copy). The app no longer runs the old pack sync, so emptying the old library here never reaches a sync
+// location (the earlier "no cloud sync set up" limit is lifted, decided 2026-11-28).
 
-/** Whether the removal is offered: a finished conversion, the old library not removed yet, and no cloud sync set up. */
-export async function oldLibraryRemovable(lib, { syncTarget } = {}) {
+/** Whether the removal is offered: a finished conversion, and the old library not removed yet. */
+export async function oldLibraryRemovable(lib) {
     if (!lib?.enabled) return false;
-    const target = syncTarget !== undefined ? syncTarget : (await import('./fileProviders.js')).getPreferredStorage();
-    if (target) return false;
     const { conversionStatus } = await import('./storage/libraryConversion.js');
     const m = await conversionStatus((await lib.conversionContext()).kv);
     if (!m || m.state !== 'done') return false;
