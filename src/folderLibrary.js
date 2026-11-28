@@ -13,6 +13,7 @@
 // (libraryStore.js, fileStore.js) is not touched and does not call this file.
 import { libraryCounts, libraryUsage } from './folderLibraryUsage.js';
 import { createIndexedDbStore, INDEXED_DB_STORE_NAME } from './storage/indexedDbStore.js';
+import { addToSongFolder, songFolderFor } from './storage/songFolderAdd.js';
 import { reconcile } from './storage/songFolderReconcile.js';
 import { loadSongView } from './storage/songFolderMerge.js';
 import { createPackSummaryReader } from './storage/songFolderPackReader.js';
@@ -297,6 +298,22 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (!view) return null;
             const out = await writeSongMusicBrainz(store, view, req, baseFor(path));
             if (out.ok && (out.wrote.year || out.wrote.ids.length)) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
+        },
+        /**
+         * Adds music: a new song folder or a score for a song already here, a .mpak kept as it is, or a song with no tab yet (song.json only); see storage/songFolderAdd.js.
+         * The tree is read again after anything was written. Returns the writer's result (path, added scores by sha256, defaultTab) or null with the flag off.
+         */
+        async addMusic(req) {
+            if (!on()) return null;
+            if (started) await started.catch(() => {});
+            if (!views.size) await this.refresh();
+            const known = [...views.keys()];
+            const target = views.get(songFolderFor(req.song || {}, known).path);
+            const have = target ? (target.scores || []).map((x) => x.sha256).filter(Boolean) : [];
+            const out = await addToSongFolder(await ensureStore(), { ...req, known, have });
+            if (out.ok && (out.created || out.added.length || out.pack?.added)) await this.refresh();
+            else if (out.ok && !views.has(out.path)) await this.refresh();   // song.json made for a song with no tab
             return out;
         },
         /** Adds an audio file to a path song (a file in the song folder and a recordings entry in song.json; see writeAudio). Null with the flag off. */

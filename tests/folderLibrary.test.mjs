@@ -157,3 +157,23 @@ test('setFolderLibraryEnabled writes "1" on and removes the key off, and reports
     assert.equal(setFolderLibraryEnabled(true, { setItem() { throw new Error('full'); } }), false);
     assert.equal(setFolderLibraryEnabled(true, null), false);
 });
+
+test('addMusic: a new song shows in the library at once with its score; the same score again adds nothing; a song with no tab is listed; flag off does nothing', async () => {
+    const fake = createFakeIndexedDb();
+    const lib = createFolderLibrary({ storage: flag(true), ...fake, readPack: noPack });
+    await lib.refresh();
+    const score = u8('gp bytes');
+    const r = await lib.addMusic({ song: { artist: 'Haken', album: 'Virus', title: 'Carousel', trackNumber: 3 }, scores: [{ name: 'Carousel.gp', data: score }] });
+    assert.equal(r.ok, true);
+    const view = lib.getSong('Haken/Virus/Carousel');
+    assert.ok(view, 'listed without another refresh');
+    assert.deepEqual(view.scores.map((s) => s.sha256), [await sha256(score)]);
+    assert.equal(view.defaultTab, await sha256(score));
+    const again = await lib.addMusic({ song: { artist: 'haken', album: 'virus', title: 'carousel' }, scores: [{ name: 'other name.gp', data: score }] });
+    assert.deepEqual([again.path, again.added.length, again.skipped[0]?.reason], ['Haken/Virus/Carousel', 0, 'already-here']);
+    const bare = await lib.addMusic({ song: { artist: 'Haken', album: 'Virus', title: 'Invasion', trackNumber: 1 } });
+    assert.equal(bare.ok, true);
+    assert.ok(lib.getSong('Haken/Virus/Invasion'), 'a song with only song.json is listed');
+    const off = createFolderLibrary({ storage: flag(false), ...createFakeIndexedDb(), readPack: noPack });
+    assert.equal(await off.addMusic({ song: { artist: 'A', album: 'B', title: 'C' } }), null);
+});
