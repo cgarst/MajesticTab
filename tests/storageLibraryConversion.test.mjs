@@ -214,8 +214,7 @@ test('the first failure stops the run, the failed file is put back, earlier file
 
 test('refusals write nothing: a running sync, a store that is not empty, a resume with another snapshot', async () => {
     const { plan, store, kv, opened } = await setup();
-    assert.equal((await runConversion({ store, kv, opened, plan })).reason, 'no-snapshot', 'no conversion without a checked snapshot');
-    assert.equal((await runConversion({ store, kv, opened, plan, snapshot: { verified: false } })).reason, 'no-snapshot');
+    assert.equal((await runConversion({ store, kv, opened, plan, snapshot: { verified: false } })).reason, 'no-snapshot', 'a backup file that was made must have passed its check');
     const r = await runConversion({ snapshot: SNAP, store, kv, opened, plan, isSyncRunning: () => true });
     assert.equal(r.reason, 'sync-running');
     assert.equal((await store.list('')).length, 0);
@@ -434,4 +433,13 @@ test('conversionReportText lists every song with a pack, grouped by how it was a
     assert.match(text, /- Mid\tLoose files\t/);
     assert.match(text, /Not carried, or named differently\n- Not carried: x\./);
     assert.doesNotMatch(text, /Cannot start/);
+});
+
+test('a backup file is offered, not required: a conversion without one runs and remembers that none was saved', async () => {
+    const { plan, store, kv, opened } = await setup();
+    const out = await runConversion({ store, kv, opened, plan });
+    assert.equal(out.ok, true, JSON.stringify(out));
+    const m = await conversionStatus(kv);
+    assert.equal(m.snapshot.saved, 'none');
+    assert.equal((await undoConversion({ store, kv })).ok, true, 'undo works the same');
 });

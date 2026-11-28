@@ -6358,3 +6358,9 @@ html.no-library [data-pincomp],
 html.no-library .ct-menu [data-act="add"] {
     display: none !important;
 }
+
+/* The conversion at startup (conversionPrompt.js): one page over the app, the conversion steps in a single column */
+.conv-prompt { position: fixed; inset: 0; z-index: 3000; overflow: auto; display: flex; justify-content: center; background: var(--ground);
+  padding: max(24px, env(safe-area-inset-top)) 16px max(32px, env(safe-area-inset-bottom)); }
+.conv-prompt-body { width: 100%; max-width: 640px; }
+.conv-prompt-body h1 { margin: 16px 0 4px; font-size: 22px; font-weight: 600; color: var(--ink); }

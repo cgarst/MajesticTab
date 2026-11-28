@@ -22,6 +22,11 @@ export function setBrowserLibraryOn(on, s = storage()) {
 
 /**
  * True when this device keeps a library: the app, or a browser with the flag on (the settings switch reloads the app on a change).
- * Outside a browser (no window: node, the tests) there is nothing to gate, so it is true.
+ * Outside a browser (no window: node, the tests) there is nothing to gate, so it is true. "Not now" on the conversion prompt makes it false for this run.
  */
-export const libraryHere = () => !globalThis.window || isApp() || isBrowserLibraryOn();
+export const libraryHere = () => (!globalThis.window || isApp() || isBrowserLibraryOn()) && !conversionPutOff();
+
+/** "Not now" on the conversion prompt (conversionPrompt.js): this run of the app opens files only; the next start asks again. */
+export const CONVERSION_LATER_KEY = 'majestictab_conversion_later';
+export function conversionPutOff() { try { return globalThis.sessionStorage?.getItem(CONVERSION_LATER_KEY) === '1'; } catch { return false; } }
+export function putConversionOff() { try { globalThis.sessionStorage?.setItem(CONVERSION_LATER_KEY, '1'); } catch { /* storage unavailable */ } }

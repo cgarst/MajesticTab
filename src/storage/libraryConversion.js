@@ -182,8 +182,9 @@ export const userFileCount = (entries) => entries.filter((e) => !isAutoFile(e.pa
  */
 export async function runConversion({ store, kv, opened, plan, deviceId = null, snapshot = null, rule = null, resume = false, shouldStop = () => false, onProgress = () => {}, isSyncRunning = () => false, verifyHashMax = Infinity, now = Date.now }) {
     if (isSyncRunning()) return { ok: false, reason: 'sync-running' };
-    // A snapshot of the old library, saved and checked, is required before anything is written (there is no way round it)
-    if (!snapshot || snapshot.verified !== true) return { ok: false, reason: 'no-snapshot' };
+    // A backup file of the old library is offered, not required (decided 2026-11-28: the old library stays untouched until the person removes it, so it
+    // is the fallback). One that was made must have passed its check.
+    if (snapshot && snapshot.verified !== true) return { ok: false, reason: 'no-snapshot' };
     const key = opened.live ? 'live' : snapshotKey(opened.header);
     let manifest = await conversionStatus(kv);
     if (manifest?.state === 'done') return { ok: false, reason: 'already-converted', manifest };
@@ -196,7 +197,7 @@ export async function runConversion({ store, kv, opened, plan, deviceId = null, 
     } else {
         const have = await idle(store);
         if (userFileCount(have)) return { ok: false, reason: 'not-empty', existing: userFileCount(have) };
-        manifest = { version: MANIFEST_VERSION, id: newId(), state: 'running', startedAt: now(), finishedAt: null, source: key, recordTime: opened.header.exportedAt, snapshot: { key: snapshot.key || null, name: snapshot.name || '', size: snapshot.size ?? null, saved: snapshot.saved || 'file', verifiedAt: snapshot.verifiedAt || null }, deviceId, rule, preexisting: have.map((e) => e.path), planned: plannedPaths(plan), sealed: null, counts: null, stopped: null, summary: null };
+        manifest = { version: MANIFEST_VERSION, id: newId(), state: 'running', startedAt: now(), finishedAt: null, source: key, recordTime: opened.header.exportedAt, snapshot: snapshot ? { key: snapshot.key || null, name: snapshot.name || '', size: snapshot.size ?? null, saved: snapshot.saved || 'file', verifiedAt: snapshot.verifiedAt || null } : { key: null, name: '', size: null, saved: 'none', verifiedAt: null }, deviceId, rule, preexisting: have.map((e) => e.path), planned: plannedPaths(plan), sealed: null, counts: null, stopped: null, summary: null };
     }
     await kv.put(MANIFEST_KEY, manifest);
 

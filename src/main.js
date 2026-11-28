@@ -1156,6 +1156,8 @@ async function initAppInner() {
             bootRender = openLibraryModal('library');
         }
     }
+    // An old library not converted yet: the conversion prompt over the app (conversionPrompt.js). Not in test mode (?test=), which opens a file.
+    if (!testFile) import('./conversionPrompt.js').then(async (m) => m.maybeShowConversionPrompt((await import('./folderLibraryPath.js')).getFolderLibrary())).catch(() => {});
 
     // Create navigation config with getters for dynamic values
     const getNavigationConfig = () => ({
