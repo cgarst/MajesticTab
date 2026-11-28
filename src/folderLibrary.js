@@ -216,6 +216,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         for (const p of [...viewCache.keys()]) if (!byPath.has(p)) viewCache.delete(p);
         await cache.save(state);
         views = next; roots = result.roots; issues = result.issues; unfiled = result.unfiled; lastState = result.state;
+        pendingPaths.clear();
     }
 
     return {
@@ -342,9 +343,10 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             const known = [...views.keys(), ...pendingPaths];
             const target = views.get(req.path || songFolderFor(req.song || {}, known).path);
             if (req.path && !target) return { ok: false, reason: 'unknown-song', path: req.path, added: [], skipped: [] };
-            const have = target ? (target.scores || []).flatMap((x) => [x.sha256, x.hash]).filter(Boolean) : [];   // a text tab's id is its name; its bytes' hash is `hash`
+            // a text tab's id is its name; its bytes' hash is `hash`. A folder not read yet (made since the last read, or new) is hashed by the writer (null)
+            const have = target && !pendingPaths.has(target.path) ? (target.scores || []).flatMap((x) => [x.sha256, x.hash]).filter(Boolean) : null;
             const out = await addToSongFolder(await ensureStore(), { ...req, known, have });
-            if (out.ok && !reread) pendingPaths.add(out.path); else pendingPaths.clear();   // folders made since the last read, so a second add of the same name finds them
+            if (out.ok && !reread) pendingPaths.add(out.path);   // folders made since the last read, so a second add of the same name finds them (cleared when the tree is read)
             if (reread && out.ok && (out.created || out.added.length || out.pack?.added || !views.has(out.path))) await this.refresh();
             return out;
         },

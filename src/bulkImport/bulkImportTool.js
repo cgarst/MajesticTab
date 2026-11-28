@@ -33,6 +33,19 @@ import { listAudioFiles, fingerprintOfHead } from '../audioSync/audioFileStore.j
 import { libraryAudioKey, songAudioKeys, keysOfOtherSongs, readLibraryAudio } from '../audioSync/libraryAudio.js';
 import { listRecords, mediaKey } from '../audioSync/syncStore.js';
 
+// Folder library (flag on): the songs it lists, never the old records; matching and "already has a tab" use them, and the import writes song folders
+const folderLib = async () => { const { getFolderLibrary } = await import('../folderLibraryPath.js'); const lib = getFolderLibrary(); return lib?.enabled ? lib : null; };
+async function librarySongs() {
+    const { folderLibrarySongs } = await import('../folderLibrarySongs.js');
+    return (await folderLibrarySongs().catch(() => null)) ?? await getAllSongs();
+}
+/** The library song a song description is, or null: the folder library's by title and artist when it is on, else the old library's match. */
+async function matchInLibrary(info) {
+    if (!(await folderLib())) return findMatchingSongInLibrary(info);
+    const songs = state.songs.length ? state.songs : await librarySongs();
+    return songs.find((s) => !s.isCustom && sameTitle(s.title, info?.title) && sameArtist(s.artist, info?.artist) && (!info?.album || !s.album || sameTitle(s.album, info.album))) || null;
+}
+
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 const STRATEGY_LABEL = {
@@ -308,7 +321,7 @@ async function resolveRow(row, signal) {
                     via: 'metadata'
                 } : null);
             row.kind = 'song';
-            const libMatch = await findMatchingSongInLibrary(mpakSong).catch(() => null);
+            const libMatch = await matchInLibrary(mpakSong).catch(() => null);
             if (libMatch && !row.manual) {
                 row.status = 'match';
                 row.pick = {
@@ -400,7 +413,7 @@ async function resolveAlbumGroups(signal) {
             // A pack's album and song are in its manifest. A song the library already has is left to the per-file lookup.
             const song = await packSongOf(row);
             parsed = pairFromPack(song);
-            if (parsed && await findMatchingSongInLibrary(song).catch(() => null)) continue;
+            if (parsed && await matchInLibrary(song).catch(() => null)) continue;
         } else if (state.strategy !== 'metadata') { // that pairing needs the files read first
             parsed = pairFile(row.entry, state.strategy, null);
         }
@@ -443,7 +456,7 @@ async function runLookups() {
     const controller = new AbortController();
     state.controller = controller;
     state.lookingUp = true;
-    state.songs = await getAllSongs().catch(() => []);
+    state.songs = await librarySongs().catch(() => []);
     const known = new Map();
     const addKnown = (name) => { const key = normKey(name); if (key.length >= 3 && !known.has(key)) known.set(key, name); };
     state.songs.forEach((s) => { if (s.artist && !s.isCustom && s.artist !== 'Unknown Artist') addKnown(s.artist); });
@@ -541,6 +554,35 @@ async function songFor(pick) {
     return fillSongTrack(song);
 }
 
+/** One row into the folder library: an album row is a book (a PDF), a song row goes into its song folder (a .mpak kept as it is). 'done' or 'skipped'; throws on a failure. */
+export async function importToFolder(lib, row, file) {
+    const pick = row.pick;
+    const data = new Uint8Array(await file.arrayBuffer());
+    if (row.kind === 'album') {
+        const { addBookFile } = await import('../folderLibraryAdd.js');
+        const out = await addBookFile(file, { artistName: pick.source === 'custom' ? 'Custom Music' : (pick.artist || 'Custom Music'), albumTitle: pick.title });
+        if (!out?.ok) throw new Error(out?.reason === 'not-a-pdf' ? 'Only a PDF can be an album\'s tab book' : (out?.reason || 'not added'));
+        return out.created ? 'done' : 'skipped';
+    }
+    const { songMetaOf } = await import('../folderLibraryAdd.js');
+    const into = pick.songId && lib.getSong(pick.songId) ? { path: pick.songId } : {
+        song: songMetaOf(pick.source === 'custom'
+            ? { title: pick.title, isCustom: true, folderPath: pick.album || null }
+            : { title: pick.title, artist: pick.artist, album: pick.album, year: pick.year, trackNumber: pick.trackNumber, recordingMbid: pick.recordingMbid, artistMbid: pick.artistMbid, albumMbid: pick.albumMbid }),
+    };
+    let req;
+    if (row.entry.ext === 'mpak') {
+        const header = (await readMpak(file)).header;
+        req = { ...into, pack: { name: file.name, data, scoreHashes: (header.scores || []).map((x) => x.sha256).filter(Boolean) } };
+    } else {
+        const meta = await detectFileMetadata(file, file.name).catch(() => null);
+        req = { ...into, scores: [{ name: file.name, data, tuning: meta?.primaryTuning || null, stringCount: meta?.stringCount || null }] };
+    }
+    const out = await lib.addMusic(req, { reread: false });   // the tree is read once, after the run
+    if (!out?.ok) throw new Error(out?.reason || 'not added');
+    return out.added.length || out.pack?.added || out.created ? 'done' : 'skipped';
+}
+
 /** A tab book goes on the album (under the library's own names when it has the album), not on a song. */
 async function importAlbumTab(row, file) {
     const pick = row.pick;
@@ -559,11 +601,9 @@ async function importAlbumTab(row, file) {
 }
 
 async function runImport() {
-    // Folder library (flag on): this tool matches against the old library and writes its records, so it does not run there yet (nothing would show)
-    const { getFolderLibrary } = await import('../folderLibraryPath.js');
-    if (getFolderLibrary()?.enabled) { showToast('Bulk import does not add to the folder library yet', 'info'); return; }
     // What already has a tab is judged by the library as it is now, before this import adds any
-    state.songs = await getAllSongs().catch(() => state.songs);
+    state.songs = await librarySongs().catch(() => state.songs);
+    const lib = await folderLib();
     state.rows.forEach((r) => { if (!r.imported) markHadTab(r); });
     markSiblings();
     audioFilesCache = null;
@@ -585,6 +625,13 @@ async function runImport() {
         if (controller.signal.aborted) break;
         try {
             const file = await row.entry.getFile();
+            if (lib) {   // folder library (flag on): through the song folder and book writers (the same bytes are never added twice)
+                const r = await importToFolder(lib, row, file);
+                if (r === 'skipped') { row.imported = 'skipped'; row.note = 'Already added'; skipped++; } else { row.imported = 'done'; added++; }
+                state.importDone++;
+                notify(row.id);
+                continue;
+            }
             if (row.kind === 'album') {
                 if ((await importAlbumTab(row, file)) === 'skipped') { row.imported = 'skipped'; row.note = 'Already added'; skipped++; }
                 else { row.imported = 'done'; added++; }
@@ -625,6 +672,7 @@ async function runImport() {
         state.importDone++;
         notify(row.id);
     }
+    if (lib) { await lib.refresh().catch(() => {}); state.songs = await librarySongs().catch(() => state.songs); }   // the folders this run made, read once
     state.phase = 'review';
     state.controller = null;
     audioFilesCache = null;

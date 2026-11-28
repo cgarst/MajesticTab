@@ -60,6 +60,10 @@ test('each guard is the first line of its function and the old code follows (sou
     assert.match(bulk, /try \{\n\s+if \(pathLibrary\(row\.pick\.songId\)\) \{ row\.note = [^\n]+throw new Error\(row\.note\); \}[^\n]*\n\s+const song = await getSongById\(row\.pick\.songId\);/);
     const ct = src('classtab/classtabTool.js');
     assert.match(ct, /if \(!songKey \|\| !url\) return;\n    if \(isPathKey\(songKey\)\) return;/);
-    // bulk import into the folder tree is parked: with the flag on the tool refuses before it reads or writes anything (it would write the hidden old library)
-    assert.match(src('bulkImport/bulkImportTool.js'), /async function runImport\(\) \{\n[^\n]*\n    const \{ getFolderLibrary \} = await import\('\.\.\/folderLibraryPath\.js'\);\n    if \(getFolderLibrary\(\)\?\.enabled\) \{ showToast\([^)]*\); return; \}/);
+    // bulk import with the flag on: songs and matching come from the folder library, and each row goes through the song folder or book writer, never the old records
+    const bi = src('bulkImport/bulkImportTool.js');
+    assert.match(bi, /if \(lib\) \{   \/\/ folder library \(flag on\)[^\n]*\n\s+const r = await importToFolder\(lib, row, file\);/);
+    assert.match(bi, /return \(await folderLibrarySongs\(\)\.catch\(\(\) => null\)\) \?\? await getAllSongs\(\);/);
+    const tf = bi.slice(bi.indexOf('async function importToFolder'), bi.indexOf('/** A tab book goes on the album'));
+    assert.doesNotMatch(tf, /saveSongToLibrary|mapOpenFileToSong|saveMpakToLibrary|addTabOptionToAlbum|saveStoredFile/);
 });
