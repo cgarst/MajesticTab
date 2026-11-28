@@ -32,6 +32,7 @@ import { collectTree, restoreTree as restoreTreeFiles } from './storage/treeBack
 import { runTreeSync, emptyBaseline, treeBaselineKey, CLOUD_ONLY, isCloudOnlyVersion } from './storage/treeSync.js';
 import { keepRule, planEviction, applyEviction, fetchCloudOnly, CloudOnlyError, isPackPath, isHashedPath } from './storage/onlineOnly.js';
 import { createCloudOnlyView } from './storage/cloudOnlyView.js';
+import { moveLeftovers } from './storage/leftoverMove.js';
 import { markAfterTreeSync } from './storage/conversionMarker.js';
 import { exportSongAsMpak, exportTreeAsMpaks, exportTreeFiles } from './storage/folderExport.js';
 import { recordReport } from './syncReport.js';
@@ -182,6 +183,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
     // kept in the cloud only (storage/cloudOnlyView.js). `cloud` caches which files those are, from the current sync location's baseline.
     let raw = null, cloud = null;
     const CURRENT_LOCATION_KEY = 'treeSync:current';
+    const LEFTOVERS_DONE_KEY = 'leftovers:moved';
     let views = new Map(), roots = [], issues = [], unfiled = [], lastState = null;
     const pendingPaths = new Set();
     const viewCache = new Map();
@@ -362,8 +364,22 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         return [...pinned, ...lists.flatMap((l) => (l.entries || []).map((e) => e.path))];
     }
 
+    // The earlier conversion's root profile.json and soundfonts/ move into _library/ once (storage/leftoverMove.js): this device's own store only
+    let leftoversChecked = false;
+    async function moveLeftoversOnce() {
+        if (leftoversChecked) return;
+        leftoversChecked = true;
+        try {
+            if (await cache.getKv(LEFTOVERS_DONE_KEY)) return;
+            const out = await moveLeftovers(raw);
+            if (out.ok) await cache.putKv(LEFTOVERS_DONE_KEY, Date.now());
+            else console.warn('[library] the earlier conversion\'s settings and SoundFonts were not moved; nothing was removed', out.kept);
+        } catch (err) { console.warn('[library] the earlier conversion\'s settings and SoundFonts were not moved; nothing was removed', err); }
+    }
+
     async function refreshNow() {
         await ensureStore();
+        await moveLeftoversOnce();
         const hash = scoreHasher();
         const result = await reconcile(store, { state, hashFile: hash });
         state = result.state;
