@@ -151,3 +151,14 @@ test('an undo of a download with no location is refused (it could not forget the
     assert.equal((await undoConversion({ store: local, kv })).reason, 'no-location');
     assert.equal((await local.list('')).length, 1);
 });
+
+test('the marker names the device in words for the other devices\' prompt, never the internal id', async () => {
+    const { deviceLabel } = await import('../src/folderLibrary.js');
+    assert.equal(deviceLabel({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit Edg/158' }), 'a web browser on Mac');
+    assert.equal(deviceLabel({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' }), 'an iPhone');
+    assert.equal(deviceLabel({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 5 }), 'an iPad');
+    assert.equal(deviceLabel({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }), 'a web browser on Windows');
+    assert.equal(deviceLabel({}), 'another device');
+    const fs = await import('node:fs');
+    assert.match(fs.readFileSync(new URL('../src/folderLibrary.js', import.meta.url), 'utf8'), /device: deviceLabel\(\),/);
+});
