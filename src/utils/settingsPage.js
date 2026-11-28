@@ -488,6 +488,7 @@ export function initSettingsPage() {
             }
             if (tab === 'tabsets') return (await import('../tabSetsUi.js')).toggleTabSetsTask(slot);
             if (tab === 'convert') return (await import('../conversionUi.js')).toggleConversionTask(slot);   // folder library (flag on) only
+            if (tab === 'libplace') return (await import('../libraryPlaceUi.js')).toggleLibraryPlaceTask(slot);   // folder library (flag on) only
             const mod = await import('../backupRestore.js');
             if (btn.getAttribute('aria-expanded') === 'true') mod.closeBackupModal();
             else mod.openBackupModal(tab);
@@ -514,7 +515,8 @@ export function initSettingsPage() {
     panes.library.appendChild(taskGroup('Back up and restore',
         ...[taskRow('backup', 'Create a backup', 'Save your library to one file you keep.', 'Create'),
             taskRow('restore', 'Restore from a backup', 'Bring a backup file back.', 'Restore'),
-            ...(isFolderLibraryEnabled() ? [taskRow('convert', 'Convert this library', 'Copy your current library into the folder library. A snapshot is saved first, nothing is removed, and you can undo it.', 'Convert', false, 'Convert this library')] : [])]));   // flag on only
+            ...(isFolderLibraryEnabled() ? [taskRow('convert', 'Convert this library', 'Copy your current library into the folder library. A snapshot is saved first, nothing is removed, and you can undo it.', 'Convert', false, 'Convert this library'),
+                taskRow('libplace', 'Library folder', 'Where this device keeps your library, and moving it to another folder.', 'Open', false, 'Library folder')] : [])]));   // flag on only
     // Upkeep: the two everyday tasks stay in view; the repairs sit behind "Advanced procedures"
     const advancedRows = el('div', 'srows-advanced');
     advancedRows.hidden = true;

@@ -1,0 +1,107 @@
+// libraryPlaceUi.js
+// Settings, Data management, "Library folder" (folder library flag on): where this device keeps the folder library (libraryLocation.js), and moving it.
+//   - In a folder: the folder's path; on the desktop "Change folder" picks another one and moves the library there.
+//   - Still in the app's own storage (a library made before it lived in a folder): "Move into a folder" moves it to this device's folder.
+// A move copies and checks every file, switches, clears the old place, then reloads the app so the library opens from its new place. It holds cloud
+// sync while it runs, can be cancelled between files (nothing is cleared then), and a second run picks up what was already copied.
+import { getFolderLibrary } from './folderLibraryPath.js';
+
+const el = (tag, cls = '', text = '') => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
+const size = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
+const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+const isDesktop = () => !/iphone|ipad|android/i.test(navigator.userAgent || '') && !(navigator.maxTouchPoints > 1 && /macintosh/i.test(navigator.userAgent || ''));
+
+let running = false;
+
+function button(label, onClick, { primary = false } = {}) {
+    const b = el('button', primary ? 'btn btn-sm btn-theme-primary px-4' : 'btn btn-sm btn-theme-outline px-3', label);
+    b.type = 'button';
+    b.addEventListener('click', onClick);
+    return b;
+}
+const actions = (...b) => { const d = el('div', 'conv-actions'); d.append(...b.filter(Boolean)); return d; };
+const say = (kind, text) => { const s = el('div', `task-status task-status-${kind}`, text); s.setAttribute('role', kind === 'error' ? 'alert' : 'status'); return s; };
+
+/** Opens the task under its row, or closes it when it is open (and no move is running). */
+export async function toggleLibraryPlaceTask(slot) {
+    const { setTaskOpenState } = await import('./backupRestore.js');
+    if (!slot) return;
+    if (!slot.hidden) { if (!running) setTaskOpenState(null); return; }
+    setTaskOpenState('libplace');
+    await render(slot);
+}
+
+async function render(slot) {
+    const box = el('div', 'conv');
+    slot.replaceChildren(box);
+    const lib = getFolderLibrary();
+    const loc = await import('./libraryLocation.js');
+    if (!lib?.enabled) { box.appendChild(say('info', 'Restart MajesticTab, then open this again. The folder library starts with the app.')); return; }
+    await lib.refresh();
+    const place = lib.place();
+    const files = await lib.currentStore().list('');
+    const bytes = files.reduce((n, f) => n + (f.size || 0), 0);
+    const amount = `${plural(files.length, 'file')}, ${size(bytes)}`;
+    if (!loc.folderPlaceAvailable()) {
+        box.append(el('p', 'conv-lead', `This browser keeps your library in its own storage (${amount}). In the MajesticTab app it lives in a folder you can open.`));
+        return;
+    }
+    if (place?.kind === 'folder') {
+        box.append(el('p', 'conv-lead', `Your library is in ${place.root} (${amount}).`));
+        if (isDesktop()) box.append(actions(button('Change folder', () => changeFolder(box, place))));
+        return;
+    }
+    const target = await loc.libraryFolderRoot();
+    box.append(
+        el('p', 'conv-lead', `Your library is in the app's own storage (${amount}). Move it into ${target}, a folder you can open and back up.`),
+        el('p', 'conv-sub', 'Every file is copied and checked first. The app\'s copy is removed only after that, and the app restarts in the new place.'),
+        actions(button('Move into a folder', () => move(box, null, amount), { primary: true })),
+    );
+}
+
+async function changeFolder(box, place) {
+    const picked = await globalThis.window.__TAURI__.dialog?.open?.({ directory: true, multiple: false, title: 'Choose the library folder' }).catch(() => null);
+    if (!picked || picked === place.root) return;
+    box.replaceChildren(
+        el('p', 'conv-lead', `Move your library from ${place.root} to ${picked}?`),
+        el('p', 'conv-sub', 'Every file is copied and checked first. The old folder\'s library files are removed only after that, and the app restarts in the new place.'),
+        actions(button('Cancel', () => render(box.parentElement)), button('Move', () => move(box, picked), { primary: true })),
+    );
+}
+
+async function move(box, toFolder) {
+    const { isSyncRunning, holdSync } = await import('./autoSync.js');
+    if (isSyncRunning()) { box.appendChild(say('error', 'A sync is running. Wait for it to finish, then try again.')); return; }
+    const loc = await import('./libraryLocation.js');
+    const lib = getFolderLibrary();
+    let stop = false;
+    const label = el('span', 'task-progress-label', 'Copying your library…');
+    const detail = el('span', 'task-progress-detail', '');
+    const fill = el('div', 'task-progress-fill');
+    const track = el('div', 'task-progress-track'); track.setAttribute('role', 'progressbar'); track.append(fill);
+    const bar = el('div', 'task-progress'); const text = el('div', 'task-progress-text'); text.append(label, detail); bar.append(text, track);
+    const cancel = button('Cancel', () => { stop = true; cancel.disabled = true; label.textContent = 'Stopping after this file…'; });
+    box.replaceChildren(bar, actions(cancel));
+    running = true;
+    let out;
+    try {
+        out = await holdSync(() => loc.moveLibrary({
+            from: lib.currentStore(), toFolder,
+            shouldStop: () => stop,
+            onProgress: ({ done, total, bytes: b, totalBytes }) => {
+                detail.textContent = `${done.toLocaleString()} of ${total.toLocaleString()} · ${size(b)} of ${size(totalBytes)}`;
+                fill.style.transform = `scaleX(${totalBytes ? b / totalBytes : done / Math.max(1, total)})`;
+            },
+        }));
+    } catch (err) { out = { ok: false, problem: { reason: err?.message || String(err) } }; }
+    running = false;
+    if (out?.ok) {
+        box.replaceChildren(say('done', `Moved ${plural(out.total, 'file')} into ${out.root}.${out.clearFailed ? ' The old copy could not be removed; it is no longer used.' : ''} MajesticTab restarts in the new place.`));
+        setTimeout(() => globalThis.location.reload(), 1500);
+        return;
+    }
+    const why = out?.stopped ? 'Stopped. Nothing was removed; the library stays where it was. Moving again picks up where this stopped.'
+        : out?.reason === 'same-folder' ? 'That is the folder the library is in already.'
+        : `The move stopped${out?.problem?.path ? ` at ${out.problem.path}` : ''}: ${out?.problem?.reason || 'it could not finish'}. Nothing was removed; the library stays where it was.`;
+    box.replaceChildren(say(out?.stopped ? 'info' : 'error', why), actions(button('Back', () => render(box.parentElement))));
+}
