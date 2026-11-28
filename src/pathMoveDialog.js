@@ -72,8 +72,8 @@ const noteHtml = (s) => `
   </div>`;
 
 /** Plans the move, shows what changes, and applies it when the person confirms. `back` returns to the form. */
-async function confirmMove({ lib, from, to, title, ui, back, onDone, before = null, undo = null }) {
-    let plan = await lib.planMove(from, to);
+async function confirmMove({ lib, from, to, title, ui, back, onDone, before = null, undo = null, books = false }) {
+    let plan = await lib.planMove(from, to, { books });
     if (!plan) { showToast(resultText({}, { what: 'move' }).text, 'danger'); ui.close(); return; }
     if (!plan.ok) { back(planProblemText(plan.problems)); return; }
     ui.body.innerHTML = noteHtml(moveSummary(plan));
@@ -84,7 +84,7 @@ async function confirmMove({ lib, from, to, title, ui, back, onDone, before = nu
         go.disabled = true;
         if (before) {   // the track number and year are written first (into the song's own song.json, which then moves with the folder); a failure stops the move. The write changes song.json, so the plan is made again
             if (!(await before())) { ui.close(); return; }
-            plan = await lib.planMove(from, to);
+            plan = await lib.planMove(from, to, { books });
             if (!plan?.ok) { showToast(plan ? planProblemText(plan.problems) : resultText({}, { what: 'move' }).text, 'error'); ui.close(); return; }
         }
         let out;
@@ -210,13 +210,22 @@ export async function openPathEditAlbum({ artistName, albumTitle }, { onSaved = 
             };
             const undo = () => writeAll(backward());
             confirmMove({
-                lib, from, to, title: v.album, ui, back: show, onDone: () => { onSaved(); },
+                lib, from, to, title: v.album, ui, back: show, onDone: () => { onSaved(); }, books: true,   // the album's books move with it
                 before: targets.length ? before : null,
                 undo: targets.length ? undo : null,
             });
         });
     };
     show();
+    return true;
+}
+
+/** Move a folder library book (with the songs made from its pages) into another album's Books folder: the move note, then the confirm button. */
+export async function openPathMoveBook(bookPath, toAlbumPath, { title = '', onMoved = () => {}, lib = getFolderLibrary() } = {}) {
+    if (!lib?.enabled) return false;
+    const name = bookPath.slice(bookPath.lastIndexOf('/') + 1);
+    const ui = mount({ title: 'Move book', subtitle: title || name });
+    await confirmMove({ lib, from: bookPath, to: `${toAlbumPath}/Books/${name}`, title: title || name, ui, back: (err) => { if (err) showToast(err, 'danger'); ui.close(); }, onDone: onMoved, books: true });
     return true;
 }
 

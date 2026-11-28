@@ -47,7 +47,8 @@ export function targetPath({ artist, album, title, folder = null }) {
  * @returns { ok, problems: [code], from, to, level, files: [{ from, to, size, version }], songs: [path], bytes, count }
  * `to` is adjusted to the spelling of folders that already exist (a typed "pink floyd" joins "Pink Floyd").
  */
-export function planFolderMove({ files, known = [], roots = [], from, to }) {
+export function planFolderMove({ files, known = [], roots = [], from, to, books = false }) {
+    // books: true lets a book folder move (on its own, or inside an album that moves): its slices move inside it, and an album song names its PDF by sha256, never by path
     const problems = [];
     const fromSegs = segs(from);
     let toSegs = segs(String(to ?? '').replace(/\/+$/, ''));
@@ -82,7 +83,7 @@ export function planFolderMove({ files, known = [], roots = [], from, to }) {
         if (others.some((p) => isInside(p, target))) problems.push('exists');
     }
     const bookRoot = roots.find((r) => isInside(r.path, from) && r.kind !== 'song');
-    if (bookRoot) problems.push('book');
+    if (bookRoot && !books) problems.push('book');
     const unique = [...new Set(problems)];
     const moves = sourceFiles.map((f) => ({ from: f.path, to: `${target}${f.path.slice(from.length)}`, size: f.size ?? 0, version: f.version }));
     return {

@@ -74,7 +74,9 @@ test('source patterns: the hooks are flag-gated and books cannot be changed here
     assert.match(store, /const folderBooks = folderAlbumBookTabs\(artistName, albumTitle\);[\s\S]{0,160}if \(folderBooks\) return folderBooks;/);
     assert.match(modal, /tabOption\?\.folderBookPath && pathLibrary\(tabOption\.folderBookPath\)[\s\S]{0,300}showToast\(BOOK_NOT_OPENED, 'error'\)/);
     // adding songs from a book and removing a book go to the folder library (slices, the book removal note); only the album's manage menu still says not yet
-    assert.equal((modal.match(/getFolderLibrary\(\)\?\.enabled\) \{ showToast\(BOOKS_NOT_CHANGED/g) || []).length, 1);
+    // the album's books menu has its folder library version (open, move to another album, remove): no book action says "not yet" any more
+    assert.equal((modal.match(/getFolderLibrary\(\)\?\.enabled\) \{ showToast\(BOOKS_NOT_CHANGED/g) || []).length, 0);
+    assert.match(modal, /if \(getFolderLibrary\(\)\?\.enabled\) \{ await manageFolderBooks\(btn, artistName, albumTitle\); return; \}/);
     assert.match(modal, /getFolderLibrary\(\)\.addSlices\(source\.folderBookPath, sha,/);
     assert.match(modal, /openPathDeleteBook\(tab\.folderBookPath,/);
 });

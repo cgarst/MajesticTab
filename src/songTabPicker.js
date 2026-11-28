@@ -54,6 +54,7 @@ function placePanel(p) {
  * @param {function(tab):string} o.tabMeta   grey meta text for a tab (pages, tuning)
  * @param {function(tab):boolean} o.isSynced
  * @param {boolean} o.canEditRange  show "Edit pages" for album-PDF tabs
+ * @param {boolean} o.noDefault     no "Make default" or "Opens first" (a folder library album's books have no default)
  * @param {Object}  o.on            { addText() (optional: "Enter as text"), openTab(tab), makeDefault(tabId), removeTab(tabId, { withSet }), editRange(tab), addFrom(providerId), listSongs(), moveTab(tabId, songId) }
  *                                  listSongs (optional) returns [{ id, title, artist, album }] to choose from; with it, manage mode offers "Move"
  */
@@ -110,7 +111,7 @@ export function openSongTabPicker(o) {
                     ${meta ? `<span class="tabpick-meta">${esc(meta)}</span>` : ''}
                   </button>
                   ${canRange ? `<button type="button" class="tabpick-act" data-act="range" data-tab-id="${esc(t.id)}">Edit pages</button>` : ''}
-                  ${isDef
+                  ${o.noDefault ? '' : isDef
                       ? '<span class="tabpick-state">Opens first</span>'
                       : `<button type="button" class="tabpick-act tabpick-makedef" data-act="default" data-tab-id="${esc(t.id)}" aria-label="Make ${esc(t.name)} the default tab">Make default</button>`}
                   ${o.on.listSongs && o.on.moveTab ? `<button type="button" class="tabpick-act" data-act="move" data-tab-id="${esc(t.id)}">Move</button>` : ''}

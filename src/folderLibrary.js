@@ -547,9 +547,9 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
          * What moving the folder `from` (a song, an album or an artist) to `to` would do: the files and where they go, what is in the way, what is refused. Writes nothing.
          * See planFolderMove. `to` is adjusted to the spelling of folders that already exist.
          */
-        async planMove(from, to) {
+        async planMove(from, to, { books = false } = {}) {   // books: true moves a book folder, or an album with its books
             if (!on() || !store || !lastState) return null;
-            return planFolderMove({ files: await store.list(`${from}/`), known: Object.keys(lastState.table || {}), roots, from, to });
+            return planFolderMove({ files: await store.list(`${from}/`), known: Object.keys(lastState.table || {}), roots, from, to, books });
         },
         /**
          * Applies a plan from planMove, only with `confirmed: true`: the files are moved (each copy verified before its source goes; a failed run puts back what it moved), then the

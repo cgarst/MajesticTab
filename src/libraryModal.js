@@ -3620,6 +3620,47 @@ async function openAlbumPdfPagesFor(songId, tabId) {
     openSetAlbumPdfPagesModal(song, albumPdfTabs, existingTab, { isCustom: Boolean(selectedArtist?.isCustom) });
 }
 
+/**
+ * The album's books in the folder library: open one, move it (with the songs made from its pages) into another album's Books folder, or remove it.
+ * There is no default book (decided 2026-11-28), and a book is not moved onto a song: a song uses a book through a page range.
+ */
+async function manageFolderBooks(btn, artistName, albumTitle) {
+    const lib = getFolderLibrary();
+    const { folderAlbumBookTabs } = await import('./folderLibrarySongs.js');
+    const books = folderAlbumBookTabs(artistName, albumTitle, lib) || [];
+    if (!books.length) { showToast('This album has no book.', 'info'); return; }
+    const pathOf = (tabId) => books.find((b) => b.id === tabId)?.folderBookPath || null;
+    const here = pathOf(books[0].id).replace(/\/Books\/[^/]+$/, '');
+    const anchor = btn.closest('.dropdown')?.querySelector('.dropdown-toggle') || btn;
+    const changed = () => { window.dispatchEvent(new CustomEvent('libraryDataChanged')); renderView({ keepScroll: true }); };
+    openSongTabPicker({
+        anchor,
+        song: { id: here, title: albumTitle, tabOptions: books, defaultTabId: null },
+        mode: 'list', providers: [], canEditRange: false, noDefault: true,
+        isSynced: () => false,
+        tabMeta: (t) => (t.pages ? `${t.pages} pages` : ''),
+        on: {
+            openTab: async (tab) => { if (!(await openLibraryPath(tab.folderBookPath, tab.id, {}, { beforeLoad: () => closeLibraryModal() }))) showToast(BOOK_NOT_OPENED, 'error'); },
+            makeDefault: () => {},
+            removeTab: async (tabId) => { const p = pathOf(tabId); if (p) (await import('./pathMoveDialog.js')).openPathDeleteBook(p, { title: books.find((b) => b.id === tabId).name.replace(/\.pdf$/i, ''), onDeleted: changed }); },
+            // the albums of the library, by their folder (a custom folder is its own album), except this one
+            listSongs: async () => {
+                const seen = new Map();
+                for (const v of lib.listSongs()) {
+                    if (v.kind === 'book' || /\/Books\//.test(v.path)) continue;
+                    const dir = v.path.slice(0, v.path.lastIndexOf('/'));
+                    if (dir === here || seen.has(dir) || !dir.includes('/') && dir !== 'Custom Music') continue;
+                    const segs = dir.split('/');
+                    seen.set(dir, { id: dir, title: segs.length > 1 ? segs.slice(1).join(' / ') : 'Custom Music', artist: segs[0], album: '' });
+                }
+                return [...seen.values()].sort((a, b) => a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title));
+            },
+            moveTab: async (tabId, toAlbum) => { const p = pathOf(tabId); if (p) (await import('./pathMoveDialog.js')).openPathMoveBook(p, toAlbum, { title: books.find((b) => b.id === tabId).name.replace(/\.pdf$/i, ''), onMoved: changed }); },
+            editRange: () => {}, addFrom: () => {},
+        },
+    });
+}
+
 // "Enter as text": an empty .txt tab the player types into. It opens at once, and the reader asks for the text until there is some.
 async function addTextTabToSong(songId) {
     if (pathLibrary(songId)) {   // folder library (flag on): an empty .txt in the song's folder, known by its name (`file:<name>`) so edits keep its id; it opens at once
@@ -4196,9 +4237,9 @@ function setupSongRowActions(container) {
         btn.addEventListener('click', async (e) => {
             e.stopPropagation();
             if (!selectedArtist) return;
-            if (getFolderLibrary()?.enabled) { showToast(BOOKS_NOT_CHANGED, 'info'); return; }   // folder library (flag on): books cannot be changed here yet
             const artistName = selectedArtist.name;
             const albumTitle = btn.dataset.albumTitle;
+            if (getFolderLibrary()?.enabled) { await manageFolderBooks(btn, artistName, albumTitle); return; }   // folder library (flag on): open, move to another album, remove
             const containerId = getAlbumTabSongId(artistName, albumTitle);
             const record = await getSongById(containerId);
             if (!record) return;

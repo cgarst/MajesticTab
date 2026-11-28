@@ -116,7 +116,7 @@ test('source patterns: the dialog writes facts first, plans again after, uses th
     const d = src('pathMoveDialog.js');
     assert.match(d, /lib\.setSongFacts\(songId, facts\)/);
     assert.match(d, /showToast\(FACTS_NOT_SAVED, 'error'\)/);
-    assert.match(d, /if \(!\(await before\(\)\)\) \{ ui\.close\(\); return; \}\n\s+plan = await lib\.planMove\(from, to\);/);
+    assert.match(d, /if \(!\(await before\(\)\)\) \{ ui\.close\(\); return; \}\n\s+plan = await lib\.planMove\(from, to, \{ books \}\);/);
     assert.match(d, /if \(to === songId\)/);
     assert.match(src('libraryEditModal.js'), /if \(pathLibrary\(songId\)\) return \(await import\('\.\/pathMoveDialog\.js'\)\)\.openPathEditSong/);
     assert.match(src('libraryEditModal.js'), /trackNumber: v\.track \|\| null/);

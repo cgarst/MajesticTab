@@ -344,3 +344,29 @@ test('setSongNames with a year: an album\'s year goes to each song in one batch,
     assert.equal(r.ok, true);
     assert.deepEqual(['A/B/One', 'A/B/Two'].map((p) => [lib.getSong(p).year, lib.getSong(p).trackNumber]), [[1994, 1], [1994, 2]]);
 });
+
+test('books move: a book with its slices into another album\'s Books folder; an album moves with its books; without books: true a book still stops the plan', async () => {
+    const fake = createFakeIndexedDb();
+    const lib = createFolderLibrary({ storage: flag(true), ...fake, readPack: noPack });
+    await lib.refresh();
+    const pdf = u8('%PDF-1.4 book to move');
+    const h = await sha256(pdf);
+    const b = await lib.addBook({ artist: 'A', album: 'Old', name: 'Tab Book', pdf: { name: 'Tab Book.pdf', data: pdf } });
+    await lib.addSlices(b.path, h, [{ title: 'Song One', startPage: 1, endPage: 2 }]);
+    await lib.addMusic({ song: { artist: 'A', album: 'New', title: 'Elsewhere' } });
+    assert.equal((await lib.planMove(b.path, 'A/New/Books/Tab Book')).ok, false, 'a book needs books: true');
+    const plan = await lib.planMove(b.path, 'A/New/Books/Tab Book', { books: true });
+    assert.equal(plan.ok, true, JSON.stringify(plan.problems));
+    const out = await lib.applyMove(plan, { confirmed: true });
+    assert.equal(out.ok, true, JSON.stringify(out));
+    assert.equal(lib.getSong('A/New/Books/Tab Book')?.kind, 'book');
+    assert.deepEqual(lib.getSong('A/New/Books/Tab Book/Song One').scores.map((s) => [s.sha256, s.sources[0].pdf]), [[h, 'Tab Book.pdf']], 'the slice still finds its PDF');
+    assert.equal(lib.getSong(b.path), null);
+    // an album that holds a book moves with it (Edit album)
+    await lib.addMusic({ song: { artist: 'A', album: 'New', title: 'Elsewhere' } });
+    await lib.setBookPages('A/New/Elsewhere', h, { startPage: 2, endPage: 2 });
+    const album = await lib.planMove('A/New', 'A/Renamed', { books: true });
+    assert.equal(album.ok, true, JSON.stringify(album.problems));
+    assert.equal((await lib.applyMove(album, { confirmed: true })).ok, true);
+    assert.deepEqual(lib.getSong('A/Renamed/Elsewhere').scores.map((s) => [s.sources[0].book, s.bookRange.startPage]), [['A/Renamed/Books/Tab Book', 2]], 'the album song still finds the moved book');
+});
