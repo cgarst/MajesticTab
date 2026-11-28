@@ -14,7 +14,7 @@ export function songMetaOf(s = {}, extra = {}) {
     return {
         title: str(s.title) || 'Untitled', artist: str(s.artist), album: str(s.album),
         isCustom: Boolean(s.isCustom), folderPath: str(s.folderPath),
-        year: s.year ?? null, trackNumber: s.trackNumber ?? null,
+        year: s.year ?? null, trackNumber: s.trackNumber ?? null, length: s.length ?? null, mediumNumber: s.mediumNumber ?? null,
         recordingMbid: str(s.recordingMbid), artistMbid: str(s.artistMbid), albumMbid: str(s.albumMbid || s.releaseGroupId),
         ...extra,
     };

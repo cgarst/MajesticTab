@@ -31,7 +31,7 @@ export function needsMusicBrainz(view) {
     if (!view || view.kind === 'book' || !view.title || !view.artist) return false;
     if (view.path.split('/')[0] === CUSTOM) return false;
     const mb = view.ids?.musicbrainz || {};
-    return view.year == null || !mb.recording || !mb.releaseGroup || (isPlaceholderAlbum(view.album) && view.path.split('/').length === 3);
+    return view.year == null || view.trackNumber == null || view.length == null || !mb.recording || !mb.releaseGroup || (isPlaceholderAlbum(view.album) && view.path.split('/').length === 3);
 }
 
 /**
@@ -62,11 +62,13 @@ export async function enrichFolderSong(path, { lib = getFolderLibrary(), lookup 
     let out = { path, status: 'skipped' };
     const year = Number.isInteger(found.year) ? found.year : null;
     const ids = { recording: found.recordingMbid || '', artist: found.artistMbid || '', releaseGroup: found.albumMbid || '' };
-    if (year != null || Object.values(ids).some(Boolean)) {
+    const facts = { trackNumber: Number.isInteger(found.trackNumber) ? found.trackNumber : null, length: Number.isInteger(found.length) ? found.length : null, disc: Number.isInteger(found.mediumNumber) ? found.mediumNumber : null };
+    if (year != null || Object.values(ids).some(Boolean) || Object.values(facts).some((v) => v != null)) {
         let res;
-        try { res = await lib.setSongMusicBrainz(path, { year, ids }); } catch (err) { return { path, status: 'error', error: err?.message || String(err) }; }
+        try { res = await lib.setSongMusicBrainz(path, { year, ids, ...facts }); } catch (err) { return { path, status: 'error', error: err?.message || String(err) }; }
         if (!res?.ok) return { path, status: 'error', error: res?.reason || 'not-written' };
-        if (res.wrote.year || res.wrote.ids.length) out = { path, status: 'filled', year: res.wrote.year, ids: res.wrote.ids };
+        const w = res.wrote;
+        if (w.year || w.ids.length || w.trackNumber || w.length || w.disc) out = { path, status: 'filled', year: w.year, ids: w.ids, trackNumber: w.trackNumber, length: w.length, disc: w.disc };
     }
     const segs = path.split('/');
     if (move && segs.length === 3 && isPlaceholderAlbum(view.album) && found.album && !isPlaceholderAlbum(found.album)) {
@@ -86,7 +88,7 @@ export async function enrichFolderSong(path, { lib = getFolderLibrary(), lookup 
  */
 export async function reloadFolderLibraryMetadata({ lib = getFolderLibrary(), onProgress = () => {}, signal = null, fillOnly = false, lookup } = {}) {
     if (!lib?.enabled) return null;
-    const stats = { totalSongs: 0, updatedSongs: 0, updatedAlbums: 0, addedDurations: 0, addedCovers: 0, addedYears: 0, movedSongs: 0, errors: [] };
+    const stats = { totalSongs: 0, updatedSongs: 0, updatedAlbums: 0, addedDurations: 0, addedCovers: 0, addedYears: 0, addedTrackNumbers: 0, movedSongs: 0, moved: [], errors: [] };
     const songs = lib.listSongs().filter(needsMusicBrainz);
     stats.totalSongs = songs.length;
     const total = songs.length;
@@ -100,10 +102,12 @@ export async function reloadFolderLibraryMetadata({ lib = getFolderLibrary(), on
         if (r.status === 'error') { stats.errors.push(`${v.title}: ${r.error}`); continue; }
         if (r.status === 'not-moved') stats.errors.push(`${v.title}: not moved to its album (${(r.problems || []).map((p) => p.code || p).join(', ')})`);
         if (r.status === 'filled' || r.status === 'moved' || r.status === 'not-moved') {
-            if (r.year || r.ids?.length || r.status === 'moved') stats.updatedSongs++;
+            if (r.year || r.ids?.length || r.trackNumber || r.length || r.disc || r.status === 'moved') stats.updatedSongs++;
             if (r.year) stats.addedYears++;
+            if (r.trackNumber) stats.addedTrackNumbers++;
+            if (r.length) stats.addedDurations++;
             if (r.ids?.includes('releaseGroup')) stats.addedCovers++;
-            if (r.status === 'moved') stats.movedSongs++;
+            if (r.status === 'moved') { stats.movedSongs++; stats.moved.push({ title: v.title, artist: v.artist, from: v.path, to: r.to }); }
         }
     }
     return stats;

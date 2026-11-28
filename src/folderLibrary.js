@@ -329,7 +329,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             const view = on() && store ? views.get(path) : null;
             if (!view) return null;
             const out = await writeSongMusicBrainz(store, view, req, baseFor(path));
-            if (out.ok && (out.wrote.year || out.wrote.ids.length)) { if (started) await started.catch(() => {}); await this.refresh(); }
+            if (out.ok && (out.wrote.year || out.wrote.ids.length || out.wrote.trackNumber || out.wrote.length || out.wrote.disc)) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
         },
         /**

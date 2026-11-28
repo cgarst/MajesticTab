@@ -334,7 +334,7 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
     // song.json
     const songJson = [];
     let tabsCarried = 0, tabsDropped = 0, noPackSongs = 0, slices = 0;
-    const dropped = { length: 0, mediumNumber: 0, coverUrl: 0 };
+    const dropped = { coverUrl: 0 };
     for (const entry of migration.songs) {
         if ((entry.kind !== 'song' && entry.kind !== 'slice') || entry.invalid) continue;
         const s = bySongId.get(entry.songId);
@@ -344,13 +344,14 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
         const over = { ...entry.overrides };
         if (Number.isInteger(s.year) && s.year >= 1000 && s.year <= 2999) over.year = s.year;
         if (Number.isInteger(s.trackNumber) && s.trackNumber >= 1 && s.trackNumber <= 999) over.trackNumber = s.trackNumber;
+        // length (seconds) and disc have a place in song.json since 2026-11-28 (disc 1 is the default and is not written)
+        if (Number.isInteger(s.length) && s.length > 0 && s.length <= 86400) over.length = s.length;
+        if (Number.isInteger(s.mediumNumber) && s.mediumNumber > 1 && s.mediumNumber <= 99) over.disc = s.mediumNumber;
         const mb = {};
         for (const [k, v] of [['recording', s.recordingMbid], ['artist', s.artistMbid], ['releaseGroup', s.albumMbid]]) if (typeof v === 'string' && UUID.test(v)) mb[k] = v.toLowerCase();
         if (Object.keys(mb).length) over.ids = { musicbrainz: mb };
         if (Object.keys(over).length) doc.song = over;
         if (s.pinned === true && !s.isAlbumTabContainer) doc.pinned = true;
-        if (s.length != null) dropped.length++;
-        if (s.mediumNumber != null) dropped.mediumNumber++;
         if (s.coverUrl) dropped.coverUrl++;
         const tabs = asArray(s.tabOptions);
         if (isSlice) {

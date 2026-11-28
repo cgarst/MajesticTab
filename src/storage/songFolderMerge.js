@@ -134,6 +134,9 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
         title: over.title ?? segs[segs.length - 1],
         year: Number.isInteger(over.year) ? over.year : null,
         trackNumber: Number.isInteger(over.trackNumber) ? over.trackNumber : null,
+        // length (seconds) and disc: app-side song.json fields (decided 2026-11-28), as the old library kept them
+        length: Number.isInteger(over.length) && over.length > 0 ? over.length : null,
+        disc: Number.isInteger(over.disc) && over.disc > 0 ? over.disc : null,
         album: over.album ?? (kind === 'book' ? bookDoc?.book?.album : null) ?? (book ? null : bookHome ? segs[segs.length - 3] : kind === 'book' ? null : (segs.length >= 2 ? segs[segs.length - 2] : null)),
         artist: over.artist ?? (kind === 'book' ? bookDoc?.book?.artist : null) ?? (book ? null : bookHome ? segs[segs.length - 4] : kind === 'book' ? null : (segs.length >= 3 ? segs[segs.length - 3] : null)),
         ids: over.ids ?? null,

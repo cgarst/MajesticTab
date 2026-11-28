@@ -3838,6 +3838,11 @@ function attachModalHandlers(modal, options = {}) {
                 if (stats.updatedTunings > 0) details.push(`${stats.updatedTunings} song tunings detected from tab files`);
                 if (stats.addedDurations > 0) details.push(`${stats.addedDurations} track durations added`);
                 if (stats.addedCovers > 0) details.push(`${stats.addedCovers} album covers added`);
+                // folder library: songs filed under Unknown Album that MusicBrainz placed on their album were moved there; each is named
+                if (stats.moved?.length) {
+                    const names = stats.moved.map((m) => `${m.title} to ${m.to.split('/').slice(-2, -1)[0]}`);
+                    details.push(`${stats.moved.length} ${stats.moved.length === 1 ? 'song' : 'songs'} moved to ${stats.moved.length === 1 ? 'its album' : 'their albums'}: ${names.slice(0, 10).join(', ')}${names.length > 10 ? ` and ${names.length - 10} more` : ''}`);
+                }
                 const summaryText = details.length > 0 ? details.join(' · ') : 'Everything was already up to date';
 
                 showTaskResult(reloadStatusAlert, 'done',

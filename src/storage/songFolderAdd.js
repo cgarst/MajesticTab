@@ -60,6 +60,10 @@ export function songFacts(meta) {
     if (Number.isInteger(year) && year > 0) out.year = year;
     const track = Number(meta.trackNumber);
     if (Number.isInteger(track) && track > 0) out.trackNumber = track;
+    const length = Number(meta.length);
+    if (Number.isInteger(length) && length > 0) out.length = length;   // seconds
+    const disc = Number(meta.mediumNumber ?? meta.disc);
+    if (Number.isInteger(disc) && disc > 1) out.disc = disc;   // disc 1 is the default and is not written
     const mb = {};
     if (text(meta.recordingMbid)) mb.recording = text(meta.recordingMbid);
     if (text(meta.artistMbid)) mb.artist = text(meta.artistMbid);

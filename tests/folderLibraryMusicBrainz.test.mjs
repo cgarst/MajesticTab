@@ -34,12 +34,15 @@ const found = (title, over = {}) => ({ title, artist: 'Band', album: 'Real Album
 test('fills the year and ids into song.json and never replaces a year that is there', async () => {
     const lib = await library();
     const calls = [];
-    const r = await enrichFolderSong(T, { lib, lookup: async (i, o) => { calls.push([i, o]); return found('Tune'); } });
+    const r = await enrichFolderSong(T, { lib, lookup: async (i, o) => { calls.push([i, o]); return found('Tune', { trackNumber: 4, length: 245, mediumNumber: 2 }); } });
     assert.equal(r.status, 'filled'); assert.equal(r.year, false); assert.deepEqual(r.ids.sort(), ['artist', 'recording', 'releaseGroup']);
+    assert.deepEqual([r.trackNumber, r.length, r.disc], [true, true, true]);
     const view = lib.getSong(T);
     assert.equal(view.year, 1999); assert.equal(view.ids.musicbrainz.releaseGroup, RG);
+    assert.deepEqual([view.trackNumber, view.length, view.disc], [4, 245, 2], 'track, length (seconds) and disc filled into song.json');
+    assert.deepEqual([viewToSong(view).length, viewToSong(view).mediumNumber], [245, 2], 'and listed as the old library listed them');
     assert.equal(calls[0][1].allowTextFallback, true);
-    // second run: ids are there and the year too: nothing to do, no lookup
+    // second run: ids, year, track and length are there: nothing to do, no lookup
     assert.equal((await enrichFolderSong(T, { lib, lookup: async () => { throw new Error('no lookup'); } })).status, 'skipped');
 });
 
@@ -83,6 +86,8 @@ test('the reload counts what was filled, moves only when not fill-only, and stop
     assert.ok(lib.getSong(U2), 'fill-only moved nothing');
     const full = await reloadFolderLibraryMetadata({ lib, lookup });
     assert.equal(full.movedSongs, 1, 'the one with a free target moved; the taken one is reported');
+    assert.equal(full.moved.length, 1, 'each moved song is listed for the result');
+    assert.match(full.moved[0].to, /^Band\/Real Album\//);
     assert.ok(full.errors.some((e) => /not moved/.test(e)));
     const ctl = new AbortController(); ctl.abort();
     assert.equal((await reloadFolderLibraryMetadata({ lib, signal: ctl.signal, lookup })).updatedSongs, 0);

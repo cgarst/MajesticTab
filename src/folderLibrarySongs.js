@@ -46,7 +46,7 @@ export function viewToSong(view, tabs = null) {
     return {
         id: view.path, title: view.title || segs[segs.length - 1],
         artist: isCustom ? CUSTOM : (view.artist || ''), album: isCustom ? folder : (view.album || ''),
-        artistMbid: null, albumMbid: null, year: view.year ?? null, length: null, trackNumber: view.trackNumber ?? null, mediumNumber: 1,
+        artistMbid: null, albumMbid: null, year: view.year ?? null, length: view.length ?? null, trackNumber: view.trackNumber ?? null, mediumNumber: view.disc ?? 1,
         coverUrl: coverUrlOf(view.ids), tunings, hiddenTunings: [], stringCount: null,
         tabOptions, defaultTabId: tabOptions.find((t) => t.id === view.defaultTab)?.id ?? tabOptions[0]?.id ?? null,
         pinned: view.pinned === true, packId: null, isCustom, folderPath: isCustom ? folder || null : null,
