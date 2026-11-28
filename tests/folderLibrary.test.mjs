@@ -264,3 +264,41 @@ test('text tabs: an exported pack carries the text with its real sha256 and its 
     assert.ok(!out.warnings.some((w) => w.code === 'score-hash-differs' || w.code === 'score-skipped'), JSON.stringify(out.warnings));
     assert.equal(out.counts.sync, 1);
 });
+
+test('books: a book under the album, the same PDF again adds nothing, slices inside it, an album song with a page range of it, removing the book with its slices', async () => {
+    const fake = createFakeIndexedDb();
+    const lib = createFolderLibrary({ storage: flag(true), ...fake, readPack: noPack, hashFile: undefined });
+    await lib.refresh();
+    const pdf = u8('%PDF-1.4 fake book');
+    const h = await sha256(pdf);
+    const b = await lib.addBook({ artist: 'Dream Theater', album: 'Octavarium', name: 'DT8 - Octavarium', pdf: { name: 'DT8 - Octavarium.pdf', data: pdf } });
+    assert.deepEqual([b.ok, b.path, b.created, b.pdf.sha256], [true, 'Dream Theater/Octavarium/Books/DT8 - Octavarium', true, h]);
+    const view = lib.getSong(b.path);
+    assert.equal(view?.kind, 'book');
+    const again = await lib.addBook({ artist: 'dream theater', album: 'octavarium', name: 'Other name', pdf: { name: 'x.pdf', data: pdf } });
+    assert.deepEqual([again.ok, again.path, again.created], [true, b.path, false], 'the same PDF is the same book');
+    // slices
+    const sl = await lib.addSlices(b.path, h, [{ title: 'The Root of All Evil', startPage: 3, endPage: 20 }, { title: 'Panic Attack', startPage: 40, endPage: 60, tuning: 'E Standard' }]);
+    assert.deepEqual(sl.added, [`${b.path}/The Root of All Evil`, `${b.path}/Panic Attack`]);
+    const slice = lib.getSong(`${b.path}/Panic Attack`);
+    assert.deepEqual(slice.scores.map((s) => [s.sha256, s.sources[0].kind, s.bookRange.startPage, s.bookRange.endPage]), [[h, 'book', 40, 60]]);
+    // an album song with a page range of the book, in its own song.json
+    await lib.addMusic({ song: { artist: 'Dream Theater', album: 'Octavarium', title: 'Octavarium', trackNumber: 8 } });
+    const set = await lib.setBookPages('Dream Theater/Octavarium/Octavarium', h, { startPage: 61, endPage: 95, label: 'Octavarium (pp. 61-95)' });
+    assert.equal(set.ok, true);
+    const song = lib.getSong('Dream Theater/Octavarium/Octavarium');
+    assert.deepEqual(song.scores.map((s) => [s.sha256, s.sources[0].kind, s.sources[0].book, s.sources[0].pdf, s.bookRange.startPage, s.label]), [[h, 'book', b.path, 'DT8 - Octavarium.pdf', 61, 'Octavarium (pp. 61-95)']]);
+    assert.equal(song.defaultTab, h);
+    assert.deepEqual(song.problems.filter((p) => p.code === 'book-pdf-missing'), []);
+    // removing the book: the plan lists its slices; the album song outside it is not touched
+    const plan = await lib.planDelete(b.path, { book: true });
+    assert.equal(plan.ok, true, JSON.stringify(plan.problems));
+    assert.deepEqual(plan.slices, [`${b.path}/Panic Attack`, `${b.path}/The Root of All Evil`]);
+    assert.equal(plan.files.at(-1).path, `${b.path}/book.json`, 'book.json goes last');
+    assert.equal((await lib.planDelete(b.path)).ok, false, 'the song delete does not take a book');
+    const done = await lib.applyDelete(plan, { confirmed: true });
+    assert.equal(done.ok, true);
+    assert.equal(lib.getSong(b.path), null);
+    assert.equal(lib.getSong(`${b.path}/Panic Attack`), null);
+    assert.ok(lib.getSong('Dream Theater/Octavarium/Octavarium'), 'the album song stays');
+});

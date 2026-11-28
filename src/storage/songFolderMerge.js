@@ -115,7 +115,7 @@ function bookInfoOf(pdfRels, bookDoc, segs) {
  * @param input.kind         'song' (default) or 'book': a book folder is merged like a song from its non-PDF files; its PDFs are listed under `pdfs`, not as scores
  * @param input.bookDoc      for kind 'book': the parsed book.json, or null
  */
-export function buildSongView({ path, files = [], parts, songJson = null, packs = [], syncData = {}, tabSyncData = {}, stemsData = {}, scoreHashes = {}, book = null, kind = 'song', bookDoc = null }) {
+export function buildSongView({ path, files = [], parts, songJson = null, packs = [], syncData = {}, tabSyncData = {}, stemsData = {}, scoreHashes = {}, book = null, kind = 'song', bookDoc = null, albumBooks = [] }) {
     const problems = [];
     if (songJson && !songJson.doc) problems.push({ code: 'song-json-unreadable', detail: songJson.problems });
     else if (songJson?.readOnly) problems.push({ code: 'song-json-newer-version' });
@@ -197,6 +197,20 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
             const s = addScore(bookKey, { sha256: bookKey, format: 'pdf' }, { kind: 'book', book: book.path, pdf: pdf ? pdf.rel : null });
             s.bookRange = { startPage: entry.startPage ?? null, endPage: entry.endPage ?? null, pdfFound: !!pdf };
             if (!pdf) problems.push({ code: 'book-pdf-missing', book: book.path, sha256: bookKey });
+        }
+    }
+    // an album song's page range of the album's tab book (decided 2026-11-28: it lives in the song's own song.json): a tab entry keyed by (or naming in `book`) a PDF
+    // that one of the album's books (`<Album>/Books/*`) holds; the PDF stays once, in the book, found by its sha256
+    if (!book && doc && albumBooks.length) {
+        for (const [key, entry] of Object.entries(doc.tabs)) {
+            if (!isObj(entry) || scores.has(key)) continue;
+            const bookKey = typeof entry.book === 'string' ? entry.book : key;
+            const b = albumBooks.find((x) => x.doc?.pdfs?.[bookKey]);
+            if (!b) continue;
+            const pdf = b.pdfs.find((x) => x.sha256 === bookKey) || null;
+            const s = addScore(bookKey, { sha256: bookKey, format: 'pdf' }, { kind: 'book', book: b.path, pdf: pdf ? pdf.rel : null });
+            s.bookRange = { startPage: entry.startPage ?? null, endPage: entry.endPage ?? null, pdfFound: !!pdf };
+            if (!pdf) problems.push({ code: 'book-pdf-missing', book: b.path, sha256: bookKey });
         }
     }
     // tabs: by sha256 first, then by tab folder name (the more specific one is applied last)
@@ -432,9 +446,10 @@ const hashKey = (e) => `${e.path}\u0000${e.size}\u0000${e.version}`;
  * @param deps.bookRoot  the reconcile root of the parent book, when `root.parentBook` is set (to find the PDF)
  * @param deps.hashFile  async (path, entry) -> sha256, used only for a book's PDF candidates, once each (`deps.hashes` caches by path+size+version)
  */
-export async function loadSongView(store, root, { readPack, cache = null, bookRoot = null, hashFile = null, hashes = {} } = {}) {
+export async function loadSongView(store, root, { readPack, cache = null, bookRoot = null, albumBookRoots = [], hashFile = null, hashes = {} } = {}) {
+    const bookPrint = [bookRoot?.fingerprint ?? '', ...albumBookRoots.map((b) => b.fingerprint)].join('|') || null;
     const cached = cache?.get(root.path);
-    if (cached && cached.fingerprint === root.fingerprint && cached.book === (bookRoot?.fingerprint ?? null)) return { view: cached.view, fromCache: true };
+    if (cached && cached.fingerprint === root.fingerprint && cached.book === bookPrint) return { view: cached.view, fromCache: true };
 
     const songJson = root.parts.songJson ? await readSongJson(store, root.path) : null;
     const packs = [];
@@ -472,22 +487,26 @@ export async function loadSongView(store, root, { readPack, cache = null, bookRo
     }
     let bookDoc = null;
     if (root.kind === 'book' && root.parts.bookJson) bookDoc = (await readBookJson(store, root.path))?.doc ?? null;
-    let book = null;
-    if (root.parentBook && bookRoot) {
-        const stored = bookRoot.parts.bookJson ? await readBookJson(store, bookRoot.path) : null;
+    const readBook = async (br) => {
+        const stored = br.parts.bookJson ? await readBookJson(store, br.path) : null;
         const pdfs = [];
         const wanted = new Set(Object.keys(stored?.doc?.pdfs || {}));
-        for (const rel of (bookRoot.parts.pdfs ?? bookRoot.parts.scores.filter((r) => fileExt(r) === 'pdf'))) {
-            const f = bookRoot.files.find((x) => x.rel === rel);
+        for (const rel of (br.parts.pdfs ?? br.parts.scores.filter((r) => fileExt(r) === 'pdf'))) {
+            const f = br.files.find((x) => x.rel === rel);
             let sha = hashes[hashKey(f)] || null;
             if (!sha && hashFile && wanted.size) { sha = await hashFile(f.path, f); hashes[hashKey(f)] = sha; }
             pdfs.push({ rel, sha256: sha });
         }
-        book = { path: bookRoot.path, doc: stored?.doc ?? null, pdfs };
-    }
+        return { path: br.path, doc: stored?.doc ?? null, pdfs };
+    };
+    const book = root.parentBook && bookRoot ? await readBook(bookRoot) : null;
+    // the album's books are read only when song.json names a page range a score of the folder does not hold
+    const ownKeys = new Set(Object.values(root.scoreHashes || {}));
+    const wantsBook = !root.parentBook && root.kind !== 'book' && Object.entries(songJson?.doc?.tabs || {}).some(([k, e]) => isObj(e) && (typeof e.book === 'string' || e.startPage != null) && !ownKeys.has(k));
+    const albumBooks = wantsBook ? await Promise.all(albumBookRoots.map(readBook)) : [];
     const view = buildSongView({
-        path: root.path, files: root.files, parts: root.parts, songJson, packs, syncData, tabSyncData, stemsData, scoreHashes: root.scoreHashes || {}, book, kind: root.kind === 'book' ? 'book' : 'song', bookDoc,
+        path: root.path, files: root.files, parts: root.parts, songJson, packs, syncData, tabSyncData, stemsData, scoreHashes: root.scoreHashes || {}, book, kind: root.kind === 'book' ? 'book' : 'song', bookDoc, albumBooks,
     });
-    cache?.set(root.path, { fingerprint: root.fingerprint, book: bookRoot?.fingerprint ?? null, view });
+    cache?.set(root.path, { fingerprint: root.fingerprint, book: bookPrint, view });
     return { view, fromCache: false };
 }

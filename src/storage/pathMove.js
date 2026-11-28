@@ -96,19 +96,24 @@ export function planFolderMove({ files, known = [], roots = [], from, to }) {
  * Plans deleting ONE song folder with everything in it. Refuses a folder that is not a song, a book, or a folder that holds another song or book (those are deleted one at a time).
  * @returns { ok, problems, path, files: [{ path, size, version }] (song.json last), count, bytes, packs: n }
  */
-export function planFolderDelete({ files, roots = [], path }) {
+export function planFolderDelete({ files, roots = [], path, book = false }) {
+    // book: true removes a book folder with its slices (decided 2026-11-28: the confirm lists them); any other song inside it still stops the plan
     const problems = [];
     const mine = roots.find((r) => foldName(r.path) === foldName(path));
     const list = (files || []).filter((f) => isInside(f.path, path));
     if (!list.length) problems.push('nothing-there');
-    if (!mine) problems.push('not-a-song'); else if (mine.kind !== 'song') problems.push('book');
-    if (roots.some((r) => foldName(r.path) !== foldName(path) && isInside(r.path, path))) problems.push('holds-other-songs');
+    if (!mine) problems.push('not-a-song'); else if (mine.kind !== (book ? 'book' : 'song')) problems.push(book ? 'not-a-book' : 'book');
+    const inner = roots.filter((r) => foldName(r.path) !== foldName(path) && isInside(r.path, path));
+    const slices = book ? inner.filter((r) => r.parentBook && foldName(r.parentBook) === foldName(path)) : [];
+    if (inner.length > slices.length) problems.push('holds-other-songs');
     if (RESERVED_TOP.has(foldName(segs(path)[0]))) problems.push('reserved');
-    const ordered = [...list].sort((a, b) => Number(baseName(a.path) === 'song.json') - Number(baseName(b.path) === 'song.json') || (a.path < b.path ? -1 : 1));
+    const marker = (p) => Number(baseName(p) === 'song.json' || baseName(p) === 'book.json') + Number(baseName(p) === 'book.json');   // song.json files last, book.json very last
+    const ordered = [...list].sort((a, b) => marker(a.path) - marker(b.path) || (a.path < b.path ? -1 : 1));
     const unique = [...new Set(problems)];
     return {
         ok: unique.length === 0, problems: unique, path, files: unique.length ? [] : ordered.map((f) => ({ path: f.path, size: f.size ?? 0, version: f.version })),
         count: list.length, bytes: list.reduce((n, f) => n + (f.size ?? 0), 0), packs: list.filter((f) => /\.mpak$/i.test(f.path)).length,
+        ...(book ? { slices: slices.map((r) => r.path).sort(), mappings: list.filter((f) => /\/sync\/[^/]+\.json$/i.test(f.path)).length } : {}),
     };
 }
 

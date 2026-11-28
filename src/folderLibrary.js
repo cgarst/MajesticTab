@@ -14,6 +14,7 @@
 import { libraryCounts, libraryUsage } from './folderLibraryUsage.js';
 import { createIndexedDbStore, INDEXED_DB_STORE_NAME } from './storage/indexedDbStore.js';
 import { addToSongFolder, songFolderFor } from './storage/songFolderAdd.js';
+import { addBookToFolder, addSlicesToBook, setSongBookPages } from './storage/bookFolderAdd.js';
 import { reconcile } from './storage/songFolderReconcile.js';
 import { loadSongView, isTextTabRel, isTextTabId } from './storage/songFolderMerge.js';
 import { ConflictError } from './storage/contract.js';
@@ -197,11 +198,19 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         state = result.state;
         const reader = readPack || createPackSummaryReader();
         const byPath = new Map(result.roots.map((r) => [r.path, r]));
+        const booksOfAlbum = new Map();   // album folder -> its book roots (`<Album>/Books/<name>`)
+        for (const b of result.roots) {
+            if (b.kind !== 'book') continue;
+            const m = /^(.*)\/Books\/[^/]+$/.exec(b.path);
+            if (m) (booksOfAlbum.get(m[1]) || booksOfAlbum.set(m[1], []).get(m[1])).push(b);
+        }
         const next = new Map();
         for (const r of result.roots) {
             if (r.hidden || r.kind === 'both-markers') continue;
             const bookRoot = r.parentBook ? byPath.get(r.parentBook) : null;
-            const { view } = await loadSongView(store, r, { readPack: reader, cache: viewCache, bookRoot, hashFile: hash, hashes: state.hashes });
+            // an album song can name a page range of its album's tab book (`<Album>/Books/<name>/`)
+            const albumBookRoots = !r.parentBook && r.kind !== 'book' ? booksOfAlbum.get(r.path.slice(0, r.path.lastIndexOf('/'))) || [] : [];
+            const { view } = await loadSongView(store, r, { readPack: reader, cache: viewCache, bookRoot, albumBookRoots, hashFile: hash, hashes: state.hashes });
             next.set(r.path, view);
         }
         for (const p of [...viewCache.keys()]) if (!byPath.has(p)) viewCache.delete(p);
@@ -565,9 +574,31 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             return this.applyMove(plan, { confirmed: true });
         },
         /** What deleting the song folder `path` and everything in it would remove (see planFolderDelete). Writes nothing. */
-        async planDelete(path) {
+        async planDelete(path, { book = false } = {}) {   // book: true plans removing a book folder with its slices (the plan lists them)
             if (!on() || !store || !lastState) return null;
-            return planFolderDelete({ files: await store.list(`${path}/`), roots, path });
+            return planFolderDelete({ files: await store.list(`${path}/`), roots, path, book });
+        },
+        /** Adds a book (its PDF and book.json) under its album's Books folder; see storage/bookFolderAdd.js. The tree is read again. Null with the flag off. */
+        async addBook(req) {
+            if (!on()) return null;
+            if (!lastState) await this.refresh();
+            const out = await addBookToFolder(await ensureStore(), { ...req, known: [...views.keys()], books: roots.filter((r) => r.kind === 'book').map((r) => r.path) });
+            if (out.ok && out.created) await this.refresh();
+            return out;
+        },
+        /** Adds slices (page ranges of the book's PDF) as song folders inside a book. Null with the flag off or for an unknown book. */
+        async addSlices(bookPath, pdfSha, entries) {
+            if (!on() || !views.has(bookPath) || views.get(bookPath).kind !== 'book') return null;
+            const out = await addSlicesToBook(await ensureStore(), bookPath, pdfSha, entries);
+            if (out.added.length) await this.refresh();
+            return out;
+        },
+        /** Sets an album song's page range of its album's book (in the song's own song.json). Null with the flag off or for an unknown song. */
+        async setBookPages(songPath, pdfSha, range) {
+            if (!on() || !views.has(songPath)) return null;
+            const out = await setSongBookPages(await ensureStore(), songPath, pdfSha, range);
+            if (out.ok) await this.refresh();
+            return out;
         },
         /** Applies a plan from planDelete only with `confirmed: true`: a tombstone first, then every file with the version the plan saw (song.json last), then the tree is read again. */
         async applyDelete(plan, { confirmed = false } = {}) {
