@@ -12,6 +12,7 @@ import { cleanLayoutName, uniqueName, foldName } from './layoutNames.js';
 import { updateSongJson } from './songJson.js';
 import { RESERVED_TOP_LEVEL, RESERVED_IN_SONG } from './libraryMigrationPlan.js';
 import { sha256 } from '../mpak/core/index.js';
+import { isTextTabRel, textTabId } from './songFolderMerge.js';
 
 export const CUSTOM_MUSIC = 'Custom Music';
 const text = (v) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim());
@@ -146,7 +147,8 @@ export async function addToSongFolder(store, { song = {}, path: into = null, sco
             if (held.has(hash)) { skipped.push({ sha256: hash, file: s.name, reason: 'already-here' }); continue; }
             const file = await writeNew(s.name, bytes, 'Score');
             held.add(hash);
-            added.push({ sha256: hash, file, details: tabDetails({ label: s.label || s.name, ...s }) });
+            // a loose text tab is known by its name (edited in place), every other score by its sha256
+            added.push({ sha256: isTextTabRel(file) ? textTabId(file) : hash, file, details: tabDetails({ label: s.label || s.name, ...s }) });
         }
     } catch (err) { return fail(err); }
 

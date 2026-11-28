@@ -39,6 +39,12 @@ import { readBookJson } from './bookJson.js';
 import { readStemsJson } from './stemsJson.js';
 import { stableStringify } from './songJson.js';
 
+/** A loose text tab: a .txt score at the song folder's top level. It is edited in place, so it is known by its name, not its sha256. */
+export const isTextTabRel = (rel) => typeof rel === 'string' && !rel.includes('/') && /\.txt$/i.test(rel);
+/** The id of a text tab: `file:` and its name in the song folder (a sha256 never looks like this). */
+export const textTabId = (rel) => `file:${rel}`;
+export const isTextTabId = (id) => typeof id === 'string' && id.startsWith('file:');
+
 const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
 const SYNC_ANCHORS = new Set(['bar', 'tick', 'pdf', 'text']);
 const baseName = (path) => path.slice(path.lastIndexOf('/') + 1);
@@ -156,9 +162,18 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
             }
         }
     }
+    const hashToKey = new Map();   // the real sha256 of a text tab -> its name id (older references by hash still find it)
     for (const rel of [...parts.scores].sort()) {
         const sha = scoreHashes[rel] || null;
         const ext = fileExt(rel);
+        if (isTextTabRel(rel)) {
+            // A loose text tab is edited in place, so its bytes and sha256 change: its id is its name in the song folder (decided 2026-11-28)
+            const id = textTabId(rel);
+            const s = addScore(id, { sha256: id, format: FORMAT_OF_EXT[ext] ?? ext }, { kind: 'loose', path: rel });
+            s.hash = sha;
+            if (sha) hashToKey.set(sha, id);
+            continue;
+        }
         const s = addScore(sha || `pending:${rel}`, { sha256: sha, format: FORMAT_OF_EXT[ext] ?? ext }, { kind: 'loose', path: rel });
         if (!sha) s.hashPending = true;
     }
@@ -188,13 +203,13 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
     const tabEntries = Object.entries(doc?.tabs || {});
     for (const [key, entry] of [...tabEntries.filter(([k]) => !folderToKey.has(k) || scores.has(k)), ...tabEntries.filter(([k]) => folderToKey.has(k) && !scores.has(k))]) {
         if (!isObj(entry)) continue;
-        const s = scores.get(key) ?? scores.get(folderToKey.get(key));
-        if (s) Object.assign(s, { label: entry.label ?? s.label, meta: entry });
+        const s = scores.get(key) ?? scores.get(folderToKey.get(key)) ?? scores.get(hashToKey.get(key));
+        if (s && (scores.has(key) || !hashToKey.has(key) || !s.meta)) Object.assign(s, { label: entry.label ?? s.label, meta: entry });   // details under the name id win over ones under the old hash
     }
     const scoreList = [...scores.values()];
     const known = new Set(scoreList.map((s) => s.sha256).filter(Boolean));
     const orphaned = { tabs: [], sync: [] };
-    const resolveTab = (key) => (scores.has(key) ? key : folderToKey.get(key));
+    const resolveTab = (key) => (scores.has(key) ? key : folderToKey.get(key) ?? hashToKey.get(key));
     for (const key of Object.keys(doc?.tabs || {})) if (!resolveTab(key) || !scores.has(resolveTab(key))) orphaned.tabs.push(key);
     const wantDefault = doc?.defaultTab ? resolveTab(doc.defaultTab) : null;
     const defaultTab = wantDefault && scores.has(wantDefault) ? scores.get(wantDefault).sha256 : (scoreList[0]?.sha256 ?? null);
@@ -218,7 +233,7 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
         if (!data || data.error) { problems.push({ code: 'sync-file-unreadable', file: e.file, detail: data?.error || 'missing' }); continue; }
         if (data.recording !== undefined && data.recording !== e.recording) problems.push({ code: 'sync-recording-mismatch', file: e.file });
         if (!c) { packSideSyncs.push({ e, data, where }); continue; }   // a recording only a pack holds is looked for once the packs are read
-        c.syncs.push({ score: e.score, data, origin: where });
+        c.syncs.push({ score: hashToKey.get(e.score) ?? e.score, data, origin: where });
     }
     // mappings of the tab folders: attached to the folder's score; read whether or not song.json names them
     const tabSyncs = [];
@@ -251,8 +266,9 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
     for (const { e, data, where } of packSideSyncs) {
         const c = cands.find((x) => x.id === e.recording && x.origin.kind === 'pack');
         if (!c) { orphaned.sync.push({ ...where, recording: e.recording, score: e.score, reason: 'unknown-recording' }); continue; }
-        c.syncs = c.syncs.filter((x) => x.score !== e.score);   // an edit of the pack's own mapping replaces it for that score; the pack is never written
-        c.syncs.unshift({ score: e.score, data, origin: where });
+        const score = hashToKey.get(e.score) ?? e.score;
+        c.syncs = c.syncs.filter((x) => x.score !== score);   // an edit of the pack's own mapping replaces it for that score; the pack is never written
+        c.syncs.unshift({ score, data, origin: where });
     }
     // a tab folder's mapping comes first: it is the user's own, and the first of several that disagree stays on the recording
     for (const t of tabSyncs) {
@@ -362,7 +378,7 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
     // ---- removed hides what packs provide; matches a score hash, a recording id or a source key
     const removedSet = new Set(doc?.removed || []);
     const hidden = { scores: [], recordings: [] };
-    const shownScores = scoreList.filter((s) => { const gone = s.sha256 && removedSet.has(s.sha256); if (gone) hidden.scores.push(s.sha256); return !gone; });
+    const shownScores = scoreList.filter((s) => { const gone = s.sha256 && (removedSet.has(s.sha256) || (s.hash && removedSet.has(s.hash))); if (gone) hidden.scores.push(s.sha256); return !gone; });
     const shownRecordings = recordings.filter((r) => { const gone = removedSet.has(r.id) || r.sources.some((s) => removedSet.has(s.key)) || (r.alternateSyncOf && removedSet.has(r.alternateSyncOf)); if (gone) hidden.recordings.push(r.id); return !gone; });
 
     // ---- selected maps to view ids as given; an unknown one is reported, never rewritten

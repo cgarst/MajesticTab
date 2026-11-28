@@ -3612,8 +3612,18 @@ async function openAlbumPdfPagesFor(songId, tabId) {
 
 // "Enter as text": an empty .txt tab the player types into. It opens at once, and the reader asks for the text until there is some.
 async function addTextTabToSong(songId) {
-    if (pathLibrary(songId)) {   // folder library (flag on): a typed text tab is not saved back into the song folder yet, so none is made
-        showToast('Text tabs cannot be added to the folder library yet', 'info');
+    if (pathLibrary(songId)) {   // folder library (flag on): an empty .txt in the song's folder, known by its name (`file:<name>`) so edits keep its id; it opens at once
+        try {
+            const view = getFolderLibrary().getSong(songId);
+            const title = songId.slice(songId.lastIndexOf('/') + 1).replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Song';
+            const out = await getFolderLibrary().addMusic({ path: songId, scores: [{ name: `${title} (text).txt`, data: new TextEncoder().encode('\n'), label: `${title} (text)` }], makeDefault: !(view?.scores || []).length });
+            if (!out?.ok || !out.added[0]) throw new Error(out?.reason || 'not added');
+            window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+            await openLibraryPath(songId, out.added[0].sha256, {}, { beforeLoad: () => closeLibraryModal() });
+        } catch (err) {
+            console.warn('Could not add a text tab:', err);
+            showToast('Could not add a text tab', 'error');
+        }
         return;
     }
     try {

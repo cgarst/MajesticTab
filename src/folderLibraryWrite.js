@@ -12,7 +12,7 @@ import { updateSongJson, stableStringify } from './storage/songJson.js';
 import { cleanLayoutName, uniqueName, foldName } from './storage/layoutNames.js';
 import { sha256 } from './mpak/core/index.js';
 import { saveStemsJson, newStemsJson } from './storage/stemsJson.js';
-import { stemGroupId } from './storage/songFolderMerge.js';
+import { stemGroupId, isTextTabId } from './storage/songFolderMerge.js';
 
 const dec = (b) => new TextDecoder().decode(b);
 
@@ -42,14 +42,19 @@ export async function writeMappingFile(store, view, { scoreSha, recordingId, anc
     if (t.tabDir) t = { ...t, rel: `${t.tabDir}/sync/${recordingId}.json` };
     else if (!t.rel) {
         const used = new Set([...view.recordings.flatMap((r) => r.syncs.flatMap((s) => s.origins.map((o) => o.file))), ...(view.unnamedSync || [])]);
-        t = { rel: used.has(`sync/${recordingId}.json`) ? `sync/${recordingId}-${scoreSha.slice(0, 8)}.json` : `sync/${recordingId}.json`, named: false, inTab: false };
+        // a second mapping of the recording takes a suffix: the score's sha256 start, or for a text tab its name as a file-safe word
+        const suffix = isTextTabId(scoreSha) ? scoreSha.slice(5).replace(/\.txt$/i, '').replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 24) || 'text' : scoreSha.slice(0, 8);
+        t = { rel: used.has(`sync/${recordingId}.json`) ? `sync/${recordingId}-${suffix}.json` : `sync/${recordingId}.json`, named: false, inTab: false };
     }
     const path = `${view.path}/${t.rel}`;
 
     const entry = await store.stat(path);
     let prev = null;
     if (entry) { try { prev = JSON.parse(await readText(store, path)); } catch { prev = null; } }
-    const data = { ...(prev && typeof prev === 'object' && !Array.isArray(prev) ? prev : {}), version: 1, recording: recordingId, anchorType, scoreSha256: scoreSha, points };
+    const base = { ...(prev && typeof prev === 'object' && !Array.isArray(prev) ? prev : {}) };
+    // a text tab's id is its name (`file:<name>`, edited in place): recorded as `score`, never as a sha256
+    if (isTextTabId(scoreSha)) delete base.scoreSha256;
+    const data = { ...base, version: 1, recording: recordingId, anchorType, ...(isTextTabId(scoreSha) ? { score: scoreSha } : { scoreSha256: scoreSha }), points };
     const text = JSON.stringify(data, null, 2) + '\n';
     const ifVersion = versions.has(path) ? versions.get(path) : (opened ? null : (entry ? entry.version : null));   // opened: the version seen when the song opened, not at this write
     try {

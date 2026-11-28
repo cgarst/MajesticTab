@@ -15,7 +15,8 @@ import { libraryCounts, libraryUsage } from './folderLibraryUsage.js';
 import { createIndexedDbStore, INDEXED_DB_STORE_NAME } from './storage/indexedDbStore.js';
 import { addToSongFolder, songFolderFor } from './storage/songFolderAdd.js';
 import { reconcile } from './storage/songFolderReconcile.js';
-import { loadSongView } from './storage/songFolderMerge.js';
+import { loadSongView, isTextTabRel, isTextTabId } from './storage/songFolderMerge.js';
+import { ConflictError } from './storage/contract.js';
 import { createPackSummaryReader } from './storage/songFolderPackReader.js';
 import { storeSource } from './storage/packStore.js';
 import { sha256 } from './mpak/core/index.js';
@@ -234,7 +235,10 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         async noteOpened(path) {
             if (!on() || !store || !views.has(path)) return null;
             for (const k of [...versions.keys()]) if (k.startsWith(`${path}/`)) versions.delete(k);
-            for (const e of await store.list(`${path}/`)) if (/\/sync\/[^/]+$/.test(e.path)) versions.set(e.path, e.version);
+            for (const e of await store.list(`${path}/`)) {
+                const rel = e.path.slice(path.length + 1);
+                if (/\/sync\/[^/]+$/.test(e.path) || isTextTabRel(rel)) versions.set(e.path, e.version);   // mappings, and text tabs (edited in place)
+            }
             let songJson = null;
             try { const s = await readSongJson(store, path); if (s?.doc && !s.readOnly) songJson = { doc: s.doc, version: s.version }; } catch { songJson = null; }
             opened.set(path, { songJson });
@@ -250,6 +254,23 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             const out = await writeMappingFile(store, view, req, versions, baseFor(path));
             if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
+        },
+        /**
+         * Saves the text of a loose text tab (id `file:<name>`) into its file, in place. The write is conditional on the version the file had when the song opened
+         * (noteOpened), so a change made elsewhere since is never overwritten: { ok: false, reason: 'conflict' }. Null with the flag off or for an unknown song or tab.
+         */
+        async saveTextTab(path, id, bytes) {
+            const view = on() && store ? views.get(path) : null;
+            if (!view || !isTextTabId(id) || !(view.scores || []).some((s) => s.sha256 === id)) return null;
+            const full = `${path}/${id.slice(5)}`;
+            const base = versions.has(full) ? versions.get(full) : (await store.stat(full))?.version;
+            if (base == null) return { ok: false, reason: 'missing' };
+            let written;
+            try { written = await store.write(full, bytes, { ifVersion: base }); } catch (err) { if (err instanceof ConflictError) return { ok: false, reason: 'conflict' }; throw err; }
+            versions.set(full, written.version);
+            if (started) await started.catch(() => {});
+            await this.refresh();
+            return { ok: true, version: written.version };
         },
         /** Chooses or clears the recording for a role in a path song's song.json `selected`. Null with the flag off. */
         async setSelected(path, req) {
@@ -312,7 +333,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             const known = [...views.keys(), ...pendingPaths];
             const target = views.get(req.path || songFolderFor(req.song || {}, known).path);
             if (req.path && !target) return { ok: false, reason: 'unknown-song', path: req.path, added: [], skipped: [] };
-            const have = target ? (target.scores || []).map((x) => x.sha256).filter(Boolean) : [];
+            const have = target ? (target.scores || []).flatMap((x) => [x.sha256, x.hash]).filter(Boolean) : [];   // a text tab's id is its name; its bytes' hash is `hash`
             const out = await addToSongFolder(await ensureStore(), { ...req, known, have });
             if (out.ok && !reread) pendingPaths.add(out.path); else pendingPaths.clear();   // folders made since the last read, so a second add of the same name finds them
             if (reread && out.ok && (out.created || out.added.length || out.pack?.added || !views.has(out.path))) await this.refresh();

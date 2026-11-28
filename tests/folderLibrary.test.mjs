@@ -197,3 +197,70 @@ test('addAlbumToFolder: one song.json folder per track, read once at the end, a 
     assert.equal(lib.listSongs().length, 2);
     delete globalThis.majesticFolderLibrary;
 });
+
+test('text tabs: known by their name (file:<name>), so an edit in place keeps the id, its details, the default tab and its mapping; a conflicting edit is not saved; an older reference by hash still finds it', async () => {
+    const fake = createFakeIndexedDb();
+    const lib = createFolderLibrary({ storage: flag(true), ...fake, readPack: noPack });
+    await lib.refresh();
+    const r = await lib.addMusic({ song: { artist: 'A', album: 'B', title: 'C' }, scores: [{ name: 'C (text).txt', data: u8('\n'), label: 'C (text)' }] });
+    assert.equal(r.ok, true);
+    assert.equal(r.added[0].sha256, 'file:C (text).txt');
+    let view = lib.getSong('A/B/C');
+    assert.deepEqual(view.scores.map((s) => [s.sha256, s.label]), [['file:C (text).txt', 'C (text)']]);
+    assert.equal(view.defaultTab, 'file:C (text).txt');
+    assert.equal(view.scores[0].hash, await sha256(u8('\n')));
+    // a mapping on the text tab
+    await lib.addMusic({ song: { artist: 'A', album: 'B', title: 'C' } });
+    await lib.noteOpened('A/B/C');
+    const rec = await lib.writeMapping('A/B/C', { scoreSha: 'file:C (text).txt', recordingId: 'yt-abc', anchorType: 'bar', points: [{ timeMs: 0, bar: 0 }, { timeMs: 1000, bar: 1 }], newRecording: { id: 'yt-abc', role: 'original', sources: [{ type: 'youtube', videoId: 'abcdefghijk' }] } });
+    assert.equal(rec?.ok, true, JSON.stringify(rec));
+    // edit the text in place
+    const saved = await lib.saveTextTab('A/B/C', 'file:C (text).txt', u8('e|---0---|\n'));
+    assert.equal(saved.ok, true);
+    view = lib.getSong('A/B/C');
+    assert.deepEqual(view.scores.map((s) => s.sha256), ['file:C (text).txt'], 'same id after the edit');
+    assert.equal(view.scores[0].hash, await sha256(u8('e|---0---|\n')));
+    assert.equal(view.defaultTab, 'file:C (text).txt');
+    assert.equal(view.scores[0].label, 'C (text)');
+    assert.equal(view.recordings.find((x) => x.id === 'yt-abc')?.syncs[0]?.score, 'file:C (text).txt', 'the mapping still belongs to it');
+    assert.deepEqual(view.orphaned, { tabs: [], sync: [] });
+    // a second edit based on the version from before the first is refused (another device's change is never overwritten)
+    const store = (await lib.conversionContext()).store;
+    await store.write('A/B/C/C (text).txt', u8('changed elsewhere\n'), {});
+    const clash = await lib.saveTextTab('A/B/C', 'file:C (text).txt', u8('mine\n'));
+    assert.deepEqual(clash, { ok: false, reason: 'conflict' });
+    assert.equal(new TextDecoder().decode(await store.read('A/B/C/C (text).txt')), 'changed elsewhere\n');
+});
+
+test('text tabs: song.json details, default tab and mappings recorded by the old hash (from before) are found under the name id', async () => {
+    const fake = createFakeIndexedDb();
+    const store = createIndexedDbStore(fake);
+    await store.open({ create: true });
+    const text = u8('e|--3--|\n');
+    const h = await sha256(text);
+    await store.write('X/Y/Z/z.txt', text, { ifVersion: null });
+    await store.write('X/Y/Z/sync/yt-q.json', u8(JSON.stringify({ version: 1, recording: 'yt-q', anchorType: 'bar', scoreSha256: h, points: [{ timeMs: 0, bar: 0 }, { timeMs: 500, bar: 1 }] })), { ifVersion: null });
+    await saveSongJson(store, 'X/Y/Z', { base: null, baseVersion: null, next: { ...newSongJson(), tabs: { [h]: { label: 'Old label', tuning: 'E Standard' } }, defaultTab: h, recordings: [{ id: 'yt-q', role: 'original', sources: [{ type: 'youtube', videoId: 'qqqqqqqqqqq' }] }], sync: [{ recording: 'yt-q', score: h, file: 'sync/yt-q.json' }] } });
+    const lib = createFolderLibrary({ storage: flag(true), ...fake, readPack: noPack });
+    await lib.refresh();
+    const view = lib.getSong('X/Y/Z');
+    assert.deepEqual(view.scores.map((s) => [s.sha256, s.label]), [['file:z.txt', 'Old label']]);
+    assert.equal(view.defaultTab, 'file:z.txt');
+    assert.equal(view.recordings[0].syncs[0]?.score, 'file:z.txt');
+    assert.deepEqual(view.orphaned, { tabs: [], sync: [] });
+    assert.ok(!view.problems.some((p) => p.code === 'default-tab-unknown'));
+});
+
+test('text tabs: an exported pack carries the text with its real sha256 and its mapping', async () => {
+    const fake = createFakeIndexedDb();
+    const lib = createFolderLibrary({ storage: flag(true), ...fake, readPack: noPack });
+    await lib.refresh();
+    await lib.addMusic({ song: { artist: 'A', album: 'B', title: 'T' }, scores: [{ name: 't.txt', data: u8('e|--5--|\n') }] });
+    await lib.noteOpened('A/B/T');
+    await lib.writeMapping('A/B/T', { scoreSha: 'file:t.txt', recordingId: 'yt-zz', anchorType: 'text', points: [{ timeMs: 0, line: 0 }, { timeMs: 900, line: 1 }], newRecording: { id: 'yt-zz', role: 'original', sources: [{ type: 'youtube', videoId: 'zzzzzzzzzzz' }] } });
+    const out = await lib.exportMpak('A/B/T');
+    assert.ok(out?.manifest, JSON.stringify(out?.warnings));
+    assert.equal(out.manifest.scores[0].sha256, await sha256(u8('e|--5--|\n')));
+    assert.ok(!out.warnings.some((w) => w.code === 'score-hash-differs' || w.code === 'score-skipped'), JSON.stringify(out.warnings));
+    assert.equal(out.counts.sync, 1);
+});

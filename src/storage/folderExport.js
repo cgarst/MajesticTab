@@ -74,6 +74,8 @@ export async function exportSongAsMpak(store, view, { now = Date.now(), generato
         if (!(sc.format in ANCHOR)) { warn('score-format-unknown', { sha256: sc.sha256, format: sc.format }); continue; }
         if (sc.alternates?.length) warn('alternates-not-exported', { sha256: sc.sha256, count: sc.alternates.length });
         let bytes = null, usedSource = null;
+        // a text tab's id is its name (`file:<name>`, edited in place): its bytes are checked against nothing, and the pack gets their real sha256
+        const want = typeof sc.sha256 === 'string' && sc.sha256.startsWith('file:') ? null : sc.sha256;
         for (const src of sc.sources) {
             try {
                 let got = null;
@@ -81,12 +83,12 @@ export async function exportSongAsMpak(store, view, { now = Date.now(), generato
                 else if (src.kind === 'pack') got = (await openPack(src.pack)).opened.scoreBytes(src.packScoreId);
                 else if (src.kind === 'book' && src.pdf) got = await store.read(`${src.book}/${src.pdf}`);
                 if (!got) continue;
-                if (sc.sha256 && (await sha256(got)) !== sc.sha256) { warn('score-hash-differs', { sha256: sc.sha256, source: src.path || src.pack }); continue; }
+                if (want && (await sha256(got)) !== want) { warn('score-hash-differs', { sha256: sc.sha256, source: src.path || src.pack }); continue; }
                 bytes = got; usedSource = src; break;
             } catch (err) { warn('score-unreadable', { sha256: sc.sha256, source: src.path || src.pack, reason: err.message }); }
         }
         if (!bytes) { warn('score-skipped', { sha256: sc.sha256, reason: 'its file could not be read' }); continue; }
-        const sha = sc.sha256 || await sha256(bytes);
+        const sha = want || await sha256(bytes);
         const id = makeId(manifestScores.length ? `s${manifestScores.length + 1}` : 'main', scoreIds, 'main');
         const ext = sc.format === 'alphatex' ? 'atex' : sc.format === 'midi' ? 'mid' : sc.format;
         const path = archivePath('score', usedSource.path ? baseName(usedSource.path) : `${id}.${ext}`);
@@ -100,6 +102,7 @@ export async function exportSongAsMpak(store, view, { now = Date.now(), generato
         }
         manifestScores.push(entry);
         scoreIdBySha.set(sha, id);
+        if (sc.sha256 && sc.sha256 !== sha) scoreIdBySha.set(sc.sha256, id);   // the view's mappings name a text tab by its id
     }
     if (!manifestScores.length) throw new Error('nothing to export: this song has no score that could be read');
     const scoreFormat = new Map(manifestScores.map((s) => [s.id, s.format]));
