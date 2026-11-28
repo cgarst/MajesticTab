@@ -778,7 +778,7 @@ export async function handleAddAlbumBatch(albumItem, btnEl, { addOnly = false, n
 
             if (!hasTab) {
                 const matchSong = existingArtistSongs.find(s => s.id !== track.id && cleanTrackTitleForMatching(s.title) === cleanTitle && songHasTabs(s));
-                if (matchSong && matchSong.tabOptions?.[0]) {
+                if (matchSong && matchSong.tabOptions?.[0] && !pathLibrary(track.id)) {   // folder library: a tab is a file in another folder, not linked across songs
                     hasTab = true;
                     alreadyInLib = true;
                     fileName = matchSong.tabOptions[0].name;

@@ -177,3 +177,23 @@ test('addMusic: a new song shows in the library at once with its score; the same
     const off = createFolderLibrary({ storage: flag(false), ...createFakeIndexedDb(), readPack: noPack });
     assert.equal(await off.addMusic({ song: { artist: 'A', album: 'B', title: 'C' } }), null);
 });
+
+test('addAlbumToFolder: one song.json folder per track, read once at the end, a second add of the album adds nothing new', async () => {
+    const fake = createFakeIndexedDb();
+    const lib = createFolderLibrary({ storage: flag(true), ...fake, readPack: noPack });
+    await lib.refresh();
+    let reads = 0;
+    const refresh = lib.refresh.bind(lib);
+    lib.refresh = () => { reads++; return refresh(); };
+    const { addAlbumToFolder } = await import('../src/folderLibraryAdd.js');
+    globalThis.majesticFolderLibrary = lib;   // the app's library (getFolderLibrary)
+    const album = { title: 'Virus', artist: 'Haken', year: 2020, releaseGroupId: 'g1', artistMbid: 'a1' };
+    const tracks = [{ title: 'Prosthetic', trackNumber: 1, recordingMbid: 'r1' }, { title: 'Invasion', trackNumber: 2, recordingMbid: 'r2' }];
+    const songs = await addAlbumToFolder(album, tracks);
+    assert.deepEqual(songs.map((s) => s.id).sort(), ['Haken/Virus/Invasion', 'Haken/Virus/Prosthetic']);
+    assert.equal(reads, 1);
+    const again = await addAlbumToFolder(album, tracks);
+    assert.equal(again.length, 2);
+    assert.equal(lib.listSongs().length, 2);
+    delete globalThis.majesticFolderLibrary;
+});

@@ -161,6 +161,7 @@ const EMPTY = Object.freeze([]);
 export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: range, readPack, hashFile, cacheName, createStore, deviceId } = {}) {
     let store = null, cache = null, state = null, started = null;
     let views = new Map(), roots = [], issues = [], unfiled = [], lastState = null;
+    const pendingPaths = new Set();
     const viewCache = new Map();
     const versions = new Map();   // mapping file path -> version this session last wrote or saw, for ifVersion
     const opened = new Map();   // song path -> { songJson: { doc, version } | null }: what the song's files were when it opened (the ifVersion base of every later write)
@@ -304,17 +305,17 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
          * Adds music: a new song folder or a score for a song already here, a .mpak kept as it is, or a song with no tab yet (song.json only); see storage/songFolderAdd.js.
          * The tree is read again after anything was written. Returns the writer's result (path, added scores by sha256, defaultTab) or null with the flag off.
          */
-        async addMusic(req) {
+        async addMusic(req, { reread = true } = {}) {   // reread false: the caller adds several and calls refresh() once
             if (!on()) return null;
             if (started) await started.catch(() => {});
-            if (!views.size) await this.refresh();
-            const known = [...views.keys()];
+            if (!lastState) await this.refresh();   // never read yet: the folders already there are needed to find the song
+            const known = [...views.keys(), ...pendingPaths];
             const target = views.get(req.path || songFolderFor(req.song || {}, known).path);
             if (req.path && !target) return { ok: false, reason: 'unknown-song', path: req.path, added: [], skipped: [] };
             const have = target ? (target.scores || []).map((x) => x.sha256).filter(Boolean) : [];
             const out = await addToSongFolder(await ensureStore(), { ...req, known, have });
-            if (out.ok && (out.created || out.added.length || out.pack?.added)) await this.refresh();
-            else if (out.ok && !views.has(out.path)) await this.refresh();   // song.json made for a song with no tab
+            if (out.ok && !reread) pendingPaths.add(out.path); else pendingPaths.clear();   // folders made since the last read, so a second add of the same name finds them
+            if (reread && out.ok && (out.created || out.added.length || out.pack?.added || !views.has(out.path))) await this.refresh();
             return out;
         },
         /** Adds an audio file to a path song (a file in the song folder and a recordings entry in song.json; see writeAudio). Null with the flag off. */

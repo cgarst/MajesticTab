@@ -479,6 +479,10 @@ export async function addAlbumToLibrary(albumData, tracks = []) {
     let cleanTracks = tracks.filter(t => !isDvdOrBlurayMedium(t) && !(hasCdTracks && isVinylOrTapeMedium(t)));
     cleanTracks = filterInstrumentalBonusDiscs(cleanTracks);
 
+    // Folder library (flag on): each track is a song folder with song.json; nothing goes to the old stores
+    const folderSongs = await (await import('./folderLibraryAdd.js')).addAlbumToFolder(albumData, cleanTracks).catch((err) => { console.warn('[Library] Album not added to the folder library:', err); return []; });
+    if (folderSongs) return folderSongs;
+
     for (const track of cleanTracks) {
         const medNum = track.mediumNumber || 1;
         const trackNum = track.trackNumber || '';

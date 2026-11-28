@@ -56,3 +56,25 @@ export async function addMpakFileAsSong(file, extra = {}) {
     const song = songMetaOf({ ...(header.song || {}), ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v != null && v !== '')) });
     return lib.addMusic({ song, pack: { name: file.name, data: await bytesOf(file), scoreHashes: (header.scores || []).map((x) => x.sha256).filter(Boolean) } });
 }
+
+/**
+ * Adds an album's tracks (already filtered by the caller) as songs with no tab yet: a folder with song.json per track. The tree is read once at the end.
+ * Returns the songs in the shape the library lists them ({ id: path, title, ... }), or null with the flag off.
+ */
+export async function addAlbumToFolder(albumData = {}, tracks = []) {
+    const lib = folderLibraryOn();
+    if (!lib) return null;
+    const paths = [];
+    for (const t of tracks) {
+        const song = songMetaOf({
+            title: t.title, artist: albumData.artist, album: albumData.title,
+            year: albumData.year ?? null, trackNumber: t.trackNumber ?? null,
+            recordingMbid: t.recordingMbid, artistMbid: albumData.artistMbid, albumMbid: albumData.releaseGroupId || albumData.releaseId,
+        });
+        const out = await lib.addMusic({ song }, { reread: false });
+        if (out?.ok) paths.push(out.path);
+    }
+    await lib.refresh();
+    const { folderLibrarySong } = await import('./folderLibrarySongs.js');
+    return paths.map((p) => folderLibrarySong(p, lib)).filter(Boolean);
+}
