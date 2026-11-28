@@ -493,7 +493,8 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             // The cloud hand-over (conversionMarker.js): a device that converted its own library leaves the marker after its first complete sync here
             if (!out.stopped) {
                 try {
-                    await markAfterTreeSync({ kv: { get: (k) => cache.getKv(k), put: (k, v) => cache.putKv(k, v) }, remote, location, report: out.report, songs: this.listSongs().length, device: deviceId || deviceName() });
+                    await markAfterTreeSync({ kv: { get: (k) => cache.getKv(k), put: (k, v) => cache.putKv(k, v) }, remote, location, report: out.report, songs: this.listSongs().length, device: deviceId || deviceName(),
+                        pinOldCloud: async (loc) => (await import('./conversionLateEdits.js')).pinOldCloudHere(loc) });
                 } catch (err) { console.warn('[sync] the conversion marker could not be written; the next sync tries again', err); }
             }
             return out;

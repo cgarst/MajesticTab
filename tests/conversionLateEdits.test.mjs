@@ -1,8 +1,11 @@
 // Run with: node --test tests/conversionLateEdits.test.mjs
-// The cloud hand-over, step 2: a device that downloads a library another device converted carries over what changed in its own old library after
-// that device's source time. Device A converts its old library and syncs it up; device B (the same old library plus later edits) downloads it and
-// carries: an edit after (carried), an edit before (not), a song added after (carried), a song removed here (listed only), a setlist changed after
-// (merged) and a pin (never carried, no time). A marker with no source time carries nothing. Undo, local only, removes what was carried too.
+// The cloud hand-over, step 2 (decided: compare with the old cloud copy, not clocks). Device A converts its old library, syncs the tree up and
+// pins in the marker the old cloud layout it converted (per pack the cloud version its copy matched, per setlist a content fingerprint). Device B
+// (the same old library, with its own history) downloads and carries what differs from that point:
+//   an edit made here and not synced (carried), a song never synced (carried), a song the converter already had (not), an edit pushed to the old
+//   cloud before the conversion that the converter never pulled: the gap (carried, as a conflict copy), a removal (listed only), a setlist change
+//   (merged), a pin (not carried). Clock drift changes nothing. An older marker falls back to the time cutoff and says so; no time carries nothing.
+// Undo, local only, removes what was carried too; the old library is only read.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryStore } from '../src/storage/memoryStore.js';
@@ -11,20 +14,30 @@ import { openLiveLibrary } from '../src/conversionLiveSource.js';
 import { planConversion, runConversion, runDownload, undoConversion, conversionStatus } from '../src/storage/libraryConversion.js';
 import { runTreeSync, emptyBaseline, treeBaselineKey } from '../src/storage/treeSync.js';
 import { markAfterTreeSync, readConversionMarker } from '../src/storage/conversionMarker.js';
-import { collectLateEdits, carryLateEdits } from '../src/conversionLateEdits.js';
+import { collectLateEdits, carryLateEdits, pinOldCloudHere } from '../src/conversionLateEdits.js';
 import { planLateEdits } from '../src/storage/lateEdits.js';
 import { readSongJson } from '../src/storage/songJson.js';
 
-const enc = new TextEncoder();
+const enc = new TextEncoder(), dec = new TextDecoder();
 const bytes = (s, n = 0) => { const b = new Uint8Array(n || s.length); if (n) for (let i = 0; i < n; i++) b[i] = (i * 7 + s.charCodeAt(0)) % 251; else b.set(enc.encode(s)); return b; };
 const mem = async () => { const s = createMemoryStore(); await s.open({ create: true }); return s; };
 const newKv = () => { const m = new Map(); return { get: async (k) => (m.has(k) ? structuredClone(m.get(k)) : null), put: async (k, v) => { m.set(k, structuredClone(v)); }, delete: async (k) => { m.delete(k); } }; };
 const RULE = { packRule: 'signals', ambiguous: 'loose' };
 const T0 = Date.parse('2026-11-20T00:00:00.000Z');   // when device A read its old library
-const BEFORE = T0 - 86400000, AFTER = T0 + 86400000;
+const HOUR = 3600000;
+const LOC = 'drive|lib';
+const keyOf = (s) => `${s.artist} - ${s.title}`;
+
+/**
+ * The old sync's fingerprint of a song, the way packSyncLocal makes it: device-local facts (store times included), so it is only ever compared
+ * with the same device's own baseline. Pins are not part of it.
+ */
+const fpOf = (dev, s) => JSON.stringify([s.title, s.artist, s.album, s.tabOptions.map((t) => [t.name, dev.stored.get(t.fileStoreId)?.savedAt, dec.decode(dev.stored.get(t.fileStoreId)?.data || new Uint8Array())]),
+    [...dev.audio.values()].filter((a) => a.meta.songKeys.includes(keyOf(s))).map((a) => [a.meta.id, a.meta.savedAt])]);
 
 /** One device's old library, as fake live stores (the shape conversionLiveSource and conversionLateEdits read). */
-function oldLibrary({ songs, stored, audio, setlists, baseline = null, sync = {} }) {
+function oldLibrary(dev) {
+    const { songs, stored, audio, setlists, baseline } = dev;
     const live = {
         getAllSongs: async () => structuredClone(songs),
         getRecents: async () => [],
@@ -35,7 +48,7 @@ function oldLibrary({ songs, stored, audio, setlists, baseline = null, sync = {}
         storedFileBytes: async (id) => stored.get(id)?.data || null,
         listAudio: async () => [...audio.values()].map((a) => structuredClone(a.meta)),
         audioBytes: async (id) => audio.get(id)?.data || null,
-        songKeys: (s) => [`${s.artist} - ${s.title}`],
+        songKeys: (s) => [keyOf(s)],
         attachedAudio: () => [],
         videos: () => [],
         describeSong: async (song, { forceAudioIds = [], excludeAudioIds = [], createdAt }) => {
@@ -51,45 +64,55 @@ function oldLibrary({ songs, stored, audio, setlists, baseline = null, sync = {}
             return { manifest, files, packId: `pk-${song.id}` };
         },
     };
-    const deps = {
+    return {
         live,
         getAllSongs: live.getAllSongs,
         getAllSetlists: live.getAllSetlists,
         storedFiles: async () => [...stored.entries()].map(([id, s]) => ({ id, savedAt: s.savedAt })),
         listAudio: live.listAudio,
         keysOf: live.songKeys,
-        syncTimes: (keys) => keys.flatMap((k) => sync[k] || []),
+        syncTimes: () => [],
         oldBaseline: () => baseline,
-        packIdOf: (s) => s.packId || `pk-${s.id}`,
+        packIdOf: (s) => `pk-${s.id}`,
+        packItems: async () => new Map(songs.filter((s) => s.tabOptions.some((t) => stored.has(t.fileStoreId))).map((s) => [`p:pk-${s.id}`, { kind: 'pack', id: `pk-${s.id}`, fp: fpOf(dev, s) }])),
     };
-    return deps;
 }
 
-const song = (id, title, file, extra = {}) => ({ id, title, artist: 'The Beatles', album: 'White Album', addedAt: BEFORE, defaultTabId: `t${id}`, tabOptions: [{ id: `t${id}`, name: `${title}.gp5`, fileStoreId: file, fileType: 'gp', addedAt: BEFORE }], ...extra });
+const song = (id, title, file, at, extra = {}) => ({ id, title, artist: 'The Beatles', album: 'White Album', addedAt: at, defaultTabId: `t${id}`, tabOptions: [{ id: `t${id}`, name: `${title}.gp5`, fileStoreId: file, fileType: 'gp', addedAt: at }], ...extra });
 
-function deviceA() {
-    const stored = new Map([['f1', { data: bytes('blackbird'), savedAt: BEFORE }], ['f2', { data: bytes('julia'), savedAt: BEFORE }], ['f3', { data: bytes('mother'), savedAt: BEFORE }]]);
-    const audio = new Map([['a1', { meta: { id: 'a1', name: 'take.mp3', type: 'audio/mpeg', size: 900, songKeys: ['The Beatles - Blackbird'], savedAt: BEFORE }, data: bytes('a', 900) }]]);
-    const songs = [song('s1', 'Blackbird', 'f1'), song('s2', 'Julia', 'f2'), song('s3', 'Mother Nature', 'f3', { packId: 'pk-s3' })];
-    const setlists = [{ id: 'l1', name: 'Friday', createdAt: BEFORE, updatedAt: BEFORE, items: [{ id: 'i1', songId: 's2' }] }];
-    return { stored, audio, songs, setlists };
+/** The library both devices shared at the cloud's version v1, with this device's clock `offset` (ms) on every time it records. */
+function shared(offset = 0) {
+    const at = T0 - 48 * HOUR + offset;
+    const stored = new Map([['f1', { data: bytes('blackbird'), savedAt: at }], ['f2', { data: bytes('julia'), savedAt: at }], ['f3', { data: bytes('mother'), savedAt: at }], ['f5', { data: bytes('prudence'), savedAt: at }]]);
+    const audio = new Map([['a1', { meta: { id: 'a1', name: 'take.mp3', type: 'audio/mpeg', size: 900, songKeys: ['The Beatles - Blackbird'], savedAt: at }, data: bytes('a', 900) }]]);
+    const songs = [song('s1', 'Blackbird', 'f1', at), song('s2', 'Julia', 'f2', at), song('s3', 'Mother Nature', 'f3', at), song('s5', 'Dear Prudence', 'f5', at)];
+    const setlists = [{ id: 'l1', name: 'Friday', createdAt: at, updatedAt: at, items: [{ id: 'i1', songId: 's2' }] }];
+    return { stored, audio, songs, setlists, baseline: null };
+}
+/** A baseline as the old sync leaves it: per pack this device's fingerprint then, and the cloud version. */
+const baselineOf = (dev, versionOf) => ({ items: Object.fromEntries(dev.songs.map((s) => [`p:pk-${s.id}`, { l: fpOf(dev, s), r: versionOf(s.id) }])) });
+
+/** Device A: last synced at v1 everywhere, no changes of its own. */
+function deviceA() { const a = shared(0); a.baseline = baselineOf(a, () => 'v1'); return a; }
+
+/** Device B, with its clock `offset` off. */
+function deviceB(offset = 0) {
+    const b = shared(offset);
+    const later = T0 + 6 * HOUR + offset;
+    // The gap: before the conversion B edited Dear Prudence and pushed it (the cloud went to v2); A never pulled it
+    b.stored.set('f5', { data: bytes('prudence edited on the phone'), savedAt: T0 - 2 * HOUR + offset });
+    b.baseline = baselineOf(b, (id) => (id === 's5' ? 'v2' : 'v1'));
+    // After its last sync, on B only:
+    b.audio.set('a9', { meta: { id: 'a9', name: 'later.mp3', type: 'audio/mpeg', size: 700, songKeys: ['The Beatles - Blackbird'], savedAt: later }, data: bytes('z', 700) });   // not synced
+    b.stored.set('f4', { data: bytes('rocky'), savedAt: later });
+    b.songs.push(song('s4', 'Rocky Raccoon', 'f4', later));                                          // never synced
+    b.songs = b.songs.filter((s) => s.id !== 's3');                                                   // removed here
+    b.songs.find((s) => s.id === 's2').pinned = true;                                                 // a pin: not compared, not carried
+    b.setlists = [{ id: 'l1', name: 'Friday', createdAt: b.setlists[0].createdAt, updatedAt: later, items: [{ id: 'i1', songId: 's2' }, { id: 'i2', songId: 's4' }] }];
+    return b;
 }
 
-/** Device B: A's old library plus later edits on B. */
-function deviceB() {
-    const a = deviceA();
-    a.stored.set('f2', { data: bytes('julia'), savedAt: T0 - 1000 });                       // stored again before the conversion: not carried
-    a.audio.set('a9', { meta: { id: 'a9', name: 'later.mp3', type: 'audio/mpeg', size: 700, songKeys: ['The Beatles - Blackbird'], savedAt: AFTER }, data: bytes('z', 700) });   // a recording added after
-    a.stored.set('f4', { data: bytes('rocky'), savedAt: AFTER });
-    a.songs = a.songs.filter((s) => s.id !== 's3');                                          // removed here since the last old sync
-    a.songs.find((s) => s.id === 's2').pinned = true;                                        // a pin: no time, never carried
-    a.songs.push(song('s4', 'Rocky Raccoon', 'f4', { addedAt: AFTER }));                     // added after
-    a.setlists = [{ id: 'l1', name: 'Friday', createdAt: BEFORE, updatedAt: AFTER, items: [{ id: 'i1', songId: 's2' }, { id: 'i2', songId: 's4' }] }];
-    const baseline = { items: { 'p:pk-s3': 'fp3', 'p:pk-s1': 'fp1' } };
-    return { ...a, baseline };
-}
-
-async function convertAndUpload() {
+async function convertAndUpload({ pin = true } = {}) {
     const A = deviceA();
     const depsA = oldLibrary(A);
     const opened = await openLiveLibrary(depsA.live, { exportedAt: new Date(T0).toISOString() });
@@ -101,94 +124,101 @@ async function convertAndUpload() {
     await remote.write('library.json', enc.encode(JSON.stringify({ format: 'majestictab_library', songs: [{ id: 's3', packId: 'pk-s3', artist: 'The Beatles', title: 'Mother Nature' }] })), { ifVersion: null });
     const up = await runTreeSync({ local: storeA, remote, baseline: emptyBaseline(), confirmed: true });
     assert.equal(up.status, 'done');
-    assert.equal(await markAfterTreeSync({ kv: kvA, remote, location: 'loc', report: up.report, songs: 3, device: 'Mac' }), 'written');
+    const written = await markAfterTreeSync({ kv: kvA, remote, location: LOC, report: up.report, songs: 4, device: 'Mac', pinOldCloud: pin ? (loc) => pinOldCloudHere(loc, { deps: depsA }) : null });
+    assert.equal(written, 'written');
     return { remote };
 }
 
-async function download(remote, { marker }) {
-    const B = deviceB();
+async function download(remote, { marker, B = deviceB() }) {
     const depsB = oldLibrary(B);
-    const local = await mem(), kv = newKv(), location = 'drive|lib';
+    const local = await mem(), kv = newKv();
     const syncTree = async ({ shouldStop, onProgress } = {}) => {
-        const baseline = (await kv.get(treeBaselineKey(location))) || emptyBaseline();
+        const baseline = (await kv.get(treeBaselineKey(LOC))) || emptyBaseline();
         const out = await runTreeSync({ local, remote, baseline, confirmed: true, shouldStop, onProgress });
-        if (out.status === 'done') await kv.put(treeBaselineKey(location), out.baseline);
+        if (out.status === 'done') await kv.put(treeBaselineKey(LOC), out.baseline);
         return out;
     };
-    const late = await collectLateEdits({ marker, location, remote, deps: depsB });
+    const late = await collectLateEdits({ marker, location: LOC, remote, deps: depsB });
     const carry = () => carryLateEdits({ store: local, late, rule: marker.rule, deviceId: 'phone', deps: depsB });
-    const res = await runDownload({ kv, store: local, syncTree, carry, marker, location });
-    return { res, local, kv, late, syncTree, B };
+    const res = await runDownload({ kv, store: local, syncTree, carry, marker, location: LOC });
+    return { res, local, kv, late, syncTree };
 }
 
-test('the marker records the source time and the rule', async () => {
+test('the marker pins the old cloud copy the converting device converted: per pack the version its copy matched, per setlist a fingerprint', async () => {
     const { remote } = await convertAndUpload();
     const m = await readConversionMarker(remote);
     assert.equal(m.sourceAt, T0);
     assert.deepEqual(m.rule, RULE);
+    assert.deepEqual(m.oldCloud.packs, { 'pk-s1': 'v1', 'pk-s2': 'v1', 'pk-s3': 'v1', 'pk-s5': 'v1' });
+    assert.ok(m.oldCloud.setlists.l1);
 });
 
-test('carried: a recording added after, a song added after, a setlist changed after; not carried: an edit before, a pin, a removal (listed)', async () => {
+test('carried by comparison: unsynced edit, never-synced song, the gap (as a conflict copy), a changed setlist; not carried: what the converter had, a pin; a removal listed', async () => {
     const { remote } = await convertAndUpload();
     const marker = await readConversionMarker(remote);
     const { res, local, kv, late } = await download(remote, { marker });
     assert.equal(res.ok, true, JSON.stringify(res));
-    assert.deepEqual(late.carry.map((c) => [c.name, c.why]).sort(), [['The Beatles - Blackbird', ['a recording was added']], ['The Beatles - Rocky Raccoon', ['added after the conversion']]]);
-    assert.ok(!late.carry.some((c) => c.songId === 's2'), 'a file stored again before the conversion, and a pin, are not carried');
+    assert.equal(late.method, 'cloud');
+    assert.deepEqual(late.carry.map((c) => [c.songId, c.why[0]]).sort(), [
+        ['s1', 'changed on this device and not synced'],
+        ['s4', 'never synced from this device'],
+        ['s5', 'synced from this device after the other device last synced'],
+    ]);
     assert.deepEqual(late.setlists, [{ id: 'l1', name: 'Friday' }]);
-    assert.deepEqual(late.deleted, ['The Beatles - Mother Nature'], 'a removal is listed by name');
-    assert.ok(late.notCarried.some((t) => /pins/.test(t)));
-    assert.ok(late.notCarried.some((t) => /Removals aren't carried over/.test(t)));
+    assert.deepEqual(late.deleted, ['The Beatles - Mother Nature']);
+    assert.ok(late.notCarried.some((t) => /Pins/.test(t)));
     const paths = (await local.list('')).map((e) => e.path);
-    assert.ok(paths.includes('The Beatles/White Album/Blackbird/later.mp3'), 'the recording added after is in the new library');
-    assert.ok(paths.includes('The Beatles/White Album/Rocky Raccoon/Rocky Raccoon.gp5'), 'the song added after is in the new library');
-    assert.ok(paths.includes('The Beatles/White Album/Mother Nature/song.json'), 'the song removed here is not removed from the new library');
-    assert.ok(!paths.some((p) => p.includes('(conflict')), 'nothing differed: no conflict copies');
-    const bb = await readSongJson(local, 'The Beatles/White Album/Blackbird');
-    assert.equal(bb.doc.recordings.length, 2, 'song.json merged: the downloaded recording and the carried one');
-    const setlist = JSON.parse(new TextDecoder().decode(await local.read('_library/setlists/l1.json')));
-    assert.deepEqual(setlist.entries.map((e) => e.path).sort(), ['The Beatles/White Album/Julia', 'The Beatles/White Album/Rocky Raccoon'], 'the setlist merged with the later entry');
+    assert.ok(paths.includes('The Beatles/White Album/Blackbird/later.mp3'));
+    assert.ok(paths.includes('The Beatles/White Album/Rocky Raccoon/Rocky Raccoon.gp5'));
+    assert.ok(paths.includes('The Beatles/White Album/Mother Nature/song.json'), 'a removal here is not carried');
+    assert.equal(dec.decode(await local.read('The Beatles/White Album/Dear Prudence/Dear Prudence.gp5')), 'prudence', 'the gap: the downloaded file stays');
+    const copy = paths.find((p) => p.startsWith('The Beatles/White Album/Dear Prudence/Dear Prudence (conflict'));
+    assert.ok(copy, 'the gap: this device\'s edit is kept beside it, not lost');
+    assert.equal(dec.decode(await local.read(copy)), 'prudence edited on the phone');
+    assert.ok(!paths.some((p) => p.includes('Julia (conflict')), 'Julia, which the converter had, is not touched');
+    assert.equal((await readSongJson(local, 'The Beatles/White Album/Julia')).doc.pinned, undefined, 'a pin made here is not carried');
+    assert.equal((await readSongJson(local, 'The Beatles/White Album/Blackbird')).doc.recordings.length, 2, 'song.json merged');
+    const setlist = JSON.parse(dec.decode(await local.read('_library/setlists/l1.json')));
+    assert.deepEqual(setlist.entries.map((e) => e.path).sort(), ['The Beatles/White Album/Julia', 'The Beatles/White Album/Rocky Raccoon']);
     const m = await conversionStatus(kv);
-    assert.deepEqual(m.carried.carried.map((c) => c.name).sort(), ['The Beatles - Blackbird', 'The Beatles - Rocky Raccoon']);
-    assert.ok(m.carried.written.added >= 2);
+    assert.deepEqual(m.carried.carried.map((c) => c.songId).sort(), ['s1', 's4', 's5']);
     assert.ok(m.planned.includes('The Beatles/White Album/Blackbird/later.mp3'), 'carried files belong to the download, for its undo');
 });
 
-test('a carried file that differs from the downloaded one is kept beside it as a conflict copy, never over it', async () => {
+test('clock drift changes nothing: device B\'s clock hours off either way gives the same result', async () => {
     const { remote } = await convertAndUpload();
     const marker = await readConversionMarker(remote);
-    // B edited Julia's tab file after the conversion: different bytes at the same path
-    const B = deviceB();
-    B.stored.set('f2', { data: bytes('julia edited on the phone'), savedAt: AFTER });
-    const depsB = oldLibrary(B);
-    const local = await mem(), kv = newKv();
-    const syncTree = () => runTreeSync({ local, remote, baseline: emptyBaseline(), confirmed: true });
-    const late = await collectLateEdits({ marker, location: 'l', remote, deps: depsB });
-    assert.ok(late.carry.some((c) => c.songId === 's2' && c.why.includes('a tab file changed')));
-    const res = await runDownload({ kv, store: local, syncTree, carry: () => carryLateEdits({ store: local, late, rule: marker.rule, deps: depsB }), marker, location: 'l' });
-    assert.equal(res.ok, true);
-    assert.equal(new TextDecoder().decode(await local.read('The Beatles/White Album/Julia/Julia.gp5')), 'julia', 'the downloaded file stays');
-    const copy = (await local.list('')).map((e) => e.path).find((p) => p.startsWith('The Beatles/White Album/Julia/Julia (conflict'));
-    assert.ok(copy, 'the carried version is kept beside it');
-    assert.equal(new TextDecoder().decode(await local.read(copy)), 'julia edited on the phone');
+    const carried = async (offset) => (await collectLateEdits({ marker, location: LOC, remote, deps: oldLibrary(deviceB(offset)) })).carry.map((c) => c.songId).sort();
+    const base = await carried(0);
+    assert.deepEqual(await carried(-9 * HOUR), base);
+    assert.deepEqual(await carried(+9 * HOUR), base);
+    assert.deepEqual(await carried(+72 * HOUR), base);
 });
 
-test('a marker without a source time carries nothing, and says so', async () => {
-    const plan = planLateEdits({ sourceAt: null, facts: [{ song: { id: 's', title: 'X', addedAt: Date.now() } }], setlists: [{ id: 'l', updatedAt: Date.now() }], deleted: ['Gone'] });
-    assert.deepEqual([plan.known, plan.carry.length, plan.setlists.length], [false, 0, 0]);
-    assert.match(plan.notCarried[0], /didn't record when it converted, so nothing from this device was carried over/);
-    assert.deepEqual(plan.deleted, ['Gone']);
+test('a carried song that comes out the same as the download is listed as already the same, not as added', async () => {
     const { remote } = await convertAndUpload();
-    const m = await readConversionMarker(remote);
-    const { res, local, kv } = await download(remote, { marker: { ...m, sourceAt: null } });
-    assert.equal(res.ok, true);
-    assert.equal((await local.list('')).some((e) => e.path.includes('Rocky Raccoon')), false, 'nothing carried');
-    assert.equal((await conversionStatus(kv)).carried.known, false);
+    const marker = await readConversionMarker(remote);
+    const B = deviceB();
+    // Julia was synced again from B after the conversion (cloud v3) with the same content as the converter's copy
+    B.baseline.items['p:pk-s2'] = { l: fpOf(B, B.songs.find((s) => s.id === 's2')), r: 'v3' };
+    const { late, kv } = await download(remote, { marker, B });
+    assert.ok(late.carry.some((c) => c.songId === 's2'));
+    const m = await conversionStatus(kv);
+    assert.ok(m.carried.same.includes('The Beatles - Julia'), JSON.stringify(m.carried.same));
+    assert.ok(!m.carried.carried.some((c) => c.songId === 's2'));
 });
 
-test('sync points changed after carry the song', () => {
-    const plan = planLateEdits({ sourceAt: 100, facts: [{ song: { id: 'a', title: 'A', addedAt: 1 }, syncTimes: [50, 150] }, { song: { id: 'b', title: 'B', addedAt: 1 }, syncTimes: [50] }] });
-    assert.deepEqual(plan.carry.map((c) => [c.songId, c.why]), [['a', ['sync points changed']]]);
+test('an older marker (no pin) falls back to the time cutoff and says so; one with no time either carries nothing', async () => {
+    const { remote } = await convertAndUpload({ pin: false });
+    const marker = await readConversionMarker(remote);
+    assert.equal(marker.oldCloud, null);
+    const late = await collectLateEdits({ marker, location: LOC, remote, deps: oldLibrary(deviceB()) });
+    assert.equal(late.method, 'time');
+    assert.match(late.notCarried[0], /matched by the time they were made/);
+    assert.deepEqual(late.carry.map((c) => c.songId).sort(), ['s1', 's4'], 'by time: the edit before the cutoff (the gap) is missed, which is why the comparison replaced it');
+    const none = planLateEdits({ sourceAt: null, facts: [{ song: { id: 's', title: 'X', addedAt: Date.now() } }], deleted: ['Gone'] });
+    assert.deepEqual([none.known, none.method, none.carry.length], [false, 'none', 0]);
+    assert.match(none.notCarried[0], /didn't record when it converted, so nothing from this device was carried over/);
 });
 
 test('Undo, local only, removes what was carried too; the cloud keeps everything, and the next sync brings the library back', async () => {
@@ -207,14 +237,15 @@ test('Undo, local only, removes what was carried too; the cloud keeps everything
     assert.ok((await local.list('')).some((e) => e.path === 'The Beatles/White Album/Blackbird/song.json'), 'the library comes back');
 });
 
-test('wiring: the download screen counts before Download, carries after it, and lists what was and was not carried', async () => {
+test('wiring: the download screen counts before Download, carries after it, and lists what was and was not carried; the old library is only read', async () => {
     const fs = await import('node:fs');
     const dl = fs.readFileSync(new URL('../src/conversionDownloadUi.js', import.meta.url), 'utf8');
     assert.match(dl, /const late = await lateEditsOf\(await downloadPlace\(S\), d\.marker\);/);
     assert.match(dl, /carry: async \(\{ shouldStop \}\) => \{/);
     assert.match(dl, /carryLateEdits\(\{ store: S\.ctx\.store, late, rule: marker\?\.rule \|\| null/);
-    assert.match(dl, /H\.sub\('Added from this device'\)/);
-    assert.match(dl, /H\.sub\('Removed on this device, still in the new library'\)/);
-    assert.match(dl, /H\.sub\('Not carried over'\)/);
-    assert.doesNotMatch(fs.readFileSync(new URL('../src/conversionLateEdits.js', import.meta.url), 'utf8'), /\.(write|delete|put)\(|saveSong|deleteSong|setItem/, 'the old library is only read');
+    for (const h of ['Added from this device', 'Already the same in the download', 'Removed on this device, still in the new library', 'Not carried over']) assert.ok(dl.includes(`H.sub('${h}')`), h);
+    const app = fs.readFileSync(new URL('../src/conversionLateEdits.js', import.meta.url), 'utf8');
+    assert.doesNotMatch(app, /\.(write|delete|put)\(|saveSong|deleteSong|setItem/, 'the old library is only read');
+    assert.match(app, /createLocalAdapter\(\)\.items\(\{ readOnly: true \}\)/, 'the old sync fingerprints are read without giving any song a pack id');
+    assert.match(fs.readFileSync(new URL('../src/packSyncLocal.js', import.meta.url), 'utf8'), /if \(readOnly\) return null;/);
 });

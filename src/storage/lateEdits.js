@@ -3,7 +3,20 @@
 // over what changed in its own old library after that device's source time (the marker's `sourceAt`). Pure with respect to the app: the old
 // library's facts come in as plain data (conversionLateEdits.js collects them, read only), and the writes go to a store that follows contract.js.
 //
-// What "changed after" means, from the times the old library records:
+// What "changed after" means (decided 2026-11-28: compare with the old cloud copy, not clocks). The converting device pins, in the marker, the
+// old cloud layout as it converted it (pinOldCloud): per pack, the manifest version its copy matched (from its own old-sync baseline { l, r }: when
+// its song's fingerprint still equals l, the song it converted is the cloud's version r; otherwise it had changes of its own, pinned as null), and
+// per setlist a content fingerprint. This device then carries a song when its copy differs from that point (planLateEditsByCloud):
+//   changed here and not synced (its fingerprint is not its baseline's l), or never synced          carried
+//   synced, and its cloud version is not the pinned one: synced after the conversion, or pushed
+//   before it but never pulled by the converting device (the gap), or the converter had its own edits carried (a conflict copy rather than a lost edit)
+//   synced, and its cloud version is the pinned one                                                not carried: the converter had it
+//   a song with no pack (no stored tab file) cannot be compared                                     carried; if it comes out the same, it is listed as such
+// Version strings are opaque and only compared for equality, and nothing has to be read back from the cloud, so it does not matter if the old
+// layout has moved on since. A carried song whose files all come out the same as the downloaded ones is listed as "already the same".
+// A marker from before this (no `oldCloud`) falls back to the time cutoff below, and the screen says so.
+//
+// The time cutoff (older markers only), from the times the old library records:
 //   a song added after                       song.addedAt
 //   a tab added after                        tabOptions[].addedAt
 //   a tab file stored after                  the stored file's savedAt (an edited text tab is stored again)
@@ -21,6 +34,7 @@ import { conflictName, mergeTexts } from './treeSync.js';
 import { recordPath } from './libraryRecords.js';
 import { sha256 } from '../mpak/core/index.js';
 import { ConflictError } from './contract.js';
+import { fingerprintValue } from '../recordSync.js';
 
 const asArray = (v) => (Array.isArray(v) ? v : []);
 const num = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : null);
@@ -40,7 +54,9 @@ export function planLateEdits({ sourceAt = null, facts = [], setlists = [], dele
     const at = num(sourceAt);
     const notCarried = ['Changes to song details, such as a name or a year, and pins: the old library doesn\'t record when they changed.'];
     if (deleted.length) notCarried.push(`${deleted.length === 1 ? '1 song' : `${deleted.length} songs`} removed on this device since its last sync stay in the new library. Removals aren't carried over.`);
-    if (at === null) return { known: false, carry: [], setlists: [], deleted: [...deleted], notCarried: ['The other device didn\'t record when it converted, so nothing from this device was carried over.', ...notCarried.slice(1)] };
+    if (at === null) return { known: false, method: 'none', carry: [], setlists: [], deleted: [...deleted], notCarried: ['The other device didn\'t record when it converted, so nothing from this device was carried over.', ...notCarried.slice(1)] };
+    // an older marker: matched by time, which depends on both devices' clocks; the screen says so
+    notCarried.unshift('The other device converted with an older version of MajesticTab, so changes here were matched by the time they were made. A device clock that is off can move a change to the wrong side.');
     const carry = [];
     for (const f of facts) {
         const s = f.song || {};
@@ -55,7 +71,55 @@ export function planLateEdits({ sourceAt = null, facts = [], setlists = [], dele
         if (why.length) carry.push({ songId: s.id, name: name(s), why: [...new Set(why)] });
     }
     const lists = asArray(setlists).filter((l) => after(l?.updatedAt ?? l?.createdAt, at)).map((l) => ({ id: String(l.id), name: String(l.name || 'Setlist') }));
-    return { known: true, carry, setlists: lists, deleted: [...deleted], notCarried };
+    return { known: true, method: 'time', carry, setlists: lists, deleted: [...deleted], notCarried };
+}
+
+/** A setlist's content fingerprint: the same on every device for the same name and entries. */
+export const setlistFingerprint = (l) => fingerprintValue({ name: String(l?.name || ''), items: asArray(l?.items).map((i) => [i?.songId ?? null, i?.tabId ?? null]) });
+
+/**
+ * The converting device's pin of the old cloud layout it converted (stored in the marker as `oldCloud`). Pure.
+ * @param o.baseline   this device's old-sync baseline for the location ({ items: { 'p:<id>': { l, r } } }) or null (never synced there)
+ * @param o.items      [{ packId, fp }] this device's songs with a pack, and their fingerprints now
+ * @param o.setlists   this device's setlists
+ */
+export function pinOldCloud({ baseline = null, items = [], setlists = [] } = {}) {
+    const packs = {};
+    for (const { packId, fp } of items) {
+        const b = baseline?.items?.[`p:${packId}`];
+        packs[packId] = b && b.l === fp && b.r != null ? String(b.r) : null;   // null: not in the cloud as converted (its own edits, or never synced)
+    }
+    return { packs, setlists: Object.fromEntries(asArray(setlists).map((l) => [String(l.id), setlistFingerprint(l)])) };
+}
+
+/**
+ * Which parts of this device's old library differ from the old cloud copy the other device converted (see the header). Pure.
+ * @param o.pin        the marker's `oldCloud` ({ packs, setlists })
+ * @param o.songs      [{ song, packId, fp }] this device's songs; packId and fp null for a song with no pack
+ * @param o.baseline   this device's old-sync baseline for the location, or null
+ * @param o.setlists, o.deleted   as planLateEdits
+ */
+export function planLateEditsByCloud({ pin, songs = [], baseline = null, setlists = [], deleted = [] } = {}) {
+    const notCarried = ['Pins: they aren\'t part of what the old sync compares, so a pin changed here isn\'t carried over.'];
+    if (deleted.length) notCarried.push(`${deleted.length === 1 ? '1 song' : `${deleted.length} songs`} removed on this device since its last sync stay in the new library. Removals aren't carried over.`);
+    const carry = [];
+    const packs = pin?.packs || {};
+    for (const { song: s = {}, packId, fp } of songs) {
+        let why = null;
+        if (!packId) why = asArray(s.tabOptions).length ? 'its tab file is not stored here, so it could not be compared' : 'it has no tab file, so it could not be compared';
+        else {
+            const b = baseline?.items?.[`p:${packId}`];
+            if (!b) why = 'never synced from this device';
+            else if (b.l !== fp) why = 'changed on this device and not synced';
+            else if (!(packId in packs)) why = 'not in the library the other device converted';
+            else if (packs[packId] === null) why = 'the other device had its own changes to it';
+            else if (String(b.r) !== packs[packId]) why = 'synced from this device after the other device last synced';
+        }
+        if (why) carry.push({ songId: s.id, name: name(s), why: [why] });
+    }
+    const pinned = pin?.setlists || {};
+    const lists = asArray(setlists).filter((l) => pinned[String(l.id)] !== setlistFingerprint(l)).map((l) => ({ id: String(l.id), name: String(l.name || 'Setlist') }));
+    return { known: true, method: 'cloud', carry, setlists: lists, deleted: [...deleted], notCarried };
 }
 
 /**
@@ -69,7 +133,8 @@ export function limitPlan(plan, { songIds, setlistIds }) {
     return {
         ...plan,
         files: asArray(plan.files).filter(mine),
-        songJson: asArray(plan.songJson).filter(mine),
+        // pins are not carried (the old sync does not compare them): a carried song.json leaves `pinned` to the downloaded one
+        songJson: asArray(plan.songJson).filter(mine).map((j) => { const doc = { ...j.doc }; delete doc.pinned; return { ...j, doc }; }),
         bookJson: asArray(plan.bookJson).filter(mine),
         textFiles: asArray(plan.textFiles).filter(mine),
         profile: null,

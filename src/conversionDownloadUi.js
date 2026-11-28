@@ -5,8 +5,8 @@
 // and Cancel; a stopped download continues from what is there. The old library is not touched and stays removable later. Undo (decided 2026-11-28:
 // local only) removes the downloaded files from this device by the conversion undo's rules, after forgetting the location's sync baseline, so the
 // cloud is never changed and a later sync downloads the library again.
-// Step 2 (conversionLateEdits.js): what changed in this device's old library after the other device read its own is carried over after the
-// download (counted before Download, listed after), and what can't be carried is said, with the reason.
+// Step 2 (conversionLateEdits.js): what in this device's old library differs from the old cloud copy the other device converted is carried over
+// after the download (counted before Download, listed after: added, already the same, removed here, not carried, with the reason).
 // The building blocks (show, list, progress, guard...) come from conversionUi.js as `H`, so both screens look and behave the same.
 
 const convertedWhere = (H, mk) => `on ${mk?.device || 'another device'}${mk?.at ? ` on ${H.day(mk.at)}` : ''}`;
@@ -22,7 +22,9 @@ function carryLine(late) {
     if (!late.known) return late.notCarried[0];
     const n = late.carry.length, l = late.setlists.length;
     if (!n && !l) return 'Nothing on this device changed after that conversion.';
-    return `${[n ? plural(n, 'song') : '', l ? plural(l, 'setlist') : ''].filter(Boolean).join(' and ')} changed on this device after that conversion. ${n + l === 1 ? 'It is' : 'They are'} added to the downloaded library.`;
+    const what = [n ? plural(n, 'song') : '', l ? plural(l, 'setlist') : ''].filter(Boolean).join(' and ');
+    if (late.method === 'time') return `${what} changed on this device after that conversion, matched by time because the other device has an older version of MajesticTab. ${n + l === 1 ? 'It is' : 'They are'} added to the downloaded library.`;
+    return `${what} on this device ${n + l === 1 ? 'differs' : 'differ'} from what the other device converted. ${n + l === 1 ? 'It is' : 'They are'} added to the downloaded library where ${n + l === 1 ? 'it' : 'they'} still differ.`;
 }
 
 /** The sync location to download from: the one the prompt found, or (Settings, a later start) this device's location opened again. */
@@ -101,6 +103,11 @@ function carriedNodes(H, c) {
         if (w?.copies?.length) out.push(H.notes([`${plural(w.copies.length, 'file')} differed from the downloaded one. Both are kept: this device's copy is named "(conflict …)".`]));
         if (w?.failed?.length) out.push(H.notes([`${plural(w.failed.length, 'file')} could not be added: ${w.failed.slice(0, 3).map((f) => f.path.split('/').pop()).join(', ')}.`]));
         if (w?.stopped) out.push(H.notes(['Adding them was cancelled part way.']));
+    }
+    if ((c.same || []).length) {
+        out.push(H.sub('Already the same in the download'));
+        out.push(H.list(c.same.slice(0, 20)));
+        if (c.same.length > 20) out.push(H.more(`and ${c.same.length - 20} more`));
     }
     const not = [...(c.notCarried || [])];
     if ((c.deleted || []).length) {

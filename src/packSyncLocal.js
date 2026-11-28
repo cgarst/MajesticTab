@@ -110,9 +110,10 @@ async function withTabHashes(songs, files) {
 const fileFp = (m) => `${m.size || 0}:${m.lastModified || 0}:${m.savedAt || 0}`;
 
 /** The pack id of a song: its own id, the one it remembers, or a new one that it now remembers. */
-async function packIdOfSong(song) {
+async function packIdOfSong(song, { readOnly = false } = {}) {
     if (isPackId(song.id)) return song.id;
     if (isPackId(song.packId)) return song.packId;
+    if (readOnly) return null;   // read only (the cloud hand-over's comparison): a song with no pack id is not given one
     const id = (globalThis.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`).toLowerCase();
     await setSongPackId(song.id, id);
     return id;
@@ -136,7 +137,8 @@ export function createLocalAdapter({ now = () => Date.now() } = {}) {
             }
         },
 
-        async items() {
+        /** `readOnly`: nothing is written (a song with no pack id is left out instead of being given one). */
+        async items({ readOnly = false } = {}) {
             const [{ songs }, files, audio, fonts, classtab] = await Promise.all([getAllLibraryData(), getAllStoredFiles(), listAudioFiles(), listSoundFonts(), listClasstab()]);
             const fileById = new Map(files.map((f) => [f.id, f]));
             const audioById = new Map(audio.map((a) => [a.id, a]));
@@ -161,7 +163,8 @@ export function createLocalAdapter({ now = () => Date.now() } = {}) {
                     }
                     continue;
                 }
-                const packId = await packIdOfSong(song);
+                const packId = await packIdOfSong(song, { readOnly });
+                if (!packId) continue;
                 songOfPack.set(packId, song.id);
                 const dataKey = await packSongKey(song);   // the key its pack reads (the plain key for a song given an own key by mistake), so the fingerprint follows the pack
                 const songKey = enc(dataKey);

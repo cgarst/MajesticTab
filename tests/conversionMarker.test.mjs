@@ -18,7 +18,7 @@ test('the marker: absent reads null; written once, create-only; never replaced; 
     const r = await mem();
     assert.equal(await readConversionMarker(r), null);
     assert.equal(await writeConversionMarker(r, { at: 100, device: 'Mac', songs: 3 }), 'written');
-    assert.deepEqual(await readConversionMarker(r), { at: 100, device: 'Mac', songs: 3, sourceAt: null, rule: null }, 'a marker without a source time');
+    assert.deepEqual(await readConversionMarker(r), { at: 100, device: 'Mac', songs: 3, sourceAt: null, rule: null, oldCloud: null }, 'a marker without a source time');
     assert.equal(await writeConversionMarker(r, { at: 200, device: 'Phone', songs: 9 }), 'exists');
     assert.equal((await readConversionMarker(r)).device, 'Mac', 'the first one stays');
     const j = await mem();
@@ -48,7 +48,7 @@ test('markAfterTreeSync: only a device that converted, after a complete sync, on
     assert.equal(await markAfterTreeSync({ kv, remote, location: 'loc', report: { counts: { failed: 1 } }, songs: 2, device: 'Mac' }), null, 'a sync with failures waits');
     assert.equal(await readConversionMarker(remote), null);
     assert.equal(await markAfterTreeSync({ kv, remote, location: 'loc', report, songs: 2, device: 'Mac', now: 60 }), 'written');
-    assert.deepEqual(await readConversionMarker(remote), { at: 50, device: 'Mac', songs: 2, sourceAt: 45, rule: { packRule: 'signals', ambiguous: 'loose' } }, 'the source time is when the old library was read');
+    assert.deepEqual(await readConversionMarker(remote), { at: 50, device: 'Mac', songs: 2, sourceAt: 45, rule: { packRule: 'signals', ambiguous: 'loose' }, oldCloud: null }, 'the source time is when the old library was read');
     assert.equal((await conversionStatus(kv)).markers.loc, 60);
     assert.equal(await markAfterTreeSync({ kv, remote, location: 'loc', report, songs: 2, device: 'Mac' }), null, 'once per location');
     const other = await mem();
