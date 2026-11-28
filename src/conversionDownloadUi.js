@@ -9,7 +9,8 @@
 // after the download (counted before Download, listed after: added, already the same, removed here, not carried, with the reason).
 // The building blocks (show, list, progress, guard...) come from conversionUi.js as `H`, so both screens look and behave the same.
 
-const convertedWhere = (H, mk) => `on ${mk?.device || 'another device'}${mk?.at ? ` on ${H.day(mk.at)}` : ''}`;
+// "converted on a Mac, Nov 28, 2026" / "converted in a web browser on Windows, …" (the marker's device label, folderLibrary.deviceLabel)
+const convertedWhere = (H, mk) => { const d = mk?.device || 'another device'; return `${/^a web browser/.test(d) ? 'in' : 'on'} ${d}${mk?.at ? `, ${H.day(mk.at)}` : ''}`; };
 const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
 /** What changed here after the conversion (read only), or null when it can't be read. */
@@ -24,7 +25,8 @@ function carryLine(late) {
     if (!n && !l) return 'Nothing on this device changed after that conversion.';
     const what = [n ? plural(n, 'song') : '', l ? plural(l, 'setlist') : ''].filter(Boolean).join(' and ');
     if (late.method === 'time') return `${what} changed on this device after that conversion, matched by time because the other device has an older version of MajesticTab. ${n + l === 1 ? 'It is' : 'They are'} added to the downloaded library.`;
-    return `${what} on this device ${n + l === 1 ? 'differs' : 'differ'} from what the other device converted. ${n + l === 1 ? 'It is' : 'They are'} added to the downloaded library where ${n + l === 1 ? 'it' : 'they'} still differ.`;
+    const one = n + l === 1;
+    return `${what} on this device ${one ? 'differs' : 'differ'} from what the other device converted. ${one ? 'It is' : 'They are'} added to the downloaded library where ${one ? 'it still differs' : 'they still differ'}.`;
 }
 
 /** The sync location to download from: the one the prompt found, or (Settings, a later start) this device's location opened again. */
