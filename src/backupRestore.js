@@ -1309,11 +1309,18 @@ function waitingHtml(label) {
  * while the amount is unknown, which shows a moving segment instead of a fill. The element is the one place a
  * task reports on itself, so a result replaces the progress where it was.
  */
-function showTaskProgress(el, { label, detail = '', value = null }) {
+function showTaskProgress(el, { label, detail = '', value = null, onCancel = null }) {
     if (!el) return;
     if (!el.querySelector(':scope > .task-progress')) {
         el.innerHTML = '<div class="task-progress"><div class="task-progress-text"><span class="task-progress-label"></span><span class="task-progress-detail"></span></div>'
             + '<div class="task-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="task-progress-fill"></div></div></div>';
+    }
+    // a step that can stop (the folder library's files downloading for a backup): one Cancel under the bar
+    if (onCancel && !el.querySelector(':scope > .task-progress-cancel')) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'btn btn-sm btn-theme-outline px-3 mt-2 task-progress-cancel'; b.textContent = 'Cancel';
+        b.addEventListener('click', () => { b.disabled = true; b.textContent = 'Stopping…'; onCancel(); });
+        el.appendChild(b);
     }
     el.style.display = 'block';
     el.className = 'task-status';
@@ -2909,14 +2916,16 @@ function attachModalHandlers(modal, options = {}) {
         btn.textContent = 'Backing up…';
         showTaskProgress(backupStatusAlert, { label: 'Packaging songs…' });
 
+        let stop = false;
         try {
             const { createMtBackup } = await import('./mtbackup.js');
             const made = await createMtBackup({
+                shouldStop: () => stop,
                 onProgress: ({ phase, current, total, name }) => {
                     if (phase === 'songs' && total > 0) {
                         showTaskProgress(backupStatusAlert, { label: 'Packaging songs…', detail: `${current} of ${total}${name ? ` · ${name}` : ''}`, value: Math.round((current / total) * 80) });
                     } else if (phase === 'cloud' && total > 0) {
-                        showTaskProgress(backupStatusAlert, { label: 'Downloading songs kept in the cloud…', detail: `${current} of ${total}${name ? ` · ${name}` : ''}`, value: 80 + Math.round((current / total) * 10) });
+                        showTaskProgress(backupStatusAlert, { label: 'Downloading songs kept in the cloud…', detail: `${current} of ${total}${name ? ` · ${name}` : ''}`, value: 80 + Math.round((current / total) * 10), onCancel: () => { stop = true; } });
                     } else if (phase === 'writing') {
                         showTaskProgress(backupStatusAlert, { label: 'Writing the backup file…', value: 90 });
                     }
@@ -2940,7 +2949,7 @@ function attachModalHandlers(modal, options = {}) {
             }, 3000);
         } catch (err) {
             console.error('Backup creation failed:', err);
-            showTaskResult(backupStatusAlert, 'error', `Could not save the backup. ${err.message}`);
+            showTaskResult(backupStatusAlert, err?.cancelled ? 'warn' : 'error', err?.cancelled ? err.message : `Could not save the backup. ${err.message}`);   // cancelled: nothing was saved
             backupProviderBtns.forEach((b) => { b.disabled = false; });
             btn.textContent = origText;
         }

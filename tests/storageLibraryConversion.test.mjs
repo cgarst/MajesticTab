@@ -313,7 +313,7 @@ test('wiring by source: the row exists only with the flag on, a running sync and
     assert.doesNotMatch(ui, /Skip the snapshot|without a snapshot|viewSkip/, 'the snapshot cannot be skipped');
     assert.match(ui, /openLiveLibrary\(S\.deps/, 'the conversion reads the live library');
     // the snapshot writes nothing to the old library: no recents purge, no new pack id on a song (both found in the browser run)
-    assert.match(mt, /readOnly = false \} = \{\}\) \{\n    const records = await getAllLibraryData\(readOnly \? \{ purge: false \} : undefined\);/);
+    assert.match(mt, /readOnly = false, shouldStop = \(\) => false \} = \{\}\) \{\n    const records = await getAllLibraryData\(readOnly \? \{ purge: false \} : undefined\);/);
     assert.match(mt, /buildSongPack\(song, readOnly \? \{ readOnly: true \} : undefined\)/);
     assert.match(src('mpak.js'), /if \(!options\.readOnly && libSong\?\.id && !isPackId\(libSong\.id\) && libSong\.packId !== packId\)/);
     assert.match(src('libraryStore.js'), /if \(purge && idsToPurge\.length > 0\)/);
@@ -321,7 +321,7 @@ test('wiring by source: the row exists only with the flag on, a running sync and
     assert.match(ui, /Your cloud copy of the old library is not changed\./);
     assert.doesNotMatch(ui, /googleDrive|syncTree|packSync|saveFileToDrive|openSyncStore/, 'the screen starts no cloud work');
     assert.match(src('syncUi.js'), /if \(isConversionBusy\(\)\) return showError\(/);
-    assert.match(mt, /createMtBackup\(\{ onProgress = \(\) => \{\}, includeTree = true, spoolPacks = false, readOnly = false \} = \{\}\)/, 'every option defaults to the old behaviour');
+    assert.match(mt, /createMtBackup\(\{ onProgress = \(\) => \{\}, includeTree = true, spoolPacks = false, readOnly = false, shouldStop = \(\) => false \} = \{\}\)/, 'every option defaults to the old behaviour');
     assert.match(mt, /const folderLib = includeTree \? getFolderLibrary\(\) : null;/);
     assert.ok(!src('storage/libraryConversion.js').match(/localStorage|document\.|indexedDB/), 'the core touches no old store, DOM or browser storage');
 });

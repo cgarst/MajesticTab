@@ -566,14 +566,33 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         },
         // ---- backup and restore of the tree (wiring step 6, storage/treeBackup.js); null with the flag off ----
         /** Every file a backup carries (the song tree and `_library/`, this device's recents only): { device, files: [{ path, size, sha256, data }], skipped: [{ path, reason }] }. `keep(path, bytes)` may move the bytes to disk. Reads only. */
-        async backupTree({ keep, onProgress } = {}) {
+        async backupTree({ keep, onProgress = () => {}, shouldStop = () => false } = {}) {
             if (!on()) return null;
             const device = deviceId || deviceName();
             await ensureStore();
-            // what is on this device: a file kept in the cloud only is listed as skipped, never downloaded for the backup
-            const out = await collectTree(raw, { device, keep, onProgress });
-            const inCloud = [...(await cloudFiles()).keys()].filter((p) => !out.files.some((f) => f.path === p)).map((path) => ({ path, reason: 'kept in your cloud library, not on this device' }));
-            return { device, ...out, skipped: [...(out.skipped || []), ...inCloud] };
+            // A backup is always complete (decided 2026-11-28): files kept in the cloud only are read from the cloud into the backup (nothing is
+            // kept on the device), shown as the backup's 'cloud' phase. Offline, a failed read or Cancel stops the whole backup: no partial backup.
+            const inCloud = new Set();
+            for (const path of (await cloudFiles()).keys()) if (!(await raw.stat(path))) inCloud.add(path);
+            let place = null;
+            if (inCloud.size) {
+                try { place = await openLocation(); } catch { place = null; }
+                if (!place?.remote || place.location !== cloud.location) throw new CloudOnlyError('Part of your library is kept in the cloud. Connect to the internet to finish the backup.', { offline: true });
+            }
+            let failure = null, done = 0;
+            const source = {
+                list: (prefix) => store.list(prefix),
+                read: async (path) => {
+                    if (!inCloud.has(path)) return raw.read(path);
+                    if (!failure && shouldStop()) failure = Object.assign(new Error('The backup was cancelled. Nothing was saved.'), { cancelled: true });
+                    if (failure) throw failure;
+                    onProgress({ phase: 'cloud', current: ++done, total: inCloud.size, name: path.slice(path.lastIndexOf('/') + 1) });
+                    try { return await place.remote.read(path); } catch { failure = new CloudOnlyError('Part of your library could not be downloaded. Connect to the internet to finish the backup.', { path, offline: true }); throw failure; }
+                },
+            };
+            const out = await collectTree(source, { device, keep, onProgress });
+            if (failure) throw failure;   // collectTree notes a failed file as skipped; a backup missing a cloud file is not written at all
+            return { device, ...out };
         },
         /** Restores backup entries ([{ path, size, sha256 }], `read(entry)` gives the bytes) into this library's own store: create-only, verified, nothing replaced. Reads the tree again after a write. Null with the flag off. */
         async restoreTree(entries, read, opts = {}) {

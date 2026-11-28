@@ -230,3 +230,24 @@ test('Remove local copies of a pack keeps its summary, the list still shows it, 
     for (let i = 0; i < 3; i++) assert.equal(deletions(await sync(t)).length, 0);
     assert.ok(await t.remote.stat(`${P}/Packed.mpak`));
 });
+
+test('a backup is always complete: files kept in the cloud are read into it (not kept on the device); offline or cancelled, no backup at all', async () => {
+    const t = await setup();
+    await sync(t);
+    const phases = [];
+    const got = await t.lib.backupTree({ onProgress: (p) => phases.push(p.phase) });
+    const inBackup = got.files.find((f) => f.path === `${A}/alpha.mp3`);
+    assert.ok(inBackup, 'the cloud-only recording is in the backup');
+    assert.equal(inBackup.size, KEEP_ALWAYS_BYTES + 5000);
+    assert.ok(phases.includes('cloud'), 'shown as the backup\'s cloud downloads');
+    assert.ok(!(await paths(t.local)).includes(`${A}/alpha.mp3`), 'not kept on the device afterwards');
+    assert.equal(await t.lib.isCloudOnly(`${A}/alpha.mp3`), true);
+    t.setOnline(false);
+    await assert.rejects(t.lib.backupTree({}), (e) => /Connect to the internet to finish the backup/.test(e.message));
+    t.setOnline(true);
+    await assert.rejects(t.lib.backupTree({ shouldStop: () => true }), (e) => e.cancelled === true && /Nothing was saved/.test(e.message));
+    // a cloud read that fails part way also stops the whole backup
+    const st = await t.remote.stat(`${A}/alpha.mp3`);
+    await t.remote.delete(`${A}/alpha.mp3`, { ifVersion: st.version });
+    await assert.rejects(t.lib.backupTree({}), (e) => /could not be downloaded/.test(e.message));
+});

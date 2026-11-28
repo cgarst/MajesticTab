@@ -109,7 +109,7 @@ async function packFromSyncStore(songs, packs, skipped, onProgress, spool) {
  * `readOnly: true` writes nothing to the old library (no dangling recent is purged, no song is given a pack id): the conversion's snapshot must leave it exactly as it was.
  * `spoolPacks: true` moves each built pack to a temporary file as it is made, so a large library is not held in memory (the default is unchanged).
  */
-export async function createMtBackup({ onProgress = () => {}, includeTree = true, spoolPacks = false, readOnly = false } = {}) {
+export async function createMtBackup({ onProgress = () => {}, includeTree = true, spoolPacks = false, readOnly = false, shouldStop = () => false } = {}) {
     const records = await getAllLibraryData(readOnly ? { purge: false } : undefined);
     const packs = [], skipped = [];
     const unpacked = []; // songs with a tab and no file of it on this device (hybrid sync gives the files up to the cloud copy)
@@ -150,7 +150,7 @@ export async function createMtBackup({ onProgress = () => {}, includeTree = true
     const folderLib = includeTree ? getFolderLibrary() : null;
     if (folderLib?.enabled) {
         try {
-            const got = await folderLib.backupTree({ keep: (path, bytes) => spool.put(path, new Blob([bytes])), onProgress });
+            const got = await folderLib.backupTree({ keep: (path, bytes) => spool.put(path, new Blob([bytes])), onProgress, shouldStop });   // files kept in the cloud are read into it (Cancel stops it whole)
             if (got) { tree = { device: got.device, files: got.files }; treeSkipped = got.skipped; }
         } catch (err) { await spool.release(); throw err; }
     }
