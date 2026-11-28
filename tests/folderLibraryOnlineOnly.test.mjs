@@ -48,7 +48,7 @@ test('a download with online-only: recordings of a song that is not pinned stay 
     const view = await t.lib.conversionContext();
     const listed = (await view.store.list('')).map((e) => e.path);
     assert.ok(listed.includes(`${A}/alpha.mp3`), 'the library\'s view lists it');
-    assert.equal((await view.store.stat(`${A}/alpha.mp3`)).version, CLOUD_ONLY);
+    assert.ok((await view.store.stat(`${A}/alpha.mp3`)).version.startsWith(CLOUD_ONLY), 'a cloud-only entry');
     assert.equal(await t.lib.isCloudOnly(`${A}/alpha.mp3`), true);
     const stats = await t.lib.stats();
     assert.ok(!stats.entries.some((e) => e.path === `${A}/alpha.mp3`), 'storage use counts only what is on the device');
@@ -133,4 +133,100 @@ test('opening through the library says it is downloading (and why not, offline);
     assert.ok(m, 'Manage files has the song');
     assert.ok(m.root.files.some((f) => f.path === `${A}/alpha.mp3`), 'the song folder lists the cloud-only recording (what "missing" is measured against)');
     assert.equal(JSON.stringify(m.unmapped?.missing || []).includes('alpha.mp3'), false, 'and it is not listed as missing');
+});
+
+// ---- packs: a .mpak can stay in the cloud; the list reads its cached summary ----
+const P = 'Band/Album/Packed';
+const packBytes = (title, sha) => { const json = JSON.stringify({ id: 'pk-1', title, artist: 'Band', scores: [{ id: 'gp', sha256: sha, format: 'gp', path: 'score/p.gp' }], recordings: [] }); return enc.encode(json.padEnd(KEEP_ALWAYS_BYTES + 2000, ' ')); };
+const readJsonPack = async (store, { path }) => { const j = JSON.parse(new TextDecoder().decode(await store.read(path))); return { id: j.id, title: j.title, artist: j.artist, scores: j.scores, recordings: j.recordings, warnings: [] }; };
+
+async function packSetup({ hybrid = true, fake = createFakeIndexedDb(), stores = null } = {}) {
+    let remote, local;
+    if (stores) ({ remote, local } = stores); else {
+        remote = createMemoryStore(); await remote.open({ create: true });
+        await remote.write(`${P}/song.json`, SONG(), { ifVersion: null });
+        await remote.write(`${P}/Packed.mpak`, packBytes('Packed', 'a'.repeat(64)), { ifVersion: null });
+        local = createMemoryStore(); await local.open({ create: true });
+    }
+    const ls = new Map([[FOLDER_LIBRARY_FLAG_KEY, '1'], ['majestictab_sync_hybrid', hybrid ? '1' : '0']]);
+    let online = true;
+    const reads = [];
+    const lib = createFolderLibrary({
+        storage: { getItem: (k) => (ls.has(k) ? ls.get(k) : null) }, ...fake,
+        readPack: async (st, info) => { reads.push([st === remote ? 'cloud' : 'here', info.path]); return readJsonPack(st, info); },
+        createStore: async () => local, hashFile: async (p) => `h:${p}`,
+        openRemote: async () => (online ? { remote, location: LOC } : null),
+    });
+    await lib.refresh();
+    return { lib, remote, local, reads, fake, setOnline: (v) => { online = v; } };
+}
+const packView = (lib) => lib.listSongs().find((s) => s.path === P);
+const sync = (t) => t.lib.syncTree(t.remote, { location: LOC, confirmed: true, history: null });
+
+test('a cloud-only pack is listed from its summary, read from the cloud copy at sync: the pack does not come down', async () => {
+    const t = await packSetup();
+    await sync(t);
+    assert.ok(!(await paths(t.local)).includes(`${P}/Packed.mpak`), 'the pack stays in the cloud');
+    assert.ok(t.reads.some(([w, p]) => w === 'cloud' && p === `${P}/Packed.mpak`), 'its summary was read from the cloud copy');
+    await t.lib.refresh();
+    const v = packView(t.lib);
+    assert.deepEqual(v.packIds, ['pk-1'], 'the song is listed with its pack');
+    assert.ok(!(await paths(t.local)).includes(`${P}/Packed.mpak`), 'still not downloaded by the refresh');
+});
+
+test('opening a cloud-only pack brings it down', async () => {
+    const t = await packSetup();
+    await sync(t);
+    const src = await t.lib.fileSource(`${P}/Packed.mpak`);
+    assert.ok(src, 'the pack can be opened');
+    const bytes = await t.lib.readFile(`${P}/Packed.mpak`);
+    assert.equal(JSON.parse(new TextDecoder().decode(bytes)).title, 'Packed');
+    assert.ok((await paths(t.local)).includes(`${P}/Packed.mpak`));
+});
+
+test('a cloud change to a cloud-only pack refreshes its summary at the next sync, still without downloading it', async () => {
+    const t = await packSetup();
+    await sync(t);
+    const st = await t.remote.stat(`${P}/Packed.mpak`);
+    await t.remote.write(`${P}/Packed.mpak`, packBytes('Packed', 'b'.repeat(64)), { ifVersion: st.version });
+    await sync(t);
+    await t.lib.refresh();
+    assert.ok(!(await paths(t.local)).includes(`${P}/Packed.mpak`));
+    const v = packView(t.lib);
+    assert.ok(JSON.stringify(v.scores).includes('b'.repeat(64)), 'the list shows the new version\'s score');
+    assert.ok(!JSON.stringify(v.scores).includes('a'.repeat(64)));
+});
+
+test('a pack with no cached summary is brought down, never dropped from the list', async () => {
+    const t = await packSetup();
+    await sync(t);
+    const { kv } = await t.lib.conversionContext();
+    await kv.delete(`packSummary:${P}/Packed.mpak`);
+    // the next start of the app (nothing in memory): the list reads the pack, finds no summary, and brings the pack down
+    const next = await packSetup({ fake: t.fake, stores: { remote: t.remote, local: t.local } });
+    assert.deepEqual(packView(next.lib).packIds, ['pk-1'], 'still listed');
+    assert.ok((await paths(t.local)).includes(`${P}/Packed.mpak`), 'downloaded to read it');
+});
+
+test('pinning a song with a cloud-only pack brings the pack down at the next sync', async () => {
+    const t = await packSetup();
+    await sync(t);
+    const st = await t.remote.stat(`${P}/song.json`);
+    await t.remote.write(`${P}/song.json`, SONG({ pinned: true }), { ifVersion: st.version });   // pinned on another device
+    await sync(t);
+    assert.ok((await paths(t.local)).includes(`${P}/Packed.mpak`));
+});
+
+test('Remove local copies of a pack keeps its summary, the list still shows it, and the syncs after remove nothing in the cloud', async () => {
+    const t = await packSetup({ hybrid: false });
+    await sync(t);
+    await t.lib.refresh();
+    assert.ok((await paths(t.local)).includes(`${P}/Packed.mpak`));
+    const ev = await t.lib.evictTree(t.remote, { location: LOC });
+    assert.deepEqual(ev.removed, [`${P}/Packed.mpak`]);
+    await t.lib.refresh();
+    assert.deepEqual(packView(t.lib).packIds, ['pk-1'], 'listed from the kept summary');
+    assert.ok(!(await paths(t.local)).includes(`${P}/Packed.mpak`), 'not brought back by the refresh');
+    for (let i = 0; i < 3; i++) assert.equal(deletions(await sync(t)).length, 0);
+    assert.ok(await t.remote.stat(`${P}/Packed.mpak`));
 });

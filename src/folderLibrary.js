@@ -29,8 +29,8 @@ import { followMove } from './folderLibraryMove.js';
 import { recordDeletion, readTombstones, tombstoneIndex, removedElsewhere } from './storage/libraryTombstones.js';
 import { planRecordsMigration, runRecordsMigration } from './storage/libraryRecordsMigration.js';
 import { collectTree, restoreTree as restoreTreeFiles } from './storage/treeBackup.js';
-import { runTreeSync, emptyBaseline, treeBaselineKey, CLOUD_ONLY } from './storage/treeSync.js';
-import { keepRule, planEviction, applyEviction, fetchCloudOnly, CloudOnlyError } from './storage/onlineOnly.js';
+import { runTreeSync, emptyBaseline, treeBaselineKey, CLOUD_ONLY, isCloudOnlyVersion } from './storage/treeSync.js';
+import { keepRule, planEviction, applyEviction, fetchCloudOnly, CloudOnlyError, isPackPath } from './storage/onlineOnly.js';
 import { createCloudOnlyView } from './storage/cloudOnlyView.js';
 import { markAfterTreeSync } from './storage/conversionMarker.js';
 import { exportSongAsMpak, exportTreeAsMpaks, exportTreeFiles } from './storage/folderExport.js';
@@ -206,25 +206,61 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         if (cloud) return cloud.files;
         const location = await cache.getKv(CURRENT_LOCATION_KEY);
         const base = location ? await cache.getKv(treeBaselineKey(location)) : null;
-        const files = new Map(Object.entries(base?.files || {}).filter(([, b]) => b?.l === CLOUD_ONLY).map(([p, b]) => [p, { size: b.size || 0 }]));
+        const files = new Map(Object.entries(base?.files || {}).filter(([, b]) => b?.l === CLOUD_ONLY).map(([p, b]) => [p, { size: b.size || 0, r: b.r }]));
         cloud = { location, files };
         return files;
     }
     /** This device's sync location, opened without asking (the conversion prompt's opener by default): { remote, location } or null. */
     const openLocation = async () => (openRemote ? openRemote() : (await import('./conversionPrompt.js')).openSyncLocation());
     /** Opening a cloud-only file: brought down from the current location, written here, and recorded in its baseline. */
+    // `folderLibrary:cloudFetch` events ({ phase: 'start' | 'done' | 'error', path, message }) let the app say that a file is downloading, and why it could not
+    const say = (phase, path, message = '') => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:cloudFetch', { detail: { phase, path, message } })); } catch { /* no events here (tests) */ } };
     async function fetchOne(path) {
         await cloudFiles();
         const location = cloud.location;
-        let place = null;
-        try { place = await openLocation(); } catch { place = null; }
-        if (!place?.remote) throw new CloudOnlyError('This file is in your cloud library. Connect to the internet to open it.', { path, offline: true });
-        if (place.location !== location) throw new CloudOnlyError('This file is in the cloud location you synced with before. Sync with it again to open it.', { path });
-        const key = treeBaselineKey(location);
-        const out = await fetchCloudOnly({ local: raw, remote: place.remote, baseline: (await cache.getKv(key)) || emptyBaseline(), path });
-        await cache.putKv(key, out.baseline);
-        cloud = null;
-        return out.bytes;
+        say('start', path);
+        try {
+            let place = null;
+            try { place = await openLocation(); } catch { place = null; }
+            if (!place?.remote) throw new CloudOnlyError('This file is in your cloud library. Connect to the internet to open it.', { path, offline: true });
+            if (place.location !== location) throw new CloudOnlyError('This file is in the cloud location you synced with before. Sync with it again to open it.', { path });
+            const key = treeBaselineKey(location);
+            const out = await fetchCloudOnly({ local: raw, remote: place.remote, baseline: (await cache.getKv(key)) || emptyBaseline(), path });
+            await cache.putKv(key, out.baseline);
+            cloud = null;
+            say('done', path);
+            return out.bytes;
+        } catch (err) { say('error', path, err?.message || 'It could not be downloaded.'); throw err; }
+    }
+
+    // ---- pack summaries (online-only): what the list reads from a pack, kept per path so a pack can stay in the cloud ----
+    // { l: the local version it was read from, r: the cloud version it describes, summary }. Valid for a cloud-only pack when r is the
+    // baseline's cloud version; a sync that sees a new cloud version reads the summary again (range reads of the cloud copy).
+    const PACK_SUMMARY = (path) => `packSummary:${path}`;
+    const basePackReader = () => readPack || createPackSummaryReader();
+    async function rememberPackSummary(path, entry) { try { await cache.putKv(PACK_SUMMARY(path), entry); } catch { /* the next refresh reads it again */ } }
+    /** The merge's pack reader: a cloud-only pack from its cached summary (brought down when there is none yet, never dropped); any other read is remembered. */
+    function packReader() {
+        const base = basePackReader();
+        return async (st, info) => {
+            const location = cloud?.location ?? (await cache.getKv(CURRENT_LOCATION_KEY));
+            const b = location ? (await cache.getKv(treeBaselineKey(location)))?.files?.[info.path] : null;
+            if (isCloudOnlyVersion(info.version)) {
+                const c = await cache.getKv(PACK_SUMMARY(info.path));
+                if (c && b?.r != null && c.r === b.r) return c.summary;
+                await fetchOne(info.path);   // no summary for this cloud version yet: the pack comes down once, so the song stays in the list
+                const here = await raw.stat(info.path);
+                const summary = await base(raw, { ...info, size: here.size, version: here.version });
+                const after = (await cache.getKv(treeBaselineKey(location)))?.files?.[info.path];
+                await rememberPackSummary(info.path, { l: here.version, r: after?.r ?? null, summary });
+                return summary;
+            }
+            const summary = await base(st, info);
+            const c = await cache.getKv(PACK_SUMMARY(info.path));
+            const r = b && b.l === info.version ? b.r : null;   // the cloud holds these same bytes
+            if (!c || c.l !== info.version || c.r !== r) await rememberPackSummary(info.path, { l: info.version, r, summary });
+            return summary;
+        };
     }
     /** A cloud-only file removed in the library (a delete the person asked for): the next sync removes it in the cloud too. Read fresh, so a baseline reset meanwhile (undo) is never turned into removals. */
     async function removeCloudOnly(path) {
@@ -235,6 +271,17 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         if (base?.files?.[path]?.l !== CLOUD_ONLY) { cloud = null; return; }
         await cache.putKv(key, { ...base, files: { ...base.files, [path]: { ...base.files[path], l: 'removed-here' } } });
         cloud = null;
+    }
+    /** After a sync: a pack left in (or changed in) the cloud only has its summary read again from the cloud copy (range reads, not the whole pack). */
+    async function refreshPackSummaries(remote, out) {
+        const base = basePackReader();
+        for (const e of out.report.entries) {
+            if (e.change !== 'listed' || !isPackPath(e.path)) continue;   // left in (or changed in) the cloud only by this sync
+            const b = out.baseline.files?.[e.path];
+            if (!b || b.l !== CLOUD_ONLY) continue;
+            try { await rememberPackSummary(e.path, { l: null, r: b.r, summary: await base(remote, { path: e.path, size: b.size, version: b.r }) }); }
+            catch { /* the next refresh brings the pack down to read it */ }
+        }
     }
     /** "Keep all files on device" off (the old library's switch, the same key): online-only. Off with no storage (tests, and before the app sets it). */
     const onlineOnlyOn = () => { const st = storage === undefined ? safeStorage() : storage; try { return Boolean(st) && st.getItem('majestictab_sync_hybrid') !== '0'; } catch { return false; } };
@@ -251,7 +298,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         const hash = hashFile || (async (path) => sha256(await store.read(path)));
         const result = await reconcile(store, { state, hashFile: hash });
         state = result.state;
-        const reader = readPack || createPackSummaryReader();
+        const reader = packReader();
         const byPath = new Map(result.roots.map((r) => [r.path, r]));
         const booksOfAlbum = new Map();   // album folder -> its book roots (`<Album>/Books/<name>`)
         for (const b of result.roots) {
@@ -291,17 +338,9 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         getSong(path) { return on() ? views.get(path) ?? null : null; },
         /** Bytes of one file in the library (read only). Null with the flag off or before the first refresh. */
         /**
-         * A file's bytes. A file kept in the cloud only (online-only) is brought down first; `folderLibrary:cloudFetch` events ({ phase: 'start' |
-         * 'done' | 'error', path, message }) let the app show that it is downloading, and why it could not.
+         * A file's bytes. A file kept in the cloud only (online-only) is brought down first, with `folderLibrary:cloudFetch` events (fetchOne).
          */
-        async readFile(path) {
-            if (!on() || !store) return null;
-            const fromCloud = (await cloudFiles()).has(path) && !(await raw.stat(path));
-            if (!fromCloud) return store.read(path);
-            const say = (phase, message = '') => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:cloudFetch', { detail: { phase, path, message } })); } catch { /* no events here (tests) */ } };
-            say('start');
-            try { const bytes = await store.read(path); say('done'); return bytes; } catch (err) { say('error', err?.message || 'It could not be downloaded.'); throw err; }
-        },
+        async readFile(path) { return on() && store ? store.read(path) : null; },
         /** A range-read byte source over one file, `{ name, size, read(start, end) }`, so an archive is opened in place and never read whole. Null with the flag off, before the first refresh or for a missing file. */
         async fileSource(path) {
             if (!on() || !store) return null;
@@ -561,6 +600,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             await cache.putKv(key, out.baseline);
             await cache.putKv(CURRENT_LOCATION_KEY, location);
             cloud = null;
+            await refreshPackSummaries(remote, out);
             if (history && out.report.entries.length) recordReport(history, out.report);
             if (out.plan.items.some((i) => i.direction !== 'toCloud' && i.action !== 'forget')) { if (started) await started.catch(() => {}); await this.refresh(); }
             // online-only: descriptions or setlists that came down can make more songs kept (pinned, in a setlist); their recordings follow now,
@@ -571,6 +611,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
                 if (more.status === 'done') {
                     await cache.putKv(key, more.baseline);
                     cloud = null;
+                    await refreshPackSummaries(remote, more);
                     if (history && more.report.entries.length) recordReport(history, more.report);
                     if (more.plan.items.some((i) => i.direction !== 'toCloud' && i.action !== 'forget')) await this.refresh();
                     out.report.entries.push(...more.report.entries);
@@ -595,6 +636,14 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             const key = treeBaselineKey(location);
             const baseline = (await cache.getKv(key)) || emptyBaseline();
             const items = planEviction({ local: await raw.list(''), remote: await remote.list(''), baseline, onlineOnly: keepRule({ keepRoots: await keepRoots() }) });
+            // a pack's summary is kept (read from its bytes now when there is none) before the bytes go, so the list still shows its song
+            const base = basePackReader();
+            for (const it of items.filter((x) => isPackPath(x.path))) {
+                const c = await cache.getKv(PACK_SUMMARY(it.path));
+                const r = baseline.files[it.path].r;
+                if (c && c.l === it.version) { if (c.r !== r) await rememberPackSummary(it.path, { ...c, r }); continue; }
+                try { await rememberPackSummary(it.path, { l: it.version, r, summary: await base(raw, { path: it.path, size: it.size, version: it.version }) }); } catch { items.splice(items.indexOf(it), 1); }   // unreadable: kept here
+            }
             const out = await applyEviction(raw, baseline, items);
             await cache.putKv(key, out.baseline);
             await cache.putKv(CURRENT_LOCATION_KEY, location);

@@ -134,10 +134,10 @@ test('a lost baseline loses the marks, and then the next sync only downloads: st
     assert.equal((await t.remote.list('')).length, 10);
 });
 
-test('only recordings and book PDFs can stay in the cloud: scores and packs always come down, since the list reads them', async () => {
+test('recordings, packs and book PDFs can stay in the cloud; loose scores always come down, since the list hashes them', async () => {
     const rule = keepRule({ keepRoots: [] });
-    for (const p of ['A/B/C/x.gp', 'A/B/C/x.gp5', 'A/B/C/x.pdf', 'A/B/C/x.txt', 'A/B/C/x.mpak', 'A/B/C/song.json', 'A/B/Books/Book/book.json']) assert.equal(rule.keep(p, 10e6), true, p);
-    for (const p of ['A/B/C/x.mp3', 'A/B/C/x.m4a', 'A/B/C/x.wav', 'A/B/C/video.mp4', 'A/B/Books/Book/book.pdf']) assert.equal(rule.keep(p, 10e6), false, p);
+    for (const p of ['A/B/C/x.gp', 'A/B/C/x.gp5', 'A/B/C/x.pdf', 'A/B/C/x.txt', 'A/B/C/song.json', 'A/B/Books/Book/book.json']) assert.equal(rule.keep(p, 10e6), true, p);
+    for (const p of ['A/B/C/x.mp3', 'A/B/C/x.m4a', 'A/B/C/x.wav', 'A/B/C/video.mp4', 'A/B/C/x.mpak', 'A/B/Books/Book/book.pdf']) assert.equal(rule.keep(p, 10e6), false, p);
     assert.equal(rule.keep('A/B/C/tiny.mp3', 100), true, 'small files stay');
     assert.equal(keepRule({ keepRoots: ['A/B/C'] }).keep('A/B/Books/Book/book.pdf', 10e6), true, 'a book of a kept song\'s album stays');
 });

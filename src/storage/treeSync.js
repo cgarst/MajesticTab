@@ -43,6 +43,9 @@ export const emptyBaseline = () => ({ at: 0, files: {} });
  */
 export const CLOUD_ONLY = 'cloud-only';
 export const isCloudOnly = (baseline, path) => baseline?.files?.[path]?.l === CLOUD_ONLY;
+/** A listing entry of the library's view for a cloud-only file: version `cloud-only:<cloud version>`, so it changes when the cloud copy does. */
+export const cloudOnlyVersion = (r) => `${CLOUD_ONLY}:${r ?? ''}`;
+export const isCloudOnlyVersion = (v) => typeof v === 'string' && (v === CLOUD_ONLY || v.startsWith(`${CLOUD_ONLY}:`));
 /** Where this device keeps the baseline of one sync location (folderLibrary's cache table, this device only). */
 export const treeBaselineKey = (location) => `treeSync:${location}`;
 
@@ -114,7 +117,7 @@ export function removedByRecord(path, modifiedTime, index) {
  */
 export function planTreeSync({ local = [], remote = [], baseline = emptyBaseline(), tombstones = new Map(), onlineOnly = null } = {}) {
     const L = new Map(), R = new Map();
-    for (const e of local) if (!syncSkipReason(e.path) && e.version !== CLOUD_ONLY) L.set(e.path, e);   // a listing that shows cloud-only files (the library's view) is the device's bytes only here
+    for (const e of local) if (!syncSkipReason(e.path) && !e.cloudOnly && !isCloudOnlyVersion(e.version)) L.set(e.path, e);   // a listing that shows cloud-only files (the library's view) is the device's bytes only here
     for (const e of remote) if (!syncSkipReason(e.path)) R.set(e.path, e);
     const base = baseline?.files || {};
     // a file kept in the cloud only is here, unchanged (never "removed here")
