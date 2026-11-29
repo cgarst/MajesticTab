@@ -218,6 +218,17 @@ test('custom music has its own top-level folder with no Unknown Album level', ()
     assert.deepEqual(dest(plan, 'f2'), ['Custom Music/Jazz/Equinox/Equinox.pdf']);
 });
 
+test('custom music root books (the stand-in container "Custom Music") go into Custom Music/Books, not a Custom Music/Custom Music folder; a folder\'s books stay in that folder', () => {
+    const root = song('c1', 'Custom Music', 'Custom Music', 'Custom Music', [pdfTab('ct', 'pdf1', 'Jazz Real Book'), pdfTab('cb', 'pdf2', 'Chord Dictionary')], { isAlbumTabContainer: true, isCustom: true, folderPath: 'Custom Music' });
+    const inFolder = song('c2', 'Jazz', 'Custom Music', 'Jazz', [pdfTab('cj', 'pdf3', 'Fake Book')], { isAlbumTabContainer: true, isCustom: true, folderPath: 'Jazz' });
+    const slice = song('s1', 'Equinox', 'Custom Music', '', [pdfTab('t1', 'pdf1', 'Equinox (pp. 152-152)', { isAlbumRange: true, startPage: 152, endPage: 152 })], { isCustom: true });
+    const plan = planLibraryMigration({ songs: [root, inFolder, slice], storedFiles: [file('pdf1', 'Jazz Real Book.pdf'), file('pdf2', 'Chord Dictionary.pdf'), file('pdf3', 'Fake Book.pdf')] });
+    assert.deepEqual(dest(plan, 'pdf1'), ['Custom Music/Books/Jazz Real Book/Jazz Real Book.pdf']);
+    assert.deepEqual(dest(plan, 'pdf2'), ['Custom Music/Books/Chord Dictionary/Chord Dictionary.pdf']);
+    assert.deepEqual(dest(plan, 'pdf3'), ['Custom Music/Jazz/Books/Fake Book/Fake Book.pdf']);
+    assert.equal(plan.songs.find((x) => x.songId === 's1').path, 'Custom Music/Books/Jazz Real Book/Equinox');
+});
+
 // --- a PDF shared by two or more songs exists only as a book ---
 const pdfTab = (id, fid, name, extra = {}) => tab(id, fid, name, { fileType: 'pdf', ...extra });
 

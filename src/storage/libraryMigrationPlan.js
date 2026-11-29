@@ -96,7 +96,10 @@ export function planLibraryMigration(oldState = {}) {
     const containerPlans = [];
     for (const c of containers) {
         const artistDir = sharedFolder('', text(c.artist) || 'Unknown Artist', 'Unknown Artist');
-        const albumDir = sharedFolder(artistDir, text(c.album) || text(c.title), 'Unknown Album');
+        // Custom music's root books sit in a container whose album is the stand-in 'Custom Music' (the old library's name for the root): its books go
+        // straight into Custom Music/Books/, as the old screen showed them at the top of Custom Music, not into a Custom Music/Custom Music folder
+        const customRoot = artistDir === 'Custom Music' && (text(c.album) || text(c.title)) === 'Custom Music';
+        const albumDir = customRoot ? '' : sharedFolder(artistDir, text(c.album) || text(c.title), 'Unknown Album');
         const albumPath = join(artistDir, albumDir);
         const plan = { song: c, albumPath, files: 0, overrides: {}, books: [] };
         containerPlans.push(plan);

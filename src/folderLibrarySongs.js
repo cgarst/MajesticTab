@@ -31,7 +31,9 @@ export function viewToSong(view, tabs = null) {
     const segs = view.path.split('/');
     const isCustom = segs[0] === CUSTOM;
     const slice = sliceOf(view.path);
-    const folder = isCustom && slice ? slice.book : isCustom && segs.length > 2 ? segs.slice(1, -1).join('/') : '';   // a slice of a book is filed under the book's name
+    // A slice of a book is listed in the folder that holds the book (Custom Music/[<folder>/]Books/<book>/<song>), as the old library listed it, beside
+    // the book in that folder's Books row; a plain custom song in the folder it sits in
+    const folder = !isCustom ? '' : slice ? segs.slice(1, -3).join('/') : segs.length > 2 ? segs.slice(1, -1).join('/') : '';
     const scoreByHash = new Map((view.scores || []).map((s) => [s.sha256, s]));
     const tabOptions = (tabs || []).map((t) => {
         const meta = scoreByHash.get(t.id)?.meta || {};

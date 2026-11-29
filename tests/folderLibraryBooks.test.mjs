@@ -94,12 +94,14 @@ test('the artist rows count the folder library\'s books: albums get their book t
     assert.equal(off[0].albums[0].tabOptions.length, 0);
 });
 
-test('a slice of a book is filed under the book\'s name; a plain custom song keeps its folder path', () => {
-    assert.deepEqual(sliceOf('Custom Music/Custom Music/Books/Jazz Real Book/Equinox'), { book: 'Jazz Real Book', parent: 'Custom Music/Custom Music/Books/Jazz Real Book' });
+test('a slice of a book is listed in the folder that holds the book (the root for a root book), not under a folder of the book\'s name; a plain custom song keeps its folder path', () => {
+    assert.deepEqual(sliceOf('Custom Music/Books/Jazz Real Book/Equinox'), { book: 'Jazz Real Book', parent: 'Custom Music/Books/Jazz Real Book' });
     assert.equal(sliceOf('Band/Album/Tune'), null);
     assert.equal(sliceOf('Band/Album/Books/Fake Book'), null, 'a book folder itself is not a slice');
-    const eq = viewToSong({ path: 'Custom Music/Custom Music/Books/Jazz Real Book/Equinox', title: 'Equinox', artist: 'Custom Music', album: 'Custom Music' });
-    assert.equal(eq.album, 'Jazz Real Book'); assert.equal(eq.folderPath, 'Jazz Real Book'); assert.equal(eq.artist, 'Custom Music');
+    const eq = viewToSong({ path: 'Custom Music/Books/Jazz Real Book/Equinox', title: 'Equinox', artist: 'Custom Music', album: 'Custom Music' });
+    assert.equal(eq.album, ''); assert.equal(eq.folderPath, null); assert.equal(eq.artist, 'Custom Music');
+    const inFolder = viewToSong({ path: 'Custom Music/Jazz/Books/Jazz Real Book/Equinox', title: 'Equinox' });
+    assert.equal(inFolder.album, 'Jazz'); assert.equal(inFolder.folderPath, 'Jazz');
     const plain = viewToSong({ path: 'Custom Music/Etudes/Warmup', title: 'Warmup' });
     assert.equal(plain.album, 'Etudes');
 });
