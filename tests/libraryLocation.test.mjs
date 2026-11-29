@@ -37,6 +37,29 @@ test('copyStore: every file copied and checked; a second run takes them as copie
     assert.deepEqual([stop.ok, stop.stopped], [false, true]);
 });
 
+test('copyStore moves every file in pieces: no whole-file read or write on either side, and the copy is checked', async () => {
+    const a = await mem(), b = await mem();
+    const big = new Uint8Array(10_000).map((_, i) => i % 251);
+    await a.write('A/B/C/big.mpak', big);
+    await a.write('A/B/C/song.json', u8('{}'));
+    const wholeCalls = [];
+    for (const [name, s] of [['from', a], ['to', b]]) {
+        const read = s.read.bind(s), write = s.write.bind(s);
+        s.read = (p, o) => { if (!o?.range) wholeCalls.push(`${name} read ${p}`); return read(p, o); };
+        s.write = (p, d, o) => { wholeCalls.push(`${name} write ${p}`); return write(p, d, o); };
+        const wc = s.writeChunks.bind(s), sizes = [];
+        s.writeChunks = async (p, chunks, o) => wc(p, (async function* () { for await (const c of chunks) { sizes.push(c.length); yield c; } })(), o);
+        s.pieceSizes = sizes;
+    }
+    const out = await copyStore(a, b, { chunkSize: 1024 });
+    assert.deepEqual([out.ok, out.copied, out.bytes], [true, 2, 10_002]);
+    assert.deepEqual(wholeCalls, [], 'nothing is read or written whole');
+    assert.ok(Math.max(...b.pieceSizes) <= 1024, 'each piece is at most one chunk');
+    assert.deepEqual(new Uint8Array(await b.read('A/B/C/big.mpak')), big);
+    const again = await copyStore(a, b, { chunkSize: 1024 });
+    assert.deepEqual([again.ok, again.copied, again.already], [true, 0, 2], 'a resumed copy checks in pieces too');
+});
+
 async function withApp(fn) {
     const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'mt-libloc-'));
     const ls = new Map();

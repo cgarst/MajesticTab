@@ -3,42 +3,46 @@
 // check each one, and only then clear the old place). Create-only: a file the target already has with the same size and sha256 is taken as copied
 // (so a stopped copy resumes), a different file at the same path stops the copy and nothing is cleared. Nothing in the source is removed here;
 // `clearStore` is a separate step the caller runs only after a complete, checked copy.
-import { ConflictError } from './contract.js';
-import { sha256 } from '../mpak/core/index.js';
+import { ConflictError, readChunks, writeChunks } from './contract.js';
+import { createSha256 } from './sha256Stream.js';
+import { tee, hashStored } from './streamFiles.js';
 
-const toBytes = (b) => (b instanceof Uint8Array ? b : new Uint8Array(b));
+// Every file goes through in pieces (contract.js readChunks / writeChunks, 1 MB each where the store streams): a whole file is never held in memory
+// or sent to the app in one message. A single message of hundreds of MB crashed the desktop app's webview while its inspector was attached (dev).
 
 /**
  * @param from, to   stores (open)
  * @param o.onProgress  ({ done, total, bytes, totalBytes, path })
  * @param o.shouldStop  () => boolean, checked between files
+ * @param o.chunkSize   bytes per piece (tests)
  * @returns { ok, copied, already, total, bytes, stopped?, problem?: { path, reason } }
  */
-export async function copyStore(from, to, { onProgress = () => {}, shouldStop = () => false } = {}) {
+export async function copyStore(from, to, { onProgress = () => {}, shouldStop = () => false, chunkSize } = {}) {
     const files = (await from.list('')).sort((a, b) => (a.path < b.path ? -1 : 1));
     const there = new Map((await to.list('')).map((e) => [e.path, e]));
     const totalBytes = files.reduce((n, f) => n + (f.size || 0), 0);
     let copied = 0, already = 0, bytes = 0, done = 0;
+    const stop = (path, reason) => ({ ok: false, problem: { path, reason }, copied, already, total: files.length, bytes });
     for (const f of files) {
         if (shouldStop()) return { ok: false, stopped: true, copied, already, total: files.length, bytes };
-        const data = toBytes(await from.read(f.path));
-        const hash = await sha256(data);
-        const have = there.get(f.path);
-        if (have) {
-            const same = have.size === data.byteLength && (await sha256(toBytes(await to.read(f.path)))) === hash;
-            if (!same) return { ok: false, problem: { path: f.path, reason: 'a different file is already there' }, copied, already, total: files.length, bytes };
+        let source;
+        if (there.has(f.path)) {
+            source = await hashStored(from, f.path, { chunkSize });
+            const have = there.get(f.path);
+            const same = have.size === source.size && (await hashStored(to, f.path, { chunkSize })).sha256 === source.sha256;
+            if (!same) return stop(f.path, 'a different file is already there');
             already++;
         } else {
-            try { await to.write(f.path, data, { ifVersion: null }); } catch (err) {
-                return { ok: false, problem: { path: f.path, reason: err instanceof ConflictError ? 'a file appeared there meanwhile' : (err?.message || 'not written') }, copied, already, total: files.length, bytes };
+            const hasher = createSha256(), counter = { size: 0 };
+            try { await writeChunks(to, f.path, tee(readChunks(from, f.path, { chunkSize }), hasher, counter), { ifVersion: null }); } catch (err) {
+                return stop(f.path, err instanceof ConflictError ? 'a file appeared there meanwhile' : (err?.message || 'not written'));
             }
-            const back = toBytes(await to.read(f.path));
-            if (back.byteLength !== data.byteLength || (await sha256(back)) !== hash) {
-                return { ok: false, problem: { path: f.path, reason: 'the copy did not match' }, copied, already, total: files.length, bytes };
-            }
+            source = { size: counter.size, sha256: hasher.digest() };
+            const back = await hashStored(to, f.path, { chunkSize });
+            if (back.size !== source.size || back.sha256 !== source.sha256) return stop(f.path, 'the copy did not match');
             copied++;
         }
-        bytes += data.byteLength; done++;
+        bytes += source.size; done++;
         onProgress({ done, total: files.length, bytes, totalBytes, path: f.path });
     }
     return { ok: true, copied, already, total: files.length, bytes };
