@@ -11,6 +11,9 @@ const size = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Mat
 const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 const isDesktop = () => !/iphone|ipad|android/i.test(navigator.userAgent || '') && !(navigator.maxTouchPoints > 1 && /macintosh/i.test(navigator.userAgent || ''));
 
+// The first sentence of an error: the app's file access errors go on to list every permission that would have allowed the call
+const shortReason = (r) => String(r || 'it could not finish').split(/\.\s/)[0].replace(/\.$/, '');
+
 let running = false;
 
 function button(label, onClick, { primary = false } = {}) {
@@ -106,6 +109,6 @@ async function move(box, toFolder) {
     }
     const why = out?.stopped ? 'Stopped. Nothing was removed; the library stays where it was. Moving again picks up where this stopped.'
         : out?.reason === 'same-folder' ? 'That is the folder the library is in already.'
-        : `The move stopped${out?.problem?.path ? ` at ${out.problem.path}` : ''}: ${out?.problem?.reason || 'it could not finish'}. Nothing was removed; the library stays where it was.`;
+        : `The move stopped${out?.problem?.path ? ` at ${out.problem.path}` : ''}: ${shortReason(out?.problem?.reason)}. Nothing was removed; the library stays where it was.`;
     box.replaceChildren(say(out?.stopped ? 'info' : 'error', why), actions(button('Back', () => render(box.parentElement))));
 }
