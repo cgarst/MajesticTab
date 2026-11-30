@@ -2678,7 +2678,8 @@ function formatBooksSongsLabel(books, songs) {
 function renderArtistCard(artist) {
     const isCustomArtist = Boolean(artist.isCustom);
     const albumCount = artist.albums ? artist.albums.length : 0;
-    const isPinned = Boolean(artist.pinned ?? isArtistPinned(artist.name));
+    // Custom Music is not an artist: it cannot be pinned, so it shows no pin button or pin mark
+    const isPinned = !isCustomArtist && Boolean(artist.pinned ?? isArtistPinned(artist.name));
     const hideNoTabs = isHideNoTabSongsEnabled();
     const artistSongs = hideNoTabs ? (artist.songs || []).filter(songHasTabs) : (artist.songs || []);
     const songCount = artistSongs.length + (artist.albums ? artist.albums.reduce((acc, a) => {
@@ -2699,9 +2700,9 @@ function renderArtistCard(artist) {
           </h6>
           <div class="small text-muted text-truncate">${albumCount > 0 ? `${formatCount(albumCount, isCustomArtist ? 'folder' : 'album')} · ` : ''}${isCustomArtist ? formatBooksSongsLabel(bookCount, songCount) : formatCount(songCount, 'song')}</div>
         </div>
-        <button type="button" class="btn btn-sm btn-theme-icon pin-artist-btn ${isPinned ? 'text-warning' : 'text-muted'} flex-shrink-0" data-artist-name="${escapeHtml(artist.name)}" title="${isPinned ? 'Unpin artist' : 'Pin artist'}">
+        ${isCustomArtist ? '' : `<button type="button" class="btn btn-sm btn-theme-icon pin-artist-btn ${isPinned ? 'text-warning' : 'text-muted'} flex-shrink-0" data-artist-name="${escapeHtml(artist.name)}" title="${isPinned ? 'Unpin artist' : 'Pin artist'}">
           <i class="bi-pin-angle${isPinned ? '-fill' : ''}"></i>
-        </button>
+        </button>`}
         <i class="bi-chevron-right text-muted flex-shrink-0"></i>
       </div>
     </div>
