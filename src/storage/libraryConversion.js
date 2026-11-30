@@ -107,13 +107,11 @@ export function describeConversion(plan, { existing = 0, unreadablePacks = [], r
     if (audit?.unplaced?.length) parked.push(`${plural(audit.unplaced.length, 'audio file')} in your library belong${audit.unplaced.length === 1 ? 's' : ''} to no song and ${audit.unplaced.length === 1 ? 'is' : 'are'} not carried: ${audit.unplaced.slice(0, 5).map((u) => u.name).join(', ')}${audit.unplaced.length > 5 ? ', …' : ''}.`);
     for (const p of unreadablePacks) parked.push(`The pack for ${p.name} could not be read (${p.reason}); its song is converted without a score.`);
     const notices = [
-        'Your current library on this device is not changed or removed.',
-        'Your cloud copy of the old library is not changed.',
-        'Nothing is sent to the cloud while the conversion runs.',
-        'You can undo the conversion. Undo removes only what the conversion made.',
+        'The library on this device is not changed or removed.',
+        'Nothing is read from the cloud or sent to it while the conversion runs. Your cloud copy of the library is not changed.',
     ];
     const blockers = [];
-    if (existing > 0 && !resuming) blockers.push(`The new library already holds ${plural(existing, 'file')}. The conversion starts only on an empty one, so it never mixes with files you made yourself. Delete the new library under Delete all data, or undo the earlier conversion, then try again.`);
+    if (existing > 0 && !resuming) blockers.push(`The new library already holds ${plural(existing, 'file')}. The conversion starts only on an empty one, so it never mixes with files you made yourself. Delete the new library under Delete all data, then try again.`);
     if (audit) {
         // a file of an album container that is set aside does not reach a song, though the reader found it
         const setAside = asArray(plan.parked).reduce((n, k) => n + asArray(k.items).reduce((m, it) => m + it.files.length, 0), 0);

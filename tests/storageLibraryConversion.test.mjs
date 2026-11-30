@@ -104,8 +104,9 @@ test('the dry run counts, names the parked items in words and says the old libra
     assert.ok(d.summary[0].startsWith('6 songs will get a folder: 2 with their pack, 1 slice of a book and 3 with only a description.'), d.summary[0]);
     assert.ok(d.summary.some((l) => /4 packs|3 packs/.test(l) || /pack/.test(l)));
     assert.ok(d.parked.some((l) => /share the folder name/.test(l)));
-    assert.ok(d.notices.includes('Your cloud copy of the old library is not changed.'));
-    assert.ok(d.notices.includes('Your current library on this device is not changed or removed.'));
+    assert.ok(d.notices.includes('Nothing is read from the cloud or sent to it while the conversion runs. Your cloud copy of the library is not changed.'));
+    assert.ok(d.notices.includes('The library on this device is not changed or removed.'));
+    assert.ok(!d.notices.some((l) => /undo/i.test(l)), 'undo is not offered');
     // a store that already holds files blocks a fresh start, but not a resume
     assert.equal(describeConversion(plan, { existing: 3 }).blockers.length, 1);
     assert.equal(describeConversion(plan, { existing: 3, resuming: true }).blockers.length, 0);
@@ -321,7 +322,9 @@ test('wiring by source: the row exists only with the flag on, a running sync and
     assert.match(src('mpak.js'), /if \(!options\.readOnly && libSong\?\.id && !isPackId\(libSong\.id\) && libSong\.packId !== packId\)/);
     assert.match(src('libraryStore.js'), /if \(purge && idsToPurge\.length > 0\)/);
     assert.match(src('libraryStore.js'), /getRecents\(limit = MAX_RECENTS_LIMIT, \{ purge = true \} = \{\}\)/);
-    assert.match(ui, /Your cloud copy of the old library is not changed\./);
+    assert.match(ui, /Nothing is read from the cloud or sent to it\. Your cloud copy of the library is not changed\./);
+    assert.match(ui, /\['Copied from', 'The library on this device'\]/, 'the intro says the library on this device is what is copied');
+    assert.doesNotMatch(ui, /button\('Undo|undo the conversion/i, 'undo is not offered');
     assert.doesNotMatch(ui, /googleDrive|syncTree|packSync|saveFileToDrive|openSyncStore/, 'the screen starts no cloud work');
     assert.match(src('syncUi.js'), /if \(isConversionBusy\(\)\) return showError\(/);
     assert.match(mt, /createMtBackup\(\{ onProgress = \(\) => \{\}, includeTree = true, spoolPacks = false, readOnly = false, shouldStop = \(\) => false \} = \{\}\)/, 'every option defaults to the old behaviour');

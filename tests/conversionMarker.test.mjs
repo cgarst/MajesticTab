@@ -87,8 +87,7 @@ test('wiring: the download screens are their own module; the conversion screen o
     const dl = src('conversionDownloadUi.js');
     assert.match(dl, /S\.core\.runDownload\(\{/);
     assert.match(dl, /auto: false, confirmed: true, shouldStop, onProgress/);
-    assert.match(dl, /H\.button\('Undo', \(\) => H\.undo\(S, m\)/, 'a downloaded library has Undo, local only');
-    assert.match(dl, /Undo removes this library from this device only\. Your cloud library stays as it is\./);
+    assert.doesNotMatch(dl, /H\.button\('Undo'|H\.undo/, 'a downloaded library offers no undo');
     const ui = src('conversionUi.js');
     assert.match(ui, /if \(prompt\?\.download\) return \(await download\(\)\)\.viewDownload\(S, H, prompt\.download\);/);
     assert.match(src('folderLibrary.js'), /if \(!out\.stopped\) \{\n\s*try \{\n\s*await markAfterTreeSync\(/);

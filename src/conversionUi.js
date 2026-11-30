@@ -4,7 +4,7 @@
 //   1. Backup    optional (decided 2026-11-28): a full backup of the current library in the earlier format, written to a file the person picks and read back and checked.
 //   2. Look      the live library is read (conversionLiveSource.js, read only) and a dry run shows counts, folder names that clash, what is not carried, and what stays as it is.
 //   3. Convert   from the live library; progress and Cancel; stops at the first failure; Continue reads the library again and skips what is there.
-//   4. Done      counts and what was parked, with "Undo conversion" (two steps) that removes only what the conversion made.
+//   4. Done      counts and what was parked. Undo is not offered (decided 2026-11-29); an undo already under way from an earlier build can still be finished.
 // The old library and the cloud copy are never changed: the old stores are only read (createMtBackup readOnly, the live reader), and no cloud write is started (auto sync is held, the manual sync screen is paused).
 // A device whose sync location holds a library another device converted is offered to download it instead (conversionDownloadUi.js, cloud hand-over step 1).
 import { getFolderLibrary } from './folderLibraryPath.js';
@@ -16,7 +16,7 @@ const size = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Mat
 const seconds = (ms) => (ms >= 90000 ? `${Math.round(ms / 60000)} min` : `${Math.max(1, Math.round(ms / 1000))} s`);
 const day = (t) => { try { return new Date(t).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
 
-let running = false;   // a conversion, a snapshot or an undo is in progress: the row cannot close the task under it
+let running = false;   // a conversion, a snapshot or the finish of an earlier undo is in progress: the row cannot close the task under it
 
 // The download of a library another device converted (the cloud hand-over) is its own module: this screen starts no cloud work
 const download = () => import('./conversionDownloadUi.js');
@@ -114,7 +114,7 @@ async function guard(S, fn) {
 }
 
 // The building blocks the download screens share (conversionDownloadUi.js)
-const H = { show, lead, list, notes, button, actions, progress, guard, say0: (kind, text) => say0(kind, text), day, seconds, render: (...a) => render(...a), undo: (S, m) => viewUndoConfirm(S, m), sub: (text) => el('p', 'conv-sub', text), more: (text) => el('p', 'conv-more', text) };
+const H = { show, lead, list, notes, button, actions, progress, guard, say0: (kind, text) => say0(kind, text), day, seconds, render: (...a) => render(...a), sub: (text) => el('p', 'conv-sub', text), more: (text) => el('p', 'conv-more', text) };
 
 // ---- 1. intro and snapshot ----
 
@@ -123,10 +123,11 @@ async function viewIntro(S) {
     try { songs = (await (await import('./libraryStore.js')).getAllSongs()).length; } catch { songs = null; }
     // A backup file first is offered, not required (decided 2026-11-28): the current library stays untouched until the person removes it
     const root = S.ctx.store?.libraryPlace?.kind === 'folder' ? S.ctx.store.libraryPlace.root : null;
+    // Says plainly what is copied where: the library stored on this device, into a folder on this device; the cloud is neither read nor written
     show(S,
-        lead('MajesticTab now keeps your library as folders of files on this device. Your current library is copied into it once.'),
-        list([...(songs === null ? [] : [['Songs in your current library', String(songs)]]), ...(root ? [['New library', root]] : []), ['Takes', 'A few minutes for a large library']]),
-        notes(['Your current library is not changed or removed. You can remove it later in Settings to free the space.', 'Your cloud copy of the old library is not changed.', 'You can undo the conversion.']),
+        lead('MajesticTab now keeps your library as folders of files. The songs stored on this device are copied once into a new library folder on this device.'),
+        list([['Copied from', 'The library on this device'], ...(songs === null ? [] : [['Songs on this device', String(songs)]]), ['Copied to', root || 'A new library on this device'], ['Takes', 'A few minutes for a large library']]),
+        notes(['Nothing is read from the cloud or sent to it. Your cloud copy of the library is not changed.', 'The library on this device is not changed or removed. You can remove it later in Settings to free the space.']),
         actions(button('Continue', () => viewPlan(S), { primary: true, id: 'convContinueBtn' }),
             button('Save a backup first', () => startSnapshot(S), { id: 'convSnapshotBtn' }),
             S.prompt ? button('Not now', () => S.prompt.later(), { id: 'convLaterBtn' }) : null));
@@ -297,9 +298,9 @@ function viewRefused(S, res) {
         'sync-running': 'A sync is running. Wait for it to finish, then try again.',
         'already-converted': 'This library was already converted. Open this task again to see it.',
         'undo-unfinished': 'An undo was started and not finished. Open this task again to finish it.',
-        unfinished: 'An earlier conversion was not finished. Open this task again to continue or undo it.',
-        'other-rule': 'The unfinished conversion used another way of storing songs, so it cannot continue with this one. Undo it and start again.',
-        'other-snapshot': 'The unfinished conversion was started from another source. Undo it and start again.',
+        unfinished: 'An earlier conversion was not finished. Open this task again to continue it.',
+        'other-rule': 'The unfinished conversion used another way of storing songs, so it cannot continue with this one. Delete the new library under Delete all data, then start again.',
+        'other-snapshot': 'The unfinished conversion was started from another source. Delete the new library under Delete all data, then start again.',
         'no-snapshot': 'The backup file did not pass its check. Save it again, or continue without one.',
         'not-empty': 'The new library already holds files, so the conversion did not start.',
         error: `The conversion could not start. ${res.message || ''}`,
@@ -307,14 +308,14 @@ function viewRefused(S, res) {
     show(S, say0('error', why), actions(button('Close', S.close, { primary: true })));
 }
 
-// ---- unfinished, done, undo ----
+// ---- unfinished, done ----
 
 const backupName = (m) => (m.snapshot?.saved === 'none' ? 'None' : m.snapshot?.name || 'Saved');
 
 function viewUnfinished(S, m, { ms } = {}) {
     if (m.source === 'download') return download().then((d) => d.viewDownloadUnfinished(S, H, m));
     const where = m.stopped?.path ? ` at ${m.stopped.path.split('/').slice(-2).join('/')}` : '';
-    const state = m.state === 'undoing' ? 'An undo was started and not finished.'
+    const state = m.state === 'undoing' ? 'An undo was started by an earlier version of MajesticTab and not finished.'
         : m.state === 'failed' ? `The conversion stopped${where}: ${m.stopped?.reason || 'an error'}. The file that failed was removed; the files before it were kept.`
         : m.state === 'stopped' ? 'The conversion was cancelled. The files copied so far were kept.'
         : 'A conversion was started and did not finish.';
@@ -322,10 +323,12 @@ function viewUnfinished(S, m, { ms } = {}) {
     show(S,
         lead(state),
         list([['Started', day(m.startedAt)], ...(m.counts ? [['Files in the new library', String(m.counts.files)]] : []), ['Backup file', backupName(m)]]),
-        notes(['Continue reads your library again and copies what is not there yet.', 'Your current library is not changed.', 'Your cloud copy of the old library is not changed.']),
+        notes([...(canContinue ? ['Continue reads the library on this device again and copies what is not there yet.'] : []), 'The library on this device is not changed.', 'Your cloud copy of the library is not changed.']),
         actions(
             canContinue ? button('Continue', () => continueRun(S, m), { primary: true }) : null,
-            button('Undo conversion', () => viewUndoConfirm(S, m))));
+            // no undo is offered; one an earlier build started is only finished, so the manifest does not stay stuck in 'undoing'
+            m.state === 'undoing' ? button('Finish', () => doUndo(S, m, { removeChanged: false }), { primary: true }) : null,
+            S.prompt ? button('Not now', () => S.prompt.later(), { id: 'convLaterBtn' }) : null));
 }
 
 async function continueRun(S, m) {
@@ -350,30 +353,11 @@ function viewDone(S, m, { ms = null, justNow = false } = {}) {
         dropped.length ? el('p', 'conv-sub', 'Not carried, or named differently') : null,
         dropped.length ? list(dropped.slice(0, 12)) : null,
         dropped.length > 12 ? el('p', 'conv-more', `and ${dropped.length - 12} more`) : null,
-        notes([m.oldRemovedAt ? `The old library was removed ${day(m.oldRemovedAt)}.` : 'Your current library on this device was not changed or removed.', 'Your cloud copy of the old library was not changed.']),
-        actions(S.prompt ? button('Open your library', () => S.prompt.done(), { primary: true, id: 'convOpenBtn' }) : null,
-            m.oldRemovedAt ? null : button('Undo conversion', () => viewUndoConfirm(S, m), { id: 'convUndoBtn' })));   // the old library was removed: nothing to undo to
+        notes([m.oldRemovedAt ? `The old library was removed ${day(m.oldRemovedAt)}.` : 'The old library on this device was not changed or removed.', 'Your cloud copy of the library was not changed.']),
+        actions(S.prompt ? button('Open your library', () => S.prompt.done(), { primary: true, id: 'convOpenBtn' }) : null));
 }
 
-async function viewUndoConfirm(S, m) {
-    const plan = await S.core.undoPlan({ store: S.ctx.store, kv: S.ctx.kv });
-    if (!plan) { show(S, say0('info', 'There is nothing to undo.'), actions(button('Close', S.close, { primary: true }))); return; }
-    let box = null;
-    // A downloaded library (conversionDownloadUi.js) is removed from this device only; the cloud library stays as it is
-    const dl = m.source === 'download';
-    const what = dl ? 'downloaded' : 'converted';
-    const check = plan.changed.length ? (() => { const wrap = el('div', 'confirm-check'); box = el('input'); box.type = 'checkbox'; box.id = 'convUndoChanged'; const label = el('label', '', `Also remove the ${plural(plan.changed.length, 'file')} changed since the ${dl ? 'download' : 'conversion'}`); label.htmlFor = box.id; wrap.append(box, label); return wrap; })() : null;
-    show(S,
-        lead(dl ? `Remove the downloaded library from this device? ${plural(plan.remove.length, 'file')} will be removed here. Your cloud library stays as it is.`
-            : `Remove the converted library? ${plural(plan.remove.length, 'file')} that the conversion made will be removed from the new library.`),
-        notes([...(dl ? ['Only this device changes. Your cloud library is not changed, and a later sync on this device downloads it again.'] : []),
-            'Your current library is not changed. It is exactly as it was.', ...(dl ? [] : ['Your cloud copy of the old library is not changed.']),
-            ...(plan.changed.length ? [`${plural(plan.changed.length, `${what} file`)} changed since, such as a pin or a mapping you made in the new library. They stay unless you tick the box below.`] : []),
-            ...(plan.addedSince.length ? [`${plural(plan.addedSince.length, 'file')} you added to the new library yourself stay.`] : [])]),
-        check,
-        actions(button(`Remove the ${what} library`, () => doUndo(S, m, { removeChanged: Boolean(box?.checked) }), { danger: true, id: 'convUndoConfirmBtn' }), button('Keep it', () => (m.state === 'done' ? viewDone(S, m) : viewUnfinished(S, m)), { primary: true })));
-}
-
+// Finishes an undo an earlier build started (state 'undoing'); undo is no longer offered
 async function doUndo(S, m, { removeChanged }) {
     const t0 = Date.now();
     const dl = m.source === 'download';
