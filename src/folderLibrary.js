@@ -428,6 +428,8 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         place() { return store?.libraryPlace || (store ? { kind: 'app-storage', root: null } : null); },
         /** The open store (for moving the library: libraryLocation.moveLibrary). Null before it is opened. */
         currentStore() { return store; },
+        /** The open store without the cloud-only view: only the files on this device (moving the library copies these, and never downloads). */
+        localStore() { return raw; },
         /** Opens the stores and reads the tree. Does nothing where this device keeps no library. Calls in progress are shared. */
         refresh() {
             if (!on()) return Promise.resolve(false);

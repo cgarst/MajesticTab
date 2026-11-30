@@ -41,7 +41,8 @@ async function render(slot) {
     const lib = getFolderLibrary();
     const loc = await import('./libraryLocation.js');
     if (!lib?.enabled) { box.appendChild(say('info', 'Restart MajesticTab, then open this again. The folder library starts with the app.')); return; }
-    const place = lib.place();   // known since startup: no rescan or file count, so the task shows right away
+    let place = lib.place();   // known since startup: no rescan or file count, so the task shows right away
+    if (!place) { await lib.refresh(); place = lib.place(); }   // the store is not open yet (only right after the app starts)
     if (!loc.folderPlaceAvailable()) {
         const kept = await loc.keepBrowserStorage();
         box.append(
@@ -106,6 +107,8 @@ async function move(box, toFolder) {
     if (isSyncRunning()) { box.appendChild(say('error', 'A sync is running. Wait for it to finish, then try again.')); return; }
     const loc = await import('./libraryLocation.js');
     const lib = getFolderLibrary();
+    if (!lib.localStore()) await lib.refresh();   // the store must be open: without one the move would read the browser's storage instead
+    if (!lib.localStore()) { box.appendChild(say('error', 'Your library is not open yet. Try again in a moment.')); return; }
     let stop = false;
     const label = el('span', 'task-progress-label', 'Copying your library…');
     const detail = el('span', 'task-progress-detail', '');
@@ -118,7 +121,7 @@ async function move(box, toFolder) {
     let out;
     try {
         out = await holdSync(() => loc.moveLibrary({
-            from: lib.currentStore(), toFolder,
+            from: lib.localStore(), toFolder,
             shouldStop: () => stop,
             onProgress: ({ done, total, bytes: b, totalBytes }) => {
                 detail.textContent = `${done.toLocaleString()} of ${total.toLocaleString()} · ${size(b)} of ${size(totalBytes)}`;

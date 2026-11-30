@@ -110,8 +110,26 @@ test('the app: an empty IndexedDB means the library starts in its folder; a libr
         assert.deepEqual((await next.list('')).map((e) => e.path).sort(), ['Band/Album/Song/song.gp', 'Band/Album/Song/song.json']);
         // the desktop folder changes: the same copy, then the old folder is cleared and the new one remembered
         const other = path.join(dir, 'Elsewhere');
+        // the sync records name each file by its version here; a cloud-only file is in the baseline only
+        const gpVersion = (await next.stat('Band/Album/Song/song.gp')).version;
+        const musicCache = createCacheTable({ indexedDB: fake.indexedDB, name: `majestictab_library_cache:${path.join(dir, 'Music', 'MajesticTab')}` });
+        await musicCache.putKv('treeSync:s3|bucket', { at: 1, files: { 'Band/Album/Song/song.gp': { l: gpVersion, r: 'r1', size: 2 }, 'Band/Album/Song/take.wav': { l: 'cloud-only', r: 'r2', size: 9 }, 'Band/Album/Song/gone.gp': { l: 'removed-here', r: 'r3' } } });
+        await musicCache.putKv('scoreHash:Band/Album/Song/song.gp', { l: gpVersion, r: 'r1', sha256: 'abc' });
+        await musicCache.putKv('scoreHash:Band/Album/Song/other.gp', { l: 'stale', r: 'r9', sha256: 'def' });
+        musicCache.close();
+        await new Promise((r) => setTimeout(r, 20));   // a later mtime for the copy, so its version differs
         const change = await loc.moveLibrary({ from: next, toFolder: other, deps: fake });
         assert.equal(change.ok, true, JSON.stringify(change));
+        const movedVersion = (await loc.folderLibraryStore(other).stat('Band/Album/Song/song.gp')).version;
+        assert.notEqual(movedVersion, gpVersion, 'the copy has a version of its own');
+        const carried = createCacheTable({ indexedDB: fake.indexedDB, name: `majestictab_library_cache:${other}` });
+        const base = await carried.getKv('treeSync:s3|bucket');
+        assert.equal(base.files['Band/Album/Song/song.gp'].l, movedVersion, 'the moved file is recorded by its new version, so the next sync sends nothing');
+        assert.equal(base.files['Band/Album/Song/take.wav'].l, 'cloud-only', 'a cloud-only file stays cloud-only');
+        assert.equal(base.files['Band/Album/Song/gone.gp'].l, 'removed-here');
+        assert.equal((await carried.getKv('scoreHash:Band/Album/Song/song.gp')).l, movedVersion);
+        assert.equal((await carried.getKv('scoreHash:Band/Album/Song/other.gp')).l, 'stale', 'a record of a file that did not move is left alone');
+        carried.close();
         assert.equal(ls.get(loc.LIBRARY_FOLDER_KEY), other);
         const otherCache = createCacheTable({ indexedDB: fake.indexedDB, name: `majestictab_library_cache:${other}` });
         assert.deepEqual(await otherCache.getKv('conversion:manifest'), { state: 'done', source: 'live' }, 'a folder change carries them again');

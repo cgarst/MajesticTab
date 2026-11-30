@@ -15,13 +15,15 @@ import { tee, hashStored } from './streamFiles.js';
  * @param o.onProgress  ({ done, total, bytes, totalBytes, path })
  * @param o.shouldStop  () => boolean, checked between files
  * @param o.chunkSize   bytes per piece (tests)
- * @returns { ok, copied, already, total, bytes, stopped?, problem?: { path, reason } }
+ * @returns { ok, copied, already, total, bytes, versions, stopped?, problem?: { path, reason } }
+ *   versions: Map path -> { from, to }, each file's version in the source and in the target (a move carries the sync records over with them)
  */
 export async function copyStore(from, to, { onProgress = () => {}, shouldStop = () => false, chunkSize } = {}) {
     const files = (await from.list('')).sort((a, b) => (a.path < b.path ? -1 : 1));
     const there = new Map((await to.list('')).map((e) => [e.path, e]));
     const totalBytes = files.reduce((n, f) => n + (f.size || 0), 0);
     let copied = 0, already = 0, bytes = 0, done = 0;
+    const versions = new Map();
     const stop = (path, reason) => ({ ok: false, problem: { path, reason }, copied, already, total: files.length, bytes });
     for (const f of files) {
         if (shouldStop()) return { ok: false, stopped: true, copied, already, total: files.length, bytes };
@@ -32,6 +34,7 @@ export async function copyStore(from, to, { onProgress = () => {}, shouldStop = 
             const same = have.size === source.size && (await hashStored(to, f.path, { chunkSize })).sha256 === source.sha256;
             if (!same) return stop(f.path, 'a different file is already there');
             already++;
+            versions.set(f.path, { from: f.version, to: have.version });
         } else {
             const hasher = createSha256(), counter = { size: 0 };
             try { await writeChunks(to, f.path, tee(readChunks(from, f.path, { chunkSize }), hasher, counter), { ifVersion: null }); } catch (err) {
@@ -41,11 +44,12 @@ export async function copyStore(from, to, { onProgress = () => {}, shouldStop = 
             const back = await hashStored(to, f.path, { chunkSize });
             if (back.size !== source.size || back.sha256 !== source.sha256) return stop(f.path, 'the copy did not match');
             copied++;
+            versions.set(f.path, { from: f.version, to: (await to.stat(f.path))?.version ?? null });
         }
         bytes += source.size; done++;
         onProgress({ done, total: files.length, bytes, totalBytes, path: f.path });
     }
-    return { ok: true, copied, already, total: files.length, bytes };
+    return { ok: true, copied, already, total: files.length, bytes, versions };
 }
 
 /** Removes every file of a store (the old place, after a complete copy). Returns how many were removed. */

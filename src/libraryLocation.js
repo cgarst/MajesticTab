@@ -66,13 +66,29 @@ export async function libraryStoreForThisDevice(deps = {}) {
 // The reconcile state of a place's own files: rebuilt from the new place's files, never carried
 const PLACE_OWN_KV = new Set(['token', 'songs', 'hashes', 'saved']);
 
+/** A cache record with the local versions of moved files renamed: the sync baselines (`treeSync:<location>`, files[path].l) and the per-file
+ *  score hashes and pack summaries (`scoreHash:<path>`, `packSummary:<path>`, .l). A version that does not match the moved file's is left alone. */
+function withNewVersions(key, value, versions) {
+    const renamed = (path, l) => { const v = versions.get(path); return v && v.to && typeof l === 'string' && l === v.from ? v.to : l; };
+    if (key.startsWith('treeSync:') && value?.files && typeof value.files === 'object') {
+        const files = {};
+        for (const [p, f] of Object.entries(value.files)) files[p] = f && typeof f === 'object' ? { ...f, l: renamed(p, f.l) } : f;
+        return { ...value, files };
+    }
+    const m = /^(scoreHash|packSummary):(.+)$/.exec(key);
+    if (m && value && typeof value === 'object' && 'l' in value) return { ...value, l: renamed(m[2], value.l) };
+    return value;
+}
+
 /**
  * Each place keeps a cache database of its own (the store's cacheName; IndexedDB uses the default name). Besides the reconcile state of its files, its
  * `kv` table holds the library's records on this device: the conversion manifest, sync baselines, cloud-only state and the like. A move carries those
  * to the new place's cache (a key the new place already has is kept), so the library opens there as it was; without them the converted library opens
  * with no conversion record and the startup prompt offers to convert again.
+ * `versions` (copyStore's Map path -> { from, to }): the records name each file by its version here, and a copy has a new one (its own mtime), so
+ * they are renamed to the copy's; otherwise the next sync takes every moved file as changed here and sends it all again.
  */
-export async function carryCacheRecords(from, to, deps = {}) {
+export async function carryCacheRecords(from, to, deps = {}, versions = null) {
     const { createCacheTable, FOLDER_LIBRARY_CACHE_DB } = await import('./folderLibrary.js');
     const a = createCacheTable({ indexedDB: deps.indexedDB, name: from?.cacheName || FOLDER_LIBRARY_CACHE_DB });
     const b = createCacheTable({ indexedDB: deps.indexedDB, name: to?.cacheName || FOLDER_LIBRARY_CACHE_DB });
@@ -80,7 +96,7 @@ export async function carryCacheRecords(from, to, deps = {}) {
         let carried = 0;
         for (const { key, value } of await a.allKv()) {
             if (PLACE_OWN_KV.has(key) || (await b.getKv(key)) != null) continue;
-            await b.putKv(key, value);
+            await b.putKv(key, versions ? withNewVersions(key, value, versions) : value);
             carried++;
         }
         return carried;
@@ -89,6 +105,8 @@ export async function carryCacheRecords(from, to, deps = {}) {
 
 /**
  * Moves the library to a folder: from IndexedDB into this device's folder, or (desktop) from the current folder into `toFolder`.
+ * `from` is the library's local store (folderLibrary.localStore()), never its cloud-only view: only the files on this device move, and the files kept
+ * in the cloud only stay there (their marks move with the sync records).
  * Every file is copied and checked; only after a complete copy does the device switch and the old place get cleared. A stopped or failed copy
  * leaves the old place as it was and in use (the files already copied stay in the new folder, and a second run takes them as copied).
  * @returns { ok, copied, already, total, bytes, root, cleared } | { ok: false, ... }
@@ -103,7 +121,7 @@ export async function moveLibrary({ from, toFolder = null, onProgress, shouldSto
     if (!from) await source.open({ create: true });
     const out = await copyStore(source, target, { onProgress, shouldStop });
     if (!out.ok) return { ...out, root };
-    try { await carryCacheRecords(source, target, deps); } catch (err) { return { ok: false, root, problem: { path: null, reason: `the library's records could not be carried over (${err?.message || err})` } }; }
+    try { await carryCacheRecords(source, target, deps, out.versions); } catch (err) { return { ok: false, root, problem: { path: null, reason: `the library's records could not be carried over (${err?.message || err})` } }; }
     set(LIBRARY_PLACE_KEY, 'folder');
     if (toFolder) set(LIBRARY_FOLDER_KEY, toFolder);
     let cleared = 0;
