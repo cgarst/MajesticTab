@@ -163,6 +163,17 @@ export function renderClasstabTool(container, { onDepth } = {}) {
 
     container.innerHTML = '<div class="ct-root"></div>';
     const root = container.querySelector('.ct-root');
+    // One pane (composers, then a composer's pieces) on a phone and wherever the tool itself is too narrow for both
+    // columns, such as a tablet just over 900px wide where the Tools list takes a third of the screen
+    const TWO_PANE_MIN = 680;
+    const onePane = () => window.innerWidth < 900 || root.clientWidth < TWO_PANE_MIN;
+    const syncLayout = () => {
+        const layout = onePane() ? 'one' : 'two';
+        if (root.dataset.layout !== layout) root.dataset.layout = layout;
+    };
+    syncLayout();
+    const layoutObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(syncLayout) : null;
+    layoutObserver?.observe(root);
     const unsubscribe = onArchiveChange(() => { if (alive && root.isConnected) refresh(); });
 
     async function refresh() {
@@ -283,6 +294,7 @@ export function renderClasstabTool(container, { onDepth } = {}) {
 
     function piecesPaneInnerHtml(res, searching, chosen, pinnedComposers, pinnedPieces, pinnedActive, shown) {
         return `
+            ${state.pane === 'pieces' ? '<button type="button" class="ct-text ct-paneback" data-act="back"><i class="bi-chevron-left" aria-hidden="true"></i> Composers</button>' : ''}
             <div class="ct-head-row">
               <h3 class="ct-pieces-title">${searching ? esc(plural(res.pieces.length, 'result', 'results')) : pinnedActive ? 'Pinned' : chosen ? esc(composerHeading(chosen)) : ''}</h3>
             </div>
@@ -483,7 +495,7 @@ export function renderClasstabTool(container, { onDepth } = {}) {
             } else {
                 renderPiecesOnly();
             }
-            if (window.innerWidth < 900) root.scrollTop = 0; // the phone page scrolls as one, so a new composer starts at the top of its pieces
+            if (onePane()) root.scrollTop = 0; // the phone page scrolls as one, so a new composer starts at the top of its pieces
             root.querySelector('.ct-pieces')?.scrollTo?.(0, 0);
             return;
         }
@@ -493,6 +505,7 @@ export function renderClasstabTool(container, { onDepth } = {}) {
         if (act === 'download') startDownload();
         else if (act === 'choose') chooseZip();
         else if (act === 'cancel') state.job?.cancel?.();
+        else if (act === 'back') stepBack();
         else if (act === 'era') { state.eraOpen = !state.eraOpen; state.moreOpen = false; render({ keepPiecesScroll: true }); }
         else if (act === 'more') { state.moreOpen = !state.moreOpen; state.eraOpen = false; render({ keepPiecesScroll: true }); }
         else if (act === 'clear') { state.filters.clear(); state.era = null; state.query = ''; render(); }
@@ -502,7 +515,7 @@ export function renderClasstabTool(container, { onDepth } = {}) {
             listScroll = root.scrollTop;
             if (hadQuery) render();
             else renderPiecesOnly();
-            if (window.innerWidth < 900) root.scrollTop = 0;
+            if (onePane()) root.scrollTop = 0;
             root.querySelector('.ct-pieces')?.scrollTo?.(0, 0);
         }
         else if (act === 'pin') {
@@ -539,6 +552,7 @@ export function renderClasstabTool(container, { onDepth } = {}) {
             };
         }
         alive = false;
+        layoutObserver?.disconnect();
         unsubscribe();
     };
     dispose.stepBack = stepBack;

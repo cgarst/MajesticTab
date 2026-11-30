@@ -4508,17 +4508,21 @@ body > #controllerHelpModal { display: none; }
 .ct-menu { position: absolute; z-index: 5; right: 8px; top: calc(100% - 8px); display: flex; flex-direction: column; min-width: 200px; padding: 6px; background: var(--s3); border-radius: var(--r-control); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
 .ct-menu button { min-height: 40px; padding: 0 12px; border: 0; background: transparent; color: var(--ink); text-align: left; font-size: 14px; cursor: pointer; border-radius: var(--r-control); }
 @media (hover: hover) { .ct-menu button:hover { background: var(--s2); } }
-@media (max-width: 899px) {
-  .ct-cols { grid-template-columns: minmax(0, 1fr); }
-  .ct-cols[data-pane="composers"] .ct-pieces { display: none; }
-  .ct-cols[data-pane="pieces"] .ct-composers { display: none; }
-  /* One pane: the whole page scrolls, so the search and filters move away with the list like in the library */
-  .ct-root { overflow-y: auto; overscroll-behavior: contain; }
-  .ct-root > * { flex-shrink: 0; }
-  .ct-cols { flex: none; display: block; }
-  .ct-composers, .ct-pieces { overflow: visible; }
-  /* The search stays pinned at the top of the pane while the list scrolls (the native field follows it) */
-  .ct-search { position: sticky; top: 0; z-index: 3; }
+/* One pane (data-layout="one", set in classtabTool.js from the window and the tool's own width) */
+.ct-root[data-layout="one"] .ct-cols[data-pane="composers"] .ct-pieces { display: none; }
+.ct-root[data-layout="one"] .ct-cols[data-pane="pieces"] .ct-composers { display: none; }
+/* One pane: the whole page scrolls, so the search and filters move away with the list like in the library */
+.ct-root[data-layout="one"] { overflow-y: auto; overscroll-behavior: contain; }
+.ct-root[data-layout="one"] > * { flex-shrink: 0; }
+.ct-root[data-layout="one"] .ct-cols { flex: none; display: block; }
+.ct-root[data-layout="one"] .ct-composers, .ct-root[data-layout="one"] .ct-pieces { overflow: visible; }
+/* The search stays pinned at the top of the pane while the list scrolls (the native field follows it) */
+.ct-root[data-layout="one"] .ct-search { position: sticky; top: 0; z-index: 3; }
+/* The way back to the composers: the shell's back control under 900px, this one in the pane above it, where the shell
+   shows the Tools list instead */
+.ct-paneback { display: none; align-self: flex-start; align-items: center; gap: 4px; margin-left: 8px; color: var(--ink); }
+@media (min-width: 900px) {
+  .ct-root[data-layout="one"] .ct-paneback { display: inline-flex; }
 }
 @media (pointer: coarse) { .ct-filter { min-height: 44px; } .ct-text { min-height: 44px; } }
 /* Browse header: one row (what it is, then Update archive) so the list starts high on a phone. The screen's title is
@@ -4574,7 +4578,7 @@ body > #controllerHelpModal { display: none; }
 
 /* The line between composers and pieces, as between artists and songs in the library */
 @media (min-width: 900px) {
-  .ct-composers { border-right: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08)); padding-right: 12px; }
+  .ct-root[data-layout="two"] .ct-composers { border-right: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08)); padding-right: 12px; }
 }
 
 /* Recording strip: the linked recording's progress, above the page strip on text and PDF tabs. It reads as unlinked
