@@ -97,7 +97,8 @@ export function packSignal(song) {
  * @param o.packRule  how a song that has a pack is stored: 'pack' (the default: the .mpak is copied byte for byte), 'loose' (its score files, audio and mappings are taken out of the pack and stored as
  *                    loose files, recordings in song.json, mappings in sync/), 'signals' (by packSignal: a song of kind 'ambiguous' takes `o.ambiguous`, 'pack' unless told otherwise), or a function
  *                    (song, signal) => 'pack' | 'loose'. Every song's decision and why is returned in `plan.rule.songs`, so a dry run can list them.
- * @param o.extraRecordings  Map songId -> { archive, info } for a song that has recordings but no pack (the live reader: audio or videos of a song with no tab file); they are
+ * @param o.extraRecordings  Map songId -> { archive, info } (or a list of them) for a song that has recordings but no pack (the live reader: audio or videos of a song with no tab file),
+ *                    or a song stored as loose files whose pack lacks them (local audio of a song kept in the cloud); they are
  *                    attached to its folder like a slice's (audio files, song.json recordings), never dropped.
  */
 export function planPackBackupConversion(header, { deviceId = null, now = timeOf(header), has = () => true, packScores = null, attachDuplicates = false, packRule = 'pack', ambiguous = 'pack', extraRecordings = null } = {}) {
@@ -223,11 +224,12 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
             if (!info || info.error) { unmapped.push({ kind: 'slice-pack-unreadable', songId: s.id }); continue; }
             for (const rec of info.manifestRecordings) attachTo(s.id, { rec, info, archive: p.path, from: text(s.title) });
         } else if (!p && extraRecordings?.has(s.id)) {
-            const x = extraRecordings.get(s.id);
-            for (const rec of x.info.manifestRecordings) attachTo(s.id, { rec, info: x.info, archive: x.archive, from: text(s.title) });
+            for (const x of [].concat(extraRecordings.get(s.id))) for (const rec of x.info.manifestRecordings) attachTo(s.id, { rec, info: x.info, archive: x.archive, from: text(s.title) });
         } else if (looseSet.has(s.id)) {
             // a song stored as loose files keeps every recording of its pack: audio as files beside the score, the recording entries in song.json, the mappings in sync/
             for (const rec of info.manifestRecordings) attachTo(s.id, { rec, info, archive: p.path, from: text(s.title) });
+            // and recordings found beside it that its pack does not hold (the live reader: local audio of a song whose pack is in the cloud)
+            if (extraRecordings?.has(s.id)) for (const x of [].concat(extraRecordings.get(s.id))) for (const rec of x.info.manifestRecordings) attachTo(s.id, { rec, info: x.info, archive: x.archive, from: text(s.title) });
         } else if (s.isAlbumTabContainer && info && !info.error && info.recordings.count) {
             const target = songs.find((x) => !x.isAlbumTabContainer && !sliceOf.has(x.id) && identityOf(x) === identityOf(s));
             const own = target ? packScores?.get(packOf.get(target.id)?.packId) : null;

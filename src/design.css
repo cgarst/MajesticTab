@@ -6339,12 +6339,6 @@ html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active)
   .conv-actions { justify-content: stretch; }
   .conv-actions .btn { flex: 1 1 100%; min-height: 44px; }
 }
-.conv-rules { display: grid; gap: 2px; }
-.conv-choice { align-items: flex-start; justify-content: flex-start; cursor: pointer; }
-.conv-choice input { flex: none; margin-top: 3px; }
-.conv-choice .conv-text { display: grid; gap: 2px; }
-.conv-choice-help { color: var(--ink2); font-size: 13px; }
-@media (max-width: 576px) { .conv-choice { flex-direction: row; } }
 
 /* A browser without its library flag (libraryHere.js): files open read-only. A pack's own recordings and sync points play;
    adding a recording or a video, removing one, and editing or tapping sync points are not offered. */

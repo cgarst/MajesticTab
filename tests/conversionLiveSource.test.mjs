@@ -174,7 +174,7 @@ import { keepRule } from '../src/storage/onlineOnly.js';
 
 /** A library whose song s6 has a tab with no file here (online-only gave it up to the cloud) and whose pack is in the old cloud layout; s7 has no pack anywhere. */
 async function cloudFixture({ copy = true } = {}) {
-    const { deps, snapshotOf } = fakeStores();
+    const { deps, snapshotOf, audio } = fakeStores();
     const score = bytes('gp5 cloud score'), take = bytes('t', 300 << 10), syncDoc = enc.encode(JSON.stringify({ version: 1, anchorType: 'bar', points: [{ time: 2, bar: 1 }] }));
     const scoreSha = await sha256(score);
     const manifest = { format: 'mpak', version: 1, id: 'pk6', song: { title: 'Cloudy', artist: 'Sky' },
@@ -189,11 +189,14 @@ async function cloudFixture({ copy = true } = {}) {
     const cloudDeps = { ...deps, getAllSongs: async () => [...(await songs0()),
         { id: 'pk6', title: 'Cloudy', artist: 'Sky', album: 'Air', defaultTabId: 't6', tabOptions: [{ id: 't6', name: 'Cloudy.gp5', fileStoreId: null, fileType: 'gp', label: 'Lead' }] },
         { id: 'pk7', title: 'Lost', artist: 'Sky', album: 'Air', defaultTabId: 't7', tabOptions: [{ id: 't7', name: 'Lost.gp5', fileStoreId: null, fileType: 'gp' }] }] };
-    return { deps: cloudDeps, remote, take, score, snapshotOf };
+    // this device still holds a copy of the cloud recording (same bytes), and a second take the cloud pack does not have
+    audio.set('a6', { meta: { id: 'a6', name: 'take.mp3', type: 'audio/mpeg', size: take.length, songKeys: ['Sky - Cloudy'] }, data: take });
+    audio.set('a7', { meta: { id: 'a7', name: 'other take.mp3', type: 'audio/mpeg', size: 4000, songKeys: ['Sky - Cloudy'] }, data: bytes('o', 4000) });
+    return { deps: cloudDeps, remote, take, score, snapshotOf, other: bytes('o', 4000) };
 }
 
 test('a song kept in the cloud only is moved in the cloud: its score and mapping come here, its recording is copied inside the cloud and marked cloud-only; the old cloud layout is untouched', async () => {
-    const { deps, remote, take, score } = await cloudFixture();
+    const { deps, remote, take, score, other } = await cloudFixture();
     const before = JSON.stringify(await remote.list(''));
     const location = 's3|bucket';
     const live = await openLiveLibrary(deps, { exportedAt: AT, cloud: { remote, location } });
@@ -219,9 +222,13 @@ test('a song kept in the cloud only is moved in the cloud: its score and mapping
     const here = (await store.list(`${songDir}/`)).map((e) => e.path.slice(songDir.length + 1)).sort();
     assert.ok(here.includes('song.json') && here.some((p) => p.endsWith('.gp5')) && here.some((p) => p.startsWith('sync/')), here.join(', '));
     assert.ok(!here.includes('take.mp3'), 'the recording is not downloaded');
+    // this device's copy of the cloud recording is not carried twice; the take only this device has comes from here, as a recording of the song
+    assert.ok(!live.audit.unplaced.some((u) => u.id === 'a6' || u.id === 'a7'), JSON.stringify(live.audit.unplaced));
+    assert.equal(here.filter((p) => p.endsWith('.mp3')).length, 1, here.join(', '));
+    assert.deepEqual([...(await store.read(`${songDir}/${here.find((p) => p.endsWith('.mp3'))}`))], [...other]);
     assert.deepEqual([...(await store.read(`${songDir}/${here.find((p) => p.endsWith('.gp5'))}`))], [...score]);
     const doc = (await readSongJson(store, songDir)).doc;
-    assert.equal(doc.recordings[0].sources[0].path, 'take.mp3');
+    assert.deepEqual(doc.recordings.map((r) => r.sources[0].path).sort(), ['other take.mp3', 'take.mp3']);
     // the cloud: the recording at its new place, byte for byte; the old layout as it was
     assert.deepEqual([...(await remote.read(`${songDir}/take.mp3`))], [...take]);
     const after = await remote.list('');

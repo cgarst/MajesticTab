@@ -203,13 +203,16 @@ async function startSnapshot(S) {
     if (out.error) { S.release?.(); S.release = null; show(S, say0('error', out.error), actions(button('Back', () => viewIntro(S), { primary: true }))); return; }
     return viewPlan(S);
 }
+/** How songs are stored. Not offered as a choice (decided 2026-11-29). */
+const RULE = { packRule: 'signals', ambiguous: 'loose' };
 const say0 = (kind, text) => { const s = el('div', `task-status task-status-${kind}`, text); s.setAttribute('role', kind === 'error' ? 'alert' : 'status'); return s; };
 
 // ---- 2. the dry run ----
 
 async function viewPlan(S) {
     const out = await guard(S, async () => {
-        S.rule = S.rule || { packRule: 'signals', ambiguous: 'loose' };
+        // one way of storing songs for everyone (decided 2026-11-29): by how each song was added, anything unclear as files; songs kept in the cloud only are always files
+        S.rule = S.rule || RULE;
         await readLive(S);
         const { plan } = await S.core.planConversion(S.opened, { deviceId: S.ctx.deviceId, ...S.rule });
         S.plan = plan;
@@ -230,7 +233,6 @@ async function viewPlan(S) {
         lead(snapLine),
         S.snapshot?.skipped?.length ? notes([`${plural(S.snapshot.skipped.length, 'song')} could not be put in the backup file. They are still converted from your library: ${S.snapshot.skipped.slice(0, 3).map((x) => x.title).join(', ')}${S.snapshot.skipped.length > 3 ? ', …' : ''}.`]) : null,
         list(d.summary),
-        ruleChoice(S),
         d.parked.length ? el('p', 'conv-sub', 'Not carried, or named differently') : null,
         d.parked.length ? list(d.parked.slice(0, 12)) : null,
         d.parked.length > 12 ? el('p', 'conv-more', `and ${d.parked.length - 12} more`) : null,
@@ -266,27 +268,6 @@ async function readLive(S, recordTime = null) {
             onProgress: (p) => progress(S, { label: p.phase === 'cloud' ? 'Reading your cloud library…' : 'Reading your library…', detail: `${p.current} of ${p.total}`, value: (p.current / Math.max(1, p.total)) * 100 }) });
     }
     S.existing = S.core.userFileCount(await S.ctx.store.list(''));
-}
-
-const RULES = [
-    ['signals', 'loose', 'By how each song was added', 'Songs that came from a pack stay packs and songs added as files become files. Anything unclear becomes files, as the old library kept it. Save list shows how each song is stored.'],
-    ['pack', 'pack', 'Every song as a pack', 'Each song is one pack file, exactly as your library holds it.'],
-    ['loose', 'pack', 'Every song as loose files', 'Scores, audio and mappings are taken out of the packs and stored as plain files.'],
-];
-/** The choice of how songs are stored. Changing it plans again from the same snapshot; nothing is written. */
-function ruleChoice(S) {
-    const wrap = el('div', 'conv-rules');
-    wrap.setAttribute('role', 'radiogroup');
-    wrap.setAttribute('aria-label', 'How songs are stored');
-    for (const [mode, amb, label, help] of RULES) {
-        const row = el('label', 'conv-row conv-choice');
-        const input = el('input'); input.type = 'radio'; input.name = 'convRule'; input.checked = S.rule.packRule === mode;
-        input.addEventListener('change', () => { S.rule = { packRule: mode, ambiguous: amb }; viewPlan(S); });
-        const text = el('span', 'conv-text'); text.append(el('span', 'conv-choice-title', label), el('span', 'conv-choice-help', help));
-        row.append(input, text);
-        wrap.appendChild(row);
-    }
-    return wrap;
 }
 
 // ---- 3. run ----

@@ -185,6 +185,38 @@ export async function openLiveLibrary(deps, { exportedAt = new Date().toISOStrin
     const clashIds = new Set([...claimed].filter(([, list]) => list.length > 1).map(([id]) => id));
     const clashes = [...clashIds].map((id) => ({ id, name: metaById.get(id)?.name || id, size: metaById.get(id)?.size || 0, songs: claimed.get(id).map((x) => [x.artist, x.title].filter(Boolean).join(' - ') || x.id) }));
 
+    /**
+     * The recordings of a song from this device's own stores: each audio file the song claims (`own`) and each video it remembers. `skip`: audio ids and video ids to leave out
+     * (already in the song's cloud pack). Every file it takes is placed. Resolves { files: Map path -> { audioId, length }, recs }.
+     */
+    async function localRecordings(s, own, { skipAudio = new Set(), skipVideos = new Set() } = {}) {
+        const files = new Map(), recs = [];
+        let i = 0;
+        const used = new Set();
+        for (const id of own) {
+            if (skipAudio.has(id)) continue;
+            const m = metaById.get(id);
+            const b = await deps.audioBytes(id);
+            if (!b) continue;
+            let name = String(m?.name || `audio-${i + 1}`).replace(/[\\/]/g, '_');
+            while (used.has(name.toLowerCase())) name = `${id.slice(0, 6)}-${name}`;
+            used.add(name.toLowerCase());
+            const path = `audio/${name}`;
+            files.set(path, { audioId: id, length: b.length });
+            recs.push({ id: `audio-${++i}`, role: i === 1 ? 'original' : 'alternate', label: String(m?.name || '').replace(/\.[^.]+$/, '') || `Audio ${i}`, sources: [{ type: 'file', path, mime: m?.type || 'audio/mpeg', sha256: await sha256(b), size: b.length }] });
+            placed.add(id);
+        }
+        const seenV = new Set(skipVideos);
+        let videos = 0;
+        for (const key of deps.songKeys(s)) for (const v of deps.videos(key)) {
+            if (seenV.has(v.videoId)) continue;
+            seenV.add(v.videoId);
+            videos++;
+            recs.push({ id: `video-${videos}`, role: v.slot === 'backing' ? 'backing' : (videos === 1 && !recs.length ? 'original' : 'alternate'), sources: [{ type: 'youtube', videoId: v.videoId }] });
+        }
+        return { files, recs };
+    }
+
     const packs = [], packScores = new Map(), extraRecordings = new Map(), refs = new Map(), placed = new Set();
     n = 0;
     for (const s of songs) {
@@ -211,10 +243,28 @@ export async function openLiveLibrary(deps, { exportedAt = new Date().toISOStrin
                 if (named?.sha256) t.sha256 = named.sha256;
             }
             cloudSongs.ids.add(s.id);
+            const extra = [];
             if (scores.length) {
                 packs.push({ packId, songId: s.id, path: carchive, size: 0, estimate: scores.reduce((m, x) => m + (x.size || 0), 0), cloud: true });
                 packScores.set(packId, info);
-            } else if (recs.length) extraRecordings.set(s.id, { archive: carchive, info });
+            } else if (recs.length) extra.push({ archive: carchive, info });
+            // this device's own audio and videos of the song: a file the pack already holds (same size and sha256) goes with the cloud copy; anything else is carried from here
+            const inPack = recs.flatMap((r) => [...asArray(r?.sources), ...asArray(r?.stems).flatMap((x) => asArray(x?.sources))]);
+            const skipAudio = new Set(), skipVideos = new Set(inPack.filter((x) => x?.type === 'youtube' && x.videoId).map((x) => x.videoId));
+            for (const id of own) {
+                const size = metaById.get(id)?.size;
+                const same = inPack.filter((x) => x?.type === 'file' && x.sha256 && Number(x.size) === size);
+                if (!same.length) continue;
+                const b = await deps.audioBytes(id);
+                const h = b ? await sha256(b) : null;
+                if (h && same.some((x) => String(x.sha256).toLowerCase() === h)) { skipAudio.add(id); placed.add(id); }
+            }
+            const mine = await localRecordings(s, own, { skipAudio, skipVideos });
+            if (mine.recs.length) {
+                refs.set(archive, { manifest: null, files: mine.files });
+                extra.push({ archive, info: { scores: [], hashes: new Set(), manifestRecordings: mine.recs, syncText: {}, recordings: { count: mine.recs.length } } });
+            }
+            if (extra.length) extraRecordings.set(s.id, extra.length === 1 ? extra[0] : extra);
             continue;
         }
         if (desc) {
@@ -246,27 +296,7 @@ export async function openLiveLibrary(deps, { exportedAt = new Date().toISOStrin
             packScores.set(desc.packId, { id: desc.packId, hashes: hashSet, scores, recordings: recCount, manifestRecordings: JSON.parse(JSON.stringify(desc.manifest.recordings)), syncText });
         } else {
             // no tab file here: its audio files and videos still belong to it
-            const files = new Map(), recs = [];
-            let i = 0;
-            const used = new Set();
-            for (const id of own) {
-                const m = metaById.get(id);
-                const b = await deps.audioBytes(id);
-                if (!b) continue;
-                let name = String(m?.name || `audio-${i + 1}`).replace(/[\\/]/g, '_');
-                while (used.has(name.toLowerCase())) name = `${id.slice(0, 6)}-${name}`;
-                used.add(name.toLowerCase());
-                const path = `audio/${name}`;
-                files.set(path, { audioId: id, length: b.length });
-                recs.push({ id: `audio-${++i}`, role: i === 1 ? 'original' : 'alternate', label: String(m?.name || '').replace(/\.[^.]+$/, '') || `Audio ${i}`, sources: [{ type: 'file', path, mime: m?.type || 'audio/mpeg', sha256: await sha256(b), size: b.length }] });
-                placed.add(id);
-            }
-            const seenV = new Set();
-            for (const key of deps.songKeys(s)) for (const v of deps.videos(key)) {
-                if (seenV.has(v.videoId)) continue;
-                seenV.add(v.videoId);
-                recs.push({ id: `video-${seenV.size}`, role: v.slot === 'backing' ? 'backing' : (seenV.size === 1 && !recs.length ? 'original' : 'alternate'), sources: [{ type: 'youtube', videoId: v.videoId }] });
-            }
+            const { files, recs } = await localRecordings(s, own);
             if (recs.length) {
                 refs.set(archive, { manifest: null, files });
                 extraRecordings.set(s.id, { archive, info: { scores: [], hashes: new Set(), manifestRecordings: recs, syncText: {}, recordings: { count: recs.length } } });
