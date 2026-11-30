@@ -190,6 +190,9 @@ export function createBrowserFolderStore(rootHandle, { rootName = 'MajesticTab L
  *   the device is left as a hidden ".name.icloud" stub. It is listed under its real name with version "evicted" (and size 0),
  *   and reading it asks `download` to fetch it and waits for it to arrive.
  */
+/** Files a file manager leaves in a folder by itself; never part of a library. */
+const isFileManagerLitter = (name) => name === '.DS_Store' || name.startsWith('._') || /^(thumbs\.db|desktop\.ini)$/i.test(name);
+
 export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab Library', label = 'the folder', rootLabel, icloud } = {}) {
     const api = () => fs || window.__TAURI__.fs;
     const sep = rootPath.includes('\\') && !rootPath.includes('/') ? '\\' : '/';
@@ -453,14 +456,25 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
     if (!canStream) { delete store.readChunks; delete store.writeChunks; }
     if (!canCopy) delete store.copy;
 
+    // A folder holding only what the file manager leaves (Finder's .DS_Store, AppleDouble ._ files, Explorer's Thumbs.db and desktop.ini) counts as
+    // empty: those files are never the library's, and leaving them kept emptied artist and album folders on the disk
+    async function emptyOrLitter(dirPath) {
+        const left = await names(dirPath);
+        if (!left) return null;
+        return left.every((e) => !e.isDirectory && isFileManagerLitter(e.name));
+    }
     async function pruneEmptyDirs(dir) {
         while (dir) {
-            const left = await names(abs(dir));
-            if (!left || left.length) break;
-            try { await api().remove(abs(dir)); } catch (_) { break; }
+            if (!(await emptyOrLitter(abs(dir)))) break;
+            try { await api().remove(abs(dir), { recursive: true }); } catch (_) { break; }
             verified.delete(dir);
             [dir] = splitPath(dir);
         }
     }
+    /** After the library moved out (libraryLocation.moveLibrary): removes the root folder when nothing but file manager leftovers is in it. */
+    store.removeRootIfEmpty = async () => {
+        if (!(await emptyOrLitter(rootDir))) return false;
+        try { await api().remove(rootDir, { recursive: true }); return true; } catch (_) { return false; }
+    };
     return store;
 }

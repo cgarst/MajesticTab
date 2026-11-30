@@ -14,7 +14,7 @@ import { libraryHere } from './libraryHere.js';
 import { createIndexedDbStore, INDEXED_DB_STORE_NAME } from './storage/indexedDbStore.js';
 import { addToSongFolder, songFolderFor } from './storage/songFolderAdd.js';
 import { addBookToFolder, addSlicesToBook, setSongBookPages } from './storage/bookFolderAdd.js';
-import { reconcile } from './storage/songFolderReconcile.js';
+import { reconcile, MOVED_HASHES_KEY } from './storage/songFolderReconcile.js';
 import { loadSongView, isTextTabRel, isTextTabId } from './storage/songFolderMerge.js';
 import { ConflictError } from './storage/contract.js';
 import { createPackSummaryReader } from './storage/songFolderPackReader.js';
@@ -205,6 +205,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
                 cache = createCacheTable({ indexedDB: factory, IDBKeyRange: range, name: made.cacheName || cacheName });
                 await made.open({ create: true });
                 state = await cache.load();
+                if (!state) { const moved = await cache.getKv(MOVED_HASHES_KEY); if (moved) state = { hashes: moved }; }   // just moved here: only the score hashes
                 raw = made;
                 store = createCloudOnlyView(made, { cloudFiles, fetch: fetchOne, removeCloudOnly });
                 return store;

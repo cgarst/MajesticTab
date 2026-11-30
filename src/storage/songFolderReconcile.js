@@ -55,6 +55,8 @@ export function fileKind(name, { scoreExtensions = SCORE_EXTENSIONS } = {}) {
 
 const parentOf = (path) => { const i = path.lastIndexOf('/'); return i < 0 ? '' : path.slice(0, i); };
 const baseOf = (path) => path.slice(path.lastIndexOf('/') + 1);
+/** The cache key under which a move leaves the score hashes for the new place's first reconcile (libraryLocation.moveLibrary; folderLibrary reads it). */
+export const MOVED_HASHES_KEY = 'movedHashes';
 const hashKey = (e) => `${e.path}\u0000${e.size}\u0000${e.version}`;
 const versions = (table) => Object.fromEntries(Object.entries(table).map(([p, e]) => [p, e.version]));
 

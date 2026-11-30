@@ -116,8 +116,10 @@ test('the app: an empty IndexedDB means the library starts in its folder; a libr
         await musicCache.putKv('treeSync:s3|bucket', { at: 1, files: { 'Band/Album/Song/song.gp': { l: gpVersion, r: 'r1', size: 2 }, 'Band/Album/Song/take.wav': { l: 'cloud-only', r: 'r2', size: 9 }, 'Band/Album/Song/gone.gp': { l: 'removed-here', r: 'r3' } } });
         await musicCache.putKv('scoreHash:Band/Album/Song/song.gp', { l: gpVersion, r: 'r1', sha256: 'abc' });
         await musicCache.putKv('scoreHash:Band/Album/Song/other.gp', { l: 'stale', r: 'r9', sha256: 'def' });
+        await musicCache.putKv('hashes', { [`Band/Album/Song/song.gp\u00002\u0000${gpVersion}`]: 'sha-gp', 'Gone/x.gp\u00001\u0000v': 'sha-x' });
         musicCache.close();
         await new Promise((r) => setTimeout(r, 20));   // a later mtime for the copy, so its version differs
+        await fsp.writeFile(path.join(dir, 'Music', 'MajesticTab', 'Band', 'Album', '.DS_Store'), 'finder');   // what Finder leaves in a folder it showed
         const change = await loc.moveLibrary({ from: next, toFolder: other, deps: fake });
         assert.equal(change.ok, true, JSON.stringify(change));
         const movedVersion = (await loc.folderLibraryStore(other).stat('Band/Album/Song/song.gp')).version;
@@ -129,6 +131,8 @@ test('the app: an empty IndexedDB means the library starts in its folder; a libr
         assert.equal(base.files['Band/Album/Song/gone.gp'].l, 'removed-here');
         assert.equal((await carried.getKv('scoreHash:Band/Album/Song/song.gp')).l, movedVersion);
         assert.equal((await carried.getKv('scoreHash:Band/Album/Song/other.gp')).l, 'stale', 'a record of a file that did not move is left alone');
+        assert.deepEqual(await carried.getKv('movedHashes'), { [`Band/Album/Song/song.gp\u00002\u0000${movedVersion}`]: 'sha-gp' }, 'the score hashes go along under the copy\'s version');
+        assert.equal(await carried.getKv('hashes'), null, 'the new place\'s own reconcile state starts empty');
         carried.close();
         assert.equal(ls.get(loc.LIBRARY_FOLDER_KEY), other);
         const otherCache = createCacheTable({ indexedDB: fake.indexedDB, name: `majestictab_library_cache:${other}` });
@@ -136,6 +140,7 @@ test('the app: an empty IndexedDB means the library starts in its folder; a libr
         otherCache.close();
         assert.equal(await fsp.readFile(path.join(other, 'Band', 'Album', 'Song', 'song.gp'), 'utf8'), 'gp');
         assert.equal((await next.list('')).length, 0);
+        await assert.rejects(fsp.stat(path.join(dir, 'Music', 'MajesticTab')), 'the old folder is gone, Finder\'s leftovers with it');
     });
 });
 

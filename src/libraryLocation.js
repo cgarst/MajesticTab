@@ -11,6 +11,7 @@
 import { createNativeFolderStore } from './storage/folderStore.js';
 import { createIndexedDbStore } from './storage/indexedDbStore.js';
 import { copyStore, clearStore } from './storage/storeCopy.js';
+import { MOVED_HASHES_KEY } from './storage/songFolderReconcile.js';
 
 export const LIBRARY_FOLDER_KEY = 'majestictab_library_folder';   // the folder chosen on the desktop (empty: the default)
 export const LIBRARY_PLACE_KEY = 'majestictab_library_place';     // 'folder' once this device's library lives in its folder
@@ -64,7 +65,18 @@ export async function libraryStoreForThisDevice(deps = {}) {
 }
 
 // The reconcile state of a place's own files: rebuilt from the new place's files, never carried
-const PLACE_OWN_KV = new Set(['token', 'songs', 'hashes', 'saved']);
+const PLACE_OWN_KV = new Set(['token', 'songs', 'hashes', 'saved', MOVED_HASHES_KEY]);
+
+/** The reconcile state's score hashes (key `path\0size\0version` -> sha256) with each moved file's key on the copy's version; others are dropped. */
+function movedHashes(hashes, versions) {
+    const out = {};
+    for (const [key, sha] of Object.entries(hashes)) {
+        const [path, size, version] = key.split('\u0000');
+        const v = versions.get(path);
+        if (v?.to && v.from === version) out[`${path}\u0000${size}\u0000${v.to}`] = sha;
+    }
+    return out;
+}
 
 /** A cache record with the local versions of moved files renamed: the sync baselines (`treeSync:<location>`, files[path].l) and the per-file
  *  score hashes and pack summaries (`scoreHash:<path>`, `packSummary:<path>`, .l). A version that does not match the moved file's is left alone. */
@@ -95,6 +107,8 @@ export async function carryCacheRecords(from, to, deps = {}, versions = null) {
     try {
         let carried = 0;
         for (const { key, value } of await a.allKv()) {
+            // the score hashes go along under the copies' versions, so the first start in the new place does not read and hash every score again
+            if (key === 'hashes' && versions && value && (await b.getKv(MOVED_HASHES_KEY)) == null) { await b.putKv(MOVED_HASHES_KEY, movedHashes(value, versions)); carried++; continue; }
             if (PLACE_OWN_KV.has(key) || (await b.getKv(key)) != null) continue;
             await b.putKv(key, versions ? withNewVersions(key, value, versions) : value);
             carried++;
@@ -126,6 +140,7 @@ export async function moveLibrary({ from, toFolder = null, onProgress, shouldSto
     if (toFolder) set(LIBRARY_FOLDER_KEY, toFolder);
     let cleared = 0;
     try { cleared = await clearStore(source); } catch (err) { return { ...out, ok: true, root, cleared, clearFailed: err?.message || String(err) }; }
+    try { await source.removeRootIfEmpty?.(); } catch { /* an old folder left behind is harmless: it is no longer used */ }
     return { ...out, root, cleared };
 }
 

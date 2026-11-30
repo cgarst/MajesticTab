@@ -306,7 +306,8 @@ test('the library hands the conversion its store and a device-local table only w
 
 test('wiring by source: the row exists only with the flag on, a running sync and the sync screen are guarded, the snapshot is the old format without the tree', () => {
     const settings = src('utils/settingsPage.js');
-    assert.match(settings, /\n\s*taskRow\('convert', 'Convert this library'/, 'Convert is always offered where there is a library (no flag)');
+    assert.match(settings, /const convertTask = taskRow\('convert', 'Convert this library'/, 'Convert is offered where there is a library (no flag)');
+    assert.match(settings, /if \(m\?\.state !== 'done'\) convertTask\[0\]\.hidden = false/, 'and only until the conversion is done');
     assert.doesNotMatch(settings, /isFolderLibraryEnabled|Folder library \(preview\)/, 'the preview switch is gone');
     assert.match(settings, /if \(tab === 'convert'\) return \(await import\('\.\.\/conversionUi\.js'\)\)\.toggleConversionTask\(slot\)/);
     const ui = src('conversionUi.js');
