@@ -88,6 +88,19 @@ setDropdownViewportInsets(() => {
     return bottom ? { bottom } : null;
 });
 
+/** The folder of an album in the folder library: the one folder all its songs are in (`Artist/Album`), or null (old library, or songs in several folders). */
+function albumFolderOf(songs) {
+    const dirs = new Set((songs || []).filter((x) => x?.fromFolderLibrary && typeof x.id === 'string').map((x) => x.id.split('/').slice(0, -1).join('/')));
+    const [only] = dirs;
+    return dirs.size === 1 && only ? only : null;
+}
+
+// A folder library song's or album's menu: its download status and Browse files are read when it opens (folderFilesMenu.js)
+document.addEventListener('dropdown:shown', (e) => {
+    const slot = e.target?.closest?.('.dropdown')?.querySelector('.folder-files-slot');
+    if (slot) import('./folderFilesMenu.js').then((m) => m.fillFolderFilesMenu(slot)).catch(() => {});
+});
+
 // The library page scrolls and clips what hangs past it, so the last song's menu was cut off at the bottom edge.
 // Once a menu opens inside it, scroll it into view.
 document.addEventListener('dropdown:shown', (e) => {
@@ -1518,8 +1531,9 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
                               ${hasSetlistableSongs ? `<li><button class="dropdown-item small add-album-to-setlist-btn" data-album-title="${escapeHtml(alb.title)}">Add to setlist</button></li>` : ''}
                               <li><button class="dropdown-item small explore-album-tracklist-btn" data-album-title="${escapeHtml(alb.title)}">Tracklist</button></li>
                               <li><hr class="dropdown-divider"></li>
-                              ${hasAlbumTabs ? `<li><button class="dropdown-item small manage-album-tabs-btn" data-album-title="${escapeHtml(alb.title)}">Manage books\u2026</button></li>` : ''}
-                              <li><button class="dropdown-item small edit-album-btn" data-album-title="${escapeHtml(alb.title)}">Edit album\u2026</button></li>
+                              ${hasAlbumTabs ? `<li><button class="dropdown-item small manage-album-tabs-btn" data-album-title="${escapeHtml(alb.title)}">Manage books</button></li>` : ''}
+                              <li><button class="dropdown-item small edit-album-btn" data-album-title="${escapeHtml(alb.title)}">Edit album</button></li>
+                              ${albumFolderOf(alb.songs) ? `<li class="folder-files-slot" hidden data-files-path="${escapeHtml(albumFolderOf(alb.songs))}"></li>` : ''}
                               <li><button class="dropdown-item small text-danger delete-album-btn" data-album-title="${escapeHtml(alb.title)}">Delete album</button></li>
                             </ul>
                           </div>
@@ -3867,12 +3881,13 @@ function renderSongRow(song, options = {}) {
               ${hasTabs ? `<li><button class="dropdown-item small add-to-setlist-btn" data-song-id="${song.id}">Add to setlist</button></li>` : ''}
               ${albumPdfTabs.length > 0 ? (() => {
                 const existingPdfTab = tabOptions.find(t => t.isAlbumRange || t.startPage);
-                return `${hasTabs ? '<li><hr class="dropdown-divider"></li>' : ''}<li><button class="dropdown-item small set-album-pdf-pages-btn" data-song-id="${song.id}"${existingPdfTab ? ` data-tab-id="${existingPdfTab.id}"` : ''}>${existingPdfTab ? 'Edit' : 'Set'} ${pdfPagesNoun} PDF pages\u2026</button></li>`;
+                return `${hasTabs ? '<li><hr class="dropdown-divider"></li>' : ''}<li><button class="dropdown-item small set-album-pdf-pages-btn" data-song-id="${song.id}"${existingPdfTab ? ` data-tab-id="${existingPdfTab.id}"` : ''}>${existingPdfTab ? 'Edit' : 'Set'} ${pdfPagesNoun} PDF pages</button></li>`;
               })() : ''}
-              <li><button class="dropdown-item small ${song.isCustom ? 'edit-custom-song-btn' : 'edit-song-btn'}" data-song-id="${song.id}">Edit song\u2026</button></li>
-              <li><button class="dropdown-item small manage-song-files-btn" data-song-id="${song.id}">Manage files\u2026</button></li>
+              <li><button class="dropdown-item small ${song.isCustom ? 'edit-custom-song-btn' : 'edit-song-btn'}" data-song-id="${song.id}">Edit song</button></li>
+              <li><button class="dropdown-item small manage-song-files-btn" data-song-id="${song.id}">Manage files</button></li>
+              ${song.fromFolderLibrary ? `<li class="folder-files-slot" hidden data-files-path="${escapeHtml(song.id)}"></li>` : ''}
               <li><hr class="dropdown-divider"></li>
-              <li><button class="dropdown-item small text-danger delete-song-btn" data-song-id="${song.id}">${song.fromFolderLibrary ? 'Delete song\u2026' : 'Remove from library'}</button></li>
+              <li><button class="dropdown-item small text-danger delete-song-btn" data-song-id="${song.id}">${song.fromFolderLibrary ? 'Delete song' : 'Remove from library'}</button></li>
             </ul>
           </div>
         </div>

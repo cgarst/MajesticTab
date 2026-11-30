@@ -68,7 +68,7 @@ test('call sites: guards come first with the old code after, and the old Remove 
     const lm = src('libraryModal.js');
     assert.ok(lm.indexOf("if (pathLibrary(btn.dataset.songId)) { const { openEditSongModal }") < lm.indexOf("const { openCustomMusicModal } = await import('./customMusicModal.js')"));
     assert.ok(lm.indexOf('if (pathLibrary(songId)) {   // folder library (flag on): deleting') < lm.indexOf("if (btn.dataset.confirming === 'true') {\n                await deleteSongFromLibrary(songId);"));
-    assert.match(lm, /song\.fromFolderLibrary \? 'Delete song\\u2026' : 'Remove from library'/);
+    assert.match(lm, /song\.fromFolderLibrary \? 'Delete song' : 'Remove from library'/);
     assert.match(lm, /btn\.textContent = 'Remove from library'/);
 });
 

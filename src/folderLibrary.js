@@ -29,7 +29,7 @@ import { recordDeletion, readTombstones, tombstoneIndex, removedElsewhere } from
 import { planRecordsMigration, runRecordsMigration } from './storage/libraryRecordsMigration.js';
 import { collectTree, restoreTree as restoreTreeFiles } from './storage/treeBackup.js';
 import { runTreeSync, emptyBaseline, treeBaselineKey, CLOUD_ONLY, isCloudOnlyVersion, TREE_CURRENT_KEY } from './storage/treeSync.js';
-import { keepRule, planEviction, applyEviction, fetchCloudOnly, CloudOnlyError, isPackPath, isHashedPath } from './storage/onlineOnly.js';
+import { keepRule, planEviction, applyEviction, fetchCloudOnly, CloudOnlyError, isPackPath, isHashedPath, canBeCloudOnly } from './storage/onlineOnly.js';
 import { createCloudOnlyView } from './storage/cloudOnlyView.js';
 import { moveLeftovers } from './storage/leftoverMove.js';
 import { markAfterTreeSync } from './storage/conversionMarker.js';
@@ -777,6 +777,22 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             const remote = Object.entries(baseline.files || {}).filter(([, b]) => b?.r != null).map(([path, b]) => ({ path, version: b.r }));
             const items = planEviction({ local: await raw.list(''), remote, baseline, onlineOnly: await currentKeepRule() });
             return { files: items.length, bytes: items.reduce((n, i) => n + i.size, 0) };
+        },
+        /**
+         * Where the files of one folder (a song or an album) are, for its menu: { here, inCloud, total, cloud } where `here` counts the files on this device
+         * that can stay in the cloud (recordings, scores, packs, book PDFs; not song.json or mappings), `inCloud` the ones kept in the cloud only, and `cloud`
+         * whether this device syncs with a location. `first`: one entry directly inside the folder (to show it in the file manager). Null when off.
+         */
+        async folderFiles(prefix) {
+            if (!on()) return null;
+            await ensureStore();
+            const under = `${String(prefix).replace(/\/+$/, '')}/`;
+            const local = (await raw.list(under)).filter((e) => e.path.startsWith(under));
+            const files = await cloudFiles();
+            const inCloud = [...files.keys()].filter((p) => p.startsWith(under)).length;
+            const here = local.filter((e) => canBeCloudOnly(e.path)).length;
+            const first = local.length ? `${under}${local[0].path.slice(under.length).split('/')[0]}` : null;
+            return { here, inCloud, total: here + inCloud, cloud: Boolean(cloud.location), first };
         },
         /** Is this file kept in the cloud only (opening it downloads it)? */
         async isCloudOnly(path) { if (!on()) return false; await ensureStore(); return (await cloudFiles()).has(path); },
