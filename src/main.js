@@ -96,6 +96,14 @@ window.addEventListener?.('folderLibrary:cloudFetch', (e) => {
     if (phase === 'start') showToast('Downloading from your cloud library…', 'info', 30000, 'cloud-fetch');
     else if (phase === 'done') showToast('Downloaded to this device.', 'success', 1500, 'cloud-fetch');
     else if (phase === 'error') showToast(message || 'This file could not be downloaded.', 'warning', 6000, 'cloud-fetch');
+});
+// Opening a song kept in the cloud downloads the rest of it in the background (folderLibrary.downloadSong): one notice for the song, not one per file
+window.addEventListener?.('folderLibrary:songFetch', (e) => {
+    const { phase, current = 0, total = 0, message } = e.detail || {};
+    const files = (n) => `${n} ${n === 1 ? 'file' : 'files'}`;
+    if (phase === 'start' || phase === 'progress') showToast(`Downloading the song to this device: ${current} of ${files(total)}`, 'info', 120000, 'song-fetch');
+    else if (phase === 'done') showToast('The song is on this device.', 'success', 1500, 'song-fetch');
+    else if (phase === 'error') showToast(`Part of the song could not be downloaded${message ? `: ${message}` : ''}. Opening it again tries again.`, 'warning', 6000, 'song-fetch');
 });   // hides the controls that add to a library (style.css)
 
 // Initialize iOS audio unlock and session configuration as early as possible

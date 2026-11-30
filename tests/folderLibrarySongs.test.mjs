@@ -93,7 +93,7 @@ test('source patterns: the two views read the adapter first, the old records onl
     const modal = src('libraryModal.js');
     assert.match(modal, /async function loadSongTab\(song, tabOption, setlistContext = \{\}\) \{\n\s+if \(pathLibrary\(song\?\.id\)\) return openLibraryPath\(/);
     assert.match(modal, /initLibraryTopBar\(\);\n\s+markFolderLibraryStale\(\);/);
-    assert.equal((modal.match(/getPlayableSong\(/g) || []).length, 5);   // five read-only play or add-to-setlist sites (the fifth is the Recents row's add to setlist, library writes 1)
+    assert.equal((modal.match(/getPlayableSong\(/g) || []).length, 6);   // six read-only sites: play or add to setlist (the fifth is the Recents row's add to setlist, library writes 1), and the tab picker of the "n tabs" button
     assert.doesNotMatch(modal, /folderLibraryList|Folder library \(preview\)/);
 });
 

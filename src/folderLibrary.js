@@ -20,7 +20,7 @@ import { ConflictError } from './storage/contract.js';
 import { createPackSummaryReader } from './storage/songFolderPackReader.js';
 import { storeSource } from './storage/packStore.js';
 import { sha256 } from './mpak/core/index.js';
-import { writeMappingFile, writeSelected, writeAudio, writeStemGroup, writePinned, writeSongFacts, writeSongMusicBrainz } from './folderLibraryWrite.js';
+import { writeMappingFile, writeSelected, writeAudio, writeStemGroup, writePinned, writeDefaultTab, writeSongFacts, writeSongMusicBrainz } from './folderLibraryWrite.js';
 import { readSongJson } from './storage/songJson.js';
 import * as housekeeping from './folderLibraryHousekeeping.js';
 import { planFolderMove, planFolderDelete, runFolderMove, runFolderDelete } from './storage/pathMove.js';
@@ -182,6 +182,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
     const CURRENT_LOCATION_KEY = TREE_CURRENT_KEY;
     const LEFTOVERS_DONE_KEY = 'leftovers:moved';
     let views = new Map(), roots = [], issues = [], unfiled = [], lastState = null;
+    let rootIndex = { of: null, map: new Map() };   // roots by path, for filesStateNow (rebuilt when the tree is read again)
     const pendingPaths = new Set();
     const viewCache = new Map();
     const versions = new Map();   // mapping file path -> version this session last wrote or saw, for ifVersion
@@ -226,8 +227,14 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
     const openLocation = async () => (openRemote ? openRemote() : (await import('./conversionPrompt.js')).openSyncLocation());
     /** Opening a cloud-only file: brought down from the current location, written here, and recorded in its baseline. */
     // `folderLibrary:cloudFetch` events ({ phase: 'start' | 'done' | 'error', path, message }) let the app say that a file is downloading, and why it could not
-    const say = (phase, path, message = '') => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:cloudFetch', { detail: { phase, path, message } })); } catch { /* no events here (tests) */ } };
-    async function fetchOne(path) {
+    const sayFetch = (phase, path, message = '') => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:cloudFetch', { detail: { phase, path, message } })); } catch { /* no events here (tests) */ } };
+    const fetching = new Map();   // path -> the download in flight, so opening a file while its song downloads takes one download
+    function fetchOne(path, { quiet = false } = {}) {
+        if (!fetching.has(path)) fetching.set(path, fetchOneNow(path, { quiet }).finally(() => fetching.delete(path)));
+        return fetching.get(path);
+    }
+    async function fetchOneNow(path, { quiet = false } = {}) {
+        const say = quiet ? () => {} : sayFetch;
         await cloudFiles();
         const location = cloud.location;
         say('start', path);
@@ -348,10 +355,22 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         }
         return deviceSyncLoaded;
     }
-    /** What this device keeps whole: pinned songs, songs in setlists, and the SoundFonts it has selected. */
-    async function currentKeepRule() {
+    /**
+     * What this device keeps whole: pinned songs, songs in setlists, and the SoundFonts it has selected. For a sync (`downloaded`), also every song whose
+     * files are all here (opened, so downloaded whole: openSong): a file that reaches it later comes down too, so a song is never left partly here. Remove
+     * local copies does not count those, so it can still free them.
+     */
+    async function currentKeepRule({ downloaded = false } = {}) {
         const ds = await deviceSyncOf();
-        return keepRule({ keepRoots: await keepRoots(), keepPrefixes: ds ? ds.mod.keptFontPrefixes(ds.deps) : [] });
+        const extra = downloaded ? downloadedRoots() : [];
+        return keepRule({ keepRoots: [...(await keepRoots()), ...extra], keepPrefixes: ds ? ds.mod.keptFontPrefixes(ds.deps) : [] });
+    }
+    /** Song folders whose files are all on this device (at least one file that can stay in the cloud, none kept in the cloud only), from the last read of the tree. */
+    function downloadedRoots() {
+        return roots.filter((r) => r.kind !== 'book').filter((r) => {
+            const files = (r.files || []).filter((f) => canBeCloudOnly(f.path));
+            return files.length > 0 && !files.some((f) => isCloudOnlyVersion(f.version));
+        }).map((r) => r.path);
     }
     /** The folders this device keeps whole: pinned songs and songs in setlists. */
     async function keepRoots() {
@@ -486,6 +505,14 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             const view = on() && store ? views.get(path) : null;
             if (!view) return null;
             const out = await writePinned(store, view, pinned === true, baseFor(path));
+            if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
+        },
+        /** Makes a score (by sha256) the default tab of a path song (see writeDefaultTab), then reads the tree again. Null where this device keeps no library or for an unknown song. */
+        async setDefaultTab(path, sha256) {
+            const view = on() && store ? views.get(path) : null;
+            if (!view) return null;
+            const out = await writeDefaultTab(store, view, sha256, baseFor(path));
             if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
         },
@@ -698,7 +725,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             const ds = await deviceSyncOf();
             if (ds) { try { await ds.mod.beforeTreeSync({ raw, view: store, remote, deps: ds.deps }); cloud = null; } catch (err) { console.warn('[sync] settings and SoundFonts were not prepared', err); } }
             // online-only: the device's own bytes are synced (never the view), and what it does not keep stays in the cloud
-            const onlineOnly = onlineOnlyOn() ? await currentKeepRule() : null;
+            const onlineOnly = onlineOnlyOn() ? await currentKeepRule({ downloaded: true }) : null;
             const out = await runTreeSync({ local: raw, remote, baseline, auto, confirmed, songRoots: roots.map((r) => r.path), target: remote.label || '', onProgress, shouldStop, onlineOnly });
             if (out.status !== 'done') return out;
             await cache.putKv(key, out.baseline);
@@ -711,7 +738,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             // online-only: descriptions or setlists that came down can make more songs kept (pinned, in a setlist); their recordings follow now,
             // not at the next sync, so a downloaded pinned song is complete at once
             if (onlineOnly && !out.stopped && out.plan.items.some((i) => i.direction === 'toDevice' && /(^|\/)song\.json$|^_library\/setlists\//.test(i.path))) {
-                const again = await currentKeepRule();
+                const again = await currentKeepRule({ downloaded: true });
                 const more = await runTreeSync({ local: raw, remote, baseline: out.baseline, confirmed: true, songRoots: roots.map((r) => r.path), target: remote.label || '', onProgress, shouldStop, onlineOnly: again });
                 if (more.status === 'done') {
                     await cache.putKv(key, more.baseline);
@@ -779,6 +806,19 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             return { files: items.length, bytes: items.reduce((n, i) => n + i.size, 0) };
         },
         /**
+         * Where a song's files are, for its row in the library, from the last read of the tree (reads nothing): { here, inCloud, total } over the files that
+         * can stay in the cloud (canBeCloudOnly), or null where this device keeps no library, does not sync, or the folder is unknown.
+         */
+        filesStateNow(path) {
+            if (!on() || !cloud?.location) return null;
+            if (rootIndex.of !== roots) rootIndex = { of: roots, map: new Map(roots.map((r) => [r.path, r])) };
+            const root = rootIndex.map.get(path);
+            if (!root) return null;
+            const files = (root.files || []).filter((f) => canBeCloudOnly(f.path));
+            const inCloud = files.filter((f) => isCloudOnlyVersion(f.version)).length;
+            return { here: files.length - inCloud, inCloud, total: files.length };
+        },
+        /**
          * Where the files of one folder (a song or an album) are, for its menu: { here, inCloud, total, cloud } where `here` counts the files on this device
          * that can stay in the cloud (recordings, scores, packs, book PDFs; not song.json or mappings), `inCloud` the ones kept in the cloud only, and `cloud`
          * whether this device syncs with a location. `first`: one entry directly inside the folder (to show it in the file manager). Null when off.
@@ -793,6 +833,31 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             const here = local.filter((e) => canBeCloudOnly(e.path)).length;
             const first = local.length ? `${under}${local[0].path.slice(under.length).split('/')[0]}` : null;
             return { here, inCloud, total: here + inCloud, cloud: Boolean(cloud.location), first };
+        },
+        /**
+         * Opening a song downloads all of it (decided 2026-11-30), so a song is either here whole or in the cloud: every file of the song folder kept in the
+         * cloud only comes down, one at a time. `folderLibrary:songFetch` events ({ phase: 'start' | 'progress' | 'done' | 'error', path, current, total, message })
+         * say so once for the song, not per file. Offline, nothing is tried and nothing is said (the next open tries again). Resolves { files, failed } or null.
+         */
+        async downloadSong(path) {
+            if (!on()) return null;
+            await ensureStore();
+            const under = `${path}/`;
+            const todo = [...(await cloudFiles()).keys()].filter((p) => p.startsWith(under));
+            if (!todo.length) return { files: 0, failed: 0 };
+            let place = null;
+            try { place = await openLocation(); } catch { place = null; }
+            if (!place?.remote) return { files: 0, failed: 0, offline: true };
+            const tell = (phase, extra = {}) => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:songFetch', { detail: { phase, path, total: todo.length, ...extra } })); } catch { /* no events here (tests) */ } };
+            tell('start', { current: 0 });
+            let done = 0, failed = 0, message = '';
+            for (const p of todo) {
+                try { await fetchOne(p, { quiet: true }); done++; } catch (err) { failed++; message = err?.message || message; }
+                tell('progress', { current: done + failed });
+            }
+            if (done) { if (started) await started.catch(() => {}); await this.refresh(); }
+            tell(failed ? 'error' : 'done', { current: done, message });
+            return { files: done, failed };
         },
         /** Is this file kept in the cloud only (opening it downloads it)? */
         async isCloudOnly(path) { if (!on()) return false; await ensureStore(); return (await cloudFiles()).has(path); },

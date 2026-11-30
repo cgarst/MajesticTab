@@ -90,6 +90,15 @@ export async function writePinned(store, view, pinned, { songBaseline } = {}) {
     return { ok: true, pinned: saved.doc?.pinned === true };
 }
 
+/** Makes one of a path song's scores its default tab (`defaultTab` in its song.json, by the score's sha256), through updateSongJson (ifVersion, merged on a conflict). */
+export async function writeDefaultTab(store, view, sha256, { songBaseline } = {}) {
+    if (!view || view.kind === 'book') return { ok: false, reason: 'not-a-song' };
+    if (!(view.scores || []).some((s) => s.sha256 === sha256)) return { ok: false, reason: 'unknown-tab' };
+    const saved = await updateSongJson(store, view.path, (doc) => { doc.defaultTab = sha256; }, songBaseline ? { baseline: songBaseline.get() } : {});
+    songBaseline?.set(saved.doc ? { doc: saved.doc, version: saved.version } : null);
+    return { ok: true, defaultTab: saved.doc?.defaultTab ?? null };
+}
+
 /**
  * Sets the track number and the year of a path song in `song` of its song.json (the same override object as title, artist and album), through updateSongJson (ifVersion, merged on
  * a conflict). A value of null removes it; `song` is removed when it ends up empty. Undefined leaves a field alone. A value that is not a whole number (track 1 to 999, year 1000 to 2999)

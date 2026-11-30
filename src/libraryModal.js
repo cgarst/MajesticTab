@@ -23,6 +23,10 @@ import { rankCatalogArtists, rankCatalogAlbums, rankCatalogSongs, splitCatalogAr
 import { getStoredFile, saveStoredFile } from './fileStore.js';
 import { loadFile, getCurrentFile } from './main.js';
 import { openFromProvider, getFileProviders, openLibraryPath } from './fileProviders.js';
+import { cloudStateHtml } from './folderFilesMenu.js';
+import { getTarget, targetLabel } from './syncBackend.js';
+/** The sync location's name for the song rows' cloud icon ("Google Drive"). */
+const cloudName = () => { try { return targetLabel(getTarget()); } catch { return 'your cloud'; } };
 import { pathLibrary, getFolderLibrary } from './folderLibraryPath.js';
 import { folderRecents, removeFolderRecent, clearFolderRecents, restoreFolderRecents } from './folderLibraryRecents.js';
 import { folderLibrarySong, markFolderLibraryStale, BOOK_NOT_OPENED, BOOKS_NOT_CHANGED } from './folderLibrarySongs.js';
@@ -95,7 +99,7 @@ function albumFolderOf(songs) {
     return dirs.size === 1 && only ? only : null;
 }
 
-// A folder library song's or album's menu: its download status and Browse files are read when it opens (folderFilesMenu.js)
+// A folder library song's or album's menu: Browse files is read when it opens (folderFilesMenu.js)
 document.addEventListener('dropdown:shown', (e) => {
     const slot = e.target?.closest?.('.dropdown')?.querySelector('.folder-files-slot');
     if (slot) import('./folderFilesMenu.js').then((m) => m.fillFolderFilesMenu(slot)).catch(() => {});
@@ -3745,7 +3749,7 @@ async function toggleSongTabsPicker(anchor, songId, mode, { forceOpen = false } 
         closeSongTabPicker();
         return;
     }
-    const song = await getSongById(songId);
+    const song = await getPlayableSong(songId);   // a folder library song is read from the folder library, not the old records
     if (!song) return;
     const providers = getFileProviders().map(p => ({ id: p.id, name: p.name }));
     openSongTabPicker({
@@ -3761,7 +3765,16 @@ async function toggleSongTabsPicker(anchor, songId, mode, { forceOpen = false } 
         },
         on: {
             openTab: (tab) => loadSongTab(song, tab),
-            makeDefault: async (tabId) => { await setDefaultTabOption(songId, tabId); showToast('Set default tab', 'success'); await renderView({ keepScroll: true }); },
+            makeDefault: async (tabId) => {
+                const lib = pathLibrary(songId);
+                if (lib) {   // folder library: `defaultTab` in the song's song.json
+                    const out = await lib.setDefaultTab(songId, tabId).catch(() => null);
+                    if (!out?.ok) { showToast('The default tab was not saved', 'error'); return; }
+                    markFolderLibraryStale();
+                } else await setDefaultTabOption(songId, tabId);
+                showToast('Set default tab', 'success');
+                await renderView({ keepScroll: true });
+            },
             editRange: (tab) => openAlbumPdfPagesFor(songId, tab.id),
             addFrom: (providerId) => importTabFromProvider(songId, providerId),
             addText: () => addTextTabToSong(songId)
@@ -3851,6 +3864,7 @@ function renderSongRow(song, options = {}) {
           <span class="t">
             <b>${escapeHtml(song.title)}</b>
             <span class="sub">
+              ${song.fromFolderLibrary ? cloudStateHtml(song.filesState, cloudName()) : ''}
               ${options.showArtistAlbum ? ([song.artist, options.hideAlbum ? '' : song.album].filter(Boolean).length ? `<span class="album-label text-truncate">${escapeHtml([song.artist, options.hideAlbum ? '' : song.album].filter(Boolean).join(' · '))}</span>` : '') : (options.showAlbum && song.album ? `<span class="album-label text-truncate">${escapeHtml(song.album)}</span>` : '')}
               ${tuningChipsHtml}
               ${pdfChipHtml}

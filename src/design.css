@@ -2147,6 +2147,9 @@ body.fretboard-open {
 }
 .settings-beta-badge::before { content: "\00b7"; margin-right: 6px; }
 
+/* A folder library song's cloud state (folderFilesMenu.js): a small grey icon at the start of the meta line, no colour */
+.library-song-row .sub .song-cloud-state { flex: 0 0 auto; display: inline-flex; align-items: center; color: var(--ink2); font-size: 13px; line-height: 1; }
+
 /* Library rows carry their meta as plain text */
 .library-song-row .sub .chip, .library-song-row .sub .chip.hot, .library-song-row .sub .chip.sec {
   background: transparent; padding: 0; height: auto; border-radius: 0; font-size: 13px; font-weight: 400; color: var(--ink2);

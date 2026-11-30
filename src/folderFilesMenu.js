@@ -1,20 +1,30 @@
 // folderFilesMenu.js
-// The folder library's part of a song's or album's "…" menu (libraryModal.js), filled when the menu opens, since it reads the library:
-//   - a status line when this device syncs: Downloaded, In <cloud> only (nothing downloaded) or Partly downloaded. Song details are always here; the
-//     status is about the files that can stay in the cloud (recordings, scores, packs, book PDFs; onlineOnly.js)
-//   - Browse files, in the desktop app with the library in a folder, once every file is downloaded: shows the folder in Finder, File Explorer or
-//     the Linux file manager (the opener plugin's reveal, permission in capabilities/library-folder-reveal.json)
+// Where a folder library song's files are, and Browse files:
+//   - the song row's cloud icon when this device syncs (cloudStateHtml): a cloud with a down arrow while the song is in the cloud (at least one of its
+//     files is in the cloud only); nothing once it is downloaded. Opening a song downloads all of it (folderLibrary.downloadSong), so a song is not left
+//     partly here. Song details are always here; the state is about the files that can stay in the cloud (recordings, scores, packs,
+//     book PDFs; onlineOnly.js)
+//   - Browse files in a song's or album's "…" menu (libraryModal.js), filled when the menu opens, in the desktop app with the library in a folder, once
+//     every file is downloaded: shows the folder in Finder, File Explorer or the Linux file manager (the opener plugin's reveal, permission in
+//     capabilities/library-folder-reveal.json)
 import { getFolderLibrary } from './folderLibraryPath.js';
 import { isIOSDevice } from './utils/iosAudioUnlock.js';
 
 const ITEM = 'folder-files-item';
 
-/** The status line for a folder's files, or null when there is nothing to say (no sync, or no file that can stay in the cloud). */
+/** What a song's files state says ({ here, inCloud, total }): Downloaded or In <cloud>; null when there is nothing to say (no sync, or no file that can stay in the cloud). */
 export function filesStatusText(st, where = 'your cloud') {
-    if (!st?.cloud || !st.total) return null;
-    if (!st.inCloud) return 'Downloaded';
-    if (!st.here) return `In ${where} only, not downloaded`;
-    return `Partly downloaded: ${st.here.toLocaleString()} of ${st.total.toLocaleString()} files`;
+    if (!st || st.cloud === false || !st.total) return null;
+    return st.inCloud ? `In ${where}` : 'Downloaded';
+}
+
+const escapeAttr = (t) => String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+/** The song row's icon for a song's files state (folderLibrary.filesStateNow): a cloud with a down arrow while it is in the cloud, labelled; '' once it is downloaded or when there is nothing to say. `where`: the cloud's name. */
+export function cloudStateHtml(st, where = 'your cloud') {
+    const text = filesStatusText(st, where);
+    if (!text || !st.inCloud) return '';
+    return `<span class="song-cloud-state" role="img" title="${escapeAttr(text)}" aria-label="${escapeAttr(text)}"><i class="bi-cloud-arrow-down" aria-hidden="true"></i></span>`;
 }
 
 /** Can this device show a folder in its file manager? The desktop app with the library in a folder on disk. */
@@ -36,15 +46,6 @@ export async function fillFolderFilesMenu(slot) {
     slot.parentElement?.querySelectorAll(`.${ITEM}`).forEach((n) => n.remove());
     if (!st) return;
     const items = [];
-    let where = 'your cloud';
-    try { const b = await import('./syncBackend.js'); where = b.targetLabel(b.getTarget()) || where; } catch { /* the generic name */ }
-    const text = filesStatusText(st, where);
-    if (text) {
-        const s = document.createElement('span');
-        s.className = 'dropdown-item-text small text-muted';
-        s.textContent = text;
-        items.push(li(s));
-    }
     if (!st.inCloud && st.first && canBrowse(lib)) {
         const b = document.createElement('button');
         b.type = 'button';

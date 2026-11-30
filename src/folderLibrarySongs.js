@@ -26,7 +26,7 @@ export function sliceOf(path) {
 }
 
 /** One merged view as the record the library views expect. Null for a book (not listed in this slice). */
-export function viewToSong(view, tabs = null) {
+export function viewToSong(view, tabs = null, files = null) {
     if (!view || view.kind === 'book') return null;
     const segs = view.path.split('/');
     const isCustom = segs[0] === CUSTOM;
@@ -53,6 +53,7 @@ export function viewToSong(view, tabs = null) {
         tabOptions, defaultTabId: tabOptions.find((t) => t.id === view.defaultTab)?.id ?? tabOptions[0]?.id ?? null,
         pinned: view.pinned === true, packId: null, isCustom, folderPath: isCustom ? folder || null : null,
         isAlbumTabContainer: false, addedAt: null, lastOpenedAt: null, fromFolderLibrary: true,
+        filesState: files,
     };
 }
 
@@ -65,13 +66,13 @@ export async function folderLibrarySongs(lib = getFolderLibrary(), toast = showT
     if (stale || !lib.snapshot?.()) {
         try { await lib.refresh(); stale = false; await refreshFolderPins(lib); await copyOldClasstabPinsOnce(lib); try { dropStaleResume(lib.listSongs().map((v) => v.path)); } catch { /* optional */ } } catch (err) { console.warn('Folder library could not be read:', err); toast(LIBRARY_NOT_READ, 'error', 6000, 'folder-library-read'); }
     }
-    return lib.listSongs().map((v) => viewToSong(v, pathScoreTabs(v.path, lib))).filter(Boolean);
+    return lib.listSongs().map((v) => viewToSong(v, pathScoreTabs(v.path, lib), lib.filesStateNow?.(v.path) ?? null)).filter(Boolean);
 }
 
 /** One song by id (a path), as a record. Null where this device keeps no library or the id is not a listed path (the caller reads the old record). */
 export function folderLibrarySong(id, lib = getFolderLibrary()) {
     const tabs = pathScoreTabs(id, lib);
-    return tabs ? viewToSong(lib.getSong(id), tabs) : null;
+    return tabs ? viewToSong(lib.getSong(id), tabs, lib.filesStateNow?.(id) ?? null) : null;
 }
 
 export const PIN_NOT_SAVED = 'The pin was not saved';

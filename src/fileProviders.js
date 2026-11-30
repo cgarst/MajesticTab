@@ -144,6 +144,8 @@ export async function openLibraryPath(path, tabRef = null, context = {}, { befor
     file.setlistItemId = context.setlistItemId || null;
     beforeLoad?.();
     await loadFile(file);
+    // the rest of the song (its other tabs, recordings, mappings) comes down now, in the background, so a song opened is never left partly here (folderLibrary.downloadSong)
+    pathLibrary(path)?.downloadSong?.(path).catch((err) => console.warn('[library] the song was not downloaded whole', err));
     return true;
 }
 
