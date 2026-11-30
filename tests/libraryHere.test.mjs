@@ -31,7 +31,7 @@ test('without a library: writes outside an opened pack stop, and the library scr
     const main = src('main.js');
     assert.match(main, /if \(libraryHere\(\)\) installFolderLibraryHook\(\);/);
     assert.match(main, /if \(libraryHere\(\)\) initSync\(\);/);
-    assert.match(main, /if \(libraryHere\(\)\) \{\n\s*migrateCorruptedCustomContainers/);
+    assert.match(main, /if \(libraryHere\(\) && !globalThis\.majesticFolderLibrary\?\.enabled\) \{\n\s*migrateCorruptedCustomContainers/);   // and not with the folder library: the old library is never changed
     assert.match(main, /classList\?\.toggle\?\.\('no-library', !libraryHere\(\)\)/);
     assert.match(src('libraryModal.js'), /if \(!libraryHere\(\) && \['library', 'recents', 'setlists', 'openFile'\]\.includes\(activeView\)\)/);
     assert.match(src('saveToLibrary.js'), /Boolean\(libraryHere\(\) && file/);

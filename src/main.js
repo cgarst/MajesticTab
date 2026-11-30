@@ -996,8 +996,9 @@ async function initAppInner() {
     // @googleDrive:begin
     migrateGoogleAuth();
     // @googleDrive:end
-    // A browser without its library flag (libraryHere.js) reads and changes nothing in the library it may have saved before
-    if (libraryHere()) {
+    // A browser without its library flag (libraryHere.js) reads and changes nothing in the library it may have saved before. Neither does a device with the
+    // folder library: its old library is only the source of a conversion, never changed, and once removed its databases are not opened again
+    if (libraryHere() && !globalThis.majesticFolderLibrary?.enabled) {
     migrateCorruptedCustomContainers().catch(console.warn);
     // Own keys a restore or a pack sync gave by mistake (songDataKey.js): every start, since an older backup brings them back
     import('./songDataKey.js').then(async ({ removeMistakenOwnKeys }) => {

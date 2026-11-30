@@ -63,6 +63,25 @@ function queue(fn) {
     return writes;
 }
 
+/**
+ * Deletes the sync point database (Remove the old library: its records are the old library's and those of files opened outside it), so its file goes
+ * and the space is freed; clearing the records leaves the file at full size. The copy here is emptied too. The app restarts after the removal, which
+ * opens a new, empty one. Resolves true when deleted.
+ */
+export async function deleteSyncRecordDatabase() {
+    try { await writes; } catch { /* a failed write was reported */ }
+    try { db?.close(); } catch { /* not open */ }
+    db = null; ready = null; keyList = null;
+    cache.clear();
+    if (typeof indexedDB === 'undefined') return false;
+    return new Promise((resolve) => {
+        const req = indexedDB.deleteDatabase(DB_NAME);
+        req.onsuccess = () => resolve(true);
+        req.onerror = () => resolve(false);
+        req.onblocked = () => {};
+    });
+}
+
 /** Loads the records (and moves any left in localStorage). Safe to call more than once. */
 export function initSyncRecordStore() {
     if (ready) return ready;

@@ -13,6 +13,24 @@ export const STORE_SETLISTS = 'library_setlists';
 
 let dbPromise = null;
 
+/**
+ * Deletes this database (majestictab_db: the old library's songs, recents, setlists, collections, stored tab files and SoundFonts) once Remove the old
+ * library has moved its SoundFonts into the library folder (oldLibraryRemoval.js). Deleting removes its file at once, where clearing the stores leaves it
+ * at full size. Resolves true when deleted. A later use opens a new, empty one.
+ */
+export async function deleteMainDatabase() {
+    const open = dbPromise;
+    dbPromise = null;
+    try { (await open)?.close(); } catch { /* not open */ }
+    if (typeof indexedDB === 'undefined') return false;
+    return new Promise((resolve) => {
+        const req = indexedDB.deleteDatabase(DB_NAME);
+        req.onsuccess = () => resolve(true);
+        req.onerror = () => resolve(false);
+        req.onblocked = () => {};   // a connection closes first; onsuccess follows
+    });
+}
+
 export function getDB() {
     if (dbPromise) return dbPromise;
 

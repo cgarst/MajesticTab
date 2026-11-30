@@ -67,6 +67,14 @@ test('offered only when the preconditions hold', async () => {
     const { remote: r4 } = await location();
     await r4.delete('A/Album/Song 2/song.json');
     assert.equal((await oldLayoutRemovable({ remote: r4, manifest: done, baseline: synced })).reason, 'songs-missing');
+    // the marker counts songs and books (folderLibrary.listSongs): a book folder's book.json makes up its count
+    const { remote: r5 } = await location();
+    const m5 = JSON.parse(new TextDecoder().decode(await r5.read('_library/conversion.json')));
+    const st5 = await r5.stat('_library/conversion.json');
+    await r5.write('_library/conversion.json', new TextEncoder().encode(JSON.stringify({ ...m5, songs: m5.songs + 1 })), { ifVersion: st5.version });
+    assert.equal((await oldLayoutRemovable({ remote: r5, manifest: done, baseline: synced })).reason, 'songs-missing', 'one more in the marker than in the cloud');
+    await r5.write('A/Album/Books/Book/book.json', new TextEncoder().encode('{}'), { ifVersion: null });
+    assert.equal((await oldLayoutRemovable({ remote: r5, manifest: done, baseline: synced })).ok, true, 'the book makes up the count');
 });
 
 test('the removal raises store.json first, removes the old layout, keeps store.json, classtab/ and the folder layout; an older device then stops and deletes nothing', async () => {

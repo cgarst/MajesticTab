@@ -36,7 +36,9 @@ export async function showOldLibraryRemoval(box, { keep = () => {} } = {}) {
     if (!(await m.oldLibraryRemovable(lib))) { box.replaceChildren(say('info', 'There is no old library to remove here.')); return; }
     const used = await m.oldLibrarySize();
     const ul = el('ul', 'conv-notes');
-    for (const t of [`Removes your library from before the conversion: ${plural(used.files, 'file')} and ${plural(used.audio, 'recording')}, ${size(used.bytes)}.`,
+    const what = used.files + used.audio ? `Removes your library from before the conversion: ${plural(used.files, 'file')} and ${plural(used.audio, 'recording')}, ${size(used.bytes)}.`
+        : 'Removes what is left of your library from before the conversion.';
+    for (const t of [what, ...(used.fonts ? ['Your SoundFonts are moved into your library folder first.'] : []),
         'Your new library, SoundFonts, the Classical tab archive and your settings are kept.']) ul.appendChild(el('li', '', t));
     box.replaceChildren(ul, actions(
         button('Remove the old library', async () => {

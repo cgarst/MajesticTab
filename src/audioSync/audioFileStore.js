@@ -225,6 +225,28 @@ export async function clearAllAudioFiles() {
     pendingOps = [];
 }
 
+/**
+ * Deletes the whole audio database (Remove the old library, oldLibraryRemoval.js). Clearing its records leaves WebKit's database file at its full size
+ * (gigabytes) and keeps the storage process busy; deleting the database removes the file at once. The next use opens a new, empty one.
+ * Falls back to clearing the records when the database cannot be deleted.
+ */
+export async function deleteAudioDatabase() {
+    const open = dbPromise;
+    dbPromise = null;
+    try { (await open)?.close(); } catch { /* not open */ }
+    metaCache?.clear();
+    pendingOps = [];
+    if (typeof indexedDB === 'undefined') return;
+    const deleted = await new Promise((resolve) => {
+        const req = indexedDB.deleteDatabase(DB_NAME);
+        req.onsuccess = () => resolve(true);
+        req.onerror = () => resolve(false);
+        req.onblocked = () => {};   // another connection closes first; onsuccess follows
+    });
+    if (!deleted) await clearAllAudioFiles();
+    return deleted;
+}
+
 /** Cheap change detector for a file: its fingerprint covers the content, the size guards against truncation. */
 export const audioFingerprint = (meta) => `${meta.size || 0}:${meta.fingerprint || ''}`;
 

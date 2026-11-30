@@ -32,7 +32,8 @@ export async function oldLayoutRemovable({ remote, manifest, baseline }) {
     if (!baseline || !Object.keys(baseline.files || {}).length) return { ok: false, reason: 'not-synced-here', old: info };
     const marker = await readConversionMarker(remote);
     if (!marker) return { ok: false, reason: 'no-marker', old: info };
-    const songs = all.filter((e) => /(^|\/)song\.json$/.test(e.path) && !isOld(e.path)).length;
+    // the marker counts the library's songs and books (folderLibrary.listSongs), so a book folder's book.json counts here too
+    const songs = all.filter((e) => /(^|\/)(song|book)\.json$/.test(e.path) && !isOld(e.path)).length;
     if (Number.isFinite(marker.songs) && songs < marker.songs) return { ok: false, reason: 'songs-missing', old: info };
     const newFonts = new Map(all.filter((e) => e.path.startsWith(SOUNDFONT_DIR) && !/\.json$/i.test(e.path)).map((e) => [fontIdOfPath(e.path), e.size]));
     for (const e of all.filter((x) => x.path.startsWith('soundfonts/'))) {

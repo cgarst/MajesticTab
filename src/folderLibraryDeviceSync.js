@@ -3,9 +3,11 @@
 //   search providers   `_library/settings/search-providers.json` and this device's list (majestictab_tab_sources and its deleted markers), kept in
 //                      step both ways with the existing merge. When the file is missing it is seeded once from this device's list and, read
 //                      only, the old layout's profile.json in the same location. The old layout's profile.json is never written.
-//   SoundFonts         `_library/soundfonts/` and this device's SoundFont store. A font added here goes into the folder; a font in the folder
-//                      comes into the store (its bytes when they are here; otherwise listed as "in the cloud", and selecting it brings it down).
-//                      A font removed on one side is removed on the other: `known` (device-local) remembers which fonts were in both.
+//   SoundFonts         `_library/soundfonts/`. In the app the folder is the SoundFont store itself (soundFontStore.js, decided 2026-11-30:
+//                      `fontsInFolder`), so the sync carries them as files and nothing is copied here. A separate device store (`deps` without
+//                      `fontsInFolder`, tests) is kept in step: a font added there goes into the folder, a font in the folder comes into it (its
+//                      bytes when here, else listed as "in the cloud"), and a removal on one side reaches the other (`known` remembers which
+//                      fonts were in both).
 // No other setting syncs. `before` runs on this device's bytes before the tree sync, `after` once it is done.
 import { PROVIDERS_PATH, parseProviders, serializeProviders, mergeProviders, newProviders, SOUNDFONT_DIR, fontFilePath, fontMetaPath, fontIdOfPath, serializeFontMeta, parseFontMeta } from './storage/librarySettings.js';
 import { TAB_SOURCES_KEY, TAB_SOURCES_DELETED_KEY, readSourceList, readTombstones } from './recordSync.js';
@@ -25,6 +27,7 @@ export async function defaultDeviceDeps() {
             ls().setItem(TAB_SOURCES_DELETED_KEY, JSON.stringify(deleted));
             try { globalThis.dispatchEvent?.(new CustomEvent('majestictab:tab-sources-changed')); } catch { /* no events here */ }
         },
+        fontsInFolder: true,   // soundFontStore.js reads and writes the library folder
         listFonts: sf.listSoundFonts,
         fontData: sf.getSoundFontData,
         putFont: sf.putSoundFontRecord,
@@ -78,7 +81,8 @@ export async function beforeTreeSync({ raw, view = raw, remote = null, deps }) {
         if (!parsed) { const old = await oldLayoutProviders(remote); if (old) doc = mergeProviders(null, doc, old); }   // seeded once
         await writeIfChanged(raw, PROVIDERS_PATH, serializeProviders(doc));
     }
-    // SoundFonts
+    // SoundFonts (a separate device store only: in the app the folder is the store)
+    if (deps.fontsInFolder) return;
     const known = deps.known.get();
     const device = new Map((await deps.listFonts()).map((f) => [f.id, f]));
     const tree = await treeFonts(raw);
@@ -110,6 +114,7 @@ export async function afterTreeSync({ raw, deps }) {
         const now = deps.getProviders();
         if (serializeProviders(newProviders(now.sources, now.deleted)) !== serializeProviders(merged)) deps.setProviders({ sources: merged.sources, deleted: merged.deleted });
     }
+    if (deps.fontsInFolder) return;   // the folder is the store: nothing to bring in
     const known = deps.known.get();
     const device = new Map((await deps.listFonts()).map((f) => [f.id, f]));
     const tree = await treeFonts(raw);
