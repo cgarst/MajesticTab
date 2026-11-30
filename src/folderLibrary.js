@@ -147,6 +147,11 @@ export function createCacheTable({ indexedDB: factory, IDBKeyRange: _range, name
             tx.objectStore(KV).put({ key, value });
             await done;
         },
+        /** Every row of the `kv` table: [{ key, value }] (moving the library carries them to the new place's cache). */
+        async allKv() {
+            const d = await open();
+            return request(d.transaction([KV], 'readonly').objectStore(KV).getAll());
+        },
         /** Removes one value of the `kv` table (the conversion manifest when an undo has finished). */
         async deleteKv(key) {
             const d = await open();
