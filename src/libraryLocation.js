@@ -1,7 +1,7 @@
 // libraryLocation.js
 // Where this device keeps the folder library (decided 2026-11-28):
-//   - the desktop app: a visible folder, by default "MajesticTab Library" in Documents (a library already in the
-//     earlier default, MajesticTab in Music, stays there), which the person can change
+//   - the desktop app: a visible folder, by default "Music/MajesticTab Library" (a library already in the earlier
+//     Music/MajesticTab stays there), which the person can change
 //   - the iOS app: "MajesticTab Library" in the app's Documents folder (On My iPhone in Files)
 //   - the Android app: the app's own folder
 //   - a web browser: IndexedDB (the store it always used)

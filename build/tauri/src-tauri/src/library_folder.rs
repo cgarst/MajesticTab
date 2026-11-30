@@ -1,6 +1,6 @@
 //! Where the folder library lives on this device (decided 2026-11-28):
-//!   - macOS, Windows, Linux: a visible folder, by default `MajesticTab Library` in the Documents folder; the person can choose another.
-//!     A library already in the earlier default (`MajesticTab` in the Music folder) stays there while the new default does not exist yet.
+//!   - macOS, Windows, Linux: a visible folder, by default `MajesticTab Library` in the Music folder; the person can choose another.
+//!     A library already in the earlier default (`MajesticTab` in the Music folder) stays there while the new one does not exist yet.
 //!   - iOS and iPadOS: `MajesticTab Library` in the app's Documents folder (shown under On My iPhone in the Files app)
 //!   - Android: the app's own private folder (a folder chosen through the storage picker comes later)
 //! The folder is created when missing and added to the fs plugin scope, so the webview reads and writes it through the fs plugin
@@ -21,19 +21,17 @@ fn default_root(app: &AppHandle) -> Result<PathBuf, String> {
     }
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     {
-        let home = app.path().home_dir().map_err(|e| e.to_string());
-        let documents = app
+        let music = app
             .path()
-            .document_dir()
-            .or_else(|_| home.clone().map(|h| h.join("Documents")))?;
-        let root = documents.join("MajesticTab Library");
+            .audio_dir()
+            .or_else(|_| app.path().home_dir().map(|h| h.join("Music")))
+            .map_err(|e| e.to_string())?;
+        let root = music.join("MajesticTab Library");
         // The earlier default: a library already there keeps opening from it (moving it is the person's choice, under Library folder)
-        let music = app.path().audio_dir().or_else(|_| home.map(|h| h.join("Music")));
-        if let Ok(old) = music.map(|m| m.join("MajesticTab")) {
-            let has_files = std::fs::read_dir(&old).map(|mut d| d.next().is_some()).unwrap_or(false);
-            if has_files && !root.exists() {
-                return Ok(old);
-            }
+        let old = music.join("MajesticTab");
+        let has_files = std::fs::read_dir(&old).map(|mut d| d.next().is_some()).unwrap_or(false);
+        if has_files && !root.exists() {
+            return Ok(old);
         }
         Ok(root)
     }
