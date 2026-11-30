@@ -46,7 +46,9 @@ export function keepRule({ keepRoots = [], keepPrefixes = [], keepAll = false } 
         if (b > 0) { const owner = path.slice(0, b); if (bookOwners.has(owner) || roots.some((r) => r.startsWith(`${owner}/Books/`))) return true; }
         return false;
     };
-    return { keep, keepAll };
+    // what the library caches from a cloud-only file (a pack's summary, a score's or book PDF's hash): a change in the cloud is reported so the cache is read again
+    const cached = (path) => isPackPath(path) || isHashedPath(path);
+    return { keep, keepAll, cached };
 }
 
 /**

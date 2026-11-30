@@ -171,7 +171,12 @@ export function planTreeSync({ local = [], remote = [], baseline = emptyBaseline
     }
     // online-only: a download of a file this device does not keep only records it in the baseline (applyOne), so the plan says so too. Its preview
     // then reads "kept in the cloud until it is opened" instead of a download, e.g. a cloud copy whose Drive version counter moved on after it was made.
-    if (onlineOnly) for (const it of items) if (it.action === 'download' && (!it.local || it.local.cloudOnly) && !onlineOnly.keep(it.path, it.remote?.size)) it.cloudOnly = true;
+    if (onlineOnly) for (const it of items) {
+        if (it.action !== 'download' || (it.local && !it.local.cloudOnly) || onlineOnly.keep(it.path, it.remote?.size)) continue;
+        // a file already kept in the cloud only whose cloud copy moved on (a recording: nothing here caches it) changes only its record, so it is a silent note
+        if (it.local?.cloudOnly && it.base && onlineOnly.cached && !onlineOnly.cached(it.path)) { it.action = 'note'; it.change = 'none'; it.size = 0; continue; }
+        it.cloudOnly = true;
+    }
     return { items };
 }
 
@@ -274,7 +279,7 @@ async function applyOne(it, { local, remote, files, onlineOnly = null, copySourc
     const { path } = it;
     checkStorePath(path);
     if (it.action === 'forget') { delete files[path]; return; }
-    if (it.action === 'note') { files[path] = { ...files[path], r: it.remote.version }; return; }   // only the record changes: the store's current name for the same version
+    if (it.action === 'note') { files[path] = { ...files[path], r: it.remote.version, ...(files[path]?.l === CLOUD_ONLY ? { size: it.remote.size } : {}) }; return; }   // only the record changes: the store's current name for the same version
     if (it.action === 'skip') return;
     if (it.action === 'upload') {
         const bytes = await local.read(path);
@@ -435,6 +440,7 @@ export function describeTreeEntry(e, where = 'the cloud') {
         case 'removed': return e.direction === 'toCloud' ? `Removed from ${where}` : 'Removed from this device';
         case 'merged': return e.sentBack ? `Combined with the copy in ${where}, result sent back` : `Combined with the copy in ${where}`;
         case 'conflict': return `Changed on both sides: ${e.reason}`;
+        case 'listed': return `Kept in ${where} until it's opened`;
         default: return '';
     }
 }

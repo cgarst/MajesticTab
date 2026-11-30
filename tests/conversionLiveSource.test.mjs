@@ -248,10 +248,15 @@ test('a song kept in the cloud only is moved in the cloud: its score and mapping
     const bumped = after.map((e) => (e.path === `${songDir}/take.mp3` ? { ...e, version: 'v99' } : e));
     const plan2 = planTreeSync({ local: await store.list(''), remote: bumped, baseline: base, onlineOnly: keepRule({}) });
     const it = plan2.items.find((i) => i.path === `${songDir}/take.mp3`);
-    assert.equal(it.cloudOnly, true);
+    assert.equal(it.action, 'note', 'a recording kept in the cloud only: only its record changes, silently');
     const report = buildTreeSyncReport(plan2, { planned: true });
-    assert.equal(report.entries.find((e) => e.path === it.path).change, 'listed');
+    assert.equal(report.entries.find((e) => e.path === it.path), undefined);
     assert.equal(report.counts.received, 0);
+    // a score kept in the cloud only whose cloud copy moved on is still listed: the library reads its hash again from that entry
+    const scorePath = `${songDir}/big.gp`;
+    const withScore = { ...base, files: { ...base.files, [scorePath]: { l: CLOUD_ONLY, r: 'v1', size: 200000 } } };
+    const plan3 = planTreeSync({ local: await store.list(''), remote: [...bumped, { path: scorePath, size: 200000, version: 'v2' }], baseline: withScore, onlineOnly: keepRule({}) });
+    assert.equal(buildTreeSyncReport(plan3, { planned: true }).entries.find((e) => e.path === scorePath).change, 'listed');
 });
 
 test('songs kept in the cloud only and no reachable cloud: the dry run refuses, nothing is converted as an empty description', async () => {
