@@ -96,7 +96,7 @@ test('refuses what is not a backup, a newer backup, and an old-format header', a
         return new Blob([await concatParts((await zipParts([{ name: 'backup.json', data: enc.encode(JSON.stringify(header)) }])).parts)]);
     };
     const lib = toLibraryDoc(records(0));
-    await assert.rejects(async () => openBackup(blobSource(await mk({ format: 'majestictab_backup', version: 4, library: lib }))), /newer version/);
+    await assert.rejects(async () => openBackup(blobSource(await mk({ format: 'majestictab_backup', version: 5, library: lib }))), /newer version/);
     await assert.rejects(async () => openBackup(blobSource(await mk({ format: 'majestictab_backup', version: 2, library: lib }))), /older format/);
     await assert.rejects(async () => openBackup(blobSource(await mk({ format: 'other', version: 3 }))), /not a MajesticTab backup/);
 });

@@ -94,6 +94,7 @@ async () => {
   const enc = (s) => encodeURIComponent(String(s).toLowerCase());
   const sha = async (u8) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', u8)), b => b.toString(16).padStart(2,'0')).join('');
   const ls = (k, v) => localStorage.setItem(k, v);
+  localStorage.setItem('majestictab_browser_library', '1');   // a browser keeps a library only with this flag (src/libraryHere.js)
   let n = 0;
   const bytes = (len) => { const u = new Uint8Array(len); for (let i = 0; i < len; i++) u[i] = (i * 31 + (++n) * 7 + (i >> 3)) & 255; return u; };
 

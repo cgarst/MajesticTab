@@ -14,6 +14,12 @@
     "fs:allow-rename",
     "fs:allow-stat",
     "fs:allow-write-file",
-    "fs:allow-write-text-file"
+    "fs:allow-write-text-file",
+    "fs:allow-open",
+    "fs:allow-fstat",
+    "fs:allow-seek",
+    "fs:allow-read",
+    "fs:allow-write",
+    "fs:allow-copy-file"
   ]
 }

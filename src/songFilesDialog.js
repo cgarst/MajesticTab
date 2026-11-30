@@ -6,6 +6,7 @@
 import { getSongById, getAllSongs } from './libraryStore.js';
 import { listSongFiles, deleteSongFile, moveSongFile, deleteSongFiles, hasSyncCopyTarget, syncStatusOf, locateInSyncCopy } from './songFiles.js';
 import { showToast } from './utils/toast.js';
+import { pathLibrary } from './folderLibraryPath.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -49,6 +50,8 @@ function deleteNote(row) {
 }
 
 export async function openSongFilesDialog(songId, { onChanged = null } = {}) {
+    const pathLib = pathLibrary(songId);   // folder library (path id): Manage files of a path song is pathFilesDialog.js; otherwise the code below runs unchanged
+    if (pathLib) return (await import('./pathFilesDialog.js')).openPathFilesDialog(songId, { onChanged, lib: pathLib });
     const song = await getSongById(songId);
     if (!song) return;
     document.getElementById('songFilesModal')?.remove();

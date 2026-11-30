@@ -188,6 +188,7 @@ export async function loadGP(file, output, pageModeRadio, continuousModeRadio, d
                 scoreTitle: file.songTitle || api.score.title,
                 scoreArtist: file.songTitle ? (file.artist || '') : api.score.artist,
                 librarySongId: file.librarySongId,
+                tabId: file.tabId || null,
                 packId: file.mpakPackId || null,
                 tabName: file.tabName || file.name,
                 sourceWebsite: file.sourceWebsite || null,

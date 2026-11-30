@@ -5,13 +5,14 @@
 //
 // Entry: { videoId, lastUsedAt }. Titles and channels are looked up from the video id (soundPlayer.js), not stored.
 // At most MAX_VIDEOS per slot: the oldest without sync points go first, and a video with sync points is never dropped.
+import { keyStorage } from '../folderLibraryPlayer.js';
 
 export const VIDEO_HISTORY_PREFIX = 'yt_videos_';
 export const MAX_VIDEOS = 10;
 
 const key = (songKey, slot) => `${VIDEO_HISTORY_PREFIX}${encodeURIComponent(String(songKey).toLowerCase())}_${slot}`;
 
-export function listHistory(songKey, slot, storage = localStorage) {
+export function listHistory(songKey, slot, storage = keyStorage) {
     try {
         const raw = JSON.parse(storage.getItem(key(songKey, slot)) || '[]');
         return Array.isArray(raw)
@@ -25,7 +26,7 @@ function save(songKey, slot, list, storage) {
 }
 
 /** Notes that a video was picked or played: it moves to the top. `hasSync(videoId)` says which ones may not be dropped. */
-export function rememberVideo(songKey, slot, videoId, hasSync = () => false, storage = localStorage, now = Date.now()) {
+export function rememberVideo(songKey, slot, videoId, hasSync = () => false, storage = keyStorage, now = Date.now()) {
     if (!songKey || !videoId) return;
     const list = listHistory(songKey, slot, storage).filter((e) => e.videoId !== videoId);
     list.unshift({ videoId, lastUsedAt: now });
@@ -39,7 +40,7 @@ export function rememberVideo(songKey, slot, videoId, hasSync = () => false, sto
     save(songKey, slot, list, storage);
 }
 
-export function forgetVideo(songKey, slot, videoId, storage = localStorage) {
+export function forgetVideo(songKey, slot, videoId, storage = keyStorage) {
     if (!songKey || !videoId) return;
     save(songKey, slot, listHistory(songKey, slot, storage).filter((e) => e.videoId !== videoId), storage);
 }

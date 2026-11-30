@@ -103,7 +103,6 @@ const mockListRecords = (key) => {
 
 const { csvString, count, stats } = exportMetadataCsv({
     songs: [song1],
-    collections: [],
     storage: mockStorage,
     listRecordsFn: mockListRecords
 });
@@ -232,7 +231,6 @@ assert(!lines[1].includes('timeMs'), 'Sync points must stay out of the CSV');
 // 6b. buildSyncZipEntries
 const syncOut = buildSyncZipEntries({
     songs: [song1],
-    collections: [],
     storage: mockStorage,
     listRecordsFn: mockListRecords,
     exportedAt: '2026-01-01T00:00:00.000Z'
@@ -266,7 +264,6 @@ const allStoredFilesMeta = [
 
 const originalsResult = await buildOriginalsZipEntries({
     songs: [song1],
-    collections: [],
     allStoredFiles: allStoredFilesMeta,
     getStoredFile: async (id) => mockStoredFilesMap.get(id),
     includeUnlinked: true
@@ -281,7 +278,7 @@ assert(entryPaths.includes('Unsorted/Unlinked.gp4'));
 // Verify byte arrays in entries
 assert.deepEqual(originalsResult.entries['Metallica/Master of Puppets/Lead Guitar.gp5'][0], new Uint8Array([1, 2, 3]));
 
-// 8. buildOriginalsZipEntries with collections
+// 8. A song that still carries a collectionId from an older library is exported under Artist/Album, with no collection folder
 const songWithCollection = {
     ...song1,
     id: 'song2',
@@ -291,20 +288,18 @@ const songWithCollection = {
 
 const collectionsResult = await buildOriginalsZipEntries({
     songs: [songWithCollection],
-    collections: [{ id: 'col_metal', name: 'Metal' }, { id: 'col_rock', name: 'Rock' }],
     allStoredFiles: [],
     getStoredFile: async (id) => mockStoredFilesMap.get(id),
     includeUnlinked: false
 });
 
-assert(Object.keys(collectionsResult.entries).includes('Metal/Metallica/Master of Puppets/Lead Guitar.gp5'));
+assert(Object.keys(collectionsResult.entries).includes('Metallica/Master of Puppets/Lead Guitar.gp5'));
 
 // 9. Abort signal test
 const controller = new AbortController();
 controller.abort();
 const abortedResult = await buildOriginalsZipEntries({
     songs: [song1],
-    collections: [],
     allStoredFiles: allStoredFilesMeta,
     getStoredFile: async (id) => mockStoredFilesMap.get(id),
     abortSignal: controller.signal
@@ -335,7 +330,6 @@ const mockRenderTabToPdf = async (file) => {
 
 const pdfsResult = await buildLibraryPdfsZipEntries({
     songs: [song1],
-    collections: [],
     allStoredFiles: allStoredFilesMeta,
     getStoredFile: async (id) => mockStoredFilesMap.get(id),
     renderTabToPdfFn: mockRenderTabToPdf,
@@ -349,19 +343,17 @@ assert(pdfEntryPaths.includes('Metallica/Master of Puppets/Rhythm Guitar.pdf'), 
 assert(pdfEntryPaths.includes('Unsorted/Unlinked.pdf'), 'Should rename unsorted gp4 to .pdf');
 assert.deepEqual(pdfsResult.entries['Metallica/Master of Puppets/Lead Guitar.pdf'][0], mockPdfBytes);
 
-// 13. buildLibraryPdfsZipEntries with collections and abort signal
+// 13. buildLibraryPdfsZipEntries with a song that still carries a collectionId, and abort signal
 const colPdfsResult = await buildLibraryPdfsZipEntries({
     songs: [songWithCollection],
-    collections: [{ id: 'col_metal', name: 'Metal' }, { id: 'col_rock', name: 'Rock' }],
     allStoredFiles: [],
     getStoredFile: async (id) => mockStoredFilesMap.get(id),
     renderTabToPdfFn: mockRenderTabToPdf
 });
-assert(Object.keys(colPdfsResult.entries).includes('Metal/Metallica/Master of Puppets/Solo.pdf'));
+assert(Object.keys(colPdfsResult.entries).includes('Metallica/Master of Puppets/Solo.pdf'));
 
 const pdfsAborted = await buildLibraryPdfsZipEntries({
     songs: [song1],
-    collections: [],
     getStoredFile: async (id) => mockStoredFilesMap.get(id),
     renderTabToPdfFn: mockRenderTabToPdf,
     abortSignal: controller.signal

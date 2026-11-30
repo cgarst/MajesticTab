@@ -3,6 +3,7 @@
 import { getMixerTracks, setTrackMixer, resetMixer, onMixerChange, toggleSynthPanel } from './gpPlayer.js';
 import { toggleYouTubePanel } from '../soundPlayer.js';
 import { TRACK_PALETTE, getTrackColorIndexFor } from '../utils/trackColors.js';
+import { libraryHere } from '../libraryHere.js';
 
 const PAN_LABELS = (pan) => (pan === 8 ? 'C' : pan < 8 ? `L${(8 - pan) * 100 / 8 | 0}` : `R${(pan - 8) * 100 / 8 | 0}`);
 
@@ -180,5 +181,11 @@ export function bindTrackMix(list, resetBtn) {
 }
 
 export function initMixerPanel() {
+    // A browser without its library flag (libraryHere.js) keeps no SoundFonts: the built-in one plays and the SoundFonts button is hidden.
+    // Hidden, not removed: the reader's view menu places the Hear options by this row. Inline !important beats the row's d-flex.
+    if (!libraryHere()) {
+        document.getElementById('soundFontModalBtn')?.closest('.mb-3')?.style.setProperty('display', 'none', 'important');
+        return;
+    }
     wireModal('soundFontModal', 'soundFontModalBtn');
 }

@@ -89,7 +89,10 @@ export function openManageSyncedVideosModal() {
             const isCurrent = v.videoId === playerState.currentVideoId;
 
             let originText = '';
-            if (v.origin) {
+            if (!v.own) {
+                // Read through from another tab of the song: nothing is stored here, so there is nothing to remove from this tab
+                originText = `From tab: <b>${escapeHtml(v.borrowedFromTab || 'another tab')}</b> · not stored in this tab`;
+            } else if (v.origin) {
                 const fromName = v.origin.fromTabName || v.origin.fromSongKey || 'another tab';
                 const siteText = v.origin.fromSourceWebsite ? ` · Source: ${v.origin.fromSourceWebsite}` : '';
                 originText = `Copied from tab: <b>${escapeHtml(fromName)}</b>${escapeHtml(siteText)}`;
@@ -99,12 +102,14 @@ export function openManageSyncedVideosModal() {
                 originText = 'Original map for this tab';
             }
 
+            if (v.mappingStale) originText += ' · This score changed. Check the mapping.';   // folder library: the mapping was made for another version of the score; it is still used
+
             const row = document.createElement('div');
             row.className = 'synced-video-row';
             row.setAttribute('role', 'listitem');
             row.innerHTML = `
                 <div class="form-check mb-0 flex-shrink-0">
-                    <input type="checkbox" class="form-check-input manage-synced-item-check" data-video-id="${escapeHtml(v.videoId)}" aria-label="Select ${escapeHtml(name)}">
+                    <input type="checkbox" class="form-check-input manage-synced-item-check" data-video-id="${escapeHtml(v.videoId)}"${v.own ? '' : ' disabled'} aria-label="Select ${escapeHtml(name)}">
                 </div>
                 <div class="flex-grow-1 min-w-0">
                     <div class="d-flex align-items-center gap-2">
@@ -129,7 +134,7 @@ export function openManageSyncedVideosModal() {
             });
 
             row.addEventListener('click', (e) => {
-                if (e.target.closest('a') || e.target.closest('input')) return;
+                if (e.target.closest('a') || e.target.closest('input') || check.disabled) return;
                 check.checked = !check.checked;
                 check.dispatchEvent(new Event('change'));
             });

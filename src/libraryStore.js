@@ -1,54 +1,23 @@
 // libraryStore.js
-// Storage and querying layer for Collections > Artists > Albums > Songs and Recents.
+// Storage and querying layer for Artists > Albums > Songs and Recents.
 
 import { getAllSetlists, clearAllSetlists, importSetlists, putSetlistRecord, deleteSetlist } from './setlistStore.js';
-import { getDB, STORE_SONGS, STORE_COLLECTIONS, STORE_RECENTS, saveStoredFile, getStoredFile, getAllStoredFiles, deleteStoredFile } from './fileStore.js';
+import { getDB, STORE_SONGS, STORE_RECENTS, saveStoredFile, getStoredFile, getAllStoredFiles, deleteStoredFile } from './fileStore.js';
 import { detectFileMetadata, getTuningInfo, getTuningCategory, isTuningMatchingInstrument, getInstrumentMode, tuningKeyOf, visibleTuningsForSong } from './utils/tuningUtils.js';
 import { canReplaceTuning } from './utils/tabTuningMeta.js';
 import { getAlbumTracks, searchMusicBrainz, fetchMusicBrainz, getCoverArtUrl, isDvdOrBlurayMedium, isVinylOrTapeMedium, filterInstrumentalBonusDiscs, lookupMusicBrainzByIds } from './musicbrainz.js';
 import { takeTabs } from './tabSets.js';
 import { baseSongKey, ownSongKey, assignOwnSongKey } from './songKey.js';
+import { pathLibrary, activePathSong, getFolderLibrary } from './folderLibraryPath.js';
+import { reloadFolderLibraryMetadata } from './folderLibraryMusicBrainz.js';
+import { saveFolderResume } from './folderLibraryResume.js';
+import { libraryHere } from './libraryHere.js';
+import { folderLibrarySongs, toggleFolderSongPin, toggleFolderSongPinResult, folderAlbumBookTabs, addFolderBooksToArtists } from './folderLibrarySongs.js';
+import { recordPathOpen } from './folderLibraryRecents.js';
+import { folderPinnedArtists, toggleFolderArtistPin } from './folderLibraryPins.js';
 
-export const DEFAULT_COLLECTION_ID = 'default';
-
-/**
- * Ensures default collection exists
- */
-export async function ensureDefaultCollection() {
-    const db = await getDB();
-    return new Promise((resolve, reject) => {
-        const tx = db.transaction(STORE_COLLECTIONS, 'readwrite');
-        const store = tx.objectStore(STORE_COLLECTIONS);
-        const req = store.get(DEFAULT_COLLECTION_ID);
-
-        req.onsuccess = () => {
-            if (!req.result) {
-                store.put({
-                    id: DEFAULT_COLLECTION_ID,
-                    name: 'My Library',
-                    createdAt: Date.now()
-                });
-            }
-            resolve();
-        };
-        req.onerror = () => reject(req.error);
-    });
-}
-
-/**
- * Get all collections
- */
-export async function getCollections() {
-    await ensureDefaultCollection();
-    const db = await getDB();
-    return new Promise((resolve, reject) => {
-        const tx = db.transaction(STORE_COLLECTIONS, 'readonly');
-        const store = tx.objectStore(STORE_COLLECTIONS);
-        const req = store.getAll();
-        req.onsuccess = () => resolve(req.result || []);
-        req.onerror = () => reject(req.error);
-    });
-}
+// Album tab containers keep the id they were stored under when libraries had collections ("album_tab_default_...").
+const ALBUM_TAB_ID_SCOPE = 'default';
 
 /**
  * Collect the stored file IDs attached to the given songs' tab options
@@ -93,53 +62,24 @@ export async function deleteOrphanedStoredFiles(candidateIds) {
     }
 }
 
-/**
- * Delete a collection and its songs
- */
-export async function deleteCollection(id) {
-    if (id === DEFAULT_COLLECTION_ID) return;
-    const db = await getDB();
-    const songs = await getSongsByCollection(id);
-
-    return new Promise((resolve, reject) => {
-        const tx = db.transaction([STORE_COLLECTIONS, STORE_SONGS], 'readwrite');
-        tx.objectStore(STORE_COLLECTIONS).delete(id);
-        const songStore = tx.objectStore(STORE_SONGS);
-        for (const s of songs) {
-            songStore.delete(s.id);
-        }
-        tx.oncomplete = () => resolve(true);
-        tx.onerror = () => reject(tx.error);
-    }).then(async () => {
-        await deleteOrphanedStoredFiles(collectFileStoreIds(songs));
-        return true;
-    });
-}
-
-/**
- * Get all songs in a collection
- */
-export async function getSongsByCollection(collectionId = DEFAULT_COLLECTION_ID) {
-    const db = await getDB();
-    return new Promise((resolve, reject) => {
-        const tx = db.transaction(STORE_SONGS, 'readonly');
-        const store = tx.objectStore(STORE_SONGS);
-        const index = store.index('collectionId');
-        const req = index.getAll(collectionId);
-        req.onsuccess = () => resolve(req.result || []);
-        req.onerror = () => reject(req.error);
-    });
-}
-
 export const PINNED_ARTISTS_STORAGE_KEY = 'majestictab_pinned_artists';
 
 export function getPinnedArtists() {
+    const folderPins = folderPinnedArtists();   // folder library: `_library/pins`, never the device key
+    if (folderPins) return folderPins;
     try {
         const raw = localStorage.getItem(PINNED_ARTISTS_STORAGE_KEY);
         return new Set(raw ? JSON.parse(raw) : []);
     } catch {
         return new Set();
     }
+}
+
+/** The artist pin toggle for the UI: { pinned, ok }. With the folder library it is a `_library/pins` record (never the device key) and `ok` is false when the write failed
+ *  (the pin then shows its unchanged state and the caller toasts only on ok); where this device keeps no library it is toggleArtistPinned. */
+export async function toggleArtistPinnedChecked(artistName) {
+    const folder = await toggleFolderArtistPin(artistName);
+    return folder || { pinned: toggleArtistPinned(artistName), ok: true };
 }
 
 export function toggleArtistPinned(artistName) {
@@ -167,10 +107,10 @@ export function isArtistPinned(artistName) {
 }
 
 /**
- * Return library organized as Collection > Artist > Album > Song hierarchy
+ * Return library organized as Artist > Album > Song hierarchy
  */
-export async function getLibraryHierarchy(collectionId = DEFAULT_COLLECTION_ID) {
-    const songs = await getSongsByCollection(collectionId);
+export async function getLibraryHierarchy() {
+    const songs = (await folderLibrarySongs()) ?? await getAllSongs();   // folder library: its songs only, never the old records
 
     const artistMap = new Map();
 
@@ -337,6 +277,8 @@ export async function getLibraryHierarchy(collectionId = DEFAULT_COLLECTION_ID) 
         };
     });
 
+    addFolderBooksToArtists(artists);   // folder library: the books are book folders, counted on the artist rows
+
     // Sort artists: pinned artists first, then alphabetically
     artists.sort((a, b) => {
         if (Boolean(b.pinned) !== Boolean(a.pinned)) return b.pinned ? 1 : -1;
@@ -358,7 +300,6 @@ export async function getLibraryHierarchy(collectionId = DEFAULT_COLLECTION_ID) 
     });
 
     return {
-        collectionId,
         pinnedSongs,
         artists
     };
@@ -367,8 +308,8 @@ export async function getLibraryHierarchy(collectionId = DEFAULT_COLLECTION_ID) 
 /**
  * Return library organized by Tuning groups -> Song lists
  */
-export async function getLibraryTuningsHierarchy(collectionId = DEFAULT_COLLECTION_ID, instrumentMode = getInstrumentMode()) {
-    const songs = await getSongsByCollection(collectionId);
+export async function getLibraryTuningsHierarchy(instrumentMode = getInstrumentMode()) {
+    const songs = (await folderLibrarySongs()) ?? await getAllSongs();   // folder library: its songs only
     const tuningMap = new Map();
 
     for (const song of songs) {
@@ -436,7 +377,6 @@ export async function getLibraryTuningsHierarchy(collectionId = DEFAULT_COLLECTI
     });
 
     return {
-        collectionId,
         tunings: tuningsList
     };
 }
@@ -448,6 +388,14 @@ export async function getLibraryTuningsHierarchy(collectionId = DEFAULT_COLLECTI
 let plainKeysSeen = null;
 const plainKeyOf = (song) => baseSongKey(song).toLowerCase();
 export function forgetPlainSongKeys() { plainKeysSeen = null; }
+/** A song left the library: its artist and title no longer count as taken. Without this, a restore or a pack sync (which adds a song under a passing id, removes it and puts the record back
+ *  under its own id) gave the song a key of its own, and its audio choices, still under the plain key, were left out of its packs. */
+function unnoteSong(song) {
+    if (!plainKeysSeen || !song || song.isCustom || song.isAlbumTabContainer) return;
+    const key = plainKeyOf(song);
+    const n = plainKeysSeen.get(key) || 0;
+    if (n > 1) plainKeysSeen.set(key, n - 1); else plainKeysSeen.delete(key);
+}
 
 /**
  * Called for a song that has just been added to the library. When another song already has its artist and title (the studio
@@ -470,13 +418,12 @@ async function noteNewSong(song) {
     plainKeysSeen.set(key, (plainKeysSeen.get(key) || 0) + 1);
 }
 
-export async function saveSongToLibrary(songData, collectionId = DEFAULT_COLLECTION_ID) {
+export async function saveSongToLibrary(songData) {
     const db = await getDB();
     const isNew = !songData.id || !(await getSongById(songData.id));
     const id = songData.id || `song_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const song = {
         id,
-        collectionId: songData.collectionId || collectionId,
         title: songData.title || 'Untitled Song',
         artist: songData.isCustom ? (songData.artist || 'Custom Music') : (songData.artist || 'Unknown Artist'),
         artistMbid: songData.artistMbid || null,
@@ -526,12 +473,16 @@ export function findTrackByRecording(tracks, song) {
 /**
  * Add an entire album with tracklist to library (filtering out DVD/Blu-ray media)
  */
-export async function addAlbumToLibrary(albumData, tracks = [], collectionId = DEFAULT_COLLECTION_ID) {
+export async function addAlbumToLibrary(albumData, tracks = []) {
     const db = await getDB();
     const results = [];
     const hasCdTracks = tracks.some(t => !isDvdOrBlurayMedium(t) && !isVinylOrTapeMedium(t));
     let cleanTracks = tracks.filter(t => !isDvdOrBlurayMedium(t) && !(hasCdTracks && isVinylOrTapeMedium(t)));
     cleanTracks = filterInstrumentalBonusDiscs(cleanTracks);
+
+    // Folder library: each track is a song folder with song.json; nothing goes to the old stores
+    const folderSongs = await (await import('./folderLibraryAdd.js')).addAlbumToFolder(albumData, cleanTracks).catch((err) => { console.warn('[Library] Album not added to the folder library:', err); return []; });
+    if (folderSongs) return folderSongs;
 
     for (const track of cleanTracks) {
         const medNum = track.mediumNumber || 1;
@@ -539,7 +490,6 @@ export async function addAlbumToLibrary(albumData, tracks = [], collectionId = D
         const id = `song_${albumData.artistMbid || albumData.artist}_${albumData.releaseGroupId || albumData.title}_m${medNum}_${track.recordingMbid || trackNum || track.title}`.replace(/[^a-zA-Z0-9_-]/g, '_');
         const song = {
             id,
-            collectionId,
             title: track.title,
             artist: albumData.artist,
             artistMbid: albumData.artistMbid || null,
@@ -573,9 +523,9 @@ export async function addAlbumToLibrary(albumData, tracks = [], collectionId = D
 /**
  * Delete an entire album and all of its songs from the library
  */
-export async function deleteAlbumFromLibrary(artistName, albumTitle, collectionId = DEFAULT_COLLECTION_ID, songIds = []) {
+export async function deleteAlbumFromLibrary(artistName, albumTitle, songIds = []) {
     const db = await getDB();
-    const songs = await getSongsByCollection(collectionId);
+    const songs = await getAllSongs();
     const idSet = new Set(Array.isArray(songIds) ? songIds : []);
     const songsToDelete = songs.filter(s => {
         if (idSet.has(s.id)) return true;
@@ -601,6 +551,7 @@ export async function deleteAlbumFromLibrary(artistName, albumTitle, collectionI
         tx.oncomplete = () => resolve(true);
         tx.onerror = () => reject(tx.error);
     });
+    for (const s of [...songsToDelete, ...extraSongs.filter((x) => !songsToDelete.some((y) => y.id === x.id))]) unnoteSong(s);
     await deleteOrphanedStoredFiles(fileIds);
     return true;
 }
@@ -619,6 +570,7 @@ export async function deleteSongFromLibrary(songId, { keepAudio = false } = {}) 
         req.onsuccess = () => resolve(true);
         req.onerror = () => reject(req.error);
     });
+    unnoteSong(gone);
     await deleteOrphanedStoredFiles(fileIds);
     if (gone && !keepAudio) await purgeAudioOf(gone);
     return true;
@@ -647,7 +599,7 @@ export async function findSongByPackId(packId) {
 export async function setSongPackId(songId, packId) {
     const song = await getSongById(songId);
     if (!song || song.packId === packId) return song;
-    return saveSongToLibrary({ ...song, packId }, song.collectionId);
+    return saveSongToLibrary({ ...song, packId });
 }
 
 export async function getSongById(songId) {
@@ -737,7 +689,7 @@ export async function addTabOptionToSong(songId, tabOption) {
         song.tunings.push(newOption.tuning);
     }
 
-    await saveSongToLibrary(song, song.collectionId);
+    await saveSongToLibrary(song);
     return newOption;
 }
 
@@ -762,7 +714,7 @@ export async function applyTabSetPatches(songId, patches) {
         }
         if (touched) changed += 1;
     }
-    if (changed) await saveSongToLibrary(song, song.collectionId);
+    if (changed) await saveSongToLibrary(song);
     return changed;
 }
 
@@ -800,7 +752,7 @@ export async function updateTabOptionOnSong(songId, tabOptionId, updates = {}) {
         if (typeof updates[key] === 'string' && updates[key]) tab[key] = updates[key]; else delete tab[key];
     }
 
-    await saveSongToLibrary(song, song.collectionId);
+    await saveSongToLibrary(song);
     return tab;
 }
 
@@ -814,18 +766,24 @@ export async function setDefaultTabOption(songId, tabId) {
     for (const t of song.tabOptions) {
         t.isDefault = (t.id === tabId);
     }
-    await saveSongToLibrary(song, song.collectionId);
+    await saveSongToLibrary(song);
     return true;
+}
+
+/** The song pin toggle for the UI: { pinned, ok }; `ok` is false when a folder library pin write failed (the caller toasts only on ok). Flag off it is togglePinSong. */
+export async function togglePinSongChecked(songId) {
+    return (await toggleFolderSongPinResult(songId)) || { pinned: await togglePinSong(songId), ok: true };
 }
 
 /**
  * Toggle pin status of a song
  */
 export async function togglePinSong(songId) {
+    if (pathLibrary(songId)) return toggleFolderSongPin(songId);   // folder library: the pin is `pinned` in the song's song.json
     const song = await getSongById(songId);
     if (!song) return false;
     song.pinned = !Boolean(song.pinned);
-    await saveSongToLibrary(song, song.collectionId);
+    await saveSongToLibrary(song);
     return song.pinned;
 }
 
@@ -845,7 +803,7 @@ export async function removeTabOptionFromSong(songId, tabOptionId, { withSet = f
         song.defaultTabId = song.tabOptions[0]?.id || null;
     }
     recomputeSongTunings(song);
-    await saveSongToLibrary(song, song.collectionId);
+    await saveSongToLibrary(song);
     const removedFileIds = removed.map((t) => t.fileStoreId).filter(Boolean);
     if (removedFileIds.length) await deleteOrphanedStoredFiles(removedFileIds);
     if (!song.tabOptions.length && !keepAudio) await purgeAudioOf(song);
@@ -919,8 +877,8 @@ export async function moveTabOptionToSong(fromSongId, tabOptionId, toSongId, { w
     for (const t of from.tabOptions) t.isDefault = (t.id === from.defaultTabId);
 
     // Write the target first: a failure between the two writes leaves the tab on both songs, never on neither
-    await saveSongToLibrary(to, to.collectionId);
-    await saveSongToLibrary(from, from.collectionId);
+    await saveSongToLibrary(to);
+    await saveSongToLibrary(from);
     return tab;
 }
 
@@ -945,7 +903,7 @@ export async function mergeSongInto(keepId, otherId) {
     if (other.pinned) keep.pinned = true;
     if (!keep.packId && other.packId) keep.packId = other.packId;
     keep.lastOpenedAt = Math.max(keep.lastOpenedAt || 0, other.lastOpenedAt || 0) || null;
-    await saveSongToLibrary(keep, keep.collectionId);
+    await saveSongToLibrary(keep);
     try { (await import('./audioSync/libraryAudio.js')).adoptSongAudio(other, keep); } catch { /* optional */ }
     await deleteSongFromLibrary(otherId, { keepAudio: true });
     return moved;
@@ -974,7 +932,7 @@ export async function setTabTuning(songId, tabId, tuning) {
     }
     if (!song.tuning || song.defaultTabId === tab.id) song.tuning = value;
     recomputeSongTunings(song);
-    await saveSongToLibrary(song, song.collectionId);
+    await saveSongToLibrary(song);
     window.dispatchEvent(new CustomEvent('libraryDataChanged'));
     return true;
 }
@@ -1011,7 +969,7 @@ export async function setSongTuningHidden(songId, tuning, hidden) {
     const keys = new Set(Array.isArray(song.hiddenTunings) ? song.hiddenTunings : []);
     if (hidden) keys.add(key); else keys.delete(key);
     song.hiddenTunings = [...keys];
-    await saveSongToLibrary(song, song.collectionId);
+    await saveSongToLibrary(song);
     await copyHiddenTuningsToRecents(song);
     window.dispatchEvent(new CustomEvent('libraryDataChanged'));
     return song.hiddenTunings;
@@ -1021,15 +979,17 @@ export async function setSongTuningHidden(songId, tuning, hidden) {
 // ALBUM-LEVEL TABS (e.g. Full Album Tab Books)
 // -----------------------------------------------------------------------------
 
-export function getAlbumTabSongId(collectionId, artistName, albumTitle) {
-    return `album_tab_${collectionId}_${artistName}_${albumTitle}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+export function getAlbumTabSongId(artistName, albumTitle) {
+    return `album_tab_${ALBUM_TAB_ID_SCOPE}_${artistName}_${albumTitle}`.replace(/[^a-zA-Z0-9_-]/g, '_');
 }
 
 /**
  * Get album-level tab options
  */
-export async function getAlbumTabOptions(collectionId, artistName, albumTitle) {
-    const albumSongId = getAlbumTabSongId(collectionId, artistName, albumTitle);
+export async function getAlbumTabOptions(artistName, albumTitle) {
+    const folderBooks = folderAlbumBookTabs(artistName, albumTitle);   // folder library: the album's books are its book folders, never the old record
+    if (folderBooks) return folderBooks;
+    const albumSongId = getAlbumTabSongId(artistName, albumTitle);
     const albumRecord = await getSongById(albumSongId);
     return albumRecord?.tabOptions || [];
 }
@@ -1037,16 +997,15 @@ export async function getAlbumTabOptions(collectionId, artistName, albumTitle) {
 /**
  * Add a tab option to an album
  */
-export async function addTabOptionToAlbum(collectionId, artistName, albumTitle, tabOption) {
-    const albumSongId = getAlbumTabSongId(collectionId, artistName, albumTitle);
+export async function addTabOptionToAlbum(artistName, albumTitle, tabOption) {
+    const albumSongId = getAlbumTabSongId(artistName, albumTitle);
     let albumRecord = await getSongById(albumSongId);
     if (!albumRecord) {
         // Containers for custom folders must be custom themselves, or the folder is grouped as a MusicBrainz album
-        const existingSongs = await getSongsByCollection(collectionId || DEFAULT_COLLECTION_ID);
+        const existingSongs = await getAllSongs();
         const isCustom = Boolean(tabOption.isCustom) || existingSongs.some(s => s.isCustom && (s.artist || 'Custom Music') === artistName);
         albumRecord = {
             id: albumSongId,
-            collectionId: collectionId || DEFAULT_COLLECTION_ID,
             title: albumTitle,
             artist: artistName,
             album: albumTitle,
@@ -1100,15 +1059,15 @@ export async function addTabOptionToAlbum(collectionId, artistName, albumTitle, 
         albumRecord.defaultTabId = newOption.id;
     }
 
-    await saveSongToLibrary(albumRecord, collectionId);
+    await saveSongToLibrary(albumRecord);
     return newOption;
 }
 
 /**
  * Remove an album-level tab option
  */
-export async function removeTabOptionFromAlbum(collectionId, artistName, albumTitle, tabOptionId, { withSet = false } = {}) {
-    const albumSongId = getAlbumTabSongId(collectionId, artistName, albumTitle);
+export async function removeTabOptionFromAlbum(artistName, albumTitle, tabOptionId, { withSet = false } = {}) {
+    const albumSongId = getAlbumTabSongId(artistName, albumTitle);
     const albumRecord = await getSongById(albumSongId);
     if (!albumRecord || !Array.isArray(albumRecord.tabOptions)) return;
 
@@ -1120,22 +1079,22 @@ export async function removeTabOptionFromAlbum(collectionId, artistName, albumTi
     if (albumRecord.tabOptions.length === 0 && albumRecord.isCustom) {
         await deleteSongFromLibrary(albumSongId);
     } else {
-        await saveSongToLibrary(albumRecord, collectionId);
+        await saveSongToLibrary(albumRecord);
     }
 }
 
 /**
  * Set default tab option for an album
  */
-export async function setDefaultAlbumTabOption(collectionId, artistName, albumTitle, tabId) {
-    const albumSongId = getAlbumTabSongId(collectionId, artistName, albumTitle);
+export async function setDefaultAlbumTabOption(artistName, albumTitle, tabId) {
+    const albumSongId = getAlbumTabSongId(artistName, albumTitle);
     const albumRecord = await getSongById(albumSongId);
     if (!albumRecord || !Array.isArray(albumRecord.tabOptions)) return false;
     albumRecord.defaultTabId = tabId;
     for (const t of albumRecord.tabOptions) {
         t.isDefault = (t.id === tabId);
     }
-    await saveSongToLibrary(albumRecord, collectionId);
+    await saveSongToLibrary(albumRecord);
     return true;
 }
 
@@ -1253,12 +1212,11 @@ export function pickByTitleAndArtist(candidates, info) {
 }
 
 /**
- * Find an existing song in a library collection matching MusicBrainz IDs or Artist/Album/Title.
+ * Find an existing song in the library matching MusicBrainz IDs or Artist/Album/Title.
  */
-export async function findMatchingSongInLibrary(songInfo = {}, collectionId = DEFAULT_COLLECTION_ID) {
+export async function findMatchingSongInLibrary(songInfo = {}) {
     const info = extractSongInfoFields(songInfo);
-    const colId = collectionId || DEFAULT_COLLECTION_ID;
-    const allInCol = await getSongsByCollection(colId);
+    const allInCol = await getAllSongs();
     const songs = (allInCol || []).filter(s => s && !s.isAlbumTabContainer && !s.isCustom);
     if (songs.length === 0) return null;
 
@@ -1329,10 +1287,8 @@ export async function findMatchingSongInLibrary(songInfo = {}, collectionId = DE
  */
 export async function resolveAndSaveOrMergeSong(
     songInfo = {},
-    collectionId = DEFAULT_COLLECTION_ID,
     { queryMusicBrainz = true, allowTextFallback = false } = {}
 ) {
-    const colId = collectionId || DEFAULT_COLLECTION_ID;
     let info = extractSongInfoFields(songInfo);
 
     if (info.isCustom) {
@@ -1342,11 +1298,11 @@ export async function resolveAndSaveOrMergeSong(
             artist: info.artist || 'Custom Music',
             album: info.album || info.folderPath || 'Custom Music',
             isCustom: true
-        }, colId);
+        });
         return { song: saved, merged: false, created: true };
     }
 
-    let existing = await findMatchingSongInLibrary(info, colId);
+    let existing = await findMatchingSongInLibrary(info);
     const hasMbids = Boolean(info.recordingMbid || info.albumMbid || info.artistMbid);
     const needsEnrichment = !existing
         ? (hasMbids || allowTextFallback || isPlaceholderAlbum(info.album) || !info.artist || info.artist === 'Unknown Artist')
@@ -1379,7 +1335,7 @@ export async function resolveAndSaveOrMergeSong(
                     coverUrl: mbResolved.coverUrl || info.coverUrl
                 };
                 if (!existing) {
-                    existing = await findMatchingSongInLibrary(info, colId);
+                    existing = await findMatchingSongInLibrary(info);
                 }
             }
         } catch (err) {
@@ -1389,7 +1345,7 @@ export async function resolveAndSaveOrMergeSong(
 
     // Inherit album-level metadata (coverUrl, year, albumMbid, artistMbid) from sibling tracks on the same album if present
     try {
-        const allInCol = await getSongsByCollection(colId);
+        const allInCol = await getAllSongs();
         const sibling = (allInCol || []).find(s => {
             if (!s || s.isCustom || s.isAlbumTabContainer) return false;
             if (info.albumMbid && s.albumMbid && s.albumMbid === info.albumMbid) return true;
@@ -1422,7 +1378,7 @@ export async function resolveAndSaveOrMergeSong(
         if (info.coverUrl && (!existing.coverUrl || existing.coverUrl.includes('data:image/svg+xml'))) { existing.coverUrl = info.coverUrl; changed = true; }
 
         if (changed) {
-            existing = await saveSongToLibrary(existing, existing.collectionId || colId);
+            existing = await saveSongToLibrary(existing);
         }
         return { song: existing, merged: true, created: false };
     }
@@ -1435,7 +1391,6 @@ export async function resolveAndSaveOrMergeSong(
 
     const newSong = await saveSongToLibrary({
         id: generatedId,
-        collectionId: colId,
         title: finalTitle,
         artist: finalArtist,
         artistMbid: info.artistMbid || null,
@@ -1451,7 +1406,7 @@ export async function resolveAndSaveOrMergeSong(
         coverUrl: info.coverUrl || (info.albumMbid ? getCoverArtUrl(info.albumMbid) : null),
         tunings: [],
         tabOptions: []
-    }, colId);
+    });
 
     return { song: newSong, merged: false, created: true };
 }
@@ -1464,6 +1419,7 @@ export async function resolveAndSaveOrMergeSong(
  * Update library song and its attached tab tuning & string count on the fly when score is parsed
  */
 export async function updateLibrarySongFromScore({ fileName, title, artist, album, primaryTuning, stringCount, tunings }) {
+    if (activePathSong()) return false;   // folder library: the open song is not a record of the old library
     if (!primaryTuning && !stringCount) return false;
     try {
         const songs = await getAllSongs();
@@ -1532,7 +1488,7 @@ export async function updateLibrarySongFromScore({ fileName, title, artist, albu
             }
 
             if (updated) {
-                await saveSongToLibrary(matchedSong, matchedSong.collectionId);
+                await saveSongToLibrary(matchedSong);
                 return true;
             }
         }
@@ -1556,9 +1512,11 @@ function recentIdForSong(songId) {
  */
 export async function addRecentOpened(fileInfo) {
     if (!fileInfo || typeof fileInfo !== 'object') return null;
+    if (!libraryHere()) return null;   // a browser without its library flag keeps no recents (libraryHere.js)
 
     // Only files opened from the library are recorded; a file opened directly is not matched to a library tab by name
     if (!fileInfo.librarySongId) return null;
+    if (pathLibrary(fileInfo.librarySongId)) { await recordPathOpen(fileInfo); return null; }   // folder library: a path open is recorded in this device's `_library/recents` file, never in the old store
 
     try {
         const song = await getSongById(fileInfo.librarySongId);
@@ -1640,7 +1598,7 @@ export async function addRecentOpened(fileInfo) {
  * Get list of recents sorted newest first (only for valid library songs)
  * Capped at MAX_RECENTS_LIMIT (15) by default.
  */
-export async function getRecents(limit = MAX_RECENTS_LIMIT) {
+export async function getRecents(limit = MAX_RECENTS_LIMIT, { purge = true } = {}) {
     const db = await getDB();
     const rawRecents = await new Promise((resolve, reject) => {
         const tx = db.transaction(STORE_RECENTS, 'readonly');
@@ -1704,7 +1662,7 @@ export async function getRecents(limit = MAX_RECENTS_LIMIT) {
         }
     }
 
-    if (idsToPurge.length > 0) {
+    if (purge && idsToPurge.length > 0) {   // purge: false reads only (the conversion's snapshot must not change the old library)
         try {
             await new Promise((resolve) => {
                 const tx = db.transaction(STORE_RECENTS, 'readwrite');
@@ -1728,7 +1686,9 @@ export async function getRecents(limit = MAX_RECENTS_LIMIT) {
  * For PDF and TXT files, positionUnit is 'page' and scrollRatio (0..1) preserves continuous scroll.
  */
 export async function updateRecentPosition(lastBar, totalBars, { positionUnit = null, scrollRatio = null } = {}) {
+    if (saveFolderResume({ lastBar, totalBars, positionUnit, scrollRatio })) return;   // folder library: a path song's position is kept on this device by path; the old latest record is not another song's to change
     if (!lastBar && !totalBars) return;
+    if (!libraryHere()) return;   // no folder library either then: saveFolderResume did nothing
     try {
         const db = await getDB();
         return new Promise((resolve) => {
@@ -1821,26 +1781,25 @@ export async function getAllSongs() {
 }
 
 /**
- * Export all library data (collections, songs, and recents)
+ * Export all library data (songs, recents and setlists)
  */
-export async function getAllLibraryData() {
-    const collections = await getCollections();
+export async function getAllLibraryData({ purge = true } = {}) {
     const songs = await getAllSongs();
-    const recents = await getRecents(500);
+    const recents = await getRecents(500, { purge });
     const setlists = await getAllSetlists();
     return {
-        collections,
         songs,
         recents,
         setlists
     };
 }
 
-const RECORD_STORES = { collection: STORE_COLLECTIONS, song: STORE_SONGS, recent: STORE_RECENTS };
+const RECORD_STORES = { song: STORE_SONGS, recent: STORE_RECENTS };
 
-/** Replace one collection, song, recent or setlist with the given record (sync pulls a changed copy this way). */
+/** Replace one song, recent or setlist with the given record (sync pulls a changed copy this way). */
 export async function putLibraryRecord(kind, record) {
     if (!record || !record.id) return;
+    if (kind === 'collection') return; // old backups and sync stores may still carry collections: read and ignore
     if (kind === 'setlist') return putSetlistRecord(record);
     const name = RECORD_STORES[kind];
     if (!name) throw new Error(`Unknown library record kind: ${kind}`);
@@ -1854,18 +1813,20 @@ export async function putLibraryRecord(kind, record) {
     if (isNewSong) await noteNewSong(record);
 }
 
-/** Remove one collection, song, recent or setlist by id (sync carries a removal from another device this way). */
+/** Remove one song, recent or setlist by id (sync carries a removal from another device this way). */
 export async function deleteLibraryRecord(kind, id) {
+    if (kind === 'collection') return;
     if (kind === 'setlist') return deleteSetlist(id);
     const name = RECORD_STORES[kind];
     if (!name) throw new Error(`Unknown library record kind: ${kind}`);
-    if (kind === 'collection' && id === DEFAULT_COLLECTION_ID) return;
+    const gone = kind === 'song' ? await getSongById(id) : null;
     const db = await getDB();
     await new Promise((resolve, reject) => {
         const req = db.transaction(name, 'readwrite').objectStore(name).delete(id);
         req.onsuccess = () => resolve();
         req.onerror = () => reject(req.error);
     });
+    unnoteSong(gone);
 }
 
 /**
@@ -1874,8 +1835,7 @@ export async function deleteLibraryRecord(kind, id) {
 export async function clearAllLibraryData() {
     const db = await getDB();
     return new Promise((resolve, reject) => {
-        const tx = db.transaction([STORE_COLLECTIONS, STORE_SONGS, STORE_RECENTS], 'readwrite');
-        tx.objectStore(STORE_COLLECTIONS).clear();
+        const tx = db.transaction([STORE_SONGS, STORE_RECENTS], 'readwrite');
         tx.objectStore(STORE_SONGS).clear();
         tx.objectStore(STORE_RECENTS).clear();
         tx.oncomplete = () => resolve(true);
@@ -1967,14 +1927,14 @@ export async function migrateCorruptedCustomContainers() {
                 if (song.length) { song.length = null; changed = true; }
 
                 if (changed) {
-                    await saveSongToLibrary(song, song.collectionId);
+                    await saveSongToLibrary(song);
                     fixedCount++;
                 }
             } else if (song.isCustom && (song.artistMbid || song.albumMbid || song.recordingMbid)) {
                 song.artistMbid = null;
                 song.albumMbid = null;
                 song.recordingMbid = null;
-                await saveSongToLibrary(song, song.collectionId);
+                await saveSongToLibrary(song);
                 fixedCount++;
             }
         }
@@ -1992,7 +1952,7 @@ export async function migrateCorruptedCustomContainers() {
 
 /**
  * Import or restore library data
- * @param {object} data - { collections, songs, recents }
+ * @param {object} data - { songs, recents, setlists }; a `collections` list from an older backup is ignored
  * @param {object} options - { wipe: boolean }
  */
 export async function importLibraryData(data = {}, { wipe = false } = {}) {
@@ -2001,44 +1961,15 @@ export async function importLibraryData(data = {}, { wipe = false } = {}) {
     }
     forgetPlainSongKeys();
 
-    await ensureDefaultCollection();
     const db = await getDB();
 
-    const collections = Array.isArray(data.collections) ? data.collections : [];
     const songs = Array.isArray(data.songs) ? data.songs : [];
     const recents = Array.isArray(data.recents) ? data.recents : [];
 
-    let collectionsCount = 0;
     let songsCount = 0;
     let recentsCount = 0;
 
-    // 1. Collections
-    for (const col of collections) {
-        if (!col || !col.id) continue;
-        await new Promise((resolve, reject) => {
-            const tx = db.transaction(STORE_COLLECTIONS, 'readwrite');
-            const store = tx.objectStore(STORE_COLLECTIONS);
-            if (wipe) {
-                const req = store.put(col);
-                req.onsuccess = () => { collectionsCount++; resolve(); };
-                req.onerror = () => reject(req.error);
-            } else {
-                const checkReq = store.get(col.id);
-                checkReq.onsuccess = () => {
-                    if (!checkReq.result) {
-                        const putReq = store.put(col);
-                        putReq.onsuccess = () => { collectionsCount++; resolve(); };
-                        putReq.onerror = () => reject(putReq.error);
-                    } else {
-                        resolve();
-                    }
-                };
-                checkReq.onerror = () => reject(checkReq.error);
-            }
-        });
-    }
-
-    // 2. Songs
+    // Songs
     for (const song of songs) {
         if (!song || !song.id) continue;
         sanitizeAlbumTabContainer(song);
@@ -2125,7 +2056,6 @@ export async function importLibraryData(data = {}, { wipe = false } = {}) {
     const setlistsCount = await importSetlists(Array.isArray(data.setlists) ? data.setlists : [], { wipe });
 
     return {
-        collectionsCount,
         songsCount,
         recentsCount,
         setlistsCount
@@ -2230,15 +2160,14 @@ export async function enrichSongWithTabMetadata(song) {
  * and track-level fields (length, trackNumber, medium info, recordingMbid) from albumData.
  *
  * @param {object} albumData - Album metadata object (from getAlbumTracks or MusicBrainz)
- * @param {string|null} [collectionId=null] - Optional collection ID to restrict search
  * @returns {Promise<{ updatedSongsCount: number, totalMatchedSongs: number }>}
  */
-export async function updateAlbumMetadataInLibrary(albumData, collectionId = null) {
+export async function updateAlbumMetadataInLibrary(albumData) {
     if (!albumData || (!albumData.title && !albumData.releaseGroupId)) {
         return { updatedSongsCount: 0, totalMatchedSongs: 0 };
     }
 
-    const songs = collectionId ? await getSongsByCollection(collectionId) : await getAllSongs();
+    const songs = await getAllSongs();
     if (!songs || songs.length === 0) {
         return { updatedSongsCount: 0, totalMatchedSongs: 0 };
     }
@@ -2372,7 +2301,7 @@ export async function updateAlbumMetadataInLibrary(albumData, collectionId = nul
         }
 
         if (songUpdated) {
-            await saveSongToLibrary(song, song.collectionId || collectionId || DEFAULT_COLLECTION_ID);
+            await saveSongToLibrary(song);
             updatedCount++;
         }
     }
@@ -2414,7 +2343,7 @@ export async function applySongHome(songId, home) {
     const song = await getSongById(songId);
     if (!song || !home) return false;
     Object.assign(song, home);
-    await saveSongToLibrary(song, song.collectionId || DEFAULT_COLLECTION_ID);
+    await saveSongToLibrary(song);
     return true;
 }
 
@@ -2422,7 +2351,7 @@ export async function applySongHome(songId, home) {
  * Reload all library metadata from MusicBrainz.
  * Re-queries MusicBrainz for all albums and songs in the library, filling in any missing fields
  * (such as track times/lengths, track numbers, release years, cover artwork, and MBIDs).
- * Attached tabs, file links, custom tunings, and collections remain strictly intact.
+ * Attached tabs, file links, custom tunings remain strictly intact.
  *
  * @param {object} options
  * @param {function} [options.onProgress] - Progress callback: ({ current, total, percent, phase, name, stats })
@@ -2445,6 +2374,7 @@ export function songsMissingTrackNumber(songs) {
  *   removed, and the stored tab files are not read again
  */
 export async function reloadAllLibraryMetadata({ onProgress = () => {}, signal = null, forceRefresh = true, fillOnly = false } = {}) {
+    if (getFolderLibrary()?.enabled) return reloadFolderLibraryMetadata({ onProgress, signal, fillOnly });   // folder library: years and ids go to song.json; the old records are not read or changed
     if (forceRefresh) {
         try {
             for (let i = sessionStorage.length - 1; i >= 0; i--) {
@@ -2721,7 +2651,7 @@ export async function reloadAllLibraryMetadata({ onProgress = () => {}, signal =
                             if (fillOnly) songUpdated = keepFilled(song, before);
                             if (songUpdated && isBlankField('trackNumber', before.trackNumber) && song.trackNumber) stats.addedTrackNumbers++;
                             if (songUpdated) {
-                                await saveSongToLibrary(song, song.collectionId);
+                                await saveSongToLibrary(song);
                                 updatedSongMap.set(song.id, song);
                                 stats.updatedSongs++;
                             }
@@ -2863,7 +2793,7 @@ export async function reloadAllLibraryMetadata({ onProgress = () => {}, signal =
             if (fillOnly) songUpdated = keepFilled(song, before);
             if (songUpdated && isBlankField('trackNumber', before.trackNumber) && song.trackNumber) stats.addedTrackNumbers++;
             if (songUpdated) {
-                await saveSongToLibrary(song, song.collectionId);
+                await saveSongToLibrary(song);
                 updatedSongMap.set(song.id, song);
                 stats.updatedSongs++;
             }
@@ -2884,7 +2814,7 @@ export async function reloadAllLibraryMetadata({ onProgress = () => {}, signal =
             const tabUpdated = await enrichSongWithTabMetadata(song);
             if (tabUpdated) {
                 stats.updatedTunings++;
-                await saveSongToLibrary(song, song.collectionId);
+                await saveSongToLibrary(song);
                 if (!updatedSongMap.has(song.id)) {
                     updatedSongMap.set(song.id, song);
                     stats.updatedSongs++;

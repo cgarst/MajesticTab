@@ -251,7 +251,6 @@ export async function openWebSearch(options = {}) {
                 songId,
                 artist: options.artist || options.targetSong?.artist || '',
                 title: options.songName || options.targetSong?.title || '',
-                collectionId: options.collectionId || options.targetSong?.collectionId || null,
                 timestamp: Date.now()
             }));
         } catch {}

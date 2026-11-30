@@ -173,8 +173,9 @@ export async function navigateToUrlRoute(route, isInitial = false) {
     return false;
 }
 
+/** Returns the first navigation (a page opened at an address, such as after a reload) so the boot screen can wait for it, or null. */
 export function initUrlRouter() {
-    if (isInitialized || typeof window === 'undefined') return;
+    if (isInitialized || typeof window === 'undefined') return null;
     isInitialized = true;
 
     // Listen to Reference tab change events
@@ -205,6 +206,7 @@ export function initUrlRouter() {
     // Initial route check on page load
     const initialRoute = getRouteFromUrl();
     if (initialRoute) {
-        navigateToUrlRoute(initialRoute, true);
+        return navigateToUrlRoute(initialRoute, true).catch((err) => { console.warn('[router] the first route did not open', err); return false; });
     }
+    return null;
 }

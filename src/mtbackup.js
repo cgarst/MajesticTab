@@ -3,19 +3,22 @@
 // The format itself (the ZIP, the packs inside, old-format detection) is storage/mtbackup.js; this file is the part that
 // knows the app's stores. Older .mtbackup files (one JSON document) are still restored by backupRestore.js; restoreAnyBackup
 // picks the right one by looking at the first bytes.
-import { getAllLibraryData, getSongById, putLibraryRecord, deleteLibraryRecord, getCollections } from './libraryStore.js';
+import { getAllLibraryData, getAllSongs, getSongById, putLibraryRecord, deleteLibraryRecord } from './libraryStore.js';
 import { getStoredFile } from './fileStore.js';
 import { listSoundFonts, getSoundFontData, restoreSoundFontEntry } from './soundFontStore.js';
 import { listClasstab, getClasstabData, restoreClasstabEntry } from './classtab/backup.js';
-import { buildMpak, saveMpakToLibrary } from './mpak.js';
+import { buildMpak, saveMpakToLibrary, peaksSettled } from './mpak.js';
 import { collectAllSettings, applyRestoredSettings, applyRestoredPreferences, wipeLibraryData, restoreBackup } from './backupRestore.js';
 import { toLibraryDoc, toProfileDoc, fromLibraryDoc, fromProfileDoc, applyIndexToSong } from './storage/libraryDocs.js';
 import { sha256 } from './mpak/core/index.js';
 import { writeBackup, openBackup, backupKind, blobSource } from './storage/mtbackup.js';
 import { openSpool } from './storage/spool.js';
-import { songKeyFor } from './songKey.js';
+import { dataSongKey, keyHasData } from './songDataKey.js';
+import { listOwnRecords } from './audioSync/syncStore.js';
+import { getFolderLibrary } from './folderLibraryPath.js';
 
-const songKeyOf = songKeyFor;
+/** The key a song's pack reads its audio choices, videos and sync points from (songDataKey.js: the plain key for a song given an own key by mistake). */
+export const packSongKey = (song) => dataSongKey(song, { hasData: (k) => keyHasData(k, { listOwnRecords }), others: () => getAllSongs() });
 
 /** The tab of a song that goes in its pack: the default tab when its file is stored here, else the first stored one. */
 async function primaryTabFile(song) {
@@ -36,10 +39,10 @@ async function primaryTabFile(song) {
  * A pack of one library song: `{ packId, blob }`, or null when the song has no tab stored on this device (it is then
  * in library.json only). Used by the backup, and by sync when it writes songs to a store.
  */
-export async function buildSongPack(song) {
+export async function buildSongPack(song, { readOnly = false } = {}) {
     const file = await primaryTabFile(song);
     if (!file) return null;
-    const built = await buildMpak(file, { song, songKey: songKeyOf(song) });
+    const built = await buildMpak(file, { song, songKey: await packSongKey(song), ...(readOnly ? { readOnly: true } : {}) });
     return { packId: built.packId, blob: built.blob };
 }
 
@@ -102,27 +105,31 @@ async function packFromSyncStore(songs, packs, skipped, onProgress, spool) {
 /**
  * Builds a .mtbackup of everything on this device. Resolves to { blob, filename, summary, skipped } where `skipped` lists
  * songs whose pack could not be built (the rest of the backup is still written).
+ * `includeTree: false` leaves the folder library out even (the conversion's snapshot is the old library only, in the earlier format);
+ * `readOnly: true` writes nothing to the old library (no dangling recent is purged, no song is given a pack id): the conversion's snapshot must leave it exactly as it was.
+ * `spoolPacks: true` moves each built pack to a temporary file as it is made, so a large library is not held in memory (the default is unchanged).
  */
-export async function createMtBackup({ onProgress = () => {} } = {}) {
-    const records = await getAllLibraryData();
+export async function createMtBackup({ onProgress = () => {}, includeTree = true, spoolPacks = false, readOnly = false, shouldStop = () => false } = {}) {
+    const records = await getAllLibraryData(readOnly ? { purge: false } : undefined);
     const packs = [], skipped = [];
     const unpacked = []; // songs with a tab and no file of it on this device (hybrid sync gives the files up to the cloud copy)
     let n = 0;
+    const earlySpool = spoolPacks ? await openSpool() : null;
     for (const song of records.songs) {
         onProgress({ phase: 'songs', current: ++n, total: records.songs.length, name: song.title });
         try {
-            const pack = await buildSongPack(song);
-            if (pack) packs.push({ packId: pack.packId, songId: song.id, data: pack.blob });
+            const pack = await buildSongPack(song, readOnly ? { readOnly: true } : undefined);
+            if (pack) packs.push({ packId: pack.packId, songId: song.id, data: earlySpool ? await earlySpool.put(pack.packId, pack.blob) : pack.blob });
             else if ((song.tabOptions || []).length) unpacked.push(song);
         } catch (err) {
             console.warn('[mtbackup] could not pack', song.title, err);
             skipped.push({ id: song.id, title: song.title, reason: err.message });
         }
     }
-    const spool = await openSpool();
+    const spool = earlySpool || await openSpool();
     try { await packFromSyncStore(unpacked, packs, skipped, onProgress, spool); } catch (err) { await spool.release(); throw err; }
     // Read again: building a pack may have given a song a pack id of its own
-    const library = await getAllLibraryData();
+    const library = await getAllLibraryData(readOnly ? { purge: false } : undefined);
     await fillTabHashes(library.songs);
 
     onProgress({ phase: 'soundfonts', current: 0, total: 0 });
@@ -138,15 +145,25 @@ export async function createMtBackup({ onProgress = () => {} } = {}) {
         if (data) classtab.push({ id: c.id, name: c.name || 'classtab.zip', data: new Uint8Array(data) });
     }
 
+    // Folder library: the tree's files go in the same archive, as `tree/<path>`; where this device keeps no library, `tree` stays null and the archive is exactly the old one
+    let tree = null, treeSkipped = [];
+    const folderLib = includeTree ? getFolderLibrary() : null;
+    if (folderLib?.enabled) {
+        try {
+            const got = await folderLib.backupTree({ keep: (path, bytes) => spool.put(path, new Blob([bytes])), onProgress, shouldStop });   // files kept in the cloud are read into it (Cancel stops it whole)
+            if (got) { tree = { device: got.device, files: got.files }; treeSkipped = got.skipped; }
+        } catch (err) { await spool.release(); throw err; }
+    }
+
     onProgress({ phase: 'writing', current: 0, total: 0 });
     const now = Date.now();
     const blob = await writeBackup({
         libraryDoc: toLibraryDoc(library, { now }),
         profileDoc: toProfileDoc({ settings: collectAllSettings(), soundFonts: fonts }, { now }),
-        packs, soundFonts, classtab, now,
+        packs, soundFonts, classtab, tree, now,
     }).catch(async (err) => { await spool.release(); throw err; });
     const day = new Date(now).toISOString().slice(0, 10);
-    return { blob, filename: `MajesticTab-backup-${day}.mtbackup`, summary: { songs: library.songs.length, packs: packs.length, soundFonts: soundFonts.length }, skipped,
+    return { blob, filename: `MajesticTab-backup-${day}.mtbackup`, summary: { songs: library.songs.length, packs: packs.length, soundFonts: soundFonts.length, ...(tree ? { treeFiles: tree.files.length } : {}) }, skipped, ...(tree ? { treeSkipped } : {}),
         /** Frees the temporary files behind `blob`. Call it once the blob is saved. */
         release: () => spool.release() };
 }
@@ -168,7 +185,7 @@ const asBuffer = (u8) => u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteL
 /**
  * Restores a .mtbackup into this device. mode 'merge' adds what is missing and leaves what is here alone;
  * 'wipe' empties the device's library first.
- * Resolves to { mode, songs, skippedSongs, collections, recents, setlists, soundFonts, missing, failed: [{ id, reason }] }.
+ * Resolves to { mode, songs, skippedSongs, recents, setlists, soundFonts, missing, failed: [{ id, reason }] }.
  * A song that fails to restore is listed in `failed` and the rest carry on.
  */
 export async function restoreMtBackup(file, { mode = 'merge', onProgress = () => {} } = {}) {
@@ -178,21 +195,15 @@ export async function restoreMtBackup(file, { mode = 'merge', onProgress = () =>
     const profile = b.header.profile ? fromProfileDoc(b.header.profile) : { settings: {}, soundFonts: [] };
     if (wipe) await wipeLibraryData();
 
-    const result = { mode, songs: 0, skippedSongs: 0, collections: 0, recents: 0, setlists: 0, soundFonts: 0, missing: b.missing, failed: [] };
-
-    const haveCollections = new Set((await getCollections()).map((c) => c.id));
-    for (const c of library.collections) {
-        if (haveCollections.has(c.id)) continue;
-        await putLibraryRecord('collection', c);
-        result.collections++;
-    }
+    const result = { mode, songs: 0, skippedSongs: 0, recents: 0, setlists: 0, soundFonts: 0, missing: b.missing, failed: [] };
 
     const indexedByPack = new Map(library.songs.map((s) => [s.packId || s.id, s]));
     for (const [i, entry] of b.packs.entries()) {
         const indexed = indexedByPack.get(entry.packId) || (entry.songId && library.songs.find((s) => s.id === entry.songId)) || null;
         onProgress({ phase: 'songs', current: i + 1, total: b.packs.length, name: indexed?.title || entry.packId });
         try {
-            const saved = await saveMpakToLibrary(await b.packSource(entry), { queryMusicBrainz: false, collectionId: indexed?.collectionId });
+            const saved = await saveMpakToLibrary(await b.packSource(entry), { queryMusicBrainz: false });
+            await peaksSettled();   // this pack's waveforms are decoded before the next pack is read, so a backup of many long recordings never holds them all at once
             if (saved.merged && !saved.created) { result.skippedSongs++; continue; }
             if (indexed) {
                 const imported = await getSongById(saved.song.id);
@@ -233,6 +244,14 @@ export async function restoreMtBackup(file, { mode = 'merge', onProgress = () =>
     }
     for (const entry of b.classtab) {
         await restoreClasstabEntry({ id: entry.id, name: entry.name, fetchData: async () => asBuffer(await b.read(entry)) }, { wipe });
+    }
+    // Folder library files: restored only create-only (nothing is replaced, and a wipe never empties the tree); where this device keeps no library they are left in the file
+    if (b.tree.length) {
+        const folderLib = getFolderLibrary();
+        if (folderLib?.enabled) {
+            onProgress({ phase: 'tree', current: 0, total: b.tree.length });
+            result.tree = await folderLib.restoreTree(b.tree, (entry) => b.readTree(entry), { onProgress, chunks: (entry) => b.chunks(entry) });
+        } else result.treeSkipped = b.tree.length;
     }
     applyRestoredPreferences();
     return result;

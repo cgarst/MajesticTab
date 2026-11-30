@@ -42,6 +42,16 @@ export async function startFakeS3({ bucket = 'bkt', pageSize = 2, conditional = 
         }
         const obj = objects.get(key);
         const quoted = (o) => `"${o.etag}"`;
+        // CopyObject: PUT with x-amz-copy-source "/<bucket>/<key>"; S3 refuses an x-amz-* header that is not signed
+        if (req.method === 'PUT' && req.headers['x-amz-copy-source']) {
+            if (!/SignedHeaders=[^,]*x-amz-copy-source/.test(req.headers.authorization || '')) { res.writeHead(403).end('<Error><Code>AccessDenied</Code><Message>There were headers present in the request which were not signed</Message></Error>'); return; }
+            const srcParts = decodeURIComponent(req.headers['x-amz-copy-source']).split('/').filter(Boolean);
+            const src = srcParts[0] === bucket ? objects.get(srcParts.slice(1).join('/')) : null;
+            if (!src) { res.writeHead(404).end('<Error><Code>NoSuchKey</Code></Error>'); return; }
+            objects.set(key, { bytes: Buffer.from(src.bytes), etag: src.etag, modified: new Date() });
+            res.writeHead(200, { 'Content-Type': 'application/xml' }).end(`<?xml version="1.0"?><CopyObjectResult><ETag>&quot;${src.etag}&quot;</ETag></CopyObjectResult>`);
+            return;
+        }
         if (req.method === 'PUT') {
             const inm = req.headers['if-none-match'];
             const im = req.headers['if-match'];

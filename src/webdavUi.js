@@ -52,7 +52,7 @@ export async function saveWebDavConfigFromForm(root) {
 
 // --- folder browser ---
 
-const TAB_EXTENSIONS = /\.(gp|gp3|gp4|gp5|gpx|pdf|txt)$/i;
+const TAB_EXTENSIONS = /\.(gp|gp3|gp4|gp5|gpx|pdf|txt|mpak)$/i;
 
 /**
  * Lets the user browse the server and pick a tab file.

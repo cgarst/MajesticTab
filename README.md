@@ -13,7 +13,7 @@
 
 </div>
 
-MajesticTab is a guitar tab reader and practice app. It opens Guitar Pro files (`.gp`, `.gp3` to `.gp5`, `.gpx`), PDFs, and text tabs, and works offline. It organizes your tabs by song, plays them along with the original recording or a SoundFont synth. It can rewrite them to fit a different guitar's tuning or string count, and lets your friends follow along over the local network.
+MajesticTab is a guitar tab reader and practice app. It opens Guitar Pro files (`.gp`, `.gp3` to `.gp5`, `.gpx`), PDFs, text tabs, and Music Pack (`.mpak`) song files, and works offline. It organizes your tabs by song, plays them along with the original recording or a SoundFont synth. It can rewrite them to fit a different guitar's tuning or string count, and lets your friends follow along over the local network.
 
 ## Download
 

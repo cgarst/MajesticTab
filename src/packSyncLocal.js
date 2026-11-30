@@ -12,7 +12,7 @@ import { listSoundFonts, getSoundFontData, restoreSoundFontEntry, deleteSoundFon
 import { listClasstab, getClasstabData, restoreClasstabEntry, deleteClasstab, classtabFingerprint } from './classtab/backup.js';
 import { listAudioFiles, deleteAudioFile, getRemovedAudio, clearRemovedAudio } from './audioSync/audioFileStore.js';
 import { collectAllSettings, applyRestoredSettings } from './backupRestore.js';
-import { buildSongPack } from './mtbackup.js';
+import { buildSongPack, packSongKey } from './mtbackup.js';
 import { isPackId, saveMpakToLibrary } from './mpak.js';
 import { readDirectory, readEntry } from './mpak/core/index.js';
 import { blobSource } from './storage/mtbackup.js';
@@ -110,9 +110,10 @@ async function withTabHashes(songs, files) {
 const fileFp = (m) => `${m.size || 0}:${m.lastModified || 0}:${m.savedAt || 0}`;
 
 /** The pack id of a song: its own id, the one it remembers, or a new one that it now remembers. */
-async function packIdOfSong(song) {
+async function packIdOfSong(song, { readOnly = false } = {}) {
     if (isPackId(song.id)) return song.id;
     if (isPackId(song.packId)) return song.packId;
+    if (readOnly) return null;   // read only (the cloud hand-over's comparison): a song with no pack id is not given one
     const id = (globalThis.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`).toLowerCase();
     await setSongPackId(song.id, id);
     return id;
@@ -136,7 +137,8 @@ export function createLocalAdapter({ now = () => Date.now() } = {}) {
             }
         },
 
-        async items() {
+        /** `readOnly`: nothing is written (a song with no pack id is left out instead of being given one). */
+        async items({ readOnly = false } = {}) {
             const [{ songs }, files, audio, fonts, classtab] = await Promise.all([getAllLibraryData(), getAllStoredFiles(), listAudioFiles(), listSoundFonts(), listClasstab()]);
             const fileById = new Map(files.map((f) => [f.id, f]));
             const audioById = new Map(audio.map((a) => [a.id, a]));
@@ -161,9 +163,11 @@ export function createLocalAdapter({ now = () => Date.now() } = {}) {
                     }
                     continue;
                 }
-                const packId = await packIdOfSong(song);
+                const packId = await packIdOfSong(song, { readOnly });
+                if (!packId) continue;
                 songOfPack.set(packId, song.id);
-                const songKey = enc(songKeyOf(song));
+                const dataKey = await packSongKey(song);   // the key its pack reads (the plain key for a song given an own key by mistake), so the fingerprint follows the pack
+                const songKey = enc(dataKey);
                 const signals = recording.forSong(songKey).map((e) => {
                     const a = e.key.startsWith('audio_file_') ? audioById.get(e.value) : null;
                     return [e.key, e.value, a ? `${a.size || 0}:${a.fingerprint || ''}` : ''];
@@ -174,13 +178,13 @@ export function createLocalAdapter({ now = () => Date.now() } = {}) {
                 const extraVideos = [];
                 for (const slot of SLOT_NAMES) {
                     const chosen = localStorage.getItem(`yt_track_${songKey}_${slot}`);
-                    const ids = listHistory(songKeyOf(song), slot).map((e) => e.videoId).filter((id) => id !== chosen).sort();
+                    const ids = listHistory(dataKey, slot).map((e) => e.videoId).filter((id) => id !== chosen).sort();
                     if (ids.length) extraVideos.push([slot, ids]);
                 }
                 // A set of stems whose Original is not the set (a video, or a full mix) used to travel as plain audio files. Marking those
                 // songs sends them again, as stems; a song whose Original is its stem set is already packed that way and keeps its fingerprint.
                 let stemsAsStems = null;
-                const metas = listRecordingMeta(songKeyOf(song));
+                const metas = listRecordingMeta(dataKey);
                 const sets = Object.entries(metas).filter(([k, m]) => k.startsWith('local_') && stemsOfMeta(m));
                 if (sets.length) {
                     const original = localStorage.getItem(`real_audio_source_${songKey}_original`) === 'local' ? localStorage.getItem(`audio_file_${songKey}_original`) : null;
@@ -193,7 +197,7 @@ export function createLocalAdapter({ now = () => Date.now() } = {}) {
                     signals,
                     ...(extraVideos.length ? { extraVideos } : {}),
                     ...(stemsAsStems ? { stemsAsStems } : {}),
-                    removedAudio: getRemovedAudio(songKeyOf(song)),
+                    removedAudio: getRemovedAudio(dataKey),
                     // Only a song marked in Settings, Upkeep carries this, so no other fingerprint changes
                     ...(rebuildMarks[song.id] ? { rebuilt: rebuildMarks[song.id] } : {}),
                 });
@@ -246,7 +250,7 @@ export function createLocalAdapter({ now = () => Date.now() } = {}) {
                 const held = t.fileStoreId ? (await getStoredFile(t.fileStoreId))?.file : null;
                 if (!held) unstoredScoreHashes.push(t.sha256);
             }
-            return { files, removedAudio: getRemovedAudio(songKeyOf(song)), unstoredScoreHashes };
+            return { files, removedAudio: getRemovedAudio(await packSongKey(song)), unstoredScoreHashes };
         },
 
         async clearRemovedAudio(key) {
@@ -254,7 +258,7 @@ export function createLocalAdapter({ now = () => Date.now() } = {}) {
             const packId = key.slice(2);
             const songId = songOfPack.get(packId);
             const song = songId ? await getSongById(songId) : null;
-            if (song) clearRemovedAudio(songKeyOf(song));
+            if (song) clearRemovedAudio(await packSongKey(song));
         },
 
         /** Takes the store's pack in, additively. Hybrid mode omits audio so heavy assets stay remote until requested. */

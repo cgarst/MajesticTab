@@ -77,7 +77,7 @@ export async function saveS3ConfigFromForm(root) {
 
 // --- bucket browser ---
 
-const TAB_EXTENSIONS = /\.(gp|gp3|gp4|gp5|gpx|pdf|txt)$/i;
+const TAB_EXTENSIONS = /\.(gp|gp3|gp4|gp5|gpx|pdf|txt|mpak)$/i;
 
 /**
  * Lets the user browse the bucket and pick a tab file.

@@ -226,11 +226,10 @@ test('soundfonts move like packs', async () => {
     assert.equal(b.state.fonts.size, 0);
 });
 
-test('library records: a new song, a changed collection and a setlist travel; pins sync and other settings stay put; removals are carried', async () => {
+test('library records: a new song and a setlist travel; pins sync and other settings stay put; removals are carried', async () => {
     const store = await newStore();
     const a = fakeLocal(), baseA = memoryBaselines(), b = fakeLocal(), baseB = memoryBaselines();
     a.addSong('one', 'One');
-    a.state.records.collections.push({ id: 'default', name: 'Library' });
     a.state.records.setlists.push({ id: 'sl1', name: 'Gig', items: [] });
     a.state.settings.theme = 'dark';
     a.state.settings.instrumentMode = 'bass';
@@ -242,16 +241,13 @@ test('library records: a new song, a changed collection and a setlist travel; pi
     assert.equal(b.state.settings.theme, undefined);
     assert.equal(b.state.settings.instrumentMode, undefined);
     assert.deepEqual(Object.keys((await readJson(store, 'profile.json')).settings), ['majestictab_pinned_artists']);
-    assert.equal(b.state.records.collections[0].name, 'Library');
     assert.deepEqual((await readLibrary(store)).songs.map((s) => s.id), ['one']);
     // a rename on b, a removal on a
     b.state.records.setlists[0].name = 'Gig 2';
-    a.state.records.collections = [];
     await sync(store, b, baseB);
     await sync(store, a, baseA);
     assert.equal(a.state.records.setlists[0].name, 'Gig 2');
     await sync(store, b, baseB);
-    assert.equal(b.state.records.collections.length, 0);
 });
 
 test('a song changed on both devices keeps every tab of both', async () => {

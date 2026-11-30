@@ -495,7 +495,7 @@ class PitchCraftTunerController {
         const counts = new Map();
         try {
             const { getLibraryTuningsHierarchy } = await import('../libraryStore.js');
-            const { tunings } = await getLibraryTuningsHierarchy(undefined, this.mode);
+            const { tunings } = await getLibraryTuningsHierarchy(this.mode);
             for (const g of tunings) counts.set(g.key, g);
         } catch (e) {
             console.warn('[Tuner] Could not load library tunings:', e);

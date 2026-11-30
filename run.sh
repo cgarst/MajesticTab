@@ -99,6 +99,18 @@ if [ ! -e /.flatpak-info ] && [ "$(uname -s)" = Linux ] && is_immutable; then
     --command=bash "$RUNTIME" -c "cd '$ROOT' && ./run.sh"
 fi
 
+# The app's data belongs to the address it is served from (localhost:1430). When that port is taken, tauri dev quietly
+# moves to 1431, and the app opens with another, empty set of data. Stop instead, so the library is always the same one.
+DEV_PORT=1430
+if (exec 3<>"/dev/tcp/127.0.0.1/$DEV_PORT") 2>/dev/null; then
+  echo "Port $DEV_PORT is already in use, so the app would open with an empty library." >&2
+  if command -v lsof >/dev/null 2>&1; then
+    lsof -nP -iTCP:"$DEV_PORT" -sTCP:LISTEN >&2 || true
+  fi
+  echo "Quit the other copy of ./run.sh (or stop the process above), then run it again." >&2
+  exit 1
+fi
+
 cd build/tauri
 [ -d node_modules ] || npm ci
 npm run tauri:dev -- --features debug-tools

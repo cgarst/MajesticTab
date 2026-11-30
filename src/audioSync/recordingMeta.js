@@ -13,6 +13,7 @@
 // `stemOf` is the media key of the recording the stem belongs to. `tracks` holds the track names the pack wrote in
 // `scoreTracks[...].names`; a pack that wrote only indexes gives no `tracks`, since the names cannot be known without the score.
 
+import { keyStorage } from '../folderLibraryPlayer.js';
 import { mediaKey } from './syncStore.js';
 
 export const REC_META_PREFIX = 'rec_meta_';
@@ -62,7 +63,7 @@ function cleanMeta(raw) {
 }
 
 /** Every recording's meta for a song: { mediaKey: meta }. */
-export function listRecordingMeta(songKey, storage = localStorage) {
+export function listRecordingMeta(songKey, storage = keyStorage) {
     if (!songKey) return {};
     try {
         const raw = JSON.parse(storage.getItem(key(songKey)) || '{}');
@@ -77,13 +78,13 @@ export function listRecordingMeta(songKey, storage = localStorage) {
     } catch { return {}; }
 }
 
-export function getRecordingMeta(songKey, media, storage = localStorage) {
+export function getRecordingMeta(songKey, media, storage = keyStorage) {
     const k = mediaKey(media);
     return k ? listRecordingMeta(songKey, storage)[k] || null : null;
 }
 
 /** Keeps what a pack said about a recording. A pack imported again replaces the entry. */
-export function setRecordingMeta(songKey, media, meta, storage = localStorage) {
+export function setRecordingMeta(songKey, media, meta, storage = keyStorage) {
     const k = mediaKey(media);
     const clean = cleanMeta(meta);
     if (!songKey || !k || !clean) return;
@@ -92,7 +93,7 @@ export function setRecordingMeta(songKey, media, meta, storage = localStorage) {
     try { storage.setItem(key(songKey), JSON.stringify(all)); } catch { /* optional */ }
 }
 
-export function forgetRecordingMeta(songKey, media, storage = localStorage) {
+export function forgetRecordingMeta(songKey, media, storage = keyStorage) {
     const k = mediaKey(media);
     if (!songKey || !k) return;
     const all = listRecordingMeta(songKey, storage);

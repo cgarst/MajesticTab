@@ -16,6 +16,11 @@ import { webdavConfigFormHtml, saveWebDavConfigFromForm } from './webdavUi.js';
 import { getS3Config, clearS3Config } from './s3Client.js';
 import { getWebDavConfig, clearWebDavConfig } from './webdavClient.js';
 import { showToast, dismissToast } from './utils/toast.js';
+import { buildSyncReport, loadHistory, recordReport, quietLine } from './syncReport.js';
+import { reportBodyHtml, historyHtml } from './syncReportView.js';
+import { treeReportBody, treeReviewText } from './syncTreeView.js';
+import { getFolderLibrary } from './folderLibraryPath.js';
+import { isConversionBusy } from './conversionBusy.js';
 import {
     DRIVE, FOLDER, ICLOUD, S3, WEBDAV, MASS_REMOVAL_SHARE, MASS_REMOVAL_MIN,
     getTarget, setTarget, providerOf, rememberLocation, lastSyncedAt, appVersion,
@@ -358,7 +363,7 @@ function showReview(target, store, plan) {
         ${section(merge, { title: 'Combined with the copy there', upTo: true })}
         ${section(up, { title: `Sent to ${place}`, upTo: true })}
         <p class="sync-hint">
-            Songs, collections, recents, setlists and settings follow the newest change on either side, and a removal on one side is carried to the other. When both sides changed a song, its tabs and recordings are combined and none is dropped.
+            Songs, recents, setlists and settings follow the newest change on either side, and a removal on one side is carried to the other. When both sides changed a song, its tabs and recordings are combined and none is dropped.
         </p>`,
         {
             subtitle: `Sync with ${place}`,
@@ -424,7 +429,25 @@ function updateProgress({ phase, current, total, text }) {
     setProgress(phase === 'pull' ? share * 50 : 50 + share * 49, text);
 }
 
-function showDone(target, r, { title = 'Sync complete' } = {}) {
+/** The report of the sync that just ended, kept on this device (the last 20) and shown in the done view. */
+function reportOf(r, target, source = 'manual') {
+    const report = buildSyncReport(r, { source, target: String(target || '') });
+    recordReport(localStorage, report);
+    return report;
+}
+
+function showDone(target, r, { title = 'Sync complete', report = null } = {}) {
+    if (report && r.items) {
+        const view = reportBodyHtml(report, { where: targetLabel(target), escape: escapeHtml, formatBytes });
+        const failed = report.counts.failed;
+        reloadOnClose = Boolean(r.downloaded || r.merged || r.removedHere || r.records?.pulled || r.records?.removedHere);
+        frame(`<div class="task-status" role="status"><strong>${escapeHtml(title)}</strong>
+            <span class="task-status-detail">${view.head || 'Library and settings are up to date.'}</span></div>
+            ${failed ? notice(`${failed} song${failed === 1 ? '' : 's'} could not be synced and will be tried again next time.`, { error: true }) : ''}
+            ${view.list}`,
+            { subtitle: `Synced with ${targetLabel(target)}`, footer: button('history', 'Recent syncs') + button('close', 'Done', { primary: true }) });
+        return;
+    }
     const lines = [
         r.downloaded && `Received ${r.downloaded} song${r.downloaded === 1 ? '' : 's'}`,
         r.merged && `Combined ${r.merged} song${r.merged === 1 ? '' : 's'} with the copy there`,
@@ -439,6 +462,48 @@ function showDone(target, r, { title = 'Sync complete' } = {}) {
         <span class="task-status-detail">${lines.length ? lines.map(escapeHtml).join('<br>') : 'Library and settings are up to date.'}</span></div>
         ${failed.length ? notice(`${failed.length} song${failed.length === 1 ? '' : 's'} could not be synced and will be tried again next time: ${escapeHtml(failed.map((f) => f.reason).filter((v, i, a) => a.indexOf(v) === i).join('; '))}`, { error: true }) : ''}`,
         { subtitle: `Synced with ${targetLabel(target)}`, footer: button('close', 'Done', { primary: true }) });
+}
+
+/** The recent syncs on this device (not synced), newest first. Not verified in a browser. */
+function showHistory() {
+    const target = getTarget();
+    frame(historyHtml(loadHistory(localStorage), { where: target ? targetLabel(target) : 'the cloud', escape: escapeHtml }),
+        { subtitle: 'Recent syncs on this device', footer: button('close', 'Done', { primary: true }) });
+}
+
+function showPastReport(index) {
+    const report = loadHistory(localStorage)[index];
+    if (!report) return showHistory();
+    const target = getTarget();
+    const view = reportBodyHtml(report, { where: target ? targetLabel(target) : 'the cloud', escape: escapeHtml, formatBytes });
+    frame(`<div class="task-status" role="status"><strong>${escapeHtml(new Date(report.at).toLocaleString())}</strong>
+        <span class="task-status-detail">${view.head || 'Nothing changed.'}</span></div>${view.list}`,
+        { subtitle: report.source === 'auto' ? 'Automatic sync' : 'Manual sync', footer: button('history', 'Recent syncs') + button('close', 'Done', { primary: true }) });
+}
+
+/** Opens the Sync task on the list of recent syncs (Settings, Cloud storage, and the auto sync notice). */
+export async function openSyncHistory() {
+    const back = await import('./backupRestore.js');
+    const host = await back.getSettingsDataHost('sync');
+    if (!host) return;
+    back.closeBackupModal();
+    reset();
+    getModal();
+    reloadOnClose = false;
+    host.appendChild(modal);
+    modal.style.display = 'block';
+    back.setTaskOpenState('sync');
+    wireModal();
+    showHistory();
+}
+
+function wireModal() {
+    if (modal.dataset.wired) return;
+    modal.dataset.wired = '1';
+    modal.addEventListener('click', (e) => {
+        const action = e.target.closest('[data-sync-action]')?.dataset.syncAction;
+        if (action) handleAction(action);
+    });
 }
 
 function showError(message, note = '') {
@@ -481,11 +546,16 @@ async function start({ interactive = false } = {}) {
     const mine = ++session;
     const target = getTarget();
     if (!target) return showChooseLocation();
+    if (isConversionBusy()) return showError('The library is being converted, so sync is paused.', 'Try again when the conversion has finished.');   // converting writes the new library; no cloud writes meanwhile
     const setStep = showChecking(target);
     try {
         const opened = await openLocation(target, mine, setStep, interactive);
         if (!opened || mine !== session) return;
         const { legacy, store } = opened;
+
+        // The folder library: the tree is synced, see startTree (the pack path below is for a device with no folder library)
+        const folderLib = getFolderLibrary();
+        if (folderLib?.enabled) return startTree(folderLib, target, store, mine, setStep);
 
         setStep('Looking at what is stored there...');
         const probe = await probeLocation({ legacy, current: store });
@@ -534,13 +604,74 @@ async function apply({ quiet = false } = {}) {
         rememberLocation(location(target, store));
         onManualSyncComplete();
         context = null;
-        showDone(target, result, { title: quiet ? 'Everything is in sync' : 'Sync complete' });
+        showDone(target, result, { title: quiet ? 'Everything is in sync' : 'Sync complete', report: reportOf(result, target) });
         refreshSyncStatus();
     } catch (err) {
         if (mine !== session) return;
         console.error('[Sync] Failed:', err);
         showError(err.message, failureNote(target));
     }
+}
+
+// --- the folder library's sync ---
+
+/** Runs one sync of the tree with the opened store. A sync that would change more than 20 songs shows the list first and waits for "Sync now". */
+async function startTree(lib, target, store, mine, setStep, { confirmed = false } = {}) {
+    context = { tree: true, lib, target, store };
+    const place = where(target);
+    try {
+        setStep('Comparing the library folders...');
+        await lib.refresh();
+        const out = await runWithSyncLock(() => lib.syncTree(store, {
+            location: location(target, store), auto: false, confirmed,
+            onProgress: (p) => { if (mine === session && p.total > 0) setStep(`${p.current} of ${p.total}`); },
+        }));
+        stopChecking();
+        if (mine !== session) return;
+        if (!out) return showError('The library folders could not be synced on this device.');
+        if (out.status === 'needs-confirm') return showTreeReview(target, store, out);
+        rememberLocation(location(target, store));
+        onManualSyncComplete();
+        context = null;
+        const view = treeReportBody(out.report, { where: place, escape: escapeHtml, formatBytes });
+        const failed = out.report.counts.failed;
+        reloadOnClose = out.plan.items.some((i) => i.ok !== false && i.direction !== 'toCloud' && i.action !== 'forget' && i.action !== 'note' && i.action !== 'skip');
+        frame(`<div class="task-status" role="status"><strong>${out.report.entries.length ? 'Sync complete' : 'Everything is in sync'}</strong>
+            <span class="task-status-detail">${view.head || 'The library folders are up to date.'}</span></div>
+            ${failed ? notice(`${failed} file${failed === 1 ? '' : 's'} could not be synced and will be tried again next time.`, { error: true }) : ''}
+            ${view.list}`,
+            { subtitle: `Synced with ${place}`, footer: button('history', 'Recent syncs') + button('close', 'Done', { primary: true }) });
+        refreshSyncStatus();
+    } catch (err) {
+        stopChecking();
+        if (mine !== session) return;
+        console.error('[Sync] Folder library sync failed:', err);
+        showError(err.message, failureNote(target));
+    }
+}
+
+/** The list of what would change, shown only when more than 20 songs would. Nothing has been applied. */
+function showTreeReview(target, store, out) {
+    const place = where(target);
+    // files of this library kept in the cloud only (a converted library's recordings): already there, not sent again
+    const inCloud = Object.values(out.baseline?.files || {}).filter((b) => b?.l === 'cloud-only').length;
+    const text = treeReviewText(out.gate, out.report, place, { inCloud, formatBytes });
+    const view = treeReportBody(out.report, { where: place, escape: escapeHtml, formatBytes });
+    frame(`
+        <div class="sync-head"><div class="min-w-0"><div class="sync-location" title="${escapeHtml(store.location)}">${escapeHtml(store.location)}</div></div>
+        <div class="sync-head-actions">${textAction('switch', 'Change location')}</div></div>
+        <div class="task-status ${text.calm ? 'task-status-info' : 'task-status-error'}" role="${text.calm ? 'status' : 'alert'}"><strong>${escapeHtml(text.title)}</strong><span class="task-status-detail">${escapeHtml(text.note)}</span></div>
+        <p class="sync-hint">${view.head}</p>
+        ${view.list}`,
+        { subtitle: `Sync with ${place}`, footer: button('close', 'Cancel') + button('apply', 'Sync now', { primary: true }) });
+}
+
+/** "Sync now" on the review above: the same run, confirmed. */
+function applyTree() {
+    const { lib, target, store } = context;
+    const mine = ++session;
+    const setStep = showChecking(target, { title: `Syncing the library folders with ${where(target)}`, subtitle: `Sync with ${where(target)}` });
+    return startTree(lib, target, store, mine, setStep, { confirmed: true });
 }
 
 /** Overwrites the remote store with this device's library after confirmation. */
@@ -641,9 +772,11 @@ async function evictHeavy() {
 async function handleAction(action) {
     try {
         if (action === 'close') return closeSyncModal();
+        if (action === 'history') return showHistory();
+        if (action.startsWith('open-report:')) return showPastReport(Number(action.slice(12)));
         if (action === 'upgrade') return upgrade();
         if (action === 'retry') return start({ interactive: true });
-        if (action === 'apply') return apply();
+        if (action === 'apply') return context?.tree ? applyTree() : apply();
         if (action === 'evict-local-heavy') return evictHeavy();
         if (action === 'replace-remote' && context) return showConfirmReplace(context.target, context.store);
         if (action === 'back-to-review' && context) return showReview(context.target, context.store, context.plan);
@@ -721,6 +854,8 @@ async function handleAction(action) {
 export async function estimateReclaimableForTarget() {
     const target = getTarget();
     if (!target) return { bytes: 0, files: 0 };
+    const folderLib = getFolderLibrary();
+    if (folderLib?.enabled) return (await folderLib.estimateEviction()) || { bytes: 0, files: 0 };   // the folder library: its own files kept in the cloud (storage/onlineOnly.js)
     return estimateReclaimableLocalBytes(target);
 }
 
@@ -733,6 +868,17 @@ export async function evictLocalFilesFromSettings() {
         const opened = await openLocation(target, mine, () => {}, true);
         if (!opened?.store || mine !== session) {
             if (mine === session && !opened) return openSyncModal();
+            return;
+        }
+        // The folder library: recordings and book PDFs of songs that are not pinned or in a setlist, when the cloud has them as they are here
+        const folderLib = getFolderLibrary();
+        if (folderLib?.enabled) {
+            const out = await runWithSyncLock(() => folderLib.evictTree(opened.store, { location: location(target, opened.store) }));
+            if (out?.removed?.length) {
+                const mb = out.freed >= 1024 * 1024 ? ` (${(out.freed / (1024 * 1024)).toFixed(1)} MB)` : '';
+                showToast(`Removed local copies of ${out.removed.length} file${out.removed.length === 1 ? '' : 's'} from this device${mb}. They stay in ${where(target)} and download when you open them.`, 'success');
+                window.dispatchEvent(new CustomEvent('library:refresh'));
+            } else showToast(`No local files in ${where(target)} to remove.`, 'info');
             return;
         }
         const res = await evictLocalHeavyAssets({
@@ -799,13 +945,7 @@ export async function openSyncModal() {
     host.appendChild(modal);
     modal.style.display = 'block';
     back.setTaskOpenState('sync');
-    if (!modal.dataset.wired) {
-        modal.dataset.wired = '1';
-        modal.addEventListener('click', (e) => {
-            const action = e.target.closest('[data-sync-action]')?.dataset.syncAction;
-            if (action) handleAction(action);
-        });
-    }
+    wireModal();
     await start();
 }
 
@@ -991,6 +1131,13 @@ export function initSync() {
         if (e.detail?.state !== 'sync' || modal?.style.display !== 'block') return;
         sessionStorage.removeItem(AUTO_AUTH_KEY);
         start({ interactive: true });
+    });
+    // Auto sync wrote its report; when something changed, one quiet line with a way to read it
+    window.addEventListener('majestictab:sync-report', (e) => {
+        const report = e.detail;
+        const line = quietLine(report, targetLabel(getTarget()));
+        if (!line || isPlayerBusyForAutoSyncToast()) return;
+        showToast(line, report.counts?.failed ? 'warning' : 'info', 6000, 'auto-sync-report', { label: 'View', onClick: () => openSyncHistory() });
     });
     window.addEventListener(STATE_CHANGED_EVENT, (e) => {
         refreshSyncStatus();

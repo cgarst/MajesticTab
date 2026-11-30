@@ -18,7 +18,7 @@ import {
     arrayBufferToBase64, arrayBufferToBase64Async, base64ToArrayBuffer
 } from './fileStore.js';
 import {
-    ensureDefaultCollection, getAllLibraryData, importLibraryData, clearAllLibraryData,
+    getAllLibraryData, importLibraryData, clearAllLibraryData,
     reloadAllLibraryMetadata, songsMissingTrackNumber, findOrphanedStoredFiles, deleteOrphanedStoredFiles, getAllSongs, deleteSongFromLibrary, removeTabOptionFromSong, updateTabOptionOnSong, findSongHome, applySongHome, mergeSongInto
 } from './libraryStore.js';
 import { findMisfiledSongs } from './libraryMixedAlbums.js';
@@ -35,6 +35,8 @@ import {
     getSaveProviders, saveToProvider, getPreferredStorage
 } from './fileProviders.js';
 import { showToast } from './utils/toast.js';
+import { clearDeviceLocalEntry } from './folderLibraryPlayer.js';
+import { backupTreeNote, restoreInspectNote, restoreTreeParts } from './folderLibraryText.js';
 import { holdSync } from './autoSync.js';
 import { isFolderBackupSupported } from './folderBackup.js';
 import { isIcloudDriveSupported } from './icloudDrive.js';
@@ -200,7 +202,6 @@ async function* backupTextChunks(onProgress) {
         audioTooLargeCount: audioPlan.tooLarge.length,
         totalTabsSize: fileMetas.reduce((acc, f) => acc + (f.size || 0), 0),
         songsCount: libraryData.songs?.length || 0,
-        collectionsCount: libraryData.collections?.length || 0,
         recentsCount: libraryData.recents?.length || 0
     };
 
@@ -432,7 +433,6 @@ function inspectBackupContentSync(fileContent) {
     const isFullBundle = parsed.format === 'majestictab_backup' || parsed.app === 'MajesticTab';
     const files = parsed.fileStore?.files || (Array.isArray(parsed.files) ? parsed.files : []);
     const songs = parsed.library?.songs || [];
-    const collections = parsed.library?.collections || [];
     const settings = parsed.settings || {};
 
     let totalSize = parsed.summary?.totalTabsSize;
@@ -464,7 +464,6 @@ function inspectBackupContentSync(fileContent) {
         audioBytes: files.filter(f => f?.store === AUDIO_BACKUP_STORE).reduce((acc, f) => acc + (f.size || 0), 0),
         totalTabsSize: totalSize,
         songsCount: songs.length,
-        collectionsCount: collections.length,
         settingsCount: Object.keys(settings).length,
         data: parsed
     };
@@ -540,7 +539,6 @@ async function inspectBackupBlob(file) {
                         audioBytes: summary.totalAudioSize ?? 0,
                         totalTabsSize: summary.totalTabsSize ?? 0,
                         songsCount: summary.songsCount ?? 0,
-                        collectionsCount: summary.collectionsCount ?? 0,
                         file
                     };
                 } catch (_) {}
@@ -633,7 +631,7 @@ export async function restoreBackupStream(file, { mode = 'merge', onProgress } =
     let soundFontsImported = 0;
     let audioImported = 0;
     let audioSkipped = 0;
-    let libraryResults = { collectionsCount: 0, songsCount: 0, recentsCount: 0 };
+    let libraryResults = { songsCount: 0, recentsCount: 0 };
     let extensionsImported = 0;
     let settingsApplied = 0;
 
@@ -835,7 +833,6 @@ export async function restoreBackupStream(file, { mode = 'merge', onProgress } =
         soundFontsImported,
         audioImported,
         audioSkipped,
-        collectionsImported: libraryResults.collectionsCount,
         songsImported: libraryResults.songsCount,
         recentsCount: libraryResults.recentsCount,
         settingsApplied
@@ -979,7 +976,7 @@ async function restoreBackupObject(bundle, { mode = 'merge', onProgress } = {}) 
         });
     }
 
-    let libraryResults = { collectionsCount: 0, songsCount: 0, recentsCount: 0 };
+    let libraryResults = { songsCount: 0, recentsCount: 0 };
     if (bundle.library && typeof bundle.library === 'object') {
         libraryResults = await importLibraryData(bundle.library, { wipe });
     }
@@ -999,7 +996,6 @@ async function restoreBackupObject(bundle, { mode = 'merge', onProgress } = {}) 
         soundFontsImported,
         audioImported,
         audioSkipped,
-        collectionsImported: libraryResults.collectionsCount,
         songsImported: libraryResults.songsCount,
         recentsCount: libraryResults.recentsCount,
         settingsApplied
@@ -1020,7 +1016,7 @@ async function deleteAllAppDataHeld() {
     await deleteClasstab();
     await clearAllAudioFiles();
     await clearAllLibraryData();
-    await ensureDefaultCollection();
+    try { await globalThis.majesticFolderLibrary?.eraseAll?.(); } catch (err) { throw new Error(`The folder library could not be erased. ${err.message || err}`); }   // the folder library's own store and cache database; where this device keeps no library: nothing
 
     // 2. Wipe settings and extensions from localStorage (keeping theme and viewing preferences intact)
     for (const key of BACKUP_SETTINGS_KEYS) {
@@ -1037,6 +1033,7 @@ async function deleteAllAppDataHeld() {
         }
     }
     for (const k of keysToRemove) localStorage.removeItem(k);
+    clearDeviceLocalEntry();   // the folder library's per-song entry on this device (stem mutes and levels, recording meta, video history of a path song)
     clearAudioSync();
 
     // 4. Reset UI preferences to defaults
@@ -1312,11 +1309,18 @@ function waitingHtml(label) {
  * while the amount is unknown, which shows a moving segment instead of a fill. The element is the one place a
  * task reports on itself, so a result replaces the progress where it was.
  */
-function showTaskProgress(el, { label, detail = '', value = null }) {
+function showTaskProgress(el, { label, detail = '', value = null, onCancel = null }) {
     if (!el) return;
     if (!el.querySelector(':scope > .task-progress')) {
         el.innerHTML = '<div class="task-progress"><div class="task-progress-text"><span class="task-progress-label"></span><span class="task-progress-detail"></span></div>'
             + '<div class="task-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="task-progress-fill"></div></div></div>';
+    }
+    // a step that can stop (the folder library's files downloading for a backup): one Cancel under the bar
+    if (onCancel && !el.querySelector(':scope > .task-progress-cancel')) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'btn btn-sm btn-theme-outline px-3 mt-2 task-progress-cancel'; b.textContent = 'Cancel';
+        b.addEventListener('click', () => { b.disabled = true; b.textContent = 'Stopping…'; onCancel(); });
+        el.appendChild(b);
     }
     el.style.display = 'block';
     el.className = 'task-status';
@@ -1366,6 +1370,7 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
         getAllLibraryData()
     ]);
     const tabsTotalSize = storedFiles.reduce((acc, f) => acc + (f.size || 0), 0);
+    const folderStats = await (await import('./utils/storageUsage.js')).folderLibraryStats();   // folder library: the card counts its store; null where this device keeps no library
 
     const songsMissingDuration = (libraryData.songs || []).filter(s => !s.length || s.length <= 0).length;
     const songsMissingCover = (libraryData.songs || []).filter(s => !s.coverUrl || s.coverUrl.includes('data:image/svg+xml')).length;
@@ -1396,7 +1401,9 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
           <div class="backup-summary-box p-3 rounded-3 mb-3">
             <div class="small fw-semibold text-white mb-2">In this backup</div>
             <div class="text-white-50 small">
-              <span class="text-white fw-medium">${libraryData.songs?.length || 0}</span> songs · <span class="text-white fw-medium">${storedFiles.length}</span> tabs (${formatBytes(tabsTotalSize)}) · setlists and app settings
+              ${folderStats
+                ? `<span class="text-white fw-medium">${folderStats.counts.songs}</span> songs · <span class="text-white fw-medium">${folderStats.counts.tabs}</span> tabs · <span class="text-white fw-medium">${folderStats.counts.files}</span> files (${formatBytes(folderStats.counts.bytes)}) · setlists and app settings`
+                : `<span class="text-white fw-medium">${libraryData.songs?.length || 0}</span> songs · <span class="text-white fw-medium">${storedFiles.length}</span> tabs (${formatBytes(tabsTotalSize)}) · setlists and app settings`}
             </div>
             <div class="text-white-50 small mt-1" style="font-size: 0.75rem;">One .mtbackup file. Each song is a standard .mpak inside it, with its recordings and sync points.</div>
             <div class="text-white-50 small mt-2" id="backupLastLine" style="font-size: 0.75rem;"></div>
@@ -1528,7 +1535,7 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
                     <span class="small text-white-50">Recommended</span>
                   </div>
                   <div class="text-muted" style="font-size: 0.73rem; line-height: 1.35;">
-                    Keeps everything you have and adds any tabs, songs, collections, and settings that are missing from the backup.
+                    Keeps everything you have and adds any tabs, songs, and settings that are missing from the backup.
                   </div>
                 </div>
               </label>
@@ -1619,7 +1626,7 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
                   <strong>Fill in missing only</strong> fills what is blank, such as track numbers, times and covers, and changes nothing that is already set. It removes no songs and does not read your tab files again.
                 </div>
                 <div class="text-white-50 small mt-2 pt-2 border-top border-secondary border-opacity-25" style="font-size: 0.74rem;">
-                  <i class="bi-shield-check text-success me-1"></i> Your attached tabs, custom tab assignments, and collections will remain completely intact.
+                  <i class="bi-shield-check text-success me-1"></i> Your attached tabs, and custom tab assignments will remain completely intact.
                 </div>
               </div>
             </div>
@@ -1646,7 +1653,7 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
               <i class="bi-file-earmark-x text-warning"></i> Stored files no song uses
             </div>
             <div class="text-white-50 small mb-3" style="font-size: 0.78rem; line-height: 1.45;">
-              These stored files are not attached to any song or album in your library. Removing them frees space and does not affect your songs, collections, or settings. Related Recents entries are removed too.
+              These stored files are not attached to any song or album in your library. Removing them frees space and does not affect your songs or settings. Related Recents entries are removed too.
             </div>
             <div id="orphansList"></div>
           </div>
@@ -1820,7 +1827,7 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
               Temporary cached data
             </div>
             <div class="text-white-50 small mb-3" style="font-size: 0.78rem; line-height: 1.45;">
-              Clearing cached data frees local storage without affecting your stored tab files, songs, collections, playlists, or settings.
+              Clearing cached data frees local storage without affecting your stored tab files, songs, playlists, or settings.
             </div>
             <div class="row g-2 text-white-50 small">
               <div class="col-6 col-md-3">
@@ -1871,13 +1878,13 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
             <div class="row g-2 text-white-50 small">
               <div class="col-4">
                 <div class="p-2 rounded-2 backup-stat-card">
-                  <div class="text-white fw-bold fs-6" id="deleteStatTabs">${storedFiles.length}</div>
-                  <div class="text-truncate text-white-50" style="font-size:0.72rem;">Stored tabs (${formatBytes(tabsTotalSize)})</div>
+                  <div class="text-white fw-bold fs-6" id="deleteStatTabs">${folderStats ? folderStats.counts.files : storedFiles.length}</div>
+                  <div class="text-truncate text-white-50" style="font-size:0.72rem;">${folderStats ? `Library files (${formatBytes(folderStats.counts.bytes)})` : `Stored tabs (${formatBytes(tabsTotalSize)})`}</div>
                 </div>
               </div>
               <div class="col-4">
                 <div class="p-2 rounded-2 backup-stat-card">
-                  <div class="text-white fw-bold fs-6" id="deleteStatSongs">${libraryData.songs?.length || 0}</div>
+                  <div class="text-white fw-bold fs-6" id="deleteStatSongs">${folderStats ? folderStats.counts.songs : (libraryData.songs?.length || 0)}</div>
                   <div class="text-truncate text-white-50" style="font-size:0.72rem;">Library songs</div>
                 </div>
               </div>
@@ -1897,7 +1904,7 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
               <div>
                 <div class="fw-bold text-white small mb-1">This cannot be undone</div>
                 <div class="text-white-50 small" style="font-size: 0.78rem; line-height: 1.45;">
-                  This action permanently removes all locally stored tab files, library tracks, playlists, collections, and resets all application settings to factory defaults.
+                  This action permanently removes all locally stored tab files, library tracks, playlists, and resets all application settings to factory defaults.
                 </div>
               </div>
             </div>
@@ -2909,14 +2916,16 @@ function attachModalHandlers(modal, options = {}) {
         btn.textContent = 'Backing up…';
         showTaskProgress(backupStatusAlert, { label: 'Packaging songs…' });
 
+        let stop = false;
         try {
             const { createMtBackup } = await import('./mtbackup.js');
             const made = await createMtBackup({
+                shouldStop: () => stop,
                 onProgress: ({ phase, current, total, name }) => {
                     if (phase === 'songs' && total > 0) {
                         showTaskProgress(backupStatusAlert, { label: 'Packaging songs…', detail: `${current} of ${total}${name ? ` · ${name}` : ''}`, value: Math.round((current / total) * 80) });
                     } else if (phase === 'cloud' && total > 0) {
-                        showTaskProgress(backupStatusAlert, { label: 'Downloading songs kept in the cloud…', detail: `${current} of ${total}${name ? ` · ${name}` : ''}`, value: 80 + Math.round((current / total) * 10) });
+                        showTaskProgress(backupStatusAlert, { label: 'Downloading songs kept in the cloud…', detail: `${current} of ${total}${name ? ` · ${name}` : ''}`, value: 80 + Math.round((current / total) * 10), onCancel: () => { stop = true; } });
                     } else if (phase === 'writing') {
                         showTaskProgress(backupStatusAlert, { label: 'Writing the backup file…', value: 90 });
                     }
@@ -2931,7 +2940,8 @@ function attachModalHandlers(modal, options = {}) {
             try { localStorage.setItem(LAST_BACKUP_KEY, String(Date.now())); } catch { /* storage unavailable */ }
             showLastBackup();
             const note = made.skipped.length ? ` · ${made.skipped.length} song${made.skipped.length === 1 ? '' : 's'} could not be packed: ${made.skipped.slice(0, 3).map(x => x.title).join(', ')}${made.skipped.length > 3 ? '…' : ''}` : '';
-            showTaskResult(backupStatusAlert, made.skipped.length ? 'warn' : 'done', `Backup saved (${formatBytes(savedBytes)}) · ${made.summary.packs} song${made.summary.packs === 1 ? '' : 's'}${note}`);
+            const treeNote = backupTreeNote(made);   // library folders; empty text otherwise
+            showTaskResult(backupStatusAlert, made.skipped.length || treeNote.warn ? 'warn' : 'done', `Backup saved (${formatBytes(savedBytes)}) · ${made.summary.packs} song${made.summary.packs === 1 ? '' : 's'}${note}${treeNote.text}`);
             btn.textContent = 'Saved';
             setTimeout(() => {
                 backupProviderBtns.forEach((b) => { b.disabled = false; });
@@ -2939,7 +2949,7 @@ function attachModalHandlers(modal, options = {}) {
             }, 3000);
         } catch (err) {
             console.error('Backup creation failed:', err);
-            showTaskResult(backupStatusAlert, 'error', `Could not save the backup. ${err.message}`);
+            showTaskResult(backupStatusAlert, err?.cancelled ? 'warn' : 'error', err?.cancelled ? err.message : `Could not save the backup. ${err.message}`);   // cancelled: nothing was saved
             backupProviderBtns.forEach((b) => { b.disabled = false; });
             btn.textContent = origText;
         }
@@ -3563,6 +3573,7 @@ function attachModalHandlers(modal, options = {}) {
                     const parts = [`<span class="text-white fw-medium">${i.songs}</span> song${i.songs === 1 ? '' : 's'}`];
                     if (i.soundFonts) parts.push(`<span class="text-white fw-medium">${i.soundFonts}</span> SoundFont${i.soundFonts === 1 ? '' : 's'}`);
                     if (i.setlists) parts.push(`<span class="text-white fw-medium">${i.setlists}</span> setlist${i.setlists === 1 ? '' : 's'}`);
+                    if (restoreInspectNote(i)) parts.push(restoreInspectNote(i));
                     parts.push(formatBytes(i.bytes || 0));
                     packCounts.innerHTML = parts.join(' · ') + (i.missing?.length ? `<div class="text-warning mt-1">${i.missing.length} file${i.missing.length === 1 ? ' is' : 's are'} missing from this backup. The rest can be restored.</div>` : '');
                 }
@@ -3678,7 +3689,9 @@ function attachModalHandlers(modal, options = {}) {
                 if (r.setlists) parts.push(`${r.setlists} setlist${r.setlists === 1 ? '' : 's'}`);
                 if (r.failed.length) parts.push(`${r.failed.length} could not be restored`);
                 if (r.missing.length) parts.push(`${r.missing.length} missing from the file`);
-                showTaskResult(restoreStatusAlert, r.failed.length || r.missing.length ? 'warn' : 'done',
+                const treeParts = restoreTreeParts(r);   // library folders (a backup with a tree); nothing otherwise
+                parts.push(...treeParts.parts);
+                showTaskResult(restoreStatusAlert, r.failed.length || r.missing.length || treeParts.warn ? 'warn' : 'done',
                     `<strong>${mode === 'wipe' ? 'Restored, replacing what was here' : 'Restored and merged'}</strong><span class="task-status-detail">${escapeHtml(parts.join(' · ') || 'Everything was already up to date')}</span>`,
                     { html: true });
                 try { const { renderLibraryModal } = await import('./libraryModal.js'); await renderLibraryModal(); } catch (e) { console.warn('Could not refresh library view:', e); }
@@ -3834,6 +3847,11 @@ function attachModalHandlers(modal, options = {}) {
                 if (stats.updatedTunings > 0) details.push(`${stats.updatedTunings} song tunings detected from tab files`);
                 if (stats.addedDurations > 0) details.push(`${stats.addedDurations} track durations added`);
                 if (stats.addedCovers > 0) details.push(`${stats.addedCovers} album covers added`);
+                // folder library: songs filed under Unknown Album that MusicBrainz placed on their album were moved there; each is named
+                if (stats.moved?.length) {
+                    const names = stats.moved.map((m) => `${m.title} to ${m.to.split('/').slice(-2, -1)[0]}`);
+                    details.push(`${stats.moved.length} ${stats.moved.length === 1 ? 'song' : 'songs'} moved to ${stats.moved.length === 1 ? 'its album' : 'their albums'}: ${names.slice(0, 10).join(', ')}${names.length > 10 ? ` and ${names.length - 10} more` : ''}`);
+                }
                 const summaryText = details.length > 0 ? details.join(' · ') : 'Everything was already up to date';
 
                 showTaskResult(reloadStatusAlert, 'done',

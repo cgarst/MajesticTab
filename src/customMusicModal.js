@@ -26,14 +26,13 @@ const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 
 /**
  * @param {object} o
- * @param {string} o.collectionId
  * @param {string} [o.initialTitle]
  * @param {string} [o.folderPath]  folder to start in ("A/B")
  * @param {string[]} [o.folders]   existing custom folders, offered as suggestions
  * @param {object} [o.song]  an existing custom song to edit: the dialog then changes its title, folder, tuning and strings
  * @param {function({song: object|null, hasTab: boolean}): void} [o.onSaved]
  */
-export function openCustomMusicModal({ collectionId, initialTitle = '', folderPath = '', folders = [], song: editSong = null, onSaved = () => {} } = {}) {
+export function openCustomMusicModal({ initialTitle = '', folderPath = '', folders = [], song: editSong = null, onSaved = () => {} } = {}) {
     const editing = Boolean(editSong);
     if (editing) { initialTitle = editSong.title || ''; folderPath = editSong.folderPath || editSong.album || ''; }
     const initialTuning = editing ? ((editSong.tunings || [])[0] || '') : '';
@@ -135,13 +134,51 @@ export function openCustomMusicModal({ collectionId, initialTitle = '', folderPa
                     folderPath: folder,
                     tunings: tuning === initialTuning ? current.tunings : (tuning ? [tuning] : []),
                     stringCount
-                }, current.collectionId || collectionId);
+                });
                 showToast(`Saved "${title}"`, 'success');
                 close();
                 onSaved({ song: updated, hasTab: true });
             } catch (err) {
                 console.warn('Could not edit custom music:', err);
                 showToast('Could not save those changes', 'error');
+            }
+            return;
+        }
+
+        const { folderLibraryOn } = await import('./folderLibraryAdd.js');
+        const folderLib = folderLibraryOn();
+        if (folderLib && bookEl.checked) {   // folder library: the PDF becomes a book folder under Custom Music, named as typed
+            openFromProvider('local', {
+                noStore: true,
+                onFileSelected: async (file) => {
+                    const picked = file?.file || file;
+                    if (!/\.pdf$/i.test(picked?.name || '')) { showToast('Choose a PDF to add a book.', 'warning'); return; }
+                    try {
+                        const { addBookFile, bookAddText } = await import('./folderLibraryAdd.js');
+                        const out = await addBookFile(picked, { artistName: 'Custom Music', albumTitle: folder || 'Custom Music', name: title });
+                        if (!out?.ok) { showToast(bookAddText(out), 'error'); return; }
+                        showToast(`Added "${title}" to ${where}`, 'success');
+                        close();
+                        onSaved({ song: null, hasTab: true });
+                    } catch (err) {
+                        console.warn('Could not add book:', err);
+                        showToast('Could not add that to your library', 'error');
+                    }
+                }
+            });
+            return;
+        }
+        if (folderLib) {   // folder library: a song folder under Custom Music with song.json; its tab is added next (the picker)
+            try {
+                const out = await folderLib.addMusic({ song: { title, isCustom: true, folderPath: folder || null } });
+                if (!out?.ok) throw new Error(out?.reason || 'not added');
+                const { folderLibrarySong } = await import('./folderLibrarySongs.js');
+                showToast(`Added "${title}" to ${where}`, 'success');
+                close();
+                onSaved({ song: folderLibrarySong(out.path) || { id: out.path, title }, hasTab: false });
+            } catch (err) {
+                console.warn('Could not add custom music:', err);
+                showToast('Could not add that to your library', 'error');
             }
             return;
         }
@@ -153,7 +190,7 @@ export function openCustomMusicModal({ collectionId, initialTitle = '', folderPa
                     if (!/\.pdf$/i.test(file?.name || '')) { showToast('Choose a PDF to add a book.', 'warning'); return; }
                     try {
                         const meta = file.meta || {};
-                        await addTabOptionToAlbum(collectionId, 'Custom Music', folder || 'Custom Music', {
+                        await addTabOptionToAlbum('Custom Music', folder || 'Custom Music', {
                             name: title,
                             providerId: file.providerId,
                             relativePath: file.name,
@@ -179,7 +216,6 @@ export function openCustomMusicModal({ collectionId, initialTitle = '', folderPa
         try {
             const song = await saveSongToLibrary({
                 id: `song_custom_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
-                collectionId,
                 title,
                 artist: 'Custom Music',
                 album: folder,
@@ -190,7 +226,7 @@ export function openCustomMusicModal({ collectionId, initialTitle = '', folderPa
                 tabOptions: [],
                 defaultTabId: null,
                 addedAt: Date.now()
-            }, collectionId);
+            });
             showToast(`Added "${title}" to ${where}`, 'success');
             close();
             onSaved({ song, hasTab: false });

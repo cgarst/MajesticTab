@@ -1,0 +1,1077 @@
+// folderLibrary.js
+// The one entry point to the folder-tree library (plan: song-folder-library-plan.md): the library wherever this device keeps one
+// (libraryHere.js: the app always, a browser only with its library flag). Where there is none (a browser without the flag, or "Not now" at the
+// conversion prompt) every call returns an empty result at once and touches nothing, and importing this file has no side effect.
+//
+// It: opens the library's own IndexedDB store (storage/indexedDbStore.js, database `majestictab_library_files`, never
+// `majestictab_db`), runs reconcile over it, builds a merged view per song and book with the pack reader, and keeps the reconcile
+// cache in a second own database (`majestictab_library_cache`): one row per file (path, size, version, modifiedTime) plus the feed
+// token, the per-song fingerprints and the hashes of loose scores. The cache is only a cache: it is never synced, and losing it costs
+// one full listing. The tree is read only except `writeMapping` and `setSelected` (wiring step 3: a path song's mappings and chosen recordings, to this library's own store only). Nothing here migrates, imports or changes the existing library; the live library
+// (libraryStore.js, fileStore.js) is not touched and does not call this file.
+import { libraryCounts, libraryUsage } from './folderLibraryUsage.js';
+import { libraryHere } from './libraryHere.js';
+import { createIndexedDbStore, INDEXED_DB_STORE_NAME } from './storage/indexedDbStore.js';
+import { addToSongFolder, songFolderFor } from './storage/songFolderAdd.js';
+import { addBookToFolder, addSlicesToBook, setSongBookPages } from './storage/bookFolderAdd.js';
+import { reconcile, MOVED_HASHES_KEY } from './storage/songFolderReconcile.js';
+import { loadSongView, isTextTabRel, isTextTabId } from './storage/songFolderMerge.js';
+import { ConflictError } from './storage/contract.js';
+import { createPackSummaryReader } from './storage/songFolderPackReader.js';
+import { storeSource } from './storage/packStore.js';
+import { sha256 } from './mpak/core/index.js';
+import { writeMappingFile, writeSelected, writeAudio, writeStemGroup, writePinned, writeDefaultTab, writeSongFacts, writeSongMusicBrainz } from './folderLibraryWrite.js';
+import { readSongJson } from './storage/songJson.js';
+import * as housekeeping from './folderLibraryHousekeeping.js';
+import { planFolderMove, planFolderDelete, runFolderMove, runFolderDelete } from './storage/pathMove.js';
+import { followMove } from './folderLibraryMove.js';
+import { recordDeletion, readTombstones, tombstoneIndex, removedElsewhere } from './storage/libraryTombstones.js';
+import { planRecordsMigration, runRecordsMigration } from './storage/libraryRecordsMigration.js';
+import { collectTree, restoreTree as restoreTreeFiles } from './storage/treeBackup.js';
+import { runTreeSync, emptyBaseline, treeBaselineKey, CLOUD_ONLY, isCloudOnlyVersion, cloudOnlyVersion, TREE_CURRENT_KEY } from './storage/treeSync.js';
+import { keepRule, planEviction, applyEviction, fetchCloudOnly, CloudOnlyError, isPackPath, isHashedPath, canBeCloudOnly } from './storage/onlineOnly.js';
+import { createCloudOnlyView } from './storage/cloudOnlyView.js';
+import { moveLeftovers } from './storage/leftoverMove.js';
+import { markAfterTreeSync } from './storage/conversionMarker.js';
+import { exportSongAsMpak, exportTreeAsMpaks, exportTreeFiles } from './storage/folderExport.js';
+import { recordReport } from './syncReport.js';
+import { readIgnored, recordOpen, readAllRecents, removeRecent, clearRecents, restoreRecents, listRecords, saveSetlist, setlistFileStem, deleteRecord, pin as pinRecord, unpin as unpinRecord, readPins } from './storage/libraryRecords.js';
+
+/** The identity of a setlist's tombstone: its id with a scheme, so it can never be the path of a song folder (folder names have no colon). */
+export const setlistTombstonePath = (id) => `setlist:${id}`;
+export const FOLDER_LIBRARY_FLAG_KEY = 'majestictab_folder_library';   // the earlier preview switch: no longer read (left in storage, it is ignored)
+export const FOLDER_LIBRARY_CACHE_DB = 'majestictab_library_cache';
+export const FOLDER_LIBRARY_DEVICE_KEY = 'majestictab_library_device_id';   // device-local name of this device's `_library/recents` file; in no backup or sync list
+const FILES = 'files';
+const KV = 'kv';
+
+const safeStorage = () => { try { return globalThis.localStorage || null; } catch { return null; } };
+
+/**
+ * The folder library is the library wherever this device keeps one (libraryHere.js): the app always, a browser with its library flag. The
+ * earlier per-device switch (FOLDER_LIBRARY_FLAG_KEY, "Folder library (preview)") is no longer read; a value left in storage is ignored.
+ */
+export function isFolderLibraryEnabled() { return libraryHere(); }
+
+/** This device's stable name for its recents file: made once, kept in localStorage (device-local, never synced), in memory when the storage cannot be written. */
+export function deviceName(storage = safeStorage()) {
+    try {
+        const have = storage?.getItem(FOLDER_LIBRARY_DEVICE_KEY);
+        if (have) return have;
+        const made = `d-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
+        storage?.setItem(FOLDER_LIBRARY_DEVICE_KEY, made);
+        return made;
+    } catch { return memoryDevice; }
+}
+const memoryDevice = `d-${Math.random().toString(36).slice(2, 10)}`;
+
+/** What kind of device this is, in words for another device's screen ("converted on a Mac"): never the internal id deviceName() gives. */
+export function deviceLabel(nav = globalThis.navigator) {
+    const ua = String(nav?.userAgent || '');
+    const app = Boolean(globalThis.window?.__TAURI__);
+    if (/iPad/.test(ua) || (/Macintosh/.test(ua) && (nav?.maxTouchPoints || 0) > 1)) return 'an iPad';
+    if (/iPhone|iPod/.test(ua)) return 'an iPhone';
+    if (/Android/.test(ua)) return 'an Android device';
+    const os = /Mac OS X|Macintosh/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Linux|X11/.test(ua) ? 'Linux' : null;
+    if (!os) return 'another device';
+    if (!app) return `a web browser on ${os}`;
+    return { Mac: 'a Mac', Windows: 'a Windows PC', Linux: 'a Linux computer' }[os];
+}
+
+const request = (r) => new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+
+/** The reconcile cache on its own database: per-file rows in `files`, and `kv` for the token, songs and hashes. */
+export function createCacheTable({ indexedDB: factory, IDBKeyRange: _range, name = FOLDER_LIBRARY_CACHE_DB } = {}) {
+    let db = null;
+    const idb = () => factory || globalThis.indexedDB;
+    async function open() {
+        if (db) return db;
+        if (!idb()) throw new Error('IndexedDB is not available here');
+        db = await new Promise((resolve, reject) => {
+            const req = idb().open(name, 1);
+            req.onupgradeneeded = () => {
+                req.result.createObjectStore(FILES, { keyPath: 'path' });
+                req.result.createObjectStore(KV, { keyPath: 'key' });
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+        });
+        return db;
+    }
+    return {
+        /** The saved reconcile state, or null when there is none. */
+        async load() {
+            const d = await open();
+            const tx = d.transaction([FILES, KV], 'readonly');
+            const [rows, kv] = await Promise.all([request(tx.objectStore(FILES).getAll()), request(tx.objectStore(KV).getAll())]);
+            const meta = Object.fromEntries(kv.map((r) => [r.key, r.value]));
+            if (!meta.saved) return null;
+            return {
+                table: Object.fromEntries(rows.map(({ path, ...e }) => [path, e])),
+                token: meta.token ?? null, songs: meta.songs || {}, hashes: meta.hashes || {},
+            };
+        },
+        /** Replaces the saved state in one transaction: changed rows are put, rows no longer listed are deleted. */
+        async save(state) {
+            const d = await open();
+            const tx = d.transaction([FILES, KV], 'readwrite');
+            const files = tx.objectStore(FILES), kv = tx.objectStore(KV);
+            const done = new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = () => reject(tx.error); });
+            done.catch(() => {});
+            const old = new Map((await request(files.getAll())).map((r) => [r.path, r]));
+            const puts = [];
+            for (const [path, e] of Object.entries(state.table)) {
+                const o = old.get(path);
+                if (!o || o.size !== e.size || o.version !== e.version || o.modifiedTime !== e.modifiedTime) puts.push(request(files.put({ path, ...e })));
+                old.delete(path);
+            }
+            for (const path of old.keys()) puts.push(request(files.delete(path)));
+            puts.push(request(kv.put({ key: 'token', value: state.token ?? null })));
+            puts.push(request(kv.put({ key: 'songs', value: state.songs || {} })));
+            puts.push(request(kv.put({ key: 'hashes', value: state.hashes || {} })));
+            puts.push(request(kv.put({ key: 'saved', value: true })));
+            await Promise.all(puts);
+            await done;
+        },
+        /** One value of the `kv` table by key (the tree sync baseline of a location), or null. */
+        async getKv(key) {
+            const d = await open();
+            const row = await request(d.transaction([KV], 'readonly').objectStore(KV).get(key));
+            return row ? row.value : null;
+        },
+        async putKv(key, value) {
+            const d = await open();
+            const tx = d.transaction([KV], 'readwrite');
+            const done = new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = () => reject(tx.error); });
+            done.catch(() => {});
+            tx.objectStore(KV).put({ key, value });
+            await done;
+        },
+        /** Every row of the `kv` table: [{ key, value }] (moving the library carries them to the new place's cache). */
+        async allKv() {
+            const d = await open();
+            return request(d.transaction([KV], 'readonly').objectStore(KV).getAll());
+        },
+        /** Removes one value of the `kv` table (the conversion manifest when an undo has finished). */
+        async deleteKv(key) {
+            const d = await open();
+            const tx = d.transaction([KV], 'readwrite');
+            const done = new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = () => reject(tx.error); });
+            done.catch(() => {});
+            tx.objectStore(KV).delete(key);
+            await done;
+        },
+        close() { try { db?.close(); } catch { /* already closed */ } db = null; },
+    };
+}
+
+const EMPTY = Object.freeze([]);
+
+/**
+ * @param deps.storage    flag storage (getItem); default localStorage
+ * @param deps.indexedDB, deps.IDBKeyRange   injected factory for tests; default the globals
+ * @param deps.readPack   pack reader for the merge; default the range-read reader
+ * @param deps.createStore   tests only: returns the store to read (default the IndexedDB adapter)
+ * @param deps.hashFile   async (path, entry) -> sha256; default reads the file from the store
+ */
+export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: range, readPack, hashFile, cacheName, createStore, deviceId, openRemote = null, deviceSync } = {}) {
+    let store = null, cache = null, state = null, started = null;
+    // Online-only (storage/onlineOnly.js): `raw` is this device's bytes and what tree sync works on; `store` is the view that also shows the files
+    // kept in the cloud only (storage/cloudOnlyView.js). `cloud` caches which files those are, from the current sync location's baseline.
+    let raw = null, cloud = null;
+    const CURRENT_LOCATION_KEY = TREE_CURRENT_KEY;
+    const LEFTOVERS_DONE_KEY = 'leftovers:moved';
+    let views = new Map(), roots = [], issues = [], unfiled = [], lastState = null;
+    let rootIndex = { of: null, map: new Map() };   // roots by path, for filesStateNow (rebuilt when the tree is read again)
+    const pendingPaths = new Set();
+    const viewCache = new Map();
+    const versions = new Map();   // mapping file path -> version this session last wrote or saw, for ifVersion
+    const opened = new Map();   // song path -> { songJson: { doc, version } | null }: what the song's files were when it opened (the ifVersion base of every later write)
+    const on = () => isFolderLibraryEnabled();
+
+    const baseFor = (path) => {
+        const o = opened.get(path);
+        return o ? { opened: true, songBaseline: { get: () => o.songJson, set: (v) => { o.songJson = v; } } } : {};
+    };
+
+    /** Opens the library's own store (not the tree read) once; the library records (`_library/`) are read and written through it. */
+    let opening = null;
+    function ensureStore() {
+        if (store) return Promise.resolve(store);
+        if (!opening) {
+            opening = (async () => {
+                // createStore may be async (libraryLocation.js: the app's folder or IndexedDB); a store in a folder keeps its own cache table
+                const made = await (createStore ? createStore() : createIndexedDbStore({ indexedDB: factory, IDBKeyRange: range }));
+                cache = createCacheTable({ indexedDB: factory, IDBKeyRange: range, name: made.cacheName || cacheName });
+                await made.open({ create: true });
+                state = await cache.load();
+                if (!state) { const moved = await cache.getKv(MOVED_HASHES_KEY); if (moved) state = { hashes: moved }; }   // just moved here: only the score hashes
+                raw = made;
+                store = createCloudOnlyView(made, { cloudFiles, fetch: fetchOne, removeCloudOnly });
+                return store;
+            })().finally(() => { opening = null; });
+        }
+        return opening;
+    }
+
+    // ---- online-only (storage/onlineOnly.js) ----
+    /** Files kept in the cloud only: Map path -> { size }, from the current location's baseline. */
+    async function cloudFiles() {
+        if (cloud) return cloud.files;
+        const location = await cache.getKv(CURRENT_LOCATION_KEY);
+        const base = location ? await cache.getKv(treeBaselineKey(location)) : null;
+        const files = new Map(Object.entries(base?.files || {}).filter(([, b]) => b?.l === CLOUD_ONLY).map(([p, b]) => [p, { size: b.size || 0, r: b.r }]));
+        cloud = { location, files };
+        return files;
+    }
+    /** This device's sync location, opened without asking (the conversion prompt's opener by default): { remote, location } or null. */
+    const openLocation = async () => (openRemote ? openRemote() : (await import('./conversionPrompt.js')).openSyncLocation());
+    /** Opening a cloud-only file: brought down from the current location, written here, and recorded in its baseline. */
+    // `folderLibrary:cloudFetch` events ({ phase: 'start' | 'done' | 'error', path, message }) let the app say that a file is downloading, and why it could not
+    const sayFetch = (phase, path, message = '') => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:cloudFetch', { detail: { phase, path, message } })); } catch { /* no events here (tests) */ } };
+    const fetching = new Map();   // path -> the download in flight, so opening a file while its song downloads takes one download
+    function fetchOne(path, { quiet = false } = {}) {
+        if (!fetching.has(path)) fetching.set(path, fetchOneNow(path, { quiet }).finally(() => fetching.delete(path)));
+        return fetching.get(path);
+    }
+    async function fetchOneNow(path, { quiet = false } = {}) {
+        const say = quiet ? () => {} : sayFetch;
+        await cloudFiles();
+        const location = cloud.location;
+        say('start', path);
+        try {
+            let place = null;
+            try { place = await openLocation(); } catch { place = null; }
+            if (!place?.remote) throw new CloudOnlyError('This file is in your cloud library. Connect to the internet to open it.', { path, offline: true });
+            if (place.location !== location) throw new CloudOnlyError('This file is in the cloud location you synced with before. Sync with it again to open it.', { path });
+            const key = treeBaselineKey(location);
+            const out = await fetchCloudOnly({ local: raw, remote: place.remote, baseline: (await cache.getKv(key)) || emptyBaseline(), path });
+            await cache.putKv(key, out.baseline);
+            cloud = null;
+            say('done', path);
+            return out.bytes;
+        } catch (err) { say('error', path, err?.message || 'It could not be downloaded.'); throw err; }
+    }
+
+    /**
+     * Moves a file kept in the cloud only (online-only) inside the cloud: copied on the service's side (no bytes through the device), checked, recorded in the
+     * baseline under its new path, then the original goes (only while it is still the version the baseline knows). Nothing is written here. A stop after the
+     * copy leaves both paths known, so the next sync changes nothing and a second run continues.
+     */
+    async function moveCloudOnly(from, to) {
+        await cloudFiles();
+        const location = cloud.location;
+        if (!location) throw new CloudOnlyError('This library does not sync, so a file kept in the cloud cannot be moved.', { path: from });
+        const key = treeBaselineKey(location);
+        const before = await cache.getKv(key);
+        const b = before?.files?.[from];
+        if (b?.l !== CLOUD_ONLY) throw new CloudOnlyError('This file is not kept in the cloud only.', { path: from });
+        let place = null;
+        try { place = await openLocation(); } catch { place = null; }
+        if (!place?.remote) throw new CloudOnlyError('This file is in your cloud library. Connect to the internet to move it.', { path: from, offline: true });
+        if (place.location !== location) throw new CloudOnlyError('This file is in the cloud location you synced with before. Sync with it again to move it.', { path: from });
+        // a store with no copy on the service's side: the bytes pass through once and are not kept here
+        const made = typeof place.remote.copy === 'function' ? await place.remote.copy(from, to, { ifVersion: null })
+            : await (async () => { const bytes = await place.remote.read(from); const w = await place.remote.write(to, bytes, { ifVersion: null }); return { version: w.version, size: bytes.byteLength }; })();
+        if ((made.contentHash && made.sourceHash && made.contentHash !== made.sourceHash) || (b.size && made.size && made.size !== b.size)) {
+            await place.remote.delete(to, { ifVersion: made.version }).catch(() => {});
+            throw new CloudOnlyError('The copy in the cloud could not be verified; the original was kept.', { path: from });
+        }
+        const withCopy = (await cache.getKv(key)) || emptyBaseline();
+        await cache.putKv(key, { ...withCopy, files: { ...withCopy.files, [to]: { l: CLOUD_ONLY, r: made.version, size: made.size || b.size || 0 } } });
+        cloud = null;
+        await place.remote.delete(from, { ifVersion: b.r });
+        const after = (await cache.getKv(key)) || emptyBaseline();
+        const files = { ...after.files };
+        delete files[from];
+        await cache.putKv(key, { ...after, files });
+        cloud = null;
+        return { version: cloudOnlyVersion(made.version) };
+    }
+
+    // ---- pack summaries (online-only): what the list reads from a pack, kept per path so a pack can stay in the cloud ----
+    // { l: the local version it was read from, r: the cloud version it describes, summary }. Valid for a cloud-only pack when r is the
+    // baseline's cloud version; a sync that sees a new cloud version reads the summary again (range reads of the cloud copy).
+    const PACK_SUMMARY = (path) => `packSummary:${path}`;
+    const basePackReader = () => readPack || createPackSummaryReader();
+    async function rememberPackSummary(path, entry) { try { await cache.putKv(PACK_SUMMARY(path), entry); } catch { /* the next refresh reads it again */ } }
+    /** The merge's pack reader: a cloud-only pack from its cached summary (brought down when there is none yet, never dropped); any other read is remembered. */
+    function packReader() {
+        const base = basePackReader();
+        return async (st, info) => {
+            const location = cloud?.location ?? (await cache.getKv(CURRENT_LOCATION_KEY));
+            const b = location ? (await cache.getKv(treeBaselineKey(location)))?.files?.[info.path] : null;
+            if (isCloudOnlyVersion(info.version)) {
+                const c = await cache.getKv(PACK_SUMMARY(info.path));
+                if (c && b?.r != null && c.r === b.r) return c.summary;
+                await fetchOne(info.path);   // no summary for this cloud version yet: the pack comes down once, so the song stays in the list
+                const here = await raw.stat(info.path);
+                const summary = await base(raw, { ...info, size: here.size, version: here.version });
+                const after = (await cache.getKv(treeBaselineKey(location)))?.files?.[info.path];
+                await rememberPackSummary(info.path, { l: here.version, r: after?.r ?? null, summary });
+                return summary;
+            }
+            const summary = await base(st, info);
+            const c = await cache.getKv(PACK_SUMMARY(info.path));
+            const r = b && b.l === info.version ? b.r : null;   // the cloud holds these same bytes
+            if (!c || c.l !== info.version || c.r !== r) await rememberPackSummary(info.path, { l: info.version, r, summary });
+            return summary;
+        };
+    }
+    /** A cloud-only file removed in the library (a delete the person asked for): the next sync removes it in the cloud too. Read fresh, so a baseline reset meanwhile (undo) is never turned into removals. */
+    async function removeCloudOnly(path) {
+        const location = await cache.getKv(CURRENT_LOCATION_KEY);
+        if (!location) return;
+        const key = treeBaselineKey(location);
+        const base = await cache.getKv(key);
+        if (base?.files?.[path]?.l !== CLOUD_ONLY) { cloud = null; return; }
+        await cache.putKv(key, { ...base, files: { ...base.files, [path]: { ...base.files[path], l: 'removed-here' } } });
+        cloud = null;
+    }
+    // ---- score hashes (online-only): the list matches loose scores and book PDFs to song.json by hash; kept per path like pack summaries ----
+    // { l: the local version it was hashed from, r: the cloud version it describes, sha256 }
+    const SCORE_HASH = (path) => `scoreHash:${path}`;
+    const hashBytesOf = (path, entry, st) => (hashFile ? hashFile(path, entry) : st.read(path).then((b) => sha256(b)));
+    /** The merge's and reconcile's hasher: a cloud-only score from its cached hash (brought down when there is none yet, never dropped); any other hash is remembered. */
+    function scoreHasher() {
+        return async (path, entry = {}) => {
+            const location = cloud?.location ?? (await cache.getKv(CURRENT_LOCATION_KEY));
+            const b = location ? (await cache.getKv(treeBaselineKey(location)))?.files?.[path] : null;
+            const c = await cache.getKv(SCORE_HASH(path));
+            if (entry.cloudOnly || isCloudOnlyVersion(entry.version)) {
+                if (c && b?.r != null && c.r === b.r) return c.sha256;
+                await fetchOne(path);   // no hash for this cloud version yet: the file comes down once, so the song keeps its tab
+                const here = await raw.stat(path);
+                const sha = await hashBytesOf(path, { ...entry, version: here.version, size: here.size }, raw);
+                const after = (await cache.getKv(treeBaselineKey(location)))?.files?.[path];
+                try { await cache.putKv(SCORE_HASH(path), { l: here.version, r: after?.r ?? null, sha256: sha }); } catch { /* read again next time */ }
+                return sha;
+            }
+            const sha = await hashBytesOf(path, entry, store);
+            const r = b && b.l === entry.version ? b.r : null;
+            if (isHashedPath(path) && (!c || c.l !== entry.version || c.r !== r || c.sha256 !== sha)) { try { await cache.putKv(SCORE_HASH(path), { l: entry.version, r, sha256: sha }); } catch { /* next time */ } }
+            return sha;
+        };
+    }
+    /** After a sync: a score or book PDF left in (or changed in) the cloud only is hashed from the cloud copy (read, not kept), so the list keeps it. */
+    async function refreshScoreHashes(remote, out) {
+        for (const e of out.report.entries) {
+            if (e.change !== 'listed' || !isHashedPath(e.path)) continue;
+            const b = out.baseline.files?.[e.path];
+            if (!b || b.l !== CLOUD_ONLY) continue;
+            try { await cache.putKv(SCORE_HASH(e.path), { l: null, r: b.r, sha256: await hashBytesOf(e.path, { path: e.path, size: b.size, version: b.r }, remote) }); }
+            catch { /* the next refresh brings it down to hash it */ }
+        }
+    }
+    /** After a sync: a pack left in (or changed in) the cloud only has its summary read again from the cloud copy (range reads, not the whole pack). */
+    async function refreshPackSummaries(remote, out) {
+        const base = basePackReader();
+        for (const e of out.report.entries) {
+            if (e.change !== 'listed' || !isPackPath(e.path)) continue;   // left in (or changed in) the cloud only by this sync
+            const b = out.baseline.files?.[e.path];
+            if (!b || b.l !== CLOUD_ONLY) continue;
+            try { await rememberPackSummary(e.path, { l: null, r: b.r, summary: await base(remote, { path: e.path, size: b.size, version: b.r }) }); }
+            catch { /* the next refresh brings the pack down to read it */ }
+        }
+    }
+    /** "Keep all files on device" off (the old library's switch, the same key): online-only. Off with no storage (tests, and before the app sets it). */
+    const onlineOnlyOn = () => { const st = storage === undefined ? safeStorage() : storage; try { return Boolean(st) && st.getItem('majestictab_sync_hybrid') !== '0'; } catch { return false; } };
+    /**
+     * What a sync carries besides songs (folderLibraryDeviceSync.js): search providers and SoundFonts, with this device's own stores. `deviceSync`:
+     * { deps } (tests), null (none), or unset: this device's stores in a browser or the app, none elsewhere (node).
+     */
+    let deviceSyncLoaded = null;
+    async function deviceSyncOf() {
+        if (deviceSync === null) return null;
+        if (!deviceSyncLoaded) {
+            deviceSyncLoaded = (async () => {
+                if (deviceSync === undefined && (typeof window === 'undefined' || !globalThis.indexedDB)) return null;
+                const mod = await import('./folderLibraryDeviceSync.js');
+                return { mod, deps: deviceSync?.deps || await mod.defaultDeviceDeps() };
+            })().catch((err) => { console.warn('[sync] settings and SoundFonts are not synced on this device', err); return null; });
+        }
+        return deviceSyncLoaded;
+    }
+    /**
+     * What this device keeps whole: pinned songs, songs in setlists, and the SoundFonts it has selected. For a sync (`downloaded`), also every song whose
+     * files are all here (opened, so downloaded whole: openSong): a file that reaches it later comes down too, so a song is never left partly here. Remove
+     * local copies does not count those, so it can still free them.
+     */
+    async function currentKeepRule({ downloaded = false } = {}) {
+        const ds = await deviceSyncOf();
+        const extra = downloaded ? downloadedRoots() : [];
+        return keepRule({ keepRoots: [...(await keepRoots()), ...extra], keepPrefixes: ds ? ds.mod.keptFontPrefixes(ds.deps) : [] });
+    }
+    /** Song folders whose files are all on this device (at least one file that can stay in the cloud, none kept in the cloud only), from the last read of the tree. */
+    function downloadedRoots() {
+        return roots.filter((r) => r.kind !== 'book').filter((r) => {
+            const files = (r.files || []).filter((f) => canBeCloudOnly(f.path));
+            return files.length > 0 && !files.some((f) => isCloudOnlyVersion(f.version));
+        }).map((r) => r.path);
+    }
+    /** The folders this device keeps whole: pinned songs and songs in setlists. */
+    async function keepRoots() {
+        const pinned = [...views.values()].filter((v) => v.pinned).map((v) => v.path);
+        let lists = [];
+        try { lists = (await listRecords(raw, 'setlist')).records.map((r) => r.doc).filter(Boolean); } catch { lists = []; }
+        return [...pinned, ...lists.flatMap((l) => (l.entries || []).map((e) => e.path))];
+    }
+
+    // The earlier conversion's root profile.json and soundfonts/ move into _library/ once (storage/leftoverMove.js): this device's own store only
+    let leftoversChecked = false;
+    async function moveLeftoversOnce() {
+        if (leftoversChecked) return;
+        leftoversChecked = true;
+        try {
+            if (await cache.getKv(LEFTOVERS_DONE_KEY)) return;
+            const out = await moveLeftovers(raw);
+            if (out.ok) await cache.putKv(LEFTOVERS_DONE_KEY, Date.now());
+            else console.warn('[library] the earlier conversion\'s settings and SoundFonts were not moved; nothing was removed', out.kept);
+        } catch (err) { console.warn('[library] the earlier conversion\'s settings and SoundFonts were not moved; nothing was removed', err); }
+    }
+
+    async function refreshNow() {
+        await ensureStore();
+        await moveLeftoversOnce();
+        const hash = scoreHasher();
+        const result = await reconcile(store, { state, hashFile: hash });
+        state = result.state;
+        const reader = packReader();
+        const byPath = new Map(result.roots.map((r) => [r.path, r]));
+        const booksOfAlbum = new Map();   // album folder -> its book roots (`<Album>/Books/<name>`)
+        for (const b of result.roots) {
+            if (b.kind !== 'book') continue;
+            const m = /^(.*)\/Books\/[^/]+$/.exec(b.path);
+            if (m) (booksOfAlbum.get(m[1]) || booksOfAlbum.set(m[1], []).get(m[1])).push(b);
+        }
+        const next = new Map();
+        for (const r of result.roots) {
+            if (r.hidden || r.kind === 'both-markers') continue;
+            const bookRoot = r.parentBook ? byPath.get(r.parentBook) : null;
+            // an album song can name a page range of its album's tab book (`<Album>/Books/<name>/`)
+            const albumBookRoots = !r.parentBook && r.kind !== 'book' ? booksOfAlbum.get(r.path.slice(0, r.path.lastIndexOf('/'))) || [] : [];
+            const { view } = await loadSongView(store, r, { readPack: reader, cache: viewCache, bookRoot, albumBookRoots, hashFile: hash, hashes: state.hashes });
+            next.set(r.path, view);
+        }
+        for (const p of [...viewCache.keys()]) if (!byPath.has(p)) viewCache.delete(p);
+        await cache.save(state);
+        views = next; roots = result.roots; issues = result.issues; unfiled = result.unfiled; lastState = result.state;
+        pendingPaths.clear();
+    }
+
+    return {
+        get enabled() { return on(); },
+        /** Where this library lives: { kind: 'folder', root } or { kind: 'app-storage' }; null before the store is opened. */
+        place() { return store?.libraryPlace || (store ? { kind: 'app-storage', root: null } : null); },
+        /** The open store (for moving the library: libraryLocation.moveLibrary). Null before it is opened. */
+        currentStore() { return store; },
+        /** The open store without the cloud-only view: only the files on this device (moving the library copies these, and never downloads). */
+        localStore() { return raw; },
+        /** Opens the stores and reads the tree. Does nothing where this device keeps no library. Calls in progress are shared. */
+        refresh() {
+            if (!on()) return Promise.resolve(false);
+            if (!started) started = refreshNow().then(() => true).finally(() => { started = null; });
+            return started;
+        },
+        /** Songs and books, as merged views, ordered by path. Empty where this device keeps no library or before the first refresh. */
+        listSongs() { return on() ? [...views.values()].sort((a, b) => (a.path < b.path ? -1 : 1)) : EMPTY; },
+        getSong(path) { return on() ? views.get(path) ?? null : null; },
+        /** Bytes of one file in the library (read only). Null where this device keeps no library or before the first refresh. */
+        /**
+         * A file's bytes. A file kept in the cloud only (online-only) is brought down first, with `folderLibrary:cloudFetch` events (fetchOne).
+         */
+        async readFile(path) { return on() && store ? store.read(path) : null; },
+        /** A range-read byte source over one file, `{ name, size, read(start, end) }`, so an archive is opened in place and never read whole. Null where this device keeps no library, before the first refresh or for a missing file. */
+        async fileSource(path) {
+            if (!on() || !store) return null;
+            const entry = await store.stat(path);
+            return entry ? { name: path.slice(path.lastIndexOf('/') + 1), ...storeSource(store, path, entry.size) } : null;
+        },
+        /**
+         * Takes the ifVersion base of a path song's writes: the version of every file under its sync folders and of song.json, as they are now (call when the song opens;
+         * a call again re-bases, so an edit made elsewhere since is accepted). A file not listed here did not exist then. Null where this device keeps no library or for an unknown song.
+         */
+        async noteOpened(path) {
+            if (!on() || !store || !views.has(path)) return null;
+            for (const k of [...versions.keys()]) if (k.startsWith(`${path}/`)) versions.delete(k);
+            for (const e of await store.list(`${path}/`)) {
+                const rel = e.path.slice(path.length + 1);
+                if (/\/sync\/[^/]+$/.test(e.path) || isTextTabRel(rel)) versions.set(e.path, e.version);   // mappings, and text tabs (edited in place)
+            }
+            let songJson = null;
+            try { const s = await readSongJson(store, path); if (s?.doc && !s.readOnly) songJson = { doc: s.doc, version: s.version }; } catch { songJson = null; }
+            opened.set(path, { songJson });
+            return true;
+        },
+        /**
+         * Writes one recording's mapping for one score of a path song (see folderLibraryWrite.js), then reads the tree again so the merged view has it.
+         * Null where this device keeps no library, before the first refresh or for an unknown song. Resolves { ok } or { ok: false, reason }.
+         */
+        async writeMapping(path, req) {
+            const view = on() && store ? views.get(path) : null;
+            if (!view) return null;
+            const out = await writeMappingFile(store, view, req, versions, baseFor(path));
+            if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
+        },
+        /**
+         * Saves the text of a loose text tab (id `file:<name>`) into its file, in place. The write is conditional on the version the file had when the song opened
+         * (noteOpened), so a change made elsewhere since is never overwritten: { ok: false, reason: 'conflict' }. Null where this device keeps no library or for an unknown song or tab.
+         */
+        async saveTextTab(path, id, bytes) {
+            const view = on() && store ? views.get(path) : null;
+            if (!view || !isTextTabId(id) || !(view.scores || []).some((s) => s.sha256 === id)) return null;
+            const full = `${path}/${id.slice(5)}`;
+            const base = versions.has(full) ? versions.get(full) : (await store.stat(full))?.version;
+            if (base == null) return { ok: false, reason: 'missing' };
+            let written;
+            try { written = await store.write(full, bytes, { ifVersion: base }); } catch (err) { if (err instanceof ConflictError) return { ok: false, reason: 'conflict' }; throw err; }
+            versions.set(full, written.version);
+            if (started) await started.catch(() => {});
+            await this.refresh();
+            return { ok: true, version: written.version };
+        },
+        /** Chooses or clears the recording for a role in a path song's song.json `selected`. Null where this device keeps no library. */
+        async setSelected(path, req) {
+            const view = on() && store ? views.get(path) : null;
+            if (!view) return null;
+            const out = await writeSelected(store, view, req, baseFor(path));
+            if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
+        },
+        /** Pins or unpins a path song (`pinned` in its song.json, see writePinned), then reads the tree again so the lists show it. Null where this device keeps no library or for an unknown song. */
+        async setPinned(path, pinned) {
+            const view = on() && store ? views.get(path) : null;
+            if (!view) return null;
+            const out = await writePinned(store, view, pinned === true, baseFor(path));
+            if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
+        },
+        /** Makes a score (by sha256) the default tab of a path song (see writeDefaultTab), then reads the tree again. Null where this device keeps no library or for an unknown song. */
+        async setDefaultTab(path, sha256) {
+            const view = on() && store ? views.get(path) : null;
+            if (!view) return null;
+            const out = await writeDefaultTab(store, view, sha256, baseFor(path));
+            if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
+        },
+        /** Sets the track number and year of a path song (`song` in its song.json, see writeSongFacts), then reads the tree again. Null where this device keeps no library or for an unknown song. */
+        async setSongFacts(path, req) {
+            const view = on() && store ? views.get(path) : null;
+            if (!view) return null;
+            const out = await writeSongFacts(store, view, req, baseFor(path));
+            if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
+        },
+        /**
+         * Writes names (title, artist, album that song.json already carries; see writeSongFacts `names`) into several songs, then reads the tree once. `items` is [{ path, names }].
+         * Each write is ifVersion-checked like every song.json write. Resolves { ok, done: [path], failed: [{ path, error }] }; null where this device keeps no library.
+         */
+        async setSongNames(items) {
+            if (!on() || !store) return null;
+            const done = [], failed = [];
+            for (const { path, names, year } of items) {   // year: an album's year, written to each song (undefined leaves it)
+                const view = views.get(path);
+                if (!view) { failed.push({ path, error: 'unknown song' }); continue; }
+                try {
+                    const out = await writeSongFacts(store, view, { names, year }, baseFor(path));
+                    if (out.ok) done.push(path); else failed.push({ path, error: out.reason });
+                } catch (err) { failed.push({ path, error: err?.message || String(err) }); }
+            }
+            if (done.length) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return { ok: failed.length === 0, done, failed };
+        },
+        /** Fills the year and MusicBrainz ids of a path song in its song.json (see writeSongMusicBrainz; never replaces a value that is there), then reads the tree again only when something was written. Null where this device keeps no library. */
+        async setSongMusicBrainz(path, req) {
+            const view = on() && store ? views.get(path) : null;
+            if (!view) return null;
+            const out = await writeSongMusicBrainz(store, view, req, baseFor(path));
+            if (out.ok && (out.wrote.year || out.wrote.ids.length || out.wrote.trackNumber || out.wrote.length || out.wrote.disc)) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
+        },
+        /**
+         * Adds music: a new song folder or a score for a song already here, a .mpak kept as it is, or a song with no tab yet (song.json only); see storage/songFolderAdd.js.
+         * The tree is read again after anything was written. Returns the writer's result (path, added scores by sha256, defaultTab) or null where this device keeps no library.
+         */
+        async addMusic(req, { reread = true } = {}) {   // reread false: the caller adds several and calls refresh() once
+            if (!on()) return null;
+            if (started) await started.catch(() => {});
+            if (!lastState) await this.refresh();   // never read yet: the folders already there are needed to find the song
+            const known = [...views.keys(), ...pendingPaths];
+            const target = views.get(req.path || songFolderFor(req.song || {}, known).path);
+            if (req.path && !target) return { ok: false, reason: 'unknown-song', path: req.path, added: [], skipped: [] };
+            // a text tab's id is its name; its bytes' hash is `hash`. A folder not read yet (made since the last read, or new) is hashed by the writer (null)
+            const have = target && !pendingPaths.has(target.path) ? (target.scores || []).flatMap((x) => [x.sha256, x.hash]).filter(Boolean) : null;
+            const out = await addToSongFolder(await ensureStore(), { ...req, known, have });
+            if (out.ok && !reread) pendingPaths.add(out.path);   // folders made since the last read, so a second add of the same name finds them (cleared when the tree is read)
+            if (reread && out.ok && (out.created || out.added.length || out.pack?.added || !views.has(out.path))) await this.refresh();
+            return out;
+        },
+        /** Adds an audio file to a path song (a file in the song folder and a recordings entry in song.json; see writeAudio). Null where this device keeps no library. */
+        async addAudio(path, req) {
+            const view = on() && store ? views.get(path) : null;
+            if (!view) return null;
+            const out = await writeAudio(store, view, req, baseFor(path));
+            if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
+        },
+        /**
+         * Adds a set of stems to a path song as a stem group folder with stems.json (see writeStemGroup). The tree is read again after anything was written, also after a half-made add
+         * (the result says what is there), so the merged view shows it. Null where this device keeps no library.
+         */
+        async addStems(path, req) {
+            const view = on() && store ? views.get(path) : null;
+            if (!view) return null;
+            const out = await writeStemGroup(store, view, req);
+            if (out.ok || out.partial) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
+        },
+        // ---- library records (`_library/`), to this library's own store; each call is null where this device keeps no library ----
+        /** Records an open of a path song in this device's `_library/recents` file (newest first, one entry per path, the last 15). */
+        async recordOpen(path, sha256 = null) {
+            if (!on() || !path) return null;
+            return recordOpen(await ensureStore(), deviceId || deviceName(), { path, sha256: sha256 || null });
+        },
+        /** Removes a path from THIS device's recents file only. { entry } (null when this device had no such entry) or null where this device keeps no library. */
+        async removeRecent(path) {
+            if (!on() || !path) return null;
+            return removeRecent(await ensureStore(), deviceId || deviceName(), path);
+        },
+        /** Empties THIS device's recents file only. { entries } (what was there) or null where this device keeps no library. */
+        async clearRecents() {
+            if (!on()) return null;
+            return clearRecents(await ensureStore(), deviceId || deviceName());
+        },
+        /** Undo: puts removed entries back into this device's file. Null where this device keeps no library. */
+        async restoreRecents(entries) {
+            if (!on()) return null;
+            return restoreRecents(await ensureStore(), deviceId || deviceName(), entries);
+        },
+        /** The opens of every device merged (idle device files are only listed, never removed): [{ path, sha256, openedAt, device }]. */
+        async readRecents(limit) {
+            if (!on()) return null;
+            return (await readAllRecents(await ensureStore(), limit ? { limit } : undefined)).entries;
+        },
+        /** Every `_library/setlists` record that can be read: [{ id, name, createdAt, updatedAt, entries: [{ id, path, sha256 }] }]. Null where this device keeps no library. */
+        async readSetlists() {
+            if (!on()) return null;
+            const st = await ensureStore();
+            const { records } = await listRecords(st, 'setlist');
+            const index = tombstoneIndex((await readTombstones(st)).docs);   // a setlist with a tombstone newer than the setlist itself is deleted: out-of-date copies stay hidden
+            return records.filter((r) => r.problems.every((p) => p === 'newer-version'))
+                .filter((r) => !removedElsewhere({ path: setlistTombstonePath(r.doc.id), itemTime: r.doc.createdAt ?? 0, index }))
+                .map((r) => r.doc);
+        },
+        /** Changes one setlist record (created when it is not there) with a per-entry merge on a conflict; `change(doc)` edits or returns the document. Null where this device keeps no library. */
+        async saveSetlist(id, change) {
+            if (!on()) return null;
+            const st = await ensureStore();
+            if (removedElsewhere({ path: setlistTombstonePath(id), itemTime: 0, index: tombstoneIndex((await readTombstones(st)).docs) })) return null;   // deleted: an out-of-date caller does not bring it back
+            return (await saveSetlist(st, id, change)).doc;
+        },
+        /** Deletes one setlist record and writes its tombstone first (a failed tombstone throws and deletes nothing), so a device with an old copy cannot bring it back. Null where this device keeps no library. */
+        async deleteSetlist(id) {
+            if (!on()) return null;
+            await recordDeletion(await ensureStore(), setlistTombstonePath(id));
+            await deleteRecord(await ensureStore(), 'setlist', setlistFileStem(id));
+            return true;
+        },
+        /** Every `_library/pins` record: { artists: [name], composers, pieces, unreadable, problems }. Null where this device keeps no library. */
+        async readPins() {
+            if (!on()) return null;
+            return readPins(await ensureStore());
+        },
+        /** Copies the old Classical pins (the raw value of `majestictab_classtab_pins`) into `_library/pins`, create-only (an existing pin file is left alone, never replaced), by the same planner as the stage 4b migration so that run finds them there and does not copy twice. Returns the run report, or null where this device keeps no library. */
+        async copyClasstabPins(raw) {
+            if (!on()) return null;
+            const plan = planRecordsMigration({ library: {}, migration: { songs: [] }, settings: { majestictab_classtab_pins: raw } });
+            return runRecordsMigration(await ensureStore(), { setlists: [], pins: plan.pins, tombstones: [], recents: null, songPins: [] });
+        },
+        /** Pins (`pinned: true`) or unpins an artist by name in `_library/pins` (synced with the library, one file per pin). Null where this device keeps no library. */
+        async pinArtist(name, pinned) {
+            if (!on()) return null;
+            const spec = { kind: 'artist', name };
+            if (pinned) await pinRecord(await ensureStore(), spec); else await unpinRecord(await ensureStore(), spec);
+            return true;
+        },
+        /** Pins or unpins a Classical tab composer ({ kind: 'composer', name }) or piece ({ kind: 'piece', composer, name: title }) in `_library/pins`. Null where this device keeps no library. */
+        async pinKind(spec, pinned) {
+            if (!on()) return null;
+            if (!['composer', 'piece'].includes(spec?.kind)) return null;
+            if (pinned) await pinRecord(await ensureStore(), spec); else await unpinRecord(await ensureStore(), spec);
+            return true;
+        },
+        // ---- conversion of the old library (stage 6, storage/libraryConversion.js); null where this device keeps no library ----
+        /**
+         * The parts the in-app conversion works on: the library's own store, a small key-value table for the manifest (the cache database: this device only, in no backup and no sync) and this
+         * device's name for the recents file. Null where this device keeps no library. The conversion writes to the store directly; call `refresh()` afterwards so the lists show the result (or the undo).
+         */
+        async conversionContext() {
+            if (!on()) return null;
+            const st = await ensureStore();
+            // a write here may reset a sync baseline (undo of a download): the cloud-only cache is read again
+            return { store: st, kv: { get: (k) => cache.getKv(k), put: (k, v) => { cloud = null; return cache.putKv(k, v); }, delete: (k) => { cloud = null; return cache.deleteKv(k); } }, deviceId: deviceId || deviceName() };
+        },
+        // ---- backup and restore of the tree (wiring step 6, storage/treeBackup.js); null where this device keeps no library ----
+        /** Every file a backup carries (the song tree and `_library/`, this device's recents only): { device, files: [{ path, size, sha256, data }], skipped: [{ path, reason }] }. `keep(path, bytes)` may move the bytes to disk. Reads only. */
+        async backupTree({ keep, onProgress = () => {}, shouldStop = () => false } = {}) {
+            if (!on()) return null;
+            const device = deviceId || deviceName();
+            await ensureStore();
+            // A backup is always complete (decided 2026-11-28): files kept in the cloud only are read from the cloud into the backup (nothing is
+            // kept on the device), shown as the backup's 'cloud' phase. Offline, a failed read or Cancel stops the whole backup: no partial backup.
+            const inCloud = new Set();
+            for (const path of (await cloudFiles()).keys()) if (!(await raw.stat(path))) inCloud.add(path);
+            let place = null;
+            if (inCloud.size) {
+                try { place = await openLocation(); } catch { place = null; }
+                if (!place?.remote || place.location !== cloud.location) throw new CloudOnlyError('Part of your library is kept in the cloud. Connect to the internet to finish the backup.', { offline: true });
+            }
+            let failure = null, done = 0;
+            const source = {
+                list: (prefix) => store.list(prefix),
+                read: async (path) => {
+                    if (!inCloud.has(path)) return raw.read(path);
+                    if (!failure && shouldStop()) failure = Object.assign(new Error('The backup was cancelled. Nothing was saved.'), { cancelled: true });
+                    if (failure) throw failure;
+                    onProgress({ phase: 'cloud', current: ++done, total: inCloud.size, name: path.slice(path.lastIndexOf('/') + 1) });
+                    try { return await place.remote.read(path); } catch { failure = new CloudOnlyError('Part of your library could not be downloaded. Connect to the internet to finish the backup.', { path, offline: true }); throw failure; }
+                },
+            };
+            const out = await collectTree(source, { device, keep, onProgress });
+            if (failure) throw failure;   // collectTree notes a failed file as skipped; a backup missing a cloud file is not written at all
+            return { device, ...out };
+        },
+        /** Restores backup entries ([{ path, size, sha256 }], `read(entry)` gives the bytes) into this library's own store: create-only, verified, nothing replaced. Reads the tree again after a write. Null where this device keeps no library. */
+        async restoreTree(entries, read, opts = {}) {
+            if (!on()) return null;
+            const out = await restoreTreeFiles(await ensureStore(), entries, read, opts);
+            if (!opts.dryRun && out.counts.added) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
+        },
+        // ---- sync of the tree with a remote store (wiring step 6, storage/treeSync.js); null where this device keeps no library ----
+        /**
+         * One sync of the whole tree with `remote` (any store that follows the contract). The baseline of that location lives on this device only, in the cache database
+         * (never synced, in no backup). Resolves { status: 'done' | 'paused' | 'needs-confirm', plan, gate, report, baseline }: a paused auto sync and a manual sync that needs
+         * a confirmation apply nothing and save nothing. A finished run is added to the device-local history (the last 20) and the tree is read again when this device changed.
+         */
+        async syncTree(remote, { location, auto = false, confirmed = false, history = safeStorage(), onProgress, shouldStop } = {}) {
+            if (!on() || !remote || !location) return null;
+            await ensureStore();
+            const key = treeBaselineKey(location);
+            const baseline = (await cache.getKv(key)) || emptyBaseline();
+            // search providers and SoundFonts: this device's into the tree first (folderLibraryDeviceSync.js)
+            const ds = await deviceSyncOf();
+            if (ds) { try { await ds.mod.beforeTreeSync({ raw, view: store, remote, deps: ds.deps }); cloud = null; } catch (err) { console.warn('[sync] settings and SoundFonts were not prepared', err); } }
+            // online-only: the device's own bytes are synced (never the view), and what it does not keep stays in the cloud
+            const onlineOnly = onlineOnlyOn() ? await currentKeepRule({ downloaded: true }) : null;
+            const out = await runTreeSync({ local: raw, remote, baseline, auto, confirmed, songRoots: roots.map((r) => r.path), target: remote.label || '', onProgress, shouldStop, onlineOnly });
+            if (out.status !== 'done') return out;
+            await cache.putKv(key, out.baseline);
+            await cache.putKv(CURRENT_LOCATION_KEY, location);
+            cloud = null;
+            await refreshPackSummaries(remote, out);
+            await refreshScoreHashes(remote, out);
+            if (history && out.report.entries.length) recordReport(history, out.report);
+            if (out.plan.items.some((i) => i.direction !== 'toCloud' && i.action !== 'forget' && i.action !== 'note')) { if (started) await started.catch(() => {}); await this.refresh(); }
+            // online-only: descriptions or setlists that came down can make more songs kept (pinned, in a setlist); their recordings follow now,
+            // not at the next sync, so a downloaded pinned song is complete at once
+            if (onlineOnly && !out.stopped && out.plan.items.some((i) => i.direction === 'toDevice' && /(^|\/)song\.json$|^_library\/setlists\//.test(i.path))) {
+                const again = await currentKeepRule({ downloaded: true });
+                const more = await runTreeSync({ local: raw, remote, baseline: out.baseline, confirmed: true, songRoots: roots.map((r) => r.path), target: remote.label || '', onProgress, shouldStop, onlineOnly: again });
+                if (more.status === 'done') {
+                    await cache.putKv(key, more.baseline);
+                    cloud = null;
+                    await refreshPackSummaries(remote, more);
+                    await refreshScoreHashes(remote, more);
+                    if (history && more.report.entries.length) recordReport(history, more.report);
+                    if (more.plan.items.some((i) => i.direction !== 'toCloud' && i.action !== 'forget' && i.action !== 'note')) await this.refresh();
+                    out.report.entries.push(...more.report.entries);
+                }
+            }
+            // search providers and SoundFonts from the tree into this device's stores
+            if (ds && !out.stopped) { try { await ds.mod.afterTreeSync({ raw, deps: ds.deps }); } catch (err) { console.warn('[sync] settings and SoundFonts were not applied', err); } }
+            // The cloud hand-over (conversionMarker.js): a device that converted its own library leaves the marker after its first complete sync here
+            if (!out.stopped) {
+                try {
+                    await markAfterTreeSync({ kv: { get: (k) => cache.getKv(k), put: (k, v) => cache.putKv(k, v) }, remote, location, report: out.report, songs: this.listSongs().length, device: deviceLabel(),   // shown on the other devices' prompt: words, not the internal id
+                        pinOldCloud: async (loc) => (await import('./conversionLateEdits.js')).pinOldCloudHere(loc) });
+                } catch (err) { console.warn('[sync] the conversion marker could not be written; the next sync tries again', err); }
+            }
+            return out;
+        },
+        /**
+         * "Remove local copies" (online-only): removes the bytes here of files this device does not keep and the cloud holds at the same version as at
+         * the last sync with `location`; never pinned songs or songs in setlists. Resolves { removed: [path], freed, failed } or null where this device keeps no library.
+         */
+        async evictTree(remote, { location } = {}) {
+            if (!on() || !remote || !location) return null;
+            await ensureStore();
+            const key = treeBaselineKey(location);
+            const baseline = (await cache.getKv(key)) || emptyBaseline();
+            const items = planEviction({ local: await raw.list(''), remote: await remote.list(''), baseline, onlineOnly: await currentKeepRule() });
+            // a pack's summary is kept (read from its bytes now when there is none) before the bytes go, so the list still shows its song
+            const base = basePackReader();
+            for (const it of items.filter((x) => isPackPath(x.path))) {
+                const c = await cache.getKv(PACK_SUMMARY(it.path));
+                const r = baseline.files[it.path].r;
+                if (c && c.l === it.version) { if (c.r !== r) await rememberPackSummary(it.path, { ...c, r }); continue; }
+                try { await rememberPackSummary(it.path, { l: it.version, r, summary: await base(raw, { path: it.path, size: it.size, version: it.version }) }); } catch { items.splice(items.indexOf(it), 1); }   // unreadable: kept here
+            }
+            // a score's or book PDF's hash likewise (from reconcile's own table when it has it)
+            for (const it of items.filter((x) => isHashedPath(x.path))) {
+                const c = await cache.getKv(SCORE_HASH(it.path));
+                const r = baseline.files[it.path].r;
+                if (c && c.l === it.version) { if (c.r !== r) await cache.putKv(SCORE_HASH(it.path), { ...c, r }); continue; }
+                const known = state?.hashes?.[`${it.path}\u0000${it.size}\u0000${it.version}`];
+                try { await cache.putKv(SCORE_HASH(it.path), { l: it.version, r, sha256: known || await hashBytesOf(it.path, { path: it.path, size: it.size, version: it.version }, raw) }); } catch { items.splice(items.indexOf(it), 1); }
+            }
+            const out = await applyEviction(raw, baseline, items);
+            await cache.putKv(key, out.baseline);
+            await cache.putKv(CURRENT_LOCATION_KEY, location);
+            cloud = null;
+            if (out.removed.length) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return { removed: out.removed, freed: out.freed, failed: out.failed };
+        },
+        /** What "Remove local copies" would free, from the last sync's baseline (no cloud is read): { files, bytes }. */
+        async estimateEviction() {
+            if (!on()) return null;
+            await ensureStore();
+            const location = await cache.getKv(CURRENT_LOCATION_KEY);
+            if (!location) return { files: 0, bytes: 0 };
+            const baseline = (await cache.getKv(treeBaselineKey(location))) || emptyBaseline();
+            const remote = Object.entries(baseline.files || {}).filter(([, b]) => b?.r != null).map(([path, b]) => ({ path, version: b.r }));
+            const items = planEviction({ local: await raw.list(''), remote, baseline, onlineOnly: await currentKeepRule() });
+            return { files: items.length, bytes: items.reduce((n, i) => n + i.size, 0) };
+        },
+        /**
+         * Where a song's files are, for its row in the library, from the last read of the tree (reads nothing): { here, inCloud, total } over the files that
+         * can stay in the cloud (canBeCloudOnly), or null where this device keeps no library, does not sync, or the folder is unknown.
+         */
+        filesStateNow(path) {
+            if (!on() || !cloud?.location) return null;
+            if (rootIndex.of !== roots) rootIndex = { of: roots, map: new Map(roots.map((r) => [r.path, r])) };
+            const root = rootIndex.map.get(path);
+            if (!root) return null;
+            const files = (root.files || []).filter((f) => canBeCloudOnly(f.path));
+            const inCloud = files.filter((f) => isCloudOnlyVersion(f.version)).length;
+            return { here: files.length - inCloud, inCloud, total: files.length };
+        },
+        /**
+         * Where the files of one folder (a song or an album) are, for its menu: { here, inCloud, total, cloud } where `here` counts the files on this device
+         * that can stay in the cloud (recordings, scores, packs, book PDFs; not song.json or mappings), `inCloud` the ones kept in the cloud only, and `cloud`
+         * whether this device syncs with a location. `first`: one entry directly inside the folder (to show it in the file manager). Null when off.
+         */
+        async folderFiles(prefix) {
+            if (!on()) return null;
+            await ensureStore();
+            const under = `${String(prefix).replace(/\/+$/, '')}/`;
+            const local = (await raw.list(under)).filter((e) => e.path.startsWith(under));
+            const files = await cloudFiles();
+            const inCloud = [...files.keys()].filter((p) => p.startsWith(under)).length;
+            const here = local.filter((e) => canBeCloudOnly(e.path)).length;
+            const first = local.length ? `${under}${local[0].path.slice(under.length).split('/')[0]}` : null;
+            return { here, inCloud, total: here + inCloud, cloud: Boolean(cloud.location), first };
+        },
+        /**
+         * Opening a song downloads all of it (decided 2026-11-30), so a song is either here whole or in the cloud: every file of the song folder kept in the
+         * cloud only comes down, one at a time. `folderLibrary:songFetch` events ({ phase: 'start' | 'progress' | 'done' | 'error', path, current, total, message })
+         * say so once for the song, not per file. Offline, nothing is tried and nothing is said (the next open tries again). Resolves { files, failed } or null.
+         */
+        async downloadSong(path) {
+            if (!on()) return null;
+            await ensureStore();
+            const under = `${path}/`;
+            const todo = [...(await cloudFiles()).keys()].filter((p) => p.startsWith(under));
+            if (!todo.length) return { files: 0, failed: 0 };
+            let place = null;
+            try { place = await openLocation(); } catch { place = null; }
+            if (!place?.remote) return { files: 0, failed: 0, offline: true };
+            const tell = (phase, extra = {}) => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:songFetch', { detail: { phase, path, total: todo.length, ...extra } })); } catch { /* no events here (tests) */ } };
+            tell('start', { current: 0 });
+            let done = 0, failed = 0, message = '';
+            for (const p of todo) {
+                try { await fetchOne(p, { quiet: true }); done++; } catch (err) { failed++; message = err?.message || message; }
+                tell('progress', { current: done + failed });
+            }
+            if (done) { if (started) await started.catch(() => {}); await this.refresh(); }
+            tell(failed ? 'error' : 'done', { current: done, message });
+            return { files: done, failed };
+        },
+        /** Is this file kept in the cloud only (opening it downloads it)? */
+        async isCloudOnly(path) { if (!on()) return false; await ensureStore(); return (await cloudFiles()).has(path); },
+        /** What the store holds, for Settings and the backup card: { entries: [{ path, size }], counts, usage }. One listing, no file is read. Null where this device keeps no library or before the store is open. */
+        async stats() {
+            if (!on() || !store) return null;
+            const entries = (await raw.list('')).map((e) => ({ path: e.path, size: e.size }));   // what is on this device (not the cloud-only files)
+            return { entries, counts: libraryCounts(entries, [...views.values()]), usage: libraryUsage(entries) };
+        },
+        // ---- export (wiring step 6, storage/folderExport.js); null where this device keeps no library or for an unknown song. Nothing is written to the library. ----
+        /** "Export as .mpak" for one path song: { blob, filename, manifest, warnings, counts } (a spec-valid single pack built from the merged view). Throws when the song has no readable score. */
+        async exportMpak(path) {
+            const view = on() && store ? views.get(path) : null;
+            return view ? exportSongAsMpak(store, view) : null;
+        },
+        /** Bulk export of every song as a pack, each handed to `sink({ name, blob, path })` as it is made (see exportTreeAsMpaks); `mode: 'files'` hands over the tree's files as they are instead. */
+        async exportAll({ sink, onProgress, mode = 'mpak' } = {}) {
+            if (!on() || !store) return null;
+            return mode === 'files' ? exportTreeFiles(store, { sink, onProgress }) : exportTreeAsMpaks(store, this.listSongs(), { sink, onProgress });
+        },
+        // ---- housekeeping (wiring step 5): Manage files and Needs attention; every call is null where this device keeps no library or before the first refresh ----
+        /** What reconcile and the merge last computed, for the housekeeping functions: { reconciled: { roots, unfiled, issues, state }, views }. */
+        snapshot() { return on() && store && lastState ? { reconciled: { roots, unfiled, issues, state: lastState }, views } : null; },
+        /** Manage files for one song: unmapped audio and other files, missing entries with relink candidates, the Unfiled files beside it. Reads only. */
+        manage(path, opts) { const snap = this.snapshot(); return snap ? housekeeping.manageData(snap, path, opts) : null; },
+        /** The library's Needs attention list: upkeep rows, Unfiled files, collisions and flags. Reads the kept list from `_library/ignored/`. */
+        async upkeep() {
+            const snap = this.snapshot();
+            if (!snap) return null;
+            let ignored = [];
+            try { ignored = (await readIgnored(store)).items; } catch { ignored = []; }
+            return { ...housekeeping.upkeepData(snap, { attention: this.needsAttention(), ignored }), ignored };
+        },
+        /** One housekeeping write for a path song or the tree (see folderLibraryHousekeeping.js), then the tree is read again. Null where this device keeps no library. */
+        async housekeep(op, path, req = {}) {
+            const snap = this.snapshot();
+            if (!snap) return null;
+            const root = roots.find((r) => r.path === path), view = views.get(path);
+            const ctx = { root, view };
+            if (path !== null && path !== undefined && (!root || !view) && op !== 'moveUnfiled' && op !== 'delete' && op !== 'keepRow') return null;
+            let out;
+            switch (op) {
+                case 'assign': out = await housekeeping.assignAudio(store, ctx, req, baseFor(path)); break;
+                case 'ignore': out = await housekeeping.ignoreAudio(store, ctx, req, baseFor(path)); break;
+                case 'stemSet': out = await housekeeping.assignStemSet(store, ctx, req); break;
+                case 'groupStems': out = await housekeeping.groupLooseStems(store, snap, ctx, req, { ...baseFor(path), moveCloudOnly }); break;
+                case 'relink': out = await housekeeping.relinkEntry(store, snap, ctx, req, baseFor(path)); break;
+                case 'moveUnfiled': out = await housekeeping.moveUnfiled(store, snap, req); break;
+                case 'keepRow': out = await housekeeping.keepRow(store, req.row, req.action, baseFor(req.action?.ignore?.folder)); break;
+                case 'removeRecording': out = await housekeeping.removeRecording(store, snap, ctx, req, baseFor(path)); break;
+                case 'removeMissing': out = await housekeeping.removeMissing(store, ctx, req, baseFor(path)); break;
+                case 'delete': {
+                    let ignored = [];
+                    try { ignored = (await readIgnored(store)).items; } catch { ignored = []; }
+                    out = await housekeeping.deleteOffered(store, snap, housekeeping.upkeepData(snap, { attention: [], ignored }).rows, req);
+                    break;
+                }
+                default: return null;
+            }
+            if (out.ok || out.partial || out.deleted?.length) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
+        },
+        // ---- renames, moves and deletes of path songs (confirmed writer, storage/pathMove.js); each call is null where this device keeps no library or before the first refresh ----
+        /**
+         * What moving the folder `from` (a song, an album or an artist) to `to` would do: the files and where they go, what is in the way, what is refused. Writes nothing.
+         * See planFolderMove. `to` is adjusted to the spelling of folders that already exist.
+         */
+        async planMove(from, to, { books = false } = {}) {   // books: true moves a book folder, or an album with its books
+            if (!on() || !store || !lastState) return null;
+            return planFolderMove({ files: await store.list(`${from}/`), known: Object.keys(lastState.table || {}), roots, from, to, books });
+        },
+        /**
+         * Applies a plan from planMove, only with `confirmed: true`: the files are moved (each copy verified before its source goes; a failed run puts back what it moved), then the
+         * references follow (setlist entries, this device's recents, kept files, an artist's pin, a tombstone for each old song path), then the tree is read again. A reference that could
+         * not be updated is a warning and never undoes the move. Resolves { ok, ...run, updated, warnings, from, to, songs } .
+         */
+        async applyMove(plan, { confirmed = false } = {}) {
+            if (!on() || !store || !lastState) return null;
+            const run = await runFolderMove(store, plan, { confirmed });
+            if (!run.ok) { if (run.moved?.length) { if (started) await started.catch(() => {}); await this.refresh(); } return { ...run, from: plan?.from, to: plan?.to }; }
+            const followed = await followMove(store, { from: plan.from, to: plan.to, songs: plan.songs, deviceId: deviceId || deviceName() });
+            if (started) await started.catch(() => {});
+            await this.refresh();
+            return { ...run, ...followed, from: plan.from, to: plan.to, songs: plan.songs, changes: run.moved.map((path, i) => ({ path: plan.files[i].from, to: path, change: 'moved' })) };
+        },
+        /**
+         * The metadata enrichment move (Unknown Album gets the real album): plans the move of a song to `to` and, when the plan has no problem, applies it without asking (decided 2026-11-24).
+         * A plan with a problem (a name already taken, a book) changes nothing and is returned for Needs attention. Resolves the applyMove result or { ok: false, reason: 'plan', problems }.
+         */
+        async enrichMove(path, to) {
+            const plan = await this.planMove(path, to);
+            if (!plan) return null;
+            if (!plan.ok) return { ok: false, reason: 'plan', problems: plan.problems, from: path, to: plan.to };
+            return this.applyMove(plan, { confirmed: true });
+        },
+        /** What deleting the song folder `path` and everything in it would remove (see planFolderDelete). Writes nothing. */
+        async planDelete(path, { book = false } = {}) {   // book: true plans removing a book folder with its slices (the plan lists them)
+            if (!on() || !store || !lastState) return null;
+            return planFolderDelete({ files: await store.list(`${path}/`), roots, path, book });
+        },
+        /** Adds a book (its PDF and book.json) under its album's Books folder; see storage/bookFolderAdd.js. The tree is read again. Null where this device keeps no library. */
+        async addBook(req) {
+            if (!on()) return null;
+            if (!lastState) await this.refresh();
+            const out = await addBookToFolder(await ensureStore(), { ...req, known: [...views.keys()], books: roots.filter((r) => r.kind === 'book').map((r) => r.path) });
+            if (out.ok && out.created) await this.refresh();
+            return out;
+        },
+        /** Adds slices (page ranges of the book's PDF) as song folders inside a book. Null where this device keeps no library or for an unknown book. */
+        async addSlices(bookPath, pdfSha, entries) {
+            if (!on() || !views.has(bookPath) || views.get(bookPath).kind !== 'book') return null;
+            const out = await addSlicesToBook(await ensureStore(), bookPath, pdfSha, entries);
+            if (out.added.length) await this.refresh();
+            return out;
+        },
+        /** Sets an album song's page range of its album's book (in the song's own song.json). Null where this device keeps no library or for an unknown song. */
+        async setBookPages(songPath, pdfSha, range) {
+            if (!on() || !views.has(songPath)) return null;
+            const out = await setSongBookPages(await ensureStore(), songPath, pdfSha, range);
+            if (out.ok) await this.refresh();
+            return out;
+        },
+        /** Applies a plan from planDelete only with `confirmed: true`: a tombstone first, then every file with the version the plan saw (song.json last), then the tree is read again. */
+        async applyDelete(plan, { confirmed = false } = {}) {
+            if (!on() || !store || !lastState) return null;
+            const out = await runFolderDelete(store, plan, { confirmed });
+            if (out.ok || out.deleted?.length) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return { ...out, song: plan?.path };
+        },
+        /** Collisions, flags and Unfiled files, each { kind, ... }. */
+        needsAttention() {
+            if (!on()) return EMPTY;
+            const out = [];
+            for (const i of issues) out.push({ kind: 'issue', ...i });
+            for (const r of roots) {
+                if (r.kind === 'both-markers' && !r.flags.length) out.push({ kind: 'flag', path: r.path, code: 'both-markers' });
+                for (const f of r.flags) if (f.code !== 'case-twin') out.push({ kind: 'flag', path: r.path, ...f });
+                if (r.hidden) out.push({ kind: 'hidden', path: r.path });
+            }
+            for (const u of unfiled) out.push({ kind: 'unfiled', ...u });
+            return out;
+        },
+        /**
+         * Delete all data: removes the library's own store and its cache database from this browser (the two databases only; never `majestictab_db`), after closing them.
+         * The caller has already had the person's confirmation. Where this device keeps no library it does nothing at all and answers null. Resolves { deleted: [database names] }.
+         */
+        async eraseAll() {
+            if (!on()) return null;
+            store?.close(); cache?.close(); store = null; cache = null; started = null;
+            views = new Map(); roots = []; issues = []; unfiled = []; lastState = null; state = null;
+            viewCache.clear(); versions.clear(); opened.clear();
+            const idb = factory || globalThis.indexedDB;
+            const names = [INDEXED_DB_STORE_NAME, cacheName || FOLDER_LIBRARY_CACHE_DB];
+            for (const name of names) {
+                await new Promise((resolve, reject) => {
+                    const req = idb.deleteDatabase(name);
+                    const timer = setTimeout(() => reject(new Error('The library is open in another tab. Close it and try again.')), 8000);
+                    req.onsuccess = () => { clearTimeout(timer); resolve(); };
+                    req.onerror = () => { clearTimeout(timer); reject(req.error); };
+                });
+            }
+            return { deleted: names };
+        },
+        close() { store?.close(); cache?.close(); store = null; cache = null; },
+    };
+}
+
+/** Developer hook: `window.majesticFolderLibrary` is the library, for looking at the result in the console. */
+export function installFolderLibraryHook(target = globalThis, deps = {}) {
+    if (!isFolderLibraryEnabled()) return null;
+    // where the library lives on this device (libraryLocation.js): the app's folder, or IndexedDB in a browser and until a library there is moved
+    const createStore = deps.createStore || (async () => (await import('./libraryLocation.js')).libraryStoreForThisDevice({
+        indexedDB: deps.indexedDB || globalThis.indexedDB, IDBKeyRange: deps.IDBKeyRange || globalThis.IDBKeyRange,
+    }));
+    const lib = createFolderLibrary({ ...deps, createStore });
+    target.majesticFolderLibrary = lib;
+    return lib;
+}

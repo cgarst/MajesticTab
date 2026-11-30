@@ -190,7 +190,10 @@ export function createBrowserFolderStore(rootHandle, { rootName = 'MajesticTab L
  *   the device is left as a hidden ".name.icloud" stub. It is listed under its real name with version "evicted" (and size 0),
  *   and reading it asks `download` to fetch it and waits for it to arrive.
  */
-export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab Library', label = 'the folder', rootLabel, icloud } = {}) {
+/** Files a file manager leaves in a folder by itself; never part of a library. */
+const isFileManagerLitter = (name) => name === '.DS_Store' || name.startsWith('._') || /^(thumbs\.db|desktop\.ini)$/i.test(name);
+
+export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab Library', label = 'the folder', rootLabel, icloud, listTree } = {}) {
     const api = () => fs || window.__TAURI__.fs;
     const sep = rootPath.includes('\\') && !rootPath.includes('/') ? '\\' : '/';
     const base = rootPath.replace(/[\\/]+$/, '');
@@ -253,11 +256,11 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
         for (const e of entries) {
             const rel = dir ? `${dir}/${e.name}` : e.name;
             const stub = icloud && !e.isDirectory && STUB.exec(e.name);
-            if (e.isDirectory) await walk(rel, out, evicted);
-            else if (stub) {
+            if (stub) {
                 // an evicted file: listed under its real name unless the real file is there too
                 if (!present.has(stub[1])) { const real = dir ? `${dir}/${stub[1]}` : stub[1]; out.push(real); evicted.add(real); }
-            } else if (icloud && e.name.startsWith('.')) continue;     // .DS_Store and other system files
+            } else if (e.name.startsWith('.')) continue;     // hidden files and folders (.DS_Store, ._ files, .Trashes): system files, outside the app's file access
+            else if (e.isDirectory) await walk(rel, out, evicted);
             else if (e.isFile !== false && !e.name.endsWith(PART_SUFFIX)) out.push(rel);
         }
         return out;
@@ -283,9 +286,12 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
         }
     }
 
+    // Streaming needs file handles (the Tauri fs plugin's `open`: read(buffer), write(bytes), seek, close); a fs without them uses the helpers' fallback
+    const canStream = typeof (fs || (typeof window !== 'undefined' ? window.__TAURI__?.fs : null))?.open === 'function';
+    const canCopy = typeof (fs || (typeof window !== 'undefined' ? window.__TAURI__?.fs : null))?.copyFile === 'function';
     const store = {
         label, location: rootLabel || (rootName ? `${base.split(/[\\/]/).pop()} / ${rootName}` : base),
-        capabilities: { [CAPABILITIES.rangeRead]: false, [CAPABILITIES.conditionalWrite]: false, [CAPABILITIES.cheapList]: true, [CAPABILITIES.realFolders]: true },
+        capabilities: { [CAPABILITIES.rangeRead]: canStream, [CAPABILITIES.conditionalWrite]: false, [CAPABILITIES.cheapList]: true, [CAPABILITIES.realFolders]: true, [CAPABILITIES.move]: true, [CAPABILITIES.stream]: canStream, [CAPABILITIES.copy]: canCopy },
 
         async open({ create } = {}) {
             if (create) { await api().mkdir(rootDir, { recursive: true }); return true; }
@@ -294,6 +300,13 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
 
         async list(prefix = '') {
             checkStorePrefix(prefix);
+            // The whole tree in one call to the app where it offers one (the library folder: libraryLocation.js); the walk below is one call per
+            // folder and one per file. Not for iCloud, whose evicted files are stubs only the walk knows. A failed call falls back to the walk.
+            if (listTree && !icloud) {
+                let rows = null;
+                try { rows = await listTree(rootDir, prefix.replace(/\/$/, '')); } catch (_) { rows = null; }
+                if (Array.isArray(rows)) return rows.map((r) => ({ path: r.path, size: r.size || 0, version: versionOf(Number(r.mtime || 0), r.size || 0, r.ino), modifiedTime: isoOf(Number(r.mtime || 0)) }));
+            }
             const evicted = new Set();
             const paths = await walk(prefix.replace(/\/$/, ''), [], evicted);
             return (await pool(paths, STAT_CONCURRENCY, (p) => (evicted.has(p) ? evictedEntry(p) : statPath(p)))).filter(Boolean);
@@ -303,6 +316,20 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
 
         async read(path, { range } = {}) {
             checkStorePath(path);
+            // A range through a file handle: only those bytes are read and sent to the page. A pack's summary is a few range reads of a file of
+            // hundreds of MB; reading the whole file for each one made the first open of a library in a folder read gigabytes.
+            if (range && canStream) {
+                const start = Math.max(0, range.start ?? 0);
+                if (range.end != null && range.end <= start) return new Uint8Array(0);
+                const parts = [];
+                let total = 0;
+                for await (const c of store.readChunks(path, { range: { start, end: range.end }, chunkSize: range.end != null ? Math.min(8 << 20, Math.max(1, range.end - start)) : 1 << 20 })) { parts.push(c); total += c.length; }
+                if (parts.length === 1) return parts[0];
+                const out = new Uint8Array(total);
+                let at = 0;
+                for (const c of parts) { out.set(c, at); at += c.length; }
+                return out;
+            }
             let bytes;
             try { bytes = await api().readFile(abs(path)); } catch (err) {
                 if (!isMissing(err)) throw err;
@@ -312,6 +339,58 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
             }
             const whole = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
             return range ? whole.slice(Math.max(0, range.start ?? 0), Math.min(whole.length, range.end ?? whole.length)) : whole.slice();
+        },
+
+        // Pieces of a file (a range of it), read through a file handle: never more than one piece in memory
+        async *readChunks(path, { range, chunkSize = 1 << 20 } = {}) {
+            checkStorePath(path);
+            let fh;
+            try { fh = await api().open(abs(path), { read: true }); } catch (err) {
+                if (!isMissing(err)) throw err;
+                if (!(await evictedEntry(path))) throw new NotFoundError(`No such file: ${path}`);
+                await fetchEvicted(path);
+                fh = await api().open(abs(path), { read: true });
+            }
+            try {
+                const size = (await fh.stat()).size;
+                let at = Math.max(0, range?.start ?? 0);
+                const end = Math.min(size, range?.end ?? size);
+                if (at > 0) await fh.seek(at, 0);
+                while (at < end) {
+                    const buf = new Uint8Array(Math.min(chunkSize, end - at));
+                    let got = 0;
+                    while (got < buf.length) {
+                        const n = await fh.read(got ? buf.subarray(got) : buf);
+                        if (!n) break;
+                        got += n;
+                    }
+                    if (!got) break;
+                    at += got;
+                    yield got === buf.length ? buf : buf.slice(0, got);
+                }
+            } finally { await fh.close(); }
+        },
+
+        // The same temporary name and rename as write(), with the pieces written as they arrive; a failing piece source leaves no file
+        async writeChunks(path, chunks, { ifVersion } = {}) {
+            checkStorePath(path);
+            await checkVersion(store, path, ifVersion, 'writing');
+            await checkTwins(path);
+            const [dir] = splitPath(path);
+            if (dir) await api().mkdir(abs(dir), { recursive: true });
+            const partial = `${abs(path)}${PART_SUFFIX}`;
+            let fh = null;
+            try {
+                fh = await api().open(partial, { write: true, create: true, truncate: true });
+                for await (const c of chunks) await fh.write(c);
+                await fh.close(); fh = null;
+                await api().rename(partial, abs(path));
+            } catch (err) {
+                if (fh) { try { await fh.close(); } catch (_) {} }
+                try { await api().remove(partial); } catch (_) {}
+                throw err;
+            }
+            return { version: (await statPath(path)).version };
         },
 
         async write(path, bytes, { ifVersion } = {}) {
@@ -342,16 +421,67 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
                 return true;
             }
             await api().remove(abs(path));
-            let [dir] = splitPath(path);
-            while (dir) {
-                const left = await names(abs(dir));
-                if (!left || left.length) break;
-                try { await api().remove(abs(dir)); } catch (_) { break; }
-                verified.delete(dir);
-                [dir] = splitPath(dir);
-            }
+            await pruneEmptyDirs(splitPath(path)[0]);
             return true;
         },
+
+        // A file copy inside the folder (a local or iCloud folder used as the sync location): the bytes never pass through the app. Create only;
+        // the size is checked by the caller (no content hash here).
+        async copy(from, to, { ifVersion } = {}) {
+            checkStorePath(from); checkStorePath(to);
+            if (icloud && !(await statPath(from)) && (await evictedEntry(from))) await fetchEvicted(from);
+            if (!(await statPath(from))) throw new NotFoundError(`No such file: ${from}`);
+            const there = await store.stat(to);
+            if (there || (ifVersion !== undefined && ifVersion !== null)) throw new ConflictError(`${to} already exists`, there ? there.version : null);
+            await checkTwins(to);
+            const [dir] = splitPath(to);
+            if (dir) await api().mkdir(abs(dir), { recursive: true });
+            await api().copyFile(abs(from), abs(to));
+            const made = await statPath(to);
+            return { version: made.version, size: made.size, contentHash: null, sourceHash: null };
+        },
+
+        // A rename on the same volume: the bytes, the mtime and the inode stay, so the version carries over. Never
+        // replaces an existing file (rename would on Unix), so the destination is checked first and its case twins too.
+        async move(from, to, { ifVersion } = {}) {
+            checkStorePath(from);
+            checkStorePath(to);
+            await checkVersion(store, from, ifVersion, 'moving');
+            if (from === to) return { version: (await store.stat(from))?.version };
+            if (icloud && !(await statPath(from)) && (await evictedEntry(from))) await fetchEvicted(from);
+            if (!(await statPath(from))) throw new NotFoundError(`No such file: ${from}`);
+            if (await store.stat(to)) throw new ConflictError(`${to} already exists`);
+            await checkTwins(to);
+            const [dir] = splitPath(to);
+            if (dir) await api().mkdir(abs(dir), { recursive: true });
+            await api().rename(abs(from), abs(to));
+            await pruneEmptyDirs(splitPath(from)[0]);
+            return { version: (await statPath(to)).version };
+        },
+    };
+
+    if (!canStream) { delete store.readChunks; delete store.writeChunks; }
+    if (!canCopy) delete store.copy;
+
+    // A folder holding only what the file manager leaves (Finder's .DS_Store, AppleDouble ._ files, Explorer's Thumbs.db and desktop.ini) counts as
+    // empty: those files are never the library's, and leaving them kept emptied artist and album folders on the disk
+    async function emptyOrLitter(dirPath) {
+        const left = await names(dirPath);
+        if (!left) return null;
+        return left.every((e) => !e.isDirectory && isFileManagerLitter(e.name));
+    }
+    async function pruneEmptyDirs(dir) {
+        while (dir) {
+            if (!(await emptyOrLitter(abs(dir)))) break;
+            try { await api().remove(abs(dir), { recursive: true }); } catch (_) { break; }
+            verified.delete(dir);
+            [dir] = splitPath(dir);
+        }
+    }
+    /** After the library moved out (libraryLocation.moveLibrary): removes the root folder when nothing but file manager leftovers is in it. */
+    store.removeRootIfEmpty = async () => {
+        if (!(await emptyOrLitter(rootDir))) return false;
+        try { await api().remove(rootDir, { recursive: true }); return true; } catch (_) { return false; }
     };
     return store;
 }

@@ -5,7 +5,7 @@
 // 2. Original tab files: All .gp, .pdf, .txt files from library and storage bundled into a ZIP
 // 3. PDF export: Runs all tabs in library through score PDF export, bundled into a ZIP
 
-import { getAllSongs, getCollections } from '../libraryStore.js';
+import { getAllSongs } from '../libraryStore.js';
 import { findDuplicateSongs } from '../libraryDuplicates.js';
 import { getAllStoredFiles, getStoredFile } from '../fileStore.js';
 import { listAudioFiles } from '../audioSync/audioFileStore.js';
@@ -22,6 +22,8 @@ import {
     safeName,
     uniquePath
 } from './bulkExportCore.js';
+import { getFolderLibrary } from '../folderLibraryPath.js';
+import { TREE_MODES, TREE_MODE_TEXT, TREE_ACTION_LABEL, runTreeExport, treeExportStatus, treeExportDetails } from './bulkExportTree.js';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -36,7 +38,6 @@ const state = {
     includeUnlinkedPdfs: false,
     includeCloudData: false,
     cachedSongs: null,
-    cachedCollections: null,
     cachedStoredFiles: null,
     cachedAudioFiles: [],
     readyExport: null
@@ -61,15 +62,13 @@ export function renderBulkExportTool(container) {
 
     async function loadData() {
         try {
-            const [songs, collections, storedFiles, audioFiles] = await Promise.all([
+            const [songs, storedFiles, audioFiles] = await Promise.all([
                 getAllSongs().catch(() => []),
-                getCollections().catch(() => []),
                 getAllStoredFiles().catch(() => []),
                 listAudioFiles().catch(() => [])
             ]);
             if (!alive) return;
             state.cachedSongs = songs;
-            state.cachedCollections = collections;
             state.cachedStoredFiles = storedFiles;
             state.cachedAudioFiles = audioFiles;
             render();
@@ -93,9 +92,75 @@ export function renderBulkExportTool(container) {
         </div>`;
     }
 
+    // ---- folder library: these two modes replace the old ones, which read the old library ----
+    const treeLibrary = () => { const lib = getFolderLibrary(); return lib?.enabled ? lib : null; };
+
+    function renderTreeModesHtml() {
+        return `
+        <div class="be-modes" role="tablist" aria-label="Bulk export modes">
+          ${TREE_MODES.map((m) => `<button type="button" class="be-mode-btn" data-mode="${m.id}" role="tab" aria-selected="${state.activeMode === m.id}" ${state.running ? 'disabled' : ''}>${m.label}</button>`).join('')}
+        </div>`;
+    }
+
+    function renderTreeHtml() {
+        const mode = state.activeMode;
+        const lib = treeLibrary();
+        const songs = lib ? lib.listSongs().filter((s) => s.kind !== 'book').length : 0;
+        const details = state.treeDetails || [];
+        return `
+        <div class="be-section">
+          <p class="ct-sub">${esc(TREE_MODE_TEXT[mode])}</p>
+          <div class="be-card"><div class="be-stats-row"><span class="be-stats-label">${songs} ${songs === 1 ? 'song' : 'songs'}</span></div></div>
+          <div class="be-actions">
+            <button type="button" class="btn btn-sm btn-theme-primary" data-act="export-tree" ${state.running || songs === 0 ? 'disabled' : ''}>${TREE_ACTION_LABEL[mode]}</button>
+            ${state.readyExport?.mode === mode && !state.running ? `<button type="button" class="btn btn-sm btn-theme-outline" data-act="share-ready">Save or share (${esc(state.readyExport.filename)})</button>` : ''}
+            ${state.running ? '<button type="button" class="ct-text" data-act="cancel">Cancel</button>' : ''}
+            ${state.statusText ? `<span class="be-status" role="status">${esc(state.statusText)}</span>` : ''}
+          </div>
+          ${details.length && !state.running ? `<ul class="be-info-sub">${details.map((d) => `<li>${esc(d)}</li>`).join('')}</ul>` : ''}
+        </div>`;
+    }
+
+    async function handleExportTree() {
+        const lib = treeLibrary();
+        if (state.running || !lib) return;
+        const mode = state.activeMode;
+        state.running = true;
+        state.abortController = new AbortController();
+        state.statusText = 'Reading the library…';
+        state.progressPct = 5;
+        state.treeDetails = [];
+        notify();
+        try {
+            await lib.refresh();
+            const result = await runTreeExport({
+                lib, mode, signal: state.abortController.signal,
+                onProgress: ({ current, total, name }) => { state.progressPct = Math.round((current / Math.max(1, total)) * 85); state.statusText = `${current} of ${total}${name ? ` · ${name}` : ''}`; notify(); },
+            });
+            if (result.blob) {
+                state.statusText = 'Saving ZIP…';
+                state.progressPct = 95;
+                notify();
+                const file = new File([result.blob], result.filename, { type: 'application/zip' });
+                state.readyExport = { file, filename: result.filename, mode };
+                await saveOrDownloadBlob(file, result.filename);
+                state.progressPct = 100;
+            }
+            state.statusText = treeExportStatus(result, mode);
+            state.treeDetails = treeExportDetails(result);
+        } catch (err) {
+            console.error('[BulkExport] Error exporting the library folders:', err);
+            state.statusText = 'Export failed';
+        } finally {
+            state.running = false;
+            state.abortController = null;
+            notify();
+        }
+    }
+
     function renderMetadataHtml() {
         const songs = state.cachedSongs || [];
-        const metadata = exportMetadataCsv({ songs, collections: state.cachedCollections || [], audioFiles: state.cachedAudioFiles, storedFileIds: new Set((state.cachedStoredFiles || []).map((f) => f.id)) });
+        const metadata = exportMetadataCsv({ songs, audioFiles: state.cachedAudioFiles, storedFileIds: new Set((state.cachedStoredFiles || []).map((f) => f.id)) });
         const { totalSongs, songsWithOriginalVideo, songsWithBackingVideo } = metadata.stats;
         const storedIds = new Set((state.cachedStoredFiles || []).map((f) => f.id));
         const remoteOnly = songs.filter((s) => isRemoteOnlySong(s, storedIds)).length;
@@ -137,7 +202,7 @@ export function renderBulkExportTool(container) {
 
     function renderSyncHtml() {
         const songs = state.cachedSongs || [];
-        const { count, songCount } = buildSyncZipEntries({ songs, collections: state.cachedCollections || [] });
+        const { count, songCount } = buildSyncZipEntries({ songs });
         const statsText = `${count} ${count === 1 ? 'recording' : 'recordings'} mapped across ${songCount} ${songCount === 1 ? 'song' : 'songs'}`;
 
         return `
@@ -226,6 +291,11 @@ export function renderBulkExportTool(container) {
                </div>`
             : '';
 
+        if (treeLibrary()) {
+            if (!TREE_MODES.some((m) => m.id === state.activeMode)) state.activeMode = 'packs';
+            root.innerHTML = `${renderTreeModesHtml()}${progressBarHtml}${renderTreeHtml()}`;
+            return;
+        }
         let modeContentHtml = '';
         if (state.activeMode === 'metadata') modeContentHtml = renderMetadataHtml();
         else if (state.activeMode === 'sync') modeContentHtml = renderSyncHtml();
@@ -279,7 +349,6 @@ export function renderBulkExportTool(container) {
 
         try {
             const songs = state.cachedSongs || (await getAllSongs().catch(() => []));
-            const collections = state.cachedCollections || (await getCollections().catch(() => []));
             state.progressPct = 50;
             notify();
 
@@ -290,7 +359,7 @@ export function renderBulkExportTool(container) {
                 cloudSummaries = await readCloudSummaries(songs, storedFileIds, audioFiles);
                 if (cloudSummaries === false) return;
             }
-            const { csvString, count } = exportMetadataCsv({ songs, collections, audioFiles, storedFileIds, cloudSummaries });
+            const { csvString, count } = exportMetadataCsv({ songs, audioFiles, storedFileIds, cloudSummaries });
             state.progressPct = 80;
             notify();
 
@@ -321,8 +390,7 @@ export function renderBulkExportTool(container) {
 
         try {
             const songs = state.cachedSongs || (await getAllSongs().catch(() => []));
-            const collections = state.cachedCollections || (await getCollections().catch(() => []));
-            const result = buildSyncZipEntries({ songs, collections });
+            const result = buildSyncZipEntries({ songs });
             if (result.count === 0) {
                 state.statusText = 'No map data found';
                 return;
@@ -358,12 +426,10 @@ export function renderBulkExportTool(container) {
 
         try {
             const songs = state.cachedSongs || (await getAllSongs().catch(() => []));
-            const collections = state.cachedCollections || (await getCollections().catch(() => []));
             const allStored = state.cachedStoredFiles || (await getAllStoredFiles().catch(() => []));
 
             const result = await buildOriginalsZipEntries({
                 songs,
-                collections,
                 allStoredFiles: allStored,
                 getStoredFile,
                 includeUnlinked: state.includeUnlinkedOriginals,
@@ -430,14 +496,12 @@ export function renderBulkExportTool(container) {
 
         try {
             const songs = state.cachedSongs || (await getAllSongs().catch(() => []));
-            const collections = state.cachedCollections || (await getCollections().catch(() => []));
             const allStored = state.cachedStoredFiles || (await getAllStoredFiles().catch(() => []));
 
             const { renderTabFileToPdfBytes } = await import('../exportPdf.js');
 
             const result = await buildLibraryPdfsZipEntries({
                 songs,
-                collections,
                 allStoredFiles: allStored,
                 getStoredFile,
                 renderTabToPdfFn: (file, opts) => renderTabFileToPdfBytes(file, { ...opts, abortSignal: signal }),
@@ -509,7 +573,8 @@ export function renderBulkExportTool(container) {
         if (!actBtn) return;
         const act = actBtn.dataset.act;
 
-        if (act === 'export-metadata') handleExportMetadata();
+        if (act === 'export-tree') handleExportTree();
+        else if (act === 'export-metadata') handleExportMetadata();
         else if (act === 'export-sync') handleExportSync();
         else if (act === 'export-originals') handleExportOriginals();
         else if (act === 'export-library-pdfs') handleExportLibraryPdfs();

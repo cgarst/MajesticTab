@@ -24,6 +24,7 @@ import { toSyncPoints, fromSyncPoints } from './audioSync/syncStore.js';
 import { fitBarPoints } from './audioSync/fitBarPoints.js';
 import { unitsToPoints, scoreSyncKey, legacyScoreSyncKey, textBlocksOf } from './audioSync/anchors.js';
 import { songKeyFor, ownSongKey } from './songKey.js';
+import { pathLibrary } from './folderLibraryPath.js';
 
 export const MPAK_FORMAT = 'mpak';
 export const MPAK_VERSION = 1;
@@ -430,6 +431,7 @@ export async function buildMpak(file, options = {}) {
         const format = inferTabFormat(sFile);
         const sName = sFile.name || `score.${format}`;
         let bytes = new Uint8Array(await sFile.arrayBuffer());
+        const asStored = bytes;   // options.describe: a score kept as it is stored is handed back by reference, not as bytes
         // The tab's own hash names its sync records, even when the bytes are converted below
         const openSha256 = await sha256(bytes);
         // The same file twice (and the same pages of it) is one score
@@ -447,7 +449,7 @@ export async function buildMpak(file, options = {}) {
         // A song from a book goes in with only its own pages (options.trimPdf false keeps the whole book and the range)
         const trimmed = format === 'pdf' && options.trimPdf !== false ? await trimPdfToRange(bytes, input.startPage, input.endPage) : null;
         if (trimmed) bytes = trimmed.bytes;
-        files.set(path, bytes);
+        files.set(path, options.describe && bytes === asStored && typeof sFile.slice === 'function' ? { blob: sFile, length: bytes.length } : bytes);
         const entry = { id, path, format, sha256: await sha256(bytes), name: sName };
         if (input.label) entry.label = input.label;
         if (typeof input.origin === 'string' && input.origin) entry.origin = input.origin; // SPEC section 6.4
@@ -504,8 +506,9 @@ export async function buildMpak(file, options = {}) {
     // for its packs, else the one the file was opened with. A song that has none gets one now, kept for its later packs.
     let packId = options.id || (isPackId(libSong?.id) ? libSong.id : null) || (isPackId(libSong?.packId) ? libSong.packId : null)
         || (isPackId(file?.mpakId) ? file.mpakId : null);
-    if (!packId) packId = libSong?.id ? (globalThis.crypto?.randomUUID?.() || await derivedPackId(primary.entry.sha256)).toLowerCase() : await derivedPackId(primary.entry.sha256);
-    if (libSong?.id && !isPackId(libSong.id) && libSong.packId !== packId) {
+    if (!packId) packId = libSong?.id && !options.describe ? (globalThis.crypto?.randomUUID?.() || await derivedPackId(primary.entry.sha256)).toLowerCase() : await derivedPackId(primary.entry.sha256);   // describe: the same song gives the same id every time
+    // options.readOnly (the conversion's snapshot): the old library is not written, so the song keeps no new pack id
+    if (!options.readOnly && libSong?.id && !isPackId(libSong.id) && libSong.packId !== packId) {
         try { await (await import('./libraryStore.js')).setSongPackId(libSong.id, packId); } catch { /* the id is still written to this pack */ }
     }
 
@@ -513,7 +516,7 @@ export async function buildMpak(file, options = {}) {
         format: MPAK_FORMAT,
         version: MPAK_VERSION,
         id: packId,
-        createdAt: new Date().toISOString(),
+        createdAt: options.createdAt || new Date().toISOString(),
         generator: { name: 'MajesticTab' },
         ...(buildManifestSong(normSong) ? { song: buildManifestSong(normSong) } : {}),
         scores: manifestScores,
@@ -521,6 +524,8 @@ export async function buildMpak(file, options = {}) {
     };
 
     const usedNames = new Set();
+    // options.excludeAudioIds (the conversion's reader): files that match more than one song go to none, so no pack of this song takes them
+    const excluded = new Set(options.excludeAudioIds || []);
     const packedAudio = new Set(); // ids of the audio files already in the pack
     const packedHashes = new Set(); // and their hashes: the same bytes stored twice go in once
     const attachSyncs = (recording, mediaId, syncRecsMap = null) => {
@@ -545,7 +550,7 @@ export async function buildMpak(file, options = {}) {
         if (usedNames.has(audioName.toLowerCase())) audioName = `${rec.id.slice(0, 8)}-${audioName}`;
         usedNames.add(audioName.toLowerCase());
         const audioPath = `audio/${audioName}`;
-        files.set(audioPath, audioBytes);
+        files.set(audioPath, options.describe ? { audioId: rec.id, length: audioBytes.length } : audioBytes);
         const fileSrc = { type: 'file', path: audioPath, mime: rec.type || 'audio/mpeg', sha256: hash };
         if (Number.isFinite(rec.durationMs) && rec.durationMs >= 0) fileSrc.durationMs = rec.durationMs;
         packedAudio.add(rec.id);
@@ -574,7 +579,7 @@ export async function buildMpak(file, options = {}) {
                 if (stems) {
                     const loadedStems = [];
                     for (const s of stems) {
-                        const rec = await getAudioFile(s.audioId);
+                        const rec = excluded.has(s.audioId) ? null : await getAudioFile(s.audioId);
                         if (rec?.data) loadedStems.push({ stem: s, rec });
                     }
                     if (loadedStems.length >= 2) {
@@ -639,7 +644,7 @@ export async function buildMpak(file, options = {}) {
             if (source === 'local') {
                 let id = localStorage.getItem(`audio_file_${enc(songKey)}_${slot}`);
                 if (!id && slot === 'original') id = localStorage.getItem(`audio_file_last_${enc(songKey)}`);
-                const rec = id ? await getAudioFile(id) : null;
+                const rec = id && !excluded.has(id) ? await getAudioFile(id) : null;
                 // The backing slot can hold one of the set's own stems (both sounds play the set): that one is already packed
                 if (rec?.data && !(packedStemSet && packedAudio.has(id))) {
                     sources.push(await packAudioBytes(rec, `${slot}.audio`));
@@ -684,19 +689,22 @@ export async function buildMpak(file, options = {}) {
         const keys = [...new Set([songKey, ...(libSong?.id ? songAudioKeys(libSong) : [])].filter(Boolean))]
             .filter((k) => k === songKey || !otherKeys.has(k.toLowerCase()));
         const candidates = new Map(); // audio id -> slot
-        const add = (id, slot) => { if (id && !candidates.has(id) && !packedAudio.has(id)) candidates.set(id, slot); };
+        const add = (id, slot) => { if (id && !excluded.has(id) && !candidates.has(id) && !packedAudio.has(id)) candidates.set(id, slot); };
         for (const k of keys) {
             for (const slot of SLOTS) add(localStorage.getItem(`audio_file_${enc(k)}_${slot}`), slot);
             add(localStorage.getItem(`audio_file_last_${enc(k)}`), 'original');
         }
         if (libSong?.id) for (const e of readLibraryAudio(libSong.id)) add(e.audioId, e.slot);
         for (const k of keys) for (const meta of await listAudioFilesForSong(k)) add(meta.id, 'original');
+        // options.forceAudioIds (the conversion's reader): files the audio store itself links to this song go in whatever the slots and keys above say
+        const forced = new Set(options.forceAudioIds || []);
+        for (const id of forced) add(id, 'original');
 
         // A file linked only to other songs' keys is theirs, however it reached this song (an attachment by id included)
         const ownKeys = new Set(keys.flatMap((k) => [k.toLowerCase(), enc(k).toLowerCase()]));
         let n = 0;
         for (const [id, slot] of candidates) {
-            if (isForeignAudio(await getAudioMeta(id), ownKeys)) continue;
+            if (!forced.has(id) && isForeignAudio(await getAudioMeta(id), ownKeys)) continue;
             const rec = await getAudioFile(id);
             if (!rec?.data) continue;
             const audioBytes = new Uint8Array(rec.data);
@@ -707,7 +715,7 @@ export async function buildMpak(file, options = {}) {
             if (usedNames.has(audioName.toLowerCase())) audioName = `${id.slice(0, 8)}-${audioName}`;
             usedNames.add(audioName.toLowerCase());
             const audioPath = `audio/${audioName}`;
-            files.set(audioPath, audioBytes);
+            files.set(audioPath, options.describe ? { audioId: id, length: audioBytes.length } : audioBytes);
             const fileSrc = { type: 'file', path: audioPath, mime: rec.type || 'audio/mpeg', sha256: hash };
             if (Number.isFinite(rec.durationMs) && rec.durationMs >= 0) fileSrc.durationMs = rec.durationMs;
             n += 1;
@@ -826,6 +834,9 @@ export async function buildMpak(file, options = {}) {
     }
     if (Object.keys(entries).length) manifest.entries = entries;
 
+    // options.describe (the conversion's reader): the manifest and the files without building the pack; scores kept as stored and audio are references
+    // ({ blob } / { audioId }, with `length`), sync files are bytes. Writes nothing and holds no audio in memory.
+    if (options.describe) return { manifest, files, packId };
     const { parts } = await coreBuildMpak(manifest, files);
     const clean = (s) => String(s || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim();
     const artist = clean(normSong.artist);
@@ -974,7 +985,8 @@ export async function unpackMpak(input, options = {}) {
         .map((sc) => ({ score: sc, bytes: opened.scoreBytes(sc.id) }))
         .filter((x) => x.bytes)
         .map((x) => ({ score: x.score, file: scoreFileOf(x.score, x.bytes) }));
-    return { header, opened, part: opened, tabFile, score, otherScores, packName: input?.name || '' };
+    // packFile: the pack as it was given (a File or Blob), so the folder library can keep it byte for byte
+    return { header, opened, part: opened, tabFile, score, otherScores, packName: input?.name || '', packFile: input && typeof input.arrayBuffer === 'function' ? input : null };
 }
 
 const PENDING_BROWSER_TARGET_KEY = 'majestictab_pending_browser_target';
@@ -1034,14 +1046,21 @@ export async function openMpak(file, options = {}) {
             const songInfo = header.song || {};
             const pending = takeMatchingPendingBrowserTarget(songInfo);
             let targetSongId = pending?.songId || null;
-            const collectionId = pending?.collectionId || undefined;
 
             // Only a download the user started from a web search for a chosen song is saved here. Opening a file (from
             // the OS, a picker or a drop) never adds to the library: the user saves it with Save to library.
-            if (targetSongId) {
+            if (targetSongId && pathLibrary(targetSongId)) {
+                // folder library: the pack goes into the song's folder as it is, and the song then opens from there
+                const { folderLibraryOn } = await import('./folderLibraryAdd.js');
+                const out = await folderLibraryOn()?.addMusic({ path: targetSongId, pack: { name: file?.name || 'Song.mpak', data: new Uint8Array(await file.arrayBuffer()), scoreHashes: (header.scores || []).map((x) => x.sha256).filter(Boolean) } });
+                if (out?.ok) {
+                    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+                    const { openLibraryPath } = await import('./fileProviders.js');
+                    if (await openLibraryPath(targetSongId, unpacked.score?.sha256 || null)) return;
+                }
+            } else if (targetSongId) {
                 const saved = await saveMpakToLibrary(unpacked, {
                     targetSongId,
-                    collectionId,
                     queryMusicBrainz: true,
                 });
                 if (saved?.song?.id) {
@@ -1226,7 +1245,18 @@ export function mapRecordingsToSlots(manifest) {
  * Attaches an .mpak bundle's recordings (original/backing audio, embedded, or YouTube) and sync points to
  * the given `songKey` and `aliasKeys` (or the currently active reader's songKey when omitted).
  */
+// The waveform of each stored audio file is decoded one file at a time, in the order the files were saved. Decoding takes several times a file's size in memory, and a pack
+// with many long recordings (stems of a 20-minute song) started them all at once and the tab ran out of memory during a restore. The result is the same peaks, later.
+let peaksChain = Promise.resolve();
+function queuePeaks(job) {
+    peaksChain = peaksChain.then(job).catch(() => {});
+    return peaksChain;
+}
+/** Resolves when every waveform decode queued so far is done. A restore waits for it after each pack, so the decodes never pile up. */
+export const peaksSettled = () => peaksChain;
+
 export async function applyMpakExtras(data, opened, options = {}) {
+    if (pathLibrary(options.songId)) return;   // folder library: the pack's audio and sync are read through the merged view (wiring step 3), never copied into the per-key stores
     const { saveAudioFile, linkAudioFile, setAudioPeaks } = await import('./audioSync/audioFileStore.js');
     const { decodePeaks } = await import('./audioSync/peaks.js');
     const { attachLibraryAudio, attachLibraryAudioAlternate } = await import('./audioSync/libraryAudio.js');
@@ -1443,9 +1473,7 @@ export async function applyMpakExtras(data, opened, options = {}) {
                     if (applyToActiveReader && !keep) {
                         setSlotSource('local', slot);
                     }
-                    decodePeaks(audioBuf.slice(0))
-                        .then(({ peaks, durationMs }) => setAudioPeaks(meta.id, peaks, durationMs))
-                        .catch(() => {});
+                    queuePeaks(() => decodePeaks(audioBuf.slice(0)).then(({ peaks, durationMs }) => setAudioPeaks(meta.id, peaks, durationMs)));
                     resolvedMedia.set(rec.id, {
                         kind: 'local', audioId: meta.id, name: meta.name, durationMs: meta.durationMs ?? null, fingerprint: meta.fingerprint,
                     });
@@ -1512,9 +1540,7 @@ export async function applyMpakExtras(data, opened, options = {}) {
                 if (targetSong && !stemSet?.members.includes(rec)) { // the parts of a stem set are not recordings of their own
                     try { attachLibraryAudioAlternate(targetSong, meta.id, rec.role === 'backing' ? 'backing' : 'original'); } catch { /* optional */ }
                 }
-                decodePeaks(audioBuf.slice(0))
-                    .then(({ peaks, durationMs }) => setAudioPeaks(meta.id, peaks, durationMs))
-                    .catch(() => {});
+                queuePeaks(() => decodePeaks(audioBuf.slice(0)).then(({ peaks, durationMs }) => setAudioPeaks(meta.id, peaks, durationMs)));
                 const media = { kind: 'local', audioId: meta.id, name: meta.name, durationMs: meta.durationMs ?? null, fingerprint: meta.fingerprint };
                 resolvedMedia.set(rec.id, media);
                 reportAudioProgress();
@@ -1702,7 +1728,6 @@ export async function linkImportedSets(song, tabOptions, store = null) {
  */
 export async function saveMpakToLibrary(input, options = {}) {
     const {
-        collectionId = undefined,
         targetSongId = null,
         tabName = null,
         providerId = 'local',
@@ -1719,6 +1744,7 @@ export async function saveMpakToLibrary(input, options = {}) {
         : await unpackMpak(input);
     const { header, part, tabFile } = unpacked;
 
+    if (pathLibrary(targetSongId)) return null;   // folder library: a pack write to a path song is wiring step 3, not done here
     const { getSongById, findSongByPackId, setSongPackId, resolveAndSaveOrMergeSong, mapOpenFileToSong } = await import('./libraryStore.js');
 
     let song = null;
@@ -1738,7 +1764,7 @@ export async function saveMpakToLibrary(input, options = {}) {
     }
 
     if (!song) {
-        const resolved = await resolveAndSaveOrMergeSong(packId ? { ...(header.song || {}), id: packId } : (header.song || {}), collectionId, {
+        const resolved = await resolveAndSaveOrMergeSong(packId ? { ...(header.song || {}), id: packId } : (header.song || {}), {
             queryMusicBrainz,
             allowTextFallback,
         });

@@ -44,7 +44,7 @@ export async function fillSongTrack(song) {
         if (!song || song.trackNumber || song.isCustom || song.isAlbumTabContainer || !song.albumMbid) return song;
         const data = await getAlbumTracks(song.albumMbid);
         const t = trackFor(song, data?.tracks);
-        if (t && fillBlanks(song, t)) await saveSongToLibrary(song, song.collectionId);
+        if (t && fillBlanks(song, t)) await saveSongToLibrary(song);
     } catch (err) {
         console.warn('Could not fill in a track number:', err);
     }

@@ -2,7 +2,10 @@
 // The storage contract (contract.js) on Google Drive, under one folder ("MajesticTab Library") in My Drive.
 // Drive addresses files by id and lets two files share a name, so this adapter keeps the path model honest:
 //  - a path is resolved by listing one folder level at a time (folder ids are remembered for the session);
-//  - versions are Drive's per-file `version` counter, which changes on every content change;
+//  - versions are the file's content checksum, `md5:<md5Checksum>` (decided 2026-11-29). Drive's own `version` counter is not used: Drive raises it
+//    for a while after a file is made, with the same bytes (the conversion's 821 cloud copies went from 1 to 5-8), so a sync took them for changed.
+//    A file Drive gives no checksum keeps the counter. Entries carry the counter as `legacyVersion`, and a condition (ifVersion) still accepts it,
+//    so a sync record written before this change is honoured while the counter has not moved (treeSync.js rewrites it to the checksum);
 //  - Drive has no conditional writes, so ifVersion is checked just before the write (`conditionalWrite: false`);
 //  - two devices that create the same folder or file at once leave duplicates. The oldest wins, ours is removed, and a
 //    create-only write that lost the race reports a ConflictError;
@@ -16,9 +19,13 @@ import { STORE_ROOT_NAME } from './storeInfo.js';
 const API = 'https://www.googleapis.com/drive/v3/files';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
 const FOLDER = 'application/vnd.google-apps.folder';
-const FIELDS = 'id,name,mimeType,size,version,modifiedTime,createdTime';
+const FIELDS = 'id,name,mimeType,size,version,md5Checksum,modifiedTime,createdTime';
 const fold = (name) => name.normalize('NFC').toLowerCase();
 const quote = (text) => `'${text.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+/** A file's version: its content checksum, else Drive's counter. */
+export const driveVersionOf = (f) => (f?.md5Checksum ? `md5:${f.md5Checksum}` : String(f?.version));
+/** Does `ifVersion` name this file as it is now (its checksum, or the counter a record written before checksums holds)? */
+const isVersion = (f, ifVersion) => driveVersionOf(f) === ifVersion || String(f.version) === ifVersion;
 const oldestFirst = (a, b) => (a.createdTime < b.createdTime ? -1 : a.createdTime > b.createdTime ? 1 : a.id < b.id ? -1 : 1);
 
 async function defaultApiError(res) {
@@ -43,7 +50,7 @@ export function createDriveStore({ fetch: call, apiError = defaultApiError, root
     if (typeof call !== 'function') throw new TypeError('createDriveStore needs an authenticated fetch');
     const caps = {
         [CAPABILITIES.rangeRead]: true, [CAPABILITIES.conditionalWrite]: false,
-        [CAPABILITIES.cheapList]: false, [CAPABILITIES.realFolders]: true,
+        [CAPABILITIES.cheapList]: false, [CAPABILITIES.realFolders]: true, [CAPABILITIES.copy]: true,
     };
     const fileIds = new Map();     // path -> Drive file id, filled by list() so a read skips the name lookup; dropped on a miss, write or delete
     const folderIds = new Map();   // '' (the store root) and 'packs/abc' -> Drive folder id
@@ -111,7 +118,7 @@ export function createDriveStore({ fetch: call, apiError = defaultApiError, root
     }
 
     const parentDir = (path) => path.split('/').slice(0, -1).join('/');
-    const entryOf = (path, f) => ({ path, size: Number(f.size) || 0, version: String(f.version), modifiedTime: f.modifiedTime || '' });
+    const entryOf = (path, f) => ({ path, size: Number(f.size) || 0, version: driveVersionOf(f), ...(f.md5Checksum ? { legacyVersion: String(f.version) } : {}), modifiedTime: f.modifiedTime || '' });
 
     // The file at `path` as Drive reports it, with the folder it is in. `twin` is a differently-cased name in that folder.
     async function locate(path, { create = false } = {}) {
@@ -156,6 +163,12 @@ export function createDriveStore({ fetch: call, apiError = defaultApiError, root
     }
 
     const staleOrMissing = (err) => err?.status === 404;
+    // The version of a file just written or copied. Drive normally answers with the checksum at once; when it has not, its metadata is read once more,
+    // so the version recorded now is the one a later listing reports
+    async function settled(f) {
+        if (f?.md5Checksum || !f?.id) return driveVersionOf(f);
+        try { return driveVersionOf(await json(await call(`${API}/${f.id}?fields=${encodeURIComponent(FIELDS)}`), 'Checking the file')); } catch { return driveVersionOf(f); }
+    }
 
     return {
         label: 'your Google Drive',
@@ -251,8 +264,8 @@ export function createDriveStore({ fetch: call, apiError = defaultApiError, root
             for (let attempt = 0; ; attempt++) {
                 const { parentId, file, twin, extras } = await locate(path, { create: true });
                 if (twin) throw new ConflictError(`"${twin.name}" already exists and differs from "${path.split('/').pop()}" only in case`);
-                if (ifVersion !== undefined && (ifVersion === null ? file : (!file || String(file.version) !== ifVersion))) {
-                    throw new ConflictError(`${path} changed since it was read`, file ? String(file.version) : null);
+                if (ifVersion !== undefined && (ifVersion === null ? file : (!file || !isVersion(file, ifVersion)))) {
+                    throw new ConflictError(`${path} changed since it was read`, file ? driveVersionOf(file) : null);
                 }
                 const name = path.slice(path.lastIndexOf('/') + 1);
                 let saved;
@@ -268,23 +281,48 @@ export function createDriveStore({ fetch: call, apiError = defaultApiError, root
                     if (rivals.length > 1 && rivals[0].id !== saved.id) {
                         if (ifVersion === null) {
                             await call(`${API}/${saved.id}`, { method: 'DELETE' }).catch(() => {});
-                            throw new ConflictError(`${path} was created by another device`, String(rivals[0].version));
+                            throw new ConflictError(`${path} was created by another device`, driveVersionOf(rivals[0]));
                         }
                         const winner = await upload(parentId, name, bytes, rivals[0]);
                         await call(`${API}/${saved.id}`, { method: 'DELETE' }).catch(() => {});
-                        return { version: String(winner.version) };
+                        return { version: await settled(winner) };
                     }
                 }
-                return { version: String(saved.version) };
+                return { version: await settled(saved) };
             }
+        },
+
+        // files.copy inside the same Drive: a new file at `to` (create only: a file already there is left to an upload, which replaces it in
+        // place). Drive reports md5Checksum for the source and the copy; they match for a faithful copy.
+        async copy(from, to, { ifVersion } = {}) {
+            checkStorePath(from); checkStorePath(to);
+            const { file: src } = await locate(from);
+            if (!src) throw new NotFoundError(`No such file: ${from}`);
+            const { parentId, file, twin } = await locate(to, { create: true });
+            if (twin) throw new ConflictError(`"${twin.name}" already exists and differs from "${to.split('/').pop()}" only in case`);
+            if (file) throw new ConflictError(`${to} already exists`, driveVersionOf(file));
+            if (ifVersion !== undefined && ifVersion !== null) throw new ConflictError(`${to} changed since it was read`, null);
+            const name = to.slice(to.lastIndexOf('/') + 1);
+            const srcInfo = await json(await call(`${API}/${src.id}?fields=${encodeURIComponent('id,size,md5Checksum')}`), `Checking ${from.split('/').pop()}`);
+            const made = await json(await call(`${API}/${src.id}/copy?fields=${encodeURIComponent(`${FIELDS},md5Checksum`)}`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, parents: [parentId] }),
+            }), `Copying ${from.split('/').pop()}`);
+            // two devices creating the same file at once leave two files: the oldest stays, this copy goes
+            const rivals = (await named(parentId, name)).exact.filter((f) => f.mimeType !== FOLDER).sort(oldestFirst);
+            if (rivals.length > 1 && rivals[0].id !== made.id) {
+                await call(`${API}/${made.id}`, { method: 'DELETE' }).catch(() => {});
+                throw new ConflictError(`${to} was created by another device`, driveVersionOf(rivals[0]));
+            }
+            fileIds.set(to, made.id);
+            return { version: await settled(made), size: Number(made.size) || 0, contentHash: made.md5Checksum || null, sourceHash: srcInfo.md5Checksum || null };
         },
 
         async delete(path, { ifVersion } = {}) {
             checkStorePath(path);
             fileIds.delete(path);
             const { file, extras } = await locate(path);
-            if (ifVersion !== undefined && (ifVersion === null ? file : (!file || String(file.version) !== ifVersion))) {
-                throw new ConflictError(`${path} changed since it was read`, file ? String(file.version) : null);
+            if (ifVersion !== undefined && (ifVersion === null ? file : (!file || !isVersion(file, ifVersion)))) {
+                throw new ConflictError(`${path} changed since it was read`, file ? driveVersionOf(file) : null);
             }
             if (!file) return false;
             for (const f of [file, ...(extras || [])]) {

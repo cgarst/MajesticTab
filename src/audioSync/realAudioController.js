@@ -7,6 +7,7 @@
 //   - Shared speed control: 0.5x, 0.75x, 1x, 1.25x across both engines
 //   - Delegating transport actions (play/pause, rewind, availability) to the active engine
 
+import { keyStorage } from '../folderLibraryPlayer.js';
 import {
     applySyncedDefaults, renderSyncedVideos,
     getSongKey, playerState, getVideoInfo, jamYouTubeControl, onYouTubeEvent, isYouTubeAvailable, isYouTubePlaying, playPauseYouTube,
@@ -141,16 +142,16 @@ export function getSlotSource(slot = state.slot) {
     if (!songKey) return 'youtube';
     const embedded = slot === 'original' && hasEmbeddedAudio();
     try {
-        const val = localStorage.getItem(SLOT_SOURCE_KEY(songKey, slot));
+        const val = keyStorage.getItem(SLOT_SOURCE_KEY(songKey, slot));
         if (val === 'local' || val === 'youtube') return val;
         if (val === 'embedded' && embedded) return val;
         // Nothing chosen yet: a local audio file attached to the slot wins over a YouTube video
         const key = encodeURIComponent(String(songKey).toLowerCase());
-        const localFile = localStorage.getItem(`audio_file_${key}_${slot}`)
-            || (slot === 'original' && localStorage.getItem(`audio_file_last_${key}`));
+        const localFile = keyStorage.getItem(`audio_file_${key}_${slot}`)
+            || (slot === 'original' && keyStorage.getItem(`audio_file_last_${key}`));
         if (localFile) return 'local';
         // Otherwise the file's own audio is the recording unless a video is already attached
-        if (embedded && !localStorage.getItem(`yt_track_${key}_${slot}`)) return 'embedded';
+        if (embedded && !keyStorage.getItem(`yt_track_${key}_${slot}`)) return 'embedded';
     } catch { /* optional */ }
     return 'youtube';
 }
@@ -186,7 +187,7 @@ export function setSlotSource(source, slot = state.slot) {
     const songKey = getSongKey();
     if (!songKey) return;
     try {
-        localStorage.setItem(SLOT_SOURCE_KEY(songKey, slot), source);
+        keyStorage.setItem(SLOT_SOURCE_KEY(songKey, slot), source);
     } catch { /* optional */ }
 }
 
@@ -275,16 +276,16 @@ function getMediaForSlot(slot) {
     if (src === 'local') {
         const slotFileKey = `audio_file_${encodeURIComponent(songKey.toLowerCase())}_${slot}`;
         let fileId = null;
-        try { fileId = localStorage.getItem(slotFileKey); } catch {}
+        try { fileId = keyStorage.getItem(slotFileKey); } catch {}
         if (!fileId && slot === 'original') {
-            try { fileId = localStorage.getItem(`audio_file_last_${encodeURIComponent(songKey.toLowerCase())}`); } catch {}
+            try { fileId = keyStorage.getItem(`audio_file_last_${encodeURIComponent(songKey.toLowerCase())}`); } catch {}
         }
         if (fileId) return { kind: 'local', audioId: fileId };
         return null;
     } else {
         const ytKey = `yt_track_${encodeURIComponent(songKey.toLowerCase())}_${slot}`;
         let videoId = null;
-        try { videoId = localStorage.getItem(ytKey); } catch {}
+        try { videoId = keyStorage.getItem(ytKey); } catch {}
         if (videoId) return { kind: 'youtube', videoId };
         return null;
     }

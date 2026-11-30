@@ -44,6 +44,8 @@ import { initSecureStore } from './secureStore.js';
 import { initSyncRecordStore } from './audioSync/syncRecordStore.js';
 import { migrateS3Secret } from './s3Client.js';
 import { openLibraryModal, closeLibraryModal, isLibraryOpen } from './libraryModal.js';
+import { pathLibrary } from './folderLibraryPath.js';
+import { recordPathOpen } from './folderLibraryRecents.js';
 import { addRecentOpened, updateRecentPosition, migrateCorruptedCustomContainers } from './libraryStore.js';
 import { inferTuningFromTextOrName, detectFileMetadata, getInstrumentMode, setInstrumentMode, getDefaultGpStringCount, setDefaultGpStringCount } from './utils/tuningUtils.js';
 import { initBackupRestore } from './backupRestore.js';
@@ -73,12 +75,36 @@ import { initSlidingPills } from './utils/slidingPill.js';
 import { initFloating } from './utils/floating.js';
 import { initUrlRouter, getRouteFromUrl } from './utils/urlRouter.js';
 import { initNativeTabBar, nativeChromeReady } from './nativeTabBar.js';
+import { installWindowDrag } from './windowDrag.js';
 import { initFoldState } from './foldState.js';
 import { initNarrowAlias } from './utils/narrowAlias.js';
 import { initTabletopRows } from './utils/tabletopRows.js';
 import { initTabletopLayout } from './utils/tabletopLayout.js';
 import { initBookMode } from './utils/bookMode.js';
 import { initLicenseText } from './utils/licenseText.js';
+import { installFolderLibraryHook } from './folderLibrary.js';
+import { libraryHere } from './libraryHere.js';
+
+// The folder library: the library wherever this device keeps one (libraryHere.js); it reads nothing until refresh() is called.
+if (libraryHere()) installFolderLibraryHook();   // a browser without its library flag keeps no library (libraryHere.js)
+// a SoundFont of the folder library kept in the cloud comes down when it is selected (folderLibraryDeviceSync.js)
+if (globalThis.majesticFolderLibrary?.enabled) import('./folderLibraryDeviceSync.js').then((m) => m.installSelectedFontFetch(globalThis.majesticFolderLibrary)).catch(() => {});
+document.documentElement?.classList?.toggle?.('no-library', !libraryHere());
+// Online-only (storage/onlineOnly.js): opening a recording or a book kept in the cloud only downloads it first; say so, and why when it can't
+window.addEventListener?.('folderLibrary:cloudFetch', (e) => {
+    const { phase, message } = e.detail || {};
+    if (phase === 'start') showToast('Downloading from your cloud library…', 'info', 30000, 'cloud-fetch');
+    else if (phase === 'done') showToast('Downloaded to this device.', 'success', 1500, 'cloud-fetch');
+    else if (phase === 'error') showToast(message || 'This file could not be downloaded.', 'warning', 6000, 'cloud-fetch');
+});
+// Opening a song kept in the cloud downloads the rest of it in the background (folderLibrary.downloadSong): one notice for the song, not one per file
+window.addEventListener?.('folderLibrary:songFetch', (e) => {
+    const { phase, current = 0, total = 0, message } = e.detail || {};
+    const files = (n) => `${n} ${n === 1 ? 'file' : 'files'}`;
+    if (phase === 'start' || phase === 'progress') showToast(`Downloading the song to this device: ${current} of ${files(total)}`, 'info', 120000, 'song-fetch');
+    else if (phase === 'done') showToast('The song is on this device.', 'success', 1500, 'song-fetch');
+    else if (phase === 'error') showToast(`Part of the song could not be downloaded${message ? `: ${message}` : ''}. Opening it again tries again.`, 'warning', 6000, 'song-fetch');
+});   // hides the controls that add to a library (style.css)
 
 // Initialize iOS audio unlock and session configuration as early as possible
 initIOSAudioUnlock();
@@ -173,6 +199,7 @@ if (window.__TAURI__ && /Mac/i.test(navigator.platform) && !isIOSDevice()) {
     const root = document.documentElement;
     root.classList.add('tauri-macos');
     const appWindow = window.__TAURI__.window?.getCurrentWindow?.();
+    installWindowDrag(appWindow);   // the top band moves the window on every screen (windowDrag.js)
     // Traffic lights are hidden in fullscreen, so revert to the standard layout then.
     let syncToken = 0;
     const syncTitleBarInset = async () => {
@@ -204,6 +231,7 @@ if (window.__TAURI__ && /Win/i.test(navigator.platform)) {
     const root = document.documentElement;
     root.classList.add('tauri-windows');
     const appWindow = window.__TAURI__.window?.getCurrentWindow?.();
+    installWindowDrag(appWindow);   // the top band moves the window on every screen (windowDrag.js)
     const maxIcon = document.getElementById('winMaxIcon');
     const maxBtn = document.getElementById('winMaxBtn');
     let syncToken = 0;
@@ -799,7 +827,7 @@ function setupSettings() {
 
     // Initialize Backup & Restore
     initBackupRestore();
-    initSync();
+    if (libraryHere()) initSync();   // no auto sync in a browser without its library flag
 
     // Quit button in Settings > About: native desktop apps only (Windows, macOS, Linux), never Android, iOS or the web
     if (canQuitApp()) {
@@ -968,7 +996,19 @@ async function initAppInner() {
     // @googleDrive:begin
     migrateGoogleAuth();
     // @googleDrive:end
+    // A browser without its library flag (libraryHere.js) reads and changes nothing in the library it may have saved before. Neither does a device with the
+    // folder library: its old library is only the source of a conversion, never changed, and once removed its databases are not opened again
+    if (libraryHere() && !globalThis.majesticFolderLibrary?.enabled) {
     migrateCorruptedCustomContainers().catch(console.warn);
+    // Own keys a restore or a pack sync gave by mistake (songDataKey.js): every start, since an older backup brings them back
+    import('./songDataKey.js').then(async ({ removeMistakenOwnKeys }) => {
+        const { getAllSongs } = await import('./libraryStore.js');
+        const { listOwnRecords } = await import('./audioSync/syncStore.js');
+        const { listAudioFiles } = await import('./audioSync/audioFileStore.js');
+        const n = await removeMistakenOwnKeys({ getAllSongs, listOwnRecords, listAudioFiles });
+        if (n) console.log(`[Migration] Removed ${n} song key(s) given by mistake.`);
+    }).catch(console.warn);
+    }
 
     initIOSAudioUnlock();
     setupExportPDFButton();
@@ -988,7 +1028,7 @@ async function initAppInner() {
     initAudioFilePlayer();
     initAddStems();
     initRealAudioController();
-    import('./audioSync/libraryAudio.js').then((m) => m.adoptAllUnassignedAudio()).catch(() => {});
+    if (libraryHere()) import('./audioSync/libraryAudio.js').then((m) => m.adoptAllUnassignedAudio()).catch(() => {});
     initSynthPlayer();
     initMidiSynthUi(getCurrentFile);
     initClasstabSongMenu(getCurrentFile);
@@ -1008,7 +1048,9 @@ async function initAppInner() {
     initFretboard();
     initTuner();
     initMetronome();
-    initUrlRouter();
+    // A page opened at an address (a reload keeps it): the boot screen waits for that view as it does for the library
+    const initialRoute = initUrlRouter();
+    if (initialRoute) bootRender = initialRoute;
     setupGlobalRewindButton();
     initGamepadManager();
     initJamMode({ loadFile, getCurrentFile, recordFileToRecents });
@@ -1137,6 +1179,8 @@ async function initAppInner() {
             bootRender = openLibraryModal('library');
         }
     }
+    // An old library not converted yet: the conversion prompt over the app (conversionPrompt.js). Not in test mode (?test=), which opens a file.
+    if (!testFile) import('./conversionPrompt.js').then(async (m) => m.maybeShowConversionPrompt((await import('./folderLibraryPath.js')).getFolderLibrary())).catch(() => {});
 
     // Create navigation config with getters for dynamic values
     const getNavigationConfig = () => ({
@@ -1378,6 +1422,8 @@ async function loadPDF(file) {
  * until the user chooses "Save to Library".
  */
 export function recordFileToRecents(file) {
+    if (pathLibrary(file.librarySongId)) { recordPathOpen(file); return; }   // folder library: a path open is recorded in this device's `_library/recents` file, never in the old store
+    if (!libraryHere()) return;   // a browser without its library flag keeps no recents (libraryHere.js)
     const buildRecentPayload = (primaryTuning, stringCount, tunings) => ({
         id: (file.librarySongId && file.tabId) 
             ? `${file.librarySongId}_tab_${file.tabId}` 
@@ -1447,6 +1493,7 @@ export async function loadFile(file, { hideMenu = true, keepMode = false } = {})
         scoreTitle: file.songTitle || '',
         scoreArtist: file.songTitle ? (file.artist || '') : '',
         librarySongId: file.librarySongId,
+        tabId: file.tabId || null,
         packId: file.mpakPackId || null,
         tabName: file.tabName || file.name,
         sourceWebsite: file.sourceWebsite || null,

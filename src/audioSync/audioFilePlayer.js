@@ -4,6 +4,9 @@
 // audio mode next to the synth and YouTube. Files are kept on the device (audioFileStore.js), keyed to the song, and a
 // sync record remembers each file's name, length and fingerprint so a missing file can be relinked.
 
+import { keyStorage } from '../folderLibraryPlayer.js';
+import { isPathKey } from '../folderLibraryPlayer.js';
+import { askAudioRole } from './audioRoleSheet.js';
 import { getSongKey, pauseYouTube, onYouTubeEvent, toggleYouTubePanel } from '../soundPlayer.js';
 import { pauseSynthPlayer, clearSynthHighlights, onTransportEvent } from '../gpProcessor/gpPlayer.js';
 import { setActiveAudioMode, updateGlobalAudioControls } from '../utils/navigationUtils.js';
@@ -158,9 +161,9 @@ function refreshFiles() {
             let slotFileId = null;
             const slot = state.currentSlot || 'original';
             try {
-                slotFileId = localStorage.getItem(SLOT_FILE_KEY(songKey, slot));
+                slotFileId = keyStorage.getItem(SLOT_FILE_KEY(songKey, slot));
                 if (!slotFileId && slot === 'original') {
-                    slotFileId = localStorage.getItem(LAST_FILE_KEY(songKey));
+                    slotFileId = keyStorage.getItem(LAST_FILE_KEY(songKey));
                 }
             } catch { /* optional */ }
             const next = state.files.find(f => f.id === slotFileId) || (slot === 'original' ? state.files[0] : null) || null;
@@ -186,7 +189,7 @@ export async function awaitAudioFilesReady() {
 }
 
 function usesLocalOriginal(songKey) {
-    try { return localStorage.getItem(`real_audio_source_${encodeURIComponent(String(songKey).toLowerCase())}_original`) === 'local'; } catch { return false; }
+    try { return keyStorage.getItem(`real_audio_source_${encodeURIComponent(String(songKey).toLowerCase())}_original`) === 'local'; } catch { return false; }
 }
 
 const peaksTried = new Set();
@@ -326,7 +329,7 @@ function ensureSource() {
                     renderStems();
                 }
             });
-            try { localStorage.setItem(LAST_FILE_KEY(getSongKey()), id); } catch { /* optional */ }
+            try { keyStorage.setItem(LAST_FILE_KEY(getSongKey()), id); } catch { /* optional */ }
             render();
             notifySync('idle');
             return true;
@@ -352,8 +355,8 @@ async function selectFile(id) {
     const songKey = getSongKey();
     const slot = state.currentSlot || 'original';
     try {
-        localStorage.setItem(SLOT_FILE_KEY(songKey, slot), id);
-        if (slot === 'original') localStorage.setItem(LAST_FILE_KEY(songKey), id);
+        keyStorage.setItem(SLOT_FILE_KEY(songKey, slot), id);
+        if (slot === 'original') keyStorage.setItem(LAST_FILE_KEY(songKey), id);
     } catch { /* optional */ }
     // The Original recording row and the empty-state line in the panel read this attachment
     window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
@@ -370,7 +373,7 @@ function mediaOf(meta) {
     return { kind: 'local', audioId: meta.id, name: meta.name, durationMs: meta.durationMs ?? null, fingerprint: meta.fingerprint };
 }
 
-async function addFile(file, { relink = null } = {}) {
+async function addFile(file, { relink = null, role = null } = {}) {
     if (file.size > MAX_AUDIO_BYTES) {
         setStatus(`That file is too large (limit ${Math.round(MAX_AUDIO_BYTES / 1048576)} MB)`);
         return;
@@ -405,22 +408,23 @@ async function addFile(file, { relink = null } = {}) {
         setStatus('Saving...');
         const meta = await saveAudioFile({
             name: file.name, type: file.type || 'audio/mpeg', data, songKey,
-            durationMs: analysed?.durationMs ?? null, peaks: analysed?.peaks ?? null
+            durationMs: analysed?.durationMs ?? null, peaks: analysed?.peaks ?? null, ...(role ? { role } : {})
         });
-        await finishAdd(meta);
+        await finishAdd(meta, { role });
     } catch (e) {
         console.warn('[Audio File] could not add the file:', e);
         setStatus(e?.message || 'Could not save that file');
     }
 }
 
-async function finishAdd(meta) {
+async function finishAdd(meta, { role = null } = {}) {
     useFileSource();
     if (!state.songFinal) state.pendingAdds.push({ id: meta.id, key: getSongKey() });
-    const slot = state.currentSlot || 'original';
+    // A path song's file added with a role (the person said what it is) goes to the part that role belongs to; an alternate is not chosen for either part
+    const slot = role ? (role === 'alternate' ? null : role) : (state.currentSlot || 'original');
     try {
-        localStorage.setItem(SLOT_FILE_KEY(getSongKey(), slot), meta.id);
-        if (slot === 'original') localStorage.setItem(LAST_FILE_KEY(getSongKey()), meta.id);
+        if (slot) keyStorage.setItem(SLOT_FILE_KEY(getSongKey(), slot), meta.id);
+        if (slot === 'original') keyStorage.setItem(LAST_FILE_KEY(getSongKey()), meta.id);
     } catch { /* optional */ }
     destroySource();
     state.currentId = meta.id;
@@ -443,8 +447,8 @@ async function removeFile(id) {
     const songKey = getSongKey();
     const meta = state.files.find(f => f.id === id);
     try {
-        if (localStorage.getItem(SLOT_FILE_KEY(songKey, 'original')) === id) localStorage.removeItem(SLOT_FILE_KEY(songKey, 'original'));
-        if (localStorage.getItem(SLOT_FILE_KEY(songKey, 'backing')) === id) localStorage.removeItem(SLOT_FILE_KEY(songKey, 'backing'));
+        if (keyStorage.getItem(SLOT_FILE_KEY(songKey, 'original')) === id) keyStorage.removeItem(SLOT_FILE_KEY(songKey, 'original'));
+        if (keyStorage.getItem(SLOT_FILE_KEY(songKey, 'backing')) === id) keyStorage.removeItem(SLOT_FILE_KEY(songKey, 'backing'));
     } catch { /* optional */ }
     if (id === state.currentId) destroySource();
     detachLibraryAudio(id);
@@ -470,9 +474,9 @@ function moveFile(id, toSlot) {
     setRecordingMeta(songKey, media, { ...(prev || {}), role: roleAfterMove(prev?.role, toSlot), label: prev?.label || String(meta?.name || '').replace(/\.[^.]+$/, '') || undefined });
     const from = toSlot === 'backing' ? 'original' : 'backing';
     try {
-        if (localStorage.getItem(SLOT_FILE_KEY(songKey, from)) === id) {
-            localStorage.removeItem(SLOT_FILE_KEY(songKey, from));
-            if (!localStorage.getItem(SLOT_FILE_KEY(songKey, toSlot))) localStorage.setItem(SLOT_FILE_KEY(songKey, toSlot), id);
+        if (keyStorage.getItem(SLOT_FILE_KEY(songKey, from)) === id) {
+            keyStorage.removeItem(SLOT_FILE_KEY(songKey, from));
+            if (!keyStorage.getItem(SLOT_FILE_KEY(songKey, toSlot))) keyStorage.setItem(SLOT_FILE_KEY(songKey, toSlot), id);
         }
     } catch { /* optional */ }
     window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
@@ -856,9 +860,9 @@ export function carryStemSetToSlot(slot) {
     const stems = stemsOfFile(id);
     if (!stems) return false;
     try {
-        const held = localStorage.getItem(SLOT_FILE_KEY(songKey, slot));
+        const held = keyStorage.getItem(SLOT_FILE_KEY(songKey, slot));
         if (held && held !== id && !stems.some((m) => m.audioId === held)) return false;
-        localStorage.setItem(SLOT_FILE_KEY(songKey, slot), id);
+        keyStorage.setItem(SLOT_FILE_KEY(songKey, slot), id);
     } catch { return false; }
     return true;
 }
@@ -869,9 +873,9 @@ export function setAudioFileSlot(slot) {
     const songKey = getSongKey();
     let slotFileId = null;
     try {
-        slotFileId = localStorage.getItem(SLOT_FILE_KEY(songKey, slot));
+        slotFileId = keyStorage.getItem(SLOT_FILE_KEY(songKey, slot));
         if (!slotFileId && slot === 'original') {
-            slotFileId = localStorage.getItem(LAST_FILE_KEY(songKey));
+            slotFileId = keyStorage.getItem(LAST_FILE_KEY(songKey));
         }
     } catch { /* optional */ }
 
@@ -936,9 +940,9 @@ export async function updateSongForAudioFile({ final = false } = {}) {
 export async function adoptStemSet(leadMeta) {
     const songKey = getSongKey();
     try {
-        localStorage.setItem(SLOT_FILE_KEY(songKey, 'original'), leadMeta.id);
-        localStorage.setItem(SLOT_FILE_KEY(songKey, 'backing'), leadMeta.id);
-        localStorage.setItem(LAST_FILE_KEY(songKey), leadMeta.id);
+        keyStorage.setItem(SLOT_FILE_KEY(songKey, 'original'), leadMeta.id);
+        keyStorage.setItem(SLOT_FILE_KEY(songKey, 'backing'), leadMeta.id);
+        keyStorage.setItem(LAST_FILE_KEY(songKey), leadMeta.id);
     } catch { /* optional */ }
     await finishAdd(leadMeta);
 }
@@ -963,7 +967,10 @@ export function initAudioFilePlayer() {
         const relink = state.relinkTarget;
         state.relinkTarget = null;
         input.value = '';
-        if (file) addFile(file, { relink });
+        if (!file) return;
+        // Folder library (a path song): the person says what the recording is first; nothing is picked for them
+        if (!relink && isPathKey(getSongKey())) askAudioRole(file.name).then((role) => { if (role) addFile(file, { role }); });
+        else addFile(file, { relink });
     });
     $('afPlayBtn')?.addEventListener('click', () => playPauseAudioFile());
     window.addEventListener(REC_REMOVE_MODE_EVENT, () => { disarm(); render(); });

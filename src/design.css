@@ -2147,6 +2147,9 @@ body.fretboard-open {
 }
 .settings-beta-badge::before { content: "\00b7"; margin-right: 6px; }
 
+/* A folder library song's cloud state (folderFilesMenu.js): a small grey icon at the start of the meta line, no colour */
+.library-song-row .sub .song-cloud-state { flex: 0 0 auto; display: inline-flex; align-items: center; color: var(--ink2); font-size: 13px; line-height: 1; }
+
 /* Library rows carry their meta as plain text */
 .library-song-row .sub .chip, .library-song-row .sub .chip.hot, .library-song-row .sub .chip.sec {
   background: transparent; padding: 0; height: auto; border-radius: 0; font-size: 13px; font-weight: 400; color: var(--ink2);
@@ -6125,6 +6128,9 @@ body.phone-reader .yt-add-to .btn { min-height: 44px; }
 .add-stems-file > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .add-stems-meta { font-size: 12px; color: var(--ink2); }
 .add-stems-notes p { margin: 0 0 6px; font-size: 13px; color: var(--ink); }
+.add-audio-role-row { display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: var(--r-control); background: var(--s2); cursor: pointer; min-height: 44px; }
+.add-audio-role-row:hover, .add-audio-role-row:has(input:checked) { background: var(--s3); }
+.add-audio-role-text { display: flex; flex-direction: column; min-width: 0; font-size: 13px; color: var(--ink); }
 .add-stems-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .add-stems-go:disabled { opacity: .5; }
 @media (max-width: 640px) {
@@ -6306,3 +6312,55 @@ html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active)
 .sf-link:hover, .sf-link:focus-visible { text-decoration: underline; }
 .sf-nested { margin-left: 20px; padding-top: 4px; padding-bottom: 4px; background: var(--s2); }
 @media (hover: hover) { .sf-nested:hover { background: var(--s3); } }
+
+/* Sync report: songs grouped with what happened to each (syncUi.js, syncReportView.js) */
+#syncModal .sync-report-list { list-style: none; margin: 12px 0 0; padding: 0; }
+#syncModal .sync-report-row, #syncModal .sync-report-open { display: block; width: 100%; text-align: left; padding: 8px 12px; border: 0; background: transparent; color: var(--ink); border-radius: var(--r-control, 8px); font: inherit; }
+#syncModal .sync-report-open { min-height: 44px; cursor: pointer; }
+#syncModal .sync-report-open:hover, #syncModal .sync-report-open:focus-visible { background: var(--s2); }
+#syncModal .sync-report-name { display: block; font-size: 14px; overflow-wrap: anywhere; }
+#syncModal .sync-report-row .sync-hint, #syncModal .sync-report-open .sync-hint { display: block; margin-top: 2px; }
+
+/* ---------- Convert this library (Settings, Data management; folder library only): flat rows on the task's tone, no cards, no borders ---------- */
+.conv { display: grid; gap: 12px; padding: 12px 0 4px; }
+.conv-lead { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink); max-width: 64ch; }
+.conv-sub { margin: 4px 0 -4px; font-size: 13px; font-weight: 600; color: var(--ink); }
+.conv-more { margin: -4px 0 0; font-size: 13px; color: var(--ink2); }
+/* the done screen's offer to remove the old library (conversionUi.js oldLibraryOffers): its rows spaced as the screen's own; nothing to offer, no gap */
+.conv-offers { display: grid; gap: 12px; }
+.conv-offers:empty { display: none; }
+.conv-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.conv-row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 8px 12px; background: var(--s2); font-size: 14px; line-height: 1.4; color: var(--ink); }
+.conv-row .conv-label { color: var(--ink2); min-width: 0; }
+.conv-row .conv-label { flex: 1 1 auto; }
+.conv-row .conv-value { flex: 0 0 auto; text-align: right; white-space: nowrap; }
+.conv-row .conv-text { min-width: 0; overflow-wrap: anywhere; }
+.conv-notes { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 13px; line-height: 1.45; color: var(--ink2); max-width: 64ch; }
+.conv-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; padding-top: 4px; }
+.conv-progress { display: grid; gap: 8px; }
+.conv .task-status { margin: 0; }
+@media (max-width: 576px) {
+  .conv-row { flex-direction: column; gap: 2px; }
+  .conv-row .conv-value { text-align: left; }
+  .conv-actions { justify-content: stretch; }
+  .conv-actions .btn { flex: 1 1 100%; min-height: 44px; }
+}
+
+/* A browser without its library flag (libraryHere.js): files open read-only. A pack's own recordings and sync points play;
+   adding a recording or a video, removing one, and editing or tapping sync points are not offered. */
+html.no-library #realAudioAdd,
+html.no-library #recRemoveBtn,
+html.no-library .rec-sync-proxy,
+html.no-library .rec-actions,
+/* the Classical tab browser: pins and Add to library are library data */
+html.no-library .ct-pin,
+html.no-library [data-pincomp],
+html.no-library .ct-menu [data-act="add"] {
+    display: none !important;
+}
+
+/* The conversion at startup (conversionPrompt.js): one page over the app, the conversion steps in a single column */
+.conv-prompt { position: fixed; inset: 0; z-index: 3000; overflow: auto; display: flex; justify-content: center; background: var(--ground);
+  padding: max(24px, env(safe-area-inset-top)) 16px max(32px, env(safe-area-inset-bottom)); }
+.conv-prompt-body { width: 100%; max-width: 640px; }
+.conv-prompt-body h1 { margin: 16px 0 4px; font-size: 22px; font-weight: 600; color: var(--ink); }

@@ -2,7 +2,7 @@
 // Two-way sync between this device and a store (contract.js) laid out as packs (see packStore.js, libraryDocs.js).
 //
 // Items are the things that move whole: a pack per song ("p:<packId>"), a SoundFont ("s:<id>"), the Classtab archive
-// ("c:<id>"). Records are the small things merged field by field: collections, songs (as the index sees them), recents,
+// ("c:<id>"). Records are the small things merged field by field: songs (as the index sees them), recents,
 // setlists and settings. Items and records are both compared three ways: this device, the store, and a baseline saved
 // after the last sync, which tells "removed since last time" from "never had it" and which side changed.
 //
@@ -34,7 +34,7 @@ import { RECORD_ACTION, fingerprintValue, stableStringify, planRecords, TAB_SOUR
  * @property {(packId: string, pack: object) => Promise<void>} applyPack     add the store's pack (a packStore.open handle) to this device, additively
  * @property {(key: string, bytes: Uint8Array, meta: object) => Promise<void>} applyBlob
  * @property {(key: string) => Promise<void>} deleteItem
- * @property {() => Promise<{library: {collections: object[], songs: object[], recents: object[], setlists: object[]}, settings: object}>} records
+ * @property {() => Promise<{library: {songs: object[], recents: object[], setlists: object[]}, settings: object}>} records
  * @property {(kind: string, record: object) => Promise<void>} putRecord
  * @property {(kind: string, id: string) => Promise<void>} deleteRecord
  * @property {(key: string, value: any) => Promise<void>} setSetting
@@ -269,7 +269,6 @@ function planFrom(read, mine, base, { hybrid = false, keepLocalPacks = new Set()
 function recordMap(library, settings) {
     const records = new Map();
     const add = (key, kind, id, label, value, time) => records.set(key, { key, kind, id, label, fp: fingerprintValue(value), value, time });
-    for (const c of library.collections || []) add(`col:${c.id}`, 'collection', c.id, c.name, c);
     for (const s of library.songs || []) { const v = portableSong(s); add(`song:${s.id}`, 'song', s.id, s.title, v); }
     for (const r of library.recents || []) add(`rec:${r.id}`, 'recent', r.id, r.title || r.name, r);
     for (const s of library.setlists || []) add(`sl:${s.id}`, 'setlist', s.id, s.name, s);
@@ -287,7 +286,7 @@ async function syncRecords({ store, local, base, freshPackIds = new Set(), remot
     const renamed = await renameImportedSongs({ store, local, remoteLibrary: knownRemoteLibrary, localRecords: knownLocalRecords });
     const mine = (!renamed && knownLocalRecords) ? knownLocalRecords : await local.records();
     // A song this sync has just created from a pack has only what the pack holds. Its record here is not an edit: the store's
-    // record, which carries what the pack cannot (pinned, collection, tab names), is taken instead and laid over it.
+    // record, which carries what the pack cannot (pinned, tab names), is taken instead and laid over it.
     const isFresh = (s) => freshPackIds.has(s.packId || s.id);
     const mineMap = recordMap({ ...mine.library, songs: (mine.library.songs || []).filter((s) => !isFresh(s)) }, mine.settings);
     let decisions = [], theirMap = new Map();
@@ -296,13 +295,13 @@ async function syncRecords({ store, local, base, freshPackIds = new Set(), remot
     // One document at a time would do for the remote writes; two keep each file's size down and its retries independent
     let remoteLibrary = null, remoteSettings = null;
     await updateJson(store, LIBRARY_PATH, (cur) => {
-        remoteLibrary = cur ? fromLibraryDoc(cur) : { collections: [], songs: [], recents: [], setlists: [] };
+        remoteLibrary = cur ? fromLibraryDoc(cur) : { songs: [], recents: [], setlists: [] };
         theirMap = recordMap(remoteLibrary, {});
         const libMine = new Map([...mineMap].filter(([, v]) => v.kind !== 'setting'));
         decisions = planRecords(libMine, theirMap, baseRecords, new Set());
         if (cur && !decisions.some((d) => d.action === RECORD_ACTION.PUSH || d.action === RECORD_ACTION.DELETE_REMOTE)) return UNCHANGED;
         const out = {};
-        for (const kind of ['collection', 'song', 'recent', 'setlist']) out[kind] = new Map();
+        for (const kind of ['song', 'recent', 'setlist']) out[kind] = new Map();
         for (const [, t] of theirMap) out[t.kind].set(t.id, t.value);
         for (const d of decisions) {
             const m = mineMap.get(d.key);
@@ -312,7 +311,7 @@ async function syncRecords({ store, local, base, freshPackIds = new Set(), remot
             } else if (d.action === RECORD_ACTION.DELETE_REMOTE) out[d.kind].delete(d.id);
         }
         return toLibraryDoc({
-            collections: [...out.collection.values()], songs: [...out.song.values()], recents: [...out.recent.values()], setlists: [...out.setlist.values()],
+            songs: [...out.song.values()], recents: [...out.recent.values()], setlists: [...out.setlist.values()],
         });
     });
 
@@ -441,6 +440,10 @@ export async function applyPackSync({ store, local, baselines, location, hybrid 
     const plan = planned.items;
     const nextItems = { ...(base?.items || {}) };
     const out = { uploaded: 0, downloaded: 0, merged: 0, removedHere: 0, removedThere: 0, conflicts: 0, failed: [] };
+    // What happened to each planned item, for the sync report: the plan's detail (key, kind, name, action, conflict, size)
+    // plus how it ended. `how` marks a receive that only filled in the library (`listed`) or fetched files the cloud already
+    // had for offline use (`offline`), which is a sync mode doing its job and not a change in the cloud.
+    const outcomes = [];
     const tombstones = { version: 1, items: { ...(read.tombstones.items || {}) } };
     let tombstonesChanged = false;
     const deletedRemote = new Set();
@@ -495,12 +498,29 @@ export async function applyPackSync({ store, local, baselines, location, hybrid 
     const order = [ITEM_ACTION.DOWNLOAD, ITEM_ACTION.MERGE, ITEM_ACTION.UPLOAD, ITEM_ACTION.DELETE_LOCAL, ITEM_ACTION.DELETE_REMOTE];
     const sorted = [...plan].sort((a, b) => order.indexOf(a.action) - order.indexOf(b.action));
     let n = 0;
+    // A pack that is only in the store has no name in the listing; the library records on either side hold its song title
+    const songsByPack = new Map();
+    for (const song of [...(localRecords?.library?.songs || []), ...(read.remoteLibrary?.songs || [])]) {
+        const id = song.packId || song.id;
+        if (id && !songsByPack.has(id)) songsByPack.set(id, song);
+    }
+    if (!read.remoteLibrary && plan.some((i) => i.kind === 'pack' && i.name === i.id)) {
+        try {
+            const doc = await readJsonIfExists(store, LIBRARY_PATH);
+            for (const song of (doc ? fromLibraryDoc(doc).songs || [] : [])) { const id = song.packId || song.id; if (id && !songsByPack.has(id)) songsByPack.set(id, song); }
+        } catch (_) { /* names are for the report only */ }
+    }
+    const songFor = (item) => (item.kind === 'pack' ? songsByPack.get(item.id) : null);
     const runItem = async (item) => {
         onProgress({ current: ++n, total: sorted.length, name: item.name, action: item.action });
         const rVersion = read.remote.get(item.key)?.version;
+        const song = songFor(item);
+        const outcome = { key: item.key, kind: item.kind, id: item.id, name: song?.title || item.name, ...(song?.artist ? { artist: song.artist } : {}), action: item.action, size: item.size || 0, isNew: Boolean(item.isNew), conflict: Boolean(item.conflict), ok: true };
+        outcomes.push(outcome);
         try {
             if (item.conflict) out.conflicts++;
             if (item.action === ITEM_ACTION.DOWNLOAD) {
+                if (item.kind === 'pack' && mine.get(item.key)?.remoteOnly) outcome.how = hybrid && !keepLocalPacks.has(item.id) ? 'listed' : 'offline';
                 await download(item);
                 nextItems[item.key] = { l: undefined, r: rVersion }; needsFp.add(item.key);
                 out.downloaded++;
@@ -513,6 +533,7 @@ export async function applyPackSync({ store, local, baselines, location, hybrid 
                     // The store's copy is in here now; send the result back only if it holds something the store's copy lacks
                     if (item.kind === 'pack' && await differsFromStore(local, packs, item, { hybrid: itemHybrid })) {
                         await upload(item, rVersion);
+                        outcome.sentBack = true;
                         nextItems[item.key] = { l: undefined, r: await remoteVersion(item.key) };
                     } else nextItems[item.key] = { l: undefined, r: rVersion };
                 }
@@ -537,7 +558,9 @@ export async function applyPackSync({ store, local, baselines, location, hybrid 
             }
         } catch (err) {
             // A conflict means another device wrote this pack since the plan: leave it for the next sync, which will merge
-            out.failed.push({ key: item.key, reason: err instanceof ConflictError ? 'changed elsewhere during the sync' : err.message });
+            const reason = err instanceof ConflictError ? 'changed elsewhere during the sync' : err.message;
+            outcome.ok = false; outcome.reason = reason;
+            out.failed.push({ key: item.key, reason });
         }
     };
     // Run heavy whole-file blobs (SoundFonts, Classtab archive) one at a time after packs so iOS WKWebView doesn't OOM.
@@ -567,7 +590,7 @@ export async function applyPackSync({ store, local, baselines, location, hybrid 
 
     baselines.set(location, { syncedAt: Date.now(), items: nextItems, records: records.fps });
     const { fps, ...recordStats } = records;
-    return { ...out, records: recordStats };
+    return { ...out, items: outcomes, records: recordStats };
 }
 
 /**

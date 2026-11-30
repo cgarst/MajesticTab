@@ -6,6 +6,7 @@
 
 import { gamepadManager, READING_MODE_KEY } from './gamepadManager.js';
 import { PHONE_READER_QUERY } from './viewModeUtils.js';
+import { pathLibrary, pathScoreTabs } from '../folderLibraryPath.js';
 import { isTabletop } from '../foldState.js';
 import { showPanel, hidePanel, isShown, placePanel, outsideTapCloses } from './readerPanels.js';
 import { initSoundSwitch } from './soundSwitch.js';
@@ -513,7 +514,11 @@ function arrangeSongPanel() {
             const file = getCurrentFile();
             let tabs = [];
             let song = null;
-            if (file?.librarySongId && !file.mpakStandalone) {
+            const pathTabs = pathLibrary(file?.librarySongId) ? pathScoreTabs(file.librarySongId) : null;   // folder library only: the merged view's scores
+            if (pathTabs) {
+                song = { id: file.librarySongId };
+                tabs = pathTabs;
+            } else if (file?.librarySongId && !file.mpakStandalone) {
                 const { getSongById } = await import('../libraryStore.js');
                 if (mySeq !== scoreSyncSeq) return;
                 song = await getSongById(file.librarySongId);

@@ -683,7 +683,7 @@ export async function openDrivePicker(options = {}) {
         const fileObj = await downloadDriveFile(doc.id, doc.name);
         const isBackup = doc.name.toLowerCase().endsWith('.mtbackup');
         if (!isBackup && !(await isSupportedTabFile(fileObj))) {
-            showToast(`"${doc.name}" is not a supported tab file (.gp, .gp3, .gp4, .gp5, .gpx, .pdf, .txt)`, 'warning');
+            showToast(`"${doc.name}" is not a supported tab file (.gp, .gp3, .gp4, .gp5, .gpx, .pdf, .txt, .mpak)`, 'warning');
             return;
         }
         await handleDriveFileSelected(fileObj, doc.id, opts);
@@ -698,7 +698,7 @@ export async function openDrivePicker(options = {}) {
 }
 
 async function handleDriveFileSelected(fileObj, fileId, opts) {
-    const { onFileSelected, songId, targetSong, isAlbumTab, albumTitle, artistName, collectionId } = opts;
+    const { onFileSelected, songId, targetSong, isAlbumTab, albumTitle, artistName } = opts;
     const targetSongId = songId || targetSong?.id;
 
     if (typeof onFileSelected === 'function') {
@@ -742,6 +742,20 @@ async function handleDriveFileSelected(fileObj, fileId, opts) {
         }
     };
 
+    const { pathLibrary } = await import('./folderLibraryPath.js');
+    if (targetSongId && pathLibrary(targetSongId)) {   // folder library: into the song's folder, as any picked file
+        const { attachTabToSong } = await import('./fileProviders.js');
+        await attachTabToSong(fileObj, { id: targetSongId });
+        return;
+    }
+    if (isAlbumTab && albumTitle && (await import('./folderLibraryPath.js')).getFolderLibrary()?.enabled) {   // folder library: a book of the album
+        const { addBookFile, bookAddText } = await import('./folderLibraryAdd.js');
+        const out = await addBookFile(fileObj, { artistName, albumTitle }).catch(() => null);
+        if (!out?.ok) { showToast(bookAddText(out), 'error'); return; }
+        showToast(`Added "${fileObj.name}" to album`, 'success');
+        window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+        return;
+    }
     if (targetSongId) {
         const { addTabOptionToSong } = await import('./libraryStore.js');
         await attachTab('song', (tab) => addTabOptionToSong(targetSongId, { ...tab, targetSong }));
@@ -749,7 +763,7 @@ async function handleDriveFileSelected(fileObj, fileId, opts) {
     }
     if (isAlbumTab && albumTitle) {
         const { addTabOptionToAlbum } = await import('./libraryStore.js');
-        await attachTab('album', (tab) => addTabOptionToAlbum(collectionId, artistName, albumTitle, tab));
+        await attachTab('album', (tab) => addTabOptionToAlbum(artistName, albumTitle, tab));
         return;
     }
 

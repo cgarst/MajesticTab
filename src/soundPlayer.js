@@ -4,7 +4,7 @@ import { pauseSynthPlayer, clearSynthHighlights, toggleSynthPanel, toggleScoreOp
 import { showPanel, hidePanel, placePanel } from './utils/readerPanels.js';
 import { getMasterVolume, onMasterVolume } from './utils/masterVolume.js';
 import { isReaderLoading } from './utils/loadingCard.js';
-import { songHasSyncPoints, listRecords, saveRecord, deleteRecord, mediaKey, SYNC_CHANGED_EVENT } from './audioSync/syncStore.js';
+import { songHasSyncPoints, listRecords, listOwnRecords, saveRecord, deleteRecord, mediaKey, setSiblingKeysResolver, SYNC_CHANGED_EVENT } from './audioSync/syncStore.js';
 import { songHasLocalAudio, songHasLocalSlot, preferredSlot } from './audioSync/libraryAudio.js';
 import { slotSourceKey } from './audioSync/slotKeys.js';
 import { listHistory, rememberVideo, forgetVideo } from './audioSync/videoHistory.js';
@@ -13,6 +13,8 @@ import { showToast } from './utils/toast.js';
 import { updateGlobalRewindButton, setActiveAudioMode } from './utils/navigationUtils.js';
 import { packSongKey, plainSongKey } from './mpakSession.js';
 import { ownSongKey } from './songKey.js';
+import { pathLibrary, setActiveLibraryId } from './folderLibraryPath.js';
+import { pathPlayerKey, keyStorage } from './folderLibraryPlayer.js';
 import { isRemoveMode, setRecordingsPresent, REC_REMOVE_MODE_EVENT } from './audioSync/removeMode.js';
 import { showSheet, closeSheet, resetPeek, isVideoShown, visibleVideoRect, onSheetChange, onSheetMove, onSheetTransition, initYtSheet } from './ytSheet.js';
 
@@ -324,7 +326,7 @@ export function scheduleOriginalVideo(want) {
 
 /** Whether a video is saved for the current song and track mode, even if its player has not been loaded yet. */
 function hasSavedVideo() {
-    try { return Boolean(getSongKey() && localStorage.getItem(getStorageKey())); } catch { return false; }
+    try { return Boolean(getSongKey() && keyStorage.getItem(getStorageKey())); } catch { return false; }
 }
 
 export function isYouTubeAvailable() {
@@ -391,6 +393,8 @@ function getStorageKey(mode = playerState.trackMode) {
 
 /** Identity of the loaded song (artist and title, or the file name); also keys the song's audio sync data. */
 export function getSongKey() {
+    const pathKey = pathPlayerKey(playerState);   // folder library (a path song): the key that names the folder and the tab; null otherwise
+    if (pathKey) return pathKey;
     // A library song that shares its artist and title with another has a key of its own
     const own = !playerState.packId && playerState.librarySongId ? ownSongKey(playerState.librarySongId) : null;
     if (own) return own;
@@ -514,7 +518,7 @@ export function redoSearchWithQuery(override = null) {
     }
 
     // Clear saved video ID so the search runs fresh
-    localStorage.removeItem(getStorageKey());
+    keyStorage.removeItem(getStorageKey());
     useYouTubeSource();
     markUserPick(mode); // an explicit search wins over the synced default
     clearVideoRemoved(mode);
@@ -671,7 +675,7 @@ function showNoVideoPrompt() {
 
 const removedKey = (mode = playerState.trackMode) => `yt_none_${encodeURIComponent(getSongKey().toLowerCase())}_${mode}`;
 function clearVideoRemoved(mode = playerState.trackMode) {
-    try { localStorage.removeItem(removedKey(mode)); } catch { /* optional */ }
+    try { keyStorage.removeItem(removedKey(mode)); } catch { /* optional */ }
 }
 
 /** Detach the video from this song's recording slot and go back to having none (its sync points are kept). */
@@ -680,8 +684,8 @@ export function removeYouTubeVideo() {
     if (playerState.isSearching) cancelYouTubeSearch();
     pauseYouTube();
     try {
-        localStorage.removeItem(getStorageKey());
-        localStorage.setItem(removedKey(), '1');
+        keyStorage.removeItem(getStorageKey());
+        keyStorage.setItem(removedKey(), '1');
     } catch { /* optional */ }
     markUserPick(); // do not fall back to a synced video by itself
     setVideoId(null, 'user');
@@ -716,7 +720,7 @@ function slotUsesOwnAudio(mode = playerState.trackMode) {
     const key = getSongKey();
     if (!key) return false;
     let source = null;
-    try { source = localStorage.getItem(slotSourceKey(key, mode)); } catch { /* optional */ }
+    try { source = keyStorage.getItem(slotSourceKey(key, mode)); } catch { /* optional */ }
     if (source === 'local' || source === 'embedded') return true;
     return source !== 'youtube' && songHasLocalSlot(key, mode);
 }
@@ -745,12 +749,12 @@ async function loadCurrentTrack(autoplay = false, { videoId: forcedVideoId = nul
     }
 
     // 1. Check if user already saved a video ID for this song & mode
-    const storedId = localStorage.getItem(getStorageKey());
+    const storedId = keyStorage.getItem(getStorageKey());
     let videoId = forcedVideoId || storedId || playerState.currentVideoId;
     // A recording defaults to a video the song already has sync points for, before any search
-    if (!videoId && !localStorage.getItem(pickMarkerKey(playerState.trackMode))) {
+    if (!videoId && !keyStorage.getItem(pickMarkerKey(playerState.trackMode))) {
         videoId = pickSyncedVideo(playerState.trackMode)?.videoId || null;
-        if (videoId) localStorage.setItem(getStorageKey(), videoId);
+        if (videoId) keyStorage.setItem(getStorageKey(), videoId);
     }
 
     // A search runs only when the person asks for it (the search field or Search again): opening a song, switching between
@@ -835,7 +839,7 @@ async function loadCurrentTrack(autoplay = false, { videoId: forcedVideoId = nul
         playerState.isSearching = false;
 
         if (videoId) {
-            localStorage.setItem(getStorageKey(), videoId);
+            keyStorage.setItem(getStorageKey(), videoId);
         }
     }
 
@@ -918,6 +922,7 @@ async function loadCurrentTrack(autoplay = false, { videoId: forcedVideoId = nul
 const songKeysStore = (id) => `yt_song_keys_${id}`;
 export function rememberSongKey(librarySongId, key, meta = {}) {
     if (!librarySongId || !key) return;
+    if (pathLibrary(librarySongId)) return;   // folder library: a path song's tabs are in the merged view, nothing is remembered per key
     try {
         const raw = JSON.parse(localStorage.getItem(songKeysStore(librarySongId)) || '[]');
         const list = raw.map(item => (typeof item === 'string' ? { key: item } : item));
@@ -938,15 +943,39 @@ export function rememberSongKey(librarySongId, key, meta = {}) {
     } catch { /* optional */ }
 }
 
+// The name of each library song's default tab, learned from the library when a tab opens (the sibling order is read
+// synchronously, so it uses what is known; without it the remembered-key order stands).
+const defaultTabNames = new Map();
+
+/** Entries with the one whose tab name is `defaultTabName` first; the rest keep their order. */
+export function defaultTabFirst(entries, defaultTabName) {
+    const want = String(defaultTabName || '').toLowerCase();
+    if (!want) return entries;
+    const isDefault = (e) => String(e.tabName || '').toLowerCase() === want;
+    return [...entries.filter(isDefault), ...entries.filter((e) => !isDefault(e))];
+}
+
 function siblingSongKeys() {
     const own = getSongKey() || '';
     if (!playerState.librarySongId) return [];
+    if (pathPlayerKey(playerState)) return [];   // folder library: other tabs read through syncFor in the merged view, no remembered keys
     try {
         const raw = JSON.parse(localStorage.getItem(songKeysStore(playerState.librarySongId)) || '[]');
-        return raw
+        return defaultTabFirst(raw
             .map(item => (typeof item === 'string' ? { key: item } : item))
-            .filter(e => e.key && e.key.toLowerCase() !== own.toLowerCase());
+            .filter(e => e.key && e.key.toLowerCase() !== own.toLowerCase()), defaultTabNames.get(playerState.librarySongId));
     } catch { return []; }
+}
+
+function learnDefaultTabName(songId) {
+    if (!songId) return;
+    import('./libraryStore.js').then((m) => m.getSongById(songId)).then((song) => {
+        const tabs = Array.isArray(song?.tabOptions) ? song.tabOptions : [];
+        const name = (tabs.find((t) => t.id === song?.defaultTabId) || tabs[0])?.name || '';
+        if (name === (defaultTabNames.get(songId) || '')) return;
+        defaultTabNames.set(songId, name);
+        if (playerState.librarySongId === songId) window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
+    }).catch(() => {});
 }
 
 /**
@@ -963,7 +992,10 @@ export function getSyncedVideos() {
                 label: r.media.label || '',
                 count: r.points.length,
                 updatedAt: r.updatedAt || 0,
-                own: true,
+                own: !r.borrowed,
+                mappingStale: r.mappingStale === true,
+                borrowedFrom: r.borrowed ? r.borrowedFrom : null,
+                borrowedFromTab: r.borrowed ? (siblingSongKeys().find((e) => e.key === r.borrowedFrom)?.tabName || '') : '',
                 key: getSongKey(),
                 media: r.media,
                 points: r.points,
@@ -972,30 +1004,12 @@ export function getSyncedVideos() {
     } catch { return []; }
 }
 
-/**
- * Automatically adopt sync points from sibling tabs of the same library song
- * if the current tab doesn't have any sync points under its own key.
- */
-export function adoptSiblingSyncPoints(targetKey = getSongKey()) {
-    if (!targetKey || !playerState.librarySongId) return false;
-    try {
-        const siblings = siblingSongKeys();
-        let adopted = 0;
-        for (const sib of siblings) {
-            if (!sib?.key) continue;
-            const records = listRecords(sib.key);
-            for (const r of records) {
-                if (r.media?.kind === 'youtube' && r.points?.length) {
-                    saveRecord(targetKey, r.media, r.points);
-                    adopted++;
-                }
-            }
-        }
-        return adopted > 0;
-    } catch {
-        return false;
-    }
-}
+// A tab with no sync points of its own for a recording shows the song's other tabs' points (read through, never copied).
+setSiblingKeysResolver((songKey) => {
+    const own = getSongKey() || '';
+    if (!own || String(songKey).toLowerCase() !== own.toLowerCase()) return [];
+    return siblingSongKeys().map((e) => e.key);
+});
 
 /**
  * Available synced videos on sibling tabs of the same library song.
@@ -1003,7 +1017,7 @@ export function adoptSiblingSyncPoints(targetKey = getSongKey()) {
 export async function getSiblingSyncedVideos() {
     const own = getSongKey() || '';
     if (!playerState.librarySongId) return [];
-    const ownRecords = listRecords(own);
+    const ownRecords = listOwnRecords(own);
     const siblingEntries = [];
 
     // From remembered score keys
@@ -1106,7 +1120,7 @@ export function copySyncedVideoFromSibling(siblingVideo) {
  */
 export function deleteSyncedVideos(videoIds) {
     if (!Array.isArray(videoIds) || !videoIds.length || !getSongKey()) return 0;
-    const records = listRecords(getSongKey());
+    const records = listOwnRecords(getSongKey());
     let deletedCount = 0;
     let deletedActive = false;
 
@@ -1118,8 +1132,8 @@ export function deleteSyncedVideos(videoIds) {
                 deletedActive = true;
             }
             for (const mode of ['original', 'backing']) {
-                if (localStorage.getItem(getStorageKey(mode)) === r.media.videoId) {
-                    localStorage.removeItem(getStorageKey(mode));
+                if (keyStorage.getItem(getStorageKey(mode)) === r.media.videoId) {
+                    keyStorage.removeItem(getStorageKey(mode));
                 }
             }
         }
@@ -1145,7 +1159,7 @@ function pickSyncedVideo(mode) {
 
 const pickMarkerKey = (mode) => `yt_pick_${encodeURIComponent(getSongKey().toLowerCase())}_${mode}`;
 function markUserPick(mode = playerState.trackMode) {
-    try { localStorage.setItem(pickMarkerKey(mode), '1'); } catch { /* optional */ }
+    try { keyStorage.setItem(pickMarkerKey(mode), '1'); } catch { /* optional */ }
 }
 
 /**
@@ -1159,8 +1173,8 @@ export function applySyncedDefaults({ reload = true } = {}) {
     for (const mode of ['original', 'backing']) {
         const pick = pickSyncedVideo(mode);
         if (!pick) continue;
-        const saved = localStorage.getItem(getStorageKey(mode));
-        const userPicked = !!localStorage.getItem(pickMarkerKey(mode));
+        const saved = keyStorage.getItem(getStorageKey(mode));
+        const userPicked = !!keyStorage.getItem(pickMarkerKey(mode));
         if (saved && (synced.has(saved) || userPicked)) {
             // Another listener may have stored the synced pick already (reload: false) while the panel is still
             // searching or showing something else, so the pick still has to reach the screen.
@@ -1168,14 +1182,14 @@ export function applySyncedDefaults({ reload = true } = {}) {
                 && (playerState.isSearching || playerState.currentVideoId !== pick.videoId);
             if (!pending) continue;
         } else {
-            localStorage.setItem(getStorageKey(mode), pick.videoId);
+            keyStorage.setItem(getStorageKey(mode), pick.videoId);
         }
         if (mode === playerState.trackMode) changedCurrent = true;
     }
     if (changedCurrent && reload && playerState.isOpen && !playerState.isPlaying) {
         // A search for this song is still running: drop it, the synced video replaces its result
         if (playerState.isSearching) cancelYouTubeSearch();
-        if (playerState.currentVideoId !== localStorage.getItem(getStorageKey())) setVideoId(null, 'auto');
+        if (playerState.currentVideoId !== keyStorage.getItem(getStorageKey())) setVideoId(null, 'auto');
         loadCurrentTrack(false);
     }
 }
@@ -1216,7 +1230,7 @@ export function getVideoChoices(slot = playerState.trackMode) {
         byId.set(videoId, { ...prev, ...extra, lastUsedAt: Math.max(prev.lastUsedAt, at || 0) });
     };
     listHistory(songKey, slot).forEach((e) => add(e.videoId, e.lastUsedAt));
-    const saved = localStorage.getItem(getStorageKey(slot));
+    const saved = keyStorage.getItem(getStorageKey(slot));
     if (saved) add(saved, 1);
     // A video with map points joins the part its source tagged it for, unless the person has put it in a part (a part's remembered
     // videos or saved one): then it is listed there only, so a mapped Backing video is not also under Full band
@@ -1294,7 +1308,7 @@ export async function renderSyncedVideos() {
     const removeMode = isRemoveMode();
     if (wrap.hidden) { list.textContent = ''; return; }
 
-    const current = localStorage.getItem(getStorageKey()) || playerState.currentVideoId;
+    const current = keyStorage.getItem(getStorageKey()) || playerState.currentVideoId;
     const active = !slotUsesOwnAudio();
     list.textContent = '';
     choices.forEach((c) => {
@@ -1306,7 +1320,7 @@ export async function renderSyncedVideos() {
 /** Removes a video from the list, and its sync points with it; if it was the current one, the next most recent takes over. */
 /** Whether a part still lists the video: in its remembered videos or as the one it has saved. */
 function listedIn(songKey, slot, videoId) {
-    return listHistory(songKey, slot).some((e) => e.videoId === videoId) || localStorage.getItem(getStorageKey(slot)) === videoId;
+    return listHistory(songKey, slot).some((e) => e.videoId === videoId) || keyStorage.getItem(getStorageKey(slot)) === videoId;
 }
 
 /**
@@ -1317,9 +1331,9 @@ function listedIn(songKey, slot, videoId) {
 function removeVideoChoice(videoId, slot = playerState.trackMode) {
     const songKey = getSongKey();
     if (!songKey || !videoId) return;
-    const wasCurrent = slot === playerState.trackMode && (playerState.currentVideoId === videoId || localStorage.getItem(getStorageKey(slot)) === videoId);
+    const wasCurrent = slot === playerState.trackMode && (playerState.currentVideoId === videoId || keyStorage.getItem(getStorageKey(slot)) === videoId);
     forgetVideo(songKey, slot, videoId);
-    if (localStorage.getItem(getStorageKey(slot)) === videoId) localStorage.removeItem(getStorageKey(slot));
+    if (keyStorage.getItem(getStorageKey(slot)) === videoId) keyStorage.removeItem(getStorageKey(slot));
     const shownWithPoints = getVideoChoices(slot).find((c) => c.videoId === videoId)?.count > 0;
     if (shownWithPoints) deleteRecord(songKey, { kind: 'youtube', videoId });
     if (!['original', 'backing'].some((other) => listedIn(songKey, other, videoId))) forgetRecordingMeta(songKey, { kind: 'youtube', videoId });
@@ -1341,12 +1355,12 @@ function moveVideoChoice(videoId, from) {
     if (!songKey || !videoId) return;
     const to = from === 'backing' ? 'original' : 'backing';
     const synced = new Set(getSyncedVideos().map((v) => v.videoId));
-    const wasCurrent = from === playerState.trackMode && (playerState.currentVideoId === videoId || localStorage.getItem(getStorageKey(from)) === videoId);
+    const wasCurrent = from === playerState.trackMode && (playerState.currentVideoId === videoId || keyStorage.getItem(getStorageKey(from)) === videoId);
     forgetVideo(songKey, from, videoId);
     rememberVideo(songKey, to, videoId, (vid) => synced.has(vid));
-    if (localStorage.getItem(getStorageKey(from)) === videoId) {
-        localStorage.removeItem(getStorageKey(from));
-        if (!localStorage.getItem(getStorageKey(to))) localStorage.setItem(getStorageKey(to), videoId);
+    if (keyStorage.getItem(getStorageKey(from)) === videoId) {
+        keyStorage.removeItem(getStorageKey(from));
+        if (!keyStorage.getItem(getStorageKey(to))) keyStorage.setItem(getStorageKey(to), videoId);
     }
     const media = { kind: 'youtube', videoId };
     const prev = getRecordingMeta(songKey, media);
@@ -1389,7 +1403,7 @@ export function handleVideoListClick(e, beforePick = null) {
 /** The rows for one slot's remembered videos, whichever slot is active; the Sound panel lists both slots at once. */
 export function buildVideoRows(slot) {
     const choices = getVideoChoices(slot);
-    const current = localStorage.getItem(getStorageKey(slot)) || (slot === playerState.trackMode ? playerState.currentVideoId : null);
+    const current = keyStorage.getItem(getStorageKey(slot)) || (slot === playerState.trackMode ? playerState.currentVideoId : null);
     const active = !slotUsesOwnAudio(slot);
     // A video a pack gave a role belongs to the part that role is for, even when it was also played in the other slot
     const belongs = (c) => !c.meta?.role || (c.meta.role === 'backing') === (slot === 'backing') || c.videoId === current;
@@ -1409,7 +1423,7 @@ export function bindSyncedVideo(videoId) {
     if (!videoId) return;
     if (playerState.isSearching) cancelYouTubeSearch();
     useYouTubeSource();
-    localStorage.setItem(getStorageKey(), videoId);
+    keyStorage.setItem(getStorageKey(), videoId);
     clearVideoRemoved();
     markUserPick();
     loadCurrentTrack(playerState.isPlaying || playerState.hasStarted, { videoId, source: 'user' });
@@ -1528,7 +1542,8 @@ export function updateActiveSong({
     tabName = '',
     sourceWebsite = null,
     sourceUrl = null,
-    packId = null
+    packId = null,
+    tabId = null
 } = {}) {
     if (activeSearchController) {
         activeSearchController.abort();
@@ -1540,6 +1555,8 @@ export function updateActiveSong({
     playerState.title = title;
     playerState.filename = filename;
     playerState.librarySongId = librarySongId || null;
+    setActiveLibraryId(librarySongId);
+    playerState.tabId = tabId || null;
     playerState.packId = packId || null;
     playerState.tabName = tabName || filename || '';
     playerState.sourceWebsite = sourceWebsite || null;
@@ -1553,10 +1570,8 @@ export function updateActiveSong({
     // Audio the bulk import attached to this library song is linked to the key the reader uses for it
     const adoptId = playerState.librarySongId;
     const adoptKey = getSongKey();
-    import('./audioSync/libraryAudio.js').then((m) => m.adoptLibraryAudio(adoptId, adoptKey)).catch(() => {});
-    if (adoptId && adoptKey && !getSyncedVideos().length) {
-        adoptSiblingSyncPoints(adoptKey);
-    }
+    if (!pathLibrary(adoptId)) import('./audioSync/libraryAudio.js').then((m) => m.adoptLibraryAudio(adoptId, adoptKey)).catch(() => {});   // a path song has no bulk-imported audio to adopt
+    learnDefaultTabName(adoptId);
     playerState.customQueries = { original: '', backing: '' };
     playerState.customQuery = '';
     setVideoId(null, 'song');
@@ -1750,7 +1765,7 @@ export function initYouTubePlayer() {
         if (videoId) {
             useYouTubeSource();
             setVideoId(videoId, 'user');
-            localStorage.setItem(getStorageKey(), videoId);
+            keyStorage.setItem(getStorageKey(), videoId);
             clearVideoRemoved();
             markUserPick();
             loadCurrentTrack(true, { source: 'user' });

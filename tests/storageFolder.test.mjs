@@ -23,6 +23,63 @@ runConformance('native folder store (real disk)', async () => {
     return s;
 });
 
+runConformance('native folder store without file handles (fallback streaming)', async () => {
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'mt-store-'));
+    tmpRoots.push(dir);
+    const { open: _open, ...noHandles } = nodeTauriFs;
+    const s = createNativeFolderStore(dir, { fs: noHandles });
+    await s.open({ create: true });
+    return s;
+});
+
+test('native store: streaming is on when the fs has file handles and writes the pieces through a temporary file', async () => {
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'mt-store-'));
+    tmpRoots.push(dir);
+    const s = createNativeFolderStore(dir, { fs: nodeTauriFs });
+    await s.open({ create: true });
+    assert.equal(s.capabilities.stream, true);
+    let seenPartial = false;
+    async function* pieces() { yield new Uint8Array([1, 2]); seenPartial = (await fsp.readdir(path.join(dir, 'MajesticTab Library', 'p'))).some((n) => n.endsWith('.part')); yield new Uint8Array([3]); }
+    await s.writeChunks('p/q.bin', pieces(), { ifVersion: null });
+    assert.equal(seenPartial, true);
+    assert.deepEqual((await fsp.readdir(path.join(dir, 'MajesticTab Library', 'p'))), ['q.bin']);
+});
+
+test('native store: a range read reads only that range through a file handle, never the whole file', async () => {
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'mt-store-'));
+    tmpRoots.push(dir);
+    let wholeReads = 0;
+    const fs = { ...nodeTauriFs, readFile: async (...a) => { wholeReads++; return nodeTauriFs.readFile(...a); } };
+    const s = createNativeFolderStore(dir, { fs });
+    await s.open({ create: true });
+    const bytes = new Uint8Array(5000).map((_, i) => i % 256);
+    await s.write('A/p.mpak', bytes);
+    assert.equal(s.capabilities.rangeRead, true);
+    assert.deepEqual(await s.read('A/p.mpak', { range: { start: 4990, end: 5000 } }), bytes.slice(4990));
+    assert.deepEqual(await s.read('A/p.mpak', { range: { start: 10, end: 20 } }), bytes.slice(10, 20));
+    assert.deepEqual(await s.read('A/p.mpak', { range: { start: 4000 } }), bytes.slice(4000), 'an open end reads to the end of the file');
+    assert.deepEqual(await s.read('A/p.mpak', { range: { start: 4990, end: 9000 } }), bytes.slice(4990), 'a range past the end stops at the end');
+    assert.equal((await s.read('A/p.mpak', { range: { start: 30, end: 30 } })).length, 0);
+    assert.equal(wholeReads, 0);
+    await assert.rejects(s.read('A/missing.mpak', { range: { start: 0, end: 4 } }), /No such file/);
+});
+
+test('native store: hidden files and folders (.DS_Store, ._ files, .Trashes) are never listed or touched, so a refused stat on one cannot stop the listing', async () => {
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'mt-store-'));
+    tmpRoots.push(dir);
+    // the app's file access refuses dot names, as the desktop app's scope does
+    const refuse = (fn) => async (p, ...rest) => { if (/(^|[\\/])\.[^\\/]/.test(path.basename(p)) || /[\\/]\.[^\\/]+[\\/]/.test(p)) throw new Error(`forbidden path: ${p}`); return fn(p, ...rest); };
+    const fs = { ...nodeTauriFs, stat: refuse(nodeTauriFs.stat), readDir: refuse(nodeTauriFs.readDir) };
+    const s = createNativeFolderStore(dir, { fs, rootName: null });
+    await s.open({ create: true });
+    await s.write('Band/Album/Song/song.json', new Uint8Array([123, 125]));
+    await fsp.writeFile(path.join(dir, 'Band', '.DS_Store'), 'x');
+    await fsp.writeFile(path.join(dir, 'Band', 'Album', 'Song', '._song.json'), 'x');
+    await fsp.mkdir(path.join(dir, '.Trashes', 'x'), { recursive: true });
+    await fsp.writeFile(path.join(dir, '.Trashes', 'x', 'old.gp'), 'x');
+    assert.deepEqual((await s.list()).map((e) => e.path), ['Band/Album/Song/song.json']);
+});
+
 test('native store: open without create is false until created, partial files never show in list', async () => {
     const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'mt-store-'));
     tmpRoots.push(dir);
@@ -58,3 +115,21 @@ test('native store: empty folders are pruned after the last delete', async () =>
 });
 
 test.after(async () => { for (const d of tmpRoots) await fsp.rm(d, { recursive: true, force: true }); });
+
+test('native folder store: move is a rename that keeps the version, and prunes the emptied folder', async () => {
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'mt-move-'));
+    try {
+        const s = createNativeFolderStore(dir, { fs: nodeTauriFs });
+        await s.open({ create: true });
+        assert.equal(s.capabilities.move, true);
+        const { version } = await s.write('old/dir/f.bin', new Uint8Array([1, 2]));
+        const moved = await s.move('old/dir/f.bin', 'new/f.bin', { ifVersion: version });
+        assert.equal(moved.version, version);
+        assert.deepEqual((await s.list()).map((e) => e.path), ['new/f.bin']);
+        await assert.rejects(() => fsp.stat(path.join(dir, 'MajesticTab Library', 'old')), /ENOENT/);
+        await s.write('new/g.bin', new Uint8Array([3]));
+        await assert.rejects(() => s.move('new/f.bin', 'new/g.bin'), /already exists/);
+        await assert.rejects(() => s.move('new/f.bin', 'new/G.bin'), /collides|already exists/);
+        assert.deepEqual([...await s.read('new/f.bin')], [1, 2]);
+    } finally { await fsp.rm(dir, { recursive: true, force: true }); }
+});

@@ -7,6 +7,7 @@
 import { listRecords, deleteRecord } from './syncStore.js';
 import { keysOfOtherSongs, libraryAudioKey } from './libraryAudio.js';
 import { songTagKeys } from '../songLibraryTags.js';
+import { pathLibrary } from '../folderLibraryPath.js';
 
 const lc = (s) => String(s ?? '').trim().toLowerCase();
 const stem = (s) => s.replace(/\.[a-z0-9]{2,4}$/i, '');
@@ -58,6 +59,7 @@ const protectedKeys = (song) => new Set([...songTagKeys(song), libraryAudioKey(s
 
 /** Stale keys of one song that still have sync points: `[{ key, tabName, records, points, updatedAt }]`. */
 export function staleSyncOfSong(song, { removed = null } = {}) {
+    if (pathLibrary(song?.id)) return [];   // folder library: a path song's mappings sit in its folder, not under per-key records
     const stale = staleTabKeys({ entries: entriesOf(song.id), tabs: song.tabOptions || [], removed, protect: protectedKeys(song) });
     const out = [];
     for (const s of stale) {
@@ -77,6 +79,7 @@ export function dropSyncUnderKeys(keys) {
 
 /** Tabs were just removed from `song` (which keeps others): drop the sync points of the keys only they used. */
 export function dropSyncOfRemovedTabs(song, removed) {
+    if (pathLibrary(song?.id)) return 0;   // folder library: nothing is kept under per-key records for a path song
     if (!removed?.length || !(song.tabOptions || []).length) return 0;
     return dropSyncUnderKeys(staleSyncOfSong(song, { removed }).map((s) => s.key));
 }

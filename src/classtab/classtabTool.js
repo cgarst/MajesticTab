@@ -8,8 +8,9 @@ import {
 } from './archive.js';
 import { canDownloadArchive, downloadArchive, readLocalZip, CLASSTAB_HOME, CLASSTAB_ZIP_URL } from './download.js';
 import { composerList, browse, pieceFacts, composerHeading, passesFilters, composerHasEra, catalogEras, nameParts, FILTERS, MORE_FILTERS } from './catalog.js';
-import { resolvePins, isPiecePinned, isComposerPinned, togglePiecePin, toggleComposerPin } from './pins.js';
+import { resolvePins, isPiecePinned, isComposerPinned, togglePiecePinChecked, toggleComposerPinChecked } from './pins.js';
 import { showToast } from '../utils/toast.js';
+import { isPathKey } from '../folderLibraryPlayer.js';
 
 export const CLASSTAB_SOURCE = 'Classtab';
 const MAX_ROWS = 400;
@@ -41,6 +42,7 @@ async function openExternal(url) {
 export async function linkOriginalVideo(songKey, piece) {
     const url = piece.video_links?.[0]?.url;
     if (!songKey || !url) return;
+    if (isPathKey(songKey)) return;   // folder library: a path song's video choice is its recordings, never a per-key entry
     const { extractVideoId } = await import('../soundPlayer.js');
     const id = extractVideoId(url);
     if (!id) return; // Vimeo links are not played in the app; the row menu still opens them
@@ -86,6 +88,23 @@ export async function addPieceToLibrary(piece, composer) {
     if (!file) {
         showToast('No longer in the archive.', 'warning');
         return false;
+    }
+    const { folderLibraryOn } = await import('../folderLibraryAdd.js');
+    const folderLib = folderLibraryOn();
+    if (folderLib) {   // folder library: Custom Music/Classical tab/<piece> with the tab file; the archive's video and MIDI are not carried there yet
+        const { detectFileMetadata } = await import('../utils/tuningUtils.js');
+        const meta = await detectFileMetadata(file, file.name).catch(() => null);
+        // the archive's first YouTube video is the Original recording; its MIDI goes beside the tab as the tab's synth (decided 2026-11-28)
+        const { extractVideoId } = await import('../soundPlayer.js');
+        const videoId = piece.video_links?.[0]?.url ? extractVideoId(piece.video_links[0].url) : null;
+        const recordings = videoId ? [{ id: `yt-${videoId}`, role: 'original', sources: [{ type: 'youtube', videoId }] }] : [];
+        const midi = piece.midi_urls?.length ? await readArchiveEntry(piece.midi_urls[0]) : null;
+        const extras = midi ? [{ name: piece.midi_urls[0].split('/').pop() || 'score.mid', data: midi }] : [];
+        const out = await folderLib.addMusic({ song: { title: piece.title, isCustom: true, folderPath: 'Classical tab' }, scores: [{ name: file.name, data: new Uint8Array(await file.arrayBuffer()), label: piece.title, tuning: meta?.primaryTuning || null, stringCount: meta?.stringCount || 6 }], recordings, select: videoId ? { original: `yt-${videoId}` } : null, extras });
+        if (!out?.ok) { showToast('Could not add that to your library', 'error'); return false; }
+        window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+        showToast(`Added "${piece.title}" to your library.`, 'success');
+        return true;
     }
     const { saveSongToLibrary, mapOpenFileToSong } = await import('../libraryStore.js');
     // The archive's flag, then the tab's own header, give the tuning (an "other tuning" piece stays not set)
@@ -445,7 +464,7 @@ export function renderClasstabTool(container, { onDepth } = {}) {
         const pinComp = e.target.closest('[data-pincomp]');
         if (pinComp) {
             const c = state.rec.composers[Number(pinComp.dataset.pincomp)];
-            if (c) toggleComposerPin(c.name);
+            if (c) await toggleComposerPinChecked(c.name);
             render({ keepPiecesScroll: true });
             return;
         }
@@ -488,7 +507,7 @@ export function renderClasstabTool(container, { onDepth } = {}) {
         }
         else if (act === 'pin') {
             const { composer, piece } = findPiece(btn.dataset.key);
-            if (composer && piece) togglePiecePin(composer.name, piece.title);
+            if (composer && piece) await togglePiecePinChecked(composer.name, piece.title);
             render({ keepPiecesScroll: true });
         }
         else if (act === 'menu') { state.menuFor = state.menuFor === btn.dataset.key ? null : btn.dataset.key; render({ keepPiecesScroll: true }); }

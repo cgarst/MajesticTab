@@ -27,6 +27,9 @@
 // as `anchorType: 'unit'`, with the unit in `unit`, and textSync.js upgrades it.
 
 import { recordStorage } from './syncRecordStore.js';
+import { libraryHere } from '../libraryHere.js';
+import { isPackKey } from '../mpakSession.js';
+import { pathCtxOf, mappingRecord, mappingRecords, pdfMappingRecords, commitMapping } from '../folderLibraryPlayer.js';
 
 /** Fired on `window` when a recording's sync points change. */
 export const SYNC_CHANGED_EVENT = 'audiosync:changed';
@@ -150,6 +153,14 @@ export function normalizeRecord(raw, key = null) {
     return { version: AUDIO_SYNC_VERSION, media, anchorType, points, updatedAt: Number.isFinite(raw.updatedAt) ? raw.updatedAt : 0, ...(restore ? { restore } : {}) };
 }
 
+/** A mapping the folder library gave, as the store's record (flags kept). */
+function fromPathRecord(raw) {
+    const rec = normalizeRecord(raw);
+    if (!rec) return null;
+    return { ...rec, ...(raw.mappingStale ? { mappingStale: true } : {}), ...(raw.borrowedFrom ? { borrowed: true, borrowedFrom: raw.borrowedFrom } : {}) };
+}
+const pathRecords = (raws) => (raws || []).map(fromPathRecord).filter((r) => r && r.points.length);
+
 /** Whether two point lists put the same positions at the same times. */
 export function samePoints(a, b) {
     if (!a || !b || a.length !== b.length) return false;
@@ -202,6 +213,25 @@ let slotMediaResolver = null;
 /** The player registers `(songKey) => ({ original, backing })` (media descriptors or null) so the store knows which recording is which. */
 export function setSlotMediaResolver(fn) { slotMediaResolver = fn; }
 
+let siblingKeysResolver = null;
+/**
+ * The player registers `(songKey) => [other tab keys of the same song]`, empty for any key but the open tab's. A tab with no
+ * points of its own for a recording reads the song's other tabs (in that order) and shows their points as `borrowed: true`.
+ * Nothing is copied: a save goes to the tab's own key (copy on write), so there is one stored copy per edit, not one per tab.
+ */
+export function setSiblingKeysResolver(fn) { siblingKeysResolver = fn; }
+function siblingKeysOf(songKey) {
+    if (!siblingKeysResolver) return [];
+    try { return (siblingKeysResolver(songKey) || []).filter((k) => k && String(k).toLowerCase() !== String(songKey).toLowerCase()); } catch { return []; }
+}
+
+/**
+ * Only bar points are read through: the open tab's song key is the key of Guitar Pro bars, so a sibling's text or PDF points
+ * (placed by page or line, kept under a score key) do not fit it. Points that run past the end of this score are dropped
+ * per point when the player resolves them (pointCheck.js `resolvePoints`), as for the tab's own points.
+ */
+const canBorrow = (rec) => rec.anchorType === 'bar';
+
 function loadOwnRecord(songKey, media, storage) {
     const key = storageKey(songKey, media);
     if (!key) return null;
@@ -213,6 +243,18 @@ function loadOwnRecord(songKey, media, storage) {
  * (marked `inherited`) when the song's option is on; saving after an edit stores them under the backing track.
  */
 export function loadRecord(songKey, media, storage = recordStorage) {
+    if (pathCtxOf(songKey)) { const r = fromPathRecord(mappingRecord(songKey, media)); return r?.points.length ? r : null; }   // folder library: the merged view's mapping
+    const own = loadRecordOfKey(songKey, media, storage);
+    if (own) return own;
+    for (const sibling of siblingKeysOf(songKey)) {
+        const rec = loadRecordOfKey(sibling, media, storage);
+        if (rec?.points.length && canBorrow(rec)) return { ...rec, borrowed: true, borrowedFrom: sibling };
+    }
+    return null;
+}
+
+/** A record stored for exactly this key (or inherited within it from a stem's parent or the original), never from another tab. */
+function loadRecordOfKey(songKey, media, storage) {
     const stored = loadOwnRecord(songKey, media, storage);
     // A record with no points (cleared, but holding a restore point) is not a synced recording
     const own = stored?.points.length ? stored : null;
@@ -236,6 +278,7 @@ export function loadRecord(songKey, media, storage = recordStorage) {
 
 /** The restore point of a recording, `{ points, savedAt }`, or null. */
 export function loadRestorePoint(songKey, media, storage = recordStorage) {
+    if (pathCtxOf(songKey)) return fromPathRecord(mappingRecord(songKey, media))?.restore || null;   // folder library
     return loadOwnRecord(songKey, media, storage)?.restore || null;
 }
 
@@ -246,6 +289,8 @@ export function loadRestorePoint(songKey, media, storage = recordStorage) {
  * points the record had before into its restore point when it has none yet. Returns the record.
  */
 export function saveRecord(songKey, media, points, storage = recordStorage, now = Date.now(), anchorType = anchorTypeOf(points), { restoreTo = null, holdPrevious = false } = {}) {
+    if (pathCtxOf(songKey)) return savePathRecord(songKey, media, points, now, anchorType, { restoreTo, holdPrevious });   // folder library: to the library store, not a per-key record
+    if (!libraryHere() && !isPackKey(songKey)) return null;   // a browser without its library flag keeps only what an opened pack carries (libraryHere.js)
     const key = storageKey(songKey, media);
     if (!key) return null;
     const record = normalizeRecord({ version: AUDIO_SYNC_VERSION, media, anchorType, points, updatedAt: now });
@@ -272,7 +317,27 @@ export function saveRecord(songKey, media, points, storage = recordStorage, now 
     return record;
 }
 
+/** saveRecord for a path song: the same record and restore rules, kept in the session and written as a mapping file (an emptied mapping is written with no points, nothing is deleted). */
+function savePathRecord(songKey, media, points, now, anchorType, { restoreTo, holdPrevious }) {
+    const record = normalizeRecord({ version: AUDIO_SYNC_VERSION, media, anchorType, points, updatedAt: now });
+    if (!record) return null;
+    const prev = fromPathRecord(mappingRecord(songKey, media));
+    const before = prev && !prev.borrowed ? prev : null;
+    if (!record.points.length && !before) return record;   // nothing to clear
+    let restore = before?.restore || null;
+    if (restoreTo) {
+        const kept = normalizeRecord({ version: AUDIO_SYNC_VERSION, media, anchorType, points: restoreTo, updatedAt: now })?.points || [];
+        if (kept.length) restore = { points: kept, savedAt: now };
+    } else if (holdPrevious && !restore && before?.points.length && !samePoints(before.points, record.points)) {
+        restore = { points: before.points, savedAt: before.updatedAt };
+    }
+    if (restore) record.restore = restore;
+    const stored = { anchorType: record.anchorType, points: toSyncPoints(record.points, record.anchorType), updatedAt: now, ...(restore ? { restore: { points: toSyncPoints(restore.points, record.anchorType), savedAt: restore.savedAt } } : {}) };
+    return commitMapping(songKey, media, stored) ? record : null;
+}
+
 export function deleteRecord(songKey, media, storage = recordStorage) {
+    if (pathCtxOf(songKey)) { const had = fromPathRecord(mappingRecord(songKey, media)); if (had && !had.borrowed) savePathRecord(songKey, media, [], Date.now(), had.anchorType, {}); return; }   // folder library: the mapping is emptied, never deleted
     const key = storageKey(songKey, media);
     if (key) {
         try {
@@ -284,8 +349,31 @@ export function deleteRecord(songKey, media, storage = recordStorage) {
     }
 }
 
-/** Every stored record of a song, newest first. */
+/**
+ * Every record of a song, newest first: the tab's own, then the points of the song's other tabs for recordings the tab has none
+ * for (marked `borrowed: true`; see setSiblingKeysResolver).
+ */
 export function listRecords(songKey, storage = recordStorage) {
+    if (pathCtxOf(songKey)) return pathRecords(mappingRecords(songKey)).sort((a, b) => b.updatedAt - a.updatedAt);   // folder library
+    const own = listOwnRecords(songKey, storage);
+    const siblings = siblingKeysOf(songKey);
+    if (!siblings.length) return own;
+    const have = new Set(own.map((r) => mediaKey(r.media)));
+    const borrowed = [];
+    for (const sibling of siblings) {
+        for (const rec of listOwnRecords(sibling, storage)) {
+            const m = mediaKey(rec.media);
+            if (!m || have.has(m) || !canBorrow(rec)) continue;
+            have.add(m);
+            borrowed.push({ ...rec, borrowed: true, borrowedFrom: sibling });
+        }
+    }
+    return [...own, ...borrowed].sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/** Every record stored under exactly this key, newest first. */
+export function listOwnRecords(songKey, storage = recordStorage) {
+    if (pathCtxOf(songKey)) return pathRecords(mappingRecords(songKey)).filter((r) => !r.borrowed).sort((a, b) => b.updatedAt - a.updatedAt);   // folder library
     const prefix = `${AUDIO_SYNC_PREFIX}${encodeURIComponent(String(songKey).toLowerCase())}_`;
     const out = [];
     for (let i = 0; i < storage.length; i++) {
@@ -300,6 +388,7 @@ export function listRecords(songKey, storage = recordStorage) {
 
 /** Every stored `pdf` record for `songKey` and `media` (under `score:<sha256>:<songKey>` or `text:<songKey>`), newest first. */
 export function listPdfRecordsForMedia(songKey, media, storage = recordStorage) {
+    if (pathCtxOf(songKey)) return pathRecords(pdfMappingRecords(songKey, media)).filter((r) => r.anchorType === 'pdf');   // folder library
     const own = listOwnPdfRecordsForMedia(songKey, media, storage);
     if (own.length || !stemParentResolver) return own;
     // A stem whose map equals its parent's has no record of its own (it plays with the parent's), so its PDF map is the parent's

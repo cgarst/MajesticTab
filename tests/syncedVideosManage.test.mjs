@@ -55,7 +55,7 @@ global.document = {
     createElement: () => dummyEl
 };
 
-let store = {};
+let store = { majestictab_browser_library: '1' };   // a browser that keeps a library (libraryHere.js)
 global.localStorage = {
     getItem: (k) => store[k] ?? null,
     setItem: (k, v) => { store[k] = String(v); },
@@ -70,7 +70,8 @@ const {
     saveRecord,
     loadRecord,
     deleteRecord,
-    listRecords
+    listRecords,
+    listOwnRecords
 } = await import('../src/audioSync/syncStore.js');
 const {
     getSongKey,
@@ -79,11 +80,12 @@ const {
     copySyncedVideoFromSibling,
     deleteSyncedVideos,
     updateActiveSong,
+    defaultTabFirst,
     playerState
 } = await import('../src/soundPlayer.js');
 
 test('extractSourceWebsite extracts friendly names and clean hostnames', () => {
-    store = {};
+    store = { majestictab_browser_library: '1' };   // these tests stand for a browser that keeps a library (libraryHere.js)
     assert.equal(extractSourceWebsite('https://www.google.com/search?q=tab'), 'Google');
     assert.equal(extractSourceWebsite('https://duckduckgo.com/?q=tab'), 'DuckDuckGo');
     assert.equal(extractSourceWebsite('https://www.example.com/scores/123'), 'example.com');
@@ -92,8 +94,8 @@ test('extractSourceWebsite extracts friendly names and clean hostnames', () => {
     assert.equal(extractSourceWebsite(null), null);
 });
 
-test('getSyncedVideos returns only own synced videos and does not mix in sibling tabs automatically', async () => {
-    store = {};
+test('getSyncedVideos reads the videos of a sibling tab through, marked as not its own, without copying them', async () => {
+    store = { majestictab_browser_library: '1' };   // these tests stand for a browser that keeps a library (libraryHere.js)
     const songId = 'song_123';
 
     // Simulate Tab A
@@ -125,11 +127,18 @@ test('getSyncedVideos returns only own synced videos and does not mix in sibling
     });
     const keyB = getSongKey();
 
-    // Tab B's own synced videos should ONLY contain vidB1, not vidA1!
-    const ownVideos = getSyncedVideos();
-    assert.equal(ownVideos.length, 1);
-    assert.equal(ownVideos[0].videoId, 'vidB1');
-    assert.equal(ownVideos[0].own, true);
+    // Tab B reads Tab A's video through (nothing is copied): vidB1 is its own, vidA1 is borrowed
+    const videos = getSyncedVideos();
+    assert.deepEqual(videos.map((v) => [v.videoId, v.own]).sort(), [['vidA1', false], ['vidB1', true]]);
+    assert.deepEqual(listOwnRecords(keyB).map((r) => r.media.videoId), ['vidB1'], 'no copy of the sibling points is stored');
+
+    const borrowed = videos.find((v) => v.videoId === 'vidA1');
+    assert.equal(borrowed.borrowedFrom, keyA);
+    assert.equal(borrowed.borrowedFromTab, 'Guitar 1', 'the row can say which tab the points come from');
+    assert.equal(videos.find((v) => v.videoId === 'vidB1').borrowedFrom, null);
+    // Removing a borrowed video from this tab does nothing: there is nothing stored here
+    assert.equal(deleteSyncedVideos(['vidA1']), 0);
+    assert.equal(getSyncedVideos().length, 2);
 
     // Sibling videos should offer vidA1 with origin indicating Tab A
     const siblingVideos = await getSiblingSyncedVideos();
@@ -141,7 +150,7 @@ test('getSyncedVideos returns only own synced videos and does not mix in sibling
 });
 
 test('copySyncedVideoFromSibling copies video and sync points with origin metadata', async () => {
-    store = {};
+    store = { majestictab_browser_library: '1' };   // these tests stand for a browser that keeps a library (libraryHere.js)
     const songId = 'song_test_copy';
 
     // Set up sibling tab A
@@ -193,7 +202,7 @@ test('copySyncedVideoFromSibling copies video and sync points with origin metada
 });
 
 test('deleteSyncedVideos supports multi-select deletion of videos and associated sync points', () => {
-    store = {};
+    store = { majestictab_browser_library: '1' };   // these tests stand for a browser that keeps a library (libraryHere.js)
 
     updateActiveSong({
         filename: 'MultiDelete.gp5',
@@ -226,4 +235,12 @@ test('deleteSyncedVideos supports multi-select deletion of videos and associated
     deleteSyncedVideos(['v2']);
     assert.equal(getSyncedVideos().length, 0);
     assert.equal(listRecords(key).length, 0);
+});
+
+test('defaultTabFirst puts the default tab first and keeps the remembered order for the rest', () => {
+    const list = [{ key: 'a', tabName: 'Lead' }, { key: 'b', tabName: 'Rhythm' }, { key: 'c', tabName: 'Bass' }];
+    assert.deepEqual(defaultTabFirst(list, 'bass').map((e) => e.key), ['c', 'a', 'b']);
+    assert.deepEqual(defaultTabFirst(list, 'Rhythm').map((e) => e.key), ['b', 'a', 'c']);
+    assert.deepEqual(defaultTabFirst(list, '').map((e) => e.key), ['a', 'b', 'c'], 'no known default keeps the remembered order');
+    assert.deepEqual(defaultTabFirst(list, 'Nope').map((e) => e.key), ['a', 'b', 'c']);
 });

@@ -253,3 +253,15 @@ test('hold waits for a sync already in flight and nested holds release together'
     await syncing;
     assert.equal(sawPlans, 1);
 });
+
+test('a finished run hands its per-item result to onReport', async () => {
+    const reports = [];
+    const items = [{ key: 'p:a', name: 'A', kind: 'pack', action: 'upload', ok: true }];
+    const { deps } = makeDeps({
+        applyPackSync: async () => ({ downloaded: 0, uploaded: 1, merged: 0, items }),
+        onReport: (res) => reports.push(res),
+    });
+    await createAutoSyncController(deps).run();
+    assert.equal(reports.length, 1);
+    assert.deepEqual(reports[0].items, items);
+});

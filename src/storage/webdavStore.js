@@ -51,7 +51,7 @@ export function createWebDavStore(config, { rootName = STORE_ROOT_NAME, request:
     const root = (path) => davJoin(rootName, path);
     const caps = {
         [CAPABILITIES.rangeRead]: true, [CAPABILITIES.conditionalWrite]: conditional,
-        [CAPABILITIES.cheapList]: false, [CAPABILITIES.realFolders]: true,
+        [CAPABILITIES.cheapList]: false, [CAPABILITIES.realFolders]: true, [CAPABILITIES.copy]: true,
     };
     const urlOf = (dir) => `${config.url}/${davJoin(config.folder, dir).split('/').filter(Boolean).map(encodeURIComponent).join('/')}`;
     const verifiedDirs = new Set();
@@ -196,6 +196,27 @@ export function createWebDavStore(config, { rootName = STORE_ROOT_NAME, request:
             let version = res.headers.get('etag') || '';
             if (!version) version = (await resolve(path))?.version || '';
             return { version };
+        },
+
+        // COPY on the server (RFC 4918), create only: Overwrite: F, so a file in the way answers 412. WebDAV reports no content hash; the size
+        // is checked by the caller.
+        async copy(from, to, { ifVersion } = {}) {
+            checkStorePath(from); checkStorePath(to);
+            if (!(await resolve(from))) throw new NotFoundError(`No such file: ${from}`);
+            const existing = await resolve(to);
+            if (existing || (ifVersion !== undefined && ifVersion !== null)) throw new ConflictError(`${to} already exists`, existing ? existing.version : null);
+            const headers = { Destination: urlOf(root(to)), Overwrite: 'F' };
+            const copyNow = () => send(config, 'COPY', root(from), { headers });
+            let res = await copyNow();
+            if (res.status === 409) {   // a parent folder of the destination is missing
+                await ensureDir(config, root(to.split('/').slice(0, -1).join('/')));
+                res = await copyNow();
+            }
+            if (res.status === 412) throw new ConflictError(`${to} already exists`, (await resolve(to).catch(() => null))?.version ?? null);
+            if (!res.ok) throw failure(res, `Copying ${from.split('/').pop()}`);
+            const made = await resolve(to);
+            if (!made) throw new StorageError(`Copying ${from.split('/').pop()} left nothing at ${to}`);
+            return { version: made.version, size: made.size, contentHash: null, sourceHash: null };
         },
 
         async delete(path, { ifVersion } = {}) {

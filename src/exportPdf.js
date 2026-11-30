@@ -3,6 +3,7 @@ import { getActiveLazy } from './pdfProcessor/lazyPages.js';
 import { gpState } from './gpProcessor/gpHandler.js';
 import { showToast } from './utils/toast.js';
 import { isIOSDevice } from './utils/iosAudioUnlock.js';
+import { exportWarningLine } from './folderLibraryText.js';
 
 let cachedAlphaTabFontCssPromise = null;
 async function getAlphaTabFontCss() {
@@ -565,6 +566,13 @@ export async function exportSourceTabFile() {
   return exportFileOut(currentFile, filename);
 }
 
+/** The pack of the open song when it is a folder-library song (its id is a path), else null: the caller's own code then runs unchanged. */
+async function folderSongPack() {
+  const { activePathId, getFolderLibrary } = await import('./folderLibraryPath.js');
+  const id = activePathId();
+  return id ? getFolderLibrary().exportMpak(id) : null;
+}
+
 /** Exports the open song as a .mpak bundle: the tab plus its recordings, sync points and tuning. */
 export async function exportMpakFile() {
   const currentFile = getCurrentFile();
@@ -573,6 +581,13 @@ export async function exportMpakFile() {
     return false;
   }
   try {
+    const folderPack = await folderSongPack();   // a folder-library song (path id): the pack is built from its merged view; null otherwise
+    if (folderPack) {
+      const saved = await exportFileOut(folderPack.blob, folderPack.filename);
+      const warned = exportWarningLine(folderPack.warnings);
+      if (saved && warned) showToast(warned, 'warning', 9000);   // what the pack could not carry; proposed wording, see NEEDS-DECISION.md
+      return saved;
+    }
     const { buildMpak } = await import('./mpak.js');
     const { blob, filename } = await buildMpak(currentFile);
     return await exportFileOut(blob, filename);
@@ -699,6 +714,8 @@ export async function shareMpakFile() {
     return false;
   }
   try {
+    const folderPack = await folderSongPack();
+    if (folderPack) return await shareFile(new File([folderPack.blob], folderPack.filename, { type: folderPack.blob.type }), 'Try again, or share the original file.');
     const { buildMpak } = await import('./mpak.js');
     const { blob, filename } = await buildMpak(currentFile);
     return await shareFile(new File([blob], filename, { type: blob.type }), 'Try again, or share the original file.');

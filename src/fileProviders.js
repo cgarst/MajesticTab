@@ -17,6 +17,8 @@ import { isSupportedTabFile } from './utils/fileHandlingUtils.js';
 import { isMpakFile, openMpak, unpackMpak, applyMpakExtras } from './mpak.js';
 import { showToast } from './utils/toast.js';
 import { songKeyFor, ownSongKey } from './songKey.js';
+import { fileForPath, pathLibrary, getFolderLibrary } from './folderLibraryPath.js';
+import { libraryHere } from './libraryHere.js';
 
 const providers = new Map();
 
@@ -53,12 +55,16 @@ export function getFileProvider(id) {
     return undefined;
 }
 
+// A browser without its library flag (libraryHere.js) opens files from the device and the cloud drives only: no web search, S3, WebDAV or From URL
+const LIBRARY_ONLY_PROVIDERS = new Set(['web-search', 's3', 'webdav', 'url']);
+
 /**
  * Get all registered file providers (filtered for current environment)
  * @returns {Array<FileProvider>}
  */
 export function getFileProviders() {
-    return Array.from(providers.values());
+    const all = Array.from(providers.values());
+    return libraryHere() ? all : all.filter(p => !LIBRARY_ONLY_PROVIDERS.has(p.id));
 }
 
 /**
@@ -132,6 +138,22 @@ export async function openLocalFile(file) {
     await loadFile(file);
 }
 
+/**
+ * Opens a folder-library song by path (path id; the caller checks with pathLibrary). Reads only. `beforeLoad` runs once the file is in hand.
+ * @returns {Promise<boolean>} false when the score cannot be read here (a pack, a missing file)
+ */
+export async function openLibraryPath(path, tabRef = null, context = {}, { beforeLoad } = {}) {
+    const file = await fileForPath(path, tabRef);
+    if (!file) return false;
+    file.setlistId = context.setlistId || null;
+    file.setlistItemId = context.setlistItemId || null;
+    beforeLoad?.();
+    await loadFile(file);
+    // the rest of the song (its other tabs, recordings, mappings) comes down now, in the background, so a song opened is never left partly here (folderLibrary.downloadSong)
+    pathLibrary(path)?.downloadSong?.(path).catch((err) => console.warn('[library] the song was not downloaded whole', err));
+    return true;
+}
+
 async function openMpakSafely(file) {
     try {
         await openMpak(file);
@@ -172,7 +194,8 @@ async function handlePickedFile(file, options = {}) {
     if (typeof options.onFileSelected === 'function') {
         try {
             const meta = await detectFileMetadata(file, file.name);
-            const stored = await saveStoredFile(file, 'local', {
+            // noStore: the caller keeps the file itself (the folder library), so no copy goes into the old file store
+            const stored = options.noStore ? { id: null } : await saveStoredFile(file, 'local', {
                 sourceUrl: file.sourceUrl || null,
                 sourceWebsite: file.sourceWebsite || null
             });
@@ -195,6 +218,29 @@ async function handlePickedFile(file, options = {}) {
 
     const targetId = options.songId || options.targetSong?.id;
     const isAlbumTab = Boolean(options.isAlbumTab && options.albumTitle);
+
+    // Folder library: a path song gets the score, or the whole .mpak as it is, in its folder; nothing goes to the old stores
+    if (targetId && pathLibrary(targetId)) {
+        try {
+            const { folderLibraryOn } = await import('./folderLibraryAdd.js');
+            const meta = mpakBundle ? null : await detectFileMetadata(file, file.name).catch(() => null);
+            const req = mpakBundle?.packFile
+                ? { path: targetId, pack: { name: mpakBundle.packFile.name, data: new Uint8Array(await mpakBundle.packFile.arrayBuffer()), scoreHashes: (mpakBundle.header?.scores || []).map((x) => x.sha256).filter(Boolean) } }
+                : { path: targetId, scores: [{ name: file.name, data: new Uint8Array(await file.arrayBuffer()), label: file.name, tuning: file.tabTuning?.tuning || meta?.primaryTuning || null, stringCount: meta?.stringCount || null, sourceUrl: file.sourceUrl || null, sourceWebsite: file.sourceWebsite || null }] };
+            const out = await folderLibraryOn()?.addMusic(req);
+            if (!out?.ok) throw new Error(out?.reason || 'not added');
+            const added = out.added.length > 0 || Boolean(out.pack?.added);
+            if (!options.quiet) {
+                showToast(added ? `Added "${file.name}" to song` : `The song already has "${file.name}"`, added ? 'success' : 'info');
+                window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+            }
+            return true;
+        } catch (err) {
+            console.warn('Could not add the file to the song folder:', err);
+            showToast('Error attaching tab file', 'error');
+            return false;
+        }
+    }
 
     if (targetId) {
         try {
@@ -247,6 +293,19 @@ async function handlePickedFile(file, options = {}) {
         }
     }
 
+    if (isAlbumTab && getFolderLibrary()?.enabled) {   // folder library: a file added to an album is a book (a PDF), in the album's Books folder
+        try {
+            const { addBookFile, bookAddText } = await import('./folderLibraryAdd.js');
+            const out = await addBookFile(file, { artistName: options.artistName, albumTitle: options.albumTitle });
+            if (!out?.ok) { showToast(bookAddText(out), out?.reason === 'not-a-pdf' ? 'warning' : 'error'); return; }
+            showToast(out.created ? `Added "${file.name}" to album` : `The album already has "${file.name}"`, out.created ? 'success' : 'info');
+            window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+        } catch (err) {
+            console.warn('Could not add the book:', err);
+            showToast('Error attaching album tab file', 'error');
+        }
+        return;
+    }
     if (isAlbumTab) {
         try {
             const meta = await detectFileMetadata(file, file.name);
@@ -254,7 +313,7 @@ async function handlePickedFile(file, options = {}) {
                 sourceUrl: file.sourceUrl || null,
                 sourceWebsite: file.sourceWebsite || null
             });
-            await addTabOptionToAlbum(options.collectionId, options.artistName, options.albumTitle, {
+            await addTabOptionToAlbum(options.artistName, options.albumTitle, {
                 name: file.name,
                 providerId: 'local',
                 relativePath: file.name,
@@ -482,7 +541,7 @@ export const UrlFileProvider = {
         const { openThemedInputModal } = await import('./libraryModal.js');
         openThemedInputModal({
             title: 'Open from URL',
-            subtitle: 'A link to a Guitar Pro, PDF or text file',
+            subtitle: 'A link to a Guitar Pro, PDF, text or Music Pack (.mpak) file',
             icon: 'bi-link-45deg',
             inputLabel: 'Web address',
             placeholder: 'Address of a tab file',
