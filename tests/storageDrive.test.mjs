@@ -78,3 +78,24 @@ test('drive: a name that differs only in case is refused, since Drive would find
     await assert.rejects(() => store.write('dir/file.bin', new Uint8Array([2])), ConflictError);
     await assert.rejects(() => store.write('Dir/file.bin', new Uint8Array([2])), ConflictError);
 });
+
+test('drive: a version is the content checksum, so Drive raising its counter with the same bytes is no change; a record holding the old counter still works as a condition while the counter has not moved', async () => {
+    const { store, server } = await makeStore();
+    const enc = new TextEncoder();
+    const { version } = await store.write('a/take.mp3', enc.encode('one'));
+    assert.match(version, /^md5:[0-9a-f]{32}$/);
+    const f = [...server.items.values()].find((x) => x.name === 'take.mp3');
+    const counter = String(f.version);
+    assert.equal((await store.list('')).find((e) => e.path === 'a/take.mp3').legacyVersion, counter);
+    // Drive processes the new file and raises its counter: same bytes, same version
+    f.version += 5;
+    assert.equal((await store.stat('a/take.mp3')).version, version);
+    assert.equal((await store.list('')).find((e) => e.path === 'a/take.mp3').version, version);
+    // a condition naming the counter as it is now (a record from before checksums) is accepted; an old counter is not
+    await assert.rejects(() => store.write('a/take.mp3', enc.encode('two'), { ifVersion: counter }), ConflictError);
+    const { version: v2 } = await store.write('a/take.mp3', enc.encode('two'), { ifVersion: String(f.version) });
+    assert.notEqual(v2, version);
+    // a copy has its source's checksum, so it is stable from the moment it is made
+    const copied = await store.copy('a/take.mp3', 'b/take.mp3', { ifVersion: null });
+    assert.equal(copied.version, v2);
+});

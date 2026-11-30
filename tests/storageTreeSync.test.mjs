@@ -301,3 +301,23 @@ test('the sync baseline key is not a backup or sync settings key (source pattern
     const backup = readFileSync(new URL('../src/backupRestore.js', import.meta.url), 'utf8');
     assert.ok(!backup.includes('treeSync'));
 });
+
+test('a record holding a version the store still accepts (Drive\'s counter, before checksums) becomes a note: nothing moves, nothing is reported, and the record takes the current version', async () => {
+    const { planTreeSync: plan, applyTreeSync: apply, buildTreeSyncReport: report, syncGate: gate } = await import('../src/storage/treeSync.js');
+    const local = [{ path: 'A/B/S/x.gp', size: 3, version: 'l1' }];
+    const remote = [{ path: 'A/B/S/x.gp', size: 3, version: 'md5:abc', legacyVersion: '7' }, { path: 'A/B/S/y.mp3', size: 900000, version: 'md5:def', legacyVersion: '4' }];
+    const baseline = { at: 1, files: { 'A/B/S/x.gp': { l: 'l1', r: '7', size: 3 }, 'A/B/S/y.mp3': { l: 'cloud-only', r: '4', size: 900000 } } };
+    const { keepRule } = await import('../src/storage/onlineOnly.js');
+    const onlineOnly = keepRule({});   // the default: the recording stays in the cloud
+    const p = plan({ local, remote, baseline, onlineOnly });
+    assert.deepEqual(p.items.map((i) => [i.path, i.action]), [['A/B/S/x.gp', 'note'], ['A/B/S/y.mp3', 'note']]);
+    assert.equal(report(p, { planned: true }).entries.length, 0);
+    assert.equal(gate(p).songs, 0);
+    const out = await apply(p, { local: null, remote: null, baseline });
+    assert.equal(out.baseline.files['A/B/S/x.gp'].r, 'md5:abc');
+    assert.equal(out.baseline.files['A/B/S/y.mp3'].r, 'md5:def');
+    assert.equal(out.baseline.files['A/B/S/y.mp3'].l, 'cloud-only');
+    // the counter moves on afterwards: still nothing to do
+    const later = remote.map((e) => ({ ...e, legacyVersion: '99' }));
+    assert.deepEqual(plan({ local, remote: later, baseline: out.baseline, onlineOnly }).items, []);
+});

@@ -123,7 +123,7 @@ export function removedByRecord(path, modifiedTime, index) {
  * @param baseline        { files: { path: { l, r, size, base? } } } from the last sync of this location (emptyBaseline() the first time)
  * @param tombstones      Map from readTombstoneIndex
  * @returns { items: [{ path, action, change, direction, size, reason?, local?, remote?, base?, maybe? }] }
- *   action: upload | download | merge | delete-local | delete-remote | compare | skip.  `compare` is "both here, no baseline": the apply step finds out whether they are equal.
+ *   action: upload | download | merge | delete-local | delete-remote | compare | skip | note (only the record takes the store's current version).  `compare` is "both here, no baseline": the apply step finds out whether they are equal.
  */
 export function planTreeSync({ local = [], remote = [], baseline = emptyBaseline(), tombstones = new Map(), onlineOnly = null } = {}) {
     const L = new Map(), R = new Map();
@@ -137,27 +137,34 @@ export function planTreeSync({ local = [], remote = [], baseline = emptyBaseline
     const item = (path, action, change, direction, size, extra = {}) => items.push({ path, action, change, direction, size: size ?? 0, ...extra });
     for (const path of [...paths].sort()) {
         const l = L.get(path), r = R.get(path), b = base[path];
-        if (!l && !r) { items.push({ path, action: 'forget', change: 'none', direction: 'toDevice', size: 0 }); continue; }   // gone on both sides: only the baseline entry goes
+        const before = items.length;
+        planPath(path, l, r, b);
+        // a record that names the cloud file by a version the store still accepts (Drive's counter, before it reported checksums): nothing moves,
+        // the record takes the current version, so a later move of the counter is not taken for a change
+        if (items.length === before && b && r && r.version !== b.r && r.legacyVersion === b.r) item(path, 'note', 'none', 'toDevice', 0, { remote: r, base: b });
+    }
+    function planPath(path, l, r, b) {
+        if (!l && !r) { items.push({ path, action: 'forget', change: 'none', direction: 'toDevice', size: 0 }); return; }   // gone on both sides: only the baseline entry goes
         if (!b) {
-            if (l && r) { item(path, 'compare', 'merged', 'toDevice', Math.max(l.size, r.size), { local: l, remote: r, maybe: true }); continue; }
+            if (l && r) { item(path, 'compare', 'merged', 'toDevice', Math.max(l.size, r.size), { local: l, remote: r, maybe: true }); return; }
             const only = l || r;
-            if (removedByRecord(path, only.modifiedTime, tombstones)) { item(path, 'skip', 'skipped', l ? 'toCloud' : 'toDevice', only.size, { reason: 'a deletion record for its song is newer, so it was not copied' }); continue; }
+            if (removedByRecord(path, only.modifiedTime, tombstones)) { item(path, 'skip', 'skipped', l ? 'toCloud' : 'toDevice', only.size, { reason: 'a deletion record for its song is newer, so it was not copied' }); return; }
             item(path, l ? 'upload' : 'download', 'added', l ? 'toCloud' : 'toDevice', only.size, { local: l, remote: r });
-            continue;
+            return;
         }
-        const lChanged = !!l && l.version !== b.l, rChanged = !!r && r.version !== b.r;
+        const lChanged = !!l && l.version !== b.l, rChanged = !!r && r.version !== b.r && r.legacyVersion !== b.r;   // a record holding Drive's counter while it has not moved: unchanged
         if (l && r) {
             if (lChanged && rChanged) item(path, 'merge', 'merged', 'toDevice', Math.max(l.size, r.size), { local: l, remote: r, base: b, reason: 'changed on both sides' });
             else if (lChanged) item(path, 'upload', 'changed', 'toCloud', l.size, { local: l, remote: r, base: b });
             else if (rChanged) item(path, 'download', 'changed', 'toDevice', r.size, { local: l, remote: r, base: b });
             // a cloud-only file this device now keeps (pinned, in a setlist, or "Keep all files on device" on): its bytes come down
             else if (l.cloudOnly && (!onlineOnly || onlineOnly.keep(path, r.size))) item(path, 'download', 'kept', 'toDevice', r.size, { local: l, remote: r, base: b, reason: 'kept on this device' });
-            continue;
+            return;
         }
         if (!l) {   // removed here
             if (rChanged) item(path, 'download', 'conflict', 'toDevice', r.size, { remote: r, base: b, reason: 'removed here but changed in the cloud, received again' });
             else item(path, 'delete-remote', 'removed', 'toCloud', r.size, { remote: r, base: b });
-            continue;
+            return;
         }
         if (lChanged) item(path, 'upload', 'conflict', 'toCloud', l.size, { local: l, base: b, reason: 'removed in the cloud but changed here, sent again' });
         else item(path, 'delete-local', 'removed', 'toDevice', l.size, { local: l, base: b });
@@ -176,7 +183,7 @@ export function planTreeSync({ local = [], remote = [], baseline = emptyBaseline
 export function syncGate(plan, { auto = false, limit = SYNC_PREVIEW_SONGS, songRoots = null } = {}) {
     const songs = new Set();
     for (const it of plan.items) {
-        if (['forget', 'skip'].includes(it.action) || it.path.startsWith(`${LIBRARY_DIR}/`)) continue;
+        if (['forget', 'skip', 'note'].includes(it.action) || it.path.startsWith(`${LIBRARY_DIR}/`)) continue;
         songs.add(songOfPath(it.path, songRoots));
     }
     const over = songs.size > limit;
@@ -267,6 +274,7 @@ async function applyOne(it, { local, remote, files, onlineOnly = null, copySourc
     const { path } = it;
     checkStorePath(path);
     if (it.action === 'forget') { delete files[path]; return; }
+    if (it.action === 'note') { files[path] = { ...files[path], r: it.remote.version }; return; }   // only the record changes: the store's current name for the same version
     if (it.action === 'skip') return;
     if (it.action === 'upload') {
         const bytes = await local.read(path);
@@ -412,7 +420,7 @@ export function countTreeEntries(entries) {
  * (forgotten baseline rows, files found equal) are left out. `songs` is the number of songs the run touched (for the "more than 20" line).
  */
 export function buildTreeSyncReport(result, { at = Date.now(), source = 'manual', target = '', planned = false, songRoots = null } = {}) {
-    const entries = (result.items || []).filter((i) => i.action !== 'forget' && !i.equal).map((i) => entryOf(i, planned, songRoots));
+    const entries = (result.items || []).filter((i) => i.action !== 'forget' && i.action !== 'note' && !i.equal).map((i) => entryOf(i, planned, songRoots));
     const songs = new Set(entries.filter((e) => e.change !== 'skipped' && !e.path.startsWith(`${LIBRARY_DIR}/`)).map((e) => e.key)).size;
     return { at, source, target, tree: true, entries, counts: countTreeEntries(entries), songs, records: { pulled: 0, pushed: 0, removedHere: 0, removedThere: 0 }, ...(planned ? { planned: true } : {}) };
 }

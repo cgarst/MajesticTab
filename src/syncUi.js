@@ -635,7 +635,7 @@ async function startTree(lib, target, store, mine, setStep, { confirmed = false 
         context = null;
         const view = treeReportBody(out.report, { where: place, escape: escapeHtml, formatBytes });
         const failed = out.report.counts.failed;
-        reloadOnClose = out.plan.items.some((i) => i.ok !== false && i.direction !== 'toCloud' && i.action !== 'forget' && i.action !== 'skip');
+        reloadOnClose = out.plan.items.some((i) => i.ok !== false && i.direction !== 'toCloud' && i.action !== 'forget' && i.action !== 'note' && i.action !== 'skip');
         frame(`<div class="task-status" role="status"><strong>${out.report.entries.length ? 'Sync complete' : 'Everything is in sync'}</strong>
             <span class="task-status-detail">${view.head || 'The library folders are up to date.'}</span></div>
             ${failed ? notice(`${failed} file${failed === 1 ? '' : 's'} could not be synced and will be tried again next time.`, { error: true }) : ''}

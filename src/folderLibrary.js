@@ -707,7 +707,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             await refreshPackSummaries(remote, out);
             await refreshScoreHashes(remote, out);
             if (history && out.report.entries.length) recordReport(history, out.report);
-            if (out.plan.items.some((i) => i.direction !== 'toCloud' && i.action !== 'forget')) { if (started) await started.catch(() => {}); await this.refresh(); }
+            if (out.plan.items.some((i) => i.direction !== 'toCloud' && i.action !== 'forget' && i.action !== 'note')) { if (started) await started.catch(() => {}); await this.refresh(); }
             // online-only: descriptions or setlists that came down can make more songs kept (pinned, in a setlist); their recordings follow now,
             // not at the next sync, so a downloaded pinned song is complete at once
             if (onlineOnly && !out.stopped && out.plan.items.some((i) => i.direction === 'toDevice' && /(^|\/)song\.json$|^_library\/setlists\//.test(i.path))) {
@@ -719,7 +719,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
                     await refreshPackSummaries(remote, more);
                     await refreshScoreHashes(remote, more);
                     if (history && more.report.entries.length) recordReport(history, more.report);
-                    if (more.plan.items.some((i) => i.direction !== 'toCloud' && i.action !== 'forget')) await this.refresh();
+                    if (more.plan.items.some((i) => i.direction !== 'toCloud' && i.action !== 'forget' && i.action !== 'note')) await this.refresh();
                     out.report.entries.push(...more.report.entries);
                 }
             }

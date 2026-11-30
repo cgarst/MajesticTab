@@ -146,7 +146,7 @@ export function createAutoSyncController(deps) {
                     onRememberLocation?.(loc);
                     setState({ status: 'idle', reason: null, detail: null, progress: null });
                     if (tree.report?.entries?.length) onReport?.({ treeReport: tree.report });
-                    if (tree.plan.items.some((i) => i.ok !== false && i.direction !== 'toCloud' && i.action !== 'forget' && i.action !== 'skip')) onPulledChanges?.(tree);
+                    if (tree.plan.items.some((i) => i.ok !== false && i.direction !== 'toCloud' && i.action !== 'forget' && i.action !== 'note' && i.action !== 'skip')) onPulledChanges?.(tree);
                     return { status: 'ok', result: tree };
                 }
             }
