@@ -254,6 +254,7 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
     }
     const fromSongJson = new Map(cands.map((c) => [c.id, c]));
     const packSideSyncs = [];   // song.json sync entries for a recording id that only a pack has (a mapping edited for a pack's recording)
+    const stemSideSyncs = [];   // song.json sync entries for no song.json or pack recording: a stem group's (`sg-<folder>`), else orphaned
     for (const e of doc?.sync || []) {
         if (!isObj(e)) continue;
         const c = fromSongJson.get(e.recording);
@@ -294,7 +295,7 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
     // a song-level mapping of a pack's recording is the person's own edit: it comes before the pack's own, as a tab folder's does
     for (const { e, data, where } of packSideSyncs) {
         const c = cands.find((x) => x.id === e.recording && x.origin.kind === 'pack');
-        if (!c) { orphaned.sync.push({ ...where, recording: e.recording, score: e.score, reason: 'unknown-recording' }); continue; }
+        if (!c) { stemSideSyncs.push({ e, data, where }); continue; }   // a stem group's own mapping, or an orphan: decided once the stem groups are read
         const score = hashToKey.get(e.score) ?? e.score;
         c.syncs = c.syncs.filter((x) => x.score !== score);   // an edit of the pack's own mapping replaces it for that score; the pack is never written
         c.syncs.unshift({ score, data, origin: where });
@@ -402,6 +403,15 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
             alternateSyncOf: null, syncs: [],
         });
         for (const rel of g.audio) if (!listed.has(rel)) stemUnmappedAudio.push(rel);
+    }
+    // a stem group's mappings are song-level sync files named in song.json under the group's id (the folder holds only audio and stems.json)
+    for (const { e, data, where } of stemSideSyncs) {
+        const rec = stemIds.has(e.recording) ? recordings.find((r) => r.id === e.recording) : null;
+        if (!rec) { orphaned.sync.push({ ...where, recording: e.recording, score: e.score, reason: 'unknown-recording' }); continue; }
+        const score = hashToKey.get(e.score) ?? e.score;
+        if (!known.has(score)) { orphaned.sync.push({ ...where, recording: rec.id, score, reason: 'unknown-score' }); continue; }
+        if (rec.syncs.some((s) => s.score === score)) { orphaned.sync.push({ ...where, recording: rec.id, score, reason: 'duplicate' }); continue; }
+        rec.syncs.push({ score, anchorType: data.anchorType, points: data.points.length, data, origins: [where] });
     }
 
     // ---- removed hides what packs provide; matches a score hash, a recording id or a source key

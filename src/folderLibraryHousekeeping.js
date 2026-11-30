@@ -21,6 +21,7 @@ import { scanUpkeep } from './storage/upkeepScan.js';
 import { keepFile } from './storage/libraryRecords.js';
 import { saveStemsJson, newStemsJson } from './storage/stemsJson.js';
 import { stemGroupId } from './storage/songFolderMerge.js';
+import { isCloudOnlyVersion } from './storage/treeSync.js';
 import { cleanLayoutName, foldName, uniqueName } from './storage/layoutNames.js';
 
 const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
@@ -152,6 +153,128 @@ export async function assignStemSet(store, { root, view }, { rels, groupName = '
             }
         }
         return { ok: true, dir, recordingId: stemGroupId(dir), moved };
+    } catch (err) { return failure(err); }
+}
+
+/** The loose stems of a view: song.json recordings with role `stem` and one file each, outside any stem group or pack (the shape an older Convert this library wrote). */
+export function looseStems(view) {
+    return (view?.recordings || []).filter((r) => r.role === 'stem' && !r.stemGroup && !r.alternateSyncOf
+        && r.origins.length && r.origins.every((o) => o.kind === 'song.json')
+        && (r.sources || []).filter((s) => s.type === 'file' && s.path).length === 1);
+}
+
+/**
+ * Regroups a song's loose stems (one song.json recording per stem) into a stem group folder, the form the library plays as one set: `<Song>/Stems/` with
+ * stems.json, the files MOVED in (each copy verified before its original goes). The set's mapping is the lead's (the stem the others name in syncFrom, else the one
+ * with mapping entries): its song.json entries and files are renamed to the group id; a recording that shared a stem's mapping shares the group's; a pick of a stem
+ * becomes the group, and the group is picked as the original when nothing is. Order: stems.json, the moves, the mapping files, then song.json, so a stop part way
+ * leaves every file in place and a second run continues.
+ * A file kept in the cloud only (online-only) is moved inside the cloud (`opts.moveCloudOnly`, folderLibrary.js), never brought down. A song whose stems.json
+ * already lists files that are still at the top of the song folder (same name and size; a run that stopped, or one on a device that did not hold the files)
+ * is finished the same way. Needs `confirmed: true`.
+ * @returns { ok: true, dir, recordingId, moved } | { ok: false, reason, ... }
+ */
+export async function groupLooseStems(store, snap, { root, view }, { confirmed = false } = {}, opts = {}) {
+    if (confirmed !== true) return { ok: false, reason: 'not-confirmed' };
+    if (root.kind === 'book') return { ok: false, reason: 'book-folder' };
+    const prefix = `${root.path}/`;
+    let listing;
+    try { listing = await store.list(prefix); } catch (err) { return failure(err); }
+    const byPath = new Map(listing.map((e) => [e.path, e]));
+    const isCloudOnly = (e) => !!e && (e.cloudOnly === true || isCloudOnlyVersion(e.version));
+    /** One file into the group folder: inside the cloud when it is kept there only, else through the store (moveFile verifies before the original goes). */
+    const moveOne = async (from, to) => {
+        if (isCloudOnly(await store.stat(from))) {   // as it is now: hashing a file with no recorded sha256 may have brought it down
+            if (typeof opts.moveCloudOnly !== 'function') throw Object.assign(new Error('A file kept in the cloud only cannot be moved here'), { cloudOnly: true });
+            return opts.moveCloudOnly(from, to);
+        }
+        return moveFile(store, from, to);
+    };
+    const runMoves = async (pairs, dir) => {
+        const moved = [];
+        for (const { rel, from, to } of pairs) {
+            try { await moveOne(from, to); moved.push(rel); } catch (err) {
+                return { ok: false, reason: err instanceof ConflictError ? 'changed' : err?.cloudOnly || err?.name === 'CloudOnlyError' ? 'cloud-only' : 'error', message: err?.message, dir, partial: true, moved, notMoved: pairs.map((x) => x.rel).filter((r) => !moved.includes(r)) };
+            }
+        }
+        return { ok: true, moved };
+    };
+
+    const stems = looseStems(view);
+    if (stems.length < 2) {
+        // finish a group whose files are still at the top of the song folder
+        const pairs = [];
+        let group = null;
+        for (const rec of (view?.recordings || []).filter((r) => r.stemGroup)) {
+            for (const m of (view.missing || []).filter((x) => x.recording === rec.id)) {
+                const file = baseName(m.path);
+                const size = rec.sources.find((s) => s.path === m.path)?.size;
+                const here = byPath.get(`${prefix}${file}`);
+                if (!here || (Number.isInteger(size) && here.size !== size)) continue;
+                pairs.push({ rel: file, from: here.path, to: `${prefix}${m.path}` });
+                group = rec;
+            }
+        }
+        if (!pairs.length) return { ok: false, reason: 'needs-two-stems' };
+        const out = await runMoves(pairs, group.stemGroup.dir);
+        return out.ok ? { ok: true, dir: group.stemGroup.dir, recordingId: group.id, moved: out.moved, finished: true } : out;
+    }
+
+    const table = snap?.reconciled?.state?.table || {};
+    const srcOf = (r) => (r.sources || []).find((s) => s.type === 'file' && s.path);
+    const ids = new Set(stems.map((r) => r.id));
+    const led = stems.map((r) => r.syncFrom).filter((id) => ids.has(id));
+    const lead = stems.find((r) => r.id === led[0]) || stems.find((r) => r.syncs?.length) || stems[0];
+    if (stems.some((r) => r !== lead && r.syncs?.length)) return { ok: false, reason: 'several-mappings' };
+    try {
+        const doc = (await songDocUpdateRead(store, root)).doc;
+        // a Stems folder from an earlier run that stopped part way: its stems.json lists these files
+        const wanted = stems.map((r) => srcOf(r).sha256 || '').sort().join(',');
+        const again = (view.recordings || []).find((r) => r.stemGroup && r.stemGroup.stems.map((x) => (r.sources.find((s) => s.path === x.path)?.sha256) || '').sort().join(',') === wanted);
+        const items = stems.map((r) => ({ rec: r, rel: srcOf(r).path, sha256: srcOf(r).sha256, size: srcOf(r).size }));
+        let dir;
+        if (again) {
+            dir = again.stemGroup.dir;
+            for (const i of items) i.file = again.stemGroup.stems.find((x) => (again.sources.find((s) => s.path === x.path)?.sha256) === i.sha256)?.file;
+        } else {
+            const top = new Set(listing.map((e) => foldName(e.path.slice(prefix.length).split('/')[0])));
+            top.add('sync');
+            dir = uniqueName('Stems', top, { kind: 'folder' });
+            const taken = new Set(['stems.json']);
+            for (const i of items) {
+                i.file = uniqueName(cleanLayoutName(baseName(i.rel), { kind: 'file', fallback: 'Stem' }), taken, { kind: 'file' });
+                taken.add(foldName(i.file));
+                if (!i.sha256 || !Number.isInteger(i.size)) Object.assign(i, await fileFacts(store, `${prefix}${i.rel}`));
+            }
+            const stemsDoc = { ...newStemsJson(), stems: items.map((i) => ({ file: i.file, name: i.rec.label || i.file.replace(/\.[^.]+$/, ''), instrument: i.rec.extra?.stem?.instrument || instrumentFromName(i.rel) || 'other', sha256: i.sha256, size: i.size })) };
+            await saveStemsJson(store, `${prefix}${dir}`, { base: null, baseVersion: null, next: stemsDoc });
+        }
+        const id = stemGroupId(dir);
+        const pairs = items.filter((i) => table[`${prefix}${i.rel}`] || byPath.has(`${prefix}${i.rel}`)).map((i) => ({ rel: i.rel, from: `${prefix}${i.rel}`, to: `${prefix}${dir}/${i.file}` }));
+        const out = await runMoves(pairs, dir);
+        if (!out.ok) return out;
+        // the lead's mapping files say which recording they are for: the group now
+        const leadFiles = (doc.sync || []).filter((e) => e?.recording === lead.id && typeof e.file === 'string').map((e) => e.file);
+        for (const rel of leadFiles) {
+            const path = `${prefix}${rel}`;
+            const st = await store.stat(path);
+            if (!st) continue;
+            let data;
+            try { data = JSON.parse(new TextDecoder().decode(await store.read(path))); } catch { continue; }
+            if (!data || typeof data !== 'object' || data.recording === id) continue;
+            await store.write(path, new TextEncoder().encode(`${JSON.stringify({ ...data, recording: id }, null, 2)}\n`), { ifVersion: st.version });
+        }
+        await songDocUpdate(store, root, (draft) => {
+            draft.recordings = (draft.recordings || []).filter((r) => !ids.has(r?.id));
+            for (const r of draft.recordings) if (r && ids.has(r.syncFrom)) r.syncFrom = id;
+            for (const e of draft.sync || []) if (e?.recording === lead.id) e.recording = id;
+            draft.sync = (draft.sync || []).filter((e) => !ids.has(e?.recording));
+            draft.selected = draft.selected && typeof draft.selected === 'object' ? draft.selected : {};
+            for (const [role, pick] of Object.entries(draft.selected)) if (ids.has(pick)) draft.selected[role] = id;
+            if (!draft.selected.original && !draft.recordings.some((r) => r?.role === 'original')) draft.selected.original = id;
+            return draft;
+        }, opts);
+        return { ok: true, dir, recordingId: id, moved: out.moved };
     } catch (err) { return failure(err); }
 }
 

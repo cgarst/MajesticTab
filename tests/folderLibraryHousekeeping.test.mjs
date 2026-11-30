@@ -328,3 +328,40 @@ test('Needs attention: deletable files can be ticked and deleted together with o
     const { out: left } = await peek();
     for (const p of paths) assert.ok(!left[p], `${p} deleted`);
 });
+
+test('group loose stems: one song.json recording per stem becomes a Stems folder with stems.json; the lead\'s mapping, a syncFrom and the pick follow the group; a second run changes nothing', async () => {
+    const sync = JSON.stringify({ version: 1, recording: 's-gtr', anchorType: 'bar', points: [{ time: 1, bar: 1 }] });
+    const { lib, peek } = await setup({
+        files: { [`${T}/guitar.m4a`]: 'g', [`${T}/bass.m4a`]: 'bb', [`${T}/drums.m4a`]: 'ddd', [`${T}/sync/s-gtr.main.json`]: sync },
+        doc: {
+            recordings: [
+                { id: 's-gtr', role: 'stem', label: 'Guitar', sources: [{ type: 'file', path: 'guitar.m4a', size: 1, sha256: await sha256(u8('g')) }], stem: { instrument: 'guitar' } },
+                { id: 's-bass', role: 'stem', label: 'Bass', sources: [{ type: 'file', path: 'bass.m4a', size: 2, sha256: await sha256(u8('bb')) }], stem: { instrument: 'bass' }, syncFrom: 's-gtr' },
+                { id: 's-drums', role: 'stem', label: 'Drums', sources: [{ type: 'file', path: 'drums.m4a', size: 3, sha256: await sha256(u8('ddd')) }], stem: { instrument: 'drums' }, syncFrom: 's-gtr' },
+                { id: 'mix', role: 'backing', sources: [{ type: 'file', path: 'Tune.flac' }], syncFrom: 's-gtr' },
+            ],
+            sync: [{ recording: 's-gtr', score: await sha256(u8('score')), file: 'sync/s-gtr.main.json' }],
+        },
+    });
+    assert.equal((await lib.housekeep('groupStems', T, {})).reason, 'not-confirmed');
+    const out = await lib.housekeep('groupStems', T, { confirmed: true });
+    assert.equal(out.ok, true, JSON.stringify(out));
+    assert.equal(out.recordingId, 'sg-Stems');
+    const { t, out: files } = await peek();
+    for (const f of ['guitar.m4a', 'bass.m4a', 'drums.m4a']) { assert.ok(!files[`${T}/${f}`], `${f} moved out`); assert.ok(files[`${T}/Stems/${f}`], `${f} moved in`); }
+    const doc = (await readSongJson(t, T)).doc;
+    assert.deepEqual(doc.recordings.map((r) => [r.id, r.syncFrom]), [['mix', 'sg-Stems']]);
+    assert.deepEqual(doc.sync.map((e) => e.recording), ['sg-Stems']);
+    assert.deepEqual(doc.selected, { original: 'sg-Stems' });
+    assert.equal(JSON.parse(new TextDecoder().decode(await t.read(`${T}/sync/s-gtr.main.json`))).recording, 'sg-Stems');
+    const stems = JSON.parse(new TextDecoder().decode(await t.read(`${T}/Stems/stems.json`)));
+    assert.deepEqual(stems.stems.map((x) => [x.file, x.name, x.instrument]), [['guitar.m4a', 'Guitar', 'guitar'], ['bass.m4a', 'Bass', 'bass'], ['drums.m4a', 'Drums', 'drums']]);
+    t.close();
+    const view = lib.snapshot().views.get(T);
+    const group = view.recordings.find((r) => r.id === 'sg-Stems');
+    assert.equal(group.syncs.length, 1, 'the group keeps the mapping');
+    assert.equal(view.recordings.filter((r) => r.role === 'stem').length, 1);
+    assert.deepEqual(view.orphaned.sync, []);
+    assert.deepEqual(view.problems, []);
+    assert.equal((await lib.housekeep('groupStems', T, { confirmed: true })).reason, 'needs-two-stems');
+});

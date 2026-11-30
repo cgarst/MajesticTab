@@ -45,6 +45,8 @@ import { newSongJson, serializeSongJson } from './songJson.js';
 import { newBookJson, serializeBookJson } from './bookJson.js';
 import { PROVIDERS_PATH, serializeProviders, newProviders, fontFilePath, fontMetaPath, serializeFontMeta } from './librarySettings.js';
 import { cleanLayoutName, uniqueName, foldName } from './layoutNames.js';
+import { STEMS_FILE, newStemsJson, serializeStemsJson } from './stemsJson.js';
+import { stemGroupId } from './songFolderMerge.js';
 
 const asArray = (v) => (Array.isArray(v) ? v : []);
 const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
@@ -282,15 +284,34 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
         const entry = migration.songs.find((x) => x.songId === songId && (x.kind === 'song' || x.kind === 'slice') && !x.invalid);
         if (!entry) { unmapped.push({ kind: 'recordings-song-not-placed', songId, count: items.length }); continue; }
         const taken = new Set(['song.json', 'book.json', 'sync']);
-        for (const f of files) if (f.to.startsWith(`${entry.path}/`) && !f.to.slice(entry.path.length + 1).includes('/')) taken.add(foldName(f.to.slice(entry.path.length + 1)));
-        const docPart = { recordings: [], sync: [] };
+        for (const f of files) if (f.to.startsWith(`${entry.path}/`)) taken.add(foldName(f.to.slice(entry.path.length + 1).split('/')[0]));
+        const docPart = { recordings: [], sync: [], selected: null };
         const ids = new Set(), names = new Map();
-        for (const { rec, info, archive } of items) {
+        // The stems of one pack (two or more `stem` recordings with a file) are one stem set: in the tree that is a stem group folder with stems.json (stemsJson.js),
+        // which the merge reads as one recording `sg-<folder>`. Its mapping is the lead's (the stem with a sync of its own; the others name it in syncFrom).
+        const bySet = new Map();
+        for (const it of items) if (it.rec?.role === 'stem' && asArray(it.rec.sources).some((x) => isObj(x) && x.type === 'file' && typeof x.path === 'string')) (bySet.get(it.archive) || bySet.set(it.archive, []).get(it.archive)).push(it);
+        const sets = [];
+        for (const list of bySet.values()) {
+            if (list.length < 2) continue;
+            const dir = uniqueName('Stems', taken, { kind: 'folder' });
+            taken.add(foldName(dir));
+            sets.push({ list, dir, id: stemGroupId(dir), memberIds: new Set(list.map((x) => text(x.rec.id))) });
+        }
+        const inSet = new Set(sets.flatMap((g) => g.list));
+        const setOf = (archive, recId) => sets.find((g) => g.list[0].archive === archive && g.memberIds.has(recId)) || null;
+        const outIds = new Map();   // archive \n pack recording id -> its id in song.json
+        for (const it of items) {
+            if (inSet.has(it)) continue;
+            const { rec, info, archive } = it;
             const out = JSON.parse(JSON.stringify(rec));
             delete out.sync;
+            const toSet = typeof out.syncFrom === 'string' ? setOf(archive, out.syncFrom) : null;
+            if (toSet) out.syncFrom = toSet.id;   // a recording that shared a stem's mapping shares the set's
             let id = text(out.id) || 'recording';
             while (ids.has(id)) id += '-2';
             ids.add(id); out.id = id;
+            outIds.set(`${archive}\n${text(rec.id)}`, id);
             const fix = (list) => {
                 for (const src of asArray(list)) {
                     if (!isObj(src) || src.type !== 'file' || typeof src.path !== 'string') continue;
@@ -318,6 +339,43 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
                 textFiles.push({ path: `${entry.path}/${file}`, content: txt, songId });
                 docPart.sync.push({ recording: id, score, file });
             }
+        }
+        for (const g of sets) {
+            const archive = g.list[0].archive, info = g.list[0].info;
+            const inDir = new Set([foldName(STEMS_FILE)]);
+            const stems = [];
+            for (const { rec } of g.list) {
+                const src = asArray(rec.sources).find((x) => isObj(x) && x.type === 'file' && typeof x.path === 'string');
+                let name = cleanLayoutName(src.path.split('/').pop(), { kind: 'file', fallback: 'stem' });
+                if (inDir.has(foldName(name))) name = uniqueName(name, inDir, { kind: 'file' });
+                inDir.add(foldName(name));
+                const sha = typeof src.sha256 === 'string' && HEX64.test(src.sha256) ? src.sha256.toLowerCase() : undefined;
+                const size = Number(src.size) || 0;
+                files.push({ kind: 'recording-audio', archive, entry: src.path, to: `${entry.path}/${g.dir}/${name}`, size, ...(sha ? { sha256: sha } : {}), songId });
+                attachedBytes += size;
+                const instrument = isObj(rec.stem) && typeof rec.stem.instrument === 'string' && rec.stem.instrument ? rec.stem.instrument : 'other';
+                stems.push({ file: name, name: text(rec.label) || name.replace(/\.[^.]+$/, ''), instrument, ...(sha ? { sha256: sha } : {}), ...(src.size !== undefined ? { size } : {}) });
+            }
+            const mixRec = g.list.map((x) => x.rec.stemOf).find((v) => typeof v === 'string' && v);
+            const mix = mixRec ? outIds.get(`${archive}\n${mixRec}`) : null;
+            textFiles.push({ path: `${entry.path}/${g.dir}/${STEMS_FILE}`, content: serializeStemsJson({ ...newStemsJson(), ...(mix ? { mix } : {}), stems }), songId });
+            const hasSync = (x) => isObj(x.rec.sync) && Object.keys(x.rec.sync).length > 0;
+            const lead = g.list.find(hasSync);
+            for (const x of g.list) if (x !== lead && hasSync(x)) unmapped.push({ kind: 'stem-sync-not-carried', songId, recording: x.rec.id });
+            for (const [scoreId, spath] of Object.entries(lead ? lead.rec.sync : {})) {
+                const txt = info.syncText?.[spath];
+                const score = info.scores.find((x) => x.id === scoreId)?.sha256 ?? null;
+                let data = null;
+                try { data = txt === undefined ? null : JSON.parse(txt); } catch { data = null; }
+                if (!isObj(data) || !score) { unmapped.push({ kind: 'sync-file-unreadable', songId, recording: lead.rec.id, file: spath }); continue; }
+                data.recording = g.id;
+                const file = `sync/${g.id}.${cleanLayoutName(scoreId, { kind: 'file', fallback: 'score' })}.json`;
+                textFiles.push({ path: `${entry.path}/${file}`, content: `${JSON.stringify(data, null, 2)}\n`, songId });
+                docPart.sync.push({ recording: g.id, score, file });
+            }
+            // the set is what plays as the original unless the pack has a recording of its own for that
+            if (!docPart.selected && !docPart.recordings.some((r) => r.role === 'original')) docPart.selected = g.id;
+            attachedRecordings++;
         }
         attachedDocs.set(songId, docPart);
     }
@@ -398,7 +456,10 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
             }
         } else tabsDropped += tabs.length;
         const att = attachedDocs.get(s.id);
-        if (att) { doc.recordings.push(...att.recordings); doc.sync.push(...att.sync); }
+        if (att) {
+            doc.recordings.push(...att.recordings); doc.sync.push(...att.sync);
+            if (att.selected) doc.selected = { ...(isObj(doc.selected) ? doc.selected : {}), original: att.selected };
+        }
         const hasContent = Object.keys(doc.tabs).length || doc.song || doc.pinned || doc.defaultTab || att;
         if (p && !hasContent) continue;
         songJson.push({ path: `${entry.path}/song.json`, doc, songId: s.id });

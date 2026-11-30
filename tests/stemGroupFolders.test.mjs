@@ -95,3 +95,31 @@ test('a folder without stems.json keeps the old behaviour: a one-score subfolder
     assert.equal(root.parts.tabFolders.length, 1);
     assert.deepEqual(root.parts.stemGroups, []);
 });
+
+test('a stem group keeps its mappings: a song-level sync file named in song.json under the group id is the group\'s; one for no recording is orphaned', async () => {
+    const { writeMappingFile } = await import('../src/folderLibraryWrite.js');
+    const s = await open({ [`${F}/Tune.gp5`]: 'score', [`${F}/Stems/a.flac`]: 'a', [`${F}/Stems/b.flac`]: 'b', [`${F}/Stems/stems.json`]: stemsText([{ file: 'a.flac', size: 1 }, { file: 'b.flac', size: 1 }]) });
+    let { view } = await load(s);
+    const score = view.scores[0].sha256;
+    const points = [{ bar: 0, ms: 0 }, { bar: 4, ms: 8000 }];
+    const out = await writeMappingFile(s, view, { scoreSha: score, recordingId: 'sg-Stems', anchorType: 'bar', points });
+    assert.equal(out.ok, true);
+    ({ view } = await load(s));
+    const rec = view.recordings.find((r) => r.id === 'sg-Stems');
+    assert.equal(rec.syncs.length, 1);
+    assert.equal(rec.syncs[0].score, score);
+    assert.deepEqual(rec.syncs[0].data.points, points);
+    assert.deepEqual(view.orphaned.sync, []);
+    // a second write of the same mapping file updates it in place
+    const out2 = await writeMappingFile(s, view, { scoreSha: score, recordingId: 'sg-Stems', anchorType: 'bar', points: [{ bar: 0, ms: 100 }] });
+    assert.equal(out2.ok, true);
+    ({ view } = await load(s));
+    assert.deepEqual(view.recordings.find((r) => r.id === 'sg-Stems').syncs[0].data.points, [{ bar: 0, ms: 100 }]);
+    // a sync entry for an id nothing has stays orphaned
+    await s.write(`${F}/sync/ghost.json`, u8(JSON.stringify({ version: 1, recording: 'ghost', anchorType: 'bar', points: [] })));
+    const doc = JSON.parse(new TextDecoder().decode(await s.read(`${F}/song.json`)));
+    doc.sync.push({ recording: 'ghost', score, file: 'sync/ghost.json' });
+    await s.write(`${F}/song.json`, u8(JSON.stringify(doc)));
+    ({ view } = await load(s));
+    assert.deepEqual(view.orphaned.sync.map((o) => [o.recording, o.reason]), [['ghost', 'unknown-recording']]);
+});

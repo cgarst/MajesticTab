@@ -354,3 +354,57 @@ test('undo of a download removes a recording opened on demand since (it is the c
     const plan2 = await undoPlan({ store: ctx.store, kv: ctx.kv });
     assert.ok(plan2.changed.includes(`${A}/alpha.mp3`));
 });
+
+test('group loose stems of a song kept in the cloud: the stems move inside the cloud (nothing comes down), the records follow, and the next sync changes nothing more', async () => {
+    const remote = createMemoryStore(); await remote.open({ create: true });
+    const S = 'Band/Album/Stemmy';
+    const { sha256 } = await import('../src/mpak/core/index.js');
+    const stem = async (id, file, extra = {}) => ({ id, role: 'stem', label: id, sources: [{ type: 'file', path: file, size: big(file[0]).length, sha256: await sha256(big(file[0])) }], stem: { instrument: 'guitar' }, ...extra });
+    const song = { format: 'majestictab_song', version: 1, tabs: {}, recordings: [await stem('stem-1', 'g.m4a'), await stem('stem-2', 'b.m4a', { syncFrom: 'stem-1' })], sync: [{ recording: 'stem-1', score: 'h:x', file: 'sync/stem-1.x.json' }] };
+    for (const [p, b] of [[`${S}/song.json`, enc.encode(JSON.stringify(song))], [`${S}/Stemmy.gp`, enc.encode('score s')], [`${S}/g.m4a`, big('g')], [`${S}/b.m4a`, big('b')],
+        [`${S}/sync/stem-1.x.json`, enc.encode(JSON.stringify({ version: 1, recording: 'stem-1', anchorType: 'bar', points: [] }))]]) await remote.write(p, b, { ifVersion: null });
+    const local = createMemoryStore(); await local.open({ create: true });
+    const ls = new Map([[FOLDER_LIBRARY_FLAG_KEY, '1'], ['majestictab_sync_hybrid', '1']]);
+    const lib = createFolderLibrary({ storage: { getItem: (k) => (ls.has(k) ? ls.get(k) : null) }, ...createFakeIndexedDb(), readPack: noPack, createStore: async () => local, hashFile: async (p) => `h:${p}`, openRemote: async () => ({ remote, location: LOC }) });
+    await lib.refresh();
+    await lib.syncTree(remote, { location: LOC, confirmed: true, history: null });
+    assert.ok(!(await paths(local)).includes(`${S}/g.m4a`), 'the stems are in the cloud only');
+    const out = await lib.housekeep('groupStems', S, { confirmed: true });
+    assert.equal(out.ok, true, JSON.stringify(out));
+    assert.ok(!(await paths(local)).some((p) => p.endsWith('.m4a')), 'nothing came down');
+    assert.deepEqual((await paths(remote)).filter((p) => p.endsWith('.m4a')), [`${S}/Stems/b.m4a`, `${S}/Stems/g.m4a`], 'moved inside the cloud');
+    assert.equal(await lib.isCloudOnly(`${S}/Stems/g.m4a`), true);
+    const sync = await lib.syncTree(remote, { location: LOC, confirmed: true, history: null });
+    assert.deepEqual(sync.plan.items.filter((i) => i.action !== 'note' && i.change !== 'none').map((i) => [i.action, i.path]).sort(),
+        [['upload', `${S}/Stems/stems.json`], ['upload', `${S}/song.json`], ['upload', `${S}/sync/stem-1.x.json`]]);
+    const again = await lib.syncTree(remote, { location: LOC, confirmed: true, history: null });
+    assert.deepEqual(again.plan.items.filter((i) => i.action !== 'note' && i.change !== 'none'), []);
+    const view = lib.snapshot().views.get(S);
+    assert.equal(view.recordings.filter((r) => r.role === 'stem').length, 1);
+    assert.deepEqual(view.missing, []);
+    assert.deepEqual(JSON.parse(new TextDecoder().decode(await remote.read(`${S}/song.json`))).selected, { original: 'sg-Stems' });
+});
+
+test('a song whose stems.json was written where the files were not (cloud only) is finished: the files at the top of the folder move into the group', async () => {
+    const remote = createMemoryStore(); await remote.open({ create: true });
+    const S = 'Band/Album/Half';
+    const g = big('g'), b = big('b');
+    const song = { format: 'majestictab_song', version: 1, tabs: {}, recordings: [], selected: { original: 'sg-Stems' } };
+    const stems = { format: 'majestictab_stems', version: 1, stems: [{ file: 'g.m4a', name: 'G', instrument: 'guitar', size: g.length }, { file: 'b.m4a', name: 'B', instrument: 'bass', size: b.length }] };
+    for (const [p, x] of [[`${S}/song.json`, enc.encode(JSON.stringify(song))], [`${S}/Half.gp`, enc.encode('score h')], [`${S}/g.m4a`, g], [`${S}/b.m4a`, b], [`${S}/Stems/stems.json`, enc.encode(JSON.stringify(stems))]]) await remote.write(p, x, { ifVersion: null });
+    const local = createMemoryStore(); await local.open({ create: true });
+    const ls = new Map([[FOLDER_LIBRARY_FLAG_KEY, '1'], ['majestictab_sync_hybrid', '1']]);
+    const lib = createFolderLibrary({ storage: { getItem: (k) => (ls.has(k) ? ls.get(k) : null) }, ...createFakeIndexedDb(), readPack: noPack, createStore: async () => local, hashFile: async (p) => `h:${p}`, openRemote: async () => ({ remote, location: LOC }) });
+    await lib.refresh();
+    await lib.syncTree(remote, { location: LOC, confirmed: true, history: null });
+    assert.equal(lib.snapshot().views.get(S).missing.length, 2);
+    const out = await lib.housekeep('groupStems', S, { confirmed: true });
+    assert.equal(out.ok, true, JSON.stringify(out));
+    assert.equal(out.finished, true);
+    assert.deepEqual((await paths(remote)).filter((p) => p.endsWith('.m4a')), [`${S}/Stems/b.m4a`, `${S}/Stems/g.m4a`]);
+    const view = lib.snapshot().views.get(S);
+    assert.deepEqual(view.missing, []);
+    assert.deepEqual(view.unmapped.audio, []);
+    const next = await lib.syncTree(remote, { location: LOC, confirmed: true, history: null });
+    assert.deepEqual(next.plan.items.filter((i) => i.action !== 'note' && i.change !== 'none'), []);
+});

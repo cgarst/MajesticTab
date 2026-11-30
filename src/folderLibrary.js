@@ -28,7 +28,7 @@ import { followMove } from './folderLibraryMove.js';
 import { recordDeletion, readTombstones, tombstoneIndex, removedElsewhere } from './storage/libraryTombstones.js';
 import { planRecordsMigration, runRecordsMigration } from './storage/libraryRecordsMigration.js';
 import { collectTree, restoreTree as restoreTreeFiles } from './storage/treeBackup.js';
-import { runTreeSync, emptyBaseline, treeBaselineKey, CLOUD_ONLY, isCloudOnlyVersion, TREE_CURRENT_KEY } from './storage/treeSync.js';
+import { runTreeSync, emptyBaseline, treeBaselineKey, CLOUD_ONLY, isCloudOnlyVersion, cloudOnlyVersion, TREE_CURRENT_KEY } from './storage/treeSync.js';
 import { keepRule, planEviction, applyEviction, fetchCloudOnly, CloudOnlyError, isPackPath, isHashedPath, canBeCloudOnly } from './storage/onlineOnly.js';
 import { createCloudOnlyView } from './storage/cloudOnlyView.js';
 import { moveLeftovers } from './storage/leftoverMove.js';
@@ -251,6 +251,42 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             say('done', path);
             return out.bytes;
         } catch (err) { say('error', path, err?.message || 'It could not be downloaded.'); throw err; }
+    }
+
+    /**
+     * Moves a file kept in the cloud only (online-only) inside the cloud: copied on the service's side (no bytes through the device), checked, recorded in the
+     * baseline under its new path, then the original goes (only while it is still the version the baseline knows). Nothing is written here. A stop after the
+     * copy leaves both paths known, so the next sync changes nothing and a second run continues.
+     */
+    async function moveCloudOnly(from, to) {
+        await cloudFiles();
+        const location = cloud.location;
+        if (!location) throw new CloudOnlyError('This library does not sync, so a file kept in the cloud cannot be moved.', { path: from });
+        const key = treeBaselineKey(location);
+        const before = await cache.getKv(key);
+        const b = before?.files?.[from];
+        if (b?.l !== CLOUD_ONLY) throw new CloudOnlyError('This file is not kept in the cloud only.', { path: from });
+        let place = null;
+        try { place = await openLocation(); } catch { place = null; }
+        if (!place?.remote) throw new CloudOnlyError('This file is in your cloud library. Connect to the internet to move it.', { path: from, offline: true });
+        if (place.location !== location) throw new CloudOnlyError('This file is in the cloud location you synced with before. Sync with it again to move it.', { path: from });
+        // a store with no copy on the service's side: the bytes pass through once and are not kept here
+        const made = typeof place.remote.copy === 'function' ? await place.remote.copy(from, to, { ifVersion: null })
+            : await (async () => { const bytes = await place.remote.read(from); const w = await place.remote.write(to, bytes, { ifVersion: null }); return { version: w.version, size: bytes.byteLength }; })();
+        if ((made.contentHash && made.sourceHash && made.contentHash !== made.sourceHash) || (b.size && made.size && made.size !== b.size)) {
+            await place.remote.delete(to, { ifVersion: made.version }).catch(() => {});
+            throw new CloudOnlyError('The copy in the cloud could not be verified; the original was kept.', { path: from });
+        }
+        const withCopy = (await cache.getKv(key)) || emptyBaseline();
+        await cache.putKv(key, { ...withCopy, files: { ...withCopy.files, [to]: { l: CLOUD_ONLY, r: made.version, size: made.size || b.size || 0 } } });
+        cloud = null;
+        await place.remote.delete(from, { ifVersion: b.r });
+        const after = (await cache.getKv(key)) || emptyBaseline();
+        const files = { ...after.files };
+        delete files[from];
+        await cache.putKv(key, { ...after, files });
+        cloud = null;
+        return { version: cloudOnlyVersion(made.version) };
     }
 
     // ---- pack summaries (online-only): what the list reads from a pack, kept per path so a pack can stay in the cloud ----
@@ -906,6 +942,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
                 case 'assign': out = await housekeeping.assignAudio(store, ctx, req, baseFor(path)); break;
                 case 'ignore': out = await housekeeping.ignoreAudio(store, ctx, req, baseFor(path)); break;
                 case 'stemSet': out = await housekeeping.assignStemSet(store, ctx, req); break;
+                case 'groupStems': out = await housekeeping.groupLooseStems(store, snap, ctx, req, { ...baseFor(path), moveCloudOnly }); break;
                 case 'relink': out = await housekeeping.relinkEntry(store, snap, ctx, req, baseFor(path)); break;
                 case 'moveUnfiled': out = await housekeeping.moveUnfiled(store, snap, req); break;
                 case 'keepRow': out = await housekeeping.keepRow(store, req.row, req.action, baseFor(req.action?.ignore?.folder)); break;

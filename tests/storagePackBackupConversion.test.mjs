@@ -399,3 +399,45 @@ test('cover links: a Cover Art Archive link becomes the MusicBrainz id the cover
     assert.equal(doc.song.ids.musicbrainz.releaseGroup, other, 'the picture the person saw');
     assert.ok(plan.notes.includes('coverUrl is not carried for 1 song(s) (no place for it in the tree)'), plan.notes.join(' | '));
 });
+
+test('a pack\'s stems become one stem group folder: Stems/ with stems.json, the lead\'s mapping under the group id, picked as the original; other recordings stay in song.json', async () => {
+    const score = enc.encode('stem score');
+    const bin = (n, k) => new Uint8Array(n).map((_, i) => (i * k) % 251);
+    const parts = [['Guitar', 'guitar', bin(300, 3)], ['Bass', 'bass', bin(400, 5)], ['Drums', 'drums', bin(500, 7)]];
+    const mix = bin(600, 11);
+    const files = { 'score/a.gp5': score, 'audio/mix.mp3': mix, 'sync/stem-1.json': enc.encode(JSON.stringify({ version: 1, recording: 'stem-1', anchorType: 'bar', points: [{ time: 1, bar: 1 }] })) };
+    const recordings = [];
+    for (const [i, [label, instrument, data]] of parts.entries()) {
+        const path = `audio/${label.toLowerCase()}.m4a`;
+        files[path] = data;
+        recordings.push({ id: `stem-${i + 1}`, role: 'stem', label, sources: [{ type: 'file', path, size: data.length, sha256: await sha256(data) }], stem: { instrument }, ...(i ? { syncFrom: 'stem-1' } : { sync: { main: 'sync/stem-1.json' } }) });
+    }
+    recordings.push({ id: 'audio-2', role: 'backing', label: 'Mix', sources: [{ type: 'file', path: 'audio/mix.mp3', size: mix.length, sha256: await sha256(mix) }] });
+    const manifest = { format: 'mpak', version: 1, id: 'ps', song: { title: 'Tune', artist: 'Band' }, scores: [{ id: 'main', path: 'score/a.gp5', format: 'gp5', sha256: await sha256(score), size: score.length }], recordings };
+    const blob = new Blob([await concatParts((await buildMpak(manifest, files)).parts)]);
+    const library = { songs: [{ id: 'ps', title: 'Tune', artist: 'Band', album: 'Rec', addedAt: 1, packId: 'ps', tabOptions: [{ id: 't', name: 'Tune.gp5', fileType: 'gp', sha256: await sha256(score) }] }], recents: [], setlists: [] };
+    const opened = await openBackup(blobSource(await writeBackup({ libraryDoc: toLibraryDoc(library), profileDoc: toProfileDoc({}), packs: [{ packId: 'ps', songId: 'ps', data: blob }] })));
+    const plan = planPackBackupConversion(opened.header, { packScores: await readPackScores(opened), packRule: 'loose' });
+    assert.deepEqual(plan.files.filter((f) => f.kind === 'recording-audio').map((f) => f.to).sort(), ['Band/Rec/Tune/Stems/bass.m4a', 'Band/Rec/Tune/Stems/drums.m4a', 'Band/Rec/Tune/Stems/guitar.m4a', 'Band/Rec/Tune/mix.mp3']);
+    const store = await newStore();
+    const run = await runPackBackupConversion(store, plan, backupSource(opened));
+    assert.equal(run.ok, true, JSON.stringify(run.stopped));
+    const read = async (p) => JSON.parse(new TextDecoder().decode(await store.read(`Band/Rec/Tune/${p}`)));
+    const doc = await read('song.json');
+    assert.deepEqual(doc.recordings.map((r) => [r.id, r.role]), [['audio-2', 'backing']]);
+    assert.deepEqual(doc.sync.map((e) => [e.recording, e.file]), [['sg-Stems', 'sync/sg-Stems.main.json']]);
+    assert.deepEqual(doc.selected, { original: 'sg-Stems' });
+    assert.equal((await read('sync/sg-Stems.main.json')).recording, 'sg-Stems');
+    const stems = await read('Stems/stems.json');
+    assert.deepEqual(stems.stems.map((x) => [x.file, x.name, x.instrument, x.size]), [['guitar.m4a', 'Guitar', 'guitar', 300], ['bass.m4a', 'Bass', 'bass', 400], ['drums.m4a', 'Drums', 'drums', 500]]);
+    const r = await reconcile(store, { hashFile: async (path) => sha256(await store.read(path)) });
+    const v = (await loadSongView(store, r.roots.find((x) => x.path === 'Band/Rec/Tune'), { readPack: createPackSummaryReader(), hashes: r.state.hashes })).view;
+    const group = v.recordings.find((x) => x.id === 'sg-Stems');
+    assert.equal(group.stemGroup.stems.length, 3);
+    assert.equal(group.syncs.length, 1);
+    assert.equal(v.selected.original, 'sg-Stems');
+    assert.equal(v.recordings.filter((x) => x.role === 'stem').length, 1);
+    assert.deepEqual(v.orphaned.sync, []);
+    assert.deepEqual(v.unmapped.audio, []);
+    assert.deepEqual(v.problems, []);
+});
