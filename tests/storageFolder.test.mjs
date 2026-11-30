@@ -45,6 +45,25 @@ test('native store: streaming is on when the fs has file handles and writes the 
     assert.deepEqual((await fsp.readdir(path.join(dir, 'MajesticTab Library', 'p'))), ['q.bin']);
 });
 
+test('native store: a range read reads only that range through a file handle, never the whole file', async () => {
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'mt-store-'));
+    tmpRoots.push(dir);
+    let wholeReads = 0;
+    const fs = { ...nodeTauriFs, readFile: async (...a) => { wholeReads++; return nodeTauriFs.readFile(...a); } };
+    const s = createNativeFolderStore(dir, { fs });
+    await s.open({ create: true });
+    const bytes = new Uint8Array(5000).map((_, i) => i % 256);
+    await s.write('A/p.mpak', bytes);
+    assert.equal(s.capabilities.rangeRead, true);
+    assert.deepEqual(await s.read('A/p.mpak', { range: { start: 4990, end: 5000 } }), bytes.slice(4990));
+    assert.deepEqual(await s.read('A/p.mpak', { range: { start: 10, end: 20 } }), bytes.slice(10, 20));
+    assert.deepEqual(await s.read('A/p.mpak', { range: { start: 4000 } }), bytes.slice(4000), 'an open end reads to the end of the file');
+    assert.deepEqual(await s.read('A/p.mpak', { range: { start: 4990, end: 9000 } }), bytes.slice(4990), 'a range past the end stops at the end');
+    assert.equal((await s.read('A/p.mpak', { range: { start: 30, end: 30 } })).length, 0);
+    assert.equal(wholeReads, 0);
+    await assert.rejects(s.read('A/missing.mpak', { range: { start: 0, end: 4 } }), /No such file/);
+});
+
 test('native store: hidden files and folders (.DS_Store, ._ files, .Trashes) are never listed or touched, so a refused stat on one cannot stop the listing', async () => {
     const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'mt-store-'));
     tmpRoots.push(dir);

@@ -288,7 +288,7 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
     const canCopy = typeof (fs || (typeof window !== 'undefined' ? window.__TAURI__?.fs : null))?.copyFile === 'function';
     const store = {
         label, location: rootLabel || (rootName ? `${base.split(/[\\/]/).pop()} / ${rootName}` : base),
-        capabilities: { [CAPABILITIES.rangeRead]: false, [CAPABILITIES.conditionalWrite]: false, [CAPABILITIES.cheapList]: true, [CAPABILITIES.realFolders]: true, [CAPABILITIES.move]: true, [CAPABILITIES.stream]: canStream, [CAPABILITIES.copy]: canCopy },
+        capabilities: { [CAPABILITIES.rangeRead]: canStream, [CAPABILITIES.conditionalWrite]: false, [CAPABILITIES.cheapList]: true, [CAPABILITIES.realFolders]: true, [CAPABILITIES.move]: true, [CAPABILITIES.stream]: canStream, [CAPABILITIES.copy]: canCopy },
 
         async open({ create } = {}) {
             if (create) { await api().mkdir(rootDir, { recursive: true }); return true; }
@@ -306,6 +306,20 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
 
         async read(path, { range } = {}) {
             checkStorePath(path);
+            // A range through a file handle: only those bytes are read and sent to the page. A pack's summary is a few range reads of a file of
+            // hundreds of MB; reading the whole file for each one made the first open of a library in a folder read gigabytes.
+            if (range && canStream) {
+                const start = Math.max(0, range.start ?? 0);
+                if (range.end != null && range.end <= start) return new Uint8Array(0);
+                const parts = [];
+                let total = 0;
+                for await (const c of store.readChunks(path, { range: { start, end: range.end }, chunkSize: range.end != null ? Math.min(8 << 20, Math.max(1, range.end - start)) : 1 << 20 })) { parts.push(c); total += c.length; }
+                if (parts.length === 1) return parts[0];
+                const out = new Uint8Array(total);
+                let at = 0;
+                for (const c of parts) { out.set(c, at); at += c.length; }
+                return out;
+            }
             let bytes;
             try { bytes = await api().readFile(abs(path)); } catch (err) {
                 if (!isMissing(err)) throw err;
