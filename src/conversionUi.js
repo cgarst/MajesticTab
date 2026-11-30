@@ -125,21 +125,25 @@ async function viewIntro(S) {
     let all = null;
     try { all = await (await import('./libraryStore.js')).getAllSongs(); } catch { all = null; }
     const { isCloudOnlySong } = await lazy.live();
+    // three kinds of song: tabs whose files are in the cloud only, tabs with a file here, and entries with no tab at all (an album's track list: details only, no file anywhere)
     const inCloud = all ? all.filter(isCloudOnlySong).length : 0;
-    const here = all ? all.length - inCloud : null;
+    const noTab = all ? all.filter((x) => !(x.tabOptions || []).length).length : 0;
+    const here = all ? all.length - inCloud - noTab : null;
     // A backup file first is offered, not required (decided 2026-11-28): the current library stays untouched until the person removes it
     const root = S.ctx.store?.libraryPlace?.kind === 'folder' ? S.ctx.store.libraryPlace.root : null;
     const folder = root || 'A new library on this device';
     // Says plainly what moves where. A library whose songs are in the cloud is moved there (recordings copied inside the cloud); only songs stored here are copied here.
     const parts = inCloud ? [
         lead('MajesticTab now keeps your library as folders of songs. Your cloud library is moved to the new layout inside your cloud, once.'),
-        list([['Songs in your cloud', String(inCloud)], ...(here ? [['Songs only on this device', String(here)]] : []), ['Folder on this device', folder], ['Takes', 'A few minutes for a large library']]),
+        list([['Songs in your cloud', String(inCloud)], ...(here ? [['Songs with files on this device', String(here)]] : []), ...(noTab ? [['Songs without a tab', String(noTab)]] : []),
+            ['Folder on this device', folder], ['Takes', 'A few minutes for a large library']]),
         notes(['Recordings are copied inside your cloud and stay there. Scores and song details come to this device, so the library opens offline.',
-            'Your old cloud library is not changed. You can remove it later in Settings to free the space.',
-            ...(here ? ['Songs only on this device are copied into the folder on this device.'] : [])]),
+            ...(here ? ['Songs with files on this device are copied into the folder on this device.'] : []),
+            ...(noTab ? ['Songs without a tab, such as an album\'s track list, keep their details. They have no files to move.'] : []),
+            'Your old cloud library is not changed. You can remove it later in Settings to free the space.']),
     ] : [
         lead('MajesticTab now keeps your library as folders of songs. The songs stored on this device are copied once into a new library folder on this device.'),
-        list([['Copied from', 'The library on this device'], ...(here === null ? [] : [['Songs on this device', String(here)]]), ['Copied to', folder], ['Takes', 'A few minutes for a large library']]),
+        list([['Copied from', 'The library on this device'], ...(here === null ? [] : [['Songs with files on this device', String(here)]]), ...(noTab ? [['Songs without a tab', String(noTab)]] : []), ['Copied to', folder], ['Takes', 'A few minutes for a large library']]),
         notes(['Nothing is read from the cloud or sent to it. Your cloud copy of the library is not changed.', 'The library on this device is not changed or removed. You can remove it later in Settings to free the space.']),
     ];
     show(S,
