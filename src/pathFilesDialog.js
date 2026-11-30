@@ -122,10 +122,10 @@ export async function openPathFilesDialog(path, { onChanged = null, lib = getFol
             const c = state.pending.cand;
             return run(() => lib.housekeep('relink', path, { recordingId: c.recording, from: c.from, to: c.to, confirmed: true }), () => 'Moved and relinked');
         }
-        if (act === 'remove-rec' && row) { state.pending = { rid: row.id, act: 'remove-rec', label: `Remove ${row.name}`, text: removeRecordingText(d), confirm: 'Remove', go: 'remove-rec-go', danger: true, recording: d.recording }; paint(); return; }
-        if (act === 'remove-rec-go' && state.pending?.recording) {
-            const recordingId = state.pending.recording;
-            return run(() => lib.housekeep('removeRecording', path, { recordingId, confirmed: true }), (o) => (o.kept?.length ? 'Removed. A file that changed meanwhile was kept.' : 'Removed'));
+        if (act === 'remove-rec' && row) { state.pending = { rid: row.id, act: 'remove-rec', label: `Remove ${row.name}`, text: removeRecordingText(d), confirm: 'Remove', go: 'remove-rec-go', danger: true, recording: d.recording, recordings: d.recordings }; paint(); return; }
+        if (act === 'remove-rec-go' && (state.pending?.recording || state.pending?.recordings)) {
+            const { recording: recordingId, recordings: recordingIds } = state.pending;
+            return run(() => lib.housekeep('removeRecording', path, { recordingId, recordingIds, confirmed: true }), (o) => (o.kept?.length ? 'Removed. A file that changed meanwhile was kept.' : 'Removed'));
         }
         if (act === 'remove-missing' && row) { state.pending = { rid: row.id, act: 'remove-missing', label: `Remove ${row.name}`, text: 'Removes this entry from the song. The file is already gone; nothing else changes.', confirm: 'Remove', go: 'remove-missing-go', danger: true, cand: { recording: d.recording, from: d.from } }; paint(); return; }
         if (act === 'remove-missing-go' && state.pending?.cand) {

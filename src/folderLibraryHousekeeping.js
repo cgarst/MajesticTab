@@ -274,36 +274,39 @@ function dropRecording(draft, id) {
  * First song.json drops its entry, its mapping entries and any role that picked it; then its files in the song folder go: its audio files that
  * no other recording uses, and its mapping files, each with the version the list saw (a file changed since is kept and reported). A stem group
  * goes with its folder. Needs `confirmed: true`.
- * @param req { recordingId, confirmed }
+ * @param req { recordingId, recordingIds (several, removed together), confirmed }
  * @returns { ok, deleted: [path], kept: [path] } | { ok: false, reason }
  */
-export async function removeRecording(store, snap, { root, view }, { recordingId, confirmed = false }, opts = {}) {
+export async function removeRecording(store, snap, { root, view }, { recordingId, recordingIds = null, confirmed = false }, opts = {}) {
     if (confirmed !== true) return { ok: false, reason: 'not-confirmed' };
-    const rec = (view?.recordings || []).find((r) => r.id === recordingId);
-    if (!rec) return { ok: false, reason: 'unknown-recording' };
-    if (rec.origins.some((o) => o.kind === 'pack')) return { ok: false, reason: 'in-pack' };
-    const ids = songJsonIds(rec), group = rec.stemGroup?.dir || null;
-    if (!ids.length && !group) return { ok: false, reason: 'not-removable' };
+    // recordingIds: several at once (a stem set kept as one song.json recording per stem), in one song.json write
+    const wanted = Array.isArray(recordingIds) && recordingIds.length ? recordingIds : [recordingId];
+    const recs = wanted.map((id) => (view?.recordings || []).find((r) => r.id === id));
+    if (recs.some((r) => !r)) return { ok: false, reason: 'unknown-recording' };
+    if (recs.some((r) => r.origins.some((o) => o.kind === 'pack'))) return { ok: false, reason: 'in-pack' };
+    const ids = recs.flatMap(songJsonIds), groups = recs.map((r) => r.stemGroup?.dir).filter(Boolean);
+    if (recs.some((r) => !songJsonIds(r).length && !r.stemGroup)) return { ok: false, reason: 'not-removable' };
+    const removing = new Set(recs.map((r) => r.id));
     const table = snap?.reconciled?.state?.table || {};
     const inFolder = (rel) => `${root.path}/${rel}`;
-    // its files: audio sources no other recording names, its mapping files, and a stem group's whole folder
-    const usedElsewhere = new Set(view.recordings.filter((r) => r.id !== rec.id && r.alternateSyncOf !== rec.id).flatMap((r) => (r.sources || []).filter((s) => s.type === 'file' && s.path).map((s) => s.path)));
+    // their files: audio sources no other recording names, their mapping files, and a stem group's whole folder
+    const usedElsewhere = new Set(view.recordings.filter((r) => !removing.has(r.id) && !removing.has(r.alternateSyncOf)).flatMap((r) => (r.sources || []).filter((s) => s.type === 'file' && s.path).map((s) => s.path)));
     const files = new Set();
-    for (const s of rec.sources || []) if (s.type === 'file' && s.path && !usedElsewhere.has(s.path) && !group) files.add(inFolder(s.path));
-    for (const r of view.recordings.filter((x) => x.id === rec.id || x.alternateSyncOf === rec.id)) {
+    for (const rec of recs) if (!rec.stemGroup) for (const s of rec.sources || []) if (s.type === 'file' && s.path && !usedElsewhere.has(s.path)) files.add(inFolder(s.path));
+    for (const r of view.recordings.filter((x) => removing.has(x.id) || removing.has(x.alternateSyncOf))) {
         for (const sy of r.syncs || []) for (const o of sy.origins || []) {
             if (o.kind === 'song.json' && o.file) files.add(inFolder(o.file));
             if (o.kind === 'tab-folder' && o.file) files.add(inFolder(o.file));
         }
     }
-    if (group) for (const p of Object.keys(table)) if (p.startsWith(`${inFolder(group)}/`)) files.add(p);
+    for (const group of groups) for (const p of Object.keys(table)) if (p.startsWith(`${inFolder(group)}/`)) files.add(p);
     try {
-        if (ids.length || group) {
+        if (ids.length || groups.length) {
             await songDocUpdate(store, root, (draft) => {
                 // every mapping file song.json lists for the recording goes too, also one the view could not attach to a score
                 for (const e of draft.sync || []) if (ids.includes(e?.recording) && typeof e.file === 'string') files.add(inFolder(e.file));
                 for (const id of ids) dropRecording(draft, id);
-                if (group) for (const [role, pick] of Object.entries(draft.selected || {})) if (pick === rec.id) delete draft.selected[role];
+                for (const rec of recs) if (rec.stemGroup) for (const [role, pick] of Object.entries(draft.selected || {})) if (pick === rec.id) delete draft.selected[role];
                 return draft;
             }, opts);
         }

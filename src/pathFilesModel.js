@@ -27,6 +27,13 @@ export function formatDate(ms) {
 export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const nice = (list) => list.length <= 1 ? list.join('') : `${list.slice(0, -1).join(', ')} or ${list[list.length - 1]}`;
 const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
+/** The extension of a file name or path ("gp5"), or '' when it has none. */
+const extOf = (name) => { const b = baseName(String(name || '')); const i = b.lastIndexOf('.'); return i > 0 && i < b.length - 1 ? b.slice(i + 1) : ''; };
+/** `name` with the extension of the first of `files` that has one, so Manage files shows the kind of file; left alone when it already ends with it. */
+export function withExt(name, ...files) {
+    const ext = files.map(extOf).find(Boolean);
+    return ext && !String(name).toLowerCase().endsWith(`.${ext.toLowerCase()}`) ? `${name}.${ext}` : name;
+}
 
 /** One suggestion as a sentence (data from unmappedFiles.suggestForAudio). Never applied; the person chooses. */
 export function suggestionText(s) {
@@ -88,19 +95,31 @@ export function songSections(data, upkeepRows = []) {
     const allMissing = (r) => { const f = (r.sources || []).filter((x) => x.type === 'file' && x.path); return f.length > 0 && f.length === (r.sources || []).length && f.every((x) => missingPaths.has(x.path)); };
     const added = (data.view?.recordings || []).filter((r) => !r.alternateSyncOf && !allMissing(r) && !r.origins.some((o) => o.kind === 'pack') && (r.origins.some((o) => o.kind === 'song.json') || r.stemGroup));
     const mappingsOf = (r) => (data.view.recordings || []).filter((x) => x.id === r.id || x.alternateSyncOf === r.id).reduce((n, x) => n + (x.syncs || []).length, 0);
-    out.push({
-        key: 'recordings', title: 'Recordings you added', hideEmpty: true, empty: '',
-        rows: added.map((r) => {
-            const file = (r.sources || []).find((s) => s.type === 'file' && s.path)?.path;
-            const yt = (r.sources || []).find((s) => s.type === 'youtube')?.videoId;
-            const maps = mappingsOf(r);
-            return {
-                id: `rec:${r.id}`, name: r.label || (r.stemGroup ? r.stemGroup.dir : file ? baseName(file) : yt ? `YouTube video ${yt}` : r.id),
-                meta: [ROLE_NAME[r.role] || '', maps ? plural(maps, 'mapping', 'mappings') : ''].filter(Boolean), notes: [],
-                acts: [{ act: 'remove-rec', label: 'Remove', danger: true, data: { recording: r.id, files: r.stemGroup ? 'folder' : file ? 'file' : 'none', maps } }],
-            };
-        }),
+    const fileOf = (r) => (r.sources || []).find((s) => s.type === 'file' && s.path)?.path;
+    // song.json stems (one recording per stem, as a converted library or an older stem set writes them) are one stem set: one row, removed together
+    const looseStems = added.filter((r) => r.role === 'stem' && !r.stemGroup);
+    const recRows = added.filter((r) => !looseStems.includes(r)).map((r) => {
+        const file = fileOf(r);
+        const yt = (r.sources || []).find((s) => s.type === 'youtube')?.videoId;
+        const maps = mappingsOf(r);
+        return {
+            id: `rec:${r.id}`, name: r.label ? withExt(r.label, file) : (r.stemGroup ? r.stemGroup.dir : file ? baseName(file) : yt ? `YouTube video ${yt}` : r.id),
+            meta: [ROLE_NAME[r.role] || '', maps ? plural(maps, 'mapping', 'mappings') : ''].filter(Boolean),
+            notes: r.stemGroup ? [r.stemGroup.stems.map((x) => x.file).join(', ')] : [],
+            acts: [{ act: 'remove-rec', label: 'Remove', danger: true, data: { recording: r.id, files: r.stemGroup ? 'folder' : file ? 'file' : 'none', maps } }],
+        };
     });
+    if (looseStems.length) {
+        const maps = looseStems.reduce((n, r) => n + mappingsOf(r), 0);
+        const files = looseStems.map(fileOf).filter(Boolean);
+        recRows.push({
+            id: 'stems', name: 'Stem set',
+            meta: [plural(looseStems.length, 'stem', 'stems'), maps ? plural(maps, 'mapping', 'mappings') : ''].filter(Boolean),
+            notes: [looseStems.map((r) => (fileOf(r) ? baseName(fileOf(r)) : r.label || r.id)).join(', ')],
+            acts: [{ act: 'remove-rec', label: 'Remove', danger: true, data: { recordings: looseStems.map((r) => r.id), files: files.length ? 'stems' : 'none', maps } }],
+        });
+    }
+    out.push({ key: 'recordings', title: 'Recordings you added', hideEmpty: true, empty: '', rows: recRows });
     const other = upkeepRows.filter((r) => r.kind !== 'missing-entry' && r.actions.some((a) => a.action === 'delete' || a.action === 'keep')).map((r) => ({
         id: `${r.kind}:${r.path}`, name: r.rel || baseName(r.path), meta: rowMeta(r), notes: [kindText(r.kind)],
         acts: [...(r.actions.some((a) => a.action === 'delete') ? [{ act: 'delete', label: 'Delete', danger: true, data: { paths: r.actions.find((a) => a.action === 'delete').paths } }] : []),
@@ -120,9 +139,9 @@ const ROLE_NAME = { original: 'Original', backing: 'Backing', alternate: 'Altern
 
 /** The note before a recording is removed: what goes with it. */
 export function removeRecordingText({ files = 'file', maps = 0 } = {}) {
-    const what = files === 'folder' ? 'its folder of stems' : files === 'file' ? 'its file' : '';
-    const parts = [what, maps ? `its ${plural(maps, 'mapping', 'mappings')}` : ''].filter(Boolean);
-    return `Removes this recording${parts.length ? ` with ${parts.join(' and ')}` : ''} from the song. This cannot be undone.`;
+    const what = files === 'folder' ? 'its folder of stems' : files === 'stems' ? 'their files' : files === 'file' ? 'its file' : '';
+    const parts = [what, maps ? `${files === 'stems' ? 'their' : 'its'} ${plural(maps, 'mapping', 'mappings')}` : ''].filter(Boolean);
+    return `Removes ${files === 'stems' ? 'these stems' : 'this recording'}${parts.length ? ` with ${parts.join(' and ')}` : ''} from the song. This cannot be undone.`;
 }
 
 /** The library's Needs attention list as sections. `data` is `folderLibrary.upkeep()`. */

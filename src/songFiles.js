@@ -23,6 +23,7 @@ import { recordStorage } from './audioSync/syncRecordStore.js';
 import { listRecordingMeta, setRecordingMeta, forgetRecordingMeta } from './audioSync/recordingMeta.js';
 import { stemsOfMeta, stemSetName } from './audioSync/stemSet.js';
 import { listHistory, forgetVideo, rememberVideo } from './audioSync/videoHistory.js';
+import { withExt } from './pathFilesModel.js';   // pure, no imports
 
 const SLOTS = ['original', 'backing'];
 const SLOT_LABEL = { original: 'Original', backing: 'Backing' };
@@ -69,13 +70,14 @@ async function tabRows(song) {
     for (const t of song.tabOptions || []) {
         let location = 'device';
         let size = null;
+        let rec = null;
         if (t.fileStoreId) {
-            const rec = await getStoredFileRecord(t.fileStoreId).catch(() => null);
+            rec = await getStoredFileRecord(t.fileStoreId).catch(() => null);
             if (rec) size = rec.size ?? null; else location = 'cloud';
         }
         const source = t.sourceWebsite || (t.sourceUrl ? 'A web address' : '') || PROVIDER_LABEL[t.providerId] || t.providerId || 'A file on this device';
         rows.push({
-            kind: 'tab', id: t.id, name: t.name || 'Tab', source, addedAt: t.addedAt || null, location, size,
+            kind: 'tab', id: t.id, name: withExt(t.name || 'Tab', rec?.name, t.relativePath), source, addedAt: t.addedAt || null, location, size,
             libraryPath: t.relativePath || '',
             detail: t.variantOf ? 'Part of a set' : (t.origin ? `Set: ${t.origin}` : ''),
         });

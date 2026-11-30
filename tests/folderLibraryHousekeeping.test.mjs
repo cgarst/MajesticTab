@@ -262,6 +262,34 @@ test('remove a recording the person added: song.json entry, picks and mapping en
     assert.equal((await lib.housekeep('removeRecording', T, { recordingId: 'nope', confirmed: true })).reason, 'unknown-recording');
 });
 
+test('a stem set kept as one song.json recording per stem shows as one row and is removed together, with its files', async () => {
+    const { lib, peek } = await setup({
+        files: { [`${T}/drums.flac`]: 'd', [`${T}/bass.flac`]: 'b' },
+        doc: {
+            recordings: [
+                { id: 'a-main', role: 'original', label: 'Main take', sources: [{ type: 'file', path: 'Tune.flac' }] },
+                { id: 's-drums', role: 'stem', label: 'Drums', sources: [{ type: 'file', path: 'drums.flac' }], stem: { instrument: 'drums' } },
+                { id: 's-bass', role: 'stem', label: 'Bass', sources: [{ type: 'file', path: 'bass.flac' }], stem: { instrument: 'bass' } },
+            ],
+            selected: { original: 'a-main' },
+        },
+    });
+    const sec = (await import('../src/pathFilesModel.js')).songSections(lib.manage(T), []).find((s) => s.key === 'recordings');
+    const stems = sec.rows.find((r) => r.id === 'stems');
+    assert.ok(stems, 'one stem set row');
+    assert.equal(sec.rows.length, 2);
+    assert.equal(sec.rows.find((r) => r.id === 'rec:a-main').name, 'Main take.flac', 'a labelled recording shows its file extension');
+    assert.match(stems.notes[0], /drums\.flac/);
+    assert.deepEqual([...stems.acts[0].data.recordings].sort(), ['s-bass', 's-drums']);
+    const out = await lib.housekeep('removeRecording', T, { recordingIds: stems.acts[0].data.recordings, confirmed: true });
+    assert.equal(out.ok, true, JSON.stringify(out));
+    const { t, out: files } = await peek();
+    assert.ok(!files[`${T}/drums.flac`] && !files[`${T}/bass.flac`], 'the stem files are gone');
+    assert.ok(files[`${T}/Tune.flac`], 'the other recording keeps its file');
+    assert.deepEqual((await readSongJson(t, T)).doc.recordings.map((r) => r.id), ['a-main']);
+    t.close();
+});
+
 test('remove a missing entry: the source goes; a recording left with none goes with its picks; only a listed missing entry can be removed', async () => {
     const { lib, peek } = await setup({
         doc: {
