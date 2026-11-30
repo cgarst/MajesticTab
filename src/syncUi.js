@@ -653,12 +653,14 @@ async function startTree(lib, target, store, mine, setStep, { confirmed = false 
 /** The list of what would change, shown only when more than 20 songs would. Nothing has been applied. */
 function showTreeReview(target, store, out) {
     const place = where(target);
-    const text = treeReviewText(out.gate, out.report, place);
+    // files of this library kept in the cloud only (a converted library's recordings): already there, not sent again
+    const inCloud = Object.values(out.baseline?.files || {}).filter((b) => b?.l === 'cloud-only').length;
+    const text = treeReviewText(out.gate, out.report, place, { inCloud, formatBytes });
     const view = treeReportBody(out.report, { where: place, escape: escapeHtml, formatBytes });
     frame(`
         <div class="sync-head"><div class="min-w-0"><div class="sync-location" title="${escapeHtml(store.location)}">${escapeHtml(store.location)}</div></div>
         <div class="sync-head-actions">${textAction('switch', 'Change location')}</div></div>
-        <div class="task-status task-status-error" role="alert"><strong>${escapeHtml(text.title)}</strong><span class="task-status-detail">${escapeHtml(text.note)}</span></div>
+        <div class="task-status ${text.calm ? 'task-status-info' : 'task-status-error'}" role="${text.calm ? 'status' : 'alert'}"><strong>${escapeHtml(text.title)}</strong><span class="task-status-detail">${escapeHtml(text.note)}</span></div>
         <p class="sync-hint">${view.head}</p>
         ${view.list}`,
         { subtitle: `Sync with ${place}`, footer: button('close', 'Cancel') + button('apply', 'Sync now', { primary: true }) });

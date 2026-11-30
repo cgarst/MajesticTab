@@ -38,9 +38,25 @@ export function treeReportBody(report, { where = 'the cloud', escape = String, f
     return { head, list: rows.length ? `<ul class="sync-report-list">${rows.join('')}</ul>${more > 0 ? `<p class="sync-hint">${more} more not listed</p>` : ''}` : '' };
 }
 
-/** What the review says when a sync would change more than 20 songs: the title line and the note under it. */
-export function treeReviewText(gate, report, where = 'the cloud') {
+/**
+ * What the review says when a sync would change more than 20 songs: the title line, the note under it, and `calm` when it only adds files to the cloud
+ * (the first sync of a library, such as one just converted): then it says so plainly instead of warning. `o.inCloud`: how many files of this library are
+ * already in the cloud and stay there (a converted library's recordings, copied there by the conversion).
+ */
+export function treeReviewText(gate, report, where = 'the cloud', { inCloud = 0, formatBytes = (n) => `${n} B` } = {}) {
     const removed = (report.counts?.removedHere || 0) + (report.counts?.removedThere || 0);
+    const c = report.counts || {};
+    const entries = report.entries || [];
+    const onlyNewThere = entries.length > 0 && !removed && !c.received && !c.merged && !c.conflicts && !c.failed && !c.skipped
+        && entries.every((e) => e.change === 'listed' || (e.action === 'upload' && e.change === 'added'));
+    if (onlyNewThere) {
+        const bytes = entries.reduce((n, e) => n + (e.action === 'upload' ? e.size || 0 : 0), 0);
+        return {
+            calm: true,
+            title: `This sends ${plural(gate.songs, 'song')} to ${where}`,
+            note: `They are new there: song details, scores and mappings, ${formatBytes(bytes)} in all. Nothing in ${where} is changed or removed.${inCloud ? ` The ${plural(inCloud, 'recording')} already in ${where} ${inCloud === 1 ? 'is' : 'are'} not sent again.` : ''}`,
+        };
+    }
     return {
         title: `This changes ${plural(gate.songs, 'song')}`,
         note: removed

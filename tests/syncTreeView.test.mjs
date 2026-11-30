@@ -64,3 +64,19 @@ test('the wording is sentence case and keeps "sync" for the cloud (source scan o
     assert.ok(!/https?:\/\//.test(src));
     assert.ok(!/badge|pill|chip/i.test(src.replace(/\/\/.*$/gm, '')));
 });
+
+test('a review that only adds files to the cloud (the first sync of a converted library) says so plainly, with the size and the recordings already there', () => {
+    const entries = [
+        { path: 'A/B/S/song.json', action: 'upload', change: 'added', size: 1000 },
+        { path: 'A/B/S/s.gp', action: 'upload', change: 'added', size: 2000 },
+        { path: 'A/B/T/song.json', action: 'upload', change: 'added', size: 500 },
+    ];
+    const t = treeReviewText({ songs: 1370 }, { counts: { sent: 3 }, entries }, 'Google Drive', { inCloud: 821, formatBytes: (n) => `${n} B` });
+    assert.equal(t.calm, true);
+    assert.equal(t.title, 'This sends 1370 songs to Google Drive');
+    assert.equal(t.note, 'They are new there: song details, scores and mappings, 3500 B in all. Nothing in Google Drive is changed or removed. The 821 recordings already in Google Drive are not sent again.');
+    // anything that changes or removes a file there keeps the warning
+    const changed = treeReviewText({ songs: 21 }, { counts: { sent: 1 }, entries: [{ path: 'A/B/S/song.json', action: 'upload', change: 'changed', size: 1 }] }, 'Google Drive');
+    assert.equal(changed.calm, undefined);
+    assert.equal(changed.title, 'This changes 21 songs');
+});
