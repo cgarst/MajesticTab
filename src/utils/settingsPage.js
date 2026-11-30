@@ -526,10 +526,23 @@ export function initSettingsPage() {
     const libraryRows = libraryHere();
     // Storage first: what is on this device and what is in cloud storage
     if (libraryRows) panes.library.appendChild(createStorageDiagram());
+    // Convert this library: shown only until the conversion is done (an unfinished one, or an undo an earlier build started, still shows it)
+    const convertTask = taskRow('convert', 'Convert this library', 'Copy your library from its earlier form into folders. Your earlier library is not changed.', 'Convert', false, 'Convert this library');
+    convertTask[0].hidden = true;
+    if (libraryRows) {
+        (async () => {
+            const { getFolderLibrary } = await import('../folderLibraryPath.js');
+            const lib = getFolderLibrary();
+            if (!lib?.enabled) { convertTask[0].hidden = false; return; }
+            const ctx = await lib.conversionContext();
+            const m = await (await import('../storage/libraryConversion.js')).conversionStatus(ctx.kv);
+            if (m?.state !== 'done') convertTask[0].hidden = false;
+        })().catch(() => { convertTask[0].hidden = false; });
+    }
     if (libraryRows) panes.library.appendChild(taskGroup('Back up and restore',
         ...[taskRow('backup', 'Create a backup', 'Save your library to one file you keep.', 'Create'),
             taskRow('restore', 'Restore from a backup', 'Bring a backup file back.', 'Restore'),
-            taskRow('convert', 'Convert this library', 'Copy your library from its earlier form into folders. Your earlier library is not changed, and you can undo it.', 'Convert', false, 'Convert this library'),
+            ...convertTask,
             taskRow('libplace', 'Library folder', 'Where this device keeps your library, and moving it to another folder.', 'Open', false, 'Library folder')]));
     // Upkeep for the library in folders. The earlier library's repairs (duplicates, tab sets, missing files, orphaned files and the rest) are not
     // offered: they work on the library from before the conversion, which stays only as the source of a conversion
