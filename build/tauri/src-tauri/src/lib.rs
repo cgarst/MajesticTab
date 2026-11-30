@@ -428,6 +428,7 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         icloud::icloud_download,
         library_folder::library_folder_root,
+        library_folder::library_folder_list,
         self_update::update_install_mode,
         secrets::secret_supported,
         secrets::secret_get,
@@ -474,6 +475,7 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         icloud::icloud_download,
         library_folder::library_folder_root,
+        library_folder::library_folder_list,
         self_update::update_install_mode,
         secrets::secret_supported,
         secrets::secret_get,

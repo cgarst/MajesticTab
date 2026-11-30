@@ -1048,7 +1048,9 @@ async function initAppInner() {
     initFretboard();
     initTuner();
     initMetronome();
-    initUrlRouter();
+    // A page opened at an address (a reload keeps it): the boot screen waits for that view as it does for the library
+    const initialRoute = initUrlRouter();
+    if (initialRoute) bootRender = initialRoute;
     setupGlobalRewindButton();
     initGamepadManager();
     initJamMode({ loadFile, getCurrentFile, recordFileToRecents });

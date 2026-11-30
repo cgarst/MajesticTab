@@ -60,12 +60,33 @@ test('copyStore moves every file in pieces: no whole-file read or write on eithe
     assert.deepEqual([again.ok, again.copied, again.already], [true, 0, 2], 'a resumed copy checks in pieces too');
 });
 
+// The app's library_folder_list (library_folder.rs): every file under root/prefix with its size, mtime (ms) and inode; hidden names, links and .part skipped
+async function listLikeTheApp(root, prefix) {
+    const out = [];
+    const walk = async (abs, rel) => {
+        let entries;
+        try { entries = await fsp.readdir(abs, { withFileTypes: true }); } catch (err) { if (err.code === 'ENOENT') return; throw err; }
+        for (const e of entries) {
+            if (e.name.startsWith('.')) continue;
+            const child = rel ? `${rel}/${e.name}` : e.name;
+            if (e.isDirectory()) await walk(path.join(abs, e.name), child);
+            else if (e.isFile() && !e.name.endsWith('.part')) { const st = await fsp.stat(path.join(abs, e.name)); out.push({ path: child, size: st.size, mtime: st.mtime.getTime(), ino: st.ino }); }
+        }
+    };
+    await walk(prefix ? path.join(root, prefix) : root, prefix || '');
+    return out;
+}
+
 async function withApp(fn) {
     const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'mt-libloc-'));
     const ls = new Map();
     globalThis.localStorage = { getItem: (k) => (ls.has(k) ? ls.get(k) : null), setItem: (k, v) => ls.set(k, String(v)), removeItem: (k) => ls.delete(k) };
     const calls = [];
-    globalThis.window = { __TAURI__: { fs: nodeTauriFs, core: { invoke: async (cmd, args) => { calls.push([cmd, args]); const root = args.chosen || path.join(dir, 'Music', 'MajesticTab'); await fsp.mkdir(root, { recursive: true }); return root; } } } };
+    globalThis.window = { __TAURI__: { fs: nodeTauriFs, core: { invoke: async (cmd, args) => {
+        calls.push([cmd, args]);
+        if (cmd === 'library_folder_list') return listLikeTheApp(args.root, args.prefix);
+        const root = args.chosen || path.join(dir, 'Music', 'MajesticTab'); await fsp.mkdir(root, { recursive: true }); return root;
+    } } } };
     try { await fn({ dir, ls, calls }); } finally { delete globalThis.window; delete globalThis.localStorage; await fsp.rm(dir, { recursive: true, force: true }); }
 }
 

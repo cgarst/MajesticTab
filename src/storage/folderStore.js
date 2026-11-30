@@ -193,7 +193,7 @@ export function createBrowserFolderStore(rootHandle, { rootName = 'MajesticTab L
 /** Files a file manager leaves in a folder by itself; never part of a library. */
 const isFileManagerLitter = (name) => name === '.DS_Store' || name.startsWith('._') || /^(thumbs\.db|desktop\.ini)$/i.test(name);
 
-export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab Library', label = 'the folder', rootLabel, icloud } = {}) {
+export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab Library', label = 'the folder', rootLabel, icloud, listTree } = {}) {
     const api = () => fs || window.__TAURI__.fs;
     const sep = rootPath.includes('\\') && !rootPath.includes('/') ? '\\' : '/';
     const base = rootPath.replace(/[\\/]+$/, '');
@@ -300,6 +300,13 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
 
         async list(prefix = '') {
             checkStorePrefix(prefix);
+            // The whole tree in one call to the app where it offers one (the library folder: libraryLocation.js); the walk below is one call per
+            // folder and one per file. Not for iCloud, whose evicted files are stubs only the walk knows. A failed call falls back to the walk.
+            if (listTree && !icloud) {
+                let rows = null;
+                try { rows = await listTree(rootDir, prefix.replace(/\/$/, '')); } catch (_) { rows = null; }
+                if (Array.isArray(rows)) return rows.map((r) => ({ path: r.path, size: r.size || 0, version: versionOf(Number(r.mtime || 0), r.size || 0, r.ino), modifiedTime: isoOf(Number(r.mtime || 0)) }));
+            }
             const evicted = new Set();
             const paths = await walk(prefix.replace(/\/$/, ''), [], evicted);
             return (await pool(paths, STAT_CONCURRENCY, (p) => (evicted.has(p) ? evictedEntry(p) : statPath(p)))).filter(Boolean);

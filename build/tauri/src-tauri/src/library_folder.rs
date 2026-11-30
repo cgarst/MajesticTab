@@ -50,3 +50,94 @@ pub async fn library_folder_root(app: AppHandle, chosen: Option<String>) -> Resu
     app.fs_scope().allow_directory(&root, true).map_err(|e| e.to_string())?;
     Ok(root.to_string_lossy().into_owned())
 }
+
+/// One file of the library folder, as the fs plugin's `stat` reports it (src/storage/folderStore.js builds the same version from these:
+/// `<mtime ms>:<size>[:<inode>]`), so a listing from here and one from readDir + stat give each file the same version.
+#[derive(serde::Serialize)]
+pub struct ListedFile {
+    path: String,
+    size: u64,
+    mtime: Option<u64>,
+    ino: Option<u64>,
+}
+
+fn to_msec(t: std::io::Result<std::time::SystemTime>) -> Option<u64> {
+    t.ok().map(|t| {
+        t.duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or_else(|e| e.duration().as_millis() as u64)
+    })
+}
+
+/// Walks `dir` the way folderStore.js's walk does: names starting with "." are skipped (files and folders), symbolic links are neither
+/// followed nor listed, and `.part` files (a write in progress) are left out. A folder that disappears meanwhile is skipped.
+fn walk(dir: &std::path::Path, rel: &str, out: &mut Vec<ListedFile>) -> Result<(), String> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("{}: {e}", dir.display())),
+    };
+    for entry in entries {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue;
+        }
+        let Ok(kind) = entry.file_type() else { continue };
+        let child = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
+        if kind.is_dir() {
+            walk(&entry.path(), &child, out)?;
+        } else if kind.is_file() && !name.ends_with(".part") {
+            let Ok(meta) = std::fs::metadata(entry.path()) else { continue };   // removed meanwhile
+            if !meta.is_file() {
+                continue;
+            }
+            #[cfg(unix)]
+            let ino = {
+                use std::os::unix::fs::MetadataExt;
+                Some(meta.ino())
+            };
+            #[cfg(not(unix))]
+            let ino = None;
+            out.push(ListedFile { path: child, size: meta.len(), mtime: to_msec(meta.modified()), ino });
+        }
+    }
+    Ok(())
+}
+
+/// Every file under `root`/`prefix` in one call (src/storage/folderStore.js `list` for the library folder): a library of a couple of thousand files
+/// took about 1.2 s as one readDir per folder plus one stat per file, each a message between the page and the app. Only a folder the fs scope
+/// allows (library_folder_root adds the library folder) is read.
+#[tauri::command]
+pub async fn library_folder_list(app: AppHandle, root: String, prefix: Option<String>) -> Result<Vec<ListedFile>, String> {
+    let base = PathBuf::from(&root);
+    if !app.fs_scope().is_allowed(&base) {
+        return Err(format!("{root} is outside the app's file access"));
+    }
+    let prefix = prefix.unwrap_or_default().trim_end_matches('/').to_string();
+    if prefix.split('/').any(|p| p == ".." || p == ".") {
+        return Err("invalid prefix".into());
+    }
+    let dir = if prefix.is_empty() { base } else { base.join(&prefix) };
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut out = Vec::new();
+        walk(&dir, &prefix, &mut out).map(|_| out)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    // Lists a real folder for a comparison with the app's own listing: MAJESTICTAB_LIST_DIR=<folder> MAJESTICTAB_LIST_OUT=<file.json>
+    // cargo test --lib library_folder::tests::dump_listing -- --ignored
+    #[test]
+    #[ignore]
+    fn dump_listing() {
+        let dir = std::env::var("MAJESTICTAB_LIST_DIR").expect("MAJESTICTAB_LIST_DIR");
+        let out_path = std::env::var("MAJESTICTAB_LIST_OUT").expect("MAJESTICTAB_LIST_OUT");
+        let mut out = Vec::new();
+        super::walk(std::path::Path::new(&dir), "", &mut out).unwrap();
+        std::fs::write(out_path, serde_json::to_string(&out).unwrap()).unwrap();
+    }
+}

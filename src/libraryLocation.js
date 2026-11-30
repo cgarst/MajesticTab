@@ -31,7 +31,8 @@ export async function libraryFolderRoot(chosen = get(LIBRARY_FOLDER_KEY)) {
 
 /** The store over a library folder: the folder itself is the library's root (artist folders directly in it). */
 export function folderLibraryStore(root) {
-    const store = createNativeFolderStore(root, { rootName: null, label: 'your library folder', rootLabel: root });
+    const listTree = (dir, prefix) => invoke('library_folder_list', { root: dir, prefix: prefix || null });   // the whole listing in one call
+    const store = createNativeFolderStore(root, { rootName: null, label: 'your library folder', rootLabel: root, listTree });
     return Object.assign(store, { libraryPlace: { kind: 'folder', root }, cacheName: `majestictab_library_cache:${root}` });
 }
 
