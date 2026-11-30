@@ -385,3 +385,17 @@ test('a Custom Music container is titled by its PDF, any other container by its 
     assert.equal(bookTitleOf({ title: '', artist: 'Custom Music' }, { name: 'X.pdf' }), 'X');
     assert.equal(bookTitleOf({ title: 'Custom Music', artist: 'Custom Music' }, null), 'Custom Music');
 });
+
+test('cover links: a Cover Art Archive link becomes the MusicBrainz id the cover is shown from (also when it differs from the album id); only a cover from elsewhere is listed as not carried', async () => {
+    const { opened } = await fixture();
+    const header = structuredClone(opened.header);
+    const songs = header.library.songs;
+    const other = '676ab2e6-17e6-32e8-9060-191a931ea7b2';
+    for (const s of songs) s.coverUrl = null;
+    songs[0].coverUrl = `https://coverartarchive.org/release-group/${other}/front-250`;
+    songs[1].coverUrl = 'https://example.invalid/cover.jpg';
+    const plan = planPackBackupConversion(header, { deviceId: 'dev', packScores: await readPackScores(opened) });
+    const doc = plan.songJson.find((j) => j.songId === songs[0].id).doc;
+    assert.equal(doc.song.ids.musicbrainz.releaseGroup, other, 'the picture the person saw');
+    assert.ok(plan.notes.includes('coverUrl is not carried for 1 song(s) (no place for it in the tree)'), plan.notes.join(' | '));
+});

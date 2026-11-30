@@ -34,7 +34,7 @@
 //     classtab/<id> keeps the old store layout (the file is named by the id).
 //   - the search providers and their deleted markers, the only setting that syncs, go to `_library/settings/search-providers.json`; the other
 //     settings are device-local. Nothing is written to profile.json, which belongs to the old layout.
-// Not carried (no place for it in the tree): collections, length, mediumNumber, coverUrl, addedAt and lastOpenedAt, per-song tunings lists. The counts are in `notes`.
+// Not carried (no place for it in the tree): collections, a cover link that is not the Cover Art Archive's (one that is becomes the song's MusicBrainz id, which the cover is shown from), addedAt and lastOpenedAt, per-song tunings lists. The counts are in `notes`.
 import { openMpak, readDirectory, readEntry } from '../mpak/core/index.js';
 import { checkStorePath, ConflictError, writeChunks } from './contract.js';
 import { createSha256 } from './sha256Stream.js';
@@ -355,10 +355,14 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
         if (Number.isInteger(s.mediumNumber) && s.mediumNumber > 1 && s.mediumNumber <= 99) over.disc = s.mediumNumber;
         const mb = {};
         for (const [k, v] of [['recording', s.recordingMbid], ['artist', s.artistMbid], ['releaseGroup', s.albumMbid]]) if (typeof v === 'string' && UUID.test(v)) mb[k] = v.toLowerCase();
+        // The folder library shows a cover from these ids (folderLibraryMusicBrainz.js coverUrlOf), so the old cover link is not kept as such. A Cover Art Archive link names
+        // the release group (or release) whose picture the person saw: that id is carried, also where it differs from the album id, so the same picture shows.
+        const art = /^https:\/\/coverartarchive\.org\/(release-group|release)\/([0-9a-f-]{36})\//i.exec(text(s.coverUrl));
+        if (art && UUID.test(art[2])) mb[art[1] === 'release' ? 'release' : 'releaseGroup'] = art[2].toLowerCase();
         if (Object.keys(mb).length) over.ids = { musicbrainz: mb };
         if (Object.keys(over).length) doc.song = over;
         if (s.pinned === true && !s.isAlbumTabContainer) doc.pinned = true;
-        if (s.coverUrl) dropped.coverUrl++;
+        if (s.coverUrl && !art) dropped.coverUrl++;   // only a cover from elsewhere is lost
         const tabs = asArray(s.tabOptions);
         if (isSlice) {
             // a slice's tab is a page range of the book's PDF, keyed by the PDF's sha256 (found in the parent folder by that hash); one range per PDF
