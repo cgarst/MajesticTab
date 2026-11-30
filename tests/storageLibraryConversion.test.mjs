@@ -328,7 +328,11 @@ test('wiring by source: the row exists only with the flag on, a running sync and
     // a library kept in the cloud is told how the cloud moves, and the cloud is reached only through the prompt's opener
     assert.match(ui, /Your cloud library is moved to the new layout inside your cloud, once\./);
     assert.match(ui, /\(await import\('\.\/conversionPrompt\.js'\)\)\.openSyncLocation\(\)/);
-    assert.doesNotMatch(ui, /googleDrive|syncTree|packSync|saveFileToDrive|openSyncStore/, 'the screen starts no cloud work');
+    assert.doesNotMatch(ui, /googleDrive|packSync|saveFileToDrive|openSyncStore/, 'the screen talks to no cloud service itself');
+    // its one sync is the last step: the folder library's own sync, confirmed, under the sync lock, after a conversion that finished
+    assert.equal((ui.match(/syncTree\(/g) || []).length, 1);
+    assert.match(ui, /runWithSyncLock\(\(\) => S\.lib\.syncTree\(place\.remote, \{ location: place\.location, confirmed: true, shouldStop: \(\) => S\.stop,/);
+    assert.match(ui, /if \(res\.ok\) \{\n\s*window\.dispatchEvent\(new CustomEvent\('libraryDataChanged'\)\);\n\s*await sendToCloud\(S\);/);
     assert.match(src('syncUi.js'), /if \(isConversionBusy\(\)\) return showError\(/);
     assert.match(mt, /createMtBackup\(\{ onProgress = \(\) => \{\}, includeTree = true, spoolPacks = false, readOnly = false, shouldStop = \(\) => false \} = \{\}\)/, 'every option defaults to the old behaviour');
     assert.match(mt, /const folderLib = includeTree \? getFolderLibrary\(\) : null;/);
@@ -452,4 +456,13 @@ test('a backup file is offered, not required: a conversion without one runs and 
     const m = await conversionStatus(kv);
     assert.equal(m.snapshot.saved, 'none');
     assert.equal((await undoConversion({ store, kv })).ok, true, 'undo works the same');
+});
+
+test('the conversion records how sending the library to the cloud went, for the done screen', async () => {
+    const { noteCloudSync, conversionStatus, MANIFEST_KEY } = await import('../src/storage/libraryConversion.js');
+    const m = new Map([[MANIFEST_KEY, { state: 'done', counts: {} }]]);
+    const kv = { get: async (k) => m.get(k) ?? null, put: async (k, v) => { m.set(k, v); }, delete: async (k) => { m.delete(k); } };
+    await noteCloudSync(kv, { state: 'partly', failed: 2, where: 'your Google Drive' });
+    assert.deepEqual((await conversionStatus(kv)).cloudSync, { state: 'partly', failed: 2, where: 'your Google Drive' });
+    assert.equal((await conversionStatus(kv)).state, 'done', 'nothing else in the manifest changes');
 });

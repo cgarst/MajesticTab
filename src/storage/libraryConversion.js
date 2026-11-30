@@ -255,6 +255,12 @@ export async function runConversion({ store, kv, opened, plan, deviceId = null, 
     return { ok: run.ok, state: manifest.state, run, manifest };
 }
 
+/** Records in the manifest how the conversion's last step, sending the library to the sync location, went: { state: 'sent' | 'partly' | 'not-sent' | 'no-location', ... }. */
+export async function noteCloudSync(kv, info) {
+    const m = await conversionStatus(kv);
+    if (m) await kv.put(MANIFEST_KEY, { ...m, cloudSync: info });
+}
+
 // ---- undo ----
 
 /**

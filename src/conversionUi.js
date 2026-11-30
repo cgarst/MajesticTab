@@ -132,6 +132,10 @@ async function viewIntro(S) {
     // A backup file first is offered, not required (decided 2026-11-28): the current library stays untouched until the person removes it
     const root = S.ctx.store?.libraryPlace?.kind === 'folder' ? S.ctx.store.libraryPlace.root : null;
     const folder = root || 'A new library on this device';
+    // with a sync location the conversion ends by sending the new library there (sendToCloud)
+    let syncing = false;
+    try { syncing = Boolean((await import('./syncBackend.js')).getTarget()); } catch { syncing = false; }
+    const sendLine = syncing ? ['When it is done, the new library is sent to your cloud, so your other devices can download it.'] : [];
     // Says plainly what moves where. A library whose songs are in the cloud is moved there (recordings copied inside the cloud); only songs stored here are copied here.
     const parts = inCloud ? [
         lead('MajesticTab now keeps your library as folders of songs. Your cloud library is moved to the new layout inside your cloud, once.'),
@@ -139,12 +143,13 @@ async function viewIntro(S) {
             ['Folder on this device', folder]]),
         notes(['Recordings are copied inside your cloud and stay there. Scores and song details come to this device, so the library opens offline.',
             ...(here ? ['Songs with files on this device are copied into the folder on this device.'] : []),
+            ...sendLine,
             ...(noTab ? ['Songs without a tab, such as an album\'s track list, keep their details. They have no files to move.'] : []),
             'Your old cloud library is not changed. You can remove it later in Settings to free the space.']),
     ] : [
         lead('MajesticTab now keeps your library as folders of songs. The songs stored on this device are copied once into a new library folder on this device.'),
         list([['Copied from', 'The library on this device'], ...(here === null ? [] : [['Songs with files on this device', String(here)]]), ...(noTab ? [['Songs without a tab', String(noTab)]] : []), ['Copied to', folder]]),
-        notes(['Nothing is read from the cloud or sent to it. Your cloud copy of the library is not changed.', 'The library on this device is not changed or removed. You can remove it later in Settings to free the space.']),
+        notes([...(syncing ? sendLine : ['Nothing is read from the cloud or sent to it. Your cloud copy of the library is not changed.']), 'The library on this device is not changed or removed. You can remove it later in Settings to free the space.']),
     ];
     show(S,
         ...parts,
@@ -264,6 +269,7 @@ async function readLive(S, recordTime = null) {
             progress(S, { label: 'Opening your cloud…' });
             try { cloud = await (await import('./conversionPrompt.js')).openSyncLocation(); } catch (err) { console.warn('[conversion] the sync location could not be opened', err); cloud = null; }
         }
+        S.cloud = cloud;
         S.opened = await live.openLiveLibrary(S.deps, { exportedAt: recordTime || new Date().toISOString(), cloud,
             onProgress: (p) => progress(S, { label: p.phase === 'cloud' ? 'Reading your cloud library…' : 'Reading your library…', detail: `${p.current} of ${p.total}`, value: (p.current / Math.max(1, p.total)) * 100 }) });
     }
@@ -296,9 +302,45 @@ async function startRun(S, { resume }) {
     try { await S.lib.refresh(); } catch (err) { console.warn('[conversion] the new library could not be read yet', err); }
     S.ms = ms;
     S.run = res;
-    const manifest = await S.core.conversionStatus(S.ctx.kv);
-    if (res.ok) { window.dispatchEvent(new CustomEvent('libraryDataChanged')); return viewDone(S, manifest, { ms, justNow: true }); }
-    return viewUnfinished(S, manifest, { ms });
+    if (res.ok) {
+        window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+        await sendToCloud(S);
+        return viewDone(S, await S.core.conversionStatus(S.ctx.kv), { ms, justNow: true });
+    }
+    return viewUnfinished(S, await S.core.conversionStatus(S.ctx.kv), { ms });
+}
+
+/**
+ * The conversion's last step (decided 2026-11-29): the new library goes up to this device's sync location with the folder library's own sync, already
+ * confirmed, so the cloud is complete when the conversion ends (the conversion marker is left, other devices are offered the download, and the old cloud
+ * layout can be removed). Its song details, scores and mappings are sent; recordings the conversion copied in the cloud are already there. Offline, cancelled
+ * or failed, the conversion is still done: the manifest says the library is not in the cloud yet and the next sync sends it. No sync location: nothing to do.
+ */
+async function sendToCloud(S) {
+    const backend = await import('./syncBackend.js');
+    if (!backend.getTarget()) { await S.core.noteCloudSync(S.ctx.kv, { state: 'no-location' }); return; }
+    let place = S.cloud?.remote ? S.cloud : null;
+    if (!place) { try { place = await (await import('./conversionPrompt.js')).openSyncLocation(); } catch { place = null; } }
+    if (!place?.remote) { await S.core.noteCloudSync(S.ctx.kv, { state: 'not-sent', why: 'offline' }); return; }
+    const where = place.remote.label || 'your cloud';
+    show(S);
+    const out = await guard(S, async () => {
+        progress(S, { label: `Sending your library to ${where}…`, value: 0, onCancel: () => {} });
+        const { runWithSyncLock, onManualSyncComplete } = await lazy.sync();
+        const r = await runWithSyncLock(() => S.lib.syncTree(place.remote, { location: place.location, confirmed: true, shouldStop: () => S.stop,
+            onProgress: (p) => { if (p.total > 0) progress(S, { label: `Sending your library to ${where}…`, detail: `${p.current} of ${p.total}`, value: (p.current / p.total) * 100 }); } }));
+        if (r?.status === 'done') { backend.rememberLocation(place.location); onManualSyncComplete(); }
+        return r;
+    }).catch((err) => ({ error: err?.message || String(err) }));
+    const failed = out?.report?.counts?.failed || 0;
+    const info = !out ? { state: 'not-sent', why: 'sync-running' }
+        : out.error ? { state: 'not-sent', why: 'error', message: out.error }
+        : out.status !== 'done' ? { state: 'not-sent', why: out.status }
+        : out.stopped ? { state: 'not-sent', why: 'stopped' }
+        : failed ? { state: 'partly', failed }
+        : { state: 'sent' };
+    await S.core.noteCloudSync(S.ctx.kv, { ...info, where, at: Date.now() });
+    try { await S.lib.refresh(); } catch { /* the lists read the store again next time */ }
 }
 
 function viewRefused(S, res) {
@@ -339,6 +381,16 @@ function viewUnfinished(S, m, { ms } = {}) {
             S.prompt ? button('Not now', () => S.prompt.later(), { id: 'convLaterBtn' }) : null));
 }
 
+/** What the done screen says about the cloud step, or '' where this device has no sync location. */
+function cloudLine(m) {
+    const c = m.cloudSync;
+    if (!c || c.state === 'no-location') return '';
+    const where = c.where || 'your cloud';
+    if (c.state === 'sent') return `Your library is in ${where}. Your other devices can download it.`;
+    if (c.state === 'partly') return `${c.failed} ${c.failed === 1 ? 'file was' : 'files were'} not sent to ${where}. The next sync sends ${c.failed === 1 ? 'it' : 'them'}.`;
+    return c.why === 'offline' ? `Your library is not in ${where} yet: it could not be reached. The next sync sends it.` : `Your library is not in ${where} yet. The next sync sends it.`;
+}
+
 async function continueRun(S, m) {
     S.rule = m.rule || { packRule: 'pack', ambiguous: 'pack' };
     S.snapshot = m.snapshot?.saved === 'none' ? null : { ...m.snapshot, verified: true };
@@ -357,11 +409,13 @@ function viewDone(S, m, { ms = null, justNow = false } = {}) {
         lead(justNow ? `Converted. ${plural(sum.songs ?? 0, 'song')} and ${plural(sum.books ?? 0, 'book')} are in the new library.` : `Converted ${day(m.finishedAt)}. ${plural(sum.songs ?? 0, 'song')} and ${plural(sum.books ?? 0, 'book')}.`),
         list([['Files written', String(m.counts?.files ?? sum.created ?? 0)], ['Size', size(m.counts?.bytesWritten || sum.bytes || 0)],
             ...(m.counts?.inCloud ? [['Recordings moved in your cloud', `${m.counts.inCloud} (${size(m.counts.bytesInCloud || 0)})`]] : []), ['Songs and books now listed', String(inLibrary)],
+            ...(m.cloudSync && m.cloudSync.state !== 'no-location' ? [['In your cloud', m.cloudSync.state === 'sent' ? 'Yes' : m.cloudSync.state === 'partly' ? `All but ${m.cloudSync.failed} files` : 'Not yet']] : []),
             ...(ms ? [['Time', seconds(ms)]] : []), ['Backup file', backupName(m)]]),
         sum.kept?.length ? notes([`${plural(sum.kept.length, 'file')} already in the new library differed and were kept as they were.`]) : null,
         dropped.length ? el('p', 'conv-sub', 'Not carried, or named differently') : null,
         dropped.length ? list(dropped.slice(0, 12)) : null,
         dropped.length > 12 ? el('p', 'conv-more', `and ${dropped.length - 12} more`) : null,
+        cloudLine(m) ? say0(m.cloudSync.state === 'sent' ? 'info' : 'error', cloudLine(m)) : null,
         notes([m.oldRemovedAt ? `The old library was removed ${day(m.oldRemovedAt)}.` : 'The old library on this device was not changed or removed.',
             m.counts?.inCloud ? 'Your old cloud library was not changed. You can remove it later in Settings to free the space.' : 'Your cloud copy of the library was not changed.']),
         actions(S.prompt ? button('Open your library', () => S.prompt.done(), { primary: true, id: 'convOpenBtn' }) : null));
