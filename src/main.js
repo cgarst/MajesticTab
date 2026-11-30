@@ -75,6 +75,7 @@ import { initSlidingPills } from './utils/slidingPill.js';
 import { initFloating } from './utils/floating.js';
 import { initUrlRouter, getRouteFromUrl } from './utils/urlRouter.js';
 import { initNativeTabBar, nativeChromeReady } from './nativeTabBar.js';
+import { installWindowDrag } from './windowDrag.js';
 import { initFoldState } from './foldState.js';
 import { initNarrowAlias } from './utils/narrowAlias.js';
 import { initTabletopRows } from './utils/tabletopRows.js';
@@ -190,6 +191,7 @@ if (window.__TAURI__ && /Mac/i.test(navigator.platform) && !isIOSDevice()) {
     const root = document.documentElement;
     root.classList.add('tauri-macos');
     const appWindow = window.__TAURI__.window?.getCurrentWindow?.();
+    installWindowDrag(appWindow);   // the top band moves the window on every screen (windowDrag.js)
     // Traffic lights are hidden in fullscreen, so revert to the standard layout then.
     let syncToken = 0;
     const syncTitleBarInset = async () => {
@@ -221,6 +223,7 @@ if (window.__TAURI__ && /Win/i.test(navigator.platform)) {
     const root = document.documentElement;
     root.classList.add('tauri-windows');
     const appWindow = window.__TAURI__.window?.getCurrentWindow?.();
+    installWindowDrag(appWindow);   // the top band moves the window on every screen (windowDrag.js)
     const maxIcon = document.getElementById('winMaxIcon');
     const maxBtn = document.getElementById('winMaxBtn');
     let syncToken = 0;
