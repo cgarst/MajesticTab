@@ -39,13 +39,13 @@ const $ = (id) => document.getElementById(id);
 
 const SECTIONS = [
     { id: 'cloud', label: 'Cloud sync', icon: 'bi-cloud', needsLibrary: true },
-    { id: 'library', label: 'Data management', icon: 'bi-collection' },
+    { id: 'library', label: 'Data management', icon: 'bi-collection', needsLibrary: true },
     { id: 'player', label: 'Player', icon: 'bi-person' },
     { id: 'appearance', label: 'Appearance', icon: 'bi-palette' },
     { id: 'reading', label: 'Reading', icon: 'bi-book' },
     { id: 'controls', label: 'Controls', icon: 'bi-controller' },
-    { id: 'websearch', label: 'Web search', icon: 'bi-globe2' },
-    { id: 'sound', label: 'Sound', icon: 'bi-soundwave' },
+    { id: 'websearch', label: 'Web search', icon: 'bi-globe2', needsLibrary: true },
+    { id: 'sound', label: 'Sound', icon: 'bi-soundwave', needsLibrary: true },
     { id: 'updates', label: 'Updates', icon: 'bi-arrow-repeat' },
     { id: 'about', label: 'About', icon: 'bi-info-circle' }
 ];
@@ -346,7 +346,7 @@ export function initSettingsPage() {
     const panes = {};
     SECTIONS.forEach((s) => {
         if (s.nativeOnly && !isNative()) return;
-        if (s.needsLibrary && !libraryHere()) return;   // a browser without its library flag (libraryHere.js) has nothing to sync
+        if (s.needsLibrary && !libraryHere()) return;   // a browser without its library flag (libraryHere.js): no sync, data management, web search or SoundFonts
         const b = el('button', '', `<i class="${s.icon}" aria-hidden="true"></i><span>${s.label}</span><i class="bi-chevron-right chev" aria-hidden="true"></i>`);
         b.type = 'button';
         b.dataset.section = s.id;
@@ -461,7 +461,7 @@ export function initSettingsPage() {
 
     // Sound
     const sfSection = $('soundFontSection');
-    if (sfSection) {
+    if (sfSection && panes.sound) {
         panes.sound.appendChild(sfSection);
     }
 
@@ -521,11 +521,11 @@ export function initSettingsPage() {
         import('../oldLayoutRemovalUi.js').then(async (m) => { const st = await m.oldLayoutStatus(); if (st.ok) oldLayoutTask[0].hidden = false; }).catch(() => {});
     }
     if (panes.cloud) panes.cloud.appendChild(group('Cloud storage', ...syncTask, makeAutoSyncRow(), historyRow, makeHybridSyncRow(), makeEvictLocalFilesRow(), ...oldLayoutTask));
-    if (!isApp()) panes.library.appendChild(group('Library', makeBrowserLibraryRow()));
-    // A browser without its library flag (libraryHere.js): no library groups; the Classical tab and the Danger zone stay
+    if (!isApp()) panes.library?.appendChild(group('Library', makeBrowserLibraryRow()));
+    // A browser without its library flag (libraryHere.js) has no Data management pane: nothing below is shown (the flag is set in localStorage)
     const libraryRows = libraryHere();
     // Storage first: what is on this device and what is in cloud storage
-    if (libraryRows) panes.library.appendChild(createStorageDiagram());
+    if (libraryRows) panes.library?.appendChild(createStorageDiagram());
     // Convert this library: shown only until the conversion is done (an unfinished one, or an undo an earlier build started, still shows it)
     const convertTask = taskRow('convert', 'Convert this library', 'Copy your library from its earlier form into folders. Your earlier library is not changed.', 'Convert', false, 'Convert this library');
     convertTask[0].hidden = true;
@@ -539,7 +539,7 @@ export function initSettingsPage() {
             if (m?.state !== 'done') convertTask[0].hidden = false;
         })().catch(() => { convertTask[0].hidden = false; });
     }
-    if (libraryRows) panes.library.appendChild(taskGroup('Back up and restore',
+    if (libraryRows) panes.library?.appendChild(taskGroup('Back up and restore',
         ...[taskRow('backup', 'Create a backup', 'Save your library to one file you keep.', 'Create'),
             taskRow('restore', 'Restore from a backup', 'Bring a backup file back.', 'Restore'),
             ...convertTask,
@@ -549,10 +549,10 @@ export function initSettingsPage() {
     const upkeep = taskGroup('Upkeep',
         ...[taskRow('reload', 'Reload library metadata', 'Refresh covers, durations and album details.', 'Reload'),
             makeNeedsAttentionRow()]);
-    if (libraryRows) panes.library.appendChild(upkeep);
+    if (libraryRows) panes.library?.appendChild(upkeep);
     // Classical tab sits in Data management, above the Danger zone; renderClasstabPane fills it
     const classtabHost = el('div', 'classtab-host');
-    panes.library.appendChild(classtabHost);
+    panes.library?.appendChild(classtabHost);
     // Remove the old library (oldLibraryRemoval.js): shown only after a finished conversion
     const oldLibTask = taskRow('oldlib', 'Remove the old library', 'Frees the space your library took before it was converted.', 'Remove', true, 'Remove the old library');
     oldLibTask[0].hidden = true;
@@ -570,7 +570,7 @@ export function initSettingsPage() {
         ...[...oldLibTask, taskRow('cache', 'Clear cached data', 'Covers and downloads, kept only to load faster.', 'Clear', true),
             taskRow('delete', 'Delete all data', 'Removes your library, setlists and settings from this device.', 'Delete', true)]);
     danger.classList.add('danger');
-    panes.library.appendChild(danger);
+    panes.library?.appendChild(danger);
     // keep the originals referenced so their ids stay unique if anything still looks them up
     void syncBtn; void moreData; void clearCache; void deleteAll; void backupBtn; void restoreBtn;
 
@@ -777,7 +777,7 @@ export function initSettingsPage() {
     });
     // Wide: a section is always showing. Narrow: start on the list.
     const wide = () => window.matchMedia('(min-width: 900px)').matches;
-    show(panes.cloud ? 'cloud' : 'library');
+    show(panes.cloud ? 'cloud' : panes.library ? 'library' : SECTIONS.find((sec) => panes[sec.id])?.id);
     if (!wide()) {
         wrap.dataset.pane = 'list';
         shell.dataset.pane = 'list';

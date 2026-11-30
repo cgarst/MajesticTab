@@ -30,7 +30,7 @@ export function renderOpenFileView(container, { onBack }) {
       ${libraryPageTitleHtml({
         title: 'Open a tab file',
         // No onBack: a browser that keeps no library (libraryHere.js), where this is the home screen
-        subtitle: onBack ? 'Play a file without adding it to your library.' : 'Play a file from your device. This browser doesn\u2019t save it.'
+        subtitle: onBack ? 'Play a file without adding it to your library.' : 'Play a file from your device.'
       })}
       <div class="open-file-body">
       <div class="open-file-dropzone" id="openFileDropzone" role="button" tabindex="0" aria-label="${canDrop ? 'Drop a tab file here or browse your device' : 'Browse your device for a tab file'}">

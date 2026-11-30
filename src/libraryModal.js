@@ -2321,8 +2321,8 @@ export function webCtaBannerHtml() {
     <section class="web-cta-banner${collapsed ? ' is-collapsed' : ''}" id="webCtaBanner" aria-label="Install MajesticTab">
       <div class="web-cta-content">
         ${libraryHere() ? `<div class="web-cta-title">Browser storage is temporary</div>
-        <div class="web-cta-desc">Tabs and sync points saved in the browser can be cleared by your system when storage is low or browsing data is cleared. Install MajesticTab for permanent offline storage, local Jam hosting, a secure credential store, and iCloud sync for Apple devices.</div>` : `<div class="web-cta-title">Keep a library in the app</div>
-        <div class="web-cta-desc">This browser opens tab files without saving them. Install MajesticTab to keep a library with recordings and sync points, sync it across devices, and host Jam.</div>`}
+        <div class="web-cta-desc">Tabs and mappings saved in the browser can be cleared by your system when storage is low or browsing data is cleared. Install MajesticTab for permanent offline storage, local Jam hosting, a secure credential store, and iCloud sync for Apple devices.</div>` : `<div class="web-cta-title">Keep a library in the app</div>
+        <div class="web-cta-desc">The web version opens tab files without saving them. Install MajesticTab to keep a library with recordings and mappings, sync it across devices, and host Jam.</div>`}
       </div>
       <div class="web-cta-actions">
         <a href="https://majestictab.zathu.net/#download" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-theme-primary web-cta-btn">Get the app</a>

@@ -18,6 +18,7 @@ import { isMpakFile, openMpak, unpackMpak, applyMpakExtras } from './mpak.js';
 import { showToast } from './utils/toast.js';
 import { songKeyFor, ownSongKey } from './songKey.js';
 import { fileForPath, pathLibrary, getFolderLibrary } from './folderLibraryPath.js';
+import { libraryHere } from './libraryHere.js';
 
 const providers = new Map();
 
@@ -54,12 +55,16 @@ export function getFileProvider(id) {
     return undefined;
 }
 
+// A browser without its library flag (libraryHere.js) opens files from the device and the cloud drives only: no web search, S3, WebDAV or From URL
+const LIBRARY_ONLY_PROVIDERS = new Set(['web-search', 's3', 'webdav', 'url']);
+
 /**
  * Get all registered file providers (filtered for current environment)
  * @returns {Array<FileProvider>}
  */
 export function getFileProviders() {
-    return Array.from(providers.values());
+    const all = Array.from(providers.values());
+    return libraryHere() ? all : all.filter(p => !LIBRARY_ONLY_PROVIDERS.has(p.id));
 }
 
 /**

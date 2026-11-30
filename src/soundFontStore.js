@@ -5,6 +5,7 @@ import { parseSoundFontPresets, mergePresetSets, applyProgramMapping, GM_PROGRAM
 import { clampNegativeAttenuation, convertStereoSamplesToMono } from './soundFontSanitize.js';
 import { getDB, DB_NAME, STORE_SOUNDFONTS, arrayBufferToBase64Async, arrayBufferToBase64, base64ToArrayBuffer } from './fileStore.js';
 import { SOUNDFONT_DIR, fontFilePath, fontMetaPath, fontIdOfPath, serializeFontMeta, parseFontMeta } from './storage/librarySettings.js';
+import { libraryHere } from './libraryHere.js';
 
 export const BUILTIN_SOUNDFONT_ID = 'builtin';
 export const BUILTIN_SOUNDFONT_URL = 'https://cdn.jsdelivr.net/npm/@coderline/alphatab@1.8.4/dist/soundfont/sonivox.sf2';
@@ -337,7 +338,7 @@ export async function applySoundFontsToApi(api) {
             if (font.builtin) addBuiltin(i); else addData(font.data, i);
         });
         if (sessionSoundFonts.forced) forced = { key: sessionSoundFonts.forced.index, program: sessionSoundFonts.forced.program };
-    } else {
+    } else if (libraryHere()) {
         const own = getForcedPreset();
         if (own) forced = { key: own.id, program: own.program };
         const selected = new Set(getSelectedSoundFontIds());
@@ -348,7 +349,9 @@ export async function applySoundFontsToApi(api) {
             if (data) addData(data, entry.id);
         }
     }
+    // A browser without its library flag (libraryHere.js) plays the built-in font only: its saved fonts and options stay stored, unused
     if (sources.length === 0) addBuiltin(BUILTIN_SOUNDFONT_ID);
+    if (!sessionSoundFonts && !libraryHere()) strict = false;
     // The forced font goes on top so its preset wins over any other font defining the same program.
     const forcedAt = forced ? ids.indexOf(forced.key) : -1;
     if (forcedAt >= 0 && !(forcedAt === sources.length - 1)) {
