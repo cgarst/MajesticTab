@@ -35,7 +35,7 @@ export function renderOpenFileView(container, { onBack }) {
       <div class="open-file-body">
       <div class="open-file-dropzone" id="openFileDropzone" role="button" tabindex="0" aria-label="${canDrop ? 'Drop a tab file here or browse your device' : 'Browse your device for a tab file'}">
         <div class="open-file-dropzone-title">${canDrop ? 'Drop a tab file here' : 'Open a tab file'}</div>
-        <div class="open-file-dropzone-sub">Guitar Pro (.gp, .gp3, .gp4, .gp5, .gpx), PDF or text</div>
+        <div class="open-file-dropzone-sub">Guitar Pro (.gp, .gp3, .gp4, .gp5, .gpx), PDF, text or Music Pack (.mpak)</div>
         <button type="button" class="btn btn-sm btn-theme-primary" id="openFileBrowseBtn" tabindex="-1">Browse files</button>
       </div>
 

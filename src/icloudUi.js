@@ -6,7 +6,7 @@ import { escapeHtml } from './backupRestore.js';
 import { isSupportedTabFile } from './utils/fileHandlingUtils.js';
 import { showToast } from './utils/toast.js';
 
-const TAB_EXTENSIONS = /\.(gp|gp3|gp4|gp5|gpx|pdf|txt)$/i;
+const TAB_EXTENSIONS = /\.(gp|gp3|gp4|gp5|gpx|pdf|txt|mpak)$/i;
 
 /**
  * Lets the user browse the iCloud Drive folder and pick a tab file.

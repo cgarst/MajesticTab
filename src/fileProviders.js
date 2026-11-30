@@ -541,7 +541,7 @@ export const UrlFileProvider = {
         const { openThemedInputModal } = await import('./libraryModal.js');
         openThemedInputModal({
             title: 'Open from URL',
-            subtitle: 'A link to a Guitar Pro, PDF or text file',
+            subtitle: 'A link to a Guitar Pro, PDF, text or Music Pack (.mpak) file',
             icon: 'bi-link-45deg',
             inputLabel: 'Web address',
             placeholder: 'Address of a tab file',

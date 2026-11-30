@@ -683,7 +683,7 @@ export async function openDrivePicker(options = {}) {
         const fileObj = await downloadDriveFile(doc.id, doc.name);
         const isBackup = doc.name.toLowerCase().endsWith('.mtbackup');
         if (!isBackup && !(await isSupportedTabFile(fileObj))) {
-            showToast(`"${doc.name}" is not a supported tab file (.gp, .gp3, .gp4, .gp5, .gpx, .pdf, .txt)`, 'warning');
+            showToast(`"${doc.name}" is not a supported tab file (.gp, .gp3, .gp4, .gp5, .gpx, .pdf, .txt, .mpak)`, 'warning');
             return;
         }
         await handleDriveFileSelected(fileObj, doc.id, opts);
