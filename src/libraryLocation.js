@@ -110,3 +110,23 @@ export async function moveLibrary({ from, toFolder = null, onProgress, shouldSto
     try { cleared = await clearStore(source); } catch (err) { return { ...out, ok: true, root, cleared, clearFailed: err?.message || String(err) }; }
     return { ...out, root, cleared };
 }
+
+/**
+ * What a folder holds, before the desktop opens it as the library (Change folder): { root, empty, library }. `library` is true when it has the
+ * library's own `_library` folder. Allows the folder for the app's file access (and makes it when missing). Reads only.
+ */
+export async function inspectLibraryFolder(folder) {
+    const root = await libraryFolderRoot(folder);
+    const entries = await globalThis.window.__TAURI__.fs.readDir(root);
+    const names = entries.map((e) => e.name).filter((n) => n && !n.startsWith('.'));
+    return { root, empty: names.length === 0, library: names.includes('_library') };
+}
+
+/**
+ * Opens another folder as this device's library from the next start (desktop): nothing is copied, moved or removed; the library in the earlier
+ * folder stays there as it was. Each folder keeps its own records on this device (its cache), so switching back finds them again.
+ */
+export function useLibraryFolder(folder) {
+    set(LIBRARY_PLACE_KEY, 'folder');
+    set(LIBRARY_FOLDER_KEY, folder);
+}

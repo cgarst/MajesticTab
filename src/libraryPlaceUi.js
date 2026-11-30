@@ -1,6 +1,7 @@
 // libraryPlaceUi.js
 // Settings, Data management, "Library folder" (folder library): where this device keeps the folder library (libraryLocation.js), and moving it.
-//   - In a folder: the folder's path; on the desktop "Change folder" picks another one and moves the library there.
+//   - In a folder: the folder's path. On the desktop, "Move folder" picks another folder and moves the library there; "Change folder" opens the
+//     library in another folder instead (nothing is copied; the library in the current folder stays where it is).
 //   - Still in the app's own storage (a library made before it lived in a folder): "Move into a folder" moves it to this device's folder.
 // A move copies and checks every file, switches, clears the old place, then reloads the app so the library opens from its new place. It holds cloud
 // sync while it runs, can be cancelled between files (nothing is cleared then), and a second run picks up what was already copied.
@@ -51,7 +52,7 @@ async function render(slot) {
     }
     if (place?.kind === 'folder') {
         box.append(el('p', 'conv-lead', `Your library is in ${place.root}.`));
-        if (isDesktop()) box.append(actions(button('Change folder', () => changeFolder(box, place))));
+        if (isDesktop()) box.append(actions(button('Change folder', () => changeFolder(box, place)), button('Move folder', () => moveFolder(box, place))));
         return;
     }
     const target = await loc.libraryFolderRoot();
@@ -62,8 +63,36 @@ async function render(slot) {
     );
 }
 
+const pickFolder = (title) => globalThis.window.__TAURI__.dialog?.open?.({ directory: true, multiple: false, title }).catch(() => null);
+
+// Opens the library in another folder: nothing is copied, and the library in the current folder stays there
 async function changeFolder(box, place) {
-    const picked = await globalThis.window.__TAURI__.dialog?.open?.({ directory: true, multiple: false, title: 'Choose the library folder' }).catch(() => null);
+    const picked = await pickFolder('Choose a library folder to open');
+    if (!picked || picked === place.root) return;
+    const loc = await import('./libraryLocation.js');
+    let found;
+    try { found = await loc.inspectLibraryFolder(picked); } catch (err) {
+        box.replaceChildren(say('error', `That folder could not be read: ${shortReason(err?.message || err)}.`), actions(button('Back', () => render(box.parentElement))));
+        return;
+    }
+    const open = () => {
+        loc.useLibraryFolder(picked);
+        box.replaceChildren(say('done', `MajesticTab restarts with the library in ${found.root}.`));
+        setTimeout(() => globalThis.location.reload(), 1500);
+    };
+    const what = found.library ? 'MajesticTab opens the library in that folder.'
+        : found.empty ? 'That folder is empty, so MajesticTab starts a new library there.'
+        : 'That folder has files but no MajesticTab library. Its folders show in your library as artists.';
+    box.replaceChildren(
+        el('p', 'conv-lead', `Open the library in ${found.root}?`),
+        el('p', 'conv-sub', `${what} Nothing is copied, and your library stays in ${place.root}; choose it again here to go back.`),
+        actions(button('Cancel', () => render(box.parentElement)), button(found.library || found.empty ? 'Open' : 'Open anyway', open, { primary: true })),
+    );
+}
+
+// Moves the library into another folder: every file is copied and checked, then the current folder's library files are removed
+async function moveFolder(box, place) {
+    const picked = await pickFolder('Choose where to move the library');
     if (!picked || picked === place.root) return;
     box.replaceChildren(
         el('p', 'conv-lead', `Move your library from ${place.root} to ${picked}?`),
