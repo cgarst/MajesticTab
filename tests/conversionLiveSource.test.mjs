@@ -169,7 +169,7 @@ test('a recording that matches more than one song (a tab name two songs share) g
 });
 
 // ---- songs kept in the cloud only (decided 2026-11-29, "migrate in the cloud") ----
-import { treeBaselineKey, CLOUD_ONLY, TREE_CURRENT_KEY, planTreeSync } from '../src/storage/treeSync.js';
+import { treeBaselineKey, CLOUD_ONLY, TREE_CURRENT_KEY, planTreeSync, buildTreeSyncReport } from '../src/storage/treeSync.js';
 import { keepRule } from '../src/storage/onlineOnly.js';
 
 /** A library whose song s6 has a tab with no file here (online-only gave it up to the cloud) and whose pack is in the old cloud layout; s7 has no pack anywhere. */
@@ -243,6 +243,15 @@ test('a song kept in the cloud only is moved in the cloud: its score and mapping
     const sync = planTreeSync({ local: await store.list(''), remote: after, baseline: base, onlineOnly: keepRule({}) });   // online-only, the default
     assert.equal(sync.items.find((i) => i.path === `${songDir}/take.mp3`), undefined);
     assert.ok(sync.items.some((i) => i.path === `${songDir}/song.json` && i.action === 'upload'));
+    // Drive raises a file's version counter for a while after it is made: a cloud copy then looks changed in the cloud. It is listed, not received, in
+    // the preview as in the result, and applying only records the new version (no bytes come down)
+    const bumped = after.map((e) => (e.path === `${songDir}/take.mp3` ? { ...e, version: 'v99' } : e));
+    const plan2 = planTreeSync({ local: await store.list(''), remote: bumped, baseline: base, onlineOnly: keepRule({}) });
+    const it = plan2.items.find((i) => i.path === `${songDir}/take.mp3`);
+    assert.equal(it.cloudOnly, true);
+    const report = buildTreeSyncReport(plan2, { planned: true });
+    assert.equal(report.entries.find((e) => e.path === it.path).change, 'listed');
+    assert.equal(report.counts.received, 0);
 });
 
 test('songs kept in the cloud only and no reachable cloud: the dry run refuses, nothing is converted as an empty description', async () => {

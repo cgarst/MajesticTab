@@ -162,6 +162,9 @@ export function planTreeSync({ local = [], remote = [], baseline = emptyBaseline
         if (lChanged) item(path, 'upload', 'conflict', 'toCloud', l.size, { local: l, base: b, reason: 'removed in the cloud but changed here, sent again' });
         else item(path, 'delete-local', 'removed', 'toDevice', l.size, { local: l, base: b });
     }
+    // online-only: a download of a file this device does not keep only records it in the baseline (applyOne), so the plan says so too. Its preview
+    // then reads "kept in the cloud until it is opened" instead of a download, e.g. a cloud copy whose Drive version counter moved on after it was made.
+    if (onlineOnly) for (const it of items) if (it.action === 'download' && (!it.local || it.local.cloudOnly) && !onlineOnly.keep(it.path, it.remote?.size)) it.cloudOnly = true;
     return { items };
 }
 
@@ -285,6 +288,7 @@ async function applyOne(it, { local, remote, files, onlineOnly = null, copySourc
             it.cloudOnly = true; it.size = 0;
             return;
         }
+        it.cloudOnly = false;   // the bytes come down after all (the plan's mark was a preview)
         const bytes = await remote.read(path);
         const lv = await checkedWrite(local, path, bytes, it.local && !it.local.cloudOnly ? it.local.version : null);
         const rv = (await remote.stat(path))?.version ?? it.remote.version;
