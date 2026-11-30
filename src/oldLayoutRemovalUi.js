@@ -39,16 +39,24 @@ export async function toggleOldLayoutTask(slot) {
     slot.replaceChildren(box);
     const st = await oldLayoutStatus();
     if (!st.ok) { box.appendChild(say('info', st.reason === 'nothing-left' ? 'The old library is already removed from your sync location.' : 'The old library can\'t be removed from here now.')); return; }
+    showOldLayoutRemoval(box, st, { keep: () => setTaskOpenState(null) });
+}
+
+/**
+ * Draws the removal for a status that allows it (oldLayoutStatus, `ok`) into `box`: what is removed and what stays, the warning, then Remove the old library
+ * (danger) and Keep it. Used under its Settings row and on the conversion's done screen (conversionUi.js).
+ */
+export function showOldLayoutRemoval(box, st, { keep = () => {}, done = null } = {}) {
     const where = st.place.remote.label || 'your sync location';
     const ul = el('ul', 'conv-notes');
     for (const t of [`Removes the old library from ${where}: ${st.old.files.toLocaleString()} files, ${size(st.old.bytes)}.`,
         'Your library in folders stays as it is, in the cloud and on your devices.',
         'Devices with an older version of MajesticTab stop syncing with this location until they\'re updated.',
         'This can\'t be undone.']) ul.appendChild(el('li', '', t));
-    box.append(ul, actions(button('Remove the old library', () => run(box, st.place), { danger: true }), button('Keep it', () => setTaskOpenState(null), { primary: true })));
+    box.replaceChildren(ul, actions(button('Remove the old library', () => run(box, st.place, done), { danger: true }), button('Keep it', keep, { primary: true })));
 }
 
-async function run(box, place) {
+async function run(box, place, done = null) {
     const { isSyncRunning, holdSync } = await import('./autoSync.js');
     if (isSyncRunning()) { box.replaceChildren(say('error', 'A sync is running. Wait for it to finish, then try again.')); return; }
     let stop = false;
@@ -70,7 +78,7 @@ async function run(box, place) {
         }));
     } catch (err) { out = { ok: false, error: err?.message || String(err) }; }
     running = false;
-    if (out.ok) { box.replaceChildren(say('done', `Removed. ${out.removed.toLocaleString()} files of the old library are gone from your sync location.`)); return; }
+    if (out.ok) { box.replaceChildren(say('done', `Removed. ${out.removed.toLocaleString()} files of the old library are gone from your sync location.`)); done?.(); return; }
     box.replaceChildren(say(out.stopped ? 'info' : 'error', out.error ? `Nothing more was removed: ${out.error}`
         : `Stopped with ${out.left.toLocaleString()} files left. Older versions stay stopped. Open this again to finish.`));
 }

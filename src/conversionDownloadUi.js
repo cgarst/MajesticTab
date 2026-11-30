@@ -121,10 +121,13 @@ function carriedNodes(H, c) {
 }
 
 export function viewDownloadDone(S, H, m, { justNow = false, ms = null } = {}) {
+    const offers = H.el('div', 'conv-offers');   // remove the old library, from this device and from the cloud (conversionUi.js oldLibraryOffers)
     H.show(S,
         H.lead(`${justNow ? 'Downloaded.' : `Downloaded ${H.day(m.finishedAt)}.`} This is the library converted ${convertedWhere(H, m.marker)}.`),
         H.list([['Files in the new library', String(m.counts?.files ?? 0)], ['Songs and books now listed', String(S.lib.listSongs().length)], ...(ms ? [['Time', H.seconds(ms)]] : [])]),
         ...carriedNodes(H, m.carried),
         H.notes([m.oldRemovedAt ? `The old library was removed ${H.day(m.oldRemovedAt)}.` : 'The old library on this device was not changed or removed.']),
+        offers,
         H.actions(S.prompt ? H.button('Open your library', () => S.prompt.done(), { primary: true, id: 'convOpenBtn' }) : null));
+    H.offers(S, offers);
 }

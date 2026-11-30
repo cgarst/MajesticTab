@@ -23,15 +23,22 @@ export async function toggleOldLibraryTask(slot) {
     setTaskOpenState('oldlib');
     const box = el('div', 'conv');
     slot.replaceChildren(box);
+    await showOldLibraryRemoval(box, { keep: () => setTaskOpenState(null) });
+}
+
+/**
+ * Draws the removal into `box`: what is removed and kept, then Remove the old library (danger) and Keep it. Used under its Settings row and on the
+ * conversion's done screen (conversionUi.js). `keep` runs on Keep it. A finished removal restarts the app.
+ */
+export async function showOldLibraryRemoval(box, { keep = () => {} } = {}) {
     const m = await import('./oldLibraryRemoval.js');
     const lib = getFolderLibrary();
-    if (!(await m.oldLibraryRemovable(lib))) { box.appendChild(say('info', 'There is no old library to remove here.')); return; }
+    if (!(await m.oldLibraryRemovable(lib))) { box.replaceChildren(say('info', 'There is no old library to remove here.')); return; }
     const used = await m.oldLibrarySize();
     const ul = el('ul', 'conv-notes');
     for (const t of [`Removes your library from before the conversion: ${plural(used.files, 'file')} and ${plural(used.audio, 'recording')}, ${size(used.bytes)}.`,
-        'Your new library, SoundFonts, the Classical tab archive and your settings are kept.',
-        'Undo conversion is no longer possible after this.']) ul.appendChild(el('li', '', t));
-    box.append(ul, actions(
+        'Your new library, SoundFonts, the Classical tab archive and your settings are kept.']) ul.appendChild(el('li', '', t));
+    box.replaceChildren(ul, actions(
         button('Remove the old library', async () => {
             running = true;
             box.replaceChildren(say('info', 'Removing the old library…'));
@@ -41,5 +48,5 @@ export async function toggleOldLibraryTask(slot) {
             if (out?.ok) { box.replaceChildren(say('done', `Removed. ${size(used.bytes)} freed. MajesticTab restarts.`)); setTimeout(() => globalThis.location.reload(), 1500); return; }
             box.replaceChildren(say('error', out?.reason === 'sync-running' ? 'A sync is running. Wait for it to finish, then try again.' : `The old library could not be removed completely: ${out?.reason}. Open this again to finish.`));
         }, { danger: true }),
-        button('Keep it', () => setTaskOpenState(null), { primary: true })));
+        button('Keep it', keep, { primary: true })));
 }

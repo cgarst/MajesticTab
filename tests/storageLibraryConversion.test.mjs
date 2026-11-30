@@ -466,3 +466,19 @@ test('the conversion records how sending the library to the cloud went, for the 
     assert.deepEqual((await conversionStatus(kv)).cloudSync, { state: 'partly', failed: 2, where: 'your Google Drive' });
     assert.equal((await conversionStatus(kv)).state, 'done', 'nothing else in the manifest changes');
 });
+
+test('the done screens offer to remove the old library, from this device and from the cloud, with the same confirms as Settings', async () => {
+    const fs = await import('node:fs');
+    const src = (p) => fs.readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8');
+    const ui = src('conversionUi.js'), dl = src('conversionDownloadUi.js');
+    assert.match(ui, /offers,\n\s*actions\(S\.prompt \? button\('Open your library'/);
+    assert.match(ui, /oldLibraryOffers\(S, offers\);/);
+    assert.match(dl, /H\.offers\(S, offers\);/);
+    // the cloud one only when its own checks pass (marker, songs and SoundFonts in place), and the cloud before this device, which restarts the app
+    assert.match(ui, /const st = await \(await import\('\.\/oldLayoutRemovalUi\.js'\)\)\.oldLayoutStatus\(S\.lib\); if \(st\.ok\) cloud = st;/);
+    assert.match(ui, /remove it from \$\{where\} first/);
+    // the Settings rows and the done screens draw the same confirm
+    assert.match(src('oldLibraryRemovalUi.js'), /await showOldLibraryRemoval\(box, \{ keep: \(\) => setTaskOpenState\(null\) \}\);/);
+    assert.match(src('oldLayoutRemovalUi.js'), /showOldLayoutRemoval\(box, st, \{ keep: \(\) => setTaskOpenState\(null\) \}\);/);
+    assert.doesNotMatch(src('oldLibraryRemovalUi.js'), /Undo conversion/);
+});

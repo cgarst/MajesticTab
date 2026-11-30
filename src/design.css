@@ -6323,6 +6323,9 @@ html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active)
 .conv-lead { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink); max-width: 64ch; }
 .conv-sub { margin: 4px 0 -4px; font-size: 13px; font-weight: 600; color: var(--ink); }
 .conv-more { margin: -4px 0 0; font-size: 13px; color: var(--ink2); }
+/* the done screen's offer to remove the old library (conversionUi.js oldLibraryOffers): its rows spaced as the screen's own; nothing to offer, no gap */
+.conv-offers { display: grid; gap: 12px; }
+.conv-offers:empty { display: none; }
 .conv-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .conv-row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 8px 12px; background: var(--s2); font-size: 14px; line-height: 1.4; color: var(--ink); }
 .conv-row .conv-label { color: var(--ink2); min-width: 0; }

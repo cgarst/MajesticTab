@@ -117,7 +117,7 @@ async function guard(S, fn) {
 }
 
 // The building blocks the download screens share (conversionDownloadUi.js)
-const H = { show, lead, list, notes, button, actions, progress, guard, say0: (kind, text) => say0(kind, text), day, seconds, render: (...a) => render(...a), sub: (text) => el('p', 'conv-sub', text), more: (text) => el('p', 'conv-more', text) };
+const H = { show, lead, list, notes, button, actions, progress, guard, say0: (kind, text) => say0(kind, text), day, seconds, render: (...a) => render(...a), offers: (S, slot) => oldLibraryOffers(S, slot), el, sub: (text) => el('p', 'conv-sub', text), more: (text) => el('p', 'conv-more', text) };
 
 // ---- 1. intro and snapshot ----
 
@@ -405,6 +405,7 @@ function viewDone(S, m, { ms = null, justNow = false } = {}) {
     const songs = S.lib.listSongs();
     const inLibrary = songs.length;
     const dropped = sum.parked || [];
+    const offers = el('div', 'conv-offers');
     show(S,
         lead(justNow ? `Converted. ${plural(sum.songs ?? 0, 'song')} and ${plural(sum.books ?? 0, 'book')} are in the new library.` : `Converted ${day(m.finishedAt)}. ${plural(sum.songs ?? 0, 'song')} and ${plural(sum.books ?? 0, 'book')}.`),
         list([['Files written', String(m.counts?.files ?? sum.created ?? 0)], ['Size', size(m.counts?.bytesWritten || sum.bytes || 0)],
@@ -417,8 +418,36 @@ function viewDone(S, m, { ms = null, justNow = false } = {}) {
         dropped.length > 12 ? el('p', 'conv-more', `and ${dropped.length - 12} more`) : null,
         cloudLine(m) ? say0(m.cloudSync.state === 'sent' ? 'info' : 'error', cloudLine(m)) : null,
         notes([m.oldRemovedAt ? `The old library was removed ${day(m.oldRemovedAt)}.` : 'The old library on this device was not changed or removed.',
-            m.counts?.inCloud ? 'Your old cloud library was not changed. You can remove it later in Settings to free the space.' : 'Your cloud copy of the library was not changed.']),
+            m.counts?.inCloud ? 'Your old cloud library was not changed.' : 'Your cloud copy of the library was not changed.']),
+        offers,
         actions(S.prompt ? button('Open your library', () => S.prompt.done(), { primary: true, id: 'convOpenBtn' }) : null));
+    oldLibraryOffers(S, offers);
+}
+
+/**
+ * The done screen's offer to free the old library's space (decided 2026-11-29): Remove from this device, and Remove from <cloud> once the new library is
+ * there (oldLayoutStatus: marker, songs and SoundFonts in place). Each opens the same confirm as its Settings row. Filled in after the screen shows,
+ * since the cloud check lists the sync location. Removing it from this device restarts the app, so with both offered the cloud goes first.
+ */
+async function oldLibraryOffers(S, slot) {
+    slot.replaceChildren(el('p', 'conv-more', 'Checking the old library…'));
+    let device = null, cloud = null;
+    try { const lr = await import('./oldLibraryRemoval.js'); if (await lr.oldLibraryRemovable(S.lib)) device = await lr.oldLibrarySize(); } catch { device = null; }
+    try {
+        if ((await import('./syncBackend.js')).getTarget()) { const st = await (await import('./oldLayoutRemovalUi.js')).oldLayoutStatus(S.lib); if (st.ok) cloud = st; }
+    } catch { cloud = null; }
+    if (!device && !cloud) { slot.replaceChildren(); return; }
+    const where = cloud?.place.remote.label || 'your cloud';
+    const draw = () => slot.replaceChildren(
+        el('p', 'conv-sub', 'Your old library'),
+        list([...(cloud ? [[`In ${where}`, size(cloud.old.bytes)]] : []), ...(device ? [['On this device', size(device.bytes)]] : [])]),
+        notes(['Your new library has everything. Remove the old one now to free the space, or later in Settings.',
+            ...(cloud && device ? [`Removing it from this device restarts MajesticTab, so remove it from ${where} first.`] : [])]),
+        actions(cloud ? button(`Remove from ${where}`, openCloud, { danger: true }) : null, device ? button('Remove from this device', openDevice, { danger: true }) : null));
+    const panel = (title) => { const box = el('div', 'conv'); slot.replaceChildren(el('p', 'conv-sub', title), box); return box; };
+    async function openCloud() { (await import('./oldLayoutRemovalUi.js')).showOldLayoutRemoval(panel(`Remove the old library from ${where}`), cloud, { keep: draw, done: () => setTimeout(() => oldLibraryOffers(S, slot), 1500) }); }
+    async function openDevice() { await (await import('./oldLibraryRemovalUi.js')).showOldLibraryRemoval(panel('Remove the old library from this device'), { keep: draw }); }
+    draw();
 }
 
 // Finishes an undo an earlier build started (state 'undoing'); undo is no longer offered
