@@ -17,8 +17,20 @@ function button(label, onClick, { primary = false, danger = false } = {}) {
 const actions = (...b) => { const d = el('div', 'conv-actions'); d.append(...b.filter(Boolean)); return d; };
 let running = false;
 
-/** { ok, place, old, reason } for this device and its sync location. Reads only. */
-export async function oldLayoutStatus(lib = getFolderLibrary()) {
+// The check lists the whole sync location (about 40 seconds for a large Drive library): Settings runs it to show the row, and opening the row
+// reuses that answer for a while instead of running it again
+const REUSE_MS = 5 * 60 * 1000;
+let lastStatus = null;   // { at, promise }
+
+/** { ok, place, old, reason } for this device and its sync location. Reads only. An answer from the last few minutes is reused unless `fresh`. */
+export function oldLayoutStatus(lib = getFolderLibrary(), { fresh = false } = {}) {
+    if (!fresh && lastStatus && Date.now() - lastStatus.at < REUSE_MS) return lastStatus.promise;
+    const promise = readOldLayoutStatus(lib).catch((err) => ({ ok: false, reason: 'error', error: err?.message || String(err) }));
+    lastStatus = { at: Date.now(), promise };
+    return promise;
+}
+
+async function readOldLayoutStatus(lib) {
     if (!lib?.enabled) return { ok: false, reason: 'no-library' };
     const place = await (await import('./conversionPrompt.js')).openSyncLocation().catch(() => null);
     if (!place?.remote) return { ok: false, reason: 'offline' };
@@ -37,8 +49,9 @@ export async function toggleOldLayoutTask(slot) {
     setTaskOpenState('oldlayout');
     const box = el('div', 'conv');
     slot.replaceChildren(box);
+    box.appendChild(say('info', 'Checking your sync location…'));
     const st = await oldLayoutStatus();
-    if (!st.ok) { box.appendChild(say('info', st.reason === 'nothing-left' ? 'The old library is already removed from your sync location.' : 'The old library can\'t be removed from here now.')); return; }
+    if (!st.ok) { box.replaceChildren(say('info', st.reason === 'nothing-left' ? 'The old library is already removed from your sync location.' : st.reason === 'offline' ? 'Your sync location can\'t be reached. Connect to the internet and open this again.' : 'The old library can\'t be removed from here now.')); return; }
     showOldLayoutRemoval(box, st, { keep: () => setTaskOpenState(null) });
 }
 
@@ -78,6 +91,7 @@ async function run(box, place, done = null) {
         }));
     } catch (err) { out = { ok: false, error: err?.message || String(err) }; }
     running = false;
+    lastStatus = null;   // the location changed: the next check reads it again
     if (out.ok) { box.replaceChildren(say('done', `Removed. ${out.removed.toLocaleString()} files of the old library are gone from your sync location.`)); done?.(); return; }
     box.replaceChildren(say(out.stopped ? 'info' : 'error', out.error ? `Nothing more was removed: ${out.error}`
         : `Stopped with ${out.left.toLocaleString()} files left. Older versions stay stopped. Open this again to finish.`));
