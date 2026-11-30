@@ -917,7 +917,19 @@ function clearCardInteractionState(card) {
     card.blur();
 }
 
-async function renderView({ keepScroll = false } = {}) {
+// Renders load data before they draw, so two can overlap (Setlists, then Library at once): the one that finishes last draws. A render that finishes
+// after a newer one has finished drew over it, so the current destination is drawn again. Nothing waits on another render (a render that triggers
+// one cannot wait on itself).
+let renderSeq = 0, lastFinishedRender = 0;
+async function renderView(opts = {}) {
+    const mine = ++renderSeq;
+    try { await renderViewOnce(opts); } finally {
+        if (mine < lastFinishedRender) renderView({ keepScroll: true }).catch((err) => console.warn('[library] redraw failed', err));
+        else lastFinishedRender = mine;
+    }
+}
+
+async function renderViewOnce({ keepScroll = false } = {}) {
     const content = document.getElementById('libraryModalContent');
     if (!content) return;
     const restoring = restoreLibraryScroll;
