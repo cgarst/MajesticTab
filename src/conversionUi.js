@@ -136,14 +136,14 @@ async function viewIntro(S) {
     const parts = inCloud ? [
         lead('MajesticTab now keeps your library as folders of songs. Your cloud library is moved to the new layout inside your cloud, once.'),
         list([['Songs in your cloud', String(inCloud)], ...(here ? [['Songs with files on this device', String(here)]] : []), ...(noTab ? [['Songs without a tab', String(noTab)]] : []),
-            ['Folder on this device', folder], ['Takes', 'A few minutes for a large library']]),
+            ['Folder on this device', folder]]),
         notes(['Recordings are copied inside your cloud and stay there. Scores and song details come to this device, so the library opens offline.',
             ...(here ? ['Songs with files on this device are copied into the folder on this device.'] : []),
             ...(noTab ? ['Songs without a tab, such as an album\'s track list, keep their details. They have no files to move.'] : []),
             'Your old cloud library is not changed. You can remove it later in Settings to free the space.']),
     ] : [
         lead('MajesticTab now keeps your library as folders of songs. The songs stored on this device are copied once into a new library folder on this device.'),
-        list([['Copied from', 'The library on this device'], ...(here === null ? [] : [['Songs with files on this device', String(here)]]), ...(noTab ? [['Songs without a tab', String(noTab)]] : []), ['Copied to', folder], ['Takes', 'A few minutes for a large library']]),
+        list([['Copied from', 'The library on this device'], ...(here === null ? [] : [['Songs with files on this device', String(here)]]), ...(noTab ? [['Songs without a tab', String(noTab)]] : []), ['Copied to', folder]]),
         notes(['Nothing is read from the cloud or sent to it. Your cloud copy of the library is not changed.', 'The library on this device is not changed or removed. You can remove it later in Settings to free the space.']),
     ];
     show(S,

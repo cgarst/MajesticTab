@@ -38,7 +38,7 @@ export async function viewDownload(S, H, d) {
     const late = await lateEditsOf(await downloadPlace(S), d.marker);   // a count before Download; read only, and read again when it starts
     H.show(S,
         H.lead(`Your library was converted ${convertedWhere(H, d.marker)}. Download it to this device.`),
-        H.list([...(Number.isFinite(d.marker?.songs) ? [['Songs and books', String(d.marker.songs)]] : []), ['Takes', 'A while for a large library']]),
+        Number.isFinite(d.marker?.songs) ? H.list([['Songs and books', String(d.marker.songs)]]) : null,
         H.notes(['Your current library is not changed or removed. You can remove it later in Settings to free the space.', carryLine(late)]),
         H.actions(H.button('Download', () => startDownload(S, H, d), { primary: true, id: 'convDownloadBtn' }),
             S.prompt ? H.button('Not now', () => S.prompt.later(), { id: 'convLaterBtn' }) : null));
