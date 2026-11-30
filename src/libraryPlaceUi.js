@@ -40,29 +40,25 @@ async function render(slot) {
     const lib = getFolderLibrary();
     const loc = await import('./libraryLocation.js');
     if (!lib?.enabled) { box.appendChild(say('info', 'Restart MajesticTab, then open this again. The folder library starts with the app.')); return; }
-    await lib.refresh();
-    const place = lib.place();
-    const files = await lib.currentStore().list('');
-    const bytes = files.reduce((n, f) => n + (f.size || 0), 0);
-    const amount = `${plural(files.length, 'file')}, ${size(bytes)}`;
+    const place = lib.place();   // known since startup: no rescan or file count, so the task shows right away
     if (!loc.folderPlaceAvailable()) {
         const kept = await loc.keepBrowserStorage();
         box.append(
-            el('p', 'conv-lead', `This browser keeps your library in its own storage (${amount}). In the MajesticTab app it lives in a folder you can open.`),
+            el('p', 'conv-lead', `This browser keeps your library in its own storage. In the MajesticTab app it lives in a folder you can open.`),
             el('p', 'conv-sub', kept === true ? 'The browser keeps it until you clear this site\'s data.' : 'The browser may clear it when space runs low or after weeks without a visit. Back it up, or use the app.'),
         );
         return;
     }
     if (place?.kind === 'folder') {
-        box.append(el('p', 'conv-lead', `Your library is in ${place.root} (${amount}).`));
+        box.append(el('p', 'conv-lead', `Your library is in ${place.root}.`));
         if (isDesktop()) box.append(actions(button('Change folder', () => changeFolder(box, place))));
         return;
     }
     const target = await loc.libraryFolderRoot();
     box.append(
-        el('p', 'conv-lead', `Your library is in the app's own storage (${amount}). Move it into ${target}, a folder you can open and back up.`),
+        el('p', 'conv-lead', `Your library is in the app's own storage. Move it into ${target}, a folder you can open and back up.`),
         el('p', 'conv-sub', 'Every file is copied and checked first. The app\'s copy is removed only after that, and the app restarts in the new place.'),
-        actions(button('Move into a folder', () => move(box, null, amount), { primary: true })),
+        actions(button('Move into a folder', () => move(box, null), { primary: true })),
     );
 }
 
