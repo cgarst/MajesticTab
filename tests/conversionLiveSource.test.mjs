@@ -167,3 +167,95 @@ test('a recording that matches more than one song (a tab name two songs share) g
     // and the files that match one song still go to it
     assert.ok(live.audit.placed >= 3);
 });
+
+// ---- songs kept in the cloud only (decided 2026-11-29, "migrate in the cloud") ----
+import { treeBaselineKey, CLOUD_ONLY, TREE_CURRENT_KEY, planTreeSync } from '../src/storage/treeSync.js';
+import { keepRule } from '../src/storage/onlineOnly.js';
+
+/** A library whose song s6 has a tab with no file here (online-only gave it up to the cloud) and whose pack is in the old cloud layout; s7 has no pack anywhere. */
+async function cloudFixture({ copy = true } = {}) {
+    const { deps, snapshotOf } = fakeStores();
+    const score = bytes('gp5 cloud score'), take = bytes('t', 300 << 10), syncDoc = enc.encode(JSON.stringify({ version: 1, anchorType: 'bar', points: [{ time: 2, bar: 1 }] }));
+    const scoreSha = await sha256(score);
+    const manifest = { format: 'mpak', version: 1, id: 'pk6', song: { title: 'Cloudy', artist: 'Sky' },
+        scores: [{ id: 'gp', path: 'score/Cloudy.gp5', format: 'gp5', sha256: scoreSha, size: score.length }],
+        recordings: [{ id: 'original', role: 'original', sources: [{ type: 'file', path: 'audio/take.mp3', sha256: await sha256(take), size: take.length }], sync: { gp: 'sync/original-gp.json' } }] };
+    const remote = createMemoryStore({ capabilities: { copy } }); await remote.open({ create: true });
+    await remote.write('packs/pk6/manifest.json', enc.encode(JSON.stringify(manifest)));
+    await remote.write('packs/pk6/score/Cloudy.gp5', score);
+    await remote.write('packs/pk6/audio/take.mp3', take);
+    await remote.write('packs/pk6/sync/original-gp.json', syncDoc);
+    const songs0 = deps.getAllSongs;
+    const cloudDeps = { ...deps, getAllSongs: async () => [...(await songs0()),
+        { id: 'pk6', title: 'Cloudy', artist: 'Sky', album: 'Air', defaultTabId: 't6', tabOptions: [{ id: 't6', name: 'Cloudy.gp5', fileStoreId: null, fileType: 'gp', label: 'Lead' }] },
+        { id: 'pk7', title: 'Lost', artist: 'Sky', album: 'Air', defaultTabId: 't7', tabOptions: [{ id: 't7', name: 'Lost.gp5', fileStoreId: null, fileType: 'gp' }] }] };
+    return { deps: cloudDeps, remote, take, score, snapshotOf };
+}
+
+test('a song kept in the cloud only is moved in the cloud: its score and mapping come here, its recording is copied inside the cloud and marked cloud-only; the old cloud layout is untouched', async () => {
+    const { deps, remote, take, score } = await cloudFixture();
+    const before = JSON.stringify(await remote.list(''));
+    const location = 's3|bucket';
+    const live = await openLiveLibrary(deps, { exportedAt: AT, cloud: { remote, location } });
+    assert.deepEqual([...live.cloudSongs.ids], ['pk6']);
+    assert.equal(live.cloudSongs.notFound, 1, 'the song with no pack anywhere is counted');
+    const { plan } = await planConversion(live, { deviceId: 'dev', packRule: 'pack', ambiguous: 'pack' });
+    assert.equal(plan.cloud.songs, 1);
+    assert.equal(plan.cloud.recordings, 1);
+    const d = describeConversion(plan);
+    assert.equal(d.blockers.length, 0, d.blockers.join(' '));
+    assert.match(d.summary[0], /^1 song from your cloud: 1 recording \(.+\) are copied inside your cloud to the new layout and stay there; their scores and details come to this device\.$/);
+    assert.ok(d.parked.some((l) => /1 song has no file on this device or in your cloud/.test(l)));
+    assert.ok(d.notices.includes('Your old cloud library is not changed. You can remove it later in Settings to free the space.'));
+    assert.ok(plan.rule.songs.find((x) => x.songId === 'pk6').decision === 'loose', 'a cloud song is stored as loose files whatever the rule');
+    assert.equal(plan.rule.mode, 'pack', 'the person\'s rule is what the dry run names');
+
+    const store = createMemoryStore(); await store.open({ create: true });
+    const kv = newKv();
+    const res = await runConversion({ store, kv, opened: live, plan, deviceId: 'dev', snapshot: SNAP, rule: { packRule: 'pack', ambiguous: 'pack' } });
+    assert.equal(res.ok, true, JSON.stringify(res.run?.stopped));
+    const songDir = plan.files.find((f) => f.kind === 'recording-audio' && f.archive === 'cloud:pk6').to.split('/').slice(0, -1).join('/');
+    // here: the score, song.json and the mapping, never the recording
+    const here = (await store.list(`${songDir}/`)).map((e) => e.path.slice(songDir.length + 1)).sort();
+    assert.ok(here.includes('song.json') && here.some((p) => p.endsWith('.gp5')) && here.some((p) => p.startsWith('sync/')), here.join(', '));
+    assert.ok(!here.includes('take.mp3'), 'the recording is not downloaded');
+    assert.deepEqual([...(await store.read(`${songDir}/${here.find((p) => p.endsWith('.gp5'))}`))], [...score]);
+    const doc = (await readSongJson(store, songDir)).doc;
+    assert.equal(doc.recordings[0].sources[0].path, 'take.mp3');
+    // the cloud: the recording at its new place, byte for byte; the old layout as it was
+    assert.deepEqual([...(await remote.read(`${songDir}/take.mp3`))], [...take]);
+    const after = await remote.list('');
+    assert.equal(JSON.stringify(after.filter((e) => e.path.startsWith('packs/'))), before, 'the old cloud layout is not changed');
+    // the baseline marks it cloud-only, so the library lists it and the first sync takes it as there and unchanged
+    const base = await kv.get(treeBaselineKey(location));
+    assert.deepEqual(base.files[`${songDir}/take.mp3`], { l: CLOUD_ONLY, r: after.find((e) => e.path === `${songDir}/take.mp3`).version, size: take.length });
+    assert.equal(await kv.get(TREE_CURRENT_KEY), location);
+    assert.equal(res.manifest.counts.inCloud, 1);
+    assert.equal(res.manifest.counts.bytesWritten < take.length, true, 'the recording is not counted as written here');
+    // the first sync: the copied recording is there and unchanged (no upload, no download, no removal); what was written here goes up
+    const sync = planTreeSync({ local: await store.list(''), remote: after, baseline: base, onlineOnly: keepRule({}) });   // online-only, the default
+    assert.equal(sync.items.find((i) => i.path === `${songDir}/take.mp3`), undefined);
+    assert.ok(sync.items.some((i) => i.path === `${songDir}/song.json` && i.action === 'upload'));
+});
+
+test('songs kept in the cloud only and no reachable cloud: the dry run refuses, nothing is converted as an empty description', async () => {
+    const { deps } = await cloudFixture();
+    const live = await openLiveLibrary(deps, { exportedAt: AT });
+    assert.equal(live.cloudSongs.unreachable, 2);
+    const { plan } = await planConversion(live, { deviceId: 'dev', packRule: 'pack' });
+    const d = describeConversion(plan);
+    assert.match(d.blockers[0], /^2 songs are kept only in your cloud, and your cloud could not be reached\./);
+});
+
+test('a cloud without copy: the recording is read from the cloud and written here instead (it is never dropped)', async () => {
+    const { deps, remote, take } = await cloudFixture({ copy: false });
+    const live = await openLiveLibrary(deps, { exportedAt: AT, cloud: { remote, location: 'webdav|x' } });
+    const { plan } = await planConversion(live, { deviceId: 'dev', packRule: 'pack' });
+    const store = createMemoryStore(); await store.open({ create: true });
+    const kv = newKv();
+    const res = await runConversion({ store, kv, opened: live, plan, deviceId: 'dev', snapshot: SNAP, rule: { packRule: 'pack', ambiguous: 'pack' } });
+    assert.equal(res.ok, true, JSON.stringify(res.run?.stopped));
+    const to = plan.files.find((f) => f.kind === 'recording-audio' && f.archive === 'cloud:pk6').to;
+    assert.deepEqual([...(await store.read(to))], [...take]);
+    assert.equal(await kv.get(TREE_CURRENT_KEY), null, 'nothing was marked cloud-only');
+});

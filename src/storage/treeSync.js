@@ -50,6 +50,8 @@ export const cloudOnlyVersion = (r) => `${CLOUD_ONLY}:${r ?? ''}`;
 export const isCloudOnlyVersion = (v) => typeof v === 'string' && (v === CLOUD_ONLY || v.startsWith(`${CLOUD_ONLY}:`));
 /** Where this device keeps the baseline of one sync location (folderLibrary's cache table, this device only). */
 export const treeBaselineKey = (location) => `treeSync:${location}`;
+/** The cache key that names the location whose baseline the library's cloud-only view reads (folderLibrary.js; the conversion sets it when it copies recordings in the cloud). */
+export const TREE_CURRENT_KEY = 'treeSync:current';
 
 /** Why a path is not synced as part of the tree, or null. (The old sync layout's folders share a remote with the tree and are not touched here.) */
 export function syncSkipReason(path) {

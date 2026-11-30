@@ -1,7 +1,9 @@
 // storage/libraryConversion.js
 // The in-app conversion of the old library into the folder library (plan stage 6), as plain functions on injected parts so they run in node: a store that follows
 // contract.js (the library's own IndexedDB store in the app), a small key-value table for the manifest (the device-local cache database), and an opened snapshot
-// (openBackup's result). Nothing here knows the flag, the DOM or the old stores; nothing here touches the old library or any cloud.
+// (openBackup's result). Nothing here knows the flag, the DOM or the old stores; nothing here touches the old library. The one cloud write is the live source's: the
+// recordings of songs kept in the cloud only are copied inside the cloud to their new folders (decided 2026-11-29), and runConversion marks them cloud-only in the
+// baseline of that location, so the first sync takes them as there and unchanged. The old cloud layout is only read.
 //
 // The app converts from the LIVE stores (conversionLiveSource.js, read only: `opened.live`, with its own `source`). A snapshot of the old library (.mtbackup version 3) is
 // required first as the safety copy and is checked (verifyBackupArchive), but it is not what is converted. A backup opened with openBackup can still be the source (tests,
@@ -23,7 +25,7 @@
 import { checkBackupHeader } from './mtbackup.js';
 import { planPackBackupConversion, readPackScores, backupSource, runPackBackupConversion, describePackConversion } from './packBackupConversion.js';
 import { recordPath } from './libraryRecords.js';
-import { emptyBaseline, treeBaselineKey, isCloudOnlyVersion } from './treeSync.js';
+import { emptyBaseline, treeBaselineKey, isCloudOnlyVersion, CLOUD_ONLY, TREE_CURRENT_KEY } from './treeSync.js';
 
 export const MANIFEST_KEY = 'conversion:manifest';
 const MANIFEST_VERSION = 1;
@@ -55,7 +57,17 @@ export function plannedPaths(plan) {
 export async function planConversion(opened, { deviceId = null, onProgress = () => {}, packRule = 'pack', ambiguous = 'pack', scores: known = null } = {}) {
     checkBackupHeader(opened.header);
     const scores = known || (opened.live ? opened.packScores : await readPackScores(opened, { onProgress }));
-    const plan = planPackBackupConversion(opened.header, { deviceId, has: opened.has, packScores: scores, onProgress, packRule, ambiguous, extraRecordings: opened.extraRecordings || null });
+    // a song kept in the cloud only is always stored as loose files: its recordings can then be copied inside the cloud, where a pack would have to be built here
+    const inCloud = opened.cloudSongs?.ids || new Set();
+    const rule = !inCloud.size ? packRule : (song, sig) => (inCloud.has(song.id) ? 'loose'
+        : typeof packRule === 'function' ? packRule(song, sig) : packRule === 'signals' ? ((sig.kind === 'ambiguous' ? ambiguous : sig.kind) === 'loose' ? 'loose' : 'pack') : packRule);
+    const plan = planPackBackupConversion(opened.header, { deviceId, has: opened.has, packScores: scores, onProgress, packRule: rule, ambiguous, extraRecordings: opened.extraRecordings || null });
+    if (typeof rule === 'function' && plan.rule) plan.rule.mode = packRule;   // the person's choice, for the dry run and Save list
+    // what the dry run says about the cloud: songs carried from it, its recordings copied there, and songs it could not give
+    const fromCloud = asArray(plan.files).filter((f) => String(f.archive || '').startsWith('cloud:'));
+    const copied = fromCloud.filter((f) => f.kind === 'recording-audio');
+    plan.cloud = { songs: inCloud.size, recordings: copied.length, bytes: copied.reduce((n, f) => n + (f.size || 0), 0), toDevice: fromCloud.length - copied.length,
+        unreachable: opened.cloudSongs?.unreachable || 0, notFound: opened.cloudSongs?.notFound || 0, canCopy: Boolean(opened.source?.inCloud) };
     return { plan, scores };
 }
 
@@ -106,11 +118,19 @@ export function describeConversion(plan, { existing = 0, unreadablePacks = [], r
     }
     if (audit?.unplaced?.length) parked.push(`${plural(audit.unplaced.length, 'audio file')} in your library belong${audit.unplaced.length === 1 ? 's' : ''} to no song and ${audit.unplaced.length === 1 ? 'is' : 'are'} not carried: ${audit.unplaced.slice(0, 5).map((u) => u.name).join(', ')}${audit.unplaced.length > 5 ? ', …' : ''}.`);
     for (const p of unreadablePacks) parked.push(`The pack for ${p.name} could not be read (${p.reason}); its song is converted without a score.`);
-    const notices = [
+    const cl = plan.cloud || { songs: 0, recordings: 0, bytes: 0, unreachable: 0, notFound: 0 };
+    if (cl.songs) summary.unshift(`${plural(cl.songs, 'song')} from your cloud: ${cl.recordings ? `${plural(cl.recordings, 'recording')} (${gb(cl.bytes)}) are copied inside your cloud to the new layout and stay there; ` : ''}their scores and details come to this device.`);
+    if (cl.notFound) parked.push(`${plural(cl.notFound, 'song')} ${cl.notFound === 1 ? 'has' : 'have'} no file on this device or in your cloud and ${cl.notFound === 1 ? 'is' : 'are'} converted with ${cl.notFound === 1 ? 'its' : 'their'} details only.`);
+    const notices = cl.songs ? [
+        'Your old cloud library is not changed. You can remove it later in Settings to free the space.',
+        'The library on this device is not changed or removed.',
+    ] : [
         'The library on this device is not changed or removed.',
         'Nothing is read from the cloud or sent to it while the conversion runs. Your cloud copy of the library is not changed.',
     ];
     const blockers = [];
+    // a song kept only in the cloud is never converted as an empty description: without the cloud the conversion waits
+    if (cl.unreachable) blockers.push(`${plural(cl.unreachable, 'song')} ${cl.unreachable === 1 ? 'is' : 'are'} kept only in your cloud, and your cloud could not be reached. Connect to the internet and open this again.`);
     if (existing > 0 && !resuming) blockers.push(`The new library already holds ${plural(existing, 'file')}. The conversion starts only on an empty one, so it never mixes with files you made yourself. Delete the new library under Delete all data, then try again.`);
     if (audit) {
         // a file of an album container that is set aside does not reach a song, though the reader found it
@@ -206,6 +226,17 @@ export async function runConversion({ store, kv, opened, plan, deviceId = null, 
     } catch (err) {
         run = { ok: false, stopped: { path: '', reason: err.message }, files: [], counts: { added: 0, unchanged: 0, kept: 0, failed: 1 }, records: null, bytesWritten: 0 };
     }
+    // recordings copied inside the cloud: marked cloud-only in that location's baseline (and that location made the library's current one), so the library lists them and
+    // the first sync takes them as there and unchanged. Also after a stop or failure: what was copied is marked, and a resume finds it there.
+    const inCloud = asArray(run.files).filter((f) => f.inCloud && f.cloud);
+    if (inCloud.length && opened.cloud?.location) {
+        const key = treeBaselineKey(opened.cloud.location);
+        const base = (await kv.get(key)) || emptyBaseline();
+        const files = { ...(base.files || {}) };
+        for (const f of inCloud) files[f.path] = { l: CLOUD_ONLY, r: f.cloud.r, size: f.cloud.size };
+        await kv.put(key, { ...base, files });
+        await kv.put(TREE_CURRENT_KEY, opened.cloud.location);
+    }
     onProgress({ phase: 'sealing', current: 0, total: 0, name: '' });
     const created = new Set(manifest.planned);
     for (const p of manifest.preexisting) created.delete(p);
@@ -214,7 +245,7 @@ export async function runConversion({ store, kv, opened, plan, deviceId = null, 
     const cancelled = run.stopped?.reason === 'stopped';
     manifest = {
         ...manifest, state: run.ok ? 'done' : cancelled ? 'stopped' : 'failed', finishedAt: now(), sealed,
-        counts: { ...run.counts, records: run.records ? { written: run.records.written.length, existing: run.records.existing.length } : null, files: Object.keys(sealed).length, bytesWritten: run.bytesWritten },
+        counts: { ...run.counts, records: run.records ? { written: run.records.written.length, existing: run.records.existing.length } : null, files: Object.keys(sealed).length, bytesWritten: run.bytesWritten, inCloud: inCloud.length, bytesInCloud: run.bytesInCloud || 0 },
         stopped: run.stopped || null,
         // what a done screen can say after a reload, when the plan is gone: the counts and the parked lines of the dry run
         summary: { planned: manifest.planned.length, created: Object.keys(sealed).length, songs: plan.counts.songs + plan.counts.slices, books: plan.counts.books, bytes: plan.counts.bytes, parked: describeConversion(plan).parked,

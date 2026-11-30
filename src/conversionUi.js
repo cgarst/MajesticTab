@@ -5,7 +5,10 @@
 //   2. Look      the live library is read (conversionLiveSource.js, read only) and a dry run shows counts, folder names that clash, what is not carried, and what stays as it is.
 //   3. Convert   from the live library; progress and Cancel; stops at the first failure; Continue reads the library again and skips what is there.
 //   4. Done      counts and what was parked. Undo is not offered (decided 2026-11-29); an undo already under way from an earlier build can still be finished.
-// The old library and the cloud copy are never changed: the old stores are only read (createMtBackup readOnly, the live reader), and no cloud write is started (auto sync is held, the manual sync screen is paused).
+// The old library and its cloud copy are never changed: the old stores are only read (createMtBackup readOnly, the live reader), and no sync runs meanwhile (auto sync is held, the manual sync screen is paused).
+// Songs kept in the cloud only (decided 2026-11-29, "migrate in the cloud"): the sync location is opened (conversionPrompt.js openSyncLocation), their packs are read
+// from the old cloud layout, their scores and details come to this device and their recordings are copied inside the cloud to the new layout (conversionLiveSource.js).
+// The screen then leads with the cloud.
 // A device whose sync location holds a library another device converted is offered to download it instead (conversionDownloadUi.js, cloud hand-over step 1).
 import { getFolderLibrary } from './folderLibraryPath.js';
 import { setConversionBusy } from './conversionBusy.js';
@@ -119,15 +122,28 @@ const H = { show, lead, list, notes, button, actions, progress, guard, say0: (ki
 // ---- 1. intro and snapshot ----
 
 async function viewIntro(S) {
-    let songs = null;
-    try { songs = (await (await import('./libraryStore.js')).getAllSongs()).length; } catch { songs = null; }
+    let all = null;
+    try { all = await (await import('./libraryStore.js')).getAllSongs(); } catch { all = null; }
+    const { isCloudOnlySong } = await lazy.live();
+    const inCloud = all ? all.filter(isCloudOnlySong).length : 0;
+    const here = all ? all.length - inCloud : null;
     // A backup file first is offered, not required (decided 2026-11-28): the current library stays untouched until the person removes it
     const root = S.ctx.store?.libraryPlace?.kind === 'folder' ? S.ctx.store.libraryPlace.root : null;
-    // Says plainly what is copied where: the library stored on this device, into a folder on this device; the cloud is neither read nor written
-    show(S,
-        lead('MajesticTab now keeps your library as folders of files. The songs stored on this device are copied once into a new library folder on this device.'),
-        list([['Copied from', 'The library on this device'], ...(songs === null ? [] : [['Songs on this device', String(songs)]]), ['Copied to', root || 'A new library on this device'], ['Takes', 'A few minutes for a large library']]),
+    const folder = root || 'A new library on this device';
+    // Says plainly what moves where. A library whose songs are in the cloud is moved there (recordings copied inside the cloud); only songs stored here are copied here.
+    const parts = inCloud ? [
+        lead('MajesticTab now keeps your library as folders of songs. Your cloud library is moved to the new layout inside your cloud, once.'),
+        list([['Songs in your cloud', String(inCloud)], ...(here ? [['Songs only on this device', String(here)]] : []), ['Folder on this device', folder], ['Takes', 'A few minutes for a large library']]),
+        notes(['Recordings are copied inside your cloud and stay there. Scores and song details come to this device, so the library opens offline.',
+            'Your old cloud library is not changed. You can remove it later in Settings to free the space.',
+            ...(here ? ['Songs only on this device are copied into the folder on this device.'] : [])]),
+    ] : [
+        lead('MajesticTab now keeps your library as folders of songs. The songs stored on this device are copied once into a new library folder on this device.'),
+        list([['Copied from', 'The library on this device'], ...(here === null ? [] : [['Songs on this device', String(here)]]), ['Copied to', folder], ['Takes', 'A few minutes for a large library']]),
         notes(['Nothing is read from the cloud or sent to it. Your cloud copy of the library is not changed.', 'The library on this device is not changed or removed. You can remove it later in Settings to free the space.']),
+    ];
+    show(S,
+        ...parts,
         actions(button('Continue', () => viewPlan(S), { primary: true, id: 'convContinueBtn' }),
             button('Save a backup first', () => startSnapshot(S), { id: 'convSnapshotBtn' }),
             S.prompt ? button('Not now', () => S.prompt.later(), { id: 'convLaterBtn' }) : null));
@@ -236,7 +252,14 @@ async function readLive(S, recordTime = null) {
     const live = await lazy.live();
     if (!S.deps) S.deps = await live.defaultLiveDeps();
     if (!S.opened || recordTime) {
-        S.opened = await live.openLiveLibrary(S.deps, { exportedAt: recordTime || new Date().toISOString(), onProgress: (p) => progress(S, { label: 'Reading your library…', detail: `${p.current} of ${p.total}`, value: (p.current / Math.max(1, p.total)) * 100 }) });
+        // songs kept in the cloud only need the sync location: opened without asking; none, offline or not ready leaves them counted as unreachable (the dry run then refuses)
+        let cloud = null;
+        if ((await S.deps.getAllSongs()).some(live.isCloudOnlySong)) {
+            progress(S, { label: 'Opening your cloud…' });
+            try { cloud = await (await import('./conversionPrompt.js')).openSyncLocation(); } catch (err) { console.warn('[conversion] the sync location could not be opened', err); cloud = null; }
+        }
+        S.opened = await live.openLiveLibrary(S.deps, { exportedAt: recordTime || new Date().toISOString(), cloud,
+            onProgress: (p) => progress(S, { label: p.phase === 'cloud' ? 'Reading your cloud library…' : 'Reading your library…', detail: `${p.current} of ${p.total}`, value: (p.current / Math.max(1, p.total)) * 100 }) });
     }
     S.existing = S.core.userFileCount(await S.ctx.store.list(''));
 }
@@ -323,7 +346,7 @@ function viewUnfinished(S, m, { ms } = {}) {
     show(S,
         lead(state),
         list([['Started', day(m.startedAt)], ...(m.counts ? [['Files in the new library', String(m.counts.files)]] : []), ['Backup file', backupName(m)]]),
-        notes([...(canContinue ? ['Continue reads the library on this device again and copies what is not there yet.'] : []), 'The library on this device is not changed.', 'Your cloud copy of the library is not changed.']),
+        notes([...(canContinue ? ['Continue reads your library again and copies what is not there yet.'] : []), 'The library on this device is not changed.', 'Your old cloud library is not changed.']),
         actions(
             canContinue ? button('Continue', () => continueRun(S, m), { primary: true }) : null,
             // no undo is offered; one an earlier build started is only finished, so the manifest does not stay stuck in 'undoing'
@@ -347,13 +370,15 @@ function viewDone(S, m, { ms = null, justNow = false } = {}) {
     const dropped = sum.parked || [];
     show(S,
         lead(justNow ? `Converted. ${plural(sum.songs ?? 0, 'song')} and ${plural(sum.books ?? 0, 'book')} are in the new library.` : `Converted ${day(m.finishedAt)}. ${plural(sum.songs ?? 0, 'song')} and ${plural(sum.books ?? 0, 'book')}.`),
-        list([['Files written', String(m.counts?.files ?? sum.created ?? 0)], ['Size', size(m.counts?.bytesWritten || sum.bytes || 0)], ['Songs and books now listed', String(inLibrary)],
+        list([['Files written', String(m.counts?.files ?? sum.created ?? 0)], ['Size', size(m.counts?.bytesWritten || sum.bytes || 0)],
+            ...(m.counts?.inCloud ? [['Recordings moved in your cloud', `${m.counts.inCloud} (${size(m.counts.bytesInCloud || 0)})`]] : []), ['Songs and books now listed', String(inLibrary)],
             ...(ms ? [['Time', seconds(ms)]] : []), ['Backup file', backupName(m)]]),
         sum.kept?.length ? notes([`${plural(sum.kept.length, 'file')} already in the new library differed and were kept as they were.`]) : null,
         dropped.length ? el('p', 'conv-sub', 'Not carried, or named differently') : null,
         dropped.length ? list(dropped.slice(0, 12)) : null,
         dropped.length > 12 ? el('p', 'conv-more', `and ${dropped.length - 12} more`) : null,
-        notes([m.oldRemovedAt ? `The old library was removed ${day(m.oldRemovedAt)}.` : 'The old library on this device was not changed or removed.', 'Your cloud copy of the library was not changed.']),
+        notes([m.oldRemovedAt ? `The old library was removed ${day(m.oldRemovedAt)}.` : 'The old library on this device was not changed or removed.',
+            m.counts?.inCloud ? 'Your old cloud library was not changed. You can remove it later in Settings to free the space.' : 'Your cloud copy of the library was not changed.']),
         actions(S.prompt ? button('Open your library', () => S.prompt.done(), { primary: true, id: 'convOpenBtn' }) : null));
 }
 

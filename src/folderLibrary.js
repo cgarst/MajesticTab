@@ -28,7 +28,7 @@ import { followMove } from './folderLibraryMove.js';
 import { recordDeletion, readTombstones, tombstoneIndex, removedElsewhere } from './storage/libraryTombstones.js';
 import { planRecordsMigration, runRecordsMigration } from './storage/libraryRecordsMigration.js';
 import { collectTree, restoreTree as restoreTreeFiles } from './storage/treeBackup.js';
-import { runTreeSync, emptyBaseline, treeBaselineKey, CLOUD_ONLY, isCloudOnlyVersion } from './storage/treeSync.js';
+import { runTreeSync, emptyBaseline, treeBaselineKey, CLOUD_ONLY, isCloudOnlyVersion, TREE_CURRENT_KEY } from './storage/treeSync.js';
 import { keepRule, planEviction, applyEviction, fetchCloudOnly, CloudOnlyError, isPackPath, isHashedPath } from './storage/onlineOnly.js';
 import { createCloudOnlyView } from './storage/cloudOnlyView.js';
 import { moveLeftovers } from './storage/leftoverMove.js';
@@ -179,7 +179,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
     // Online-only (storage/onlineOnly.js): `raw` is this device's bytes and what tree sync works on; `store` is the view that also shows the files
     // kept in the cloud only (storage/cloudOnlyView.js). `cloud` caches which files those are, from the current sync location's baseline.
     let raw = null, cloud = null;
-    const CURRENT_LOCATION_KEY = 'treeSync:current';
+    const CURRENT_LOCATION_KEY = TREE_CURRENT_KEY;
     const LEFTOVERS_DONE_KEY = 'leftovers:moved';
     let views = new Map(), roots = [], issues = [], unfiled = [], lastState = null;
     const pendingPaths = new Set();

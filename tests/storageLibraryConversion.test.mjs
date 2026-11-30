@@ -325,6 +325,9 @@ test('wiring by source: the row exists only with the flag on, a running sync and
     assert.match(ui, /Nothing is read from the cloud or sent to it\. Your cloud copy of the library is not changed\./);
     assert.match(ui, /\['Copied from', 'The library on this device'\]/, 'the intro says the library on this device is what is copied');
     assert.doesNotMatch(ui, /button\('Undo|undo the conversion/i, 'undo is not offered');
+    // a library kept in the cloud is told how the cloud moves, and the cloud is reached only through the prompt's opener
+    assert.match(ui, /Your cloud library is moved to the new layout inside your cloud, once\./);
+    assert.match(ui, /\(await import\('\.\/conversionPrompt\.js'\)\)\.openSyncLocation\(\)/);
     assert.doesNotMatch(ui, /googleDrive|syncTree|packSync|saveFileToDrive|openSyncStore/, 'the screen starts no cloud work');
     assert.match(src('syncUi.js'), /if \(isConversionBusy\(\)\) return showError\(/);
     assert.match(mt, /createMtBackup\(\{ onProgress = \(\) => \{\}, includeTree = true, spoolPacks = false, readOnly = false, shouldStop = \(\) => false \} = \{\}\)/, 'every option defaults to the old behaviour');

@@ -7,6 +7,11 @@
 //   mappings           majestictab_syncpoints, through buildMpak's describe mode (which also reads the recording labels, roles, stems and videos)
 //   SoundFonts, Classical tab archive, the settings a sync carries
 // Nothing here writes: buildMpak runs with { readOnly, describe }, recents are read with { purge: false }, and the tests check the stores by hash before and after.
+// Songs kept in the cloud only (the old library's online-only sync gave their files up to the cloud copy: tabs with no file here): with `cloud` ({ remote, location },
+// this device's sync location), each one's pack is read from the old cloud layout (packs/<id>/: the manifest and the small mapping files, never audio) and planned
+// as loose files (decided 2026-11-29, "migrate in the cloud"): its scores and mappings come to this device, and each recording is copied inside the cloud to the
+// song's new folder (`source.inCloud` / `copyInCloud`, used by the executor) and stays there, marked cloud-only. Without a reachable cloud they are counted
+// (`cloudSongs.unreachable`) so the dry run can refuse, never converted as empty descriptions.
 //
 // openLiveLibrary(deps) returns an "opened" shape the planner and the executor already know (packBackupConversion.js):
 //   header       a backup.json-shaped header built from the live records (format 3), with one virtual pack per song that has a stored tab file
@@ -97,11 +102,49 @@ export async function defaultLiveDeps() {
     };
 }
 
+const PACK_ID = /^[A-Za-z0-9_-]{1,64}$/;
+/** The ids a song's pack can be filed under in the old cloud layout, as the backup looks them up (mtbackup.js packFromSyncStore): its own id, then its pack id. */
+const cloudPackIds = (s) => [...new Set([s?.id, s?.packId].filter((x) => typeof x === 'string' && PACK_ID.test(x)))];
+/** A song whose tabs have no file on this device: its files are in the cloud only (or nowhere). */
+export const isCloudOnlySong = (s) => asArray(s?.tabOptions).length > 0 && !asArray(s.tabOptions).some((t) => t?.fileStoreId);
+
+async function pool(items, limit, fn) {
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => { for (;;) { const i = next++; if (i >= items.length) return; await fn(items[i], i); } }));
+}
+
+/**
+ * The old cloud layout's pack of each cloud-only song: Map songId -> { packId, manifest, syncText }. Reads the manifests and the mapping files they name (small JSON), never audio.
+ * A song whose pack is not there is left out. Reads several at a time, since each read is a round trip.
+ */
+async function readCloudPacks(remote, songs, onProgress) {
+    const out = new Map();
+    let n = 0;
+    await pool(songs, 6, async (s) => {
+        for (const pid of cloudPackIds(s)) {
+            let manifest = null;
+            try { manifest = JSON.parse(new TextDecoder().decode(await remote.read(`packs/${pid}/manifest.json`))); } catch (err) {
+                if (err?.name === 'NotFoundError') continue;
+                throw new Error(`The pack of ${s.title || pid} could not be read from your cloud (${err?.message || err}).`);
+            }
+            const syncText = {};
+            for (const r of asArray(manifest.recordings)) for (const sp of Object.values(r?.sync && typeof r.sync === 'object' ? r.sync : {})) {
+                if (typeof sp !== 'string' || sp in syncText) continue;
+                try { syncText[sp] = new TextDecoder().decode(await remote.read(`packs/${pid}/${sp}`)); } catch { /* the planner lists it as unreadable */ }
+            }
+            out.set(s.id, { packId: pid, manifest, syncText });
+            break;
+        }
+        onProgress({ phase: 'cloud', current: ++n, total: songs.length, name: s.title });
+    });
+    return out;
+}
+
 /**
  * Reads the live library. `exportedAt` is the record time of the files it plans (a resume must pass the same one, so the second run plans the same files).
  * @param deps   see defaultLiveDeps
  */
-export async function openLiveLibrary(deps, { exportedAt = new Date().toISOString(), onProgress = () => {} } = {}) {
+export async function openLiveLibrary(deps, { exportedAt = new Date().toISOString(), onProgress = () => {}, cloud = null } = {}) {
     const songs = (await deps.getAllSongs()).map((s) => JSON.parse(JSON.stringify(s)));
     const recents = await deps.getRecents();
     const setlists = await deps.getAllSetlists();
@@ -119,6 +162,11 @@ export async function openLiveLibrary(deps, { exportedAt = new Date().toISOStrin
             if (b) t.sha256 = await sha256(b);
         }
     }
+
+    // songs kept in the cloud only: their packs as the old cloud layout holds them (read only)
+    const inCloudOnly = songs.filter(isCloudOnlySong);
+    const cloudPacks = cloud?.remote && inCloudOnly.length ? await readCloudPacks(cloud.remote, inCloudOnly, onProgress) : new Map();
+    const cloudSongs = { ids: new Set(), unreachable: cloud?.remote ? 0 : inCloudOnly.length, notFound: cloud?.remote ? inCloudOnly.filter((s) => !cloudPacks.has(s.id)).length : 0 };
 
     // audio to songs, by the keys each file records and the song's own keys and attachments
     const byKey = new Map();
@@ -147,6 +195,28 @@ export async function openLiveLibrary(deps, { exportedAt = new Date().toISOStrin
         const dataKey = mains.find((k) => (byKey.get(lower(k)) || []).length || deps.keyHasData?.(k)) || mains[0];
         const desc = asArray(s.tabOptions).some((t) => t.fileStoreId) ? await deps.describeSong(s, { forceAudioIds: own, createdAt, songKey: dataKey }) : null;
         const archive = `live:${s.id}`;
+        const inCloud = !desc ? cloudPacks.get(s.id) : null;
+        if (inCloud) {
+            // kept in the cloud only: a virtual pack over the old cloud layout, stored as loose files (planConversion forces it), recordings copied in the cloud
+            const { packId, manifest, syncText } = inCloud;
+            const carchive = `cloud:${packId}`;
+            const scores = asArray(manifest.scores).map((sc) => ({ id: sc.id, path: sc.path, format: sc.format, size: sc.size ?? 0, sha256: sc.sha256 ? String(sc.sha256).toLowerCase() : null }));
+            const recs = asArray(manifest.recordings);
+            const info = { id: manifest.id ?? packId, hashes: new Set(scores.map((x) => x.sha256).filter(Boolean)), scores, manifestRecordings: JSON.parse(JSON.stringify(recs)), syncText,
+                recordings: { count: recs.length, files: 0, fileBytes: 0, sync: recs.reduce((m, r) => m + Object.keys(r?.sync && typeof r.sync === 'object' ? r.sync : {}).length, 0) } };
+            // the planner matches tabs to scores by hash: a tab with no hash here takes the score of the same file name, or the only score
+            for (const t of asArray(s.tabOptions)) {
+                if (t.sha256) continue;
+                const named = scores.find((x) => x.sha256 && String(x.path).split('/').pop() === t.name) || (scores.length === 1 && s.tabOptions.length === 1 ? scores[0] : null);
+                if (named?.sha256) t.sha256 = named.sha256;
+            }
+            cloudSongs.ids.add(s.id);
+            if (scores.length) {
+                packs.push({ packId, songId: s.id, path: carchive, size: 0, estimate: scores.reduce((m, x) => m + (x.size || 0), 0), cloud: true });
+                packScores.set(packId, info);
+            } else if (recs.length) extraRecordings.set(s.id, { archive: carchive, info });
+            continue;
+        }
         if (desc) {
             const files = new Map();
             const shaToStored = new Map(asArray(s.tabOptions).filter((t) => t.fileStoreId && t.sha256).map((t) => [t.sha256, t.fileStoreId]));
@@ -246,14 +316,40 @@ export async function openLiveLibrary(deps, { exportedAt = new Date().toISOStrin
             else for (let at = part.start; at < part.end; at += CHUNK) yield await part.source.read(at, Math.min(part.end, at + CHUNK));
         }
     }
+    // A file of a cloud pack: a recording is copied inside the cloud (when the store can), anything else (scores, a book PDF) is read from the cloud and written here
+    const remote = cloud?.remote || null;
+    const cloudPath = (f) => `packs/${String(f.archive).slice(6)}/${f.entry}`;
+    const isCloudFile = (f) => String(f.archive || '').startsWith('cloud:') && Boolean(f.entry);
     const source = {
         has: () => true,
+        inCloud: (f) => isCloudFile(f) && f.kind === 'recording-audio' && typeof remote?.copy === 'function',
+        /** Copies one recording inside the cloud to its new path. Resolves the executor's result plus { inCloud: true, cloud: { r, size } } for the baseline. */
+        copyInCloud: async (f) => {
+            const from = cloudPath(f);
+            const there = await remote.stat(f.to);
+            if (there) {
+                // a resume: our own copy, by size (the service's hash is not the sha256 the pack records)
+                if (!f.size || there.size === f.size) return { change: 'unchanged', size: there.size, sha256: f.sha256, inCloud: true, cloud: { r: there.version, size: there.size } };
+                return { change: 'kept', size: there.size, reason: 'a different file is already at this place in your cloud, so it was not replaced' };
+            }
+            const out = await remote.copy(from, f.to, { ifVersion: null });
+            const back = await remote.stat(f.to);
+            const bad = !back ? 'the copy in your cloud is not there' : (f.size && back.size !== f.size) ? `the copy in your cloud is ${back.size} bytes, the pack says ${f.size}`
+                : (out?.contentHash && out?.sourceHash && out.contentHash !== out.sourceHash) ? 'the copy in your cloud has another content hash' : null;
+            if (bad) { if (back) await remote.delete(f.to, { ifVersion: back.version }).catch(() => {}); return { change: 'failed', size: back?.size || 0, reason: `${bad}; it was removed` }; }
+            return { change: 'added', size: back.size, sha256: f.sha256, inCloud: true, cloud: { r: back.version || out?.version, size: back.size } };
+        },
         chunks: (f) => {
             const a = String(f.archive || '');
+            if (a.startsWith('cloud:')) {
+                if (!f.entry) return (async function* () { throw new Error('a pack kept in the cloud is stored as loose files, not copied whole'); })();
+                if (!remote) return (async function* () { throw new Error('your cloud could not be reached'); })();
+                return (async function* () { yield* slices(await remote.read(cloudPath(f))); })();
+            }
             if (a.startsWith('live-sf:')) return (async function* () { const d = await deps.getSoundFontData(a.slice(8)); if (!d) throw new Error('the SoundFont could not be read'); yield* slices(toBytes(d)); })();
             if (a.startsWith('live-ct:')) return (async function* () { const d = await deps.getClasstabData(a.slice(8)); if (!d) throw new Error('the Classical tab archive could not be read'); yield* slices(toBytes(d)); })();
             return f.entry ? entryChunks(a, f.entry) : packChunks(a);
         },
     };
-    return { live: true, header, packs, packScores, extraRecordings, source, audit, has: () => true };
+    return { live: true, header, packs, packScores, extraRecordings, source, audit, cloudSongs, cloud: cloud?.remote ? { location: cloud.location || '' } : null, has: () => true };
 }

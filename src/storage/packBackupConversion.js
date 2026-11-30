@@ -533,14 +533,17 @@ async function putText(store, path, content) {
  * Writes the plan to `store`. Create-only (nothing is replaced), verified (size and sha256 of every copied file, text files read back), resumable
  * (a file already there and equal is "unchanged" and is not written again), and streaming: no file is held whole, and it stops at the first failure: that file is put back (removed, it was
  * ours) and the files before it stay, so a second run continues. The source is only read. Order: content, then song.json and profile.json, then `_library/`.
- * @param source  { chunks(file) -> async iterable of Uint8Array }, see backupSource
+ * @param source  { chunks(file) -> async iterable of Uint8Array }, see backupSource; optionally inCloud(file) and copyInCloud(file) for files copied inside the cloud instead (their results carry `inCloud`)
  * @param o.verifyHashMax  bytes up to which a copy is read back and hashed (larger ones by size); default: every file
  * @param o.onProgress  ({ phase, current, total, name })
  * Resolves { ok, stopped: { path, reason } | null, files: [{ path, kind, change, size, sha256?, reason? }], counts, records, bytesWritten }.
  */
 export async function runPackBackupConversion(store, plan, source, { verifyHashMax = Infinity, onProgress = () => {}, shouldStop = () => false } = {}) {
-    const out = { ok: false, stopped: null, files: [], counts: { added: 0, unchanged: 0, kept: 0, failed: 0 }, records: null, bytesWritten: 0 };
-    const note = (path, kind, r) => { out.files.push({ path, kind, ...r }); out.counts[r.change]++; if (r.change === 'added') out.bytesWritten += r.size || 0; };
+    const out = { ok: false, stopped: null, files: [], counts: { added: 0, unchanged: 0, kept: 0, failed: 0, inCloud: 0 }, records: null, bytesWritten: 0, bytesInCloud: 0 };
+    const note = (path, kind, r) => {
+        out.files.push({ path, kind, ...r }); out.counts[r.change]++;
+        if (r.inCloud) { out.counts.inCloud++; out.bytesInCloud += r.size || 0; } else if (r.change === 'added') out.bytesWritten += r.size || 0;
+    };
     const stop = (path, reason) => { out.stopped = { path, reason }; return out; };
     const total = plan.files.length + asArray(plan.bookJson).length + asArray(plan.textFiles).length + plan.songJson.length + (plan.profile ? 1 : 0);
     let n = 0;
@@ -548,7 +551,8 @@ export async function runPackBackupConversion(store, plan, source, { verifyHashM
         if (shouldStop()) return stop(f.to, 'stopped');
         onProgress({ phase: 'files', current: ++n, total, name: f.to });
         let r;
-        try { checkStorePath(f.to); r = await copyOne(store, f, source, { verifyHashMax }); } catch (err) { r = { change: 'failed', reason: err.message }; }
+        // a recording of a song kept in the cloud only is copied inside the cloud (conversionLiveSource.js) and nothing is written here
+        try { checkStorePath(f.to); r = source.inCloud?.(f) ? await source.copyInCloud(f) : await copyOne(store, f, source, { verifyHashMax }); } catch (err) { r = { change: 'failed', reason: err.message }; }
         note(f.to, f.kind, r);
         if (r.change === 'failed') return stop(f.to, r.reason);
     }
