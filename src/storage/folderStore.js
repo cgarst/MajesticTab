@@ -253,11 +253,11 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
         for (const e of entries) {
             const rel = dir ? `${dir}/${e.name}` : e.name;
             const stub = icloud && !e.isDirectory && STUB.exec(e.name);
-            if (e.isDirectory) await walk(rel, out, evicted);
-            else if (stub) {
+            if (stub) {
                 // an evicted file: listed under its real name unless the real file is there too
                 if (!present.has(stub[1])) { const real = dir ? `${dir}/${stub[1]}` : stub[1]; out.push(real); evicted.add(real); }
-            } else if (icloud && e.name.startsWith('.')) continue;     // .DS_Store and other system files
+            } else if (e.name.startsWith('.')) continue;     // hidden files and folders (.DS_Store, ._ files, .Trashes): system files, outside the app's file access
+            else if (e.isDirectory) await walk(rel, out, evicted);
             else if (e.isFile !== false && !e.name.endsWith(PART_SUFFIX)) out.push(rel);
         }
         return out;

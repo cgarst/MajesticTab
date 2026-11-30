@@ -45,6 +45,22 @@ test('native store: streaming is on when the fs has file handles and writes the 
     assert.deepEqual((await fsp.readdir(path.join(dir, 'MajesticTab Library', 'p'))), ['q.bin']);
 });
 
+test('native store: hidden files and folders (.DS_Store, ._ files, .Trashes) are never listed or touched, so a refused stat on one cannot stop the listing', async () => {
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'mt-store-'));
+    tmpRoots.push(dir);
+    // the app's file access refuses dot names, as the desktop app's scope does
+    const refuse = (fn) => async (p, ...rest) => { if (/(^|[\\/])\.[^\\/]/.test(path.basename(p)) || /[\\/]\.[^\\/]+[\\/]/.test(p)) throw new Error(`forbidden path: ${p}`); return fn(p, ...rest); };
+    const fs = { ...nodeTauriFs, stat: refuse(nodeTauriFs.stat), readDir: refuse(nodeTauriFs.readDir) };
+    const s = createNativeFolderStore(dir, { fs, rootName: null });
+    await s.open({ create: true });
+    await s.write('Band/Album/Song/song.json', new Uint8Array([123, 125]));
+    await fsp.writeFile(path.join(dir, 'Band', '.DS_Store'), 'x');
+    await fsp.writeFile(path.join(dir, 'Band', 'Album', 'Song', '._song.json'), 'x');
+    await fsp.mkdir(path.join(dir, '.Trashes', 'x'), { recursive: true });
+    await fsp.writeFile(path.join(dir, '.Trashes', 'x', 'old.gp'), 'x');
+    assert.deepEqual((await s.list()).map((e) => e.path), ['Band/Album/Song/song.json']);
+});
+
 test('native store: open without create is false until created, partial files never show in list', async () => {
     const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'mt-store-'));
     tmpRoots.push(dir);

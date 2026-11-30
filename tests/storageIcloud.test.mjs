@@ -99,11 +99,11 @@ test('icloud: deleting an evicted file removes its stub, and a file that is back
     assert.notEqual(listed[0].version, 'evicted');
 });
 
-test('plain native store ignores stubs and dotfiles exactly as before', async () => {
+test('plain native store: a stub-named file is a hidden file like any other, not an evicted file (hidden files are never listed)', async () => {
     const dir = await tmp();
     const s = createNativeFolderStore(dir, { fs: nodeTauriFs });
     await s.open({ create: true });
     await fsp.writeFile(path.join(dir, 'MajesticTab Library', '.x.icloud'), 'stub');
-    assert.equal((await s.list()).length, 1);
+    assert.equal((await s.list()).length, 0);
     assert.equal(await s.stat('x'), null);
 });
