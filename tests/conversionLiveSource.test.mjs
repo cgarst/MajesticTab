@@ -195,7 +195,7 @@ async function cloudFixture({ copy = true } = {}) {
     return { deps: cloudDeps, remote, take, score, snapshotOf, other: bytes('o', 4000) };
 }
 
-test('a song kept in the cloud only is moved in the cloud: its score and mapping come here, its recording is copied inside the cloud and marked cloud-only; the old cloud layout is untouched', async () => {
+test('a song kept in the cloud only is moved in the cloud: its files are copied inside the cloud and stay there (online-only keeps none of a song that is not pinned), with the score\'s hash cached; the mapping comes here; the old cloud layout is untouched', async () => {
     const { deps, remote, take, score, other } = await cloudFixture();
     const before = JSON.stringify(await remote.list(''));
     const location = 's3|bucket';
@@ -207,7 +207,7 @@ test('a song kept in the cloud only is moved in the cloud: its score and mapping
     assert.equal(plan.cloud.recordings, 1);
     const d = describeConversion(plan);
     assert.equal(d.blockers.length, 0, d.blockers.join(' '));
-    assert.match(d.summary[0], /^1 song from your cloud: 1 recording \(.+\) are copied inside your cloud to the new layout and stay there; their scores and details come to this device\.$/);
+    assert.match(d.summary[0], /^1 song from your cloud: 2 files \(.+\) are copied inside your cloud to the new layout\. This device gets the ones it keeps, as it does after a sync; the rest stay in your cloud until they're opened\.$/);
     assert.ok(d.parked.some((l) => /1 song has no file on this device or in your cloud/.test(l)));
     assert.ok(d.notices.includes('Your old cloud library is not changed. You can remove it later in Settings to free the space.'));
     assert.ok(plan.rule.songs.find((x) => x.songId === 'pk6').decision === 'loose', 'a cloud song is stored as loose files whatever the rule');
@@ -215,18 +215,17 @@ test('a song kept in the cloud only is moved in the cloud: its score and mapping
 
     const store = createMemoryStore(); await store.open({ create: true });
     const kv = newKv();
-    const res = await runConversion({ store, kv, opened: live, plan, deviceId: 'dev', snapshot: SNAP, rule: { packRule: 'pack', ambiguous: 'pack' } });
+    const res = await runConversion({ store, kv, opened: live, plan, deviceId: 'dev', snapshot: SNAP, rule: { packRule: 'pack', ambiguous: 'pack' }, keepHere: keepRule({}).keep });
     assert.equal(res.ok, true, JSON.stringify(res.run?.stopped));
     const songDir = plan.files.find((f) => f.kind === 'recording-audio' && f.archive === 'cloud:pk6').to.split('/').slice(0, -1).join('/');
-    // here: the score, song.json and the mapping, never the recording
+    // here: song.json and the mapping, never the cloud's score or recording
     const here = (await store.list(`${songDir}/`)).map((e) => e.path.slice(songDir.length + 1)).sort();
-    assert.ok(here.includes('song.json') && here.some((p) => p.endsWith('.gp5')) && here.some((p) => p.startsWith('sync/')), here.join(', '));
+    assert.ok(here.includes('song.json') && !here.some((p) => p.endsWith('.gp5')) && here.some((p) => p.startsWith('sync/')), here.join(', '));
     assert.ok(!here.includes('take.mp3'), 'the recording is not downloaded');
     // this device's copy of the cloud recording is not carried twice; the take only this device has comes from here, as a recording of the song
     assert.ok(!live.audit.unplaced.some((u) => u.id === 'a6' || u.id === 'a7'), JSON.stringify(live.audit.unplaced));
     assert.equal(here.filter((p) => p.endsWith('.mp3')).length, 1, here.join(', '));
     assert.deepEqual([...(await store.read(`${songDir}/${here.find((p) => p.endsWith('.mp3'))}`))], [...other]);
-    assert.deepEqual([...(await store.read(`${songDir}/${here.find((p) => p.endsWith('.gp5'))}`))], [...score]);
     const doc = (await readSongJson(store, songDir)).doc;
     assert.deepEqual(doc.recordings.map((r) => r.sources[0].path).sort(), ['other take.mp3', 'take.mp3']);
     // the cloud: the recording at its new place, byte for byte; the old layout as it was
@@ -237,12 +236,19 @@ test('a song kept in the cloud only is moved in the cloud: its score and mapping
     const base = await kv.get(treeBaselineKey(location));
     assert.deepEqual(base.files[`${songDir}/take.mp3`], { l: CLOUD_ONLY, r: after.find((e) => e.path === `${songDir}/take.mp3`).version, size: take.length });
     assert.equal(await kv.get(TREE_CURRENT_KEY), location);
-    assert.equal(res.manifest.counts.inCloud, 1);
+    // the score: copied inside the cloud too and marked cloud-only, its hash cached from the pack so the list keeps the tab without reading it
+    const smallScore = plan.files.find((x) => x.archive === 'cloud:pk6' && x.to.endsWith('.gp5')).to;
+    assert.deepEqual([...(await remote.read(smallScore))], [...score]);
+    const scoreR = after.find((e) => e.path === smallScore).version;
+    assert.deepEqual(base.files[smallScore], { l: CLOUD_ONLY, r: scoreR, size: score.length });
+    assert.deepEqual(await kv.get(`scoreHash:${smallScore}`), { l: null, r: scoreR, sha256: await sha256(score) });
+    assert.equal(res.manifest.counts.inCloud, 2);
     assert.equal(res.manifest.counts.bytesWritten < take.length, true, 'the recording is not counted as written here');
     // the first sync: the copied recording is there and unchanged (no upload, no download, no removal); what was written here goes up
     const sync = planTreeSync({ local: await store.list(''), remote: after, baseline: base, onlineOnly: keepRule({}) });   // online-only, the default
     assert.equal(sync.items.find((i) => i.path === `${songDir}/take.mp3`), undefined);
     assert.ok(sync.items.some((i) => i.path === `${songDir}/song.json` && i.action === 'upload'));
+    assert.equal(sync.items.find((i) => i.path === smallScore), undefined, 'the score is not sent again');
     // Drive raises a file's version counter for a while after it is made: a cloud copy then looks changed in the cloud. It is listed, not received, in
     // the preview as in the result, and applying only records the new version (no bytes come down)
     const bumped = after.map((e) => (e.path === `${songDir}/take.mp3` ? { ...e, version: 'v99' } : e));
@@ -259,6 +265,28 @@ test('a song kept in the cloud only is moved in the cloud: its score and mapping
     assert.equal(buildTreeSyncReport(plan3, { planned: true }).entries.find((e) => e.path === scorePath).change, 'listed');
 });
 
+
+test('a pinned song kept in the cloud only: its files are copied inside the cloud and also come here, recorded as in sync, so the first sync sends none of them', async () => {
+    const { deps, remote, score, take } = await cloudFixture();
+    const location = 's3|bucket';
+    const live = await openLiveLibrary(deps, { exportedAt: AT, cloud: { remote, location } });
+    const { plan } = await planConversion(live, { deviceId: 'dev', packRule: 'pack', ambiguous: 'pack' });
+    const songDir = plan.files.find((x) => x.archive === 'cloud:pk6' && x.to.endsWith('.gp5')).to.split('/').slice(0, -1).join('/');
+    const store = createMemoryStore(); await store.open({ create: true });
+    const kv = newKv();
+    const res = await runConversion({ store, kv, opened: live, plan, deviceId: 'dev', snapshot: SNAP, rule: { packRule: 'pack', ambiguous: 'pack' }, keepHere: keepRule({ keepRoots: [songDir] }).keep });
+    assert.equal(res.ok, true, JSON.stringify(res.run?.stopped));
+    const remoteNow = await remote.list('');
+    const base = (await kv.get(treeBaselineKey(location))).files;
+    for (const [name, bytes] of [['.gp5', score], ['take.mp3', take]]) {
+        const path = plan.files.find((x) => x.archive === 'cloud:pk6' && x.to.endsWith(name)).to;
+        assert.deepEqual([...(await store.read(path))], [...bytes], path);
+        assert.deepEqual([...(await remote.read(path))], [...bytes], path);
+        assert.deepEqual(base[path], { l: (await store.stat(path)).version, r: remoteNow.find((e) => e.path === path).version, size: bytes.length });
+    }
+    const sync = planTreeSync({ local: await store.list(''), remote: remoteNow, baseline: { ...(await kv.get(treeBaselineKey(location))) }, onlineOnly: keepRule({ keepRoots: [songDir] }) });
+    assert.deepEqual(sync.items.filter((i) => i.path.startsWith(`${songDir}/`) && /\.(gp5|mp3)$/.test(i.path) && !i.path.endsWith('other take.mp3')).map((i) => i.path), []);
+});
 test('songs kept in the cloud only and no reachable cloud: the dry run refuses, nothing is converted as an empty description', async () => {
     const { deps } = await cloudFixture();
     const live = await openLiveLibrary(deps, { exportedAt: AT });

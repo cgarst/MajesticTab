@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
 import { createMemoryStore } from '../src/storage/memoryStore.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
-import { KEEP_ALWAYS_BYTES } from '../src/storage/onlineOnly.js';
+const KEEP_ALWAYS_BYTES = 64 << 10;   // a size the old small-file rule kept; any size can stay in the cloud now
 import { PROVIDERS_PATH } from '../src/storage/librarySettings.js';
 import { runTreeSync, emptyBaseline } from '../src/storage/treeSync.js';
 

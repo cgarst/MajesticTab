@@ -26,6 +26,7 @@ import { checkBackupHeader } from './mtbackup.js';
 import { planPackBackupConversion, readPackScores, backupSource, runPackBackupConversion, describePackConversion } from './packBackupConversion.js';
 import { recordPath } from './libraryRecords.js';
 import { emptyBaseline, treeBaselineKey, isCloudOnlyVersion, CLOUD_ONLY, TREE_CURRENT_KEY } from './treeSync.js';
+import { isHashedPath } from './onlineOnly.js';
 
 export const MANIFEST_KEY = 'conversion:manifest';
 const MANIFEST_VERSION = 1;
@@ -63,10 +64,10 @@ export async function planConversion(opened, { deviceId = null, onProgress = () 
         : typeof packRule === 'function' ? packRule(song, sig) : packRule === 'signals' ? ((sig.kind === 'ambiguous' ? ambiguous : sig.kind) === 'loose' ? 'loose' : 'pack') : packRule);
     const plan = planPackBackupConversion(opened.header, { deviceId, has: opened.has, packScores: scores, onProgress, packRule: rule, ambiguous, extraRecordings: opened.extraRecordings || null });
     if (typeof rule === 'function' && plan.rule) plan.rule.mode = packRule;   // the person's choice, for the dry run and Save list
-    // what the dry run says about the cloud: songs carried from it, its recordings copied there, and songs it could not give
-    const fromCloud = asArray(plan.files).filter((f) => String(f.archive || '').startsWith('cloud:'));
-    const copied = fromCloud.filter((f) => f.kind === 'recording-audio');
-    plan.cloud = { songs: inCloud.size, recordings: copied.length, bytes: copied.reduce((n, f) => n + (f.size || 0), 0), toDevice: fromCloud.length - copied.length,
+    // what the dry run says about the cloud: songs carried from it, their files copied there (recordings counted apart), and songs it could not give
+    const copied = asArray(plan.files).filter((f) => String(f.archive || '').startsWith('cloud:'));
+    const recordings = copied.filter((f) => f.kind === 'recording-audio');
+    plan.cloud = { songs: inCloud.size, files: copied.length, recordings: recordings.length, bytes: copied.reduce((n, f) => n + (f.size || 0), 0),
         unreachable: opened.cloudSongs?.unreachable || 0, notFound: opened.cloudSongs?.notFound || 0, canCopy: Boolean(opened.source?.inCloud) };
     return { plan, scores };
 }
@@ -119,7 +120,7 @@ export function describeConversion(plan, { existing = 0, unreadablePacks = [], r
     if (audit?.unplaced?.length) parked.push(`${plural(audit.unplaced.length, 'audio file')} in your library belong${audit.unplaced.length === 1 ? 's' : ''} to no song and ${audit.unplaced.length === 1 ? 'is' : 'are'} not carried: ${audit.unplaced.slice(0, 5).map((u) => u.name).join(', ')}${audit.unplaced.length > 5 ? ', …' : ''}.`);
     for (const p of unreadablePacks) parked.push(`The pack for ${p.name} could not be read (${p.reason}); its song is converted without a score.`);
     const cl = plan.cloud || { songs: 0, recordings: 0, bytes: 0, unreachable: 0, notFound: 0 };
-    if (cl.songs) summary.unshift(`${plural(cl.songs, 'song')} from your cloud: ${cl.recordings ? `${plural(cl.recordings, 'recording')} (${gb(cl.bytes)}) are copied inside your cloud to the new layout and stay there; ` : ''}their scores and details come to this device.`);
+    if (cl.songs) summary.unshift(`${plural(cl.songs, 'song')} from your cloud: ${cl.files ? `${plural(cl.files, 'file')} (${gb(cl.bytes)}) are copied inside your cloud to the new layout. This device gets the ones it keeps, as it does after a sync; the rest stay in your cloud until they're opened.` : 'their details come to this device.'}`);
     if (cl.notFound) parked.push(`${plural(cl.notFound, 'song')} ${cl.notFound === 1 ? 'has' : 'have'} no file on this device or in your cloud and ${cl.notFound === 1 ? 'is' : 'are'} converted with ${cl.notFound === 1 ? 'its' : 'their'} details only.`);
     const notices = cl.songs ? [
         'Your old cloud library is not changed. You can remove it later in Settings to free the space.',
@@ -199,7 +200,7 @@ export const userFileCount = (entries) => entries.filter((e) => !isAutoFile(e.pa
  * @param o.resume    continue an unfinished run (the same snapshot is required)
  * @param o.isSyncRunning  () => boolean; a running sync refuses the conversion
  */
-export async function runConversion({ store, kv, opened, plan, deviceId = null, snapshot = null, rule = null, resume = false, shouldStop = () => false, onProgress = () => {}, isSyncRunning = () => false, verifyHashMax = Infinity, now = Date.now }) {
+export async function runConversion({ store, kv, opened, plan, deviceId = null, snapshot = null, rule = null, resume = false, shouldStop = () => false, onProgress = () => {}, isSyncRunning = () => false, verifyHashMax = Infinity, now = Date.now, keepHere = () => false }) {
     if (isSyncRunning()) return { ok: false, reason: 'sync-running' };
     // A backup file of the old library is offered, not required (decided 2026-11-28: the old library stays untouched until the person removes it, so it
     // is the fallback). One that was made must have passed its check.
@@ -222,18 +223,23 @@ export async function runConversion({ store, kv, opened, plan, deviceId = null, 
 
     let run;
     try {
-        run = await runPackBackupConversion(store, plan, opened.source || backupSource(opened), { onProgress, shouldStop, verifyHashMax });
+        run = await runPackBackupConversion(store, plan, opened.source || backupSource(opened), { onProgress, shouldStop, verifyHashMax, keepHere });
     } catch (err) {
         run = { ok: false, stopped: { path: '', reason: err.message }, files: [], counts: { added: 0, unchanged: 0, kept: 0, failed: 1 }, records: null, bytesWritten: 0 };
     }
-    // recordings copied inside the cloud: marked cloud-only in that location's baseline (and that location made the library's current one), so the library lists them and
-    // the first sync takes them as there and unchanged. Also after a stop or failure: what was copied is marked, and a resume finds it there.
+    // files copied inside the cloud go in that location's baseline (and that location is made the library's current one), so the first sync takes them as there and
+    // unchanged: one also written here as synced, any other as cloud-only, with a score's hash cached from the pack (folderLibrary.js scoreHasher) so the list
+    // keeps its tab without reading it. Also after a stop or failure: what was copied is marked, and a resume finds it there.
     const inCloud = asArray(run.files).filter((f) => f.inCloud && f.cloud);
     if (inCloud.length && opened.cloud?.location) {
         const key = treeBaselineKey(opened.cloud.location);
         const base = (await kv.get(key)) || emptyBaseline();
         const files = { ...(base.files || {}) };
-        for (const f of inCloud) files[f.path] = { l: CLOUD_ONLY, r: f.cloud.r, size: f.cloud.size };
+        for (const f of inCloud) {
+            const here = f.here ? await store.stat(f.path).catch(() => null) : null;
+            files[f.path] = here ? { l: here.version, r: f.cloud.r, size: f.cloud.size } : { l: CLOUD_ONLY, r: f.cloud.r, size: f.cloud.size };
+            if (!here && f.sha256 && isHashedPath(f.path)) await kv.put(`scoreHash:${f.path}`, { l: null, r: f.cloud.r, sha256: f.sha256 });
+        }
         await kv.put(key, { ...base, files });
         await kv.put(TREE_CURRENT_KEY, opened.cloud.location);
     }

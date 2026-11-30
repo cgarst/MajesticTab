@@ -8,7 +8,7 @@ import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibra
 import { createMemoryStore } from '../src/storage/memoryStore.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { CLOUD_ONLY, treeBaselineKey } from '../src/storage/treeSync.js';
-import { KEEP_ALWAYS_BYTES } from '../src/storage/onlineOnly.js';
+const KEEP_ALWAYS_BYTES = 64 << 10;   // a size the old small-file rule kept; any size can stay in the cloud now
 import { runDownload, undoConversion } from '../src/storage/libraryConversion.js';
 
 const enc = new TextEncoder();
@@ -44,7 +44,8 @@ test('a download with online-only: recordings of a song that is not pinned stay 
     const here = await paths(t.local);
     assert.ok(!here.includes(`${A}/alpha.mp3`), 'not on the device');
     assert.ok(here.includes(`${B}/beta.mp3`), 'the pinned song is whole');
-    assert.ok(here.includes(`${A}/Alpha.gp`), 'scores always come down');
+    assert.ok(!here.includes(`${A}/Alpha.gp`), 'a score stays in the cloud too, whatever its size');
+    assert.ok(here.includes(`${B}/Beta.gp`), 'the pinned song\'s score comes down');
     const view = await t.lib.conversionContext();
     const listed = (await view.store.list('')).map((e) => e.path);
     assert.ok(listed.includes(`${A}/alpha.mp3`), 'the library\'s view lists it');
@@ -79,9 +80,9 @@ test('Remove local copies frees only what the cloud holds, never the pinned song
     await t.lib.refresh();
     assert.ok((await paths(t.local)).includes(`${A}/alpha.mp3`));
     const est = await t.lib.estimateEviction();
-    assert.equal(est.files, 1);
+    assert.equal(est.files, 2);
     const ev = await t.lib.evictTree(t.remote, { location: LOC });
-    assert.deepEqual(ev.removed, [`${A}/alpha.mp3`], 'not the pinned Beta, not scores or descriptions');
+    assert.deepEqual(ev.removed.sort(), [`${A}/Alpha.gp`, `${A}/alpha.mp3`], 'the score and the recording; not the pinned Beta, not descriptions');
     for (let i = 0; i < 3; i++) assert.equal(deletions(await t.lib.syncTree(t.remote, { location: LOC, confirmed: true, history: null })).length, 0);
     assert.equal((await t.remote.list('')).length, 6, 'the cloud keeps every file');
 });
@@ -123,7 +124,7 @@ test('opening through the library says it is downloading (and why not, offline);
         await assert.rejects(t.lib.readFile(`${A}/alpha.mp3`));
         t.setOnline(true);
         assert.ok((await t.lib.readFile(`${A}/alpha.mp3`)).length > 0);
-        assert.ok((await t.lib.readFile(`${A}/Alpha.gp`)).length > 0, 'a file on the device: no event');
+        assert.ok((await t.lib.readFile(`${B}/Beta.gp`)).length > 0, 'a file on the device: no event');
     } finally { globalThis.dispatchEvent = saved.dispatchEvent; globalThis.CustomEvent = saved.CustomEvent; }
     assert.deepEqual(seen, [['folderLibrary:cloudFetch', 'start'], ['folderLibrary:cloudFetch', 'error'], ['folderLibrary:cloudFetch', 'start'], ['folderLibrary:cloudFetch', 'done']]);
     const t2 = await setup();

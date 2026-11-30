@@ -7,7 +7,7 @@
 //   keepRule        what this device keeps. Recordings (audio and video), packs (.mpak), loose scores (.gp, .pdf, .txt and the other score
 //                   files) and book PDFs can stay in the cloud. What the library list reads from them is kept in the device's cache instead
 //                   (folderLibrary.js): a pack's summary, and a score's or book PDF's hash (the list matches scores to song.json by hash).
-//                   Kept always: song.json, book.json, `_library/` records, any file up to KEEP_ALWAYS_BYTES; and every file of a pinned song,
+//                   Kept always: song.json, book.json, `_library/` records (no size rule: a small score stays in the cloud too); and every file of a pinned song,
 //                   a song in a setlist, or a book one of them uses. SoundFonts (`_library/soundfonts/`) can stay in the cloud too, except the
 //                   ones this device has selected (`keepPrefixes`)
 //   planEviction    "Remove local copies": files here whose bytes are in the cloud at the same version as at the last sync, and that this device
@@ -18,7 +18,6 @@ import { CLOUD_ONLY, syncSkipReason, isCloudOnlyVersion } from './treeSync.js';
 import { NotFoundError } from './contract.js';
 import { isFontFilePath } from './librarySettings.js';
 
-export const KEEP_ALWAYS_BYTES = 64 << 10;
 const LIBRARY_PREFIX = '_library/';
 const MEDIA = /\.(mp3|m4a|aac|wav|flac|ogg|oga|opus|aif|aiff|wma|alac|mp4|m4v|mov|webm|mkv)$/i;
 export const isPackPath = (path) => /\.mpak$/i.test(path);
@@ -39,8 +38,8 @@ export function keepRule({ keepRoots = [], keepPrefixes = [], keepAll = false } 
         if (keepAll) return true;
         if (!canBeCloudOnly(path)) return true;
         if (keepPrefixes.some((p) => path.startsWith(p))) return true;   // single files this device keeps (the SoundFonts it has selected)
-        if (isFontFilePath(path)) return (Number(size) || 0) <= KEEP_ALWAYS_BYTES;
-        if (path.startsWith(LIBRARY_PREFIX) || /\.json$/i.test(path) || (Number(size) || 0) <= KEEP_ALWAYS_BYTES) return true;
+        if (isFontFilePath(path)) return false;
+        if (path.startsWith(LIBRARY_PREFIX) || /\.json$/i.test(path)) return true;
         if (roots.some((r) => path.startsWith(`${r}/`))) return true;
         const b = path.indexOf('/Books/');
         if (b > 0) { const owner = path.slice(0, b); if (bookOwners.has(owner) || roots.some((r) => r.startsWith(`${owner}/Books/`))) return true; }

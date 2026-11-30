@@ -54,7 +54,7 @@ export function treeReviewText(gate, report, where = 'the cloud', { inCloud = 0,
         return {
             calm: true,
             title: `This sends ${plural(gate.songs, 'song')} to ${where}`,
-            note: `They are new there: song details, scores and mappings, ${formatBytes(bytes)} in all. Nothing in ${where} is changed or removed.${inCloud ? ` The ${plural(inCloud, 'recording')} already in ${where} ${inCloud === 1 ? 'is' : 'are'} not sent again.` : ''}`,
+            note: `They are new there: song details, scores and mappings, ${formatBytes(bytes)} in all. Nothing in ${where} is changed or removed.${inCloud ? ` The ${plural(inCloud, 'file')} already in ${where} ${inCloud === 1 ? 'is' : 'are'} not sent again.` : ''}`,
         };
     }
     return {

@@ -74,7 +74,7 @@ test('a review that only adds files to the cloud (the first sync of a converted 
     const t = treeReviewText({ songs: 1370 }, { counts: { sent: 3 }, entries }, 'Google Drive', { inCloud: 821, formatBytes: (n) => `${n} B` });
     assert.equal(t.calm, true);
     assert.equal(t.title, 'This sends 1370 songs to Google Drive');
-    assert.equal(t.note, 'They are new there: song details, scores and mappings, 3500 B in all. Nothing in Google Drive is changed or removed. The 821 recordings already in Google Drive are not sent again.');
+    assert.equal(t.note, 'They are new there: song details, scores and mappings, 3500 B in all. Nothing in Google Drive is changed or removed. The 821 files already in Google Drive are not sent again.');
     // anything that changes or removes a file there keeps the warning
     const changed = treeReviewText({ songs: 21 }, { counts: { sent: 1 }, entries: [{ path: 'A/B/S/song.json', action: 'upload', change: 'changed', size: 1 }] }, 'Google Drive');
     assert.equal(changed.calm, undefined);

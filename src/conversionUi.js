@@ -7,7 +7,8 @@
 //   4. Done      counts and what was parked. Undo is not offered (decided 2026-11-29); an undo already under way from an earlier build can still be finished.
 // The old library and its cloud copy are never changed: the old stores are only read (createMtBackup readOnly, the live reader), and no sync runs meanwhile (auto sync is held, the manual sync screen is paused).
 // Songs kept in the cloud only (decided 2026-11-29, "migrate in the cloud"): the sync location is opened (conversionPrompt.js openSyncLocation), their packs are read
-// from the old cloud layout, their scores and details come to this device and their recordings are copied inside the cloud to the new layout (conversionLiveSource.js).
+// from the old cloud layout and their files are copied inside the cloud to the new layout (conversionLiveSource.js). This device also gets the ones its online-only rule
+// keeps (onlineOnly.js keepRule: pinned songs and songs in setlists, everything with the switch off), as a sync would give it; the rest are cloud-only in the sync baseline.
 // The screen then leads with the cloud.
 // A device whose sync location holds a library another device converted is offered to download it instead (conversionDownloadUi.js, cloud hand-over step 1).
 import { getFolderLibrary } from './folderLibraryPath.js';
@@ -141,7 +142,7 @@ async function viewIntro(S) {
         lead('MajesticTab now keeps your library as folders of songs. Your cloud library is moved to the new layout inside your cloud, once.'),
         list([['Songs in your cloud', String(inCloud)], ...(here ? [['Songs with files on this device', String(here)]] : []), ...(noTab ? [['Songs without a tab', String(noTab)]] : []),
             ['Folder on this device', folder]]),
-        notes(['Recordings are copied inside your cloud and stay there. Scores and song details come to this device, so the library opens offline.',
+        notes(['Recordings and scores are copied inside your cloud. This device gets the song details and the files it keeps, as it does after a sync; the rest stay in your cloud until they\'re opened.',
             ...(here ? ['Songs with files on this device are copied into the folder on this device.'] : []),
             ...sendLine,
             ...(noTab ? ['Songs without a tab, such as an album\'s track list, keep their details. They have no files to move.'] : []),
@@ -278,13 +279,25 @@ async function readLive(S, recordTime = null) {
 
 // ---- 3. run ----
 
+/**
+ * Which files copied inside the cloud this device also keeps: the online-only rule a sync uses (onlineOnly.js keepRule), with the converted library's pinned
+ * songs as the kept folders. Songs in setlists are left to the first sync, which brings down what the rule keeps.
+ */
+async function keepHereRule(plan) {
+    const { keepRule } = await import('./storage/onlineOnly.js');
+    let keepAll = false;
+    try { keepAll = globalThis.localStorage?.getItem('majestictab_sync_hybrid') === '0'; } catch { keepAll = false; }
+    const keepRoots = (plan?.songJson || []).filter((j) => j.doc?.pinned).map((j) => j.path.split('/').slice(0, -1).join('/'));
+    return keepRule({ keepRoots, keepAll }).keep;
+}
+
 async function startRun(S, { resume }) {
     const t0 = Date.now();
     let counters = { files: 0, total: 0 };
     const res = await guard(S, async () => {
         progress(S, { label: 'Converting…', value: 0, onCancel: () => {} });
         return S.core.runConversion({
-            store: S.ctx.store, kv: S.ctx.kv, opened: S.opened, plan: S.plan, deviceId: S.ctx.deviceId, rule: S.rule, resume,
+            store: S.ctx.store, kv: S.ctx.kv, opened: S.opened, plan: S.plan, deviceId: S.ctx.deviceId, rule: S.rule, resume, keepHere: await keepHereRule(S.plan),
             snapshot: S.snapshot,
             shouldStop: () => S.stop,
             isSyncRunning: () => false,   // the guard already refused a running sync and holds auto sync off
@@ -313,7 +326,7 @@ async function startRun(S, { resume }) {
 /**
  * The conversion's last step (decided 2026-11-29): the new library goes up to this device's sync location with the folder library's own sync, already
  * confirmed, so the cloud is complete when the conversion ends (the conversion marker is left, other devices are offered the download, and the old cloud
- * layout can be removed). Its song details, scores and mappings are sent; recordings the conversion copied in the cloud are already there. Offline, cancelled
+ * layout can be removed). Its song details and mappings are sent; files the conversion copied in the cloud are already there. Offline, cancelled
  * or failed, the conversion is still done: the manifest says the library is not in the cloud yet and the next sync sends it. No sync location: nothing to do.
  */
 async function sendToCloud(S) {
@@ -409,7 +422,7 @@ function viewDone(S, m, { ms = null, justNow = false } = {}) {
     show(S,
         lead(justNow ? `Converted. ${plural(sum.songs ?? 0, 'song')} and ${plural(sum.books ?? 0, 'book')} are in the new library.` : `Converted ${day(m.finishedAt)}. ${plural(sum.songs ?? 0, 'song')} and ${plural(sum.books ?? 0, 'book')}.`),
         list([['Files written', String(m.counts?.files ?? sum.created ?? 0)], ['Size', size(m.counts?.bytesWritten || sum.bytes || 0)],
-            ...(m.counts?.inCloud ? [['Recordings moved in your cloud', `${m.counts.inCloud} (${size(m.counts.bytesInCloud || 0)})`]] : []), ['Songs and books now listed', String(inLibrary)],
+            ...(m.counts?.inCloud ? [['Files moved in your cloud', `${m.counts.inCloud} (${size(m.counts.bytesInCloud || 0)})`]] : []), ['Songs and books now listed', String(inLibrary)],
             ...(m.cloudSync && m.cloudSync.state !== 'no-location' ? [['In your cloud', m.cloudSync.state === 'sent' ? 'Yes' : m.cloudSync.state === 'partly' ? `All but ${m.cloudSync.failed} files` : 'Not yet']] : []),
             ...(ms ? [['Time', seconds(ms)]] : []), ['Backup file', backupName(m)]]),
         sum.kept?.length ? notes([`${plural(sum.kept.length, 'file')} already in the new library differed and were kept as they were.`]) : null,

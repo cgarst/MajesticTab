@@ -9,8 +9,8 @@
 // Nothing here writes: buildMpak runs with { readOnly, describe }, recents are read with { purge: false }, and the tests check the stores by hash before and after.
 // Songs kept in the cloud only (the old library's online-only sync gave their files up to the cloud copy: tabs with no file here): with `cloud` ({ remote, location },
 // this device's sync location), each one's pack is read from the old cloud layout (packs/<id>/: the manifest and the small mapping files, never audio) and planned
-// as loose files (decided 2026-11-29, "migrate in the cloud"): its scores and mappings come to this device, and each recording is copied inside the cloud to the
-// song's new folder (`source.inCloud` / `copyInCloud`, used by the executor) and stays there, marked cloud-only. Without a reachable cloud they are counted
+// as loose files (decided 2026-11-29, "migrate in the cloud"): its mappings come to this device, and each score and recording is copied inside the cloud to the
+// song's new folder (`source.inCloud` / `copyInCloud`, used by the executor) and stays there, marked cloud-only, unless this device keeps it (then it comes here too). Without a reachable cloud they are counted
 // (`cloudSongs.unreachable`) so the dry run can refuse, never converted as empty descriptions.
 //
 // openLiveLibrary(deps) returns an "opened" shape the planner and the executor already know (packBackupConversion.js):
@@ -346,14 +346,15 @@ export async function openLiveLibrary(deps, { exportedAt = new Date().toISOStrin
             else for (let at = part.start; at < part.end; at += CHUNK) yield await part.source.read(at, Math.min(part.end, at + CHUNK));
         }
     }
-    // A file of a cloud pack: a recording is copied inside the cloud (when the store can), anything else (scores, a book PDF) is read from the cloud and written here
+    // A file of a cloud pack is copied inside the cloud to its new place (when the store can). A file this device keeps (the executor's `keepHere`: pinned songs,
+    // pinned songs, or every file with online-only off) is also read from the cloud and written here; the rest stays in the cloud only, as a synced library would keep it
     const remote = cloud?.remote || null;
     const cloudPath = (f) => `packs/${String(f.archive).slice(6)}/${f.entry}`;
     const isCloudFile = (f) => String(f.archive || '').startsWith('cloud:') && Boolean(f.entry);
     const source = {
         has: () => true,
-        inCloud: (f) => isCloudFile(f) && f.kind === 'recording-audio' && typeof remote?.copy === 'function',
-        /** Copies one recording inside the cloud to its new path. Resolves the executor's result plus { inCloud: true, cloud: { r, size } } for the baseline. */
+        inCloud: (f) => isCloudFile(f) && typeof remote?.copy === 'function',
+        /** Copies one file inside the cloud to its new path. Resolves the executor's result plus { inCloud: true, cloud: { r, size } } for the baseline. */
         copyInCloud: async (f) => {
             const from = cloudPath(f);
             const there = await remote.stat(f.to);

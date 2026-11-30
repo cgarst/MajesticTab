@@ -283,7 +283,8 @@ test('folderLibrary.syncTree: null with the flag off; with it on the baseline pe
     const r1 = await lib.syncTree(remote, { location: 'cloud-1', history });
     assert.equal(r1.status, 'done');
     assert.ok((await remote.list('_library/recents/')).length === 1);
-    assert.equal(dec.decode(await lib.readFile('B/A/Two/two.gp5')), 'two');
+    // online-only (the default) keeps the score in the cloud, whatever its size; the library lists it
+    assert.ok((await (await lib.conversionContext()).store.list('')).some((e) => e.path === 'B/A/Two/two.gp5'));
     assert.equal(loadHistory(history).length, 1);
     const r2 = await lib.syncTree(remote, { location: 'cloud-1', history });
     assert.equal(r2.report.entries.length, 0);

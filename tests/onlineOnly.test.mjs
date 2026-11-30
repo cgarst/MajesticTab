@@ -6,7 +6,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryStore } from '../src/storage/memoryStore.js';
 import { runTreeSync, emptyBaseline, CLOUD_ONLY, planTreeSync } from '../src/storage/treeSync.js';
-import { keepRule, planEviction, applyEviction, fetchCloudOnly, CloudOnlyError, KEEP_ALWAYS_BYTES } from '../src/storage/onlineOnly.js';
+import { keepRule, planEviction, applyEviction, fetchCloudOnly, CloudOnlyError } from '../src/storage/onlineOnly.js';
+const KEEP_ALWAYS_BYTES = 64 << 10;   // a size the old small-file rule kept; any size can stay in the cloud now
 
 const enc = new TextEncoder(), dec = new TextDecoder();
 const mem = async () => { const s = createMemoryStore(); await s.open({ create: true }); return s; };
@@ -38,13 +39,14 @@ async function setup() {
     return { remote, local, sync, first, get baseline() { return baseline; }, set baseline(b) { baseline = b; }, setRoots: (r) => { roots = r; } };
 }
 
-test('a download under online-only: descriptions and small files come down, pinned and setlist songs whole, the rest stays in the cloud', async () => {
+test('a download under online-only: descriptions come down, pinned and setlist songs whole, the rest stays in the cloud, small files too', async () => {
     const t = await setup();
     assert.equal(t.first.status, 'done');
-    assert.deepEqual(await paths(t.local), [`${A}/notes.txt`, `${A}/song.json`, `${B}/beta.mp3`, `${B}/song.json`, `${C}/gamma.m4a`, `${C}/song.json`, '_library/setlists/s1.json']);
+    assert.deepEqual(await paths(t.local), [`${A}/song.json`, `${B}/beta.mp3`, `${B}/song.json`, `${C}/gamma.m4a`, `${C}/song.json`, '_library/setlists/s1.json']);
     assert.equal(t.baseline.files[`${A}/alpha.wav`].l, CLOUD_ONLY);
     assert.equal(t.baseline.files[`${A}/alpha.mp3`].l, CLOUD_ONLY);
-    assert.equal(t.first.report.counts.listed, 3, 'reported as listed, not received (two recordings and a large score)');
+    assert.equal(t.first.report.counts.listed, 4, 'reported as listed, not received (two recordings, a large score and a small text file)');
+    assert.equal(t.baseline.files[`${A}/notes.txt`].l, CLOUD_ONLY, 'no size rule: a small file stays in the cloud too');
     assert.equal(t.baseline.files[`${A}/alpha.gp`].l, CLOUD_ONLY, 'a large loose score too');
     assert.equal(deletions(t.first).length, 0);
     const again = await t.sync();
@@ -117,7 +119,7 @@ test('pinning a cloud-only song brings its files down at the next sync; unpinnin
     assert.equal(after.plan.items.length, 0, 'unpinned: nothing removed automatically');
     assert.ok((await paths(t.local)).includes(`${A}/alpha.wav`));
     const items = planEviction({ local: await t.local.list(''), remote: await t.remote.list(''), baseline: t.baseline, onlineOnly: keepRule({ keepRoots: [B, C] }) });
-    assert.deepEqual(items.map((i) => i.path).sort(), [`${A}/alpha.gp`, `${A}/alpha.mp3`, `${A}/alpha.wav`], 'now eligible for removal');
+    assert.deepEqual(items.map((i) => i.path).sort(), [`${A}/alpha.gp`, `${A}/alpha.mp3`, `${A}/alpha.wav`, `${A}/notes.txt`], 'now eligible for removal');
 });
 
 test('turning "Keep all files on device" on brings every cloud-only file down', async () => {
@@ -139,6 +141,6 @@ test('recordings, packs, loose scores and book PDFs can stay in the cloud; descr
     const rule = keepRule({ keepRoots: [] });
     for (const p of ['A/B/C/song.json', 'A/B/Books/Book/book.json', 'A/B/C/stems.json', 'A/B/C/notes.doc']) assert.equal(rule.keep(p, 10e6), true, p);
     for (const p of ['A/B/C/x.mp3', 'A/B/C/x.m4a', 'A/B/C/x.wav', 'A/B/C/video.mp4', 'A/B/C/x.mpak', 'A/B/C/x.gp', 'A/B/C/x.gp5', 'A/B/C/x.pdf', 'A/B/C/x.txt', 'A/B/Books/Book/book.pdf']) assert.equal(rule.keep(p, 10e6), false, p);
-    assert.equal(rule.keep('A/B/C/tiny.mp3', 100), true, 'small files stay');
+    assert.equal(rule.keep('A/B/C/tiny.mp3', 100), false, 'no size rule: a small file can stay in the cloud too');
     assert.equal(keepRule({ keepRoots: ['A/B/C'] }).keep('A/B/Books/Book/book.pdf', 10e6), true, 'a book of a kept song\'s album stays');
 });
