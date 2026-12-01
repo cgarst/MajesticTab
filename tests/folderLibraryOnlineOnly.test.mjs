@@ -408,3 +408,17 @@ test('a song whose stems.json was written where the files were not (cloud only) 
     const next = await lib.syncTree(remote, { location: LOC, confirmed: true, history: null });
     assert.deepEqual(next.plan.items.filter((i) => i.action !== 'note' && i.change !== 'none'), []);
 });
+
+test('a sync reports the work after the files: reading what stays in the cloud (with a count), then listing the songs', async () => {
+    const t = await setup();
+    const seen = [];
+    const out = await t.lib.syncTree(t.remote, { location: LOC, confirmed: true, history: null, onProgress: (p) => seen.push(p) });
+    assert.equal(out.status, 'done');
+    const details = seen.filter((p) => p.phase === 'details');
+    assert.ok(details.some((p) => p.name === `${A}/Alpha.gp`), 'the cloud-only score is named while it is read');
+    assert.deepEqual([details.at(-1).current, details.at(-1).total], [details.at(-1).total, details.at(-1).total], 'it ends at the total');
+    const at = (phase) => seen.findIndex((p) => p.phase === phase);
+    assert.ok(at('details') > seen.findIndex((p) => p.phase === 'files' && p.name === '') && at('library') > at('details'), 'the files, then the details, then the list');
+    const lastFiles = seen.filter((p) => p.phase === 'files').at(-1);
+    assert.equal(lastFiles.current, lastFiles.total, 'the file count reaches its total only when every file is done');
+});

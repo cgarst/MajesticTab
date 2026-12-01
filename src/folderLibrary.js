@@ -354,25 +354,26 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         };
     }
     /** After a sync: a score or book PDF left in (or changed in) the cloud only is hashed from the cloud copy (read, not kept), so the list keeps it. */
-    async function refreshScoreHashes(remote, out) {
-        for (const e of out.report.entries) {
-            if (e.change !== 'listed' || !isHashedPath(e.path)) continue;
-            const b = out.baseline.files?.[e.path];
-            if (!b || b.l !== CLOUD_ONLY) continue;
-            try { await cache.putKv(SCORE_HASH(e.path), { l: null, r: b.r, sha256: await hashBytesOf(e.path, { path: e.path, size: b.size, version: b.r }, remote) }); }
-            catch { /* the next refresh brings it down to hash it */ }
-        }
-    }
-    /** After a sync: a pack left in (or changed in) the cloud only has its summary read again from the cloud copy (range reads, not the whole pack). */
-    async function refreshPackSummaries(remote, out) {
+    /**
+     * After a sync, for each file it left (or that changed) in the cloud only: a pack has its summary read again from the cloud copy (range reads, not
+     * the whole pack), and a loose score or book PDF is read to cache its hash (the list matches scores to song.json by hash; the bytes are not kept).
+     * One file at a time, with progress ({ phase: 'details', current, total, name }), since a large library has many.
+     */
+    async function readCloudDetails(remote, out, onProgress = () => {}, shouldStop = () => false) {
+        const todo = out.report.entries.filter((e) => e.change === 'listed' && (isPackPath(e.path) || isHashedPath(e.path)) && out.baseline.files?.[e.path]?.l === CLOUD_ONLY);
+        if (!todo.length) return;
         const base = basePackReader();
-        for (const e of out.report.entries) {
-            if (e.change !== 'listed' || !isPackPath(e.path)) continue;   // left in (or changed in) the cloud only by this sync
-            const b = out.baseline.files?.[e.path];
-            if (!b || b.l !== CLOUD_ONLY) continue;
-            try { await rememberPackSummary(e.path, { l: null, r: b.r, summary: await base(remote, { path: e.path, size: b.size, version: b.r }) }); }
-            catch { /* the next refresh brings the pack down to read it */ }
+        let n = 0;
+        for (const e of todo) {
+            if (shouldStop()) return;   // what is not read here is read by the next refresh, which brings the file down to read it
+            onProgress({ phase: 'details', current: n++, total: todo.length, name: e.path });
+            const b = out.baseline.files[e.path];
+            try {
+                if (isPackPath(e.path)) await rememberPackSummary(e.path, { l: null, r: b.r, summary: await base(remote, { path: e.path, size: b.size, version: b.r }) });
+                else await cache.putKv(SCORE_HASH(e.path), { l: null, r: b.r, sha256: await hashBytesOf(e.path, { path: e.path, size: b.size, version: b.r }, remote) });
+            } catch { /* the next refresh brings it down to read it */ }
         }
+        onProgress({ phase: 'details', current: todo.length, total: todo.length, name: '' });
     }
     /** "Keep all files on device" off (the old library's switch, the same key): online-only. Off with no storage (tests, and before the app sets it). */
     const onlineOnlyOn = () => { const st = storage === undefined ? safeStorage() : storage; try { return Boolean(st) && st.getItem('majestictab_sync_hybrid') !== '0'; } catch { return false; } };
@@ -770,10 +771,9 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             await cache.putKv(key, out.baseline);
             await cache.putKv(CURRENT_LOCATION_KEY, location);
             cloud = null;
-            await refreshPackSummaries(remote, out);
-            await refreshScoreHashes(remote, out);
+            await readCloudDetails(remote, out, onProgress, shouldStop);
             if (history && out.report.entries.length) recordReport(history, out.report);
-            if (out.plan.items.some((i) => i.direction !== 'toCloud' && i.action !== 'forget' && i.action !== 'note')) { if (started) await started.catch(() => {}); await this.refresh(); }
+            if (out.plan.items.some((i) => i.direction !== 'toCloud' && i.action !== 'forget' && i.action !== 'note')) { onProgress?.({ phase: 'library' }); if (started) await started.catch(() => {}); await this.refresh(); }
             // online-only: descriptions or setlists that came down can make more songs kept (pinned, in a setlist); their recordings follow now,
             // not at the next sync, so a downloaded pinned song is complete at once
             if (onlineOnly && !out.stopped && out.plan.items.some((i) => i.direction === 'toDevice' && /(^|\/)song\.json$|^_library\/setlists\//.test(i.path))) {
@@ -782,16 +782,15 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
                 if (more.status === 'done') {
                     await cache.putKv(key, more.baseline);
                     cloud = null;
-                    await refreshPackSummaries(remote, more);
-                    await refreshScoreHashes(remote, more);
+                    await readCloudDetails(remote, more, onProgress, shouldStop);
                     if (history && more.report.entries.length) recordReport(history, more.report);
-                    if (more.plan.items.some((i) => i.direction !== 'toCloud' && i.action !== 'forget' && i.action !== 'note')) await this.refresh();
+                    if (more.plan.items.some((i) => i.direction !== 'toCloud' && i.action !== 'forget' && i.action !== 'note')) { onProgress?.({ phase: 'library' }); await this.refresh(); }
                     out.report.entries.push(...more.report.entries);
                     out.report.counts = countTreeEntries(out.report.entries);   // the caller's counts cover both passes
                 }
             }
             // search providers and SoundFonts from the tree into this device's stores
-            if (ds && !out.stopped) { try { await ds.mod.afterTreeSync({ raw, deps: ds.deps }); } catch (err) { console.warn('[sync] settings and SoundFonts were not applied', err); } }
+            if (ds && !out.stopped) { try { onProgress?.({ phase: 'settings' }); await ds.mod.afterTreeSync({ raw, deps: ds.deps }); } catch (err) { console.warn('[sync] settings and SoundFonts were not applied', err); } }
             // The cloud hand-over (conversionMarker.js): a device that converted its own library leaves the marker after its first complete sync here
             if (!out.stopped) {
                 try {

@@ -261,11 +261,14 @@ export async function applyTreeSync(plan, { local, remote, baseline = emptyBasel
     // `fetched` of `fetchTotal`: the files that move bytes, without the ones online-only only records as kept in the cloud (a preview: one may still come down)
     const moves = (it) => !it.cloudOnly && it.action !== 'note' && it.action !== 'forget';
     const fetchTotal = plan.items.filter(moves).length;
+    const total = plan.items.length;
+    // `current` and `fetched` count the files finished; `name` is the one being worked on. A last event (no name) says all are finished, so a
+    // large last file reads "9 of 10" while it is still coming down, not "10 of 10".
     for (const planned of plan.items) {
         // a stop between files: what was applied keeps its baseline entry, the rest is planned again by the next sync
         if (shouldStop()) return { items: done, baseline: { at: now, files }, stopped: true };
+        onProgress({ phase: 'files', current: n++, total, name: planned.path, fetched, fetchTotal });
         if (moves(planned)) fetched++;
-        onProgress({ phase: 'files', current: ++n, total: plan.items.length, name: planned.path, fetched, fetchTotal });
         const it = { ...planned };
         try {
             await applyOne(it, { local, remote, files, onlineOnly, copySources });
@@ -276,6 +279,7 @@ export async function applyTreeSync(plan, { local, remote, baseline = emptyBasel
         }
         done.push(it);
     }
+    if (total) onProgress({ phase: 'files', current: total, total, name: '', fetched, fetchTotal });
     return { items: done, baseline: { at: now, files } };
 }
 

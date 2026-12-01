@@ -332,7 +332,9 @@ test('progress counts the files that move: a file online-only keeps in the cloud
     const seen = [];
     const out = await sync(local, remote, emptyBaseline(), { confirmed: true, onlineOnly: keepRule({}), onProgress: (p) => seen.push(p) });
     assert.equal(out.status, 'done');
-    assert.deepEqual(seen.map((p) => p.total), [3, 3, 3], 'every planned file is still stepped through');
+    assert.deepEqual(seen.map((p) => p.current), [0, 1, 2, 3], 'a file counts once it is done; the last event says all are');
+    assert.equal(seen.at(-1).name, '');
     assert.deepEqual([seen.at(-1).fetched, seen.at(-1).fetchTotal], [1, 1], 'only song.json comes down');
+    assert.equal(seen.find((p) => p.name === 'A/B/S/song.json').fetched, 0, 'not counted while it is coming down');
     assert.deepEqual([out.report.counts.received, out.report.counts.listed], [1, 2]);
 });

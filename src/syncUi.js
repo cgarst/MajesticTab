@@ -624,7 +624,13 @@ async function startTree(lib, target, store, mine, setStep, { confirmed = false 
         await lib.refresh();
         const out = await runWithSyncLock(() => lib.syncTree(store, {
             location: location(target, store), auto: false, confirmed,
-            onProgress: (p) => { if (mine === session && p.total > 0) setStep(`${p.current} of ${p.total}`); },
+            onProgress: (p) => {
+                if (mine !== session) return;
+                if (p.phase === 'details') { if (p.total > 0) setStep(`Reading the files kept in your sync location, ${p.current} of ${p.total}`); }
+                else if (p.phase === 'library') setStep('Listing your songs...');
+                else if (p.phase === 'settings') setStep('Adding your SoundFonts and search providers...');
+                else if (p.total > 0) setStep(`${p.current} of ${p.total}`);
+            },
         }));
         stopChecking();
         if (mine !== session) return;

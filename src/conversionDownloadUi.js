@@ -78,8 +78,12 @@ async function startDownload(S, H, d) {
             shouldStop: () => S.stop,
             // counted by the files that come down: the ones kept in the cloud only are recorded, not downloaded
             onProgress: (p) => {
+                const file = p.name ? ` · ${p.name.split('/').pop()}` : '';
+                if (p.phase === 'details') { if (p.total > 0) H.progress(S, { label: 'Reading the files kept in your sync location…', detail: `${p.current} of ${p.total}${file}`, value: (p.current / p.total) * 100 }); return; }
+                if (p.phase === 'library') { H.progress(S, { label: 'Listing your songs…' }); return; }
+                if (p.phase === 'settings') { H.progress(S, { label: 'Adding your SoundFonts and search providers…' }); return; }
                 const [cur, tot] = Number.isFinite(p.fetchTotal) ? [p.fetched, p.fetchTotal] : [p.current, p.total];
-                if (tot > 0) H.progress(S, { label, detail: `${cur} of ${tot}${p.name ? ` · ${p.name.split('/').pop()}` : ''}`, value: (cur / tot) * 100 });
+                if (tot > 0) H.progress(S, { label, detail: `${cur} of ${tot}${file}`, value: (cur / tot) * 100 });
             },
             isSyncRunning: () => false,   // the guard already refused a running sync and holds auto sync off
         });

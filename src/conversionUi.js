@@ -341,7 +341,12 @@ async function sendToCloud(S) {
         progress(S, { label: `Sending your library to ${where}…`, value: 0, onCancel: () => {} });
         const { runWithSyncLock, onManualSyncComplete } = await lazy.sync();
         const r = await runWithSyncLock(() => S.lib.syncTree(place.remote, { location: place.location, confirmed: true, shouldStop: () => S.stop,
-            onProgress: (p) => { if (p.total > 0) progress(S, { label: `Sending your library to ${where}…`, detail: `${p.current} of ${p.total}`, value: (p.current / p.total) * 100 }); } }));
+            onProgress: (p) => {
+                if (p.phase === 'details') { if (p.total > 0) progress(S, { label: 'Reading the files kept in your sync location…', detail: `${p.current} of ${p.total}`, value: (p.current / p.total) * 100 }); }
+                else if (p.phase === 'library') progress(S, { label: 'Listing your songs…' });
+                else if (p.phase === 'settings') progress(S, { label: 'Adding your SoundFonts and search providers…' });
+                else if (p.total > 0) progress(S, { label: `Sending your library to ${where}…`, detail: `${p.current} of ${p.total}`, value: (p.current / p.total) * 100 });
+            } }));
         if (r?.status === 'done') { backend.rememberLocation(place.location); onManualSyncComplete(); }
         return r;
     }).catch((err) => ({ error: err?.message || String(err) }));
