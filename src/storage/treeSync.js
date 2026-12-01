@@ -257,11 +257,15 @@ export function mergeTexts(path, localText, remoteText, baseText) {
 export async function applyTreeSync(plan, { local, remote, baseline = emptyBaseline(), now = Date.now(), onProgress = () => {}, shouldStop = () => false, onlineOnly = null, copySources = null } = {}) {
     const files = { ...(baseline.files || {}) };
     const done = [];
-    let n = 0;
+    let n = 0, fetched = 0;
+    // `fetched` of `fetchTotal`: the files that move bytes, without the ones online-only only records as kept in the cloud (a preview: one may still come down)
+    const moves = (it) => !it.cloudOnly && it.action !== 'note' && it.action !== 'forget';
+    const fetchTotal = plan.items.filter(moves).length;
     for (const planned of plan.items) {
         // a stop between files: what was applied keeps its baseline entry, the rest is planned again by the next sync
         if (shouldStop()) return { items: done, baseline: { at: now, files }, stopped: true };
-        onProgress({ phase: 'files', current: ++n, total: plan.items.length, name: planned.path });
+        if (moves(planned)) fetched++;
+        onProgress({ phase: 'files', current: ++n, total: plan.items.length, name: planned.path, fetched, fetchTotal });
         const it = { ...planned };
         try {
             await applyOne(it, { local, remote, files, onlineOnly, copySources });

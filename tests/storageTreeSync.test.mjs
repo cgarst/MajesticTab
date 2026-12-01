@@ -322,3 +322,17 @@ test('a record holding a version the store still accepts (Drive\'s counter, befo
     const later = remote.map((e) => ({ ...e, legacyVersion: '99' }));
     assert.deepEqual(plan({ local, remote: later, baseline: out.baseline, onlineOnly }).items, []);
 });
+
+test('progress counts the files that move: a file online-only keeps in the cloud is recorded, not counted as a download', async () => {
+    const { keepRule } = await import('../src/storage/onlineOnly.js');
+    const local = await mk(), remote = await mk();
+    await put(remote, 'A/B/S/song.json', song());
+    await put(remote, 'A/B/S/take.mp3', 'audio');
+    await put(remote, 'A/B/S/x.gp', 'gp');
+    const seen = [];
+    const out = await sync(local, remote, emptyBaseline(), { confirmed: true, onlineOnly: keepRule({}), onProgress: (p) => seen.push(p) });
+    assert.equal(out.status, 'done');
+    assert.deepEqual(seen.map((p) => p.total), [3, 3, 3], 'every planned file is still stepped through');
+    assert.deepEqual([seen.at(-1).fetched, seen.at(-1).fetchTotal], [1, 1], 'only song.json comes down');
+    assert.deepEqual([out.report.counts.received, out.report.counts.listed], [1, 2]);
+});

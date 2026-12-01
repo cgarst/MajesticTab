@@ -379,9 +379,11 @@ export async function runDownload({ kv, store, syncTree, carry = null, marker = 
     const pre = new Set(manifest.preexisting);
     const brought = listed.filter((e) => !pre.has(e.path));
     const planned = [...new Set([...(manifest.planned || []), ...brought.map((e) => e.path)])].sort();
+    // a continued download adds to what the stopped runs already brought down or kept in the cloud
+    const tally = { files, received: (manifest.counts?.received ?? 0) + (counts?.received ?? 0), listed: (manifest.counts?.listed ?? 0) + (counts?.listed ?? 0) };
     const next = complete
-        ? { ...manifest, planned, sealed: Object.fromEntries(brought.map((e) => [e.path, e.version])), state: 'done', finishedAt: now(), counts: { files, received: counts?.received ?? 0 }, summary: { songs: marker?.songs ?? null, books: 0 } }
-        : { ...manifest, planned, state: 'stopped', counts: { files, received: counts?.received ?? 0 },
+        ? { ...manifest, planned, sealed: Object.fromEntries(brought.map((e) => [e.path, e.version])), state: 'done', finishedAt: now(), counts: tally, summary: { songs: marker?.songs ?? null, books: 0 } }
+        : { ...manifest, planned, state: 'stopped', counts: tally,
             stopped: { reason: out?.error || (out?.stopped ? 'cancelled' : counts?.failed ? `${counts.failed} file${counts.failed === 1 ? '' : 's'} could not be downloaded` : (out?.status ? `the sync did not run (${out.status})` : 'the sync location could not be read')) } };
     await kv.put(MANIFEST_KEY, next);
     if (!out || out.error || !out.status) return { ok: false, reason: 'not-synced', manifest: next };

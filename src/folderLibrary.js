@@ -28,7 +28,7 @@ import { followMove } from './folderLibraryMove.js';
 import { recordDeletion, readTombstones, tombstoneIndex, removedElsewhere } from './storage/libraryTombstones.js';
 import { planRecordsMigration, runRecordsMigration } from './storage/libraryRecordsMigration.js';
 import { collectTree, restoreTree as restoreTreeFiles } from './storage/treeBackup.js';
-import { runTreeSync, emptyBaseline, treeBaselineKey, CLOUD_ONLY, isCloudOnlyVersion, cloudOnlyVersion, TREE_CURRENT_KEY } from './storage/treeSync.js';
+import { runTreeSync, countTreeEntries, emptyBaseline, treeBaselineKey, CLOUD_ONLY, isCloudOnlyVersion, cloudOnlyVersion, TREE_CURRENT_KEY } from './storage/treeSync.js';
 import { keepRule, planEviction, applyEviction, fetchCloudOnly, CloudOnlyError, isPackPath, isHashedPath, canBeCloudOnly } from './storage/onlineOnly.js';
 import { createCloudOnlyView } from './storage/cloudOnlyView.js';
 import { moveLeftovers } from './storage/leftoverMove.js';
@@ -787,6 +787,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
                     if (history && more.report.entries.length) recordReport(history, more.report);
                     if (more.plan.items.some((i) => i.direction !== 'toCloud' && i.action !== 'forget' && i.action !== 'note')) await this.refresh();
                     out.report.entries.push(...more.report.entries);
+                    out.report.counts = countTreeEntries(out.report.entries);   // the caller's counts cover both passes
                 }
             }
             // search providers and SoundFonts from the tree into this device's stores

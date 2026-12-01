@@ -28,6 +28,15 @@ function carryLine(late) {
     return `${what} on this device ${one ? 'differs' : 'differ'} from what the other device converted. ${one ? 'It is' : 'They are'} added to the downloaded library where ${one ? 'it still differs' : 'they still differ'}.`;
 }
 
+/** What Download brings down: the online-only rule of every sync (storage/onlineOnly.js), off when "Keep all files on device" is on. */
+function keepNote() {
+    let keepAll = false;
+    try { keepAll = globalThis.localStorage?.getItem('majestictab_sync_hybrid') === '0'; } catch { keepAll = false; }
+    return keepAll
+        ? 'Every file is downloaded, because Keep all files on device is on in Settings.'
+        : 'Every song is listed, and pinned songs and songs in setlists are downloaded whole. Other recordings, packs and scores stay in your sync location until you open them. To download everything, turn on Keep all files on device in Settings.';
+}
+
 /** The sync location to download from: the one the prompt found, or (Settings, a later start) this device's location opened again. */
 async function downloadPlace(S) {
     if (S.prompt?.download?.remote) return S.prompt.download;
@@ -39,7 +48,7 @@ export async function viewDownload(S, H, d) {
     H.show(S,
         H.lead(`Your library was converted ${convertedWhere(H, d.marker)}. Download it to this device.`),
         Number.isFinite(d.marker?.songs) ? H.list([['Songs and books', String(d.marker.songs)]]) : null,
-        H.notes(['Your current library is not changed or removed. You can remove it later in Settings to free the space.', carryLine(late)]),
+        H.notes([keepNote(), 'Your current library is not changed or removed. You can remove it later in Settings to free the space.', carryLine(late)]),
         H.actions(H.button('Download', () => startDownload(S, H, d), { primary: true, id: 'convDownloadBtn' }),
             S.prompt ? H.button('Not now', () => S.prompt.later(), { id: 'convLaterBtn' }) : null));
 }
@@ -67,7 +76,11 @@ async function startDownload(S, H, d) {
             },
             syncTree: ({ shouldStop, onProgress }) => S.lib.syncTree(place.remote, { location: place.location, auto: false, confirmed: true, shouldStop, onProgress }),
             shouldStop: () => S.stop,
-            onProgress: (p) => { if (p.total > 0) H.progress(S, { label, detail: `${p.current} of ${p.total}${p.name ? ` · ${p.name.split('/').pop()}` : ''}`, value: (p.current / p.total) * 100 }); },
+            // counted by the files that come down: the ones kept in the cloud only are recorded, not downloaded
+            onProgress: (p) => {
+                const [cur, tot] = Number.isFinite(p.fetchTotal) ? [p.fetched, p.fetchTotal] : [p.current, p.total];
+                if (tot > 0) H.progress(S, { label, detail: `${cur} of ${tot}${p.name ? ` · ${p.name.split('/').pop()}` : ''}`, value: (cur / tot) * 100 });
+            },
             isSyncRunning: () => false,   // the guard already refused a running sync and holds auto sync off
         });
     }).catch((err) => ({ ok: false, reason: 'error', message: err.message }));
@@ -124,7 +137,8 @@ export function viewDownloadDone(S, H, m, { justNow = false, ms = null } = {}) {
     const offers = H.el('div', 'conv-offers');   // remove the old library, from this device and from the cloud (conversionUi.js oldLibraryOffers)
     H.show(S,
         H.lead(`${justNow ? 'Downloaded.' : `Downloaded ${H.day(m.finishedAt)}.`} This is the library converted ${convertedWhere(H, m.marker)}.`),
-        H.list([['Files in the new library', String(m.counts?.files ?? 0)], ['Songs and books now listed', String(S.lib.listSongs().length)], ...(ms ? [['Time', H.seconds(ms)]] : [])]),
+        H.list([['Songs and books now listed', String(S.lib.listSongs().length)], ['Files downloaded', String(m.counts?.received ?? 0)],
+            ...(m.counts?.listed ? [['Kept in your sync location until opened', String(m.counts.listed)]] : []), ...(ms ? [['Time', H.seconds(ms)]] : [])]),
         ...carriedNodes(H, m.carried),
         H.notes([m.oldRemovedAt ? `The old library was removed ${H.day(m.oldRemovedAt)}.` : 'The old library on this device was not changed or removed.']),
         offers,

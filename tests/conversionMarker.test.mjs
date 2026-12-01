@@ -76,6 +76,7 @@ test('runDownload: the converted library comes down; done; a stop continues; a d
     const m = await conversionStatus(kv);
     assert.deepEqual([m.state, m.source, m.marker.device], ['done', 'download', 'Mac']);
     assert.deepEqual(m.planned, ['A/X/One/one.gp', 'A/X/One/song.json', 'A/X/Two/song.json'], 'what the download brought, for its undo');
+    assert.deepEqual([m.counts.received, m.counts.listed], [3, 0], 'the continued run adds to what the stopped one brought down');
     assert.equal((await runDownload({ kv, store: local, syncTree })).already, true);
     assert.equal((await runDownload({ kv: kvOf({ state: 'done', source: 'live' }), store: local, syncTree })).reason, 'converted-here');
     assert.equal((await runDownload({ kv: kvOf(null), store: local, syncTree, isSyncRunning: () => true })).reason, 'sync-running');
