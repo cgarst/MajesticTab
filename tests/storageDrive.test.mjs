@@ -99,3 +99,13 @@ test('drive: a version is the content checksum, so Drive raising its counter wit
     const copied = await store.copy('a/take.mp3', 'b/take.mp3', { ifVersion: null });
     assert.equal(copied.version, v2);
 });
+
+test('drive: a transient 500 from Google is retried, and a steady one still surfaces', async () => {
+    const { server } = await makeStore();
+    let fails = 2;
+    const flaky = async (url, options) => (fails-- > 0 ? new Response('{"error":{"code":500,"message":"Unknown Error."}}', { status: 500 }) : server.fetch(url, options));
+    const store = createDriveStore({ fetch: flaky, retryDelayMs: 1 });
+    assert.equal(await store.open({ create: true }), true);
+    const down = createDriveStore({ fetch: async () => new Response('{"error":{"code":500,"message":"Unknown Error."}}', { status: 500 }), retryDelayMs: 1 });
+    await assert.rejects(down.open({ create: true }), /HTTP 500|Unknown Error|returned an error/);
+});

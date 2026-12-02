@@ -46,8 +46,17 @@ async function pool(items, limit, fn) {
 /**
  * @param {{ fetch: (url: string, options?: object) => Promise<Response>, apiError?: (res: Response) => Promise<Error>, rootName?: string }} options
  */
-export function createDriveStore({ fetch: call, apiError = defaultApiError, rootName = STORE_ROOT_NAME } = {}) {
-    if (typeof call !== 'function') throw new TypeError('createDriveStore needs an authenticated fetch');
+export function createDriveStore({ fetch: rawCall, apiError = defaultApiError, rootName = STORE_ROOT_NAME, retryDelayMs = 800 } = {}) {
+    if (typeof rawCall !== 'function') throw new TypeError('createDriveStore needs an authenticated fetch');
+    // Google answers now and then with a bare 500/502/503/504 ("Unknown Error") that passes on its own: try again a few times with a growing pause.
+    // A create that did land before the error is the duplicate case the write path already settles (the oldest file wins).
+    const call = async (url, options) => {
+        for (let attempt = 0; ; attempt++) {
+            const res = await rawCall(url, options);
+            if (![500, 502, 503, 504].includes(res.status) || attempt >= 3) return res;
+            await new Promise((r) => setTimeout(r, retryDelayMs * 2 ** attempt));
+        }
+    };
     const caps = {
         [CAPABILITIES.rangeRead]: true, [CAPABILITIES.conditionalWrite]: false,
         [CAPABILITIES.cheapList]: false, [CAPABILITIES.realFolders]: true, [CAPABILITIES.copy]: true,
@@ -170,7 +179,7 @@ export function createDriveStore({ fetch: call, apiError = defaultApiError, root
         try { return driveVersionOf(await json(await call(`${API}/${f.id}?fields=${encodeURIComponent(FIELDS)}`), 'Checking the file')); } catch { return driveVersionOf(f); }
     }
 
-    return {
+    const store = {
         label: 'your Google Drive',
         location: `Google Drive / ${rootName || 'My Drive'}`,
         get capabilities() { return caps; },
@@ -333,4 +342,18 @@ export function createDriveStore({ fetch: call, apiError = defaultApiError, root
             return true;
         },
     };
+    // A Google error that names no file leaves a sync with nothing to act on: say which file the failed request was for
+    for (const op of ['read', 'write', 'copy', 'delete', 'stat']) {
+        const run = store[op];
+        store[op] = async function (path, ...rest) {
+            try { return await run.call(this, path, ...rest); } catch (err) {
+                if (err && err.status && !err.path) {
+                    err.path = path;
+                    err.message = `${err.message} [${op} ${path}]`;
+                }
+                throw err;
+            }
+        };
+    }
+    return store;
 }
