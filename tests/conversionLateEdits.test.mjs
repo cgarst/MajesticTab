@@ -249,3 +249,27 @@ test('wiring: the download screen counts before Download, carries after it, and 
     assert.match(app, /createLocalAdapter\(\)\.items\(\{ readOnly: true \}\)/, 'the old sync fingerprints are read without giving any song a pack id');
     assert.match(fs.readFileSync(new URL('../src/packSyncLocal.js', import.meta.url), 'utf8'), /if \(readOnly\) return null;/);
 });
+
+test('a carried song.json does not gain the names its folder already says (title, artist, album); a name that differs is kept', async () => {
+    const { applyLateEdits } = await import('../src/storage/lateEdits.js');
+    const store = await mem();
+    const mk = (extra) => ({ format: 'majestictab_song', version: 1, song: { year: 1992, ...extra }, tabs: {}, recordings: [], sync: [], removed: [], ignored: [] });
+    const put = (path, doc) => store.write(path, enc.encode(JSON.stringify(doc, null, 2) + '\n'), { ifVersion: null });
+    await put('Dream Theater/Images and Words/Another Day/song.json', mk({}));
+    await put('Artist/Album/Plain/song.json', mk({}));
+    await put('Artist/Album/Odd name/song.json', mk({}));
+    const carried = (path, song) => ({ path, doc: mk(song) });
+    const plan = { files: [], records: { setlists: [], pins: [], tombstones: [], recents: null }, songJson: [
+        carried('Dream Theater/Images and Words/Another Day/song.json', { title: 'Another Day', artist: 'Dream Theater', album: 'Images and Words' }),
+        carried('Artist/Album/Plain/song.json', { title: 'plain', artist: 'ARTIST', album: 'Album' }),
+        carried('Artist/Album/Odd name/song.json', { title: 'Odd: name', artist: 'Artist', album: 'Album' }),
+    ], bookJson: [], textFiles: [] };
+    const before = await store.stat('Dream Theater/Images and Words/Another Day/song.json');
+    const out = await applyLateEdits(store, plan, { chunks: async function* () {} });
+    assert.equal(out.failed.length, 0);
+    const read = async (p) => JSON.parse(dec.decode(await store.read(p))).song;
+    assert.deepEqual(await read('Dream Theater/Images and Words/Another Day/song.json'), { year: 1992 });
+    assert.deepEqual((await store.stat('Dream Theater/Images and Words/Another Day/song.json')).version, before.version, 'the file was not rewritten');
+    assert.deepEqual(await read('Artist/Album/Plain/song.json'), { year: 1992 }, 'same names apart from case: not kept');
+    assert.deepEqual(await read('Artist/Album/Odd name/song.json'), { year: 1992, title: 'Odd: name' }, 'a title that differs from its folder is kept');
+});

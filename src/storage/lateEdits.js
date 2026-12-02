@@ -167,6 +167,25 @@ async function putOrCopy(store, path, bytes) {
     return { copy };
 }
 
+const foldName = (n) => String(n ?? '').normalize('NFC').trim().toLowerCase();
+
+/**
+ * The carried song.json of a song that is already in the downloaded library, without the names its folder already says. The conversion writes a song's
+ * title, artist and album into song.json for a song with no pack (that is what makes a song with no file a song), and a carried song has no pack in the
+ * live library's description, so every carried song got them. They are the folder's own names (Artist/Album/Title/), so they tell nothing new, and
+ * writing them changed every carried song.json for nothing (and made the next sync send it). A name that differs from its folder's is kept.
+ */
+async function withoutFolderNames(store, j) {
+    const segs = j.path.split('/');
+    if (segs.length !== 4 || !j.doc?.song || !(await store.stat(j.path))) return j.doc;
+    const own = { artist: segs[0], album: segs[1], title: segs[2] };
+    const song = { ...j.doc.song };
+    for (const k of Object.keys(own)) if (typeof song[k] === 'string' && foldName(song[k]) === foldName(own[k])) delete song[k];
+    const doc = { ...j.doc };
+    if (Object.keys(song).length) doc.song = song; else delete doc.song;
+    return doc;
+}
+
 /** Merges `text` into the mergeable JSON file at `path` (song.json, a setlist), or writes it when absent. 'added' | 'merged' | 'unchanged' | { copy }. */
 async function putOrMerge(store, path, text) {
     const there = await store.stat(path);
@@ -207,7 +226,7 @@ export async function applyLateEdits(store, plan, source, { onProgress = () => {
     const { serializeBookJson } = await import('./bookJson.js');
     for (const j of [...asArray(plan.songJson), ...asArray(plan.bookJson), ...asArray(plan.textFiles)]) {
         if (shouldStop()) return { ...out, ok: false, stopped: true };
-        const text = typeof j.content === 'string' ? j.content : j.path.endsWith('/book.json') ? serializeBookJson(j.doc) : serializeSongJson(j.doc);
+        const text = typeof j.content === 'string' ? j.content : j.path.endsWith('/book.json') ? serializeBookJson(j.doc) : serializeSongJson(await withoutFolderNames(store, j));
         try { tally(j.path, j.path.endsWith('/song.json') ? await putOrMerge(store, j.path, text) : await putOrCopy(store, j.path, enc.encode(text))); } catch (err) { out.failed.push({ path: j.path, reason: err.message }); }
     }
     // setlists changed after: merged with the downloaded ones
