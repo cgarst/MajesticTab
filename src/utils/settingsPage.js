@@ -17,6 +17,7 @@ import { getSyncPlaceLabel, evictLocalFilesFromSettings, estimateReclaimableForT
 import { formatBytes } from '../backupRestore.js';
 import { createStorageDiagram } from './storageUsage.js';
 import { libraryHere, isApp, isBrowserLibraryOn, setBrowserLibraryOn } from '../libraryHere.js';
+import { androidLibraryFilesAvailable, isAndroidLibraryFilesOn, setAndroidLibraryFilesOn } from '../androidLibraryFiles.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -229,6 +230,20 @@ function makeBrowserLibraryRow() {
         help: 'Save songs, setlists and recordings in this browser. When off, files open without being saved, and a library saved here before is kept but hidden. MajesticTab reloads when you change this.',
         checked: isBrowserLibraryOn(),
         onChange: (checked) => { setBrowserLibraryOn(checked); setTimeout(() => globalThis.location.reload(), 300); },
+    });
+}
+
+// Android only: the library folder in the Files app (androidLibraryFiles.js), read-only.
+function makeAndroidLibraryFilesRow() {
+    return makeSwitchRow({
+        id: 'androidLibraryFilesSwitch',
+        title: 'Show the library in the Files app',
+        help: 'Lets you and other apps with file access browse and copy your library files. Nothing can be changed or deleted this way. Files kept in your sync location until opened are not shown.',
+        checked: isAndroidLibraryFilesOn(),
+        onChange: async (checked) => {
+            const { libraryFolderRoot } = await import('../libraryLocation.js');
+            setAndroidLibraryFilesOn(checked, await libraryFolderRoot().catch(() => null));
+        },
     });
 }
 
@@ -522,6 +537,7 @@ export function initSettingsPage() {
     }
     if (panes.cloud) panes.cloud.appendChild(group('Cloud storage', ...syncTask, makeAutoSyncRow(), historyRow, makeHybridSyncRow(), makeEvictLocalFilesRow(), ...oldLayoutTask));
     if (!isApp()) panes.library?.appendChild(group('Library', makeBrowserLibraryRow()));
+    if (androidLibraryFilesAvailable() && libraryHere()) panes.library?.appendChild(group('Library files', makeAndroidLibraryFilesRow()));
     // A browser without its library flag (libraryHere.js) has no Data management pane: nothing below is shown (the flag is set in localStorage)
     const libraryRows = libraryHere();
     // Storage first: what is on this device and what is in cloud storage

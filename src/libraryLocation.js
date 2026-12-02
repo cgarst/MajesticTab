@@ -12,6 +12,7 @@ import { createNativeFolderStore } from './storage/folderStore.js';
 import { createIndexedDbStore } from './storage/indexedDbStore.js';
 import { copyStore, clearStore } from './storage/storeCopy.js';
 import { MOVED_HASHES_KEY } from './storage/songFolderReconcile.js';
+import { shareLibraryFolder } from './androidLibraryFiles.js';
 
 export const LIBRARY_FOLDER_KEY = 'majestictab_library_folder';   // the folder chosen on the desktop (empty: the default)
 export const LIBRARY_PLACE_KEY = 'majestictab_library_place';     // 'folder' once this device's library lives in its folder
@@ -32,6 +33,7 @@ export async function libraryFolderRoot(chosen = get(LIBRARY_FOLDER_KEY)) {
 /** The store over a library folder: the folder itself is the library's root (artist folders directly in it). */
 export function folderLibraryStore(root) {
     const listTree = (dir, prefix) => invoke('library_folder_list', { root: dir, prefix: prefix || null });   // the whole listing in one call
+    shareLibraryFolder(root);   // Android: the folder shows in the Files app (read-only) unless the setting is off
     const store = createNativeFolderStore(root, { rootName: null, label: 'your library folder', rootLabel: root, listTree });
     return Object.assign(store, { libraryPlace: { kind: 'folder', root }, cacheName: `majestictab_library_cache:${root}` });
 }

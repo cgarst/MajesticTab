@@ -436,6 +436,8 @@ if (target === 'android') {
   } else {
     await rm(updateProviderFile, { force: true });
   }
+  // The library folder in the Files app (read-only): a DocumentsProvider the page configures through the AndroidLibraryFiles bridge.
+  await cp(path.join(tauriDir, 'android-LibraryDocumentsProvider.kt'), path.join(androidPackageDir, 'LibraryDocumentsProvider.kt'));
   // Jam mode: LAN sockets plus mDNS discovery (multicast) for finding hosts; tuner: microphone.
   const manifestPath = path.join(androidProject, 'app', 'src', 'main', 'AndroidManifest.xml');
   let manifest = await readFile(manifestPath, 'utf8');
@@ -503,6 +505,19 @@ if (target === 'android') {
     `;
     manifest = manifest.replace('</application>', `${provider}</application>`);
   }
+  // The documents provider is dropped and re-added like the update provider, so a manifest from an earlier build is refreshed.
+  manifest = manifest.replace(/[ \t]*<provider\s+android:name="\.LibraryDocumentsProvider"[\s\S]*?<\/provider>\s*/, '');
+  manifest = manifest.replace('</application>', `<provider
+            android:name=".LibraryDocumentsProvider"
+            android:authorities="\${applicationId}.library"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+    </application>`);
   if (!manifest.includes('android:scheme="majestictab"')) {
     const viewFilters = `
             <intent-filter>

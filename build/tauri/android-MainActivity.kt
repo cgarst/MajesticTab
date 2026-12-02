@@ -431,6 +431,27 @@ class MainActivity : TauriActivity() {
         return uiMode?.currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
       }
     }, "AndroidTv")
+
+    // The library folder in the Files app (LibraryDocumentsProvider.kt): the page says where the folder is and whether the setting is on.
+    webView.addJavascriptInterface(object {
+      @JavascriptInterface
+      fun configure(root: String, on: Boolean): Boolean {
+        return try {
+          // only the app's own private folder is ever shared, whatever the page asks for
+          val dir = java.io.File(root).canonicalFile
+          val own = dataDir.canonicalFile
+          if (!dir.path.startsWith(own.path + java.io.File.separator)) return false
+          LibraryFiles.saveRoot(this@MainActivity, dir.path)
+          packageManager.setComponentEnabledSetting(
+            android.content.ComponentName(this@MainActivity, LibraryDocumentsProvider::class.java),
+            if (on) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            android.content.pm.PackageManager.DONT_KILL_APP
+          )
+          contentResolver.notifyChange(android.provider.DocumentsContract.buildRootsUri(LibraryFiles.authority(this@MainActivity)), null)
+          true
+        } catch (_: Exception) { false }
+      }
+    }, "AndroidLibraryFiles")
   }
 
   // A .mpak has no magic number and no rule on entry order, so this only guesses a name from a leading manifest; the app
