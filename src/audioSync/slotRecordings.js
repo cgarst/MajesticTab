@@ -15,7 +15,7 @@
 
 import { switchRealAudioSlot, switchRealAudioSource, getActiveSlot, slotSelection, hasEmbeddedAudio } from './realAudioController.js';
 import { buildFileRows, buildMissingFileRows } from './audioFilePlayer.js';
-import { buildVideoRows, handleVideoListClick, addVideoFieldUntouched, ADD_VIDEO_EVENT } from '../soundPlayer.js';
+import { buildVideoRows, handleVideoListClick, addVideoFieldUntouched, ADD_VIDEO_EVENT, VIDEO_LIST_CHANGED_EVENT } from '../soundPlayer.js';
 import { mediaKey, SYNC_CHANGED_EVENT } from './syncStore.js';
 import { stemsOfMeta, STEM_MUTES_EVENT } from './stemSet.js';
 import { REC_REMOVE_MODE_EVENT } from './removeMode.js';
@@ -131,6 +131,7 @@ export function initSlotRecordings() {
     ['recEmbeddedList', 'afFileList', 'ytVideoList'].forEach((id) => {
         if ($(id)) new MutationObserver(queue).observe($(id), { childList: true });
     });
+    window.addEventListener(VIDEO_LIST_CHANGED_EVENT, queue);
     ['slotRowOriginal', 'slotRowBacking'].forEach((id) => {
         if ($(id)) new MutationObserver(queue).observe($(id), { attributes: true, attributeFilter: ['aria-checked'] });
     });

@@ -1198,6 +1198,7 @@ export function applySyncedDefaults({ reload = true } = {}) {
 
 const slotOfKind = (kind) => (kind === 'backing' ? 'backing' : 'original');
 let lastRememberedId = null;
+export const VIDEO_LIST_CHANGED_EVENT = 'majestictab:video-list-changed';
 let armedRemoval = null;
 let armTimer = 0;
 
@@ -1306,7 +1307,9 @@ export async function renderSyncedVideos() {
     wrap.hidden = choices.length === 0;
     setRecordingsPresent('videos', choices.length > 0);
     const removeMode = isRemoveMode();
-    if (wrap.hidden) { list.textContent = ''; return; }
+    // The Sound panel lists both parts' videos from its own rows: tell it, since this list may be empty (hidden) and then changes nothing it watches
+    const done = () => window.dispatchEvent(new CustomEvent(VIDEO_LIST_CHANGED_EVENT));
+    if (wrap.hidden) { list.textContent = ''; done(); return; }
 
     const current = keyStorage.getItem(getStorageKey()) || playerState.currentVideoId;
     const active = !slotUsesOwnAudio();
@@ -1315,6 +1318,7 @@ export async function renderSyncedVideos() {
         list.appendChild(videoRow(c, current, { remove: removeMode, active }));
         if (!getVideoInfo(c.videoId)) lookupVideoInfo(c.videoId);
     });
+    done();
 }
 
 /** Removes a video from the list, and its sync points with it; if it was the current one, the next most recent takes over. */
