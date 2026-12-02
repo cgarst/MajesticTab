@@ -101,7 +101,15 @@ export function createDriveStore({ fetch: rawCall, apiError = defaultApiError, r
     }
 
     // The id of the folder for `dir` ('' is the store root, 'packs/abc' a subfolder), or null when absent and !create
-    async function dirId(dir, create) {
+    // Files are written a few at a time, so two writes into a new folder must share one lookup-or-create, not make the folder twice
+    const dirPending = new Map();
+    function dirId(dir, create) {
+        if (folderIds.has(dir)) return Promise.resolve(folderIds.get(dir));
+        const key = `${create ? 1 : 0}:${dir}`;
+        if (!dirPending.has(key)) dirPending.set(key, resolveDir(dir, create).finally(() => dirPending.delete(key)));
+        return dirPending.get(key);
+    }
+    async function resolveDir(dir, create) {
         if (folderIds.has(dir)) return folderIds.get(dir);
         let parentId;
         let name;

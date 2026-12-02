@@ -197,6 +197,8 @@ export function syncGate(plan, { auto = false, limit = SYNC_PREVIEW_SONGS, songR
 
 // ---- applying ----------------------------------------------------------------------------------------------------------
 
+const APPLY_CONCURRENCY = 4;
+
 async function checkedWrite(store, path, bytes, ifVersion) {
     const { version } = await store.write(path, bytes, { ifVersion });
     const back = await store.stat(path);
@@ -264,21 +266,34 @@ export async function applyTreeSync(plan, { local, remote, baseline = emptyBasel
     const total = plan.items.length;
     // `current` and `fetched` count the files finished; `name` is the one being worked on. A last event (no name) says all are finished, so a
     // large last file reads "9 of 10" while it is still coming down, not "10 of 10".
-    for (const planned of plan.items) {
-        // a stop between files: what was applied keeps its baseline entry, the rest is planned again by the next sync
-        if (shouldStop()) return { items: done, baseline: { at: now, files }, stopped: true };
-        onProgress({ phase: 'files', current: n++, total, name: planned.path, fetched, fetchTotal });
-        if (moves(planned)) fetched++;
-        const it = { ...planned };
-        try {
-            await applyOne(it, { local, remote, files, onlineOnly, copySources });
-            it.ok = true;
-        } catch (err) {
-            it.ok = false;
-            it.reason = err instanceof ConflictError ? 'changed while syncing, it is tried again next time' : (err.message || 'unknown error');
+    // A few files at a time: each one waits on several round trips to the cloud, so one by one a library of small files takes minutes.
+    // Results keep the plan's order. A stop lets the files already started finish and starts no more.
+    const results = new Array(total);
+    let next = 0;
+    let stopped = false;
+    const worker = async () => {
+        for (;;) {
+            // a stop between files: what was applied keeps its baseline entry, the rest is planned again by the next sync
+            if (shouldStop()) { stopped = true; return; }
+            if (next >= total) return;
+            const at = next++;
+            const planned = plan.items[at];
+            onProgress({ phase: 'files', current: n++, total, name: planned.path, fetched, fetchTotal });
+            if (moves(planned)) fetched++;
+            const it = { ...planned };
+            try {
+                await applyOne(it, { local, remote, files, onlineOnly, copySources });
+                it.ok = true;
+            } catch (err) {
+                it.ok = false;
+                it.reason = err instanceof ConflictError ? 'changed while syncing, it is tried again next time' : (err.message || 'unknown error');
+            }
+            results[at] = it;
         }
-        done.push(it);
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(APPLY_CONCURRENCY, total) }, worker));
+    for (const it of results) if (it) done.push(it);
+    if (stopped) return { items: done, baseline: { at: now, files }, stopped: true };
     if (total) onProgress({ phase: 'files', current: total, total, name: '', fetched, fetchTotal });
     return { items: done, baseline: { at: now, files } };
 }
