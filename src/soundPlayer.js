@@ -14,7 +14,7 @@ import { updateGlobalRewindButton, setActiveAudioMode } from './utils/navigation
 import { packSongKey, plainSongKey } from './mpakSession.js';
 import { ownSongKey } from './songKey.js';
 import { pathLibrary, setActiveLibraryId } from './folderLibraryPath.js';
-import { pathPlayerKey, keyStorage } from './folderLibraryPlayer.js';
+import { pathPlayerKey, keyStorage, pathVideos, pathVideoSharesRecording, pathMoveVideo, pathRemoveVideo } from './folderLibraryPlayer.js';
 import { isRemoveMode, setRecordingsPresent, REC_REMOVE_MODE_EVENT } from './audioSync/removeMode.js';
 import { showSheet, closeSheet, resetPeek, isVideoShown, visibleVideoRect, onSheetChange, onSheetMove, onSheetTransition, initYtSheet } from './ytSheet.js';
 
@@ -988,7 +988,7 @@ export function getSyncedVideos() {
             .map(r => ({
                 videoId: r.media.videoId,
                 // The source tags a video with a feature (backing, solo, alternative); no tag means the original recording
-                kind: /feature (\w+)/.exec(r.media.label || '')?.[1] || 'original',
+                kind: /feature (\w+)/.exec(r.media.label || '')?.[1] || pathVideos(getSongKey())?.find((v) => v.videoId === r.media.videoId)?.part || 'original',
                 label: r.media.label || '',
                 count: r.points.length,
                 updatedAt: r.updatedAt || 0,
@@ -1238,9 +1238,16 @@ export function getVideoChoices(slot = playerState.trackMode) {
     // Failing both, the pack's role for it (a pack's backing video has no source tag in its label), then the source's tag
     const placed = (videoId) => ['original', 'backing'].filter((s) => listedIn(songKey, s, videoId));
     const roles = listRecordingMeta(songKey);
+    // A folder library song says each video's part itself (the recording's role in song.json): it lists them, mapped or not
+    const own = new Map((pathVideos(songKey) || []).map((v) => [v.videoId, v.part]));
+    own.forEach((part, videoId) => {
+        const where = placed(videoId);
+        if (where.length ? where.includes(slot) : part === slot) add(videoId, 0);
+    });
     getSyncedVideos().filter((v) => {
         const where = placed(v.videoId);
         if (where.length) return where.includes(slot);
+        if (own.has(v.videoId)) return own.get(v.videoId) === slot;
         const role = roles[mediaKey({ kind: 'youtube', videoId: v.videoId })]?.role;
         return (role ? (role === 'backing' ? 'backing' : 'original') : slotOfKind(v.kind)) === slot;
     }).forEach((v) => add(v.videoId, v.updatedAt, { count: v.count, origin: v.origin }));
@@ -1332,15 +1339,30 @@ function listedIn(songKey, slot, videoId) {
  * belong to the video, so a listing that shows them (the part the points are tagged for) takes the second press first, and
  * deleting them is what removes that listing; the pack's description of the recording goes only when no part lists it any more.
  */
-function removeVideoChoice(videoId, slot = playerState.trackMode) {
+async function removeVideoChoice(videoId, slot = playerState.trackMode) {
     const songKey = getSongKey();
     if (!songKey || !videoId) return;
     const wasCurrent = slot === playerState.trackMode && (playerState.currentVideoId === videoId || keyStorage.getItem(getStorageKey(slot)) === videoId);
+    if (pathVideos(songKey)) {   // folder library: the song itself is written first, then the list and the player follow it
+        disarm();
+        const out = await pathRemoveVideo(songKey, videoId, slot);
+        if (!out.ok) { if (out.reason === 'in-pack') showToast('This video is part of a music pack and cannot be removed', 'error'); renderSyncedVideos(); return; }
+        if (getSongKey() !== songKey) return;
+        forgetVideo(songKey, slot, videoId);
+        if (!['original', 'backing'].some((other) => getVideoChoices(other).some((c) => c.videoId === videoId))) forgetRecordingMeta(songKey, { kind: 'youtube', videoId });
+        afterListingGone(videoId, slot, wasCurrent);
+        return;
+    }
     forgetVideo(songKey, slot, videoId);
     if (keyStorage.getItem(getStorageKey(slot)) === videoId) keyStorage.removeItem(getStorageKey(slot));
     const shownWithPoints = getVideoChoices(slot).find((c) => c.videoId === videoId)?.count > 0;
     if (shownWithPoints) deleteRecord(songKey, { kind: 'youtube', videoId });
     if (!['original', 'backing'].some((other) => listedIn(songKey, other, videoId))) forgetRecordingMeta(songKey, { kind: 'youtube', videoId });
+    afterListingGone(videoId, slot, wasCurrent);
+}
+
+/** A part lost a video: tell the views, and if it was playing there the next one takes over. */
+function afterListingGone(videoId, slot, wasCurrent) {
     window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
     disarm();
     if (wasCurrent) {
@@ -1354,12 +1376,17 @@ function removeVideoChoice(videoId, slot = playerState.trackMode) {
  * Moves a video to the other part (Full band or Backing). Its map points belong to the video and go with it. A pack's
  * description of it (role) follows the part, so the list does not put it back.
  */
-function moveVideoChoice(videoId, from) {
+async function moveVideoChoice(videoId, from) {
     const songKey = getSongKey();
     if (!songKey || !videoId) return;
     const to = from === 'backing' ? 'original' : 'backing';
-    const synced = new Set(getSyncedVideos().map((v) => v.videoId));
     const wasCurrent = from === playerState.trackMode && (playerState.currentVideoId === videoId || keyStorage.getItem(getStorageKey(from)) === videoId);
+    if (pathVideos(songKey)?.some((v) => v.videoId === videoId)) {
+        disarm();
+        const out = await pathMoveVideo(songKey, videoId, from);
+        if (!out.ok || getSongKey() !== songKey) { renderSyncedVideos(); return; }
+    }
+    const synced = new Set(getSyncedVideos().map((v) => v.videoId));
     forgetVideo(songKey, from, videoId);
     rememberVideo(songKey, to, videoId, (vid) => synced.has(vid));
     if (keyStorage.getItem(getStorageKey(from)) === videoId) {
@@ -1369,13 +1396,7 @@ function moveVideoChoice(videoId, from) {
     const media = { kind: 'youtube', videoId };
     const prev = getRecordingMeta(songKey, media);
     if (prev) setRecordingMeta(songKey, media, { ...prev, role: roleAfterMove(prev.role, to) });
-    window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
-    disarm();
-    if (wasCurrent) {
-        const next = getVideoChoices(from).find((c) => c.videoId !== videoId);
-        if (next) bindSyncedVideo(next.videoId); else removeYouTubeVideo();
-    }
-    renderSyncedVideos();
+    afterListingGone(videoId, from, wasCurrent);
 }
 
 /**
@@ -1396,7 +1417,7 @@ export function handleVideoListClick(e, beforePick = null) {
         const slot = rm.dataset.removeVideoSlot || playerState.trackMode;
         const count = getVideoChoices(slot).find((c) => c.videoId === id)?.count || 0;
         // A video with sync points takes a second press: it would delete them
-        if (count > 0 && armedRemoval !== `${slot}|${id}`) { arm('remove', `${slot}|${id}`); renderSyncedVideos(); return; }
+        if (count > 0 && !pathVideoSharesRecording(getSongKey(), id) && armedRemoval !== `${slot}|${id}`) { arm('remove', `${slot}|${id}`); renderSyncedVideos(); return; }
         removeVideoChoice(id, slot);
         return;
     }

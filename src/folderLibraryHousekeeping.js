@@ -379,6 +379,97 @@ export async function deleteOffered(store, snap, rows, { paths, confirmed = fals
     return { ok: true, deleted, kept: [] };
 }
 
+// ---- write: the part a YouTube video is listed under (the Sound panel's Move and Remove) -----------------------------------
+
+/** The part ('original' is Full band, 'backing') a recording's role lists it under. */
+export const partOfRole = (role) => (role === 'backing' ? 'backing' : 'original');
+const roleForPart = (role, part) => (part === 'backing' ? 'backing' : (!role || role === 'backing' ? 'alternate' : role));
+const otherPart = (part) => (part === 'backing' ? 'original' : 'backing');
+const isVideo = (videoId) => (s) => s?.type === 'youtube' && s.videoId === videoId;
+const videoRecordings = (view, videoId) => (view?.recordings || []).filter((r) => !r.alternateSyncOf && (r.sources || []).some(isVideo(videoId)));
+/** A recording that is nothing but this video: its role and its life are the video's. One that also holds audio keeps both. */
+const videoOnly = (rec, videoId) => !rec.stemGroup && rec.sources.every(isVideo(videoId));
+const inPackOnly = (rec) => rec.origins.some((o) => o.kind === 'pack');
+
+/** Writes `role` on the recording's song.json entry; a recording only a pack holds gets an entry that overrides the pack's role. */
+function setRole(draft, rec, videoId, role) {
+    const ids = songJsonIds(rec);
+    const entry = (draft.recordings || []).find((r) => ids.includes(r?.id));
+    if (entry) entry.role = role;
+    else (draft.recordings ||= []).push({ id: rec.origins[0].id, role, sources: [{ type: 'youtube', videoId }] });
+}
+
+function setPicks(draft, change) {
+    const sel = draft.selected && typeof draft.selected === 'object' ? draft.selected : {};
+    change(sel);
+    if (Object.keys(sel).length) draft.selected = sel; else delete draft.selected;
+}
+
+/**
+ * Moves a video from one part to the other in song.json: the role of a recording that is only this video (its mappings stay with it),
+ * and the part's pick, which goes to the new part when that has none. @param req { videoId, from }
+ */
+export async function moveVideo(store, { root, view }, { videoId, from }, opts = {}) {
+    const recs = videoRecordings(view, videoId);
+    if (!recs.length) return { ok: false, reason: 'unknown-recording' };
+    const to = otherPart(from);
+    try {
+        await songDocUpdate(store, root, (draft) => {
+            for (const rec of recs) {
+                if (videoOnly(rec, videoId)) setRole(draft, rec, videoId, roleForPart(rec.role, to));
+                setPicks(draft, (sel) => { if (sel[from] === rec.id) { delete sel[from]; sel[to] ||= rec.id; } });
+            }
+            return draft;
+        }, opts);
+        return { ok: true };
+    } catch (err) { return failure(err); }
+}
+
+/**
+ * Removes a video's listing in one part. When the other part still lists it, only this part's pick (and role) goes. Otherwise the video
+ * leaves the song: a recording that is only this video goes with its mappings; one that also holds audio loses the video source and keeps
+ * the rest; one a pack holds is never written into the pack, song.json `removed` hides it. @param req { videoId, from, listedElsewhere }
+ */
+export async function removeVideo(store, snap, ctx, { videoId, from, listedElsewhere = false }, opts = {}) {
+    const { root, view } = ctx;
+    const recs = videoRecordings(view, videoId);
+    if (!recs.length) return { ok: true };   // not in the song: nothing to take out
+    const other = otherPart(from);
+    const stays = (rec) => listedElsewhere || view.selected?.[other] === rec.id || (videoOnly(rec, videoId) && !!rec.role && partOfRole(rec.role) === other);
+    try {
+        for (const rec of recs) {
+            const only = videoOnly(rec, videoId);
+            if (!stays(rec) && only && !inPackOnly(rec)) {
+                const out = await removeRecording(store, snap, ctx, { recordingId: rec.id, confirmed: true }, opts);
+                if (!out.ok) return out;
+                continue;
+            }
+            if (!stays(rec) && !only && inPackOnly(rec)) return { ok: false, reason: 'in-pack' };
+            const files = new Set();
+            await songDocUpdate(store, root, (draft) => {
+                setPicks(draft, (sel) => { if (sel[from] === rec.id && (stays(rec) || only)) delete sel[from]; });
+                if (stays(rec)) {
+                    if (only && partOfRole(rec.role) === from) setRole(draft, rec, videoId, roleForPart(rec.role, other));
+                } else if (only) {   // a pack's video: hidden, with what the person added to it
+                    for (const id of songJsonIds(rec)) {
+                        for (const e of draft.sync || []) if (e?.recording === id && typeof e.file === 'string') files.add(`${root.path}/${e.file}`);
+                        dropRecording(draft, id);
+                    }
+                    setPicks(draft, (sel) => { for (const part of Object.keys(sel)) if (sel[part] === rec.id) delete sel[part]; });
+                    draft.removed = [...new Set([...(draft.removed || []), `yt:${videoId}`])];
+                } else {
+                    const ids = songJsonIds(rec);
+                    for (const e of draft.recordings || []) if (ids.includes(e?.id)) e.sources = (e.sources || []).filter((s) => !isVideo(videoId)(s));
+                }
+                return draft;
+            }, opts);
+            const table = snap?.reconciled?.state?.table || {};
+            for (const p of files) if (table[p]) { try { await store.delete(p, { ifVersion: table[p].version }); } catch (err) { if (!(err instanceof ConflictError)) throw err; } }
+        }
+        return { ok: true };
+    } catch (err) { return failure(err); }
+}
+
 // ---- write: remove a recording the person added, or a missing entry ---------------------------------------------------------------
 
 /** The song.json recording ids of a view recording (an alternate mapping row shares its lead's id). */

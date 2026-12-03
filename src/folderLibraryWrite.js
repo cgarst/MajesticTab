@@ -72,6 +72,7 @@ export async function writeMappingFile(store, view, { scoreSha, recordingId, anc
     if ((!t.inTab && !t.named) || newRecording) {   // a song-level mapping is named in song.json; a tab folder's is found by its place
         const saved = await updateSongJson(store, view.path, (doc) => {
             if (newRecording && !doc.recordings.some((r) => r?.id === newRecording.id)) doc.recordings.push(newRecording);
+            unhide(doc, newRecording);
             if (!t.inTab && !doc.sync.some((e) => e?.file === t.rel)) doc.sync.push({ recording: recordingId, score: scoreSha, file: t.rel });
         }, songBaseline ? { baseline: songBaseline.get() } : {});
         songBaseline?.set(saved.doc ? { doc: saved.doc, version: saved.version } : null);
@@ -157,11 +158,18 @@ export async function writeSongMusicBrainz(store, view, { year, ids, trackNumber
     return { ok: true, wrote: { ...wrote, ids: [...wrote.ids] } };
 }
 
+/** A video added again after its Remove hid a pack's copy (song.json `removed`) shows again. */
+function unhide(doc, newRecording) {
+    const keys = (newRecording?.sources || []).filter((s) => s.type === 'youtube').map((s) => `yt:${s.videoId}`);
+    if (keys.length && Array.isArray(doc.removed)) doc.removed = doc.removed.filter((k) => !keys.includes(k));
+}
+
 /** Chooses (or clears, with `recordingId: null`) the recording for a role in song.json `selected`, adding `newRecording` when it is not in the song yet. */
 export async function writeSelected(store, view, { role, recordingId, newRecording = null }, { songBaseline } = {}) {
     if (role !== 'original' && role !== 'backing') return { ok: false, reason: 'unknown-role' };
     const saved = await updateSongJson(store, view.path, (doc) => {
         if (newRecording && !doc.recordings.some((r) => r?.id === newRecording.id)) doc.recordings.push(newRecording);
+        unhide(doc, newRecording);
         const sel = doc.selected && typeof doc.selected === 'object' ? doc.selected : {};
         if (recordingId == null) delete sel[role]; else sel[role] = recordingId;
         if (Object.keys(sel).length) doc.selected = sel; else delete doc.selected;

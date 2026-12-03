@@ -112,6 +112,74 @@ export function listMedia(ctx) {
 
 export const findMedia = (ctx, media) => listMedia(ctx).find((o) => mediaKeyOf(o.media) === mediaKeyOf(media)) || null;
 
+// ---- where a video is listed ----------------------------------------------------------------------------------------------
+
+const partOf = (role) => (role === 'backing' ? 'backing' : 'original');
+
+/** The open path song's YouTube videos as [{ videoId, part }], `part` from the recording's role. Null for any other key. */
+export function pathVideos(key) {
+    const hit = pathCtxOf(key);
+    if (!hit) return null;
+    return listMedia(hit.ctx).filter((o) => o.media.kind === 'youtube').map((o) => ({ videoId: o.media.videoId, part: partOf(o.role) }));
+}
+
+/** Whether removing the video keeps its mapping: its recording also holds audio, which the mapping serves too. */
+export function pathVideoSharesRecording(key, videoId) {
+    const hit = pathCtxOf(key);
+    if (!hit) return false;
+    return (viewOf(hit.ctx)?.recordings || []).some((r) => r.sources.some((s) => s.videoId === videoId) && r.sources.some((s) => s.type !== 'youtube'));
+}
+
+/** The remembered-video lists (device-local) of every tab of a song, for one part: [storage key]. */
+function historyKeys(path, part) {
+    const prefix = `yt_videos_${encodeURIComponent(lower(makePathKey(path, '', '')))}`;
+    return deviceLocalKeys().filter((k) => k.startsWith(prefix) && k.endsWith(`_${part}`));
+}
+const historyOf = (k) => { try { const v = JSON.parse(deviceLocalGet(k) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+function dropFromHistory(path, part, videoId) {
+    for (const k of historyKeys(path, part)) {
+        const list = historyOf(k);
+        const next = list.filter((e) => e?.videoId !== videoId);
+        if (next.length !== list.length) deviceLocalSet(k, next.length ? JSON.stringify(next) : '');
+    }
+}
+
+/** This session's own picks for the song give way to what was just written to song.json. */
+function forgetSessionVideo(path) {
+    for (const ctx of new Set(registry.values())) {
+        if (ctx.path !== path) continue;
+        ctx.selected = {};
+        for (const k of [...ctx.session.keys()]) if (/^yt_(track|pick)_/.test(k)) ctx.session.delete(k);
+    }
+}
+
+async function changeVideo(key, op, videoId, from) {
+    const hit = pathCtxOf(key);
+    if (!hit) return null;
+    const { ctx } = hit;
+    const other = from === 'backing' ? 'original' : 'backing';
+    const out = await queueWrite(ctx, () => ctx.lib.housekeep(op, ctx.path, {
+        videoId, from, listedElsewhere: historyKeys(ctx.path, other).some((k) => historyOf(k).some((e) => e?.videoId === videoId)),
+    }), 'choice');
+    if (!out?.ok) return out || { ok: false };
+    dropFromHistory(ctx.path, from, videoId);
+    for (const c of registry.values()) {
+        if (c.path !== ctx.path) continue;
+        for (const [id, made] of c.created) if (made.media.videoId === videoId) {
+            c.created.delete(id);
+            for (const k of [...c.overlay.keys()]) if (k.startsWith(`${id}|`)) c.overlay.delete(k);
+        }
+        if (op === 'removeVideo') for (const k of [...c.overlay.keys()]) if (k.startsWith(`yt-${videoId}|`)) c.overlay.delete(k);
+    }
+    forgetSessionVideo(ctx.path);
+    return out;
+}
+
+/** Saves a video's move from `from` to the other part in the song. Resolves null for a key that is not a path song, else { ok }. */
+export const pathMoveVideo = (key, videoId, from) => changeVideo(key, 'moveVideo', videoId, from);
+/** Saves the removal of a video's listing in `from` (see folderLibraryHousekeeping.removeVideo). Resolves null for a key that is not a path song, else { ok }. */
+export const pathRemoveVideo = (key, videoId, from) => changeVideo(key, 'removeVideo', videoId, from);
+
 // ---- mappings (sync records) ------------------------------------------------------------------------------------------------
 
 const scoreOf = (view, sha) => (view?.scores || []).find((s) => s.sha256 === sha) || null;
@@ -157,7 +225,8 @@ export function commitMapping(key, media, stored) {
     const { ctx, scoreSha } = hit;
     let found = findMedia(ctx, media);
     if (!found && media?.kind === 'youtube') {
-        found = { recordingId: `yt-${media.videoId}`, role: 'original', media, created: true };
+        const role = /feature backing\b/.test(media.label || '') ? 'backing' : 'original';   // the source's tag; it is not stored, so the role keeps it
+        found = { recordingId: `yt-${media.videoId}`, role, media, created: true };
         ctx.created.set(found.recordingId, found);
     }
     if (!found || !scoreSha) return false;

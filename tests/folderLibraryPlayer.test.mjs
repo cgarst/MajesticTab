@@ -7,7 +7,7 @@ import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibra
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
 import { buildMpak, concatParts, sha256 } from '../src/mpak/core/index.js';
-import { pathPlayerKey, keyStorage, forgetPathContexts, pathWritesDone, pathAudioFile, pathAudioList, makePathKey, setWriteFailureNotifier } from '../src/folderLibraryPlayer.js';
+import { pathPlayerKey, keyStorage, forgetPathContexts, pathWritesDone, pathAudioFile, pathAudioList, makePathKey, pathVideos, pathMoveVideo, pathRemoveVideo, setWriteFailureNotifier } from '../src/folderLibraryPlayer.js';
 import { loadRecord, listRecords, listOwnRecords, saveRecord, deleteRecord, loadRestorePoint } from '../src/audioSync/syncStore.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
@@ -400,4 +400,75 @@ test('"Reset data" clears the device-local per-song entry with the other per-son
     const reset = src.slice(src.indexOf('async function deleteAllAppDataHeld()'));
     assert.ok(reset.indexOf('clearDeviceLocalEntry();') > reset.indexOf('for (const k of keysToRemove) localStorage.removeItem(k);') && reset.indexOf('clearDeviceLocalEntry();') < reset.indexOf('clearAudioSync();'));
     assert.ok(!src.includes(DEVICE_LOCAL_KEY), 'the key is in no backup list');
+});
+
+// ---- Move and Remove of a video (the Sound panel) ---------------------------------------------------------------------------
+
+const songDoc = async (dump, path = T) => JSON.parse((await dump())[`${path}/song.json`]);
+const trackKeyOf = (key, part) => `yt_track_${encodeURIComponent(key.toLowerCase())}_${part}`;
+const barPoints = [{ barIndex: 0, occurrence: 0, timeMs: 0, source: 'import' }, { barIndex: 1, occurrence: 0, timeMs: 1000, source: 'import' }];
+const NEW = 'zzz999zzz99';
+async function addMapped(open, lead, label) {
+    const key = open(T, lead);
+    saveRecord(key, { kind: 'youtube', videoId: NEW, ...(label ? { label } : {}) }, barPoints);
+    await pathWritesDone(key);
+    return key;
+}
+
+test('a new mapped video tagged as backing is saved with the backing role, an untagged one as original', async () => {
+    const a = await setup();
+    await addMapped(a.open, a.lead, 'feature backing');
+    assert.equal((await songDoc(a.dump)).recordings.find((r) => r.id === `yt-${NEW}`).role, 'backing');
+    forgetPathContexts(); await a.lib.refresh();
+    assert.equal(pathVideos(a.open(T, a.lead)).find((v) => v.videoId === NEW).part, 'backing');
+    const b = await setup();
+    await addMapped(b.open, b.lead);
+    assert.equal((await songDoc(b.dump)).recordings.find((r) => r.id === `yt-${NEW}`).role, 'original');
+});
+
+test('moving a video saves its role and the pick, without having picked it this session', async () => {
+    spy();
+    const { lib, lead, dump, open } = await setup();
+    let key = open(T, lead);
+    assert.equal((await pathMoveVideo(key, 'abc123abc12', 'original')).ok, true);
+    let doc = await songDoc(dump);
+    assert.equal(doc.recordings.find((r) => r.id === yt.id).role, 'backing');
+    assert.deepEqual(doc.selected, { backing: yt.id });
+    forgetPathContexts(); await lib.refresh(); key = open(T, lead);
+    assert.equal(keyStorage.getItem(trackKeyOf(key, 'original')), null);
+    assert.equal(keyStorage.getItem(trackKeyOf(key, 'backing')), 'abc123abc12');
+    assert.equal(loadRecord(key, yMedia).points.length, 2);   // the mapping went with it
+    assert.equal((await pathMoveVideo(key, 'abc123abc12', 'backing')).ok, true);
+    doc = await songDoc(dump);
+    assert.equal(doc.recordings.find((r) => r.id === yt.id).role, 'alternate');
+    assert.deepEqual(doc.selected, { original: yt.id });
+});
+
+test('removing a video takes the recording, its pick and its mapping files out of the song', async () => {
+    spy();
+    const { lib, lead, dump, open } = await setup();
+    let key = await addMapped(open, lead, 'feature backing');
+    assert.equal((await pathRemoveVideo(key, NEW, 'backing')).ok, true);
+    const files = await dump();
+    assert.ok(!Object.keys(files).some((p) => p.includes(NEW)));
+    assert.ok(!files[`${T}/song.json`].includes(NEW));
+    forgetPathContexts(); await lib.refresh(); key = open(T, lead);
+    assert.ok(!pathVideos(key).some((v) => v.videoId === NEW));
+    assert.equal((await pathRemoveVideo(key, 'abc123abc12', 'original')).ok, true);
+    assert.deepEqual((await songDoc(dump)).selected ?? {}, {});
+    assert.equal(loadRecord(open(T, lead), yMedia), null);
+});
+
+test('removing one of two listings keeps the video in the other part', async () => {
+    spy();
+    const { lead, dump, open } = await setup();
+    const key = open(T, lead);
+    keyStorage.setItem(trackKeyOf(key, 'backing'), 'abc123abc12');
+    keyStorage.setItem(`yt_pick_${encodeURIComponent(key.toLowerCase())}_backing`, '1');
+    await pathWritesDone(key);
+    assert.equal((await songDoc(dump)).selected.backing, yt.id);
+    assert.equal((await pathRemoveVideo(key, 'abc123abc12', 'original')).ok, true);
+    const doc = await songDoc(dump);
+    assert.deepEqual(doc.selected, { backing: yt.id });
+    assert.equal(doc.recordings.find((r) => r.id === yt.id).role, 'backing');
 });
