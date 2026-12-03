@@ -265,3 +265,16 @@ test('a finished run hands its per-item result to onReport', async () => {
     assert.equal(reports.length, 1);
     assert.deepEqual(reports[0].items, items);
 });
+
+test('the folder library is compared against the location the opened store names', async () => {
+    const seen = [];
+    const store = { location: 'bucket/lib' };
+    const { deps, calls } = makeDeps({
+        getTarget: () => true,
+        openStore: async () => ({ status: 'ready', legacy: {}, store, location: 's3|bucket/lib' }),
+        treeSync: async ({ location }) => { seen.push(location); return { status: 'done', plan: { items: [] }, report: { entries: [] } }; },
+    });
+    await createAutoSyncController(deps).run({ force: true });
+    assert.deepEqual(seen, ['s3|bucket/lib']);
+    assert.deepEqual(calls.remembered, ['s3|bucket/lib']);
+});

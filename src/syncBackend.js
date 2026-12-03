@@ -105,5 +105,6 @@ export async function openSyncStore(target, { interactive = false } = {}) {
     if (resolved.status !== 'ready') return { status: resolved.status, folderName: resolved.folderName };
     const store = await createProviderStore(providerOf(target));
     if (!store) return { status: `needs-${target === FOLDER ? 'folder' : target}` };
-    return { status: 'ready', legacy: resolved.backend, store };
+    // `location` is the key of this location's sync records: the same one the sync screens use
+    return { status: 'ready', legacy: resolved.backend, store, location: locationOf(target, store) };
 }

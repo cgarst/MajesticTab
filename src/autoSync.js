@@ -129,7 +129,7 @@ export function createAutoSyncController(deps) {
                 return { status: 'paused', reason: opened.status };
             }
             const { legacy, store } = opened;
-            const loc = locOf(target, store);
+            const loc = opened.location || locOf(target, store);
 
             if (treeSync) {
                 const tree = await treeSync({ store, location: loc });
@@ -309,12 +309,9 @@ function getController() {
     ]).then(([packSync, upgrade, storeInfo, localMod, backend]) => ({
         packSync, upgrade, storeInfo, localMod, backend,
     })));
-    const getTargetSync = () => {
-        try { return localStorage.getItem('majestictab_preferred_storage') || ''; } catch (_) { return ''; }
-    };
     defaultController = createAutoSyncController({
         isEnabled: isAutoSyncEnabled,
-        getTarget: () => getTargetSync() || true,
+        getTarget: () => true,   // the chosen target is read in openStore, which also names the location
         openStore: async () => {
             const { backend } = await load();
             const target = backend.getTarget();
