@@ -76,6 +76,14 @@ export function songHasTabs(song) {
     return Boolean(song && Array.isArray(song.tabOptions) && song.tabOptions.length > 0);
 }
 
+/** Whether "Delete all tabs" has anything to take from a song: a tab, or the audio, video or stems that go with one. */
+function songHasTabContent(song) {
+    if (songHasTabs(song)) return true;
+    if (!song?.fromFolderLibrary) return false;
+    const tags = mediaTags(song);
+    return tags.hasAudioFile || tags.hasYouTube || tags.hasStems;
+}
+
 window.addEventListener('library:refresh', () => {
     if (isLibraryOpen()) {
         renderLibraryModal();
@@ -1540,7 +1548,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
                               ${hasAlbumTabs ? `<li><button class="dropdown-item small manage-album-tabs-btn" data-album-title="${escapeHtml(alb.title)}">Manage books</button></li>` : ''}
                               <li><button class="dropdown-item small edit-album-btn" data-album-title="${escapeHtml(alb.title)}">Edit album</button></li>
                               ${albumFolderOf(alb.songs) ? `<li class="folder-files-slot" hidden data-files-path="${escapeHtml(albumFolderOf(alb.songs))}"></li>` : ''}
-                              ${hasAlbumTabs || alb.songs?.some(songHasTabs) ? `<li><button class="dropdown-item small text-danger delete-album-tabs-btn" data-album-title="${escapeHtml(alb.title)}">Delete all tabs</button></li>` : ''}
+                              ${hasAlbumTabs || alb.songs?.some(songHasTabContent) ? `<li><button class="dropdown-item small text-danger delete-album-tabs-btn" data-album-title="${escapeHtml(alb.title)}">Delete all tabs</button></li>` : ''}
                               <li><button class="dropdown-item small text-danger delete-album-btn" data-album-title="${escapeHtml(alb.title)}">Delete album</button></li>
                             </ul>
                           </div>
@@ -2277,7 +2285,7 @@ function artistMenuHtml(hierarchy, artistName) {
     const artist = hierarchy.artists.find((a) => a.name === artistName);
     if (!artist) return '';
     const songs = [...(artist.songs || []), ...(artist.albums || []).flatMap((a) => a.songs || [])];
-    const hasTabs = songs.some(songHasTabs) || (artist.albums || []).some((a) => a.tabOptions?.length);
+    const hasTabs = songs.some(songHasTabContent) || (artist.albums || []).some((a) => a.tabOptions?.length);
     const item = (cls, label) => `<li><button class="dropdown-item small ${cls}" data-artist-name="${escapeHtml(artist.name)}">${label}</button></li>`;
     return `
         <div class="dropdown flex-shrink-0">
@@ -3940,7 +3948,7 @@ function renderSongRow(song, options = {}) {
               <li><button class="dropdown-item small manage-song-files-btn" data-song-id="${song.id}">Manage files</button></li>
               ${song.fromFolderLibrary ? `<li class="folder-files-slot" hidden data-files-path="${escapeHtml(song.id)}"></li>` : ''}
               <li><hr class="dropdown-divider"></li>
-              ${hasTabs && song.fromFolderLibrary ? `<li><button class="dropdown-item small text-danger delete-song-tabs-btn" data-song-id="${song.id}">Delete all tabs</button></li>` : ''}
+              ${song.fromFolderLibrary && songHasTabContent(song) ? `<li><button class="dropdown-item small text-danger delete-song-tabs-btn" data-song-id="${song.id}">Delete all tabs</button></li>` : ''}
               <li><button class="dropdown-item small text-danger delete-song-btn" data-song-id="${song.id}">${song.fromFolderLibrary ? 'Delete song' : 'Remove from library'}</button></li>
             </ul>
           </div>

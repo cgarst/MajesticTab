@@ -20,9 +20,14 @@ async function library() {
     await s.write(`${A}/take.mp3`, u8('audio'));
     await s.write(`${B}/Lead/Lead.gp5`, u8('score b'));
     await s.write(`${B}/Lead/sync/rec.json`, u8('{"version":1,"anchorType":"bar","points":[]}'));
-    await s.write(`${B}/song.json`, u8('{"format":"majestictab_song","version":1}'));
+    await s.write(`${B}/song.json`, u8('{"format":"majestictab_song","version":1,"recordings":[{"id":"v","role":"original","sources":[{"type":"youtube","videoId":"abc"}]}],"selected":{"original":"v"}}'));
+    await s.write(`${B}/Stems/stems.json`, u8('{"format":"majestictab_stems","version":1,"stems":[{"file":"drums.mp3"}]}'));
+    await s.write(`${B}/Stems/drums.mp3`, u8('drums'));
+    await s.write(`${B}/notes.jpg`, u8('picture'));
     await s.write(`${BOOK}/fake.pdf`, u8('%PDF book'));
     await saveBookJson(s, BOOK, { base: null, next: newBookJson() });
+    await s.write(`${BOOK}/play.mp3`, u8('book audio'));
+    await s.write(`${B}/Pack.mpak`, u8('a pack'));
     await s.write(`${SLICE}/song.json`, u8('{"format":"majestictab_song","version":1,"song":{"artist":"Band","album":"Album"}}'));
     await s.write(`${KEPT}/Song.gp5`, u8('score c'));
     s.close();
@@ -33,17 +38,19 @@ async function library() {
     return { lib, files, json };
 }
 
-test('delete all tabs keeps the songs and their audio, and leaves other artists alone', async () => {
-    const { lib, files } = await library();
+test('delete all tabs takes the audio, videos and stems, keeps the songs, and leaves other artists alone', async () => {
+    const { lib, files, json } = await library();
     const plan = await lib.planBulkRemove({ mode: 'tabs', songs: [A, B], books: [BOOK] });
     assert.equal(plan.ok, true);
     assert.equal((await lib.applyBulkRemove(plan)).done.length, 0);   // not confirmed: nothing
     const out = await lib.applyBulkRemove(plan, { confirmed: true });
     assert.deepEqual(out.failed, []);
     const left = await files();
-    assert.ok(left.includes(`${A}/take.mp3`) && left.includes(`${A}/song.json`) && left.includes(`${SLICE}/song.json`) && left.includes(`${KEPT}/Song.gp5`));
-    assert.deepEqual(left.filter((p) => /\.(gp5|pdf)$/.test(p) || p.includes('/sync/')), [`${KEPT}/Song.gp5`]);
-    for (const p of [A, B, SLICE]) assert.deepEqual(lib.getSong(p)?.scores, [], p);
+    assert.ok(left.includes(`${B}/notes.jpg`) && left.includes(`${A}/song.json`) && left.includes(`${SLICE}/song.json`) && left.includes(`${KEPT}/Song.gp5`));
+    assert.deepEqual(left.filter((p) => /\.(gp5|pdf|mp3|mpak)$/.test(p) || /\/(sync|Stems)\//.test(p)), [`${KEPT}/Song.gp5`]);
+    for (const p of [A, B, SLICE]) assert.deepEqual([lib.getSong(p)?.scores, lib.getSong(p)?.recordings], [[], []], p);
+    assert.deepEqual([(await json(B)).recordings, (await json(B)).selected], [[], undefined]);
+    assert.equal((await lib.planBulkRemove({ mode: 'tabs', songs: [A, B, SLICE], books: [BOOK] })).ok, false);
 });
 
 test('delete artist removes its songs and books only', async () => {

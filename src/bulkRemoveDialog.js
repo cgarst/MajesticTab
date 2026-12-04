@@ -26,10 +26,11 @@ async function artistScope(artistName, albumTitle = null) {
 
 function noteFor(plan, name) {
     if (plan.mode === 'tabs') {
-        const what = [plan.tabs ? plural(plan.tabs, 'tab', 'tabs') : '', plan.bookCount ? plural(plan.bookCount, 'book', 'books') : ''].filter(Boolean).join(' and ');
+        const parts = [plan.tabs ? plural(plan.tabs, 'tab', 'tabs') : '', plan.recordings ? plural(plan.recordings, 'recording', 'recordings') : '', plan.bookCount ? plural(plan.bookCount, 'book', 'books') : ''].filter(Boolean);
+        const what = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0] || 'the unused files';
         return {
             title: `Delete all tabs of "${name}"?`,
-            lines: [`This deletes ${what} and the mappings made for them. The songs, recordings and videos stay in your library.`, 'It cannot be undone.'],
+            lines: [`This deletes ${what}, with their audio, videos, stems and mappings. The songs stay in your library.`, 'It cannot be undone.'],
             confirm: 'Delete tabs',
         };
     }

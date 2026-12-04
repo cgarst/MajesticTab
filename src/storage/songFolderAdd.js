@@ -185,7 +185,7 @@ export async function addToSongFolder(store, { song = {}, path: into = null, sco
                 } else if (doc.song[k] == null) doc.song[k] = v;
             }
             if (!Object.keys(doc.song).length) delete doc.song;
-            // a tab that "Delete all tabs" hid in a pack shows again when it is added again
+            // a tab that song.json hides in a pack (an earlier "Delete all tabs") shows again when it is added again
             const back = new Set([...added.map((a) => a.sha256), ...scoreBytesHashes, ...(Array.isArray(pack?.scoreHashes) ? pack.scoreHashes : [])]);
             if (Array.isArray(doc.removed)) doc.removed = doc.removed.filter((x) => !back.has(x));
             for (const a of added) if (!doc.tabs[a.sha256] && Object.keys(a.details).length) doc.tabs[a.sha256] = a.details;
