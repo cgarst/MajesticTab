@@ -1,4 +1,9 @@
 {
+  "plugins": {
+    "deep-link": {
+      "desktop": { "schemes": ["majestictab"] }
+    }
+  },
   "app": {
     "windows": [
       {

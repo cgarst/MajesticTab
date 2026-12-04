@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 use tauri::Manager;
-#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "windows"))]
 use tauri::Emitter;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 use tauri::RunEvent;
@@ -83,6 +83,27 @@ fn load_file_from_path_or_url(target: &str) -> Option<OpenedFilePayload> {
         Some(OpenedFilePayload { name, data: Some(data), path: None, size })
     } else {
         None
+    }
+}
+
+/// Hands a link or file the system opened while the app is running to the page. It is also kept in state, for a page
+/// that has not started listening yet.
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "windows"))]
+fn deliver_opened(app: &tauri::AppHandle, target: &str) {
+    if let Some(url) = extract_deep_link_url(target) {
+        if let Some(state) = app.try_state::<OpenedUrlsState>() {
+            if let Ok(mut lock) = state.0.lock() {
+                lock.push(url.clone());
+            }
+        }
+        let _ = app.emit("app-open-url", url);
+    } else if let Some(payload) = load_file_from_path_or_url(target) {
+        if let Some(state) = app.try_state::<OpenedFilesState>() {
+            if let Ok(mut lock) = state.0.lock() {
+                lock.push(payload.clone());
+            }
+        }
+        let _ = app.emit("app-open-file", payload);
     }
 }
 
@@ -264,7 +285,27 @@ pub fn run() {
         .filter_map(|arg| extract_deep_link_url(&arg))
         .collect();
 
-    let builder = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Windows starts a new process for every link or file opened. Pass it to the running window instead. This must be
+    // the first plugin. Dev builds skip it, so two copies can run side by side (Jam mode testing).
+    #[cfg(all(target_os = "windows", not(debug_assertions)))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+        for arg in argv.iter().skip(1) {
+            // A relative file path is relative to the second process's folder, not ours
+            let path = std::path::Path::new(&cwd).join(arg);
+            if extract_deep_link_url(arg).is_none() && path.is_file() {
+                deliver_opened(app, &path.to_string_lossy());
+            } else {
+                deliver_opened(app, arg);
+            }
+        }
+        if let Some(window) = app.get_window("main") {
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+    }));
+
+    let builder = builder
         .manage(OpenedFilesState(Mutex::new(initial_files)))
         .manage(OpenedUrlsState(Mutex::new(initial_urls)))
         .manage(jam::JamState::default())
@@ -506,22 +547,7 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         if let RunEvent::Opened { urls } = _event {
             for url in urls {
-                if url.scheme() == "majestictab" {
-                    let s = url.as_str().to_string();
-                    if let Some(state) = _app_handle.try_state::<OpenedUrlsState>() {
-                        if let Ok(mut lock) = state.0.lock() {
-                            lock.push(s.clone());
-                        }
-                    }
-                    let _ = _app_handle.emit("app-open-url", s);
-                } else if let Some(payload) = load_file_from_path_or_url(url.as_str()) {
-                    if let Some(state) = _app_handle.try_state::<OpenedFilesState>() {
-                        if let Ok(mut lock) = state.0.lock() {
-                            lock.push(payload.clone());
-                        }
-                    }
-                    let _ = _app_handle.emit("app-open-file", payload);
-                }
+                deliver_opened(_app_handle, url.as_str());
             }
         }
     });

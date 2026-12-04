@@ -60,6 +60,8 @@ webkit2gtk = "2.0.2"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
+# Hands a link or file opened while the app is running to that window, not a second copy
+tauri-plugin-single-instance = "2.5.5"
 
 [target.'cfg(not(target_vendor = "apple"))'.dependencies]
 mdns-sd = "0.21.6"
