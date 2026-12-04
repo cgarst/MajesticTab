@@ -27,8 +27,8 @@ export function createPackSummaryReader({ open = openMpak } = {}) {
             for (const [scoreId, syncPath] of Object.entries(r.sync || {})) {
                 try { sync[scoreId] = JSON.parse(decode(await opened.file(syncPath))); } catch (e) { warnings.push(`${syncPath}: ${e.message}`); }
             }
-            const { id, role, label, sources, stems, syncFrom, syncOffsetMs } = r;
-            recordings.push({ id, role, label, sources: sources || [], stems, syncFrom, syncOffsetMs, sync });
+            const { id, role, label, sources, stems, stem, syncFrom, syncOffsetMs } = r;
+            recordings.push({ id, role, label, sources: sources || [], stems, stem, syncFrom, syncOffsetMs, sync });
         }
         return { id: m.id ?? null, title: m.song?.title, artist: m.song?.artist, scores, recordings, warnings };
     };

@@ -1403,7 +1403,8 @@ test('stems beside an alternate full-mix file are still a set of stems; beside a
     const stems = [file('s1', 'stem'), file('s2', 'stem', { syncFrom: 's1' })];
     const withAlt = stemSetOf({ recordings: [...stems, file('mix', 'alternate')] });
     assert.deepEqual(withAlt?.members.map((r) => r.id), ['s1', 's2']);
-    assert.equal(stemSetOf({ recordings: [...stems, file('mix', 'original')] }), null);
+    assert.deepEqual(stemSetOf({ recordings: [...stems, file('mix', 'original')] })?.members.map((r) => r.id), ['s1', 's2'], 'the stems are first');
+    assert.equal(stemSetOf({ recordings: [file('mix', 'original'), ...stems] }), null);
 });
 
 for (const nested of [false, true]) test(`stems split from the pack's mix (${nested ? 'its stem layer' : 'recordings naming it with stemOf, the form before the stem layer'}) come in as one set beside it, and an export keeps the stem layer`, async () => {
@@ -1489,4 +1490,141 @@ for (const nested of [false, true]) test(`stems split from the pack's mix (${nes
     assert.equal(synced.sync(syncedMix.id)?.points?.length, 2);
     assert.ok(syncedMix.stems.every((st) => !st.sync && synced.sync(st.id)?.points?.length === 2), 'each stem uses the mix\'s points');
     assert.ok(synced.manifest.recordings.every((r) => r.role !== 'stem'), 'and no stem file of its own is left behind');
+});
+
+// A pack with stems of its own, a full mix and (optionally) a backing, each full recording with a file, a video and its own points.
+// The PDF score has points on the stems only.
+async function stemsAndMixPack({ stemsFirst, backing }) {
+    const { buildMpak: coreBuildMpak, sha256 } = await import('../../src/mpak/core/index.js');
+    const pdf = new TextEncoder().encode('%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF\n');
+    const txt = new TextEncoder().encode('e|---0---|\n');
+    const bytes = new Map([['score/tab.pdf', pdf], ['score/tab.txt', txt]]);
+    const file = (name, seed) => { const b = new Uint8Array([seed, seed + 1, seed + 2]); bytes.set(`audio/${name}.mp3`, b); return { type: 'file', path: `audio/${name}.mp3`, mime: 'audio/mpeg' }; };
+    const sync = (id, score, timeMs) => {
+        const point = score === 'pdf' ? { page: 1, x: 0.1, y: 0.2, timeMs } : { line: 0, timeMs };
+        bytes.set(`sync/${id}-${score}.json`, new TextEncoder().encode(JSON.stringify({ version: 1, recording: id, score, anchorType: score === 'pdf' ? 'pdf' : 'text', points: [point] })));
+        return `sync/${id}-${score}.json`;
+    };
+    const stems = [
+        { id: 'guitar-1', role: 'stem', label: 'Guitar 1', stem: { instrument: 'guitar' }, sources: [file('guitar-1', 10)], sync: { pdf: sync('guitar-1', 'pdf', 600), txt: sync('guitar-1', 'txt', 600) } },
+        { id: 'other', role: 'stem', label: 'Other', stem: { instrument: 'other' }, sources: [file('other', 20)], syncFrom: 'guitar-1' },
+    ];
+    const mix = { id: 'mix', role: 'original', label: 'Full mix', sources: [file('mix', 30), { type: 'youtube', videoId: 'MIXMIXMIX01' }], sync: { txt: sync('mix', 'txt', 1200) } };
+    const back = { id: 'backing', role: 'backing', sources: [file('backing', 40), { type: 'youtube', videoId: 'BACKBACK001' }], sync: { txt: sync('backing', 'txt', 1800) } };
+    const recordings = [...(stemsFirst ? [...stems, mix] : [mix, ...stems]), ...(backing ? [back] : [])];
+    for (const path of [...bytes.keys()]) if (path.startsWith('sync/') && !recordings.some((r) => Object.values(r.sync || {}).includes(path))) bytes.delete(path);
+    for (const path of [...bytes.keys()]) if (path.startsWith('audio/') && !recordings.some((r) => r.sources.some((x) => x.path === path))) bytes.delete(path);
+    for (const r of recordings) for (const src of r.sources) if (src.path) { src.sha256 = await sha256(bytes.get(src.path)); src.size = bytes.get(src.path).length; }
+    const score = async (id) => ({ id, path: `score/tab.${id}`, format: id, sha256: await sha256(bytes.get(`score/tab.${id}`)), size: bytes.get(`score/tab.${id}`).length, name: `tab.${id}`, ...(id === 'pdf' ? { pages: 1 } : {}) });
+    const manifest = { format: 'mpak', version: 1, id: '9a72d0e5-a572-54ef-b25e-96c13915b456', song: { title: 'Order', artist: 'Band' }, scores: [await score('pdf'), await score('txt')], recordings };
+    return new Blob((await coreBuildMpak(manifest, bytes)).parts);
+}
+
+for (const stemsFirst of [true, false]) for (const backing of [true, false]) test(`stems ${stemsFirst ? 'before' : 'after'} a full mix${backing ? ' with a backing' : ''}: the first recording is the default, through an export and back, and a later choice stays`, async () => {
+    const { listRecordingMeta } = await import('../../src/audioSync/recordingMeta.js');
+    const { stemsOfMeta } = await import('../../src/audioSync/stemSet.js');
+    const { mapRecordingsToSlots, openMpak: _unused } = await import('../../src/mpak.js');
+    const { getStoredFile } = await import('../../src/fileStore.js');
+    const { scoreSyncKey } = await import('../../src/audioSync/anchors.js');
+    const songKey = 'Band - Order';
+    const k = encodeURIComponent(songKey.toLowerCase());
+    const slotName = async (slot) => {
+        if (!localStorage.getItem(`audio_file_${k}_${slot}`)) return null;
+        const id = localStorage.getItem(`audio_file_${k}_${slot}`);
+        return listRecordingMeta(songKey)[`local_${id}`]?.label;
+    };
+    const wantOriginal = stemsFirst ? 'All stems' : 'Full mix';
+    const wantBacking = stemsFirst ? 'All stems' : backing ? 'backing' : null;
+    const check = async (saved, what) => {
+        assert.equal(await slotName('original'), wantOriginal, `${what}: Original`);
+        const backId = localStorage.getItem(`audio_file_${k}_backing`);
+        if (wantBacking === 'backing') assert.equal((await getAudioFile(backId)).data.byteLength, 3), assert.ok(!stemsOfMeta(listRecordingMeta(songKey)[`local_${backId}`]), `${what}: the backing is its own`);
+        else assert.equal(await slotName('backing'), wantBacking, `${what}: Backing`);
+        const metas = Object.entries(listRecordingMeta(songKey)).filter(([key]) => key.startsWith('local_'));
+        const [leadKey, lead] = metas.find(([, m]) => stemsOfMeta(m));
+        const [mixKey] = metas.find(([, m]) => m.label === 'Full mix');
+        assert.deepEqual(lead.stems.map((s) => s.label), ['Guitar 1', 'Other'], `${what}: the set holds the stems only`);
+        const media = (key) => ({ kind: 'local', audioId: key.slice('local_'.length) });
+        const pdfKey = scoreSyncKey(songKey, saved.header.scores.find((s) => s.format === 'pdf').sha256);
+        const txtKey = scoreSyncKey(songKey, saved.header.scores.find((s) => s.format === 'txt').sha256);
+        assert.equal(loadRecord(pdfKey, media(leadKey))?.points[0].timeMs, 600, `${what}: the stems' PDF points`);
+        assert.equal(loadRecord(pdfKey, media(mixKey)), null, `${what}: the mix borrows no PDF points`);
+        assert.equal(loadRecord(txtKey, media(mixKey))?.points[0].timeMs, 1200, `${what}: the mix keeps its own points`);
+        assert.equal(loadRecord(txtKey, media(leadKey))?.points[0].timeMs, 600, `${what}: the stems keep theirs`);
+        if (backing && stemsFirst) { // the pack's own backing is one more to pick under Backing, with its video and its own points
+            const [backKey, meta] = metas.find(([key, m]) => m.role === 'backing' && key.startsWith('local_'));
+            assert.equal(meta.label, undefined);
+            assert.equal(loadRecord(txtKey, media(backKey))?.points[0].timeMs, 1800, `${what}: the backing keeps its points`);
+            assert.equal(loadRecord(pdfKey, media(backKey)), null, `${what}: the backing borrows no PDF points`);
+            assert.equal(localStorage.getItem(`yt_track_${k}_backing`), 'BACKBACK001', `${what}: its video`);
+        }
+        return { mixKey, leadKey };
+    };
+    const reopenExport = async (saved) => {
+        const stored = await getStoredFile(saved.song.tabOptions[0].fileStoreId);
+        stored.file.librarySongId = saved.song.id;
+        stored.file.tabId = saved.song.tabOptions[0].id;
+        return buildMpak(stored.file, { song: saved.song, songKey });
+    };
+    const take = async (blob, extra = {}) => saveMpakToLibrary(blob, { queryMusicBrainz: false, allowTextFallback: true, ...extra });
+
+    globalThis.localStorage.clear();
+    await clearAllLibraryData();
+    const saved = await take(await stemsAndMixPack({ stemsFirst, backing }));
+    await check(saved, 'import');
+
+    const { blob } = await reopenExport(saved);
+    const { header } = await unpackMpak(blob);
+    const recs = header.recordings;
+    assert.equal(recs[0].role, stemsFirst ? 'stem' : 'original', 'the default goes first');
+    const mixRec = recs.find((r) => r.label === 'Full mix');
+    assert.equal(mixRec.role, 'original');
+    assert.deepEqual(mixRec.sources.map((x) => x.type), ['file', 'youtube']);
+    assert.equal(Object.keys(mixRec.sync).length, 1, 'only the points it came with');
+    assert.equal(recs.filter((r) => r.role === 'stem').length, 2);
+    assert.equal(mapRecordingsToSlots(header).original.role, stemsFirst ? 'stem' : 'original');
+    if (backing) {
+        const backs = recs.filter((r) => r.role === 'backing');
+        assert.equal(backs.length, 1);
+        assert.deepEqual(backs[0].sources.map((x) => x.type), ['file', 'youtube']);
+        assert.equal(Object.keys(backs[0].sync).length, 1);
+    }
+    globalThis.localStorage.clear();
+    await clearAllLibraryData();
+    const again = await take(blob);
+    const { mixKey, leadKey } = await check(again, 'import of the export');
+
+    // The person then picks the other sound: taking the pack in again leaves it, and an export puts the pick first
+    const pickId = (stemsFirst ? mixKey : leadKey).slice('local_'.length);
+    localStorage.setItem(`audio_file_${k}_original`, pickId);
+    localStorage.setItem(`real_audio_source_${k}_original`, 'local');
+    await take(blob, { targetSongId: again.song.id });
+    assert.equal(localStorage.getItem(`audio_file_${k}_original`), pickId, 'the choice stays');
+    const picked = (await unpackMpak((await reopenExport(again)).blob)).header;
+    assert.equal(mapRecordingsToSlots(picked).original.role, stemsFirst ? 'original' : 'stem', 'the pick is the exported default');
+    assert.equal(picked.recordings.find((r) => r.label === 'Full mix').role, 'original');
+});
+
+test('a video the person chose over the mix stays when a pack that opens with stems is taken in again', async () => {
+    globalThis.localStorage.clear();
+    await clearAllLibraryData();
+    const k = encodeURIComponent('band - order');
+    const first = await saveMpakToLibrary(await stemsAndMixPack({ stemsFirst: false, backing: false }), { queryMusicBrainz: false, allowTextFallback: true });
+    localStorage.setItem(`real_audio_source_${k}_original`, 'youtube');
+    localStorage.setItem(`yt_track_${k}_original`, 'MIXMIXMIX01');
+    await saveMpakToLibrary(await stemsAndMixPack({ stemsFirst: true, backing: false }), { queryMusicBrainz: false, allowTextFallback: true, targetSongId: first.song.id });
+    assert.equal(localStorage.getItem(`real_audio_source_${k}_original`), 'youtube');
+});
+
+test('the pack backing the person picked over the stems stays when the pack is taken in again', async () => {
+    const { listRecordingMeta } = await import('../../src/audioSync/recordingMeta.js');
+    globalThis.localStorage.clear();
+    await clearAllLibraryData();
+    const k = encodeURIComponent('band - order');
+    const pack = () => stemsAndMixPack({ stemsFirst: true, backing: true });
+    const first = await saveMpakToLibrary(await pack(), { queryMusicBrainz: false, allowTextFallback: true });
+    const own = Object.entries(listRecordingMeta('Band - Order')).find(([key, m]) => m.role === 'backing' && key.startsWith('local_'))[0].slice('local_'.length);
+    localStorage.setItem(`audio_file_${k}_backing`, own);
+    await saveMpakToLibrary(await pack(), { queryMusicBrainz: false, allowTextFallback: true, targetSongId: first.song.id });
+    assert.equal(localStorage.getItem(`audio_file_${k}_backing`), own);
 });

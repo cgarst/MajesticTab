@@ -224,12 +224,12 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
         const info = p ? packScores?.get(p.packId) : null;
         if (sliceOf.has(s.id)) {
             if (!info || info.error) { unmapped.push({ kind: 'slice-pack-unreadable', songId: s.id }); continue; }
-            for (const rec of info.manifestRecordings) attachTo(s.id, { rec, info, archive: p.path, from: text(s.title) });
+            for (const rec of info.manifestRecordings) attachTo(s.id, { rec, info, archive: p.path, from: text(s.title), own: true });
         } else if (!p && extraRecordings?.has(s.id)) {
-            for (const x of [].concat(extraRecordings.get(s.id))) for (const rec of x.info.manifestRecordings) attachTo(s.id, { rec, info: x.info, archive: x.archive, from: text(s.title) });
+            for (const x of [].concat(extraRecordings.get(s.id))) for (const rec of x.info.manifestRecordings) attachTo(s.id, { rec, info: x.info, archive: x.archive, from: text(s.title), own: true });
         } else if (looseSet.has(s.id)) {
             // a song stored as loose files keeps every recording of its pack: audio as files beside the score, the recording entries in song.json, the mappings in sync/
-            for (const rec of info.manifestRecordings) attachTo(s.id, { rec, info, archive: p.path, from: text(s.title) });
+            for (const rec of info.manifestRecordings) attachTo(s.id, { rec, info, archive: p.path, from: text(s.title), own: true });
             // and recordings found beside it that its pack does not hold (the live reader: local audio of a song whose pack is in the cloud)
             if (extraRecordings?.has(s.id)) for (const x of [].concat(extraRecordings.get(s.id))) for (const rec of x.info.manifestRecordings) attachTo(s.id, { rec, info: x.info, archive: x.archive, from: text(s.title) });
         } else if (s.isAlbumTabContainer && info && !info.error && info.recordings.count) {
@@ -373,8 +373,15 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
                 textFiles.push({ path: `${entry.path}/${file}`, content: `${JSON.stringify(data, null, 2)}\n`, songId });
                 docPart.sync.push({ recording: g.id, score, file });
             }
-            // the set is what plays as the original unless the pack has a recording of its own for that
-            if (!docPart.selected && !docPart.recordings.some((r) => r.role === 'original')) docPart.selected = g.id;
+            // the set is what plays as the original when the song's own pack opens with it (its first recording, the default), or when
+            // there is no recording of its own for that
+            const opens = g.list.some((x) => x.own && x.rec === x.info.manifestRecordings[0]);
+            if (!docPart.selected && (opens || !docPart.recordings.some((r) => r.role === 'original'))) {
+                docPart.selected = g.id;
+                // and as the backing, over a backing recording, when it has a guitar part to leave out
+                const guitars = stems.filter((x) => x.instrument === 'guitar').length;
+                if (guitars && guitars < stems.length && docPart.recordings.some((r) => r.role === 'backing')) docPart.selectedBacking = g.id;
+            }
             attachedRecordings++;
         }
         attachedDocs.set(songId, docPart);
@@ -458,7 +465,7 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
         const att = attachedDocs.get(s.id);
         if (att) {
             doc.recordings.push(...att.recordings); doc.sync.push(...att.sync);
-            if (att.selected) doc.selected = { ...(isObj(doc.selected) ? doc.selected : {}), original: att.selected };
+            if (att.selected) doc.selected = { ...(isObj(doc.selected) ? doc.selected : {}), original: att.selected, ...(att.selectedBacking ? { backing: att.selectedBacking } : {}) };
         }
         const hasContent = Object.keys(doc.tabs).length || doc.song || doc.pinned || doc.defaultTab || att;
         if (p && !hasContent) continue;

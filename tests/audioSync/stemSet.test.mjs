@@ -41,7 +41,7 @@ test('a pack of only stems is a stem set, led by the stem with sync points', () 
     // stems of a mix that has no audio of its own (a video, or the score's sound) are the song's audio: they are the set
     const noFile = stemSetOf({ recordings: [{ id: 'mix', role: 'original', sources: [{ type: 'youtube', videoId: 'lUBCXGeK694' }] }, rec('a', { stemOf: 'mix' }), rec('b', { stemOf: 'mix' })] });
     assert.deepEqual(noFile.members.map((m) => m.id), ['a', 'b']);
-    // with a mix file of its own, the mix is the Original and the stems are not the only sound
+    // with a mix file of its own, put first, the mix is the Original and the stems are not the only sound
     assert.equal(stemSetOf({ recordings: [{ id: 'mix', role: 'original', sources: [{ type: 'file', path: 'audio/mix.mp3' }] }, rec('a', { stemOf: 'mix' }), rec('b', { stemOf: 'mix' })] }), null);
 });
 
@@ -50,8 +50,10 @@ test('a stem set with a backing track of its own is still a stem set, and the ba
     const set = stemSetOf({ recordings: [rec('guitar', { sync: { s: 'x.json' } }), rec('bass', { syncFrom: 'guitar' }), backing] });
     assert.equal(set?.lead.id, 'guitar');
     assert.deepEqual(set.members.map((m) => m.id), ['guitar', 'bass']);
-    // an original with a file is a full mix, so the stems are not the only sound; an alternate file sits beside the set
-    assert.equal(stemSetOf({ recordings: [rec('a'), rec('b'), { id: 'x', role: 'original', sources: [{ type: 'file', path: 'audio/x.mp3' }] }] }), null);
+    // stems put first are the default, even beside an original with a file; with that original first it is not a set with no mix
+    const x = { id: 'x', role: 'original', sources: [{ type: 'file', path: 'audio/x.mp3' }] };
+    assert.deepEqual(stemSetOf({ recordings: [rec('a'), rec('b'), x] }).members.map((m) => m.id), ['a', 'b']);
+    assert.equal(stemSetOf({ recordings: [x, rec('a'), rec('b')] }), null);
     assert.deepEqual(stemSetOf({ recordings: [rec('a'), rec('b'), { id: 'x', role: 'alternate', sources: [{ type: 'file', path: 'audio/x.mp3' }] }] }).members.map((m) => m.id), ['a', 'b']);
 });
 
@@ -116,7 +118,7 @@ test('loadRecordingPeaks and loadRecordingFlux combine every stem in a set', asy
 
 test('stems beside a full mix of their own are not the song\'s only sound, but they are still one group', () => {
     const mix = { id: 'x', role: 'original', sources: [{ type: 'file', path: 'audio/x.mp3' }] };
-    const recs = [rec('a', { sync: { s: 'a.json' } }), rec('b', { syncFrom: 'a' }), mix];
+    const recs = [mix, rec('a', { sync: { s: 'a.json' } }), rec('b', { syncFrom: 'a' })];
     assert.equal(stemSetOf({ recordings: recs }), null, 'the mix keeps the Original slot');
     const group = stemGroupOf({ recordings: recs });
     assert.deepEqual(group.members.map((m) => m.id), ['a', 'b']);
@@ -139,4 +141,24 @@ test('a mix whose stems are complete, put first, hands the Original to its stems
     assert.equal(mapRecordingsToSlots({ recordings: [mix({ stemsComplete: false }), ...stems] }).original.id, 'mix');
     const live = { id: 'live', role: 'original', sources: [{ type: 'file', path: 'audio/live.mp3' }] };
     assert.equal(mapRecordingsToSlots({ recordings: [live, mix({ stemsComplete: true }), ...stems] }).original.id, 'live', 'only the first recording is the default');
+});
+
+test('the first recording decides between the stems and a full mix (SPEC sections 7 and 8)', async () => {
+    const { mapRecordingsToSlots } = await import('../../src/mpak.js');
+    const full = (id, role) => ({ id, role, sources: [{ type: 'file', path: `audio/${id}.mp3` }, { type: 'youtube', videoId: 'lUBCXGeK694' }] });
+    const stems = [rec('g', { sync: { s: 'g.json' } }), rec('o', { syncFrom: 'g' })];
+    const ids = (recordings) => Object.fromEntries(Object.entries(mapRecordingsToSlots({ recordings })).map(([k, v]) => [k, v?.id ?? null]));
+    assert.deepEqual(ids([...stems, full('mix', 'original'), full('backing', 'backing')]), { original: 'g', backing: 'backing', solo: null });
+    assert.deepEqual(ids([...stems, full('mix', 'original')]), { original: 'g', backing: 'g', solo: null }, 'no backing: both play the set');
+    assert.deepEqual(ids([full('mix', 'original'), ...stems, full('backing', 'backing')]), { original: 'mix', backing: 'backing', solo: null });
+    assert.deepEqual(ids([full('mix', 'original'), ...stems]), { original: 'mix', backing: null, solo: null });
+    // with a guitar part to leave out, the set is the Backing too, over the pack's own backing; likewise the bass in bass mode
+    const band = [rec('g', { stem: { instrument: 'guitar' } }), rec('o', { stem: { instrument: 'other' } })];
+    const slots = (recordings, instrumentMode) => mapRecordingsToSlots({ recordings }, { instrumentMode }).backing.id;
+    assert.equal(slots([...band, full('mix', 'original'), full('backing', 'backing')]), 'g');
+    assert.equal(slots([...band, full('backing', 'backing')]), 'g', 'with no mix too');
+    assert.equal(slots([...band, full('backing', 'backing')], 'bass'), 'backing', 'no bass part to leave out');
+    assert.equal(slots([full('mix', 'original'), ...band, full('backing', 'backing')]), 'backing', 'a pack that opens with its mix keeps its backing');
+    assert.deepEqual(ids([rec('g'), full('mix', 'original')]), { original: 'mix', backing: null, solo: null }, 'a single stem is not a set');
+    assert.equal(stemSetOf({ recordings: [rec('g'), full('mix', 'original')] }), null);
 });

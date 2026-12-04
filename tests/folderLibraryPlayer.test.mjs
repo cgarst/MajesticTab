@@ -8,6 +8,7 @@ import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
 import { buildMpak, concatParts, sha256 } from '../src/mpak/core/index.js';
 import { pathPlayerKey, keyStorage, forgetPathContexts, pathWritesDone, pathAudioFile, pathAudioList, makePathKey, pathVideos, pathMoveVideo, pathRemoveVideo, setWriteFailureNotifier } from '../src/folderLibraryPlayer.js';
+import { listRecordingMeta } from '../src/audioSync/recordingMeta.js';
 import { loadRecord, listRecords, listOwnRecords, saveRecord, deleteRecord, loadRestorePoint } from '../src/audioSync/syncStore.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
@@ -471,4 +472,47 @@ test('removing one of two listings keeps the video in the other part', async () 
     const doc = await songDoc(dump);
     assert.deepEqual(doc.selected, { backing: yt.id });
     assert.equal(doc.recordings.find((r) => r.id === yt.id).role, 'backing');
+});
+
+for (const stemsFirst of [true, false]) for (const backing of [true, false]) test(`a song kept as a pack with stems ${stemsFirst ? 'before' : 'after'} its full mix${backing ? ' and a backing' : ''}: the first recording plays until song.json picks one`, async () => {
+    forgetPathContexts();
+    const fake = createFakeIndexedDb();
+    const s = createIndexedDbStore(fake);
+    await s.open({ create: true });
+    const P2 = 'Band/Album/Ordered';
+    const score = u8('e|---0---|');
+    const files = { 'score/a.txt': score };
+    const entries = {};
+    const recording = async (id, role, n) => {
+        const data = new Uint8Array(n).fill(n % 251);
+        files[`audio/${id}.bin`] = data;
+        return { id, role, label: id, sources: [{ type: 'file', path: `audio/${id}.bin`, size: n, sha256: await sha256(data) }] };
+    };
+    const stems = [{ ...await recording('guitar', 'stem', 300), stem: { instrument: 'guitar' } }, { ...await recording('other', 'stem', 400), stem: { instrument: 'other' } }];
+    const sync = u8(JSON.stringify({ version: 1, recording: 'guitar', anchorType: 'bar', points: P(600, 900) }));
+    files['sync/guitar.json'] = sync; entries['sync/guitar.json'] = { size: sync.length, sha256: await sha256(sync) };
+    stems[0].sync = { main: 'sync/guitar.json' }; stems[1].syncFrom = 'guitar';
+    const mix = await recording('mix', 'original', 500);
+    const recordings = [...(stemsFirst ? [...stems, mix] : [mix, ...stems]), ...(backing ? [await recording('backing', 'backing', 600)] : [])];
+    const manifest = { format: 'mpak', version: 1, id: 'real-2', song: { title: 'Ordered', artist: 'Band' }, scores: [{ id: 'main', path: 'score/a.txt', format: 'txt', sha256: await sha256(score), size: score.length }], recordings, entries };
+    await s.write(`${P2}/Ordered.mpak`, await concatParts((await buildMpak(manifest, files)).parts));
+    s.close();
+    const lib = createFolderLibrary({ storage: flag(true), ...fake });
+    await lib.refresh();
+    globalThis.majesticFolderLibrary = lib;
+    const key = pathPlayerKey({ librarySongId: P2, tabId: await sha256(score), artist: 'Band', title: 'Ordered' }, lib);
+    const k = encodeURIComponent(key.toLowerCase());
+    const slot = (name) => keyStorage.getItem(`audio_file_${k}_${name}`);
+    const named = Object.fromEntries(pathAudioList(key).map((f) => [f.id, f.name]));
+    const metas = listRecordingMeta(key, keyStorage);
+    const set = Object.entries(metas).find(([, m]) => m.stems);
+    if (stemsFirst) {
+        assert.equal(`local_${slot('original')}`, set[0], 'the Original is the set, led by the stem with the points');
+        assert.deepEqual(set[1].stems.map((x) => x.label), ['guitar', 'other']);
+        assert.equal(loadRecord(key, { kind: 'local', audioId: slot('original') }).points[0].timeMs, 600);
+        assert.equal(slot('backing'), slot('original'), `the set without its guitar is the Backing${backing ? ', over the pack\'s own' : ''}: ${JSON.stringify(named)}`);
+    } else {
+        assert.equal(set, undefined);
+        assert.equal(slot('original'), null, 'nothing is picked for a pack that opens with its mix, as before');
+    }
 });

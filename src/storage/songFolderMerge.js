@@ -420,6 +420,25 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
     const shownScores = scoreList.filter((s) => { const gone = s.sha256 && (removedSet.has(s.sha256) || (s.hash && removedSet.has(s.hash))); if (gone) hidden.scores.push(s.sha256); return !gone; });
     const shownRecordings = recordings.filter((r) => { const gone = removedSet.has(r.id) || r.sources.some((s) => removedSet.has(s.key)) || (r.alternateSyncOf && removedSet.has(r.alternateSyncOf)); if (gone) hidden.recordings.push(r.id); return !gone; });
 
+    // ---- a pack that opens with its stems (SPEC section 8): while song.json picks nothing, they are the default
+    let stemDefault = null;
+    for (const p of readPacks) {
+        const recs = p.summary?.recordings || [];
+        const isStem = (r) => r.role === 'stem' && (r.sources || []).some((s) => s.type === 'file' && s.path);
+        const members = recs.filter(isStem);
+        if (members.length < 2 || !members.includes(recs[0])) continue;
+        const viewOfPack = (id) => shownRecordings.find((r) => !r.alternateSyncOf && r.origins.some((o) => o.kind === 'pack' && o.pack === p.rel && o.id === id));
+        const parts = members.map((m) => {
+            const view = viewOfPack(m.id);
+            return view ? { id: view.id, label: m.label || view.label || m.id, instrument: m.stem?.instrument ?? null, mapped: view.syncs.length > 0 } : null;
+        }).filter(Boolean);
+        if (parts.length < 2) continue;
+        const lead = parts.find((x) => x.mapped) || parts[0];
+        const backing = recs.find((r) => r.role === 'backing');   // the pack's own: what plays in Backing when the set has no part to leave out
+        stemDefault = { lead: lead.id, backing: backing ? viewOfPack(backing.id)?.id ?? null : null, parts: [lead, ...parts.filter((x) => x !== lead)].map(({ mapped: _m, ...x }) => x) };
+        break;
+    }
+
     // ---- selected maps to view ids as given; an unknown one is reported, never rewritten
     const selected = {};
     for (const [role, id] of Object.entries(doc?.selected || {})) {
@@ -439,7 +458,7 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
 
     return {
         path, kind, ...(kind === 'book' ? { pdfs: [...(parts.pdfs || [])].sort(), hasBookJson: !!bookDoc, bookInfo: bookInfoOf(parts.pdfs || [], bookDoc, segs) } : {}), ...identity, hasSongJson: !!doc, pinned: doc?.pinned === true,
-        scores: shownScores, defaultTab, recordings: shownRecordings, selected, ...(synthMidi ? { synthMidi } : {}),
+        scores: shownScores, defaultTab, recordings: shownRecordings, selected, ...(stemDefault ? { stemDefault } : {}), ...(synthMidi ? { synthMidi } : {}),
         packIds: [...new Set(readPacks.map((p) => p.summary?.id).filter(Boolean))],
         unmapped, unnamedSync, missing, orphaned, hidden, ignored: [...ignored], problems,
     };

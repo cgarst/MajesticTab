@@ -19,6 +19,7 @@ import {
 } from './mpak/core/index.js';
 import { flattenStemLayer, nestStemLayer, recordingSources } from './mpak/stemLayer.js';
 import { decodeText } from './utils/decodeText.js';
+import { getInstrumentMode } from './utils/tuningUtils.js';
 import { linkSets } from './tabSets.js';
 import { newPackId } from './mpakSession.js';
 import { toSyncPoints, fromSyncPoints } from './audioSync/syncStore.js';
@@ -561,6 +562,8 @@ export async function buildMpak(file, options = {}) {
     // A stem-only song (SPEC section 8): both slots share the lead stem, and recordingMeta holds the stem list.
     let packedStemSet = false;
     let stemSplit = null; // { from: media key of the mix the stems were split from, complete, recIds }
+    let originalIsStems = false;
+    const stemSides = []; // a pack's full mix and backing beside its stems, when their slot does not play the file: { role, audioId, videoId, meta }
     try {
         {
             const { listRecordingMeta } = await import('./audioSync/recordingMeta.js');
@@ -571,7 +574,8 @@ export async function buildMpak(file, options = {}) {
             let origId = getSlotSourceFn('original') === 'local'
                 ? (localStorage.getItem(`audio_file_${enc(songKey)}_original`) || localStorage.getItem(`audio_file_last_${enc(songKey)}`))
                 : null;
-            if (!origId || !stemsOfMeta(metas[mediaKey({ kind: 'local', audioId: origId })])) {
+            const playsStems = Boolean(origId && stemsOfMeta(metas[mediaKey({ kind: 'local', audioId: origId })]));
+            if (!playsStems) {
                 origId = Object.entries(metas).find(([k, m]) => k.startsWith('local_') && stemsOfMeta(m))?.[0].slice('local_'.length) || null;
             }
             if (origId) {
@@ -584,6 +588,7 @@ export async function buildMpak(file, options = {}) {
                     }
                     if (loadedStems.length >= 2) {
                         packedStemSet = true;
+                        originalIsStems = playsStems;
                         const leadMeta = metas[mediaKey({ kind: 'local', audioId: origId })];
                         if (leadMeta?.splitFrom) stemSplit = { from: leadMeta.splitFrom, complete: leadMeta.stemsComplete === true, recIds: [] };
                         let leadRecId = null;
@@ -632,6 +637,26 @@ export async function buildMpak(file, options = {}) {
         metaOf = (media) => getRecordingMeta(songKey, media);
     } catch { /* headless environment */ }
 
+    // The full mix and the backing a pack brought beside its stems (applyMpakExtras): each goes back as a recording of its own,
+    // with its video, unless its slot plays the file now (the slot loop below then writes it)
+    if (packedStemSet && !stemSplit) {
+        try {
+            const { listRecordingMeta } = await import('./audioSync/recordingMeta.js');
+            const metas = Object.entries(listRecordingMeta(songKey));
+            for (const role of ['original', 'backing']) {
+                const slotFile = getSlotSourceFn(role) === 'local' ? localStorage.getItem(`audio_file_${enc(songKey)}_${role}`) : null;
+                const found = metas.filter(([k, m]) => k.startsWith('local_') && m.role === role && !m.stems)
+                    .map(([k, meta]) => ({ role, audioId: k.slice('local_'.length), meta }))
+                    .filter((m) => !excluded.has(m.audioId) && !packedAudio.has(m.audioId))
+                    .sort((a, b) => (a.meta.packIndex ?? Infinity) - (b.meta.packIndex ?? Infinity));
+                if (!found.length || found.some((m) => m.audioId === slotFile)) continue;
+                const video = metas.find(([k, m]) => k.startsWith('yt_') && m.formOf === `local_${found[0].audioId}`)?.[0].slice('yt_'.length);
+                stemSides.push({ ...found[0], videoId: video && YT_ID_RE.test(video) ? video : null });
+            }
+        } catch (e) { console.warn('[mpak] could not find the recordings beside the stems:', e); }
+    }
+    let mixVideoChosen = false;
+
     // A stem set stands for the original sound. A stem that a slot plays is already packed, but the video a slot remembers, a full
     // mix chosen for the Original and a backing track of its own are still recordings of the song
     for (const slot of SLOTS) {
@@ -655,7 +680,11 @@ export async function buildMpak(file, options = {}) {
                 sources.push({ type: 'embedded' });
             }
 
-            const videoId = localStorage.getItem(`yt_track_${enc(songKey)}_${slot}`);
+            let videoId = localStorage.getItem(`yt_track_${enc(songKey)}_${slot}`);
+            if (videoId && stemSides.some((x) => x.role === slot && x.videoId === videoId)) { // it goes with its file, below
+                if (slot === 'original') mixVideoChosen = source === 'youtube';
+                videoId = null;
+            }
             if (videoId && YT_ID_RE.test(videoId)) {
                 sources.push({ type: 'youtube', videoId });
                 findRecords({ kind: 'youtube', videoId });
@@ -675,6 +704,30 @@ export async function buildMpak(file, options = {}) {
         };
         attachSyncs(recording, null, syncRecs);
         manifest.recordings.push(recording);
+    }
+
+    for (const side of stemSides) {
+        try {
+            const rec = await getAudioFile(side.audioId);
+            if (!rec?.data) continue;
+            const base = side.role === 'original' ? 'mix' : 'backing';
+            const id = manifest.recordings.some((r) => r.id === base) ? `pack-${base}` : base;
+            const sources = [await packAudioBytes(rec, `${base}.audio`)];
+            const medias = [{ kind: 'local', audioId: side.audioId }];
+            if (side.videoId) { sources.push({ type: 'youtube', videoId: side.videoId }); medias.push({ kind: 'youtube', videoId: side.videoId }); }
+            const syncRecs = new Map(); // the file's own points first
+            for (const media of medias) for (const run of scoreRuns) { const r = run.recordsByMedia.get(mediaKey(media)); if (r && !syncRecs.has(run)) syncRecs.set(run, r); }
+            const recording = { id, role: side.role, ...(side.meta.label ? { label: side.meta.label } : {}), sources };
+            attachSyncs(recording, null, syncRecs);
+            // The mix's video picked for the Original is the mix picked over the stems: it is then the default
+            if (side.role === 'original' && mixVideoChosen) manifest.recordings.unshift(recording); else manifest.recordings.push(recording);
+        } catch (e) { console.warn('[mpak] could not pack the', side.role, 'recording beside the stems:', e); }
+    }
+    // The first recording is the default (SPEC section 7). The stems were written first; when the Original plays another
+    // file, that recording is the default and goes ahead of them
+    if (packedStemSet && !originalIsStems) {
+        const at = manifest.recordings.findIndex((r) => r.id === 'original' && hasFile(r));
+        if (at > 0) manifest.recordings.unshift(...manifest.recordings.splice(at, 1));
     }
 
     // Every other audio file of the song goes in too, as a recording of its own: the files of its other tabs, the ones
@@ -1042,6 +1095,7 @@ export async function openMpak(file, options = {}) {
             console.warn('[mpak] warnings while opening bundle:', opened.warnings);
         }
 
+        let keepExistingSlots = false; // the pack went into a library song that was there: what it plays stays
         try {
             const songInfo = header.song || {};
             const pending = takeMatchingPendingBrowserTarget(songInfo);
@@ -1063,6 +1117,7 @@ export async function openMpak(file, options = {}) {
                     targetSongId,
                     queryMusicBrainz: true,
                 });
+                keepExistingSlots = Boolean(saved?.merged);
                 if (saved?.song?.id) {
                     tabFile.librarySongId = saved.song.id;
                     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
@@ -1088,6 +1143,7 @@ export async function openMpak(file, options = {}) {
         await loadFile(tabFile);
         if (hasAudio) setLoadingProgressRange(50, 100);
         await applyMpakExtras(header, opened, {
+            keepExistingSlots,
             onProgress: (pct, stage) => setCurrentLoadingProgress(pct, stage),
         });
         setCurrentLoadingProgress(100, 'Ready');
@@ -1169,14 +1225,27 @@ export async function openPackScore(file, id) {
 
 const hasFile = (r) => (r?.sources || []).some((src) => src.type === 'file' && src.path);
 
+/** The pack opens with its stems: its first recording, the default (SPEC section 7), is one of a set of stems (SPEC section 8). */
+export function startsWithStems(manifest) {
+    return Boolean(stemGroupOf(manifest)?.members.includes(manifest.recordings[0]));
+}
+
+/** The full mix of a pack that opens with its stems: an original with audio of its own, one more recording to pick. Null for any other pack. */
+function mixBesideStems(manifest) {
+    if (!startsWithStems(manifest)) return null;
+    return manifest.recordings.find((r) => (r.role === 'original' || r.id === 'original') && hasFile(r)) || null;
+}
+
 /**
- * A pack that is only stems, with no full mix (SPEC section 8): `{ lead, members }` (members include the lead), or null.
+ * Stems that are the song's audio (SPEC section 8): the pack opens with them, or it has no full mix. `{ lead, members }` (members include the lead), or null.
  * The stems are the song's audio: the player mixes them and the person chooses which are heard. The lead is the stem that
  * has sync points of its own, else the first one; the others use its points (`syncFrom`).
  */
 export function stemSetOf(manifest) {
     const recs = manifest?.recordings || [];
-    // An original with audio of its own is not a set of stems with no mix. An original that is only a video (or the score's own
+    // The first recording is the default: when it is one of the stems, they are, whatever follows them
+    if (startsWithStems(manifest)) return stemGroupOf(manifest);
+    // Otherwise an original with audio of its own is not a set of stems with no mix. An original that is only a video (or the score's own
     // sound), or an alternate (another version of the released recording, which may be a file), sits beside the stems: the stems
     // stay the song's audio and that recording is one more recording of the song.
     if (recs.some((r) => r.role === 'original' && hasFile(r))) return null;
@@ -1199,7 +1268,14 @@ export function stemGroupOf(manifest) {
     return { lead, members };
 }
 
-export function mapRecordingsToSlots(manifest) {
+// The set has the part being played (the guitar, or the bass in bass mode) and another one, so Backing can be the set without it
+const canDropPart = (set, instrumentMode) => {
+    const target = instrumentMode === 'bass' ? 'bass' : 'guitar';
+    const played = set.members.filter((m) => String(m.stem?.instrument || '').toLowerCase() === target).length;
+    return played > 0 && played < set.members.length;
+};
+
+export function mapRecordingsToSlots(manifest, { instrumentMode = 'guitar' } = {}) {
     const recs = manifest?.recordings || [];
     const bySlot = { original: null, backing: null, solo: null };
     // The first recording is the default (SPEC section 7): if it is an original, it takes the original slot.
@@ -1226,11 +1302,13 @@ export function mapRecordingsToSlots(manifest) {
         bySlot.original = recs[0];
         if (bySlot.backing === recs[0]) bySlot.backing = recs.find((r) => r !== recs[0] && r.role === 'backing') || null;
     }
-    // Stems with no full mix: both sounds play the set, and differ only in which parts start muted (audioSync/stemSet.js)
+    // Stems that are the default, or all there is: they play in the Original, and in Backing too, where the two differ only in
+    // which parts start muted (audioSync/stemSet.js). A backing recording of the pack's own is then one more to pick; it keeps the
+    // Backing slot only when the set has no part to leave out
     const set = stemSetOf(manifest);
-    if (set && (!bySlot.original || !hasFile(bySlot.original) || bySlot.original.role === 'alternate')) {
+    if (set && (startsWithStems(manifest) || !bySlot.original || !hasFile(bySlot.original) || bySlot.original.role === 'alternate')) {
         bySlot.original = set.lead;
-        if (!bySlot.backing) bySlot.backing = set.lead;
+        if (!bySlot.backing || canDropPart(set, instrumentMode)) bySlot.backing = set.lead;
     }
     // A mix whose stems add up to the whole of it (`stemsComplete`, SPEC section 8) is played as its stems together by a reader that
     // supports stems, when it is the default recording. The stems take the Original, and the mix stays in the pack as one more recording
@@ -1316,8 +1394,12 @@ export async function applyMpakExtras(data, opened, options = {}) {
         } catch { /* optional */ }
     }
 
-    const slots = mapRecordingsToSlots(data);
+    const slots = mapRecordingsToSlots(data, { instrumentMode: getInstrumentMode() });
     const stemSet = stemGroupOf(data);
+    const packMix = mixBesideStems(data);
+    // The pack's own backing when the stems took the Backing from it (mapRecordingsToSlots)
+    const spareBacking = stemSet && slots.original === stemSet.lead && slots.backing === stemSet.lead
+        ? (data?.recordings || []).find((r) => r.role === 'backing' || r.id === 'backing') || null : null;
     const resolvedMedia = new Map();
     // Each score is synced on its own (SPEC section 6.2). The points of text and PDF scores are kept by song and score
     // file; bar points are kept by song, so only the first score of that kind gets them.
@@ -1401,6 +1483,7 @@ export async function applyMpakExtras(data, opened, options = {}) {
     const slotTakenBy = (slot) => {
         const source = localStorage.getItem(`real_audio_source_${enc(primaryKey)}_${slot}`);
         if (source === 'youtube') return localStorage.getItem(`yt_track_${enc(primaryKey)}_${slot}`) || null;
+        if (source === 'embedded') return 'embedded';
         return localStorage.getItem(`audio_file_${enc(primaryKey)}_${slot}`) || null;
     };
 
@@ -1416,8 +1499,9 @@ export async function applyMpakExtras(data, opened, options = {}) {
             if (takenId && slot !== 'original' && rec.role === slot && slotTakenBy('original') === takenId
                 && stemsOfMeta(listRecordingMeta(primaryKey)[mediaKey({ kind: 'local', audioId: takenId })])) takenId = null;
             // A set of stems is the song's audio (SPEC section 8). A video in the slot, which no one chose a file over, gives the
-            // slot to the set and stays one of the song's videos; only a recording of the person's own (a file) is kept
-            if (takenId && stemSet && rec === stemSet.lead && localStorage.getItem(`real_audio_source_${enc(primaryKey)}_${slot}`) === 'youtube') {
+            // slot to the set and stays one of the song's videos; only a recording of the person's own (a file) is kept. A pack with a
+            // full mix beside its stems is different: a video chosen there is the person's pick over the mix, and stays
+            if (takenId && !packMix && !(slot === 'backing' && spareBacking) && stemSet && rec === stemSet.lead && localStorage.getItem(`real_audio_source_${enc(primaryKey)}_${slot}`) === 'youtube') {
                 try {
                     const { rememberVideo } = await import('./audioSync/videoHistory.js');
                     for (const k of allKeys) rememberVideo(k, slot, String(takenId));
@@ -1552,6 +1636,19 @@ export async function applyMpakExtras(data, opened, options = {}) {
                 const docs = [];
                 for (const d of await syncDocsOf(rec)) if (!(await sameAsLead(d, rec))) docs.push(d);
                 if (docs.length) await saveSyncs(docs, media);
+                // The mix or backing the stems took a slot from keeps its video: listed there, and known as a form of the file
+                const side = rec === packMix ? 'original' : rec === spareBacking ? 'backing' : null;
+                const sideVideo = side ? (rec.sources || []).find((s) => s.type === 'youtube' && s.videoId)?.videoId : null;
+                if (sideVideo) {
+                    const { rememberVideo } = await import('./audioSync/videoHistory.js');
+                    const video = { kind: 'youtube', videoId: String(sideVideo) };
+                    taken.add(mediaKey(video));
+                    for (const k of allKeys) {
+                        rememberVideo(k, side, video.videoId);
+                        if (!localStorage.getItem(`yt_track_${enc(k)}_${side}`)) localStorage.setItem(`yt_track_${enc(k)}_${side}`, video.videoId);
+                        setRecordingMeta(k, video, { role: side, label: rec.label, formOf: mediaKey(media) });
+                    }
+                }
                 continue;
             }
             const ytSrc = (rec.sources || []).find((s) => s.type === 'youtube' && s.videoId);

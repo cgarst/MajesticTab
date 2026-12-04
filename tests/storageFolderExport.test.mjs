@@ -237,3 +237,19 @@ test('the Export as .mpak and Share hooks are guards with the old code after the
     assert.ok(src.indexOf('await folderSongPack()') < src.indexOf("await import('./mpak.js')"));
     assert.ok(src.includes('activePathId()'));
 });
+
+test('a stem group\'s mapping is exported on its first stem and shared by the others; picked as the original, the stems lead', async () => {
+    const { s, sha } = await looseSong();
+    await s.write(`${F}/Stems/drums.flac`, u8('drums')); await s.write(`${F}/Stems/bass.flac`, u8('bass'));
+    await s.write(`${F}/Stems/stems.json`, u8(JSON.stringify({ format: 'majestictab_stems', version: 1, stems: [{ file: 'drums.flac', name: 'Drums' }, { file: 'bass.flac', name: 'Bass' }] })));
+    await s.write(`${F}/sync/sg.json`, u8(JSON.stringify({ version: 1, recording: 'sg-Stems', anchorType: 'bar', points: bar(500, 1500) })));
+    const doc = JSON.parse(new TextDecoder().decode(await s.read(`${F}/song.json`)));
+    await s.write(`${F}/song.json`, u8(JSON.stringify({ ...doc, sync: [...doc.sync, { recording: 'sg-Stems', score: sha, file: 'sync/sg.json' }], selected: { original: 'sg-Stems' } })));
+    const views = await viewsOf(s);
+    const out = await exportSongAsMpak(s, views.find((v) => v.title === 'Tune'));
+    const [lead, other] = out.manifest.recordings;
+    assert.deepEqual([lead.role, other.role], ['stem', 'stem'], 'the first recording is the default');
+    assert.equal((await reopen(out.blob)).sync(lead.id, 'main').points[0].timeMs, 500);
+    assert.equal(other.syncFrom, lead.id);
+    assert.deepEqual(validateManifest(out.manifest), []);
+});

@@ -426,7 +426,7 @@ test('a pack\'s stems become one stem group folder: Stems/ with stems.json, the 
     const doc = await read('song.json');
     assert.deepEqual(doc.recordings.map((r) => [r.id, r.role]), [['audio-2', 'backing']]);
     assert.deepEqual(doc.sync.map((e) => [e.recording, e.file]), [['sg-Stems', 'sync/sg-Stems.main.json']]);
-    assert.deepEqual(doc.selected, { original: 'sg-Stems' });
+    assert.deepEqual(doc.selected, { original: 'sg-Stems', backing: 'sg-Stems' });
     assert.equal((await read('sync/sg-Stems.main.json')).recording, 'sg-Stems');
     const stems = await read('Stems/stems.json');
     assert.deepEqual(stems.stems.map((x) => [x.file, x.name, x.instrument, x.size]), [['guitar.m4a', 'Guitar', 'guitar', 300], ['bass.m4a', 'Bass', 'bass', 400], ['drums.m4a', 'Drums', 'drums', 500]]);
@@ -440,4 +440,27 @@ test('a pack\'s stems become one stem group folder: Stems/ with stems.json, the 
     assert.deepEqual(v.orphaned.sync, []);
     assert.deepEqual(v.unmapped.audio, []);
     assert.deepEqual(v.problems, []);
+});
+
+for (const stemsFirst of [true, false]) test(`a pack with stems ${stemsFirst ? 'before' : 'after'} a full mix: the converted song ${stemsFirst ? 'picks the stem group' : 'keeps the mix'} as the original`, async () => {
+    const score = enc.encode('order score');
+    const files = { 'score/a.gp5': score };
+    const recording = async (id, role, n) => {
+        const data = new Uint8Array(n).map((_, i) => (i * n) % 251);
+        files[`audio/${id}.m4a`] = data;
+        return { id, role, label: id, sources: [{ type: 'file', path: `audio/${id}.m4a`, size: data.length, sha256: await sha256(data) }] };
+    };
+    const stems = [await recording('guitar', 'stem', 300), await recording('other', 'stem', 400)];
+    const mix = await recording('mix', 'original', 600);
+    const manifest = { format: 'mpak', version: 1, id: 'po', song: { title: 'Tune', artist: 'Band' }, scores: [{ id: 'main', path: 'score/a.gp5', format: 'gp5', sha256: await sha256(score), size: score.length }], recordings: stemsFirst ? [...stems, mix] : [mix, ...stems] };
+    const blob = new Blob([await concatParts((await buildMpak(manifest, files)).parts)]);
+    const library = { songs: [{ id: 'po', title: 'Tune', artist: 'Band', album: 'Rec', addedAt: 1, packId: 'po', tabOptions: [{ id: 't', name: 'Tune.gp5', fileType: 'gp', sha256: await sha256(score) }] }], recents: [], setlists: [] };
+    const opened = await openBackup(blobSource(await writeBackup({ libraryDoc: toLibraryDoc(library), profileDoc: toProfileDoc({}), packs: [{ packId: 'po', songId: 'po', data: blob }] })));
+    const plan = planPackBackupConversion(opened.header, { packScores: await readPackScores(opened), packRule: 'loose' });
+    const store = await newStore();
+    const run = await runPackBackupConversion(store, plan, backupSource(opened));
+    assert.equal(run.ok, true, JSON.stringify(run.stopped));
+    const doc = JSON.parse(new TextDecoder().decode(await store.read('Band/Rec/Tune/song.json')));
+    assert.equal(doc.selected?.original === 'sg-Stems', stemsFirst, JSON.stringify(doc.selected));
+    assert.ok(doc.recordings.some((r) => r.role === 'original'), 'the mix stays in the song');
 });

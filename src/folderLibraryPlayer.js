@@ -13,6 +13,7 @@ import { SLOTS, partOfRole } from './audioSync/slots.js';
 import { pathLibrary, getFolderLibrary, isLibraryPath } from './folderLibraryPath.js';
 import { syncFor } from './storage/songFolderMerge.js';
 import { showToast } from './utils/toast.js';
+import { getInstrumentMode } from './utils/tuningUtils.js';
 
 export const PATH_KEY_MARK = 'folderlib~';
 const AUDIO_MARK = 'libaudio~';
@@ -247,7 +248,17 @@ export function mappingRecords(key) {
 /** The recording id chosen for a role ('original' | 'backing' | 'solo'): this session's choice first, then the song's. */
 export function selectedRecordingId(ctx, role) {
     if (role in ctx.selected) return ctx.selected[role];
-    return viewOf(ctx)?.selected?.[role] ?? null;
+    const view = viewOf(ctx);
+    const picked = view?.selected?.[role];
+    if (picked) return picked;
+    // no pick yet: a pack that opens with its stems plays them, in Backing too (without the part being played). The pack's own
+    // backing is there only when the set has no such part to leave out
+    const set = view?.stemDefault;
+    if (!set || (role !== 'original' && role !== 'backing')) return null;
+    if (role === 'original' || !set.backing) return set.lead;
+    const target = getInstrumentMode() === 'bass' ? 'bass' : 'guitar';
+    const played = set.parts.filter((x) => String(x.instrument || '').toLowerCase() === target).length;
+    return played > 0 && played < set.parts.length ? set.lead : set.backing;
 }
 
 /** The media chosen for a role and kind ('youtube' | 'local'), or null. */
@@ -384,6 +395,13 @@ export function setWriteFailureNotifier(fn) { const old = notifyFailure; notifyF
 function stemGroupMetas(ctx) {
     const view = viewOf(ctx);
     const out = {};
+    const set = view?.stemDefault;   // a pack's own stems, which are no stem group folder
+    if (set) {
+        const parts = set.parts.map((x) => ({ audioId: pathAudioId(view.path, x.id), label: x.label, ...(x.instrument ? { instrument: x.instrument } : {}) }));
+        const leadKey = `local_${parts[0].audioId}`;
+        out[leadKey] = { role: 'original', label: 'All stems', stems: parts };
+        for (const { audioId, ...x } of parts.slice(1)) out[`local_${audioId}`] = { role: 'stem', stemOf: leadKey, ...x };
+    }
     for (const rec of view?.recordings || []) {
         const files = stemGroupFiles(view, rec);
         if (!files.length) continue;

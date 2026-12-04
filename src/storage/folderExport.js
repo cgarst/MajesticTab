@@ -157,17 +157,44 @@ export async function exportSongAsMpak(store, view, { now = Date.now(), generato
     const manifestRecordings = [];
     const pick = Object.values(view.selected || {});
     // the Original's pick leads (the first recording is the pack's default), then the other picks
-    const rank = (r) => (r.id === view.selected?.original ? 2 : pick.includes(r.id) ? 1 : 0);
+    const defaultStems = view.selected?.original ? [] : (view.stemDefault?.parts || []).map((x) => x.id);   // a pack's stems, still the default
+    const rank = (r) => (r.id === view.selected?.original || defaultStems.includes(r.id) ? 2 : pick.includes(r.id) ? 1 : 0);
     const recs = [...view.recordings].sort((a, b) => rank(b) - rank(a));
+    // The sync files of one recording, written under its exported id: { <score id>: archive path }
+    const exportSyncs = async (id, syncs) => {
+        const sync = {};
+        for (const s of syncs || []) {
+            const scoreId = scoreIdBySha.get(s.score);
+            if (!scoreId || sync[scoreId]) { if (!scoreId) warn('sync-score-missing', { recording: id }); continue; }
+            const data = specSyncFile(s.data, { recording: id, score: scoreId });
+            const errs = validateSync(data, scoreFormat.get(scoreId));
+            if (errs.length) { warn('sync-invalid', { recording: id, score: scoreId, reason: errs[0] }); continue; }
+            const text = new TextEncoder().encode(`${JSON.stringify(data, null, 2)}\n`);
+            const path = archivePath('sync', `${id}-${scoreId}.json`);
+            files.set(path, text);
+            sync[scoreId] = path;
+            syncEntries[path] = { size: text.length, sha256: await sha256(text) };
+        }
+        return Object.keys(sync).length ? sync : null;
+    };
     for (const rec of recs) {
         const stemGroup = rec.stemGroup;
         if (stemGroup || (rec.role === 'stem' && rec.stems?.length)) {
             // a stem group folder: each stem file is a recording of its own with role stem (the mix link and levels are app-side and not exported)
+            let lead = null;
             for (const st of rec.stems || []) {
                 const id = makeId(`${rec.id}-${st.label || st.id}`, recIds, 'stem');
                 const sources = await specSources(st.sources, null, id);
                 if (!sources.length) continue;
-                manifestRecordings.push({ id, role: 'stem', label: st.label || id, sources, ...(st.stem?.instrument ? { stem: { instrument: st.stem.instrument } } : {}) });
+                const out = { id, role: 'stem', label: st.label || id, sources, ...(st.stem?.instrument ? { stem: { instrument: st.stem.instrument } } : {}) };
+                // the set's mapping goes on its first stem, and the others share it
+                if (!lead) {
+                    lead = out;
+                    const sync = await exportSyncs(id, rec.syncs);
+                    if (sync) out.sync = sync;
+                    idMap.set(rec.id, id);
+                } else if (lead.sync) out.syncFrom = lead.id;
+                manifestRecordings.push(out);
             }
             continue;
         }
@@ -185,20 +212,8 @@ export async function exportSongAsMpak(store, view, { now = Date.now(), generato
             }
             if (stems.length) out.stems = stems;
         }
-        const sync = {};
-        for (const s of rec.syncs || []) {
-            const scoreId = scoreIdBySha.get(s.score);
-            if (!scoreId || sync[scoreId]) { if (!scoreId) warn('sync-score-missing', { recording: id }); continue; }
-            const data = specSyncFile(s.data, { recording: id, score: scoreId });
-            const errs = validateSync(data, scoreFormat.get(scoreId));
-            if (errs.length) { warn('sync-invalid', { recording: id, score: scoreId, reason: errs[0] }); continue; }
-            const text = new TextEncoder().encode(`${JSON.stringify(data, null, 2)}\n`);
-            const path = archivePath('sync', `${id}-${scoreId}.json`);
-            files.set(path, text);
-            sync[scoreId] = path;
-            syncEntries[path] = { size: text.length, sha256: await sha256(text) };
-        }
-        if (Object.keys(sync).length) out.sync = sync;
+        const sync = await exportSyncs(id, rec.syncs);
+        if (sync) out.sync = sync;
         if (rec.syncFrom) out.__syncFrom = [rec.syncFrom, rec.syncOffsetMs];
         manifestRecordings.push(out);
     }

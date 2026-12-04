@@ -7,8 +7,9 @@
 // recording's media key (syncStore.mediaKey: `yt_<videoId>` or `local_<audioId>`) to its meta. Backed up with the video
 // choices (the key starts with `rec_meta_`).
 //
-// Entry: { role, label?, packIndex?, stemOf?, instrument?, stems?, splitFrom?, stemsComplete?, tracks?: { mode: 'omits' | 'only', names: string[] } }
-// `instrument` is a stem's `stem.instrument`. `stems` is on the lead of a set of stems with no full mix (stemSet.js):
+// Entry: { role, label?, packIndex?, stemOf?, formOf?, instrument?, stems?, splitFrom?, stemsComplete?, tracks?: { mode: 'omits' | 'only', names: string[] } }
+// `formOf` is on a video: the media key of the audio file that is the same recording (the mix a pack put beside its stems).
+// `instrument` is a stem's `stem.instrument`. `stems` is on the lead of a set of stems that play as one sound (stemSet.js):
 // `[{ audioId, label, instrument }]`, the lead included.
 // `stemOf` is the media key of the recording the stem belongs to. `tracks` holds the track names the pack wrote in
 // `scoreTracks[...].names`; a pack that wrote only indexes gives no `tracks`, since the names cannot be known without the score.
@@ -36,6 +37,8 @@ function cleanMeta(raw) {
     if (Number.isInteger(raw.packIndex) && raw.packIndex >= 0) out.packIndex = raw.packIndex;
     const stemOf = str(raw.stemOf, 200);
     if (stemOf) out.stemOf = stemOf;
+    const formOf = str(raw.formOf, 200);
+    if (formOf) out.formOf = formOf;
     const instrument = str(raw.instrument, 40);
     if (instrument) out.instrument = instrument;
     // On the lead of a set of stems: the media key of the mix they were split from, and whether they add up to it
