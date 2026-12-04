@@ -343,7 +343,7 @@ test('adding audio asks the role: backing and alternate are stored as given, no 
     spy();
     const { lead, dump, open } = await setup();
     const k = open(T, lead);
-    assert.deepEqual([...AUDIO_ROLES], ['original', 'backing', 'alternate']);
+    assert.deepEqual([...AUDIO_ROLES], ['original', 'backing', 'solo', 'alternate']);
     await assert.rejects(saveAudioFile({ name: 'a.mp3', type: 'audio/mpeg', data: u8('one').buffer.slice(0), songKey: k }), /Choose what this recording is/);
     await saveAudioFile({ name: 'two.mp3', type: 'audio/mpeg', data: u8('two').buffer.slice(0), songKey: k, role: 'backing' });
     await saveAudioFile({ name: 'three.mp3', type: 'audio/mpeg', data: u8('three').buffer.slice(0), songKey: k, role: 'alternate' });

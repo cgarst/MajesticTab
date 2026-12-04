@@ -1,5 +1,6 @@
 // soundPlayer.js
 // Collapsible YouTube / Backing Track player integrated into top bar
+import { SLOTS, SLOT_NAME, isSlot, otherSlots, partOfRole } from './audioSync/slots.js';
 import { pauseSynthPlayer, clearSynthHighlights, toggleSynthPanel, toggleScoreOptionsPanel, isSynthPlaying } from './gpProcessor/gpPlayer.js';
 import { showPanel, hidePanel, placePanel } from './utils/readerPanels.js';
 import { getMasterVolume, onMasterVolume } from './utils/masterVolume.js';
@@ -26,7 +27,7 @@ export let playerState = {
     artist: '',
     title: '',
     filename: '',
-    customQueries: { original: '', backing: '' },
+    customQueries: { original: '', backing: '', solo: '' },
     customQuery: '',
     currentVideoId: null,
     currentTime: 0,
@@ -420,11 +421,13 @@ export function getDefaultQuery(mode = playerState.trackMode) {
     const base = [artist, title].filter(Boolean).join(' ');
 
     if (!base) {
-        return mode === 'backing' ? 'guitar backing track' : 'official audio';
+        return mode === 'backing' ? 'guitar backing track' : mode === 'solo' ? 'isolated guitar' : 'official audio';
     }
 
     if (mode === 'backing') {
         return `${base} guitar backing track`;
+    } else if (mode === 'solo') {
+        return `${base} isolated guitar`;
     } else {
         return `${base}`;
     }
@@ -446,14 +449,14 @@ export function buildQuery(mode = playerState.trackMode) {
 
 /**
  * True while the add-a-video field still holds the search the app wrote for the part that is open (nothing typed or pasted).
- * The Add to Full band and Add to Backing buttons then search for that part's own default (Backing's is "... guitar backing
- * track") instead of reusing the other part's text.
+ * The Add to buttons then search for that part's own default (Backing's is "... guitar backing track") instead of reusing
+ * another part's text.
  */
 export function addVideoFieldUntouched() {
     return (document.getElementById('ytSearchQueryInput')?.value || '').trim() === buildQuery(playerState.trackMode);
 }
 
-/** Asks the add-a-video field to be added (the Add to Full band and Add to Backing buttons send it after switching the part). */
+/** Asks the add-a-video field to be added (the Add to buttons send it after switching the part). */
 export const ADD_VIDEO_EVENT = 'majestictab:add-video-field';
 
 /**
@@ -481,7 +484,7 @@ export function updateQueryInputUI() {
  * The recording panel's slot rows and the track radios both come through here.
  */
 export function setYouTubeTrackMode(mode) {
-    if (mode !== 'original' && mode !== 'backing') return;
+    if (!isSlot(mode)) return;
     if (playerState.trackMode === mode) { applySyncedDefaults(); renderSyncedVideos(); return; }
     if (playerState.isSearching) {
         cancelYouTubeSearch();
@@ -506,7 +509,7 @@ export function redoSearchWithQuery(override = null) {
     }
 
     if (!playerState.customQueries) {
-        playerState.customQueries = { original: '', backing: '' };
+        playerState.customQueries = { original: '', backing: '', solo: '' };
     }
 
     if (!query || query === defaultQuery) {
@@ -1131,7 +1134,7 @@ export function deleteSyncedVideos(videoIds) {
             if (playerState.currentVideoId === r.media.videoId) {
                 deletedActive = true;
             }
-            for (const mode of ['original', 'backing']) {
+            for (const mode of SLOTS) {
                 if (keyStorage.getItem(getStorageKey(mode)) === r.media.videoId) {
                     keyStorage.removeItem(getStorageKey(mode));
                 }
@@ -1151,10 +1154,10 @@ export function deleteSyncedVideos(videoIds) {
     return deletedCount;
 }
 
-/** The synced video to use for a track mode: backing for Backing, the untagged original for Original. */
+/** The synced video to use for a track mode: backing for Backing, solo for Solo, the untagged original for Original. */
 function pickSyncedVideo(mode) {
     const videos = getSyncedVideos();
-    return videos.find(v => v.kind === (mode === 'backing' ? 'backing' : 'original')) || null;
+    return videos.find(v => v.kind === mode) || null;
 }
 
 const pickMarkerKey = (mode) => `yt_pick_${encodeURIComponent(getSongKey().toLowerCase())}_${mode}`;
@@ -1170,7 +1173,7 @@ export function applySyncedDefaults({ reload = true } = {}) {
     if (!getSongKey()) return;
     const synced = new Set(getSyncedVideos().map(v => v.videoId));
     let changedCurrent = false;
-    for (const mode of ['original', 'backing']) {
+    for (const mode of SLOTS) {
         const pick = pickSyncedVideo(mode);
         if (!pick) continue;
         const saved = keyStorage.getItem(getStorageKey(mode));
@@ -1196,7 +1199,6 @@ export function applySyncedDefaults({ reload = true } = {}) {
 
 // --- The videos remembered for this recording -------------------------------------------------------------------
 
-const slotOfKind = (kind) => (kind === 'backing' ? 'backing' : 'original');
 let lastRememberedId = null;
 export const VIDEO_LIST_CHANGED_EVENT = 'majestictab:video-list-changed';
 let armedRemoval = null;
@@ -1230,14 +1232,16 @@ export function getVideoChoices(slot = playerState.trackMode) {
         const prev = byId.get(videoId) || { videoId, lastUsedAt: 0, count: 0 };
         byId.set(videoId, { ...prev, ...extra, lastUsedAt: Math.max(prev.lastUsedAt, at || 0) });
     };
-    listHistory(songKey, slot).forEach((e) => add(e.videoId, e.lastUsedAt));
+    listHistory(songKey, slot).filter((e) => !(slot === 'original' && listRecordingMeta(songKey)[mediaKey({ kind: 'youtube', videoId: e.videoId })]?.role === 'solo')).forEach((e) => add(e.videoId, e.lastUsedAt));
     const saved = keyStorage.getItem(getStorageKey(slot));
     if (saved) add(saved, 1);
     // A video with map points joins the part its source tagged it for, unless the person has put it in a part (a part's remembered
     // videos or saved one): then it is listed there only, so a mapped Backing video is not also under Full band
     // Failing both, the pack's role for it (a pack's backing video has no source tag in its label), then the source's tag
-    const placed = (videoId) => ['original', 'backing'].filter((s) => listedIn(songKey, s, videoId));
     const roles = listRecordingMeta(songKey);
+    const roleOf = (videoId) => roles[mediaKey({ kind: 'youtube', videoId })]?.role;
+    // (a solo recording listed under Full band is from before Solo was a part of its own: its role places it)
+    const placed = (videoId) => SLOTS.filter((s) => listedIn(songKey, s, videoId) && !(s === 'original' && roleOf(videoId) === 'solo'));
     // A folder library song says each video's part itself (the recording's role in song.json): it lists them, mapped or not
     const own = new Map((pathVideos(songKey) || []).map((v) => [v.videoId, v.part]));
     own.forEach((part, videoId) => {
@@ -1248,8 +1252,7 @@ export function getVideoChoices(slot = playerState.trackMode) {
         const where = placed(v.videoId);
         if (where.length) return where.includes(slot);
         if (own.has(v.videoId)) return own.get(v.videoId) === slot;
-        const role = roles[mediaKey({ kind: 'youtube', videoId: v.videoId })]?.role;
-        return (role ? (role === 'backing' ? 'backing' : 'original') : slotOfKind(v.kind)) === slot;
+        return partOfRole(roleOf(v.videoId) || v.kind) === slot;
     }).forEach((v) => add(v.videoId, v.updatedAt, { count: v.count, origin: v.origin }));
     const metas = listRecordingMeta(songKey);
     return orderRecordings([...byId.values()], (c) => mediaKey({ kind: 'youtube', videoId: c.videoId }), metas, (a, b) => b.lastUsedAt - a.lastUsedAt)
@@ -1283,14 +1286,16 @@ function videoRow({ videoId, count, meta, nested }, current, { remove = false, a
     btn.append(rd, t);
     row.append(btn);
     if (remove) {
-        const other = slot === 'backing' ? 'original' : 'backing';
-        const mv = document.createElement('button');
-        mv.type = 'button';
-        mv.className = 'btn rec-text-btn vrow-move';
-        mv.dataset.moveVideoId = videoId;
-        mv.dataset.moveVideoSlot = slot;
-        mv.textContent = other === 'backing' ? 'Move to Backing' : 'Move to Full band';
-        row.append(mv);
+        for (const to of otherSlots(slot)) {
+            const mv = document.createElement('button');
+            mv.type = 'button';
+            mv.className = 'btn rec-text-btn vrow-move';
+            mv.dataset.moveVideoId = videoId;
+            mv.dataset.moveVideoSlot = slot;
+            mv.dataset.moveVideoTo = to;
+            mv.textContent = `Move to ${SLOT_NAME[to]}`;
+            row.append(mv);
+        }
         const rm = document.createElement('button');
         rm.type = 'button';
         rm.className = 'btn rec-text-btn vrow-remove';
@@ -1349,7 +1354,7 @@ async function removeVideoChoice(videoId, slot = playerState.trackMode) {
         if (!out.ok) { if (out.reason === 'in-pack') showToast('This video is part of a music pack and cannot be removed', 'error'); renderSyncedVideos(); return; }
         if (getSongKey() !== songKey) return;
         forgetVideo(songKey, slot, videoId);
-        if (!['original', 'backing'].some((other) => getVideoChoices(other).some((c) => c.videoId === videoId))) forgetRecordingMeta(songKey, { kind: 'youtube', videoId });
+        if (!SLOTS.some((other) => getVideoChoices(other).some((c) => c.videoId === videoId))) forgetRecordingMeta(songKey, { kind: 'youtube', videoId });
         afterListingGone(videoId, slot, wasCurrent);
         return;
     }
@@ -1357,7 +1362,7 @@ async function removeVideoChoice(videoId, slot = playerState.trackMode) {
     if (keyStorage.getItem(getStorageKey(slot)) === videoId) keyStorage.removeItem(getStorageKey(slot));
     const shownWithPoints = getVideoChoices(slot).find((c) => c.videoId === videoId)?.count > 0;
     if (shownWithPoints) deleteRecord(songKey, { kind: 'youtube', videoId });
-    if (!['original', 'backing'].some((other) => listedIn(songKey, other, videoId))) forgetRecordingMeta(songKey, { kind: 'youtube', videoId });
+    if (!SLOTS.some((other) => listedIn(songKey, other, videoId))) forgetRecordingMeta(songKey, { kind: 'youtube', videoId });
     afterListingGone(videoId, slot, wasCurrent);
 }
 
@@ -1373,17 +1378,16 @@ function afterListingGone(videoId, slot, wasCurrent) {
 }
 
 /**
- * Moves a video to the other part (Full band or Backing). Its map points belong to the video and go with it. A pack's
+ * Moves a video to another part. Its map points belong to the video and go with it. A pack's
  * description of it (role) follows the part, so the list does not put it back.
  */
-async function moveVideoChoice(videoId, from) {
+async function moveVideoChoice(videoId, from, to) {
     const songKey = getSongKey();
-    if (!songKey || !videoId) return;
-    const to = from === 'backing' ? 'original' : 'backing';
+    if (!songKey || !videoId || !isSlot(to) || to === from) return;
     const wasCurrent = from === playerState.trackMode && (playerState.currentVideoId === videoId || keyStorage.getItem(getStorageKey(from)) === videoId);
     if (pathVideos(songKey)?.some((v) => v.videoId === videoId)) {
         disarm();
-        const out = await pathMoveVideo(songKey, videoId, from);
+        const out = await pathMoveVideo(songKey, videoId, from, to);
         if (!out.ok || getSongKey() !== songKey) { renderSyncedVideos(); return; }
     }
     const synced = new Set(getSyncedVideos().map((v) => v.videoId));
@@ -1407,7 +1411,7 @@ export function handleVideoListClick(e, beforePick = null) {
     const mv = e.target.closest('[data-move-video-id]');
     if (mv) {
         e.stopPropagation();
-        moveVideoChoice(mv.dataset.moveVideoId, mv.dataset.moveVideoSlot || playerState.trackMode);
+        moveVideoChoice(mv.dataset.moveVideoId, mv.dataset.moveVideoSlot || playerState.trackMode, mv.dataset.moveVideoTo);
         return;
     }
     const rm = e.target.closest('[data-remove-video-id]');
@@ -1425,13 +1429,13 @@ export function handleVideoListClick(e, beforePick = null) {
     if (row && !isRemoveMode()) { beforePick?.(); bindSyncedVideo(row.dataset.videoId); }
 }
 
-/** The rows for one slot's remembered videos, whichever slot is active; the Sound panel lists both slots at once. */
+/** The rows for one slot's remembered videos, whichever slot is active; the Sound panel lists every slot at once. */
 export function buildVideoRows(slot) {
     const choices = getVideoChoices(slot);
     const current = keyStorage.getItem(getStorageKey(slot)) || (slot === playerState.trackMode ? playerState.currentVideoId : null);
     const active = !slotUsesOwnAudio(slot);
     // A video a pack gave a role belongs to the part that role is for, even when it was also played in the other slot
-    const belongs = (c) => !c.meta?.role || (c.meta.role === 'backing') === (slot === 'backing') || c.videoId === current;
+    const belongs = (c) => !c.meta?.role || partOfRole(c.meta.role) === slot || c.videoId === current;
     return choices.filter(belongs).map((c) => {
         if (!getVideoInfo(c.videoId)) lookupVideoInfo(c.videoId);
         return videoRow(c, current, { remove: isRemoveMode(), active, slot });
@@ -1464,9 +1468,9 @@ function updatePanelTitle() {
     const externalLink = document.getElementById('ytExternalLink');
 
     const songLabel = [playerState.artist, playerState.title].filter(Boolean).join(' - ') + ' song';
-    const modeLabel = playerState.trackMode === 'backing' ? 'Backing Track' : 'Original';
+    const modeLabel = { original: 'Original', backing: 'Backing Track', solo: 'Solo' }[playerState.trackMode];
     const sheetName = document.getElementById('ytSheetName');
-    if (sheetName) sheetName.textContent = `${playerState.trackMode === 'backing' ? 'Backing track' : 'Original recording'} · ${plainSongKey(getSongKey()) || 'No song'}`;
+    if (sheetName) sheetName.textContent = `${{ original: 'Original recording', backing: 'Backing track', solo: 'Solo' }[playerState.trackMode]} · ${plainSongKey(getSongKey()) || 'No song'}`;
     const query = buildQuery();
     const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
 
@@ -1597,7 +1601,7 @@ export function updateActiveSong({
     const adoptKey = getSongKey();
     if (!pathLibrary(adoptId)) import('./audioSync/libraryAudio.js').then((m) => m.adoptLibraryAudio(adoptId, adoptKey)).catch(() => {});   // a path song has no bulk-imported audio to adopt
     learnDefaultTabName(adoptId);
-    playerState.customQueries = { original: '', backing: '' };
+    playerState.customQueries = { original: '', backing: '', solo: '' };
     playerState.customQuery = '';
     setVideoId(null, 'song');
     playerState.currentTime = 0;
@@ -1619,7 +1623,7 @@ export function updateActiveSong({
     // A song opens on the slot its local file is in, or the last one used when both have one
     playerState.trackMode = preferredSlot(getSongKey());
 
-    // Synced videos become the saved Original and Backing videos (no search)
+    // Synced videos become the saved video of their part (no search)
     applySyncedDefaults({ reload: false });
 
     // A song with sync points or a local audio file opens on its recording; otherwise the synth is selected
@@ -1628,7 +1632,7 @@ export function updateActiveSong({
     updatePlaybackControls();
 
     // Default to Original Song radio (checked)
-    const slotRadio = document.getElementById(playerState.trackMode === 'backing' ? 'ytTrackBacking' : 'ytTrackOriginal');
+    const slotRadio = document.getElementById({ original: 'ytTrackOriginal', backing: 'ytTrackBacking', solo: 'ytTrackSolo' }[playerState.trackMode]);
     if (slotRadio) {
         slotRadio.checked = true;
     }
@@ -1760,6 +1764,10 @@ export function initYouTubePlayer() {
         if (backingRadio.checked) setYouTubeTrackMode('backing');
     });
 
+    document.getElementById('ytTrackSolo')?.addEventListener('change', (e) => {
+        if (e.target.checked) setYouTubeTrackMode('solo');
+    });
+
     // Query Override and Redo Search controls
     const queryInput = document.getElementById('ytSearchQueryInput');
     const resetQueryBtn = document.getElementById('ytResetQueryBtn');
@@ -1801,7 +1809,7 @@ export function initYouTubePlayer() {
         }
     };
 
-    // The part the video goes to is chosen with the buttons (Add to Full band, Add to Backing): nothing is added by Enter or a
+    // The part the video goes to is chosen with the Add to buttons: nothing is added by Enter or a
     // paste. The buttons switch the part first (slotRecordings.js), then ask for the field to be added.
     window.addEventListener(ADD_VIDEO_EVENT, (e) => handleInput(e.detail?.text, Boolean(e.detail?.useDefault)));
 

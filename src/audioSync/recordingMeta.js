@@ -13,6 +13,7 @@
 // `stemOf` is the media key of the recording the stem belongs to. `tracks` holds the track names the pack wrote in
 // `scoreTracks[...].names`; a pack that wrote only indexes gives no `tracks`, since the names cannot be known without the score.
 
+import { roleForPart } from './slots.js';
 import { keyStorage } from '../folderLibraryPlayer.js';
 import { mediaKey } from './syncStore.js';
 
@@ -128,11 +129,8 @@ export function metaOfPackRecording(rec, index, keyOfId = () => null, primarySco
     return cleanMeta(meta);
 }
 
-/**
- * The role a recording has after the person moves it to a part ('original' is Full band, 'backing' is Backing). The Backing
- * list holds the backing role and Full band every other, so a move changes the role only as far as that needs.
- */
-export const roleAfterMove = (role, toSlot) => (toSlot === 'backing' ? 'backing' : (!role || role === 'backing' ? 'alternate' : role));
+/** The role a recording has after the person moves it to a part ('original' is Full band). */
+export const roleAfterMove = roleForPart;
 
 // Roles in list order. The rest of the known and unknown roles (live, cover, solo, lesson, click ...) sit between the
 // alternates and the backing tracks; a recording the pack never described comes last.
@@ -142,10 +140,10 @@ const UNDESCRIBED_RANK = 5;
 
 export const roleRank = (meta) => (meta ? (ROLE_RANK[meta.role] ?? OTHER_RANK) : UNDESCRIBED_RANK);
 
-/** The role as a person reads it ("Alternate", "Live"), or '' for the roles the slot already says (original, backing). */
+/** The role as a person reads it ("Alternate", "Live"), or '' for the roles the slot already says (original, backing, solo). */
 export function roleLabel(meta) {
     const role = meta?.role;
-    if (!role || role === 'original' || role === 'backing') return '';
+    if (!role || role === 'original' || role === 'backing' || role === 'solo') return '';
     return role.charAt(0).toUpperCase() + role.slice(1);
 }
 

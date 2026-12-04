@@ -10,14 +10,14 @@
 // A plan is { ok: true, kind, ... } or { ok: false, problems: [code, ...] }; a plan with `ok: false` changes nothing when applied (it throws).
 // Plan kinds:
 //  - 'assign'      one audio file as Original recording, Backing track or Alternate version: a `recordings` entry
-//                  { id, role: 'original'|'backing'|'alternate', label?, sources: [{ type: 'file', path, size, sha256 }] } (spec section 7)
+//                  { id, role: 'original'|'backing'|'solo'|'alternate', label?, sources: [{ type: 'file', path, size, sha256 }] } (spec section 7)
 //  - 'stem-set'    several files at once, one recording each with role 'stem' and `stem: { instrument? }` (spec section 8: a stem with no mix
 //                  in the file is a recording of role stem). The files are not linked to a mix: the app has no mix to name.
 //  - 'ignore'      adds paths to `ignored` ("Ignore", and "Keep" in the upkeep lists)
 //  - 'relink'      a renamed or moved file: the recording's source path changes, size and sha256 stay as recorded (nothing is hashed)
 //  - 'move-unfiled' a file above song level goes into a song folder: `steps` are moves for the caller to run after confirmation
 // Choices (the option that changes less behaviour):
-//  - Original and backing are selected by default (`select: false` opts out); alternate and stem sets never change `selected`.
+//  - Original, backing and solo are selected by default (`select: false` opts out); alternate and stem sets never change `selected`.
 //    `shouldSelect(view, role)` says when the interface may ask for it: no recording of that role is shown and none is selected.
 //  - Assigning a path that `ignored` holds takes it out of `ignored` (the person changed their mind); an ignore plan never removes anything.
 //  - A file that is already mapped (same path, or the same sha256 in another recording) is refused, not duplicated.
@@ -34,7 +34,7 @@ const SHA256 = /^[0-9a-f]{64}$/;
 const ID_OK = /^[A-Za-z0-9_-]{1,64}$/;
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const fail = (...problems) => ({ ok: false, problems });
-const ROLES = ['original', 'backing', 'alternate'];
+const ROLES = ['original', 'backing', 'solo', 'alternate'];
 
 const fileProblems = (f) => {
     const out = [];
@@ -64,11 +64,11 @@ const recordingFor = (id, role, f, label, extra) => ({
 
 /** True when the interface may offer to make the new recording the selected one: nothing of that role is shown or selected. */
 export function shouldSelect(view, role) {
-    return (role === 'original' || role === 'backing') && !view.selected?.[role] && !view.recordings.some((r) => r.role === role);
+    return role !== 'alternate' && ROLES.includes(role) && !view.selected?.[role] && !view.recordings.some((r) => r.role === role);
 }
 
 /**
- * Assign one unmapped audio file as Original recording, Backing track or Alternate version.
+ * Assign one unmapped audio file as Original recording, Backing track, Solo or Alternate version.
  * @param doc    the song.json document the plan is made for (read-only here; a new one has `newSongJson()` shape)
  * @param input  { role, file: { path, size, sha256 }, label?, select? }
  */

@@ -1,6 +1,7 @@
 // What a library row says about a song's media: audio file, YouTube, stems, mapped. Read from what this device holds.
 // A device that has not downloaded a song's audio (hybrid sync) holds none of it, so the device that does hold it writes
 // the answers onto the song record (`tagFlags`) and the row reads them back (`mediaTags`), so every device shows the same.
+import { SLOTS } from './audioSync/slots.js';
 import { songHasSyncPoints } from './audioSync/syncStore.js';
 import { songHasLocalSlot, songAudioKeys, readLibraryAudio } from './audioSync/libraryAudio.js';
 import { listRecordingMeta } from './audioSync/recordingMeta.js';
@@ -37,12 +38,12 @@ export function localMediaTags(song) {
             }
         } catch { /* optional */ }
     }
-    const slotFileIds = audioKeys.flatMap((k) => ['original', 'backing'].map((sl) => {
+    const slotFileIds = audioKeys.flatMap((k) => SLOTS.map((sl) => {
         try { return songHasLocalSlot(k, sl) ? localStorage.getItem(slotFileKey(k, sl)) : null; } catch { return null; }
     })).filter(Boolean);
     const hasAudioFile = readLibraryAudio(song.id).some((e) => !stemIds.has(e.audioId)) || slotFileIds.some((id) => !stemIds.has(id));
-    // A linked video is a video saved for the song's Original or Backing, under any key the song is opened by
-    const hasYouTube = audioKeys.some((k) => ['original', 'backing'].some((mode) => {
+    // A linked video is a video saved for one of the song's parts, under any key the song is opened by
+    const hasYouTube = audioKeys.some((k) => SLOTS.some((mode) => {
         try { return Boolean(localStorage.getItem(`yt_track_${encodeURIComponent(k.toLowerCase())}_${mode}`)); } catch { return false; }
     }));
     return { hasAudioFile, hasYouTube, hasStems: stemIds.size > 0, mapped: songKeys.some((k) => songHasSyncPoints(k)) };

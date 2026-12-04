@@ -21,6 +21,7 @@
 //                assembled from them, a SoundFont); nothing is held for the whole library
 //   audit        { audioTotal, placed, unplaced: [{ id, name, size, songKeys }], shared }: every audio file in the store and the song(s) it goes to
 // `deps` are the store functions (injected so the tests run on fakes); `defaultLiveDeps()` gives the app's own.
+import { SLOTS } from './audioSync/slots.js';
 import { toLibraryDoc, toProfileDoc } from './storage/libraryDocs.js';
 import { BACKUP_FORMAT, BACKUP_VERSION, blobSource } from './storage/mtbackup.js';
 import { buildMpak as coreBuildMpak, sha256 } from './mpak/core/index.js';
@@ -31,7 +32,6 @@ const lower = (k) => String(k || '').toLowerCase();
 const toBytes = (data) => (data instanceof Uint8Array ? data : data instanceof ArrayBuffer ? new Uint8Array(data) : ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : null);
 async function* slices(bytes) { for (let at = 0; at < bytes.length; at += CHUNK) yield bytes.subarray(at, Math.min(bytes.length, at + CHUNK)); }
 async function* blobSlices(blob) { for (let at = 0; at < blob.size; at += CHUNK) yield new Uint8Array(await blob.slice(at, Math.min(blob.size, at + CHUNK)).arrayBuffer()); }
-const SLOTS = ['original', 'backing'];
 const YT = /^[A-Za-z0-9_-]{11}$/;
 
 /** The app's own store functions (browser only). */
@@ -212,7 +212,7 @@ export async function openLiveLibrary(deps, { exportedAt = new Date().toISOStrin
             if (seenV.has(v.videoId)) continue;
             seenV.add(v.videoId);
             videos++;
-            recs.push({ id: `video-${videos}`, role: v.slot === 'backing' ? 'backing' : (videos === 1 && !recs.length ? 'original' : 'alternate'), sources: [{ type: 'youtube', videoId: v.videoId }] });
+            recs.push({ id: `video-${videos}`, role: v.slot === 'backing' || v.slot === 'solo' ? v.slot : (videos === 1 && !recs.length ? 'original' : 'alternate'), sources: [{ type: 'youtube', videoId: v.videoId }] });
         }
         return { files, recs };
     }

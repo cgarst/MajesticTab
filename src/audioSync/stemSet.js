@@ -7,8 +7,9 @@
 //     and instruments. The lead is the stem the pack's sync points are stored under, so both sounds share them.
 //   - the muted parts of each sound, one localStorage entry per song and slot (`stem_mutes_<song>_<slot>`).
 //
-// Both sounds play the same set and differ only in what starts muted: Original starts with the full band, Backing starts
-// without the guitar (without the bass in bass mode). The person's own choice, once made, is kept per sound.
+// Every sound plays the same set and differs only in what starts muted: Original starts with the full band, Backing starts
+// without the guitar (without the bass in bass mode), Solo with nothing but the guitar. The person's own choice, once made,
+// is kept per sound.
 
 import { keyStorage } from '../folderLibraryPlayer.js';
 import { createDecodedMixSource } from './decodedMixSource.js';
@@ -26,16 +27,36 @@ const announce = () => { try { window.dispatchEvent(new Event(STEM_MUTES_EVENT))
 const MUTES_PREFIX = 'stem_mutes_';
 const mutesKey = (songKey, slot) => `${MUTES_PREFIX}${encodeURIComponent(String(songKey).toLowerCase())}_${slot}`;
 
-/** The audio ids of the parts a sound starts without: nothing for Original, the guitar (the bass, in bass mode) for Backing. */
-export function defaultMutedIds(stems, slot, instrumentMode = 'guitar') {
-    if (slot !== 'backing') return [];
-    const instrument = instrumentMode === 'bass' ? 'bass' : 'guitar';
-    return (stems || []).filter((s) => String(s.instrument || '').toLowerCase() === instrument).map((s) => s.audioId);
+const isTarget = (stem, instrumentMode) => String(stem.instrument || '').toLowerCase() === (instrumentMode === 'bass' ? 'bass' : 'guitar');
+
+/** Can the guitar (the bass, in bass mode) be heard alone: the set has such a part, and another one to leave out. */
+export function canSolo(stems, instrumentMode = 'guitar') {
+    return (stems || []).some((s) => isTarget(s, instrumentMode)) && (stems || []).some((s) => !isTarget(s, instrumentMode));
 }
 
-/** The parts a sound never plays: under Backing, the guitar (the bass, in bass mode). Bringing it back is Full band's job. */
+/** The audio ids of the parts a sound starts without: nothing for Original, the guitar (the bass, in bass mode) for Backing, everything else for Solo. */
+export function defaultMutedIds(stems, slot, instrumentMode = 'guitar') {
+    if (slot !== 'backing' && slot !== 'solo') return [];
+    return (stems || []).filter((s) => isTarget(s, instrumentMode) === (slot === 'backing')).map((s) => s.audioId);
+}
+
+/** The parts a sound never plays: what it starts without. Bringing one back is Full band's job. */
 export function lockedMutedIds(stems, slot, instrumentMode = 'guitar') {
     return defaultMutedIds(stems, slot, instrumentMode);
+}
+
+/**
+ * The lead file of the song's stem set that Solo can play, or null. Solo needs nothing saved for a set with a guitar part:
+ * it is the same recording with the other parts muted. A set the Original plays is preferred.
+ */
+export function soloStemLead(songKey, instrumentMode = 'guitar', storage = keyStorage) {
+    if (!songKey) return null;
+    const metas = listRecordingMeta(songKey);
+    const leads = Object.entries(metas).filter(([k, m]) => k.startsWith('local_') && canSolo(stemsOfMeta(m), instrumentMode)).map(([k]) => k.slice('local_'.length));
+    if (!leads.length) return null;
+    let chosen = null;
+    try { chosen = storage.getItem(`audio_file_${encodeURIComponent(String(songKey).toLowerCase())}_original`); } catch { /* optional */ }
+    return leads.includes(chosen) ? chosen : leads[0];
 }
 
 /** The muted part ids of a sound: the person's choice when there is one, else the default; the locked parts are always muted. Ids of parts the set no longer has are dropped. */

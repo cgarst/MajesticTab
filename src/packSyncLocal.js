@@ -6,6 +6,7 @@
 // The item's fingerprint covers everything that goes into the song's pack: the song's metadata, its tab files, the audio files
 // and video choices of its two recording slots, and its sync points. Any change to those changes the fingerprint, which is
 // what makes sync send the song again. It reads stored-file and audio metadata, never file bytes.
+import { SLOTS } from './audioSync/slots.js';
 import { getAllLibraryData, getSongById, putLibraryRecord, deleteLibraryRecord, deleteSongFromLibrary, setSongPackId } from './libraryStore.js';
 import { getAllStoredFiles, getStoredFile, deleteStoredFile } from './fileStore.js';
 import { listSoundFonts, getSoundFontData, restoreSoundFontEntry, deleteSoundFont } from './soundFontStore.js';
@@ -35,7 +36,7 @@ import { songKeyFor } from './songKey.js';
 
 const enc = (s) => encodeURIComponent(String(s).toLowerCase());
 const songKeyOf = songKeyFor;
-const SLOT_NAMES = new Set(['original', 'backing']);
+const SLOT_NAMES = new Set(SLOTS);
 const SLOT_KEY = /^(audio_file_|real_audio_source_|yt_track_)(?:last_)?(.+)$/;
 const SCORE_SYNC = /^audio_sync_score%3A[0-9a-f]{64}%3A(.+)$/;
 const asBuffer = (u8) => (u8.byteOffset === 0 && u8.byteLength === u8.buffer.byteLength

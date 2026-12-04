@@ -361,6 +361,13 @@ function syncTrackModeFromMixer() {
     });
 }
 
+/** Is there a guitar (a bass, in bass mode) track to hear alone: one such track, and another to leave out. */
+export function canSoloTracks() {
+    const tracks = currentScore?.tracks || [];
+    const targets = tracks.filter((t) => isTargetTrack(t)).length;
+    return targets > 0 && targets < tracks.length;
+}
+
 /** Audio Tracks selector: set the mute flags for a preset (clears solos). */
 function applyTrackModePreset(mode) {
     if (jamHostMixer) { syncTrackModeFromMixer(); return; }

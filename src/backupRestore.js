@@ -2,6 +2,7 @@
 // Complete single-file Backup and Restore engine for MajesticTab.
 // Bundles all settings, custom extensions, downloaded tabs local store, and library hierarchy.
 
+import { SLOTS } from './audioSync/slots.js';
 import { collectAudioSync, mergeAudioSync, clearAudioSync, deleteRecord, SYNC_CHANGED_EVENT } from './audioSync/syncStore.js';
 import { recordStorage, flushSyncRecords } from './audioSync/syncRecordStore.js';
 import { entryOf, planShrink, shrunkRestore, stemIsCopy, mediaKeyOf } from './audioSync/syncShrink.js';
@@ -1251,7 +1252,7 @@ export async function removeStemCopy(song, audioId) {
     if (!keys.length) keys.push(song);
     detachLibraryAudio(audioId);
     for (const k of keys) {
-        for (const slot of ['original', 'backing']) {
+        for (const slot of SLOTS) {
             const slotKey = `audio_file_${encodeURIComponent(String(k).toLowerCase())}_${slot}`;
             try { if (localStorage.getItem(slotKey) === audioId) localStorage.removeItem(slotKey); } catch { /* optional */ }
         }

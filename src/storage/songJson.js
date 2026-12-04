@@ -88,7 +88,7 @@ export function parseSongJson(text) {
     for (const entry of doc.sync) {
         if (!isObj(entry) || typeof entry.file !== 'string' || !isInsideFolder(entry.file) || !entry.file.startsWith('sync/')) problems.push(`sync-file-outside-sync-folder:${isObj(entry) ? entry.file : entry}`);
     }
-    for (const rec of ['original', 'backing']) {
+    for (const rec of ['original', 'backing', 'solo']) {
         const id = doc.selected?.[rec];
         if (typeof id === 'string' && !ids.has(id)) problems.push(`selected-unknown-recording:${id}`);
     }

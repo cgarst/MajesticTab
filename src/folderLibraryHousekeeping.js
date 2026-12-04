@@ -11,6 +11,7 @@
 //   * a failure stops the run and deletes nothing more; the result lists what was done and what was not;
 //   * a file the person did not ask about is never touched; no recents, nothing runs at startup, nothing is written to a pack or to library.json.
 // Writes go only to the library's own store (the flag-gated IndexedDB library), which is passed in.
+import { SLOTS, partOfRole, roleForPart, isSlot } from './audioSync/slots.js';
 import { sha256 } from './mpak/core/index.js';
 import { ConflictError, moveFile } from './storage/contract.js';
 import { updateSongJson, readSongJson, JsonDocError } from './storage/songJson.js';
@@ -79,8 +80,8 @@ const songDocUpdate = (store, root, change, { songBaseline } = {}) =>
     (root.kind === 'book' ? Promise.reject(new JsonDocError('A book folder has no song.json')) : updateSongJson(store, root.path, change, songBaseline ? { baseline: songBaseline.get() } : {}));
 
 /**
- * Assign one unmapped audio file as original, backing or alternate. The file is hashed here (never when a pack opens), the plan is made from the stored
- * song.json and applied through updateSongJson, and the new recording becomes the chosen one for original and backing (decided 2026-11-24).
+ * Assign one unmapped audio file as original, backing, solo or alternate. The file is hashed here (never when a pack opens), the plan is made from the stored
+ * song.json and applied through updateSongJson, and the new recording becomes the chosen one for original, backing and solo (decided 2026-11-24).
  * @param ctx  { root, view }   req { rel, role }   opts { songBaseline? }
  */
 export async function assignAudio(store, { root, view }, { rel, role }, opts = {}) {
@@ -381,9 +382,8 @@ export async function deleteOffered(store, snap, rows, { paths, confirmed = fals
 
 // ---- write: the part a YouTube video is listed under (the Sound panel's Move and Remove) -----------------------------------
 
-/** The part ('original' is Full band, 'backing') a recording's role lists it under. */
-export const partOfRole = (role) => (role === 'backing' ? 'backing' : 'original');
-const roleForPart = (role, part) => (part === 'backing' ? 'backing' : (!role || role === 'backing' ? 'alternate' : role));
+export { partOfRole };
+/** Where a video moved or removed without a said part goes: between Full band and Backing. */
 const otherPart = (part) => (part === 'backing' ? 'original' : 'backing');
 const isVideo = (videoId) => (s) => s?.type === 'youtube' && s.videoId === videoId;
 const videoRecordings = (view, videoId) => (view?.recordings || []).filter((r) => !r.alternateSyncOf && (r.sources || []).some(isVideo(videoId)));
@@ -406,13 +406,13 @@ function setPicks(draft, change) {
 }
 
 /**
- * Moves a video from one part to the other in song.json: the role of a recording that is only this video (its mappings stay with it),
- * and the part's pick, which goes to the new part when that has none. @param req { videoId, from }
+ * Moves a video from one part to another in song.json: the role of a recording that is only this video (its mappings stay with it),
+ * and the part's pick, which goes to the new part when that has none. @param req { videoId, from, to }
  */
-export async function moveVideo(store, { root, view }, { videoId, from }, opts = {}) {
+export async function moveVideo(store, { root, view }, { videoId, from, to = otherPart(from) }, opts = {}) {
+    if (!isSlot(to) || to === from) return { ok: false, reason: 'unknown-role' };
     const recs = videoRecordings(view, videoId);
     if (!recs.length) return { ok: false, reason: 'unknown-recording' };
-    const to = otherPart(from);
     try {
         await songDocUpdate(store, root, (draft) => {
             for (const rec of recs) {
@@ -434,8 +434,12 @@ export async function removeVideo(store, snap, ctx, { videoId, from, listedElsew
     const { root, view } = ctx;
     const recs = videoRecordings(view, videoId);
     if (!recs.length) return { ok: true };   // not in the song: nothing to take out
-    const other = otherPart(from);
-    const stays = (rec) => listedElsewhere || view.selected?.[other] === rec.id || (videoOnly(rec, videoId) && !!rec.role && partOfRole(rec.role) === other);
+    const others = SLOTS.filter((s) => s !== from);
+    // the other part that still lists the video: one that remembers it, has it picked, or is what its role says
+    const keptIn = (rec) => (listedElsewhere ? (isSlot(listedElsewhere) ? listedElsewhere : otherPart(from)) : null)
+        || others.find((s) => view.selected?.[s] === rec.id)
+        || (videoOnly(rec, videoId) && rec.role && others.includes(partOfRole(rec.role)) ? partOfRole(rec.role) : null);
+    const stays = (rec) => Boolean(keptIn(rec));
     try {
         for (const rec of recs) {
             const only = videoOnly(rec, videoId);
@@ -449,7 +453,7 @@ export async function removeVideo(store, snap, ctx, { videoId, from, listedElsew
             await songDocUpdate(store, root, (draft) => {
                 setPicks(draft, (sel) => { if (sel[from] === rec.id && (stays(rec) || only)) delete sel[from]; });
                 if (stays(rec)) {
-                    if (only && partOfRole(rec.role) === from) setRole(draft, rec, videoId, roleForPart(rec.role, other));
+                    if (only && partOfRole(rec.role) === from) setRole(draft, rec, videoId, roleForPart(rec.role, keptIn(rec)));
                 } else if (only) {   // a pack's video: hidden, with what the person added to it
                     for (const id of songJsonIds(rec)) {
                         for (const e of draft.sync || []) if (e?.recording === id && typeof e.file === 'string') files.add(`${root.path}/${e.file}`);

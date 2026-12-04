@@ -2,6 +2,7 @@
 // The .mpak song bundle (Music Pack v1 specification): a ZIP container with `manifest.json`, `score/<name>` (or `score.externalPath` for shared PDFs),
 // `audio/<name>` (stored), and `sync/<id>.json`.
 
+import { SLOTS, partOfRole } from './audioSync/slots.js';
 import {
     MEDIA_TYPE,
     ANCHOR,
@@ -30,7 +31,6 @@ export const MPAK_FORMAT = 'mpak';
 export const MPAK_VERSION = 1;
 export const MPAK_EXTENSION = 'mpak';
 
-const SLOTS = ['original', 'backing'];
 const UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 const YT_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 /** What a pack `id` may be (SPEC section 4): 1 to 64 of A-Z a-z 0-9 _ - */
@@ -722,8 +722,8 @@ export async function buildMpak(file, options = {}) {
             const said = metaOf({ kind: 'local', audioId: id });
             const recording = {
                 id: `audio-${n}`,
-                // The role the person gave it (live, solo ...), except the ones the pack says another way: the Original, the Backing and stems
-                role: slot === 'backing' ? 'backing' : (said?.role && !['original', 'backing', 'stem'].includes(said.role) ? said.role : 'alternate'),
+                // A file listed under Backing or Solo has that role; otherwise the role the person gave it (live ...), except the Original and stems
+                role: slot !== 'original' ? slot : (said?.role && !['original', 'backing', 'solo', 'stem'].includes(said.role) ? said.role : 'alternate'),
                 label: said?.label || String(rec.name || '').replace(/\.[^.]+$/, '') || `Audio ${n}`,
                 sources: [fileSrc],
             };
@@ -762,7 +762,7 @@ export async function buildMpak(file, options = {}) {
                 const said = getRecordingMeta(songKey, media);
                 const recording = {
                     id: `video-${v}`,
-                    role: slot === 'backing' ? 'backing' : (said?.role && said.role !== 'backing' ? said.role : 'alternate'),
+                    role: slot !== 'original' ? slot : (said?.role && partOfRole(said.role) === 'original' ? said.role : 'alternate'),
                     ...(said?.label ? { label: said.label } : {}),
                     sources: [{ type: 'youtube', videoId }],
                 };
@@ -776,10 +776,10 @@ export async function buildMpak(file, options = {}) {
 
     // The first recording is the default (SPEC section 7), and the slots are visited original first.
     if (manifest.recordings.some((r) => r.id === 'original')) {
-        const backing = manifest.recordings.find((r) => r.id === 'backing');
-        const shared = scoreRuns.some((run) => run.syncKey && (isSyncSharedFromOriginal(run.syncKey) || (run.legacyKey && isSyncSharedFromOriginal(run.legacyKey))));
-        if (backing && !backing.sync && shared) {
-            backing.syncFrom = 'original';
+        for (const slot of ['backing', 'solo']) {
+            const rec = manifest.recordings.find((r) => r.id === slot);
+            const shared = scoreRuns.some((run) => [run.syncKey, run.legacyKey].some((k) => k && isSyncSharedFromOriginal(k, undefined, slot)));
+            if (rec && !rec.sync && shared) rec.syncFrom = 'original';
         }
     }
 
@@ -1201,7 +1201,7 @@ export function stemGroupOf(manifest) {
 
 export function mapRecordingsToSlots(manifest) {
     const recs = manifest?.recordings || [];
-    const bySlot = { original: null, backing: null };
+    const bySlot = { original: null, backing: null, solo: null };
     // The first recording is the default (SPEC section 7): if it is an original, it takes the original slot.
     if (recs[0] && (recs[0].role === 'original' || recs[0].id === 'original')) bySlot.original = recs[0];
     for (const r of recs) {
@@ -1209,6 +1209,8 @@ export function mapRecordingsToSlots(manifest) {
             bySlot.original = r;
         } else if (!bySlot.backing && (r.role === 'backing' || r.id === 'backing')) {
             bySlot.backing = r;
+        } else if (!bySlot.solo && r.role === 'solo') {
+            bySlot.solo = r;
         }
     }
     // An alternate is another version of the released recording (SPEC section 7): it only takes the original slot when
@@ -1217,7 +1219,10 @@ export function mapRecordingsToSlots(manifest) {
     // A pack can have no original at all (a pack of a backing track and its stems has no full mix). The default
     // recording, the first (SPEC section 7), then takes the original slot, so the player has something to play and the
     // sync points are found. A stem alone is not a recording to play first. It does not also fill the backing slot.
-    if (!bySlot.original && recs[0] && recs[0].role !== 'stem' && (recs[0].sources || []).length) {
+    // A solo is never taken for the full band: a pack that opens with one has it in Solo, and only another recording can stand in.
+    if (!bySlot.original && recs[0]?.role === 'solo') {
+        bySlot.original = recs.find((r) => !['solo', 'backing', 'stem'].includes(r.role) && (r.sources || []).length) || null;
+    } else if (!bySlot.original && recs[0] && recs[0].role !== 'stem' && (recs[0].sources || []).length) {
         bySlot.original = recs[0];
         if (bySlot.backing === recs[0]) bySlot.backing = recs.find((r) => r !== recs[0] && r.role === 'backing') || null;
     }
@@ -1242,7 +1247,7 @@ export function mapRecordingsToSlots(manifest) {
 }
 
 /**
- * Attaches an .mpak bundle's recordings (original/backing audio, embedded, or YouTube) and sync points to
+ * Attaches an .mpak bundle's recordings (original, backing or solo audio, embedded, or YouTube) and sync points to
  * the given `songKey` and `aliasKeys` (or the currently active reader's songKey when omitted).
  */
 // The waveform of each stored audio file is decoded one file at a time, in the order the files were saved. Decoding takes several times a file's size in memory, and a pack
@@ -1406,9 +1411,9 @@ export async function applyMpakExtras(data, opened, options = {}) {
             const syncDocs = await syncDocsOf(rec);
             const hasSync = syncDocs.length > 0;
             let takenId = options.keepExistingSlots ? slotTakenBy(slot) : null;
-            // A song whose two sounds share one stem set has its lead in the Backing slot only as the default: a backing
-            // recording of the pack's own takes the slot (a file the person chose for it stays)
-            if (takenId && slot === 'backing' && rec.role === 'backing' && slotTakenBy('original') === takenId
+            // A song whose sounds share one stem set has its lead in the Backing or Solo slot only as the default: a recording
+            // of the pack's own for that part takes the slot (a file the person chose for it stays)
+            if (takenId && slot !== 'original' && rec.role === slot && slotTakenBy('original') === takenId
                 && stemsOfMeta(listRecordingMeta(primaryKey)[mediaKey({ kind: 'local', audioId: takenId })])) takenId = null;
             // A set of stems is the song's audio (SPEC section 8). A video in the slot, which no one chose a file over, gives the
             // slot to the set and stays one of the song's videos; only a recording of the person's own (a file) is kept
@@ -1538,7 +1543,7 @@ export async function applyMpakExtras(data, opened, options = {}) {
                 });
                 for (const k of allKeys) if (k !== primaryKey) await linkAudioFile(meta.id, k).catch(() => {});
                 if (targetSong && !stemSet?.members.includes(rec)) { // the parts of a stem set are not recordings of their own
-                    try { attachLibraryAudioAlternate(targetSong, meta.id, rec.role === 'backing' ? 'backing' : 'original'); } catch { /* optional */ }
+                    try { attachLibraryAudioAlternate(targetSong, meta.id, partOfRole(rec.role)); } catch { /* optional */ }
                 }
                 queuePeaks(() => decodePeaks(audioBuf.slice(0)).then(({ peaks, durationMs }) => setAudioPeaks(meta.id, peaks, durationMs)));
                 const media = { kind: 'local', audioId: meta.id, name: meta.name, durationMs: meta.durationMs ?? null, fingerprint: meta.fingerprint };
@@ -1559,7 +1564,7 @@ export async function applyMpakExtras(data, opened, options = {}) {
             if (!syncDocs.length) {
                 // A video with no map points is remembered in the part its role is for, so the player lists it
                 const { rememberVideo } = await import('./audioSync/videoHistory.js');
-                const part = rec.role === 'backing' ? 'backing' : 'original';
+                const part = partOfRole(rec.role);
                 for (const k of allKeys) rememberVideo(k, part, String(ytSrc.videoId));
                 resolvedMedia.set(rec.id, media);
                 continue;
@@ -1603,11 +1608,13 @@ export async function applyMpakExtras(data, opened, options = {}) {
         for (const k of allKeys) setRecordingMeta(k, media, meta);
     });
 
-    if (slots.backing && slots.backing.syncFrom && slots.backing.syncFrom === slots.original?.id && !slots.backing.syncOffsetMs) {
-        // syncFrom covers the scores the backing track has no sync file of its own for
+    for (const slot of ['backing', 'solo']) {
+        const rec = slots[slot];
+        if (!rec?.syncFrom || rec.syncFrom !== slots.original?.id || rec.syncOffsetMs) continue;
+        // syncFrom covers the scores this recording has no sync file of its own for
         for (const sc of syncTargets) {
-            if (slots.backing.sync?.[sc.id]) continue;
-            for (const k of allKeys) setSyncSharedFromOriginal(syncKeyFor(ANCHOR[sc.format], k, sc.sha256), true);
+            if (rec.sync?.[sc.id]) continue;
+            for (const k of allKeys) setSyncSharedFromOriginal(syncKeyFor(ANCHOR[sc.format], k, sc.sha256), true, undefined, slot);
         }
     }
 

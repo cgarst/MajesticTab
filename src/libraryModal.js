@@ -3758,7 +3758,7 @@ async function toggleSongTabsPicker(anchor, songId, mode, { forceOpen = false } 
         mode,
         providers,
         canEditRange: true,
-        isSynced: (t) => songHasSyncPoints(t.name) || songHasLocalSlot(t.name, 'original') || songHasLocalSlot(t.name, 'backing') || Boolean(t.syncedAudio),
+        isSynced: (t) => songHasSyncPoints(t.name) || ['original', 'backing', 'solo'].some((slot) => songHasLocalSlot(t.name, slot)) || Boolean(t.syncedAudio),
         tabMeta: (t) => {
             const tuning = (t.tuning && isTuningMatchingInstrument(t.tuning)) ? visibleTuningLabel(song, t.tuning) : '';
             return [(t.startPage && t.endPage) ? formatPageRange(t.startPage, t.endPage) : '', tuning].filter(Boolean).join(' \u00b7 ');

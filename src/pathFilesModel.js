@@ -6,11 +6,12 @@
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-export const ROLE_LABEL = { original: 'Original recording', backing: 'Backing track', alternate: 'Alternate version', stem: 'Stem' };
+export const ROLE_LABEL = { original: 'Original recording', backing: 'Backing track', solo: 'Solo', alternate: 'Alternate version', stem: 'Stem' };
 /** The choices Assign offers, in the order shown. Nothing is preselected. */
 export const ASSIGN_CHOICES = Object.freeze([
     ['original', 'Original recording', 'The recording the song is played from.'],
     ['backing', 'Backing track', 'A track to play along with.'],
+    ['solo', 'Solo', 'The guitar part on its own.'],
     ['alternate', 'Alternate version', 'Another version, such as a live take.'],
 ]);
 
@@ -135,7 +136,7 @@ export function songSections(data, upkeepRows = []) {
     return out;
 }
 
-const ROLE_NAME = { original: 'Original', backing: 'Backing', alternate: 'Alternate', stem: 'Stem set' };
+const ROLE_NAME = { original: 'Original', backing: 'Backing', solo: 'Solo', alternate: 'Alternate', stem: 'Stem set' };
 
 /** The note before a recording is removed: what goes with it. */
 export function removeRecordingText({ files = 'file', maps = 0 } = {}) {

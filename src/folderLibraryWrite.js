@@ -166,7 +166,7 @@ function unhide(doc, newRecording) {
 
 /** Chooses (or clears, with `recordingId: null`) the recording for a role in song.json `selected`, adding `newRecording` when it is not in the song yet. */
 export async function writeSelected(store, view, { role, recordingId, newRecording = null }, { songBaseline } = {}) {
-    if (role !== 'original' && role !== 'backing') return { ok: false, reason: 'unknown-role' };
+    if (!['original', 'backing', 'solo'].includes(role)) return { ok: false, reason: 'unknown-role' };
     const saved = await updateSongJson(store, view.path, (doc) => {
         if (newRecording && !doc.recordings.some((r) => r?.id === newRecording.id)) doc.recordings.push(newRecording);
         unhide(doc, newRecording);
@@ -182,7 +182,7 @@ export async function writeSelected(store, view, { role, recordingId, newRecordi
  * Adds an audio file to a path song: the file goes into the song folder (a name that is not taken, never over another file) and song.json gets a
  * `recordings` entry for it with its sha256 and size. A file already in the song (same sha256 and size) is reused, nothing is written. The new
  * recording is not chosen for any role: that is the person's explicit pick. Writes only to `store` (the flag-gated library store).
- * @param req  { name, data (ArrayBuffer | Uint8Array), role?: 'original' | 'backing' | 'alternate' (default 'original'; the player's add flow always passes the person's choice) }
+ * @param req  { name, data (ArrayBuffer | Uint8Array), role?: 'original' | 'backing' | 'solo' | 'alternate' (default 'original'; the player's add flow always passes the person's choice) }
  * @returns { ok: true, recordingId, path, sha256, size, added } | { ok: false, reason }
  */
 export async function writeAudio(store, view, { name, data, role = 'original' }, { songBaseline } = {}) {
@@ -202,7 +202,7 @@ export async function writeAudio(store, view, { name, data, role = 'original' },
     let recordingId = `a-${hash.slice(0, 8)}`;
     for (let i = 2; ids.has(recordingId); i++) recordingId = `a-${hash.slice(0, 8)}-${i}`;
     const saved = await updateSongJson(store, view.path, (doc) => {
-        if (!doc.recordings.some((r) => r?.id === recordingId)) doc.recordings.push({ id: recordingId, role: role === 'backing' || role === 'alternate' ? role : 'original', sources: [{ type: 'file', path: file, size: bytes.byteLength, sha256: hash }] });
+        if (!doc.recordings.some((r) => r?.id === recordingId)) doc.recordings.push({ id: recordingId, role: ['backing', 'solo', 'alternate'].includes(role) ? role : 'original', sources: [{ type: 'file', path: file, size: bytes.byteLength, sha256: hash }] });
     }, songBaseline ? { baseline: songBaseline.get() } : {});
     songBaseline?.set(saved.doc ? { doc: saved.doc, version: saved.version } : null);
     return { ok: true, recordingId, path, sha256: hash, size: bytes.byteLength, added: true };

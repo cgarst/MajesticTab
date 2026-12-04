@@ -91,7 +91,7 @@ function tabDetails(s) {
  * @param req.have    sha256 values of the scores the song already has (loose or in a pack), when the caller knows them; otherwise the folder's loose files are hashed
  * @param req.makeDefault  the first added score becomes the song's default tab when it has none (default true)
  * @param req.recordings   song.json recording entries to add (by id, an existing id is left as it is)
- * @param req.select       { original?: id, backing?: id } picks for roles that have none yet
+ * @param req.select       { original?: id, backing?: id, solo?: id } picks for roles that have none yet
  * @param req.extras       [{ name, data }] files written beside the scores with no tab entry (a text or PDF tab's synth MIDI)
  * @returns { ok: true, path, created, added: [{ sha256, file }], skipped: [{ sha256, file, reason }], pack: { file, added } | null, defaultTab }
  *        | { ok: false, reason, path, added, skipped }

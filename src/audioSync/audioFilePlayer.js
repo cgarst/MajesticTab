@@ -24,8 +24,9 @@ import { isRemoveMode, setRecordingsPresent, REC_REMOVE_MODE_EVENT } from './rem
 import { listRecords, loadRecord, saveRecord, deleteRecord, mediaKey, SYNC_CHANGED_EVENT } from './syncStore.js';
 import { listRecordingMeta, forgetRecordingMeta, setRecordingMeta, roleAfterMove, orderRecordings, roleLabel, tracksNote } from './recordingMeta.js';
 import { mountSyncRow } from './audioSyncUi.js';
-import { createStemSource, createStreamingStemSource, applyMutes, applyLevels, getMutedIds, setMutedIds, resetMutedIds, defaultMutedIds, lockedMutedIds, getLevels, setLevel, resetLevels, stemsOfMeta, loadRecordingPeaks } from './stemSet.js';
+import { createStemSource, createStreamingStemSource, applyMutes, applyLevels, getMutedIds, setMutedIds, resetMutedIds, defaultMutedIds, lockedMutedIds, getLevels, setLevel, resetLevels, stemsOfMeta, loadRecordingPeaks, canSolo, soloStemLead } from './stemSet.js';
 import { getInstrumentMode } from '../utils/tuningUtils.js';
+import { SLOTS, SLOT_NAME, isSlot, otherSlots, partOfRole } from './slots.js';
 
 const LAST_FILE_KEY = (songKey) => `audio_file_last_${encodeURIComponent(String(songKey).toLowerCase())}`;
 const SLOT_FILE_KEY = (songKey, slot) => `audio_file_${encodeURIComponent(String(songKey).toLowerCase())}_${slot}`;
@@ -33,7 +34,7 @@ const LENGTH_TOLERANCE_MS = 1500;
 
 const state = {
     isOpen: false,
-    currentSlot: 'original', // 'original' | 'backing'
+    currentSlot: 'original', // 'original' | 'backing' | 'solo'
     files: [],          // stored files for this song (metadata)
     missing: [],        // local recordings the song has sync points for whose file is not on this device
     currentId: null,
@@ -447,8 +448,7 @@ async function removeFile(id) {
     const songKey = getSongKey();
     const meta = state.files.find(f => f.id === id);
     try {
-        if (keyStorage.getItem(SLOT_FILE_KEY(songKey, 'original')) === id) keyStorage.removeItem(SLOT_FILE_KEY(songKey, 'original'));
-        if (keyStorage.getItem(SLOT_FILE_KEY(songKey, 'backing')) === id) keyStorage.removeItem(SLOT_FILE_KEY(songKey, 'backing'));
+        for (const slot of SLOTS) if (keyStorage.getItem(SLOT_FILE_KEY(songKey, slot)) === id) keyStorage.removeItem(SLOT_FILE_KEY(songKey, slot));
     } catch { /* optional */ }
     if (id === state.currentId) destroySource();
     detachLibraryAudio(id);
@@ -463,8 +463,8 @@ async function removeFile(id) {
 }
 
 /**
- * Moves a file to the other part (Full band or Backing) by changing its role: Backing lists the backing role, Full band the rest.
- * A part that played it lets go of it, and the other part takes it when that part has no file yet.
+ * Moves a file to another part by changing its role: Backing and Solo list their own role, Full band the rest.
+ * A part that played it lets go of it, and the new part takes it when that part has no file yet.
  */
 function moveFile(id, toSlot) {
     const songKey = getSongKey();
@@ -472,9 +472,9 @@ function moveFile(id, toSlot) {
     const meta = state.files.find((f) => f.id === id);
     const prev = listRecordingMeta(songKey)[mediaKey(media)];
     setRecordingMeta(songKey, media, { ...(prev || {}), role: roleAfterMove(prev?.role, toSlot), label: prev?.label || String(meta?.name || '').replace(/\.[^.]+$/, '') || undefined });
-    const from = toSlot === 'backing' ? 'original' : 'backing';
     try {
-        if (keyStorage.getItem(SLOT_FILE_KEY(songKey, from)) === id) {
+        for (const from of otherSlots(toSlot)) {
+            if (keyStorage.getItem(SLOT_FILE_KEY(songKey, from)) !== id) continue;
             keyStorage.removeItem(SLOT_FILE_KEY(songKey, from));
             if (!keyStorage.getItem(SLOT_FILE_KEY(songKey, toSlot))) keyStorage.setItem(SLOT_FILE_KEY(songKey, toSlot), id);
         }
@@ -555,10 +555,10 @@ export function buildFileRows({ include = () => true, selected, beforeSelect = n
     const ordered = orderRecordings(state.files.filter((f) => !isPart(f) && include(f, metas)), (f) => mediaKey({ kind: 'local', audioId: f.id }), metas);
     return ordered.map(({ item: f, meta, nested }) => {
         const count = countOf(f.id);
-        // A set of stems says, under Backing, how many of its parts that sound starts without (the person's own mix once changed)
+        // A set of stems says, under Backing and Solo, how many of its parts that sound starts without (the person's own mix once changed)
         const stems = stemsOfMeta(meta);
-        const mutedNote = stems && slot === 'backing'
-            ? `${getMutedIds(getSongKey(), 'backing', stems, getInstrumentMode()).length} of ${stems.length} stems muted`
+        const mutedNote = stems && slot && slot !== 'original'
+            ? `${getMutedIds(getSongKey(), slot, stems, getInstrumentMode()).length} of ${stems.length} stems muted`
             : '';
         const detail = [roleLabel(meta), 'Audio file', mutedNote || tracksNote(meta), f.durationMs ? clock(f.durationMs) : 'Unknown length', megabytes(f.size), pointsLabel(count)].filter(Boolean).join(' \u00b7 ');
         let actions;
@@ -569,9 +569,9 @@ export function buildFileRows({ include = () => true, selected, beforeSelect = n
                 removeFile(f.id);
             }, 'rec-text-btn vrow-remove');
             if (state.armedRemoval === f.id) rm.classList.add('is-armed');
-            const toSlot = (meta?.role === 'backing') ? 'original' : 'backing';
-            const mv = actionButton('Move this file to the other part', toSlot === 'backing' ? 'Move to Backing' : 'Move to Full band', () => moveFile(f.id, toSlot), 'rec-text-btn vrow-move');
-            actions = stems ? [rm] : [mv, rm];
+            const moves = otherSlots(slot || partOfRole(meta?.role))
+                .map((to) => actionButton(`Move this file to ${SLOT_NAME[to]}`, `Move to ${SLOT_NAME[to]}`, () => moveFile(f.id, to), 'rec-text-btn vrow-move'));
+            actions = stems ? [rm] : [...moves, rm];
         } else {
             actions = [];
         }
@@ -706,7 +706,7 @@ function renderStems() {
         vocalBtn.classList.toggle('active', allMuted);
     }
     if ($('afStemReset')) $('afStemReset').disabled = muted === standard && !levelled;
-    if ($('afStemLabel')) $('afStemLabel').textContent = slot === 'backing' ? 'Stems (backing)' : 'Stems (original)';
+    if ($('afStemLabel')) $('afStemLabel').textContent = `Stems (${slot})`;
 }
 
 /** The parts that are voices: lead and backing vocals, by the instrument saved with the stem or by its name. */
@@ -725,14 +725,15 @@ function onVocalsClick() {
     const muted = new Set(parts.filter((p) => !p.enabled).map((p) => p.id));
     const allMuted = ids.every((id) => muted.has(id));
     ids.forEach((id) => { if (allMuted) muted.delete(id); else muted.add(id); });
-    // Muting the voices is a choice about the song, not the sound: carry it to the other part (Full band / Backing) too,
-    // keeping whatever else that part has muted.
+    // Muting the voices is a choice about the song, not the sound: carry it to the other parts too,
+    // keeping whatever else each has muted.
     const songKey = getSongKey();
     const stems = stemsOfFile(state.currentId) || [];
-    const other = (state.currentSlot || 'original') === 'backing' ? 'original' : 'backing';
-    const otherMuted = new Set(getMutedIds(songKey, other, stems, getInstrumentMode()));
-    ids.forEach((id) => { if (allMuted) otherMuted.delete(id); else otherMuted.add(id); });
-    setMutedIds(songKey, other, [...otherMuted]);
+    for (const other of otherSlots(state.currentSlot || 'original')) {
+        const otherMuted = new Set(getMutedIds(songKey, other, stems, getInstrumentMode()));
+        ids.forEach((id) => { if (allMuted) otherMuted.delete(id); else otherMuted.add(id); });
+        setMutedIds(songKey, other, [...otherMuted]);
+    }
     setStemMuted(muted);
 }
 
@@ -849,16 +850,16 @@ function startRelink(media) {
 // --- Panel & Exports -----------------------------------------------------------------------------------------------
 
 /**
- * Playing a stem set and switching to the other sound keeps the same stem set: the other slot takes the set's lead file
+ * Playing a stem set and switching to the other sound keeps the same stem set: the new slot takes the set's lead file
  * (the sound then applies its own mutes) unless it already holds a file of its own that is not part of this set.
  * Returns true when the slot now holds the set.
  */
 export function carryStemSetToSlot(slot) {
     const songKey = getSongKey();
     const id = state.currentId;
-    if (!songKey || !id || (slot !== 'original' && slot !== 'backing') || slot === state.currentSlot) return false;
+    if (!songKey || !id || !isSlot(slot) || slot === state.currentSlot) return false;
     const stems = stemsOfFile(id);
-    if (!stems) return false;
+    if (!stems || (slot === 'solo' && !canSolo(stems, getInstrumentMode()))) return false;
     try {
         const held = keyStorage.getItem(SLOT_FILE_KEY(songKey, slot));
         if (held && held !== id && !stems.some((m) => m.audioId === held)) return false;
@@ -868,7 +869,7 @@ export function carryStemSetToSlot(slot) {
 }
 
 export function setAudioFileSlot(slot) {
-    if (slot !== 'original' && slot !== 'backing') return;
+    if (!isSlot(slot)) return;
     state.currentSlot = slot;
     const songKey = getSongKey();
     let slotFileId = null;
@@ -877,6 +878,7 @@ export function setAudioFileSlot(slot) {
         if (!slotFileId && slot === 'original') {
             slotFileId = keyStorage.getItem(LAST_FILE_KEY(songKey));
         }
+        if (!slotFileId && slot === 'solo' && !keyStorage.getItem(`yt_track_${encodeURIComponent(String(songKey).toLowerCase())}_solo`)) slotFileId = soloStemLead(songKey, getInstrumentMode());
     } catch { /* optional */ }
 
     const targetId = (slotFileId && state.files.some(f => f.id === slotFileId)) ? slotFileId : null;

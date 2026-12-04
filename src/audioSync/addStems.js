@@ -58,7 +58,7 @@ function openSheet(files) {
     notes.setAttribute('role', 'status');
     const foot = document.createElement('p');
     foot.className = 'add-stems-foot';
-    foot.textContent = 'Adds one recording, “All stems”, under Full band and Backing. Backing starts without the guitars; you can change what is muted.';
+    foot.textContent = 'Adds one recording, “All stems”, under Full band, Backing and Solo. Backing starts without the guitars and Solo with only them; you can change what Full band hears.';
     const actions = document.createElement('div');
     actions.className = 'add-stems-actions';
     const cancel = document.createElement('button');

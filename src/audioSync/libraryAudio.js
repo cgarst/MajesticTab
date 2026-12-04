@@ -2,34 +2,37 @@
 // Audio attached to a library song from outside the reader (Tools > Bulk import, audio files). A song's audio is filed under
 // its song key, the "Artist - Title" the reader works out from the open tab's score, and that key can differ from the library's
 // own names (and between a song's tabs). So an attachment is also recorded against the library song's id, and when the song is
-// opened the files are linked to the key the reader is using and take the Original or Backing slot if it is still empty.
+// opened the files are linked to the key the reader is using and take the Original, Backing or Solo slot if it is still empty.
 // A plain localStorage entry per song, no DOM.
 
 import { slotFileKey, slotSourceKey } from './slotKeys.js';
 import { ownSongKey } from '../songKey.js';
 import { isPathKey } from '../folderLibraryPlayer.js';
 import { pathLibrary } from '../folderLibraryPath.js';
+import { SLOTS } from './slots.js';
 
 const REGISTRY = (songId) => `audio_lib_${songId}`;
 const SONG_KEYS = (songId) => `yt_song_keys_${songId}`;
-const SLOTS = ['original', 'backing'];
 
-/** The storage keys that say which file is a song's Original or Backing, and its source: backed up with the video choices. */
+/** The storage keys that say which file is a song's Original, Backing or Solo, and its source: backed up with the video choices. */
 export const isAudioChoiceKey = (key) => typeof key === 'string'
     && (key.startsWith('audio_file_') || key.startsWith('real_audio_source_') || key.startsWith('real_audio_last_slot_') || key.startsWith('audio_lib_') || key.startsWith('audio_key_'));
 
 const BACKING_NAME = /backing[\s_.-]*tracks?|no[\s_.-]*guitars?/i;
+const SOLO_NAME = /isolated[\s_.-]*(guitars?|bass)|(guitars?|bass)[\s_.-]*only/i;
+/** The part a file's name says it is: "backing track" or "no guitar" is Backing, "guitar only" or "isolated guitar" is Solo, anything else Original. */
+export const slotOfFileName = (name) => (BACKING_NAME.test(name || '') ? 'backing' : SOLO_NAME.test(name || '') ? 'solo' : 'original');
 
 /**
- * A file restored from a backup made before slots were saved: when its song has no file in either slot, a name that says
- * "backing track" or "no guitar" makes it the Backing track, and any other name the Original. A song the backup (or this
+ * A file restored from a backup made before slots were saved: when its song has no file in any slot, its name picks the
+ * slot (slotOfFileName). A song the backup (or this
  * device) already set up is left alone.
  */
 export function assignRestoredAudioSlot(item) {
     for (const key of item?.songKeys || []) {
         const enc = encodeURIComponent(String(key).toLowerCase());
-        if (read(`audio_file_${enc}_original`) || read(`audio_file_${enc}_backing`) || read(`audio_file_last_${enc}`)) continue;
-        const slot = BACKING_NAME.test(item.name || '') ? 'backing' : 'original';
+        if (SLOTS.some((s) => read(`audio_file_${enc}_${s}`)) || read(`audio_file_last_${enc}`)) continue;
+        const slot = slotOfFileName(item.name);
         write(slotFileKey(key, slot), item.id);
         if (slot === 'original') write(`audio_file_last_${enc}`, item.id);
         if (!read(slotSourceKey(key, slot))) write(slotSourceKey(key, slot), 'local');
@@ -135,31 +138,34 @@ export function songHasLocalSlot(songKey, slot) {
 /** Is a local audio file the song's Original? */
 export const songHasLocalOriginal = (songKey) => songHasLocalSlot(songKey, 'original');
 
-/** Is there a local audio file in either slot (Original or Backing)? */
-export const songHasLocalAudio = (songKey) => songHasLocalSlot(songKey, 'original') || songHasLocalSlot(songKey, 'backing');
+/** Is there a local audio file in any slot? */
+export const songHasLocalAudio = (songKey) => SLOTS.some((slot) => songHasLocalSlot(songKey, slot));
 
 const LAST_SLOT_KEY = (songKey) => `real_audio_last_slot_${encodeURIComponent(String(songKey).toLowerCase())}`;
 
-/** Remembers which slot (Original or Backing) the player last used for this song. */
+/** Remembers which slot the player last used for this song. */
 export function rememberLastSlot(songKey, slot) {
     if (songKey && SLOTS.includes(slot)) write(LAST_SLOT_KEY(songKey), slot);
 }
 
 /**
- * The slot a song opens on: the one with a local file when only one has, and otherwise (both have one, or neither) the last
- * one used, Original when that was never recorded.
+ * The slot a song opens on: the one with a local file when only one has, and otherwise (several have one, or none) the last
+ * one used, Original when that was never recorded. A song whose only recording is a solo video opens on Solo.
  */
 export function preferredSlot(songKey) {
-    const original = songHasLocalSlot(songKey, 'original');
-    const backing = songHasLocalSlot(songKey, 'backing');
-    if (original !== backing) return backing ? 'backing' : 'original';
-    return songKey && read(LAST_SLOT_KEY(songKey)) === 'backing' ? 'backing' : 'original';
+    const local = SLOTS.filter((slot) => songHasLocalSlot(songKey, slot));
+    if (local.length === 1) return local[0];
+    if (!songKey) return 'original';
+    const last = read(LAST_SLOT_KEY(songKey));
+    if (SLOTS.includes(last)) return last;
+    const enc = encodeURIComponent(String(songKey).toLowerCase());
+    const videos = SLOTS.filter((slot) => read(`yt_track_${enc}_${slot}`));
+    return !local.length && videos.length === 1 && videos[0] === 'solo' ? 'solo' : 'original';
 }
 
 /**
  * Files linked to the song that no slot uses (a restore from a backup that did not save slots, or a file added some other way):
- * a slot with no file and no source chosen takes the first file whose name fits it ("backing track" or "no guitar" is the
- * Backing track, any other name the Original). A slot the player set up, or set to a video, is left alone.
+ * a slot with no file and no source chosen takes the first file whose name fits it (slotOfFileName). A slot the player set up, or set to a video, is left alone.
  * Returns true when a slot was filled.
  */
 export function adoptUnassignedAudio(songKey, files) {
@@ -171,7 +177,7 @@ export function adoptUnassignedAudio(songKey, files) {
     for (const slot of SLOTS) {
         if (read(slotFileKey(songKey, slot)) || read(slotSourceKey(songKey, slot))) continue;
         if (slot === 'original' && read(`audio_file_last_${enc}`)) continue;
-        const file = files.find((f) => !used.has(f.id) && BACKING_NAME.test(f.name || '') === (slot === 'backing'));
+        const file = files.find((f) => !used.has(f.id) && slotOfFileName(f.name) === slot);
         if (!file) continue;
         write(slotFileKey(songKey, slot), file.id);
         if (slot === 'original') write(`audio_file_last_${enc}`, file.id);
@@ -288,7 +294,7 @@ export async function adoptLibraryAudio(songId, songKey) {
 
 /**
  * Forget everything a library song kept for its audio: the files linked to its keys (deleted when no other song uses them), the
- * Original and Backing choices, the sources, the video choices and the attachments. Called when the song's last tab goes, so a
+ * slot choices, the sources, the video choices and the attachments. Called when the song's last tab goes, so a
  * tab added again later starts clean. A key another song also remembers is left alone.
  */
 export async function purgeSongAudio(song) {

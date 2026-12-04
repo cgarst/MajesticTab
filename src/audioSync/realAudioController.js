@@ -1,7 +1,7 @@
 // realAudioController.js
 // Coordinates the consolidated "Real Audio" mode, unifying YouTube and Local Audio under a single dock button.
 // Manages:
-//   - Track slot: 'original' vs 'backing' (both YouTube and Local Audio have slots)
+//   - Track slot: 'original', 'backing' or 'solo' (both YouTube and Local Audio have slots)
 //   - Audio source: 'youtube' vs 'local' (selectable per slot, defaulting to 'youtube')
 //   - Dynamic dock icon: bi-youtube vs bi-file-earmark-music
 //   - Shared speed control: 0.5x, 0.75x, 1x, 1.25x across both engines
@@ -11,7 +11,7 @@ import { keyStorage } from '../folderLibraryPlayer.js';
 import {
     applySyncedDefaults, renderSyncedVideos,
     getSongKey, playerState, getVideoInfo, jamYouTubeControl, onYouTubeEvent, isYouTubeAvailable, isYouTubePlaying, playPauseYouTube,
-    pauseYouTube, rewindYouTube10Seconds, setYouTubePlaybackRate, setYouTubeTrackMode, cancelYouTubeSearch, showYouTubeSource
+    pauseYouTube, rewindYouTube10Seconds, setYouTubePlaybackRate, setYouTubeTrackMode, cancelYouTubeSearch, showYouTubeSource, getVideoChoices
 } from '../soundPlayer.js';
 import {
     isAudioFileAvailable, isAudioFilePlaying, playPauseAudioFile, pauseAudioFile,
@@ -22,7 +22,10 @@ import { closeSheet } from '../ytSheet.js';
 import { preferredSlot, rememberLastSlot } from './libraryAudio.js';
 import { setActiveAudioMode, updateGlobalAudioControls } from '../utils/navigationUtils.js';
 import { loadRecord, SYNC_CHANGED_EVENT, setSlotMediaResolver, setStemParentResolver } from './syncStore.js';
-import { getRecordingMeta } from './recordingMeta.js';
+import { getRecordingMeta, listRecordingMeta } from './recordingMeta.js';
+import { SLOTS, isSlot } from './slots.js';
+import { soloStemLead } from './stemSet.js';
+import { getInstrumentMode } from '../utils/tuningUtils.js';
 import { buildTimelineModel } from './timelineModel.js';
 import { playedBarsFromLookup, buildScoreTimeline } from './scorePositions.js';
 import { syncFit } from './pointCheck.js';
@@ -34,7 +37,7 @@ import { startAudioSync, stopAudioSync, getAudioSyncSession } from './audioSyncC
 const SLOT_SOURCE_KEY = (songKey, slot) => `real_audio_source_${encodeURIComponent(String(songKey).toLowerCase())}_${slot}`;
 
 const state = {
-    slot: 'original',   // 'original' | 'backing'
+    slot: 'original',   // 'original' | 'backing' | 'solo'
     rate: 1,            // playback speed multiplier
     initialized: false
 };
@@ -150,6 +153,8 @@ export function getSlotSource(slot = state.slot) {
         const localFile = keyStorage.getItem(`audio_file_${key}_${slot}`)
             || (slot === 'original' && keyStorage.getItem(`audio_file_last_${key}`));
         if (localFile) return 'local';
+        // Solo with nothing of its own plays the song's stem set, when that has the guitar as a part
+        if (slot === 'solo' && !keyStorage.getItem(`yt_track_${key}_${slot}`) && soloStemLead(songKey, getInstrumentMode())) return 'local';
         // Otherwise the file's own audio is the recording unless a video is already attached
         if (embedded && !keyStorage.getItem(`yt_track_${key}_${slot}`)) return 'embedded';
     } catch { /* optional */ }
@@ -202,7 +207,7 @@ export function updateRealAudioDockIcon() {
     const activeSource = getRealAudioActiveSource();
     const isLocal = activeSource === 'local';
     const isEmbedded = activeSource === 'embedded';
-    const slotLabel = state.slot === 'backing' ? 'backing track' : 'original song';
+    const slotLabel = { original: 'original song', backing: 'backing track', solo: 'solo' }[state.slot];
     const attached = isEmbedded || Boolean(getMediaForSlot(state.slot));
 
     const desktopBtn = $('ytToggleBtn');
@@ -280,6 +285,7 @@ function getMediaForSlot(slot) {
         if (!fileId && slot === 'original') {
             try { fileId = keyStorage.getItem(`audio_file_last_${encodeURIComponent(songKey.toLowerCase())}`); } catch {}
         }
+        if (!fileId && slot === 'solo') fileId = soloStemLead(songKey, getInstrumentMode());
         if (fileId) return { kind: 'local', audioId: fileId };
         return null;
     } else {
@@ -305,7 +311,15 @@ export function slotSelection(slot) {
     return getMediaForSlot(slot);
 }
 
-/** 'original' or 'backing': the slot the Sound panel and the dock follow. */
+/** Is there anything Solo could play: a recording of its own, a recording with the solo role, or a stem set with the guitar as a part. */
+export function hasSolo() {
+    const songKey = getSongKey();
+    if (!songKey) return false;
+    return state.slot === 'solo' || Boolean(getMediaForSlot('solo')) || getVideoChoices('solo').length > 0
+        || Object.values(listRecordingMeta(songKey)).some((m) => m?.role === 'solo');
+}
+
+/** 'original', 'backing' or 'solo': the slot the Sound panel and the dock follow. */
 export const getActiveSlot = () => state.slot;
 
 export function getActiveMedia() {
@@ -326,7 +340,7 @@ export function getActiveRecording() {
     return ytSource.id ? { source: ytSource, media: { kind: 'youtube', videoId: ytSource.id }, kind: 'youtube' } : null;
 }
 
-setSlotMediaResolver(() => ({ original: getMediaForSlot('original'), backing: getMediaForSlot('backing') }));
+setSlotMediaResolver(() => Object.fromEntries(SLOTS.map((slot) => [slot, getMediaForSlot(slot)])));
 // A stem a pack saved without sync points of its own (its points equal the lead stem's) plays with its parent's. The sync
 // key is the song key, or `score:<sha256>:<song key>` / `text:<song key>`; the recording meta is kept under the song key.
 setStemParentResolver((syncKey, media) => {
@@ -346,13 +360,14 @@ export function updateRecordingSlots() {
 
     updateRealAudioDockIcon();
     const emptyHint = $('realAudioEmptyHint');
-    if (emptyHint) emptyHint.hidden = Boolean(getMediaForSlot('original') || getMediaForSlot('backing')) || getRealAudioActiveSource() === 'embedded';
+    if (emptyHint) emptyHint.hidden = SLOTS.some((slot) => getMediaForSlot(slot)) || getRealAudioActiveSource() === 'embedded';
 
-    // Update the two slot rows
-    ['original', 'backing'].forEach(slot => {
-        const row = $(slot === 'original' ? 'slotRowOriginal' : 'slotRowBacking');
-        const srcLine = $(slot === 'original' ? 'slotSourceOriginal' : 'slotSourceBacking');
-        const chip = $(slot === 'original' ? 'slotChipOriginal' : 'slotChipBacking');
+    // Update the slot rows
+    SLOTS.forEach(slot => {
+        const id = slot.charAt(0).toUpperCase() + slot.slice(1);
+        const row = $(`slotRow${id}`);
+        const srcLine = $(`slotSource${id}`);
+        const chip = $(`slotChip${id}`);
         if (!row || !srcLine || !chip) return;
 
         row.setAttribute('aria-checked', state.slot === slot ? 'true' : 'false');
@@ -366,7 +381,7 @@ export function updateRecordingSlots() {
 
         const media = getMediaForSlot(slot);
         if (!media) {
-            srcLine.textContent = slot === 'original' ? 'No original recording attached' : 'No backing track attached';
+            srcLine.textContent = { original: 'No original recording attached', backing: 'No backing track attached', solo: 'No solo attached' }[slot];
             chip.className = 'chip';
             chip.textContent = 'Not mapped';
             return;
@@ -440,10 +455,10 @@ export function updateRealAudioPanelView() {
     if (!isLocal) renderAudioFileList();
 
     // Update track mode radio checks
-    const origRadio = $('ytTrackOriginal');
-    const backingRadio = $('ytTrackBacking');
-    if (origRadio) origRadio.checked = state.slot === 'original';
-    if (backingRadio) backingRadio.checked = state.slot === 'backing';
+    SLOTS.forEach((slot) => {
+        const radio = $(`ytTrack${slot.charAt(0).toUpperCase()}${slot.slice(1)}`);
+        if (radio) radio.checked = state.slot === slot;
+    });
 
     // Update dock icon and panel title
     updateRealAudioDockIcon();
@@ -459,14 +474,16 @@ export function updateRealAudioPanelView() {
 }
 
 /**
- * Handle switching between 'original' and 'backing' slots.
+ * Handle switching between the 'original', 'backing' and 'solo' slots.
  */
 export function switchRealAudioSlot(slot) {
-    if (slot !== 'original' && slot !== 'backing') return;
+    if (!isSlot(slot)) return;
     // Playing now: the other slot's sound takes over where this one is, whichever mix of file, stems, video or embedded audio
     const playingFrom = slot !== state.slot ? snapshotPlayback() : null;
     // A stem set that is playing stays the sound in the other slot (its mutes follow the slot)
-    if (slot !== state.slot && getSlotSource(state.slot) === 'local' && carryStemSetToSlot(slot)) setSlotSource('local', slot);
+    // (a video chosen for Solo is not replaced: it is a recording of that part, not another mix of the set)
+    const soloVideo = slot === 'solo' && getSlotSource(slot) === 'youtube' && Boolean(getMediaForSlot(slot));
+    if (slot !== state.slot && !soloVideo && getSlotSource(state.slot) === 'local' && carryStemSetToSlot(slot)) setSlotSource('local', slot);
     state.slot = slot;
     rememberLastSlot(getSongKey(), slot);
 
@@ -738,6 +755,9 @@ export function initRealAudioController() {
     $('ytTrackBacking')?.addEventListener('change', () => {
         if ($('ytTrackBacking')?.checked) switchRealAudioSlot('backing');
     });
+    $('ytTrackSolo')?.addEventListener('change', () => {
+        if ($('ytTrackSolo')?.checked) switchRealAudioSlot('solo');
+    });
 
     // Speed pills
     document.querySelectorAll('#realAudioRates [data-rate]').forEach((b) => {
@@ -750,6 +770,7 @@ export function initRealAudioController() {
     // Slot rows
     $('slotRowOriginal')?.addEventListener('click', () => switchRealAudioSlot('original'));
     $('slotRowBacking')?.addEventListener('click', () => switchRealAudioSlot('backing'));
+    $('slotRowSolo')?.addEventListener('click', () => switchRealAudioSlot('solo'));
 
     window.addEventListener(SYNC_CHANGED_EVENT, () => {
         applySyncedDefaults();

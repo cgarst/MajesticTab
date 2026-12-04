@@ -7,6 +7,7 @@
 // names its tabs were opened under, see songKey.js and audioSync/libraryAudio.js), so this module reads every key the song owns,
 // leaves out a key another song remembers too, and writes a moved item under the target song's own key. No DOM.
 
+import { SLOTS } from './audioSync/slots.js';
 import { getSongById, removeTabOptionFromSong, moveTabOptionToSong } from './libraryStore.js';
 import { getStoredFileRecord, getStoredFile } from './fileStore.js';
 import { sha256 } from './mpak/core/index.js';
@@ -25,8 +26,7 @@ import { stemsOfMeta, stemSetName } from './audioSync/stemSet.js';
 import { listHistory, forgetVideo, rememberVideo } from './audioSync/videoHistory.js';
 import { withExt } from './pathFilesModel.js';   // pure, no imports
 
-const SLOTS = ['original', 'backing'];
-const SLOT_LABEL = { original: 'Original', backing: 'Backing' };
+const SLOT_LABEL = { original: 'Original', backing: 'Backing', solo: 'Solo' };
 const enc = (k) => encodeURIComponent(String(k).toLowerCase());
 const lower = (k) => String(k).toLowerCase();
 const read = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -250,7 +250,7 @@ function videoAndSyncRows(song, keys, selected) {
 
 /**
  * `{ tabs, audio, videos, sync }`: rows of `{ kind, id, name, source, addedAt, location, size, detail }`. An audio, video or sync
- * row also has `selected`: the slots ("Original", "Backing") it is selected for now, or '' when the song does not play it.
+ * row also has `selected`: the slots ("Original", "Backing", "Solo") it is selected for now, or '' when the song does not play it.
  */
 export async function listSongFiles(song) {
     const keys = ownKeysOf(song);

@@ -9,6 +9,7 @@
 //   * every other localStorage entry a path key would make stays in memory for the session (`keyStorage`), so no per-key record is made.
 // Flag off: `pathPlayerKey` is null, no key carries the mark, and every function here answers "not a path key" at once, so the
 // callers' old code runs unchanged. The word for the person is "mapping"; on disk and in code it stays sync.
+import { SLOTS, partOfRole } from './audioSync/slots.js';
 import { pathLibrary, getFolderLibrary, isLibraryPath } from './folderLibraryPath.js';
 import { syncFor } from './storage/songFolderMerge.js';
 import { showToast } from './utils/toast.js';
@@ -16,7 +17,7 @@ import { showToast } from './utils/toast.js';
 export const PATH_KEY_MARK = 'folderlib~';
 const AUDIO_MARK = 'libaudio~';
 /** The kinds of recording a person can say an added audio file is. */
-export const AUDIO_ROLES = Object.freeze(['original', 'backing', 'alternate']);
+export const AUDIO_ROLES = Object.freeze(['original', 'backing', 'solo', 'alternate']);
 const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
 const lower = (s) => String(s).toLowerCase();
 
@@ -114,13 +115,12 @@ export const findMedia = (ctx, media) => listMedia(ctx).find((o) => mediaKeyOf(o
 
 // ---- where a video is listed ----------------------------------------------------------------------------------------------
 
-const partOf = (role) => (role === 'backing' ? 'backing' : 'original');
 
 /** The open path song's YouTube videos as [{ videoId, part }], `part` from the recording's role. Null for any other key. */
 export function pathVideos(key) {
     const hit = pathCtxOf(key);
     if (!hit) return null;
-    return listMedia(hit.ctx).filter((o) => o.media.kind === 'youtube').map((o) => ({ videoId: o.media.videoId, part: partOf(o.role) }));
+    return listMedia(hit.ctx).filter((o) => o.media.kind === 'youtube').map((o) => ({ videoId: o.media.videoId, part: partOfRole(o.role) }));
 }
 
 /** Whether removing the video keeps its mapping: its recording also holds audio, which the mapping serves too. */
@@ -153,14 +153,12 @@ function forgetSessionVideo(path) {
     }
 }
 
-async function changeVideo(key, op, videoId, from) {
+async function changeVideo(key, op, videoId, from, to = null) {
     const hit = pathCtxOf(key);
     if (!hit) return null;
     const { ctx } = hit;
-    const other = from === 'backing' ? 'original' : 'backing';
-    const out = await queueWrite(ctx, () => ctx.lib.housekeep(op, ctx.path, {
-        videoId, from, listedElsewhere: historyKeys(ctx.path, other).some((k) => historyOf(k).some((e) => e?.videoId === videoId)),
-    }), 'choice');
+    const listedElsewhere = SLOTS.find((s) => s !== from && historyKeys(ctx.path, s).some((k) => historyOf(k).some((e) => e?.videoId === videoId))) || false;
+    const out = await queueWrite(ctx, () => ctx.lib.housekeep(op, ctx.path, { videoId, from, ...(to ? { to } : {}), listedElsewhere }), 'choice');
     if (!out?.ok) return out || { ok: false };
     dropFromHistory(ctx.path, from, videoId);
     for (const c of registry.values()) {
@@ -175,8 +173,8 @@ async function changeVideo(key, op, videoId, from) {
     return out;
 }
 
-/** Saves a video's move from `from` to the other part in the song. Resolves null for a key that is not a path song, else { ok }. */
-export const pathMoveVideo = (key, videoId, from) => changeVideo(key, 'moveVideo', videoId, from);
+/** Saves a video's move from `from` to the part `to` in the song. Resolves null for a key that is not a path song, else { ok }. */
+export const pathMoveVideo = (key, videoId, from, to) => changeVideo(key, 'moveVideo', videoId, from, to);
 /** Saves the removal of a video's listing in `from` (see folderLibraryHousekeeping.removeVideo). Resolves null for a key that is not a path song, else { ok }. */
 export const pathRemoveVideo = (key, videoId, from) => changeVideo(key, 'removeVideo', videoId, from);
 
@@ -225,7 +223,7 @@ export function commitMapping(key, media, stored) {
     const { ctx, scoreSha } = hit;
     let found = findMedia(ctx, media);
     if (!found && media?.kind === 'youtube') {
-        const role = /feature backing\b/.test(media.label || '') ? 'backing' : 'original';   // the source's tag; it is not stored, so the role keeps it
+        const role = partOfRole(/feature (\w+)/.exec(media.label || '')?.[1]);   // the source's tag; it is not stored, so the role keeps it
         found = { recordingId: `yt-${media.videoId}`, role, media, created: true };
         ctx.created.set(found.recordingId, found);
     }
@@ -246,7 +244,7 @@ export function mappingRecords(key) {
 
 // ---- selected recordings ---------------------------------------------------------------------------------------------------
 
-/** The recording id chosen for a role ('original' | 'backing'): this session's choice first, then the song's. */
+/** The recording id chosen for a role ('original' | 'backing' | 'solo'): this session's choice first, then the song's. */
 export function selectedRecordingId(ctx, role) {
     if (role in ctx.selected) return ctx.selected[role];
     return viewOf(ctx)?.selected?.[role] ?? null;
@@ -355,11 +353,11 @@ export const refusePathAudioWrite = (idOrKey) => isPathKey(idOrKey) || isPathAud
 // ---- keyStorage: localStorage for the slot choices, in memory for a path song ---------------------------------------------------
 
 const SLOT_PATTERNS = [
-    { re: /^yt_track_(.+)_(original|backing)$/, kind: 'youtube', write: 'if-picked' },
+    { re: /^yt_track_(.+)_(original|backing|solo)$/, kind: 'youtube', write: 'if-picked' },
     { re: /^audio_file_last_(.+)$/, kind: 'local', role: 'original', write: 'never' },   // set on every load: it never becomes a choice
-    { re: /^audio_file_(.+)_(original|backing)$/, kind: 'local', write: 'always' },
+    { re: /^audio_file_(.+)_(original|backing|solo)$/, kind: 'local', write: 'always' },
 ];
-const PICK_RE = /^yt_pick_(.+)_(original|backing)$/;
+const PICK_RE = /^yt_pick_(.+)_(original|backing|solo)$/;
 
 function ctxOfStorageKey(k) {
     if (typeof k !== 'string' || !k.includes(PATH_KEY_MARK)) return null;

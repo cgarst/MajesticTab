@@ -228,10 +228,11 @@ function render() {
     }
     if (siblings.length) list.append(row('Use another tab’s map', 'A video mapped in another tab of this song', () => handOff(() => openCopySyncedVideoModal())));
 
-    if (getActiveSlot() === 'backing' && songKey) {
-        const shared = isSyncSharedFromOriginal(songKey);
-        const sw = row('Use the original recording’s map', shared ? 'On: the backing track follows the original’s points' : 'Off', () => {
-            setSyncSharedFromOriginal(songKey, !shared);
+    const part = getActiveSlot();
+    if (part !== 'original' && songKey) {
+        const shared = isSyncSharedFromOriginal(songKey, undefined, part);
+        const sw = row('Use the original recording’s map', shared ? `On: the ${part === 'solo' ? 'solo' : 'backing track'} follows the original’s points` : 'Off', () => {
+            setSyncSharedFromOriginal(songKey, !shared, undefined, part);
             window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
         });
         sw.setAttribute('role', 'switch');

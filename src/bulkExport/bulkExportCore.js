@@ -443,6 +443,7 @@ export function buildSyncZipEntries({
 
         const originalId = slotVideoId(candidateKeys, 'original');
         const backingId = slotVideoId(candidateKeys, 'backing');
+        const soloId = slotVideoId(candidateKeys, 'solo');
         const tabFiles = Array.isArray(song.tabOptions)
             ? song.tabOptions.map((t) => t.name || '').filter(Boolean)
             : [];
@@ -461,6 +462,7 @@ export function buildSyncZipEntries({
                 };
                 if (m.videoId === originalId) slot = 'original';
                 else if (m.videoId === backingId) slot = 'backing';
+                else if (m.videoId === soloId) slot = 'solo';
                 label = m.videoId;
             } else {
                 media = {

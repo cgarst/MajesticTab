@@ -194,13 +194,18 @@ function parse(text, key = null) {
 const SHARE_PREFIX = 'audio_sync_share_';
 const shareKey = (songKey) => `${SHARE_PREFIX}${encodeURIComponent(String(songKey).toLowerCase())}`;
 
-export function isSyncSharedFromOriginal(songKey, storage = recordStorage) {
-    try { return storage.getItem(shareKey(songKey)) === '1'; } catch { return false; }
+// One value per song says which parts follow the original's points: '1' Backing (as it always was), '2' Solo, '3' both.
+const SHARE_BIT = { backing: 1, solo: 2 };
+const shareBits = (songKey, storage) => { try { return Number(storage.getItem(shareKey(songKey))) || 0; } catch { return 0; } };
+
+export function isSyncSharedFromOriginal(songKey, storage = recordStorage, slot = 'backing') {
+    return Boolean(shareBits(songKey, storage) & SHARE_BIT[slot]);
 }
 
-export function setSyncSharedFromOriginal(songKey, on, storage = recordStorage) {
+export function setSyncSharedFromOriginal(songKey, on, storage = recordStorage, slot = 'backing') {
     try {
-        if (on) storage.setItem(shareKey(songKey), '1');
+        const bits = on ? shareBits(songKey, storage) | SHARE_BIT[slot] : shareBits(songKey, storage) & ~SHARE_BIT[slot];
+        if (bits) storage.setItem(shareKey(songKey), String(bits));
         else storage.removeItem(shareKey(songKey));
     } catch { /* ignore */ }
 }
@@ -266,10 +271,11 @@ function loadRecordOfKey(songKey, media, storage) {
             if (rec?.points.length) return { ...rec, media: normalizeRecord({ ...rec, media }).media, inherited: true };
         }
     }
-    if (own || !slotMediaResolver || !isSyncSharedFromOriginal(songKey, storage)) return own;
+    if (own || !slotMediaResolver || !shareBits(songKey, storage)) return own;
     let slots = null;
     try { slots = slotMediaResolver(songKey); } catch { slots = null; }
-    if (!slots?.original || !slots.backing || mediaKey(slots.backing) !== mediaKey(media)) return own;
+    const follows = (slot) => slots?.[slot] && mediaKey(slots[slot]) === mediaKey(media) && isSyncSharedFromOriginal(songKey, storage, slot);
+    if (!slots?.original || !(follows('backing') || follows('solo'))) return own;
     if (mediaKey(slots.original) === mediaKey(media)) return own;
     const orig = loadOwnRecord(songKey, slots.original, storage);
     if (!orig?.points.length) return own;

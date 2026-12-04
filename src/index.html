@@ -446,12 +446,11 @@
       </div>
     </div>
 
-    <!-- Mixer: one strip per track. Full band | Backing is in the dock; Guitars only is a mix preset here -->
+    <!-- Mixer: one strip per track. Full band | Backing | Solo is in the dock -->
     <div class="mb-3" id="synthMixerSection" style="display: none;">
       <div class="d-flex align-items-center justify-content-between mb-1">
         <label class="form-label small mb-0 fw-semibold text-muted">Mixer</label>
         <span class="d-flex align-items-center gap-3">
-          <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none small text-white-50" id="synthGuitarsOnlyBtn" hidden>Guitars only</button>
           <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none small text-white-50" id="synthMixResetBtn">Reset mix</button>
         </span>
       </div>
@@ -620,7 +619,7 @@
     </div>
   </div>
   <div class="yt-panel-body">
-    <!-- Slot Selector (Original recording | Backing track): hidden. The dock's Full band | Backing presses these rows (soundSwitch.js); they stay as the slot state and its handlers -->
+    <!-- Slot Selector (Original recording | Backing track | Solo): hidden. The dock's Full band | Backing | Solo presses these rows (soundSwitch.js); they stay as the slot state and its handlers -->
     <div class="field mb-3" id="recSlotField" hidden>
       <div class="rec-slots" role="radiogroup" aria-label="Original">
         <button type="button" class="slot" role="radio" aria-checked="true" id="slotRowOriginal" data-slot="original">
@@ -639,10 +638,19 @@
           </span>
           <span class="chip" id="slotChipBacking">Not mapped</span>
         </button>
+        <button type="button" class="slot" role="radio" aria-checked="false" id="slotRowSolo" data-slot="solo">
+          <span class="rd" aria-hidden="true"></span>
+          <span class="t">
+            <b>Solo</b>
+            <span class="slot-source-line" id="slotSourceSolo">No solo attached</span>
+          </span>
+          <span class="chip" id="slotChipSolo">Not mapped</span>
+        </button>
       </div>
       <div class="visually-hidden">
         <input type="radio" class="btn-check" name="ytTrackMode" id="ytTrackOriginal" value="original" autocomplete="off" checked>
         <input type="radio" class="btn-check" name="ytTrackMode" id="ytTrackBacking" value="backing" autocomplete="off">
+        <input type="radio" class="btn-check" name="ytTrackMode" id="ytTrackSolo" value="solo" autocomplete="off">
       </div>
     </div>
 
@@ -669,12 +677,12 @@
       <div id="afStemList" class="d-flex flex-column gap-1" role="group" aria-labelledby="afStemLabel"></div>
     </div>
 
-    <!-- Everything about choosing and adding recordings: the Full band and Backing sections (slotRecordings.js), then Add audio file and Add a video -->
+    <!-- Everything about choosing and adding recordings: the Full band, Backing and Solo sections (slotRecordings.js), then Add audio file and Add a video -->
     <div id="afMore">
       <!-- The recordings for this tab, one list: the audio in the file, then audio files, then videos. Each keeps its own sync points; pressing one makes it the sound. -->
       <div id="realAudioRecordings" class="mb-3">
         <div class="rec-label small mb-1" id="recListLabel">Recordings for this tab</div>
-        <!-- One expandable section per part, Full band and Backing, built by audioSync/slotRecordings.js; the lists below keep the active part's rows as hidden state -->
+        <!-- One expandable section per part, Full band, Backing and Solo, built by audioSync/slotRecordings.js; the lists below keep the active part's rows as hidden state -->
         <div id="recBySlot"></div>
         <div id="recEmbeddedList" class="rec-slots" role="radiogroup" aria-labelledby="recListLabel" hidden></div>
         <div id="afFileSection" hidden>
@@ -709,8 +717,10 @@
             </div>
           </div>
           <div class="yt-add-to" role="group" aria-label="Add the video to">
-            <button type="button" class="btn btn-sm rec-text-btn" id="ytAddFullBtn" title="Add the video from this link, or the first match for this search, to Full band">Add to Full band</button>
-            <button type="button" class="btn btn-sm rec-text-btn" id="ytAddBackingBtn" title="Add the video from this link, or the first match for this search, to Backing">Add to Backing</button>
+            <span class="yt-add-to-label" aria-hidden="true">Add to</span>
+            <button type="button" class="btn btn-sm rec-text-btn" id="ytAddFullBtn" aria-label="Add to Full band" title="Add the video from this link, or the first match for this search, to Full band">Full band</button>
+            <button type="button" class="btn btn-sm rec-text-btn" id="ytAddBackingBtn" aria-label="Add to Backing" title="Add the video from this link, or the first match for this search, to Backing">Backing</button>
+            <button type="button" class="btn btn-sm rec-text-btn" id="ytAddSoloBtn" aria-label="Add to Solo" title="Add the video from this link, or the first match for this search, to Solo">Solo</button>
           </div>
           <p class="small text-muted mb-3 mt-1" id="ytAddHint">Paste a link or search by song, then choose where it goes. The video keeps its own map points.</p>
         </div>
@@ -2076,9 +2086,10 @@
       </div>
       <div class="dock-src" role="group" aria-label="Sound">
         <div class="mobile-dock-divider" id="mobileAudioSourceDivider" style="display: none;"></div>
-        <!-- What you play: the whole band, or the backing (no guitars). Same words for Synth and Original; the source itself is chosen in the Sound panel (soundSwitch.js) -->
-        <button type="button" class="btn mobile-dock-btn rbtn" id="dockFullBandBtn" data-part="full" aria-pressed="true" title="Play the full band"><span class="audio-src-label">Full band</span></button>
+        <!-- What you play: the whole band, the backing (no guitars), or the guitar alone (shown when there is one to hear). Same words for Synth and Original; the source itself is chosen in the Sound panel (soundSwitch.js) -->
+        <button type="button" class="btn mobile-dock-btn rbtn" id="dockFullBandBtn" data-part="full" aria-pressed="true" title="Play the full band"><span class="audio-src-label">Full<span class="audio-band"> band</span></span></button>
         <button type="button" class="btn mobile-dock-btn rbtn" id="dockBackingBtn" data-part="backing" aria-pressed="false" title="Play the backing, without the guitars"><span class="audio-src-label">Backing</span></button>
+        <button type="button" class="btn mobile-dock-btn rbtn" id="dockSoloBtn" data-part="solo" aria-pressed="false" title="Play the guitar alone" hidden><span class="audio-src-label">Solo</span></button>
         <!-- Synth and Original: hidden here, they carry which sound is selected (class active-audio-mode) for the code that reads it; the Sound panel's switch presses them -->
         <button type="button" class="btn mobile-dock-btn rbtn" id="mobileSynthToggleBtn" title="Play the tab with the built-in synth" aria-label="Synth audio" style="display: none;">
           <span class="audio-src-label">Synth<span class="audio-sfx"> audio</span></span>

@@ -4,9 +4,9 @@
 // song's own key holds nothing, the plain key holds something, and no other song in the library has that artist and title, the plain key is the song's. A song that shares its artist
 // and title with another (the studio and the live version) never reads the plain key: that data is the other song's.
 
+import { SLOTS } from './audioSync/slots.js';
 import { songKeyFor, ownSongKey, baseSongKey } from './songKey.js';
 
-const SLOTS = ['original', 'backing'];
 const enc = encodeURIComponent;
 
 /** Whether the reader keeps anything under a key: a slot's audio file or video, or sync points. `listOwnRecords` (syncStore) is passed in so this runs under node. */

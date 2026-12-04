@@ -1,6 +1,7 @@
 // saveToLibrary.js
 // "Save to Library" for a tab that was opened directly (not from the library).
 
+import { SLOTS } from './audioSync/slots.js';
 import { getCurrentFile } from './main.js';
 import { libraryHere } from './libraryHere.js';
 import { saveSongToLibrary, mapOpenFileToSong, resolveAndSaveOrMergeSong } from './libraryStore.js';
@@ -335,7 +336,7 @@ export async function openSaveToLibraryModal(file) {
                     if (openKey && !isPackKey(openKey)) rememberSongKey(song.id, openKey, { filename: file.name, tabName: tabOption.name });
                     if (libKey) rememberSongKey(song.id, libKey, { filename: file.name, tabName: tabOption.name });
                     if (openKey && libKey) {
-                        for (const slot of ['original', 'backing']) {
+                        for (const slot of SLOTS) {
                             const audioId = localStorage.getItem(`audio_file_${enc(openKey)}_${slot}`);
                             if (audioId) {
                                 localStorage.setItem(`audio_file_${enc(libKey)}_${slot}`, audioId);

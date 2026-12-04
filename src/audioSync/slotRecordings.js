@@ -1,28 +1,29 @@
 // slotRecordings.js
-// The Original panel's recordings are two expandable sections, Full band and Backing, in the style of the rows the panel
+// The Original panel's recordings are three expandable sections, Full band, Backing and Solo, in the style of the rows the panel
 // folds other things under. Each row names what that part plays now, so both parts can be read without opening anything, and
 // opens to the part's recordings, whichever part the dock has selected. A row of the other part first makes that part the active
 // one (the dock follows), then picks the recording as usual. The lists the panel always had (#recEmbeddedList, #afFileList,
 // #ytVideoList) keep rendering for the active slot as hidden state; this reads the same data for both slots.
 // Which section is open: with a stem set both start closed (the stems stay on top); otherwise the active part's is open, and the
 // dock changing part opens that part's. The person's own opening and closing stands until one of those happens.
-// The two Add a video buttons (Add to Full band, Add to Backing) switch to their part and then add what is in the field: nothing
+// The Add a video buttons (Add to Full band, Backing, Solo) switch to their part and then add what is in the field: nothing
 // is added to a part by default.
 //
 // Which recordings a part lists: its remembered videos; the audio files whose role in the pack is for it (a backing role is for
-// Backing, every other role and a file with no role are for Full band) and the file it plays now; the audio in the Guitar Pro file
-// under Full band.
+// Backing, a solo role for Solo, every other role and a file with no role for Full band) and the file it plays now; a stem set
+// under each part that can play it; the audio in the Guitar Pro file under Full band.
 
 import { switchRealAudioSlot, switchRealAudioSource, getActiveSlot, slotSelection, hasEmbeddedAudio } from './realAudioController.js';
 import { buildFileRows, buildMissingFileRows } from './audioFilePlayer.js';
 import { buildVideoRows, handleVideoListClick, addVideoFieldUntouched, ADD_VIDEO_EVENT, VIDEO_LIST_CHANGED_EVENT } from '../soundPlayer.js';
 import { mediaKey, SYNC_CHANGED_EVENT } from './syncStore.js';
-import { stemsOfMeta, STEM_MUTES_EVENT } from './stemSet.js';
+import { stemsOfMeta, canSolo, STEM_MUTES_EVENT } from './stemSet.js';
+import { SLOTS, SLOT_NAME, partOfRole } from './slots.js';
+import { getInstrumentMode } from '../utils/tuningUtils.js';
 import { REC_REMOVE_MODE_EVENT } from './removeMode.js';
 import { AUDIO_FILES_CHANGED_EVENT } from './audioBackup.js';
 
 const $ = (id) => document.getElementById(id);
-const SLOTS = [['original', 'Full band'], ['backing', 'Backing']];
 
 function embeddedRow(selected, beforeSelect) {
     const row = document.createElement('div');
@@ -48,7 +49,8 @@ export function initSlotRecordings() {
     if (!host) return;
     const stems = $('afStemSection');
 
-    const groups = SLOTS.map(([slot, name]) => {
+    const groups = SLOTS.map((slot) => {
+        const name = SLOT_NAME[slot];
         const group = document.createElement('details');
         group.className = 'rec-part';
         group.dataset.slot = slot;
@@ -82,9 +84,10 @@ export function initSlotRecordings() {
                 slot,
                 include: (f, metas) => {
                     const meta = metas[mediaKey({ kind: 'local', audioId: f.id })];
-                    // A set of stems is both parts' sound: Full band hears all of it, Backing starts without the guitars
-                    if (stemsOfMeta(meta)) return true;
-                    return (meta?.role === 'backing' ? 'backing' : 'original') === slot || (sel?.kind === 'local' && sel.audioId === f.id);
+                    // A set of stems is every part's sound: Full band hears all of it, Backing starts without the guitars, Solo with only them
+                    const stems = stemsOfMeta(meta);
+                    if (stems) return slot !== 'solo' || canSolo(stems, getInstrumentMode());
+                    return partOfRole(meta?.role) === slot || (sel?.kind === 'local' && sel.audioId === f.id);
                 },
                 selected: (id) => sel?.kind === 'local' && sel.audioId === id,
                 beforeSelect: goHere
@@ -132,12 +135,12 @@ export function initSlotRecordings() {
         if ($(id)) new MutationObserver(queue).observe($(id), { childList: true });
     });
     window.addEventListener(VIDEO_LIST_CHANGED_EVENT, queue);
-    ['slotRowOriginal', 'slotRowBacking'].forEach((id) => {
+    ['slotRowOriginal', 'slotRowBacking', 'slotRowSolo'].forEach((id) => {
         if ($(id)) new MutationObserver(queue).observe($(id), { attributes: true, attributeFilter: ['aria-checked'] });
     });
     if (stems) new MutationObserver(queue).observe(stems, { attributes: true, attributeFilter: ['hidden'] });
     // Add a video: the part is chosen here, then the field is added to it
-    [['ytAddFullBtn', 'original'], ['ytAddBackingBtn', 'backing']].forEach(([id, slot]) => {
+    [['ytAddFullBtn', 'original'], ['ytAddBackingBtn', 'backing'], ['ytAddSoloBtn', 'solo']].forEach(([id, slot]) => {
         $(id)?.addEventListener('click', () => {
             const text = $('ytSearchQueryInput')?.value || ''; // switching the part resets the field, so read it first
             const useDefault = addVideoFieldUntouched();

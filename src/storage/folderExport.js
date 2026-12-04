@@ -156,7 +156,9 @@ export async function exportSongAsMpak(store, view, { now = Date.now(), generato
     const recIds = new Set(), idMap = new Map(), syncEntries = {};
     const manifestRecordings = [];
     const pick = Object.values(view.selected || {});
-    const recs = [...view.recordings].sort((a, b) => pick.includes(b.id) - pick.includes(a.id));
+    // the Original's pick leads (the first recording is the pack's default), then the other picks
+    const rank = (r) => (r.id === view.selected?.original ? 2 : pick.includes(r.id) ? 1 : 0);
+    const recs = [...view.recordings].sort((a, b) => rank(b) - rank(a));
     for (const rec of recs) {
         const stemGroup = rec.stemGroup;
         if (stemGroup || (rec.role === 'stem' && rec.stems?.length)) {

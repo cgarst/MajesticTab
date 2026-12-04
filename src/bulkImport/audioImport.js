@@ -6,7 +6,7 @@
 //      checks; any row can be changed by searching the library, or left out.
 //   3. Import: each file is stored (audioFileStore.js) and becomes the song's Original recording or Backing track
 //      (libraryAudio.js), whichever the person chose. Automatic (the default) takes a file as the recording unless its name says
-//      "backing track" or "no guitar"; Recordings and Backing tracks send every file to that slot.
+//      "backing track" or "no guitar" (or "guitar only"); the other choices send every file to that slot.
 //      A switch leaves out songs that already have audio in that slot.
 // The page's state lives in this module, so leaving Tools does not lose a review.
 
@@ -17,7 +17,7 @@ import { saveAudioFile, listAudioFiles, MAX_AUDIO_BYTES } from '../audioSync/aud
 import { AUDIO_FILES_CHANGED_EVENT } from '../audioSync/audioBackup.js';
 import { SYNC_CHANGED_EVENT } from '../audioSync/syncStore.js';
 import { decodePeaks } from '../audioSync/peaks.js';
-import { libraryAudioKey, attachLibraryAudio, songHasAudioInSlot } from '../audioSync/libraryAudio.js';
+import { libraryAudioKey, attachLibraryAudio, songHasAudioInSlot, slotOfFileName } from '../audioSync/libraryAudio.js';
 import { pairFile, cleanAudioTitle, stripTrackNumber, baseNameOf, sameTitle, VIA_LABEL } from './pairing.js';
 import { lookupLibraryAudio, searchLibrarySongs } from './matcher.js';
 import { canPickFolder, pickAndScanFolder } from './scanFolder.js';
@@ -33,13 +33,13 @@ const STRATEGY_HELP = {
     'artist-song': 'Files are named like “Artist - Song.mp3”. A track number or “(Official Audio)” in front or behind is ignored.',
     folders: 'Files sit in an artist folder and an album folder, like Artist/Album/03 Song.flac. The two folders above each file are used, and a track number in front of the song is ignored.'
 };
-const SLOT_LABEL = { original: 'Original recording', backing: 'Backing track' };
+const SLOT_LABEL = { original: 'Original recording', backing: 'Backing track', solo: 'Solo' };
 const MIME = { mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav', flac: 'audio/flac' };
 
 const state = {
     phase: 'setup', // 'setup' | 'scanning' | 'review' | 'importing'
     strategy: 'auto',
-    slot: 'auto', // where the files go: 'auto' (by file name), 'original' or 'backing'
+    slot: 'auto', // where the files go: 'auto' (by file name), 'original', 'backing' or 'solo'
     rootName: '',
     foundCount: 0,
     rows: [],
@@ -67,9 +67,9 @@ export const onAudioImportChange = (cb) => { listeners.add(cb); return () => lis
 
 // --- Rows ------------------------------------------------------------------------------------------------------------
 
-// Auto: a recording unless the file name says "backing track" or "no guitar". Recordings: always the recording.
-const BACKING_NAME = /backing[\s_.-]*tracks?|no[\s_.-]*guitars?/i;
-const slotOf = (row) => (state.slot === 'backing' || (state.slot === 'auto' && row.backing) ? 'backing' : 'original');
+// Auto: the part the file's name says (slotOfFileName): a recording unless it says "backing track", "no guitar", "guitar only"
+// or "isolated guitar". Otherwise every file goes to the chosen part.
+const slotOf = (row) => (state.slot === 'auto' ? row.named || 'original' : state.slot);
 // Several files for one song and slot: one is used, the rest are left out until the person checks them. A lossless file beats a
 // lossy one, then the larger file, then the one that comes first in the folder.
 const QUALITY = { flac: 3, wav: 3, m4a: 2, ogg: 2, opus: 2, mp3: 1, aac: 1 };
@@ -120,7 +120,7 @@ function markHad(row) {
 }
 
 function makeRow(entry, i) {
-    return { id: `a${i}`, entry, parsed: null, backing: false, stage: 'queued', status: 'none', pick: null, candidates: [], excluded: false, confirmed: false, forced: false, manual: false, hadAudio: false, imported: '', note: '' };
+    return { id: `a${i}`, entry, parsed: null, named: 'original', stage: 'queued', status: 'none', pick: null, candidates: [], excluded: false, confirmed: false, forced: false, manual: false, hadAudio: false, imported: '', note: '' };
 }
 
 /** The file's name without its track number and the words that say it is a backing track, for matching whole names. */
@@ -132,13 +132,13 @@ function wholeNameText(row) {
 function resolveRow(row) {
     const parsed = pairFile(row.entry, state.strategy, null);
     row.parsed = null;
-    row.backing = BACKING_NAME.test(row.entry.path || row.entry.name || '');
+    row.named = slotOfFileName(row.entry.path || row.entry.name || '');
     if (parsed) {
         const clean = (t) => (t ? cleanAudioTitle(t) : null);
         const main = clean(parsed.title);
         const raw = clean(parsed.rawTitle);
         const alt = clean(parsed.altTitle);
-        row.backing = row.backing || Boolean(main?.backing || raw?.backing || alt?.backing);
+        if (row.named === 'original' && (main?.backing || raw?.backing || alt?.backing)) row.named = 'backing';
         row.parsed = { ...parsed, title: main.title, ...(raw ? { rawTitle: raw.title } : {}), ...(alt ? { altTitle: alt.title } : {}) };
     }
     const found = row.parsed ? lookupLibraryAudio(row.parsed, state.songs, wholeNameText(row), row.entry.dirs || []) : { status: 'none', pick: null, candidates: [] };
@@ -363,12 +363,12 @@ export function renderAudioImport(container) {
         return `
         <fieldset class="imp-strategies">
           <legend class="be-option-title">The files are</legend>
-          ${['auto', 'original', 'backing'].map((s) => `
+          ${['auto', 'original', 'backing', 'solo'].map((s) => `
             <label class="be-option imp-strategy">
               <input type="radio" class="form-check-input" name="impAudioSlot" value="${s}" ${state.slot === s ? 'checked' : ''}>
-              <span class="be-option-text"><span class="be-option-title">${{ auto: 'Automatic', original: 'Recordings of the songs', backing: 'Backing tracks' }[s]}${s === 'auto' ? ' (recommended)' : ''}</span></span>
+              <span class="be-option-text"><span class="be-option-title">${{ auto: 'Automatic', original: 'Recordings of the songs', backing: 'Backing tracks', solo: 'Solos' }[s]}${s === 'auto' ? ' (recommended)' : ''}</span></span>
             </label>`).join('')}
-          <p class="ct-sub imp-help">${{ auto: 'Each file becomes the song’s Original recording, unless its name says “backing track” or “no guitar”: then it becomes the Backing track.', original: 'Each file becomes the song’s Original recording.', backing: 'Each file becomes the song’s Backing track.' }[state.slot]} A new file has no sync points yet; those of a video or file it replaces stay saved with that one.</p>
+          <p class="ct-sub imp-help">${{ auto: 'Each file becomes the song’s Original recording, unless its name says “backing track” or “no guitar” (Backing track), or “guitar only” or “isolated guitar” (Solo).', original: 'Each file becomes the song’s Original recording.', backing: 'Each file becomes the song’s Backing track.', solo: 'Each file becomes the song’s Solo.' }[state.slot]} A new file has no sync points yet; those of a video or file it replaces stay saved with that one.</p>
         </fieldset>`;
     }
 
@@ -418,6 +418,7 @@ export function renderAudioImport(container) {
                 <option value="auto" ${state.slot === 'auto' ? 'selected' : ''}>Automatic</option>
                 <option value="original" ${state.slot === 'original' ? 'selected' : ''}>Recordings</option>
                 <option value="backing" ${state.slot === 'backing' ? 'selected' : ''}>Backing tracks</option>
+                <option value="solo" ${state.slot === 'solo' ? 'selected' : ''}>Solos</option>
               </select>
             </label>
             ${c.attention || state.filter !== 'all' ? `<button type="button" class="ct-text" data-act="${state.filter === 'all' ? 'only-attention' : 'show-all'}">${state.filter === 'all' ? (c.attention === 1 ? 'Show the one that needs a look' : `Show the ${c.attention} that need a look`) : 'Show all'}</button>` : ''}
