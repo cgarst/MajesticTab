@@ -273,7 +273,7 @@ export function createJamModal(manager, { updateSetting }) {
           ${settings.pin ? `<div class="jam-help mt-1">PIN: ${esc(settings.pin)}</div>` : ''}
           ${webUrls.length ? `<div class="jam-label mt-3">Or open in any browser</div>
           ${webUrls.map((u) => addrRow(u, true)).join('')}` : ''}
-          ${session?.song ? `<div class="jam-help ${webUrls.length ? 'mt-3' : 'mt-1'}">Song: ${esc(session.song.title)}</div>` : `<div class="jam-help ${webUrls.length ? 'mt-3' : 'mt-1'}">Open a Guitar Pro, PDF or text file to share it with everyone. YouTube playback is shared too.</div>`}
+          ${session?.song ? `<div class="jam-help ${webUrls.length ? 'mt-3' : 'mt-1'}">Song: ${esc(session.song.title)}</div>` : `<div class="jam-help ${webUrls.length ? 'mt-3' : 'mt-1'}">Open a Guitar Pro, PDF, text or Music Pack file to share it with everyone. YouTube playback is shared too.</div>`}
         </div>
 `;
         const playersHtml = `
@@ -599,7 +599,7 @@ export function createJamModal(manager, { updateSetting }) {
             const input = document.createElement('input');
             input.type = 'file';
             // Android's and iOS's pickers grey out extensions they have no MIME type for (Guitar Pro), so no filter there
-            if (!/Android/i.test(navigator.userAgent) && !isIOSDevice()) input.accept = JAM_SONG_EXTENSIONS.map((ext) => `.${ext}`).join(',');
+            if (!/Android/i.test(navigator.userAgent) && !isIOSDevice()) input.accept = [...JAM_SONG_EXTENSIONS, 'mpak'].map((ext) => `.${ext}`).join(',');   // a .mpak is unpacked before it is sent
             input.onchange = () => { if (input.files?.[0]) client?.openSongAsController(input.files[0]); };
             input.click();
             return;

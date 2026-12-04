@@ -462,7 +462,7 @@ export const ICloudDriveFileProvider = {
         const picked = await dialog.open({
             multiple: false,
             title: 'Open from iCloud Drive',
-            filters: [{ name: 'Tab files', extensions: ['gp', 'gp3', 'gp4', 'gp5', 'gpx', 'pdf', 'txt'] }],
+            filters: [{ name: 'Tab files', extensions: ['gp', 'gp3', 'gp4', 'gp5', 'gpx', 'pdf', 'txt', 'mpak'] }],
             ...(defaultPath ? { defaultPath } : {})
         });
         const path = Array.isArray(picked) ? picked[0] : picked;

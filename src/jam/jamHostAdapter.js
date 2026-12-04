@@ -507,6 +507,8 @@ export function createHostAdapter({ loadFile, ui, getSettings }) {
                 return;
             }
             const file = new File([bytes], name, { type: 'application/octet-stream' });
+            if (typeof msg.songTitle === 'string' && msg.songTitle) file.songTitle = msg.songTitle.slice(0, 200);
+            for (const key of ['startPage', 'endPage']) if (Number.isInteger(msg[key]) && msg[key] >= 1) file[key] = msg[key];
             await loadFile(file);
             return;
         }

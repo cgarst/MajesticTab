@@ -788,7 +788,7 @@ function renderTabsImport(container) {
         const files = pickFilesOnly();
         const can = files || canPickFolder();
         return `
-        <p class="ct-sub">Choose ${files ? 'tab files' : 'a folder of tabs'} (Guitar Pro, PDF and text files, subfolders included). Each file is paired with a song, checked against your library and MusicBrainz, and shown here for you to look over before anything is imported.</p>
+        <p class="ct-sub">Choose ${files ? 'tab files' : 'a folder of tabs'} (Guitar Pro, PDF, text and Music Pack files, subfolders included). Each file is paired with a song, checked against your library and MusicBrainz, and shown here for you to look over before anything is imported.</p>
         <fieldset class="imp-strategies">
           <legend class="be-option-title">How the files are named</legend>
           ${STRATEGIES.map((s) => `
@@ -832,7 +832,7 @@ function renderTabsImport(container) {
           ${importing ? '' : `<label class="be-option imp-fallback"><input type="checkbox" class="form-check-input" data-act="custom-fallback" ${state.customFallback ? 'checked' : ''}><span class="be-option-text"><span class="be-option-title">Import files with no good match as custom music</span><span class="be-option-sub">MusicBrainz is tried first. Songs it cannot find, or only guesses at, are saved under the names from the file.</span></span></label>`}
           ${state.summary ? `<div class="be-status" role="status">${esc(state.summary)}</div>` : ''}
         </div>
-        ${state.rows.length === 0 ? '<p class="ct-empty">No Guitar Pro, PDF or text files were found in that folder.</p>' : ''}
+        ${state.rows.length === 0 ? '<p class="ct-empty">No Guitar Pro, PDF, text or Music Pack files were found in that folder.</p>' : ''}
         <div class="imp-list">${shown.map(rowHtml).join('')}</div>`;
     }
 

@@ -763,10 +763,28 @@ export function createClientAdapter({ loadFile, getCurrentFile, recordFileToRece
         rejoin: () => { following = false; setFollowing(true); },
         requestControl: (reason) => send(MSG.CONTROL_REQUEST, { reason }),
         releaseControl: () => send(MSG.CONTROL_RELEASE),
-        async openSongAsController(file) {
+        async openSongAsController(picked) {
+            let file = picked;
+            // A song file is unpacked here and only its primary score travels: its recordings and sync points stay on this device
+            if (/\.mpak$/i.test(picked.name || '')) {
+                // Reading a pack needs crypto.subtle, which a browser guest on plain http does not have
+                if (!globalThis.crypto?.subtle) {
+                    ui.toast?.('This browser cannot share a .mpak song file. Share the tab file, or use the MajesticTab app.', 'warning');
+                    return;
+                }
+                try {
+                    const { unpackMpak } = await import('../mpak.js');
+                    file = (await unpackMpak(picked)).tabFile;
+                } catch (e) {
+                    ui.toast?.(e?.message || 'Could not open that song file', 'error');
+                    return;
+                }
+            }
             const parts = chunkBase64(await arrayBufferToBase64Async(await file.arrayBuffer()));
+            // What the pack says about the score and its bytes do not: its title, and its pages when it is part of a PDF book
+            const facts = { songTitle: file.songTitle || undefined, startPage: file.startPage || undefined, endPage: file.endPage || undefined };
             for (let part = 0; part < parts.length; part++) {
-                await send(MSG.CMD_SONG_OPEN, { fileName: file.name, part, parts: parts.length, b64: parts[part] });
+                await send(MSG.CMD_SONG_OPEN, { fileName: file.name, ...facts, part, parts: parts.length, b64: parts[part] });
             }
         },
         saveCurrentSongToLibrary() {

@@ -1889,7 +1889,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
         const file = e.dataTransfer?.files?.[0];
         if (!file) return;
         if (!(await isSupportedTabFile(file))) {
-            showToast(`"${file.name}" is not a supported tab file (.gp, .gp3, .gp4, .gp5, .gpx, .pdf, .txt)`, 'warning');
+            showToast(`"${file.name}" is not a supported tab file (.gp, .gp3, .gp4, .gp5, .gpx, .pdf, .txt, .mpak)`, 'warning');
             return;
         }
         if (getFolderLibrary()?.enabled) {   // folder library: a song folder under Custom Music with the file in it
@@ -2160,7 +2160,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
                         if (ok) attachedCount++;
                     } else {
                         if (!(await isSupportedTabFile(file))) {
-                            showToast(`"${file.name}" is not a supported tab file (.gp, .gp3, .gp4, .gp5, .gpx, .pdf, .txt)`, 'warning');
+                            showToast(`"${file.name}" is not a supported tab file (.gp, .gp3, .gp4, .gp5, .gpx, .pdf, .txt, .mpak)`, 'warning');
                         }
                     }
                 }
@@ -2396,13 +2396,13 @@ export function libraryEmptyWelcomeHtml({ title, subtitle }) {
         <div class="empty-section-header">Other ways to get started</div>
         <div class="empty-action-list" role="list">
           
-          <div class="empty-action-row" id="emptyStateBulkImportBtn" role="button" tabindex="0" aria-label="Bulk import a folder of tabs: Scan and auto-match an entire directory of .gp*, PDF, or text files">
+          <div class="empty-action-row" id="emptyStateBulkImportBtn" role="button" tabindex="0" aria-label="Bulk import a folder of tabs: Scan and auto-match an entire directory of .gp*, PDF, text, or .mpak files">
             <div class="empty-action-icon flex-shrink-0" aria-hidden="true">
               <i class="bi-folder-symlink"></i>
             </div>
             <div class="empty-action-content">
               <div class="empty-action-title">Bulk import a folder of tabs</div>
-              <div class="empty-action-desc">Scan and auto-match an entire directory of .gp*, PDF, or text files</div>
+              <div class="empty-action-desc">Scan and auto-match an entire directory of .gp*, PDF, text, or .mpak files</div>
             </div>
             <i class="bi-chevron-right empty-action-chevron flex-shrink-0" aria-hidden="true"></i>
           </div>
