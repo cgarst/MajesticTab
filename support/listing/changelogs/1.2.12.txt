@@ -1,1 +1,4 @@
-- Bug fixes and stability improvements
+- Windows: majestictab:// links now open in the app, and opening a link or file uses the window already open
+- Linux: majestictab:// links now open in the app, and opening a link or file uses the window already open
+- Music packs (.mpak) are listed with supported files, and dropping one on Custom Music adds it as one song
+- Jam: guests with control can now share a music pack's tab
