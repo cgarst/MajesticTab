@@ -24,6 +24,7 @@ import { writeMappingFile, writeSelected, writeAudio, writeStemGroup, writePinne
 import { readSongJson } from './storage/songJson.js';
 import * as housekeeping from './folderLibraryHousekeeping.js';
 import { planFolderMove, planFolderDelete, runFolderMove, runFolderDelete } from './storage/pathMove.js';
+import { planBulkRemove, runBulkRemove } from './storage/bulkRemove.js';
 import { followMove } from './folderLibraryMove.js';
 import { recordDeletion, readTombstones, tombstoneIndex, removedElsewhere } from './storage/libraryTombstones.js';
 import { planRecordsMigration, runRecordsMigration } from './storage/libraryRecordsMigration.js';
@@ -1027,6 +1028,18 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             const out = await runFolderDelete(store, plan, { confirmed });
             if (out.ok || out.deleted?.length) { if (started) await started.catch(() => {}); await this.refresh(); }
             return { ...out, song: plan?.path };
+        },
+        /** "Delete all tabs" (mode 'tabs') or deleting several song and book folders (mode 'all'); see storage/bulkRemove.js. Writes nothing. */
+        async planBulkRemove(req) {
+            if (!on() || !store || !lastState) return null;
+            return planBulkRemove(store, { roots, views }, req);
+        },
+        /** Applies a plan from planBulkRemove, only with `confirmed: true`, then reads the tree again once. */
+        async applyBulkRemove(plan, { confirmed = false } = {}) {
+            if (!on() || !store || !lastState) return null;
+            const out = await runBulkRemove(store, { roots, views }, plan, { confirmed });
+            if (confirmed) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
         },
         /** Collisions, flags and Unfiled files, each { kind, ... }. */
         needsAttention() {

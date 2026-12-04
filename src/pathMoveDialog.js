@@ -14,7 +14,7 @@ import { showToast } from './utils/toast.js';
 
 const CUSTOM = 'Custom Music';
 
-function mount({ title, subtitle }) {
+export function mountDialog({ title, subtitle }) {
     document.getElementById('pathMoveModal')?.remove();
     const modal = document.createElement('div');
     modal.id = 'pathMoveModal';
@@ -61,14 +61,14 @@ const formHtml = (fields, error = '') => `
     </div>
   </form>`;
 
-const noteHtml = (s) => `
+export const noteHtml = (s) => `
   <div class="theme-modal-body cm-body">
     <p class="mb-2 fw-bold">${esc(s.title)}</p>
     ${s.lines.map((l) => `<p class="small text-muted mb-2">${esc(l)}</p>`).join('')}
   </div>
   <div class="theme-modal-footer cm-footer">
     <button type="button" class="btn btn-sm btn-theme-outline px-3" data-back>${esc(s.back)}</button>
-    <button type="button" class="btn btn-sm btn-theme-primary px-4" data-confirm>${esc(s.confirm)}</button>
+    <button type="button" class="btn btn-sm ${s.danger ? 'btn-theme-danger' : 'btn-theme-primary'} px-4" data-confirm>${esc(s.confirm)}</button>
   </div>`;
 
 /** Plans the move, shows what changes, and applies it when the person confirms. `back` returns to the form. */
@@ -124,7 +124,7 @@ export async function openPathEditSong(songId, { onSaved = () => {}, lib = getFo
         : custom
         ? [{ key: 'title', label: 'Title', value: song.title, required: true }, { key: 'folder', label: 'Folder', value: song.album || '' }]
         : [{ key: 'title', label: 'Title', value: song.title, required: true }, { key: 'artist', label: 'Artist', value: song.artist, required: true }, { key: 'album', label: 'Album', value: song.album }]), ...facts];
-    const ui = mount({ title: 'Edit song', subtitle: 'Where the song is filed in your library' });
+    const ui = mountDialog({ title: 'Edit song', subtitle: 'Where the song is filed in your library' });
     const show = (error = '') => {
         ui.body.innerHTML = formHtml(fields.map((f) => ({ ...f, value: ui.values?.[f.key] ?? f.value })), error);
         ui.body.querySelector('[data-close]').addEventListener('click', ui.close);
@@ -167,7 +167,7 @@ export async function openPathEditAlbum({ artistName, albumTitle }, { onSaved = 
     const fields = custom
         ? [{ key: 'album', label: 'Folder', value: albumTitle, required: true }]
         : [{ key: 'album', label: 'Album title', value: albumTitle, required: true }, { key: 'artist', label: 'Artist', value: artistName, required: true }, { key: 'year', label: 'Year', value: years.length === 1 ? years[0] : '' }];
-    const ui = mount({ title: 'Edit album', subtitle: `${songs.length} ${songs.length === 1 ? 'song' : 'songs'} change with it` });
+    const ui = mountDialog({ title: 'Edit album', subtitle: `${songs.length} ${songs.length === 1 ? 'song' : 'songs'} change with it` });
     const show = (error = '') => {
         ui.body.innerHTML = formHtml(fields.map((f) => ({ ...f, value: ui.values?.[f.key] ?? f.value })), error);
         ui.body.querySelector('[data-close]').addEventListener('click', ui.close);
@@ -224,7 +224,7 @@ export async function openPathEditAlbum({ artistName, albumTitle }, { onSaved = 
 export async function openPathMoveBook(bookPath, toAlbumPath, { title = '', onMoved = () => {}, lib = getFolderLibrary() } = {}) {
     if (!lib?.enabled) return false;
     const name = bookPath.slice(bookPath.lastIndexOf('/') + 1);
-    const ui = mount({ title: 'Move book', subtitle: title || name });
+    const ui = mountDialog({ title: 'Move book', subtitle: title || name });
     await confirmMove({ lib, from: bookPath, to: `${toAlbumPath}/Books/${name}`, title: title || name, ui, back: (err) => { if (err) showToast(err, 'danger'); ui.close(); }, onDone: onMoved, books: true });
     return true;
 }
@@ -236,7 +236,7 @@ export async function openPathDeleteBook(bookPath, { title = '', onDeleted = () 
     const plan = await lib.planDelete(bookPath, { book: true });
     if (!plan) return false;
     if (!plan.ok) { showToast(planProblemText(plan.problems), 'danger'); return false; }
-    const ui = mount({ title: 'Remove book', subtitle: name });
+    const ui = mountDialog({ title: 'Remove book', subtitle: name });
     ui.body.innerHTML = noteHtml(deleteBookSummary(plan, name));
     ui.body.querySelector('[data-back]').addEventListener('click', ui.close);
     const go = ui.body.querySelector('[data-confirm]');
@@ -259,7 +259,7 @@ export async function openPathDelete(songId, { onDeleted = () => {}, lib = getFo
     const plan = await lib.planDelete(songId);
     if (!plan) return false;
     if (!plan.ok) { showToast(planProblemText(plan.problems), 'danger'); return false; }
-    const ui = mount({ title: 'Delete song', subtitle: song.title });
+    const ui = mountDialog({ title: 'Delete song', subtitle: song.title });
     ui.body.innerHTML = noteHtml(deleteSummary(plan, song.title));
     ui.body.querySelector('[data-back]').addEventListener('click', ui.close);
     const go = ui.body.querySelector('[data-confirm]');

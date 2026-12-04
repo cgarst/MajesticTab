@@ -8,6 +8,7 @@
 // Native apps only. Unit tested in tests/fillRun.test.mjs.
 
 import { getAllSongs } from '../libraryStore.js';
+import { folderLibrarySongs } from '../folderLibrarySongs.js';
 import { getSources, openWebSearch } from '../webSearch.js';
 import { sourceFetches } from '../urlImport/sourceKind.js';
 import { attachTabToSong, openTabFromUrl } from '../fileProviders.js';
@@ -39,7 +40,7 @@ function scheduleSave() {
     }, 600);
 }
 
-const view = { artist: '' }; // '' is every artist
+const view = { artist: '', only: null }; // artist '' is every artist; only { label, ids } is a Bulk search's songs
 let missingCount = null;
 const listeners = new Set();
 const notify = () => { scheduleSave(); for (const fn of listeners) { try { fn(); } catch { /* a closed page */ } } };
@@ -80,9 +81,19 @@ export function missingTabsReadout() {
     return missingCount ? plural(missingCount, 'song', 'songs') : '';
 }
 
+const librarySongs = async () => (await folderLibrarySongs()) ?? getAllSongs();
+
+/** The next time the page is drawn it lists only these songs: the Bulk search of an artist or an album. `label` names them. */
+export function showMissingTabsOf(label, songIds) {
+    view.artist = '';
+    view.only = { label, ids: new Set(songIds) };
+    guide.songs = null;
+    guide.waiting = false;
+}
+
 /** Songs with no tab and a title and artist to search for, in the order the walk takes them. */
 export async function listMissingTabSongs() {
-    const songs = await getAllSongs().catch(() => []);
+    const songs = await librarySongs().catch(() => []);
     const missing = songs.filter((s) => s && !hasTab(s) && s.title && s.artist);
     missing.sort((a, b) => byText(a.artist, b.artist) || byText(a.album, b.album)
         || ((a.trackNumber || 1e6) - (b.trackNumber || 1e6)) || byText(a.title, b.title));
@@ -133,7 +144,7 @@ export function renderMissingTabsTool(container) {
 
     let menuOpen = ''; // '' (closed), 'all' (the Search button), or the id of the song whose Search menu is open
 
-    const inScope = () => (view.artist ? songs.filter((s) => s.artist === view.artist) : songs);
+    const inScope = () => (view.only ? songs.filter((s) => view.only.ids.has(s.id)) : view.artist ? songs.filter((s) => s.artist === view.artist) : songs);
     const guideSong = () => (guide.songs ? guide.songs[guide.index] || null : null);
 
     // The songs the walkthrough takes: everything not added yet (including what the providers could not fetch) and not skipped
@@ -297,7 +308,12 @@ export function renderMissingTabsTool(container) {
         root.innerHTML = `
           <p class="ct-sub">${descText}</p>
           <div class="be-stats-row" role="status">${esc(stats)}</div>
-          ${!inGuide && songs.length && artists.length > 1 ? `
+          ${!inGuide && view.only ? `
+          <div class="be-actions">
+            <span class="be-option-title">${esc(view.only.label)} · ${plural(scoped.length, 'song', 'songs')}</span>
+            <button type="button" class="btn btn-sm btn-theme-outline" data-act="show-all" ${fill?.run.running ? 'disabled' : ''}>Show all songs</button>
+          </div>` : ''}
+          ${!inGuide && !view.only && songs.length && artists.length > 1 ? `
           <label class="be-option be-field">
             <span class="be-option-title">Artist</span>
             <select class="form-select form-select-sm" data-act="artist" aria-label="Artist" ${fill?.run.running ? 'disabled' : ''}>
@@ -305,7 +321,7 @@ export function renderMissingTabsTool(container) {
               ${artists.map((a) => `<option value="${esc(a)}" ${a === view.artist ? 'selected' : ''}>${esc(a)} (${counts.get(a)})</option>`).join('')}
             </select>
           </label>` : ''}
-          ${inGuide ? renderGuide() : (scoped.length > 0 ? renderList(scoped) : (songs.length > 0 ? '<p class="ct-sub">No songs without tabs for this artist.</p>' : ''))}`;
+          ${inGuide ? renderGuide() : (scoped.length > 0 ? renderList(scoped) : (songs.length > 0 ? '<p class="ct-sub">No songs without tabs here.</p>' : ''))}`;
     }
 
     async function load() {
@@ -488,7 +504,7 @@ export function renderMissingTabsTool(container) {
         if (!song || !text) return;
         await openTabFromUrl(text, { songId: song.id, targetSong: song, fetchOnly: true });
         // The address was added when the song now has a tab; the library tells us through the change event
-        const fresh = (await getAllSongs().catch(() => [])).find((s) => s.id === song.id);
+        const fresh = (await librarySongs().catch(() => [])).find((s) => s.id === song.id);
         if (fresh && hasTab(fresh)) {
             guide.added++;
             advance();
@@ -498,6 +514,7 @@ export function renderMissingTabsTool(container) {
     root.addEventListener('click', async (e) => {
         const act = e.target.closest('[data-act]')?.dataset.act;
         if (!act) return;
+        if (act === 'show-all') { view.only = null; render(); return; }
         if (act === 'menu') {
             const menu = e.target.closest('[data-act]').dataset.menu;
             menuOpen = menuOpen === menu ? '' : menu;

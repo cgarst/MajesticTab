@@ -825,19 +825,12 @@ export async function handleAddAlbumBatch(albumItem, btnEl, { addOnly = false, n
         }
 
         if (!isNative() && !defaultSourceFetches()) {
-            showToast('Searching for tabs by album needs the MajesticTab desktop or mobile app, or a service as the default search provider (Settings, Web search). On the web, you can add songs individually or drop tab files.', 'warning');
+            showToast(BULK_SEARCH_NEEDS_APP, 'warning');
             await navigateToAlbumInLibrary(artistName, albumTitle);
             return;
         }
 
-        const firstMissingIdx = queue.findIndex(t => !t.acquired);
-        const next = queue[firstMissingIdx >= 0 ? firstMissingIdx : 0];
-        await openWebSearch({
-            targetSong: albumTracks.find(track => track.id === next.songId) || null,
-            artist: artistName,
-            songName: next.title,
-            query: `${artistName} ${next.title}`
-        });
+        await openBulkSearch(albumTitle, queue.filter(t => !t.acquired).map(t => t.songId));
     } catch (err) {
         console.error('[Batch Assistant] Error preparing batch download:', err);
         showToast('Error preparing album batch download', 'error');
@@ -846,6 +839,15 @@ export async function handleAddAlbumBatch(albumItem, btnEl, { addOnly = false, n
             btnEl.textContent = 'Add album';
         }
     }
+}
+
+const BULK_SEARCH_NEEDS_APP = 'Bulk search needs the MajesticTab desktop or mobile app, or a service as the default search provider (Settings, Web search). On the web, you can add songs individually or drop tab files.';
+
+/** Bulk search of an artist or an album: Fill in missing tabs, listing just their songs that have no tab. */
+async function openBulkSearch(label, songIds) {
+    (await import('./bulkFill/missingTabsTool.js')).showMissingTabsOf(label, songIds);
+    (await import('./utils/toolsPage.js')).openToolOnNextRender('missingtabs');
+    await goLibraryTab('tools');
 }
 
 // Expose closeLibraryModal on window for automation/tests
@@ -1538,6 +1540,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
                               ${hasAlbumTabs ? `<li><button class="dropdown-item small manage-album-tabs-btn" data-album-title="${escapeHtml(alb.title)}">Manage books</button></li>` : ''}
                               <li><button class="dropdown-item small edit-album-btn" data-album-title="${escapeHtml(alb.title)}">Edit album</button></li>
                               ${albumFolderOf(alb.songs) ? `<li class="folder-files-slot" hidden data-files-path="${escapeHtml(albumFolderOf(alb.songs))}"></li>` : ''}
+                              ${hasAlbumTabs || alb.songs?.some(songHasTabs) ? `<li><button class="dropdown-item small text-danger delete-album-tabs-btn" data-album-title="${escapeHtml(alb.title)}">Delete all tabs</button></li>` : ''}
                               <li><button class="dropdown-item small text-danger delete-album-btn" data-album-title="${escapeHtml(alb.title)}">Delete album</button></li>
                             </ul>
                           </div>
@@ -1772,7 +1775,8 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
                   backAct: 'paneback',
                   countText: `${totalSongsForPane} ${totalSongsForPane === 1 ? 'song' : 'songs'}${!isCustomArtist && selectedArtist.albums.length > 0 ? ` · ${selectedArtist.albums.length} ${selectedArtist.albums.length === 1 ? 'album' : 'albums'}` : ''}`,
                   actionsHtml: `${isCustomArtist ? `<button class="btn btn-sm btn-theme-icon me-1" id="addCustomSongBtn" title="Add custom song" aria-label="Add custom song"><i class="bi-plus-lg" aria-hidden="true"></i></button>` : ''}${!isCustomArtist && selectedArtist ? `<button class="btn btn-sm btn-theme-icon pin-artist-btn me-1 ${isArtistPinnedState ? 'text-warning' : 'text-muted'}" data-artist-name="${escapeHtml(selectedArtist.name)}" title="${isArtistPinnedState ? 'Unpin artist' : 'Pin artist'}"><i class="bi-pin-angle${isArtistPinnedState ? '-fill' : ''}"></i></button>` : ''}`,
-                  title: selectedArtist.name
+                  title: selectedArtist.name,
+                  titleActionsHtml: isCustomArtist ? '' : artistMenuHtml(await getLibraryHierarchy(), selectedArtist.name)
               })}
               ${isCustomArtist ? breadcrumbHtml : ''}
               ${shelfHtml}
@@ -2268,8 +2272,28 @@ function bindLibrarySearchShortcut() {
 bindLibrarySearchShortcut();
 
 
+/** The artist page's menu, beside the name. It looks at the whole artist, songs a view setting hides included. */
+function artistMenuHtml(hierarchy, artistName) {
+    const artist = hierarchy.artists.find((a) => a.name === artistName);
+    if (!artist) return '';
+    const songs = [...(artist.songs || []), ...(artist.albums || []).flatMap((a) => a.songs || [])];
+    const hasTabs = songs.some(songHasTabs) || (artist.albums || []).some((a) => a.tabOptions?.length);
+    const item = (cls, label) => `<li><button class="dropdown-item small ${cls}" data-artist-name="${escapeHtml(artist.name)}">${label}</button></li>`;
+    return `
+        <div class="dropdown flex-shrink-0">
+          <button class="btn btn-sm btn-theme-icon text-muted dropdown-toggle" type="button" data-dropdown-toggle aria-expanded="false" title="Artist options" aria-label="Artist options">
+            <i class="bi-three-dots"></i>
+          </button>
+          <ul class="dropdown-menu dropdown-menu-end theme-dropdown-menu">
+            ${songs.some((s) => !songHasTabs(s)) ? item('artist-bulk-search-btn', 'Bulk search') + '<li><hr class="dropdown-divider"></li>' : ''}
+            ${hasTabs ? item('text-danger delete-artist-tabs-btn', 'Delete all tabs') : ''}
+            ${item('text-danger delete-artist-btn', 'Delete artist')}
+          </ul>
+        </div>`;
+}
+
 // Two-pane songs detail pane header (Artists, Tunings, Setlists, Pinned, Recents)
-export function libraryPaneHeadHtml({ backLabel = 'Library', backId = 'paneBackBtn', backAct = '', countText = '', actionsHtml = '', title = '' }) {
+export function libraryPaneHeadHtml({ backLabel = 'Library', backId = 'paneBackBtn', backAct = '', countText = '', actionsHtml = '', title = '', titleActionsHtml = '' }) {
     return `
       <h3 class="pane-head">
         <button class="btn btn-sm btn-ghost in-view-back-btn p-1 px-2" id="${escapeHtml(backId)}" ${backAct ? `data-act="${escapeHtml(backAct)}"` : ''} type="button"><i class="bi-chevron-left"></i> ${escapeHtml(backLabel)}</button>
@@ -2279,6 +2303,7 @@ export function libraryPaneHeadHtml({ backLabel = 'Library', backId = 'paneBackB
       ${title ? `
       <div class="pane-head-title artist-head-title">
         <h2 class="text-truncate">${escapeHtml(title)}</h2>
+        ${titleActionsHtml}
       </div>` : ''}
     `;
 }
@@ -3915,6 +3940,7 @@ function renderSongRow(song, options = {}) {
               <li><button class="dropdown-item small manage-song-files-btn" data-song-id="${song.id}">Manage files</button></li>
               ${song.fromFolderLibrary ? `<li class="folder-files-slot" hidden data-files-path="${escapeHtml(song.id)}"></li>` : ''}
               <li><hr class="dropdown-divider"></li>
+              ${hasTabs && song.fromFolderLibrary ? `<li><button class="dropdown-item small text-danger delete-song-tabs-btn" data-song-id="${song.id}">Delete all tabs</button></li>` : ''}
               <li><button class="dropdown-item small text-danger delete-song-btn" data-song-id="${song.id}">${song.fromFolderLibrary ? 'Delete song' : 'Remove from library'}</button></li>
             </ul>
           </div>
@@ -4014,6 +4040,16 @@ function setupSongRowActions(container) {
             const targetAlb = selectedArtist.albums?.find(a => a.title === albumTitle) || selectedAlbum;
             if (!targetAlb) return;
 
+            if (getFolderLibrary()?.enabled) {   // folder library: the album's song and book folders go, after a note that says what (bulkRemoveDialog.js)
+                const { askDeleteAlbum } = await import('./bulkRemoveDialog.js');
+                return askDeleteAlbum(selectedArtist.name, targetAlb.title, { onDone: async () => {
+                    const leavingAlbum = selectedAlbum?.title === targetAlb.title;
+                    if (leavingAlbum) selectedAlbum = null;
+                    if (selectedAlbumFilter === targetAlb.title) selectedAlbumFilter = 'all';
+                    await renderView({ keepScroll: !leavingAlbum });
+                } });
+            }
+
             if (deleteAlbumBtn.dataset.confirming === 'true') {
                 const songIds = (targetAlb.songs || []).map(s => s.id);
                 await deleteAlbumFromLibrary(selectedArtist.name, targetAlb.title, songIds);
@@ -4033,6 +4069,47 @@ function setupSongRowActions(container) {
                     }
                 }, 4000);
             }
+        });
+    });
+
+    const redraw = () => renderView({ keepScroll: true });
+    // Delete all tabs, keeping the songs: one song, an album, the artist
+    container.querySelectorAll('.delete-song-tabs-btn').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const song = folderLibrarySong(btn.dataset.songId);
+            if (song) (await import('./bulkRemoveDialog.js')).askDeleteSongTabs(song, { onDone: redraw });
+        });
+    });
+    container.querySelectorAll('.delete-album-tabs-btn').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            if (selectedArtist) (await import('./bulkRemoveDialog.js')).askDeleteAlbumTabs(selectedArtist.name, btn.dataset.albumTitle, { onDone: redraw });
+        });
+    });
+    container.querySelectorAll('.delete-artist-tabs-btn').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            (await import('./bulkRemoveDialog.js')).askDeleteArtistTabs(btn.dataset.artistName, { onDone: redraw });
+        });
+    });
+    container.querySelectorAll('.delete-artist-btn').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            (await import('./bulkRemoveDialog.js')).askDeleteArtist(btn.dataset.artistName, { onDone: async (out) => {
+                if (out.ok) { selectedArtist = null; selectedAlbum = null; selectedFolderPath = []; selectedAlbumFilter = 'all'; activeLibraryPane = 'list'; }
+                await renderView({ keepScroll: out.ok === false });
+            } });
+        });
+    });
+    container.querySelectorAll('.artist-bulk-search-btn').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const name = btn.dataset.artistName;
+            if (!isNative() && !defaultSourceFetches()) { showToast(BULK_SEARCH_NEEDS_APP, 'warning'); return; }
+            const artist = (await getLibraryHierarchy()).artists.find((a) => a.name === name);
+            const songs = [...(artist?.songs || []), ...(artist?.albums || []).flatMap((a) => a.songs || [])];
+            await openBulkSearch(name, songs.filter((s) => !songHasTabs(s)).map((s) => s.id));
         });
     });
 

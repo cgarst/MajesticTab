@@ -116,7 +116,7 @@ export async function addToSongFolder(store, { song = {}, path: into = null, sco
         }
     }
 
-    const added = [], skipped = [];
+    const added = [], skipped = [], scoreBytesHashes = [];
     let packOut = null;
     const writeNew = async (name, bytes, fallback) => {
         const file = uniqueName(cleanLayoutName(name, { kind: 'file', fallback }), taken, { kind: 'file' });
@@ -163,6 +163,7 @@ export async function addToSongFolder(store, { song = {}, path: into = null, sco
             const bytes = toBytes(s.data);
             if (!bytes.byteLength) { skipped.push({ sha256: null, file: s.name, reason: 'empty-file' }); continue; }
             const hash = await sha256(bytes);
+            scoreBytesHashes.push(hash);
             if (held.has(hash)) { skipped.push({ sha256: hash, file: s.name, reason: 'already-here' }); continue; }
             const file = await writeNew(s.name, bytes, 'Score');
             held.add(hash);
@@ -184,6 +185,9 @@ export async function addToSongFolder(store, { song = {}, path: into = null, sco
                 } else if (doc.song[k] == null) doc.song[k] = v;
             }
             if (!Object.keys(doc.song).length) delete doc.song;
+            // a tab that "Delete all tabs" hid in a pack shows again when it is added again
+            const back = new Set([...added.map((a) => a.sha256), ...scoreBytesHashes, ...(Array.isArray(pack?.scoreHashes) ? pack.scoreHashes : [])]);
+            if (Array.isArray(doc.removed)) doc.removed = doc.removed.filter((x) => !back.has(x));
             for (const a of added) if (!doc.tabs[a.sha256] && Object.keys(a.details).length) doc.tabs[a.sha256] = a.details;
             if (makeDefault && !doc.defaultTab && added.length) doc.defaultTab = added[0].sha256;
             // recordings: song.json entries (a YouTube video), added when the id is new; `select` picks one for a role only when the role has no pick yet
