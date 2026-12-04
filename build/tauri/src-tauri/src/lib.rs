@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 use tauri::Manager;
-#[cfg(any(target_os = "macos", target_os = "ios", target_os = "windows"))]
+#[cfg(not(target_os = "android"))]
 use tauri::Emitter;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 use tauri::RunEvent;
@@ -88,7 +88,7 @@ fn load_file_from_path_or_url(target: &str) -> Option<OpenedFilePayload> {
 
 /// Hands a link or file the system opened while the app is running to the page. It is also kept in state, for a page
 /// that has not started listening yet.
-#[cfg(any(target_os = "macos", target_os = "ios", target_os = "windows"))]
+#[cfg(not(target_os = "android"))]
 fn deliver_opened(app: &tauri::AppHandle, target: &str) {
     if let Some(url) = extract_deep_link_url(target) {
         if let Some(state) = app.try_state::<OpenedUrlsState>() {
@@ -286,9 +286,9 @@ pub fn run() {
         .collect();
 
     let builder = tauri::Builder::default();
-    // Windows starts a new process for every link or file opened. Pass it to the running window instead. This must be
+    // Windows and Linux start a new process for every link or file opened. Pass it to the running window instead. This must be
     // the first plugin. Dev builds skip it, so two copies can run side by side (Jam mode testing).
-    #[cfg(all(target_os = "windows", not(debug_assertions)))]
+    #[cfg(all(any(target_os = "windows", target_os = "linux"), not(debug_assertions)))]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
         for arg in argv.iter().skip(1) {
             // A relative file path is relative to the second process's folder, not ours

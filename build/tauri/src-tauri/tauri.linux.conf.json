@@ -1,5 +1,13 @@
 {
+  "plugins": {
+    "deep-link": {
+      "desktop": { "schemes": ["majestictab"] }
+    }
+  },
   "bundle": {
+    "linux": {
+      "deb": { "desktopTemplate": "appimage.desktop" }
+    },
     "icon": [
       "icons/linux/16x16.png",
       "icons/linux/24x24.png",
