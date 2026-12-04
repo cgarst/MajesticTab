@@ -1,1 +1,4 @@
-- Bug fixes and stability improvements
+- Your library is now folders of files, one per artist, album and song, moved over when you first start this version
+- Sync now carries those folders and can keep large files in the cloud until opened. Update all synced devices
+- Sound: new Solo part to hear the guitar on its own
+- Android: your library folder shows in the Files app, read-only
