@@ -8,6 +8,7 @@
 //   - Delegating transport actions (play/pause, rewind, availability) to the active engine
 
 import { keyStorage } from '../folderLibraryPlayer.js';
+import { isPathKey } from '../folderLibraryPlayer.js';
 import {
     applySyncedDefaults, renderSyncedVideos,
     getSongKey, playerState, getVideoInfo, jamYouTubeControl, onYouTubeEvent, isYouTubeAvailable, isYouTubePlaying, playPauseYouTube,
@@ -152,11 +153,14 @@ export function getSlotSource(slot = state.slot) {
         const key = encodeURIComponent(String(songKey).toLowerCase());
         const localFile = keyStorage.getItem(`audio_file_${key}_${slot}`)
             || (slot === 'original' && keyStorage.getItem(`audio_file_last_${key}`));
+        const video = keyStorage.getItem(`yt_track_${key}_${slot}`);
+        // The file's own audio is the recording unless a video is attached. It also comes before a file pointer left under the
+        // song's name with no source chosen (the file itself may be gone). A folder library song's pointer is the recording
+        // song.json selects, so that one stays ahead.
+        if (embedded && !video && !(localFile && isPathKey(songKey))) return 'embedded';
         if (localFile) return 'local';
         // Solo with nothing of its own plays the song's stem set, when that has the guitar as a part
-        if (slot === 'solo' && !keyStorage.getItem(`yt_track_${key}_${slot}`) && soloStemLead(songKey, getInstrumentMode())) return 'local';
-        // Otherwise the file's own audio is the recording unless a video is already attached
-        if (embedded && !keyStorage.getItem(`yt_track_${key}_${slot}`)) return 'embedded';
+        if (slot === 'solo' && !video && soloStemLead(songKey, getInstrumentMode())) return 'local';
     } catch { /* optional */ }
     return 'youtube';
 }
