@@ -588,8 +588,10 @@ body.fretboard-open .mobile-playback-dock { bottom: auto !important; }
     gap: 8px 12px;
     padding-left: max(10px, env(safe-area-inset-left, 0px));
     padding-right: max(10px, var(--inset-far));
-    grid-template-columns: auto minmax(80px, 1fr) auto auto auto;
+    grid-template-columns: auto minmax(80px, 1fr) auto auto;
   }
+  /* Small tablet and large phone widths: no bar number, so the ruler gets its room (the playhead and the scrub readout say where you are) */
+  .dock-time { display: none; }
 }
 
 /* Phone: the transport stacks with the ruler on top */
@@ -4654,6 +4656,13 @@ body.rec-strip-on .dock-ruler:not(:has(.page-strip.in-dock)):has(.rec-strip) { d
   body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .dock-tools { grid-column: 5; grid-row: 2; }
   /* The short landscape phone hides the Bar and tempo readouts: the cluster takes their columns */
   body.phone-reader.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .dock-tools { grid-column: 3 / -1; justify-self: end; }
+  /* No bar number below 900px, so no column for it */
+  @media (max-width: 899px) {
+    body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .mobile-playback-dock-inner:has(#scoreRecStrip:not([hidden])) { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+    body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .dock-bpm { grid-column: 3; }
+    body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .dock-tools { grid-column: 4; }
+    body.phone-reader.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .dock-tools { grid-column: 3 / -1; }
+  }
   }
 }
 /* Tablet and narrow desktop: "Synth audio | Original audio" shortens to "Synth | Original" so the progress bars keep their width */
