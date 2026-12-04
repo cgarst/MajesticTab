@@ -1892,6 +1892,20 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
             showToast(`"${file.name}" is not a supported tab file (.gp, .gp3, .gp4, .gp5, .gpx, .pdf, .txt, .mpak)`, 'warning');
             return;
         }
+        if (getFolderLibrary()?.enabled && isMpakFile(file)) {   // a pack is a song of its own, named by what it carries, not a score file
+            try {
+                const { addMpakFileAsSong } = await import('./folderLibraryAdd.js');
+                const out = await addMpakFileAsSong(file, { isCustom: true, folderPath: target.folderPath || null });
+                if (!out?.ok) throw new Error(out?.reason || 'not added');
+                showToast(`Added "${file.name}" to Custom Music${target.folderPath ? ' / ' + target.folderPath : ''}`, 'success');
+                window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+                renderLibraryBrowseView(container);
+            } catch (err) {
+                console.warn('Could not add dropped .mpak:', err);
+                showToast(err?.message || 'Could not add .mpak song file', 'error');
+            }
+            return;
+        }
         if (getFolderLibrary()?.enabled) {   // folder library: a song folder under Custom Music with the file in it
             try {
                 const meta = await detectFileMetadata(file, file.name).catch(() => null);
