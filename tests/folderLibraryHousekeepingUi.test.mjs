@@ -117,9 +117,47 @@ test('the dialog only sends confirmed: true from a confirm step, writes only thr
     const all = f.split('\n');
     const hits = all.map((l, i) => [l, i]).filter(([l]) => l.includes('confirmed: true') && !l.trim().startsWith('//'));
     assert.ok(hits.length >= 4);
-    for (const [l, i] of hits) assert.ok(all.slice(Math.max(0, i - 4), i + 1).some((x) => /act === '(delete|stemset|relink|move|remove-rec|remove-missing|bulk-delete)-go'/.test(x)), `not in a confirm handler: ${l}`);
+    for (const [l, i] of hits) assert.ok(all.slice(Math.max(0, i - 4), i + 1).some((x) => /act === '(delete|stemset|relink|move|remove-rec|remove-missing|remove-tab|bulk-delete)-go'/.test(x)), `not in a confirm handler: ${l}`);
     assert.doesNotMatch(f, /libraryStore|fileStore|localStorage|indexedDB|createIndexedDbStore|saveSongToLibrary/);
     assert.match(f, /if \(!lib\?\.enabled/, 'both entry points stop with the flag off');
     const m = src('pathFilesModel.js');
     assert.doesNotMatch(m, /document\.|window\.|import /, 'the model has no DOM and no imports');
+});
+
+test('section Delete all renders for deletable sections and requires a second step in both dialogs', async () => {
+    const lib = await setup();
+    const up = await lib.upkeep();
+    const secs = songSections(lib.manage(T), up.rows.filter((r) => r.folder === T));
+    const html = sectionsHtml(secs);
+    assert.match(html, /data-act="section-delete" data-section="other"/);
+    assert.doesNotMatch(html, /data-act="section-delete" data-section="audio"/);
+    const confirmHtml = sectionsHtml(secs, { pending: { rid: '#section:other', label: 'Delete all other files', text: 'Deletes all 1 file.', confirm: 'Delete', go: 'delete-go', danger: true } });
+    assert.match(confirmHtml, /data-act="cancel"/);
+    assert.match(confirmHtml, /data-act="delete-go"/);
+    assert.doesNotMatch(confirmHtml, /data-act="section-delete" data-section="other"/);
+    const sf = src('songFilesDialog.js');
+    assert.match(sf, /data-act="section-delete"/);
+    assert.match(sf, /data-act="section-cancel"/);
+    assert.match(sf, /data-act="section-here"/);
+});
+
+test('folder-library Manage files lists Tabs and deletes them on confirmed removeScores', async () => {
+    const lib = await setup();
+    const up = await lib.upkeep();
+    const secs = songSections(lib.manage(T), up.rows.filter((r) => r.folder === T));
+    const tabs = secs.find((s) => s.key === 'tabs');
+    assert.equal(tabs.rows.length, 1);
+    assert.equal(tabs.rows[0].name, 'Tune.gp5');
+    assert.equal(tabs.deleteAll, true);
+    const scoreId = tabs.rows[0].acts[0].data.scoreId;
+    const unconfirmed = await lib.housekeep('removeScores', T, { scoreIds: [scoreId], confirmed: false });
+    assert.equal(unconfirmed.ok, false);
+    assert.equal(unconfirmed.reason, 'not-confirmed');
+    const removed = await lib.housekeep('removeScores', T, { scoreIds: [scoreId], confirmed: true });
+    assert.equal(removed.ok, true);
+    assert.deepEqual(removed.deleted, [`${T}/Tune.gp5`]);
+    assert.equal(lib.getSong(T).scores.length, 0);
+    const after = songSections(lib.manage(T), []).find((s) => s.key === 'tabs');
+    assert.equal(after.rows.length, 0);
+    assert.equal(after.deleteAll, false);
 });

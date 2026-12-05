@@ -84,6 +84,7 @@ export async function openSongFilesDialog(songId, { onChanged = null } = {}) {
     let busy = false;
     let confirmRid = null;
     let confirmBulk = false;
+    let confirmSection = null;
     let working = '';   // shown in place of the confirm buttons while a delete runs
     const workingText = (stage) => (stage === 'cloud' ? 'Removing from the cloud library\u2026' : 'Deleting on this device\u2026');
     let syncStatus = 'none';
@@ -170,6 +171,25 @@ export async function openSongFilesDialog(songId, { onChanged = null } = {}) {
             </div>`}</div>`;
     }
 
+    function sectionDeleteNote(key, count) {
+        if (key === 'tabs') return `Deletes all ${plural(count, 'tab', 'tabs')}. The song keeps its audio.`;
+        if (key === 'audio') return `Deletes all ${plural(count, 'audio file', 'audio files')} and their sync points.`;
+        if (key === 'videos') return `Removes all ${plural(count, 'video', 'videos')} and their sync points.`;
+        return `Deletes all ${plural(count, 'set of sync points', 'sets of sync points')}.`;
+    }
+
+    function sectionConfirmHtml(s, rows) {
+        if (confirmSection !== s.key) return '';
+        const hasCloud = syncCopyAvailable && s.key !== 'sync';
+        return `<div class="sf-bulk sf-confirm" role="group" aria-label="Delete all ${esc(s.title.toLowerCase())}">
+            <span class="sf-confirm-note">${esc(sectionDeleteNote(s.key, rows.length))}${hasCloud ? ' The cloud library copy stays unless you remove it too, so a later sync can bring them back.' : ''}</span>
+            ${working ? `<p class="sf-working" role="status">${esc(working)}</p>` : `<div class="sf-acts">
+              <button type="button" class="tabpick-act" data-act="section-cancel">Cancel</button>
+              <button type="button" class="tabpick-act tabpick-danger" data-act="section-here">${hasCloud ? 'Delete here' : 'Delete'}</button>
+              ${hasCloud ? '<button type="button" class="tabpick-act tabpick-danger" data-act="section-all">Delete here and in the cloud library</button>' : ''}
+            </div>`}</div>`;
+    }
+
     function listHtml() {
         const at = syncedAt ? formatWhen(syncedAt) : '';
         // Once the pack has been read, what it says about each file beats the song-level guess
@@ -181,7 +201,11 @@ export async function openSongFilesDialog(songId, { onChanged = null } = {}) {
             const rows = data[s.key];
             if (s.key === 'sync' && !rows.length) return '';
             return `<section class="sf-section" aria-labelledby="sf_${s.key}">
-              <h6 class="sf-heading" id="sf_${s.key}">${s.title}${rows.length ? `<span class="sf-count"> · ${rows.length}</span>` : ''}</h6>
+              <div class="sf-section-head">
+                <h6 class="sf-heading" id="sf_${s.key}">${s.title}${rows.length ? `<span class="sf-count"> · ${rows.length}</span>` : ''}</h6>
+                ${rows.length && confirmSection !== s.key ? `<button type="button" class="tabpick-act tabpick-danger" data-act="section-delete" data-section="${s.key}" aria-label="Delete all ${esc(s.title.toLowerCase())}">Delete all</button>` : ''}
+              </div>
+              ${sectionConfirmHtml(s, rows)}
               ${rows.length ? `<ul class="sf-list">${rows.map((r) => rowHtml(r) + (r.children || []).map((c) => rowHtml(c, true)).join('')).join('')}</ul>` : `<p class="sf-empty">${s.empty}</p>`}
             </section>`;
         }).join('') + bulkHtml() + '<p class="sf-note">Sync points sit under the audio or video they map and move or delete with it. You can also delete a set on its own.</p>';
@@ -242,28 +266,59 @@ export async function openSongFilesDialog(songId, { onChanged = null } = {}) {
             await reload();
             return;
         }
-        if (act === 'bulk') { confirmBulk = true; confirmRid = null; paint('[data-act="bulk-here"]'); return; }
-        if (act === 'bulk-cancel') { confirmBulk = false; paint('[data-act="bulk"]'); return; }
-        if (act === 'bulk-here' || act === 'bulk-all') {
+        async function runDelete(rows, { syncCopy, okText, focusSel, reset }) {
             busy = true;
-            const rows = unusedRows();
             // Say so at once: the cloud library step can take a while
-            working = act === 'bulk-all' ? workingText('cloud') : workingText('device');
+            working = syncCopy ? workingText('cloud') : workingText('device');
             paint();
             try {
-                const r = await deleteSongFiles((await getSongById(songId)) || song, rows, { syncCopy: act === 'bulk-all', onProgress: (stage) => { working = workingText(stage); paint(); } });
-                showToast(act === 'bulk-all' && r.syncCopy === 'none' ? 'Deleted. The cloud library has no copy of this song.' : `Deleted ${plural(rows.length, 'unused item', 'unused items')}`, 'success');
+                const r = await deleteSongFiles((await getSongById(songId)) || song, rows, { syncCopy, onProgress: (stage) => { working = workingText(stage); paint(); } });
+                showToast(syncCopy && r.syncCopy === 'none' ? 'Deleted. The cloud library has no copy of this song.' : okText, 'success');
                 onChanged?.();
             } catch (err) {
-                console.warn('[Song files] bulk delete failed:', err);
-                showToast(act === 'bulk-all' ? 'Could not reach the cloud library, so nothing was deleted.' : 'Could not delete those.', 'danger');
+                console.warn('[Song files] delete failed:', err);
+                showToast(syncCopy ? 'Could not reach the cloud library, so nothing was deleted.' : 'Could not delete those.', 'danger');
             }
             busy = false;
             working = '';
+            reset();
+            if (syncStatus === 'synced') syncStatus = 'pending';   // the song now differs from what was synced
+            await reload(focusSel);
+        }
+
+        if (act === 'bulk') { confirmBulk = true; confirmSection = null; confirmRid = null; paint('[data-act="bulk-here"]'); return; }
+        if (act === 'bulk-cancel') { confirmBulk = false; paint('[data-act="bulk"]'); return; }
+        if (act === 'bulk-here' || act === 'bulk-all') {
+            const rows = unusedRows();
+            return runDelete(rows, {
+                syncCopy: act === 'bulk-all',
+                okText: `Deleted ${plural(rows.length, 'unused item', 'unused items')}`,
+                reset: () => { confirmBulk = false; },
+            });
+        }
+        if (act === 'section-delete') {
+            confirmSection = btn.dataset.section || null;
             confirmBulk = false;
-            if (syncStatus === 'synced') syncStatus = 'pending';
-            await reload();
+            confirmRid = null;
+            paint('[data-act="section-here"]');
             return;
+        }
+        if (act === 'section-cancel') {
+            const key = confirmSection;
+            confirmSection = null;
+            paint(key ? `[data-act="section-delete"][data-section="${CSS.escape(key)}"]` : undefined);
+            return;
+        }
+        if (act === 'section-here' || act === 'section-all') {
+            const key = confirmSection;
+            const rows = key ? [...(data[key] || [])] : [];
+            if (!rows.length) { confirmSection = null; paint(); return; }
+            const sec = SECTIONS.find((s) => s.key === key);
+            return runDelete(rows, {
+                syncCopy: act === 'section-all' && key !== 'sync',
+                okText: `Deleted ${rows.length} ${sec ? sec.title.toLowerCase() : 'items'}`,
+                reset: () => { confirmSection = null; },
+            });
         }
         const li = btn.closest('.sf-row');
         const row = li && find(li.dataset.rid);
@@ -279,32 +334,22 @@ export async function openSongFilesDialog(songId, { onChanged = null } = {}) {
             paint();
             return;
         }
-        if (act === 'delete') { confirmBulk = false; confirmRid = rowId(row); paint(`[data-rid="${CSS.escape(rowId(row))}"] [data-act="delete-here"]`); return; }
+        if (act === 'delete') { confirmBulk = false; confirmSection = null; confirmRid = rowId(row); paint(`[data-rid="${CSS.escape(rowId(row))}"] [data-act="delete-here"]`); return; }
         if (act === 'cancel-delete') { confirmRid = null; paint(`[data-rid="${CSS.escape(rowId(row))}"] [data-act="delete"]`); return; }
         if (act === 'delete-here' || act === 'delete-all') {
-            busy = true;
-            working = act === 'delete-all' ? workingText('cloud') : workingText('device');
-            paint();
-            try {
-                const r = await deleteSongFiles((await getSongById(songId)) || song, [row], { syncCopy: act === 'delete-all', onProgress: (stage) => { working = workingText(stage); paint(); } });
-                showToast(act === 'delete-all' && r.syncCopy === 'none' ? 'Deleted. The cloud library has no copy of this song.' : 'Deleted', 'success');
-                onChanged?.();
-            } catch (err) {
-                console.warn('[Song files] delete failed:', err);
-                showToast(act === 'delete-all' ? 'Could not reach the cloud library, so nothing was deleted.' : 'Could not delete that.', 'danger');
-            }
-            busy = false;
-            working = '';
-            confirmRid = null;
-            if (syncStatus === 'synced') syncStatus = 'pending';   // the song now differs from what was synced
-            await reload('.sf-row .tabpick-act');
+            return runDelete([row], {
+                syncCopy: act === 'delete-all',
+                okText: 'Deleted',
+                focusSel: '.sf-row .tabpick-act',
+                reset: () => { confirmRid = null; },
+            });
         }
     });
 
     await reload();
     // Where each file sits in the sync copy: one manifest read, skipped when it would need a prompt
-    locateInSyncCopy((await getSongById(songId)) || song, SECTIONS.flatMap((x) => data[x.key])).then((c) => { if (c && modal.isConnected) { copy = c; if (view === 'list' && !confirmRid) paint(); } });
+    locateInSyncCopy((await getSongById(songId)) || song, SECTIONS.flatMap((x) => data[x.key])).then((c) => { if (c && modal.isConnected) { copy = c; if (view === 'list' && !confirmRid && !confirmSection && !confirmBulk) paint(); } });
     // The sync status reads every song's fingerprint, so it fills in after the list is up
-    syncStatusOf((await getSongById(songId)) || song).then((r) => { if (modal.isConnected && (r.status !== syncStatus || r.syncedAt !== syncedAt)) { syncStatus = r.status; syncedAt = r.syncedAt; if (view === 'list' && !confirmRid) paint(); } });
+    syncStatusOf((await getSongById(songId)) || song).then((r) => { if (modal.isConnected && (r.status !== syncStatus || r.syncedAt !== syncedAt)) { syncStatus = r.status; syncedAt = r.syncedAt; if (view === 'list' && !confirmRid && !confirmSection && !confirmBulk) paint(); } });
     modal.querySelector('.sf-row .tabpick-act, #sfClose')?.focus({ preventScroll: true });
 }

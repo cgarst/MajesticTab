@@ -952,6 +952,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
                 case 'moveVideo': out = await housekeeping.moveVideo(store, ctx, req, baseFor(path)); break;
                 case 'removeVideo': out = await housekeeping.removeVideo(store, snap, ctx, req, baseFor(path)); break;
                 case 'removeMissing': out = await housekeeping.removeMissing(store, ctx, req, baseFor(path)); break;
+                case 'removeScores': out = await housekeeping.removeScores(store, snap, ctx, req, baseFor(path)); break;
                 case 'delete': {
                     let ignored = [];
                     try { ignored = (await readIgnored(store)).items; } catch { ignored = []; }

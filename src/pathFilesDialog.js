@@ -56,6 +56,12 @@ export async function openPathFilesDialog(path, { onChanged = null, lib = getFol
     let sections = [], data = null, upkeep = null, busy = false;
 
     async function load() {
+        const prev = lib.getSong(path);
+        const prevKey = prev ? `${prev.scores?.length ?? 0}:${prev.recordings?.length ?? 0}` : '';
+        await lib.refresh();
+        const next = lib.getSong(path);
+        const nextKey = next ? `${next.scores?.length ?? 0}:${next.recordings?.length ?? 0}` : '';
+        if (prevKey !== nextKey) onChanged?.();
         data = lib.manage(path);
         upkeep = await lib.upkeep();
         sections = data ? songSections(data, (upkeep?.rows || []).filter((r) => r.folder === path)) : [];
@@ -103,6 +109,40 @@ export async function openPathFilesDialog(path, { onChanged = null, lib = getFol
             return run(() => lib.housekeep('stemSet', path, { rels, confirmed: true }), (o) => `Made a stem set in ${o.dir}`, () => state.selected.clear());
         }
         if (act === 'delete' && row) { state.pending = { rid: row.id, act: 'delete', label: `Delete ${row.name}`, text: 'Deletes this file from the folder library. This cannot be undone.', confirm: 'Delete', go: 'delete-go', danger: true, paths: d.paths }; paint(); return; }
+        if (act === 'remove-tab' && row) {
+            const text = d.kind === 'pack' ? 'Removes this tab from the song. The pack file stays.' : d.kind === 'book' ? 'Removes this page range from the song. The book PDF stays.' : 'Deletes this tab from the folder library. This cannot be undone.';
+            state.pending = { rid: row.id, act: 'remove-tab', label: `Delete ${row.name}`, text, confirm: 'Delete', go: 'remove-tab-go', danger: true, scoreIds: [d.scoreId] };
+            paint();
+            return;
+        }
+        if (act === 'remove-tab-go' && state.pending?.scoreIds) {
+            const scoreIds = state.pending.scoreIds;
+            return run(() => lib.housekeep('removeScores', path, { scoreIds, confirmed: true }), (o) => (o.kept?.length ? 'Deleted. A file that changed meanwhile was kept.' : 'Deleted'));
+        }
+        if (act === 'section-delete') {
+            const sec = sections.find((s) => s.key === btn.dataset.section);
+            if (!sec) return;
+            if (sec.key === 'tabs') {
+                const scoreIds = sec.rows.map((r) => r.acts.find((a) => a.act === 'remove-tab')?.data?.scoreId).filter(Boolean);
+                if (!scoreIds.length) return;
+                state.pending = { rid: '#section:tabs', act: 'remove-tab', label: 'Delete all tabs', text: `Deletes all ${plural(scoreIds.length, 'tab', 'tabs')} from this song. The song keeps its audio.`, confirm: 'Delete', go: 'remove-tab-go', danger: true, scoreIds };
+                paint();
+            } else if (sec.key === 'other') {
+                const paths = sec.rows.flatMap((r) => r.acts.find((a) => a.act === 'delete')?.data?.paths || []);
+                if (!paths.length) return;
+                state.pending = { rid: '#section:other', act: 'delete', label: 'Delete all other files', text: `Deletes all ${plural(paths.length, 'file', 'files')} in Other files from the folder library. This cannot be undone.`, confirm: 'Delete', go: 'delete-go', danger: true, paths };
+                paint();
+            } else if (sec.key === 'recordings') {
+                const recordingIds = sec.rows.flatMap((r) => {
+                    const da = r.acts.find((a) => a.act === 'remove-rec')?.data;
+                    return da?.recordings || (da?.recording ? [da.recording] : []);
+                });
+                if (!recordingIds.length) return;
+                state.pending = { rid: '#section:recordings', act: 'remove-rec', label: 'Delete all added recordings', text: `Removes all ${plural(sec.rows.length, 'added recording', 'added recordings')} with their files and mappings from the song. This cannot be undone.`, confirm: 'Delete', go: 'remove-rec-go', danger: true, recordings: recordingIds };
+                paint();
+            }
+            return;
+        }
         if (act === 'delete-go' && state.pending?.paths) {
             const paths = state.pending.paths;
             return run(() => lib.housekeep('delete', null, { paths, confirmed: true }), () => 'Deleted');

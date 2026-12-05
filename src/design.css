@@ -6269,6 +6269,8 @@ html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active)
 .sf-card { width: min(640px, calc(100vw - 24px)); max-height: min(720px, calc(100dvh - 24px)); display: flex; flex-direction: column; }
 .sf-body { overflow-y: auto; padding: 4px 8px 12px; }
 .sf-section { margin-top: 8px; }
+.sf-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 4px 4px 12px; }
+.sf-section-head .sf-heading { padding: 0; }
 .sf-heading { margin: 0; padding: 10px 12px 4px; color: var(--ink2); font: 600 14px system-ui, sans-serif; }
 .sf-count { font-weight: 400; }
 .sf-list { list-style: none; margin: 0; padding: 0; }

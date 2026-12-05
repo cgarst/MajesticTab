@@ -592,3 +592,70 @@ export async function removeMissing(store, { root, view }, { recordingId, path, 
         return changed ? { ok: true } : { ok: false, reason: 'not-in-song-json' };
     } catch (err) { return failure(err); }
 }
+
+const scoreIdOf = (s) => s.sha256 || s.sources?.[0]?.path || s.folder || '';
+
+/**
+ * Remove one or more tabs (scores) from a song in the folder library. Deletes loose score files and tab-folder files,
+ * removes book page-range entries from song.json, and hides pack scores via song.json `removed`. Needs `confirmed: true`.
+ * @param req  { scoreIds: [string], confirmed }
+ * @returns { ok, deleted: [path], kept: [path] } | { ok: false, reason }
+ */
+export async function removeScores(store, snap, { root, view }, { scoreIds = [], confirmed = false } = {}, opts = {}) {
+    if (confirmed !== true) return { ok: false, reason: 'not-confirmed' };
+    const wanted = [...new Set((scoreIds || []).filter(Boolean))];
+    if (!wanted.length) return { ok: false, reason: 'nothing-to-remove' };
+    const scores = (view?.scores || []).filter((s) => wanted.includes(scoreIdOf(s)));
+    if (!scores.length) return { ok: false, reason: 'unknown-score' };
+
+    const removing = new Set(scores);
+    const remaining = (view?.scores || []).filter((s) => !removing.has(s));
+    const usedFiles = new Set(remaining.flatMap((s) => (s.sources || []).filter((x) => x.kind === 'loose' && x.path).map((x) => x.path)));
+    const table = snap?.reconciled?.state?.table || {};
+    const inFolder = (rel) => `${root.path}/${rel}`;
+    const files = new Set();
+    const removeHashes = new Set();
+    const removeTabKeys = new Set();
+
+    for (const s of scores) {
+        if (s.sha256) { removeTabKeys.add(s.sha256); removeHashes.add(s.sha256); }
+        if (s.folder) removeTabKeys.add(s.folder);
+        for (const src of s.sources || []) {
+            if (src.kind === 'loose' && src.path && !usedFiles.has(src.path)) files.add(inFolder(src.path));
+            if (src.kind === 'tab-folder' && src.dir) {
+                const prefix = `${inFolder(src.dir)}/`;
+                for (const p of Object.keys(table)) if (p.startsWith(prefix)) files.add(p);
+            }
+        }
+    }
+
+    const needSongJson = root.parts?.songJson || scores.some((s) => (s.sources || []).some((x) => x.kind === 'pack' || x.kind === 'book'));
+    try {
+        if (needSongJson) {
+            await songDocUpdate(store, root, (draft) => {
+                for (const k of removeTabKeys) delete draft.tabs?.[k];
+                for (const [k, entry] of Object.entries(draft.tabs || {})) {
+                    if (entry && typeof entry === 'object' && typeof entry.book === 'string' && removeHashes.has(entry.book)) delete draft.tabs[k];
+                }
+                if (draft.defaultTab && removeTabKeys.has(draft.defaultTab)) delete draft.defaultTab;
+                const packHashes = scores.filter((s) => s.sha256 && (s.sources || []).some((x) => x.kind === 'pack') && !(s.sources || []).some((x) => x.kind === 'loose' || x.kind === 'tab-folder')).map((s) => s.sha256);
+                if (packHashes.length) {
+                    const nextRemoved = new Set(draft.removed || []);
+                    for (const h of packHashes) nextRemoved.add(h);
+                    draft.removed = [...nextRemoved];
+                }
+                return draft;
+            }, opts);
+        }
+    } catch (err) { return failure(err); }
+
+    const deleted = [], kept = [];
+    for (const p of [...files].sort()) {
+        if (!table[p]) continue;
+        try { await store.delete(p, { ifVersion: table[p].version }); deleted.push(p); } catch (err) {
+            if (err instanceof ConflictError) kept.push(p);
+            else return { ...failure(err), deleted, kept: [...files].filter((x) => !deleted.includes(x)) };
+        }
+    }
+    return { ok: true, deleted, kept };
+}

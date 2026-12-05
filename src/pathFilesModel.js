@@ -81,6 +81,20 @@ const rowMeta = (r) => [r.size ? formatSize(r.size) : '', formatDate(r.modifiedT
  */
 export function songSections(data, upkeepRows = []) {
     const out = [];
+    const fileSize = new Map((data.root?.files || []).map((f) => [f.rel, f.size]));
+    const tabRows = (data.view?.scores || []).map((s, i) => {
+        const src = s.sources?.[0] || {};
+        const scoreId = s.sha256 || src.path || s.folder || '';
+        const name = s.label || s.folder || (src.path ? baseName(src.path) : s.bookRange ? 'Book pages' : 'Tab');
+        const sz = src.path ? fileSize.get(src.path) : null;
+        const meta = [s.format || '', s.bookRange ? `Pages ${s.bookRange.startPage ?? '?'}–${s.bookRange.endPage ?? '?'}` : '', sz ? formatSize(sz) : ''].filter(Boolean);
+        const notes = src.kind === 'pack' ? [`In ${src.pack}`] : src.kind === 'book' ? [`From ${baseName(src.book)}`] : [];
+        return {
+            id: `tab:${scoreId || i}`, name: withExt(name, src.path), meta, notes,
+            acts: scoreId ? [{ act: 'remove-tab', label: 'Delete', danger: true, data: { scoreId, kind: src.kind || 'loose' } }] : [],
+        };
+    });
+    out.push({ key: 'tabs', title: 'Tabs', rows: tabRows, empty: 'No tabs.', deleteAll: tabRows.length > 0 });
     const audio = data.unmapped.audio.map((a) => ({
         id: `audio:${a.rel}`, name: a.rel, rel: a.rel, select: true,
         meta: [formatSize(a.size), formatDate(a.modifiedTime)].filter(Boolean),
@@ -127,13 +141,13 @@ export function songSections(data, upkeepRows = []) {
             acts: [{ act: 'remove-rec', label: 'Remove', danger: true, data: { recordings: looseStems.map((r) => r.id), files: files.length ? 'stems' : 'none', maps } }],
         });
     }
-    out.push({ key: 'recordings', title: 'Recordings you added', hideEmpty: true, empty: '', rows: recRows });
+    out.push({ key: 'recordings', title: 'Recordings you added', hideEmpty: true, empty: '', rows: recRows, deleteAll: recRows.length > 0 });
     const other = upkeepRows.filter((r) => r.kind !== 'missing-entry' && r.actions.some((a) => a.action === 'delete' || a.action === 'keep')).map((r) => ({
         id: `${r.kind}:${r.path}`, name: r.rel || baseName(r.path), meta: rowMeta(r), notes: [kindText(r.kind)],
         acts: [...(r.actions.some((a) => a.action === 'delete') ? [{ act: 'delete', label: 'Delete', danger: true, data: { paths: r.actions.find((a) => a.action === 'delete').paths } }] : []),
             ...(r.actions.some((a) => a.action === 'keep') ? [{ act: 'keep', label: 'Keep', data: { rowId: r.id } }] : [])],
     }));
-    out.push({ key: 'other', title: 'Other files', rows: other, empty: 'No other files.', hideEmpty: true });
+    out.push({ key: 'other', title: 'Other files', rows: other, empty: 'No other files.', hideEmpty: true, deleteAll: other.some((r) => r.acts.some((a) => a.act === 'delete')) });
     const unfiled = data.unfiled.map((u) => ({
         id: `unfiled:${u.path}`, name: u.name, meta: [formatSize(u.size), formatDate(u.modifiedTime)].filter(Boolean),
         notes: [u.suggestedSongs.some((s) => s.song === data.path) ? 'The name matches this song.' : 'Sits above the songs, in the same folder.', ...u.suggestions.map(suggestionText).filter(Boolean)],
@@ -242,7 +256,15 @@ export function sectionsHtml(sections, state = {}) {
                 ? `<div class="sf-bulk sf-confirm" role="group" aria-label="Delete selected"><span class="sf-confirm-note">${esc(state.pending.text)}</span><div class="sf-acts"><button type="button" class="tabpick-act" data-act="cancel">Cancel</button><button type="button" class="tabpick-act tabpick-danger" data-act="bulk-delete-go">Delete</button></div></div>`
                 : `<div class="sf-bulk"><span class="sf-confirm-note">${esc(plural(ticked, 'file', 'files'))} selected.</span><button type="button" class="tabpick-act tabpick-danger" data-act="bulk-delete">Delete selected</button></div>`)
             : '';
-        return `<section class="sf-section" aria-labelledby="pf_${esc(s.key)}"><h6 class="sf-heading" id="pf_${esc(s.key)}">${esc(s.title)}${s.rows.length ? `<span class="sf-count"> · ${s.rows.length}</span>` : ''}</h6>
+        const secRid = `#section:${s.key}`;
+        const secOpen = state.pending?.rid === secRid ? state.pending : null;
+        const secConfirm = secOpen
+            ? `<div class="sf-bulk sf-confirm" role="group" aria-label="${esc(secOpen.label || 'Delete all')}"><span class="sf-confirm-note">${esc(secOpen.text)}</span><div class="sf-acts"><button type="button" class="tabpick-act" data-act="cancel">Cancel</button><button type="button" class="tabpick-act tabpick-danger" data-act="${esc(secOpen.go)}">${esc(secOpen.confirm)}</button></div></div>`
+            : '';
+        const headBtn = s.deleteAll && s.rows.length && !secOpen
+            ? `<button type="button" class="tabpick-act tabpick-danger" data-act="section-delete" data-section="${esc(s.key)}" aria-label="Delete all ${esc(s.title.toLowerCase())}">Delete all</button>`
+            : '';
+        return `<section class="sf-section" aria-labelledby="pf_${esc(s.key)}"><div class="sf-section-head"><h6 class="sf-heading" id="pf_${esc(s.key)}">${esc(s.title)}${s.rows.length ? `<span class="sf-count"> · ${s.rows.length}</span>` : ''}</h6>${headBtn}</div>${secConfirm}
             ${s.rows.length ? `<ul class="sf-list">${s.rows.map((r) => rowHtml(r, state)).join('')}</ul>` : `<p class="sf-empty">${esc(s.empty)}</p>`}${stem}${del}</section>`;
     }).join('');
 }
