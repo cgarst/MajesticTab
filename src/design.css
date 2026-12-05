@@ -6253,11 +6253,11 @@ html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active)
   .job-progress-bar[data-indeterminate] .job-progress-fill { animation: none; width: 100%; opacity: 0.35; }
 }
 
-/* The dock's vocals toggle: a singer, crossed out while the voices are muted. The mask cuts the gap beside the X, so it
-   reads on whatever tone is behind it */
+/* The dock's vocals toggle: a singer, crossed out while the voices are muted. The crossed copy is masked to leave a gap
+   beside the X. Swap the two copies; WebKit does not repaint a mask whose own contents change */
 #stemVocalsSlot { display: contents; }
 #afStemVocals[hidden], #stemVocalsSlot[hidden] { display: none !important; }
-#afStemVocals:not([aria-pressed="true"]) :is(.vocals-x, .vocals-cut) { display: none; }
+#afStemVocals:not([aria-pressed="true"]) :is(.vocals-x, .vocals-crossed), #afStemVocals[aria-pressed="true"] .vocals-whole { display: none; }
 body.phone-reader:not(.library-view-active) #afStemVocals { width: 44px !important; min-width: 44px !important; height: 44px; }
 /* A narrow phone with Guitars and the vocals toggle has no room for restart too (Guitar Pro adds the fretboard button) */
 @media (max-width: 439px) {
