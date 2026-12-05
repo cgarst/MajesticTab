@@ -14,6 +14,7 @@ import { createCursorGlide } from './cursorGlide.js';
 import { resolvePoints } from './pointCheck.js';
 import { createFollower } from './follower.js';
 import { createHeardClock } from './heardClock.js';
+import { createSmoothClock } from './smoothClock.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
 import { hasOrderProblems, validatePoints } from './syncMap.js';
 
@@ -58,44 +59,50 @@ export function startAudioSync({ source, points: storedPoints, alignToCursor = f
     let stored = storedPoints;
     let resolved = resolvePoints(timeline, stored);
 
-    // The cursor is where the recording is between two beats, and runs on to the next beat in the time that is left
-    // (as the synth's cursor does), so a bar of rests is a smooth sweep instead of a stop and a jump.
-    let glideTimer = 0;
-    function glideNow({ reanchor = false } = {}) {
-        clearTimeout(glideTimer);
-        if (source.isBuffering?.()) return;
-        const playing = source.isPlaying();
-        const heard = clock.heard();
-        const scoreMs = mediaToScore(resolved, heard);
-        const tick = scoreMsToTick(timeline, scoreMs);
+    const smooth = createSmoothClock();
+    let reanchor = false; // playback just started: the view goes to the cursor, even if the reader scrolled away
+
+    // When a tick of the score is heard in the recording
+    const mediaTimeOf = (tick) => scoreToMedia(resolved, tickToScoreMs(timeline, tick));
+
+    // The cursor travels each line with the recording (so a bar of rests is a smooth sweep, not a stop and a jump).
+    // While playing it is drawn every frame from the recording's time; paused, whenever the recording is moved.
+    function drawAt(heard, playing) {
+        const tick = scoreMsToTick(timeline, mediaToScore(resolved, heard));
         const located = glide.locate(tick);
         if (!located) return;
-
-        let fraction = 0;
-        let duration = 0;
-        if (located.next) {
-            const fromMs = tickToScoreMs(timeline, located.fromTick);
-            const toMs = tickToScoreMs(timeline, located.next.tick);
-            fraction = toMs > fromMs ? (scoreMs - fromMs) / (toMs - fromMs) : 0;
-            duration = Math.min(60000, Math.max(0, (scoreToMedia(resolved, toMs) - heard) / (source.getRate?.() || 1)));
-        }
-        // The sound has not reached the start of this run yet: the cursor stands where playback began until it does
-        const wait = playing ? clock.waitMs() : 0;
-        if (wait > 0) {
-            glide.run(located, fraction, 0);
-            glideTimer = setTimeout(glideNow, wait + 5);
-            return;
-        }
-        // Paused, the cursor stands exactly where the recording is, between the beats, and does not move
-        glide.run(located, fraction, playing ? duration : 0);
+        // Paused, AlphaTab may have placed it since the last draw, so it is placed anew
+        glide.draw(located, heard, mediaTimeOf, { replace: !playing });
         // The view follows the cursor down the page as it does for the synth. Tap mode has its own toolbar and scrolling.
         if (playing && !document.body.classList.contains('sync-mode')) {
-            if (reanchor) reanchorPlaybackScroll(tick, located.barIndex);
+            if (reanchor) { reanchor = false; reanchorPlaybackScroll(tick, located.barIndex); }
             else updateContinuousPlaybackScroll(tick, false, null, located.barIndex);
         }
-        // On reaching that beat, start the next leg: the beats that are drawn are not all in the tick lookup, so the
-        // follower's own ticks can stay put for a whole bar. Each leg is worked out from the clock again.
-        if (playing && located.next) glideTimer = setTimeout(glideNow, Math.max(30, duration + 5));
+    }
+    function drawPaused() {
+        if (!source.isPlaying() && !source.isBuffering?.()) drawAt(clock.heard(), false);
+    }
+    function drawFrame(frameMs) {
+        const rate = source.getRate?.() || 1;
+        const heard = clock.heard();
+        // Until the sound reaches the start of this run the cursor stands where playback began
+        const waiting = clock.waitMs() > 0;
+        // The recording was read some way into the frame: take it back to the frame's own time
+        const measured = waiting ? heard : heard - Math.max(0, performance.now() - frameMs) * rate;
+        drawAt(smooth.update(measured, frameMs, { rate, hold: waiting }), true);
+    }
+    function driveCursor(on) {
+        if (api.customCursorHandler) api.customCursorHandler.externallyDriven = on;
+    }
+    // AlphaTab drops the cursor on the beat when the tick is set; paused, it is put back where the recording is
+    function setCursorTick(tick) {
+        const handler = api.customCursorHandler;
+        if (handler) {
+            const go = () => { clearTimeout(fallback); handler.afterNextPlace = null; drawPaused(); };
+            const fallback = setTimeout(go, 120);
+            handler.afterNextPlace = go;
+        }
+        api.tickPosition = tick;
     }
 
     // Metronome: the clicks are the score's beats, placed in the recording through the sync points, so they follow
@@ -149,16 +156,7 @@ export function startAudioSync({ source, points: storedPoints, alignToCursor = f
         source,
         timeline,
         getPoints: () => resolved,
-        setTick: (tick) => {
-            // AlphaTab drops the cursor on the beat when the tick is set; glide from where it is once that is done
-            const handler = api.customCursorHandler;
-            if (handler) {
-                const go = () => { clearTimeout(fallback); handler.afterNextPlace = null; glideNow(); };
-                const fallback = setTimeout(go, 120);
-                handler.afterNextPlace = go;
-            }
-            api.tickPosition = tick;
-        },
+        setTick: setCursorTick,
         snapToBeat: (tick) => snapTo(starts, tick),
         getHeardMs: (t) => clock.heard(t)
     });
@@ -169,6 +167,7 @@ export function startAudioSync({ source, points: storedPoints, alignToCursor = f
         const mediaMs = scoreToMedia(resolved, tickToScoreMs(timeline, tick)) + 1;
         source.seek(Math.max(0, mediaMs));
         clock.reset();
+        smooth.reset();
         follower.refresh();
     };
     const stopListeningForSeeks = onUserSeekTick(seekRecordingToTick);
@@ -194,26 +193,22 @@ export function startAudioSync({ source, points: storedPoints, alignToCursor = f
         if (now - lastWrapAt < 250) return; // the clock is stale right after a seek
         lastWrapAt = now;
         seekRecordingToTick(range.start);
-        const handler = api.customCursorHandler;
-        if (handler) {
-            const go = () => { clearTimeout(fallback); handler.afterNextPlace = null; glideNow(); };
-            const fallback = setTimeout(go, 120);
-            handler.afterNextPlace = go;
-        }
-        api.tickPosition = range.start;
+        setCursorTick(range.start);
     }
     // Choosing a loop (a part, the loop button, the range fields) moves the recording into it, playing or not
     const stopListeningForLoop = onTransportEvent((e) => { if (e.type === 'loop') enforceLoop(true); });
-    // The cursor stops with the recording, picks up where it is on play, and re-aims when the speed changes
+    // The cursor stops with the recording and picks up where it is on play
     const stopListeningToSource = source.on?.((e) => {
-        if (e.type === 'rate') glideNow();
+        if (e.type === 'rate') { smooth.reset(); drawPaused(); }
         else if (e.type === 'state' || e.type === 'buffering') {
-            const running = source.isPlaying() && !source.isBuffering?.();
-            if (e.type === 'state' && source.isPlaying()) clock.restart();
+            if (e.type === 'state' && source.isPlaying()) { clock.restart(); reanchor = true; }
+            smooth.reset();
+            glide.reset();
+            driveCursor(source.isPlaying());
             setExternalPlayback(source.isPlaying());
-            if (running) glideNow({ reanchor: e.type === 'state' }); else { clearTimeout(glideTimer); glide.freeze(); }
         }
     });
+    driveCursor(source.isPlaying());
     setExternalPlayback(source.isPlaying());
 
     active = {
@@ -221,6 +216,7 @@ export function startAudioSync({ source, points: storedPoints, alignToCursor = f
         setPoints(next) {
             stored = next;
             resolved = resolvePoints(timeline, stored);
+            glide.retime();
             follower.refresh();
         },
         countInPlan,
@@ -234,8 +230,8 @@ export function startAudioSync({ source, points: storedPoints, alignToCursor = f
             stopListeningForLoop();
             stopListeningToSource?.();
             setExternalPlayback(false);
-            clearTimeout(glideTimer);
-            glide.freeze();
+            driveCursor(false);
+            if (api.customCursorHandler) api.customCursorHandler.afterNextPlace = null;
             glide.destroy();
             follower.stop();
             stopFretLoop();
@@ -248,13 +244,14 @@ export function startAudioSync({ source, points: storedPoints, alignToCursor = f
     }
     follower.start();
 
-    // The fretboard follows the recording every frame, at the exact position and for every visible track. The
-    // follower's ticks only change per drawn beat of the top staff, which is slower than a busier track plays.
+    // Every frame: the cursor, and the fretboard at the exact position and for every visible track (the follower's
+    // ticks only change per drawn beat of the top staff, which is slower than a busier track plays).
     let fretFrame = 0;
-    const fretLoop = () => {
+    const fretLoop = (frameMs) => {
         fretFrame = requestAnimationFrame(fretLoop);
         enforceLoop();
         if (!source.isPlaying() || source.isBuffering?.()) return;
+        drawFrame(frameMs);
         const heard = clock.heard();
         const tick = scoreMsToTick(timeline, mediaToScore(resolved, heard));
         let bar = null;

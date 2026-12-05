@@ -24,11 +24,11 @@ function make() {
     const calls = [];
     const handler = {
         placeBeatCursorNow: (c, b, x) => calls.push(['place', b.onNotesX, x]),
-        transitionBeatCursor: (c, b, from, to, ms) => calls.push(['glide', from, to, ms]),
-        freezeBeatCursor: () => calls.push(['freeze'])
+        moveCursorX: (x) => calls.push(['move', x])
     };
-    const api = { renderer: { boundsLookup: { staffSystems } }, customCursorHandler: handler, renderFinished: { on() {}, off() {} } };
-    return { glide: createCursorGlide(api, map), calls };
+    let rendered = null;
+    const api = { renderer: { boundsLookup: { staffSystems } }, customCursorHandler: handler, renderFinished: { on(f) { rendered = f; }, off() {} } };
+    return { glide: createCursorGlide(api, map), calls, rerender: () => rendered() };
 }
 
 test('locate finds the drawn beat at a tick and the one after it', () => {
@@ -51,30 +51,31 @@ test('a tick on or before a bar start picks its first beat; an unknown bar gives
     assert.equal(createCursorGlide({ renderer: { boundsLookup: { staffSystems: [] } } }, map).locate(100), null);
 });
 
-test('running places the cursor part way and glides to the next beat in the time that is left', () => {
-    const { glide, calls } = make();
-    glide.run(glide.locate(500), 0.25, 400);
-    assert.deepEqual(calls, [['place', 20, 45], ['glide', 45, 120, 400]]);   // 20 + 0.25 * (120 - 20)
+test('the cursor is placed on reaching a beat, then only moved until the next one or a new rendering', () => {
+    const { glide, calls, rerender } = make();
+    const at = (tick) => glide.draw(glide.locate(tick), tick, (t) => t);
+    assert.equal(at(240), true);
+    assert.equal(calls[0][0], 'place');
+    assert.equal(calls[1][0], 'move');
+    calls.length = 0;
+    assert.equal(at(600), false);
+    assert.equal(calls.length, 1);
+    assert.equal(at(1000), true);
+    rerender();
+    assert.equal(at(1000), true);
 });
 
-test('the last beat of a row runs to the end of its bar, and a next beat on the same row is the target', () => {
+test('one path runs the whole line, over the barline and on to the end of its last bar', () => {
     const { glide, calls } = make();
-    glide.run(glide.locate(1200), 0, 300);                                    // bar 0, next beat is bar 1's first on the same row
-    assert.deepEqual(calls.at(-1), ['glide', 120, 220, 300]);
-    calls.length = 0;
-    glide.run(glide.locate(1920 + 200), 0.5, 800);                            // bar 1 -> bar 2 is on another row: end of bar 1 (400)
-    assert.deepEqual(calls, [['place', 220, 310], ['glide', 310, 400, 800]]); // 220 + 0.5 * (400 - 220)
+    const x = (tick) => { glide.draw(glide.locate(tick), tick, (t) => t); return calls.at(-1)[1]; };
+    assert.ok(Math.abs(x(0) - 20) < 2);
+    assert.ok(Math.abs(x(1920) - 220) <= 10);          // the second bar's note, within the cursor's width
+    assert.ok(x(3839) > 390);                          // bar 2 is on another line: this one ends at 400
+    assert.ok(Math.abs(x(3840) - 20) < 2);             // and the next starts at its own first note
+    let last = 0;
+    for (let t = 0; t < 3840; t += 40) { const v = x(t); assert.ok(v >= last, `back at ${t}`); last = v; }
 });
 
-test('paused, or nearly out of time, the cursor is placed and not animated; nothing happens without a handler', () => {
-    const { glide, calls } = make();
-    glide.run(glide.locate(500), 0.5, 0);
-    assert.deepEqual(calls, [['place', 20, 70]]);
-    calls.length = 0;
-    glide.run(glide.locate(500), 2, 400);                                     // a fraction past 1 is held at the next beat
-    assert.deepEqual(calls[0], ['place', 20, 120]);
-    assert.equal(calls.length, 1);                                            // already there: no glide
-    assert.doesNotThrow(() => createCursorGlide({ renderer: { boundsLookup: { staffSystems } } }, map).run({ from: {}, next: null }, 0, 10));
-    glide.freeze();
-    assert.deepEqual(calls.at(-1), ['freeze']);
+test('nothing happens without a handler', () => {
+    assert.equal(createCursorGlide({ renderer: { boundsLookup: { staffSystems } } }, map).draw({ from: {}, next: null }, 0, (t) => t), false);
 });

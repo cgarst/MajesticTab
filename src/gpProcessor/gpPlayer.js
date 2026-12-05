@@ -1482,20 +1482,23 @@ export function createCustomCursorHandler(api) {
                 barCursor.setBounds(0, 0, 0, 0);
             }
         },
-        /** Stops the cursor where it is, partway through a glide (audio sync pauses it with the recording). */
-        freezeBeatCursor() {
-            stopHorizGlide();
-            const cursors = [readerEl, ...document.querySelectorAll('.gp-page-cursor-beat')].filter(Boolean);
-            for (const el of cursors) {
-                const current = getComputedStyle(el).transform;
-                el.style.transition = 'none';
-                if (current && current !== 'none') el.style.transform = current;
-            }
+        /** True while a recording plays: audio sync draws the cursor every frame, and AlphaTab's placing is ignored. */
+        externallyDriven: false,
+        /** The cursor last placed, and how score x maps into it: `{ el, offset, scale }`. */
+        drawn: null,
+        /** Moves the placed cursor to score x on its line, without placing it again (audio sync, once a frame). */
+        moveCursorX(x) {
+            const d = this.drawn;
+            if (!d?.el.isConnected) return;
+            if (horizGlide || vertGlide) stopHorizGlide();
+            d.el.style.transition = 'none';
+            setCursorX(d.el, d.offset + x * d.scale);
+            if (this.externallyDriven && !d.page && performance.now() >= userScrollingUntil) syncHorizontalScrollToX(x);
         },
         /** Called once, after the next time AlphaTab places the cursor (audio sync waits for that before gliding). */
         afterNextPlace: null,
         placeBeatCursor(beatCursor, beatBounds, startBeatX) {
-            this.placeBeatCursorNow(beatCursor, beatBounds, startBeatX);
+            if (!this.externallyDriven) this.placeBeatCursorNow(beatCursor, beatBounds, startBeatX);
             const waiting = this.afterNextPlace;
             if (waiting) {
                 this.afterNextPlace = null;
@@ -1511,10 +1514,12 @@ export function createCustomCursorHandler(api) {
             const pageModeRadio = document.getElementById('pageModeRadio');
             const isPageMode = pageModeRadio ? pageModeRadio.checked : false;
 
+            this.drawn = null;
             if (isPageMode) {
                 if (readerEl) readerEl.style.display = 'none';
                 const ctx = getPageCursorContext(beatBounds);
                 if (ctx) {
+                    this.drawn = { el: ctx.cursorBeat, offset: ctx.svgLeftOffset, scale: ctx.scaleX, page: true };
                     const posX = ctx.svgLeftOffset + (startBeatX * ctx.scaleX);
                     ctx.cursorBeat.style.transition = 'none';
                     setCursorX(ctx.cursorBeat, posX);
@@ -1558,6 +1563,7 @@ export function createCustomCursorHandler(api) {
                 const reader = getOrCreateReader();
                 const horiz = isHorizontalMode();
                 if (reader) {
+                    this.drawn = { el: reader, offset: 0, scale: 1 };
                     updateReaderDimensions(cursorH);
                     const moved = lastReaderTop !== cursorY || reader.style.display !== 'block' || reader.style.height !== `${cursorH}px`;
                     reader.style.top = `${cursorY}px`;

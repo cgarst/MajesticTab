@@ -1,10 +1,11 @@
 // cursorGlide.js
-// Makes the cursor move smoothly while a recording plays. Synth playback has AlphaTab animate the cursor from beat to
-// beat; the follower only knows the recording's time, and setting the tick just drops the cursor on a beat, so it
-// stood still until the next beat (a whole bar of rests, for example) and then jumped. This places the cursor
-// exactly where the recording is between two beats and glides it to the next beat in the time that is left, using
-// the same cursor animation the synth uses, so it looks the same in scroll and page view.
+// Places the cursor while a recording plays. Synth playback has AlphaTab animate the cursor from beat to beat; a
+// recording only has its own time, and setting the tick just drops the cursor on a beat. This puts the cursor where
+// the recording is along the line it is on, and is called every frame, so the motion is one continuous sweep (see
+// cursorPath.js): the cursor is placed once on reaching a beat (its line, height and page) and only moved after that.
 // Everything about timing comes from the caller; this only works out where the cursor is and moves it.
+
+import { createCursorPath } from './cursorPath.js';
 
 /**
  * Positions of the beats on the page, by bar: `Map(barIndex -> [{ rel, bounds }])` from the top staff of each bar,
@@ -31,13 +32,49 @@ const startOf = (b) => b.onNotesX ?? b.visualBounds?.x ?? b.realBounds?.x ?? 0;
  */
 export function createCursorGlide(api, map) {
     let index = null;
-    const stale = () => { index = null; };
+    let placed = null; // the beat the cursor was last placed on
+    let paths = new Map(); // bar entry as played -> the path in time of the line it is on
+    const stale = () => { index = null; placed = null; paths = new Map(); };
     api.renderFinished?.on(stale);
 
     const beatsOf = (barIndex) => {
         index ||= indexBeatBounds(api);
         return index.get(barIndex) || null;
     };
+
+    const lineOf = (beat) => beat?.barBounds?.masterBarBounds?.staffSystemBounds;
+
+    /** Whether bar entry `i + 1` carries on to the right of entry `i` on the same line (not a new line or a repeat). */
+    const runsOn = (i) => {
+        const a = map.bars[i] && beatsOf(map.bars[i].barIndex);
+        const b = map.bars[i + 1] && beatsOf(map.bars[i + 1].barIndex);
+        if (!a || !b) return false;
+        return lineOf(a[0].bounds) === lineOf(b[0].bounds) && startOf(b[0].bounds) > startOf(a[a.length - 1].bounds);
+    };
+
+    /** The path along the stretch of one line that bar entry `entry` is played in. */
+    function pathAt(entry, timeOf) {
+        let path = paths.get(entry);
+        if (path) return path;
+        let first = entry;
+        while (runsOn(first - 1)) first--;
+        const knots = [];
+        let i = first;
+        for (;; i++) {
+            const bar = map.bars[i];
+            for (const b of beatsOf(bar.barIndex)) knots.push({ t: timeOf(bar.startTick + b.rel), x: startOf(b.bounds) });
+            if (!runsOn(i)) break;
+        }
+        // After the last note the line runs on to the end of its bar
+        const bar = map.bars[i];
+        const beats = beatsOf(bar.barIndex);
+        const box = beats[beats.length - 1].bounds.barBounds?.masterBarBounds?.visualBounds;
+        const endX = box ? box.x + box.w : null;
+        if (endX !== null && endX > knots[knots.length - 1].x) knots.push({ t: timeOf(bar.endTick), x: endX });
+        path = createCursorPath(knots);
+        for (let k = first; k <= i; k++) paths.set(k, path); // horizontal layout: one line holds the whole song
+        return path;
+    }
 
     return {
         /**
@@ -63,36 +100,29 @@ export function createCursorGlide(api, map) {
                 const firstOfNext = following && beatsOf(following.barIndex)?.[0];
                 if (firstOfNext) next = { bounds: firstOfNext.bounds, tick: following.startTick + firstOfNext.rel };
             }
-            return { from: beats[at].bounds, fromTick: bar.startTick + beats[at].rel, barIndex: bar.barIndex, next };
+            return { from: beats[at].bounds, fromTick: bar.startTick + beats[at].rel, barIndex: bar.barIndex, entry: barEntry, next };
         },
         /**
-         * Puts the cursor `fraction` (0 to 1) of the way from the located beat to the next and glides it to the next
-         * in `durationMs`.
+         * Draws the cursor where it is at `time` on the located beat's line.
+         * @param {(tick:number) => number} timeOf when a tick is due, on the same clock as `time`
+         * @returns {boolean} true when it reached another beat and was placed anew
          */
-        run(located, fraction, durationMs) {
+        draw(located, time, timeOf, { replace = false } = {}) {
             const handler = api.customCursorHandler;
-            if (!handler || !located?.from) return;
-            const { from, next } = located;
-            const startX = startOf(from);
-            let endX = null;
-            if (next?.bounds) {
-                const sameRow = from.barBounds?.masterBarBounds?.staffSystemBounds === next.bounds.barBounds?.masterBarBounds?.staffSystemBounds;
-                if (sameRow) endX = startOf(next.bounds);
+            if (!handler || !located?.from) return false;
+            const x = pathAt(located.entry, timeOf)(time);
+            const arrived = replace || located.from !== placed;
+            if (arrived) {
+                placed = located.from;
+                handler.placeBeatCursorNow(null, located.from, x);
             }
-            // The next beat is on another row (or a repeat jumps elsewhere): run to the end of this bar, then it moves on
-            if (endX === null || endX <= startX) {
-                const bar = from.barBounds?.masterBarBounds?.visualBounds;
-                endX = bar ? bar.x + bar.w : null;
-            }
-            if (endX === null || endX <= startX) return;
-            const x0 = startX + Math.min(1, Math.max(0, fraction)) * (endX - startX);
-            handler.placeBeatCursorNow(null, from, x0);
-            if (durationMs > 20 && x0 < endX) handler.transitionBeatCursor(null, from, x0, endX, durationMs);
+            handler.moveCursorX(x);
+            return arrived;
         },
-        /** Stops the cursor where it is (the recording paused). */
-        freeze() {
-            api.customCursorHandler?.freezeBeatCursor?.();
-        },
+        /** The sync points changed: the paths are timed afresh. */
+        retime() { paths = new Map(); },
+        /** Something else may have moved the cursor: the next draw places it anew. */
+        reset() { placed = null; },
         destroy() {
             api.renderFinished?.off?.(stale);
         }
