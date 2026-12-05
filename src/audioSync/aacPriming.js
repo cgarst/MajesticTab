@@ -20,9 +20,9 @@ export function isAppleWebKit(nav = globalThis.navigator) {
     return nav?.vendor === 'Apple Computer, Inc.' && /AppleWebKit/.test(ua) && !/Linux|Android|Chrome\/|Chromium|Edg\//.test(ua);
 }
 
-const typeAt = (u8, at) => String.fromCharCode(u8[at], u8[at + 1], u8[at + 2], u8[at + 3]);
+export const typeAt = (u8, at) => String.fromCharCode(u8[at], u8[at + 1], u8[at + 2], u8[at + 3]);
 
-function* boxes(view, u8, from, to) {
+export function* boxes(view, u8, from, to) {
     for (let at = from; at + 8 <= to;) {
         let size = view.getUint32(at);
         let head = 8;
@@ -34,13 +34,13 @@ function* boxes(view, u8, from, to) {
     }
 }
 
-const child = (view, u8, box, type) => {
+export const child = (view, u8, box, type) => {
     for (const b of boxes(view, u8, box.body, box.end)) if (b.type === type) return b;
     return null;
 };
 
 // mvhd and mdhd: the timescale follows the version, flags and the two times
-const timescaleOf = (view, u8, box) => view.getUint32(box.body + (u8[box.body] === 1 ? 20 : 12));
+export const timescaleOf = (view, u8, box) => view.getUint32(box.body + (u8[box.body] === 1 ? 20 : 12));
 
 function hasText(u8, box, text) {
     const codes = [...text].map((c) => c.charCodeAt(0));

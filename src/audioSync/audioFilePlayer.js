@@ -23,7 +23,7 @@ import { showToast } from '../utils/toast.js';
 import { listRecords, loadRecord, saveRecord, deleteRecord, mediaKey, SYNC_CHANGED_EVENT } from './syncStore.js';
 import { listRecordingMeta, forgetRecordingMeta, setRecordingMeta, roleAfterMove, orderRecordings, roleLabel, tracksNote } from './recordingMeta.js';
 import { mountSyncRow } from './audioSyncUi.js';
-import { createStemSource, createStreamingStemSource, applyMutes, applyLevels, getMutedIds, setMutedIds, resetMutedIds, defaultMutedIds, lockedMutedIds, getLevels, setLevel, resetLevels, stemsOfMeta, canSolo, soloStemLead } from './stemSet.js';
+import { createStemSource, createChunkedStemSource, createStreamingStemSource, applyMutes, applyLevels, getMutedIds, setMutedIds, resetMutedIds, defaultMutedIds, lockedMutedIds, getLevels, setLevel, resetLevels, stemsOfMeta, canSolo, soloStemLead } from './stemSet.js';
 import { getInstrumentMode } from '../utils/tuningUtils.js';
 import { SLOTS, SLOT_NAME, isSlot, otherSlots, partOfRole } from './slots.js';
 
@@ -252,14 +252,16 @@ async function openStemSet(rec, stems) {
     let forceElement = false;
     try { forceElement = localStorage.getItem('mt_decoded_audio') === 'off'; } catch { /* optional */ }
     if (!forceElement && decodedPlaybackSupported()) {
-        const decoded = createStemSource(spec);
-        try {
-            await applyState(decoded);
-            decoded.preload(); // not awaited: the muted parts are decoded behind, ready for the other sounds
-            return decoded;
-        } catch (e) {
-            console.warn('[Audio File] decoded stems unavailable, using streaming elements:', e.message);
-            decoded.destroy();
+        for (const create of [createStemSource, createChunkedStemSource]) {
+            const decoded = create(spec);
+            try {
+                await applyState(decoded);
+                decoded.preload?.(); // not awaited: the muted parts are decoded behind, ready for the other sounds
+                return decoded;
+            } catch (e) {
+                console.warn('[Audio File] could not open the stems this way:', e.message);
+                decoded.destroy();
+            }
         }
     }
 

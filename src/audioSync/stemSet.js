@@ -14,6 +14,7 @@
 import { keyStorage } from '../folderLibraryPlayer.js';
 import { createDecodedMixSource } from './decodedMixSource.js';
 import { createLocalMixSource } from './localMixSource.js';
+import { createChunkedMixSource } from './chunkedMixSource.js';
 import { getAudioMeta, getAudioFile, setAudioPeaks } from './audioFileStore.js';
 import { combinePeaks, decodePeaks, peaksOfBuffer } from './peaks.js';
 import { heldBuffer } from './audioDecode.js';
@@ -115,9 +116,14 @@ export function createStemSource({ lead, others }, options = {}) {
     return createDecodedMixSource({ id: lead.id, base: lead, stems: others, mutableBase: true, ...options });
 }
 
+/** The same for a set too long to hold decoded: a few seconds at a time, in step to the sample. AAC in MP4 only. */
+export function createChunkedStemSource({ lead, others }, options = {}) {
+    return createChunkedMixSource({ id: lead.id, base: lead, stems: others, mutableBase: true, ...options });
+}
+
 /**
- * Streaming HTMLAudioElement fallback for `createStemSource` when a recording is too long to decode into memory
- * or WebAudio decoding is unavailable.
+ * Streaming HTMLAudioElement fallback, the last resort: for a set too long to decode into memory that cannot be decoded
+ * in parts either, or when WebAudio decoding is unavailable. The elements drift apart and are pulled back by seeking.
  */
 export function createStreamingStemSource({ lead, others }, options = {}) {
     return createLocalMixSource({ id: lead.id, base: lead, stems: others, mutableBase: true, ...options });

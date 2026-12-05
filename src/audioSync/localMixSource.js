@@ -1,7 +1,8 @@
 // localMixSource.js
 // A MediaSource (see mediaSource.js) that plays several audio files at once through HTMLAudioElements, streaming each
-// enabled part from an object URL. This is the fallback for decodedMixSource.js when a recording is too long to hold
-// in memory as decoded PCM (e.g. >15 minutes) or when AudioWorklet/WebAudio decoding is unavailable.
+// enabled part from an object URL. This is the last resort: for a recording too long to hold in memory as decoded PCM
+// (decodedMixSource.js) that cannot be decoded in parts either (chunkedMixSource.js), or when AudioWorklet/WebAudio
+// decoding is unavailable.
 //
 // The base part (index 0) keeps the clock, length and `ended` event. Other parts are created lazily when enabled and
 // torn down when muted so muted stems do not hold open decoders. Secondary parts are kept in sync with the base
