@@ -5599,19 +5599,6 @@ body.theme-sheet-active .txt-ribbon-gutter {
   color: var(--text-primary, var(--ink)) !important;
 }
 
-/* Paged follow (vertical score and text tab): the last line that fits the page takes one tone step while the cursor is in it, so the turn is seen coming */
-.gp-turn-line {
-  position: absolute;
-  pointer-events: none;
-  opacity: 0;
-  background: color-mix(in srgb, var(--sheet-text, #1a1a1a) 7%, transparent);
-  transition: opacity var(--dur-fast, 150ms) var(--ease-out, ease-out);
-}
-.gp-turn-line.is-on { opacity: 1; }
-@media (prefers-reduced-motion: reduce) {
-  .gp-turn-line { transition: none; }
-}
-
 .txt-ribbon-playhead {
   position: absolute;
   left: 25%;

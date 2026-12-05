@@ -13,7 +13,7 @@ import { enableIOSAudioPlayback, pauseIOSAudioPlayback, configureAudioSession, r
 import { fretboardController } from '../fretboard/fretboardController.js';
 import { applySoundFontsToApi } from '../soundFontStore.js';
 import { deriveSections, DEFAULT_MIN_BARS } from './songSections.js';
-import { createGlide, isLastLine } from '../utils/pagedScroll.js';
+import { createGlide } from '../utils/pagedScroll.js';
 import { buildScoreTimeline, playedBarsFromLookup, buildClickList, tickToScoreMs } from '../audioSync/scorePositions.js';
 
 const STORAGE_KEY_SYNTH_VOLUME = 'majestic_synth_volume';
@@ -882,7 +882,6 @@ function watchUserScroll(output) {
 let externalPlayback = false;
 export function setExternalPlayback(on) {
     externalPlayback = Boolean(on);
-    if (!externalPlayback) hideTurnLine();
 }
 const playbackActive = () => synthPlayerState.isPlaying || externalPlayback;
 
@@ -919,13 +918,11 @@ function readSafeInsets() {
     }
 }
 
-// Vertical layout follows in pages: the cursor travels down the lines that fit, the last of them is toned, and when the
+// Vertical layout follows in pages: the cursor travels down the lines that fit, and when the
 // cursor enters a line that does not fit the view makes one quick glide that puts it at the top (see src/utils/pagedScroll.js).
 const scrollGlide = createGlide();
 const reduceMotionMq = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 let scrollGlideRaf = 0;
-let turnLineEl = null;
-let turnLineKey = '';
 
 function startScrollGlide(output, to) {
     scrollGlide.start(output.scrollTop, to, performance.now());
@@ -943,37 +940,12 @@ function startScrollGlide(output, to) {
     scrollGlideRaf = requestAnimationFrame(frame);
 }
 
-/** Tones the last line on the page while the cursor is in it. `rect` is the line in the cursor layer's coordinates, or null. */
-function showTurnLine(wrapper, rect) {
-    if (!wrapper) return;
-    if (!turnLineEl || turnLineEl.parentElement !== wrapper) {
-        turnLineEl = document.createElement('div');
-        turnLineEl.className = 'gp-turn-line';
-        turnLineEl.setAttribute('aria-hidden', 'true');
-        wrapper.insertBefore(turnLineEl, wrapper.firstChild);
-        turnLineKey = '';
-    }
-    const key = rect ? `${rect.x}|${rect.y}|${rect.w}|${rect.h}` : '';
-    if (key === turnLineKey) return;
-    turnLineKey = key;
-    if (rect) {
-        turnLineEl.style.left = `${rect.x}px`;
-        turnLineEl.style.top = `${rect.y}px`;
-        turnLineEl.style.width = `${rect.w}px`;
-        turnLineEl.style.height = `${rect.h}px`;
-    }
-    turnLineEl.classList.toggle('is-on', Boolean(rect));
-}
-function hideTurnLine() {
-    if (turnLineEl) { turnLineEl.classList.remove('is-on'); turnLineKey = ''; }
-}
-
 /**
  * Handle auto-scrolling with quick snap and read-ahead in Continuous Mode
  * Adjusts scrolling to consider the virtual fretboard dock so that current stave group is entirely visible
  */
 export function updateContinuousPlaybackScroll(currentTick, force = false, targetBeat = null, barIndexHint = null, bringIntoView = false) {
-    if (!currentApi || !currentScore || (!playbackActive() && !force)) { hideTurnLine(); return; }
+    if (!currentApi || !currentScore || (!playbackActive() && !force)) return;
     // A MIDI file under a text or PDF tab plays through a hidden one-bar score; there is nothing on the page to follow
     if (currentApi.followDisabled) return;
 
@@ -1104,7 +1076,6 @@ export function updateContinuousPlaybackScroll(currentTick, force = false, targe
     const isBelowThreshold = (playbackActive() || bringIntoView) && (pagedLine
         ? reachBottom > usableBottom
         : (visualTop > (visibleViewportHeight * 0.60) || (hasValidCursor && cursorVisualTop > (visibleViewportHeight * 0.60))));
-    let scrolledNow = false;
 
     // Tabletop: the score is positioned by the cursor. Opening a song (or a seek) puts the cursor's system at the top of the
     // score half, so the title block and the page margin above the first system do not take the room.
@@ -1127,7 +1098,6 @@ export function updateContinuousPlaybackScroll(currentTick, force = false, targe
             }
         }
         if (Math.abs(output.scrollTop - targetScrollTop) > 5) {
-            scrolledNow = true;
             // Playback turning the page glides; a seek, a start, a mode switch or a far jump goes there at once
             const glideIt = pagedLine && playbackActive() && !force && !bringIntoView && !tabletopSnap
                 && !isAboveTop && !(reduceMotionMq?.matches)
@@ -1142,21 +1112,6 @@ export function updateContinuousPlaybackScroll(currentTick, force = false, targe
                 requestAnimationFrame(() => requestAnimationFrame(() => { autoScrollWrite = false; }));
             }
         }
-    }
-
-    // The last line the page keeps is toned while the cursor is in it, so the turn is seen coming
-    if (!output.classList.contains('gp-horizontal-mode')) {
-        let rect = null;
-        if (pagedLine && playbackActive() && !scrolledNow && !scrollGlide.active && targetStaffSystem && cursorEl?.parentElement) {
-            // With read-ahead the turn comes when the cursor enters the next system, if the one after it would not fit
-            const turnFrom = readAhead ? sysList[sysIdx + 1] : null;
-            const afterBottom = readAhead ? bottomOfSys(sysList[sysIdx + 2]) : bottomOfSys(sysList[sysIdx + 1]);
-            const sv = targetStaffSystem.realBounds || targetStaffSystem.visualBounds;
-            if (sv && (readAhead ? turnFrom : true) && isLastLine({ bottom: reachBottom, nextBottom: afterBottom, usableBottom })) {
-                rect = { x: sv.x, y: sv.y, w: sv.w, h: sv.h };
-            }
-        }
-        showTurnLine(cursorEl?.parentElement, rect);
     }
 
     // Horizontal layout: keep the cursor centered in the viewport as the score scrolls behind it
@@ -1777,7 +1732,6 @@ function applyPlayerState(api, state) {
         updateContinuousPlaybackScroll(api.tickPosition, true);
     } else {
         pauseIOSAudioPlayback();
-        hideTurnLine();
     }
     updateSynthUI();
     emitTransportEvent('state', { playing: state === 1, timeMs: toSongMs(api.timePosition) });

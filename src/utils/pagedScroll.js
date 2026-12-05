@@ -3,7 +3,7 @@
  *
  * The page holds still while the cursor travels along a line and then down the lines that fit. When the cursor enters a
  * line that no longer fits, the view makes one quick glide that puts that line at the top, in the time the eye takes to
- * return to the left edge. The last line that fits is marked beforehand, so the turn is seen coming. This replaces a jump
+ * return to the left edge. This replaces a jump
  * (Guitar Pro) and a continuous drift every line (text tabs).
  *
  * Pure logic: no DOM. The callers read the layout and write the scroll position.
