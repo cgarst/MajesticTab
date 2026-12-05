@@ -158,14 +158,8 @@ function refreshFiles() {
             .filter(r => r.media.kind === 'local' && !stored.has(r.media.audioId))
             .map(r => r.media);
         if (!state.currentId || !stored.has(state.currentId)) {
-            let slotFileId = null;
             const slot = state.currentSlot || 'original';
-            try {
-                slotFileId = keyStorage.getItem(SLOT_FILE_KEY(songKey, slot));
-                if (!slotFileId && slot === 'original') {
-                    slotFileId = keyStorage.getItem(LAST_FILE_KEY(songKey));
-                }
-            } catch { /* optional */ }
+            const slotFileId = fileIdOfSlot(songKey, slot);
             const next = state.files.find(f => f.id === slotFileId) || (slot === 'original' ? state.files[0] : null) || null;
             if (state.currentId !== (next?.id ?? null)) destroySource();
             state.currentId = next?.id ?? null;
@@ -174,8 +168,8 @@ function refreshFiles() {
         updateGlobalAudioControls();
         // The panel can be open before the list arrives (right after the song loads): load the selection then
         if (state.isOpen && state.currentId && !state.source) await ensureSource();
-        // A song whose Original is a local file loads it when it opens, so its recording bar is there before the first Play
-        else if (state.currentId && !state.source && usesLocalOriginal(songKey)) await ensureSource();
+        // A song that opens on a local file loads it when it opens, so its recording bar is there before the first Play
+        else if (state.currentId && !state.source && opensOnFile(songKey, state.currentSlot || 'original')) await ensureSource();
     })();
     pendingRefresh = run;
     run.finally(() => { if (pendingRefresh === run) pendingRefresh = null; });
@@ -188,8 +182,21 @@ export async function awaitAudioFilesReady() {
     if (loading) await loading;
 }
 
-function usesLocalOriginal(songKey) {
-    try { return keyStorage.getItem(`real_audio_source_${encodeURIComponent(String(songKey).toLowerCase())}_original`) === 'local'; } catch { return false; }
+/** Does the part play a local file: Original when that is its chosen source, Backing and Solo unless another source is. */
+function opensOnFile(songKey, slot) {
+    let source = null;
+    try { source = keyStorage.getItem(`real_audio_source_${encodeURIComponent(String(songKey).toLowerCase())}_${slot}`); } catch { /* optional */ }
+    return source === 'local' || (slot !== 'original' && !source);
+}
+
+/** The file a part plays: its own, and for Backing and Solo with neither a file nor a video, the song's stem set. */
+function fileIdOfSlot(songKey, slot) {
+    try {
+        const own = keyStorage.getItem(SLOT_FILE_KEY(songKey, slot));
+        if (own) return own;
+        if (slot === 'original') return keyStorage.getItem(LAST_FILE_KEY(songKey));
+        return keyStorage.getItem(`yt_track_${encodeURIComponent(String(songKey).toLowerCase())}_${slot}`) ? null : soloStemLead(songKey, getInstrumentMode());
+    } catch { return null; }
 }
 
 /**
@@ -812,15 +819,7 @@ export function setAudioFileSlot(slot) {
     if (!isSlot(slot)) return;
     state.currentSlot = slot;
     const songKey = getSongKey();
-    let slotFileId = null;
-    try {
-        slotFileId = keyStorage.getItem(SLOT_FILE_KEY(songKey, slot));
-        if (!slotFileId && slot === 'original') {
-            slotFileId = keyStorage.getItem(LAST_FILE_KEY(songKey));
-        }
-        if (!slotFileId && slot === 'solo' && !keyStorage.getItem(`yt_track_${encodeURIComponent(String(songKey).toLowerCase())}_solo`)) slotFileId = soloStemLead(songKey, getInstrumentMode());
-    } catch { /* optional */ }
-
+    const slotFileId = fileIdOfSlot(songKey, slot);
     const targetId = (slotFileId && state.files.some(f => f.id === slotFileId)) ? slotFileId : null;
     if (state.currentId !== targetId) {
         destroySource();

@@ -20,7 +20,7 @@ import {
 } from './audioFilePlayer.js';
 import { createYouTubeSource } from './mediaSource.js';
 import { closeSheet } from '../ytSheet.js';
-import { preferredSlot, rememberLastSlot } from './libraryAudio.js';
+import { preferredSlot, rememberLastSlot, setEmbeddedAudioCheck } from './libraryAudio.js';
 import { setActiveAudioMode, updateGlobalAudioControls } from '../utils/navigationUtils.js';
 import { loadRecord, SYNC_CHANGED_EVENT, setSlotMediaResolver, setStemParentResolver } from './syncStore.js';
 import { getRecordingMeta, listRecordingMeta } from './recordingMeta.js';
@@ -159,8 +159,8 @@ export function getSlotSource(slot = state.slot) {
         // song.json selects, so that one stays ahead.
         if (embedded && !video && !(localFile && isPathKey(songKey))) return 'embedded';
         if (localFile) return 'local';
-        // Solo with nothing of its own plays the song's stem set, when that has the guitar as a part
-        if (slot === 'solo' && !video && soloStemLead(songKey, getInstrumentMode())) return 'local';
+        // Backing and Solo with nothing of their own play the song's stem set, when that has the guitar as a part
+        if (slot !== 'original' && !video && soloStemLead(songKey, getInstrumentMode())) return 'local';
     } catch { /* optional */ }
     return 'youtube';
 }
@@ -289,7 +289,7 @@ function getMediaForSlot(slot) {
         if (!fileId && slot === 'original') {
             try { fileId = keyStorage.getItem(`audio_file_last_${encodeURIComponent(songKey.toLowerCase())}`); } catch {}
         }
-        if (!fileId && slot === 'solo') fileId = soloStemLead(songKey, getInstrumentMode());
+        if (!fileId && slot !== 'original') fileId = soloStemLead(songKey, getInstrumentMode());
         if (fileId) return { kind: 'local', audioId: fileId };
         return null;
     } else {
@@ -343,6 +343,8 @@ export function getActiveRecording() {
     ytSource ||= createYouTubeSource(jamYouTubeControl, onYouTubeEvent);
     return ytSource.id ? { source: ytSource, media: { kind: 'youtube', videoId: ytSource.id }, kind: 'youtube' } : null;
 }
+
+setEmbeddedAudioCheck(hasEmbeddedAudio);
 
 setSlotMediaResolver(() => Object.fromEntries(SLOTS.map((slot) => [slot, getMediaForSlot(slot)])));
 // A stem a pack saved without sync points of its own (its points equal the lead stem's) plays with its parent's. The sync

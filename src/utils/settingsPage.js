@@ -421,11 +421,15 @@ export function initSettingsPage() {
             panes.reading.appendChild(group('Notation', notationRow));
         }
         if (stringGroup) panes.player.appendChild(stringGroup);
+        const soundGroup = defaultRows('Default sound', 2, [
+            'What a song plays when it opens. Without that part it opens on full band, backing or solo, the first it has. A recording keeps the part you last chose.'
+        ]);
+        if (soundGroup) panes.player.appendChild(soundGroup);
         const resetBtn = $('defaultsResetBtn');
         if (resetBtn) {
             resetBtn.className = 'btn btn-sm srow-ghost';
             resetBtn.textContent = 'Reset';
-            const resetRow = row('Reset these defaults', 'Back to Vertical for score and text, Page for PDF, and default string counts from the file (in Player).', resetBtn);
+            const resetRow = row('Reset these defaults', 'Back to Vertical for score and text, Page for PDF, default string counts from the file and full band (in Player).', resetBtn);
             const host = viewGroup?.querySelector('.srows');
             if (host) host.appendChild(resetRow); else panes.reading.appendChild(group('', resetRow));
         }

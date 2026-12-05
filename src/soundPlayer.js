@@ -1625,11 +1625,11 @@ export function updateActiveSong({
         ytBtn.style.display = 'inline-flex';
     }
 
-    // A song opens on the slot its local file is in, or the last one used when both have one
-    playerState.trackMode = preferredSlot(getSongKey());
-
     // Synced videos become the saved video of their part (no search)
     applySyncedDefaults({ reload: false });
+
+    // The part last used for this song, else the default one, among those with something to play
+    playerState.trackMode = preferredSlot(getSongKey());
 
     // A song with sync points or a local audio file opens on its recording; otherwise the synth is selected
     setActiveAudioMode(songHasSyncPoints(getSongKey()) || songHasLocalAudio(getSongKey()) ? 'real' : 'synth');

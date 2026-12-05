@@ -11,7 +11,7 @@ globalThis.localStorage ||= {
 const { partOfRole, roleForPart } = await import('../src/audioSync/slots.js');
 const { canSolo, defaultMutedIds, getMutedIds } = await import('../src/audioSync/stemSet.js');
 const { mapRecordingsToSlots } = await import('../src/mpak.js');
-const { preferredSlot, slotOfFileName } = await import('../src/audioSync/libraryAudio.js');
+const { preferredSlot, setDefaultPart, slotOfFileName } = await import('../src/audioSync/libraryAudio.js');
 const { isSyncSharedFromOriginal, setSyncSharedFromOriginal } = await import('../src/audioSync/syncStore.js');
 
 const stems = [{ audioId: 'g', instrument: 'guitar' }, { audioId: 'b', instrument: 'bass' }, { audioId: 'd', instrument: 'drums' }];
@@ -55,6 +55,23 @@ test('a song opens on Solo when that is its only file, or the part used last', (
     store.clear();
     store.set('yt_track_a%20-%20b_solo', 'abcdefghijk');
     assert.equal(preferredSlot('A - B'), 'solo');
+});
+
+test('a song opens on the default part when it has it, else on full band, backing, then solo', () => {
+    store.clear();
+    const video = (slot) => store.set(`yt_track_a%20-%20b_${slot}`, 'abcdefghijk');
+    setDefaultPart('backing');
+    assert.equal(preferredSlot('A - B'), 'original');
+    video('original'); video('solo');
+    assert.equal(preferredSlot('A - B'), 'original');
+    video('backing');
+    assert.equal(preferredSlot('A - B'), 'backing');
+    store.set('real_audio_last_slot_a%20-%20b', 'solo');
+    assert.equal(preferredSlot('A - B'), 'solo');
+    store.clear();
+    setDefaultPart('solo');
+    video('backing');
+    assert.equal(preferredSlot('A - B'), 'backing');
 });
 
 test('a file name says which part it is', () => {

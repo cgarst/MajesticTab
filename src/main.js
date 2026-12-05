@@ -54,6 +54,7 @@ import { initSync } from './syncUi.js';
 import { showToast } from './utils/toast.js';
 import { initGamepadManager } from './utils/gamepadManager.js';
 import { initJamMode } from './jam/jamManager.js';
+import { getDefaultPart, setDefaultPart } from './audioSync/libraryAudio.js';
 import { applyPlatformDefaults, getDefaultView, getDefaultLandscapePageLayout } from './utils/platformUtils.js';
 import { initIOSAudioUnlock, isIOSDevice } from './utils/iosAudioUnlock.js';
 import { canQuitApp } from './utils/quitApp.js';
@@ -660,7 +661,8 @@ function setupSettings() {
             pdfDefaultViewRadio: getDefaultView('pdf'),
             txtDefaultViewRadio: getDefaultView('txt'),
             gpDefaultStringsGuitarRadio: 'native',
-            gpDefaultStringsBassRadio: 'native'
+            gpDefaultStringsBassRadio: 'native',
+            defaultPartRadio: 'original'
         };
         Object.entries(defaults).forEach(([name, value]) => {
             document.querySelector(`input[name="${name}"][value="${value}"]`)?.click();
@@ -686,6 +688,11 @@ function setupSettings() {
                 }
             }
         });
+    });
+
+    document.querySelectorAll('input[name="defaultPartRadio"]').forEach((radio) => {
+        radio.checked = radio.value === getDefaultPart();
+        radio.addEventListener('change', () => { if (radio.checked) setDefaultPart(radio.value); });
     });
 
     // Setup Default View selectors for GP and PDF

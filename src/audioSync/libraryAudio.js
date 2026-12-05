@@ -7,7 +7,9 @@
 
 import { slotFileKey, slotSourceKey } from './slotKeys.js';
 import { ownSongKey } from '../songKey.js';
-import { isPathKey } from '../folderLibraryPlayer.js';
+import { isPathKey, keyStorage } from '../folderLibraryPlayer.js';
+import { soloStemLead } from './stemSet.js';
+import { getInstrumentMode } from '../utils/tuningUtils.js';
 import { pathLibrary } from '../folderLibraryPath.js';
 import { SLOTS } from './slots.js';
 
@@ -131,7 +133,7 @@ export function songHasLocalSlot(songKey, slot) {
     if (!songKey) return false;
     const source = read(slotSourceKey(songKey, slot));
     if (source === 'youtube' || source === 'embedded') return false;
-    if (read(slotFileKey(songKey, slot))) return true;
+    if (keyStorage.getItem(slotFileKey(songKey, slot))) return true;
     return slot === 'original' && Boolean(read(`audio_file_last_${encodeURIComponent(String(songKey).toLowerCase())}`));
 }
 
@@ -148,19 +150,32 @@ export function rememberLastSlot(songKey, slot) {
     if (songKey && SLOTS.includes(slot)) write(LAST_SLOT_KEY(songKey), slot);
 }
 
+// The part a song opens on until one is chosen for it (Settings, Defaults). A device preference: not synced or backed up.
+const DEFAULT_PART_KEY = 'defaultPart';
+export const getDefaultPart = () => { const v = read(DEFAULT_PART_KEY); return SLOTS.includes(v) ? v : 'original'; };
+export const setDefaultPart = (part) => { if (SLOTS.includes(part)) write(DEFAULT_PART_KEY, part); };
+
+let hasEmbedded = () => false;
+/** The player says whether the open file carries its own audio, which is an Original with nothing stored for it. */
+export function setEmbeddedAudioCheck(check) { hasEmbedded = check; }
+
+/** Has the song anything to play in this part: a file, a video, the file's own audio, or a stem set that can leave the guitar out or play it alone? */
+function slotHasSound(songKey, slot) {
+    if (songHasLocalSlot(songKey, slot) || (slot === 'original' && hasEmbedded())) return true;
+    const enc = encodeURIComponent(String(songKey).toLowerCase());
+    try { if (keyStorage.getItem(`yt_track_${enc}_${slot}`)) return true; } catch { /* optional */ }
+    return slot !== 'original' && Boolean(soloStemLead(songKey, getInstrumentMode()));
+}
+
 /**
- * The slot a song opens on: the one with a local file when only one has, and otherwise (several have one, or none) the last
- * one used, Original when that was never recorded. A song whose only recording is a solo video opens on Solo.
+ * The slot a song opens on: the one last used for it, else the default part, else the first of Original, Backing and Solo.
+ * Only a slot with something to play is taken; a song with nothing in any keeps the one last used, or Original.
  */
 export function preferredSlot(songKey) {
-    const local = SLOTS.filter((slot) => songHasLocalSlot(songKey, slot));
-    if (local.length === 1) return local[0];
     if (!songKey) return 'original';
     const last = read(LAST_SLOT_KEY(songKey));
-    if (SLOTS.includes(last)) return last;
-    const enc = encodeURIComponent(String(songKey).toLowerCase());
-    const videos = SLOTS.filter((slot) => read(`yt_track_${enc}_${slot}`));
-    return !local.length && videos.length === 1 && videos[0] === 'solo' ? 'solo' : 'original';
+    const used = SLOTS.includes(last) ? last : null;
+    return [used, getDefaultPart(), ...SLOTS].find((s) => s && slotHasSound(songKey, s)) || used || 'original';
 }
 
 /**

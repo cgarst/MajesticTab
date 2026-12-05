@@ -1,6 +1,7 @@
 // gpPlayer.js
 // In-app artificial instrument (SoundFont synthesizer) player for Guitar Pro files
 import { showToast } from '../utils/toast.js';
+import { getDefaultPart } from '../audioSync/libraryAudio.js';
 import { setMasterVolume } from '../utils/masterVolume.js';
 import { clearOverrides } from '../utils/sessionOverrides.js';
 import { showPanel, hidePanel, placePanel } from '../utils/readerPanels.js';
@@ -379,6 +380,12 @@ function applyTrackModePreset(mode) {
     });
     applySynthTrackMode();
     emitMixerChange();
+}
+
+/** A Guitar Pro file opens on the default part when its tracks can make it, else on the full band. */
+function applyDefaultPart() {
+    const part = getDefaultPart();
+    if (part !== 'original' && canSoloTracks()) applyTrackModePreset(part === 'solo' ? 'guitarsOnly' : 'noGuitars');
 }
 
 /** Change one track's mixer settings: any of { volume, pan, mute, solo }. */
@@ -1881,6 +1888,7 @@ export function attachAlphaTabApi(api, opts = {}) {
 
     if (!synthPlayerState.audioSyncEnabled) {
         applySynthTrackMode();
+        if (!opts.virtualScore) applyDefaultPart();
     }
 
     fretboardController.attachAlphaTabApi(api);
