@@ -36,6 +36,7 @@
 //     settings are device-local. Nothing is written to profile.json, which belongs to the old layout.
 // Not carried (no place for it in the tree): collections, a cover link that is not the Cover Art Archive's (one that is becomes the song's MusicBrainz id, which the cover is shown from), addedAt and lastOpenedAt, per-song tunings lists. The counts are in `notes`.
 import { openMpak, readDirectory, readEntry } from '../mpak/core/index.js';
+import { flattenStemLayer } from '../mpak/stemLayer.js';
 import { checkStorePath, ConflictError, writeChunks } from './contract.js';
 import { createSha256 } from './sha256Stream.js';
 import { tee, hashChunks, hashStored, chunksOf } from './streamFiles.js';
@@ -362,20 +363,25 @@ export function planPackBackupConversion(header, { deviceId = null, now = timeOf
             const hasSync = (x) => isObj(x.rec.sync) && Object.keys(x.rec.sync).length > 0;
             const lead = g.list.find(hasSync);
             for (const x of g.list) if (x !== lead && hasSync(x)) unmapped.push({ kind: 'stem-sync-not-carried', songId, recording: x.rec.id });
-            for (const [scoreId, spath] of Object.entries(lead ? lead.rec.sync : {})) {
+            const syncRec = lead?.rec || (mixRec ? info.manifestRecordings.find((r) => r.id === mixRec && isObj(r.sync) && Object.keys(r.sync).length > 0) : null);
+            for (const [scoreId, spath] of Object.entries(syncRec ? syncRec.sync : {})) {
                 const txt = info.syncText?.[spath];
                 const score = info.scores.find((x) => x.id === scoreId)?.sha256 ?? null;
                 let data = null;
                 try { data = txt === undefined ? null : JSON.parse(txt); } catch { data = null; }
-                if (!isObj(data) || !score) { unmapped.push({ kind: 'sync-file-unreadable', songId, recording: lead.rec.id, file: spath }); continue; }
+                if (!isObj(data) || !score) { unmapped.push({ kind: 'sync-file-unreadable', songId, recording: syncRec.id, file: spath }); continue; }
                 data.recording = g.id;
                 const file = `sync/${g.id}.${cleanLayoutName(scoreId, { kind: 'file', fallback: 'score' })}.json`;
                 textFiles.push({ path: `${entry.path}/${file}`, content: `${JSON.stringify(data, null, 2)}\n`, songId });
                 docPart.sync.push({ recording: g.id, score, file });
             }
-            // the set is what plays as the original when the song's own pack opens with it (its first recording, the default), or when
-            // there is no recording of its own for that
-            const opens = g.list.some((x) => x.own && x.rec === x.info.manifestRecordings[0]);
+            // the set is what plays as the original when the song's own pack opens with it (its first recording, the default, or a complete-stem mix),
+            // or when there is no recording of its own for that
+            const opens = g.list.some((x) => {
+                if (!x.own) return false;
+                const first = x.info.manifestRecordings[0];
+                return x.rec === first || (first?.role === 'original' && first?.stemsComplete === true && x.rec.stemOf === first.id);
+            });
             if (!docPart.selected && (opens || !docPart.recordings.some((r) => r.role === 'original'))) {
                 docPart.selected = g.id;
                 // and as the backing, over a backing recording, when it has a guitar part to leave out
@@ -537,7 +543,7 @@ export async function readPackScores(opened, { onProgress = () => {} } = {}) {
                 const se = dir.find((x) => x.name === sp);
                 if (se && !(sp in syncText) && se.usize <= (1 << 20)) syncText[sp] = new TextDecoder().decode(await readEntry(src, se));
             }
-            out.set(entry.packId, { hashes, id: manifest.id ?? null, scores, recordings: rec, manifestRecordings: JSON.parse(JSON.stringify(manifest.recordings || [])), syncText });
+            out.set(entry.packId, { hashes, id: manifest.id ?? null, scores, recordings: rec, manifestRecordings: flattenStemLayer(JSON.parse(JSON.stringify(manifest.recordings || []))), syncText });
         } catch (err) { out.set(entry.packId, { error: err.message }); }
     }
     return out;

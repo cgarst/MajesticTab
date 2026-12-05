@@ -37,6 +37,7 @@ import { readIfExists, textDecoder } from './contract.js';
 import { readSongJson } from './songJson.js';
 import { readBookJson } from './bookJson.js';
 import { readStemsJson } from './stemsJson.js';
+import { flattenStemLayer } from '../mpak/stemLayer.js';
 import { stableStringify } from './songJson.js';
 
 /** A loose text tab: a .txt score at the song folder's top level. It is edited in place, so it is known by its name, not its sha256. */
@@ -280,7 +281,7 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
     for (const p of readPacks) {
         if (!p.summary) continue;
         const sha = (id) => scoreIdToSha.get(`${p.rel}\n${id}`);
-        for (const rec of p.summary.recordings) {
+        for (const rec of flattenStemLayer(p.summary.recordings || [])) {
             const sources = (rec.sources || []).map((s) => ({ ...s, key: sourceKey(s, { pack: p.rel, scoreSha: (id) => sha(id ?? p.summary.scores[0]?.id) }) })).filter((s) => s.key);
             const syncs = [];
             for (const [packScoreId, data] of Object.entries(rec.sync || {})) {
@@ -344,6 +345,7 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
             role: pick('role') ?? null, label: pick('label') ?? null, sources,
             origins: group.map((c) => c.origin),
             syncFrom: lead.rec.syncFrom, syncOffsetMs: lead.rec.syncOffsetMs, stems: group.map((c) => c.rec.stems).find(Boolean),
+            ...(lead.rec.stemOf ? { stemOf: lead.rec.stemOf } : {}),
             alternateSyncOf: null, syncs: [],
         };
         // extra fields of the song.json entry (anything the app does not read) travel on the view unchanged
@@ -420,17 +422,23 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
     const shownScores = scoreList.filter((s) => { const gone = s.sha256 && (removedSet.has(s.sha256) || (s.hash && removedSet.has(s.hash))); if (gone) hidden.scores.push(s.sha256); return !gone; });
     const shownRecordings = recordings.filter((r) => { const gone = removedSet.has(r.id) || r.sources.some((s) => removedSet.has(s.key)) || (r.alternateSyncOf && removedSet.has(r.alternateSyncOf)); if (gone) hidden.recordings.push(r.id); return !gone; });
 
-    // ---- a pack that opens with its stems (SPEC section 8): while song.json picks nothing, they are the default
+    // ---- a pack that opens with its stems, or with a complete-stem mix (SPEC section 8): while song.json picks nothing, they are the default
     let stemDefault = null;
     for (const p of readPacks) {
-        const recs = p.summary?.recordings || [];
-        const isStem = (r) => r.role === 'stem' && (r.sources || []).some((s) => s.type === 'file' && s.path);
-        const members = recs.filter(isStem);
-        if (members.length < 2 || !members.includes(recs[0])) continue;
+        const recs = flattenStemLayer(p.summary?.recordings || []);
+        const hasFile = (r) => (r?.sources || []).some((s) => s.type === 'file' && s.path);
+        const isStem = (r) => r.role === 'stem' && hasFile(r);
+        const allStems = recs.filter(isStem);
+        const first = recs[0];
+        const opensWithStems = allStems.length >= 2 && allStems.includes(first);
+        const completeMix = !opensWithStems && first?.role === 'original' && first?.stemsComplete === true && hasFile(first);
+        const members = opensWithStems ? allStems : completeMix ? allStems.filter((m) => m.stemOf === first.id) : [];
+        if (members.length < 2) continue;
         const viewOfPack = (id) => shownRecordings.find((r) => !r.alternateSyncOf && r.origins.some((o) => o.kind === 'pack' && o.pack === p.rel && o.id === id));
         const parts = members.map((m) => {
             const view = viewOfPack(m.id);
-            return view ? { id: view.id, label: m.label || view.label || m.id, instrument: m.stem?.instrument ?? null, mapped: view.syncs.length > 0 } : null;
+            const mapped = view ? (view.syncs.length > 0 || Boolean(m.stemOf && viewOfPack(m.stemOf)?.syncs.length > 0)) : false;
+            return view ? { id: view.id, label: m.label || view.label || m.id, instrument: m.stem?.instrument ?? null, mapped } : null;
         }).filter(Boolean);
         if (parts.length < 2) continue;
         const lead = parts.find((x) => x.mapped) || parts[0];
@@ -468,13 +476,16 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
  * The sync of `recordingId` for `scoreSha`: its own, or (stage 1's read-through) a bar-anchored sync made for the default tab's
  * score. Returns the view's sync entry, with `borrowedFrom` set for the second case, or null.
  */
-export function syncFor(view, recordingId, scoreSha) {
+export function syncFor(view, recordingId, scoreSha, seen = new Set()) {
     const rec = view.recordings.find((r) => r.id === recordingId);
-    if (!rec) return null;
+    if (!rec || seen.has(rec.id)) return null;
+    seen.add(rec.id);
     const own = rec.syncs.find((s) => s.score === scoreSha);
     if (own) return own;
     const def = view.defaultTab && view.defaultTab !== scoreSha ? rec.syncs.find((s) => s.score === view.defaultTab && s.anchorType === 'bar') : null;
-    return def ? { ...def, borrowedFrom: view.defaultTab } : null;
+    if (def) return { ...def, borrowedFrom: view.defaultTab };
+    if (rec.stemOf) return syncFor(view, rec.stemOf, scoreSha, seen);
+    return null;
 }
 
 // ---- loading: reads what the view needs through the store and an injected pack reader ----------------------------------------

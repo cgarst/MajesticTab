@@ -379,3 +379,26 @@ test('a song.json with song facts (title, artist or album) and no file is usable
     for (const root of r.roots) flagged[root.path] = (await loadSongView(s, root, {})).view.problems.some((p) => p.code === 'nothing-usable');
     assert.deepEqual(flagged, { 'A/B/Facts': false, 'A/B/Artist only': false, 'A/B/Album only': false, 'A/B/Bare': true, 'A/B/Year only': true, 'A/B/Blank': true });
 });
+
+test('a pack with a nested stem layer and stemsComplete sets stemDefault and inherits sync from its mix', async () => {
+    const s = await open({ [`${F}/a.mpak`]: 'x' });
+    const a = pack({
+        recordings: [{
+            id: 'mix', role: 'original', label: 'Full mix', stemsComplete: true,
+            sources: [{ type: 'file', path: 'audio/mix.mp3', sha256: 'a'.repeat(64), size: 1000 }],
+            sync: { s1: JSON.parse(syncFile(P(0, 100))) },
+            stems: [
+                { id: 'vocals', label: 'Vocals', stem: { instrument: 'vocals' }, sources: [{ type: 'file', path: 'audio/vocals.mp3', sha256: 'b'.repeat(64), size: 500 }] },
+                { id: 'guitar', label: 'Guitar', stem: { instrument: 'guitar' }, sources: [{ type: 'file', path: 'audio/guitar.mp3', sha256: 'c'.repeat(64), size: 600 }] },
+            ],
+        }],
+    });
+    const { view } = await load(s, F, { readPack: fakeReader({ 'a.mpak': a }) });
+    assert.deepEqual(view.recordings.map((r) => [r.id, r.role, r.stemOf ?? null]), [['mix', 'original', null], ['vocals', 'stem', 'mix'], ['guitar', 'stem', 'mix']]);
+    assert.equal(view.stemDefault?.lead, 'vocals');
+    assert.deepEqual(view.stemDefault?.parts, [
+        { id: 'vocals', label: 'Vocals', instrument: 'vocals' },
+        { id: 'guitar', label: 'Guitar', instrument: 'guitar' },
+    ]);
+    assert.equal(syncFor(view, view.stemDefault.lead, view.scores[0].sha256)?.data.points[1].timeMs, 100);
+});

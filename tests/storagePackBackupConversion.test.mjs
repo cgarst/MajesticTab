@@ -464,3 +464,41 @@ for (const stemsFirst of [true, false]) test(`a pack with stems ${stemsFirst ? '
     assert.equal(doc.selected?.original === 'sg-Stems', stemsFirst, JSON.stringify(doc.selected));
     assert.ok(doc.recordings.some((r) => r.role === 'original'), 'the mix stays in the song');
 });
+
+test('a pack with a nested stem layer and stemsComplete converts into a Stems group, inherits mix sync, and picks sg-Stems', async () => {
+    const score = enc.encode('layer score');
+    const bin = (n, k) => new Uint8Array(n).map((_, i) => (i * k) % 251);
+    const mix = bin(600, 11);
+    const guitar = bin(300, 3);
+    const drums = bin(400, 5);
+    const files = {
+        'score/a.gp5': score,
+        'audio/mix.mp3': mix,
+        'audio/guitar.mp3': guitar,
+        'audio/drums.mp3': drums,
+        'sync/mix.json': enc.encode(JSON.stringify({ version: 1, recording: 'mix', anchorType: 'bar', points: [{ time: 1, bar: 1 }] })),
+    };
+    const manifest = {
+        format: 'mpak', version: 1, id: 'pl', song: { title: 'Tune', artist: 'Band' },
+        scores: [{ id: 'main', path: 'score/a.gp5', format: 'gp5', sha256: await sha256(score), size: score.length }],
+        recordings: [{
+            id: 'mix', role: 'original', label: 'Full mix', stemsComplete: true,
+            sync: { main: 'sync/mix.json' },
+            sources: [{ type: 'file', path: 'audio/mix.mp3', size: mix.length, sha256: await sha256(mix) }],
+            stems: [
+                { id: 'guitar', label: 'Guitar', stem: { instrument: 'guitar' }, sources: [{ type: 'file', path: 'audio/guitar.mp3', size: guitar.length, sha256: await sha256(guitar) }] },
+                { id: 'drums', label: 'Drums', stem: { instrument: 'drums' }, sources: [{ type: 'file', path: 'audio/drums.mp3', size: drums.length, sha256: await sha256(drums) }] },
+            ],
+        }],
+    };
+    const blob = new Blob([await concatParts((await buildMpak(manifest, files)).parts)]);
+    const library = { songs: [{ id: 'pl', title: 'Tune', artist: 'Band', album: 'Rec', addedAt: 1, packId: 'pl', tabOptions: [{ id: 't', name: 'Tune.gp5', fileType: 'gp', sha256: await sha256(score) }] }], recents: [], setlists: [] };
+    const opened = await openBackup(blobSource(await writeBackup({ libraryDoc: toLibraryDoc(library), profileDoc: toProfileDoc({}), packs: [{ packId: 'pl', songId: 'pl', data: blob }] })));
+    const plan = planPackBackupConversion(opened.header, { packScores: await readPackScores(opened), packRule: 'loose' });
+    const store = await newStore();
+    const run = await runPackBackupConversion(store, plan, backupSource(opened));
+    assert.equal(run.ok, true, JSON.stringify(run.stopped));
+    const doc = JSON.parse(new TextDecoder().decode(await store.read('Band/Rec/Tune/song.json')));
+    assert.equal(doc.selected.original, 'sg-Stems');
+    assert.ok(doc.sync.some((e) => e.recording === 'sg-Stems' && e.file === 'sync/sg-Stems.main.json'));
+});

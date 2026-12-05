@@ -7,6 +7,7 @@
 //            recordings: [{ id, role, label, sources, stems, syncFrom, syncOffsetMs, sync: { <pack score id>: <sync file object> } }], warnings }
 // It reads the manifest, the scores and the sync files, never audio (SPEC section 12) and never writes.
 import { openMpak } from '../mpak/core/index.js';
+import { flattenStemLayer } from '../mpak/stemLayer.js';
 import { storeSource } from './packStore.js';
 
 const decode = (bytes) => new TextDecoder('utf-8', { fatal: true }).decode(bytes);
@@ -22,13 +23,13 @@ export function createPackSummaryReader({ open = openMpak } = {}) {
             alternates: (s.alternates || []).map((a) => ({ id: a.id, sha256: a.sha256, format: a.format })),
         }));
         const recordings = [];
-        for (const r of m.recordings || []) {
+        for (const r of flattenStemLayer(m.recordings || [])) {
             const sync = {};
             for (const [scoreId, syncPath] of Object.entries(r.sync || {})) {
                 try { sync[scoreId] = JSON.parse(decode(await opened.file(syncPath))); } catch (e) { warnings.push(`${syncPath}: ${e.message}`); }
             }
-            const { id, role, label, sources, stems, stem, syncFrom, syncOffsetMs } = r;
-            recordings.push({ id, role, label, sources: sources || [], stems, stem, syncFrom, syncOffsetMs, sync });
+            const { id, role, label, sources, stems, stem, stemOf, stemsComplete, syncFrom, syncOffsetMs } = r;
+            recordings.push({ id, role, label, sources: sources || [], stems, stem, stemOf, stemsComplete, syncFrom, syncOffsetMs, sync });
         }
         return { id: m.id ?? null, title: m.song?.title, artist: m.song?.artist, scores, recordings, warnings };
     };
