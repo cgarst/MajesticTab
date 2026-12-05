@@ -263,7 +263,7 @@ export function createLocalMixSource({ id, base, stems = [], mutableBase = false
             const a = leadAudio();
             return Boolean(a && !a.paused && !a.ended);
         },
-        isBuffering: () => buffering || parts.some((p) => Boolean(p.loading)),
+        isBuffering: () => buffering || Boolean(parts[0].loading), // another part joining late does not stop the clock
         on(cb) {
             listeners.add(cb);
             return () => listeners.delete(cb);

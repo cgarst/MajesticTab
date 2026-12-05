@@ -249,6 +249,7 @@ async function openStemSet(rec, stems) {
         const decoded = createStemSource(spec);
         try {
             await applyState(decoded);
+            decoded.preload(); // not awaited: the muted parts are decoded behind, ready for the other sounds
             return decoded;
         } catch (e) {
             console.warn('[Audio File] decoded stems unavailable, using streaming elements:', e.message);

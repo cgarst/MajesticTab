@@ -1,5 +1,5 @@
 // Run with: node --test tests/audioSync/decodedMixSource.test.mjs
-// The mix source on a fake AudioContext: it checks which parts are decoded, started together, kept in step, and released.
+// The mix source on a fake AudioContext: it checks which parts are decoded, started together, kept in step, and kept.
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 after(() => {
@@ -13,7 +13,11 @@ function fakeContext() {
         currentTime: 10, state: 'running', decoded: [], sources: [], stretchers: [],
         destination: { kind: 'destination' },
         resume: async () => {},
-        createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} }; },
+        createGain() {
+            const gain = { value: 1, setTargetAtTime(v) { gain.value = v; }, cancelScheduledValues() {} };
+            const node = { gain, connect() {}, disconnect() {} };
+            return node;
+        },
         createBufferSource() {
             const node = {
                 buffer: null, playbackRate: { value: 1 }, started: null, stopped: false, onended: null,
@@ -69,7 +73,7 @@ test('play starts the base part at the position, and a stem that is on starts wi
     assert.deepEqual(nodes.map((n) => n.started.from), [12, 12]);
 });
 
-test('a stem switched on while playing joins at the current position, and a stem switched off stops and is released', async () => {
+test('a stem switched on while playing joins at the current position; switching it off and on again only changes its gain', async () => {
     const { ctx, src } = await make();
     await src.play();
     ctx.currentTime += 5;
@@ -78,13 +82,25 @@ test('a stem switched on while playing joins at the current position, and a stem
     assert.equal(live(ctx).length, 2);
     // playback began at context time 10.02 from 0, so at 15.02 the other parts are at 5 s
     assert.ok(Math.abs(joined.started.from - 5) < 1e-6, `started from ${joined.started.from}`);
+    const decoded = ctx.decoded.length;
+    const started = ctx.sources.length;
     await src.setPartEnabled('g2', false);
-    assert.equal(joined.stopped, true);
+    assert.equal(joined.stopped, false);
     assert.equal(src.parts().find((p) => p.id === 'g2').enabled, false);
-    // switched on again, it is decoded again
-    const before = ctx.decoded.length;
     await src.setPartEnabled('g2', true);
-    assert.equal(ctx.decoded.length, before + 1);
+    assert.equal(ctx.decoded.length, decoded);
+    assert.equal(ctx.sources.length, started);
+});
+
+test('preload decodes the muted parts, which play on silently, and the clock never reports buffering', async () => {
+    const { ctx, src } = await make();
+    await src.play();
+    const loading = src.preload();
+    assert.equal(src.isBuffering(), false);
+    await loading;
+    assert.equal(ctx.decoded.length, 3);
+    assert.equal(live(ctx).length, 3);
+    assert.deepEqual(src.parts().map((p) => p.enabled), [true, false, false]);
 });
 
 test('the base part cannot be switched off', async () => {

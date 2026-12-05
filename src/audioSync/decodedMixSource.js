@@ -5,8 +5,9 @@
 // SoundTouch, as decodedAudioSource.js does for one file, so a mix of four parts costs one stretcher.
 //
 // Memory: a decoded stereo track is about 21 MB a minute as 32-bit floats. The base part is decoded when the source is
-// made ready. A stem is decoded when it is switched on and its samples are released when it is switched off, so only
-// the parts that are heard are held. Each part's file bytes stay in memory.
+// made ready, a stem when it is switched on or by `preload()`. Decoded samples are kept until the source is destroyed,
+// and a part that is switched off plays on silently, so switching it back on is only a change of gain. Each part's file
+// bytes stay in memory.
 //
 // The parts must be time-aligned at offset 0 (SPEC section 8), so one position is the position of every part.
 
@@ -18,6 +19,7 @@ import {
 } from './decodedAudioSource.js';
 
 export const MAX_LEVEL = 1.5;
+const GAIN_RAMP_S = 0.015; // long enough that switching a part does not click
 
 /**
  * @param {object} spec `{ id, base, stems, context?, loadStretcher? }`
@@ -49,6 +51,11 @@ export function createDecodedMixSource({ id, base, stems = [], mutableBase = fal
     }));
     const gainOf = (p) => (p.enabled ? p.level : 0);
     const byId = (partId) => parts.find((p) => p.file.id === partId);
+    const applyGain = (p) => {
+        if (!p.gain) return;
+        if (playing) p.gain.gain.setTargetAtTime(gainOf(p), ctx.currentTime, GAIN_RAMP_S);
+        else p.gain.gain.value = gainOf(p);
+    };
 
     let SoundTouchNode = null;
     let playing = false;
@@ -92,8 +99,9 @@ export function createDecodedMixSource({ id, base, stems = [], mutableBase = fal
     }
 
     function startPart(p, when, from) {
-        if (!p.buffer || (!p.enabled && !p.base) || from >= p.buffer.duration) return;
+        if (!p.buffer || from >= p.buffer.duration) return;
         if (!p.gain) { p.gain = ctx.createGain(); p.gain.connect(bus); }
+        p.gain.gain.cancelScheduledValues?.(0);
         p.gain.gain.value = gainOf(p);
         const src = ctx.createBufferSource();
         src.buffer = p.buffer;
@@ -152,15 +160,16 @@ export function createDecodedMixSource({ id, base, stems = [], mutableBase = fal
             }
             let buffer;
             try {
-                buffer = await decodeAudio(p.file.data, { context: ctx, wanted: () => !destroyed && (p.base || p.enabled) });
+                buffer = await decodeAudio(p.file.data, { context: ctx, wanted: () => !destroyed });
             } catch (e) {
                 if (e instanceof DecodeTimeoutError) throw e;
                 throw new Error('This audio format is not supported on this device');
             }
-            if (!buffer) return;   // switched off, or the source closed, while it waited its turn
+            if (!buffer || destroyed) return;   // the source closed meanwhile
             if (buffer.duration > MAX_DECODED_SECONDS) throw new Error('This recording is too long to hold in memory');
             p.buffer = buffer;
             holdBuffer(p.file.id, buffer);
+            if (playing) startPart(p, ctx.currentTime + START_LEAD_S, contentAt(ctx.currentTime + START_LEAD_S));
         })().finally(() => { p.loading = null; });
         return p.loading;
     }
@@ -212,7 +221,7 @@ export function createDecodedMixSource({ id, base, stems = [], mutableBase = fal
         },
         getRate: () => rate,
         isPlaying: () => playing,
-        isBuffering: () => parts.some((p) => p.loading),
+        isBuffering: () => false, // a part being decoded joins late; the others and the clock go on
         on(cb) {
             listeners.add(cb);
             return () => listeners.delete(cb);
@@ -223,28 +232,19 @@ export function createDecodedMixSource({ id, base, stems = [], mutableBase = fal
         parts: () => parts.map((p) => ({ id: p.file.id, name: p.file.name, base: p.base, enabled: p.enabled, level: p.level, loading: Boolean(p.loading) })),
 
         /**
-         * Switches a stem on or off. Switching on decodes it first (the audio goes on without it until it is ready), then
-         * starts it in step with the others. Switching off releases its samples. The base part cannot be switched off unless `mutableBase`.
-         * Rejects when the stem cannot be decoded, and then it stays off.
+         * Switches a stem on or off. A decoded stem answers at once. Otherwise it is decoded first (the audio goes on
+         * without it until it is ready), then started in step with the others. The base part cannot be switched off unless
+         * `mutableBase`. Rejects when the stem cannot be decoded, and then it stays off.
          */
         async setPartEnabled(partId, on) {
             const p = byId(partId);
-            if (!p || p.enabled === Boolean(on)) return;
-            if (p.base) {
-                if (!mutableBase) return;
-                p.enabled = Boolean(on);
-                if (p.gain) p.gain.gain.value = gainOf(p);
+            if (!p || p.enabled === Boolean(on) || (p.base && !mutableBase)) return;
+            p.enabled = Boolean(on);
+            applyGain(p);
+            if (!p.enabled || p.buffer) {
                 emit('parts');
                 return;
             }
-            if (!on) {
-                p.enabled = false;
-                stopPart(p);
-                dropBuffer(p);
-                emit('parts');
-                return;
-            }
-            p.enabled = true;
             emit('buffering');
             try {
                 await decodePart(p);
@@ -253,16 +253,22 @@ export function createDecodedMixSource({ id, base, stems = [], mutableBase = fal
                 emit('parts');
                 throw e;
             }
-            if (destroyed || !p.enabled) { dropBuffer(p); return; }
-            if (playing) startPart(p, ctx.currentTime + START_LEAD_S, contentAt(ctx.currentTime + START_LEAD_S));
             emit('parts');
+        },
+
+        /** Decodes the parts that are still switched off, one after another, so that switching one on later is instant. */
+        async preload() {
+            for (const p of parts) {
+                if (destroyed) return;
+                try { await decodePart(p); } catch (e) { console.warn('[Audio Mix] could not preload a stem:', e.message); return; }
+            }
         },
 
         setPartLevel(partId, level) {
             const p = byId(partId);
             if (!p) return;
             p.level = clampLevel(level);
-            if (p.gain) p.gain.gain.value = gainOf(p);
+            applyGain(p);
             emit('parts');
         },
 
