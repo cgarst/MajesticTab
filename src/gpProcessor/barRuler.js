@@ -81,8 +81,6 @@ export function initBarRuler() {
         if (!model) return;
         const { total } = model;
         ruler.setAttribute('aria-valuemax', String(total));
-        // The dock's bar readout reserves room for the song's widest bar number, so the ruler never changes length
-        dock?.style.setProperty('--bar-digits', String(String(total).length));
         drawTicks();
         drawSegments();
         drawLabels();
@@ -310,8 +308,6 @@ export function initBarRuler() {
         const place = placeAt(current.bar);
         const placeText = [place.title, place.sub].filter(Boolean).join(', ');
         ruler.setAttribute('aria-valuetext', placeText ? `${placeText}, bar ${current.bar} of ${total}` : `Bar ${current.bar} of ${total}`);
-        const barEl = $('dockBar');
-        if (barEl && barEl.textContent !== String(current.bar)) barEl.textContent = String(current.bar);
         if ($('rulerTip')?.classList.contains('is-on')) updateTip();
         const loopBtn = $('dockLoopBtn');
         if (loopBtn) {

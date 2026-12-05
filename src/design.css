@@ -471,17 +471,13 @@ body:not(.library-view-active):not(.dock-off) .mobile-playback-dock.has-audio-so
 .fretboard-dock-header { border-bottom: 0 !important; }
 body.fretboard-open .mobile-playback-dock { bottom: auto !important; }
 .mobile-playback-dock-inner {
-  display: grid; grid-template-columns: auto minmax(120px, 1fr) auto auto auto; gap: 8px 16px; align-items: center;
+  display: grid; grid-template-columns: auto minmax(120px, 1fr) auto auto; gap: 8px 16px; align-items: center;
   padding: 10px max(14px, var(--inset-far)) calc(10px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px));
   background: transparent; border: 0; border-radius: 0; box-shadow: none; width: 100%;
 }
 .dock-tr { display: flex; align-items: center; gap: 6px; }
 .dock-ruler { min-width: 0; }
-.dock-time { font: 500 13px system-ui, sans-serif; color: var(--ink2); white-space: nowrap; min-width: 0; text-align: right; }
-/* The readout reserves room for the song's widest bar number (--bar-digits is set when the song loads), so the ruler beside it keeps one length */
-.dock-time { width: calc(30px + var(--bar-digits, 2) * 13px); }
-.dock-time b { font: 700 22px/1 var(--font-display); color: var(--ink); font-variant-numeric: tabular-nums; }
-/* The tempo always has room for three digits, so crossing 99 to 100 does not move the ruler either */
+/* The tempo always has room for three digits, so crossing 99 to 100 does not move the ruler */
 .dock-bpm { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.1; padding: 0 8px; font-size: 12px; color: var(--ink2); }
 .dock-bpm b { font: 700 26px/1 var(--font-display); color: var(--ink); font-variant-numeric: tabular-nums; width: 1.6em; text-align: right; }
 .dock-tools { display: flex; align-items: center; gap: 4px; }
@@ -591,8 +587,6 @@ body.fretboard-open .mobile-playback-dock { bottom: auto !important; }
     padding-right: max(10px, var(--inset-far));
     grid-template-columns: auto minmax(80px, 1fr) auto auto;
   }
-  /* Small tablet and large phone widths: no bar number, so the ruler gets its room (the playhead and the scrub readout say where you are) */
-  .dock-time { display: none; }
 }
 
 /* Phone: the transport stacks with the ruler on top */
@@ -600,7 +594,6 @@ body.fretboard-open .mobile-playback-dock { bottom: auto !important; }
   .mobile-playback-dock-inner { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "r r r" "a b c"; gap: 8px; }
   .dock-ruler { grid-area: r; }
   .dock-tr { grid-area: a; }
-  .dock-time { grid-area: b; display: none !important; }
   .dock-bpm { display: none; }
   .dock-tools { grid-area: c; }
   .dock-src .audio-src-label { display: none; }
@@ -3072,9 +3065,9 @@ body:not(.library-view-active) .top-bar-song-btn .breadcrumb-song-title { max-wi
 .page-strip-fill { position: absolute; inset: 0; background: var(--s3); transform-origin: 0 50%; transform: scaleX(0); display: block; }
 .page-strip-head { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: var(--hue); display: block; pointer-events: none; }
 /* With a strip there are no bars: the dock keeps play, the sound switch and volume */
-body.page-strip-on .dock-time, body.page-strip-on .dock-bpm, body.page-strip-on #barRuler,
-/* A one-page PDF or text tab has no strip, but it has no bars either: Bar and bpm would show a Guitar Pro song's last values */
-body.doc-tab .dock-time, body.doc-tab .dock-bpm, body.doc-tab #barRuler { display: none !important; }
+body.page-strip-on .dock-bpm, body.page-strip-on #barRuler,
+/* A one-page PDF or text tab has no strip, but it has no bars either: bpm would show a Guitar Pro song's last values */
+body.doc-tab .dock-bpm, body.doc-tab #barRuler { display: none !important; }
 body:is(.page-strip-on, .doc-tab) .dock-ruler:not(:has(.page-strip.in-dock)) { display: none !important; }
 /* Desktop: the strip sits in the dock row, between the transport and the sound switch */
 .page-strip.in-dock { padding: 0; background: transparent; z-index: auto; }
@@ -3160,8 +3153,6 @@ body.phone-reader:not(.library-view-active) .mobile-playback-dock-inner {
 }
 body.phone-reader:not(.library-view-active) .dock-ruler { grid-area: r; }
 body.phone-reader:not(.library-view-active) .dock-tr { grid-area: a; gap: 0; }
-/* No bar number on a phone: the playhead on the track shows where you are, and the controls get the room */
-body.phone-reader:not(.library-view-active) .dock-time { display: none !important; }
 body.phone-reader:not(.library-view-active) .dock-bpm, body.phone-reader:not(.library-view-active) #dockMetroBtn, body.phone-reader:not(.library-view-active) #dockVolumeBtn { display: none !important; }
 /* The sound switch sits midway between the play button and the fretboard button; the two icon buttons stay together at the right */
 body.phone-reader:not(.library-view-active) .dock-tools { grid-column: 2 / 4; grid-row: 2; gap: 2px; min-width: 0; }
@@ -3203,7 +3194,6 @@ body.reading-mode:not(.library-view-active):not(.phone-reader) #mobilePlayPauseB
 /* Optical spacing: the playhead overhangs the ruler's left end by about 7px and the toggle's glyph sits about 14px inside its 44px box, so the left gap is wider and the right gap is zero: both read as about 13px */
 body.phone-reader.reading-mode:not(.library-view-active) .dock-ruler { margin-left: 20px; }
 body.reading-mode:not(.library-view-active) #mobileRewindBtn,
-body.reading-mode:not(.library-view-active) .dock-time,
 body.reading-mode:not(.library-view-active) .dock-bpm,
 body.reading-mode:not(.library-view-active) .dock-tools > :not(#readingDockBtn):not(.dock-pace),
 body.reading-mode:not(.library-view-active) .rec-status,
@@ -4640,12 +4630,12 @@ body.rec-strip-on .dock-ruler:not(:has(.page-strip.in-dock)):has(.rec-strip) { d
 .rec-end > .rec-status { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Wide dock (tablet, desktop, a foldable's inner display and the short landscape phone), with a recording attached: two rows beside
    the play buttons. The recording bar (time, track, sync state, Add points) is one row that stretches from the play buttons to
-   the right edge; under it sit the bar ruler, the Bar and tempo readouts and the sound switch and toggles. */
+   the right edge; under it sit the bar ruler, the tempo readout and the sound switch and toggles. */
 @media (min-width: 641px) {
   /* tabletop (a foldable's inner display is this wide, but the folded pose uses the phone dock) keeps the recording bar above the ruler */
   :where(html:not(.duo-tabletop)) {
   body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .mobile-playback-dock-inner:has(#scoreRecStrip:not([hidden])) {
-    grid-template-columns: auto minmax(0, 1fr) auto auto auto; grid-template-areas: none; align-items: center;
+    grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: none; align-items: center;
   }
   /* The ruler's wrapper steps aside so the recording bar and the ruler are grid items of their own */
   body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .dock-ruler:has(#scoreRecStrip:not([hidden])) { display: contents !important; }
@@ -4655,18 +4645,10 @@ body.rec-strip-on .dock-ruler:not(:has(.page-strip.in-dock)):has(.rec-strip) { d
   body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) #scoreRecStrip .rec-end { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex: 0 1 auto; min-width: 0; }
   body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) #scoreRecStrip .rec-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) #barRuler { grid-column: 2; grid-row: 2; min-width: 0; }
-  body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .dock-time { grid-column: 3; grid-row: 2; }
-  body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .dock-bpm { grid-column: 4; grid-row: 2; }
-  body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .dock-tools { grid-column: 5; grid-row: 2; }
-  /* The short landscape phone hides the Bar and tempo readouts: the cluster takes their columns */
+  body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .dock-bpm { grid-column: 3; grid-row: 2; }
+  body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .dock-tools { grid-column: 4; grid-row: 2; }
+  /* The short landscape phone hides the tempo readout: the cluster takes its column */
   body.phone-reader.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .dock-tools { grid-column: 3 / -1; justify-self: end; }
-  /* No bar number below 900px, so no column for it */
-  @media (max-width: 899px) {
-    body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .mobile-playback-dock-inner:has(#scoreRecStrip:not([hidden])) { grid-template-columns: auto minmax(0, 1fr) auto auto; }
-    body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .dock-bpm { grid-column: 3; }
-    body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .dock-tools { grid-column: 4; }
-    body.phone-reader.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .dock-tools { grid-column: 3 / -1; }
-  }
   }
 }
 /* Tablet and narrow desktop: "Synth audio | Original audio" shortens to "Synth | Original" so the progress bars keep their width */
@@ -4756,8 +4738,7 @@ body.cursor-off .txt-ribbon-playhead {
 /* A text or PDF tab with no MIDI linked: the Synth panel offers only the link action */
 body.midi-synth-none #synthDropdownPanel .synth-panel-body > :not(#synthMidiSection) { display: none !important; }
 body.midi-synth-none #synthMidiRemoveBtn { display: none !important; }
-body.midi-synth-source #barRuler,
-body.midi-synth-source .dock-time { display: none !important; }
+body.midi-synth-source #barRuler { display: none !important; }
 body.midi-synth-source:not(.txt-has-bars) #dockLoopBtn,
 body.midi-synth-source:not(.txt-has-bars) .mb-3:has(#synthLoopSwitch) { display: none !important; }
 body.txt-horizontal-mode #pageStrip,
