@@ -34,11 +34,12 @@ const viewBox = /viewBox="([^"]+)"/.exec(source)?.[1];
 const inner = /<svg[^>]*>([\s\S]*)<\/svg>/.exec(source)?.[1];
 if (!viewBox || inner === undefined) throw new Error(`Could not parse ${sourceSvg}`);
 
-// iOS 18+ dark and tinted Home Screen variants: transparent, so the system draws its own dark ground behind the pick.
-// The pick body is nearly that dark, so an outline in the letters' color carries its shape.
+// The iOS icons outline the pick in the letters' color. The dark and tinted variants (iOS 18+) are transparent, so the
+// system draws its own dark ground, which is nearly as dark as the pick body. The light icon stays opaque on white:
+// the App Store refuses a large icon with transparency.
 // Width is what shows outside the pick, in source viewBox units.
 const OUTLINE_WIDTH = 8;
-const DARK_OUTLINE = '#b0bfda';
+const OUTLINE_COLOR = '#b0bfda';
 // The tinted variant must be grayscale; the system colors it by brightness.
 const TINTED_COLORS = { '#2f4066': '#6e6e6e', '#111724': '#1f1f1f', '#b0bfda': '#ffffff' };
 const pickPath = /<clipPath[^>]*><path d="([^"]+)"/.exec(inner)?.[1];
@@ -188,11 +189,11 @@ const GENERATORS = {
   async ios() {
     const target = path.join(iconsDir, 'ios');
     await mkdir(target, { recursive: true });
-    const light = await generateMobile();
+    const light = await generateMobile({ ...PLATFORMS.ios, art: outlined(inner, OUTLINE_COLOR) });
     await cp(path.join(light, 'ios', 'AppIcon-512@2x.png'), path.join(target, 'AppIcon.png'));
     const variants = {
-      dark: outlined(inner, DARK_OUTLINE),
-      tinted: outlined(tinted(inner), TINTED_COLORS[DARK_OUTLINE]),
+      dark: outlined(inner, OUTLINE_COLOR),
+      tinted: outlined(tinted(inner), TINTED_COLORS[OUTLINE_COLOR]),
     };
     for (const [appearance, art] of Object.entries(variants)) {
       const out = await generatePngs(`ios-${appearance}`, { box: PLATFORMS.ios.box, art }, [1024]);
@@ -222,8 +223,8 @@ function iosIconContents() {
   };
 }
 
-function generateMobile() {
-  return generate('mobile', PLATFORMS.ios, {
+function generateMobile(spec = PLATFORMS.ios) {
+  return generate('mobile', spec, {
     default: 'icon.svg',
     bg_color: BACKGROUND,
     ios_color: BACKGROUND,
