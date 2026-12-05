@@ -222,6 +222,19 @@ body.library-view-active #viewPill { display: none; }
   /* The native (liquid glass) search field is drawn by the system above the web view, so a toast cannot cover it: start below it */
   body.native-search:not(.native-search-pane) .theme-toast-container { top: calc(var(--native-search-top, 0px) + 8px); }
 }
+/* With the video sheet up, bottom toasts rise above it: nothing of ours covers the player, and the native macOS and iOS player draws above the page.
+   Phone widths up to 576px drop toasts from the top, clear of it. */
+@media (min-width: 577px) {
+  body.yt-sheet-open .theme-toast-container { bottom: calc(var(--dock-h, 0px) + var(--fretboard-effective-h, 0px) + var(--yt-sheet-h, 0px) + 16px); }
+}
+@media (min-width: 577px) and (max-width: 640px) {
+  body.phone-reader.yt-sheet-open .theme-toast-container { bottom: calc(var(--dock-h, 0px) + var(--reader-bottom-nav-h, 0px) + var(--fretboard-effective-h, 0px) + var(--yt-sheet-h, 0px) + 16px); }
+}
+@media (min-width: 577px) {
+  html.duo-tabletop body.phone-reader.yt-sheet-open:not(.reading-mode):not(.library-view-active) .theme-toast-container { bottom: calc(var(--dock-h, 0px) + var(--tabs-h) + var(--yt-sheet-h, 0px) + var(--dt-slack, 0px) * 2 + 16px); }
+  /* Lowered: the fretboard sits above the peek, so the toast goes above both */
+  html.duo-tabletop body.phone-reader.yt-sheet-peek.yt-sheet-open:not(.reading-mode):not(.library-view-active) .theme-toast-container { bottom: calc(var(--dock-h, 0px) + var(--tabs-h) + var(--yt-sheet-h, 0px) + var(--fretboard-effective-h, 0px) + var(--dt-slack, 0px) * 3 + 16px); }
+}
 /* Wider screens keep toasts at the bottom; the native tab bar is drawn over the web view there too, so sit above it */
 @media (min-width: 577px) {
   html:not(.native-vertical) body.native-tabbar .theme-toast-container { bottom: calc(var(--native-tabbar-h, 83px) + var(--dock-h, 0px) + var(--fretboard-effective-h, 0px) + 16px); }
