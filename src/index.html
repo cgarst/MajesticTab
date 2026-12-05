@@ -526,10 +526,12 @@
     </div>
 
     <!-- Metronome & Count-in -->
-    <div class="d-flex align-items-center justify-content-between">
-      <div class="form-check form-switch mb-0">
-        <input class="form-check-input theme-switch" type="checkbox" id="synthMetronomeSwitch">
-        <label class="form-check-label small" for="synthMetronomeSwitch">Metronome</label>
+    <div id="synthClickBlock">
+      <div class="practice-label" id="synthMetronomeLabel">Metronome</div>
+      <div class="practice-presets practice-click-row" id="synthMetronomeChoice" role="group" aria-labelledby="synthMetronomeLabel">
+        <button type="button" class="btn btn-sm practice-preset active" data-metronome="off" aria-pressed="true">Off</button>
+        <button type="button" class="btn btn-sm practice-preset" data-metronome="on" aria-pressed="false">On</button>
+        <button type="button" class="btn btn-sm practice-preset" data-metronome="drums" aria-pressed="false" data-cap-hidden>Without drums</button>
       </div>
       <div class="form-check form-switch mb-0">
         <input class="form-check-input theme-switch" type="checkbox" id="synthCountInSwitch">

@@ -163,18 +163,26 @@ export function tickToPosition(timeline, tick) {
 }
 
 /**
- * The metronome clicks of a score: one per beat of every played bar (the beat is the time signature's unit), the first
- * of each bar accented, as `[{ ms, accent }]` in `scoreMs`. `timeline` is buildScoreTimeline's result for the same bars.
+ * The beats of every played bar (the beat is the time signature's unit), as `[{ tick, accent, beatTicks, barTicks }]`
+ * on the playback timeline. The first beat of each bar is accented; `barTicks` is a full bar of its time signature.
  */
-export function buildClickList(playedBars, timeline) {
-    const clicks = [];
+export function playedBeats(playedBars) {
+    const beats = [];
     for (const bar of playedBars) {
         const num = bar.num || 4;
-        const step = 3840 / (bar.den || 4);
+        const beatTicks = 3840 / (bar.den || 4);
         for (let k = 0; k < num; k++) {
-            const tick = bar.start + k * step;
-            if (tick < bar.end) clicks.push({ ms: tickToScoreMs(timeline, tick), accent: k === 0 });
+            const tick = bar.start + k * beatTicks;
+            if (tick < bar.end) beats.push({ tick, accent: k === 0, beatTicks, barTicks: num * beatTicks });
         }
     }
-    return clicks;
+    return beats;
+}
+
+/**
+ * The metronome clicks of a score: one per beat of playedBeats, as `[{ ms, accent }]` in `scoreMs`. `timeline` is
+ * buildScoreTimeline's result for the same bars.
+ */
+export function buildClickList(playedBars, timeline) {
+    return playedBeats(playedBars).map(b => ({ ms: tickToScoreMs(timeline, b.tick), accent: b.accent }));
 }

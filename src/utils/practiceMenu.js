@@ -9,7 +9,7 @@ import { isTabletop } from '../foldState.js';
 import { getRealAudioActiveSource, getRealAudioRate, setRealAudioRate, isRealAudioAvailable } from '../audioSync/realAudioController.js';
 import { nextPercentRate } from './practiceSpeed.js';
 import { practiceCaps } from './practiceCaps.js';
-import { hasAttachedScore } from '../gpProcessor/gpPlayer.js';
+import { hasAttachedScore, canClickWithoutDrums, syncMetronomeChoice } from '../gpProcessor/gpPlayer.js';
 import { isAutoScrollAvailable, stepAutoPace, formatAutoPace, AUTO_EVENT } from './autoScroll.js';
 import { isFreeClick, getFreeTempo, stepBpm, setBeats, tap, BEAT_CHOICES, FREE_EVENT } from './freeClick.js';
 
@@ -44,6 +44,7 @@ function readCaps() {
     const rec = onRecording();
     return practiceCaps({
         hasScore: hasAttachedScore(),
+        hasDrums: canClickWithoutDrums(),
         auto: isAutoScrollAvailable(),
         freeClick: isFreeClick(),
         onRecording: rec,
@@ -82,7 +83,7 @@ export function initPracticeMenu() {
         + '<div class="practice-presets" id="practicePresets"></div>';
 
     const loopBlock = $('synthLoopSwitch')?.closest('.mb-3');
-    const clickBlock = $('synthMetronomeSwitch')?.closest('.d-flex');
+    const clickBlock = $('synthClickBlock');
     const sections = $('synthSectionsContainer');
     const sectionsLabel = sections?.querySelector('label.form-label');
     if (sectionsLabel) sectionsLabel.textContent = 'Parts';
@@ -98,7 +99,7 @@ export function initPracticeMenu() {
         + BEAT_CHOICES.map((n) => `<button type="button" class="btn btn-sm practice-preset" data-beats="${n}">${n} beats</button>`).join('')
         + '</div><div class="practice-sub">Steady click. Tap along to line it up.</div>';
     menu.replaceChildren(...[head, clickBlock, tempo, speed, sections, loopBlock].filter(Boolean));
-    const blocks = { speed, loopBars: loopBlock, parts: sections, tempo };
+    const blocks = { speed, loopBars: loopBlock, parts: sections, tempo, withoutDrums: clickBlock?.querySelector('[data-metronome="drums"]') };
     /** Hides what does not apply to what is open (data-cap-hidden, see design.css). */
     function applyCaps() {
         const caps = readCaps();
@@ -107,6 +108,7 @@ export function initPracticeMenu() {
             const on = key === 'speed' ? Boolean(caps.speed) : caps[key];
             if (on) el.removeAttribute('data-cap-hidden'); else el.setAttribute('data-cap-hidden', '');
         }
+        syncMetronomeChoice();
         return caps;
     }
 

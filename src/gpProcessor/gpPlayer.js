@@ -17,10 +17,12 @@ import { deriveSections, DEFAULT_MIN_BARS } from './songSections.js';
 import { createGlide } from '../utils/pagedScroll.js';
 import { countFor, createTurnMark, getShowTurnCount, nextLine } from '../utils/turnCount.js';
 import { buildBeatMap } from '../audioSync/beatMap.js';
-import { buildScoreTimeline, playedBarsFromLookup, buildClickList, tickToScoreMs, scoreMsToTick } from '../audioSync/scorePositions.js';
+import { buildScoreTimeline, playedBarsFromLookup, buildClickList, playedBeats, tickToScoreMs, scoreMsToTick } from '../audioSync/scorePositions.js';
+import { drumHitTicks, clicksWithoutDrums, isDrumTrack } from '../metronome/drumCoverage.js';
 import { createSynthPath } from '../audioSync/synthPath.js';
 
 const STORAGE_KEY_SYNTH_VOLUME = 'majestic_synth_volume';
+const STORAGE_KEY_WITHOUT_DRUMS = 'majestic_metronome_without_drums';
 
 let initialSavedVolume = 1.0;
 try {
@@ -33,6 +35,11 @@ try {
 let currentApi = null;
 let currentScore = null;
 
+// "Without drums": a device preference for how the metronome clicks once it is on; it never syncs
+function readWithoutDrums() {
+    try { return localStorage.getItem(STORAGE_KEY_WITHOUT_DRUMS) === '1'; } catch (_) { return false; }
+}
+
 export const synthPlayerState = {
     isOpen: false,
     isPlaying: false,
@@ -43,6 +50,7 @@ export const synthPlayerState = {
     endTime: 0,
     playbackSpeed: 1.0,
     metronomeEnabled: false,
+    metronomeWithoutDrums: readWithoutDrums(),
     countInEnabled: false,
     masterVolume: initialSavedVolume,
     trackMode: 'fullBand',
@@ -545,7 +553,6 @@ function formatTime(ms) {
  */
 export function updateSynthUI() {
     const metronomeQuickBtn = document.getElementById('synthMetronomeQuickBtn');
-    const metronomeSwitch = document.getElementById('synthMetronomeSwitch');
     const countInSwitch = document.getElementById('synthCountInSwitch');
     const timeDisplay = document.getElementById('synthTimeDisplay');
     const speedBadge = document.getElementById('synthSpeedBadge');
@@ -567,9 +574,7 @@ export function updateSynthUI() {
         }
     }
 
-    if (metronomeSwitch) {
-        metronomeSwitch.checked = synthPlayerState.metronomeEnabled;
-    }
+    syncMetronomeChoice();
 
     if (countInSwitch) {
         countInSwitch.checked = synthPlayerState.countInEnabled;
@@ -2642,7 +2647,7 @@ function currentClicks() {
         try {
             const played = playedBarsFromLookup(lookup);
             const timeline = buildScoreTimeline(played, currentApi.score?.tempo);
-            clickCache = { lookup, clicks: buildClickList(played, timeline), timeline };
+            clickCache = { lookup, played, clicks: buildClickList(played, timeline), timeline, masks: new Map() };
         } catch (_) { return null; }
     }
     return clickCache;
@@ -2656,6 +2661,42 @@ function firstClickAtOrAfter(clicks, ms) {
         if (clicks[mid].ms < ms) lo = mid + 1; else hi = mid;
     }
     return lo;
+}
+
+const drumTrackIndices = () => (currentScore?.tracks || []).map((t, i) => (isDrumTrack(t) ? i : -1)).filter((i) => i >= 0);
+
+/** Can "Without drums" work here: the synth plays a score (not a MIDI file or the file's own audio) that has drum notes. */
+export function canClickWithoutDrums() {
+    if (!currentApi || fileClicks || synthPlayerState.audioSyncEnabled) return false;
+    const song = currentClicks();
+    if (!song?.played) return false;
+    song.hasDrums ??= drumHitTicks(currentApi.score, song.played, drumTrackIndices()).length > 0;
+    return song.hasDrums;
+}
+
+/** The drum tracks this device is playing now: not muted, soloed out, turned down to nothing or silenced with the synth. */
+function audibleDrumTracks() {
+    if (effectiveVolume() === 0) return [];
+    const anySolo = (currentScore?.tracks || []).some((_, i) => mixerFor(i).solo);
+    return drumTrackIndices().filter((i) => {
+        const m = mixerFor(i);
+        if (m.volume === 0) return false;
+        if (jamAudioTracks) return jamAudioTracks.includes(i);
+        if (jamMuteTracks) return !jamMuteTracks.includes(i);
+        return !m.mute && (!anySolo || m.solo);
+    });
+}
+
+/** Which of the song's clicks sound under "Without drums" (an array of booleans), or null when they all do. */
+function drumMask(song) {
+    if (!synthPlayerState.metronomeWithoutDrums || !canClickWithoutDrums()) return null;
+    const tracks = audibleDrumTracks();
+    if (!tracks.length) return null;
+    const key = tracks.join();
+    if (!song.masks.has(key)) {
+        song.masks.set(key, clicksWithoutDrums(playedBeats(song.played), drumHitTicks(currentApi.score, song.played, tracks)));
+    }
+    return song.masks.get(key);
 }
 
 function clickTick() {
@@ -2688,12 +2729,14 @@ function clickTick() {
             }
         }
     }
+    const mask = drumMask(song);
     while (clickNext < clicks.length) {
         const click = clicks[clickNext];
         if (click.ms > nowMs + CLICK_LOOKAHEAD_MS * speed) break;
+        const sounds = !mask || mask[clickNext];
         clickNext++;
         if (click.ms >= loopEndMs) break;
-        if (click.ms >= nowMs - grace * speed) scheduleClick(click.accent, Math.max(0, (click.ms - nowMs) / speed / 1000));
+        if (sounds && click.ms >= nowMs - grace * speed) scheduleClick(click.accent, Math.max(0, (click.ms - nowMs) / speed / 1000));
     }
 }
 
@@ -2762,6 +2805,37 @@ export function toggleMetronome(force = null) {
     synthPlayerState.metronomeEnabled = newState;
     syncClickTimer();
     updateSynthUI();
+}
+
+/** Turns the metronome on in one of its two ways, and remembers the way on this device. */
+export function setMetronomeWithoutDrums(withoutDrums) {
+    synthPlayerState.metronomeWithoutDrums = Boolean(withoutDrums);
+    try { localStorage.setItem(STORAGE_KEY_WITHOUT_DRUMS, withoutDrums ? '1' : '0'); } catch (_) {}
+    cancelPendingClicks();
+    clickLastNow = null;
+    toggleMetronome(true);
+}
+
+/** Marks the Off | On | Without drums choice. Without the third button (see practiceCaps.js), "On" stands for both. */
+export function syncMetronomeChoice() {
+    const group = document.getElementById('synthMetronomeChoice');
+    if (!group) return;
+    const drums = group.querySelector('[data-metronome="drums"]');
+    const chosen = !synthPlayerState.metronomeEnabled ? 'off'
+        : (synthPlayerState.metronomeWithoutDrums && !drums?.hasAttribute('data-cap-hidden') ? 'drums' : 'on');
+    group.querySelectorAll('[data-metronome]').forEach((b) => {
+        const on = b.dataset.metronome === chosen;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', String(on));
+    });
+}
+
+function chooseMetronome(choice) {
+    if (choice === 'off') { toggleMetronome(false); return; }
+    const drums = document.querySelector('#synthMetronomeChoice [data-metronome="drums"]');
+    // Where "Without drums" is not offered, pressing On keeps the remembered way for the songs that have it
+    if (drums?.hasAttribute('data-cap-hidden')) toggleMetronome(true);
+    else setMetronomeWithoutDrums(choice === 'drums');
 }
 
 /**
@@ -3039,7 +3113,7 @@ export function initSynthPlayer() {
     const toggleBtn = document.getElementById('synthToggleBtn');
     const closeBtn = document.getElementById('synthPanelCloseBtn');
     const metronomeQuickBtn = document.getElementById('synthMetronomeQuickBtn');
-    const metronomeSwitch = document.getElementById('synthMetronomeSwitch');
+    const metronomeChoice = document.getElementById('synthMetronomeChoice');
     const countInSwitch = document.getElementById('synthCountInSwitch');
     const speedButtons = document.querySelectorAll('#synthSpeedButtons button');
     const trackModeRadios = document.querySelectorAll('input[name="synthTrackMode"]');
@@ -3066,8 +3140,9 @@ export function initSynthPlayer() {
         toggleMetronome();
     });
 
-    metronomeSwitch?.addEventListener('change', (e) => {
-        toggleMetronome(e.target.checked);
+    metronomeChoice?.addEventListener('click', (e) => {
+        const button = e.target.closest('[data-metronome]');
+        if (button) chooseMetronome(button.dataset.metronome);
     });
 
     countInSwitch?.addEventListener('change', (e) => {

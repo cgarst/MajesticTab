@@ -5,10 +5,11 @@
  * `beatSource` says where the click gets its beats, and the Tempo row appears only for 'free':
  *   'score'  a score (Guitar Pro, or a MIDI file's virtual score) with its own tempo map and the synth or a synced recording
  *   'free'   nothing has a tempo of its own (a PDF, text with no MIDI, a recording with no map, auto-scroll): BPM and beats
- *   Click and Count-in always work, so they have no flag.
+ *   Click and Count-in always work, so they have no flag; "Without drums" is the one choice of the click that does not.
  *
  * @param {object} s
  * @param {boolean} s.hasScore       a score with bars is attached (Guitar Pro, or a MIDI file on a text tab)
+ * @param {boolean} s.hasDrums       the synth can leave out the clicks where the score's drums play
  * @param {boolean} s.auto           auto-scroll is the transport (no sound and no map points)
  * @param {boolean} s.freeClick      the free click is the click source
  * @param {boolean} s.onRecording    Original is the selected sound
@@ -28,6 +29,7 @@ export function practiceCaps(s) {
         loopBars: Boolean(s.hasScore),
         parts: Boolean(s.hasScore),   // still hidden by gpPlayer until the score has sections
         tempo: Boolean(s.freeClick),
+        withoutDrums: Boolean(s.hasScore && s.hasDrums && !s.onRecording),
         beatSource: s.freeClick ? 'free' : 'score'
     };
 }
