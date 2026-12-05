@@ -5,7 +5,7 @@
 // sync record remembers each file's name, length and fingerprint so a missing file can be relinked.
 
 import { keyStorage } from '../folderLibraryPlayer.js';
-import { isPathKey } from '../folderLibraryPlayer.js';
+import { isPathKey, isPathAudioId, pathRemoveAudio } from '../folderLibraryPlayer.js';
 import { askAudioRole } from './audioRoleSheet.js';
 import { getSongKey, pauseYouTube, onYouTubeEvent, toggleYouTubePanel } from '../soundPlayer.js';
 import { pauseSynthPlayer, clearSynthHighlights, onTransportEvent } from '../gpProcessor/gpPlayer.js';
@@ -20,6 +20,7 @@ import {
 import { AUDIO_FILES_CHANGED_EVENT } from './audioBackup.js';
 import { adoptUnassignedAudio, detachLibraryAudio } from './libraryAudio.js';
 import { isJamHosting, JAM_BRIDGE_EVENT } from './jamBridge.js';
+import { showToast } from '../utils/toast.js';
 import { isRemoveMode, setRecordingsPresent, REC_REMOVE_MODE_EVENT } from './removeMode.js';
 import { listRecords, loadRecord, saveRecord, deleteRecord, mediaKey, SYNC_CHANGED_EVENT } from './syncStore.js';
 import { listRecordingMeta, forgetRecordingMeta, setRecordingMeta, roleAfterMove, orderRecordings, roleLabel, tracksNote } from './recordingMeta.js';
@@ -421,6 +422,7 @@ async function finishAdd(meta, { role = null } = {}) {
 async function removeFile(id) {
     const songKey = getSongKey();
     const meta = state.files.find(f => f.id === id);
+    if (isPathAudioId(id)) return removeLibraryFile(songKey, id);   // folder library: the file is in the song folder, not in the audio store
     try {
         for (const slot of SLOTS) if (keyStorage.getItem(SLOT_FILE_KEY(songKey, slot)) === id) keyStorage.removeItem(SLOT_FILE_KEY(songKey, slot));
     } catch { /* optional */ }
@@ -434,6 +436,18 @@ async function removeFile(id) {
     if (state.currentId === id) state.currentId = null;
     window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
     await refreshFiles();
+}
+
+/** Removes a path song's audio file from its song folder, with its mappings. The row stays when that could not be done. */
+async function removeLibraryFile(songKey, id) {
+    disarm();
+    if (id === state.currentId) { destroySource(); state.currentId = null; }
+    const out = await pathRemoveAudio(songKey, id);
+    if (out?.ok) forgetRecordingMeta(songKey, { kind: 'local', audioId: id });
+    window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
+    await refreshFiles();
+    if (!out?.ok) showToast(out?.reason === 'in-pack' ? 'This audio is inside a music pack in the song folder, so it cannot be removed' : 'The file was not removed', 'danger');
+    else if (out.kept?.length) showToast('Removed. A file that changed meanwhile was kept.', 'success');
 }
 
 /**

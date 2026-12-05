@@ -474,6 +474,40 @@ export async function removeVideo(store, snap, ctx, { videoId, from, listedElsew
     } catch (err) { return failure(err); }
 }
 
+// ---- write: remove a recording's audio (the Sound panel's Remove on an audio file) ----------------------------------------
+
+/**
+ * Removes the audio of a recording. A recording that is only audio goes as removeRecording takes it. One that also holds a video
+ * keeps the video and its mappings: its file sources leave song.json and its files go, unless another recording uses them. A pack's
+ * recording is refused (the pack is never written).
+ * @param req { recordingId, confirmed }
+ */
+export async function removeAudio(store, snap, ctx, { recordingId, confirmed = false }, opts = {}) {
+    if (confirmed !== true) return { ok: false, reason: 'not-confirmed' };
+    const { root, view } = ctx;
+    const rec = (view?.recordings || []).find((r) => r.id === recordingId);
+    if (!rec) return { ok: false, reason: 'unknown-recording' };
+    if (rec.stemGroup || rec.sources.every((s) => s.type === 'file')) return removeRecording(store, snap, ctx, { recordingId, confirmed }, opts);
+    if (inPackOnly(rec)) return { ok: false, reason: 'in-pack' };
+    const ids = songJsonIds(rec);
+    if (!ids.length) return { ok: false, reason: 'not-removable' };
+    const usedElsewhere = new Set(view.recordings.filter((r) => r.id !== rec.id && r.alternateSyncOf !== rec.id).flatMap((r) => (r.sources || []).filter((s) => s.type === 'file').map((s) => s.path)));
+    try {
+        await songDocUpdate(store, root, (draft) => {
+            for (const e of draft.recordings || []) if (ids.includes(e?.id)) e.sources = (e.sources || []).filter((s) => s?.type !== 'file');
+            return draft;
+        }, opts);
+    } catch (err) { return failure(err); }
+    const table = snap?.reconciled?.state?.table || {};
+    const deleted = [], kept = [];
+    for (const s of rec.sources) {
+        const p = s.type === 'file' && s.path && !usedElsewhere.has(s.path) ? `${root.path}/${s.path}` : null;
+        if (!p || !table[p]) continue;
+        try { await store.delete(p, { ifVersion: table[p].version }); deleted.push(p); } catch (err) { if (err instanceof ConflictError) kept.push(p); else return { ...failure(err), deleted, kept }; }
+    }
+    return { ok: true, deleted, kept };
+}
+
 // ---- write: remove a recording the person added, or a missing entry ---------------------------------------------------------------
 
 /** The song.json recording ids of a view recording (an alternate mapping row shares its lead's id). */

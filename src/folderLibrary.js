@@ -948,6 +948,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
                 case 'moveUnfiled': out = await housekeeping.moveUnfiled(store, snap, req); break;
                 case 'keepRow': out = await housekeeping.keepRow(store, req.row, req.action, baseFor(req.action?.ignore?.folder)); break;
                 case 'removeRecording': out = await housekeeping.removeRecording(store, snap, ctx, req, baseFor(path)); break;
+                case 'removeAudio': out = await housekeeping.removeAudio(store, snap, ctx, req, baseFor(path)); break;
                 case 'moveVideo': out = await housekeeping.moveVideo(store, ctx, req, baseFor(path)); break;
                 case 'removeVideo': out = await housekeeping.removeVideo(store, snap, ctx, req, baseFor(path)); break;
                 case 'removeMissing': out = await housekeeping.removeMissing(store, ctx, req, baseFor(path)); break;

@@ -179,6 +179,28 @@ export const pathMoveVideo = (key, videoId, from, to) => changeVideo(key, 'moveV
 /** Saves the removal of a video's listing in `from` (see folderLibraryHousekeeping.removeVideo). Resolves null for a key that is not a path song, else { ok }. */
 export const pathRemoveVideo = (key, videoId, from) => changeVideo(key, 'removeVideo', videoId, from);
 
+/**
+ * Saves the removal of an audio file of the open path song: its recording leaves song.json and its files and mappings leave the
+ * song folder (see folderLibraryHousekeeping.removeAudio). A stem set goes as a whole. Resolves null for a key or id that is not a
+ * path song's, else { ok, reason? }.
+ */
+export async function pathRemoveAudio(key, audioId) {
+    const hit = pathCtxOf(key);
+    const ref = parsePathAudioId(audioId);
+    if (!hit || !ref || ref.path !== hit.ctx.path) return null;
+    const { ctx } = hit;
+    const recordingId = ref.recordingId.split('/')[0];   // `<stem group id>/<file>`
+    const out = await queueWrite(ctx, () => ctx.lib.housekeep('removeAudio', ctx.path, { recordingId, confirmed: true }), 'audio');
+    if (!out?.ok) return out || { ok: false };
+    for (const c of new Set(registry.values())) {
+        if (c.path !== ctx.path) continue;
+        for (const [role, pick] of Object.entries(c.selected)) if (pick === recordingId) delete c.selected[role];
+        for (const [k, v] of [...c.session]) if (parsePathAudioId(v)?.recordingId.split('/')[0] === recordingId) c.session.delete(k);
+        if (!viewOf(c)?.recordings.some((r) => r.id === recordingId)) for (const k of [...c.overlay.keys()]) if (k.startsWith(`${recordingId}|`)) c.overlay.delete(k);
+    }
+    return out;
+}
+
 // ---- mappings (sync records) ------------------------------------------------------------------------------------------------
 
 const scoreOf = (view, sha) => (view?.scores || []).find((s) => s.sha256 === sha) || null;

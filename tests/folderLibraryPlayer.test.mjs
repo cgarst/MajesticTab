@@ -7,7 +7,7 @@ import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibra
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
 import { buildMpak, concatParts, sha256 } from '../src/mpak/core/index.js';
-import { pathPlayerKey, keyStorage, forgetPathContexts, pathWritesDone, pathAudioFile, pathAudioList, makePathKey, pathVideos, pathMoveVideo, pathRemoveVideo, setWriteFailureNotifier } from '../src/folderLibraryPlayer.js';
+import { pathPlayerKey, keyStorage, forgetPathContexts, pathWritesDone, pathAudioFile, pathAudioList, makePathKey, pathVideos, pathMoveVideo, pathRemoveVideo, pathRemoveAudio, setWriteFailureNotifier } from '../src/folderLibraryPlayer.js';
 import { listRecordingMeta } from '../src/audioSync/recordingMeta.js';
 import { loadRecord, listRecords, listOwnRecords, saveRecord, deleteRecord, loadRestorePoint } from '../src/audioSync/syncStore.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
@@ -515,4 +515,39 @@ for (const stemsFirst of [true, false]) for (const backing of [true, false]) tes
         assert.equal(set, undefined);
         assert.equal(slot('original'), null, 'nothing is picked for a pack that opens with its mix, as before');
     }
+});
+
+test('removing an audio file takes its recording out of song.json and deletes the file; a pack\'s audio is refused', async () => {
+    const { lead, packSha, dump, open } = await setup();
+    const key = open(T, lead);
+    const [file] = pathAudioList(key);
+    const out = await pathRemoveAudio(key, file.id);
+    assert.equal(out.ok, true);
+    assert.deepEqual(pathAudioList(key), []);
+    const files = await dump();
+    assert.ok(!(`${T}/audio.mp3` in files));
+    assert.deepEqual(JSON.parse(files[`${T}/song.json`]).recordings.map((r) => r.id), ['yt-abc123abc12']);
+    const packed = open(K, packSha, 'Packed');
+    const [inPack] = pathAudioList(packed);
+    assert.equal((await pathRemoveAudio(packed, inPack.id)).reason, 'in-pack');
+    assert.equal(pathAudioList(packed).length, 1);
+});
+
+test('two song.json recordings that list the same files are one row, and removing it takes both entries and both files', async () => {
+    const { lib, lead, dump, open, store } = await setup();
+    const src = (path) => ({ type: 'file', path });
+    const t = await store();
+    await t.write(`${T}/audio.opus`, u8('fake opus bytes'));
+    const doc = JSON.parse(new TextDecoder().decode(await t.read(`${T}/song.json`)));
+    doc.recordings = [yt, { id: 'audio-1', role: 'alternate', sources: [src('audio.mp3'), src('audio.opus')] }, { id: 'audio-2', role: 'backing', sources: [src('audio.opus'), src('audio.mp3')] }];
+    await t.write(`${T}/song.json`, u8(JSON.stringify(doc)));
+    t.close();
+    await lib.refresh();
+    const key = open(T, lead);
+    assert.equal(pathAudioList(key).length, 1);
+    assert.equal((await pathRemoveAudio(key, pathAudioList(key)[0].id)).ok, true);
+    assert.deepEqual(pathAudioList(key), []);
+    const files = await dump();
+    assert.ok(!(`${T}/audio.mp3` in files) && !(`${T}/audio.opus` in files));
+    assert.deepEqual(JSON.parse(files[`${T}/song.json`]).recordings.map((r) => r.id), ['yt-abc123abc12']);
 });
