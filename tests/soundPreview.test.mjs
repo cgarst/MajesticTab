@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { previewLines, stemPartTexts, NOTHING } from '../src/audioSync/soundPreview.js';
+import { previewLines, stemPartTexts, synthNote, NOTHING } from '../src/audioSync/soundPreview.js';
 
 const now = { original: 'Studio take', backing: 'Backing video' };
 const set = (...names) => names.map((instrument) => ({ instrument }));
@@ -52,4 +52,10 @@ test('a set of guitars only leaves Backing with nothing', () => {
 
 test('a split not made yet is described by what it looks for', () => {
     assert.deepEqual(stemPartTexts([]), { original: 'All stems', backing: 'Without the guitar', solo: 'Guitar alone' });
+});
+
+test('the synth note names only the parts it covers, in the dock order', () => {
+    assert.equal(synthNote([]), '');
+    assert.equal(synthNote(['original']), 'On this tab, the synth plays Full band until you add a recording.');
+    assert.equal(synthNote(['solo', 'original', 'backing']), 'On this tab, the synth plays Full band, Backing and Solo until you add a recording.');
 });

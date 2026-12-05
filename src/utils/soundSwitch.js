@@ -108,6 +108,13 @@ const synthSource = {
     }
 };
 
+/** Does the Synth make sound for a part of the open tab: what Edit sounds says covers a part with no recording. */
+export function synthCovers(slot) {
+    if (!synthSource.offers(slot)) return false;
+    if (!gpTracks()) return midiLinkState()?.linked !== false;
+    return slot !== 'backing' || !$(PARTS.backing[1])?.disabled;
+}
+
 function initSoundPanel() {
     const synthBtn = $('mobileSynthToggleBtn');
     const originalBtn = $('mobileYtToggleBtn');

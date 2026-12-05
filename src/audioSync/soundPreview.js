@@ -3,9 +3,17 @@
 // add form. Pure: no DOM and no storage, so every rule is tested in tests/soundPreview.test.mjs.
 
 import { canSolo, defaultMutedIds } from './stemSet.js';
-import { SLOTS } from './slots.js';
+import { SLOTS, SLOT_NAME } from './slots.js';
 
-export const NOTHING = 'Nothing attached';
+export const NOTHING = 'No recording';
+
+/** What Edit sounds says under the three parts, `covered` being those with no recording that the Synth plays. */
+export function synthNote(covered) {
+    const names = SLOTS.filter((s) => covered.includes(s)).map((s) => SLOT_NAME[s]);
+    if (!names.length) return '';
+    const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+    return `On this tab, the synth plays ${list} until you add a recording.`;
+}
 
 /** The lines for a set of stems, `stems` being [{ instrument }] (an empty list stands for a split not made yet). */
 export function stemPartTexts(stems, instrumentMode = 'guitar') {

@@ -67,8 +67,8 @@ export function initSlotRecordings({ synth }) {
         const empty = document.createElement('button');
         empty.type = 'button';
         empty.className = 'rec-part-empty';
-        empty.textContent = 'Nothing attached';
-        empty.setAttribute('aria-label', `Nothing attached. Add to ${name}`);
+        empty.textContent = 'No recording';
+        empty.setAttribute('aria-label', `No recording. Add to ${name}`);
         empty.addEventListener('click', () => window.dispatchEvent(new CustomEvent('majestictab:edit-sounds', { detail: { view: 'type', part: slot } })));
         group.append(summary, list, empty);
         host.append(group);
@@ -107,7 +107,7 @@ export function initSlotRecordings({ synth }) {
             if (focused >= 0) list.querySelectorAll('button')[focused]?.focus({ preventScroll: true });
             empty.hidden = rows.length > 0;
             // The row says what the part plays
-            now.textContent = silent ? 'Sound off' : (synthOn && offered ? 'Synth' : recording) || (offered ? 'No recording' : 'Nothing attached');
+            now.textContent = silent ? 'Sound off' : (synthOn && offered ? 'Synth' : recording) || 'No recording';
         });
     };
 
