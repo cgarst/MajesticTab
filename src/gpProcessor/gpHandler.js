@@ -36,6 +36,7 @@ import { buildTrackMix, bindTrackMix } from './mixerPanel.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
 import { setOverride, setNotationOverride } from '../utils/sessionOverrides.js';
 import { applyTabTrackColors, isTabTrackColorsEnabled, setTabTrackColorsEnabled, TRACK_PALETTE, getTrackColorIndexFor } from '../utils/trackColors.js';
+import { applyBarNumbers, BAR_NUMBERS_EVENT } from '../utils/barNumbers.js';
 import { fitScoreText } from '../utils/scoreTextFit.js';
 
 const PAGE_PADDING = 6;
@@ -910,6 +911,14 @@ export function populateGpTrackSelectionUI(api) {
     updateTrackSelectionUI(currentRendered);
 }
 
+// Settings, Reading: bar numbers changed while a score is open
+globalThis.addEventListener?.(BAR_NUMBERS_EVENT, () => {
+    const { api, container } = gpState.canvases[0] || {};
+    if (!api?.score || !container) return;
+    applyBarNumbers(api);
+    rerenderGpScore(api, container);
+});
+
 /**
  * Switch Guitar Pro notation mode (Tab Only vs Tab + Standard)
  */
@@ -919,7 +928,6 @@ export function applyGpNotationMode(mode) {
     setNotationOverride(safeMode);
     const api = gpState.canvases[0]?.api;
     const container = gpState.canvases[0]?.container;
-    const output = document.getElementById('output');
 
     // Sync radio controls
     syncGpNotationRadios(safeMode);
@@ -938,6 +946,12 @@ export function applyGpNotationMode(mode) {
     }
 
     api.settings.display.staveProfile = getGpStaveProfile(safeMode);
+    rerenderGpScore(api, container);
+}
+
+/** Draws the open score again after a settings change, laying the pages out again in Page mode. */
+function rerenderGpScore(api, container) {
+    const output = document.getElementById('output');
     api.updateSettings();
 
     const pageModeRadio = document.getElementById('pageModeRadio');

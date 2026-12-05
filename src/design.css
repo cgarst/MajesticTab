@@ -6376,3 +6376,18 @@ html.no-library .ct-menu [data-act="add"] {
   padding: max(24px, env(safe-area-inset-top)) 16px max(32px, env(safe-area-inset-bottom)); }
 .conv-prompt-body { width: 100%; max-width: 640px; }
 .conv-prompt-body h1 { margin: 16px 0 4px; font-size: 22px; font-weight: 600; color: var(--ink); }
+
+/* Guitar Pro bar numbers (barNumbers.js): dark paper turns all score text one light ink, so the chosen red or gray is restated */
+body.sheet-mode-dark:not(.theme-sheet-active) #output svg text[fill="#C80000" i],
+body.theme-sheet-active #output svg text[fill="#C80000" i] { fill: #ff6b6b !important; }
+body.sheet-mode-dark:not(.theme-sheet-active) #output svg text[fill="#767676" i] { fill: #8e8e8e !important; }
+body.theme-sheet-active #output svg text[fill="#767676" i] { fill: var(--text-muted) !important; }
+
+/* Four bar number choices do not fit one phone row */
+@media (max-width: 576px) {
+  .settings-page .hud-pill-group.bar-number-pills { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; height: auto; max-height: none; overflow: visible; }
+  .settings-page .hud-pill-group.bar-number-pills .btn { height: 44px; min-height: 44px; }
+  /* the sliding highlight runs the full height of a one-row control, so here the chosen button carries its own */
+  .settings-page .hud-pill-group.bar-number-pills .hud-sliding-pill { display: none; }
+  .settings-page .hud-pill-group.bar-number-pills.has-sliding-pill .btn.active { background: var(--s3) !important; }
+}

@@ -8,6 +8,7 @@
 import { getDefaultGpNotationMode, setGpNotationMode } from '../gpProcessor/gpProcessor.js';
 import { brandMarkSvg } from '../brandMark.js';
 import { getShowTurnCount, setShowTurnCount } from './turnCount.js';
+import { getBarNumbers, setBarNumbers, getBarNumberColor, setBarNumberColor } from './barNumbers.js';
 import { canQuitApp } from './quitApp.js';
 import { isNative } from '../webSearch.js';
 import { initWebSearchSettings } from './webSearchSettings.js';
@@ -103,6 +104,35 @@ function makeNotationDefault() {
         seg.appendChild(b);
     });
     return seg;
+}
+
+// ---- Bar numbers on Guitar Pro scores ----
+function makeChoice(label, options, current, onPick) {
+    const seg = el('div', 'hud-pill-group defaults-pills');
+    seg.setAttribute('role', 'radiogroup');
+    seg.setAttribute('aria-label', label);
+    options.forEach(([text, val]) => {
+        const b = el('button', 'btn btn-sm' + (val === current ? ' active' : ''));
+        b.type = 'button';
+        b.textContent = text;
+        b.addEventListener('click', () => {
+            onPick(val);
+            seg.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+        });
+        seg.appendChild(b);
+    });
+    return seg;
+}
+
+function makeBarNumberRows() {
+    const rows = [
+        row('Bar numbers', 'Which bars of a Guitar Pro tab are numbered. From file follows what the tab saved.',
+            makeChoice('Bar numbers', [['Every bar', 'all'], ['First of each line', 'line'], ['Hidden', 'hidden'], ['From file', 'file']], getBarNumbers(), setBarNumbers)),
+        row('Bar number color', 'Red, or a quieter gray.',
+            makeChoice('Bar number color', [['Red', 'red'], ['Gray', 'gray']], getBarNumberColor(), setBarNumberColor))
+    ];
+    rows[0].querySelector('.defaults-pills').classList.add('bar-number-pills');
+    return rows;
 }
 
 // ---- Neck preferences: one place for the fretboard dock and the reference library's chord diagrams ----
@@ -471,6 +501,7 @@ export function initSettingsPage() {
             });
             return seg;
         };
+        panes.reading.appendChild(group('Bar numbers', ...makeBarNumberRows()));
         panes.reading.appendChild(group('While playing', makeTurnCountRow()));
         panes.reading.appendChild(group('Song sections', row('Minimum section size', 'Shorter labeled sections are joined with adjacent parts.', makeMinBarsSelector())));
     }
