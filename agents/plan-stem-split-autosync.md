@@ -1,6 +1,6 @@
 # Plan: native stem splitting and automatic sync
 
-Status, 2026-12-05: Phase 1 is built and measured (not yet at the proposed bar, see Results). Phases 2 and 3 are not started.
+Status, 2026-12-05: Phase 1 is built and measured (not yet at the proposed bar, see Results). Phase 2: the Windows x64 spike is done (see Spike results), macOS is not. Phase 3 was tried and not built.
 
 Goal: split a local recording into stems inside MajesticTab, and build its sync points automatically, using the stems where they help.
 
@@ -89,9 +89,31 @@ Full reference set, full mix (stems summed), in Node on the desktop:
 
 Build the crate inside the Tauri app on Windows x64 and macOS Apple Silicon. Measure installer size, peak memory and time per song.
 
+### Spike results: Windows x64 (2026-12-05)
+
+The separator, unchanged, built into a release build of the app as an optional dependency, in a copy outside the repo. Audio was decoded by WebView2, sent to Rust as 44.1 kHz float chunks and split with `chunks::separate`. Machine: 16 threads, Radeon RX 9070 XT with 16 GB.
+
+| Measure | Without | With |
+|---|---|---|
+| Installer (NSIS) | 12.0 MB | 25.0 MB |
+| Program file | 29.9 MB | 52.7 MB, plus `dxcompiler.dll` (16.8 MB) and `webgpu_dawn.dll` (6.5 MB) |
+
+| Song | Device | Decode and send | Load and split | Peak memory of the app and webview (private bytes) |
+|---|---|---|---|---|
+| 3:41 | GPU | 1.3 s | 12.8 s | 4.4 GB, with 3.25 GB of GPU memory |
+| 6:18 | GPU | 1.9 s | 17.6 s | 4.6 GB, with 3.25 GB of GPU memory |
+| 3:41 | CPU | 1.5 s | 42.9 s | 2.7 GB |
+
+- Times leave out encoding the stems. The command-line program, which decodes and encodes MP3 with ffmpeg, took 15 s on the GPU and 46 s on the CPU for the 3:41 song, with a peak working set of 0.5 GB on the GPU and 2.1 GB on the CPU.
+- Idle, the app and its webview hold about 0.5 GB.
+- The model (75 MB) downloads on first use.
+- **No change to the separator was needed:** `model::ensure`, `engine::Ort` and `chunks::separate` are public and work on raw floats, so ffmpeg is not involved.
+- The two DLLs have to be bundled. Naming ort's own copies in `target/release` as bundle resources fails (a link copied onto itself); bundle them from another folder.
+- **Not tested:** a GPU with less memory, an integrated GPU, a machine without developer tools (whether another DLL is needed), MSIX, Windows ARM64, and stem alignment against the mix in playback.
+
 ### Integration
 
-- **In this repo.** The separator is a crate of this repo, usable without ffmpeg.
+- **In this repo.** The separator is a crate of this repo (`build/tauri/separator`); it needs no restructuring.
 - **Decoding.** Use the webview's decoder and send 44.1 kHz float PCM to Rust in chunks, written to a temporary file. The stems then share the player's timeline.
 - **Encoding.** Encode MP3 in process. LAME is LGPL, so check static linking for store builds first. Test that encoder delay does not shift stems against the mix in each webview.
 - **Tauri wiring.** Run on a blocking thread, report progress through events, support cancel, run one job at a time, keep the disk space check, and fall back from GPU to CPU.
@@ -182,5 +204,5 @@ Where the aligner and the reference differ that much, both were scored against t
 1. **Order.** Decided: aligner first.
 2. **First platforms for splitting.** Suggested: Windows x64 and macOS Apple Silicon direct builds.
 3. **Mac App Store minimum.** Decided 2026-12-05: plan to raise it to 13.4 if splitting works well.
-4. **Separator crate.** Does it need restructuring to be used here?
+4. **Separator crate.** No restructuring turned out to be needed.
 5. **Ship bar for Phase 1.** The warnings are better; accuracy is below the proposed bar, and the reference set is not exact enough to judge all of it. Ship at this accuracy, or keep working on it first?
