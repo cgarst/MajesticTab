@@ -2957,7 +2957,7 @@ body:not(.library-view-active) .top-bar-song-btn .breadcrumb-song-title { max-wi
 .usual-guitar { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .usual-guitar .form-select { width: auto; min-width: 150px; background-color: var(--s3); border: 0; color: var(--ink); }
 
-/* ---------- Practice panel (top bar) and the dock's volume ---------- */
+/* ---------- Practice panel (top bar) ---------- */
 /* The Synth panel shows the synth's sound options (Hear, SoundFonts, the mixer). Its speed block lives in the Practice
    menu; it stays in the DOM for the code that reads it. */
 #synthDropdownPanel .synth-panel-body > :has(#synthSpeedButtons) { display: none !important; }
@@ -2985,18 +2985,6 @@ body:not(.library-view-active) .top-bar-song-btn .breadcrumb-song-title { max-wi
 .practice-presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
 .practice-preset { background: var(--s3) !important; border: 0 !important; color: var(--ink2) !important; min-height: 44px; font-weight: 600; border-radius: var(--r) !important; }
 .practice-preset.active { background: var(--s1) !important; color: var(--ink) !important; }
-.dock-pop { position: fixed; z-index: 1086; width: 300px; max-width: calc(100vw - 16px); background: var(--s2); border-radius: var(--r-lg); padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; opacity: 0; transform: translateY(6px) scale(0.98); transform-origin: bottom center; transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
-.dock-pop[hidden] { display: none; }
-.dock-pop.is-open { opacity: 1; transform: none; }
-.dock-pop > div { margin: 0 !important; }
-/* Volume popover: a narrow vertical fader with the level above it */
-.dock-pop.dock-pop-volume { width: 64px; padding: 12px 0; align-items: center; gap: 8px; }
-.dock-pop-volume > div { display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.dock-pop-volume #synthVolumeBadge { font: 600 13px system-ui, sans-serif; color: var(--ink2); background: none; padding: 0; }
-.dock-pop-volume #synthVolumeSlider { writing-mode: vertical-lr; direction: rtl; width: 6px; height: 160px; margin: 0; accent-color: var(--hue); }
-@media (max-width: 640px) { .dock-pop.dock-pop-volume { right: auto; width: 64px; } }
-.dock-pop-title { font: 600 17px system-ui, sans-serif; color: var(--ink); }
-@media (prefers-reduced-motion: reduce) { .dock-pop { transition: none; transform: none; } }
 
 /* ---------- View, Practice, Song, Guitar, Tools: one set, one look ---------- */
 /* Same width, inner padding, title and section gap; the open one's button takes a tone step */
@@ -3167,7 +3155,7 @@ body.phone-reader:not(.library-view-active) .mobile-playback-dock-inner {
 }
 body.phone-reader:not(.library-view-active) .dock-ruler { grid-area: r; }
 body.phone-reader:not(.library-view-active) .dock-tr { grid-area: a; gap: 0; }
-body.phone-reader:not(.library-view-active) .dock-bpm, body.phone-reader:not(.library-view-active) #dockMetroBtn, body.phone-reader:not(.library-view-active) #dockVolumeBtn { display: none !important; }
+body.phone-reader:not(.library-view-active) .dock-bpm, body.phone-reader:not(.library-view-active) #dockMetroBtn { display: none !important; }
 /* The sound switch sits midway between the play button and the fretboard button; the two icon buttons stay together at the right */
 body.phone-reader:not(.library-view-active) .dock-tools { grid-column: 2 / 4; grid-row: 2; gap: 2px; min-width: 0; }
 /* auto margins centre the boxes; the fretboard glyph sits about 10px inside its box, so nudge 5px to even the visible gaps */
@@ -3246,10 +3234,9 @@ body.phone-reader #scoreOptionsDropdownPanel, body.phone-reader #synthDropdownPa
     border-radius: 0 0 var(--r-lg) var(--r-lg) !important; --rp-from: 0 -40px;
   }
 }
-body.phone-reader .dock-pop { left: 8px !important; right: 8px; width: auto; }
 body.phone-reader #topFlexZone .btn[aria-expanded="true"], body.phone-reader #topFlexZone .btn.active { background: var(--s2) !important; }
 
-/* Volume lives in the sound panel on a phone */
+/* Volume, in the sound panel */
 .panel-volume { display: flex; align-items: center; gap: 12px; }
 .panel-volume::before { content: 'Volume'; color: var(--ink2); font-size: 13px; font-weight: 500; }
 .panel-volume #synthVolumeSlider { writing-mode: horizontal-tb; direction: ltr; flex: 1; width: auto; height: auto; min-height: 44px; margin: 0; accent-color: var(--hue); }
@@ -6226,7 +6213,7 @@ html:not(.is-mac) .mac-only { display: none !important; }
 #soundPower { display: flex; flex: none; align-items: center; justify-content: flex-end; min-width: 44px; min-height: 44px; margin: 0 8px 0 0; padding: 0; cursor: pointer; }
 #soundPower .form-check-input { float: none; margin: 0; }
 body.sound-off #synthDropdownPanel .synth-panel-body > :not(#soundParts) { display: none !important; }
-body.sound-off #synthVolumeSlider, body.sound-off #dockVolumeBtn { opacity: 0.38; pointer-events: none; }
+body.sound-off #synthVolumeSlider { opacity: 0.38; pointer-events: none; }
 
 /* ==========================================================================
    Auto-scroll pace (utils/autoScroll.js): Slower | 1.0x | Faster
@@ -6266,7 +6253,17 @@ html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active)
   .job-progress-bar[data-indeterminate] .job-progress-fill { animation: none; width: 100%; opacity: 0.35; }
 }
 
-#afStemVocals[hidden], #stemVocalsRow[hidden] { display: none !important; }
+/* The dock's vocals toggle: a singer, crossed out while the voices are muted. The mask cuts the gap beside the X, so it
+   reads on whatever tone is behind it */
+#stemVocalsSlot { display: contents; }
+#afStemVocals[hidden], #stemVocalsSlot[hidden] { display: none !important; }
+#afStemVocals:not([aria-pressed="true"]) :is(.vocals-x, .vocals-cut) { display: none; }
+body.phone-reader:not(.library-view-active) #afStemVocals { width: 44px !important; min-width: 44px !important; height: 44px; }
+/* A narrow phone with Guitars and the vocals toggle has no room for restart too (Guitar Pro adds the fretboard button) */
+@media (max-width: 439px) {
+  body.phone-reader:not(.library-view-active):not(.reading-mode) .mobile-playback-dock-inner:has(#dockSoloBtn:not([hidden])):has(#stemVocalsSlot:not([hidden])) :is(#mobileRewindBtn, .audio-band) { display: none !important; }
+}
+html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active) #afStemVocals { width: var(--dt-target) !important; min-width: var(--dt-target) !important; height: var(--dt-target); }
 
 /* Manage files dialog (songFilesDialog.js): flat rows grouped by kind, tone steps for hover */
 .sf-card { width: min(640px, calc(100vw - 24px)); max-height: min(720px, calc(100dvh - 24px)); display: flex; flex-direction: column; }

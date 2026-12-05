@@ -5,7 +5,6 @@
 // The dock keeps the transport, the Synth | Recording switch and a Volume popover.
 
 import { showPanel, hidePanel, isShown, placePanel, outsideTapCloses } from './readerPanels.js';
-import { isTabletop } from '../foldState.js';
 import { getRealAudioActiveSource, getRealAudioRate, setRealAudioRate, isRealAudioAvailable } from '../audioSync/realAudioController.js';
 import { nextPercentRate } from './practiceSpeed.js';
 import { practiceCaps } from './practiceCaps.js';
@@ -196,38 +195,19 @@ export function initPracticeMenu() {
     });
     syncState();
 
-    initVolumePopover();
+    initPanelVolume();
 }
 
-// ---- Volume: a small popover above the dock's speaker button ----
-function initVolumePopover() {
-    const trigger = $('dockVolumeBtn');
+// ---- Volume: lives in the Sound panel, Synth or Original, whichever is open ----
+function initPanelVolume() {
     const slider = $('synthVolumeSlider');
-    if (!trigger || !slider) return;
-    const pop = document.createElement('div');
-    pop.className = 'dock-pop';
-    pop.setAttribute('role', 'dialog');
-    pop.setAttribute('aria-label', 'Volume');
-    pop.hidden = true;
-    pop.classList.add('dock-pop-volume');
-    // Vertical: level on top, the slider standing, speaker glyph at the foot
+    if (!slider) return;
     const section = slider.closest('.mb-3');
-    const badge = $('synthVolumeBadge');
-    section.replaceChildren();
-    section.append(badge, slider);
-    pop.append(section);
-    document.body.appendChild(pop);
+    section.replaceChildren($('synthVolumeBadge'), slider);
+    section.classList.add('panel-volume');
 
-    // Phones: the volume lives in the sound panel (Synth or Original, whichever is open) and the dock has no speaker
-    const phone = window.matchMedia('(max-width: 640px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px)');
     const panelBody = (id, sel) => document.querySelector(`#${id} ${sel}`);
     const placeVolume = () => {
-        if (!phone.matches && !isTabletop()) {
-            if (section.parentNode !== pop) pop.append(section);
-            section.classList.remove('panel-volume');
-            return;
-        }
-        section.classList.add('panel-volume');
         const yt = $('ytDropdownPanel');
         const ytOpen = yt && yt.style.display !== 'none' && getComputedStyle(yt).display !== 'none';
         const host = ytOpen ? panelBody('ytDropdownPanel', '.yt-panel-body') : panelBody('synthDropdownPanel', '.synth-panel-body');
@@ -239,31 +219,5 @@ function initVolumePopover() {
         const el = $(id);
         if (el) new MutationObserver(placeVolume).observe(el, { attributes: true, attributeFilter: ['style', 'class'] });
     });
-    phone.addEventListener?.('change', placeVolume);
-    window.addEventListener('foldchange', placeVolume);
     placeVolume();
-
-    let open = false;
-    const close = () => {
-        if (!open) return;
-        open = false;
-        pop.classList.remove('is-open');
-        trigger.setAttribute('aria-expanded', 'false');
-        setTimeout(() => { if (!open) pop.hidden = true; }, 160);
-    };
-    trigger.addEventListener('pointerdown', (e) => e.stopPropagation());
-    trigger.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (open) return close();
-        pop.hidden = false;
-        const r = trigger.getBoundingClientRect();
-        const w = pop.offsetWidth || 300;
-        pop.style.setProperty('left', `${Math.max(8, Math.min(window.innerWidth - w - 8, Math.round(r.left + r.width / 2 - w / 2)))}px`, 'important');
-        pop.style.bottom = `${Math.round(window.innerHeight - r.top + 8)}px`;
-        requestAnimationFrame(() => pop.classList.add('is-open'));
-        trigger.setAttribute('aria-expanded', 'true');
-        open = true;
-    });
-    document.addEventListener('pointerdown', (e) => { if (open && !pop.contains(e.target) && !trigger.contains(e.target)) close(); });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open) { close(); trigger.focus(); } });
 }

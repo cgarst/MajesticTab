@@ -262,7 +262,7 @@ function preview(title, change) {
         const mark = lines.some((line) => !line.changes);
         for (const line of lines) {
             const r = el('div', line.changes ? 'se-line is-new' : 'se-line');
-            r.append(el('span', 'se-line-part', SLOT_NAME[line.part]), el('span', 'se-line-text', line.text), el('span', 'se-line-mark', mark && line.changes ? 'Changes' : ''));
+            r.append(el('span', 'se-line-part', nameOf(line.part)), el('span', 'se-line-text', line.text), el('span', 'se-line-mark', mark && line.changes ? 'Changes' : ''));
             box.append(r);
         }
     };

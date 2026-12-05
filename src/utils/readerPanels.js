@@ -75,8 +75,7 @@ const PANELS = [
     { button: 'guitarToggleBtn', panel: 'guitarMenu', close: click('guitarToggleBtn') },
     { button: 'toolsToggleBtn', panel: 'toolsMenu', close: click('toolsToggleBtn') },
     { button: 'synthToggleBtn', panel: 'synthDropdownPanel', close: click('synthPanelCloseBtn') },
-    { button: 'ytToggleBtn', panel: 'ytDropdownPanel', close: click('ytPanelCloseBtn') },
-    { button: 'dockVolumeBtn', panel: null, close: click('dockVolumeBtn') }
+    { button: 'ytToggleBtn', panel: 'ytDropdownPanel', close: click('ytPanelCloseBtn') }
 ];
 
 /** True when any reader panel is open (tabletop keeps one open in the bottom half) */

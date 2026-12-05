@@ -2,7 +2,7 @@
 // The mixer dialog (#soundMixerModal), opened from the Sound panel. It mixes what is playing: the Synth's tracks, or the
 // parts of a set of stems when that set is the Original's sound. With neither, the panel has no Mixer button. The strips
 // themselves are built where they always were (gpProcessor/gpHandler.js and audioFilePlayer.js renderStems); this only
-// decides which of the two is shown. Mute vocals stays in the panel, beside the button.
+// decides which of the two is shown. The dock's vocals toggle is shown with the stems.
 
 import { wireModal, closeModal } from '../gpProcessor/mixerPanel.js';
 import { isSoundOff, onMixerChange } from '../gpProcessor/gpPlayer.js';
@@ -29,7 +29,7 @@ export function initSoundMixer() {
     const sync = () => {
         const kind = mixerKind();
         $('soundMixerBtn').hidden = !kind;
-        $('stemVocalsRow').hidden = kind !== 'stems';
+        $('stemVocalsSlot').hidden = kind !== 'stems';
         if (kind) {
             modal.dataset.kind = kind;
             $('soundMixerTitle').textContent = TITLES[kind];

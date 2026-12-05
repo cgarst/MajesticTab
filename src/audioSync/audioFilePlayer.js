@@ -746,9 +746,9 @@ function renderStems() {
         const ids = vocalPartIds(parts, stems);
         vocalBtn.hidden = ids.length === 0;
         const allMuted = ids.length > 0 && ids.every((id) => parts.find((p) => p.id === id && !p.enabled));
-        vocalBtn.textContent = allMuted ? 'Unmute vocals' : 'Mute vocals';
+        // The name stays "Mute vocals" (aria-pressed says whether it is on); the tooltip says what a press does
+        vocalBtn.title = allMuted ? 'Unmute vocals' : 'Mute vocals';
         vocalBtn.setAttribute('aria-pressed', String(allMuted));
-        vocalBtn.classList.toggle('active', allMuted);
     }
     if ($('afStemReset')) $('afStemReset').disabled = muted === standard && !levelled;
     if ($('afStemLabel')) $('afStemLabel').textContent = `Stems for ${slotName(slot, getInstrumentMode())}`;
