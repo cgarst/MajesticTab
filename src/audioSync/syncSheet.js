@@ -5,10 +5,11 @@
 // It drives the existing machinery (tap mode, the point editor, borrowing) rather than copying it, so their guards
 // (TV, Jam guest) stay in one place.
 
+import { getInstrumentMode } from '../utils/tuningUtils.js';
 import { openModal, closeModal } from '../gpProcessor/mixerPanel.js';
 import { getSongKey, getVideoInfo, getSiblingSyncedVideos } from '../soundPlayer.js';
 import { borrowableRecords } from './borrowSync.js';
-import { SYNC_CHANGED_EVENT, isSyncSharedFromOriginal, setSyncSharedFromOriginal, loadRecord, saveRecord, listPdfRecordsForMedia } from './syncStore.js';
+import { SYNC_CHANGED_EVENT, isSyncSharedFromOriginal, setSyncSharedFromOriginal, loadRecord, saveRecord, listPdfRecordsForMedia, asideRecord, setMapAside, useSavedMap } from './syncStore.js';
 import { inferBarSyncFromPdf } from './inferBarSync.js';
 import { showToast } from '../utils/toast.js';
 import { getSyncRow } from './audioSyncUi.js';
@@ -279,6 +280,12 @@ function render() {
             }));
         }
     }
+    // The way out of a map that does not fit, and back. Rough follow is a Guitar Pro tab's (looseFollow.js)
+    if (media && songKey && !fromHost && media.kind !== 'embedded' && document.body.classList.contains('gp-file-active')) {
+        const aside = !has && asideRecord(songKey, media);
+        if (has) list.append(row('Use rough follow', 'The map is kept, so you can turn it back on', () => { disarm(); setMapAside(songKey, media); $('syncSheetBody')?.querySelector('.sync-sheet-primary')?.focus(); }));
+        else if (aside) list.append(row('Use the saved map', plural(aside.points.length, 'point', 'points'), () => { useSavedMap(songKey, media); $('syncSheetBody')?.querySelector('.sync-sheet-primary')?.focus(); }));
+    }
     const others = media ? borrowableRecords(songKey, media) : [];
     if (others.length) {
         list.append(row('Use another recording’s map', 'Another video or file of this song', () => { pickerOpen = !pickerOpen; disarm(); render(); $('syncSheetBody')?.querySelector('[aria-expanded]')?.focus(); }, { pressed: pickerOpen }));
@@ -309,7 +316,7 @@ function render() {
     const part = getActiveSlot();
     if (part !== 'original' && songKey) {
         const shared = isSyncSharedFromOriginal(songKey, undefined, part);
-        const sw = row('Use the original recording’s map', shared ? `On: the ${part === 'solo' ? 'solo' : 'backing track'} follows the original’s points` : 'Off', () => {
+        const sw = row('Use the original recording’s map', shared ? `On: the ${part === 'solo' ? `${getInstrumentMode() === 'bass' ? 'bass' : 'guitar'} track` : 'backing track'} follows the original’s points` : 'Off', () => {
             setSyncSharedFromOriginal(songKey, !shared, undefined, part);
             window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
         });

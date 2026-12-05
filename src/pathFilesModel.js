@@ -6,14 +6,21 @@
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-export const ROLE_LABEL = { original: 'Original recording', backing: 'Backing track', solo: 'Solo', alternate: 'Alternate version', stem: 'Stem' };
+// The instrument the third part is named for: pathFilesDialog.js says which, since this file imports nothing
+let instrument = 'guitar';
+export const setInstrument = (mode) => { instrument = mode === 'bass' ? 'bass' : 'guitar'; };
+const third = () => (instrument === 'bass' ? 'Bass' : 'Guitars');
+export const ROLE_LABEL = { original: 'Original recording', backing: 'Backing track', get solo() { return third(); }, alternate: 'Alternate version', stem: 'Stem' };
 /** The choices Assign offers, in the order shown. Nothing is preselected. */
 export const ASSIGN_CHOICES = Object.freeze([
     ['original', 'Original recording', 'The recording the song is played from.'],
     ['backing', 'Backing track', 'A track to play along with.'],
-    ['solo', 'Solo', 'The guitar part on its own.'],
+    ['solo', 'Guitars', 'The guitar part on its own.'],
     ['alternate', 'Alternate version', 'Another version, such as a live take.'],
 ]);
+
+/** An Assign choice as shown: the third part is named for the instrument. */
+const assignText = ([role, label, hint]) => (role === 'solo' ? [role, third(), instrument === 'bass' ? 'The bass part on its own.' : hint] : [role, label, hint]);
 
 export function formatSize(bytes) {
     if (!Number.isFinite(bytes) || bytes <= 0) return '';
@@ -136,7 +143,7 @@ export function songSections(data, upkeepRows = []) {
     return out;
 }
 
-const ROLE_NAME = { original: 'Original', backing: 'Backing', solo: 'Solo', alternate: 'Alternate', stem: 'Stem set' };
+const ROLE_NAME = { original: 'Original', backing: 'Backing', get solo() { return third(); }, alternate: 'Alternate', stem: 'Stem set' };
 
 /** The note before a recording is removed: what goes with it. */
 export function removeRecordingText({ files = 'file', maps = 0 } = {}) {
@@ -209,7 +216,7 @@ export function rowHtml(r, state = {}) {
     if (open && open.act === 'assign') {
         tail = `<div class="sf-confirm" role="group" aria-label="Assign ${esc(r.name)}">
             <span class="sf-confirm-note">What is this file?</span>
-            <div role="radiogroup" aria-label="Kind of recording">${ASSIGN_CHOICES.map(([role, label, hint]) => `<label class="add-audio-role-row"><input type="radio" name="pfRole" value="${role}"${state.chosen === role ? ' checked' : ''}><span class="add-audio-role-text"><span>${esc(label)}</span><span class="add-stems-meta">${esc(hint)}</span></span></label>`).join('')}</div>
+            <div role="radiogroup" aria-label="Kind of recording">${ASSIGN_CHOICES.map(assignText).map(([role, label, hint]) => `<label class="add-audio-role-row"><input type="radio" name="pfRole" value="${role}"${state.chosen === role ? ' checked' : ''}><span class="add-audio-role-text"><span>${esc(label)}</span><span class="add-stems-meta">${esc(hint)}</span></span></label>`).join('')}</div>
             <div class="sf-acts"><button type="button" class="tabpick-act" data-act="cancel">Cancel</button><button type="button" class="tabpick-act" data-act="assign-go"${state.chosen ? '' : ' disabled'}>Assign</button></div></div>`;
     } else if (open) {
         tail = `<div class="sf-confirm" role="group" aria-label="${esc(open.label || 'Confirm')}"><span class="sf-confirm-note">${esc(open.text)}</span>

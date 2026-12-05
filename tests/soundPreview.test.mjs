@@ -57,5 +57,6 @@ test('a split not made yet is described by what it looks for', () => {
 test('the synth note names only the parts it covers, in the dock order', () => {
     assert.equal(synthNote([]), '');
     assert.equal(synthNote(['original']), 'On this tab, the synth plays Full band until you add a recording.');
-    assert.equal(synthNote(['solo', 'original', 'backing']), 'On this tab, the synth plays Full band, Backing and Solo until you add a recording.');
+    assert.equal(synthNote(['solo', 'original', 'backing']), 'On this tab, the synth plays Full band, Backing and Guitars until you add a recording.');
+    assert.equal(synthNote(['backing', 'solo'], 'bass'), 'On this tab, the synth plays Backing and Bass until you add a recording.');
 });

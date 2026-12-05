@@ -6039,7 +6039,7 @@ input[type=range]::-moz-range-thumb,
 .stor-key { display: block; width: 10px; height: 10px; border-radius: 3px; flex: none; }
 
 /* ==========================================================================
-   Sound: which part you play is in the dock (Full band | Backing | Solo); where it comes from is chosen in the panel, where
+   Sound: which part you play is in the dock (Full band | Backing | Guitars); where it comes from is chosen in the panel, where
    each part lists the Synth and its recordings. Then the settings of that sound, the audio latency, and the switch in the header. See
    soundSwitch.js.
    ========================================================================== */
@@ -6048,7 +6048,7 @@ input[type=range]::-moz-range-thumb,
 .dock-src .mobile-dock-btn[hidden] { display: none !important; }
 .dock-src .mobile-dock-btn[aria-pressed="true"] { background: var(--s3) !important; color: var(--ink) !important; }
 .dock-src .mobile-dock-btn:disabled { opacity: 0.38; pointer-events: none; }
-/* Narrow phones keep "Full band", "Backing" and "Solo" on one line */
+/* Narrow phones keep "Full band", "Backing" and "Guitars" on one line */
 .dock-src :is(#dockFullBandBtn, #dockBackingBtn, #dockSoloBtn) .audio-src-label { display: inline !important; white-space: nowrap; }
 /* The smallest portrait phones have no room for three parts beside restart: "Full band" shortens and restart steps out */
 @media (max-width: 359px) {

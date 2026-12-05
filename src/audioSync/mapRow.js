@@ -32,6 +32,9 @@ function runMapping() {
     run();
 }
 
+/** Opens mapping for the recording that is playing, as pressing the row does. */
+export const openMapping = () => runMapping();
+
 function draw() {
     const row = $('mapRow');
     if (!row) return;

@@ -452,11 +452,11 @@ function fail(ctx, reason, what) {
 /** Resolves when every write queued for the open song has finished (tests, and the player before it closes). */
 export const pathWritesDone = (key) => pathCtxOf(key)?.ctx.queue || Promise.resolve();
 
-// Device-local per-song entries of a path song: stem mutes and levels, per-song recording meta and the video history. They are keyed by the full key
+// Device-local per-song entries of a path song: stem mutes and levels, per-song recording meta, the video history and maps set aside. They are keyed by the full key
 // (so by the song's path), kept on this device only, in ONE localStorage entry of their own. That entry is in no backup list and no per-key prefix
 // the backup or the sync sweeps, so it never leaves the device (settings never sync) and nothing is written into song.json or a pack for them.
 export const DEVICE_LOCAL_KEY = 'majestictab_folderlib_device';
-const DEVICE_LOCAL_RE = /^(stem_mutes_|stem_levels_|rec_meta_|yt_videos_)/;
+const DEVICE_LOCAL_RE = /^(stem_mutes_|stem_levels_|rec_meta_|yt_videos_|map_aside_)/;
 let deviceStorageOverride = null;
 /** Tests: the storage the device-local entry lives in (anything with getItem/setItem); null restores localStorage. */
 export const setDeviceLocalStorage = (st) => { deviceStorageOverride = st; };

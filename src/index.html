@@ -596,7 +596,7 @@
   </div>
   <div class="yt-panel-body">
     <!-- What the tab can play, in both Sound panels: soundSwitch.js moves this block to the top of whichever is open.
-         Full band, Backing and Solo (built by audioSync/slotRecordings.js), each listing the Synth and its recordings; pressing
+         Full band, Backing and Guitars (built by audioSync/slotRecordings.js), each listing the Synth and its recordings; pressing
          one makes it the sound. Adding, moving and removing is the Edit sounds dialog (audioSync/soundEdit.js). -->
     <div id="soundParts" class="mb-3">
       <!-- While the song has no audio file and one could be mapped or split: the way straight to both (audioSync/soundEdit.js) -->
@@ -622,7 +622,7 @@
       <div class="small text-white-50 text-truncate" id="afStatus" role="status"></div>
     </div>
 
-    <!-- Slot Selector (Original recording | Backing track | Solo): hidden. The dock's Full band | Backing | Solo presses these rows (soundSwitch.js); they stay as the slot state and its handlers -->
+    <!-- Slot Selector (Original recording | Backing track | Solo): hidden. The dock's Full band | Backing | Guitars presses these rows (soundSwitch.js); they stay as the slot state and its handlers -->
     <div class="field mb-3" id="recSlotField" hidden>
       <div class="rec-slots" role="radiogroup" aria-label="Original">
         <button type="button" class="slot" role="radio" aria-checked="true" id="slotRowOriginal" data-slot="original">
@@ -644,8 +644,8 @@
         <button type="button" class="slot" role="radio" aria-checked="false" id="slotRowSolo" data-slot="solo">
           <span class="rd" aria-hidden="true"></span>
           <span class="t">
-            <b>Solo</b>
-            <span class="slot-source-line" id="slotSourceSolo">No solo attached</span>
+            <b>Guitars</b>
+            <span class="slot-source-line" id="slotSourceSolo">No guitar recording attached</span>
           </span>
           <span class="chip" id="slotChipSolo">Not mapped</span>
         </button>
@@ -1082,7 +1082,7 @@
           <input type="radio" class="btn-check" name="defaultPartRadio" id="defaultPartBacking" value="backing" autocomplete="off">
           <label class="btn btn-sm" for="defaultPartBacking">Backing</label>
           <input type="radio" class="btn-check" name="defaultPartRadio" id="defaultPartSolo" value="solo" autocomplete="off">
-          <label class="btn btn-sm" for="defaultPartSolo">Solo</label>
+          <label class="btn btn-sm" for="defaultPartSolo">Guitars</label>
         </div>
       </div>
       </section>
@@ -2057,7 +2057,7 @@
         <!-- What you play: the whole band, the backing (no guitars), or the guitar alone (shown when there is one to hear). Same words for Synth and Original; the source itself is chosen in the Sound panel (soundSwitch.js) -->
         <button type="button" class="btn mobile-dock-btn rbtn" id="dockFullBandBtn" data-part="full" aria-pressed="true" title="Play the full band"><span class="audio-src-label">Full<span class="audio-band"> band</span></span></button>
         <button type="button" class="btn mobile-dock-btn rbtn" id="dockBackingBtn" data-part="backing" aria-pressed="false" title="Play the backing, without the guitars"><span class="audio-src-label">Backing</span></button>
-        <button type="button" class="btn mobile-dock-btn rbtn" id="dockSoloBtn" data-part="solo" aria-pressed="false" title="Play the guitar alone" hidden><span class="audio-src-label">Solo</span></button>
+        <button type="button" class="btn mobile-dock-btn rbtn" id="dockSoloBtn" data-part="solo" aria-pressed="false" title="Play the guitar alone" hidden><span class="audio-src-label">Guitars</span></button>
         <!-- Synth and Original: hidden here, they carry which sound is selected (class active-audio-mode) for the code that reads it; the Sound panel's switch presses them -->
         <button type="button" class="btn mobile-dock-btn rbtn" id="mobileSynthToggleBtn" title="Play the tab with the built-in synth" aria-label="Synth audio" style="display: none;">
           <span class="audio-src-label">Synth<span class="audio-sfx"> audio</span></span>

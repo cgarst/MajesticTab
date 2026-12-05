@@ -9,7 +9,7 @@ import { pauseYouTube, toggleYouTubePanel } from '../soundPlayer.js';
 import { gpState, renderGPPage, applyGpTrackSelection } from './gpHandler.js';
 import { getPagesPerView, isPhoneReader } from '../utils/viewModeUtils.js';
 import { updateGlobalRewindButton, setActiveAudioMode } from '../utils/navigationUtils.js';
-import { getInstrumentMode, isTrackGuitar, isTrackBass } from '../utils/tuningUtils.js';
+import { getInstrumentMode, getDefaultInstrumentMode, isTrackGuitar, isTrackBass } from '../utils/tuningUtils.js';
 import { enableIOSAudioPlayback, pauseIOSAudioPlayback, configureAudioSession, registerAudioContext, resumeTrackedAudioContexts, areTrackedAudioContextsRunning, recoverAudioContexts, beginSynthContextCapture, endSynthContextCapture, forgetSynthContexts, onSynthContextState, isSynthContextDead } from '../utils/iosAudioUnlock.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
 import { applySoundFontsToApi } from '../soundFontStore.js';
@@ -196,6 +196,9 @@ export function syncSynthTrackModeLabels() {
     const muteLabel = document.getElementById('synthTrackNoGuitarsLabel') || document.querySelector('label[for="synthTrackNoGuitars"]');
     if (soloLabel) soloLabel.textContent = isBass ? 'Bass Only' : 'Guitars Only';
     if (muteLabel) muteLabel.textContent = isBass ? 'No Bass' : 'No Guitars';
+    // The default part in Settings is for every song, so it follows the default instrument, not this file's
+    const defaultPart = document.querySelector('label[for="defaultPartSolo"]');
+    if (defaultPart) defaultPart.textContent = getDefaultInstrumentMode() === 'bass' ? 'Bass' : 'Guitars';
 }
 
 function applySynthTrackMode() {
@@ -374,7 +377,10 @@ function syncTrackModeFromMixer() {
     });
 }
 
-/** Is there a guitar (a bass, in bass mode) track to hear alone: one such track, and another to leave out. */
+/**
+ * Can the tracks make Backing and Guitars (Bass in bass mode): a track of the instrument to hear alone, and another left
+ * without it. In a file of guitars only, Backing would be silent and Guitars the full band.
+ */
 export function canSoloTracks() {
     const tracks = currentScore?.tracks || [];
     const targets = tracks.filter((t) => isTargetTrack(t)).length;
@@ -462,6 +468,7 @@ function schedulePanReload() {
  */
 export function toggleSynthNoGuitars() {
     if (!currentApi || !currentScore?.tracks || jamAudioTracks || jamMuteTracks || jamHostMixer) return null;
+    if (synthPlayerState.trackMode !== 'noGuitars' && !canSoloTracks()) return null;
     applyTrackModePreset(synthPlayerState.trackMode === 'noGuitars' ? 'fullBand' : 'noGuitars');
     return synthPlayerState.trackMode;
 }

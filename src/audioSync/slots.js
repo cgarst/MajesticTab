@@ -1,9 +1,11 @@
 // audioSync/slots.js
 // The three parts a song's recordings play under, and how a recording's role (Music Pack SPEC section 7) maps to them.
-// 'original' is Full band in the interface; 'backing' and 'solo' carry the role's own name. No imports, no DOM.
+// In the interface 'original' is Full band and 'solo' is Guitars (Bass in bass mode): the part you play, alone. No imports, no DOM.
 
 export const SLOTS = Object.freeze(['original', 'backing', 'solo']);
-export const SLOT_NAME = Object.freeze({ original: 'Full band', backing: 'Backing', solo: 'Solo' });
+export const SLOT_NAME = Object.freeze({ original: 'Full band', backing: 'Backing', solo: 'Guitars' });
+/** A part's name in the instrument mode ('guitar' or 'bass'). */
+export const slotName = (slot, instrument) => (slot === 'solo' && instrument === 'bass' ? 'Bass' : SLOT_NAME[slot]);
 
 export const isSlot = (slot) => SLOTS.includes(slot);
 export const otherSlots = (slot) => SLOTS.filter((s) => s !== slot);

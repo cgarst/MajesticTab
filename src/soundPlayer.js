@@ -1,12 +1,13 @@
 // soundPlayer.js
 // Collapsible YouTube / Backing Track player integrated into top bar
-import { SLOTS, SLOT_NAME, isSlot, otherSlots, partOfRole } from './audioSync/slots.js';
+import { SLOTS, slotName, isSlot, otherSlots, partOfRole } from './audioSync/slots.js';
 import { pauseSynthPlayer, clearSynthHighlights, toggleSynthPanel, toggleScoreOptionsPanel, isSynthPlaying } from './gpProcessor/gpPlayer.js';
 import { showPanel, hidePanel, placePanel } from './utils/readerPanels.js';
 import { getMasterVolume, onMasterVolume } from './utils/masterVolume.js';
 import { isReaderLoading } from './utils/loadingCard.js';
 import { songHasSyncPoints, listRecords, listOwnRecords, saveRecord, deleteRecord, mediaKey, setSiblingKeysResolver, SYNC_CHANGED_EVENT } from './audioSync/syncStore.js';
 import { songHasLocalAudio, songHasLocalSlot, preferredSlot } from './audioSync/libraryAudio.js';
+import { getInstrumentMode } from './utils/tuningUtils.js';
 import { slotSourceKey } from './audioSync/slotKeys.js';
 import { listHistory, rememberVideo, forgetVideo } from './audioSync/videoHistory.js';
 import { listRecordingMeta, forgetRecordingMeta, getRecordingMeta, setRecordingMeta, roleAfterMove, orderRecordings, roleLabel, tracksNote } from './audioSync/recordingMeta.js';
@@ -1405,9 +1406,10 @@ function updatePanelTitle() {
     const searchExternalBtn = document.getElementById('ytSearchExternalBtn');
 
     const songLabel = [playerState.artist, playerState.title].filter(Boolean).join(' - ') + ' song';
-    const modeLabel = { original: 'Original', backing: 'Backing Track', solo: 'Solo' }[playerState.trackMode];
+    const third = slotName('solo', getInstrumentMode());
+    const modeLabel = { original: 'Original', backing: 'Backing Track', solo: third }[playerState.trackMode];
     const sheetName = document.getElementById('ytSheetName');
-    if (sheetName) sheetName.textContent = `${{ original: 'Original recording', backing: 'Backing track', solo: 'Solo' }[playerState.trackMode]} · ${plainSongKey(getSongKey()) || 'No song'}`;
+    if (sheetName) sheetName.textContent = `${{ original: 'Original recording', backing: 'Backing track', solo: third }[playerState.trackMode]} · ${plainSongKey(getSongKey()) || 'No song'}`;
     const query = buildQuery();
     const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
 

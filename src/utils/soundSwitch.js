@@ -1,22 +1,24 @@
 // soundSwitch.js
 // What plays, in the reader:
-//   - Which part, in the dock: Full band | Backing | Solo. The same words for the Synth and for the Original recording.
-//     Synth: Backing is the mix without the guitars, Solo the guitars alone (the bass in bass mode). Original: each is its
-//     slot; for a set of stems Backing is the set with the guitars muted and Solo the set with everything else muted.
-//     Solo is shown only when there is something for it.
-//   - Where it comes from, in the Sound panel: under Full band, Backing and Solo the Synth is listed beside the recordings
+//   - Which part, in the dock: Full band | Backing | Guitars (Bass in bass mode; the slot is 'solo'). The same words for
+//     the Synth and for the Original recording. Synth: Backing is the mix without the guitars, Guitars the guitars alone,
+//     both only when the file has guitars and something else. Original: each is its slot; for a set of stems Backing is
+//     the set with the guitars muted and Guitars the set with everything else muted. A part is shown only when there is
+//     something for it, and with Full band alone there is no switch.
+//   - Where it comes from, in the Sound panel: under Full band, Backing and Guitars the Synth is listed beside the recordings
 //     (slotRecordings.js), and pressing one makes it the sound. The switch beside the Sound title turns sound off.
 // There are two Sound panels, one for the Synth's settings and one for the Original's; the sections and the switch are one
 // block that moves into whichever is open. All of it only presses the controls that already hold the state (the track-mode
 // radios, the slot rows and the hidden Synth and Original buttons that carry `active-audio-mode`).
 
 import { onMixerChange, setSoundOff, isSoundOff, isSynthAvailable, canSoloTracks } from '../gpProcessor/gpPlayer.js';
-import { switchRealAudioSlot, slotSelection, getActiveSlot, hasSolo } from '../audioSync/realAudioController.js';
+import { switchRealAudioSlot, slotSelection, getActiveSlot, hasSolo, hasBacking } from '../audioSync/realAudioController.js';
 import { SYNC_CHANGED_EVENT } from '../audioSync/syncStore.js';
 import { AUDIO_FILES_CHANGED_EVENT } from '../audioSync/audioBackup.js';
 import { VIDEO_LIST_CHANGED_EVENT } from '../soundPlayer.js';
 import { isShown } from './readerPanels.js';
 import { getInstrumentMode } from './tuningUtils.js';
+import { slotName } from '../audioSync/slots.js';
 import { midiLinkState } from '../classtab/midiSynth.js';
 import { initSlotRecordings } from '../audioSync/slotRecordings.js';
 
@@ -71,12 +73,12 @@ const checkedTrackPart = () => Object.keys(PARTS).find((p) => $(PARTS[p][1])?.ch
 const synthSource = {
     selected: () => !originalSelected() && synthThere(),
     silent: () => isSoundOff(),
-    /** A Guitar Pro file can leave the guitars out or play them alone; a MIDI file is only the full band */
+    /** A Guitar Pro file with other instruments can leave the guitars out or play them alone; else the synth is only the full band */
     offers(slot) {
         if (!synthThere()) return false;
         if (slot === 'original') return true;
         if (!gpTracks()) return false;
-        return slot === 'backing' || canSoloTracks();
+        return canSoloTracks();
     },
     detail(slot) {
         if (!gpTracks()) {
@@ -181,7 +183,7 @@ function initSoundPanel() {
     sync();
 }
 
-// ---- Full band | Backing | Solo, in the dock ----
+// ---- Full band | Backing | Guitars (Bass), in the dock ----
 const PARTS = { full: ['original', 'synthTrackFullBand'], backing: ['backing', 'synthTrackNoGuitars'], solo: ['solo', 'synthTrackGuitarsOnly'] };
 
 function initPartToggle() {
@@ -194,38 +196,54 @@ function initPartToggle() {
 
     const sync = () => {
         const any = shown(synthBtn) || shown(originalBtn);
+        const bass = getInstrumentMode() === 'bass';
+        const target = bass ? 'bass' : 'guitar';
         let part = 'full';
         let enabled = true;
+        let backing = true;
         let solo = false;
-        let target = 'guitars';
         if (originalOn()) {
             const slot = getActiveSlot();
             part = slot === 'original' ? 'full' : slot;
             solo = hasSolo();
         } else {
             const radio = (p) => $(PARTS[p][1]);
-            const noGuitars = radio('backing');
-            // Backing and Solo are the synth without, or with only, its guitar tracks: only a Guitar Pro file has them
-            enabled = document.body.classList.contains('gp-file-active') && Boolean(noGuitars) && !noGuitars.disabled;
+            // Backing and Guitars are the synth without, or with only, its guitar tracks: only a Guitar Pro file has them
+            enabled = document.body.classList.contains('gp-file-active') && Boolean(radio('backing')) && !radio('backing').disabled;
             part = Object.keys(PARTS).find((p) => radio(p)?.checked) || null;
-            solo = enabled && (part === 'solo' || canSoloTracks());
-            if (/bass/i.test($('synthTrackNoGuitarsLabel')?.textContent || '')) target = 'bass';
+            if (enabled) {
+                // Offered when the tracks can make the part, or a recording can
+                const synth = canSoloTracks();
+                backing = synth || hasBacking();
+                solo = synth || hasSolo();
+            }
         }
         for (const [name, button] of Object.entries(buttons)) {
-            button.hidden = !any || (name === 'solo' && !solo);
+            // Full band alone is no choice, so then there is no switch
+            button.hidden = !any || (name === 'backing' ? !backing : name === 'solo' ? !solo : !backing && !solo);
             button.setAttribute('aria-pressed', String(part === name));
             button.disabled = isSoundOff() || (!enabled && !originalOn());
         }
+        const label = buttons.solo.querySelector('.audio-src-label');
+        if (label) label.textContent = slotName('solo', target);
         buttons.full.title = 'Play the full band';
         buttons.backing.title = originalOn() ? 'Play the backing' : `Play the backing, without the ${target}`;
-        buttons.solo.title = `Play the ${target === 'bass' ? 'bass' : 'guitar'} alone`;
+        buttons.solo.title = `Play the ${target} alone`;
     };
 
     const press = (part) => {
         if (originalOn()) {
+            // Full band with no recording of it: the synth plays it
+            if (part === 'full' && !slotSelection('original') && synthThere()) { synthSource.play('original'); return; }
             switchRealAudioSlot(PARTS[part][0]);
             // A part nothing is attached to: Edit sounds, on adding to it
             if (part !== 'full' && !slotSelection(PARTS[part][0])) window.dispatchEvent(new CustomEvent('majestictab:edit-sounds', { detail: { view: 'type', part: PARTS[part][0] } }));
+            return;
+        }
+        // A part the tracks cannot make is a recording's
+        if (part !== 'full' && !canSoloTracks()) {
+            useSource('original');
+            switchRealAudioSlot(PARTS[part][0]);
             return;
         }
         $(PARTS[part][1])?.click();

@@ -25,8 +25,10 @@ import { listRecordingMeta, setRecordingMeta, forgetRecordingMeta } from './audi
 import { stemsOfMeta, stemSetName } from './audioSync/stemSet.js';
 import { listHistory, forgetVideo, rememberVideo } from './audioSync/videoHistory.js';
 import { withExt } from './pathFilesModel.js';   // pure, no imports
+import { slotName } from './audioSync/slots.js';
+import { getInstrumentMode } from './utils/tuningUtils.js';
 
-const SLOT_LABEL = { original: 'Original', backing: 'Backing', solo: 'Solo' };
+const SLOT_LABEL = { original: 'Original', backing: 'Backing', get solo() { return slotName('solo', getInstrumentMode()); } };
 const enc = (k) => encodeURIComponent(String(k).toLowerCase());
 const lower = (k) => String(k).toLowerCase();
 const read = (k) => { try { return localStorage.getItem(k); } catch { return null; } };

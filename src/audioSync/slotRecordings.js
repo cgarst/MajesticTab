@@ -1,5 +1,5 @@
 // slotRecordings.js
-// What the Sound panel can play, as three expandable sections, Full band, Backing and Solo, in the style of the rows the panel
+// What the Sound panel can play, as three expandable sections, Full band, Backing and Guitars (Bass in bass mode), in the style of the rows the panel
 // folds other things under. Each lists the Synth, where it can play that part, and the part's recordings; each row names what
 // that part plays now, so all three can be read without opening anything. Pressing a source makes it the sound, and that part
 // the active one (the dock follows). The lists the panel always had (#recEmbeddedList, #afFileList, #ytVideoList) keep
@@ -17,7 +17,8 @@ import { buildFileRows, buildMissingFileRows, filesForPart } from './audioFilePl
 import { buildVideoRows, handleVideoListClick, VIDEO_LIST_CHANGED_EVENT } from '../soundPlayer.js';
 import { SYNC_CHANGED_EVENT } from './syncStore.js';
 import { STEM_MUTES_EVENT } from './stemSet.js';
-import { SLOTS, SLOT_NAME } from './slots.js';
+import { SLOTS, slotName } from './slots.js';
+import { getInstrumentMode } from '../utils/tuningUtils.js';
 import { AUDIO_FILES_CHANGED_EVENT } from './audioBackup.js';
 
 const $ = (id) => document.getElementById(id);
@@ -50,37 +51,38 @@ export function initSlotRecordings({ synth }) {
     const goOriginal = (slot) => { synth.useOriginal(); if (getActiveSlot() !== slot) switchRealAudioSlot(slot); };
 
     const groups = SLOTS.map((slot) => {
-        const name = SLOT_NAME[slot];
         const group = document.createElement('details');
         group.className = 'rec-part';
         group.dataset.slot = slot;
         const summary = document.createElement('summary');
         const title = document.createElement('span');
-        title.textContent = name;
         const now = document.createElement('span');
         now.className = 'rec-part-now';
         summary.append(title, now);
         const list = document.createElement('div');
         list.className = 'rec-slots';
         list.setAttribute('role', 'radiogroup');
-        list.setAttribute('aria-label', `Recordings for ${name}`);
         const empty = document.createElement('button');
         empty.type = 'button';
         empty.className = 'rec-part-empty';
         empty.textContent = 'No recording';
-        empty.setAttribute('aria-label', `No recording. Add to ${name}`);
         empty.addEventListener('click', () => window.dispatchEvent(new CustomEvent('majestictab:edit-sounds', { detail: { view: 'type', part: slot } })));
         group.append(summary, list, empty);
         host.append(group);
         list.addEventListener('click', (e) => handleVideoListClick(e, () => goOriginal(slot)));
-        return { slot, group, list, empty, now };
+        return { slot, group, title, list, empty, now };
     });
     const sectionOf = (slot) => groups.find((g) => g.slot === slot)?.group;
 
     const render = () => {
         const synthOn = synth.selected();
         const silent = synth.silent();
-        groups.forEach(({ slot, list, empty, now }) => {
+        groups.forEach(({ slot, title, list, empty, now }) => {
+            // The third part is named for the instrument, which can differ from song to song
+            const name = slotName(slot, getInstrumentMode());
+            title.textContent = name;
+            list.setAttribute('aria-label', `Recordings for ${name}`);
+            empty.setAttribute('aria-label', `No recording. Add to ${name}`);
             const goHere = () => goOriginal(slot);
             const sel = slotSelection(slot);
             const rows = [];

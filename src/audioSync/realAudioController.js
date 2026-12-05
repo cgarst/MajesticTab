@@ -315,7 +315,15 @@ export function slotSelection(slot) {
     return getMediaForSlot(slot);
 }
 
-/** Is there anything Solo could play: a recording of its own, a recording with the solo role, or a stem set with the guitar as a part. */
+/** Is there a recording the Backing part could play: its own file or video, a listed video, a backing-role file, or a stem set. */
+export function hasBacking() {
+    const songKey = getSongKey();
+    if (!songKey) return false;
+    return Boolean(getMediaForSlot('backing')) || getVideoChoices('backing').length > 0
+        || Object.values(listRecordingMeta(songKey)).some((m) => m?.role === 'backing');
+}
+
+/** Is there anything the Guitars (Bass) part could play: a recording of its own, a recording with the solo role, or a stem set with the instrument as a part. */
 export function hasSolo() {
     const songKey = getSongKey();
     if (!songKey) return false;
@@ -384,7 +392,7 @@ export function updateRecordingSlots() {
 
         const media = getMediaForSlot(slot);
         if (!media) {
-            srcLine.textContent = { original: 'No original recording attached', backing: 'No backing track attached', solo: 'No solo attached' }[slot];
+            srcLine.textContent = { original: 'No original recording attached', backing: 'No backing track attached', solo: `No ${getInstrumentMode() === 'bass' ? 'bass' : 'guitar'} recording attached` }[slot];
             chip.className = 'chip';
             chip.textContent = 'Not mapped';
             return;

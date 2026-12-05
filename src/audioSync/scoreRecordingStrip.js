@@ -6,7 +6,7 @@
 
 import { getSongKey, playerState } from '../soundPlayer.js';
 import { getActiveRecording, getActiveMedia, getEmbeddedSyncPoints } from './realAudioController.js';
-import { loadRecord, SYNC_CHANGED_EVENT } from './syncStore.js';
+import { loadRecord, asideRecord, SYNC_CHANGED_EVENT } from './syncStore.js';
 import { sessionPointsFor, isJamGuestFollowing, JAM_BRIDGE_EVENT } from './jamBridge.js';
 import { isTvMode } from '../tvMode.js';
 import { midiSynthActive } from '../classtab/midiSynth.js';
@@ -83,9 +83,10 @@ export function initScoreRecordingStrip() {
         strip.classList.toggle('is-loose', loose);
         const n = points.length;
         const label = !n ? (loose ? 'Rough follow' : 'Not mapped') : syncStateText(n, summary, fromHost);
-        const hint = !n ? (loose ? 'The page keeps up with the recording by its length. Mapping it makes it exact.' : 'The recording plays on its own. The cursor won’t follow it until you add map points.') : '';
+        const aside = !n && rec && rec.kind !== 'embedded' && Boolean(asideRecord(getSongKey(), rec.media));
+        const hint = aside ? 'The map is set aside. Open Mapping to use it again.' : !n ? (loose ? 'The page keeps up with the recording by its length. Mapping it makes it exact.' : 'The recording plays on its own. The cursor won’t follow it until you add map points.') : '';
         // The map state and the way into mapping are the Sound panel's Mapping row (mapRow.js)
-        reportMapping('score', rec ? { state: label, hint, unmapped: !n, check: Boolean(summary.flaggedBar), run: canAuthor() ? openMapping : null } : null);
+        reportMapping('score', rec ? { state: label, hint, unmapped: !n && !aside, check: Boolean(summary.flaggedBar), run: canAuthor() ? openMapping : null } : null);
         // Rough follow stays on the bar: the status says so, and Earlier | Later adjust the estimate a line at a time
         statusEl.textContent = loose ? label : '';
         if (loose) statusEl.title = hint;

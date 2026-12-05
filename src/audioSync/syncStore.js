@@ -26,6 +26,7 @@
 // block number or a PDF canvas index) that only the open tab can turn into a line or a page, so such a record is read
 // as `anchorType: 'unit'`, with the unit in `unit`, and textSync.js upgrades it.
 
+import { isAside, addAside, removeAside } from './mapAside.js';
 import { recordStorage } from './syncRecordStore.js';
 import { libraryHere } from '../libraryHere.js';
 import { isPackKey } from '../mpakSession.js';
@@ -248,7 +249,24 @@ function loadOwnRecord(songKey, media, storage) {
  * (marked `inherited`) when the song's option is on; saving after an edit stores them under the backing track.
  */
 export function loadRecord(songKey, media, storage = recordStorage) {
-    if (pathCtxOf(songKey)) { const r = fromPathRecord(mappingRecord(songKey, media)); return r?.points.length ? r : null; }   // folder library: the merged view's mapping
+    if (pathCtxOf(songKey)) return followed(songKey, pathRecord(songKey, media));
+    return followed(songKey, findRecord(songKey, media, storage));
+}
+
+const followed = (songKey, rec) => (rec && isAside(songKey, rec.points) ? null : rec);
+
+/** The same, a map the person set aside included: for whatever keeps or moves records and does not follow them. */
+export function loadStoredRecord(songKey, media, storage = recordStorage) {
+    return pathCtxOf(songKey) ? pathRecord(songKey, media) : findRecord(songKey, media, storage);
+}
+
+/** Folder library: the merged view's mapping. */
+function pathRecord(songKey, media) {
+    const r = fromPathRecord(mappingRecord(songKey, media));
+    return r?.points.length ? r : null;
+}
+
+function findRecord(songKey, media, storage) {
     const own = loadRecordOfKey(songKey, media, storage);
     if (own) return own;
     for (const sibling of siblingKeysOf(songKey)) {
@@ -282,6 +300,29 @@ function loadRecordOfKey(songKey, media, storage) {
     return { ...orig, media: normalizeRecord({ ...orig, media }).media, inherited: true };
 }
 
+const changed = () => globalThis.window?.dispatchEvent?.(new CustomEvent(SYNC_CHANGED_EVENT));
+
+/** The map this recording has but is not using (mapAside.js), or null. */
+export function asideRecord(songKey, media, storage = recordStorage) {
+    const rec = loadStoredRecord(songKey, media, storage);
+    return rec && isAside(songKey, rec.points) ? rec : null;
+}
+
+/** Back to rough follow: the recording's map is kept and no longer followed. */
+export function setMapAside(songKey, media, storage = recordStorage) {
+    const rec = loadRecord(songKey, media, storage);
+    if (!rec?.points.length) return;
+    addAside(songKey, rec.points);
+    changed();
+}
+
+export function useSavedMap(songKey, media, storage = recordStorage) {
+    const rec = asideRecord(songKey, media, storage);
+    if (!rec) return;
+    removeAside(songKey, rec.points);
+    changed();
+}
+
 /** The restore point of a recording, `{ points, savedAt }`, or null. */
 export function loadRestorePoint(songKey, media, storage = recordStorage) {
     if (pathCtxOf(songKey)) return fromPathRecord(mappingRecord(songKey, media))?.restore || null;   // folder library
@@ -302,11 +343,13 @@ export function saveRecord(songKey, media, points, storage = recordStorage, now 
     const record = normalizeRecord({ version: AUDIO_SYNC_VERSION, media, anchorType, points, updatedAt: now });
     if (!record) return null;
     const before = loadOwnRecord(songKey, media, storage);
+    // New points over a map set aside keep it as the restore point, where there is none
+    const replacesAside = isAside(songKey, before?.points);
     let restore = before?.restore || null;
     if (restoreTo) {
         const kept = normalizeRecord({ version: AUDIO_SYNC_VERSION, media, anchorType, points: restoreTo, updatedAt: now })?.points || [];
         if (kept.length) restore = { points: kept, savedAt: now };
-    } else if (holdPrevious && !restore && before?.points.length && !samePoints(before.points, record.points)) {
+    } else if ((holdPrevious || replacesAside) && !restore && before?.points.length && !samePoints(before.points, record.points)) {
         restore = { points: before.points, savedAt: before.updatedAt };
     }
     if (restore) record.restore = restore;
@@ -320,6 +363,7 @@ export function saveRecord(songKey, media, points, storage = recordStorage, now 
         console.warn('[Audio Sync] Could not save sync points:', e);
         return null;
     }
+    removeAside(songKey, record.points);   // points saved are points meant to be used
     return record;
 }
 
@@ -334,12 +378,14 @@ function savePathRecord(songKey, media, points, now, anchorType, { restoreTo, ho
     if (restoreTo) {
         const kept = normalizeRecord({ version: AUDIO_SYNC_VERSION, media, anchorType, points: restoreTo, updatedAt: now })?.points || [];
         if (kept.length) restore = { points: kept, savedAt: now };
-    } else if (holdPrevious && !restore && before?.points.length && !samePoints(before.points, record.points)) {
+    } else if ((holdPrevious || isAside(songKey, before?.points)) && !restore && before?.points.length && !samePoints(before.points, record.points)) {
         restore = { points: before.points, savedAt: before.updatedAt };
     }
     if (restore) record.restore = restore;
     const stored = { anchorType: record.anchorType, points: toSyncPoints(record.points, record.anchorType), updatedAt: now, ...(restore ? { restore: { points: toSyncPoints(restore.points, record.anchorType), savedAt: restore.savedAt } } : {}) };
-    return commitMapping(songKey, media, stored) ? record : null;
+    if (!commitMapping(songKey, media, stored)) return null;
+    removeAside(songKey, record.points);
+    return record;
 }
 
 export function deleteRecord(songKey, media, storage = recordStorage) {

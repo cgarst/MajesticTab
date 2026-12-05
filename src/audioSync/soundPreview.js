@@ -1,15 +1,15 @@
 // audioSync/soundPreview.js
-// What Full band, Backing and Solo will play after a change made in Edit sounds (soundEdit.js): the three lines under each
+// What Full band, Backing and Guitars (Bass) will play after a change made in Edit sounds (soundEdit.js): the three lines under each
 // add form. Pure: no DOM and no storage, so every rule is tested in tests/soundPreview.test.mjs.
 
 import { canSolo, defaultMutedIds } from './stemSet.js';
-import { SLOTS, SLOT_NAME } from './slots.js';
+import { SLOTS, slotName } from './slots.js';
 
 export const NOTHING = 'No recording';
 
 /** What Edit sounds says under the three parts, `covered` being those with no recording that the Synth plays. */
-export function synthNote(covered) {
-    const names = SLOTS.filter((s) => covered.includes(s)).map((s) => SLOT_NAME[s]);
+export function synthNote(covered, instrumentMode = 'guitar') {
+    const names = SLOTS.filter((s) => covered.includes(s)).map((s) => slotName(s, instrumentMode));
     if (!names.length) return '';
     const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
     return `On this tab, the synth plays ${list} until you add a recording.`;
@@ -40,7 +40,7 @@ export function previewLines(current, change, instrumentMode = 'guitar') {
     return SLOTS.map((part) => {
         const now = current?.[part] || NOTHING;
         if (stems) {
-            // A set that Solo cannot play leaves Solo as it was
+            // A set the third part cannot play leaves it as it was
             const offered = part !== 'solo' || !stems.solo.startsWith('Not offered');
             return { part, text: stems[part], changes: offered };
         }

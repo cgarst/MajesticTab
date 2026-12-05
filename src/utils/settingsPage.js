@@ -463,7 +463,7 @@ export function initSettingsPage() {
         }
         if (stringGroup) panes.player.appendChild(stringGroup);
         const soundGroup = defaultRows('Default sound', 2, [
-            'What a song plays when it opens. Without that part it opens on full band, backing or solo, the first it has. A recording keeps the part you last chose.'
+            'What a song plays when it opens. Without that part it opens on full band, backing or your instrument alone, the first it has. A recording keeps the part you last chose.'
         ]);
         if (soundGroup) panes.player.appendChild(soundGroup);
         const resetBtn = $('defaultsResetBtn');

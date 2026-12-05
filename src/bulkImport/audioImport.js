@@ -22,6 +22,7 @@ import { pairFile, cleanAudioTitle, stripTrackNumber, baseNameOf, sameTitle, VIA
 import { lookupLibraryAudio, searchLibrarySongs } from './matcher.js';
 import { canPickFolder, pickAndScanFolder } from './scanFolder.js';
 import { holdSync } from '../autoSync.js';
+import { getInstrumentMode } from '../utils/tuningUtils.js';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
@@ -33,7 +34,8 @@ const STRATEGY_HELP = {
     'artist-song': 'Files are named like “Artist - Song.mp3”. A track number or “(Official Audio)” in front or behind is ignored.',
     folders: 'Files sit in an artist folder and an album folder, like Artist/Album/03 Song.flac. The two folders above each file are used, and a track number in front of the song is ignored.'
 };
-const SLOT_LABEL = { original: 'Original recording', backing: 'Backing track', solo: 'Solo' };
+const instrumentName = () => (getInstrumentMode() === 'bass' ? 'Bass' : 'Guitar');
+const SLOT_LABEL = { original: 'Original recording', backing: 'Backing track', get solo() { return `${instrumentName()} track`; } };
 const MIME = { mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav', flac: 'audio/flac' };
 
 const state = {
@@ -366,9 +368,9 @@ export function renderAudioImport(container) {
           ${['auto', 'original', 'backing', 'solo'].map((s) => `
             <label class="be-option imp-strategy">
               <input type="radio" class="form-check-input" name="impAudioSlot" value="${s}" ${state.slot === s ? 'checked' : ''}>
-              <span class="be-option-text"><span class="be-option-title">${{ auto: 'Automatic', original: 'Recordings of the songs', backing: 'Backing tracks', solo: 'Solos' }[s]}${s === 'auto' ? ' (recommended)' : ''}</span></span>
+              <span class="be-option-text"><span class="be-option-title">${{ auto: 'Automatic', original: 'Recordings of the songs', backing: 'Backing tracks', solo: `${instrumentName()} tracks` }[s]}${s === 'auto' ? ' (recommended)' : ''}</span></span>
             </label>`).join('')}
-          <p class="ct-sub imp-help">${{ auto: 'Each file becomes the song’s Original recording, unless its name says “backing track” or “no guitar” (Backing track), or “guitar only” or “isolated guitar” (Solo).', original: 'Each file becomes the song’s Original recording.', backing: 'Each file becomes the song’s Backing track.', solo: 'Each file becomes the song’s Solo.' }[state.slot]} A new file has no sync points yet; those of a video or file it replaces stay saved with that one.</p>
+          <p class="ct-sub imp-help">${{ auto: 'Each file becomes the song’s Original recording, unless its name says “backing track” or “no guitar” (Backing track), or “guitar only” or “isolated guitar” (Guitar track).', original: 'Each file becomes the song’s Original recording.', backing: 'Each file becomes the song’s Backing track.', solo: `Each file becomes the song’s ${instrumentName()} track.` }[state.slot]} A new file has no sync points yet; those of a video or file it replaces stay saved with that one.</p>
         </fieldset>`;
     }
 

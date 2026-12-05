@@ -1333,7 +1333,7 @@ export async function applyMpakExtras(data, opened, options = {}) {
     const { saveAudioFile, linkAudioFile } = await import('./audioSync/audioFileStore.js');
     const { readAudioDuration } = await import('./audioSync/audioDuration.js');
     const { attachLibraryAudio, attachLibraryAudioAlternate } = await import('./audioSync/libraryAudio.js');
-    const { saveRecord, loadRecord, samePoints, setSyncSharedFromOriginal, mediaKey, SYNC_CHANGED_EVENT } = await import('./audioSync/syncStore.js');
+    const { saveRecord, loadStoredRecord, samePoints, setSyncSharedFromOriginal, mediaKey, SYNC_CHANGED_EVENT } = await import('./audioSync/syncStore.js');
     const { setRecordingMeta, metaOfPackRecording, listRecordingMeta } = await import('./audioSync/recordingMeta.js');
     const { stemsOfMeta } = await import('./audioSync/stemSet.js');
     const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
@@ -1457,7 +1457,7 @@ export async function applyMpakExtras(data, opened, options = {}) {
                 const key = syncKeyFor(doc.anchorType, k, sc.sha256);
                 // Points the person edited since the last import stay. The pack's own become the restore point, so
                 // "Restore original" in the sync editor brings them back.
-                const cur = loadRecord(key, media);
+                const cur = loadStoredRecord(key, media);
                 const edited = cur && !cur.inherited && cur.restore && !samePoints(cur.points, cur.restore.points) && !samePoints(cur.points, points);
                 if (edited) {
                     saveRecord(key, media, cur.points, undefined, undefined, doc.anchorType, { restoreTo: points });

@@ -6,7 +6,8 @@
 // Never reached where this device keeps no library: songFilesDialog.js and the Settings row guard before calling in.
 import { getFolderLibrary } from './folderLibraryPath.js';
 import { showToast } from './utils/toast.js';
-import { songSections, attentionSections, sectionsHtml, failText, removeRecordingText, ROLE_LABEL, plural, esc } from './pathFilesModel.js';
+import { songSections, attentionSections, sectionsHtml, failText, removeRecordingText, ROLE_LABEL, setInstrument, plural, esc } from './pathFilesModel.js';
+import { getInstrumentMode } from './utils/tuningUtils.js';
 
 function mount({ id, labelId, title, subtitle }) {
     document.getElementById(id)?.remove();
@@ -47,6 +48,7 @@ const dataOf = (btn) => { try { return JSON.parse(btn.dataset.d || '{}'); } catc
 
 /** Manage files for a song opened by path. Does nothing where this device keeps no library or for an unknown song. */
 export async function openPathFilesDialog(path, { onChanged = null, lib = getFolderLibrary() } = {}) {
+    setInstrument(getInstrumentMode());
     if (!lib?.enabled || !lib.manage(path)) return false;
     const view = lib.getSong(path);
     const { body } = mount({ id: 'songFilesModal', labelId: 'sfTitle', title: 'Files', subtitle: `${view?.title || path}${view?.artist ? ` · ${view.artist}` : ''}` });
@@ -145,6 +147,7 @@ export async function openPathFilesDialog(path, { onChanged = null, lib = getFol
 
 /** The library's Needs attention list. Does nothing where this device keeps no library. */
 export async function openNeedsAttentionDialog({ onChanged = null, lib = getFolderLibrary() } = {}) {
+    setInstrument(getInstrumentMode());
     if (!lib?.enabled) return false;
     const { body } = mount({ id: 'needsAttentionModal', labelId: 'naTitle', title: 'Needs attention', subtitle: 'Folder library' });
     const state = { pending: null, selected: new Set() };   // selected: the ticked rows to delete together

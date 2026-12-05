@@ -20,12 +20,12 @@ import { AUDIO_FILES_CHANGED_EVENT } from './audioBackup.js';
 import { adoptUnassignedAudio, detachLibraryAudio } from './libraryAudio.js';
 import { isJamHosting, JAM_BRIDGE_EVENT } from './jamBridge.js';
 import { showToast } from '../utils/toast.js';
-import { listRecords, loadRecord, saveRecord, deleteRecord, mediaKey, SYNC_CHANGED_EVENT } from './syncStore.js';
+import { listRecords, loadStoredRecord, saveRecord, deleteRecord, mediaKey, SYNC_CHANGED_EVENT } from './syncStore.js';
 import { listRecordingMeta, forgetRecordingMeta, setRecordingMeta, roleAfterMove, orderRecordings, roleLabel, tracksNote } from './recordingMeta.js';
 import { mountSyncRow } from './audioSyncUi.js';
 import { createStemSource, createChunkedStemSource, createStreamingStemSource, applyMutes, applyLevels, getMutedIds, setMutedIds, resetMutedIds, defaultMutedIds, lockedMutedIds, getLevels, setLevel, resetLevels, stemsOfMeta, canSolo, soloStemLead } from './stemSet.js';
 import { getInstrumentMode } from '../utils/tuningUtils.js';
-import { SLOTS, SLOT_NAME, isSlot, otherSlots, partOfRole } from './slots.js';
+import { SLOTS, slotName, isSlot, otherSlots, partOfRole } from './slots.js';
 
 const LAST_FILE_KEY = (songKey) => `audio_file_last_${encodeURIComponent(String(songKey).toLowerCase())}`;
 const SLOT_FILE_KEY = (songKey, slot) => `audio_file_${encodeURIComponent(String(songKey).toLowerCase())}_${slot}`;
@@ -392,7 +392,7 @@ async function addFile(file, { relink = null, role = null } = {}) {
                 durationMs
             });
             // The record keeps pointing at the same id, with the file that is now on this device
-            const rec = loadRecord(songKey, relink);
+            const rec = loadStoredRecord(songKey, relink);
             if (rec) saveRecord(songKey, mediaOf(meta), rec.points);
             await finishAdd(meta);
             return;
@@ -751,7 +751,7 @@ function renderStems() {
         vocalBtn.classList.toggle('active', allMuted);
     }
     if ($('afStemReset')) $('afStemReset').disabled = muted === standard && !levelled;
-    if ($('afStemLabel')) $('afStemLabel').textContent = `Stems for ${SLOT_NAME[slot]}`;
+    if ($('afStemLabel')) $('afStemLabel').textContent = `Stems for ${slotName(slot, getInstrumentMode())}`;
 }
 
 /** The parts that are voices: lead and backing vocals, by the instrument saved with the stem or by its name. */

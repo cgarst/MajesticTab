@@ -374,6 +374,7 @@ export async function openSaveToLibraryModal(file) {
                                 if (rec?.media && Array.isArray(rec.points)) saveRecord(libKey, rec.media, rec.points);
                             }
                             if (isSyncSharedFromOriginal(openKey)) setSyncSharedFromOriginal(libKey, true);
+                            (await import('./audioSync/mapAside.js')).copyAside(openKey, libKey);
                             for (const slot of SLOTS) {
                                 for (const e of listHistory(openKey, slot).reverse()) rememberVideo(libKey, slot, e.videoId);
                             }

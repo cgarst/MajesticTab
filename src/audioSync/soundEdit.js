@@ -14,7 +14,7 @@ import { openModal, closeModal } from '../gpProcessor/mixerPanel.js';
 import { pauseSynthPlayer, clearSynthHighlights } from '../gpProcessor/gpPlayer.js';
 import { setActiveAudioMode } from '../utils/navigationUtils.js';
 import { showToast } from '../utils/toast.js';
-import { offerMapping } from './mapRow.js';
+import { offerMapping, openMapping } from './mapRow.js';
 import { isShown } from '../utils/readerPanels.js';
 import { getInstrumentMode } from '../utils/tuningUtils.js';
 import { getSongKey, addVideo, buildQuery, getDefaultQuery, extractVideoId, partVideos, moveVideoChoice, removeVideoChoice, getVideoInfo, VIDEO_LIST_CHANGED_EVENT } from '../soundPlayer.js';
@@ -27,8 +27,8 @@ import { splitStatus, splittable } from './stemSplit.js';
 import { midiLinkState, linkMidiFile, unlinkMidiFile } from '../classtab/midiSynth.js';
 import { previewLines, stemPartTexts, synthNote, NOTHING } from './soundPreview.js';
 import { synthCovers } from '../utils/soundSwitch.js';
-import { SLOTS, SLOT_NAME, otherSlots } from './slots.js';
-import { SYNC_CHANGED_EVENT, loadRecord } from './syncStore.js';
+import { SLOTS, slotName, otherSlots } from './slots.js';
+import { SYNC_CHANGED_EVENT, loadStoredRecord, setMapAside } from './syncStore.js';
 import { autoMap, canAutoMap } from './autoMap.js';
 import { AUDIO_FILES_CHANGED_EVENT } from './audioBackup.js';
 import { isJamHosting } from './jamBridge.js';
@@ -94,7 +94,7 @@ function segmented(label, selected, onPick, parts = SLOTS) {
     group.setAttribute('role', 'group');
     group.setAttribute('aria-label', label);
     for (const part of parts) {
-        const b = button('btn', SLOT_NAME[part], () => {
+        const b = button('btn', nameOf(part), () => {
             group.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
             onPick(part);
         });
@@ -127,7 +127,8 @@ const canSplitSong = () => splitHere && !isPathKey(getSongKey());
 /** Only a Guitar Pro score has the notes a recording is mapped against. */
 const canMapSong = () => document.body.classList.contains('gp-file-active') && canAutoMap({ kind: 'local', audioId: 'any' });
 const mediaOf = (file) => ({ kind: 'local', audioId: file.id, name: file.name, durationMs: file.durationMs ?? null, fingerprint: file.fingerprint });
-const needsMap = (file) => canMapSong() && !loadRecord(getSongKey(), mediaOf(file))?.points?.length;
+// A map set aside counts: rough follow was chosen, so nothing maps the file again unasked
+const needsMap = (file) => canMapSong() && !loadStoredRecord(getSongKey(), mediaOf(file))?.points?.length;
 
 /** The Full band recording the first view's offer is about, a set of stems included: the one Full band plays, or null. */
 function fullBandEntry(include = () => true) {
@@ -149,11 +150,11 @@ function afterAdd(file) {
 }
 
 /** Offers the split where this file can be split, else closes. `mapped` says how mapping went, when it just ran. */
-async function offerSplit(file, mapped = '') {
+async function offerSplit(file, mapped = null) {
     if (await canSplit(file.id)) {
         stack = [{ view: 'home' }];
         show({ view: 'split', file, offer: true, mapped });
-    } else added(mapped || 'Added to Full band');
+    } else added(mapped?.text || 'Added to Full band');
 }
 
 /** Adds `file` to Full band and carries on from there; `say` shows what is happening, or why it failed. */
@@ -180,10 +181,12 @@ const errorLine = () => {
 const chooseSong = (line) => pickFiles(STEM_FILE_TYPES, false, ([file]) => addAndPrepare(file, (text) => { line.textContent = text; }));
 const chooseStemFiles = () => pickFiles(STEM_FILE_TYPES, true, (files) => go({ view: 'stemFiles', files }));
 
+const nameOf = (part) => slotName(part, getInstrumentMode());
+
 /** What choosing an audio file of the song leads to here. */
 function songAudioPromise() {
-    if (canMapSong()) return canSplitSong() ? 'It is mapped to the tab, then you can split it into stems.' : 'It is mapped to the tab automatically.';
-    return 'Then split it into stems for backing and solo tracks.';
+    if (canMapSong()) return canSplitSong() ? 'It is mapped to the tab and split into stems.' : 'It is mapped to the tab automatically.';
+    return `Then split it into stems for backing and ${getInstrumentMode() === 'bass' ? 'bass' : 'guitar'} tracks.`;
 }
 
 /** The next step towards a mapped recording in stems, or null when there is none: `{ title, text, label, run }`. */
@@ -198,7 +201,7 @@ function nextStep(error) {
     }
     const entry = canSplitSong() && !stemSets().length ? unsplitFile() : null;
     if (!entry) return null;
-    return { title: 'Split your recording into stems', text: `Makes Full band, Backing and Solo from “${entry.title}”.`, label: 'Split into stems', run: () => goSplit(entry) };
+    return { title: 'Split your recording into stems', text: `Makes Full band, Backing and ${nameOf('solo')} from “${entry.title}”.`, label: 'Split into stems', run: () => goSplit(entry) };
 }
 
 /** The top of the first view while a step is left: the dialog's one primary action. */
@@ -389,7 +392,7 @@ function partRow(part) {
     const b = row(title, more.join(' · '), () => go(items.length ? { view: 'part', part } : { view: 'type', part }));
     b.classList.add('se-part');
     if (!items.length) b.classList.add('is-empty');
-    b.prepend(el('span', 'se-part-name', SLOT_NAME[part]));
+    b.prepend(el('span', 'se-part-name', nameOf(part)));
     return b;
 }
 
@@ -408,7 +411,7 @@ function homeView(wrap) {
     }
 
     wrap.append(heading(promote ? 'Or add one at a time' : 'One at a time'), ...SLOTS.map(partRow));
-    const covered = synthNote(SLOTS.filter((part) => !partItems(part).length && synthCovers(part)));
+    const covered = synthNote(SLOTS.filter((part) => !partItems(part).length && synthCovers(part)), getInstrumentMode());
     if (covered) wrap.append(note(covered));
 
     const loose = looseStemEntries();
@@ -429,8 +432,8 @@ function partView(wrap, { part }) {
     const items = partItems(part);
     for (const i of items) wrap.append(i.open ? row(i.title, i.detail, i.open) : fact(i.title, i.detail));
     if (!items.length) wrap.append(note(NOTHING));
-    wrap.append(button('se-add', `Add to ${SLOT_NAME[part]}`, () => go({ view: 'type', part })));
-    return SLOT_NAME[part];
+    wrap.append(button('se-add', `Add to ${nameOf(part)}`, () => go({ view: 'type', part })));
+    return nameOf(part);
 }
 
 function typeView(wrap, { part }) {
@@ -444,10 +447,10 @@ function typeView(wrap, { part }) {
     if (splits && part === 'original') wrap.append(file, video);
     else if (splits && !stemSets().length) {
         const entry = unsplitFile();
-        wrap.append(row('Split a full band recording', entry ? `Makes Backing and Solo from “${entry.title}”` : 'Choose an audio file of the song, then split it',
+        wrap.append(row('Split a full band recording', entry ? `Makes Backing and ${nameOf('solo')} from “${entry.title}”` : 'Choose an audio file of the song, then split it',
             () => (entry ? goSplit(entry) : chooseSong(error))), video, file, error);
     } else wrap.append(video, file);
-    return `Add to ${SLOT_NAME[part]}`;
+    return `Add to ${nameOf(part)}`;
 }
 
 function videoView(wrap, params) {
@@ -563,7 +566,7 @@ function fileView(wrap, params) {
         }
         if (part === 'original' && !alternate) { afterAdd(out.meta); return; }
         if (alternate) close('Added as another version');
-        else added(`Added to ${SLOT_NAME[part]}`);
+        else added(`Added to ${nameOf(part)}`);
     });
     wrap.append(heading('Use as'), pick, keepRow, offer, lines.node);
     if (isJamHosting()) wrap.append(note("In a Jam session, guests do not hear an audio file. They follow the host's video or the synth."));
@@ -611,16 +614,17 @@ function stemFilesView(wrap, { files }) {
 /** Maps a recording as soon as it is shown. Skipping or failing still leads on to the split. */
 function mapView(wrap, params) {
     const { file } = params;
-    const status = note(params.error || 'Mapping the recording… 0%');
+    const status = note(params.error ? `${params.error} Playing in rough follow.` : 'Mapping the recording… 0%');
     status.setAttribute('role', 'status');
-    const onward = () => (canSplitSong() && splittable(getSongKey(), file.id) ? offerSplit(file) : added('Added to Full band'));
-    const skip = button('btn rec-text-btn', params.error ? 'Continue' : 'Skip mapping', () => { cancelMapping(); onward(); });
-    const bar = actions(skip);
-    wrap.append(fact(file.name, 'The cursor follows it once it is mapped'), status, bar);
+    const splits = () => canSplitSong() && splittable(getSongKey(), file.id);
+    const onward = () => (splits() ? offerSplit(file) : added('Added to Full band'));
+    wrap.append(fact(file.name, params.error ? 'Not mapped' : 'The cursor follows it once it is mapped'), status);
     if (params.error) {
-        bar.append(primary('Try again', () => { params.error = ''; show(params, 'none'); }));
-        return 'Map the recording';
+        // The same file fails the same way again, so the other way to a map is offered instead
+        wrap.append(actions(button('btn rec-text-btn', 'Tap along', () => { close(); openMapping(); }), primary('Continue', onward)));
+        return 'Not mapped';
     }
+    wrap.append(actions(button('btn rec-text-btn', 'Skip mapping', () => { cancelMapping(); onward(); })));
     cancelMapping();
     const run = mapping = { controller: new AbortController() };
     // After the view is in place: the run reads the score, which holds the page for a moment
@@ -633,9 +637,14 @@ function mapView(wrap, params) {
             });
             if (mapping !== run) return;
             mapping = null;
-            const result = `Mapped ${done.placed} of ${done.total} bars${done.doubtful ? `, ${done.doubtful} worth checking` : ''}`;
-            if (canSplitSong() && splittable(getSongKey(), file.id)) offerSplit(file, result);
-            else added(result);
+            const result = {
+                text: `Mapped ${done.placed} of ${done.total} bars${done.doubtful ? `, ${done.doubtful} worth checking` : ''}`,
+                doubtful: done.doubtful
+            };
+            if (splits()) offerSplit(file, result);
+            // With bars in doubt the dialog stays, so the way back to rough follow is there when the result is
+            else if (done.doubtful) { stack = [{ view: 'home' }]; show({ view: 'mapped', file, result }); }
+            else added(result.text);
         } catch (e) {
             if (mapping !== run) return;
             mapping = null;
@@ -652,8 +661,32 @@ function cancelMapping() {
     mapping = null;
 }
 
+/** How mapping went, with the way back to rough follow while bars are in doubt. */
+function mapResult(file, result) {
+    const box = el('div');
+    const line = note(result.text);
+    line.setAttribute('role', 'status');
+    box.append(line);
+    if (result.doubtful) {
+        const out = button('se-add', 'Use rough follow', () => {
+            setMapAside(getSongKey(), mediaOf(file));
+            result.text = 'Playing in rough follow. The map is kept under Mapping.';
+            result.doubtful = 0;
+            line.textContent = result.text;
+            out.remove();
+        });
+        box.append(out);
+    }
+    return box;
+}
+
+function mappedView(wrap, { file, result }) {
+    wrap.append(fact(file.name, 'Added to Full band'), mapResult(file, result), actions(primary('Done', () => close())));
+    return 'Mapped';
+}
+
 function splitView(wrap, { file, offer, mapped }) {
-    if (mapped) wrap.append(note(mapped));
+    if (mapped) wrap.append(mapResult(file, mapped));
     const inner = el('div', 'se-view');
     wrap.append(inner);
     renderSplit(inner, file, {
@@ -713,7 +746,7 @@ function detailView(wrap, params) {
         if (next === params.part) return;
         await move(params.part, next);
         params.part = next;
-        showToast(`Moved to ${SLOT_NAME[next]}`, 'success');
+        showToast(`Moved to ${nameOf(next)}`, 'success');
         if (current === params) show(params, 'none');
     }), note('Moving keeps the map points.')];
 
@@ -722,7 +755,7 @@ function detailView(wrap, params) {
         if (!v) return null;
         wrap.append(note(v.detail), ...moveTo((from, to) => moveVideoChoice(id, from, to)));
         const count = pathVideoSharesRecording(getSongKey(), id) ? 0 : (v.count || 0);
-        wrap.append(...dangerRemove(`Remove from ${SLOT_NAME[part]}`, count, () => removeVideoChoice(id, params.part)));
+        wrap.append(...dangerRemove(`Remove from ${nameOf(part)}`, count, () => removeVideoChoice(id, params.part)));
         return v.title;
     }
 
@@ -741,7 +774,7 @@ function detailView(wrap, params) {
     return entry.title;
 }
 
-const VIEWS = { home: homeView, part: partView, type: typeView, video: videoView, file: fileView, stems: stemsView, stemFiles: stemFilesView, split: splitView, map: mapView, midi: midiView, detail: detailView };
+const VIEWS = { home: homeView, part: partView, type: typeView, video: videoView, file: fileView, stems: stemsView, stemFiles: stemFilesView, split: splitView, map: mapView, mapped: mappedView, midi: midiView, detail: detailView };
 
 // --- Wiring ------------------------------------------------------------------------------------------------------------
 
