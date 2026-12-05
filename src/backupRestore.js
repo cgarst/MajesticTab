@@ -3370,10 +3370,10 @@ function attachModalHandlers(modal, options = {}) {
 
     // A .mtbackup file the app didn't save itself: the user hands it over through the Google Picker
     restoreDrivePickBtn?.addEventListener('click', async () => {
-        const { isTokenValid, ensureFreshToken, redirectToGoogleAuth, pickDriveFile, downloadDriveBackupFile } = await import('./googleDrive.js');
+        const { isTokenValid, ensureFreshToken, redirectToGoogleAuth, pickDriveFile, downloadDriveBackupFile, usesNativeDrivePicker } = await import('./googleDrive.js');
         try {
-            await ensureFreshToken();
-            if (!isTokenValid()) {
+            if (!usesNativeDrivePicker()) await ensureFreshToken();
+            if (!usesNativeDrivePicker() && !isTokenValid()) {
                 redirectToGoogleAuth('restore_backup');
                 return;
             }

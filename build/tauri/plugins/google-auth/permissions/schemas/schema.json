@@ -305,6 +305,18 @@
           "type": "string",
           "const": "deny-authorize",
           "markdownDescription": "Denies the authorize command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pick command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pick",
+          "markdownDescription": "Enables the pick command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pick command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pick",
+          "markdownDescription": "Denies the pick command without any pre-configured scope."
         }
       ]
     }

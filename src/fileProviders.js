@@ -4,7 +4,7 @@
 import { saveStoredFile } from './fileStore.js';
 import { loadFile } from './main.js';
 // @googleDrive:begin
-import { openDrivePicker, redirectToGoogleAuth, isTokenValid, ensureFreshToken } from './googleDrive.js';
+import { openDrivePicker, redirectToGoogleAuth, isTokenValid, ensureFreshToken, usesNativeDrivePicker } from './googleDrive.js';
 // @googleDrive:end
 import { isIcloudDriveSupported } from './icloudDrive.js';
 import { hasFeature } from './channel.js';
@@ -413,8 +413,8 @@ export const GoogleDriveFileProvider = {
     badge: 'Cloud',
     actionLabel: 'Connect and Open',
     async open(options = {}) {
-        await ensureFreshToken();
-        if (isTokenValid()) {
+        if (!usesNativeDrivePicker()) await ensureFreshToken();
+        if (usesNativeDrivePicker() || isTokenValid()) {
             openDrivePicker(options);
         } else {
             redirectToGoogleAuth('open_drive_browser', options);

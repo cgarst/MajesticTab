@@ -4,6 +4,7 @@
   "description": "Google Drive sign-in. Channels without Google Drive build without the plugin and without this file (see build-tauri.mjs)",
   "windows": ["main"],
   "permissions": [
-    "google-auth:allow-authorize"
+    "google-auth:allow-authorize",
+    "google-auth:allow-pick"
   ]
 }

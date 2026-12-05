@@ -584,11 +584,29 @@ function loadPickerApi() {
     return pickerApiPromise;
 }
 
+/** The Android app (not TV) uses the picker built into Google Play services, which signs in as part of picking. */
+export function usesNativeDrivePicker() {
+    return !!window.__TAURI__?.core?.invoke && isMobilePlatform() && !isIOSDevice() && !isTvMode();
+}
+
+async function pickDriveFileNative() {
+    const result = await window.__TAURI__.core.invoke('plugin:google-auth|pick');
+    if (!result?.fileId) return null;
+    if (!storeGoogleAuth(result.accessToken, result.expiresIn)) throw new Error('Google authorization did not return an access token.');
+    window.dispatchEvent(new CustomEvent('googleAuthChanged'));
+    // The picker returns only the file's ID
+    const res = await driveFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(result.fileId)}?fields=id,name,mimeType&supportsAllDrives=true`);
+    if (!res.ok) throw await driveApiErrorFromResponse(res);
+    return res.json();
+}
+
 /**
  * Shows the Google Picker and resolves with the chosen file ({ id, name, mimeType }), or null if cancelled.
  * Picking a file grants this app access to it under the drive.file scope.
  */
 export async function pickDriveFile({ title = 'Select a file from Google Drive' } = {}) {
+    if (usesNativeDrivePicker()) return pickDriveFileNative();
+
     await ensureFreshToken();
     if (!isTokenValid()) throw new Error('Google Drive is not connected. Please connect your Google account.');
 

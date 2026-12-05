@@ -47,6 +47,57 @@ class GoogleAuthPlugin(private val activity: Activity) : Plugin(activity) {
             }
     }
 
+    /**
+     * Google's native Drive picker: an authorization request that also asks for files. The web Picker cannot run in
+     * the app's WebView, which holds no Google session. Resolves with an empty object when the user backs out.
+     */
+    @Command
+    fun pick(invoke: Invoke) {
+        val request = AuthorizationRequest.builder()
+            .setRequestedScopes(listOf(Scope("https://www.googleapis.com/auth/drive.file")))
+            // the picker accepts drive.file alone, and only with a consent prompt
+            .setOptOutIncludingGrantedScopes(true)
+            .setPrompt(AuthorizationRequest.Prompt.CONSENT)
+            .addResourceParameter(AuthorizationRequest.ResourceParameter.PICKER_OAUTH_TRIGGER, "true")
+            .build()
+
+        Identity.getAuthorizationClient(activity)
+            .authorize(request)
+            .addOnSuccessListener { authorizationResult ->
+                val pendingIntent = authorizationResult.pendingIntent
+                if (authorizationResult.hasResolution() && pendingIntent != null) {
+                    startIntentSenderForResult(
+                        invoke,
+                        IntentSenderRequest.Builder(pendingIntent.intentSender).build(),
+                        "onPickResult"
+                    )
+                } else {
+                    invoke.reject("The Google Drive picker could not be started.")
+                }
+            }
+            .addOnFailureListener { error ->
+                invoke.reject(error.message ?: "The Google Drive picker could not be started.", error)
+            }
+    }
+
+    @ActivityCallback
+    private fun onPickResult(invoke: Invoke, result: ActivityResult) {
+        if (result.resultCode != Activity.RESULT_OK || result.data == null) {
+            invoke.resolve(JSObject())
+            return
+        }
+
+        try {
+            val authorizationResult = Identity.getAuthorizationClient(activity)
+                .getAuthorizationResultFromIntent(result.data)
+            val fileId = authorizationResult.tokenResponseParams?.getString("picked_file_ids")
+                ?.split(",")?.firstOrNull { it.isNotBlank() }
+            resolveAuthorization(invoke, authorizationResult, fileId)
+        } catch (error: ApiException) {
+            invoke.reject(error.message ?: "The Google Drive picker failed.", error)
+        }
+    }
+
     @ActivityCallback
     private fun onAuthorizationResult(invoke: Invoke, result: ActivityResult) {
         if (result.resultCode != Activity.RESULT_OK || result.data == null) {
@@ -63,7 +114,7 @@ class GoogleAuthPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    private fun resolveAuthorization(invoke: Invoke, result: AuthorizationResult) {
+    private fun resolveAuthorization(invoke: Invoke, result: AuthorizationResult, fileId: String? = null) {
         val accessToken = result.accessToken
         if (accessToken.isNullOrBlank()) {
             invoke.reject("Google authorization did not return an access token.")
@@ -73,6 +124,7 @@ class GoogleAuthPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve(JSObject().apply {
             put("accessToken", accessToken)
             put("expiresIn", 3600)
+            if (fileId != null) put("fileId", fileId)
         })
     }
 }

@@ -14,6 +14,7 @@ export async function isGoogleDriveConnected() { return false; }
 export function disconnectGoogleDrive() {}
 export function isMobilePlatform() { return false; }
 export function redirectToGoogleAuth() { throw unavailable(); }
+export function usesNativeDrivePicker() { return false; }
 export async function pickDriveFile() { throw unavailable(); }
 export async function openDrivePicker() { throw unavailable(); }
 export function setupDrivePicker() {}
