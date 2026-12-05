@@ -20,7 +20,7 @@ import { AUDIO_FILES_CHANGED_EVENT } from './audioBackup.js';
 import { adoptUnassignedAudio, detachLibraryAudio } from './libraryAudio.js';
 import { isJamHosting, JAM_BRIDGE_EVENT } from './jamBridge.js';
 import { showToast } from '../utils/toast.js';
-import { listRecords, loadStoredRecord, saveRecord, deleteRecord, mediaKey, SYNC_CHANGED_EVENT } from './syncStore.js';
+import { listRecords, loadRecord, loadStoredRecord, saveRecord, deleteRecord, mediaKey, SYNC_CHANGED_EVENT } from './syncStore.js';
 import { listRecordingMeta, forgetRecordingMeta, setRecordingMeta, roleAfterMove, orderRecordings, roleLabel, tracksNote } from './recordingMeta.js';
 import { mountSyncRow } from './audioSyncUi.js';
 import { createStemSource, createChunkedStemSource, createStreamingStemSource, applyMutes, applyLevels, getMutedIds, setMutedIds, resetMutedIds, defaultMutedIds, lockedMutedIds, getLevels, setLevel, resetLevels, stemsOfMeta, canSolo, soloStemLead } from './stemSet.js';
@@ -514,11 +514,6 @@ export function moveFile(id, toSlot) {
     render();
 }
 
-/** Sync points of each local recording of this song, by file id. */
-function syncedFiles() {
-    return listRecords(getSongKey()).filter(r => r.media.kind === 'local' && r.points.length)
-        .map(r => ({ audioId: r.media.audioId, count: r.points.length, points: r.points, origin: r.media.origin || null, updatedAt: r.updatedAt }));
-}
 const pointsLabel = (count) => (count ? `Mapped · ${count} ${count === 1 ? 'point' : 'points'}` : 'Not mapped');
 
 // --- Rendering -----------------------------------------------------------------------------------------------------
@@ -557,8 +552,8 @@ function stemIndex(metas) {
  * which files are listed; `slot` adds what a stem set starts without there.
  */
 export function fileEntries({ include = () => true, slot = null } = {}) {
-    const synced = syncedFiles();
-    const metas = listRecordingMeta(getSongKey());
+    const songKey = getSongKey();
+    const metas = listRecordingMeta(songKey);
     const { inSet, leads } = stemIndex(metas);
     // The parts of a stem set are chosen in the Stems list, not listed as recordings of their own; a file saved as a stem
     // is a part too, whether or not a set names it (Edit sounds lists the loose ones, so a stray one can still be removed)
@@ -569,15 +564,16 @@ export function fileEntries({ include = () => true, slot = null } = {}) {
         return inSet.has(f.id) || metas[key]?.role === 'stem';
     };
     const ordered = orderRecordings(state.files.filter((f) => !isPart(f) && include(f, metas)), (f) => mediaKey({ kind: 'local', audioId: f.id }), metas);
-    return ordered.map(({ item: f, meta, nested }) => entryOf(f, meta, nested, slot, synced));
+    return ordered.map(({ item: f, meta, nested }) => entryOf(f, meta, nested, slot, songKey));
 }
 
-function entryOf(f, meta, nested, slot, synced = syncedFiles()) {
-    const count = synced.find((s) => s.audioId === f.id)?.count || 0;
+function entryOf(f, meta, nested, slot, songKey = getSongKey()) {
+    // loadRecord resolves inherited points (splitFrom / stemOf / shared original) as well as the file's own
+    const count = (songKey ? loadRecord(songKey, mediaOf(f))?.points?.length : 0) || 0;
     // A set of stems says, under Backing and Solo, how many of its parts that sound starts without (the person's own mix once changed)
     const stems = stemsOfMeta(meta);
     const mutedNote = stems && slot && slot !== 'original'
-        ? `${getMutedIds(getSongKey(), slot, stems, getInstrumentMode()).length} of ${stems.length} stems muted`
+        ? `${getMutedIds(songKey, slot, stems, getInstrumentMode()).length} of ${stems.length} stems muted`
         : '';
     const detail = [roleLabel(meta), 'Audio file', mutedNote || tracksNote(meta), f.durationMs ? clock(f.durationMs) : 'Unknown length', megabytes(f.size), pointsLabel(count)].filter(Boolean).join(' \u00b7 ');
     return { file: f, meta, nested, title: meta?.label || f.name, detail, count, stems };
