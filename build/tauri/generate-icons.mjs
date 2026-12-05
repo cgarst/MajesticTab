@@ -34,7 +34,21 @@ const viewBox = /viewBox="([^"]+)"/.exec(source)?.[1];
 const inner = /<svg[^>]*>([\s\S]*)<\/svg>/.exec(source)?.[1];
 if (!viewBox || inner === undefined) throw new Error(`Could not parse ${sourceSvg}`);
 
-function composeSvg({ box, tile }, backgroundOnly = false) {
+// iOS 18+ dark and tinted Home Screen variants: transparent, so the system draws its own dark ground behind the pick.
+// The pick body is nearly that dark, so an outline in the letters' color carries its shape.
+// Width is what shows outside the pick, in source viewBox units.
+const OUTLINE_WIDTH = 8;
+const DARK_OUTLINE = '#b0bfda';
+// The tinted variant must be grayscale; the system colors it by brightness.
+const TINTED_COLORS = { '#2f4066': '#6e6e6e', '#111724': '#1f1f1f', '#b0bfda': '#ffffff' };
+const pickPath = /<clipPath[^>]*><path d="([^"]+)"/.exec(inner)?.[1];
+if (!pickPath) throw new Error(`No pick outline in ${sourceSvg}`);
+
+// Stroked under the art at twice the width, so only the outer half shows.
+const outlined = (art, color) => `<path d="${pickPath}" fill="none" stroke="${color}" stroke-width="${OUTLINE_WIDTH * 2}"/>${art}`;
+const tinted = (art) => Object.entries(TINTED_COLORS).reduce((out, [from, to]) => out.replaceAll(from, to), art);
+
+function composeSvg({ box, tile, art: artwork = inner }, backgroundOnly = false) {
   const offset = (CANVAS - box) / 2;
   const size = tile ? CANVAS - tile.inset * 2 : 0;
   const background = tile
@@ -42,7 +56,7 @@ function composeSvg({ box, tile }, backgroundOnly = false) {
     : '';
   const art = backgroundOnly
     ? ''
-    : `<svg x="${offset}" y="${offset}" width="${box}" height="${box}" viewBox="${viewBox}">${inner}</svg>`;
+    : `<svg x="${offset}" y="${offset}" width="${box}" height="${box}" viewBox="${viewBox}" overflow="visible">${artwork}</svg>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS}" height="${CANVAS}" viewBox="0 0 ${CANVAS} ${CANVAS}">`
     + `${background}${art}</svg>`;
 }
@@ -170,18 +184,43 @@ const GENERATORS = {
     const out = await generateMobile();
     await cp(path.join(out, 'android'), path.join(iconsDir, 'android'), { recursive: true });
   },
+  // One 1024px image per appearance; Xcode derives every size from it.
   async ios() {
-    const out = await generateMobile();
-    await cp(path.join(out, 'ios'), path.join(iconsDir, 'ios'), { recursive: true });
+    const target = path.join(iconsDir, 'ios');
+    await mkdir(target, { recursive: true });
+    const light = await generateMobile();
+    await cp(path.join(light, 'ios', 'AppIcon-512@2x.png'), path.join(target, 'AppIcon.png'));
+    const variants = {
+      dark: outlined(inner, DARK_OUTLINE),
+      tinted: outlined(tinted(inner), TINTED_COLORS[DARK_OUTLINE]),
+    };
+    for (const [appearance, art] of Object.entries(variants)) {
+      const out = await generatePngs(`ios-${appearance}`, { box: PLATFORMS.ios.box, art }, [1024]);
+      await cp(path.join(out, '1024x1024.png'), path.join(target, `AppIcon-${appearance}.png`));
+    }
+    await writeFile(path.join(target, 'Contents.json'), `${JSON.stringify(iosIconContents(), null, 2)}\n`);
     const genAppleAssets = path.join(scriptDir, 'src-tauri', 'gen', 'apple', 'Assets.xcassets');
     if (await stat(genAppleAssets).catch(() => null)) {
       const genAppleAppIcon = path.join(genAppleAssets, 'AppIcon.appiconset');
-      try {
-        await cp(path.join(out, 'ios'), genAppleAppIcon, { recursive: true });
-      } catch {}
+      await rm(genAppleAppIcon, { recursive: true, force: true });
+      await cp(target, genAppleAppIcon, { recursive: true });
     }
   },
 };
+
+function iosIconContents() {
+  const image = (filename, appearance) => ({
+    ...(appearance ? { appearances: [{ appearance: 'luminosity', value: appearance }] } : {}),
+    filename,
+    idiom: 'universal',
+    platform: 'ios',
+    size: '1024x1024',
+  });
+  return {
+    images: [image('AppIcon.png'), image('AppIcon-dark.png', 'dark'), image('AppIcon-tinted.png', 'tinted')],
+    info: { author: 'xcode', version: 1 },
+  };
+}
 
 function generateMobile() {
   return generate('mobile', PLATFORMS.ios, {

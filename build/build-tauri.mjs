@@ -694,12 +694,9 @@ if (target === 'android') {
   // Refresh iOS AppIcon assets from src-tauri/icons/ios
   const iosAppIcon = path.join(iosProject, 'Assets.xcassets', 'AppIcon.appiconset');
   if (await stat(iosAppIcon).catch(() => null)) {
-    const iconSourceDir = path.join(tauriDir, 'src-tauri', 'icons', 'ios');
-    for (const file of await readdir(iconSourceDir)) {
-      if (file.endsWith('.png')) {
-        await cp(path.join(iconSourceDir, file), path.join(iosAppIcon, file));
-      }
-    }
+    // Replaced whole: Contents.json lists the light, dark and tinted images, and leftovers would be unassigned.
+    await rm(iosAppIcon, { recursive: true, force: true });
+    await cp(path.join(tauriDir, 'src-tauri', 'icons', 'ios'), iosAppIcon, { recursive: true });
   }
   const buildArgs = ['run', 'tauri', '--', 'ios', 'build', '--target', 'aarch64', '--ci'];
   if (debugTools) {
