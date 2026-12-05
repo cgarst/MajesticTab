@@ -28,6 +28,11 @@ export function rewriteCargoToml(content, target, channel) {
     // lib.rs still names the feature in cfg attributes, so keep it declared, with nothing behind it.
     content = content.replace(/^google-auth = \[.*?\]$/m, 'google-auth = []');
   }
+  if (!channels[channel].capabilities.stemSplit) {
+    // The separator comes from a git repository and brings a prebuilt library; a channel without it should not fetch either
+    content = content.replace(/^(?:separator|fs4) = \{?.*optional = true.*\r?\n/gm, '');
+    content = content.replace(/^stem-split = \[.*?\]$/m, 'stem-split = []');
+  }
   return content;
 }
 

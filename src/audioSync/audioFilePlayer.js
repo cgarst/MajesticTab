@@ -31,6 +31,8 @@ import { SLOTS, SLOT_NAME, isSlot, otherSlots, partOfRole } from './slots.js';
 const LAST_FILE_KEY = (songKey) => `audio_file_last_${encodeURIComponent(String(songKey).toLowerCase())}`;
 const SLOT_FILE_KEY = (songKey, slot) => `audio_file_${encodeURIComponent(String(songKey).toLowerCase())}_${slot}`;
 const LENGTH_TOLERANCE_MS = 1500;
+/** The panel shows a recording (`detail` is its metadata) or none (null). */
+export const AUDIO_FILE_SHOWN_EVENT = 'audio-file-shown';
 
 const state = {
     isOpen: false,
@@ -576,6 +578,8 @@ function render() {
 
     renderStems();
     const loaded = Boolean(state.source);
+    // The Split into stems button follows the recording that is loaded (splitSheet.js)
+    window.dispatchEvent(new CustomEvent(AUDIO_FILE_SHOWN_EVENT, { detail: loaded ? state.meta : null }));
     if ($('afPlayer')) $('afPlayer').hidden = !loaded;
     if ($('afPanelTitle')) $('afPanelTitle').textContent = state.meta?.name || 'Audio File';
     if (loaded) {

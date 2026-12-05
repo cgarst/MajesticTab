@@ -1,0 +1,176 @@
+// stemSplit.js
+// Splits a recording on this device into stems with the app's native separator (build/tauri/src-tauri/src/stem_split.rs)
+// and saves them as the song's "All stems" recording, the same set a pack of stems makes (stemSet.js). The webview's own
+// decoder reads the audio, so the stems are on the timeline the player uses, and its encoder writes them as AAC
+// (aacFile.js). The set names the mix it came from
+// (`splitFrom`) and that the parts add up to it (`stemsComplete`), so the stems play with the mix's map points and an
+// export says where they came from. Nothing about the split is written into a pack beyond that.
+// The native calls and the stores are passed in for tests (tests/audioSync/stemSplit.test.mjs).
+
+import { saveAudioFile, getAudioFile, unlinkAudioFile } from './audioFileStore.js';
+import { setRecordingMeta, listRecordingMeta } from './recordingMeta.js';
+import { decodeAudio } from './audioDecode.js';
+import { aacSupported, encodeM4a } from './aacFile.js';
+import { mediaKey } from './syncStore.js';
+
+const RATE = 44100;
+const CHUNK_FRAMES = 1 << 18;
+const PROGRESS_EVENT = 'stem-split-progress';
+/** A part quieter than this is not in the song (the model gives a faint trace of what it did not hear). */
+const SILENT_DB = -60;
+const DEVICE_KEY = 'majestictab_split_cpu';
+
+// The separator's names, in the order the parts are listed; the first one that is there leads the set
+export const PARTS = [
+    { source: 'guitar', label: 'Guitar', instrument: 'guitar' },
+    { source: 'bass', label: 'Bass', instrument: 'bass' },
+    { source: 'drums', label: 'Drums', instrument: 'drums' },
+    { source: 'piano', label: 'Keys', instrument: 'keys' },
+    { source: 'vocals', label: 'Vocals', instrument: 'vocals' },
+    { source: 'other', label: 'Other', instrument: 'other' },
+];
+
+const tauri = () => globalThis.window?.__TAURI__;
+
+let status = null;
+
+/** What the native side says (`{ modelInstalled, modelBytes, running }`), or null where this build cannot split. */
+export async function splitStatus({ fresh = false } = {}) {
+    if (!tauri()?.core || !(await aacSupported())) return null;
+    if (fresh || !status) status = tauri().core.invoke('stem_split_status').catch(() => null);
+    return status;
+}
+
+/** This device only: keep off the graphics card. */
+export const useCpuOnly = () => { try { return localStorage.getItem(DEVICE_KEY) === '1'; } catch { return false; } };
+export const setCpuOnly = (on) => { try { if (on) localStorage.setItem(DEVICE_KEY, '1'); else localStorage.removeItem(DEVICE_KEY); } catch { /* optional */ } };
+
+export const removeModel = () => tauri().core.invoke('stem_split_remove_model');
+
+/** Was this recording split already: another recording of the song names it as the mix its stems came from. */
+export function alreadySplit(songKey, audioId, storage) {
+    const key = mediaKey({ kind: 'local', audioId });
+    return Object.values(listRecordingMeta(songKey, storage)).some((m) => m.splitFrom === key);
+}
+
+/** Can this recording be split: a single file (not a part or a set of stems) that has not been split yet. */
+export function splittable(songKey, audioId, storage) {
+    if (!songKey || !audioId) return false;
+    const meta = listRecordingMeta(songKey, storage)[mediaKey({ kind: 'local', audioId })];
+    if (meta?.stems || meta?.stemOf || meta?.role === 'stem') return false;
+    return !alreadySplit(songKey, audioId, storage);
+}
+
+/** Interleaves frames `from` up to `from + count` of two channels into a new array. */
+export function interleave(left, right, from, count) {
+    const out = new Float32Array(count * 2);
+    for (let i = 0; i < count; i++) {
+        out[2 * i] = left[from + i];
+        out[2 * i + 1] = right[from + i];
+    }
+    return out;
+}
+
+async function decodeStereo(data) {
+    // Without a context this decodes at RATE, whatever the file's rate is
+    const audio = await decodeAudio(data);
+    return { frames: audio.length, left: audio.getChannelData(0), right: audio.getChannelData(Math.min(1, audio.numberOfChannels - 1)) };
+}
+
+const environment = () => ({
+    invoke: (command, args) => tauri().core.invoke(command, args),
+    listen: (event, handler) => tauri().event.listen(event, handler),
+    decode: decodeStereo,
+    encode: encodeM4a,
+    getFile: getAudioFile,
+    save: saveAudioFile,
+    unlink: unlinkAudioFile,
+    setMeta: setRecordingMeta,
+});
+
+const aborted = () => new DOMException('Cancelled', 'AbortError');
+
+/**
+ * Splits the recording `file` (its stored metadata, `{ id, name, durationMs }`) of a song and saves the stems.
+ * @param {object} [options]
+ * @param {boolean} [options.cpu]
+ * @param {(phase: 'read'|'model'|'prepare'|'split'|'encode', percent: number) => void} [options.onProgress]
+ * @param {AbortSignal} [options.signal]
+ * @returns {Promise<{ lead: object, count: number, left: string[], device: string }>} `lead` is the saved metadata of
+ *   the set's lead file, `left` the labels of parts the song does not have
+ * @throws nothing is kept then. An `AbortError` when cancelled, else an Error whose message says why.
+ */
+export async function splitRecording(songKey, file, { cpu = false, onProgress, signal } = {}, env = environment()) {
+    const check = () => { if (signal?.aborted) throw aborted(); };
+    const cancel = () => { env.invoke('stem_split_cancel').catch(() => {}); };
+    const saved = [];
+    let stopListening = null;
+    let begun = false;
+    try {
+        check();
+        onProgress?.('read', 0);
+        const stored = await env.getFile(file.id);
+        if (!stored?.data) throw new Error('This audio file is not on this device');
+        const data = stored.data.arrayBuffer ? await stored.data.arrayBuffer() : stored.data;
+        let audio;
+        try { audio = await env.decode(data); } catch { throw new Error('This audio file could not be read'); }
+        check();
+        await env.invoke('stem_split_begin', { frames: audio.frames });
+        begun = true;
+        signal?.addEventListener('abort', cancel);
+        for (let from = 0; from < audio.frames; from += CHUNK_FRAMES) {
+            check();
+            const chunk = interleave(audio.left, audio.right, from, Math.min(CHUNK_FRAMES, audio.frames - from));
+            await env.invoke('stem_split_append', new Uint8Array(chunk.buffer));
+            onProgress?.('read', Math.round(100 * Math.min(1, (from + CHUNK_FRAMES) / audio.frames)));
+        }
+        audio = null;
+        stopListening = await env.listen(PROGRESS_EVENT, ({ payload }) => { if (!signal?.aborted) onProgress?.(payload.phase, payload.percent); });
+        check();
+        const outcome = await env.invoke('stem_split_run', { cpu });
+        check();
+
+        const present = PARTS.filter((p) => outcome.stems.some((s) => s.name === p.source && s.levelDb > SILENT_DB));
+        const parts = present.length >= 2 ? present : PARTS.filter((p) => outcome.stems.some((s) => s.name === p.source));
+        const base = String(file.name || 'Song').replace(/\.[a-z0-9]{1,5}$/i, '');
+        for (const [i, part] of parts.entries()) {
+            check();
+            const say = (done) => onProgress?.('encode', Math.round(100 * (i + done) / parts.length));
+            say(0);
+            const encoded = await env.encode(async (from, count) => {
+                const bytes = await env.invoke('stem_split_read', { name: part.source, from, count });
+                const buffer = bytes instanceof ArrayBuffer ? bytes : new Uint8Array(bytes).slice().buffer;
+                const samples = new Float32Array(buffer);
+                if (outcome.gain !== 1) for (let s = 0; s < samples.length; s++) samples[s] *= outcome.gain;
+                return samples;
+            }, outcome.frames, { signal, onProgress: say });
+            const buffer = encoded.slice().buffer;
+            const meta = await env.save({
+                name: `${base} - ${part.label}.m4a`, type: 'audio/mp4', data: buffer, songKey,
+                durationMs: Math.round(outcome.frames * 1000 / RATE),
+            });
+            saved.push({ meta, part });
+        }
+        check();
+        const lead = saved[0];
+        const leadKey = mediaKey({ kind: 'local', audioId: lead.meta.id });
+        env.setMeta(songKey, { kind: 'local', audioId: lead.meta.id }, {
+            role: 'original', label: 'All stems', splitFrom: mediaKey({ kind: 'local', audioId: file.id }), stemsComplete: true,
+            stems: saved.map(({ meta, part }) => ({ audioId: meta.id, label: part.label, instrument: part.instrument })),
+        });
+        for (const { meta, part } of saved.slice(1)) {
+            env.setMeta(songKey, { kind: 'local', audioId: meta.id }, { role: 'stem', stemOf: leadKey, label: part.label, instrument: part.instrument });
+        }
+        const left = PARTS.filter((p) => !parts.includes(p)).map((p) => p.label);
+        return { lead: lead.meta, count: saved.length, left, device: outcome.device };
+    } catch (e) {
+        // Nothing half-made is kept
+        for (const { meta } of saved) { try { await env.unlink(meta.id, songKey); } catch { /* best effort */ } }
+        if (signal?.aborted || e === 'cancelled' || e?.message === 'cancelled') throw aborted();
+        throw e instanceof Error || e?.name === 'AbortError' ? e : new Error(String(e));
+    } finally {
+        signal?.removeEventListener('abort', cancel);
+        stopListening?.();
+        if (begun) await env.invoke('stem_split_end').catch(() => {});
+    }
+}

@@ -17,6 +17,8 @@ mod google_picker_desktop;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod icloud;
 mod secrets;
+#[cfg(all(feature = "stem-split", target_os = "windows", target_arch = "x86_64"))]
+mod stem_split;
 mod self_update;
 #[cfg(target_os = "ios")]
 mod ios_webview;
@@ -255,6 +257,9 @@ fn setup_macos_mouse_navigation(app_handle: tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(all(feature = "stem-split", target_os = "windows", target_arch = "x86_64"))]
+    stem_split::run_helper_if_asked();
+
     #[cfg(target_os = "linux")]
     unsafe {
         g_set_prgname(b"net.zathu.majestictab\0".as_ptr() as *const _);
@@ -492,6 +497,22 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
 
     #[cfg(not(target_os = "macos"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        #[cfg(all(feature = "stem-split", target_os = "windows", target_arch = "x86_64"))]
+        stem_split::stem_split_status,
+        #[cfg(all(feature = "stem-split", target_os = "windows", target_arch = "x86_64"))]
+        stem_split::stem_split_begin,
+        #[cfg(all(feature = "stem-split", target_os = "windows", target_arch = "x86_64"))]
+        stem_split::stem_split_append,
+        #[cfg(all(feature = "stem-split", target_os = "windows", target_arch = "x86_64"))]
+        stem_split::stem_split_run,
+        #[cfg(all(feature = "stem-split", target_os = "windows", target_arch = "x86_64"))]
+        stem_split::stem_split_read,
+        #[cfg(all(feature = "stem-split", target_os = "windows", target_arch = "x86_64"))]
+        stem_split::stem_split_cancel,
+        #[cfg(all(feature = "stem-split", target_os = "windows", target_arch = "x86_64"))]
+        stem_split::stem_split_end,
+        #[cfg(all(feature = "stem-split", target_os = "windows", target_arch = "x86_64"))]
+        stem_split::stem_split_remove_model,
         jam::jam_now_ms,
         jam::jam_debug_autostart,
         jam::jam_keep_awake,

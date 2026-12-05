@@ -11,6 +11,9 @@ const FULL = {
   selfUpdate: true,
   googleDrive: true,
   youtube: 'full', // 'full' | 'official-origin' (official IFrame origin, no Referer override)
+  // Splitting a recording into stems, which only the Windows x64 builds have (direct and Microsoft Store). Not for
+  // F-Droid, which does not take ONNX Runtime's prebuilt library.
+  stemSplit: false,
 };
 
 const STORE_BUILD = {
@@ -20,7 +23,7 @@ const STORE_BUILD = {
 export const channels = {
   direct: {
     platforms: ['windows', 'macos', 'linux', 'android'],
-    capabilities: { ...FULL },
+    capabilities: { ...FULL, stemSplit: true },
   },
   play: {
     platforms: ['android'],
@@ -57,7 +60,7 @@ export const channels = {
   },
   msstore: {
     platforms: ['windows'],
-    capabilities: { ...FULL, ...STORE_BUILD },
+    capabilities: { ...FULL, ...STORE_BUILD, stemSplit: true },
   },
 };
 
@@ -76,9 +79,10 @@ export function resolveChannel(id) {
 
 /** Cargo features the channel builds with (build/tauri/src-tauri/Cargo.toml replaces its `default` with these). */
 export function cargoFeatures(id) {
-  const { selfUpdate, googleDrive } = channels[id].capabilities;
+  const { selfUpdate, googleDrive, stemSplit } = channels[id].capabilities;
   return [
     ...(selfUpdate ? ['self-update'] : []),
     ...(googleDrive ? ['google-auth'] : []),
+    ...(stemSplit ? ['stem-split'] : []),
   ];
 }

@@ -308,6 +308,26 @@ async function readVersioned(file) {
   return (await readFile(file, 'utf8')).replaceAll('__APP_VERSION__', appVersion).replaceAll('__BUILD_NUMBER__', iosBuildNumber);
 }
 
+// ONNX Runtime's WebGPU backend loads these at run time. The build leaves links to its download cache in the release
+// folder; the package is given real copies from a folder of their own, and the release folder keeps real copies too,
+// so the next build finds them whether or not it compiles ONNX Runtime again. Returns `[staged path, file name]` pairs.
+async function stageStemSplitLibraries(releaseDir) {
+  const staging = path.join(tauriDir, 'target', 'stem-split-libraries');
+  await mkdir(staging, { recursive: true });
+  const libraries = [];
+  for (const name of ['dxcompiler.dll', 'webgpu_dawn.dll']) {
+    const built = path.join(releaseDir, name);
+    const staged = path.join(staging, name);
+    const bytes = await readFile(built).catch(() => null);
+    if (!bytes) fail(`The stem splitter's ${name} is missing from ${releaseDir}. Delete the ort-sys folders in ${path.join(releaseDir, 'build')} and build again.`);
+    await writeFile(staged, bytes);
+    await rm(built, { force: true });
+    await writeFile(built, bytes);
+    libraries.push([staged, name]);
+  }
+  return libraries;
+}
+
 async function ensureCrateTypeForTarget(currentTarget) {
   const cargoTomlPath = path.join(tauriDir, 'src-tauri', 'Cargo.toml');
   let content = await readFile(cargoTomlPath, 'utf8');
@@ -782,6 +802,9 @@ if (target === 'android') {
   await rm(layout, { recursive: true, force: true });
   await mkdir(path.join(layout, 'Assets'), { recursive: true });
   await cp(path.join(releaseDir, 'majestictab.exe'), path.join(layout, 'majestictab.exe'));
+  if (!windowsArm64 && channelCapabilities.stemSplit) {
+    for (const [staged, name] of await stageStemSplitLibraries(releaseDir)) await cp(staged, path.join(layout, name));
+  }
   const iconDir = path.join(tauriDir, 'src-tauri', 'icons', 'windows');
   for (const [size, name] of [[44, 'Square44x44Logo'], [50, 'StoreLogo'], [150, 'Square150x150Logo']]) {
     await cp(path.join(iconDir, `${size}x${size}.png`), path.join(layout, 'Assets', `${name}.png`));
@@ -817,7 +840,9 @@ if (target === 'android') {
   }
   const bundles = macosAppStore ? ['app'] : target === 'macos' ? ['dmg', 'app'] : target === 'linux' ? ['appimage'] : ['nsis'];
   const buildEnv = target === 'macos' ? { ...env, CI: 'true' } : env;
-  const buildArgs = ['run', 'tauri', '--', 'build', '--bundles', ...bundles];
+  // The stem splitter's graphics libraries have to sit beside the app, so that build compiles first and bundles second.
+  const stemSplit = target === 'windows' && !windowsArm64 && channelCapabilities.stemSplit;
+  const buildArgs = ['run', 'tauri', '--', 'build', ...(stemSplit ? ['--no-bundle'] : ['--bundles', ...bundles])];
   if (updaterPubkey) {
     const updaterConfig = path.join(tauriDir, 'target', 'updater-config.json');
     await mkdir(path.dirname(updaterConfig), { recursive: true });
@@ -884,6 +909,14 @@ if (target === 'android') {
   if (macosX64) buildArgs.push('--target', 'x86_64-apple-darwin');
   if (windowsArm64) buildArgs.push('--target', 'aarch64-pc-windows-msvc');
   run('npm', buildArgs, { env: buildEnv });
+  if (stemSplit) {
+    const libraries = await stageStemSplitLibraries(path.join(tauriDir, 'target', 'release'));
+    const resources = path.join(tauriDir, 'target', 'stem-split-config.json');
+    await writeFile(resources, JSON.stringify({ bundle: { resources: Object.fromEntries(libraries) } }));
+    // Bundling takes what the build took, less the build-only options
+    const bundleArgs = ['run', 'tauri', '--', 'bundle', '--bundles', ...bundles, ...buildArgs.slice(5), '--config', resources];
+    run('npm', bundleArgs, { env: buildEnv });
+  }
   const bundleRoot = macosX64
     ? path.join(tauriDir, 'target', 'x86_64-apple-darwin', 'release', 'bundle')
     : windowsArm64

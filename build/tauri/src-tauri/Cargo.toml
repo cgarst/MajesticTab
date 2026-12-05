@@ -9,12 +9,14 @@ edition = "2021"
 
 [features]
 # Store channels turn these off (see build/channels.mjs); build-tauri.mjs rewrites `default` per channel.
-default = ["self-update", "google-auth"]
+default = ["self-update", "google-auth", "stem-split"]
 debug-tools = ["tauri/devtools"]
 # Google Drive sign-in (the plugin links Google Play services on Android)
 google-auth = ["dep:tauri-plugin-google-auth"]
 # In-app updater (desktop only; the dependency does not exist on mobile)
 self-update = ["dep:tauri-plugin-updater"]
+# Splitting a recording into stems (Windows x64 only: the dependencies exist nowhere else)
+stem-split = ["dep:separator", "dep:fs4"]
 
 [lib]
 name = "majestictab_lib"
@@ -60,6 +62,11 @@ webkit2gtk = "2.0.2"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
+
+# Stem splitting: the separator (../separator, on ONNX Runtime) and free disk space
+[target.'cfg(all(target_os = "windows", target_arch = "x86_64"))'.dependencies]
+separator = { path = "../separator", optional = true }
+fs4 = { version = "1.1", optional = true }
 
 # Hands a link or file opened while the app is running to that window, not a second copy
 [target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]

@@ -6152,6 +6152,10 @@ body.phone-reader .yt-add-to .btn { min-height: 44px; }
 .add-audio-role-text { display: flex; flex-direction: column; min-width: 0; font-size: 13px; color: var(--ink); }
 .add-stems-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .add-stems-go:disabled { opacity: .5; }
+.split-stems-option { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: 8px; font-size: 13px; color: var(--ink); cursor: pointer; }
+.split-stems-option .form-check-input { margin: 0; }
+.split-stems-remove { margin-right: auto; color: var(--ink2) !important; }
+@media (hover: hover) { .split-stems-remove:hover { background: var(--s2) !important; color: var(--ink) !important; } }
 @media (max-width: 640px) {
   .add-stems-row { grid-template-columns: 1fr 1fr; }
   .add-stems-file { grid-column: 1 / -1; }

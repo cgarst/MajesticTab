@@ -109,6 +109,7 @@ To run the desktop app in development mode, install [Node.js, Rust, and the Taur
 - [Bootstrap](https://getbootstrap.com/) for the layout, form and button styles in `src/base.css` (a cut-down adaptation of its stylesheet), and [Bootstrap Icons](https://icons.getbootstrap.com/) for the icons
 - [jsPDF](https://github.com/parallax/jsPDF) for export functionality
 - [SoundTouchJS](https://github.com/cutterbl/SoundTouchJS) (`@soundtouchjs/audio-worklet`, MPL-2.0, used unmodified) for slow-down practice that keeps the pitch of a local audio file
+- [Demucs](https://github.com/facebookresearch/demucs) by Meta (MIT License): its htdemucs_6s model splits a recording into stems in the Windows app, and the spectrogram code of the splitter is ported from it. The model runs on [ONNX Runtime](https://github.com/microsoft/onnxruntime) by Microsoft (MIT License).
 
 ## License
 
