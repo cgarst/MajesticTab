@@ -27,6 +27,8 @@ const PLATFORMS = {
   ios: { box: 668, tile: { inset: 0, radius: 0 } },
   // Android adaptive foreground: art stays inside the 66/108 safe zone; the background layer is a solid color.
   androidFg: { box: 590 },
+  // Android themed icon: smaller, so the outline stays inside a circular mask.
+  androidMono: { box: 510 },
 };
 
 const source = await readFile(sourceSvg, 'utf8');
@@ -48,6 +50,14 @@ if (!pickPath) throw new Error(`No pick outline in ${sourceSvg}`);
 // Stroked under the art at twice the width, so only the outer half shows.
 const outlined = (art, color) => `<path d="${pickPath}" fill="none" stroke="${color}" stroke-width="${OUTLINE_WIDTH * 2}"/>${art}`;
 const tinted = (art) => Object.entries(TINTED_COLORS).reduce((out, [from, to]) => out.replaceAll(from, to), art);
+
+// Android 13+ themed icon: the launcher reads only the alpha and picks the color, so the art is the pick's outline and the
+// letters in one solid color. Width is the whole stroke, centered on the pick's edge.
+const MONO_OUTLINE_WIDTH = 14;
+const letters = /<path fill="#b0bfda"[^>]*\/>/.exec(inner)?.[0];
+if (!letters) throw new Error(`No letters in ${sourceSvg}`);
+const monochrome = `<path d="${pickPath}" fill="none" stroke="#ffffff" stroke-width="${MONO_OUTLINE_WIDTH}"/>`
+  + letters.replace('#b0bfda', '#ffffff');
 
 function composeSvg({ box, tile, art: artwork = inner }, backgroundOnly = false) {
   const offset = (CANVAS - box) / 2;
@@ -91,6 +101,7 @@ async function generate(name, svgSpec, manifest, extraArgs = []) {
   if (manifest) {
     await writeFile(path.join(sourceDir, 'android-fg.svg'), composeSvg(PLATFORMS.androidFg));
     await writeFile(path.join(sourceDir, 'android-bg.svg'), composeSvg(PLATFORMS.ios, true));
+    await writeFile(path.join(sourceDir, 'android-mono.svg'), composeSvg({ ...PLATFORMS.androidMono, art: monochrome }));
     input = path.join(sourceDir, 'manifest.json');
     await writeFile(input, JSON.stringify(manifest, null, 2));
   }
@@ -230,6 +241,7 @@ function generateMobile(spec = PLATFORMS.ios) {
     ios_color: BACKGROUND,
     android_fg: 'android-fg.svg',
     android_bg: 'android-bg.svg',
+    android_monochrome: 'android-mono.svg',
     android_fg_scale: 100,
   });
 }
