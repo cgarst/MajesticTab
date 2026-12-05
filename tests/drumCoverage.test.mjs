@@ -34,6 +34,11 @@ test('a hit pushed just ahead of the beat counts for it', () => {
 test('6/8 with hits on the two dotted quarters stays silent', () => {
     assert.equal(draw(clicksWithoutDrums(beats(2, 6, 8), every(0, 2 * 2880, 1440)), 6), '...... ......');
 });
+test('stabs after a drumless stretch keep the click until a bar repeats', () => {
+    const at = (bar, ...beat) => beat.map((b) => bar * BAR + b * 480 * 2);
+    const hits = [...at(1, 0, 3.5), ...at(2, 0.5, 1, 1.5), ...at(3, 0, 3.5), ...at(4, 0, 3.5)];
+    assert.equal(run(5, hits), 'xxxx xxxx xxxx .... ....');
+});
 test('drum hits follow the played bars, and ties and rests are not hits', () => {
     const beat = (playbackStart, ...notes) => ({ playbackStart, notes });
     const score = { tracks: [{ staves: [{ bars: [{ voices: [{ beats: [beat(0, {}), beat(960), beat(1920, { isTieDestination: true })] }] }] }] }] };

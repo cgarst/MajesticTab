@@ -5,6 +5,9 @@
 // A beat is covered when a drum hit falls in it. A hit with no other near it (a crash left ringing) is not keeping time
 // and covers nothing. The click sounds through uncovered stretches of a bar or more; shorter ones stay silent, so
 // half-time grooves, syncopation and short stops do not make it flicker.
+//
+// Once clicking, it stays on through stabs and accents until the drums settle into a beat: a bar's length with a hit in
+// every beat, or a bar whose rhythm the next bar repeats.
 
 /** A hit this far before a beat belongs to it. */
 const EARLY_TICKS = 30;
@@ -49,6 +52,23 @@ function timekeepingHits(beats, hits) {
     });
 }
 
+/** Do the drums settle into a beat at beat `i`: a bar's length with every beat covered, or a bar the next one repeats. */
+function settles(beats, covered, hits, i) {
+    const { tick, barTicks } = beats[i];
+    let length = 0;
+    for (let j = i; j < beats.length && covered[j]; j++) {
+        length += beats[j].beatTicks;
+        if (length >= barTicks) return true;
+    }
+    if (!beats[i].accent) return false;
+    const next = beats.find((b, j) => j > i && b.accent);
+    if (next?.barTicks !== barTicks) return false;
+    const rhythm = (start) => hits.filter((h) => h >= start - EARLY_TICKS && h < start + barTicks - EARLY_TICKS)
+        .map((h) => Math.round((h - start) / SAME_STROKE_TICKS)).join();
+    const here = rhythm(tick);
+    return here !== '' && here === rhythm(next.tick);
+}
+
 /**
  * Which beats click: `beats` is playedBeats' list (`{ tick, beatTicks, barTicks }`), `hits` the drum hit ticks in order.
  * Returns one boolean per beat.
@@ -67,7 +87,10 @@ export function clicksWithoutDrums(beats, hits) {
         let end = i;
         let length = 0;
         while (end < beats.length && !covered[end]) length += beats[end++].beatTicks;
-        if (length >= beats[i].barTicks) clicks.fill(true, i, end);
+        if (length >= beats[i].barTicks) {
+            while (end < beats.length && !settles(beats, covered, hits, end)) end++;
+            clicks.fill(true, i, end);
+        }
         i = end;
     }
     return clicks;
