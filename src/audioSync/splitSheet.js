@@ -12,7 +12,7 @@ import { showToast } from '../utils/toast.js';
 
 const PHASES = {
     read: 'Reading the recording', model: 'Downloading the model', prepare: 'Getting ready',
-    split: 'Splitting', encode: 'Saving the stems',
+    split: 'Separating', encode: 'Saving the tracks',
 };
 const phaseText = (phase, percent) => `${PHASES[phase] || 'Working'}…${phase === 'prepare' ? '' : ` ${percent}%`}`;
 
@@ -94,7 +94,7 @@ export async function renderSplit(body, file, opts) {
     const cancel = el('button', 'btn btn-sm rec-text-btn', opts.cancelText || 'Cancel');
     cancel.type = 'button';
     cancel.addEventListener('click', () => { cancelSplit(); opts.onCancel(); });
-    const go = el('button', 'btn btn-sm btn-theme-primary add-stems-go', 'Split into stems');
+    const go = el('button', 'btn btn-sm btn-theme-primary add-stems-go', 'Separate instruments');
     go.type = 'button';
     go.addEventListener('click', async () => {
         if (running) return;
@@ -117,7 +117,7 @@ export async function renderSplit(body, file, opts) {
                 await adoptStemSet(done.lead);
             }
             opts.onDone();
-            showToast(`Split into ${done.count} stems`, 'success');
+            showToast(`Separated into ${done.count} tracks`, 'success');
         } catch (e) {
             if (running !== run) return;
             running = null;

@@ -19,7 +19,7 @@ export function synthNote(covered, instrumentMode = 'guitar') {
 export function stemPartTexts(stems, instrumentMode = 'guitar') {
     const target = instrumentMode === 'bass' ? 'bass' : 'guitar';
     // A split finds the parts only when it runs; it always looks for the guitar and the bass
-    if (!stems?.length) return { original: 'All stems', backing: `Without the ${target}`, solo: `${target === 'bass' ? 'Bass' : 'Guitar'} alone` };
+    if (!stems?.length) return { original: 'Full mix', backing: `Without the ${target}`, solo: `${target === 'bass' ? 'Bass' : 'Guitar'} alone` };
     const list = stems.map((s, i) => ({ ...s, audioId: String(i) }));
     const muted = defaultMutedIds(list, 'backing', instrumentMode).length;
     return {

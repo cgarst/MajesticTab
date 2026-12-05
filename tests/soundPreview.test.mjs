@@ -51,7 +51,7 @@ test('a set of guitars only leaves Backing with nothing', () => {
 });
 
 test('a split not made yet is described by what it looks for', () => {
-    assert.deepEqual(stemPartTexts([]), { original: 'All stems', backing: 'Without the guitar', solo: 'Guitar alone' });
+    assert.deepEqual(stemPartTexts([]), { original: 'Full mix', backing: 'Without the guitar', solo: 'Guitar alone' });
 });
 
 test('the synth note names only the parts it covers, in the dock order', () => {

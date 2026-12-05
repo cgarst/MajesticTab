@@ -686,17 +686,21 @@ function mappedView(wrap, { file, result }) {
 }
 
 function splitView(wrap, { file, offer, mapped }) {
-    if (mapped) wrap.append(mapResult(file, mapped));
+    if (mapped) {
+        const line = note(mapped.text);
+        line.setAttribute('role', 'status');
+        wrap.append(line);
+    }
     const inner = el('div', 'se-view');
     wrap.append(inner);
     renderSplit(inner, file, {
-        preview: [preview(offer ? 'If you split it' : 'After splitting', { type: 'stems', stems: [] }).node],
+        preview: [preview(offer ? 'What you get' : 'After separating', { type: 'stems', stems: [] }).node],
         cancelText: offer ? 'Not now' : 'Cancel',
         onCancel: () => (offer ? added('Added to Full band') : back()),
         onDone: () => { useOriginal(); close(); },
         onRunning: chrome
     });
-    return offer ? 'Make stems?' : 'Split into stems';
+    return offer ? 'Separate the instruments?' : 'Separate instruments';
 }
 
 function midiView(wrap) {
