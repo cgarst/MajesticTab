@@ -5,7 +5,7 @@
 //     slot; for a set of stems Backing is the set with the guitars muted and Solo the set with everything else muted.
 //     Solo is shown only when there is something for it.
 //   - Where it comes from, in the Sound panel: under Full band, Backing and Solo the Synth is listed beside the recordings
-//     (slotRecordings.js), and pressing one makes it the sound. Sound off is a switch at the bottom.
+//     (slotRecordings.js), and pressing one makes it the sound. The switch beside the Sound title turns sound off.
 // There are two Sound panels, one for the Synth's settings and one for the Original's; the sections and the switch are one
 // block that moves into whichever is open. All of it only presses the controls that already hold the state (the track-mode
 // radios, the slot rows and the hidden Synth and Original buttons that carry `active-audio-mode`).
@@ -112,10 +112,10 @@ function initSoundPanel() {
     const synthBtn = $('mobileSynthToggleBtn');
     const originalBtn = $('mobileYtToggleBtn');
     const parts = $('soundParts');
-    const offRow = $('soundOffRow');
-    const off = $('soundOffSwitch');
+    const power = $('soundPower');
+    const on = $('soundPowerSwitch');
     const panels = PANEL_IDS.map($);
-    if (!synthBtn || !originalBtn || !parts || !offRow || !off || panels.some((p) => !p)) return;
+    if (!synthBtn || !originalBtn || !parts || !power || !on || panels.some((p) => !p)) return;
 
     panels.forEach((panel) => {
         const header = panel.querySelector('.synth-panel-header, .yt-panel-header');
@@ -125,16 +125,17 @@ function initSoundPanel() {
         header?.insertBefore(title, header.firstElementChild);
     });
 
-    // The shared block sits first in the open panel and the switch last
+    // The shared block sits first in the open panel, and the switch in its header, right of the title
     const place = () => {
         const panel = panels.find((p) => isShown(p));
         const body = panel?.querySelector('.synth-panel-body, .yt-panel-body');
-        if (!body) return;
-        if (parts.parentNode === body && offRow.parentNode === body) return;
+        const title = panel?.querySelector('.sound-source');
+        if (!body || !title) return;
+        if (parts.parentNode === body && power.previousElementSibling === title) return;
         const focused = document.activeElement;
-        const refocus = parts.contains(focused) || offRow.contains(focused);
+        const refocus = parts.contains(focused) || power.contains(focused);
         body.prepend(parts);
-        body.append(offRow);
+        title.after(power);
         if (refocus) focused.focus({ preventScroll: true });
         window.refreshSlidingPills?.(panel, true);
     };
@@ -142,8 +143,8 @@ function initSoundPanel() {
     // Off is the Synth made silent: the Original stops (its video sheet closes) and the Synth takes the transport.
     // Switching sound back on returns to what was playing.
     let before = 'synth';
-    off.addEventListener('change', () => {
-        if (off.checked) {
+    on.addEventListener('change', () => {
+        if (!on.checked) {
             before = originalSelected() ? 'original' : 'synth';
             useSource('synth');
             applySoundOff(true);
@@ -156,8 +157,9 @@ function initSoundPanel() {
 
     const sync = () => {
         if (originalSelected() && isSoundOff()) applySoundOff(false);
-        off.checked = isSoundOff();
-        off.disabled = !isSoundOff() && !synthThere();
+        on.checked = !isSoundOff();
+        on.disabled = !isSoundOff() && !synthThere();
+        power.title = isSoundOff() ? 'Turn sound on' : 'Turn sound off. Play still scrolls the tab and moves the cursor, and the click still sounds.';
     };
     [synthBtn, originalBtn].forEach((el) => watch(el, ['style', 'class'], sync));
     window.addEventListener(SOUND_OFF_EVENT, sync);

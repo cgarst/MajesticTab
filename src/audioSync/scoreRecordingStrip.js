@@ -1,8 +1,8 @@
 // audioSync/scoreRecordingStrip.js
 // The recording bar for Guitar Pro tabs: the same two-bar layout the text and PDF tabs have. While Original is the
-// selected sound, the recording's own progress (time, a track with ticks at the sync points, and its sync state) sits
-// directly above the bar ruler. "Sync" (or "Edit sync" once points exist) lives here and opens the Sync sheet, so the Original panel only chooses
-// the source. The sheet drives the existing sync controls (tap mode, the point editor) rather than copying them.
+// selected sound, the recording's own progress (time and a track with ticks at the map points) sits directly above the
+// bar ruler, with Earlier | Later during rough follow. The map state and the way into the Map sheet are the Sound panel's
+// Mapping row (mapRow.js). The sheet drives the existing sync controls (tap mode, the point editor) rather than copying them.
 
 import { getSongKey, playerState } from '../soundPlayer.js';
 import { getActiveRecording, getActiveMedia, getEmbeddedSyncPoints } from './realAudioController.js';
@@ -12,6 +12,7 @@ import { isTvMode } from '../tvMode.js';
 import { midiSynthActive } from '../classtab/midiSynth.js';
 import { isLooseFollowing, nudgeLine, nudgeEnds, LOOSE_EVENT } from './looseFollow.js';
 import { openSyncSheet, syncStateText, describeSync, recordingName } from './syncSheet.js';
+import { reportMapping } from './mapRow.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -82,49 +83,32 @@ export function initScoreRecordingStrip() {
         strip.classList.toggle('is-loose', loose);
         const n = points.length;
         const label = !n ? (loose ? 'Rough follow' : 'Not mapped') : syncStateText(n, summary, fromHost);
-        const hint = !n ? (loose ? 'The page keeps up with the recording by its length. Sync maps it exactly.' : 'The recording plays on its own. The cursor won’t follow it until you add map points.') : '';
-        if (!canAuthor()) {
-            statusEl.textContent = label;
-            if (hint) statusEl.title = hint;
-            else statusEl.removeAttribute('title');
-            actionsEl.innerHTML = '';
-        } else {
-            // One door: the status label itself opens the Sync sheet
-            statusEl.textContent = loose ? label : '';
-            statusEl.removeAttribute('title');
-            if (loose) statusEl.title = hint;
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'ct-text';
-            btn.dataset.act = 'sync';
-            btn.textContent = loose ? 'Sync' : label;
-            if (hint) btn.title = hint;
-            btn.setAttribute('aria-label', loose ? 'Sync: map the recording exactly' : `${label} — open map options`);
-            if (loose) {
-                // Rough follow: the status says so, Earlier | Later adjust the estimate a line at a time, and Sync (the one
-                // door to the Sync sheet) replaces the estimate with an exact map
-                const [canEarlier, canLater] = nudgeEnds();
-                const part = (act, text, title, disabled) => {
-                    const b = document.createElement('button');
-                    b.type = 'button';
-                    b.className = 'ct-text';
-                    b.dataset.act = act;
-                    b.textContent = text;
-                    b.title = title;
-                    b.disabled = disabled;
-                    return b;
-                };
-                const group = document.createElement('div');
-                group.className = 'rec-loose';
-                group.setAttribute('role', 'group');
-                group.setAttribute('aria-label', 'Move the page’s place');
-                group.append(part('earlier', 'Earlier', 'The recording is further back: move the marker up a line', !canEarlier), part('later', 'Later', 'The recording is further on: move the marker down a line', !canLater));
-                btn.textContent = 'Sync';
-                btn.title = 'Map the recording exactly';
-                btn.setAttribute('aria-label', 'Sync: map the recording exactly');
-                actionsEl.replaceChildren(group, btn);
-            } else actionsEl.replaceChildren(btn);
-        }
+        const hint = !n ? (loose ? 'The page keeps up with the recording by its length. Mapping it makes it exact.' : 'The recording plays on its own. The cursor won’t follow it until you add map points.') : '';
+        // The map state and the way into mapping are the Sound panel's Mapping row (mapRow.js)
+        reportMapping('score', rec ? { state: label, hint, unmapped: !n, check: Boolean(summary.flaggedBar), run: canAuthor() ? openMapping : null } : null);
+        // Rough follow stays on the bar: the status says so, and Earlier | Later adjust the estimate a line at a time
+        statusEl.textContent = loose ? label : '';
+        if (loose) statusEl.title = hint;
+        else statusEl.removeAttribute('title');
+        if (loose && canAuthor()) {
+            const [canEarlier, canLater] = nudgeEnds();
+            const part = (act, text, title, disabled) => {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'ct-text';
+                b.dataset.act = act;
+                b.textContent = text;
+                b.title = title;
+                b.disabled = disabled;
+                return b;
+            };
+            const group = document.createElement('div');
+            group.className = 'rec-loose';
+            group.setAttribute('role', 'group');
+            group.setAttribute('aria-label', 'Move the page’s place');
+            group.append(part('earlier', 'Earlier', 'The recording is further back: move the marker up a line', !canEarlier), part('later', 'Later', 'The recording is further on: move the marker down a line', !canLater));
+            actionsEl.replaceChildren(group);
+        } else actionsEl.replaceChildren();
         marksEl.replaceChildren();
         if (dur) {
             // A tab with hundreds of points would paint the whole track solid and hide the position: draw at most one
@@ -143,9 +127,12 @@ export function initScoreRecordingStrip() {
     }
 
     actionsEl.addEventListener('click', (e) => {
-        const act = e.target.closest('[data-act]');
-        if (!act || !rec) return;
-        if (act.dataset.act === 'earlier' || act.dataset.act === 'later') { nudgeLine(act.dataset.act === 'later' ? 1 : -1); return; }
+        const act = e.target.closest('[data-act]')?.dataset.act;
+        if (rec && (act === 'earlier' || act === 'later')) nudgeLine(act === 'later' ? 1 : -1);
+    });
+
+    function openMapping() {
+        if (!rec) return;
         const key = recKey;
         const opened = rec;
         openSyncSheet({
@@ -157,7 +144,7 @@ export function initScoreRecordingStrip() {
                 return { points: key === recKey ? points : [], summary, fromHost, media: key === recKey ? rec?.media : null, origin };
             }
         });
-    });
+    }
 
     function seekFromPointer(e) {
         const dur = rec && durationOf(rec);

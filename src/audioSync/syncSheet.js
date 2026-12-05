@@ -52,7 +52,8 @@ export function describeSync(points) {
             const view = buildTimelineModel({ timeline: buildScoreTimeline(played), points, axis: 'bars' });
             const flagged = view.markers.find((m) => m.flag);
             summary.full = view.gaps.length === 0;
-            summary.flaggedBar = flagged ? flagged.barIndex + 1 : null;
+            // A marker names its place along the played bars, not a bar of the score
+            summary.flaggedBar = flagged ? played[Math.min(played.length - 1, Math.floor(flagged.barFraction))].barIndex + 1 : null;
             summary.flagKind = flagged ? flagged.flag : null;
             summary.gapBars = view.gaps.reduce((sum, g) => sum + (g.bars || 0), 0);
         }

@@ -30,6 +30,7 @@ import { initAudioSyncUi } from './audioSync/audioSyncUi.js';
 import { initAudioFilePlayer, updateSongForAudioFile } from './audioSync/audioFilePlayer.js';
 import { initSoundEdit } from './audioSync/soundEdit.js';
 import { initSoundMixer } from './audioSync/soundMixer.js';
+import { initMapRow } from './audioSync/mapRow.js';
 import { initRealAudioController, updateSongForRealAudio } from './audioSync/realAudioController.js';
 import { restoreDebugBackup } from './debugRestore.js';
 import { initSoundFontPanel } from './gpProcessor/soundFontPanel.js';
@@ -1036,6 +1037,7 @@ async function initAppInner() {
     initAudioFilePlayer();
     initSoundEdit();
     initSoundMixer();
+    initMapRow();
     initRealAudioController();
     if (libraryHere()) import('./audioSync/libraryAudio.js').then((m) => m.adoptAllUnassignedAudio()).catch(() => {});
     initSynthPlayer();

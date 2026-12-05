@@ -4,7 +4,7 @@
 // plays it) and a reading marker, the one the text tabs have, glides down the left edge of the score at that pace. It is
 // not tied to a staff group: it sweeps down through the line of music the estimate is in and on into the next, the page
 // scrolls to keep it in view (or turns when it reaches the end of the page), and there is no cursor, because the estimate
-// is off by a few bars. Nothing is stored: a recording that needs to be exact gets sync points (Sync).
+// is off by a few bars. Nothing is stored: a recording that needs to be exact gets map points (Mapping, in the Sound panel).
 
 import { getActiveRecording } from './realAudioController.js';
 import { getSongKey, playerState } from '../soundPlayer.js';

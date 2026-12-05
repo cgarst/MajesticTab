@@ -22,10 +22,6 @@ export function openAudioLatencyModal() {
 export function initAudioLatencyModal() {
     const slider = document.getElementById('latencySlider');
     const badge = document.getElementById('latencyBadge');
-    const synthSlider = document.getElementById('synthLatencySlider');
-    const synthBadge = document.getElementById('synthLatencyBadge');
-    const ytSlider = document.getElementById('ytLatencySlider');
-    const ytBadge = document.getElementById('ytLatencyBadge');
     const panelBadge = document.getElementById('latencyModalBadge');
     const flash = document.getElementById('latencyFlash');
     const tapBtn = document.getElementById('latencyTapBtn');
@@ -36,8 +32,8 @@ export function initAudioLatencyModal() {
     const modal = document.getElementById('latencyModal');
     if (!modal) return;
 
-    const sliders = [slider, synthSlider, ytSlider].filter(Boolean);
-    const badges = [badge, synthBadge, ytBadge, panelBadge].filter(Boolean);
+    const badges = [badge, panelBadge].filter(Boolean);
+    const panelButtons = ['synthLatencyCalBtn', 'ytLatencyCalBtn'].map((id) => document.getElementById(id)).filter(Boolean);
 
     let ctx = null;
     let schedulerTimer = 0;
@@ -51,8 +47,10 @@ export function initAudioLatencyModal() {
 
     const syncUI = () => {
         const ms = getAudioLatencyMs();
-        sliders.forEach((s) => { s.value = String(ms); });
+        if (slider) slider.value = String(ms);
         badges.forEach((b) => { b.textContent = `${ms} ms`; });
+        // The Sound panels' button names the value it opens on
+        panelButtons.forEach((b) => { b.textContent = `Calibrate latency (${ms} ms)`; });
     };
 
     const resetMeasurement = () => {
@@ -148,9 +146,7 @@ export function initAudioLatencyModal() {
         closeModal('latencyModal');
     });
 
-    sliders.forEach((s) => {
-        s.addEventListener('input', (e) => { setAudioLatencyMs(e.target.value); syncUI(); });
-    });
+    slider?.addEventListener('input', (e) => { setAudioLatencyMs(e.target.value); syncUI(); });
     document.querySelectorAll('[data-latency-step]').forEach((btn) => {
         btn.addEventListener('click', () => {
             setAudioLatencyMs(getAudioLatencyMs() + parseInt(btn.dataset.latencyStep, 10));

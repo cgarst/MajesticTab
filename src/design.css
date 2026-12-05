@@ -744,8 +744,7 @@ body.fretboard-open .mobile-playback-dock { bottom: auto !important; }
 .btn-group[role="group"] > .btn { background: transparent !important; color: var(--ink2) !important; border: 0 !important; border-radius: calc(var(--r) - 3px) !important; flex: 1; font-weight: 500; min-height: 32px; }
 .btn-group[role="group"] > .btn.active { background: var(--s3) !important; color: var(--ink) !important; }
 #soundMixerModal input[type=range], #synthDropdownPanel input[type=range], #ytDropdownPanel input[type=range] { accent-color: var(--hue); width: 100%; }
-#synthLatencySection input[type=range], #ytLatencySection input[type=range] { flex: 1 1 auto; min-width: 0; }
-#synthLatencyCalBtn, #ytLatencyCalBtn { font-size: 13px; white-space: nowrap; }
+#synthLatencyCalBtn, #ytLatencyCalBtn { min-height: 44px; }
 #synthDropdownPanel .form-control, #ytDropdownPanel .form-control, #synthDropdownPanel .form-select, #ytDropdownPanel .form-select {
   background: var(--s3) !important; border: 0 !important; border-radius: var(--r) !important; color: var(--ink) !important; min-height: 36px;
 }
@@ -4756,7 +4755,7 @@ body.cursor-off .txt-ribbon-playhead {
 
 /* A MIDI file as the sound source has no bars to loop (its player holds a one-bar placeholder) */
 /* A text or PDF tab with no MIDI linked: the Synth panel offers only the link action */
-body.midi-synth-none #synthDropdownPanel .synth-panel-body > :not(#synthMidiSection):not(#soundParts):not(#soundOffRow) { display: none !important; }
+body.midi-synth-none #synthDropdownPanel .synth-panel-body > :not(#synthMidiSection):not(#soundParts) { display: none !important; }
 body.midi-synth-source #barRuler { display: none !important; }
 body.midi-synth-source:not(.txt-has-bars) #dockLoopBtn,
 body.midi-synth-source:not(.txt-has-bars) .mb-3:has(#synthLoopSwitch) { display: none !important; }
@@ -6038,7 +6037,7 @@ input[type=range]::-moz-range-thumb,
 
 /* ==========================================================================
    Sound: which part you play is in the dock (Full band | Backing | Solo); where it comes from is chosen in the panel, where
-   each part lists the Synth and its recordings. Then the settings of that sound, the audio latency, and Sound off. See
+   each part lists the Synth and its recordings. Then the settings of that sound, the audio latency, and the switch in the header. See
    soundSwitch.js.
    ========================================================================== */
 /* Synth and Original stay in the dock only as hidden state (which sound is selected); the Sound panel's sources press them */
@@ -6081,7 +6080,7 @@ body.gp-file-active #synthTrackModeContainer { display: none !important; }
 .rec-part[open] > summary { background: transparent; padding-left: 0; }
 @media (prefers-reduced-motion: reduce) { .rec-part > summary::after { transition: none; } }
 
-/* Audio latency is last in both panels: a set-once value, the same row for every sound */
+/* Audio latency is last in both panels: a set-once value, one button to its dialog for every sound */
 #synthLatencySection, #ytLatencySection { margin-top: 20px; margin-bottom: 0 !important; }
 
 /* One expandable section per part, each row naming what that part plays. The lists the panel always kept are hidden state */
@@ -6219,13 +6218,10 @@ body.reader-loading #topBarSongTitleBtn { pointer-events: none !important; }
 /* Shortcuts that only exist on a Mac are listed on a Mac only (the class is set in gamepadManager.js) */
 html:not(.is-mac) .mac-only { display: none !important; }
 
-/* Sound off, a switch at the bottom of both panels. While it is on, the Synth's settings have nothing to set */
-#soundOffRow { margin-top: 20px; }
-#soundOffRow .form-switch { display: flex; align-items: center; gap: 10px; min-height: 44px; }
-#soundOffRow .form-check-input { float: none; margin: 0; flex: none; }
-#soundOffRow .form-check-label { flex: 1; font-size: 14px; font-weight: 600; color: var(--ink); cursor: pointer; }
-#soundOffNote { color: var(--ink2); }
-body.sound-off #synthDropdownPanel .synth-panel-body > :not(#soundParts):not(#soundOffRow) { display: none !important; }
+/* The sound switch, in the header right of the Sound title (on is sound). While it is off, the Synth's settings have nothing to set */
+#soundPower { display: flex; flex: none; align-items: center; justify-content: flex-end; min-width: 44px; min-height: 44px; margin: 0 8px 0 0; padding: 0; cursor: pointer; }
+#soundPower .form-check-input { float: none; margin: 0; }
+body.sound-off #synthDropdownPanel .synth-panel-body > :not(#soundParts) { display: none !important; }
 body.sound-off #synthVolumeSlider, body.sound-off #dockVolumeBtn { opacity: 0.38; pointer-events: none; }
 
 /* ==========================================================================
@@ -6439,6 +6435,18 @@ body.theme-sheet-active #output svg text[fill="#767676" i] { fill: var(--text-mu
 /* The Sound panel's two ways on: the mixer for what is playing, and Edit sounds */
 .sound-actions > .btn { flex: 1 1 0; min-width: 0; min-height: 44px; }
 .sound-actions > .btn[hidden], html.no-library .sound-actions > .edit-sounds-btn { display: none !important; }
+
+/* The Mapping row (audioSync/mapRow.js): the state on the right; without a way in (a pack's own map, a Jam guest) it is only a fact */
+#mapRowBtn { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: var(--r-control); background: var(--s3); color: var(--ink); font-size: 14px; font-weight: 600; text-align: left; transition: filter var(--dur-fast) var(--ease-out); }
+#mapRowBtn:disabled { background: transparent; }
+@media (hover: hover) { #mapRowBtn:not(:disabled):hover { filter: brightness(1.08); } }
+#mapRowBtn:active:not(:disabled) { filter: brightness(.94); }
+#mapRowState { min-width: 0; padding: 4px 0; color: var(--ink2); font-size: 13px; font-weight: 400; text-align: right; }
+.map-row-hint { margin-top: 4px; padding: 0 12px; }
+html.no-library #mapRow { display: none !important; }
+/* A map that needs checking puts a dot on Sound */
+#soundToggleBtn.map-check .bar-btn-label { position: relative; }
+#soundToggleBtn.map-check .bar-btn-label::after { content: ""; position: absolute; top: 0; right: -8px; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 
 /* Mixer (audioSync/soundMixer.js): one of the two sets of strips */
 .sound-mixer-card { display: flex; flex-direction: column; width: 100%; max-width: 560px !important; max-height: 100% !important; overflow: hidden; background: var(--s1) !important; }

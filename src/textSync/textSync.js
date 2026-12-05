@@ -16,6 +16,7 @@
 // jump back (a repeat sign, a D.S., a second verse on the first page). Tapping an earlier page or line while the
 // recording plays is how one is made; the strip marks those points and the Edit list names them.
 
+import { reportMapping } from '../audioSync/mapRow.js';
 import { jamYouTubeControl, onYouTubeEvent, playerState, getSongKey } from '../soundPlayer.js';
 import { createYouTubeSource } from '../audioSync/mediaSource.js';
 import { getLocalRecording } from '../audioSync/audioFilePlayer.js';
@@ -360,8 +361,7 @@ export function initTextSync({ getConfig, getCurrentFile }) {
 
     actionsEl.addEventListener('click', (e) => {
         const act = e.target.closest('[data-act]')?.dataset.act;
-        if (act === 'sync') startTapping();
-        else if (act === 'done') stopTapping();
+        if (act === 'done') stopTapping();
         else if (act === 'undo') undo();
         else if (act === 'clear') clearAll();
         else if (act === 'reset-auto') resetAutoPoints();
@@ -409,6 +409,19 @@ export function initTextSync({ getConfig, getCurrentFile }) {
         return `\u201c${text.length > 26 ? `${text.slice(0, 26).trimEnd()}\u2026` : text}\u201d`;
     }
 
+    /** The map state and the way into tapping are the Sound panel's Mapping row (mapRow.js); tapping's controls are the bar's. */
+    function reportState(isAuto, backs) {
+        if (!rec || rec.source === autoSource || tapping) { reportMapping('text', null); return; }
+        const word = isAuto ? 'Auto-mapped' : 'Mapped';
+        const repeats = backs.size ? ` · ${backs.size} ${backs.size === 1 ? 'repeat' : 'repeats'}` : '';
+        reportMapping('text', points.length ? { state: `${word}${repeats}`, run: startTapping } : {
+            state: 'Not mapped',
+            hint: `The ${rec.label?.toLowerCase() || 'recording'} plays on its own. The tab won't follow it until you add map points.`,
+            unmapped: true,
+            run: startTapping
+        });
+    }
+
     /** Rebuilds the status text, actions and tick marks. `force` redraws even when nothing seems to have changed. */
     function drawn(force = false) {
         const isAuto = points.length > 0 && points.every((p) => p.source === 'auto');
@@ -428,37 +441,12 @@ export function initTextSync({ getConfig, getCurrentFile }) {
                 + `<button type="button" class="ct-text" data-act="undo" ${history.length ? '' : 'disabled'}>Undo</button>`
                 + `<button type="button" class="ct-text" data-act="clear" ${points.length ? '' : 'disabled'}>${clearArmed ? 'Press again to clear' : 'Clear'}</button>`
                 + '<button type="button" class="ct-text rec-done" data-act="done">Done</button>';
-        } else if (points.length) {
-            const repeats = backs.size ? `${backs.size} ${backs.size === 1 ? 'repeat' : 'repeats'}` : '';
-            const word1 = isAuto ? 'Auto-mapped' : 'Mapped';
-            statusEl.textContent = '';
-            statusEl.removeAttribute('title');
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'ct-text';
-            btn.dataset.act = 'sync';
-            if (repeats) {
-                const detailEl = document.createElement('span');
-                detailEl.className = 'rec-detail';
-                detailEl.textContent = ` · ${repeats}`;
-                btn.replaceChildren(word1, detailEl);
-                btn.title = `${word1} · ${repeats}`;
-            } else {
-                btn.textContent = word1;
-            }
-            actionsEl.replaceChildren(btn);
         } else {
             statusEl.textContent = '';
             statusEl.removeAttribute('title');
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'ct-text';
-            btn.dataset.act = 'sync';
-            btn.textContent = 'Not mapped';
-            btn.title = `The ${rec?.label?.toLowerCase() || 'recording'} plays on its own. The tab won't follow it until you add map points.`;
-            actionsEl.replaceChildren(btn);
+            actionsEl.replaceChildren();
         }
-        if (tapping) statusEl.removeAttribute('title');
+        reportState(isAuto, backs);
         // Tick marks where the tab is pinned to the recording
         const dur = rec && durationOf(rec);
         marksEl.replaceChildren();

@@ -480,20 +480,9 @@
       </div>
     </div>
 
-    <!-- Audio latency: one value for every sound; last in the panel -->
+    <!-- Audio latency: one value for every sound; last in the panel. It is set and measured in #latencyModal -->
     <div class="mb-3" id="synthLatencySection">
-      <div class="d-flex justify-content-between align-items-center mb-1">
-        <label class="form-label small mb-0 fw-semibold text-muted" for="synthLatencySlider">Audio latency</label>
-        <div class="d-flex align-items-center gap-1">
-          <button type="button" class="btn btn-sm theme-control-btn" data-latency-step="-10" title="Decrease by 10 ms">-10</button>
-          <span class="theme-value-badge" id="synthLatencyBadge">0 ms</span>
-          <button type="button" class="btn btn-sm theme-control-btn" data-latency-step="10" title="Increase by 10 ms">+10</button>
-        </div>
-      </div>
-      <div class="d-flex align-items-center gap-2">
-        <input type="range" id="synthLatencySlider" min="0" max="1000" value="0" step="5" aria-label="Bluetooth latency compensation">
-        <button type="button" class="btn btn-sm theme-control-btn flex-shrink-0" id="synthLatencyCalBtn" title="Calibrate audio latency">Calibrate&hellip;</button>
-      </div>
+      <button type="button" class="btn btn-sm theme-control-btn w-100" id="synthLatencyCalBtn" aria-haspopup="dialog">Calibrate latency</button>
     </div>
 
     <div class="mb-3" id="synthSectionsContainer" style="display: none;">
@@ -608,15 +597,20 @@
          Full band, Backing and Solo (built by audioSync/slotRecordings.js), each listing the Synth and its recordings; pressing
          one makes it the sound. Adding, moving and removing is the Edit sounds dialog (audioSync/soundEdit.js). -->
     <div id="soundParts" class="mb-3">
-      <div id="recBySlot"></div>
-      <div class="small text-white-50 mb-2" id="afJamNote" hidden>In a Jam session, guests do not hear an audio file. They follow the host's video or the synth.</div>
+      <div class="d-flex gap-2 mb-2 sound-actions">
+        <button type="button" class="btn btn-sm theme-control-btn" id="soundMixerBtn" hidden>Mixer</button>
+        <button type="button" class="btn btn-sm theme-control-btn edit-sounds-btn" id="editSoundsBtn">Edit sounds</button>
+      </div>
       <!-- Shown while a set of stems is the sound: its voices in one press, without opening the mixer -->
       <div id="stemVocalsRow" class="mb-2" hidden>
         <button type="button" class="btn btn-sm theme-control-btn w-100" id="afStemVocals" aria-pressed="false" hidden>Mute vocals</button>
       </div>
-      <div class="d-flex gap-2 sound-actions">
-        <button type="button" class="btn btn-sm theme-control-btn" id="soundMixerBtn" hidden>Mixer</button>
-        <button type="button" class="btn btn-sm theme-control-btn edit-sounds-btn" id="editSoundsBtn">Edit sounds</button>
+      <div id="recBySlot"></div>
+      <div class="small text-white-50 mb-2" id="afJamNote" hidden>In a Jam session, guests do not hear an audio file. They follow the host's video or the synth.</div>
+      <!-- The map of the recording that is playing, and the way into mapping it (audioSync/mapRow.js) -->
+      <div id="mapRow" class="mb-2" hidden>
+        <button type="button" id="mapRowBtn"><span class="map-row-title">Mapping</span><span id="mapRowState" role="status"></span></button>
+        <div class="small text-white-50 map-row-hint" id="mapRowHint" hidden></div>
       </div>
       <div class="small text-white-50 text-truncate" id="afStatus" role="status"></div>
     </div>
@@ -695,30 +689,15 @@
       </div>
       <button type="button" class="btn btn-sm btn-theme-outline w-100 mt-2" id="afSyncTapBtn" hidden title="Play the recording and tap each bar of the tab as you hear it">Tap along</button>
     </div>
-    <!-- Audio latency: one value for every sound; last in the panel -->
+    <!-- Audio latency: one value for every sound; last in the panel. It is set and measured in #latencyModal -->
     <div class="mb-3" id="ytLatencySection">
-      <div class="d-flex justify-content-between align-items-center mb-1">
-        <label class="form-label small mb-0 fw-semibold text-muted" for="ytLatencySlider">Audio latency</label>
-        <div class="d-flex align-items-center gap-1">
-          <button type="button" class="btn btn-sm theme-control-btn" data-latency-step="-10" title="Decrease by 10 ms">-10</button>
-          <span class="theme-value-badge" id="ytLatencyBadge">0 ms</span>
-          <button type="button" class="btn btn-sm theme-control-btn" data-latency-step="10" title="Increase by 10 ms">+10</button>
-        </div>
-      </div>
-      <div class="d-flex align-items-center gap-2">
-        <input type="range" id="ytLatencySlider" min="0" max="1000" value="0" step="5" aria-label="Bluetooth latency compensation">
-        <button type="button" class="btn btn-sm theme-control-btn flex-shrink-0" id="ytLatencyCalBtn" title="Calibrate audio latency">Calibrate&hellip;</button>
-      </div>
+      <button type="button" class="btn btn-sm theme-control-btn w-100" id="ytLatencyCalBtn" aria-haspopup="dialog">Calibrate latency</button>
     </div>
 
-    <!-- Sound off, at the bottom of both Sound panels (moved with #soundParts) -->
-    <div id="soundOffRow">
-      <div class="form-check form-switch mb-0">
-        <input class="form-check-input theme-switch" type="checkbox" role="switch" id="soundOffSwitch" aria-describedby="soundOffNote">
-        <label class="form-check-label" for="soundOffSwitch">Sound off</label>
-      </div>
-      <p class="small mb-0" id="soundOffNote">Play still scrolls the tab and moves the cursor. The click still sounds.</p>
-    </div>
+    <!-- Sound on or off: soundSwitch.js moves it into the header of whichever Sound panel is open, right of the title -->
+    <label class="form-switch" id="soundPower">
+      <input class="form-check-input theme-switch" type="checkbox" role="switch" id="soundPowerSwitch" aria-label="Sound" checked>
+    </label>
 
   </div>
 </div>

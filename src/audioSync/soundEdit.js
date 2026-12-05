@@ -14,6 +14,7 @@ import { openModal, closeModal } from '../gpProcessor/mixerPanel.js';
 import { pauseSynthPlayer, clearSynthHighlights } from '../gpProcessor/gpPlayer.js';
 import { setActiveAudioMode } from '../utils/navigationUtils.js';
 import { showToast } from '../utils/toast.js';
+import { offerMapping } from './mapRow.js';
 import { isShown } from '../utils/readerPanels.js';
 import { getInstrumentMode } from '../utils/tuningUtils.js';
 import { getSongKey, addVideo, buildQuery, getDefaultQuery, extractVideoId, partVideos, moveVideoChoice, removeVideoChoice, getVideoInfo, VIDEO_LIST_CHANGED_EVENT } from '../soundPlayer.js';
@@ -198,6 +199,12 @@ function close(message = '') {
     if (message) showToast(message, 'success');
 }
 
+/** Closes after a recording was added to a part, saying so, with Map it now when it has no map. */
+function added(message) {
+    close();
+    offerMapping(message);
+}
+
 /** Opens the dialog at `target`. Anything but home has home under it. */
 export function openSoundEdit(target = { view: 'home' }) {
     if (!$(MODAL) || !getSongKey()) return;
@@ -316,6 +323,8 @@ function videoView(wrap, params) {
         useOriginal();
         switchRealAudioSlot(part);
         addVideo(text);
+        // A video that was searched for arrives when it arrives
+        offerMapping('Video added', { waitMs: 10000, onlyIfUnmapped: true });
     });
     function sync() {
         const text = input.value.trim();
@@ -410,7 +419,8 @@ function fileView(wrap, params) {
             show({ view: 'split', file: out.meta, offer: true });
             return;
         }
-        close(alternate ? 'Added as another version' : `Added to ${SLOT_NAME[part]}`);
+        if (alternate) close('Added as another version');
+        else added(`Added to ${SLOT_NAME[part]}`);
     });
     wrap.append(heading('Use as'), pick, keepRow, offer, lines.node);
     if (isJamHosting()) wrap.append(note("In a Jam session, guests do not hear an audio file. They follow the host's video or the synth."));
@@ -436,7 +446,7 @@ function stemsView(wrap) {
             chrome();
             if (!out.meta) { newError.textContent = out.error; return; }
             if (await canSplit(out.meta.id)) go({ view: 'split', file: out.meta, offer: true });
-            else close('Added to Full band');
+            else added('Added to Full band');
         });
     };
     (async () => {
@@ -460,7 +470,7 @@ function stemFilesView(wrap, { files }) {
         preview: [lines.node],
         onRows: (rows) => lines.update({ type: 'stems', stems: rows.map((r) => ({ instrument: r.instrument })) }),
         onCancel: back,
-        onDone: () => { useOriginal(); close(); }
+        onDone: () => { useOriginal(); close(); offerMapping('Stems added', { onlyIfUnmapped: true }); }
     });
     return 'Stem files';
 }
@@ -472,7 +482,7 @@ function splitView(wrap, { file, offer }) {
     renderSplit(inner, file, {
         preview: [preview(offer ? 'If you split it' : 'After splitting', { type: 'stems', stems: [] }).node],
         cancelText: offer ? 'Not now' : 'Cancel',
-        onCancel: () => (offer ? close('Added to Full band') : back()),
+        onCancel: () => (offer ? added('Added to Full band') : back()),
         onDone: () => { useOriginal(); close(); },
         onRunning: chrome
     });
