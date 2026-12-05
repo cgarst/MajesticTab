@@ -1,18 +1,14 @@
 // audioSync/splitSheet.js
-// "Split into stems": the button beside Add stems, shown where the app can split (stemSplit.js) and the chosen recording
-// is a single audio file, and the sheet that runs it. Closing the sheet with its buttons cancels a split that is running;
-// a stray press outside it does not.
+// The "Split into stems" view of Edit sounds (soundEdit.js), shown where the app can split (stemSplit.js) a single audio
+// file: also the step offered right after a full band file is added. Cancel, Back's replacement while it runs, and the
+// dialog's close button stop a split; a stray press outside the dialog does not.
 
-import { openModal, closeModal } from '../gpProcessor/mixerPanel.js';
 import { getSongKey } from '../soundPlayer.js';
 import { isPathKey } from '../folderLibraryPlayer.js';
 import { setSlotSource } from './realAudioController.js';
-import { adoptStemSet, AUDIO_FILE_SHOWN_EVENT } from './audioFilePlayer.js';
+import { adoptStemSet } from './audioFilePlayer.js';
 import { splitRecording, splitStatus, splittable, useCpuOnly, setCpuOnly, removeModel } from './stemSplit.js';
 import { showToast } from '../utils/toast.js';
-
-const MODAL = 'splitStemsModal';
-const $ = (id) => document.getElementById(id);
 
 const PHASES = {
     read: 'Reading the recording', model: 'Downloading the model', prepare: 'Getting ready',
@@ -20,23 +16,20 @@ const PHASES = {
 };
 const phaseText = (phase, percent) => `${PHASES[phase] || 'Working'}…${phase === 'prepare' ? '' : ` ${percent}%`}`;
 
-let chosen = null;     // the file the button would split
 let running = null;    // { controller } while a split runs
 
-/** Shows the button for `file` (the recording loaded in the panel), or hides it. */
-async function updateSplitButton(file) {
-    chosen = file || null;
-    const button = $('afSplitBtn');
-    if (!button) return;
-    const songKey = getSongKey();
-    const offer = Boolean(file) && !isPathKey(songKey) && splittable(songKey, file.id) && Boolean(await splitStatus());
-    if (chosen === (file || null)) button.hidden = !offer;
-}
+export const splitRunning = () => Boolean(running);
 
-function dismiss() {
+/** Stops a split that is running; nothing half-made is kept. */
+export function cancelSplit() {
     running?.controller.abort();
     running = null;
-    closeModal(MODAL);
+}
+
+/** Can this song's file be split here? Not in the folder library yet, and only where the build has the separator. */
+export async function canSplit(audioId) {
+    const songKey = getSongKey();
+    return Boolean(songKey) && !isPathKey(songKey) && splittable(songKey, audioId) && Boolean(await splitStatus());
 }
 
 function el(tag, className, text) {
@@ -46,14 +39,22 @@ function el(tag, className, text) {
     return e;
 }
 
-async function openSheet(file) {
+/**
+ * Draws the split of `file` (`{ id, name }`) into `body`.
+ * @param {object} opts
+ * @param {Node[]} [opts.preview] what the parts will play, shown above the cost
+ * @param {string} [opts.cancelText] the way out: "Not now" when the split is offered after an add
+ * @param {() => void} opts.onCancel
+ * @param {() => void} opts.onDone
+ * @param {() => void} [opts.onRunning] the split started
+ */
+export async function renderSplit(body, file, opts) {
     const songKey = getSongKey();
     const info = await splitStatus({ fresh: true });
-    if (!info || !songKey) return;
-    const body = $('splitStemsBody');
+    if (!info || !songKey || !body.isConnected) return;
     const size = `${Math.round(info.modelBytes / 1e6)} MB`;
 
-    const intro = el('p', 'add-stems-intro', `Makes separate parts from “${file.name}”: guitar, bass, drums, keys, vocals and anything else. The recording stays, and the stems use its map points.`);
+    const intro = el('p', 'add-stems-intro', `Makes separate parts from “${file.name}”: guitar, bass, drums, keys, vocals and anything else.`);
     // What a split takes, by what runs it (stem_split.rs). Only a graphics card can be kept off: a Mac's graphics are part
     // of its one chip, and the processor takes over there by itself if they cannot run the model.
     const takes = {
@@ -61,7 +62,7 @@ async function openSheet(file) {
         apple: 'It usually takes under a minute, longer the first time, and needs about 4 GB of free memory.',
     }[info.graphics] || 'It takes several minutes. Keep MajesticTab open until it is done.';
     const card = info.graphics === 'card';
-    const needs = el('p', 'add-stems-intro', `${takes}${info.modelInstalled ? '' : ` The first split downloads a ${size} model.`}`);
+    const needs = el('p', 'add-stems-intro', `It runs on this device. ${takes}${info.modelInstalled ? '' : ` The first time, the app also fetches the ${size} splitting model from the internet.`} Your file stays, and the stems use its map points.`);
 
     const device = el('label', 'split-stems-option');
     const box = el('input', 'form-check-input');
@@ -74,7 +75,7 @@ async function openSheet(file) {
     note.setAttribute('role', 'status');
     const say = (text) => note.replaceChildren(...(text ? [el('p', null, text)] : []));
 
-    const actions = el('div', 'add-stems-actions');
+    const actions = el('div', 'add-stems-actions se-actions');
     const remove = el('button', 'btn btn-sm rec-text-btn split-stems-remove', `Remove the model (${size})`);
     remove.type = 'button';
     remove.hidden = !info.modelInstalled;
@@ -83,22 +84,24 @@ async function openSheet(file) {
         try {
             await removeModel();
             await splitStatus({ fresh: true });
-            openSheet(file);
+            renderSplit(body, file, opts);
         } catch (e) {
             say(String(e?.message || e));
             remove.disabled = false;
         }
     });
-    const cancel = el('button', 'btn btn-sm btn-theme-outline', 'Cancel');
+    const cancel = el('button', 'btn btn-sm rec-text-btn', opts.cancelText || 'Cancel');
     cancel.type = 'button';
-    cancel.addEventListener('click', dismiss);
-    const go = el('button', 'btn btn-sm btn-theme-primary add-stems-go', info.modelInstalled ? 'Split into stems' : 'Download and split');
+    cancel.addEventListener('click', () => { cancelSplit(); opts.onCancel(); });
+    const go = el('button', 'btn btn-sm btn-theme-primary add-stems-go', 'Split into stems');
     go.type = 'button';
     go.addEventListener('click', async () => {
         if (running) return;
         const run = running = { controller: new AbortController() };
         go.disabled = box.disabled = true;
         remove.hidden = true;
+        cancel.textContent = 'Cancel';
+        opts.onRunning?.();
         say(phaseText('read', 0));
         try {
             const done = await splitRecording(songKey, file, {
@@ -112,7 +115,7 @@ async function openSheet(file) {
                 setSlotSource('local', 'backing');
                 await adoptStemSet(done.lead);
             }
-            closeModal(MODAL);
+            opts.onDone();
             showToast(`Split into ${done.count} stems`, 'success');
         } catch (e) {
             if (running !== run) return;
@@ -120,24 +123,10 @@ async function openSheet(file) {
             if (e.name !== 'AbortError') console.warn('[Split stems] could not split:', e);
             say(e.name === 'AbortError' ? '' : (e.message || 'The song could not be split'));
             go.disabled = box.disabled = false;
+            opts.onRunning?.();
         }
     });
     actions.append(remove, cancel, go);
-    body.replaceChildren(intro, needs, ...(card ? [device] : []), note, actions);
-    openModal(MODAL);
-    go.focus();
-}
-
-export function initSplitSheet() {
-    const button = $('afSplitBtn');
-    if (!button || !$(MODAL)) return;
-    window.addEventListener(AUDIO_FILE_SHOWN_EVENT, (e) => updateSplitButton(e.detail));
-    button.addEventListener('click', () => {
-        // One split at a time: the sheet of the one that runs stays as it is
-        if (running) openModal(MODAL);
-        else if (chosen) openSheet(chosen);
-    });
-    $(`${MODAL}CloseBtn`)?.addEventListener('click', dismiss);
-    $(MODAL).addEventListener('click', (e) => { if (e.target === $(MODAL) && !running) dismiss(); });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !running && $(MODAL).classList.contains('show')) dismiss(); });
+    body.replaceChildren(intro, ...(opts.preview || []), needs, ...(card ? [device] : []), note, actions);
+    go.focus({ preventScroll: true });
 }

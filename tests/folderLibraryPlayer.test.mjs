@@ -358,10 +358,12 @@ test('adding audio asks the role: backing and alternate are stored as given, no 
     assert.equal(doc.selected.backing, undefined, 'nothing was chosen');
     // source patterns: the sheet is asked only for a path song and not for a relink, the old call follows
     const src = readFileSync(new URL('../src/audioSync/audioFilePlayer.js', import.meta.url), 'utf8');
-    assert.match(src, /if \(!relink && isPathKey\(getSongKey\(\)\)\) askAudioRole\(file\.name\)\.then\(\(role\) => \{ if \(role\) addFile\(file, \{ role \}\); \}\);\n\s*else addFile\(file, \{ relink \}\);/);
+    // Edit sounds says what every new file is before it is added; the panel's own input only chooses a missing file again
+    assert.match(src, /const role = part === 'original' \? \(alternate \? 'alternate' : 'original'\) : part;/);
+    assert.match(src, /if \(file && relink\) addFile\(file, \{ relink \}\);/);
     assert.match(src, /const slot = role \? \(role === 'alternate' \? null : role\) : \(state\.currentSlot \|\| 'original'\);/);
     const html = readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
-    assert.ok(html.includes('id="addAudioRoleModal"') && html.includes('id="addAudioRoleBody"') && html.includes('id="addAudioRoleModalCloseBtn"'));
+    assert.ok(html.includes('id="soundEditModal"') && html.includes('id="soundEditBody"') && html.includes('id="soundEditModalCloseBtn"'));
     delete globalThis.localStorage;
 });
 

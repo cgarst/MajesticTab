@@ -60,8 +60,8 @@ export function initReaderViewMenu() {
 
 
 // ---- Sound: the labelled button opens the settings of the selected sound (Synth or Original).
-// The two panels keep their own contents and chrome; this only chooses which one the word opens, and the Synth | Original switch
-// at the top of the panels (soundSwitch.js) decides the selection.
+// The two panels keep their own settings; this only chooses which one the word opens. The selection is made by pressing a
+// source in the sections both panels show (soundSwitch.js).
 function initSoundButton() {
     const btn = $('soundToggleBtn');
     const synthPanel = $('synthDropdownPanel');

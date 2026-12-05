@@ -1,19 +1,23 @@
 // soundSwitch.js
-// The two axes of sound in the reader, kept apart:
-//   - What you play, in the dock: Full band | Backing | Solo. The same words for the Synth and for the Original recording.
+// What plays, in the reader:
+//   - Which part, in the dock: Full band | Backing | Solo. The same words for the Synth and for the Original recording.
 //     Synth: Backing is the mix without the guitars, Solo the guitars alone (the bass in bass mode). Original: each is its
 //     slot; for a set of stems Backing is the set with the guitars muted and Solo the set with everything else muted.
 //     Solo is shown only when there is something for it.
-//   - Where it comes from, in the Sound panel: Synth | Original, a segmented control at the top of both panels.
-// Both only press the controls that already hold the state (the track-mode radios, the slot rows and the hidden Synth and
-// Original buttons that carry `active-audio-mode`), so the code that reads those keeps working.
+//   - Where it comes from, in the Sound panel: under Full band, Backing and Solo the Synth is listed beside the recordings
+//     (slotRecordings.js), and pressing one makes it the sound. Sound off is a switch at the bottom.
+// There are two Sound panels, one for the Synth's settings and one for the Original's; the sections and the switch are one
+// block that moves into whichever is open. All of it only presses the controls that already hold the state (the track-mode
+// radios, the slot rows and the hidden Synth and Original buttons that carry `active-audio-mode`).
 
 import { onMixerChange, setSoundOff, isSoundOff, isSynthAvailable, canSoloTracks } from '../gpProcessor/gpPlayer.js';
-import { switchRealAudioSlot, getActiveRecording, getActiveSlot, hasSolo } from '../audioSync/realAudioController.js';
+import { switchRealAudioSlot, slotSelection, getActiveSlot, hasSolo } from '../audioSync/realAudioController.js';
 import { SYNC_CHANGED_EVENT } from '../audioSync/syncStore.js';
 import { AUDIO_FILES_CHANGED_EVENT } from '../audioSync/audioBackup.js';
 import { VIDEO_LIST_CHANGED_EVENT } from '../soundPlayer.js';
 import { isShown } from './readerPanels.js';
+import { getInstrumentMode } from './tuningUtils.js';
+import { midiLinkState } from '../classtab/midiSynth.js';
 import { initSlotRecordings } from '../audioSync/slotRecordings.js';
 
 const $ = (id) => document.getElementById(id);
@@ -33,84 +37,138 @@ function applySoundOff(on) {
 
 export function initSoundSwitch() {
     window.addEventListener('majestictab:file-loaded', () => applySoundOff(false));
-    initSourceSwitch();
+    initSoundPanel();
     initPartToggle();
-    initSlotRecordings();
+    initSlotRecordings({ synth: synthSource });
 }
 
-// ---- Synth | Original, at the top of each Sound panel ----
-function initSourceSwitch() {
+// ---- The two Sound panels as one ----
+
+const PANEL_IDS = ['synthDropdownPanel', 'ytDropdownPanel'];
+
+/** The two panels hang from the same bottom edge but differ in height: the one that takes over keeps the height of the one it replaces */
+function holdHeight() {
+    const panels = PANEL_IDS.map($).filter(Boolean);
+    const open = panels.find((panel) => isShown(panel) && panel.offsetHeight > 0);
+    if (open) panels.forEach((panel) => { panel.style.minHeight = `${open.offsetHeight}px`; });
+}
+
+/** Makes the Synth or the Original the sound, through the hidden button that owns the switch (selectSound): the open panel follows */
+function useSource(kind) {
+    applySoundOff(false);
+    const legacy = $(kind === 'synth' ? 'mobileSynthToggleBtn' : 'mobileYtToggleBtn');
+    if (!legacy || legacy.classList.contains('active-audio-mode')) return;
+    holdHeight();
+    legacy.click();
+}
+
+const originalSelected = () => Boolean($('mobileYtToggleBtn')?.classList.contains('active-audio-mode'));
+const synthThere = () => shown($('mobileSynthToggleBtn')) && isSynthAvailable();
+const gpTracks = () => document.body.classList.contains('gp-file-active');
+const checkedTrackPart = () => Object.keys(PARTS).find((p) => $(PARTS[p][1])?.checked) || null;
+
+/** What the sections (slotRecordings.js) need to know about the Synth. Parts are named as the slots are. */
+const synthSource = {
+    selected: () => !originalSelected() && synthThere(),
+    silent: () => isSoundOff(),
+    /** A Guitar Pro file can leave the guitars out or play them alone; a MIDI file is only the full band */
+    offers(slot) {
+        if (!synthThere()) return false;
+        if (slot === 'original') return true;
+        if (!gpTracks()) return false;
+        return slot === 'backing' || canSoloTracks();
+    },
+    detail(slot) {
+        if (!gpTracks()) {
+            if (midiLinkState()?.linked === false) return 'No MIDI file, so no sound';
+            return $('synthHearSilentScroll')?.checked ? 'Silent: Play only moves the page' : 'Plays the MIDI file';
+        }
+        const target = getInstrumentMode() === 'bass' ? 'bass' : 'guitar';
+        if (slot === 'backing') return `Without the ${target} tracks`;
+        if (slot === 'solo') return `The ${target} tracks alone`;
+        return checkedTrackPart() ? 'All tracks' : 'Your own mix of the tracks';
+    },
+    /** The part that is playing, whichever the source */
+    activePart() {
+        if (originalSelected() || !gpTracks()) return originalSelected() ? getActiveSlot() : 'original';
+        const part = checkedTrackPart();
+        return part ? PARTS[part][0] : 'original';
+    },
+    play(slot) {
+        useSource('synth');
+        if (gpTracks()) $(Object.values(PARTS).find(([s]) => s === slot)[1])?.click();
+    },
+    useOriginal: () => useSource('original'),
+    watch(cb) {
+        [$('mobileSynthToggleBtn'), $('mobileYtToggleBtn')].forEach((el) => watch(el, ['style', 'class'], cb));
+        document.querySelectorAll('input[name="synthTrackMode"], input[name="synthHearMidiMode"]').forEach((radio) => radio.addEventListener('change', cb));
+        watch(document.body, ['class'], cb);
+        window.addEventListener(SOUND_OFF_EVENT, cb);
+        onMixerChange(cb);
+    }
+};
+
+function initSoundPanel() {
     const synthBtn = $('mobileSynthToggleBtn');
     const originalBtn = $('mobileYtToggleBtn');
-    if (!synthBtn || !originalBtn) return;
+    const parts = $('soundParts');
+    const offRow = $('soundOffRow');
+    const off = $('soundOffSwitch');
+    const panels = PANEL_IDS.map($);
+    if (!synthBtn || !originalBtn || !parts || !offRow || !off || panels.some((p) => !p)) return;
 
-    const groups = [];
-    [['synthDropdownPanel', '.synth-panel-header'], ['ytDropdownPanel', '.yt-panel-header']].forEach(([panelId, headerSel]) => {
-        const panel = $(panelId);
-        const header = panel?.querySelector(headerSel);
-        if (!header) return;
-        const group = document.createElement('div');
-        group.className = 'hud-pill-group sound-source';
-        group.setAttribute('role', 'group');
-        group.setAttribute('aria-label', 'Sound');
-        [['synth', 'Synth', synthBtn], ['original', 'Original', originalBtn], ['off', 'Off', null]].forEach(([kind, label, legacy]) => {
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'btn btn-sm';
-            btn.dataset.source = kind;
-            btn.textContent = label;
-            // The hidden dock button owns the switch (selectSound): the open panel follows the selection
-            btn.addEventListener('click', () => {
-                if (btn.getAttribute('aria-pressed') === 'true') return;
-                if (kind === 'off') {
-                    // Off is the Synth made silent: Original stops (its video sheet closes) and the Synth takes the transport
-                    if (!synthBtn.classList.contains('active-audio-mode')) synthBtn.click();
-                    applySoundOff(true);
-                    sync();
-                    return;
-                }
-                applySoundOff(false);
-                // The two panels hang from the same bottom edge but differ in height, so the sheet's top edge (and the score
-                // behind it) jumped on every switch. The panel that takes over keeps the height of the one it replaces.
-                const open = groups.find(({ panel }) => panel.offsetHeight > 0 && getComputedStyle(panel).display !== 'none');
-                if (open) groups.forEach(({ panel }) => { panel.style.minHeight = `${open.panel.offsetHeight}px`; });
-                legacy.click();
-            });
-            group.append(btn);
-        });
-        header.insertBefore(group, header.firstElementChild);
-        if (panelId === 'synthDropdownPanel') {
-            const note = document.createElement('p');
-            note.id = 'soundOffNote';
-            note.className = 'small text-muted mb-0';
-            note.textContent = 'No sound. Play scrolls the tab and moves the cursor. The click still sounds.';
-            panel.querySelector('.synth-panel-body')?.prepend(note);
+    panels.forEach((panel) => {
+        const header = panel.querySelector('.synth-panel-header, .yt-panel-header');
+        const title = document.createElement('span');
+        title.className = 'sound-source';
+        title.textContent = 'Sound';
+        header?.insertBefore(title, header.firstElementChild);
+    });
+
+    // The shared block sits first in the open panel and the switch last
+    const place = () => {
+        const panel = panels.find((p) => isShown(p));
+        const body = panel?.querySelector('.synth-panel-body, .yt-panel-body');
+        if (!body) return;
+        if (parts.parentNode === body && offRow.parentNode === body) return;
+        const focused = document.activeElement;
+        const refocus = parts.contains(focused) || offRow.contains(focused);
+        body.prepend(parts);
+        body.append(offRow);
+        if (refocus) focused.focus({ preventScroll: true });
+        window.refreshSlidingPills?.(panel, true);
+    };
+
+    // Off is the Synth made silent: the Original stops (its video sheet closes) and the Synth takes the transport.
+    // Switching sound back on returns to what was playing.
+    let before = 'synth';
+    off.addEventListener('change', () => {
+        if (off.checked) {
+            before = originalSelected() ? 'original' : 'synth';
+            useSource('synth');
+            applySoundOff(true);
+        } else {
+            applySoundOff(false);
+            if (before === 'original') useSource('original');
         }
-        groups.push({ group, panel });
+        sync();
     });
 
     const sync = () => {
-        const synthOn = synthBtn.classList.contains('active-audio-mode');
-        const originalOn = originalBtn.classList.contains('active-audio-mode');
-        if (originalOn && isSoundOff()) applySoundOff(false);
-        const selected = isSoundOff() ? 'off' : originalOn ? 'original' : synthOn ? 'synth' : (shown(synthBtn) ? 'synth' : 'original');
-        groups.forEach(({ group, panel }) => {
-            group.querySelectorAll('button').forEach((btn) => {
-                const kind = btn.dataset.source;
-                btn.setAttribute('aria-pressed', String(kind === selected));
-                btn.disabled = kind === 'off' ? !(shown(synthBtn) && isSynthAvailable()) : !shown(kind === 'synth' ? synthBtn : originalBtn);
-            });
-            window.refreshSlidingPills?.(panel, true);
-        });
+        if (originalSelected() && isSoundOff()) applySoundOff(false);
+        off.checked = isSoundOff();
+        off.disabled = !isSoundOff() && !synthThere();
     };
     [synthBtn, originalBtn].forEach((el) => watch(el, ['style', 'class'], sync));
+    window.addEventListener(SOUND_OFF_EVENT, sync);
     onMixerChange(sync);
-    // The held height only lasts while the panel stays open
-    groups.forEach(({ panel }) => watch(panel, ['style', 'class'], () => {
+    panels.forEach((panel) => watch(panel, ['style', 'class'], () => {
+        // The held height only lasts while the panel stays open
         if (panel.style.minHeight && getComputedStyle(panel).display === 'none') panel.style.minHeight = '';
+        place();
+        sync();
+        window.refreshSlidingPills?.(panel, true);
     }));
-    // A panel that opens measures its pill then
-    groups.forEach(({ panel }) => watch(panel, ['style', 'class'], () => window.refreshSlidingPills?.(panel, true)));
     sync();
 }
 
@@ -157,8 +215,8 @@ function initPartToggle() {
     const press = (part) => {
         if (originalOn()) {
             switchRealAudioSlot(PARTS[part][0]);
-            // A part nothing is attached to: open the Sound panel, where one is added
-            if (part !== 'full' && !getActiveRecording() && !isShown($('ytDropdownPanel'))) $('soundToggleBtn')?.click();
+            // A part nothing is attached to: Edit sounds, on adding to it
+            if (part !== 'full' && !slotSelection(PARTS[part][0])) window.dispatchEvent(new CustomEvent('majestictab:edit-sounds', { detail: { view: 'type', part: PARTS[part][0] } }));
             return;
         }
         $(PARTS[part][1])?.click();

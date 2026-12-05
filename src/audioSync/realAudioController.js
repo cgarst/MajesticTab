@@ -365,9 +365,6 @@ export function updateRecordingSlots() {
     const timeline = getScoreTimeline();
 
     updateRealAudioDockIcon();
-    const emptyHint = $('realAudioEmptyHint');
-    if (emptyHint) emptyHint.hidden = SLOTS.some((slot) => getMediaForSlot(slot)) || getRealAudioActiveSource() === 'embedded';
-
     // Update the slot rows
     SLOTS.forEach(slot => {
         const id = slot.charAt(0).toUpperCase() + slot.slice(1);
@@ -728,6 +725,8 @@ export function initRealAudioController() {
     window.addEventListener('majestictab:use-source', (e) => {
         const source = e.detail?.source;
         if (getRealAudioActiveSource() !== source) switchRealAudioSource(source, { load: e.detail?.load !== false });
+        // A new stem set records its source before asking (addStems.js, splitSheet.js): the panel and the mixer still have to hear
+        else if ($('ytDropdownPanel') && $('ytDropdownPanel').dataset.recSource !== source) updateRealAudioPanelView();
     });
 
     // Whether the open file carries audio is known only once its player is set up (and is false again when it closes)

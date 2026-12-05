@@ -743,7 +743,7 @@ body.fretboard-open .mobile-playback-dock { bottom: auto !important; }
 .btn-group[role="group"] { background: var(--s1); border-radius: var(--r); padding: 3px; gap: 0; }
 .btn-group[role="group"] > .btn { background: transparent !important; color: var(--ink2) !important; border: 0 !important; border-radius: calc(var(--r) - 3px) !important; flex: 1; font-weight: 500; min-height: 32px; }
 .btn-group[role="group"] > .btn.active { background: var(--s3) !important; color: var(--ink) !important; }
-#synthDropdownPanel input[type=range], #ytDropdownPanel input[type=range] { accent-color: var(--hue); width: 100%; }
+#soundMixerModal input[type=range], #synthDropdownPanel input[type=range], #ytDropdownPanel input[type=range] { accent-color: var(--hue); width: 100%; }
 #synthLatencySection input[type=range], #ytLatencySection input[type=range] { flex: 1 1 auto; min-width: 0; }
 #synthLatencyCalBtn, #ytLatencyCalBtn { font-size: 13px; white-space: nowrap; }
 #synthDropdownPanel .form-control, #ytDropdownPanel .form-control, #synthDropdownPanel .form-select, #ytDropdownPanel .form-select {
@@ -4756,8 +4756,7 @@ body.cursor-off .txt-ribbon-playhead {
 
 /* A MIDI file as the sound source has no bars to loop (its player holds a one-bar placeholder) */
 /* A text or PDF tab with no MIDI linked: the Synth panel offers only the link action */
-body.midi-synth-none #synthDropdownPanel .synth-panel-body > :not(#synthMidiSection) { display: none !important; }
-body.midi-synth-none #synthMidiRemoveBtn { display: none !important; }
+body.midi-synth-none #synthDropdownPanel .synth-panel-body > :not(#synthMidiSection):not(#soundParts):not(#soundOffRow) { display: none !important; }
 body.midi-synth-source #barRuler { display: none !important; }
 body.midi-synth-source:not(.txt-has-bars) #dockLoopBtn,
 body.midi-synth-source:not(.txt-has-bars) .mb-3:has(#synthLoopSwitch) { display: none !important; }
@@ -5747,7 +5746,7 @@ body.theme-sheet-active .txt-ribbon-gutter {
 /* The Original panel lists every recording in one list; its heading shows only when there is a row, and the
    waveform of a file shows only while a file is the sound */
 #realAudioRecordings:not(:has(.vrow)) { display: none; }
-#ytDropdownPanel:not([data-rec-source="local"]) :is(#afPlayer, #afStemSection) { display: none !important; }
+#ytDropdownPanel:not([data-rec-source="local"]) #afPlayer { display: none !important; }
 
 /* Auto-sync global progress line: 3px at the top edge, below the status bar and Dynamic Island on a phone
    (at top 0 it sits behind them and cannot be seen); hidden in Reading mode */
@@ -6038,10 +6037,11 @@ input[type=range]::-moz-range-thumb,
 .stor-key { display: block; width: 10px; height: 10px; border-radius: 3px; flex: none; }
 
 /* ==========================================================================
-   Sound: what you play is in the dock (Full band | Backing | Solo); where it comes from is the switch at the top of the panels
-   (Synth | Original). Each panel then runs: the parts, set up, and last the audio latency. See soundSwitch.js.
+   Sound: which part you play is in the dock (Full band | Backing | Solo); where it comes from is chosen in the panel, where
+   each part lists the Synth and its recordings. Then the settings of that sound, the audio latency, and Sound off. See
+   soundSwitch.js.
    ========================================================================== */
-/* Synth and Original stay in the dock only as hidden state (which sound is selected); the Sound panel's switch presses them */
+/* Synth and Original stay in the dock only as hidden state (which sound is selected); the Sound panel's sources press them */
 .dock-src #mobileSynthToggleBtn, .dock-src #mobileYtToggleBtn { display: none !important; }
 .dock-src .mobile-dock-btn[hidden] { display: none !important; }
 .dock-src .mobile-dock-btn[aria-pressed="true"] { background: var(--s3) !important; color: var(--ink) !important; }
@@ -6053,18 +6053,16 @@ input[type=range]::-moz-range-thumb,
   body.phone-reader:not(.library-view-active) .mobile-playback-dock-inner:has(#dockSoloBtn:not([hidden])) :is(#mobileRewindBtn, .audio-band) { display: none !important; }
 }
 
-/* The panel's header is the Synth | Original switch; the old title and the source glyphs are not shown */
+/* Both panels are headed Sound; the older titles and source glyphs are not shown */
 #synthDropdownPanel .synth-panel-header > div:not(.sound-source):not(:last-child),
 #ytDropdownPanel .yt-panel-header > div:not(.sound-source):not(:last-child) { display: none !important; }
-#synthDropdownPanel .sound-source, #ytDropdownPanel .sound-source { flex: 1; min-width: 0; margin-right: 8px; width: auto; display: flex; }
-#synthDropdownPanel .sound-source .btn, #ytDropdownPanel .sound-source .btn { flex: 1; justify-content: center; }
-#synthDropdownPanel .sound-source .btn:disabled, #ytDropdownPanel .sound-source .btn:disabled { opacity: 0.38; }
+#synthDropdownPanel .sound-source, #ytDropdownPanel .sound-source { flex: 1; min-width: 0; margin-right: 8px; font-size: 15px; font-weight: 600; color: var(--ink); text-align: left; }
 
 /* Synth: the track-mode radios stay as state (the dock presses them); only the text-tab Hear choice shows */
 #synthTrackGpGroup { display: none !important; }
 body.gp-file-active #synthTrackModeContainer { display: none !important; }
 
-/* Original: the slot rows are state the dock presses; the recordings list and Add fold under one row */
+/* The slot rows are state the dock presses; what a part can play folds under its row */
 #recSlotField[hidden] { display: none !important; }
 .rec-part > summary {
   list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -6081,15 +6079,13 @@ body.gp-file-active #synthTrackModeContainer { display: none !important; }
 @media (hover: hover) { .rec-part > summary:hover { background: var(--s2); filter: brightness(1.12); } }
 /* Open, the recordings list already has its own heading; the row above it names the group */
 .rec-part[open] > summary { background: transparent; padding-left: 0; }
-#recListLabel { display: none; }
 @media (prefers-reduced-motion: reduce) { .rec-part > summary::after { transition: none; } }
 
 /* Audio latency is last in both panels: a set-once value, the same row for every sound */
 #synthLatencySection, #ytLatencySection { margin-top: 20px; margin-bottom: 0 !important; }
 
-/* Recordings: one expandable section per part, Full band and Backing, each row naming what that part plays. The lists the
-   panel always kept are hidden state */
-#realAudioRecordings > #recListLabel, #realAudioRecordings > #recEmbeddedList, #realAudioRecordings > #afFileSection,
+/* One expandable section per part, each row naming what that part plays. The lists the panel always kept are hidden state */
+#realAudioRecordings > #recEmbeddedList, #realAudioRecordings > #afFileSection,
 #realAudioRecordings > #ytVideoSection { display: none !important; }
 .rec-part > summary > span:first-child { flex: none; white-space: nowrap; }
 .rec-part > summary .rec-part-now { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; font-size: 13px; color: var(--ink2); }
@@ -6117,18 +6113,7 @@ body.phone-reader:not(.library-view-active) .rec-strip.is-loose .rec-actions .ct
 body.phone-reader:not(.library-view-active) .rec-strip.is-loose .rec-actions .ct-text::after { display: none; }
 @media (prefers-reduced-motion: reduce) { .rec-loose .ct-text { transition: none; } }
 
-/* Add a video: one button for each part it can go to */
-.yt-add-to { display: flex; align-items: center; gap: 8px; }
-.yt-add-to-label { flex: none; color: var(--ink2); font-size: 13px; }
-.yt-add-to .btn { flex: 1 1 auto; white-space: nowrap; padding-inline: 8px; }
-@media (pointer: coarse) { .yt-add-to .btn { min-height: 44px; } }
-body.phone-reader .yt-add-to .btn { min-height: 44px; }
-#ytDropdownPanel .yt-add-to .rec-text-btn { background: var(--s2) !important; border-radius: var(--r-control); color: var(--ink); text-align: center; }
-@media (hover: hover) { #ytDropdownPanel .yt-add-to .rec-text-btn:hover { background: var(--s3) !important; } }
-#ytDropdownPanel .yt-add-to .rec-text-btn:active { background: var(--s3) !important; }
-
-/* Add stems: the sheet that makes a set of stems from loose files */
-.add-stems-card { max-width: min(560px, calc(100vw - 24px)) !important; }
+/* Stem files and Split into stems (views of Edit sounds) */
 .add-stems-intro, .add-stems-foot { margin: 0 0 12px; font-size: 13px; color: var(--ink2); }
 .add-stems-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
 .add-stems-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 110px; gap: 8px; align-items: center; padding: 8px; border-radius: var(--r-control); background: var(--s2); }
@@ -6136,9 +6121,6 @@ body.phone-reader .yt-add-to .btn { min-height: 44px; }
 .add-stems-file > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .add-stems-meta { font-size: 12px; color: var(--ink2); }
 .add-stems-notes p { margin: 0 0 6px; font-size: 13px; color: var(--ink); }
-.add-audio-role-row { display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: var(--r-control); background: var(--s2); cursor: pointer; min-height: 44px; }
-.add-audio-role-row:hover, .add-audio-role-row:has(input:checked) { background: var(--s3); }
-.add-audio-role-text { display: flex; flex-direction: column; min-width: 0; font-size: 13px; color: var(--ink); }
 .add-stems-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .add-stems-go:disabled { opacity: .5; }
 .split-stems-option { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: 8px; font-size: 13px; color: var(--ink); cursor: pointer; }
@@ -6237,10 +6219,13 @@ body.reader-loading #topBarSongTitleBtn { pointer-events: none !important; }
 /* Shortcuts that only exist on a Mac are listed on a Mac only (the class is set in gamepadManager.js) */
 html:not(.is-mac) .mac-only { display: none !important; }
 
-/* Sound Off: the Synth panel shows the switch and one line; the volume and the mix have nothing to set */
-#soundOffNote { display: none; }
-body.sound-off #synthDropdownPanel .synth-panel-body > :not(#soundOffNote) { display: none !important; }
-body.sound-off #soundOffNote { display: block; }
+/* Sound off, a switch at the bottom of both panels. While it is on, the Synth's settings have nothing to set */
+#soundOffRow { margin-top: 20px; }
+#soundOffRow .form-switch { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+#soundOffRow .form-check-input { float: none; margin: 0; flex: none; }
+#soundOffRow .form-check-label { flex: 1; font-size: 14px; font-weight: 600; color: var(--ink); cursor: pointer; }
+#soundOffNote { color: var(--ink2); }
+body.sound-off #synthDropdownPanel .synth-panel-body > :not(#soundParts):not(#soundOffRow) { display: none !important; }
 body.sound-off #synthVolumeSlider, body.sound-off #dockVolumeBtn { opacity: 0.38; pointer-events: none; }
 
 /* ==========================================================================
@@ -6281,7 +6266,7 @@ html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active)
   .job-progress-bar[data-indeterminate] .job-progress-fill { animation: none; width: 100%; opacity: 0.35; }
 }
 
-#afStemVocals[hidden] { display: none !important; }
+#afStemVocals[hidden], #stemVocalsRow[hidden] { display: none !important; }
 
 /* Manage files dialog (songFilesDialog.js): flat rows grouped by kind, tone steps for hover */
 .sf-card { width: min(640px, calc(100vw - 24px)); max-height: min(720px, calc(100dvh - 24px)); display: flex; flex-direction: column; }
@@ -6360,8 +6345,7 @@ html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active)
 
 /* A browser without its library flag (libraryHere.js): files open read-only. A pack's own recordings and sync points play;
    adding a recording or a video, removing one, and editing or tapping sync points are not offered. */
-html.no-library #realAudioAdd,
-html.no-library #recRemoveBtn,
+html.no-library .edit-sounds-btn,
 html.no-library .rec-sync-proxy,
 html.no-library .rec-actions,
 /* the Classical tab browser: pins and Add to library are library data */
@@ -6377,11 +6361,94 @@ html.no-library .ct-menu [data-act="add"] {
 .conv-prompt-body { width: 100%; max-width: 640px; }
 .conv-prompt-body h1 { margin: 16px 0 4px; font-size: 22px; font-weight: 600; color: var(--ink); }
 
+/* ==========================================================================
+   Edit sounds (audioSync/soundEdit.js): flat rows on tone steps, one primary action per view, and under each add form
+   what Full band, Backing and Solo will play. A fixed height, so no view change resizes the card.
+   ========================================================================== */
+.edit-sounds-btn { min-height: 44px; }
+#afStatus:empty { display: none; }
+button.rec-part-empty { display: block; width: 100%; min-height: 44px; padding: 0 12px; background: transparent; border: 0; border-radius: var(--r-control); text-align: left; }
+@media (hover: hover) { button.rec-part-empty:hover { background: var(--s3); color: var(--ink); } }
+
+.sound-edit-card { display: flex; flex-direction: column; width: 100%; max-width: 560px !important; height: min(660px, 100%); max-height: 100% !important; overflow: hidden; background: var(--s1) !important; }
+.se-header { display: grid !important; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.se-header .theme-modal-title { text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.se-header .theme-modal-title:focus { outline: none; }
+.se-header :is(.theme-modal-back-btn, .theme-modal-close-btn) { min-width: 44px; min-height: 44px; }
+#soundEditBody { flex: 1 1 auto; min-height: 0; max-height: none; display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto; padding: 0 16px !important; overscroll-behavior: contain; }
+.se-view { flex: 1 0 auto; display: flex; flex-direction: column; text-align: left; }
+#soundEditBody > .se-view { padding-top: 12px; }
+#soundEditBody > .se-view > .se-heading:first-child { margin-top: 4px; }
+#soundEditBody .rec-text-btn { color: var(--ink2) !important; }
+@media (hover: hover) { #soundEditBody .rec-text-btn:hover { color: var(--ink) !important; background: var(--s3) !important; } }
+.se-fwd { --se-from: 8px; animation: seView var(--dur-base) var(--ease-out); }
+.se-back { --se-from: -8px; animation: seView var(--dur-base) var(--ease-out); }
+@keyframes seView { from { opacity: 0; transform: translateX(var(--se-from)); } }
+@media (prefers-reduced-motion: reduce) { .se-fwd, .se-back { animation: none; } }
+.se-view.is-drop { background: var(--s2); }
+.se-heading { display: block; margin: 16px 0 4px; font-size: 13px; font-weight: 400; line-height: 1.45; color: var(--ink2); }
+.se-note { margin: 4px 0 8px; font-size: 13px; color: var(--ink2); }
+.se-error { margin: 8px 0; font-size: 13px; color: var(--ink); }
+.se-error:empty { display: none; }
+.se-row, .se-fact, .se-check { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; flex: none; padding: 8px 10px; border: 0; border-radius: var(--r-control); background: transparent; color: var(--ink); text-align: left; }
+.se-row { transition: background-color var(--dur-fast) var(--ease-out); }
+@media (hover: hover) { .se-row:hover { background: var(--s2); } }
+.se-row:active { background: var(--s3); }
+.se-fact { background: var(--s2); }
+.se-check { cursor: pointer; }
+.se-check .form-check-input { flex: none; margin: 0; }
+.se-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.se-row-title { font-size: 15px; font-weight: 500; overflow-wrap: anywhere; }
+.se-row-sub { font-size: 13px; color: var(--ink2); }
+.se-reach { flex: none; max-width: 40%; font-size: 13px; color: var(--ink2); text-align: right; }
+.se-chev { flex: none; font-size: 13px; color: var(--ink2); }
+.se-add, .se-danger { align-self: flex-start; flex: none; min-height: 44px; padding: 0 10px; border: 0; border-radius: var(--r-control); background: transparent; font-size: 14px; color: var(--ink2); }
+.se-danger { color: var(--danger); font-weight: 500; }
+@media (hover: hover) { .se-add:hover, .se-danger:hover { background: var(--s2); } .se-add:hover { color: var(--ink); } }
+.se-seg { display: flex; flex: none; gap: 3px; padding: 3px; border-radius: var(--r-control); background: var(--s2); }
+.se-seg .btn { flex: 1; min-height: 40px; border: 0; color: var(--ink2); border-radius: calc(var(--r-control) - 2px); }
+.se-seg .btn[aria-pressed="true"] { background: var(--s3); color: var(--ink); font-weight: 600; }
+#soundEditBody .se-field { min-height: 44px; flex: none; font-size: 16px; border: 0; border-radius: var(--r-control); background: var(--s2); color: var(--ink); }
+.se-links { display: flex; gap: 4px; margin-top: 4px; }
+.se-links .btn { min-height: 44px; display: inline-flex; align-items: center; color: var(--ink2); }
+.se-preview { flex: none; margin: 12px 0; padding: 0 14px 10px; border-radius: var(--r-card); background: var(--s2); }
+.se-preview .se-heading { margin-top: 10px; }
+.se-line { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 32px; font-size: 14px; color: var(--ink); }
+.se-line-text { color: var(--ink2); overflow-wrap: anywhere; }
+.se-line.is-new .se-line-text { color: var(--ink); }
+.se-line-mark { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink2); }
+.se-line.is-new .se-line-mark::before { content: ""; width: 6px; height: 6px; background: var(--hue); transform: rotate(45deg); }
+#soundEditBody .se-actions { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; flex: none; justify-content: flex-end; align-items: center; gap: 8px; margin-top: auto; padding: 12px 0 16px; background: var(--s1); }
+#soundEditBody .se-actions .btn { min-height: 44px; }
+.se-view:not(:has(.se-actions)) { padding-bottom: 16px; }
+#soundEditBody .add-stems-row { flex: none; }
+#soundEditBody .add-stems-row .form-control, #soundEditBody .add-stems-row .form-select { border: 0; background-color: var(--s3); color: var(--ink); min-height: 40px; }
+
+/* Phones: from the bottom, full width, the primary the width of the screen and above the home indicator and keyboard */
+body.phone-reader #soundEditModal { align-items: flex-end !important; padding: calc(env(safe-area-inset-top, 0px) + 8px) 0 var(--se-keyboard, 0px) !important; }
+body.phone-reader .sound-edit-card { max-width: none !important; height: 100%; border-radius: var(--r-card) var(--r-card) 0 0 !important; padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+body.phone-reader #soundEditBody .se-actions { padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+body.phone-reader #soundEditBody .se-primary, body.phone-reader #soundEditBody .add-stems-go { flex: 1 1 auto; }
+
 /* Guitar Pro bar numbers (barNumbers.js): dark paper turns all score text one light ink, so the chosen red or gray is restated */
 body.sheet-mode-dark:not(.theme-sheet-active) #output svg text[fill="#C80000" i],
 body.theme-sheet-active #output svg text[fill="#C80000" i] { fill: #ff6b6b !important; }
 body.sheet-mode-dark:not(.theme-sheet-active) #output svg text[fill="#767676" i] { fill: #8e8e8e !important; }
 body.theme-sheet-active #output svg text[fill="#767676" i] { fill: var(--text-muted) !important; }
+
+/* The Sound panel's two ways on: the mixer for what is playing, and Edit sounds */
+.sound-actions > .btn { flex: 1 1 0; min-width: 0; min-height: 44px; }
+.sound-actions > .btn[hidden], html.no-library .sound-actions > .edit-sounds-btn { display: none !important; }
+
+/* Mixer (audioSync/soundMixer.js): one of the two sets of strips */
+.sound-mixer-card { display: flex; flex-direction: column; width: 100%; max-width: 560px !important; max-height: 100% !important; overflow: hidden; background: var(--s1) !important; }
+.sound-mixer-card .theme-modal-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sound-mixer-card .theme-modal-close-btn { min-width: 44px; min-height: 44px; }
+.sound-mixer-card .theme-modal-body { min-height: 0; overflow-y: auto; padding: 8px 16px 20px !important; text-align: left; overscroll-behavior: contain; }
+#soundMixerModal[data-kind="synth"] #afStemSection, #soundMixerModal[data-kind="stems"] #synthMixerSection { display: none !important; }
+#soundMixerModal :is(#synthMixResetBtn, #afStemReset) { min-height: 44px; color: var(--ink2) !important; }
+body.phone-reader #soundMixerModal { align-items: flex-end !important; padding: calc(env(safe-area-inset-top, 0px) + 8px) 0 0 !important; }
+body.phone-reader .sound-mixer-card { max-width: none !important; border-radius: var(--r-card) var(--r-card) 0 0 !important; padding-bottom: env(safe-area-inset-bottom, 0px); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
 
 /* Four bar number choices do not fit one phone row */
 @media (max-width: 576px) {

@@ -4,11 +4,13 @@
 
 <h2>Add a recording</h2>
 <ol>
-  <li>In the dock, select <strong>Original</strong>. If you haven't added a recording, its settings open.</li>
-  <li>For an audio file on your device, select <strong>Add audio file</strong> and choose the file.</li>
-  <li>For YouTube, enter a link or video ID under <strong>Add a video</strong>, or search by song. A link or ID is added as you entered it. A search adds the first match. Beside <strong>Add to</strong>, select <strong>Full band</strong>, <strong>Backing</strong> or <strong>Solo</strong> to choose where the video goes and add it.</li>
+  <li>Open <strong>Sound</strong> and select <strong>Edit sounds</strong>.</li>
+  <li>Under <strong>Full band</strong>, <strong>Backing</strong> or <strong>Solo</strong>, select <strong>Add to</strong> and then <strong>YouTube video</strong> or <strong>Audio file</strong>.</li>
+  <li>For YouTube, enter a link or video ID, or search by song. A link or ID is added as you entered it. A search adds the first match.</li>
+  <li>For an audio file on your device, choose the file and select <strong>Add audio file</strong>. Under Full band, <strong>Keep the current one playing</strong> adds it as another version, such as a live take.</li>
 </ol>
-<p>The list <strong>Recordings for this tab</strong> shows everything you added: audio files, then videos. A Guitar Pro file that carries its own audio adds a row at the top, <strong>Audio in the Guitar Pro file</strong>. When the recordings came from a song pack, each is listed by what the pack says it is: the original first, then alternate versions, then other kinds such as live, then backing tracks. The pack's own name for a recording is its title, and a backing track made without a part says so (for example, Without Drums). A part split from a mix sits under that mix. Recordings you added yourself follow the pack's, the newest first. Select a row to use it as the sound. Each recording keeps its own map points. Select <strong>Edit recordings…</strong> to move a recording to another part (Full band, Backing or Solo) or remove it and its map points. Audio files stay on your device. They're included in backups and cloud sync unless you turn that off.</p>
+<p>Before you add anything, <strong>After adding</strong> shows what Full band, Backing and Solo will play.</p>
+<p>The Sound panel lists everything you added under its part. A Guitar Pro file that carries its own audio adds <strong>Audio in the Guitar Pro file</strong>. When the recordings came from a song pack, each is listed by what the pack says it is, with the pack's own name for it. Each recording keeps its own map points. To move a recording to another part, or remove it and its map points, select it under <strong>Edit sounds</strong>. Audio files stay on your device. They're included in backups and cloud sync unless you turn that off.</p>
 
 <h2>Map the recording by tapping</h2>
 <p>A map tells MajesticTab which bar of the tab plays at which time in the recording. The recording bar above the bar ruler shows the state of the map: <strong>Not mapped</strong>, <strong>Partly mapped</strong>, <strong>Mapped</strong> or <strong>Check bar</strong> with a bar number. Everything you do to map a recording starts there.</p>
@@ -38,15 +40,18 @@
 <p>Select <strong>Use another tab’s map</strong> to copy a mapped video from another tab of the same song. Select <strong>Import points…</strong> to load points from a file or an address.</p>
 
 <h2>Add a backing track</h2>
-<p>The dock's <strong>Backing</strong> switch plays a separate backing track for the same tab. Add one under <strong>Add audio file</strong> or <strong>Add a video</strong> while <strong>Backing</strong> is selected, and map it the same way. To make it follow the original recording’s points, turn on <strong>Use the original recording’s map</strong> in the Map sheet.</p>
+<p>The dock's <strong>Backing</strong> switch plays a separate backing track for the same tab. Add one under <strong>Edit sounds</strong> with <strong>Add to Backing</strong>, and map it the same way. To make it follow the original recording’s points, turn on <strong>Use the original recording’s map</strong> in the Map sheet.</p>
 
 <h2>Play the guitar alone</h2>
-<p><strong>Solo</strong> appears in the dock when there is a guitar part to hear on its own (the bass, in bass mode): a solo audio file or video you added, a solo recording from a song pack, or a set of stems with a guitar stem and at least one other. To add one, enter a video under <strong>Add a video</strong> and select <strong>Solo</strong> beside <strong>Add to</strong>, or select <strong>Edit recordings…</strong> and move a recording to Solo. With stems you don't add anything: <strong>Solo</strong> mutes the other parts.</p>
+<p><strong>Solo</strong> appears in the dock when there is a guitar part to hear on its own (the bass, in bass mode): a solo audio file or video you added, a solo recording from a song pack, or a set of stems with a guitar stem and at least one other. To add one, select <strong>Add to Solo</strong> under <strong>Edit sounds</strong>, or move a recording to Solo there. With stems you don't add anything: <strong>Solo</strong> mutes the other parts.</p>
+
+<h2>Add stems</h2>
+<p>Stems are a separate file for each instrument, and they serve Full band, Backing and Solo at once. Under <strong>Edit sounds</strong>, select <strong>Add stems</strong>, then <strong>Add stem files</strong>, and name the instrument of each file.</p>
 
 <h2>Split a recording into stems</h2>
-<p>In the Windows app, on a Mac with Apple silicon and on Android devices with at least 8 GB of memory, MajesticTab can make separate parts from an audio file: guitar, bass, drums, keys, vocals and anything else. With the file selected, select <strong>Split into stems</strong>. The work happens on your device and nothing is uploaded. The Mac app needs macOS 13.4 or newer. The F-Droid and Mac App Store versions can’t split recordings. The first time, the app downloads a model of about 75 MB, after you agree to it.</p>
+<p>In the Windows app, on a Mac with Apple silicon and on Android devices with at least 8 GB of memory, MajesticTab can make separate parts from an audio file: guitar, bass, drums, keys, vocals and anything else. When you add a file to Full band, MajesticTab offers to split it. You can also select <strong>Add stems</strong> under <strong>Edit sounds</strong> later, and choose a recording you already added or a new file. The work happens on your device and nothing is uploaded. The Mac app needs macOS 13.4 or newer. The F-Droid and Mac App Store versions can’t split recordings. The first time, the app downloads a model of about 75 MB, after you agree to it.</p>
 <p>On Windows, a split takes under a minute with a fast graphics card and several minutes without one, and needs about 5 GB of free memory. If the graphics card causes trouble, turn on <strong>Do not use the graphics card</strong>. On a Mac it usually takes under a minute, longer the first time, and needs about 4 GB of free memory. On Android it takes several minutes. Keep MajesticTab open until it is done. The stems are added to the tab as one recording that uses the original file’s map points, and the original file stays. The parts are estimates, so you can often hear a little of one instrument in another.</p>
-<p>To free the space the model takes, open the same panel and select <strong>Remove the model</strong>.</p>
+<p>To free the space the model takes, open the split step again and select <strong>Remove the model</strong>.</p>
 
 <h2>Change the speed</h2>
 <p>The original recording has its own speed options: 50%, 75%, 100% and 125%.</p>

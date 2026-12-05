@@ -6,7 +6,6 @@
 
 import { keyStorage } from '../folderLibraryPlayer.js';
 import { isPathKey, isPathAudioId, pathRemoveAudio } from '../folderLibraryPlayer.js';
-import { askAudioRole } from './audioRoleSheet.js';
 import { getSongKey, pauseYouTube, onYouTubeEvent, toggleYouTubePanel } from '../soundPlayer.js';
 import { pauseSynthPlayer, clearSynthHighlights, onTransportEvent } from '../gpProcessor/gpPlayer.js';
 import { setActiveAudioMode, updateGlobalAudioControls } from '../utils/navigationUtils.js';
@@ -21,7 +20,6 @@ import { AUDIO_FILES_CHANGED_EVENT } from './audioBackup.js';
 import { adoptUnassignedAudio, detachLibraryAudio } from './libraryAudio.js';
 import { isJamHosting, JAM_BRIDGE_EVENT } from './jamBridge.js';
 import { showToast } from '../utils/toast.js';
-import { isRemoveMode, setRecordingsPresent, REC_REMOVE_MODE_EVENT } from './removeMode.js';
 import { listRecords, loadRecord, saveRecord, deleteRecord, mediaKey, SYNC_CHANGED_EVENT } from './syncStore.js';
 import { listRecordingMeta, forgetRecordingMeta, setRecordingMeta, roleAfterMove, orderRecordings, roleLabel, tracksNote } from './recordingMeta.js';
 import { mountSyncRow } from './audioSyncUi.js';
@@ -46,8 +44,6 @@ const state = {
     stemFallback: false, // true when a stem set fell back to playing the lead file alone
     rate: 1,
     relinkTarget: null, // media descriptor being relinked, or null when choosing a new file
-    armedRemoval: null, // file id waiting for a second press (it has sync points)
-    armTimer: 0,
     // A song is known by its file name until its score has been read, then by artist and title. Files added in
     // between are linked to the first and moved to the second.
     songFinal: false,
@@ -65,7 +61,9 @@ const clock = (ms) => {
 };
 const megabytes = (bytes) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
+let lastStatus = '';
 function setStatus(text) {
+    lastStatus = text || '';
     const el = $('afStatus');
     if (el) {
         el.textContent = text || '';
@@ -358,6 +356,16 @@ function mediaOf(meta) {
     return { kind: 'local', audioId: meta.id, name: meta.name, durationMs: meta.durationMs ?? null, fingerprint: meta.fingerprint };
 }
 
+/**
+ * Adds a file chosen in Edit sounds to `part`. `alternate` keeps what Full band plays and lists the file as another version.
+ * Resolves `{ meta }`, or `{ error }` with the line to show.
+ */
+export async function addAudioFile(file, { part, alternate = false } = {}) {
+    const role = part === 'original' ? (alternate ? 'alternate' : 'original') : part;
+    const meta = await addFile(file, { role });
+    return meta ? { meta } : { error: lastStatus || 'The file was not added' };
+}
+
 async function addFile(file, { relink = null, role = null } = {}) {
     if (file.size > MAX_AUDIO_BYTES) {
         setStatus(`That file is too large (limit ${Math.round(MAX_AUDIO_BYTES / 1048576)} MB)`);
@@ -393,11 +401,36 @@ async function addFile(file, { relink = null, role = null } = {}) {
             name: file.name, type: file.type || 'audio/mpeg', data, songKey,
             durationMs: length?.durationMs ?? null, ...(role ? { role } : {})
         });
-        await finishAdd(meta, { role });
+        // A folder library song keeps the role in song.json; elsewhere the recording's own note lists it under its part only
+        if (role && role !== 'original' && !isPathKey(songKey)) {
+            const media = { kind: 'local', audioId: meta.id };
+            const prev = listRecordingMeta(songKey)[mediaKey(media)];
+            setRecordingMeta(songKey, media, { ...(prev || {}), role, label: prev?.label || file.name.replace(/\.[^.]+$/, '') });
+        }
+        if (role === 'alternate') return await finishAlternate(meta);
+        return await finishAdd(meta, { role }) ? meta : null;
     } catch (e) {
         console.warn('[Audio File] could not add the file:', e);
         setStatus(e?.message || 'Could not save that file');
     }
+}
+
+/** Another version: listed, and nothing that plays changes. A format this device cannot play is not kept. */
+async function finishAlternate(meta) {
+    const songKey = getSongKey();
+    const rec = await getAudioFile(meta.id);
+    const probe = rec && await openAudioSource({ id: meta.id, name: rec.name, type: rec.type, data: rec.data, durationMs: rec.durationMs }, { onError: setStatus });
+    if (!probe) {
+        await unlinkAudioFile(meta.id, songKey);
+        await refreshFiles();
+        return null;
+    }
+    probe.destroy();
+    if (!state.songFinal) state.pendingAdds.push({ id: meta.id, key: songKey });
+    await refreshFiles();
+    setStatus('');
+    window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
+    return meta;
 }
 
 async function finishAdd(meta, { role = null } = {}) {
@@ -418,15 +451,16 @@ async function finishAdd(meta, { role = null } = {}) {
         await unlinkAudioFile(meta.id, getSongKey());
         state.currentId = null;
         await refreshFiles();
-        return;
+        return false;
     }
     setStatus('');
     // The Original recording row and the empty-state line in the panel read this attachment
     window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
+    return true;
 }
 
 /** Removes a file from this device and its sync points with it; if it was the loaded one the list shows the next. */
-async function removeFile(id) {
+export async function removeFile(id) {
     const songKey = getSongKey();
     const meta = state.files.find(f => f.id === id);
     if (isPathAudioId(id)) return removeLibraryFile(songKey, id);   // folder library: the file is in the song folder, not in the audio store
@@ -439,7 +473,6 @@ async function removeFile(id) {
     if (meta?.name) recordRemovedAudio(songKey, { name: meta.name, size: meta.size || 0 });
     deleteRecord(songKey, { kind: 'local', audioId: id, name: meta?.name || '' });
     forgetRecordingMeta(songKey, { kind: 'local', audioId: id });
-    disarm();
     if (state.currentId === id) state.currentId = null;
     window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
     await refreshFiles();
@@ -447,7 +480,6 @@ async function removeFile(id) {
 
 /** Removes a path song's audio file from its song folder, with its mappings. The row stays when that could not be done. */
 async function removeLibraryFile(songKey, id) {
-    disarm();
     if (id === state.currentId) { destroySource(); state.currentId = null; }
     const out = await pathRemoveAudio(songKey, id);
     if (out?.ok) forgetRecordingMeta(songKey, { kind: 'local', audioId: id });
@@ -461,7 +493,7 @@ async function removeLibraryFile(songKey, id) {
  * Moves a file to another part by changing its role: Backing and Solo list their own role, Full band the rest.
  * A part that played it lets go of it, and the new part takes it when that part has no file yet.
  */
-function moveFile(id, toSlot) {
+export function moveFile(id, toSlot) {
     const songKey = getSongKey();
     const media = { kind: 'local', audioId: id };
     const meta = state.files.find((f) => f.id === id);
@@ -473,6 +505,8 @@ function moveFile(id, toSlot) {
             keyStorage.removeItem(SLOT_FILE_KEY(songKey, from));
             if (!keyStorage.getItem(SLOT_FILE_KEY(songKey, toSlot))) keyStorage.setItem(SLOT_FILE_KEY(songKey, toSlot), id);
         }
+        // Full band falls back to the file last used: a file moved away from it is not that any more
+        if (toSlot !== 'original' && keyStorage.getItem(LAST_FILE_KEY(songKey)) === id) keyStorage.removeItem(LAST_FILE_KEY(songKey));
     } catch { /* optional */ }
     window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
     render();
@@ -485,16 +519,9 @@ function syncedFiles() {
 }
 const pointsLabel = (count) => (count ? `Mapped · ${count} ${count === 1 ? 'point' : 'points'}` : 'Not mapped');
 
-function disarm() { clearTimeout(state.armTimer); state.armedRemoval = null; }
-function arm(kind, id) {
-    disarm();
-    if (kind === 'remove') state.armedRemoval = id;
-    state.armTimer = setTimeout(() => { disarm(); render(); }, 4000);
-}
-
 // --- Rendering -----------------------------------------------------------------------------------------------------
 
-function fileRow({ title, detail, selected, missing, onSelect, actions = [] }) {
+function fileRow({ title, detail, selected, missing, onSelect }) {
     const row = document.createElement('div');
     row.className = 'vrow';
     if (missing) row.classList.add('is-missing');
@@ -510,69 +537,85 @@ function fileRow({ title, detail, selected, missing, onSelect, actions = [] }) {
     t.append(b, sub);
     btn.append(rd, t);
     if (onSelect) btn.addEventListener('click', onSelect); else btn.disabled = true;
-    row.append(btn, ...actions);
+    row.append(btn);
     return row;
 }
 
-function actionButton(label, text, onClick, className = 'rec-text-btn') {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = `btn btn-sm ${className}`;
-    b.title = label;
-    b.setAttribute('aria-label', label);
-    b.textContent = text;
-    b.addEventListener('click', (e) => { e.stopPropagation(); onClick(); });
-    return b;
+/** The ids of the files that are parts of a stem set, and the keys of the sets' leads. */
+function stemIndex(metas) {
+    return {
+        inSet: new Set(Object.values(metas).flatMap((m) => (stemsOfMeta(m) || []).map((s) => s.audioId))),
+        leads: new Set(Object.entries(metas).filter(([, m]) => stemsOfMeta(m)).map(([k]) => k))
+    };
 }
 
 /**
- * The rows for the audio files of one slot, in the order recordingMeta.js defines. `include(file, metas)` says which files the
- * slot lists, `selected(id)` which one it plays, and `beforeSelect` runs before a row is pressed (the Sound panel lists both
- * slots at once, so a row of the other slot first makes that slot the active one).
+ * The audio files of the song as the lists show them, in the order recordingMeta.js defines (by role first, then the pack's
+ * order, then as the store lists them): `{ file, meta, nested, title, detail, count, stems }`. `include(file, metas)` says
+ * which files are listed; `slot` adds what a stem set starts without there.
  */
-export function buildFileRows({ include = () => true, selected, beforeSelect = null, slot = null } = {}) {
+export function fileEntries({ include = () => true, slot = null } = {}) {
     const synced = syncedFiles();
-    const countOf = (id) => synced.find(s => s.audioId === id)?.count || 0;
-    const removeMode = isRemoveMode();
-    // By role first, then the pack's order, then as the store lists them (see recordingMeta.js)
     const metas = listRecordingMeta(getSongKey());
-    // The parts of a stem set are chosen in the Stems list below, not listed as recordings of their own
-    const inSet = new Set(Object.values(metas).flatMap((m) => (stemsOfMeta(m) || []).map((s) => s.audioId)));
-    const leads = new Set(Object.entries(metas).filter(([, m]) => stemsOfMeta(m)).map(([k]) => k));
-    // A file saved as a stem is a part too, whether or not a set names it: stems are never listed one by one. Remove mode lists
-    // them again, so a stray one can still be taken away.
+    const { inSet, leads } = stemIndex(metas);
+    // The parts of a stem set are chosen in the Stems list, not listed as recordings of their own; a file saved as a stem
+    // is a part too, whether or not a set names it (Edit sounds lists the loose ones, so a stray one can still be removed)
     const isPart = (f) => {
         if (state.stemFallback) return false;
         const key = mediaKey({ kind: 'local', audioId: f.id });
         if (leads.has(key)) return false;
-        return inSet.has(f.id) || (!removeMode && metas[key]?.role === 'stem');
+        return inSet.has(f.id) || metas[key]?.role === 'stem';
     };
     const ordered = orderRecordings(state.files.filter((f) => !isPart(f) && include(f, metas)), (f) => mediaKey({ kind: 'local', audioId: f.id }), metas);
-    return ordered.map(({ item: f, meta, nested }) => {
-        const count = countOf(f.id);
-        // A set of stems says, under Backing and Solo, how many of its parts that sound starts without (the person's own mix once changed)
-        const stems = stemsOfMeta(meta);
-        const mutedNote = stems && slot && slot !== 'original'
-            ? `${getMutedIds(getSongKey(), slot, stems, getInstrumentMode()).length} of ${stems.length} stems muted`
-            : '';
-        const detail = [roleLabel(meta), 'Audio file', mutedNote || tracksNote(meta), f.durationMs ? clock(f.durationMs) : 'Unknown length', megabytes(f.size), pointsLabel(count)].filter(Boolean).join(' \u00b7 ');
-        let actions;
-        if (removeMode) {
-            const rm = actionButton('Remove this file', state.armedRemoval === f.id ? `Delete ${count} map points too?` : 'Remove', () => {
-                // A file with sync points takes a second press: it would delete them
-                if (count > 0 && state.armedRemoval !== f.id) { arm('remove', f.id); render(); return; }
-                removeFile(f.id);
-            }, 'rec-text-btn vrow-remove');
-            if (state.armedRemoval === f.id) rm.classList.add('is-armed');
-            const moves = otherSlots(slot || partOfRole(meta?.role))
-                .map((to) => actionButton(`Move this file to ${SLOT_NAME[to]}`, `Move to ${SLOT_NAME[to]}`, () => moveFile(f.id, to), 'rec-text-btn vrow-move'));
-            actions = stems ? [rm] : [...moves, rm];
-        } else {
-            actions = [];
-        }
+    return ordered.map(({ item: f, meta, nested }) => entryOf(f, meta, nested, slot, synced));
+}
+
+function entryOf(f, meta, nested, slot, synced = syncedFiles()) {
+    const count = synced.find((s) => s.audioId === f.id)?.count || 0;
+    // A set of stems says, under Backing and Solo, how many of its parts that sound starts without (the person's own mix once changed)
+    const stems = stemsOfMeta(meta);
+    const mutedNote = stems && slot && slot !== 'original'
+        ? `${getMutedIds(getSongKey(), slot, stems, getInstrumentMode()).length} of ${stems.length} stems muted`
+        : '';
+    const detail = [roleLabel(meta), 'Audio file', mutedNote || tracksNote(meta), f.durationMs ? clock(f.durationMs) : 'Unknown length', megabytes(f.size), pointsLabel(count)].filter(Boolean).join(' \u00b7 ');
+    return { file: f, meta, nested, title: meta?.label || f.name, detail, count, stems };
+}
+
+/** Files saved as a stem that no set names. */
+export function looseStemEntries() {
+    const metas = listRecordingMeta(getSongKey());
+    const { inSet, leads } = stemIndex(metas);
+    return state.files.filter((f) => {
+        const key = mediaKey({ kind: 'local', audioId: f.id });
+        return metas[key]?.role === 'stem' && !inSet.has(f.id) && !leads.has(key);
+    }).map((f) => entryOf(f, metas[mediaKey({ kind: 'local', audioId: f.id })], false, null));
+}
+
+/** The recordings with map points whose file is not on this device. */
+export const missingFiles = () => [...state.missing];
+
+/**
+ * Which files a part lists: those whose role in the pack is for it (a backing role is for Backing, a solo role for Solo,
+ * every other role and a file with no role for Full band), the file it plays now (`sel`), and a stem set under each part
+ * that can play it.
+ */
+export const filesForPart = (slot, sel) => (f, metas) => {
+    const meta = metas[mediaKey({ kind: 'local', audioId: f.id })];
+    // A set of stems is every part's sound: Full band hears all of it, Backing starts without the guitars, Solo with only them
+    const stems = stemsOfMeta(meta);
+    if (stems) return slot !== 'solo' || canSolo(stems, getInstrumentMode());
+    return partOfRole(meta?.role) === slot || (sel?.kind === 'local' && sel.audioId === f.id);
+};
+
+/**
+ * The rows for the audio files of one slot. `selected(id)` says which one it plays, and `beforeSelect` runs before a row is
+ * pressed (the Sound panel lists both slots at once, so a row of the other slot first makes that slot the active one).
+ */
+export function buildFileRows({ include = () => true, selected, beforeSelect = null, slot = null } = {}) {
+    return fileEntries({ include, slot }).map(({ file: f, title, detail, nested }) => {
         const row = fileRow({
-            title: meta?.label || f.name, detail, selected: selected ? selected(f.id) : (f.id === state.currentId && fileSourceActive()),
-            onSelect: removeMode ? null : () => { beforeSelect?.(); selectFile(f.id); }, actions
+            title, detail, selected: selected ? selected(f.id) : (f.id === state.currentId && fileSourceActive()),
+            onSelect: () => { beforeSelect?.(); selectFile(f.id); }
         });
         if (nested) row.classList.add('vrow-nested');
         return row;
@@ -585,7 +628,7 @@ export function buildMissingFileRows() {
         title: m.name || 'Audio file',
         detail: 'Not on this device. Choose the same file to use its map points.',
         missing: true,
-        actions: [actionButton('Choose the file again', 'Relink', () => startRelink(m), 'btn-theme-outline')]
+        onSelect: () => window.dispatchEvent(new CustomEvent('majestictab:edit-sounds', { detail: { view: 'detail', kind: 'missing', id: m.audioId } }))
     }));
 }
 
@@ -596,7 +639,6 @@ function render() {
     rows.push(...buildMissingFileRows());
     list.replaceChildren(...rows);
     if ($('afFileSection')) $('afFileSection').hidden = rows.length === 0;
-    setRecordingsPresent('files', state.files.length > 0);
 
     renderStems();
     const loaded = Boolean(state.source);
@@ -662,7 +704,12 @@ function renderStems() {
     const list = $('afStemList');
     if (!section || !list) return;
     section.hidden = !hasParts();
-    if (section.hidden) { list.replaceChildren(); delete list.dataset.key; return; }
+    if (section.hidden) {
+        list.replaceChildren();
+        delete list.dataset.key;
+        if ($('afStemVocals')) $('afStemVocals').hidden = true;
+        return;
+    }
     const parts = state.source.parts();
     // Built once per set, then updated in place, so a slider being dragged is not replaced under the finger
     const key = parts.map((p) => p.id).join('|');
@@ -702,7 +749,7 @@ function renderStems() {
         vocalBtn.classList.toggle('active', allMuted);
     }
     if ($('afStemReset')) $('afStemReset').disabled = muted === standard && !levelled;
-    if ($('afStemLabel')) $('afStemLabel').textContent = `Stems (${slot})`;
+    if ($('afStemLabel')) $('afStemLabel').textContent = `Stems for ${SLOT_NAME[slot]}`;
 }
 
 /** The parts that are voices: lead and backing vocals, by the instrument saved with the stem or by its name. */
@@ -789,7 +836,7 @@ function updateRateButtons() {
     document.querySelectorAll('#afRates [data-af-rate]').forEach((b) => b.classList.toggle('active', Number(b.dataset.afRate) === state.rate));
 }
 
-function startRelink(media) {
+export function startRelink(media) {
     state.relinkTarget = media;
     $('afFileInput').click();
 }
@@ -892,7 +939,6 @@ export function initAudioFilePlayer() {
     if (!$('afFileList')) return;
     const input = $('afFileInput');
 
-    $('afChooseBtn')?.addEventListener('click', () => { state.relinkTarget = null; input.click(); });
     $('afStemVocals')?.addEventListener('click', onVocalsClick);
     $('afStemReset')?.addEventListener('click', () => reapplyMutes({ reset: true }));
     $('afStemList')?.addEventListener('click', onStemClick);
@@ -908,13 +954,10 @@ export function initAudioFilePlayer() {
         const relink = state.relinkTarget;
         state.relinkTarget = null;
         input.value = '';
-        if (!file) return;
-        // Folder library (a path song): the person says what the recording is first; nothing is picked for them
-        if (!relink && isPathKey(getSongKey())) askAudioRole(file.name).then((role) => { if (role) addFile(file, { role }); });
-        else addFile(file, { relink });
+        // This input only chooses a missing file again; new files come through Edit sounds (addAudioFile)
+        if (file && relink) addFile(file, { relink });
     });
     $('afPlayBtn')?.addEventListener('click', () => playPauseAudioFile());
-    window.addEventListener(REC_REMOVE_MODE_EVENT, () => { disarm(); render(); });
     window.addEventListener(SYNC_CHANGED_EVENT, () => render());
 
     // Another audio mode starting stops this one; another panel opening closes this one

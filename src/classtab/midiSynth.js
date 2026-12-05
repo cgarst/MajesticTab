@@ -229,15 +229,13 @@ function showLinkUi(file) {
                 ? 'Silent bar-by-bar auto-scroll. The linked MIDI audio is muted.'
                 : 'Plays the linked MIDI file, auto-synced to the tab bars.';
         } else if (staffTxt) {
-            $('synthMidiNote').textContent = 'Silent bar-by-bar auto-scroll is active. Link a MIDI file if you also want synth audio.';
+            $('synthMidiNote').textContent = 'Silent bar-by-bar auto-scroll is active. Add a MIDI file under Edit sounds if you also want synth audio.';
         } else {
             $('synthMidiNote').textContent = linked
                 ? "Plays the MIDI file. It isn't mapped to the tab."
-                : "Link a MIDI file to hear this tab. It isn't mapped to the tab.";
+                : "Add a MIDI file under Edit sounds to hear this tab. It isn't mapped to the tab.";
         }
     }
-    if ($('synthMidiReplaceBtn')) $('synthMidiReplaceBtn').textContent = linked ? 'Link another MIDI file\u2026' : 'Link a MIDI file\u2026';
-    if ($('synthMidiRemoveBtn')) $('synthMidiRemoveBtn').style.display = linked ? '' : 'none';
 }
 
 /**
@@ -363,7 +361,14 @@ function pickMidi() {
     });
 }
 
-/** Wire the Synth panel's link, replace, remove, and Hear mode switch. */
+let editing = null;   // set by initMidiSynthUi: what Edit sounds calls to change the open tab's MIDI file
+
+/** The open tab's MIDI link as Edit sounds shows it, or null when the tab is not a text or PDF tab. */
+export const midiLinkState = () => editing?.state() || null;
+export const linkMidiFile = () => editing?.link();
+export const unlinkMidiFile = () => editing?.unlink();
+
+/** Wire the Hear mode switch, and link and remove for Edit sounds. */
 export function initMidiSynthUi(getCurrent) {
     const link = async () => {
         const file = getCurrent();
@@ -373,6 +378,7 @@ export function initMidiSynthUi(getCurrent) {
         try {
             readMidiFile(picked.bytes); // refuse a file that is not MIDI before anything is stored
             file.synthMidiBytes = picked.bytes;
+            file.synthMidiName = picked.name;
             if (file.librarySongId) await saveSongMidi(file.librarySongId, picked.name, picked.bytes);
             currentHearMode = 'midi';
             if (isStaffTxt(file)) {
@@ -388,11 +394,11 @@ export function initMidiSynthUi(getCurrent) {
             showToast(e?.message || 'Could not use that MIDI file.', 'warning');
         }
     };
-    $('synthMidiReplaceBtn')?.addEventListener('click', link);
-    $('synthMidiRemoveBtn')?.addEventListener('click', async () => {
+    const unlink = async () => {
         const file = getCurrent();
         if (!file) return;
         delete file.synthMidiBytes;
+        delete file.synthMidiName;
         delete file.synthMidiLoader;
         if (file.librarySongId) await removeSongMidi(file.librarySongId).catch(() => {});
         if (isStaffTxt(file)) {
@@ -401,7 +407,15 @@ export function initMidiSynthUi(getCurrent) {
             removeMidiSynth();
             showLinkUi(file);
         }
-    });
+    };
+    editing = {
+        state: () => {
+            const file = getCurrent();
+            if (!isTextOrPdf(file)) return null;
+            return { linked: hasLinkedMidiFile, name: file.synthMidiName || null, staff: isStaffTxt(file), kept: Boolean(file.librarySongId) };
+        },
+        link, unlink
+    };
 
     // Wire Sound -> Hear: [ MIDI audio ] [ Silent (scroll only) ] on staff .txt tabs
     document.querySelectorAll('input[name="synthHearMidiMode"]').forEach((radio) => {

@@ -1,11 +1,10 @@
 // audioSync/addStems.js
-// Add stems: the Original panel's way to make a set of stems from loose files, the same set a stems-only pack makes (see
+// Add stem files (a view of Edit sounds, soundEdit.js): makes a set of stems from loose files, the same set a stems-only pack makes (see
 // stemSet.js). Pick two or more files, name each part and say which instrument it is (that is what Backing starts without),
 // and they are saved as the song's "All stems" recording: the first file leads (the map points are kept under it), the set
 // plays as both Full band and Backing, and the rest hang off the lead. Everything stays in the app; nothing here changes
 // the pack format.
 
-import { openModal, closeModal, wireModal } from '../gpProcessor/mixerPanel.js';
 import { getSongKey } from '../soundPlayer.js';
 import { readAudioDuration } from './audioDuration.js';
 import { saveAudioFile, unlinkAudioFile, MAX_AUDIO_BYTES } from './audioFileStore.js';
@@ -17,31 +16,21 @@ import { guessInstrument, labelsFromNames, INSTRUMENTS } from './stemGuess.js';
 import { showToast } from '../utils/toast.js';
 import { pathAddStems } from '../folderLibraryPlayer.js';
 
-const MODAL = 'addStemsModal';
 const PHONE_WARN_AT = 8;
 const LENGTH_WARN_MS = 1000;
-const $ = (id) => document.getElementById(id);
 const clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 const isPhone = () => Boolean(window.matchMedia?.('(max-width: 640px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px)').matches);
 const mediaOf = (meta) => ({ kind: 'local', audioId: meta.id, name: meta.name, durationMs: meta.durationMs ?? null, fingerprint: meta.fingerprint });
 
 let busy = false;
 
-export function initAddStems() {
-    const btn = $('afAddStemsBtn');
-    const input = $('afStemsInput');
-    if (!btn || !input || !$(MODAL)) return;
-    wireModal(MODAL, null);
-    btn.addEventListener('click', () => { if (getSongKey()) input.click(); });
-    input.addEventListener('change', () => {
-        const files = [...(input.files || [])];
-        input.value = '';
-        if (files.length) openSheet(files);
-    });
-}
+export const STEM_FILE_TYPES = 'audio/*,.mp3,.m4a,.aac,.ogg,.opus,.wav,.flac';
 
-function openSheet(files) {
-    const body = $('addStemsBody');
+/** Is a set being saved? The dialog stays until it is done. */
+export const stemsBusy = () => busy;
+
+/** Draws the chosen `files` into `body`. `onRows(rows)` follows each name or instrument change, `onCancel` and `onDone` leave the view. */
+export function renderAddStems(body, files, { preview = [], onRows = null, onCancel, onDone }) {
     body.replaceChildren();
     const labels = labelsFromNames(files.map((f) => f.name));
     const rows = files.map((file, i) => ({
@@ -60,13 +49,13 @@ function openSheet(files) {
     foot.className = 'add-stems-foot';
     foot.textContent = 'Adds one recording, “All stems”, under Full band, Backing and Solo. Backing starts without the guitars and Solo with only them; you can change what Full band hears.';
     const actions = document.createElement('div');
-    actions.className = 'add-stems-actions';
+    actions.className = 'add-stems-actions se-actions';
     const cancel = document.createElement('button');
-    cancel.type = 'button'; cancel.className = 'btn btn-sm btn-theme-outline'; cancel.textContent = 'Cancel';
+    cancel.type = 'button'; cancel.className = 'btn btn-sm rec-text-btn'; cancel.textContent = 'Cancel';
     const add = document.createElement('button');
     add.type = 'button'; add.className = 'btn btn-sm btn-theme-primary add-stems-go'; add.textContent = 'Add stems';
     actions.append(cancel, add);
-    body.append(intro, list, notes, foot, actions);
+    body.append(intro, list, notes, ...preview, foot, actions);
 
     const rowEls = rows.map((r) => {
         const el = document.createElement('div');
@@ -84,7 +73,7 @@ function openSheet(files) {
         select.className = 'form-select form-select-sm';
         select.setAttribute('aria-label', `Instrument of ${r.file.name}`);
         INSTRUMENTS.forEach(([value, text]) => select.append(new Option(text, value, false, value === r.instrument)));
-        select.addEventListener('change', () => { r.instrument = select.value; });
+        select.addEventListener('change', () => { r.instrument = select.value; onRows?.(rows); });
         el.append(name, label, select);
         list.append(el);
         return { el, meta };
@@ -123,7 +112,7 @@ function openSheet(files) {
         refresh();
     })();
 
-    cancel.addEventListener('click', () => { if (!busy) closeModal(MODAL); });
+    cancel.addEventListener('click', () => { if (!busy) onCancel(); });
     add.addEventListener('click', async () => {
         if (busy) return;
         busy = true;
@@ -137,7 +126,7 @@ function openSheet(files) {
                 setSlotSource('local', 'original');
                 setSlotSource('local', 'backing');
                 await adoptStemSet(inFolder.lead);
-                closeModal(MODAL);
+                onDone();
                 showToast(`Added ${inFolder.count} stems`);
                 return;
             }
@@ -161,7 +150,7 @@ function openSheet(files) {
             setSlotSource('local', 'original');
             setSlotSource('local', 'backing');
             await adoptStemSet(lead.meta);
-            closeModal(MODAL);
+            onDone();
             showToast(`Added ${saved.length} stems`);
         } catch (e) {
             console.warn('[Add stems] could not add the stems:', e);
@@ -176,6 +165,6 @@ function openSheet(files) {
         }
     });
 
+    onRows?.(rows);
     refresh();
-    openModal(MODAL);
 }

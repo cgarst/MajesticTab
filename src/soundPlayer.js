@@ -16,7 +16,6 @@ import { packSongKey, plainSongKey } from './mpakSession.js';
 import { ownSongKey, looseFileKey } from './songKey.js';
 import { pathLibrary, setActiveLibraryId } from './folderLibraryPath.js';
 import { pathPlayerKey, keyStorage, pathVideos, pathVideoSharesRecording, pathMoveVideo, pathRemoveVideo } from './folderLibraryPlayer.js';
-import { isRemoveMode, setRecordingsPresent, REC_REMOVE_MODE_EVENT } from './audioSync/removeMode.js';
 import { showSheet, closeSheet, resetPeek, isVideoShown, visibleVideoRect, onSheetChange, onSheetMove, onSheetTransition, initYtSheet } from './ytSheet.js';
 
 let activeSearchController = null;
@@ -451,34 +450,25 @@ export function buildQuery(mode = playerState.trackMode) {
 }
 
 /**
- * True while the add-a-video field still holds the search the app wrote for the part that is open (nothing typed or pasted).
- * The Add to buttons then search for that part's own default (Backing's is "... guitar backing track") instead of reusing
- * another part's text.
+ * Adds a video to the part that is open (Edit sounds switches to it first): a YouTube link or video ID is added as it is,
+ * anything else is a search whose first match is added. Either way the video goes onto the list of videos for this recording.
  */
-export function addVideoFieldUntouched() {
-    return (document.getElementById('ytSearchQueryInput')?.value || '').trim() === buildQuery(playerState.trackMode);
-}
-
-/** Asks the add-a-video field to be added (the Add to buttons send it after switching the part). */
-export const ADD_VIDEO_EVENT = 'majestictab:add-video-field';
-
-/**
- * Synchronize the query input field and reset button with current query state
- */
-export function updateQueryInputUI() {
-    const input = document.getElementById('ytSearchQueryInput');
-    const resetBtn = document.getElementById('ytResetQueryBtn');
-    if (!input) return;
-
-    const mode = playerState.trackMode;
-    const currentQuery = buildQuery(mode);
-    const defaultQuery = getDefaultQuery(mode);
-    const isOverridden = Boolean(playerState.customQueries?.[mode] && playerState.customQueries[mode] !== defaultQuery);
-
-    input.value = currentQuery;
-    if (resetBtn) {
-        resetBtn.style.display = isOverridden ? 'inline-flex' : 'none';
+export function addVideo(typed) {
+    const text = String(typed || '').trim();
+    if (!text) return;
+    if (playerState.isSearching) cancelYouTubeSearch();
+    const videoId = extractVideoId(text);
+    if (!videoId) {
+        redoSearchWithQuery(text);
+        return;
     }
+    useYouTubeSource();
+    setVideoId(videoId, 'user');
+    keyStorage.setItem(getStorageKey(), videoId);
+    clearVideoRemoved();
+    markUserPick();
+    loadCurrentTrack(true, { source: 'user' });
+    emitYouTubeEvent('info', { videoId }); // the Original recording row names the new video
 }
 
 /**
@@ -494,7 +484,6 @@ export function setYouTubeTrackMode(mode) {
     }
     playerState.trackMode = mode;
     setVideoId(null, 'user');
-    updateQueryInputUI();
     loadCurrentTrack(true, { source: 'user' });
 }
 
@@ -502,9 +491,8 @@ export function setYouTubeTrackMode(mode) {
  * Redo YouTube search with an optional query override
  */
 export function redoSearchWithQuery(override = null) {
-    const input = document.getElementById('ytSearchQueryInput');
     const mode = playerState.trackMode;
-    const query = (override !== null ? override : (input?.value || '')).trim();
+    const query = String(override || '').trim();
     const defaultQuery = getDefaultQuery(mode);
 
     if (playerState.isSearching) {
@@ -530,7 +518,6 @@ export function redoSearchWithQuery(override = null) {
     clearVideoRemoved(mode);
     setVideoId(null, 'user');
 
-    updateQueryInputUI();
     loadCurrentTrack(true, { source: 'user', search: true });
 }
 
@@ -709,7 +696,7 @@ function showSearchTimeout() {
     const retry = document.getElementById('ytRetrySearchBtn');
     if (loadingIndicator) loadingIndicator.style.setProperty('display', 'none', 'important');
     updatePanelTitle();
-    if (title) title.textContent = 'The YouTube search timed out. Check your connection, then try again or paste a link under Add a video.';
+    if (title) title.textContent = 'The YouTube search timed out. Check your connection, then try again or paste a link under Edit sounds.';
     if (retry) retry.hidden = false;
     if (prompt) prompt.style.setProperty('display', 'flex', 'important');
 }
@@ -851,7 +838,6 @@ async function loadCurrentTrack(autoplay = false, { videoId: forcedVideoId = nul
 
     setVideoId(videoId, source);
     updatePanelTitle();
-    updateQueryInputUI();
 
     if (loadingIndicator) loadingIndicator.style.setProperty('display', 'none', 'important');
 
@@ -1204,8 +1190,6 @@ export function applySyncedDefaults({ reload = true } = {}) {
 
 let lastRememberedId = null;
 export const VIDEO_LIST_CHANGED_EVENT = 'majestictab:video-list-changed';
-let armedRemoval = null;
-let armTimer = 0;
 
 /** Remembers the video that is loaded as a choice for the current slot (not a Jam video, which belongs to the host). */
 function rememberCurrentVideo() {
@@ -1265,14 +1249,7 @@ export function getVideoChoices(slot = playerState.trackMode) {
 const videoTitle = (id) => getVideoInfo(id)?.title || 'Loading…';
 const videoSubline = (id, count, meta) => [roleLabel(meta), 'YouTube', getVideoInfo(id)?.author, tracksNote(meta), count ? `Mapped · ${count} ${count === 1 ? 'point' : 'points'}` : 'Not mapped'].filter(Boolean).join(' · ');
 
-function disarm() { clearTimeout(armTimer); armedRemoval = null; }
-function arm(kind, id) {
-    disarm();
-    if (kind === 'remove') armedRemoval = id; // `part|video`
-    armTimer = setTimeout(() => { disarm(); renderSyncedVideos(); }, 4000);
-}
-
-function videoRow({ videoId, count, meta, nested }, current, { remove = false, active = true, slot = playerState.trackMode } = {}) {
+function videoRow({ videoId, count, meta, nested }, current, { active = true } = {}) {
     const row = document.createElement('div');
     row.className = nested ? 'vrow vrow-nested' : 'vrow';
     const btn = document.createElement('button');
@@ -1288,27 +1265,6 @@ function videoRow({ videoId, count, meta, nested }, current, { remove = false, a
     t.append(b, sub);
     btn.append(rd, t);
     row.append(btn);
-    if (remove) {
-        for (const to of otherSlots(slot)) {
-            const mv = document.createElement('button');
-            mv.type = 'button';
-            mv.className = 'btn rec-text-btn vrow-move';
-            mv.dataset.moveVideoId = videoId;
-            mv.dataset.moveVideoSlot = slot;
-            mv.dataset.moveVideoTo = to;
-            mv.textContent = `Move to ${SLOT_NAME[to]}`;
-            row.append(mv);
-        }
-        const rm = document.createElement('button');
-        rm.type = 'button';
-        rm.className = 'btn rec-text-btn vrow-remove';
-        rm.dataset.removeVideoId = videoId;
-        rm.dataset.removeVideoSlot = slot; // a listing is a video in one part: the same video in the other part is its own listing
-        const armed = armedRemoval === `${slot}|${videoId}`;
-        rm.textContent = armed ? `Delete ${count} map points too?` : 'Remove';
-        if (armed) rm.classList.add('is-armed');
-        row.append(rm);
-    }
     return row;
 }
 
@@ -1320,8 +1276,6 @@ export async function renderSyncedVideos() {
 
     const choices = getVideoChoices();
     wrap.hidden = choices.length === 0;
-    setRecordingsPresent('videos', choices.length > 0);
-    const removeMode = isRemoveMode();
     // The Sound panel lists both parts' videos from its own rows: tell it, since this list may be empty (hidden) and then changes nothing it watches
     const done = () => window.dispatchEvent(new CustomEvent(VIDEO_LIST_CHANGED_EVENT));
     if (wrap.hidden) { list.textContent = ''; done(); return; }
@@ -1330,7 +1284,7 @@ export async function renderSyncedVideos() {
     const active = !slotUsesOwnAudio();
     list.textContent = '';
     choices.forEach((c) => {
-        list.appendChild(videoRow(c, current, { remove: removeMode, active }));
+        list.appendChild(videoRow(c, current, { active }));
         if (!getVideoInfo(c.videoId)) lookupVideoInfo(c.videoId);
     });
     done();
@@ -1347,12 +1301,11 @@ function listedIn(songKey, slot, videoId) {
  * belong to the video, so a listing that shows them (the part the points are tagged for) takes the second press first, and
  * deleting them is what removes that listing; the pack's description of the recording goes only when no part lists it any more.
  */
-async function removeVideoChoice(videoId, slot = playerState.trackMode) {
+export async function removeVideoChoice(videoId, slot = playerState.trackMode) {
     const songKey = getSongKey();
     if (!songKey || !videoId) return;
     const wasCurrent = slot === playerState.trackMode && (playerState.currentVideoId === videoId || keyStorage.getItem(getStorageKey(slot)) === videoId);
     if (pathVideos(songKey)) {   // folder library: the song itself is written first, then the list and the player follow it
-        disarm();
         const out = await pathRemoveVideo(songKey, videoId, slot);
         if (!out.ok) { if (out.reason === 'in-pack') showToast('This video is part of a music pack and cannot be removed', 'error'); renderSyncedVideos(); return; }
         if (getSongKey() !== songKey) return;
@@ -1372,7 +1325,6 @@ async function removeVideoChoice(videoId, slot = playerState.trackMode) {
 /** A part lost a video: tell the views, and if it was playing there the next one takes over. */
 function afterListingGone(videoId, slot, wasCurrent) {
     window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
-    disarm();
     if (wasCurrent) {
         const next = getVideoChoices(slot).find((c) => c.videoId !== videoId);
         if (next) bindSyncedVideo(next.videoId); else removeYouTubeVideo();
@@ -1384,12 +1336,11 @@ function afterListingGone(videoId, slot, wasCurrent) {
  * Moves a video to another part. Its map points belong to the video and go with it. A pack's
  * description of it (role) follows the part, so the list does not put it back.
  */
-async function moveVideoChoice(videoId, from, to) {
+export async function moveVideoChoice(videoId, from, to) {
     const songKey = getSongKey();
     if (!songKey || !videoId || !isSlot(to) || to === from) return;
     const wasCurrent = from === playerState.trackMode && (playerState.currentVideoId === videoId || keyStorage.getItem(getStorageKey(from)) === videoId);
     if (pathVideos(songKey)?.some((v) => v.videoId === videoId)) {
-        disarm();
         const out = await pathMoveVideo(songKey, videoId, from, to);
         if (!out.ok || getSongKey() !== songKey) { renderSyncedVideos(); return; }
     }
@@ -1406,48 +1357,32 @@ async function moveVideoChoice(videoId, from, to) {
     afterListingGone(videoId, from, wasCurrent);
 }
 
-/**
- * A press inside a list of remembered videos: Remove (a video with sync points takes a second press) or pick the video.
- * `beforePick` runs first, so a list that belongs to the other slot can make that slot the active one.
- */
+/** A press inside a list of remembered videos picks the video. `beforePick` runs first, so a list that belongs to the other slot can make that slot the active one. */
 export function handleVideoListClick(e, beforePick = null) {
-    const mv = e.target.closest('[data-move-video-id]');
-    if (mv) {
-        e.stopPropagation();
-        moveVideoChoice(mv.dataset.moveVideoId, mv.dataset.moveVideoSlot || playerState.trackMode, mv.dataset.moveVideoTo);
-        return;
-    }
-    const rm = e.target.closest('[data-remove-video-id]');
-    if (rm) {
-        e.stopPropagation();
-        const id = rm.dataset.removeVideoId;
-        const slot = rm.dataset.removeVideoSlot || playerState.trackMode;
-        const count = getVideoChoices(slot).find((c) => c.videoId === id)?.count || 0;
-        // A video with sync points takes a second press: it would delete them
-        if (count > 0 && !pathVideoSharesRecording(getSongKey(), id) && armedRemoval !== `${slot}|${id}`) { arm('remove', `${slot}|${id}`); renderSyncedVideos(); return; }
-        removeVideoChoice(id, slot);
-        return;
-    }
     const row = e.target.closest('[data-video-id]');
-    if (row && !isRemoveMode()) { beforePick?.(); bindSyncedVideo(row.dataset.videoId); }
+    if (row) { beforePick?.(); bindSyncedVideo(row.dataset.videoId); }
+}
+
+/** The remembered videos a part lists, whichever part is active. */
+export function partVideos(slot) {
+    const choices = getVideoChoices(slot);
+    const current = keyStorage.getItem(getStorageKey(slot)) || (slot === playerState.trackMode ? playerState.currentVideoId : null);
+    // A video a pack gave a role belongs to the part that role is for, even when it was also played in the other slot
+    return choices.filter((c) => !c.meta?.role || partOfRole(c.meta.role) === slot || c.videoId === current)
+        .map((c) => {
+            if (!getVideoInfo(c.videoId)) lookupVideoInfo(c.videoId);
+            return { ...c, title: c.meta?.label || videoTitle(c.videoId), detail: videoSubline(c.videoId, c.count, c.meta), current };
+        });
 }
 
 /** The rows for one slot's remembered videos, whichever slot is active; the Sound panel lists every slot at once. */
 export function buildVideoRows(slot) {
-    const choices = getVideoChoices(slot);
-    const current = keyStorage.getItem(getStorageKey(slot)) || (slot === playerState.trackMode ? playerState.currentVideoId : null);
     const active = !slotUsesOwnAudio(slot);
-    // A video a pack gave a role belongs to the part that role is for, even when it was also played in the other slot
-    const belongs = (c) => !c.meta?.role || partOfRole(c.meta.role) === slot || c.videoId === current;
-    return choices.filter(belongs).map((c) => {
-        if (!getVideoInfo(c.videoId)) lookupVideoInfo(c.videoId);
-        return videoRow(c, current, { remove: isRemoveMode(), active, slot });
-    });
+    return partVideos(slot).map((c) => videoRow(c, c.current, { active }));
 }
 
 function initVideoList() {
     document.getElementById('ytVideoList')?.addEventListener('click', (e) => handleVideoListClick(e));
-    window.addEventListener(REC_REMOVE_MODE_EVENT, () => { disarm(); renderSyncedVideos(); });
     window.addEventListener(SYNC_CHANGED_EVENT, () => renderSyncedVideos());
 }
 
@@ -1468,7 +1403,6 @@ function updatePanelTitle() {
     const titleEl = document.getElementById('ytPanelTitle');
     const promptTitle = document.getElementById('ytPromptTitle');
     const searchExternalBtn = document.getElementById('ytSearchExternalBtn');
-    const externalLink = document.getElementById('ytExternalLink');
 
     const songLabel = [playerState.artist, playerState.title].filter(Boolean).join(' - ') + ' song';
     const modeLabel = { original: 'Original', backing: 'Backing Track', solo: 'Solo' }[playerState.trackMode];
@@ -1487,14 +1421,6 @@ function updatePanelTitle() {
 
     if (searchExternalBtn) {
         searchExternalBtn.href = searchUrl;
-    }
-
-    if (externalLink) {
-        if (playerState.currentVideoId) {
-            externalLink.href = `https://www.youtube.com/watch?v=${playerState.currentVideoId}`;
-        } else {
-            externalLink.href = searchUrl;
-        }
     }
 }
 
@@ -1536,7 +1462,6 @@ export function toggleYouTubePanel(forceState = null) {
         }
         toggleBtn?.classList.add('active');
         mobileBtn?.classList.add('active');
-        updateQueryInputUI();
 
         // Load the saved or searched video in the background so the panel can say what it found (the source line
         // and its sync state). It is not shown and does not play: the video sheet opens when playback starts.
@@ -1657,7 +1582,6 @@ export function updateActiveSong({
     }
 
     updatePanelTitle();
-    updateQueryInputUI();
 
     // If panel is already open, reload with new song
     if (playerState.isOpen) {
@@ -1772,51 +1696,6 @@ export function initYouTubePlayer() {
     document.getElementById('ytTrackSolo')?.addEventListener('change', (e) => {
         if (e.target.checked) setYouTubeTrackMode('solo');
     });
-
-    // Query Override and Redo Search controls
-    const queryInput = document.getElementById('ytSearchQueryInput');
-    const resetQueryBtn = document.getElementById('ytResetQueryBtn');
-
-    resetQueryBtn?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        redoSearchWithQuery(getDefaultQuery(playerState.trackMode));
-    });
-
-    // One field for adding a video: a YouTube link or video ID is added as it is, anything else is a search whose first
-    // match is added. Either way the video goes onto the list of videos for this recording.
-    const handleInput = (typed = null, useDefault = false) => {
-        // Switching the part resets the field to that part's search, so the buttons pass on what was typed before they switched
-        const text = (typeof typed === 'string' ? typed : (queryInput?.value || '')).trim();
-        if (!text) return;
-
-        if (playerState.isSearching) {
-            cancelYouTubeSearch();
-        }
-
-        // Nothing was typed: search for the part's own default (the part is already switched to)
-        if (useDefault) {
-            redoSearchWithQuery(getDefaultQuery(playerState.trackMode));
-            return;
-        }
-
-        const videoId = extractVideoId(text);
-        if (videoId) {
-            useYouTubeSource();
-            setVideoId(videoId, 'user');
-            keyStorage.setItem(getStorageKey(), videoId);
-            clearVideoRemoved();
-            markUserPick();
-            loadCurrentTrack(true, { source: 'user' });
-            updateQueryInputUI(); // the field goes back to the search text; the video is on the list
-            emitYouTubeEvent('info', { videoId }); // the Original recording row names the new video
-        } else {
-            redoSearchWithQuery(text);
-        }
-    };
-
-    // The part the video goes to is chosen with the Add to buttons: nothing is added by Enter or a
-    // paste. The buttons switch the part first (slotRecordings.js), then ask for the field to be added.
-    window.addEventListener(ADD_VIDEO_EVENT, (e) => handleInput(e.detail?.text, Boolean(e.detail?.useDefault)));
 
     // Listen for YouTube iframe postMessage events (currentTime and player state)
     window.addEventListener('message', (event) => {

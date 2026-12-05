@@ -422,11 +422,7 @@
   </div>
   <div class="synth-panel-body">
     <div class="mb-3" id="synthMidiSection" style="display: none;">
-      <p class="small text-muted mb-2" id="synthMidiNote">Plays the MIDI file. It isn't mapped to the tab.</p>
-      <div class="d-flex gap-2">
-        <button type="button" class="btn btn-sm btn-theme-outline" id="synthMidiReplaceBtn">Link another MIDI file&hellip;</button>
-        <button type="button" class="btn btn-sm btn-theme-outline" id="synthMidiRemoveBtn">Remove</button>
-      </div>
+      <p class="small text-muted mb-0" id="synthMidiNote">Plays the MIDI file. It isn't mapped to the tab.</p>
     </div>
     <div class="mb-3" id="synthTrackModeContainer">
       <label class="form-label small mb-1 fw-semibold text-muted">Audio Tracks:</label>
@@ -444,17 +440,6 @@
         <input type="radio" class="btn-check" name="synthHearMidiMode" id="synthHearSilentScroll" value="silent" autocomplete="off">
         <label class="btn btn-sm" for="synthHearSilentScroll" style="flex: 1;">Silent (scroll only)</label>
       </div>
-    </div>
-
-    <!-- Mixer: one strip per track. Full band | Backing | Solo is in the dock -->
-    <div class="mb-3" id="synthMixerSection" style="display: none;">
-      <div class="d-flex align-items-center justify-content-between mb-1">
-        <label class="form-label small mb-0 fw-semibold text-muted">Mixer</label>
-        <span class="d-flex align-items-center gap-3">
-          <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none small text-white-50" id="synthMixResetBtn">Reset mix</button>
-        </span>
-      </div>
-      <div id="synthMixerList" class="d-flex flex-column gap-1"></div>
     </div>
 
     <!-- SoundFonts opens in its own modal; the mixer lives under each track in Song -->
@@ -594,7 +579,7 @@
         <!-- Manual Search / Fallback Prompt -->
         <div id="ytPlaceholderPrompt" class="yt-state-card d-flex flex-column justify-content-center align-items-center p-3 text-center" style="display:none !important;">
           <div class="small fw-semibold text-white mb-1" id="ytPromptTitle">Find the video on YouTube</div>
-          <div class="text-muted mb-2" style="font-size: 0.73rem;">Paste a link in the Original panel</div>
+          <div class="text-muted mb-2" style="font-size: 0.73rem;">Add a video under Edit sounds</div>
           <div class="d-flex flex-wrap gap-2 justify-content-center mb-1">
             <button type="button" class="btn btn-sm rec-text-btn" id="ytRetrySearchBtn" hidden>Try again</button>
             <a class="btn btn-sm rec-text-btn" id="ytSearchExternalBtn" href="#" target="_blank" rel="noopener noreferrer">Search on YouTube</a>
@@ -619,6 +604,23 @@
     </div>
   </div>
   <div class="yt-panel-body">
+    <!-- What the tab can play, in both Sound panels: soundSwitch.js moves this block to the top of whichever is open.
+         Full band, Backing and Solo (built by audioSync/slotRecordings.js), each listing the Synth and its recordings; pressing
+         one makes it the sound. Adding, moving and removing is the Edit sounds dialog (audioSync/soundEdit.js). -->
+    <div id="soundParts" class="mb-3">
+      <div id="recBySlot"></div>
+      <div class="small text-white-50 mb-2" id="afJamNote" hidden>In a Jam session, guests do not hear an audio file. They follow the host's video or the synth.</div>
+      <!-- Shown while a set of stems is the sound: its voices in one press, without opening the mixer -->
+      <div id="stemVocalsRow" class="mb-2" hidden>
+        <button type="button" class="btn btn-sm theme-control-btn w-100" id="afStemVocals" aria-pressed="false" hidden>Mute vocals</button>
+      </div>
+      <div class="d-flex gap-2 sound-actions">
+        <button type="button" class="btn btn-sm theme-control-btn" id="soundMixerBtn" hidden>Mixer</button>
+        <button type="button" class="btn btn-sm theme-control-btn edit-sounds-btn" id="editSoundsBtn">Edit sounds</button>
+      </div>
+      <div class="small text-white-50 text-truncate" id="afStatus" role="status"></div>
+    </div>
+
     <!-- Slot Selector (Original recording | Backing track | Solo): hidden. The dock's Full band | Backing | Solo presses these rows (soundSwitch.js); they stay as the slot state and its handlers -->
     <div class="field mb-3" id="recSlotField" hidden>
       <div class="rec-slots" role="radiogroup" aria-label="Original">
@@ -654,8 +656,6 @@
       </div>
     </div>
 
-    <p class="small text-white-50 mb-3" id="realAudioEmptyHint" hidden>Nothing is attached to this tab yet. Add an audio file or a video below, then map it to the score.</p>
-
     <!-- Shared Playback Speed -->
     <div class="d-flex align-items-center justify-content-between mb-3 px-1" hidden>
       <span class="small text-white-50">Speed</span>
@@ -667,66 +667,17 @@
       </div>
     </div>
 
-    <!-- A set of stems is mixed: each part can be heard or muted. Shown only while a set is the sound. -->
-    <div id="afStemSection" class="mb-3" hidden>
-      <div class="d-flex align-items-center justify-content-between mb-1">
-        <label class="form-label small mb-0 fw-semibold text-muted" id="afStemLabel">Stems</label>
-        <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none small text-white-50" id="afStemReset">Reset mix</button>
-      </div>
-      <button type="button" class="btn btn-sm theme-control-btn mb-1" id="afStemVocals" aria-pressed="false" hidden>Mute vocals</button>
-      <div id="afStemList" class="d-flex flex-column gap-1" role="group" aria-labelledby="afStemLabel"></div>
-    </div>
-
-    <!-- Everything about choosing and adding recordings: the Full band, Backing and Solo sections (slotRecordings.js), then Add audio file and Add a video -->
+    <!-- The recordings of the active slot as the players keep them: hidden state that the sections above are built beside -->
     <div id="afMore">
-      <!-- The recordings for this tab, one list: the audio in the file, then audio files, then videos. Each keeps its own sync points; pressing one makes it the sound. -->
-      <div id="realAudioRecordings" class="mb-3">
-        <div class="rec-label small mb-1" id="recListLabel">Recordings for this tab</div>
-        <!-- One expandable section per part, Full band, Backing and Solo, built by audioSync/slotRecordings.js; the lists below keep the active part's rows as hidden state -->
-        <div id="recBySlot"></div>
-        <div id="recEmbeddedList" class="rec-slots" role="radiogroup" aria-labelledby="recListLabel" hidden></div>
+      <div id="realAudioRecordings">
+        <div id="recEmbeddedList" class="rec-slots" role="radiogroup" aria-label="Audio in the file" hidden></div>
         <div id="afFileSection" hidden>
-          <div id="afFileList" class="rec-slots" role="radiogroup" aria-labelledby="recListLabel"></div>
+          <div id="afFileList" class="rec-slots" role="radiogroup" aria-label="Audio files"></div>
         </div>
         <div id="ytVideoSection" hidden>
-          <div id="ytVideoList" class="rec-slots" role="radiogroup" aria-labelledby="recListLabel"></div>
-        </div>
-        <div class="yt-danger-row">
-          <button type="button" class="btn btn-sm rec-text-btn" id="recRemoveBtn" hidden aria-pressed="false">Edit recordings…</button>
+          <div id="ytVideoList" class="rec-slots" role="radiogroup" aria-label="Videos"></div>
         </div>
       </div>
-
-      <!-- Add a recording: an audio file, or a video. Files come first, here and in the list below. -->
-      <div class="mb-3" id="realAudioAdd">
-        <div class="small text-white-50 mb-2" id="afJamNote" hidden>In a Jam session, guests do not hear an audio file. They follow the host's video or the synth.</div>
-        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-          <button type="button" class="btn btn-sm rec-text-btn" id="afChooseBtn">Add audio file</button>
-          <input type="file" id="afFileInput" accept="audio/*,.mp3,.m4a,.aac,.ogg,.opus,.wav,.flac" hidden>
-          <button type="button" class="btn btn-sm rec-text-btn" id="afAddStemsBtn" title="Make a set of stems from several audio files">Add stems</button>
-          <input type="file" id="afStemsInput" accept="audio/*,.mp3,.m4a,.aac,.ogg,.opus,.wav,.flac" multiple hidden>
-          <button type="button" class="btn btn-sm rec-text-btn" id="afSplitBtn" title="Make separate stems from the chosen audio file" hidden>Split into stems</button>
-          <span class="small text-white-50 text-truncate" id="afStatus" role="status"></span>
-        </div>
-        <!-- Add a video: one field, and a button for each part it can go to. A link or video ID is added as it is; anything else is a search whose first match is added. -->
-        <div class="yt-add" role="group" aria-labelledby="ytAddLabel">
-          <div class="rec-label small mb-1" id="ytAddLabel">Add a video</div>
-          <div class="yt-query-bar mb-1">
-            <div class="input-group input-group-sm yt-query-group">
-              <input type="text" id="ytSearchQueryInput" class="form-control yt-query-input" placeholder="Search YouTube or paste a link" aria-label="Search YouTube or paste a YouTube link, to add a video" aria-describedby="ytAddHint" autocomplete="off" spellcheck="false">
-              <button class="btn rec-text-btn yt-query-reset-btn" id="ytResetQueryBtn" type="button" title="Reset to the song's own search" aria-label="Reset search" style="display: none;"><i class="bi-x-lg" aria-hidden="true"></i></button>
-              <a class="btn rec-text-btn yt-ext-btn" id="ytExternalLink" href="#" target="_blank" title="Open this search on YouTube" aria-label="Open this search on YouTube" rel="noopener noreferrer"><i class="bi-box-arrow-up-right" aria-hidden="true"></i></a>
-            </div>
-          </div>
-          <div class="yt-add-to" role="group" aria-label="Add the video to">
-            <span class="yt-add-to-label" aria-hidden="true">Add to</span>
-            <button type="button" class="btn btn-sm rec-text-btn" id="ytAddFullBtn" aria-label="Add to Full band" title="Add the video from this link, or the first match for this search, to Full band">Full band</button>
-            <button type="button" class="btn btn-sm rec-text-btn" id="ytAddBackingBtn" aria-label="Add to Backing" title="Add the video from this link, or the first match for this search, to Backing">Backing</button>
-            <button type="button" class="btn btn-sm rec-text-btn" id="ytAddSoloBtn" aria-label="Add to Solo" title="Add the video from this link, or the first match for this search, to Solo">Solo</button>
-          </div>
-          <p class="small text-muted mb-3 mt-1" id="ytAddHint">Paste a link or search by song, then choose where it goes. The video keeps its own map points.</p>
-        </div>
-      </div>
-
     </div>
 
     <!-- The sync controls the dock bar and the Sync sheet drive (hidden; see syncSheet.js) -->
@@ -758,6 +709,15 @@
         <input type="range" id="ytLatencySlider" min="0" max="1000" value="0" step="5" aria-label="Bluetooth latency compensation">
         <button type="button" class="btn btn-sm theme-control-btn flex-shrink-0" id="ytLatencyCalBtn" title="Calibrate audio latency">Calibrate&hellip;</button>
       </div>
+    </div>
+
+    <!-- Sound off, at the bottom of both Sound panels (moved with #soundParts) -->
+    <div id="soundOffRow">
+      <div class="form-check form-switch mb-0">
+        <input class="form-check-input theme-switch" type="checkbox" role="switch" id="soundOffSwitch" aria-describedby="soundOffNote">
+        <label class="form-check-label" for="soundOffSwitch">Sound off</label>
+      </div>
+      <p class="small mb-0" id="soundOffNote">Play still scrolls the tab and moves the cursor. The click still sounds.</p>
     </div>
 
   </div>
@@ -1265,59 +1225,47 @@
   </section>
 </div>
 
-<div id="addStemsModal" class="theme-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="addStemsTitle" aria-hidden="true" style="display:none;">
-  <section class="theme-modal-card add-stems-card">
+<!-- The mixer for what is playing: the Synth's tracks, or the parts of a set of stems (audioSync/soundMixer.js shows one) -->
+<div id="soundMixerModal" class="theme-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="soundMixerTitle" aria-hidden="true" style="display:none;">
+  <section class="theme-modal-card sound-mixer-card">
     <header class="theme-modal-header">
-      <div class="theme-modal-title-group">
-        <div class="theme-modal-titles">
-          <h2 class="theme-modal-title mb-0 fs-6 fw-bold text-white" id="addStemsTitle">Add stems</h2>
-        </div>
-      </div>
-      <div class="theme-modal-actions">
-        <button type="button" class="brand-btn theme-modal-close-btn p-1 px-2" id="addStemsModalCloseBtn" aria-label="Close">
-          <i class="bi-x-lg"></i>
-        </button>
-      </div>
+      <h2 class="theme-modal-title mb-0 fs-6 fw-bold" id="soundMixerTitle">Mixer</h2>
+      <button type="button" class="brand-btn theme-modal-close-btn p-1 px-2" id="soundMixerModalCloseBtn" aria-label="Close"><i class="bi-x-lg" aria-hidden="true"></i></button>
     </header>
-    <div class="theme-modal-body" id="addStemsBody"></div>
+    <div class="theme-modal-body">
+      <div id="synthMixerSection" style="display: none;">
+      <div class="d-flex align-items-center justify-content-between mb-1">
+        <label class="form-label small mb-0 fw-semibold text-muted">Tracks</label>
+        <span class="d-flex align-items-center gap-3">
+          <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none small text-white-50" id="synthMixResetBtn">Reset mix</button>
+        </span>
+      </div>
+      <div id="synthMixerList" class="d-flex flex-column gap-1"></div>
+    </div>
+      <div id="afStemSection" hidden>
+      <div class="d-flex align-items-center justify-content-between mb-1">
+        <label class="form-label small mb-0 fw-semibold text-muted" id="afStemLabel">Stems</label>
+        <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none small text-white-50" id="afStemReset">Reset mix</button>
+      </div>
+      <div id="afStemList" class="d-flex flex-column gap-1" role="group" aria-labelledby="afStemLabel"></div>
+    </div>
+    </div>
   </section>
 </div>
 
-<div id="splitStemsModal" class="theme-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="splitStemsTitle" aria-hidden="true" style="display:none;">
-  <section class="theme-modal-card add-stems-card">
-    <header class="theme-modal-header">
-      <div class="theme-modal-title-group">
-        <div class="theme-modal-titles">
-          <h2 class="theme-modal-title mb-0 fs-6 fw-bold text-white" id="splitStemsTitle">Split into stems</h2>
-        </div>
-      </div>
-      <div class="theme-modal-actions">
-        <button type="button" class="brand-btn theme-modal-close-btn p-1 px-2" id="splitStemsModalCloseBtn" aria-label="Close">
-          <i class="bi-x-lg"></i>
-        </button>
-      </div>
+<div id="soundEditModal" class="theme-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="soundEditTitle" aria-hidden="true" style="display:none;">
+  <section class="theme-modal-card sound-edit-card">
+    <header class="theme-modal-header se-header">
+      <button type="button" class="brand-btn theme-modal-back-btn p-1 px-2" id="soundEditBackBtn" aria-label="Back"><i class="bi-chevron-left" aria-hidden="true"></i></button>
+      <h2 class="theme-modal-title mb-0 fs-6 fw-bold" id="soundEditTitle" tabindex="-1">Edit sounds</h2>
+      <button type="button" class="brand-btn theme-modal-close-btn p-1 px-2" id="soundEditModalCloseBtn" aria-label="Close"><i class="bi-x-lg" aria-hidden="true"></i></button>
     </header>
-    <div class="theme-modal-body" id="splitStemsBody"></div>
+    <div class="theme-modal-body" id="soundEditBody"></div>
+    <!-- Chooses a missing file again (audioFilePlayer.js startRelink) -->
+    <input type="file" id="afFileInput" accept="audio/*,.mp3,.m4a,.aac,.ogg,.opus,.wav,.flac" hidden>
   </section>
 </div>
 
-<div id="addAudioRoleModal" class="theme-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="addAudioRoleTitle" aria-hidden="true" style="display:none;">
-  <section class="theme-modal-card add-stems-card">
-    <header class="theme-modal-header">
-      <div class="theme-modal-title-group">
-        <div class="theme-modal-titles">
-          <h2 class="theme-modal-title mb-0 fs-6 fw-bold text-white" id="addAudioRoleTitle">Add audio file</h2>
-        </div>
-      </div>
-      <div class="theme-modal-actions">
-        <button type="button" class="brand-btn theme-modal-close-btn p-1 px-2" id="addAudioRoleModalCloseBtn" aria-label="Close">
-          <i class="bi-x-lg"></i>
-        </button>
-      </div>
-    </header>
-    <div class="theme-modal-body" id="addAudioRoleBody"></div>
-  </section>
-</div>
 
 <div id="syncEditorModal" class="theme-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="syncEditorModalTitle" aria-hidden="true" style="display:none;">
   <section class="theme-modal-card synth-modal-card sync-editor-card">

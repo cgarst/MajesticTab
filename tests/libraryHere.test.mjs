@@ -40,5 +40,5 @@ test('without a library: writes outside an opened pack stop, and the library scr
     assert.match(settings, /needsLibrary: true/);
     assert.match(settings, /if \(!isApp\(\)\) panes\.library\?\.appendChild\(group\('Library', makeBrowserLibraryRow\(\)\)\);/);
     for (const id of ['cloud', 'library', 'websearch', 'sound']) assert.match(settings, new RegExp(`id: '${id}',[^}]*needsLibrary: true`));
-    assert.match(src('design.css'), /html\.no-library #realAudioAdd/);
+    assert.match(src('design.css'), /html\.no-library \.edit-sounds-btn/);
 });
