@@ -28,7 +28,8 @@ import { midiLinkState, linkMidiFile, unlinkMidiFile } from '../classtab/midiSyn
 import { previewLines, stemPartTexts, synthNote, NOTHING } from './soundPreview.js';
 import { synthCovers } from '../utils/soundSwitch.js';
 import { SLOTS, SLOT_NAME, otherSlots } from './slots.js';
-import { SYNC_CHANGED_EVENT } from './syncStore.js';
+import { SYNC_CHANGED_EVENT, loadRecord } from './syncStore.js';
+import { autoMap, canAutoMap } from './autoMap.js';
 import { AUDIO_FILES_CHANGED_EVENT } from './audioBackup.js';
 import { isJamHosting } from './jamBridge.js';
 
@@ -42,10 +43,11 @@ let stack = [];       // views under the current one
 let current = null;
 let adding = false;   // a file is being saved: the dialog stays until it is done
 let songAtOpen = '';
+let mapping = null;   // { controller } while an added recording is mapped
 let splitHere = false; // this build can split (asked once, ahead of the first view, so nothing moves in late)
 
 const isOpen = () => $(MODAL)?.classList.contains('show') && !$(MODAL).classList.contains('is-closing');
-const locked = () => adding || stemsBusy() || splitRunning();
+const locked = () => adding || stemsBusy() || splitRunning() || Boolean(mapping);
 
 function el(tag, className, text) {
     const e = document.createElement(tag);
@@ -119,21 +121,43 @@ function pickFiles(accept, multiple, onFiles) {
     input.click();
 }
 
-// --- Splitting, the way to all three from one file --------------------------------------------------------------------
+// --- From one audio file: map it to the tab, then split it, in that order ---------------------------------------------
 
 const canSplitSong = () => splitHere && !isPathKey(getSongKey());
+/** Only a Guitar Pro score has the notes a recording is mapped against. */
+const canMapSong = () => document.body.classList.contains('gp-file-active') && canAutoMap({ kind: 'local', audioId: 'any' });
+const mediaOf = (file) => ({ kind: 'local', audioId: file.id, name: file.name, durationMs: file.durationMs ?? null, fingerprint: file.fingerprint });
+const needsMap = (file) => canMapSong() && !loadRecord(getSongKey(), mediaOf(file))?.points?.length;
 
-/** The Full band file that could be split now, the one Full band plays first, or null. */
-function unsplitFile() {
+/** The Full band recording the first view's offer is about, a set of stems included: the one Full band plays, or null. */
+function fullBandEntry(include = () => true) {
     const sel = slotSelection('original');
-    const able = fileEntries({ include: filesForPart('original', sel), slot: 'original' }).filter((e) => !e.stems && splittable(getSongKey(), e.file.id));
+    const able = fileEntries({ include: filesForPart('original', sel), slot: 'original' }).filter(include);
     return able.find((e) => e.file.id === sel?.audioId) || able[0] || null;
 }
 
-const goSplit = (entry) => go({ view: 'split', file: { id: entry.file.id, name: entry.file.name } });
+const unsplitFile = () => fullBandEntry((e) => !e.stems && splittable(getSongKey(), e.file.id));
 
-/** Adds `file` to Full band and goes on to splitting it; `say` shows what is happening, or why it failed. */
-async function addAndSplit(file, say) {
+const goSplit = (entry) => go({ view: 'split', file: entry.file });
+const goMap = (file) => go({ view: 'map', file });
+
+/** What follows a recording that is now under Full band: mapping it where it needs it, then the offer to split it. */
+function afterAdd(file) {
+    stack = [{ view: 'home' }];
+    if (needsMap(file)) show({ view: 'map', file });
+    else offerSplit(file);
+}
+
+/** Offers the split where this file can be split, else closes. `mapped` says how mapping went, when it just ran. */
+async function offerSplit(file, mapped = '') {
+    if (await canSplit(file.id)) {
+        stack = [{ view: 'home' }];
+        show({ view: 'split', file, offer: true, mapped });
+    } else added(mapped || 'Added to Full band');
+}
+
+/** Adds `file` to Full band and carries on from there; `say` shows what is happening, or why it failed. */
+async function addAndPrepare(file, say) {
     if (adding) return;
     adding = true;
     chrome();
@@ -144,8 +168,7 @@ async function addAndSplit(file, say) {
     adding = false;
     chrome();
     if (!out.meta) { say(out.error); return; }
-    if (await canSplit(out.meta.id)) go({ view: 'split', file: out.meta, offer: true });
-    else added('Added to Full band');
+    afterAdd(out.meta);
 }
 
 const errorLine = () => {
@@ -154,38 +177,53 @@ const errorLine = () => {
     return line;
 };
 
-const chooseAndSplit = (line) => pickFiles(STEM_FILE_TYPES, false, ([file]) => addAndSplit(file, (text) => { line.textContent = text; }));
+const chooseSong = (line) => pickFiles(STEM_FILE_TYPES, false, ([file]) => addAndPrepare(file, (text) => { line.textContent = text; }));
 const chooseStemFiles = () => pickFiles(STEM_FILE_TYPES, true, (files) => go({ view: 'stemFiles', files }));
 
-/** The top of the first view while there are no stems and this build can make them: the one primary action. */
-function splitPromo() {
-    const entry = unsplitFile();
+/** What choosing an audio file of the song leads to here. */
+function songAudioPromise() {
+    if (canMapSong()) return canSplitSong() ? 'It is mapped to the tab, then you can split it into stems.' : 'It is mapped to the tab automatically.';
+    return 'Then split it into stems for backing and solo tracks.';
+}
+
+/** The next step towards a mapped recording in stems, or null when there is none: `{ title, text, label, run }`. */
+function nextStep(error) {
+    const full = fullBandEntry();
+    if (!full) {
+        if (fileEntries().length || missingFiles().length || !(canMapSong() || canSplitSong())) return null;
+        return { title: 'Add the song’s audio', text: songAudioPromise(), label: 'Choose audio file', run: () => chooseSong(error) };
+    }
+    if (needsMap(full.file)) {
+        return { title: 'Map your recording to the tab', text: `The cursor then follows “${full.title}”.`, label: 'Map automatically', run: () => goMap(full.file) };
+    }
+    const entry = canSplitSong() && !stemSets().length ? unsplitFile() : null;
+    if (!entry) return null;
+    return { title: 'Split your recording into stems', text: `Makes Full band, Backing and Solo from “${entry.title}”.`, label: 'Split into stems', run: () => goSplit(entry) };
+}
+
+/** The top of the first view while a step is left: the dialog's one primary action. */
+function promo(step, error) {
     const box = el('div', 'se-promo');
-    const error = errorLine();
-    box.append(
-        el('h3', 'se-promo-title', entry ? 'Split your recording into stems' : 'Get all three from one audio file'),
-        el('p', 'se-promo-text', entry
-            ? `Makes Full band, Backing and Solo from “${entry.title}”.`
-            : 'Add a recording of the song, then split it into stems for Full band, Backing and Solo.'),
-        primary(entry ? 'Split into stems' : 'Choose audio file', () => (entry ? goSplit(entry) : chooseAndSplit(error))),
-        button('se-add', 'I already have stem files', chooseStemFiles),
-        error);
+    box.append(el('h3', 'se-promo-title', step.title), el('p', 'se-promo-text', step.text), primary(step.label, step.run));
+    if (!stemSets().length) box.append(button('se-add', 'I already have stem files', chooseStemFiles));
+    box.append(error);
     return box;
 }
 
-// The same way in from the Sound panel, offered while the song has no audio file (a video cannot be split)
+// The same way in from the Sound panel, offered while the song has no audio file (a video cannot be mapped or split)
 function showSongAudioOffer() {
     const offer = $('songAudioOffer');
     if (!offer) return;
-    const show = Boolean(getSongKey()) && canSplitSong() && !fileEntries().length && !missingFiles().length;
+    const show = Boolean(getSongKey()) && (canMapSong() || canSplitSong()) && !fileEntries().length && !missingFiles().length;
+    if (show) $('songAudioHint').textContent = songAudioPromise();
     if (offer.hidden === show) offer.hidden = !show;
 }
 
-/** The picker opens on the press itself; the dialog opens once there is a file, to add it and offer the split. */
+/** The picker opens on the press itself; the dialog opens once there is a file, to add it and carry on. */
 const addSongAudio = () => pickFiles(STEM_FILE_TYPES, false, ([file]) => {
     openSoundEdit();
     const line = $('soundEditBody')?.querySelector('.se-promo .se-error');
-    if (isOpen()) addAndSplit(file, (text) => { if (line) line.textContent = text; });
+    if (isOpen()) addAndPrepare(file, (text) => { if (line) line.textContent = text; });
 });
 
 // --- What the parts play now ------------------------------------------------------------------------------------------
@@ -358,9 +396,12 @@ function partRow(part) {
 function homeView(wrap) {
     wrap.classList.add('se-list');
     const sets = stemSets();
-    const promote = !sets.length && canSplitSong();
-    if (promote) wrap.append(splitPromo());
-    else {
+    const error = errorLine();
+    const step = nextStep(error);
+    // With no stems the step stands in for their group; with stems it sits above it
+    const promote = Boolean(step) && !sets.length;
+    if (step) wrap.append(promo(step, error));
+    if (!promote) {
         wrap.append(heading('All three at once'));
         for (const set of sets) wrap.append(row(set.title, set.detail, openFile(set.file.id, 'original')));
         wrap.append(row('Add stems', canSplitSong() ? 'Split a full band recording, or add your own stem files' : 'A file for each instrument', () => go({ view: 'stems' })));
@@ -396,7 +437,7 @@ function typeView(wrap, { part }) {
     wrap.append(heading('What do you have?'));
     const splits = canSplitSong();
     const video = row('YouTube video', 'A link, or search by song', () => go({ view: 'video', part }));
-    const file = row('Audio file', splits && part === 'original' ? 'The full song. You can split it into stems next' : 'One recording on this device',
+    const file = row('Audio file', part === 'original' && (splits || canMapSong()) ? `The full song. ${songAudioPromise()}` : 'One recording on this device',
         () => go({ view: 'file', part }));
     const error = errorLine();
     // Where a split can be had it leads: the full song first under Full band, and splitting it under Backing and Solo
@@ -404,7 +445,7 @@ function typeView(wrap, { part }) {
     else if (splits && !stemSets().length) {
         const entry = unsplitFile();
         wrap.append(row('Split a full band recording', entry ? `Makes Backing and Solo from “${entry.title}”` : 'Choose an audio file of the song, then split it',
-            () => (entry ? goSplit(entry) : chooseAndSplit(error))), video, file, error);
+            () => (entry ? goSplit(entry) : chooseSong(error))), video, file, error);
     } else wrap.append(video, file);
     return `Add to ${SLOT_NAME[part]}`;
 }
@@ -474,12 +515,7 @@ function fileView(wrap, params) {
     });
     if (!chosen) {
         wrap.append(note('Choose a recording of the song from this device.'));
-        if (params.part === 'original') {
-            const next = note('Next, you can split this recording into stems, so Backing and Solo come from the same file.');
-            next.hidden = true;
-            splitStatus().then((info) => { next.hidden = !info || isPathKey(getSongKey()); });
-            wrap.append(next);
-        }
+        if (params.part === 'original' && (canMapSong() || canSplitSong())) wrap.append(note(songAudioPromise()));
         wrap.append(actions(primary('Choose file', choose)));
         return 'Audio file';
     }
@@ -495,9 +531,11 @@ function fileView(wrap, params) {
     keepRow.append(keep, keepText);
     const canKeep = () => params.part === 'original' && Boolean(slotSelection('original'));
     keepRow.hidden = !canKeep();
-    const offer = note('Next, you can split this recording into stems, so Backing and Solo come from the same file.');
-    const offerShown = () => splitStatus().then((info) => { offer.hidden = !info || isPathKey(getSongKey()) || params.part !== 'original' || keep.checked; });
-    offer.hidden = true;
+    const offer = note('');
+    const offerShown = () => {
+        offer.textContent = songAudioPromise();
+        offer.hidden = params.part !== 'original' || keep.checked || !(canMapSong() || canSplitSong());
+    };
     const lines = preview('After adding', change());
     const refresh = () => { params.keep = keep.checked; keepRow.hidden = !canKeep(); lines.update(change()); offerShown(); };
     keep.addEventListener('change', refresh);
@@ -523,11 +561,7 @@ function fileView(wrap, params) {
             chrome();
             return;
         }
-        if (part === 'original' && !alternate && await canSplit(out.meta.id)) {
-            stack = [{ view: 'home' }];
-            show({ view: 'split', file: out.meta, offer: true });
-            return;
-        }
+        if (part === 'original' && !alternate) { afterAdd(out.meta); return; }
         if (alternate) close('Added as another version');
         else added(`Added to ${SLOT_NAME[part]}`);
     });
@@ -549,7 +583,7 @@ function stemsView(wrap) {
         for (const e of entries) if (await canSplit(e.file.id)) able.push(e);
         splitPart.append(heading('Split a full band recording'));
         for (const e of able) splitPart.append(row(e.title, e.detail, () => go({ view: 'split', file: { id: e.file.id, name: e.file.name } })));
-        splitPart.append(row('Choose a new audio file', 'It is added to Full band, then split', () => chooseAndSplit(newError)), newError);
+        splitPart.append(row('Choose a new audio file', 'It is added to Full band, then split', () => chooseSong(newError)), newError);
     })();
     wrap.append(heading('Already have stems?'),
         row('Add stem files', 'A file for each instrument', chooseStemFiles),
@@ -563,12 +597,63 @@ function stemFilesView(wrap, { files }) {
         preview: [lines.node],
         onRows: (rows) => lines.update({ type: 'stems', stems: rows.map((r) => ({ instrument: r.instrument })) }),
         onCancel: back,
-        onDone: () => { useOriginal(); close(); offerMapping('Stems added', { onlyIfUnmapped: true }); }
+        onDone: () => {
+            useOriginal();
+            const set = fullBandEntry((e) => e.stems);
+            if (set && needsMap(set.file)) { stack = [{ view: 'home' }]; show({ view: 'map', file: set.file }); return; }
+            close();
+            offerMapping('Stems added', { onlyIfUnmapped: true });
+        }
     });
     return 'Stem files';
 }
 
-function splitView(wrap, { file, offer }) {
+/** Maps a recording as soon as it is shown. Skipping or failing still leads on to the split. */
+function mapView(wrap, params) {
+    const { file } = params;
+    const status = note(params.error || 'Mapping the recording… 0%');
+    status.setAttribute('role', 'status');
+    const onward = () => (canSplitSong() && splittable(getSongKey(), file.id) ? offerSplit(file) : added('Added to Full band'));
+    const skip = button('btn rec-text-btn', params.error ? 'Continue' : 'Skip mapping', () => { cancelMapping(); onward(); });
+    const bar = actions(skip);
+    wrap.append(fact(file.name, 'The cursor follows it once it is mapped'), status, bar);
+    if (params.error) {
+        bar.append(primary('Try again', () => { params.error = ''; show(params, 'none'); }));
+        return 'Map the recording';
+    }
+    cancelMapping();
+    const run = mapping = { controller: new AbortController() };
+    // After the view is in place: the run reads the score, which holds the page for a moment
+    setTimeout(async () => {
+        if (mapping !== run) return;
+        try {
+            const done = await autoMap(getSongKey(), mediaOf(file), {
+                signal: run.controller.signal,
+                onProgress: (share) => { if (mapping === run) status.textContent = `Mapping the recording… ${Math.round(share * 100)}%`; }
+            });
+            if (mapping !== run) return;
+            mapping = null;
+            const result = `Mapped ${done.placed} of ${done.total} bars${done.doubtful ? `, ${done.doubtful} worth checking` : ''}`;
+            if (canSplitSong() && splittable(getSongKey(), file.id)) offerSplit(file, result);
+            else added(result);
+        } catch (e) {
+            if (mapping !== run) return;
+            mapping = null;
+            if (e.name !== 'AbortError') console.warn('[Audio Sync] Automatic mapping failed:', e);
+            params.error = e.name === 'AutoMapError' ? e.message : 'Mapping failed.';
+            if (current === params) show(params, 'none');
+        }
+    }, 50);
+    return 'Mapping';
+}
+
+function cancelMapping() {
+    mapping?.controller.abort();
+    mapping = null;
+}
+
+function splitView(wrap, { file, offer, mapped }) {
+    if (mapped) wrap.append(note(mapped));
     const inner = el('div', 'se-view');
     wrap.append(inner);
     renderSplit(inner, file, {
@@ -656,7 +741,7 @@ function detailView(wrap, params) {
     return entry.title;
 }
 
-const VIEWS = { home: homeView, part: partView, type: typeView, video: videoView, file: fileView, stems: stemsView, stemFiles: stemFilesView, split: splitView, midi: midiView, detail: detailView };
+const VIEWS = { home: homeView, part: partView, type: typeView, video: videoView, file: fileView, stems: stemsView, stemFiles: stemFilesView, split: splitView, map: mapView, midi: midiView, detail: detailView };
 
 // --- Wiring ------------------------------------------------------------------------------------------------------------
 
@@ -675,6 +760,7 @@ export function initSoundEdit() {
     const dismiss = () => {
         if (adding || stemsBusy()) return;
         cancelSplit();
+        cancelMapping();
         close();
     };
     $('soundEditBackBtn').addEventListener('click', back);
@@ -707,7 +793,7 @@ export function initSoundEdit() {
     };
     [SYNC_CHANGED_EVENT, AUDIO_FILES_CHANGED_EVENT, VIDEO_LIST_CHANGED_EVENT].forEach((evt) => window.addEventListener(evt, refresh));
     // Another song is another set of sounds
-    window.addEventListener('majestictab:file-loaded', () => { if (isOpen() && getSongKey() !== songAtOpen) { cancelSplit(); close(); } });
+    window.addEventListener('majestictab:file-loaded', () => { if (isOpen() && getSongKey() !== songAtOpen) { cancelSplit(); cancelMapping(); close(); } });
 
     // Phones: the dialog rises from the bottom, and stays above the keyboard
     const viewport = window.visualViewport;
