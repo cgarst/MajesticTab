@@ -2655,9 +2655,9 @@ function firstClickAtOrAfter(clicks, ms) {
 
 const drumTrackIndices = () => (currentScore?.tracks || []).map((t, i) => (isDrumTrack(t) ? i : -1)).filter((i) => i >= 0);
 
-/** Can "Without drums" work here: the synth plays a score (not a MIDI file or the file's own audio) that has drum notes. */
+/** Can "Without drums" work here: a score (not a MIDI file) with drum notes. It is read from the notation, whatever sounds. */
 export function canClickWithoutDrums() {
-    if (!currentApi || fileClicks || synthPlayerState.audioSyncEnabled) return false;
+    if (!currentApi || fileClicks) return false;
     const song = currentClicks();
     if (!song?.played) return false;
     song.hasDrums ??= drumHitTicks(currentApi.score, song.played, drumTrackIndices()).length > 0;
@@ -2677,10 +2677,15 @@ function audibleDrumTracks() {
     });
 }
 
-/** Which of the song's clicks sound under "Without drums" (an array of booleans), or null when they all do. */
-function drumMask(song) {
+/**
+ * Which of the song's clicks sound under "Without drums" (an array of booleans, in the order of buildClickList), or
+ * null when they all do. Under the synth only the drum tracks being heard count; a recording takes every drum track
+ * as written, since the synth's mixer says nothing about it.
+ */
+export function drumClickMask({ recording = false } = {}) {
     if (!synthPlayerState.metronomeWithoutDrums || !canClickWithoutDrums()) return null;
-    const tracks = audibleDrumTracks();
+    const song = currentClicks();
+    const tracks = recording || synthPlayerState.audioSyncEnabled ? drumTrackIndices() : audibleDrumTracks();
     if (!tracks.length) return null;
     const key = tracks.join();
     if (!song.masks.has(key)) {
@@ -2719,7 +2724,7 @@ function clickTick() {
             }
         }
     }
-    const mask = drumMask(song);
+    const mask = drumClickMask();
     while (clickNext < clicks.length) {
         const click = clicks[clickNext];
         if (click.ms > nowMs + CLICK_LOOKAHEAD_MS * speed) break;

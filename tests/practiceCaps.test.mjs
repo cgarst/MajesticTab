@@ -23,8 +23,9 @@ assert.deepEqual([doc.speed, doc.loopBars, doc.parts, doc.tempo], ['percent', fa
 assert.equal(caps({ freeClick: true, onRecording: true, originalKind: 'youtube', originalAttached: true, hasPresets: true }).speed, 'presets');
 // Nothing open
 assert.deepEqual(caps({}), { speed: null, loopBars: false, parts: false, tempo: false, withoutDrums: false, beatSource: 'score' });
-// "Without drums" needs a score with drums under the synth
+// "Without drums" needs a score with drums and its beats, whatever sounds
 assert.equal(caps({ hasScore: true, hasDrums: true }).withoutDrums, true);
-assert.equal(caps({ hasScore: true, hasDrums: true, onRecording: true, originalKind: 'local', originalAttached: true }).withoutDrums, false);
+assert.equal(caps({ hasScore: true, hasDrums: true, onRecording: true, originalKind: 'local', originalAttached: true }).withoutDrums, true);
+assert.equal(caps({ hasScore: true, hasDrums: true, onRecording: true, freeClick: true }).withoutDrums, false, 'an unmapped recording has no score beats');
 assert.equal(caps({ hasScore: true }).withoutDrums, false);
 console.log('practiceCaps ok');

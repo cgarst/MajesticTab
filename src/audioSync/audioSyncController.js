@@ -5,7 +5,7 @@
 
 import {
     getMidiTickLookup, getAudioLatencyMs, synthPlayerState, onUserSeekTick, setExternalPlayback, updateContinuousPlaybackScroll,
-    reanchorPlaybackScroll, playClick, onTransportEvent
+    reanchorPlaybackScroll, playClick, drumClickMask, onTransportEvent
 } from '../gpProcessor/gpPlayer.js';
 import { buildScoreTimeline, playedBarsFromLookup, buildClickList, tickToScoreMs, scoreMsToTick } from './scorePositions.js';
 import { scoreToMedia, mediaToScore, ratioAtScore } from './syncMap.js';
@@ -135,10 +135,11 @@ export function startAudioSync({ source, points: storedPoints, alignToCursor = f
             nextClick = firstClickAtOrAfter(mediaToScore(resolved, nowMs));
         }
         lastNow = nowMs;
+        const mask = drumClickMask({ recording: true });
         while (nextClick < clicks.length) {
             const at = scoreToMedia(resolved, clicks[nextClick].ms);
             if (at > nowMs + LOOKAHEAD_MS * rate) break;
-            if (at >= nowMs - 5) playClick(clicks[nextClick].accent, Math.max(0, (at - nowMs) / rate / 1000));
+            if ((!mask || mask[nextClick]) && at >= nowMs - 5) playClick(clicks[nextClick].accent, Math.max(0, (at - nowMs) / rate / 1000));
             nextClick++;
         }
     }, 25);
