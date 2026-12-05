@@ -1,10 +1,12 @@
 // audioDecode.js
-// Every decode of a whole audio file goes through here, one at a time. A decoded song is hundreds of MB, and WebKit's
-// AAC decoder has been seen to spin forever while several large files were decoding. A decode that does not finish in
-// time is given up, so the ones behind it still run. Its thread cannot be stopped, so the decoder context it was
-// running on is dropped with it: a context decodes on a thread of its own, and a stuck one would hold up the next file.
+// Every decode of a whole audio file goes through here, one at a time, since a decoded song is hundreds of MB. Where
+// Apple's AAC decoder would be very slow, aacPriming.js goes round it. A decode that still does not finish in time is
+// given up, and so are the ones already waiting, so that a set of stems falls back to streaming at once. Its thread
+// cannot be stopped, so the decoder contexts are dropped too: a context decodes on a thread of its own.
 
-export const DECODE_TIMEOUT_MS = 30000;
+import { decodeAvoidingSlowAac } from './aacPriming.js';
+
+export const DECODE_TIMEOUT_MS = 120000;
 
 export class DecodeTimeoutError extends Error {
     constructor() {
@@ -14,6 +16,7 @@ export class DecodeTimeoutError extends Error {
 }
 
 let chain = Promise.resolve();
+let timeouts = 0; // a decode waiting when one times out is given up with it
 const decoders = new Map(); // sample rate -> the context that decodes at that rate
 
 function decoderFor(sampleRate) {
@@ -32,19 +35,27 @@ function withTimeout(promise, ms) {
 /**
  * Decodes `data` (kept intact) when its turn comes. Resolves with the AudioBuffer, or null when `wanted()` says by
  * then that nobody needs it. Rejects as `decodeAudioData` does, or with DecodeTimeoutError.
- * `context` sets the sample rate, and decodes itself where there is no OfflineAudioContext (tests).
+ * `context` sets the sample rate wanted (the buffer's can differ, see aacPriming.js), and decodes itself where there
+ * is no OfflineAudioContext (tests).
  */
 export function decodeAudio(data, { context = null, wanted = null, timeoutMs = DECODE_TIMEOUT_MS } = {}) {
+    const before = timeouts;
     const job = async () => {
+        if (timeouts !== before) throw new DecodeTimeoutError();
         if (wanted && !wanted()) return null;
-        const rate = context?.sampleRate || 44100;
-        const decoder = decoderFor(rate) || context;
-        if (!decoder) throw new Error('This device cannot decode audio');
+        const decode = (bytes, rate) => {
+            const decoder = decoderFor(rate) || context;
+            if (!decoder) throw new Error('This device cannot decode audio');
+            return decoder.decodeAudioData(bytes);
+        };
         try {
-            // decodeAudioData detaches the bytes it is given, so hand it a copy and keep the file
-            return await withTimeout(decoder.decodeAudioData(data.slice(0)), timeoutMs);
+            // decodeAudioData detaches the bytes it is given, so each decode is handed a copy and the file is kept
+            return await withTimeout(decodeAvoidingSlowAac(data, context?.sampleRate || 44100, decode), timeoutMs);
         } catch (e) {
-            if (e instanceof DecodeTimeoutError) decoders.delete(rate);
+            if (e instanceof DecodeTimeoutError) {
+                timeouts++;
+                decoders.clear();
+            }
             throw e;
         }
     };

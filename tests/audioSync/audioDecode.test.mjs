@@ -15,11 +15,17 @@ test('decodes run one at a time, in the order asked, and the bytes are kept', as
     assert.equal(files[0].byteLength, 1);
 });
 
-test('a decode that never finishes is given up and the next one runs; a failed one does not stop the queue either', async () => {
+test('a decode that never finishes is given up with those waiting behind it, and one asked for afterwards runs', async () => {
     const stuck = decodeAudio(bytes(), { context: { decodeAudioData: () => new Promise(() => {}) }, timeoutMs: 20 });
+    const waiting = decodeAudio(bytes(), { context: { decodeAudioData: async () => 'ok' } });
+    await assert.rejects(stuck, DecodeTimeoutError);
+    await assert.rejects(waiting, DecodeTimeoutError);
+    assert.equal(await decodeAudio(bytes(), { context: { decodeAudioData: async () => 'ok' } }), 'ok');
+});
+
+test('a failed decode does not stop the queue', async () => {
     const bad = decodeAudio(bytes(), { context: { decodeAudioData: async () => { throw new Error('bad'); } } });
     const good = decodeAudio(bytes(), { context: { decodeAudioData: async () => 'ok' } });
-    await assert.rejects(stuck, DecodeTimeoutError);
     await assert.rejects(bad, /bad/);
     assert.equal(await good, 'ok');
 });
