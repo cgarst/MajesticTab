@@ -39,6 +39,36 @@ function el(tag, className, text) {
     return e;
 }
 
+function splitAnimStage() {
+    const stage = el('div', 'se-anim-stage');
+    stage.setAttribute('aria-hidden', 'true');
+    stage.hidden = true;
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('class', 'se-stem-anim');
+    svg.setAttribute('viewBox', '0 0 300 96');
+    const paths = [
+        'M 10 48 C 110 48, 120 14, 290 14',
+        'M 10 48 C 110 48, 120 36, 290 36',
+        'M 10 48 C 110 48, 120 60, 290 60',
+        'M 10 48 C 110 48, 120 82, 290 82',
+    ];
+    for (const d of paths) {
+        const lane = document.createElementNS(svgNS, 'path');
+        lane.setAttribute('class', 'se-stem-lane');
+        lane.setAttribute('d', d);
+        svg.append(lane);
+    }
+    paths.forEach((d, i) => {
+        const pulse = document.createElementNS(svgNS, 'path');
+        pulse.setAttribute('class', `se-stem-pulse p${i + 1}`);
+        pulse.setAttribute('d', d);
+        svg.append(pulse);
+    });
+    stage.append(svg);
+    return stage;
+}
+
 /**
  * Draws the split of `file` (`{ id, name }`) into `body`.
  * @param {object} opts
@@ -72,6 +102,7 @@ export async function renderSplit(body, file, opts) {
     box.addEventListener('change', () => setCpuOnly(box.checked));
     device.append(box, el('span', null, 'Do not use the graphics card'));
 
+    const stage = splitAnimStage();
     const note = el('div', 'add-stems-notes');
     note.setAttribute('role', 'status');
     const say = (text) => note.replaceChildren(...(text ? [el('p', null, text)] : []));
@@ -101,6 +132,7 @@ export async function renderSplit(body, file, opts) {
         const run = running = { controller: new AbortController() };
         go.disabled = box.disabled = true;
         remove.hidden = true;
+        stage.hidden = false;
         cancel.textContent = 'Cancel';
         opts.onRunning?.();
         say(phaseText('read', 0));
@@ -121,6 +153,7 @@ export async function renderSplit(body, file, opts) {
         } catch (e) {
             if (running !== run) return;
             running = null;
+            stage.hidden = true;
             if (e.name !== 'AbortError') console.warn('[Split stems] could not split:', e);
             say(e.name === 'AbortError' ? '' : (e.message || 'The song could not be split'));
             go.disabled = box.disabled = false;
@@ -128,6 +161,6 @@ export async function renderSplit(body, file, opts) {
         }
     });
     actions.append(remove, cancel, go);
-    body.replaceChildren(source, ...(opts.preview || []), needs, ...(card ? [device] : []), note, actions);
+    body.replaceChildren(stage, source, ...(opts.preview || []), needs, ...(card ? [device] : []), note, actions);
     go.focus({ preventScroll: true });
 }

@@ -611,6 +611,29 @@ function stemFilesView(wrap, { files }) {
     return 'Stem files';
 }
 
+function mapAnimStage() {
+    const stage = el('div', 'se-anim-stage');
+    stage.setAttribute('aria-hidden', 'true');
+    const inner = el('div', 'se-map-anim');
+    const horizon = el('div', 'se-map-horizon');
+    inner.append(horizon);
+    for (const left of ['10%', '30%', '50%', '70%', '90%']) {
+        const bar = el('div', 'se-map-bar');
+        bar.style.left = left;
+        inner.append(bar);
+    }
+    for (const [cls, left] of [['t1', '10%'], ['t2', '30%'], ['t3', '50%'], ['t4', '70%'], ['t5', '90%']]) {
+        const tick = el('div', `se-map-tick ${cls}`);
+        tick.style.left = left;
+        inner.append(tick);
+    }
+    const track = el('div', 'se-map-playhead-track');
+    track.append(el('div', 'se-map-playhead'));
+    inner.append(track);
+    stage.append(inner);
+    return stage;
+}
+
 /** Maps a recording as soon as it is shown. Skipping or failing still leads on to the split. */
 function mapView(wrap, params) {
     const { file } = params;
@@ -618,6 +641,7 @@ function mapView(wrap, params) {
     status.setAttribute('role', 'status');
     const splits = () => canSplitSong() && splittable(getSongKey(), file.id);
     const onward = () => (splits() ? offerSplit(file) : added('Added to Full band'));
+    if (!params.error) wrap.append(mapAnimStage());
     wrap.append(fact(file.name, params.error ? 'Not mapped' : 'The cursor follows it once it is mapped'), status);
     if (params.error) {
         // The same file fails the same way again, so the other way to a map is offered instead
