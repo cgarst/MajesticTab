@@ -5,16 +5,17 @@
 
 let current = { key: null };
 
-/** The id a tab is stored under: library tab, stored file, Drive file or file name. */
+/** Starts the id of a file with no library song: what is stored under it goes when the app closes (looseStorage.js). */
+export const LOOSE_TAB_MARK = 'unsaved-file-';
+
+/** The id a tab is stored under: library tab, or (marked as not in the library) stored file, Drive file or file name. */
 export function getTabStorageId(file) {
     if (!file) return null;
     if (typeof file === 'string') return file;
     if (file.librarySongId && file.tabId) return `${file.librarySongId}_tab_${file.tabId}`;
-    if (file.tabId) return file.tabId;
-    if (file.fileStoreId) return file.fileStoreId;
-    if (file.driveFileId) return file.driveFileId;
-    if (file.name) return file.name;
-    return null;
+    const id = file.tabId || file.fileStoreId || file.driveFileId || file.name;
+    if (!id) return null;
+    return file.librarySongId || file.libraryBook ? id : `${LOOSE_TAB_MARK}${id}`;
 }
 
 function notify() {

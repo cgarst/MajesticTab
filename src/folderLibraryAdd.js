@@ -45,6 +45,73 @@ export async function saveOpenFileToFolder(file, song, tab = {}) {
 }
 
 /**
+ * Moves what was added to a loose file while it was open (audio files and stems, videos, sync points) into the song it was
+ * saved to. `openKey` is the loose file's song key; `out` is saveOpenFileToFolder's result. A part an existing song already
+ * chose a recording for keeps its choice.
+ */
+export async function carryOpenFileData(openKey, out) {
+    const lib = folderLibraryOn();
+    if (!lib || !openKey || !out?.path) return;
+    const [{ SLOTS }, { slotFileKey }, files, meta, sync, anchors, history] = await Promise.all([
+        import('./audioSync/slots.js'), import('./audioSync/slotKeys.js'), import('./audioSync/audioFileStore.js'), import('./audioSync/recordingMeta.js'),
+        import('./audioSync/syncStore.js'), import('./audioSync/anchors.js'), import('./audioSync/videoHistory.js'),
+    ]);
+    const enc = encodeURIComponent(openKey.toLowerCase());
+    const read = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+    const must = (result) => { if (!result?.ok) throw new Error(result?.reason || 'not saved'); return result; };
+    const slotOf = (audioId) => SLOTS.find((s) => read(slotFileKey(openKey, s)) === audioId) || null;
+
+    const metas = meta.listRecordingMeta(openKey);
+    const linked = await files.listAudioFilesForSong(openKey);
+    const recordingOf = new Map();   // media key of the loose file -> recording id in the song
+    const inSet = new Set();
+    for (const lead of linked.filter((f) => metas[`local_${f.id}`]?.stems)) {
+        const stems = [];
+        for (const part of metas[`local_${lead.id}`].stems) {
+            const file = await files.getAudioFile(part.audioId);
+            if (!file) continue;
+            inSet.add(part.audioId);
+            stems.push({ name: file.name, label: part.label, instrument: part.instrument, data: file.data });
+        }
+        recordingOf.set(`local_${lead.id}`, must(await lib.addStems(out.path, { groupName: 'Stems', stems })).recordingId);
+    }
+    for (const f of linked) {
+        if (inSet.has(f.id)) continue;
+        const file = await files.getAudioFile(f.id);
+        if (!file) continue;
+        const role = slotOf(f.id) || 'alternate';
+        recordingOf.set(`local_${f.id}`, must(await lib.addAudio(out.path, { name: file.name, data: file.data, role })).recordingId);
+    }
+
+    const video = (videoId, role) => ({ id: `yt-${videoId}`, role, sources: [{ type: 'youtube', videoId }] });
+    const choose = async (role, recordingId, newRecording = null) => {
+        if (!out.created && lib.getSong(out.path)?.selected?.[role]) return;
+        must(await lib.setSelected(out.path, { role, recordingId, newRecording }));
+    };
+    for (const slot of SLOTS) {
+        const audio = recordingOf.get(`local_${read(slotFileKey(openKey, slot))}`);
+        const videoId = read(`yt_track_${enc}_${slot}`);
+        if (audio && read(`real_audio_source_${enc}_${slot}`) === 'local') await choose(slot, audio);
+        else if (videoId) await choose(slot, `yt-${videoId}`, video(videoId, slot));
+        else if (audio) await choose(slot, audio);
+    }
+
+    if (!out.tabRef) return;
+    for (const key of [openKey, anchors.scoreSyncKey(openKey, out.tabRef)]) {
+        for (const rec of sync.listOwnRecords(key)) {
+            if (!rec.points.length || rec.anchorType === 'unit') continue;
+            const isVideo = rec.media.kind === 'youtube';
+            const recordingId = isVideo ? `yt-${rec.media.videoId}` : recordingOf.get(sync.mediaKey(rec.media));
+            if (!recordingId) continue;
+            const known = lib.getSong(out.path)?.recordings.some((r) => r.id === recordingId);
+            const role = SLOTS.find((s) => history.listHistory(openKey, s).some((e) => e.videoId === rec.media.videoId)) || 'original';
+            const { anchorType, points } = sync.serializeRecord(rec);
+            must(await lib.writeMapping(out.path, { scoreSha: out.tabRef, recordingId, anchorType, points, newRecording: isVideo && !known ? video(rec.media.videoId, role) : null }));
+        }
+    }
+}
+
+/**
  * Adds a .mpak file as a song of its own (its song facts from the pack, `extra` overriding them, e.g. the album it was dropped on), kept as it is.
  * Returns the writer's result, or null where this device keeps no library.
  */

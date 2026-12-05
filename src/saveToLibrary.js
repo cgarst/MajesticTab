@@ -8,7 +8,9 @@ import { saveSongToLibrary, mapOpenFileToSong, resolveAndSaveOrMergeSong } from 
 import { searchMusicBrainz, lookupMusicBrainzByIds, getPlaceholderCoverSvg, hydrateCachedImages, getSynchronousCachedArtUrl } from './musicbrainz.js';
 import { detectFileMetadata, getTuningInfo } from './utils/tuningUtils.js';
 import { showToast } from './utils/toast.js';
-import { songKeyFor } from './songKey.js';
+import { songKeyFor, OPEN_KEY_MARK } from './songKey.js';
+import { getTabStorageId } from './utils/sessionOverrides.js';
+import { moveTabSettings } from './looseStorage.js';
 
 function escapeHtml(str) {
     if (!str) return '';
@@ -225,8 +227,17 @@ export async function openSaveToLibraryModal(file) {
         const title = isCustom ? modal.querySelector('#saveToLibraryTitle').value.trim() : selected?.title;
         if (!title) return;
         confirmBtn.disabled = true;
+        // What the file keeps while it is only open (looseStorage.js) moves to the saved song
+        const looseTabId = file.librarySongId ? null : getTabStorageId(file);
+        const looseFile = file.librarySongId ? null : { name: file.name, size: file.size, startPage: file.startPage, endPage: file.endPage };
+        const keepTabSettings = async (saved) => {
+            if (!looseTabId || !saved?.librarySongId) return;
+            moveTabSettings(looseTabId, getTabStorageId(saved));
+            const { moveUserBookmarks } = await import('./pdfProcessor/pdfBookmarks.js');
+            moveUserBookmarks(looseFile, saved);
+        };
         // Folder library: the score, or the .mpak it came from, goes into its song folder; the song then opens from there
-        const { folderLibraryOn, saveOpenFileToFolder, songMetaOf } = await import('./folderLibraryAdd.js');
+        const { folderLibraryOn, saveOpenFileToFolder, songMetaOf, carryOpenFileData } = await import('./folderLibraryAdd.js');
         if (folderLibraryOn()) {
             try {
                 const songMeta = isCustom
@@ -236,14 +247,20 @@ export async function openSaveToLibraryModal(file) {
                         recordingMbid: selected.recordingMbid || mpakSong?.recordingMbid, artistMbid: selected.artistMbid || mpakSong?.artistMbid, albumMbid: selected.albumMbid || mpakSong?.albumMbid,
                         year: selected.year ?? mpakSong?.year ?? null, trackNumber: selected.trackNumber ?? mpakSong?.trackNumber ?? null,
                     });
+                const { getSongKey } = await import('./soundPlayer.js');
+                const openKey = looseFile && !unpacked ? getSongKey() : null;
                 const out = await saveOpenFileToFolder(file, songMeta, { tuning: savedTunings[0] || null, stringCount: meta?.stringCount || null, label: file.tabName || file.name });
                 if (!out?.ok) throw new Error(out?.reason || 'not saved');
+                let carried = true;
+                if (openKey?.startsWith(OPEN_KEY_MARK)) await carryOpenFileData(openKey, out).catch((err) => { carried = false; console.warn('[SaveToLibrary] Could not carry the open file\'s audio over:', err); });
                 closeModal();
                 window.dispatchEvent(new CustomEvent('libraryDataChanged'));
                 const { openLibraryPath } = await import('./fileProviders.js');
-                await openLibraryPath(out.path, out.tabRef);
+                // the saved tab opens with the settings, so they move first
+                await openLibraryPath(out.path, out.tabRef, {}, { beforeOpen: keepTabSettings });
                 refreshSaveToLibraryBtn();
-                showToast(out.created ? `Saved "${title}" to your library.` : out.added ? `Added ${unpacked ? 'pack' : 'tab'} to "${title}" in your library.` : `"${title}" already has this ${unpacked ? 'pack' : 'tab'}.`, 'success');
+                if (!carried) showToast('Saved the tab, but not everything added to it. Add that again before closing the app.', 'error');
+                else showToast(out.created ? `Saved "${title}" to your library.` : out.added ? `Added ${unpacked ? 'pack' : 'tab'} to "${title}" in your library.` : `"${title}" already has this ${unpacked ? 'pack' : 'tab'}.`, 'success');
             } catch (err) {
                 console.error('[SaveToLibrary] Failed:', err);
                 confirmBtn.disabled = false;
@@ -326,7 +343,7 @@ export async function openSaveToLibraryModal(file) {
                 // Link any audio files and sync points attached to the open tab's key to the saved/merged library song
                 try {
                     const { getSongKey, rememberSongKey } = await import('./soundPlayer.js');
-                    const { linkAudioFile } = await import('./audioSync/audioFileStore.js');
+                    const { linkAudioFile, listAudioFilesForSong } = await import('./audioSync/audioFileStore.js');
                     const { attachLibraryAudio } = await import('./audioSync/libraryAudio.js');
                     const { listHistory, rememberVideo } = await import('./audioSync/videoHistory.js');
                     const { listRecordingMeta, setRecordingMeta } = await import('./audioSync/recordingMeta.js');
@@ -337,6 +354,8 @@ export async function openSaveToLibraryModal(file) {
                     const enc = (s) => encodeURIComponent(String(s).toLowerCase());
                     if (libKey) rememberSongKey(song.id, libKey, { filename: file.name, tabName: tabOption.name });
                     if (openKey && libKey) {
+                        // every file, the parts of a set of stems too: what stays only on the loose key goes when the app closes
+                        for (const f of await listAudioFilesForSong(openKey)) await linkAudioFile(f.id, libKey).catch(() => {});
                         for (const slot of SLOTS) {
                             const audioId = localStorage.getItem(`audio_file_${enc(openKey)}_${slot}`);
                             if (audioId) {
@@ -372,6 +391,7 @@ export async function openSaveToLibraryModal(file) {
                 } catch (e) { console.warn('[SaveToLibrary] Could not carry the open file\'s audio over:', e); }
             }
 
+            await keepTabSettings(file);
             closeModal();
             refreshSaveToLibraryBtn();
             showToast(merged ? `Added ${unpacked ? 'pack' : 'tab'} to "${song.title}" in your library.` : `Saved "${song.title || title}" to your library.`, 'success');

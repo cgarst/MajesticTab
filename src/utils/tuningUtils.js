@@ -1138,7 +1138,7 @@ export function getTabStringCountPreference(file, instrumentMode = getInstrument
                 const val = localStorage.getItem(primaryKey);
                 if (val) return val;
             }
-            if (file.name) {
+            if (file.name && (file.librarySongId || file.libraryBook)) {
                 const fallbackKey = `gp_tab_strings_${instrumentMode}_${file.name.toLowerCase().replace(/[^a-z0-9_-]/g, '_')}`;
                 const fallbackVal = localStorage.getItem(fallbackKey);
                 if (fallbackVal) return fallbackVal;

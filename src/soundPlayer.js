@@ -13,7 +13,7 @@ import { listRecordingMeta, forgetRecordingMeta, getRecordingMeta, setRecordingM
 import { showToast } from './utils/toast.js';
 import { updateGlobalRewindButton, setActiveAudioMode } from './utils/navigationUtils.js';
 import { packSongKey, plainSongKey } from './mpakSession.js';
-import { ownSongKey, looseFileKey } from './songKey.js';
+import { ownSongKey, looseFileKey, FILE_KEY_MARK, OPEN_KEY_MARK } from './songKey.js';
 import { pathLibrary, setActiveLibraryId } from './folderLibraryPath.js';
 import { pathPlayerKey, keyStorage, pathVideos, pathVideoSharesRecording, pathMoveVideo, pathRemoveVideo } from './folderLibraryPlayer.js';
 import { showSheet, closeSheet, resetPeek, isVideoShown, visibleVideoRect, onSheetChange, onSheetMove, onSheetTransition, initYtSheet } from './ytSheet.js';
@@ -402,7 +402,7 @@ export function getSongKey() {
     // A pack opened from a file keeps its own audio and sync data, apart from a library song of the same name
     if (playerState.packId) return packSongKey(playerState.packId, base);
     // So does any other file opened directly: it reads nothing saved for another song of that artist and title
-    if (!playerState.librarySongId && playerState.filename) return looseFileKey(playerState.filename, playerState.fileSize, base);
+    if (!playerState.librarySongId && playerState.filename) return looseFileKey(playerState.filename, playerState.fileSize, base, playerState.libraryBook ? FILE_KEY_MARK : OPEN_KEY_MARK);
     return base;
 }
 
@@ -1501,7 +1501,8 @@ export function updateActiveSong({
     sourceWebsite = null,
     sourceUrl = null,
     packId = null,
-    tabId = null
+    tabId = null,
+    libraryBook = false
 } = {}) {
     if (activeSearchController) {
         activeSearchController.abort();
@@ -1517,6 +1518,7 @@ export function updateActiveSong({
     setActiveLibraryId(librarySongId);
     playerState.tabId = tabId || null;
     playerState.packId = packId || null;
+    playerState.libraryBook = Boolean(libraryBook);
     playerState.tabName = tabName || filename || '';
     playerState.sourceWebsite = sourceWebsite || null;
     playerState.sourceUrl = sourceUrl || null;

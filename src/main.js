@@ -9,6 +9,7 @@ import { setupDrivePicker, migrateGoogleAuth } from './googleDrive.js';
 // @googleDrive:end
 import { setupExportPDFButton } from './exportPdf.js';
 import { setupSaveToLibraryButton } from './saveToLibrary.js';
+import { clearLooseStorage } from './looseStorage.js';
 import { setupEditableText } from './editableText.js';
 import { setupSongPinButton } from './songPin.js';
 import { setupAddToSetlistButton } from './setlistUi.js';
@@ -1001,6 +1002,7 @@ async function initAppInner() {
     // Detects the keychain only; secrets are read on first use so the OS password prompt isn't shown at launch
     await initSecureStore();
     await initSyncRecordStore(); // sync points live in IndexedDB: load them before anything reads them
+    clearLooseStorage(); // what an earlier run kept for files opened outside the library; before any file opens
     migrateS3Secret();
     // @googleDrive:begin
     migrateGoogleAuth();
@@ -1505,6 +1507,7 @@ export async function loadFile(file, { hideMenu = true, keepMode = false } = {})
         scoreTitle: file.songTitle || '',
         scoreArtist: file.songTitle ? (file.artist || '') : '',
         librarySongId: file.librarySongId,
+        libraryBook: file.libraryBook,
         tabId: file.tabId || null,
         packId: file.mpakPackId || null,
         tabName: file.tabName || file.name,

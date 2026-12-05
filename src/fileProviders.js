@@ -142,9 +142,10 @@ export async function openLocalFile(file) {
  * Opens a folder-library song by path (path id; the caller checks with pathLibrary). Reads only. `beforeLoad` runs once the file is in hand.
  * @returns {Promise<boolean>} false when the score cannot be read here (a pack, a missing file)
  */
-export async function openLibraryPath(path, tabRef = null, context = {}, { beforeLoad } = {}) {
+export async function openLibraryPath(path, tabRef = null, context = {}, { beforeLoad, beforeOpen } = {}) {
     const file = await fileForPath(path, tabRef);
     if (!file) return false;
+    await beforeOpen?.(file);
     file.setlistId = context.setlistId || null;
     file.setlistItemId = context.setlistItemId || null;
     beforeLoad?.();

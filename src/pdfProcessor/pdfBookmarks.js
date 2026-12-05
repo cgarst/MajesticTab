@@ -1,6 +1,7 @@
 // pdfBookmarks.js
 // Bookmark management and document outline navigation for PDF documents
 
+import { LOOSE_TAB_MARK } from '../utils/sessionOverrides.js';
 import { toggleSynthPanel, toggleScoreOptionsPanel } from '../gpProcessor/gpPlayer.js';
 import { toggleYouTubePanel } from '../soundPlayer.js';
 
@@ -22,7 +23,16 @@ function getStorageKey(file) {
     const name = file.name || 'document';
     const size = file.size || 0;
     const pageSuffix = file.startPage ? `_p${file.startPage}_${file.endPage || file.startPage}` : '';
-    return `mt_pdf_bookmarks_${encodeURIComponent(name)}_${size}${pageSuffix}`;
+    const loose = file.librarySongId || file.libraryBook ? '' : LOOSE_TAB_MARK;
+    return `mt_pdf_bookmarks_${loose}${encodeURIComponent(name)}_${size}${pageSuffix}`;
+}
+
+/** Save to library: the bookmarks made on the loose file become the saved one's. */
+export function moveUserBookmarks(from, to) {
+    const marks = loadUserBookmarks(from);
+    if (!marks.length || getStorageKey(from) === getStorageKey(to)) return;
+    saveUserBookmarks(to, marks);
+    try { localStorage.removeItem(getStorageKey(from)); } catch { /* storage unavailable */ }
 }
 
 /**

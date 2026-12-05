@@ -28,11 +28,13 @@ export function assignOwnSongKey(song) {
     return key;
 }
 
-/** Starts the key of a file opened directly (not from the library, not a pack): the file's name and size and a space follow. */
+/** Starts the key of a file opened directly (not from the library, not a pack): what is kept under it goes when the app closes (looseStorage.js). */
+export const OPEN_KEY_MARK = 'open~';
+/** Starts the key of a library book, which has no song id: kept like a song's. Directly opened files used it too before OPEN_KEY_MARK. */
 export const FILE_KEY_MARK = 'file~';
 
-/** The key of a directly opened file. It shares nothing with a library song, or another file, of the same artist and title. */
-export const looseFileKey = (name, size, base) => `${FILE_KEY_MARK}${encodeURIComponent(String(name).toLowerCase())}~${size || 0} ${base}`;
+/** The key of a file with no library song. It shares nothing with a library song, or another file, of the same artist and title. The mark, the file's name and size and a space come before `base`. */
+export const looseFileKey = (name, size, base, mark = OPEN_KEY_MARK) => `${mark}${encodeURIComponent(String(name).toLowerCase())}~${size || 0} ${base}`;
 
 /** A song key as a person reads it, without the marker of an own key or of a file's key. */
-export const plainOwnKey = (key) => (typeof key === 'string' && (key.startsWith(SONG_KEY_MARK) || key.startsWith(FILE_KEY_MARK)) ? key.replace(/^(song|file)~\S+ /, '') : key);
+export const plainOwnKey = (key) => (typeof key === 'string' && [SONG_KEY_MARK, FILE_KEY_MARK, OPEN_KEY_MARK].some((m) => key.startsWith(m)) ? key.replace(/^(song|file|open)~\S+ /, '') : key);
