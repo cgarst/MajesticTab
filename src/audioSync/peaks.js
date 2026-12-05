@@ -4,6 +4,8 @@
 // dropped. `computePeaks` is pure (unit tested in Node, tests/audioSync/peaks.test.mjs); `decodePeaks` needs a
 // browser's decoder.
 
+import { decodeAudio } from './audioDecode.js';
+
 export const PEAKS_PER_SECOND = 50;
 
 /**
@@ -61,19 +63,17 @@ export function combinePeaks(peaksList) {
     return out;
 }
 
+/** `{ peaks, durationMs }` of decoded samples. */
+export function peaksOfBuffer(audio, peaksPerSecond = PEAKS_PER_SECOND) {
+    const channels = Array.from({ length: audio.numberOfChannels }, (_, i) => audio.getChannelData(i));
+    return { peaks: computePeaks(channels, audio.sampleRate, peaksPerSecond), durationMs: Math.round(audio.duration * 1000) };
+}
+
 /** Decodes `arrayBuffer` and returns `{ peaks, durationMs }`, or null when the platform can't decode this format. */
 export async function decodePeaks(arrayBuffer, peaksPerSecond = PEAKS_PER_SECOND) {
-    const Ctx = globalThis.AudioContext || globalThis.webkitAudioContext;
-    if (!Ctx) return null;
-    const ctx = new Ctx();
     try {
-        // decodeAudioData detaches the buffer it is given, so decode a copy and keep the original for storage
-        const audio = await ctx.decodeAudioData(arrayBuffer.slice(0));
-        const channels = Array.from({ length: audio.numberOfChannels }, (_, i) => audio.getChannelData(i));
-        return { peaks: computePeaks(channels, audio.sampleRate, peaksPerSecond), durationMs: Math.round(audio.duration * 1000) };
+        return peaksOfBuffer(await decodeAudio(arrayBuffer), peaksPerSecond);
     } catch {
         return null;
-    } finally {
-        ctx.close?.().catch?.(() => {});
     }
 }

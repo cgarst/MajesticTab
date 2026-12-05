@@ -3732,8 +3732,7 @@ select.form-select[multiple], select.form-select[size]:not([size="1"]) { backgro
 #ytDropdownPanel .input-group { display: flex; flex-wrap: nowrap; gap: 6px; align-items: stretch; }
 #ytDropdownPanel .input-group > .form-control { flex: 1; min-width: 0; }
 #ytDropdownPanel .input-group > .btn { border: 0 !important; margin: 0 !important; border-radius: var(--r) !important; display: inline-flex; align-items: center; }
-/* No outlines on the video, its states, the waveform or the file rows */
-#ytDropdownPanel .af-wave { border: 0 !important; background: var(--s1) !important; border-radius: var(--r); }
+/* No outlines on the video, its states or the file rows */
 #ytDropdownPanel .af-file-row { border: 0 !important; background: var(--s1) !important; }
 #ytDropdownPanel .af-file-row.is-selected { background: var(--s3) !important; }
 @media (pointer: coarse) { #ytDropdownPanel .btn { min-height: 44px; } }

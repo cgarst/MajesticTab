@@ -16,7 +16,7 @@ import { showToast } from '../utils/toast.js';
 import { saveAudioFile, listAudioFiles, MAX_AUDIO_BYTES } from '../audioSync/audioFileStore.js';
 import { AUDIO_FILES_CHANGED_EVENT } from '../audioSync/audioBackup.js';
 import { SYNC_CHANGED_EVENT } from '../audioSync/syncStore.js';
-import { decodePeaks } from '../audioSync/peaks.js';
+import { readAudioDuration } from '../audioSync/audioDuration.js';
 import { libraryAudioKey, attachLibraryAudio, songHasAudioInSlot, slotOfFileName } from '../audioSync/libraryAudio.js';
 import { pairFile, cleanAudioTitle, stripTrackNumber, baseNameOf, sameTitle, VIA_LABEL } from './pairing.js';
 import { lookupLibraryAudio, searchLibrarySongs } from './matcher.js';
@@ -235,11 +235,11 @@ async function runImport() {
             const file = await row.entry.getFile();
             if (file.size > MAX_AUDIO_BYTES) { row.note = `Too large (limit ${Math.round(MAX_AUDIO_BYTES / 1048576)} MB)`; throw new Error(row.note); }
             const data = await file.arrayBuffer();
-            const analysed = await decodePeaks(data);
+            const analysed = await readAudioDuration(data, file.type || MIME[row.entry.ext]);
             if (!analysed) { row.note = 'This device cannot play that format'; throw new Error(row.note); }
             const meta = await saveAudioFile({
                 name: file.name, type: file.type || MIME[row.entry.ext] || 'audio/mpeg', data, songKey: libraryAudioKey(song),
-                durationMs: analysed.durationMs ?? null, peaks: analysed.peaks ?? null
+                durationMs: analysed.durationMs ?? null
             });
             attachLibraryAudio(song, meta.id, slotOf(row));
             state.existingIds.add(meta.id);

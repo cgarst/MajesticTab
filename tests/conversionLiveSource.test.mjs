@@ -144,15 +144,6 @@ test('the reader and the app wiring by source: read-only calls only', async () =
     assert.match(m, /if \(!forced\.has\(id\) && isForeignAudio\(/);
 });
 
-test('restore: waveforms are decoded one file at a time and a restore waits for them after each pack (the 373 MB stem pack crashed the tab); nothing else in the restore changed', async () => {
-    const { readFileSync } = await import('node:fs');
-    const m = readFileSync(new URL('../src/mpak.js', import.meta.url), 'utf8');
-    assert.equal((m.match(/queuePeaks\(\(\) => decodePeaks\(audioBuf\.slice\(0\)\)/g) || []).length, 2);
-    assert.doesNotMatch(m, /\n\s+decodePeaks\(audioBuf\.slice\(0\)\)\n/);
-    assert.match(m, /peaksChain = peaksChain\.then\(job\)\.catch\(\(\) => \{\}\);/);
-    assert.match(readFileSync(new URL('../src/mtbackup.js', import.meta.url), 'utf8'), /saveMpakToLibrary\(await b\.packSource\(entry\), \{ queryMusicBrainz: false \}\);\n\s+await peaksSettled\(\);/);
-});
-
 test('a recording that matches more than one song (a tab name two songs share) goes to each of them and the dry run names the songs it matched', async () => {
     const { deps, audio } = fakeStores();
     const live = await openLiveLibrary(withClash(deps, audio), { exportedAt: AT });

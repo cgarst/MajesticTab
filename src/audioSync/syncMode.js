@@ -88,10 +88,9 @@ async function ensureScrollView() {
  * @param {object} opts
  * @param {object} opts.source MediaSource
  * @param {object} opts.media the media descriptor the points are stored under
- * @param {Uint8Array|null} [opts.peaks] the waveform, for a local file
  * @param {() => Promise<ArrayBuffer|null>} [opts.getAudioData] the audio of a local file, to find the sounds taps can snap to
  */
-export async function enterSyncMode({ source, media, peaks = null, getAudioData = null }) {
+export async function enterSyncMode({ source, media, getAudioData = null }) {
     if (session || isTvMode() || (media.kind === 'youtube' && isJamGuestFollowing())) return;
     if (!getScoreContext()) {
         showToast('Open a tab first', 'info', 2000);
@@ -120,7 +119,7 @@ export async function enterSyncMode({ source, media, peaks = null, getAudioData 
 
     const songKey = getSongKey();
     const s = session = {
-        source, media, peaks, ctx, map, container, output, overlay, songKey, wasPage,
+        source, media, ctx, map, container, output, overlay, songKey, wasPage,
         prevRate: source.getRate?.() ?? 1,
         // A new song starts with a point at 0:00 on beat 1. It stays in memory until the first tap saves the list
         points: loadRecord(songKey, media)?.points?.length
@@ -147,7 +146,7 @@ export async function enterSyncMode({ source, media, peaks = null, getAudioData 
     s.timeline = createSyncTimeline({
         host: $('smTimeline'),
         getData: () => ({
-            timeline: s.ctx.timeline, points: s.points, source: s.source, peaks: s.peaks, showWave: false,
+            timeline: s.ctx.timeline, points: s.points, source: s.source, showWave: false,
             durationMs: s.source.durationMs ?? null, selectedId: s.selectedId
         }),
         onChangePoints: (next) => { commit(next); renderOverlay(); updateToolbar(); },

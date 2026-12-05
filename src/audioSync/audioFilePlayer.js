@@ -12,10 +12,10 @@ import { pauseSynthPlayer, clearSynthHighlights, onTransportEvent } from '../gpP
 import { setActiveAudioMode, updateGlobalAudioControls } from '../utils/navigationUtils.js';
 import { createLocalAudioSource } from './localAudioSource.js';
 import { createDecodedAudioSource, decodedPlaybackSupported } from './decodedAudioSource.js';
-import { decodePeaks } from './peaks.js';
+import { readAudioDuration } from './audioDuration.js';
 import {
     saveAudioFile, listAudioFilesForSong, getAudioFile, unlinkAudioFile, fingerprintOf, MAX_AUDIO_BYTES,
-    setAudioPeaks, relinkAudioFile, recordRemovedAudio
+    relinkAudioFile, recordRemovedAudio
 } from './audioFileStore.js';
 import { AUDIO_FILES_CHANGED_EVENT } from './audioBackup.js';
 import { adoptUnassignedAudio, detachLibraryAudio } from './libraryAudio.js';
@@ -24,7 +24,7 @@ import { isRemoveMode, setRecordingsPresent, REC_REMOVE_MODE_EVENT } from './rem
 import { listRecords, loadRecord, saveRecord, deleteRecord, mediaKey, SYNC_CHANGED_EVENT } from './syncStore.js';
 import { listRecordingMeta, forgetRecordingMeta, setRecordingMeta, roleAfterMove, orderRecordings, roleLabel, tracksNote } from './recordingMeta.js';
 import { mountSyncRow } from './audioSyncUi.js';
-import { createStemSource, createStreamingStemSource, applyMutes, applyLevels, getMutedIds, setMutedIds, resetMutedIds, defaultMutedIds, lockedMutedIds, getLevels, setLevel, resetLevels, stemsOfMeta, loadRecordingPeaks, canSolo, soloStemLead } from './stemSet.js';
+import { createStemSource, createStreamingStemSource, applyMutes, applyLevels, getMutedIds, setMutedIds, resetMutedIds, defaultMutedIds, lockedMutedIds, getLevels, setLevel, resetLevels, stemsOfMeta, canSolo, soloStemLead } from './stemSet.js';
 import { getInstrumentMode } from '../utils/tuningUtils.js';
 import { SLOTS, SLOT_NAME, isSlot, otherSlots, partOfRole } from './slots.js';
 
@@ -41,10 +41,8 @@ const state = {
     meta: null,         // metadata of the loaded file
     source: null,       // the MediaSource of the loaded file
     stemFallback: false, // true when a stem set fell back to playing the lead file alone
-    peaks: null,
     rate: 1,
     relinkTarget: null, // media descriptor being relinked, or null when choosing a new file
-    uiTimer: 0,
     armedRemoval: null, // file id waiting for a second press (it has sync points)
     armTimer: 0,
     // A song is known by its file name until its score has been read, then by artist and title. Files added in
@@ -132,8 +130,6 @@ function destroySource() {
     }
     state.meta = null;
     state.stemFallback = false;
-    state.peaks = null;
-    cancelAnimationFrame(state.uiTimer);
 }
 
 let pendingRefresh = null;
@@ -191,19 +187,6 @@ export async function awaitAudioFilesReady() {
 
 function usesLocalOriginal(songKey) {
     try { return keyStorage.getItem(`real_audio_source_${encodeURIComponent(String(songKey).toLowerCase())}_original`) === 'local'; } catch { return false; }
-}
-
-const peaksTried = new Set();
-
-async function rebuildPeaks(id, data) {
-    const analysed = await decodePeaks(data);
-    if (!analysed) return;
-    await setAudioPeaks(id, analysed.peaks, analysed.durationMs);
-    if (state.currentId === id) {
-        const stems = stemsOfFile(id);
-        state.peaks = (stems && await loadRecordingPeaks(getSongKey(), { kind: 'local', audioId: id })) || analysed.peaks;
-        drawWave();
-    }
 }
 
 /**
@@ -303,7 +286,6 @@ function ensureSource() {
             );
             if (!source) return false;
             const { data, ...meta } = rec;
-            const peaks = (stems && await loadRecordingPeaks(getSongKey(), mediaOf(meta))) || rec.peaks || null;
             if (state.currentId !== id) {
                 source.destroy();
                 return false;
@@ -311,21 +293,12 @@ function ensureSource() {
             state.source = source;
             state.stemFallback = Boolean(stems && !source.parts);
             state.meta = meta;
-            state.peaks = peaks;
-            // A file restored from a backup comes without its waveform; build it once
-            if (!rec.peaks && !peaksTried.has(id)) {
-                peaksTried.add(id);
-                rebuildPeaks(id, rec.data);
-            }
             source.setRate(state.rate);
             source.on((e) => {
                 if (e.type === 'state') {
-                    if (e.playing) startUiLoop();
                     updateGlobalAudioControls();
                     updatePlayIcon();
                     notifySync(e.playing ? 'play' : 'stop');
-                } else if (e.type === 'time' || e.type === 'ended') {
-                    drawWave();
                 } else if (e.type === 'parts' || e.type === 'buffering') {
                     renderStems();
                 }
@@ -385,8 +358,7 @@ async function addFile(file, { relink = null, role = null } = {}) {
         const data = await file.arrayBuffer();
         if (relink) {
             const fingerprint = await fingerprintOf(data);
-            const analysed = await decodePeaks(data);
-            const durationMs = analysed?.durationMs ?? null;
+            const durationMs = (await readAudioDuration(data, file.type))?.durationMs ?? null;
             const sameFile = fingerprint === relink.fingerprint;
             const sameLength = durationMs === null || relink.durationMs === null || Math.abs(durationMs - relink.durationMs) <= LENGTH_TOLERANCE_MS;
             if (!sameFile && !sameLength && !confirm('This file is a different length from the one the map points were made with, so they will probably not line up. Use it anyway?')) {
@@ -396,7 +368,7 @@ async function addFile(file, { relink = null, role = null } = {}) {
             setStatus('Saving...');
             const meta = await saveAudioFile({
                 id: relink.audioId, name: file.name, type: file.type || 'audio/mpeg', data, songKey,
-                durationMs, peaks: analysed?.peaks ?? null
+                durationMs
             });
             // The record keeps pointing at the same id, with the file that is now on this device
             const rec = loadRecord(songKey, relink);
@@ -404,12 +376,11 @@ async function addFile(file, { relink = null, role = null } = {}) {
             await finishAdd(meta);
             return;
         }
-        setStatus('Analysing the waveform...');
-        const analysed = await decodePeaks(data);
+        const length = await readAudioDuration(data, file.type);
         setStatus('Saving...');
         const meta = await saveAudioFile({
             name: file.name, type: file.type || 'audio/mpeg', data, songKey,
-            durationMs: analysed?.durationMs ?? null, peaks: analysed?.peaks ?? null, ...(role ? { role } : {})
+            durationMs: length?.durationMs ?? null, ...(role ? { role } : {})
         });
         await finishAdd(meta, { role });
     } catch (e) {
@@ -609,7 +580,6 @@ function render() {
     if ($('afPanelTitle')) $('afPanelTitle').textContent = state.meta?.name || 'Audio File';
     if (loaded) {
         updatePlayIcon();
-        drawWave();
     }
 }
 
@@ -793,55 +763,6 @@ function updateRateButtons() {
     document.querySelectorAll('#afRates [data-af-rate]').forEach((b) => b.classList.toggle('active', Number(b.dataset.afRate) === state.rate));
 }
 
-function drawWave() {
-    const canvas = $('afWave');
-    if (!canvas || !state.source || canvas.offsetParent === null) return;
-    const dpr = window.devicePixelRatio || 1;
-    const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
-    const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
-    if (canvas.width !== w) canvas.width = w;
-    if (canvas.height !== h) canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    const css = getComputedStyle(canvas);
-    const played = css.getPropertyValue('--accent-primary').trim() || '#a855f7';
-    const rest = css.getPropertyValue('--text-dim').trim() || '#64748b';
-    const head = css.getPropertyValue('--accent-secondary').trim() || '#10b981';
-    ctx.clearRect(0, 0, w, h);
-    const duration = state.source.durationMs || 1;
-    const t = state.source.getTimeMs();
-    const playedX = Math.min(w, Math.max(0, (t / duration) * w));
-    const peaks = state.peaks;
-    if (peaks?.length) {
-        const mid = h / 2;
-        for (let x = 0; x < w; x++) {
-            const from = Math.floor((x / w) * peaks.length);
-            const to = Math.max(from + 1, Math.floor(((x + 1) / w) * peaks.length));
-            let peak = 0;
-            for (let i = from; i < to && i < peaks.length; i++) if (peaks[i] > peak) peak = peaks[i];
-            const half = Math.max(1, (peak / 255) * (mid - 2));
-            ctx.fillStyle = x <= playedX ? played : rest;
-            ctx.fillRect(x, mid - half, 1, half * 2);
-        }
-    } else {
-        ctx.fillStyle = rest;
-        ctx.fillRect(0, h / 2, w, 1);
-    }
-    ctx.fillStyle = head;
-    ctx.fillRect(Math.round(playedX), 0, Math.max(1, Math.round(dpr)), h);
-    const time = $('afTime');
-    if (time) time.textContent = `${clock(t)} / ${clock(duration)}`;
-}
-
-function startUiLoop() {
-    cancelAnimationFrame(state.uiTimer);
-    const tick = () => {
-        if (!state.source) return;
-        if (state.isOpen) drawWave();
-        if (state.source.isPlaying()) state.uiTimer = requestAnimationFrame(tick);
-    };
-    state.uiTimer = requestAnimationFrame(tick);
-}
-
 function startRelink(media) {
     state.relinkTarget = media;
     $('afFileInput').click();
@@ -978,21 +899,9 @@ export function initAudioFilePlayer() {
     window.addEventListener(REC_REMOVE_MODE_EVENT, () => { disarm(); render(); });
     window.addEventListener(SYNC_CHANGED_EVENT, () => render());
 
-    const wave = $('afWave');
-    const seekFromEvent = (e) => {
-        if (!state.source) return;
-        const rect = wave.getBoundingClientRect();
-        const frac = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
-        state.source.seek(frac * (state.source.durationMs || 0));
-        drawWave();
-    };
-    wave?.addEventListener('pointerdown', (e) => { wave.setPointerCapture(e.pointerId); seekFromEvent(e); });
-    wave?.addEventListener('pointermove', (e) => { if (e.buttons) seekFromEvent(e); });
-
     // Another audio mode starting stops this one; another panel opening closes this one
     onYouTubeEvent((e) => { if (e.type === 'state' && e.playing) pauseAudioFile(); else if (e.type === 'info') render(); });
     onTransportEvent((e) => { if (e.type === 'state' && e.playing) pauseAudioFile(); });
-    window.addEventListener('resize', () => { drawWave(); });
     // A restore or sync can bring files in
     window.addEventListener(AUDIO_FILES_CHANGED_EVENT, () => refreshFiles());
     // A host is told that guests cannot hear a local file
@@ -1005,7 +914,6 @@ export function initAudioFilePlayer() {
         getSource: () => state.source,
         getMedia: () => (state.meta ? mediaOf(state.meta) : null),
         prepareSync: () => toggleYouTubePanel(false),
-        getPeaks: () => state.peaks,
         getAudioData: async () => (state.currentId ? (await getAudioFile(state.currentId))?.data || null : null),
         subscribe: (cb) => syncListeners.add(cb)
     });

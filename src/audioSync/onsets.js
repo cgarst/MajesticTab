@@ -4,6 +4,8 @@
 // sharp rises that stand out from their surroundings are the onsets. `computeOnsets` and `nearestOnset` are pure
 // (unit tested in tests/audioSync/onsets.test.mjs); `decodeOnsets` needs a browser's decoder.
 
+import { decodeAudio } from './audioDecode.js';
+
 const HOP_MS = 5;
 const WINDOW_MS = 10;
 const CONTEXT_FRAMES = 100;       // 0.5 s either side set what counts as a rise
@@ -97,16 +99,11 @@ export function nearestOnset(onsets, timeMs, windowMs = 80) {
 
 /** Decodes `arrayBuffer` and finds its onsets, or returns null when the platform can't decode this format. */
 export async function decodeOnsets(arrayBuffer) {
-    const Ctx = globalThis.AudioContext || globalThis.webkitAudioContext;
-    if (!Ctx) return null;
-    const ctx = new Ctx();
     try {
-        const audio = await ctx.decodeAudioData(arrayBuffer.slice(0));
+        const audio = await decodeAudio(arrayBuffer);
         const channels = Array.from({ length: audio.numberOfChannels }, (_, i) => audio.getChannelData(i));
         return computeOnsets(channels, audio.sampleRate);
     } catch {
         return null;
-    } finally {
-        ctx.close?.().catch?.(() => {});
     }
 }

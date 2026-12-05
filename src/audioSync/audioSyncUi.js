@@ -32,12 +32,11 @@ const $tap = (prefix) => document.getElementById(`${prefix}SyncTapBtn`);
  * @param {() => object|null} opts.getMedia the recording's media descriptor, or null when no recording is chosen
  * @param {(cb:(kind:string)=>void) => void} opts.subscribe calls `cb('idle' | 'play' | 'stop')` when the recording
  *   changes: 'play' when it starts playing (it may take the cursor over), 'stop' when it pauses, 'idle' otherwise
- * @param {() => (Uint8Array|null)} [opts.getPeaks] the waveform, for a local file
  * @param {() => Promise<ArrayBuffer|null>} [opts.getAudioData] the audio of a local file, for snapping taps to sounds
  * @param {() => void} [opts.prepareSync] called before tap mode starts, to get this recording's panel out of the way
  * @returns {{ refresh: Function }}
  */
-export function mountSyncRow({ prefix, getSource, getMedia, subscribe, prepareSync, getPeaks, getAudioData }) {
+export function mountSyncRow({ prefix, getSource, getMedia, subscribe, prepareSync, getAudioData }) {
     const row = document.getElementById(`${prefix}SyncRow`);
     const info = document.getElementById(`${prefix}SyncInfo`);
     const editBtn = document.getElementById(`${prefix}SyncEditBtn`);
@@ -87,7 +86,7 @@ export function mountSyncRow({ prefix, getSource, getMedia, subscribe, prepareSy
         const source = getSource();
         if (media && source && !isTvMode() && !guestOnVideo(media)) {
             toggleYouTubePanel(false);
-            editor.open({ source, media, peaks: getPeaks?.() || null });
+            editor.open({ source, media });
         }
     });
     /**
@@ -101,9 +100,12 @@ export function mountSyncRow({ prefix, getSource, getMedia, subscribe, prepareSy
         let offsetMs = 0;
         let lined = false;
         try {
-            const otherPeaks = from.media.kind === 'local' ? await loadRecordingPeaks(getSongKey(), from.media) : null;
-            const est = estimateOffsetMs(otherPeaks, getPeaks?.() || null);
-            if (isConfident(est)) { offsetMs = est.offsetMs; lined = true; }
+            if (from.media.kind === 'local' && media.kind === 'local') {
+                showToast('Lining up the recordings…', 'info', 2000);
+                const otherPeaks = await loadRecordingPeaks(getSongKey(), from.media);
+                const est = estimateOffsetMs(otherPeaks, await loadRecordingPeaks(getSongKey(), media));
+                if (isConfident(est)) { offsetMs = est.offsetMs; lined = true; }
+            }
         } catch { /* copy without a shift */ }
         const songKey = getSongKey();
         const origin = from.media.kind === 'local'
@@ -119,7 +121,7 @@ export function mountSyncRow({ prefix, getSource, getMedia, subscribe, prepareSy
         const source = getSource();
         if (source) {
             toggleYouTubePanel(false);
-            editor.open({ source, media, peaks: getPeaks?.() || null });
+            editor.open({ source, media });
         }
         return saved;
     }
@@ -129,7 +131,7 @@ export function mountSyncRow({ prefix, getSource, getMedia, subscribe, prepareSy
         const source = getSource();
         if (!media || !source || isTvMode() || guestOnVideo(media)) return;
         prepareSync?.();
-        enterSyncMode({ source, media, peaks: getPeaks?.() || null, getAudioData });
+        enterSyncMode({ source, media, getAudioData });
     });
     window.addEventListener(SYNC_CHANGED_EVENT, () => refresh('idle'));
     window.addEventListener(JAM_BRIDGE_EVENT, () => refresh('idle'));

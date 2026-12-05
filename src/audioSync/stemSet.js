@@ -14,8 +14,9 @@
 import { keyStorage } from '../folderLibraryPlayer.js';
 import { createDecodedMixSource } from './decodedMixSource.js';
 import { createLocalMixSource } from './localMixSource.js';
-import { getAudioMeta, getAudioFile } from './audioFileStore.js';
-import { combinePeaks } from './peaks.js';
+import { getAudioMeta, getAudioFile, setAudioPeaks } from './audioFileStore.js';
+import { combinePeaks, decodePeaks, peaksOfBuffer } from './peaks.js';
+import { heldBuffer } from './audioDecode.js';
 import { decodeFlux, combineFlux } from './refineOffset.js';
 import { listRecordingMeta } from './recordingMeta.js';
 import { mediaKey } from './syncStore.js';
@@ -148,15 +149,34 @@ export function stemSetName(meta) {
     return `${stems.length} stems${labels.length ? `: ${labels.join(', ')}` : ''}`;
 }
 
+const madePeaks = new Map(); // audio id -> peaks, for files whose record cannot keep them (a folder library's)
+
+/** The stored record of a file with its waveform, which is made here the first time something asks for it. */
+async function getMetaWithPeaks(id) {
+    const meta = await getAudioMeta(id);
+    if (!meta || meta.peaks) return meta;
+    let peaks = madePeaks.get(id);
+    if (!peaks) {
+        const buffer = heldBuffer(id);
+        const analysed = buffer ? peaksOfBuffer(buffer) : await decodePeaks((await getAudioFile(id))?.data);
+        if (!analysed) return meta;
+        peaks = analysed.peaks;
+        madePeaks.set(id, peaks);
+        await setAudioPeaks(id, peaks, analysed.durationMs).catch(() => {});
+    }
+    return { ...meta, peaks };
+}
+
 /**
  * Loads the waveform peaks for a local recording, combining every stem when the recording is a stem set.
- * Returns null when no peaks are stored.
+ * Peaks that are not stored yet are made first; null when none can be.
  */
-export async function loadRecordingPeaks(songKey, media, { getMeta = getAudioMeta, storage } = {}) {
+export async function loadRecordingPeaks(songKey, media, { getMeta = getMetaWithPeaks, storage } = {}) {
     if (media?.kind !== 'local' || !media.audioId) return null;
     const stems = songKey ? stemsOfMeta(listRecordingMeta(songKey, storage)[mediaKey(media)]) : null;
     if (!stems) return (await getMeta(media.audioId).catch(() => null))?.peaks || null;
-    const metas = await Promise.all(stems.map((s) => getMeta(s.audioId).catch(() => null)));
+    const metas = [];
+    for (const s of stems) metas.push(await getMeta(s.audioId).catch(() => null));
     return combinePeaks(metas.map((m) => m?.peaks));
 }
 

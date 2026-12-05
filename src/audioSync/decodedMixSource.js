@@ -10,6 +10,7 @@
 //
 // The parts must be time-aligned at offset 0 (SPEC section 8), so one position is the position of every part.
 
+import { decodeAudio, DecodeTimeoutError, holdBuffer, releaseBuffer } from './audioDecode.js';
 import { getMasterVolume, onMasterVolume } from '../utils/masterVolume.js';
 import {
     getContext, loadSoundTouch, stretchDelayMs, MAX_DECODED_SECONDS,
@@ -138,6 +139,11 @@ export function createDecodedMixSource({ id, base, stems = [], mutableBase = fal
         emit('ended');
     }
 
+    function dropBuffer(p) {
+        releaseBuffer(p.file.id, p.buffer);
+        p.buffer = null;
+    }
+
     function decodePart(p) {
         if (p.buffer) return Promise.resolve();
         p.loading ||= (async () => {
@@ -146,13 +152,15 @@ export function createDecodedMixSource({ id, base, stems = [], mutableBase = fal
             }
             let buffer;
             try {
-                // decodeAudioData detaches the bytes it is given, so hand it a copy and keep the file
-                buffer = await ctx.decodeAudioData(p.file.data.slice(0));
-            } catch {
+                buffer = await decodeAudio(p.file.data, { context: ctx, wanted: () => !destroyed && (p.base || p.enabled) });
+            } catch (e) {
+                if (e instanceof DecodeTimeoutError) throw e;
                 throw new Error('This audio format is not supported on this device');
             }
+            if (!buffer) return;   // switched off, or the source closed, while it waited its turn
             if (buffer.duration > MAX_DECODED_SECONDS) throw new Error('This recording is too long to hold in memory');
             p.buffer = buffer;
+            holdBuffer(p.file.id, buffer);
         })().finally(() => { p.loading = null; });
         return p.loading;
     }
@@ -232,7 +240,7 @@ export function createDecodedMixSource({ id, base, stems = [], mutableBase = fal
             if (!on) {
                 p.enabled = false;
                 stopPart(p);
-                p.buffer = null;
+                dropBuffer(p);
                 emit('parts');
                 return;
             }
@@ -245,7 +253,7 @@ export function createDecodedMixSource({ id, base, stems = [], mutableBase = fal
                 emit('parts');
                 throw e;
             }
-            if (destroyed || !p.enabled) { p.buffer = null; return; }
+            if (destroyed || !p.enabled) { dropBuffer(p); return; }
             if (playing) startPart(p, ctx.currentTime + START_LEAD_S, contentAt(ctx.currentTime + START_LEAD_S));
             emit('parts');
         },
@@ -269,7 +277,7 @@ export function createDecodedMixSource({ id, base, stems = [], mutableBase = fal
             playing = false;
             stopNodes();
             clearInterval(timeTimer);
-            parts.forEach((p) => { if (p.gain) p.gain.disconnect(); p.buffer = null; });
+            parts.forEach((p) => { if (p.gain) p.gain.disconnect(); dropBuffer(p); });
             bus.disconnect();
             master.disconnect();
             listeners.clear();

@@ -6231,16 +6231,6 @@ html.jam-web-guest #setlistNav {
 }
 
 /* Audio file panel */
-.af-wave {
-  display: block;
-  width: 100%;
-  height: 72px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 8px;
-  background: var(--bg-card-solid);
-  cursor: pointer;
-  touch-action: none;
-}
 .af-time {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

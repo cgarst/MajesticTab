@@ -5,6 +5,8 @@
 // 80 ms of the coarse offset over segments spread across the song. `computeFlux` and `refineOffset` are pure (unit
 // tested in tests/audioSync/refineOffset.test.mjs); `decodeFlux` needs a browser's decoder.
 
+import { decodeAudio } from './audioDecode.js';
+
 export const FLUX_PER_SECOND = 1000;
 const SMOOTH_MS = 5;
 const SEGMENT_S = 12;
@@ -113,15 +115,10 @@ export function combineFlux(fluxList) {
 
 /** Decodes `arrayBuffer` and returns its flux, or null when the platform can't decode this format. */
 export async function decodeFlux(arrayBuffer) {
-    const Ctx = globalThis.AudioContext || globalThis.webkitAudioContext;
-    if (!Ctx) return null;
-    const ctx = new Ctx();
     try {
-        const audio = await ctx.decodeAudioData(arrayBuffer.slice(0));
+        const audio = await decodeAudio(arrayBuffer);
         return computeFlux(Array.from({ length: audio.numberOfChannels }, (_, i) => audio.getChannelData(i)), audio.sampleRate);
     } catch {
         return null;
-    } finally {
-        ctx.close?.().catch?.(() => {});
     }
 }

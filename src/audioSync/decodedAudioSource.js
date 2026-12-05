@@ -13,6 +13,7 @@
 // Third-party: @soundtouchjs/audio-worklet (SoundTouchJS, MPL-2.0), loaded unmodified. The build copies it into
 // vendor/ and replaces these addresses (build/tauri/prepare-tauri-frontend.mjs).
 
+import { decodeAudio, DecodeTimeoutError, holdBuffer, releaseBuffer } from './audioDecode.js';
 import { getMasterVolume, onMasterVolume } from '../utils/masterVolume.js';
 
 const SOUNDTOUCH_NODE_URL = 'https://cdn.jsdelivr.net/npm/@soundtouchjs/audio-worklet@2.1.1/.dist/SoundTouchNode.js';
@@ -96,6 +97,7 @@ export function createDecodedAudioSource(file) {
     });
 
     let buffer = null;
+    let destroyed = false;
     let SoundTouchNode = null;
     let playing = false;
     let rate = 1;
@@ -239,15 +241,16 @@ export function createDecodedAudioSource(file) {
             }
             SoundTouchNode = await loadSoundTouch(ctx);
             try {
-                // decodeAudioData takes the bytes it is given, so hand it a copy and keep the stored file intact
-                buffer = await ctx.decodeAudioData(file.data.slice(0));
-            } catch {
+                buffer = await decodeAudio(file.data, { context: ctx, wanted: () => !destroyed });
+            } catch (e) {
+                if (e instanceof DecodeTimeoutError) throw e;
                 throw new Error('This audio format is not supported on this device');
             }
             if (buffer.duration > MAX_DECODED_SECONDS) {
                 buffer = null;
                 throw new Error('This recording is too long to hold in memory');
             }
+            if (buffer) holdBuffer(file.id, buffer);
             return this.durationMs;
         },
         destroy() {
@@ -257,6 +260,8 @@ export function createDecodedAudioSource(file) {
             gain.disconnect();
             listeners.clear();
             offVolume();
+            destroyed = true;
+            releaseBuffer(file.id, buffer);
             buffer = null;
         }
     };

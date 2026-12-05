@@ -35,8 +35,8 @@ export const PROBLEM_TEXT = {
 const escapeHtml = str => String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /**
- * One editor serves every recording: `open({ source, media, peaks })` edits the points of that MediaSource and its
- * media descriptor (`{ kind: 'youtube', videoId }` or a local file's); `peaks` is the waveform, for a local file.
+ * One editor serves every recording: `open({ source, media })` edits the points of that MediaSource and its
+ * media descriptor (`{ kind: 'youtube', videoId }` or a local file's); a local file's waveform is loaded (or made) once the editor is open.
  */
 export function initAudioSyncEditor() {
     const $ = (id) => document.getElementById(id);
@@ -607,6 +607,14 @@ export function initAudioSyncEditor() {
         if (e.key === 'Escape' && modal.classList.contains('show')) closeModal('syncEditorModal');
     });
 
+    async function loadWave(cur) {
+        if (media()?.kind !== 'local') return;
+        const peaks = await loadRecordingPeaks(songKey(), media()).catch(() => null);
+        if (current !== cur || !peaks) return;
+        cur.peaks = peaks;
+        render();
+    }
+
     return {
         open(ctx) {
             if (isTvMode()) return;
@@ -624,6 +632,7 @@ export function initAudioSyncEditor() {
             $('syncImportPanel').hidden = true;
             openModal('syncEditorModal');
             render();
+            loadWave(current);
         }
     };
 }

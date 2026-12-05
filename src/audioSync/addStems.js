@@ -7,7 +7,7 @@
 
 import { openModal, closeModal, wireModal } from '../gpProcessor/mixerPanel.js';
 import { getSongKey } from '../soundPlayer.js';
-import { decodePeaks } from './peaks.js';
+import { readAudioDuration } from './audioDuration.js';
 import { saveAudioFile, unlinkAudioFile, MAX_AUDIO_BYTES } from './audioFileStore.js';
 import { setRecordingMeta } from './recordingMeta.js';
 import { mediaKey } from './syncStore.js';
@@ -105,14 +105,14 @@ function openSheet(files) {
         add.disabled = busy || reading || bad || rows.length < 2;
     };
 
-    // Each file is read and measured, one at a time: the same decode the single Add audio file does
+    // Each file is read and measured, one at a time: the same reading the single Add audio file does
     (async () => {
         for (let i = 0; i < rows.length; i++) {
             const r = rows[i];
             if (r.error) { rowEls[i].meta.textContent = r.error; continue; }
             try {
                 r.data = await r.file.arrayBuffer();
-                r.analysed = (await decodePeaks(r.data)) || { durationMs: null, peaks: null };
+                r.analysed = (await readAudioDuration(r.data, r.file.type)) || { durationMs: null };
                 rowEls[i].meta.textContent = r.analysed.durationMs ? clock(r.analysed.durationMs) : 'Unknown length';
             } catch (e) {
                 r.error = 'Could not read this file';
@@ -146,7 +146,7 @@ function openSheet(files) {
                 const r = rows[i];
                 const meta = await saveAudioFile({
                     name: r.file.name, type: r.file.type || 'audio/mpeg', data: r.data, songKey,
-                    durationMs: r.analysed?.durationMs ?? null, peaks: r.analysed?.peaks ?? null
+                    durationMs: r.analysed?.durationMs ?? null
                 });
                 saved.push({ meta, row: r });
             }

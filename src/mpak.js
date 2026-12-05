@@ -1328,20 +1328,10 @@ export function mapRecordingsToSlots(manifest, { instrumentMode = 'guitar' } = {
  * Attaches an .mpak bundle's recordings (original, backing or solo audio, embedded, or YouTube) and sync points to
  * the given `songKey` and `aliasKeys` (or the currently active reader's songKey when omitted).
  */
-// The waveform of each stored audio file is decoded one file at a time, in the order the files were saved. Decoding takes several times a file's size in memory, and a pack
-// with many long recordings (stems of a 20-minute song) started them all at once and the tab ran out of memory during a restore. The result is the same peaks, later.
-let peaksChain = Promise.resolve();
-function queuePeaks(job) {
-    peaksChain = peaksChain.then(job).catch(() => {});
-    return peaksChain;
-}
-/** Resolves when every waveform decode queued so far is done. A restore waits for it after each pack, so the decodes never pile up. */
-export const peaksSettled = () => peaksChain;
-
 export async function applyMpakExtras(data, opened, options = {}) {
     if (pathLibrary(options.songId)) return;   // folder library: the pack's audio and sync are read through the merged view (wiring step 3), never copied into the per-key stores
-    const { saveAudioFile, linkAudioFile, setAudioPeaks } = await import('./audioSync/audioFileStore.js');
-    const { decodePeaks } = await import('./audioSync/peaks.js');
+    const { saveAudioFile, linkAudioFile } = await import('./audioSync/audioFileStore.js');
+    const { readAudioDuration } = await import('./audioSync/audioDuration.js');
     const { attachLibraryAudio, attachLibraryAudioAlternate } = await import('./audioSync/libraryAudio.js');
     const { saveRecord, loadRecord, samePoints, setSyncSharedFromOriginal, mediaKey, SYNC_CHANGED_EVENT } = await import('./audioSync/syncStore.js');
     const { setRecordingMeta, metaOfPackRecording, listRecordingMeta } = await import('./audioSync/recordingMeta.js');
@@ -1542,7 +1532,7 @@ export async function applyMpakExtras(data, opened, options = {}) {
                         type: src.mime || 'audio/mpeg',
                         data: audioBuf,
                         songKey: primaryKey,
-                        durationMs: src.durationMs ?? null,
+                        durationMs: src.durationMs ?? (await readAudioDuration(audioBuf, src.mime))?.durationMs ?? null,
                     });
                     // A song that already has a different recording in this slot keeps it. The new file is stored and linked
                     // to the song, so the player lists it, and its sync points are saved against it below.
@@ -1562,7 +1552,6 @@ export async function applyMpakExtras(data, opened, options = {}) {
                     if (applyToActiveReader && !keep) {
                         setSlotSource('local', slot);
                     }
-                    queuePeaks(() => decodePeaks(audioBuf.slice(0)).then(({ peaks, durationMs }) => setAudioPeaks(meta.id, peaks, durationMs)));
                     resolvedMedia.set(rec.id, {
                         kind: 'local', audioId: meta.id, name: meta.name, durationMs: meta.durationMs ?? null, fingerprint: meta.fingerprint,
                     });
@@ -1623,13 +1612,12 @@ export async function applyMpakExtras(data, opened, options = {}) {
                     type: fileSrc.mime || 'audio/mpeg',
                     data: audioBuf,
                     songKey: primaryKey,
-                    durationMs: fileSrc.durationMs ?? null,
+                    durationMs: fileSrc.durationMs ?? (await readAudioDuration(audioBuf, fileSrc.mime))?.durationMs ?? null,
                 });
                 for (const k of allKeys) if (k !== primaryKey) await linkAudioFile(meta.id, k).catch(() => {});
                 if (targetSong && !stemSet?.members.includes(rec)) { // the parts of a stem set are not recordings of their own
                     try { attachLibraryAudioAlternate(targetSong, meta.id, partOfRole(rec.role)); } catch { /* optional */ }
                 }
-                queuePeaks(() => decodePeaks(audioBuf.slice(0)).then(({ peaks, durationMs }) => setAudioPeaks(meta.id, peaks, durationMs)));
                 const media = { kind: 'local', audioId: meta.id, name: meta.name, durationMs: meta.durationMs ?? null, fingerprint: meta.fingerprint };
                 resolvedMedia.set(rec.id, media);
                 reportAudioProgress();
