@@ -32,6 +32,7 @@ import { makeId, formatTime } from '../audioSync/syncEdit.js';
 import { showToast } from '../utils/toast.js';
 import { positionAt, barProgressAt, unitProgressAt, rankOf, backJumps, followTarget, glide } from './readingLine.js';
 import { createGlide, lineNeedsTurn, isLastLine, turnMs, easeSoft } from '../utils/pagedScroll.js';
+import { countFor, createTurnMark } from '../utils/turnCount.js';
 import { textState } from '../textProcessor/textHandler.js';
 import { autoSource, setAutoScrollAvailable, setAutoTotal, resetAutoScroll, buildAutoPoints, initAutoScrollDock, getAutoPace, setAutoUnit, UNIT_MS, PDF_PAGE_MS } from '../utils/autoScroll.js';
 import { setFreeClickSource } from '../utils/freeClick.js';
@@ -529,24 +530,9 @@ export function initTextSync({ getConfig, getCurrentFile }) {
     lineHost.appendChild(line);
 
     // Under the arrow, when the cursor is in the last staff the page keeps: the seconds left before the page turns (3, 2, 1)
-    // and a next icon, so the turn is seen coming
-    const turnMark = document.createElement('div');
-    turnMark.className = 'reading-line-turn';
-    turnMark.hidden = true;
-    turnMark.innerHTML = '<span class="reading-line-turn-n"></span>'
-        + '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 2l4 3.5L10 2M2 6.5l4 3.5 4-3.5"/></svg>';
-    line.appendChild(turnMark);
-    const turnNum = turnMark.firstChild;
-    let turnShown = 0;
-    let turnUp = false;
-    function showTurnCount(n, up = false) {
-        if (n === turnShown && up === turnUp) return;
-        turnShown = n;
-        turnUp = up;
-        turnMark.hidden = !n;
-        turnMark.classList.toggle('is-up', up);
-        if (n) turnNum.textContent = String(n);
-    }
+    // and an arrow for the way, so the turn is seen coming
+    const turnMark = createTurnMark('reading-line-turn');
+    line.appendChild(turnMark.el);
 
     // A PDF whose sync points name positions on the page also gets a vertical playhead at the place the recording is at
     const pdfCursor = document.createElement('div');
@@ -665,7 +651,7 @@ export function initTextSync({ getConfig, getCurrentFile }) {
     function hideLine() {
         smoothY = null;
         frozenY = null;
-        showTurnCount(0);
+        turnMark.show(0);
         line.classList.add('is-off');
         if (!line.hidden && !line._hiding) {
             line._hiding = setTimeout(() => { line.hidden = true; line._hiding = 0; }, 160);
@@ -922,7 +908,7 @@ export function initTextSync({ getConfig, getCurrentFile }) {
             const nextPoint = points.find((p) => p.timeMs > effTime && rankOf(ids, p.barIndex) !== k);
             const nextRank = nextPoint ? rankOf(ids, nextPoint.barIndex) : -1;
             const secs = nextPoint ? Math.ceil((nextPoint.timeMs - effTime) / 1000 / (rec.source.getRate?.() || 1)) : 0;
-            if (secs >= 1 && secs <= 3) {
+            if (countFor(secs)) {
                 if (lastOnPage && nextRank > k) turnCount = secs;
                 else if (!pageMode && nextRank >= 0 && nextRank < k) {
                     const tr = unitEl(ids[nextRank])?.getBoundingClientRect();
@@ -930,7 +916,7 @@ export function initTextSync({ getConfig, getCurrentFile }) {
                 }
             }
         }
-        showTurnCount(turnCount, turnBack);
+        turnMark.show(turnCount, turnBack);
 
         // The sync points move the marker from one staff to the next in a step (it stays in a staff until the next one starts,
         // and the lines between are skipped), so it glides over the step instead of jumping. The cursor over the notes (box) does

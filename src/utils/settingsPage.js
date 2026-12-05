@@ -7,6 +7,7 @@
 
 import { getDefaultGpNotationMode, setGpNotationMode } from '../gpProcessor/gpProcessor.js';
 import { brandMarkSvg } from '../brandMark.js';
+import { getShowTurnCount, setShowTurnCount } from './turnCount.js';
 import { canQuitApp } from './quitApp.js';
 import { isNative } from '../webSearch.js';
 import { initWebSearchSettings } from './webSearchSettings.js';
@@ -176,6 +177,16 @@ function makeSwitchRow({ id, title, help, checked, onChange }) {
         }
     });
     return r;
+}
+
+function makeTurnCountRow() {
+    return makeSwitchRow({
+        id: 'turnCountSwitch',
+        title: 'Page turn countdown',
+        help: 'In the vertical layout, count 3, 2, 1 with an arrow before the page turns while a Guitar Pro or text tab plays.',
+        checked: getShowTurnCount(),
+        onChange: setShowTurnCount
+    });
 }
 
 function makeHideNoTabSongsRow() {
@@ -460,6 +471,7 @@ export function initSettingsPage() {
             });
             return seg;
         };
+        panes.reading.appendChild(group('While playing', makeTurnCountRow()));
         panes.reading.appendChild(group('Song sections', row('Minimum section size', 'Shorter labeled sections are joined with adjacent parts.', makeMinBarsSelector())));
     }
 

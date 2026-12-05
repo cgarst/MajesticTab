@@ -91,6 +91,13 @@ export function startAudioSync({ source, points: storedPoints, alignToCursor = f
         const measured = waiting ? heard : heard - Math.max(0, performance.now() - frameMs) * rate;
         drawAt(smooth.update(measured, frameMs, { rate, hold: waiting }), true);
     }
+    // Where the recording is in the score, and how long until it reaches a later tick: for the page-turn countdown
+    function scorePosition() {
+        if (source.isBuffering?.()) return null;
+        const heard = clock.heard();
+        const rate = source.getRate?.() || 1;
+        return { tick: scoreMsToTick(timeline, mediaToScore(resolved, heard)), secondsTo: (tick) => (mediaTimeOf(tick) - heard) / rate / 1000 };
+    }
     function driveCursor(on) {
         if (api.customCursorHandler) api.customCursorHandler.externallyDriven = on;
     }
@@ -205,11 +212,11 @@ export function startAudioSync({ source, points: storedPoints, alignToCursor = f
             smooth.reset();
             glide.reset();
             driveCursor(source.isPlaying());
-            setExternalPlayback(source.isPlaying());
+            setExternalPlayback(source.isPlaying(), scorePosition);
         }
     });
     driveCursor(source.isPlaying());
-    setExternalPlayback(source.isPlaying());
+    setExternalPlayback(source.isPlaying(), scorePosition);
 
     active = {
         source,

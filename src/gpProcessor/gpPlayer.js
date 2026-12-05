@@ -15,7 +15,9 @@ import { fretboardController } from '../fretboard/fretboardController.js';
 import { applySoundFontsToApi } from '../soundFontStore.js';
 import { deriveSections, DEFAULT_MIN_BARS } from './songSections.js';
 import { createGlide } from '../utils/pagedScroll.js';
-import { buildScoreTimeline, playedBarsFromLookup, buildClickList, tickToScoreMs } from '../audioSync/scorePositions.js';
+import { countFor, createTurnMark, getShowTurnCount, nextLine } from '../utils/turnCount.js';
+import { buildBeatMap } from '../audioSync/beatMap.js';
+import { buildScoreTimeline, playedBarsFromLookup, buildClickList, tickToScoreMs, scoreMsToTick } from '../audioSync/scorePositions.js';
 import { createSynthPath } from '../audioSync/synthPath.js';
 
 const STORAGE_KEY_SYNTH_VOLUME = 'majestic_synth_volume';
@@ -888,8 +890,11 @@ function watchUserScroll(output) {
 // True while a recording (YouTube or an audio file) is what plays and moves the cursor, so the view follows it as it
 // follows the synth (audio sync sets it)
 let externalPlayback = false;
-export function setExternalPlayback(on) {
+let externalPosition = null; // () => { tick, secondsTo(tick) } of the recording, for the page-turn countdown
+export function setExternalPlayback(on, position = null) {
     externalPlayback = Boolean(on);
+    externalPosition = externalPlayback ? position : null;
+    if (externalPlayback) startTurnCount();
 }
 const playbackActive = () => synthPlayerState.isPlaying || externalPlayback;
 
@@ -948,6 +953,149 @@ function startScrollGlide(output, to) {
     scrollGlideRaf = requestAnimationFrame(frame);
 }
 
+/** The part of the score view that can be read: below the top inset, above the dock and the fretboard. Null when empty. */
+function measureScoreView(output) {
+    const fretboardDock = document.getElementById('fretboardDock');
+    const isFretboardOpen = document.body.classList.contains('fretboard-open') && fretboardDock && fretboardDock.style.display !== 'none';
+    // iPhone Duo tabletop: the score has the top half to itself. The fretboard and the top bar are in the bottom half,
+    // so neither covers any of the view, and the visible height is the score's own (#output ends at the crease).
+    const tabletop = document.documentElement.classList.contains('duo-tabletop') && !document.body.classList.contains('reading-mode');
+    const fretboardHeight = (isFretboardOpen && !tabletop) ? (fretboardDock.offsetHeight || 165) : 0;
+
+    const viewportHeight = output.clientHeight;
+    if (viewportHeight <= 0) return null;
+
+    // Available visible height above the bottom dock
+    const visibleViewportHeight = Math.max(100, viewportHeight - fretboardHeight);
+
+    const outputRect = output.getBoundingClientRect();
+    // Part of the view that lies under the top inset (Dynamic Island, status bar) is not usable for the cursor
+    const safe = readSafeInsets();
+    // On a phone the top bar overlays the score (the score scrolls under it), so it is part of the unusable strip too.
+    // Without it a cursor could sit half hidden under the bar and never be scrolled back into view.
+    const topBarEl = document.getElementById('topBar');
+    const topBarBottom = (!tabletop && topBarEl && getComputedStyle(topBarEl).display !== 'none') ? topBarEl.getBoundingClientRect().bottom : 0;
+    const safeTop = Math.max(0, Math.max(safe.top, topBarBottom) - outputRect.top);
+    // The page ends above the room the dock takes at the bottom of the score
+    const dockRoom = Math.min(parseFloat(getComputedStyle(output).paddingBottom) || 0, visibleViewportHeight * 0.25);
+    return {
+        isFretboardOpen, tabletop, visibleViewportHeight, outputRect, safe, safeTop,
+        topPadding: 12 + safeTop, usableBottom: visibleViewportHeight - dockRoom
+    };
+}
+
+/**
+ * How a staff system sits on the page. A system that fits a page turns the page when the cursor enters one that runs past
+ * the bottom (`reachBottom` > `usableBottom`); a taller one keeps the old rule (it turns at 60% of the view). Read-ahead:
+ * when the page has room for the system and the next one, the next one is always fully in view, so the page turns when the
+ * cursor enters a system whose successor would not fit. Without that room only the system itself counts.
+ */
+function pageRules(output, view, sysList, sysIdx, { sysY, sysH, visualTop, visualBottom }) {
+    const pagedLine = sysY > 0 && sysH <= (view.usableBottom - view.safeTop) * 0.8;
+    const next = sysIdx >= 0 ? sysList[sysIdx + 1] : null;
+    const v = next ? (next.realBounds || next.visualBounds) : null;
+    const nextBottom = v ? (gpState.canvases[0]?.container?.offsetTop || 0) + v.y + v.h - output.scrollTop : null;
+    const readAhead = pagedLine && nextBottom != null && (nextBottom - visualTop) <= (view.usableBottom - view.topPadding);
+    return { pagedLine, reachBottom: readAhead ? nextBottom : visualBottom };
+}
+
+// --- The page-turn countdown ----------------------------------------------
+// In the vertical layout, while something plays: 3, 2, 1 in the margin beside the line being played, before playback
+// moves to a line that turns the page, down or back up (see src/utils/turnCount.js)
+const MARK_MARGIN = 30; // px of margin the count needs beside a line
+const MARK_HEIGHT = 36;
+let turnTimer = 0;
+let turnMark = null;
+let turnScore = null; // { lookup, bars, timeline }
+
+function startTurnCount() {
+    if (!turnTimer) turnTimer = setInterval(updateTurnCount, 100);
+}
+
+function updateTurnCount() {
+    if (!playbackActive()) {
+        clearInterval(turnTimer);
+        turnTimer = 0;
+        turnMark?.show(0);
+        return;
+    }
+    const turn = upcomingTurn();
+    if (!turn) { turnMark?.show(0); return; }
+    turnMark ||= createTurnMark('gp-turn-count');
+    if (turnMark.el.parentElement !== turn.layer) turn.layer.appendChild(turnMark.el);
+    turnMark.el.style.left = `${turn.x}px`;
+    turnMark.el.style.top = `${turn.y}px`;
+    turnMark.show(turn.count, turn.up);
+}
+
+/** The score position being heard, from the recording or the synth: `{ tick, secondsTo(tick) }`, or null. */
+function heardPosition(timeline) {
+    if (externalPlayback) return externalPosition?.() || null;
+    const speed = currentApi.playbackSpeed || 1;
+    const heardMs = tickToScoreMs(timeline, currentApi.tickPosition) - audioLatencyMs * speed;
+    return { tick: scoreMsToTick(timeline, heardMs), secondsTo: (tick) => (tickToScoreMs(timeline, tick) - heardMs) / speed / 1000 };
+}
+
+function upcomingTurn() {
+    if (!currentApi || !currentScore || currentApi.followDisabled || !getShowTurnCount()) return null;
+    const output = document.getElementById('output');
+    if (!output || document.getElementById('pageModeRadio')?.checked || output.classList.contains('gp-horizontal-mode')) return null;
+    // The reader has the page, or it is turning now
+    if (performance.now() < userScrollingUntil || scrollGlide.active) return null;
+    const lookup = getMidiTickLookup(currentApi);
+    const boundsLookup = currentApi.renderer?.boundsLookup;
+    const container = gpState.canvases[0]?.container;
+    const layer = container?.querySelector('.at-cursors');
+    if (!lookup || !boundsLookup?.staffSystems?.length || !layer) return null;
+    if (turnScore?.lookup !== lookup) {
+        turnScore = { lookup, bars: buildBeatMap(lookup).bars, timeline: buildScoreTimeline(playedBarsFromLookup(lookup), currentScore.tempo) };
+    }
+    const { bars, timeline } = turnScore;
+    const position = heardPosition(timeline);
+    if (!position) return null;
+    let at = -1;
+    for (let i = 0; i < bars.length && bars[i].startTick <= position.tick; i++) at = i;
+    if (at < 0) return null;
+
+    let loop = null;
+    if (synthPlayerState.loopEnabled) {
+        const first = bars.findIndex((b) => b.barIndex === synthPlayerState.loopStartMeasure - 1);
+        const last = bars.findIndex((b, i) => i >= first && b.barIndex === synthPlayerState.loopEndMeasure - 1);
+        if (first >= 0 && last >= 0) loop = { first, last };
+    }
+    const lineOf = (barIndex) => findStaffSystemForBar(boundsLookup, barIndex);
+    const next = nextLine(bars, at, lineOf, loop);
+    const count = next ? countFor(position.secondsTo(next.atTick)) : 0;
+    if (!count) return null;
+
+    // Only now read the layout: would arriving on that line move the page? The same rules as the scroll itself
+    const view = measureScoreView(output);
+    if (!view) return null;
+    const sysList = boundsLookup.staffSystems;
+    const rulesFor = (system) => {
+        const v = system.realBounds || system.visualBounds;
+        const sysY = container.offsetTop + v.y;
+        const place = { sysY, sysH: v.h, visualTop: sysY - output.scrollTop, visualBottom: sysY + v.h - output.scrollTop };
+        return { ...place, ...pageRules(output, view, sysList, sysList.indexOf(system), place) };
+    };
+    const here = lineOf(bars[at].barIndex);
+    // Playback has just reached a line that is still to be turned to: no count until the page is there
+    const now = rulesFor(here);
+    if (now.pagedLine && (now.visualTop < view.safeTop || now.reachBottom > view.usableBottom)) return null;
+    const there = rulesFor(lineOf(next.barIndex));
+    if (!there.pagedLine) return null;
+    const up = there.visualTop < view.safeTop;
+    const behindFretboard = view.isFretboardOpen && !view.tabletop && there.visualBottom > view.visibleViewportHeight - 16;
+    if (!up && !behindFretboard && there.reachBottom <= view.usableBottom) return null;
+
+    // In the margin, level with the top of the line being played; where the margin is too narrow (a phone) it would sit
+    // on the clef, so it goes just above the start of the line
+    const box = here.visualBounds || here.realBounds;
+    const staff = staffGroupBounds(here.bars?.[0]) || box;
+    const inMargin = box.x >= MARK_MARGIN;
+    return { count, up, layer, x: inMargin ? box.x - MARK_MARGIN : -6, y: inMargin ? staff.y : staff.y - MARK_HEIGHT };
+}
+
 /**
  * Handle auto-scrolling with quick snap and read-ahead in Continuous Mode
  * Adjusts scrolling to consider the virtual fretboard dock so that current stave group is entirely visible
@@ -977,28 +1125,10 @@ export function updateContinuousPlaybackScroll(currentTick, force = false, targe
         lastScrollCheckAt = nowMs;
     }
 
-    const fretboardDock = document.getElementById('fretboardDock');
-    const isFretboardOpen = document.body.classList.contains('fretboard-open') && fretboardDock && fretboardDock.style.display !== 'none';
-    // iPhone Duo tabletop: the score has the top half to itself. The fretboard and the top bar are in the bottom half,
-    // so neither covers any of the view, and the visible height is the score's own (#output ends at the crease).
-    const tabletop = document.documentElement.classList.contains('duo-tabletop') && !document.body.classList.contains('reading-mode');
-    const fretboardHeight = (isFretboardOpen && !tabletop) ? (fretboardDock.offsetHeight || 165) : 0;
-
-    const viewportHeight = output.clientHeight;
-    if (viewportHeight <= 0) return;
-
-    // Available visible height above the bottom dock
-    const visibleViewportHeight = Math.max(100, viewportHeight - fretboardHeight);
-
-    const outputRect = output.getBoundingClientRect();
-    // Part of the view that lies under the top inset (Dynamic Island, status bar) is not usable for the cursor
-    const safe = readSafeInsets();
-    // On a phone the top bar overlays the score (the score scrolls under it), so it is part of the unusable strip too.
-    // Without it a cursor could sit half hidden under the bar and never be scrolled back into view.
-    const topBarEl = document.getElementById('topBar');
-    const topBarBottom = (!tabletop && topBarEl && getComputedStyle(topBarEl).display !== 'none') ? topBarEl.getBoundingClientRect().bottom : 0;
-    const safeTop = Math.max(0, Math.max(safe.top, topBarBottom) - outputRect.top);
-    const TOP_PADDING = 12 + safeTop;
+    const view = measureScoreView(output);
+    if (!view) return;
+    const { isFretboardOpen, tabletop, visibleViewportHeight, outputRect, safe, safeTop, usableBottom } = view;
+    const TOP_PADDING = view.topPadding;
 
     // 1. Staff system bounds lookup from renderer
     const boundsLookup = currentApi.renderer?.boundsLookup;
@@ -1061,23 +1191,9 @@ export function updateContinuousPlaybackScroll(currentTick, force = false, targe
     const visualBottom = visualTop + sysH;
 
     // 3. Occlusion and page checks
-    // The page ends above the room the dock takes at the bottom of the score. A system that fits a page turns the page when
-    // the cursor enters one that runs past that; a system taller than a page keeps the old rule (it turns at 60% of the view).
-    const dockRoom = Math.min(parseFloat(getComputedStyle(output).paddingBottom) || 0, visibleViewportHeight * 0.25);
-    const usableBottom = visibleViewportHeight - dockRoom;
-    const pagedLine = sysY > 0 && sysH <= (usableBottom - safeTop) * 0.8;
-    // Read-ahead: when the page has room for the cursor's system and the next one, the next one is always fully in view, so
-    // the page turns when the cursor enters a system whose successor would not fit. Without that room only the system itself counts.
     const sysList = boundsLookup?.staffSystems;
     const sysIdx = (targetStaffSystem && sysList) ? sysList.indexOf(targetStaffSystem) : -1;
-    const containerTopAll = gpState.canvases[0]?.container?.offsetTop || 0;
-    const bottomOfSys = (sys) => {
-        const v = sys ? (sys.realBounds || sys.visualBounds) : null;
-        return v ? containerTopAll + v.y + v.h - output.scrollTop : null;
-    };
-    const nextBottomNow = sysIdx >= 0 ? bottomOfSys(sysList[sysIdx + 1]) : null;
-    const readAhead = pagedLine && nextBottomNow != null && (nextBottomNow - visualTop) <= (usableBottom - TOP_PADDING);
-    const reachBottom = readAhead ? nextBottomNow : visualBottom;
+    const { pagedLine, reachBottom } = pageRules(output, view, sysList, sysIdx, { sysY, sysH, visualTop, visualBottom });
     const isAboveTop = visualTop < safeTop || (hasValidCursor && cursorVisualTop < safeTop);
     const isHidingBehindFretboard = isFretboardOpen && !tabletop && (Math.max(visualBottom, cursorVisualBottom) > (visibleViewportHeight - 16));
     // A seek (the ruler) brings the bar into view the way playback would, even while paused
@@ -1670,6 +1786,7 @@ function applyPlayerState(api, state) {
     syncClickTimer();
     if (state !== 1) flushDeferredVisuals();
     if (state === 1) {
+        startTurnCount();
         synthPlayerState.hasPlayed = true;
         pauseYouTube();
         // The file's embedded audio is an Original source: playing it leaves Original selected

@@ -4695,12 +4695,17 @@ body.gp-horizontal-mode .loose-line::before { left: -8px; top: -12px; border: 8p
 /* While a tab loads, #output is faded out and the loading card is up; the marker lives beside #output, so it would hang over the card */
 body.reader-loading .reading-line { visibility: hidden; }
 /* Countdown under the arrow while the cursor is in the last staff of the page: seconds left before the page turns, then a next icon */
-.reading-line-turn { position: absolute; left: -26px; top: 12px; width: 32px; display: flex; flex-direction: column; align-items: center; gap: 1px; color: var(--hue); line-height: 1; }
-.reading-line-turn[hidden] { display: none; }
-.reading-line-turn-n { font-family: var(--font-display); font-size: 20px; font-weight: 600; }
-.reading-line-turn.is-up { top: auto; bottom: 12px; flex-direction: column-reverse; }
-.reading-line-turn.is-up svg { transform: rotate(180deg); }
-.reading-line-turn svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.turn-count { position: absolute; width: 32px; display: flex; flex-direction: column; align-items: center; gap: 1px; color: var(--hue); line-height: 1; pointer-events: none; }
+.turn-count[hidden] { display: none; }
+.turn-count-n { font-family: var(--font-display); font-size: 20px; font-weight: 600; }
+.turn-count.is-up { flex-direction: column-reverse; }
+.turn-count.is-up svg { transform: rotate(180deg); }
+.turn-count svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+/* Text tab: under the reading marker's arrow, or over it before a turn back up */
+.reading-line-turn { left: -26px; top: 12px; }
+.reading-line-turn.is-up { top: auto; bottom: 12px; }
+/* Guitar Pro: in the margin beside the line being played */
+.gp-turn-count { z-index: 1000; }
 /* Playhead inside a PDF page: the Guitar Pro reader's cursor (a vertical pill with a pointed bottom, in the playhead colour,
    flat, multiplied onto a light sheet), one row of music tall, centred on the place the recording is at. */
 .pdf-cursor { position: absolute; left: 0; top: 0; z-index: 6; width: 20px; margin-left: -10px; box-sizing: border-box; pointer-events: none; will-change: transform; opacity: 1; transition: opacity var(--dur-base) var(--ease-out); }
@@ -4724,6 +4729,7 @@ body.auto-follow .reading-line { display: none; }
 
 /* A Guitar Pro tab whose Original recording has no sync points: the cursor can't follow it, so it is not shown */
 body.score-cursor-hidden .gp-reader-cursor,
+body.score-cursor-hidden .gp-turn-count,
 body.score-cursor-hidden .gp-page-cursor-beat {
   display: none !important;
 }
@@ -4737,6 +4743,7 @@ body.sound-off .txt-ribbon-playhead {
 
 /* Cursor over notes set to Hide (View, Settings > Defaults): every cursor and reading marker, in every layout */
 body.cursor-off .gp-reader-cursor,
+body.cursor-off .gp-turn-count,
 body.cursor-off .gp-page-cursor-beat,
 body.cursor-off .at-cursor-bar,
 body.cursor-off .at-cursor-beat,
