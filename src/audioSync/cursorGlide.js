@@ -119,6 +119,11 @@ export function createCursorGlide(api, map) {
             handler.moveCursorX(x);
             return arrived;
         },
+        /** The path along the line bar entry `entry` is on (see cursorPath.js), or null when that bar is not drawn. */
+        pathAt(entry, timeOf) {
+            const bar = map.bars[entry];
+            return bar && beatsOf(bar.barIndex) ? pathAt(entry, timeOf) : null;
+        },
         /** The sync points changed: the paths are timed afresh. */
         retime() { paths = new Map(); },
         /** Something else may have moved the cursor: the next draw places it anew. */

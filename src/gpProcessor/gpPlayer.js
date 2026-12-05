@@ -16,6 +16,7 @@ import { applySoundFontsToApi } from '../soundFontStore.js';
 import { deriveSections, DEFAULT_MIN_BARS } from './songSections.js';
 import { createGlide } from '../utils/pagedScroll.js';
 import { buildScoreTimeline, playedBarsFromLookup, buildClickList, tickToScoreMs } from '../audioSync/scorePositions.js';
+import { createSynthPath } from '../audioSync/synthPath.js';
 
 const STORAGE_KEY_SYNTH_VOLUME = 'majestic_synth_volume';
 
@@ -1227,9 +1228,6 @@ export function applyCursorPositionFromBeat(beat) {
     }
 }
 
-// How long a beat's cursor glide runs on past its beat (see transitionBeatCursor)
-const GLIDE_OVERSHOOT_MS = 24;
-
 let autoScrollWriteUntil = 0;
 function markAutoScrollWrite() {
     autoScrollWriteUntil = performance.now() + 60;
@@ -1292,13 +1290,62 @@ export function createCustomCursorHandler(api) {
     let lastH = 0;
     let pageCursorsMayExist = true;
     let lastReaderTop = null;
-    let horizGlide = null;
-    let vertGlide = null;
-    function stopHorizGlide() {
-        if (horizGlide?.rafId) cancelAnimationFrame(horizGlide.rafId);
-        horizGlide = null;
-        if (vertGlide?.rafId) cancelAnimationFrame(vertGlide.rafId);
-        vertGlide = null;
+    // While the synth plays, one frame loop moves the cursor along its line (see synthPath.js). It is never driven by
+    // CSS transitions: WebKit restarts an accelerated one from a stale position each time it is retargeted.
+    let synthPath = null;
+    let synthFrame = 0;
+    let straight = null; // used when there is no path for a beat: { from, to, at, ms }
+    let target = null;   // the cursor being moved: { el, offset, scale, page }
+    let drawnX = null;   // where the loop last drew it
+    const synthPlaying = () => Boolean(synthPlayerState.isPlaying || api.playerState === 1);
+
+    function stopSynthMotion() {
+        if (synthFrame) cancelAnimationFrame(synthFrame);
+        synthFrame = 0;
+        straight = null;
+        drawnX = null;
+        synthPath?.stop();
+    }
+
+    function writeCursorX(d, x) {
+        if (!d?.el.isConnected) return;
+        d.el.style.transition = 'none';
+        setCursorX(d.el, d.offset + x * d.scale);
+        if (!d.page && playbackActive() && performance.now() >= userScrollingUntil) syncHorizontalScrollToX(x);
+    }
+
+    function synthX(now) {
+        if (straight) return straight.from + (straight.to - straight.from) * Math.min(1, Math.max(0, (now - straight.at) / straight.ms));
+        return synthPath?.x(now) ?? null;
+    }
+
+    function synthStep(now) {
+        synthFrame = 0;
+        if (!synthPlaying()) { stopSynthMotion(); return; }
+        drawnX = synthX(now);
+        if (drawnX !== null) writeCursorX(target, drawnX);
+        synthFrame = requestAnimationFrame(synthStep);
+    }
+
+    /** AlphaTab started a beat: aim the loop at it and draw where the cursor is now. */
+    function followSynthBeat(beat, startBeatX, endBeatX, lastsMs) {
+        const now = performance.now();
+        const lookup = getMidiTickLookup(api);
+        if (lookup && synthPath?.lookup !== lookup) {
+            synthPath?.destroy();
+            synthPath = createSynthPath(api, lookup);
+        }
+        const starting = !synthFrame;
+        const tick = api.tickPosition;
+        const found = Boolean(lookup && beat) && synthPath.beat(beat, {
+            tick, at: now, lastsMs, rate: api.playbackSpeed || 1,
+            // Play can start inside a beat. With a latency the calls come late and the position has moved on
+            resumeTick: starting && !audioLatencyMs ? tick : null
+        });
+        straight = found || !(lastsMs > 0) ? null : { from: startBeatX, to: endBeatX, at: now, ms: lastsMs };
+        // Only the loop reads the clock, with the frames' own times; a cursor drawn anew meanwhile takes its last position
+        writeCursorX(target, drawnX ?? startBeatX);
+        if (starting) synthFrame = requestAnimationFrame(synthStep);
     }
 
     function getOrCreateReader() {
@@ -1387,13 +1434,11 @@ export function createCustomCursorHandler(api) {
         });
 
         let cursorBeat = visibleBlock.querySelector('.gp-page-cursor-beat');
-        let isNew = false;
         if (!cursorBeat) {
             cursorBeat = document.createElement('div');
             cursorBeat.className = 'gp-page-cursor-beat gp-reader-cursor';
             visibleBlock.appendChild(cursorBeat);
             pageCursorsMayExist = true;
-            isNew = true;
         }
 
         const svg = visibleBlock.querySelector('svg');
@@ -1461,7 +1506,7 @@ export function createCustomCursorHandler(api) {
             ? (svgRect.width / svg.viewBox.baseVal.width)
             : 1;
 
-        return { cursorBeat, svgLeftOffset, scaleX, isNew };
+        return { cursorBeat, svgLeftOffset, scaleX };
     }
 
     return {
@@ -1469,7 +1514,9 @@ export function createCustomCursorHandler(api) {
             getOrCreateReader();
         },
         onDetach(cursors) {
-            stopHorizGlide();
+            stopSynthMotion();
+            synthPath?.destroy();
+            synthPath = null;
             if (readerEl) {
                 readerEl.remove();
                 readerEl = null;
@@ -1477,7 +1524,7 @@ export function createCustomCursorHandler(api) {
             document.querySelectorAll('.gp-page-cursor-bar, .gp-page-cursor-beat').forEach(el => el.remove());
         },
         reset() {
-            stopHorizGlide();
+            stopSynthMotion();
             if (readerEl) {
                 readerEl.style.display = 'none';
             }
@@ -1497,10 +1544,8 @@ export function createCustomCursorHandler(api) {
         moveCursorX(x) {
             const d = this.drawn;
             if (!d?.el.isConnected) return;
-            if (horizGlide || vertGlide) stopHorizGlide();
-            d.el.style.transition = 'none';
-            setCursorX(d.el, d.offset + x * d.scale);
-            if (this.externallyDriven && !d.page && performance.now() >= userScrollingUntil) syncHorizontalScrollToX(x);
+            if (synthFrame) stopSynthMotion();
+            writeCursorX(d, x);
         },
         /** Called once, after the next time AlphaTab places the cursor (audio sync waits for that before gliding). */
         afterNextPlace: null,
@@ -1530,8 +1575,6 @@ export function createCustomCursorHandler(api) {
                     const posX = ctx.svgLeftOffset + (startBeatX * ctx.scaleX);
                     ctx.cursorBeat.style.transition = 'none';
                     setCursorX(ctx.cursorBeat, posX);
-                    void ctx.cursorBeat.offsetWidth; // Force reflow
-                    ctx.cursorBeat._placed = true;
                 }
                 return;
             }
@@ -1577,24 +1620,17 @@ export function createCustomCursorHandler(api) {
                     reader.style.height = `${cursorH}px`;
                     reader.style.display = 'block';
                     lastReaderTop = cursorY;
-                    if (horiz) {
-                        // During playback, transitionBeatCursor runs immediately after and updates the
-                        // active rAF glide without snapping scrollLeft mid-frame.
-                        if (!playbackActive()) {
-                            stopHorizGlide();
-                            reader.style.transition = 'none';
-                            setCursorX(reader, startBeatX);
-                        }
-                    } else {
-                        stopHorizGlide();
-                        reader.style.transition = 'none';
-                        setCursorX(reader, startBeatX);
-                        // Forcing layout every beat is costly on a dense score; it is only needed when the cursor jumps to
-                        // another system (or appears). Otherwise, flush style on the cursor so WebKit commits transition:none
-                        // and startBeatX before the next transition begins.
-                        if (moved) void reader.offsetWidth;
-                        else void getComputedStyle(reader).transform;
-                    }
+                    // While the synth plays, the frame loop says where on its line the cursor is, not the beat's start.
+                    // On another line the old path no longer applies: it waits for the new beat (transitionBeatCursor)
+                    if (!synthPlaying()) stopSynthMotion();
+                    else if (moved) { straight = null; drawnX = null; synthPath?.stop(); }
+                    const along = synthFrame ? drawnX : null;
+                    reader.style.transition = 'none';
+                    // In horizontal layout the loop also scrolls, so during playback it alone moves the cursor
+                    if (along !== null) writeCursorX(this.drawn, along);
+                    else if (!horiz || !playbackActive()) setCursorX(reader, startBeatX);
+                    // Forcing layout is costly on a dense score; only needed when the cursor jumps to another line or appears
+                    if (moved) void reader.offsetWidth;
                 }
 
                 if (beatCursor) {
@@ -1608,120 +1644,20 @@ export function createCustomCursorHandler(api) {
             const isPageMode = pageModeRadio ? pageModeRadio.checked : false;
 
             const factor = (cursorMode === alphaTab.midi?.MidiTickLookupFindBeatResultCursorMode?.ToNextBext) ? 2 : 1;
-            // AlphaTab issues each beat's glide on a timer tick, up to a frame after the previous glide ended. Ending
-            // exactly on the beat parks the cursor for that gap on every beat, which reads as micro stutter on fast
-            // passages. Running on past the beat at the same speed keeps it moving; the next glide starts from where
-            // the cursor is, so there is no jump.
-            const baseDuration = duration * factor;
-            const overshootMs = baseDuration > 0 ? Math.min(GLIDE_OVERSHOOT_MS, baseDuration * 0.5) : 0;
-            const baseTargetX = startBeatX + (nextBeatX - startBeatX) * factor;
-            const targetX = baseTargetX + (baseDuration > 0 ? (baseTargetX - startBeatX) * overshootMs / baseDuration : 0);
-            const animDuration = baseDuration + overshootMs;
+            const lastsMs = duration * factor;
+            const targetX = startBeatX + (nextBeatX - startBeatX) * factor;
 
             if (isPageMode) {
                 if (readerEl) readerEl.style.display = 'none';
                 const ctx = getPageCursorContext(beatBounds);
-                if (ctx) {
-                    const posX = ctx.svgLeftOffset + (targetX * ctx.scaleX);
-                    if (!ctx.cursorBeat._placed || ctx.isNew) {
-                        const startX = ctx.svgLeftOffset + (startBeatX * ctx.scaleX);
-                        ctx.cursorBeat.style.transition = 'none';
-                        setCursorX(ctx.cursorBeat, startX);
-                        void ctx.cursorBeat.offsetWidth;
-                        ctx.cursorBeat._placed = true;
-                    }
-                    ctx.cursorBeat.style.transition = `transform ${animDuration}ms linear`;
-                    setCursorX(ctx.cursorBeat, posX);
-                }
-                return;
+                target = ctx ? { el: ctx.cursorBeat, offset: ctx.svgLeftOffset, scale: ctx.scaleX, page: true } : null;
+            } else {
+                const reader = getOrCreateReader();
+                target = reader ? { el: reader, offset: 0, scale: 1, page: false } : null;
             }
+            if (target) followSynthBeat(beatBounds?.beat, startBeatX, targetX, lastsMs);
 
-            const reader = getOrCreateReader();
-            if (reader) {
-                if (isHorizontalMode()) {
-                    const output = document.getElementById('output');
-                    const container = gpState.canvases[0]?.container;
-                    const maxScroll = (output && output.scrollWidth > output.clientWidth + 1)
-                        ? Math.max(0, output.scrollWidth - output.clientWidth)
-                        : 0;
-                    const originLeft = (output && container) ? (container.offsetLeft - (output.clientWidth / 2)) : 0;
-                    reader.style.transition = 'none';
-                    if (!horizGlide) {
-                        const glide = {
-                            rafId: 0,
-                            reader,
-                            output,
-                            startX: startBeatX,
-                            targetX,
-                            startTime: performance.now(),
-                            duration: animDuration,
-                            maxScroll,
-                            originLeft
-                        };
-                        horizGlide = glide;
-                        const step = (now) => {
-                            if (horizGlide !== glide) return;
-                            const t = glide.duration > 0 ? Math.min(1, (now - glide.startTime) / glide.duration) : 1;
-                            const curX = glide.startX + (glide.targetX - glide.startX) * t;
-                            setCursorX(glide.reader, curX);
-                            if (glide.output && glide.maxScroll > 0 && now >= userScrollingUntil) {
-                                const targetScrollLeft = Math.max(0, Math.min(glide.maxScroll, glide.originLeft + curX));
-                                markAutoScrollWrite();
-                                glide.output.scrollLeft = targetScrollLeft;
-                            }
-                            if (t < 1 || playbackActive()) {
-                                glide.rafId = requestAnimationFrame(step);
-                            } else {
-                                horizGlide = null;
-                            }
-                        };
-                        setCursorX(reader, startBeatX);
-                        if (output && maxScroll > 0 && performance.now() >= userScrollingUntil) {
-                            markAutoScrollWrite();
-                            output.scrollLeft = Math.max(0, Math.min(maxScroll, originLeft + startBeatX));
-                        }
-                        glide.rafId = requestAnimationFrame(step);
-                    } else {
-                        // Reuse the running rAF loop so beat boundaries never cancel/reschedule a frame
-                        horizGlide.reader = reader;
-                        horizGlide.output = output;
-                        horizGlide.startX = startBeatX;
-                        horizGlide.targetX = targetX;
-                        horizGlide.startTime = performance.now();
-                        horizGlide.duration = animDuration;
-                        horizGlide.maxScroll = maxScroll;
-                        horizGlide.originLeft = originLeft;
-                    }
-                } else {
-                    // Moved by a frame loop, not a CSS transition. WebKit restarts an accelerated transition from a stale
-                    // position each time it is retargeted, so on fast passages (a new glide every few frames) the cursor
-                    // stepped back a few pixels and then sprinted ahead. A glide that starts where the cursor is does neither.
-                    reader.style.transition = 'none';
-                    const span = Math.abs(baseTargetX - startBeatX);
-                    const ahead = vertGlide ? vertGlide.x - startBeatX : -1;
-                    const fromX = (ahead >= 0 && ahead <= Math.max(8, span * 0.6, (vertGlide?.over || 0) * 1.5 + 2)) ? vertGlide.x : startBeatX;
-                    if (vertGlide) {
-                        Object.assign(vertGlide, { reader, startX: fromX, targetX, over: targetX - baseTargetX, startTime: performance.now(), duration: animDuration });
-                    } else {
-                        const glide = { rafId: 0, reader, x: fromX, startX: fromX, targetX, over: targetX - baseTargetX, startTime: performance.now(), duration: animDuration };
-                        vertGlide = glide;
-                        const step = (now) => {
-                            if (vertGlide !== glide) return;
-                            const f = glide.duration > 0 ? Math.min(1, Math.max(0, (now - glide.startTime) / glide.duration)) : 1;
-                            glide.x = glide.startX + (glide.targetX - glide.startX) * f;
-                            setCursorX(glide.reader, glide.x);
-                            if (f < 1 || playbackActive()) glide.rafId = requestAnimationFrame(step);
-                            else vertGlide = null;
-                        };
-                        glide.rafId = requestAnimationFrame(step);
-                    }
-                    setCursorX(reader, fromX);
-                }
-            }
-
-            if (beatCursor) {
-                beatCursor.transitionToX(animDuration, targetX);
-            }
+            if (beatCursor && !isPageMode) beatCursor.transitionToX(lastsMs, targetX);
         }
     };
 }
