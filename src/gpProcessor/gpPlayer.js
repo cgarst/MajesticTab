@@ -19,6 +19,7 @@ import { countFor, createTurnMark, getShowTurnCount, nextLine } from '../utils/t
 import { buildBeatMap } from '../audioSync/beatMap.js';
 import { buildScoreTimeline, playedBarsFromLookup, buildClickList, playedBeats, tickToScoreMs, scoreMsToTick } from '../audioSync/scorePositions.js';
 import { drumHitTicks, clicksWithoutDrums, isDrumTrack } from '../metronome/drumCoverage.js';
+import { scheduleClickSound } from '../metronome/clickSound.js';
 import { createSynthPath } from '../audioSync/synthPath.js';
 
 const STORAGE_KEY_SYNTH_VOLUME = 'majestic_synth_volume';
@@ -2608,18 +2609,7 @@ export function playClick(accent, delaySec = 0) {
         }
         const ctx = clickContext;
         if (ctx.state !== 'running') ctx.resume().catch(() => {});
-        const now = ctx.currentTime + Math.max(0, delaySec);
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'square';
-        osc.frequency.value = accent ? 1760 : 1175;
-        gain.gain.setValueAtTime(0.0001, now);
-        gain.gain.exponentialRampToValueAtTime(accent ? 0.35 : 0.25, now + 0.002);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
-        osc.connect(gain).connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + 0.06);
-        return { osc, gain };
+        return scheduleClickSound(ctx, ctx.currentTime + Math.max(0, delaySec), accent);
     } catch (_) { return null; }
 }
 

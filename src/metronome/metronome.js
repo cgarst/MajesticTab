@@ -2,10 +2,11 @@
 // Vanilla JavaScript port of "The Minimal Metronome" by Zane Helton (https://github.com/ZaneH/metronome, MIT License).
 // Taken from that project: the tempo tapper, the time signature list, the swing-arm ticker, the blink on the
 // downbeat, the 30-300 BPM range and the keyboard map. Its React, Tone.js and Tauri parts are not used: the
-// click is scheduled with the Web Audio clock directly.
+// click (clickSound.js, the player's too) is scheduled with the Web Audio clock directly.
 
 import { updateUrl, clearUrl } from '../utils/urlRouter.js';
 import { registerAudioContext, resumeTrackedAudioContexts } from '../utils/iosAudioUnlock.js';
+import { scheduleClickSound } from './clickSound.js';
 
 const MIN_BPM = 30;
 const MAX_BPM = 300;
@@ -307,7 +308,7 @@ class MetronomeController {
         while (this.nextTime < this.ctx.currentTime + SCHEDULE_AHEAD_S) {
             const bar = this.bars[this.barIndex];
             const seconds = this.beatSecondsFor(bar.unit);
-            if (!this.muted) this.click(this.nextTime, this.beatInBar === 0);
+            if (!this.muted) scheduleClickSound(this.ctx, this.nextTime, this.beatInBar === 0);
             this.visualQueue.push({ time: this.nextTime, index: this.beatInBar, beats: bar.beats, part: bar.part, n: this.beatCount, seconds });
             this.nextTime += seconds;
             this.beatCount++;
@@ -317,21 +318,6 @@ class MetronomeController {
                 this.barIndex = (this.barIndex + 1) % this.bars.length;
             }
         }
-    }
-
-    /** A short sine blip: C5 on the downbeat, C4 on the other beats (the same pitches as the upstream project). */
-    click(time, accent) {
-        const osc = this.ctx.createOscillator();
-        const gain = this.ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.value = accent ? 523.25 : 261.63;
-        gain.gain.setValueAtTime(0, time);
-        gain.gain.linearRampToValueAtTime(0.9, time + 0.005);
-        gain.gain.setValueAtTime(0.9, time + 0.08);
-        gain.gain.linearRampToValueAtTime(0, time + 0.1);
-        osc.connect(gain).connect(this.ctx.destination);
-        osc.start(time);
-        osc.stop(time + 0.11);
     }
 
     // ---- Display -----------------------------------------------------------
