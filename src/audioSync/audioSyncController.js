@@ -52,7 +52,7 @@ export function startAudioSync({ source, points: storedPoints, alignToCursor = f
     if (!api?.score || !lookup) return null;
     const timeline = buildScoreTimeline(playedBarsFromLookup(lookup), api.score.tempo);
     const map = buildBeatMap(lookup);
-    const starts = map.entries.map(e => e.tick);
+    const starts = map.ticks; // every note start: the cursor is told the beat it is on, or a paused click jumps back
     const glide = createCursorGlide(api, map);
     const clock = createHeardClock({ source, getLatencyMs: getAudioLatencyMs });
     let stored = storedPoints;

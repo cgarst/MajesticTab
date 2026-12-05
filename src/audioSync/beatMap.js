@@ -4,6 +4,7 @@
 // tested in Node with a fake (tests/audioSync/beatMap.test.mjs). Ticks are the MIDI timeline's, repeats expanded.
 //
 // Entry: { tick, barIndex, occurrence, pos, beat, barEntry } where `barEntry` indexes `bars`.
+// `ticks` is every point of the lookup where a note of any track begins; `entries` can hold fewer (see below).
 // Bar:   { barIndex, occurrence, startTick, endTick, firstEntry, seconds } (`seconds`: the bar's length at the score's tempo, or null)
 
 const TICKS_PER_QUARTER = 960;
@@ -23,6 +24,7 @@ function tempoByBar(lookup) {
 
 export function buildBeatMap(lookup) {
     const entries = [];
+    const ticks = [];
     const bars = [];
     const seenBars = new Map();
     const tempos = tempoByBar(lookup);
@@ -37,6 +39,9 @@ export function buildBeatMap(lookup) {
         bars.push({ barIndex, occurrence, startTick: bar.start, endTick: bar.end, firstEntry: entries.length, seconds });
         const seenBeats = new Set();
         for (let slice = bar.firstBeat; slice; slice = slice.nextBeat) {
+            // A slice lists every beat sounding in it, and the first can be a note held from earlier, so its start is
+            // kept here whether or not it gets an entry of its own
+            if (Number.isFinite(slice.start)) ticks.push(bar.start + slice.start);
             const beat = slice.highlightedBeats?.[0]?.beat;
             if (!beat || seenBeats.has(beat) || !Number.isFinite(slice.start)) continue;
             seenBeats.add(beat);
@@ -46,7 +51,7 @@ export function buildBeatMap(lookup) {
             });
         }
     }
-    return { entries, bars };
+    return { entries, bars, ticks };
 }
 
 /**
