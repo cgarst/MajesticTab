@@ -216,9 +216,12 @@ function preview(title, change) {
     box.setAttribute('aria-live', 'polite');
     const update = (next, heads = title) => {
         box.replaceChildren(heading(heads));
-        for (const line of previewLines(currentTexts(), next, getInstrumentMode())) {
+        const lines = previewLines(currentTexts(), next, getInstrumentMode());
+        // A mark on every line says nothing: it is for telling the changed ones from the rest
+        const mark = lines.some((line) => !line.changes);
+        for (const line of lines) {
             const r = el('div', line.changes ? 'se-line is-new' : 'se-line');
-            r.append(el('span', 'se-line-part', SLOT_NAME[line.part]), el('span', 'se-line-text', line.text), el('span', 'se-line-mark', line.changes ? 'Changes' : ''));
+            r.append(el('span', 'se-line-part', SLOT_NAME[line.part]), el('span', 'se-line-text', line.text), el('span', 'se-line-mark', mark && line.changes ? 'Changes' : ''));
             box.append(r);
         }
     };
@@ -566,7 +569,6 @@ function stemFilesView(wrap, { files }) {
 }
 
 function splitView(wrap, { file, offer }) {
-    if (offer) wrap.append(note(`${file.name} is added to Full band.`));
     const inner = el('div', 'se-view');
     wrap.append(inner);
     renderSplit(inner, file, {

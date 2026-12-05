@@ -6125,6 +6125,7 @@ body.phone-reader:not(.library-view-active) .rec-strip.is-loose .rec-actions .ct
 .add-stems-notes p { margin: 0 0 6px; font-size: 13px; color: var(--ink); }
 .add-stems-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .add-stems-go:disabled { opacity: .5; }
+.split-stems-file { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--ink); }
 .split-stems-option { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: 8px; font-size: 13px; color: var(--ink); cursor: pointer; }
 .split-stems-option .form-check-input { margin: 0; }
 .split-stems-remove { margin-right: auto; color: var(--ink2) !important; }
@@ -6428,7 +6429,7 @@ body.phone-reader .se-promo .se-primary { align-self: stretch; }
 .se-line-text { color: var(--ink2); overflow-wrap: anywhere; }
 .se-line.is-new .se-line-text { color: var(--ink); }
 .se-line-mark { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink2); }
-.se-line.is-new .se-line-mark::before { content: ""; width: 6px; height: 6px; background: var(--hue); transform: rotate(45deg); }
+.se-line.is-new .se-line-mark:not(:empty)::before { content: ""; width: 6px; height: 6px; background: var(--hue); transform: rotate(45deg); }
 #soundEditBody .se-actions { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; flex: none; justify-content: flex-end; align-items: center; gap: 8px; margin-top: auto; padding: 12px 0 16px; background: var(--s1); }
 #soundEditBody .se-actions .btn { min-height: 44px; }
 .se-view:not(:has(.se-actions)) { padding-bottom: 16px; }

@@ -54,15 +54,16 @@ export async function renderSplit(body, file, opts) {
     if (!info || !songKey || !body.isConnected) return;
     const size = `${Math.round(info.modelBytes / 1e6)} MB`;
 
-    const intro = el('p', 'add-stems-intro', `Makes separate parts from “${file.name}”: guitar, bass, drums, keys, vocals and anything else.`);
+    const source = el('p', 'split-stems-file', file.name);
+    source.title = file.name;
     // What a split takes, by what runs it (stem_split.rs). Only a graphics card can be kept off: a Mac's graphics are part
     // of its one chip, and the processor takes over there by itself if they cannot run the model.
     const takes = {
-        card: 'It takes under a minute with a fast graphics card and several minutes without one, and needs about 5 GB of free memory.',
-        apple: 'It usually takes under a minute, longer the first time, and needs about 4 GB of free memory.',
-    }[info.graphics] || 'It takes several minutes. Keep MajesticTab open until it is done.';
+        card: 'Under a minute with a fast graphics card, several without. Needs 5 GB of free memory.',
+        apple: 'Usually under a minute. Needs 4 GB of free memory.',
+    }[info.graphics] || 'Takes several minutes. Keep MajesticTab open.';
     const card = info.graphics === 'card';
-    const needs = el('p', 'add-stems-intro', `It runs on this device. ${takes}${info.modelInstalled ? '' : ` The first time, the app also fetches the ${size} splitting model from the internet.`} Your file stays, and the stems use its map points.`);
+    const needs = el('p', 'add-stems-intro', `Runs on this device. ${takes}${info.modelInstalled ? '' : ` Downloads a ${size} model the first time.`}`);
 
     const device = el('label', 'split-stems-option');
     const box = el('input', 'form-check-input');
@@ -127,6 +128,6 @@ export async function renderSplit(body, file, opts) {
         }
     });
     actions.append(remove, cancel, go);
-    body.replaceChildren(intro, ...(opts.preview || []), needs, ...(card ? [device] : []), note, actions);
+    body.replaceChildren(source, ...(opts.preview || []), needs, ...(card ? [device] : []), note, actions);
     go.focus({ preventScroll: true });
 }
