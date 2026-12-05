@@ -27,3 +27,13 @@ assert.equal(plainSongKey('mpak~abc-123 X - Twin'), 'X - Twin');
 assert.ok(isAudioChoiceKey('audio_key_song_2'), 'the key travels with the other audio choices in a backup');
 assert.equal(songKeyFor(null), '');
 console.log('Song key tests passed!');
+
+{
+    const { looseFileKey, plainOwnKey } = await import('../src/songKey.js');
+    const base = 'Artist - Title';
+    const a = looseFileKey('My Song.gp', 100, base);
+    assert.notEqual(a.toLowerCase(), base.toLowerCase(), 'a directly opened file does not read the artist and title key');
+    assert.notEqual(a, looseFileKey('My Song.gp', 101, base), 'two files of one name are apart');
+    assert.equal(a, looseFileKey('My Song.gp', 100, base), 'the same file keeps its key');
+    assert.equal(plainOwnKey(a), base);
+}

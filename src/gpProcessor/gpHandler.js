@@ -185,6 +185,7 @@ export async function loadGP(file, output, pageModeRadio, continuousModeRadio, d
         if (api.score) {
             updateActiveSong({
                 filename: file.name,
+                fileSize: file.size,
                 scoreTitle: file.songTitle || api.score.title,
                 scoreArtist: file.songTitle ? (file.artist || '') : api.score.artist,
                 librarySongId: file.librarySongId,

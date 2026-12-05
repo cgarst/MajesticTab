@@ -28,5 +28,11 @@ export function assignOwnSongKey(song) {
     return key;
 }
 
-/** A song key as a person reads it, without the marker of an own key. */
-export const plainOwnKey = (key) => (typeof key === 'string' && key.startsWith(SONG_KEY_MARK) ? key.replace(/^song~\S+ /, '') : key);
+/** Starts the key of a file opened directly (not from the library, not a pack): the file's name and size and a space follow. */
+export const FILE_KEY_MARK = 'file~';
+
+/** The key of a directly opened file. It shares nothing with a library song, or another file, of the same artist and title. */
+export const looseFileKey = (name, size, base) => `${FILE_KEY_MARK}${encodeURIComponent(String(name).toLowerCase())}~${size || 0} ${base}`;
+
+/** A song key as a person reads it, without the marker of an own key or of a file's key. */
+export const plainOwnKey = (key) => (typeof key === 'string' && (key.startsWith(SONG_KEY_MARK) || key.startsWith(FILE_KEY_MARK)) ? key.replace(/^(song|file)~\S+ /, '') : key);

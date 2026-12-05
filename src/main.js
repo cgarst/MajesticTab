@@ -1492,6 +1492,7 @@ export async function loadFile(file, { hideMenu = true, keepMode = false } = {})
     // Update YouTube player metadata with filename
     updateActiveSong({
         filename: file.name,
+        fileSize: file.size,
         scoreTitle: file.songTitle || '',
         scoreArtist: file.songTitle ? (file.artist || '') : '',
         librarySongId: file.librarySongId,

@@ -13,7 +13,7 @@ import { listRecordingMeta, forgetRecordingMeta, getRecordingMeta, setRecordingM
 import { showToast } from './utils/toast.js';
 import { updateGlobalRewindButton, setActiveAudioMode } from './utils/navigationUtils.js';
 import { packSongKey, plainSongKey } from './mpakSession.js';
-import { ownSongKey } from './songKey.js';
+import { ownSongKey, looseFileKey } from './songKey.js';
 import { pathLibrary, setActiveLibraryId } from './folderLibraryPath.js';
 import { pathPlayerKey, keyStorage, pathVideos, pathVideoSharesRecording, pathMoveVideo, pathRemoveVideo } from './folderLibraryPlayer.js';
 import { isRemoveMode, setRecordingsPresent, REC_REMOVE_MODE_EVENT } from './audioSync/removeMode.js';
@@ -401,15 +401,18 @@ export function getSongKey() {
     if (own) return own;
     const base = [playerState.artist, playerState.title].filter(Boolean).join(' - ') || playerState.filename;
     // A pack opened from a file keeps its own audio and sync data, apart from a library song of the same name
-    return playerState.packId ? packSongKey(playerState.packId, base) : base;
+    if (playerState.packId) return packSongKey(playerState.packId, base);
+    // So does any other file opened directly: it reads nothing saved for another song of that artist and title
+    if (!playerState.librarySongId && playerState.filename) return looseFileKey(playerState.filename, playerState.fileSize, base);
+    return base;
 }
 
-/** Moves the active reader from an opened .mpak's temporary key to a saved library song's key. */
+/** Moves the active reader from an opened file's or .mpak's own key to a saved library song's key. */
 export function promotePackToLibrary(song) {
     if (!song?.id) return;
     playerState.packId = null;
     playerState.librarySongId = song.id;
-    if (song.artist) playerState.artist = song.artist;
+    playerState.artist = song.artist || '';
     if (song.title) playerState.title = song.title;
 }
 
@@ -1565,6 +1568,7 @@ function updatePlaybackControls() {
  */
 export function updateActiveSong({
     filename = '',
+    fileSize = 0,
     scoreTitle = '',
     scoreArtist = '',
     librarySongId = null,
@@ -1583,6 +1587,7 @@ export function updateActiveSong({
     playerState.artist = artist;
     playerState.title = title;
     playerState.filename = filename;
+    playerState.fileSize = fileSize;
     playerState.librarySongId = librarySongId || null;
     setActiveLibraryId(librarySongId);
     playerState.tabId = tabId || null;

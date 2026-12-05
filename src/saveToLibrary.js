@@ -328,12 +328,13 @@ export async function openSaveToLibraryModal(file) {
                     const { getSongKey, rememberSongKey } = await import('./soundPlayer.js');
                     const { linkAudioFile } = await import('./audioSync/audioFileStore.js');
                     const { attachLibraryAudio } = await import('./audioSync/libraryAudio.js');
-                    const { isPackKey } = await import('./mpakSession.js');
+                    const { listHistory, rememberVideo } = await import('./audioSync/videoHistory.js');
+                    const { listRecordingMeta, setRecordingMeta } = await import('./audioSync/recordingMeta.js');
+                    const { promotePackToLibrary } = await import('./soundPlayer.js');
                     const { listRecords, saveRecord, isSyncSharedFromOriginal, setSyncSharedFromOriginal } = await import('./audioSync/syncStore.js');
                     const openKey = getSongKey();
                     const libKey = (song.artist && song.title) ? songKeyFor(song) : song.title;
                     const enc = (s) => encodeURIComponent(String(s).toLowerCase());
-                    if (openKey && !isPackKey(openKey)) rememberSongKey(song.id, openKey, { filename: file.name, tabName: tabOption.name });
                     if (libKey) rememberSongKey(song.id, libKey, { filename: file.name, tabName: tabOption.name });
                     if (openKey && libKey) {
                         for (const slot of SLOTS) {
@@ -354,9 +355,21 @@ export async function openSaveToLibraryModal(file) {
                                 if (rec?.media && Array.isArray(rec.points)) saveRecord(libKey, rec.media, rec.points);
                             }
                             if (isSyncSharedFromOriginal(openKey)) setSyncSharedFromOriginal(libKey, true);
+                            for (const slot of SLOTS) {
+                                for (const e of listHistory(openKey, slot).reverse()) rememberVideo(libKey, slot, e.videoId);
+                            }
+                            for (const [id, m] of Object.entries(listRecordingMeta(openKey))) {
+                                const media = id.startsWith('local_') ? { kind: 'local', audioId: id.slice(6) } : { kind: 'youtube', videoId: id.slice(id.indexOf('_') + 1) };
+                                setRecordingMeta(libKey, media, m);
+                            }
                         }
                     }
-                } catch (_) {}
+                    promotePackToLibrary(song);   // the open tab now reads and writes the library song's data
+                    const { updateSongForAudioFile } = await import('./audioSync/audioFilePlayer.js');
+                    const { updateSongForRealAudio } = await import('./audioSync/realAudioController.js');
+                    updateSongForAudioFile();
+                    updateSongForRealAudio();
+                } catch (e) { console.warn('[SaveToLibrary] Could not carry the open file\'s audio over:', e); }
             }
 
             closeModal();
