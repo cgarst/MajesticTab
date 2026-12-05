@@ -17,6 +17,7 @@ import { loadFromUrl, setToPoints, setsFittingScore, detectSets } from './import
 import { getMidiTickLookup } from '../gpProcessor/gpPlayer.js';
 import { hasNativeHttp } from '../s3Client.js';
 import { createSyncTimeline } from './syncTimeline.js';
+import { doubtfulIds } from './mapDoubts.js';
 import { isTvMode } from '../tvMode.js';
 import { scoreMsToTick, positionToScoreMs } from './scorePositions.js';
 import {
@@ -29,7 +30,8 @@ export { SYNC_CHANGED_EVENT };
 export const PROBLEM_TEXT = {
     missing: 'This bar pass is not played in the score',
     order: 'Out of order: must come after the previous point in both the recording and the score',
-    tempo: 'Implies a tempo far from the written one'
+    tempo: 'Implies a tempo far from the written one',
+    unsure: 'The recording was hard to match here'
 };
 
 const escapeHtml = str => String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -183,11 +185,19 @@ export function initAudioSyncEditor() {
         return row;
     }
 
+    const doubtsOf = (list) => doubtfulIds(songKey(), media(), list);
+    /** What is wrong with the points, and which of them automatic mapping was unsure of. */
+    function problemsOf(ctx) {
+        const info = ctx ? pointProblems(ctx.timeline, points) : { flags: {}, tempos: {} };
+        for (const id of doubtsOf(points)) info.flags[id] ||= 'unsure';
+        return info;
+    }
+
     const timeline = createSyncTimeline({
         host: $('syncEditorTimeline'),
         getData: () => (scoreCtx && current ? {
             timeline: scoreCtx.timeline, points, source: current.source, peaks: current.peaks || null,
-            durationMs: current.source.durationMs ?? null, selectedId
+            durationMs: current.source.durationMs ?? null, selectedId, doubtful: doubtsOf(points)
         } : null),
         onChangePoints: (next) => persist(next),
         onSeek: ({ mediaMs, scoreMs }) => seekTo(mediaMs, scoreMs),
@@ -214,8 +224,7 @@ export function initAudioSyncEditor() {
         const timeLabel = $('syncSelectedTimeLabel');
         if (timeLabel) timeLabel.textContent = `at ${formatTime(p.timeMs)}`;
         const ctx = scoreCtx || getScoreContext();
-        const info = ctx ? pointProblems(ctx.timeline, points) : { flags: {} };
-        const flag = info.flags[p.id];
+        const flag = problemsOf(ctx).flags[p.id];
         const chip = $('syncSelectedStatusChip');
         if (chip) {
             if (flag) {
@@ -230,7 +239,7 @@ export function initAudioSyncEditor() {
 
     function render() {
         const ctx = scoreCtx = getScoreContext();
-        const info = ctx ? pointProblems(ctx.timeline, points) : { flags: {}, tempos: {} };
+        const info = problemsOf(ctx);
         rowsEl.replaceChildren(...points.map(p => buildRow(p, info)));
         if (selectedId && !points.some(p => p.id === selectedId)) selectedId = null;
         selectRow(selectedId);
@@ -241,11 +250,13 @@ export function initAudioSyncEditor() {
         const totalBars = ctx?.timeline?.bars?.length || 0;
         // The score's bars are the ones it plays, so a repeated bar counts once per pass
         const syncedBars = new Set(points.map(p => `${p.barIndex}:${p.occurrence || 0}`)).size;
-        const flagged = Object.keys(info.flags).length;
+        const unsure = Object.values(info.flags).filter((f) => f === 'unsure').length;
+        const flagged = Object.keys(info.flags).length - unsure;
         // Plain text separated by middle dots, as everywhere else: statuses are not pills. What needs a look is in ink.
         const parts = [`<span class="tnum">${points.length} point${points.length === 1 ? '' : 's'}, ${syncedBars} of ${totalBars} bars mapped</span>`];
         if (totalBars > syncedBars && points.length > 0) parts.push(`<span class="tnum">${totalBars - syncedBars} not mapped</span>`);
         if (flagged > 0) parts.push(`<span class="sync-info-check tnum">${flagged} to check</span>`);
+        if (unsure > 0) parts.push(`<span class="sync-info-check tnum">${unsure} worth checking</span>`);
         const fit = ctx && points.length ? syncFit(ctx.timeline, points) : null;
         if (fit) parts.push(`<span class="${fit.level === 'good' ? '' : 'sync-info-check'}">${escapeHtml(fit.text)}</span>`);
         if (currentRecord?.media?.origin?.fromTabName || currentRecord?.media?.origin?.fromSongKey) {

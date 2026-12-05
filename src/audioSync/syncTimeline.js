@@ -24,7 +24,8 @@ const FLAG_TEXT = {
     tempo: 'Unusual tempo',
     short: 'Very short segment',
     long: 'Very long segment',
-    missing: 'Not in the score'
+    missing: 'Not in the score',
+    unsure: 'Worth checking: the recording was hard to match here'
 };
 
 /**
@@ -113,7 +114,7 @@ export function createSyncTimeline({ host, getData, onChangePoints, onSeek, onSe
             model = null;
             return false;
         }
-        model = buildTimelineModel({ timeline: data.timeline, points: currentPoints(), axis, durationMs: data.durationMs ?? data.source?.durationMs ?? null });
+        model = buildTimelineModel({ timeline: data.timeline, points: currentPoints(), axis, durationMs: data.durationMs ?? data.source?.durationMs ?? null, doubtful: data.doubtful });
         return true;
     }
 
@@ -231,7 +232,7 @@ export function createSyncTimeline({ host, getData, onChangePoints, onSeek, onSe
             ctx.lineTo(x, HEIGHT);
             ctx.stroke();
             if (m.flag) {
-                ctx.fillStyle = '#ef6c78';
+                ctx.fillStyle = m.flag === 'unsure' ? '#e0a73a' : '#ef6c78';
                 ctx.beginPath();
                 ctx.arc(x, BADGE_H / 2, 5, 0, Math.PI * 2);
                 ctx.fill();
@@ -240,9 +241,11 @@ export function createSyncTimeline({ host, getData, onChangePoints, onSeek, onSe
                 ctx.fillText('!', x - 1.5, BADGE_H / 2 + 3.5);
             }
         }
-        const flagged = model.markers.filter(m => m.flag).length;
+        const unsure = model.markers.filter(m => m.flag === 'unsure').length;
+        const flagged = model.markers.filter(m => m.flag).length - unsure;
         const parts = [`${model.markers.length} point${model.markers.length === 1 ? '' : 's'}`];
         if (flagged) parts.push(`${flagged} to check`);
+        if (unsure) parts.push(`${unsure} worth checking`);
         if (model.unplaced) parts.push(`${model.unplaced} not in this score`);
         status.textContent = parts.join(' · ');
         drawHead();

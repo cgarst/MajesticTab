@@ -42,8 +42,9 @@ function scoreMsFromBarFraction(bars, fraction) {
  * @param {Array} opts.points stored points (`{ id, barIndex, occurrence, pos, timeMs, source }`)
  * @param {'bars'|'media'} opts.axis
  * @param {number|null} opts.durationMs length of the recording, when known
+ * @param {Set<string>|null} opts.doubtful points automatic mapping was unsure of (mapDoubts.js), flagged `unsure`
  */
-export function buildTimelineModel({ timeline, points, axis, durationMs = null }) {
+export function buildTimelineModel({ timeline, points, axis, durationMs = null, doubtful = null }) {
     const bars = timeline.bars;
     const total = bars.length || 1;
     const resolved = resolvePoints(timeline, points);
@@ -56,7 +57,7 @@ export function buildTimelineModel({ timeline, points, axis, durationMs = null }
 
     const markers = resolved.map((p, i) => ({
         id: p.id, x: xs[i], timeMs: p.timeMs, scoreMs: p.scoreMs, barFraction: fractions[i],
-        source: byId.get(p.id)?.source || 'manual', flag: flags[p.id] || null
+        source: byId.get(p.id)?.source || 'manual', flag: flags[p.id] || (doubtful?.has(p.id) ? 'unsure' : null)
     }));
 
     const segments = [];

@@ -22,6 +22,8 @@ import { getAudioFile } from './audioFileStore.js';
 import { decodeOnsets } from './onsets.js';
 import { getRecordingMeta } from './recordingMeta.js';
 import { stemSetName } from './stemSet.js';
+import { autoMap, canAutoMap } from './autoMap.js';
+import { doubtfulIds } from './mapDoubts.js';
 
 const MODAL = 'syncSheetModal';
 const $ = (id) => document.getElementById(id);
@@ -76,6 +78,65 @@ let armTimer = 0;
 let siblings = [];
 
 const disarm = () => { clearTimeout(armTimer); armedKey = null; };
+
+let mapping = null;      // { controller, percent } while automatic mapping runs
+let mappingError = '';
+
+function cancelMapping() {
+    mapping?.controller.abort();
+    mapping = null;
+}
+
+/** Closing the sheet cancels a mapping that is running. */
+function dismiss() {
+    cancelMapping();
+    closeModal(MODAL);
+}
+
+const mappingText = (percent) => `Mapping the recording… ${percent}%`;
+
+async function runAutoMap(songKey, media) {
+    cancelMapping();
+    disarm();
+    mappingError = '';
+    const run = mapping = { controller: new AbortController(), percent: 0 };
+    render();
+    $('syncSheetBody')?.querySelector('.sync-sheet-cancel')?.focus();
+    try {
+        const done = await autoMap(songKey, media, {
+            signal: run.controller.signal,
+            onProgress: (share) => {
+                run.percent = Math.round(share * 100);
+                const line = $('syncSheetProgress');
+                if (mapping === run && line) line.textContent = mappingText(run.percent);
+            }
+        });
+        if (mapping !== run) return;
+        mapping = null;
+        showToast(`Mapped ${done.placed} of ${done.total} bars${done.doubtful ? `, ${done.doubtful} worth checking` : ''}`, 'success');
+    } catch (e) {
+        if (mapping !== run) return;
+        mapping = null;
+        if (e.name !== 'AbortError') {
+            console.warn('[Audio Sync] Automatic mapping failed:', e);
+            mappingError = e.name === 'AutoMapError' ? e.message : 'Mapping failed.';
+        }
+    }
+    render();
+    $('syncSheetBody')?.querySelector('.sync-sheet-primary')?.focus();
+}
+
+/** "Bars 12, 13 and 40 are worth checking." for the points automatic mapping was unsure of, or ''. */
+function doubtLine(songKey, media, points) {
+    const ids = songKey ? doubtfulIds(songKey, media, points) : new Set();
+    const bars = [...new Set(points.filter((p) => ids.has(p.id)).map((p) => p.barIndex + 1))];
+    if (!bars.length) return '';
+    if (bars.length === 1) return `Bar ${bars[0]} is worth checking.`;
+    const shown = bars.slice(0, 6);
+    const rest = bars.length - shown.length;
+    const list = rest ? `${shown.join(', ')} and ${rest} more` : `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}`;
+    return `Bars ${list} are worth checking.`;
+}
 
 /** Closes the sheet, then runs `fn` once it is gone (a modal that opens while this one closes would lose its scroll lock). */
 function handOff(fn) {
@@ -160,7 +221,19 @@ function render() {
     const status = el('p', 'sync-sheet-status', syncStateText(points.length, summary, fromHost));
     status.setAttribute('role', 'status');
     body.append(status);
+    if (mapping) {
+        status.id = 'syncSheetProgress';
+        status.textContent = mappingText(mapping.percent);
+        const stop = el('button', 'btn btn-theme-outline sync-sheet-primary sync-sheet-cancel', 'Cancel');
+        stop.type = 'button';
+        stop.addEventListener('click', () => { cancelMapping(); render(); $('syncSheetBody')?.querySelector('.sync-sheet-primary')?.focus(); });
+        body.append(stop);
+        return;
+    }
+    if (mappingError) body.append(el('p', 'sync-sheet-note', mappingError));
     for (const line of problemLines(summary)) body.append(el('p', 'sync-sheet-note', line));
+    const unsure = media ? doubtLine(getSongKey(), media, points) : '';
+    if (unsure) body.append(el('p', 'sync-sheet-note', unsure));
     if (origin) {
         const from = origin.fromAudioId ? (origin.fromAudioName || 'an audio file')
             : origin.fromVideoId ? (getVideoInfo(origin.fromVideoId)?.title || 'a video')
@@ -177,6 +250,10 @@ function render() {
     if (has) list.append(row('Edit points', 'Nudge, shift or delete points', () => handOff(() => $(`${prefix}SyncEditBtn`)?.click())));
 
     const songKey = getSongKey();
+    if (media && songKey && !fromHost && canAutoMap(media)) {
+        const kept = points.some((p) => p.source === 'tap' || p.source === 'manual');
+        list.append(row('Map automatically', kept ? 'Keeps the points you tapped or set' : 'Listens to the recording and places every bar', () => runAutoMap(songKey, media)));
+    }
     if (!has && media && songKey) {
         const found = findPdfInference(songKey, media);
         if (found) {
@@ -253,10 +330,10 @@ function wire() {
     if (wired) return;
     wired = true;
     const modal = $(MODAL);
-    $('syncSheetCloseBtn')?.addEventListener('click', () => closeModal(MODAL));
-    modal?.addEventListener('click', (e) => { if (e.target === modal) closeModal(MODAL); });
+    $('syncSheetCloseBtn')?.addEventListener('click', dismiss);
+    modal?.addEventListener('click', (e) => { if (e.target === modal) dismiss(); });
     document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && modal?.classList.contains('show')) closeModal(MODAL);
+        if (e.key === 'Escape' && modal?.classList.contains('show')) dismiss();
     });
     // Edits made elsewhere (the editor, tap mode, a copy) change what the sheet shows
     window.addEventListener(SYNC_CHANGED_EVENT, () => { if (modal?.classList.contains('show')) render(); });
@@ -272,6 +349,8 @@ function wire() {
 export function openSyncSheet(opts) {
     wire();
     current = opts;
+    cancelMapping();
+    mappingError = '';
     pickerOpen = false;
     disarm();
     siblings = [];
