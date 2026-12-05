@@ -73,7 +73,11 @@ export function muxM4a({ packets, setup, delay, length, rate = RATE, channels = 
         full('stts', 0, u32(1, packets.length, FRAME)),
         full('stsc', 0, u32(1, 1, packets.length, 1)),
         full('stsz', 0, u32(0, packets.length), u32Array(packets.map((p) => p.length))),
-        full('stco', 0, u32(1, dataAt)));
+        full('stco', 0, u32(1, dataAt)),
+        // Every frame needs the one before it ("roll" -1), as AAC's do. Without this Apple's decoder takes it that
+        // nothing says where the audio starts, and leaves out its own encoder's delay on top of the edit list
+        full('sgpd', 1 << 24, ascii('roll'), u32(2, 1), u16(0xffff)),
+        full('sbgp', 0, ascii('roll'), u32(1, packets.length, 1)));
     const mdia = box('mdia',
         full('mdhd', 0, u32(0, 0, rate, media), u16(0x55c4), u16(0)),
         full('hdlr', 0, u32(0), ascii('soun'), u32(0, 0, 0), u8(0)),
@@ -102,6 +106,31 @@ function u32Array(values) {
 }
 
 // ---- Encoding ------------------------------------------------------------------------------------------------------
+
+/**
+ * The AudioSpecificConfig in what an encoder gives as its decoder description. Chromium gives it bare; WebKit gives the
+ * whole MPEG-4 ES descriptor around it (it starts with tag 3, which no AudioSpecificConfig of AAC starts with).
+ */
+export function audioSpecificConfig(description) {
+    if (description[0] !== 3) return description;
+    const find = (at, end) => {
+        while (at < end) {
+            const tag = description[at++];
+            let length = 0;
+            let byte;
+            do { byte = description[at++]; length = length << 7 | byte & 127; } while (byte & 128);
+            if (tag === 5) return description.slice(at, at + length);
+            // An ES descriptor has an id and flags before what it holds, a decoder config descriptor 13 bytes
+            const found = tag === 3 ? find(at + 3, at + length) : tag === 4 ? find(at + 13, at + length) : null;
+            if (found) return found;
+            at += length;
+        }
+        return null;
+    };
+    const config = find(0, description.length);
+    if (!config?.length) throw new Error('The encoder did not say how to read its audio');
+    return config;
+}
 
 /**
  * Encodes `length` stereo samples to AAC packets. `read(from, count)` gives interleaved floats, a block at a time.
@@ -142,7 +171,7 @@ async function encodePackets(read, length, { signal, onProgress } = {}) {
         if (encoder.state !== 'closed') encoder.close();
     }
     if (!setup || !packets.length) throw new Error('The encoder gave no audio');
-    return { packets, setup };
+    return { packets, setup: audioSpecificConfig(setup) };
 }
 
 /** A sound that matches itself at one offset only: noise from a fixed seed. */

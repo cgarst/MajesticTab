@@ -1,7 +1,7 @@
 // Run with: node --test tests/audioSync/stemSplit.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PARTS, interleave, splittable, splitRecording } from '../../src/audioSync/stemSplit.js';
+import { PARTS, interleave, splittable, splitRecording, audioMessage } from '../../src/audioSync/stemSplit.js';
 import { listRecordingMeta, setRecordingMeta } from '../../src/audioSync/recordingMeta.js';
 
 const memory = () => {
@@ -90,4 +90,10 @@ test('cancelling tells the native side and saves nothing', async () => {
     assert.ok(log.calls.includes('stem_split_cancel'));
     assert.ok(!log.calls.includes('stem_split_run'));
     assert.deepEqual(log.saved, []);
+});
+
+test('audio goes to the app as bytes, and as base64 on Android', () => {
+    const bytes = Uint8Array.from({ length: 70000 }, (_, i) => i % 251);
+    assert.equal(audioMessage(bytes, false), bytes);
+    assert.deepEqual(new Uint8Array(Buffer.from(audioMessage(bytes, true).base64, 'base64')), bytes);
 });

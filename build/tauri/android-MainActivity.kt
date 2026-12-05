@@ -28,6 +28,38 @@ class MainActivity : TauriActivity() {
   private var pendingOpenMpakFile: java.io.File? = null
   private var pendingOpenMpakName: String? = null
 
+  // @stemSplit:begin (removed by build-tauri.mjs on channels that do not split stems)
+  private var splitter: android.content.ServiceConnection? = null
+
+  /** Starts StemService on one split. Called from the app's Rust code (src/stem_split.rs), on the main thread. */
+  @androidx.annotation.Keep
+  fun startSplit(device: String, model: String, dir: String, cache: String, heard: String) {
+    stopSplit()
+    val intent = android.content.Intent(this, StemService::class.java)
+    for ((name, value) in listOf("device" to device, "model" to model, "dir" to dir, "cache" to cache, "heard" to heard)) {
+      intent.putExtra(name, value)
+    }
+    val connection = object : android.content.ServiceConnection {
+      override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) {}
+      override fun onServiceDisconnected(name: android.content.ComponentName?) {}
+    }
+    val flags = android.content.Context.BIND_AUTO_CREATE or android.content.Context.BIND_IMPORTANT
+    check(bindService(intent, connection, flags)) { "StemService could not be bound" }
+    splitter = connection
+    // A split takes minutes, and Android is quick to end an app that has gone dark
+    window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+  }
+
+  /** Lets StemService go, which ends its process. */
+  @androidx.annotation.Keep
+  fun stopSplit() {
+    val connection = splitter ?: return
+    splitter = null
+    unbindService(connection)
+    window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+  }
+  // @stemSplit:end
+
   override fun onCreate(savedInstanceState: Bundle?) {
     instance = this
     WebView.setWebContentsDebuggingEnabled(

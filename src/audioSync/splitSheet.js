@@ -54,7 +54,14 @@ async function openSheet(file) {
     const size = `${Math.round(info.modelBytes / 1e6)} MB`;
 
     const intro = el('p', 'add-stems-intro', `Makes separate parts from “${file.name}”: guitar, bass, drums, keys, vocals and anything else. The recording stays, and the stems use its map points.`);
-    const needs = el('p', 'add-stems-intro', `It takes under a minute with a fast graphics card and several minutes without one, and needs about 5 GB of free memory.${info.modelInstalled ? '' : ` The first split downloads a ${size} model.`}`);
+    // What a split takes, by what runs it (stem_split.rs). Only a graphics card can be kept off: a Mac's graphics are part
+    // of its one chip, and the processor takes over there by itself if they cannot run the model.
+    const takes = {
+        card: 'It takes under a minute with a fast graphics card and several minutes without one, and needs about 5 GB of free memory.',
+        apple: 'It usually takes under a minute, longer the first time, and needs about 4 GB of free memory.',
+    }[info.graphics] || 'It takes several minutes. Keep MajesticTab open until it is done.';
+    const card = info.graphics === 'card';
+    const needs = el('p', 'add-stems-intro', `${takes}${info.modelInstalled ? '' : ` The first split downloads a ${size} model.`}`);
 
     const device = el('label', 'split-stems-option');
     const box = el('input', 'form-check-input');
@@ -95,7 +102,7 @@ async function openSheet(file) {
         say(phaseText('read', 0));
         try {
             const done = await splitRecording(songKey, file, {
-                cpu: box.checked, signal: run.controller.signal,
+                cpu: card && box.checked, signal: run.controller.signal,
                 onProgress: (phase, percent) => { if (running === run) say(phaseText(phase, percent)); },
             });
             if (running !== run) return;
@@ -116,7 +123,7 @@ async function openSheet(file) {
         }
     });
     actions.append(remove, cancel, go);
-    body.replaceChildren(intro, needs, device, note, actions);
+    body.replaceChildren(intro, needs, ...(card ? [device] : []), note, actions);
     openModal(MODAL);
     go.focus();
 }

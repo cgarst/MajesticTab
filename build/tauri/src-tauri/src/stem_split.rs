@@ -2,23 +2,26 @@
 //! decodes the audio, so the stems are on the same timeline the player uses, and sends it here as raw 44.1 kHz stereo
 //! floats in chunks. The stems are read back the same way, a block at a time, and the webview writes them as AAC with the
 //! system's encoder (src/audioSync/aacFile.js).
-//! One split runs at a time. Windows x64 only for now (src/audioSync/stemSplit.js).
+//! One split runs at a time. Windows x64, macOS on Apple silicon and Android arm64 (`stem_split` in build.rs).
 //!
-//! The model runs in a helper process, the app started again with `--split-stems-worker`: ONNX Runtime can be set up only
-//! once in a process, so a second split or the fall back to the processor needs a new one. It also gives the gigabytes
-//! back when it ends, and running out of memory there does not take the app with it.
+//! The model runs in a process of its own: ONNX Runtime can be set up only once in a process, so a second split or the
+//! fall back to the processor needs a new one. It also gives the gigabytes back when it ends, and running out of memory
+//! there does not take the app with it. On a computer that process is the app started again with
+//! `--split-stems-worker`, which answers on its standard output. On Android it is a service of the app in its own
+//! process (android-StemService.kt), which calls back into this library and answers in a file.
 
+use std::borrow::Cow;
 use std::fs::{self, File, OpenOptions};
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
 
+use base64::Engine as _;
 use separator::engine::{Device, Ort};
 use separator::{chunks, model, Error, NAMES};
 use tauri::{AppHandle, Emitter, Manager};
 
+#[cfg(test)]
 const RATE: u64 = 44_100;
 /// Bytes of one stereo sample frame of raw floats.
 const FRAME: u64 = 8;
@@ -27,12 +30,13 @@ const MOST_FRAMES: u64 = 1 << 18;
 const PROGRESS: &str = "stem-split-progress";
 /// What a cancelled split fails with.
 const CANCELLED: &str = "cancelled";
-/// The argument that makes the app the helper process.
-const WORKER: &str = "--split-stems-worker";
+/// Memory a phone or tablet needs to be offered splitting, as the system counts it: a device sold with 8 GB has about
+/// this much or more, one with 6 GB less.
+#[cfg(target_os = "android")]
+const LEAST_MEMORY: u64 = 6_800_000_000;
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
-static HELPER: Mutex<Option<Child>> = Mutex::new(None);
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -40,6 +44,9 @@ pub struct Status {
     model_installed: bool,
     model_bytes: u64,
     running: bool,
+    /// What can run the model beside the processor: "card" (a graphics card, which can be kept off), "apple" (the Mac's
+    /// own chip, through Core ML) or "none".
+    graphics: &'static str,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -84,7 +91,20 @@ fn installed(dir: &Path) -> bool {
 
 #[tauri::command]
 pub fn stem_split_status(app: AppHandle) -> Result<Status, String> {
-    Ok(Status { model_installed: installed(&models(&app)?), model_bytes: model::MODEL.size, running: RUNNING.load(Ordering::SeqCst) })
+    #[cfg(target_os = "android")]
+    if total_memory().is_some_and(|bytes| bytes < LEAST_MEMORY) {
+        return Err("This device does not have enough memory to split songs".into());
+    }
+    Ok(Status {
+        model_installed: installed(&models(&app)?),
+        model_bytes: model::MODEL.size,
+        running: RUNNING.load(Ordering::SeqCst),
+        graphics: match Device::gpu() {
+            Some(Device::WebGpu) => "card",
+            Some(Device::CoreMl) => "apple",
+            _ => "none",
+        },
+    })
 }
 
 /// Makes room for a recording of `frames` sample frames.
@@ -114,12 +134,19 @@ pub fn stem_split_begin(app: AppHandle, frames: u64) -> Result<(), String> {
 
 #[tauri::command]
 pub fn stem_split_append(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("Expected raw audio".into()) };
+    // Android's webview cannot send bytes as they are, so there they come as base64 text
+    let bytes = match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => Cow::Borrowed(bytes.as_slice()),
+        tauri::ipc::InvokeBody::Json(body) => {
+            let text = body.get("base64").and_then(|v| v.as_str()).ok_or("Expected audio")?;
+            Cow::Owned(base64::engine::general_purpose::STANDARD.decode(text).map_err(self::text)?)
+        }
+    };
     if CANCEL.load(Ordering::SeqCst) {
         return Err(CANCELLED.into());
     }
     let mut file = OpenOptions::new().append(true).open(work(&app)?.join("mix.f32")).map_err(text)?;
-    file.write_all(bytes).map_err(text)
+    file.write_all(&bytes).map_err(self::text)
 }
 
 /// Splits what was sent. `cpu` keeps off the graphics card; without it the card is tried first and the processor takes
@@ -148,8 +175,9 @@ fn run(app: &AppHandle, cpu: bool) -> Result<Outcome, Error> {
 
     let first = if cpu { Device::Cpu } else { Device::available()[0] };
     let separate = |device: Device| {
-        let cache = models.join(format!("{}-cache", device.name()));
-        separate_in_helper(device, &file, &dir, &cache, &say)
+        // Kept per model, so a new model does not meet what was compiled for the old one
+        let cache = models.join(format!("{}-cache", device.name())).join(&model::MODEL.sha256[..16]);
+        host::separate(app, device, &file, &dir, &cache, &say)
     };
     let (device, separated) = match separate(first) {
         Err(Error::Engine(why)) if first != Device::Cpu => {
@@ -218,105 +246,303 @@ fn block(raw: &Path, from: u64, count: u64) -> std::io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Runs the model in a helper process on one device, and passes on what it says. A helper that dies without a word
-/// counts as the device failing.
-fn separate_in_helper(
-    device: Device,
-    model: &Path,
-    dir: &Path,
-    cache: &Path,
-    say: &dyn Fn(&'static str, usize),
-) -> Result<chunks::Separated, Error> {
-    say("prepare", 0);
-    let mut child = Command::new(std::env::current_exe()?)
-        .arg(WORKER)
-        .arg(device.name())
-        .args([model, dir, cache])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .spawn()?;
-    let Some(output) = child.stdout.take() else { return Err(Error::Other("The splitter could not be heard".into())) };
-    *HELPER.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
-    // A cancel that came before the helper was there to be stopped
-    if CANCEL.load(Ordering::SeqCst) {
-        stop_helper();
-    }
-    let mut files = Vec::new();
-    let mut ended = None;
-    for line in BufReader::new(output).lines() {
-        let Ok(line) = line else { break };
-        let (word, rest) = line.split_once(' ').unwrap_or((&line, ""));
+/// What the process that runs the model has said so far.
+#[derive(Default)]
+struct Heard {
+    files: Vec<PathBuf>,
+    ended: Option<Result<f32, Error>>,
+}
+
+impl Heard {
+    fn line(&mut self, line: &str, say: &dyn Fn(&'static str, usize)) {
+        let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
         match word {
             "split" => say("split", rest.parse().unwrap_or(0)),
-            "file" => files.push(PathBuf::from(rest)),
-            "done" => ended = Some(rest.parse().map_err(|_| Error::Other("The splitter's answer could not be read".into()))),
-            "engine" => ended = Some(Err(Error::Engine(rest.into()))),
-            "error" => ended = Some(Err(Error::Other(rest.into()))),
+            "file" => self.files.push(PathBuf::from(rest)),
+            "done" => self.ended = Some(rest.parse().map_err(|_| Error::Other("The splitter's answer could not be read".into()))),
+            "engine" => self.ended = Some(Err(Error::Engine(rest.into()))),
+            "error" => self.ended = Some(Err(Error::Other(rest.into()))),
             _ => {}
         }
     }
-    if let Some(mut child) = HELPER.lock().unwrap_or_else(|e| e.into_inner()).take() {
-        let _ = child.wait();
-    }
-    if CANCEL.load(Ordering::SeqCst) {
-        return Err(Error::Cancelled);
-    }
-    match ended {
-        Some(Ok(peak)) if files.len() == NAMES.len() => Ok(chunks::Separated { files, peak }),
-        Some(Err(error)) => Err(error),
-        _ => Err(Error::Engine("The splitter stopped before it was done; the computer may have run out of memory".into())),
-    }
-}
 
-fn stop_helper() {
-    if let Some(child) = HELPER.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-        let _ = child.kill();
-    }
-}
-
-/// Call first thing in the app: when it was started as the helper, it does that work and exits.
-pub fn run_helper_if_asked() {
-    let mut args = std::env::args_os().skip(1);
-    if args.next().is_none_or(|first| first != WORKER) {
-        return;
-    }
-    let rest: Vec<_> = args.collect();
-    let [device, model, dir, cache] = rest.as_slice() else { std::process::exit(2) };
-    // Nothing left to tell means the app is gone, and so is the reason to go on
-    let say = |line: String| {
-        let mut out = std::io::stdout();
-        if writeln!(out, "{}", line.replace(['\r', '\n'], " ")).and_then(|()| out.flush()).is_err() {
-            std::process::exit(1);
+    /// The outcome, once the process is done with. One that ended without a word counts as the device failing.
+    fn outcome(self) -> Result<chunks::Separated, Error> {
+        if CANCEL.load(Ordering::SeqCst) {
+            return Err(Error::Cancelled);
         }
-    };
+        match self.ended {
+            Some(Ok(peak)) if self.files.len() == NAMES.len() => Ok(chunks::Separated { files: self.files, peak }),
+            Some(Err(error)) => Err(error),
+            _ => Err(Error::Engine("The splitter stopped before it was done; the device may have run out of memory".into())),
+        }
+    }
+}
+
+/// The work of the process that runs the model: splits `dir`/mix.f32 on one device and tells how it goes, a line at a time.
+fn work_here(device: &str, model: &Path, dir: &Path, cache: &Path, say: &dyn Fn(&str)) {
     let split = || -> Result<chunks::Separated, Error> {
         let device = Device::available()
             .into_iter()
             .find(|d| device == d.name())
             .ok_or_else(|| Error::Engine("This build cannot use that device".into()))?;
-        let mut engine = Ort::new(Path::new(model), device, 0, Path::new(cache)).map_err(Error::Engine)?;
-        say("split 0".into());
+        let mut engine = Ort::new(model, device, 0, cache).map_err(Error::Engine)?;
+        say("split 0");
         let mut shown = 0;
-        let dir = Path::new(dir);
         // The app cancels by ending this process
         chunks::separate(&mut engine, &dir.join("mix.f32"), dir, &AtomicBool::new(false), &mut |percent| {
             if percent != shown {
                 shown = percent;
-                say(format!("split {percent}"));
+                say(&format!("split {percent}"));
             }
         })
     };
     match split() {
         Ok(separated) => {
             for file in &separated.files {
-                say(format!("file {}", file.display()));
+                say(&format!("file {}", file.display()));
             }
-            say(format!("done {}", separated.peak));
+            say(&format!("done {}", separated.peak));
         }
-        Err(Error::Engine(why)) => say(format!("engine {why}")),
-        Err(other) => say(format!("error {other}")),
+        Err(Error::Engine(why)) => say(&format!("engine {why}")),
+        Err(other) => say(&format!("error {other}")),
     }
-    std::process::exit(0);
+}
+
+fn one_line(line: &str) -> String {
+    line.replace(['\r', '\n'], " ")
+}
+
+/// The process that runs the model on a computer: this app, started again.
+#[cfg(not(target_os = "android"))]
+mod host {
+    use std::io::{BufRead, BufReader, Write};
+    use std::path::Path;
+    use std::process::{Child, Command, Stdio};
+    use std::sync::atomic::Ordering;
+    use std::sync::Mutex;
+
+    use separator::engine::Device;
+    use separator::{chunks, Error};
+
+    use super::{one_line, work_here, Heard, CANCEL};
+
+    /// The argument that makes the app the helper process.
+    const WORKER: &str = "--split-stems-worker";
+
+    static HELPER: Mutex<Option<Child>> = Mutex::new(None);
+
+    pub fn separate(
+        _app: &tauri::AppHandle,
+        device: Device,
+        model: &Path,
+        dir: &Path,
+        cache: &Path,
+        say: &dyn Fn(&'static str, usize),
+    ) -> Result<chunks::Separated, Error> {
+        say("prepare", 0);
+        let mut child = Command::new(std::env::current_exe()?)
+            .arg(WORKER)
+            .arg(device.name())
+            .args([model, dir, cache])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        let Some(output) = child.stdout.take() else { return Err(Error::Other("The splitter could not be heard".into())) };
+        *HELPER.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
+        // A cancel that came before the helper was there to be stopped
+        if CANCEL.load(Ordering::SeqCst) {
+            stop();
+        }
+        let mut heard = Heard::default();
+        for line in BufReader::new(output).lines() {
+            let Ok(line) = line else { break };
+            heard.line(&line, say);
+        }
+        if let Some(mut child) = HELPER.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let _ = child.wait();
+        }
+        heard.outcome()
+    }
+
+    pub fn stop() {
+        if let Some(child) = HELPER.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            let _ = child.kill();
+        }
+    }
+
+    /// Call first thing in the app: when it was started as the helper, it does that work and exits.
+    pub fn run_helper_if_asked() {
+        let mut args = std::env::args_os().skip(1);
+        if args.next().is_none_or(|first| first != WORKER) {
+            return;
+        }
+        let rest: Vec<_> = args.collect();
+        let [device, model, dir, cache] = rest.as_slice() else { std::process::exit(2) };
+        // Nothing left to tell means the app is gone, and so is the reason to go on
+        let say = |line: &str| {
+            let mut out = std::io::stdout();
+            if writeln!(out, "{}", one_line(line)).and_then(|()| out.flush()).is_err() {
+                std::process::exit(1);
+            }
+        };
+        work_here(&device.to_string_lossy(), Path::new(model), Path::new(dir), Path::new(cache), &say);
+        std::process::exit(0);
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+pub use host::run_helper_if_asked;
+
+/// The process that runs the model on Android: StemService, bound by the activity while a split runs. It writes what it
+/// has to say into a file, its process id first, and is ended by being let go.
+#[cfg(target_os = "android")]
+mod host {
+    use std::fs::{self, File, OpenOptions};
+    use std::io::{Read, Write};
+    use std::path::Path;
+    use std::sync::atomic::Ordering;
+    use std::sync::mpsc;
+    use std::thread::sleep;
+    use std::time::{Duration, Instant};
+
+    use jni::objects::{JObject, JString, JValue};
+    use jni::JNIEnv;
+    use separator::engine::Device;
+    use separator::{chunks, Error};
+    use tauri::{AppHandle, Manager};
+
+    use super::{one_line, work_here, Heard, CANCEL};
+
+    const POLL: Duration = Duration::from_millis(250);
+    /// How long the service gets to say that it is there.
+    const START: Duration = Duration::from_secs(60);
+
+    pub fn separate(
+        app: &AppHandle,
+        device: Device,
+        model: &Path,
+        dir: &Path,
+        cache: &Path,
+        say: &dyn Fn(&'static str, usize),
+    ) -> Result<chunks::Separated, Error> {
+        say("prepare", 0);
+        let file = dir.join("heard.txt");
+        File::create(&file)?;
+        let args = [device.name().into(), path(model), path(dir), path(cache), path(&file)];
+        call(app, "startSplit", args.to_vec())?;
+        let result = listen(&file, say);
+        let ended = call(app, "stopSplit", Vec::new());
+        let heard = result?;
+        ended?;
+        heard.outcome()
+    }
+
+    /// The loop that waits for the service sees a cancel by itself.
+    pub fn stop() {}
+
+    fn path(path: &Path) -> String {
+        path.to_string_lossy().into_owned()
+    }
+
+    fn alive(pid: u32) -> bool {
+        Path::new(&format!("/proc/{pid}")).exists()
+    }
+
+    fn listen(file: &Path, say: &dyn Fn(&'static str, usize)) -> Result<Heard, Error> {
+        let mut input = File::open(file)?;
+        let mut pending = Vec::new();
+        let mut heard = Heard::default();
+        let mut pid = None;
+        let started = Instant::now();
+        loop {
+            // Looked at before reading, so that what a process wrote just before it ended is not missed
+            let gone = pid.is_some_and(|pid| !alive(pid));
+            input.read_to_end(&mut pending)?;
+            while let Some(end) = pending.iter().position(|&b| b == b'\n') {
+                let line: Vec<u8> = pending.drain(..=end).collect();
+                let line = String::from_utf8_lossy(&line[..end]).into_owned();
+                match line.strip_prefix("pid ") {
+                    Some(number) => pid = number.parse().ok(),
+                    None => heard.line(&line, say),
+                }
+            }
+            let silent = pid.is_none() && started.elapsed() > START;
+            if heard.ended.is_some() || gone || silent || CANCEL.load(Ordering::SeqCst) {
+                return Ok(heard);
+            }
+            sleep(POLL);
+        }
+    }
+
+    /// Calls a method of the activity that takes strings, on the thread it wants.
+    fn call(app: &AppHandle, method: &'static str, args: Vec<String>) -> Result<(), Error> {
+        let failed = || Error::Other("The splitter could not be started".into());
+        let window = app.get_webview_window("main").ok_or_else(failed)?;
+        let (done, wait) = mpsc::channel();
+        window
+            .with_webview(move |webview| {
+                webview.jni_handle().exec(move |env, activity, _| {
+                    let result = invoke(env, activity, method, &args);
+                    if result.is_err() {
+                        let _ = env.exception_describe();
+                        let _ = env.exception_clear();
+                    }
+                    let _ = done.send(result.is_ok());
+                });
+            })
+            .map_err(|_| failed())?;
+        match wait.recv_timeout(START) {
+            Ok(true) => Ok(()),
+            _ => Err(failed()),
+        }
+    }
+
+    fn invoke(env: &mut JNIEnv, activity: &JObject, method: &str, args: &[String]) -> jni::errors::Result<()> {
+        let strings = args.iter().map(|a| env.new_string(a)).collect::<jni::errors::Result<Vec<_>>>()?;
+        let values: Vec<JValue> = strings.iter().map(|s| JValue::Object(s)).collect();
+        let signature = format!("({})V", "Ljava/lang/String;".repeat(args.len()));
+        env.call_method(activity, method, signature, &values)?;
+        Ok(())
+    }
+
+    /// StemService's `split`: runs in the service's own process.
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_net_zathu_majestictab_StemService_split(
+        mut env: JNIEnv,
+        _service: JObject,
+        device: JString,
+        model: JString,
+        dir: JString,
+        cache: JString,
+        file: JString,
+    ) {
+        let mut text = |s: &JString| env.get_string(s).map(String::from).unwrap_or_default();
+        let (device, model, dir, cache, file) = (text(&device), text(&model), text(&dir), text(&cache), text(&file));
+        // A file with something in it belongs to a process that died at this split: Android starts a service that is
+        // still wanted again, and that must not run the split a second time
+        if fs::metadata(&file).map_or(true, |m| m.len() > 0) {
+            return;
+        }
+        let Ok(out) = OpenOptions::new().append(true).open(&file) else { return };
+        let say = |line: &str| {
+            let _ = writeln!(&out, "{}", one_line(line));
+        };
+        say(&format!("pid {}", std::process::id()));
+        let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            work_here(&device, Path::new(&model), Path::new(&dir), Path::new(&cache), &say);
+        }));
+        if ran.is_err() {
+            say("error The splitter crashed");
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+fn total_memory() -> Option<u64> {
+    let info = fs::read_to_string("/proc/meminfo").ok()?;
+    let line = info.lines().find_map(|l| l.strip_prefix("MemTotal:"))?;
+    line.split_whitespace().next()?.parse::<u64>().ok().map(|kib| kib * 1024)
 }
 
 /// A block of one finished stem, as raw interleaved stereo floats, before the gain.
@@ -331,7 +557,7 @@ pub fn stem_split_read(app: AppHandle, name: String, from: u64, count: u64) -> R
 #[tauri::command]
 pub fn stem_split_cancel() {
     CANCEL.store(true, Ordering::SeqCst);
-    stop_helper();
+    host::stop();
 }
 
 /// Removes the temporary files of a split that is over.

@@ -2495,6 +2495,7 @@ dependencies = [
  "block2",
  "fs4",
  "futures-util",
+ "jni 0.21.1",
  "keyring",
  "local-ip-address",
  "mdns-sd",

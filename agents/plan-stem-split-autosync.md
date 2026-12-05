@@ -143,6 +143,12 @@ Put the feature behind a Cargo feature and a channel capability in `build/channe
 
 Six decoded stereo stems are about 126 MB per minute, or about 630 MB for a 5 minute song. Test the streaming fallback with split songs, especially on phones.
 
+### Built for macOS and Android (2026-12-05)
+
+- **macOS Apple Silicon:** a 3:41 test signal took 22 s with Core ML (49 s the first time) and 40 s on the processor, with a peak footprint of about 4 GB (processor: 2.9 GB). The app's AAC output was checked against WKWebView and ffmpeg: no offset.
+- **Android arm64:** checked on an 8 GB emulator (Android 15, webview 124): split, cancel, a killed model process and a second split, and no AAC offset. A 20 s signal took about 30 s on the emulator.
+- **Not tested:** a physical Android device, a full-length song on Android, the app in the background during a split, an 8 GB Mac, and a split driven through the app’s dialog on either platform.
+
 ## Phase 3: use stems in the aligner
 
 | Stem | Matched against | Gives |

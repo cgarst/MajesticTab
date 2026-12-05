@@ -1,7 +1,7 @@
 // Run with: node --test tests/audioSync/aacFile.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { muxM4a, findDelay, aacSupported } from '../../src/audioSync/aacFile.js';
+import { muxM4a, findDelay, aacSupported, audioSpecificConfig } from '../../src/audioSync/aacFile.js';
 
 const text = (b, at) => String.fromCharCode(...b.subarray(at, at + 4));
 
@@ -49,4 +49,23 @@ test('the delay is the offset at which the decoded sound matches', () => {
 
 test('without an encoder nothing claims to write AAC', async () => {
     assert.equal(await aacSupported(), false);
+});
+
+test('the AudioSpecificConfig is taken out of the descriptor WebKit gives', () => {
+    const bare = Uint8Array.of(0x12, 0x10);
+    assert.deepEqual(audioSpecificConfig(bare), bare);
+    // As WKWebView's encoder gives it, with four byte lengths
+    const wrapped = Uint8Array.from(('03 80 80 80 22 00 00 00 04 80 80 80 14 40 14 00 18 00 00 00 00 00 00 00 00 00 '
+        + '05 80 80 80 02 12 10 06 80 80 80 01 02').split(' '), (hex) => parseInt(hex, 16));
+    assert.deepEqual(audioSpecificConfig(wrapped), bare);
+    assert.throws(() => audioSpecificConfig(Uint8Array.of(3, 3, 0, 0, 0)));
+});
+
+test('every frame is said to need the one before it, so Apple\'s decoder adds no delay of its own', () => {
+    const packets = [new Uint8Array(4), new Uint8Array(5), new Uint8Array(6)];
+    const text = Buffer.from(muxM4a({ packets, setup: Uint8Array.of(0x12, 0x10), delay: 2112, length: 100 })).toString('latin1');
+    const groups = Buffer.from(text.slice(text.indexOf('sbgp') + 4, text.indexOf('sbgp') + 24), 'latin1');
+    assert.ok(text.includes('sgpd'));
+    assert.equal(groups.toString('latin1', 4, 8), 'roll');
+    assert.equal(groups.readUInt32BE(12), packets.length);
 });

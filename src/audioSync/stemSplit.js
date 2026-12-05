@@ -34,7 +34,7 @@ const tauri = () => globalThis.window?.__TAURI__;
 
 let status = null;
 
-/** What the native side says (`{ modelInstalled, modelBytes, running }`), or null where this build cannot split. */
+/** What the native side says (`{ modelInstalled, modelBytes, running, graphics }`), or null where this build cannot split. */
 export async function splitStatus({ fresh = false } = {}) {
     if (!tauri()?.core || !(await aacSupported())) return null;
     if (fresh || !status) status = tauri().core.invoke('stem_split_status').catch(() => null);
@@ -75,6 +75,14 @@ async function decodeStereo(data) {
     // Without a context this decodes at RATE, whatever the file's rate is
     const audio = await decodeAudio(data);
     return { frames: audio.length, left: audio.getChannelData(0), right: audio.getChannelData(Math.min(1, audio.numberOfChannels - 1)) };
+}
+
+/** The audio as the app takes it: bytes, except on Android, whose webview can only send text. */
+export function audioMessage(bytes, android = /Android/.test(globalThis.navigator?.userAgent || '')) {
+    if (!android) return bytes;
+    let text = '';
+    for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+    return { base64: btoa(text) };
 }
 
 const environment = () => ({
@@ -121,7 +129,7 @@ export async function splitRecording(songKey, file, { cpu = false, onProgress, s
         for (let from = 0; from < audio.frames; from += CHUNK_FRAMES) {
             check();
             const chunk = interleave(audio.left, audio.right, from, Math.min(CHUNK_FRAMES, audio.frames - from));
-            await env.invoke('stem_split_append', new Uint8Array(chunk.buffer));
+            await env.invoke('stem_split_append', audioMessage(new Uint8Array(chunk.buffer)));
             onProgress?.('read', Math.round(100 * Math.min(1, (from + CHUNK_FRAMES) / audio.frames)));
         }
         audio = null;

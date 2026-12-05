@@ -19,5 +19,17 @@ fn main() {
         // Play pairs the native debug symbols zip with the bundle by GNU build ID.
         println!("cargo:rustc-link-arg-cdylib=-Wl,--build-id=sha1");
     }
+    // Where the app can split a recording into stems: the feature, on a target ONNX Runtime is built for and the
+    // separator's dependencies are declared for (Cargo.toml)
+    println!("cargo:rustc-check-cfg=cfg(stem_split)");
+    let target = |name: &str| std::env::var(name).unwrap_or_default();
+    if std::env::var_os("CARGO_FEATURE_STEM_SPLIT").is_some()
+        && matches!(
+            (target("CARGO_CFG_TARGET_OS").as_str(), target("CARGO_CFG_TARGET_ARCH").as_str()),
+            ("windows", "x86_64") | ("macos", "aarch64") | ("android", "aarch64")
+        )
+    {
+        println!("cargo:rustc-cfg=stem_split");
+    }
     tauri_build::build()
 }

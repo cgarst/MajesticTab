@@ -447,7 +447,17 @@ if (target === 'android') {
   if (!channelCapabilities.selfUpdate) {
     mainActivity = mainActivity.replace(/[ \t]*\/\/ @selfUpdate:begin[^\n]*\n[\s\S]*?\/\/ @selfUpdate:end[^\n]*\n?/, '');
   }
+  if (!channelCapabilities.stemSplit) {
+    mainActivity = mainActivity.replace(/[ \t]*\/\/ @stemSplit:begin[^\n]*\n[\s\S]*?\/\/ @stemSplit:end[^\n]*\n\n?/, '');
+  }
   await writeFile(path.join(androidPackageDir, 'MainActivity.kt'), mainActivity);
+  // Splitting a recording into stems runs in a service of its own, on arm64 only (src/stem_split.rs).
+  const stemServiceFile = path.join(androidPackageDir, 'StemService.kt');
+  if (channelCapabilities.stemSplit) {
+    await cp(path.join(tauriDir, 'android-StemService.kt'), stemServiceFile);
+  } else {
+    await rm(stemServiceFile, { force: true });
+  }
   // Tauri already declares a plain FileProvider, and Android keys providers by class name, so the update provider needs
   // its own subclass or the installer's URI grant is resolved against the wrong provider and denied.
   const updateProviderFile = path.join(androidPackageDir, 'UpdateFileProvider.kt');
@@ -524,6 +534,11 @@ if (target === 'android') {
         </provider>
     `;
     manifest = manifest.replace('</application>', `${provider}</application>`);
+  }
+  // The stem splitter's service, dropped and re-added like the providers.
+  manifest = manifest.replace(/[ \t]*<service\s+android:name="\.StemService"[^>]*\/>\n?/, '');
+  if (channelCapabilities.stemSplit) {
+    manifest = manifest.replace('</application>', '    <service android:name=".StemService" android:exported="false" android:process=":split" />\n    </application>');
   }
   // The documents provider is dropped and re-added like the update provider, so a manifest from an earlier build is refreshed.
   manifest = manifest.replace(/[ \t]*<provider\s+android:name="\.LibraryDocumentsProvider"[\s\S]*?<\/provider>\s*/, '');
@@ -901,6 +916,10 @@ if (target === 'android') {
     } else {
       delete buildEnv.APPLE_SIGNING_IDENTITY;
     }
+  }
+  // ONNX Runtime, which the stem splitter links on Apple silicon, is built for macOS 13.4 and newer.
+  if (target === 'macos' && !macosX64 && channelCapabilities.stemSplit) {
+    buildArgs.push('--config', JSON.stringify({ bundle: { macOS: { minimumSystemVersion: '13.4' } } }));
   }
   if (debugTools) buildArgs.push('--features', 'debug-tools');
   if (macosX64) buildArgs.push('--target', 'x86_64-apple-darwin');

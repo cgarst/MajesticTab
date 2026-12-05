@@ -15,7 +15,7 @@ debug-tools = ["tauri/devtools"]
 google-auth = ["dep:tauri-plugin-google-auth"]
 # In-app updater (desktop only; the dependency does not exist on mobile)
 self-update = ["dep:tauri-plugin-updater"]
-# Splitting a recording into stems (Windows x64 only: the dependencies exist nowhere else)
+# Splitting a recording into stems (Windows x64, macOS on Apple silicon and Android arm64: the dependencies exist nowhere else)
 stem-split = ["dep:separator", "dep:fs4"]
 
 [lib]
@@ -63,10 +63,15 @@ webkit2gtk = "2.0.2"
 [target.'cfg(target_os = "windows")'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
 
-# Stem splitting: the separator (../separator, on ONNX Runtime) and free disk space
-[target.'cfg(all(target_os = "windows", target_arch = "x86_64"))'.dependencies]
+# Stem splitting: the separator (../separator, on ONNX Runtime) and free disk space. The same targets as `stem_split` in
+# build.rs.
+[target.'cfg(any(all(target_os = "windows", target_arch = "x86_64"), all(target_arch = "aarch64", any(target_os = "macos", target_os = "android"))))'.dependencies]
 separator = { path = "../separator", optional = true }
 fs4 = { version = "1.1", optional = true }
+
+# Stem splitting on Android: the service that runs the model calls in through JNI (the version Tauri's webview uses)
+[target.'cfg(all(target_os = "android", target_arch = "aarch64"))'.dependencies]
+jni = "0.21.1"
 
 # Hands a link or file opened while the app is running to that window, not a second copy
 [target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
