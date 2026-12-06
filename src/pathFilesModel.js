@@ -142,6 +142,17 @@ export function songSections(data, upkeepRows = []) {
         });
     }
     out.push({ key: 'recordings', title: 'Recordings you added', hideEmpty: true, empty: '', rows: recRows, deleteAll: recRows.length > 0 });
+    const fileByRel = new Map((data.root?.files || []).map((f) => [f.rel, f]));
+    const packRows = (data.root?.parts?.mpak || []).map((rel) => {
+        const f = fileByRel.get(rel);
+        return {
+            id: `pack:${rel}`, name: baseName(rel),
+            meta: f ? rowMeta(f) : [],
+            notes: ['Includes tabs, recordings and mappings stored in this file.'],
+            acts: [{ act: 'remove-pack', label: 'Delete', danger: true, data: { rel } }],
+        };
+    });
+    out.push({ key: 'packs', title: 'Music packs', hideEmpty: true, empty: '', rows: packRows, deleteAll: packRows.length > 0 });
     const other = upkeepRows.filter((r) => r.kind !== 'missing-entry' && r.actions.some((a) => a.action === 'delete' || a.action === 'keep')).map((r) => ({
         id: `${r.kind}:${r.path}`, name: r.rel || baseName(r.path), meta: rowMeta(r), notes: [kindText(r.kind)],
         acts: [...(r.actions.some((a) => a.action === 'delete') ? [{ act: 'delete', label: 'Delete', danger: true, data: { paths: r.actions.find((a) => a.action === 'delete').paths } }] : []),

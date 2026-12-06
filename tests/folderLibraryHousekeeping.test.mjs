@@ -365,3 +365,19 @@ test('group loose stems: one song.json recording per stem becomes a Stems folder
     assert.deepEqual(view.problems, []);
     assert.equal((await lib.housekeep('groupStems', T, { confirmed: true })).reason, 'needs-two-stems');
 });
+
+test('removePacks: lists pack in Manage files, refuses without confirmation or unknown rel, and deletes confirmed pack', async () => {
+    const { lib, peek } = await setup({ files: { [`${T}/Song.mpak`]: 'mpak-bytes' } });
+    const sec = (await import('../src/pathFilesModel.js')).songSections(lib.manage(T), []).find((s) => s.key === 'packs');
+    assert.ok(sec && sec.rows.length === 1);
+    assert.equal(sec.rows[0].name, 'Song.mpak');
+    assert.equal(sec.rows[0].acts[0].act, 'remove-pack');
+    assert.equal((await lib.housekeep('removePacks', T, { rels: ['Song.mpak'] })).reason, 'not-confirmed');
+    assert.equal((await lib.housekeep('removePacks', T, { rels: ['Other.mpak'], confirmed: true })).reason, 'unknown-pack');
+    const out = await lib.housekeep('removePacks', T, { rels: ['Song.mpak'], confirmed: true });
+    assert.equal(out.ok, true);
+    assert.deepEqual(out.deleted, [`${T}/Song.mpak`]);
+    const { t, out: files } = await peek();
+    assert.ok(!files[`${T}/Song.mpak`], 'pack file was deleted');
+    t.close();
+});

@@ -119,6 +119,15 @@ export async function openPathFilesDialog(path, { onChanged = null, lib = getFol
             const scoreIds = state.pending.scoreIds;
             return run(() => lib.housekeep('removeScores', path, { scoreIds, confirmed: true }), (o) => (o.kept?.length ? 'Deleted. A file that changed meanwhile was kept.' : 'Deleted'));
         }
+        if (act === 'remove-pack' && row) {
+            state.pending = { rid: row.id, act: 'remove-pack', label: `Delete ${row.name}`, text: 'Deletes this pack file from the song folder, along with its tabs, recordings and mappings. This cannot be undone.', confirm: 'Delete', go: 'remove-pack-go', danger: true, rels: [d.rel] };
+            paint();
+            return;
+        }
+        if (act === 'remove-pack-go' && state.pending?.rels) {
+            const rels = state.pending.rels;
+            return run(() => lib.housekeep('removePacks', path, { rels, confirmed: true }), (o) => (o.kept?.length ? 'Deleted. A file that changed meanwhile was kept.' : 'Deleted'));
+        }
         if (act === 'section-delete') {
             const sec = sections.find((s) => s.key === btn.dataset.section);
             if (!sec) return;
@@ -139,6 +148,11 @@ export async function openPathFilesDialog(path, { onChanged = null, lib = getFol
                 });
                 if (!recordingIds.length) return;
                 state.pending = { rid: '#section:recordings', act: 'remove-rec', label: 'Delete all added recordings', text: `Removes all ${plural(sec.rows.length, 'added recording', 'added recordings')} with their files and mappings from the song. This cannot be undone.`, confirm: 'Delete', go: 'remove-rec-go', danger: true, recordings: recordingIds };
+                paint();
+            } else if (sec.key === 'packs') {
+                const rels = sec.rows.map((r) => r.acts.find((a) => a.act === 'remove-pack')?.data?.rel).filter(Boolean);
+                if (!rels.length) return;
+                state.pending = { rid: '#section:packs', act: 'remove-pack', label: 'Delete all packs', text: `Deletes all ${plural(rels.length, 'pack file', 'pack files')} from this song folder, along with their tabs, recordings and mappings. This cannot be undone.`, confirm: 'Delete', go: 'remove-pack-go', danger: true, rels };
                 paint();
             }
             return;

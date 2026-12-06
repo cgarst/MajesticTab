@@ -8,12 +8,12 @@
 // leaves out a key another song remembers too, and writes a moved item under the target song's own key. No DOM.
 
 import { SLOTS } from './audioSync/slots.js';
-import { getSongById, removeTabOptionFromSong, moveTabOptionToSong } from './libraryStore.js';
+import { getSongById, removeTabOptionFromSong, moveTabOptionToSong, putLibraryRecord } from './libraryStore.js';
 import { getStoredFileRecord, getStoredFile } from './fileStore.js';
 import { sha256 } from './mpak/core/index.js';
 import { retargetSetlistTab } from './setlistStore.js';
 import { songKeyFor } from './songKey.js';
-import { songTagKeys } from './songLibraryTags.js';
+import { songTagKeys, reconcileTagFlags, withTagFlags } from './songLibraryTags.js';
 import { slotFileKey, slotSourceKey } from './audioSync/slotKeys.js';
 import {
     songAudioKeys, keysOfOtherSongs, readLibraryAudio, forgetLibraryAudio, attachLibraryAudioAlternate,
@@ -415,6 +415,25 @@ export async function deleteSongFile(song, row, opts = {}) {
     return deleteSongFiles(song, [row], opts);
 }
 
+/** Tag flags on the song record that can change when rows of these kinds are deleted or moved. */
+function affectedTagFlags(rows) {
+    const flags = new Set();
+    for (const r of rows) {
+        if (r.kind === 'audio') { flags.add('hasAudioFile'); flags.add('hasStems'); flags.add('mapped'); }
+        else if (r.kind === 'youtube') { flags.add('hasYouTube'); flags.add('mapped'); }
+        else if (r.kind === 'sync') { flags.add('mapped'); }
+    }
+    return [...flags];
+}
+
+async function refreshSongTagFlags(songId, flags) {
+    if (!flags.length) return;
+    const latest = await getSongById(songId);
+    if (!latest) return;
+    const next = reconcileTagFlags(latest, flags);
+    if (next !== latest) await putLibraryRecord('song', next);
+}
+
 /**
  * Deletes several rows in one go, with one pass over the sync copy when `syncCopy` is set (see deleteSongFile). `onProgress` is
  * called with 'cloud' when the cloud library step starts and 'device' when the local one does. Audio and videos
@@ -454,6 +473,7 @@ export async function deleteSongFiles(song, rows, { syncCopy = false, onProgress
         } else if (row.kind === 'youtube') deleteVideo(song, row);
         else if (row.kind === 'sync') deleteRecord(row.key, row.media);
     }
+    await refreshSongTagFlags(song.id, affectedTagFlags(rows));
     notify();
     return { syncCopy: copy };
 }
@@ -566,6 +586,12 @@ export async function moveSongFile(from, toSongId, row) {
     } else if (row.kind === 'audio') await moveAudio(from, to, row);
     else if (row.kind === 'youtube') moveVideo(from, to, row);
     else return false;
+    await refreshSongTagFlags(from.id, affectedTagFlags([row]));
+    const latestTo = await getSongById(to.id);
+    if (latestTo) {
+        const nextTo = withTagFlags(latestTo);
+        if (nextTo !== latestTo) await putLibraryRecord('song', nextTo);
+    }
     notify();
     return true;
 }
