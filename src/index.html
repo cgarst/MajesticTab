@@ -73,7 +73,14 @@
         strings.push(s);
       }
 
-      const [pattern, answer] = shapes[Math.floor(Math.random() * shapes.length)];
+      let lastPick = -1;
+      // Draws one chord; called again every 10 seconds while the splash is up
+      const showChord = () => {
+      fb.querySelectorAll('.boot-fb-dot, .boot-fb-vib').forEach((el) => el.remove());
+      let pick;
+      do { pick = Math.floor(Math.random() * shapes.length); } while (pick === lastPick);
+      lastPick = pick;
+      const [pattern, answer] = shapes[pick];
       const frets = pattern.split(' ');
       const fretX = [10, 30, 50, 70];
       const wireX = [20, 40, 60, 80];
@@ -119,7 +126,26 @@
       if (nameEl) nameEl.textContent = answer;
       if (revealEl) {
         revealEl.style.setProperty('--reveal-delay', `${((dotsDone + 0.45) / 2).toFixed(2)}s`);
+        // Restart the name and rule reveal for the new chord
+        revealEl.querySelectorAll('.boot-chord-name, .boot-chord-rule').forEach((el) => {
+          el.style.animation = 'none';
+          void el.offsetWidth;
+          el.style.animation = '';
+        });
       }
+      };
+      showChord();
+      const timer = setInterval(() => {
+        const splash = document.getElementById('bootSplash');
+        if (!splash || splash.dataset.leaving) { clearInterval(timer); return; }
+        // Slide the old chord out first, then draw the next
+        splash.classList.add('boot-swapping');
+        setTimeout(() => {
+          if (splash.dataset.leaving) return;
+          showChord();
+          splash.classList.remove('boot-swapping');
+        }, 340);
+      }, 10000);
     })();
   </script>
   <div id="updateBanner" class="update-banner" hidden role="status">
