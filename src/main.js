@@ -1238,6 +1238,7 @@ let bootRender = null;
 
 // The boot screen in index.html stays up until the library (or the opened file) is on screen
 function removeBootSplash() {
+    if (window.__holdSplash || new URLSearchParams(location.search).has('holdSplash')) return;
     const splash = document.getElementById('bootSplash');
     if (!splash) return;
     splash.classList.add('boot-done');

@@ -28,6 +28,7 @@
   <div id="bootSplash" role="status" aria-label="Loading"><div class="boot-drag" data-tauri-drag-region aria-hidden="true"></div><div class="boot-brand" aria-hidden="true"><span class="boot-wordmark">Majestic<b>Tab</b></span></div><div class="boot-chord-wrap" aria-hidden="true"><div class="boot-fretboard" id="bootFretboard"><div class="boot-fret-wires"><i></i><i></i><i></i><i></i><i></i></div></div><div class="boot-chord-reveal" id="bootChordReveal"><span class="boot-chord-name" id="bootChordName"></span><span class="boot-chord-rule"></span></div></div><div class="boot-status" aria-hidden="true"><span class="mt-loader"><i></i><i></i><i></i></span><span>Loading…</span></div></div>
   <script>
     (() => {
+      window.__holdSplash = new URLSearchParams(location.search).has('holdSplash');
       let isLH = false, isFlip = false, stringCount = 6;
       try {
         isLH = localStorage.getItem('majestictab_fretboard_left_handed') === 'true';
