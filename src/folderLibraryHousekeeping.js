@@ -597,7 +597,8 @@ const scoreIdOf = (s) => s.sha256 || s.sources?.[0]?.path || s.folder || '';
 
 /**
  * Remove one or more tabs (scores) from a song in the folder library. Deletes loose score files and tab-folder files,
- * removes book page-range entries from song.json, and hides pack scores via song.json `removed`. Needs `confirmed: true`.
+ * and removes book page-range entries from song.json. A score that lives only in a `.mpak` is refused (`in-pack`):
+ * delete the pack file instead. Needs `confirmed: true`.
  * @param req  { scoreIds: [string], confirmed }
  * @returns { ok, deleted: [path], kept: [path] } | { ok: false, reason }
  */
@@ -607,6 +608,9 @@ export async function removeScores(store, snap, { root, view }, { scoreIds = [],
     if (!wanted.length) return { ok: false, reason: 'nothing-to-remove' };
     const scores = (view?.scores || []).filter((s) => wanted.includes(scoreIdOf(s)));
     if (!scores.length) return { ok: false, reason: 'unknown-score' };
+    if (scores.some((s) => (s.sources || []).length > 0 && (s.sources || []).every((x) => x.kind === 'pack'))) {
+        return { ok: false, reason: 'in-pack' };
+    }
 
     const removing = new Set(scores);
     const remaining = (view?.scores || []).filter((s) => !removing.has(s));
@@ -629,7 +633,7 @@ export async function removeScores(store, snap, { root, view }, { scoreIds = [],
         }
     }
 
-    const needSongJson = root.parts?.songJson || scores.some((s) => (s.sources || []).some((x) => x.kind === 'pack' || x.kind === 'book'));
+    const needSongJson = root.parts?.songJson || scores.some((s) => (s.sources || []).some((x) => x.kind === 'book'));
     try {
         if (needSongJson) {
             await songDocUpdate(store, root, (draft) => {
@@ -638,12 +642,6 @@ export async function removeScores(store, snap, { root, view }, { scoreIds = [],
                     if (entry && typeof entry === 'object' && typeof entry.book === 'string' && removeHashes.has(entry.book)) delete draft.tabs[k];
                 }
                 if (draft.defaultTab && removeTabKeys.has(draft.defaultTab)) delete draft.defaultTab;
-                const packHashes = scores.filter((s) => s.sha256 && (s.sources || []).some((x) => x.kind === 'pack') && !(s.sources || []).some((x) => x.kind === 'loose' || x.kind === 'tab-folder')).map((s) => s.sha256);
-                if (packHashes.length) {
-                    const nextRemoved = new Set(draft.removed || []);
-                    for (const h of packHashes) nextRemoved.add(h);
-                    draft.removed = [...nextRemoved];
-                }
                 return draft;
             }, opts);
         }

@@ -89,12 +89,13 @@ export function songSections(data, upkeepRows = []) {
         const sz = src.path ? fileSize.get(src.path) : null;
         const meta = [s.format || '', s.bookRange ? `Pages ${s.bookRange.startPage ?? '?'}–${s.bookRange.endPage ?? '?'}` : '', sz ? formatSize(sz) : ''].filter(Boolean);
         const notes = src.kind === 'pack' ? [`In ${src.pack}`] : src.kind === 'book' ? [`From ${baseName(src.book)}`] : [];
+        const packOnly = src.kind === 'pack' && !(s.sources || []).some((x) => x.kind !== 'pack');
         return {
             id: `tab:${scoreId || i}`, name: withExt(name, src.path), meta, notes,
-            acts: scoreId ? [{ act: 'remove-tab', label: 'Delete', danger: true, data: { scoreId, kind: src.kind || 'loose' } }] : [],
+            acts: scoreId && !packOnly ? [{ act: 'remove-tab', label: 'Delete', danger: true, data: { scoreId, kind: src.kind || 'loose' } }] : [],
         };
     });
-    out.push({ key: 'tabs', title: 'Tabs', rows: tabRows, empty: 'No tabs.', deleteAll: tabRows.length > 0 });
+    out.push({ key: 'tabs', title: 'Tabs', rows: tabRows, empty: 'No tabs.', deleteAll: tabRows.some((r) => r.acts.length > 0) });
     const audio = data.unmapped.audio.map((a) => ({
         id: `audio:${a.rel}`, name: a.rel, rel: a.rel, select: true,
         meta: [formatSize(a.size), formatDate(a.modifiedTime)].filter(Boolean),

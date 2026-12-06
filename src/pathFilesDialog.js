@@ -110,7 +110,7 @@ export async function openPathFilesDialog(path, { onChanged = null, lib = getFol
         }
         if (act === 'delete' && row) { state.pending = { rid: row.id, act: 'delete', label: `Delete ${row.name}`, text: 'Deletes this file from the folder library. This cannot be undone.', confirm: 'Delete', go: 'delete-go', danger: true, paths: d.paths }; paint(); return; }
         if (act === 'remove-tab' && row) {
-            const text = d.kind === 'pack' ? 'Removes this tab from the song. The pack file stays.' : d.kind === 'book' ? 'Removes this page range from the song. The book PDF stays.' : 'Deletes this tab from the folder library. This cannot be undone.';
+            const text = d.kind === 'book' ? 'Removes this page range from the song. The book PDF stays.' : 'Deletes this tab from the folder library. This cannot be undone.';
             state.pending = { rid: row.id, act: 'remove-tab', label: `Delete ${row.name}`, text, confirm: 'Delete', go: 'remove-tab-go', danger: true, scoreIds: [d.scoreId] };
             paint();
             return;
