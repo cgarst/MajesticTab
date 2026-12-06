@@ -1256,11 +1256,6 @@ function removeBootSplash() {
 }
 
 async function initApp() {
-    // A file opened at launch (open with, command line) takes a while to load. Its loading card shows the same steps
-    // as a library open, so the boot screen steps aside for it as soon as the native chrome is placed.
-    window.addEventListener('majestictab:loading-card-shown', () => {
-        nativeChromeReady().catch(() => {}).then(removeBootSplash);
-    }, { once: true });
     try {
         await initAppInner();
         await bootRender;
