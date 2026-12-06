@@ -6514,34 +6514,8 @@ body.phone-reader .sound-edit-card { max-width: none !important; height: 100%; b
 body.phone-reader #soundEditBody .se-actions { padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
 body.phone-reader #soundEditBody .se-primary, body.phone-reader #soundEditBody .add-stems-go { flex: 1 1 auto; }
 
-/* Import audio wizard animations: Snap to bar (mapView) and Unbraid (splitSheet) */
-.se-anim-stage { position: relative; flex: none; width: 100%; height: 144px; margin: 4px 0 12px; padding: 16px 20px; border-radius: calc(var(--r-card) - 2px); background: var(--s2); display: grid; place-items: center; overflow: hidden; }
-.se-anim-stage[hidden] { display: none; }
-.se-map-anim { position: relative; width: 100%; max-width: 320px; height: 92px; }
-.se-map-horizon { position: absolute; left: 8%; right: 8%; top: 50%; height: 2px; background: var(--s3); transform: translateY(-50%); }
-.se-map-bar { position: absolute; top: 12px; width: 2px; height: 26px; background: var(--ink2); opacity: 0.45; border-radius: 1px; }
-.se-map-tick { position: absolute; bottom: 12px; width: 3px; height: 28px; background: var(--ink); border-radius: 1.5px; }
-.se-map-playhead-track { position: absolute; top: 4px; bottom: 4px; left: 8%; right: 8%; pointer-events: none; animation: seMapPlayhead 3.6s linear infinite; }
-.se-map-playhead { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; background: var(--action); border-radius: 1px; }
-@keyframes seMapPlayhead {
-  0%   { transform: translateX(0); opacity: 0; }
-  6%   { opacity: 1; }
-  82%  { transform: translateX(100%); opacity: 1; }
-  92%  { transform: translateX(103%); opacity: 0; }
-  100% { transform: translateX(0); opacity: 0; }
-}
-.se-map-tick.t1 { animation: seSnapT1 3.6s var(--ease-out) infinite; }
-.se-map-tick.t2 { animation: seSnapT2 3.6s var(--ease-out) infinite; }
-.se-map-tick.t3 { animation: seSnapT3 3.6s var(--ease-out) infinite; }
-.se-map-tick.t4 { animation: seSnapT4 3.6s var(--ease-out) infinite; }
-.se-map-tick.t5 { animation: seSnapT5 3.6s var(--ease-out) infinite; }
-@keyframes seSnapT1 { 0%, 7% { transform: translateX(-10px); opacity: 0.4; } 14%, 84% { transform: translateX(0); opacity: 1; } 94%, 100% { transform: translateX(-10px); opacity: 0.4; } }
-@keyframes seSnapT2 { 0%, 24% { transform: translateX(14px); opacity: 0.4; } 31%, 84% { transform: translateX(0); opacity: 1; } 94%, 100% { transform: translateX(14px); opacity: 0.4; } }
-@keyframes seSnapT3 { 0%, 42% { transform: translateX(-12px); opacity: 0.4; } 49%, 84% { transform: translateX(0); opacity: 1; } 94%, 100% { transform: translateX(-12px); opacity: 0.4; } }
-@keyframes seSnapT4 { 0%, 60% { transform: translateX(11px); opacity: 0.4; } 67%, 84% { transform: translateX(0); opacity: 1; } 94%, 100% { transform: translateX(11px); opacity: 0.4; } }
-@keyframes seSnapT5 { 0%, 76% { transform: translateX(-8px); opacity: 0.4; } 82%, 86% { transform: translateX(0); opacity: 1; } 94%, 100% { transform: translateX(-8px); opacity: 0.4; } }
-
-/* Split into stems: the picture keeps its place, only the dot and the light on the lines change (splitSheet.js) */
+/* Split into stems: the picture keeps its place, only the dot and the light on the lines change (splitSheet.js).
+   The mapping views (soundEdit.js) use the same layout classes: the picture, the big line, two small ones, the buttons. */
 .split-view { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
 .split-stage { flex: 1 1 auto; min-height: 220px; display: grid; place-items: center; padding: 8px 0; }
 .split-stage svg { width: 100%; height: 100%; max-width: 380px; max-height: 380px; overflow: visible; }
@@ -6590,8 +6564,21 @@ body.phone-reader #soundEditBody .split-cancel-run { flex: 1 1 auto; background:
   .split-stage * { animation: none !important; transition: none !important; }
   .split-layer { transition: none !important; transform: none !important; }
 }
+
+/* Mapping: the bars of the score stay, the ticks of the recording snap onto them as the playhead passes (soundEdit.js) */
+.map-bar { stroke: var(--ink2); stroke-width: 3; stroke-linecap: round; opacity: 0.5; }
+.map-tick { stroke: var(--ink); stroke-width: 4; stroke-linecap: round; transform-box: fill-box; transform: translateX(var(--o)); opacity: 0.4; }
+.map-playhead { stroke: var(--action); stroke-width: 3; stroke-linecap: round; }
+.map-stage.is-run .map-tick { animation: mapSnap 3.6s var(--ease-out) infinite; animation-delay: calc((0.06 + 0.095 * var(--i)) * 3.6s - 0.648s); }
+.map-stage.is-run .map-sweep { animation: mapSweep 3.6s linear infinite; }
+.map-stage.is-done .map-tick:not(.is-doubtful) { transform: none; opacity: 1; }
+.map-stage.is-done .map-tick.is-doubtful { transform: translateX(calc(var(--o) * 0.5)); }
+.split-percent.is-text { font-size: 34px; line-height: 1.1; }
+@keyframes mapSnap { 0%, 14% { transform: translateX(var(--o)); opacity: 0.4; } 22%, 84% { transform: translateX(0); opacity: 1; } 94%, 100% { transform: translateX(var(--o)); opacity: 0.4; } }
+@keyframes mapSweep { 0% { transform: translateX(0); opacity: 0; } 6% { opacity: 1; } 82% { transform: translateX(280px); opacity: 1; } 92% { transform: translateX(288px); opacity: 0; } 100% { transform: translateX(0); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .se-anim-stage * { animation: none !important; }
+  .map-stage.is-run .map-tick { transform: none; opacity: 1; }
+  .map-stage.is-run .map-sweep { display: none; }
 }
 
 /* Guitar Pro bar numbers (barNumbers.js): dark paper turns all score text one light ink, so the chosen red or gray is restated */

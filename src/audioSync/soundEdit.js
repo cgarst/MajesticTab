@@ -632,44 +632,74 @@ function stemFilesView(wrap, { files }) {
     return 'Stem files';
 }
 
-function mapAnimStage() {
-    const stage = el('div', 'se-anim-stage');
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const MAP_BARS = 9;
+// Where each tick starts before it snaps onto its bar (user units), so they do not all move together
+const MAP_OFFSETS = [-14, 12, -10, 16, -12, 9, -15, 11, -8];
+
+/**
+ * The picture for mapping: the bars of the score stay still, the ticks of the recording start off the line and snap onto
+ * them as the playhead passes. mode: run (loops), failed (ticks left off the line) or done (aligned; `doubtful` of them
+ * are left dim and slightly off, picked from a fixed few, since the picture says only how many).
+ */
+function mapStage(mode, doubtful = 0) {
+    const stage = el('div', `split-stage map-stage is-${mode}`);
     stage.setAttribute('aria-hidden', 'true');
-    const inner = el('div', 'se-map-anim');
-    const horizon = el('div', 'se-map-horizon');
-    inner.append(horizon);
-    for (const left of ['10%', '30%', '50%', '70%', '90%']) {
-        const bar = el('div', 'se-map-bar');
-        bar.style.left = left;
-        inner.append(bar);
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 300 300');
+    const add = (parent, tag, attrs) => {
+        const e = document.createElementNS(SVG_NS, tag);
+        for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+        parent.append(e);
+        return e;
+    };
+    const x = (i) => 10 + i * 35;
+    for (let i = 0; i < MAP_BARS; i++) add(svg, 'line', { class: 'map-bar', x1: x(i), x2: x(i), y1: 50, y2: 120 });
+    const flagged = new Set([2, 5, 7].slice(0, Math.min(doubtful, 3)));
+    for (let i = 0; i < MAP_BARS; i++) {
+        const tick = add(svg, 'line', { class: `map-tick${flagged.has(i) ? ' is-doubtful' : ''}`, x1: x(i), x2: x(i), y1: 180, y2: 250 });
+        tick.style.setProperty('--i', String(i));
+        tick.style.setProperty('--o', `${MAP_OFFSETS[i]}px`);
     }
-    for (const [cls, left] of [['t1', '10%'], ['t2', '30%'], ['t3', '50%'], ['t4', '70%'], ['t5', '90%']]) {
-        const tick = el('div', `se-map-tick ${cls}`);
-        tick.style.left = left;
-        inner.append(tick);
+    if (mode === 'run') {
+        const sweep = add(svg, 'g', { class: 'map-sweep' });
+        add(sweep, 'line', { class: 'map-playhead', x1: x(0), x2: x(0), y1: 30, y2: 270 });
     }
-    const track = el('div', 'se-map-playhead-track');
-    track.append(el('div', 'se-map-playhead'));
-    inner.append(track);
-    stage.append(inner);
+    stage.append(svg);
     return stage;
+}
+
+/** The view of a mapping screen: the picture, a big line and two small ones, and the buttons (the layout of the split's). */
+function mapLayout(wrap, stage, big, phase, stay, buttons, small = false) {
+    const view = el('div', 'split-view');
+    const info = el('div', 'split-info');
+    const bigEl = el('div', small ? 'split-percent is-text' : 'split-percent', big);
+    const phaseEl = el('p', 'split-phase', phase);
+    phaseEl.setAttribute('role', 'status');
+    const stayEl = el('p', 'split-stay', stay);
+    info.append(bigEl, phaseEl, stayEl);
+    const box = el('div', 'se-actions split-actions');
+    const row = el('div', 'split-row');
+    row.append(...buttons);
+    box.append(row);
+    view.append(stage, info, box);
+    wrap.append(view);
+    return { bigEl, phaseEl, stayEl, row };
 }
 
 /** Maps a recording as soon as it is shown. Skipping or failing still leads on to the split. */
 function mapView(wrap, params) {
     const { file } = params;
-    const status = note(params.error ? `${params.error} Playing in rough follow.` : 'Mapping the recording… 0%');
-    status.setAttribute('role', 'status');
     const splits = () => canSplitSong() && splittable(getSongKey(), file.id);
     const onward = () => (splits() ? offerSplit(file) : added('Added to Full band'));
-    if (!params.error) wrap.append(mapAnimStage());
-    wrap.append(fact(file.name, params.error ? 'Not mapped' : 'The cursor follows it once it is mapped'), status);
     if (params.error) {
         // The same file fails the same way again, so the other way to a map is offered instead
-        wrap.append(actions(button('btn rec-text-btn', 'Tap along', () => { close(); openMapping(); }), primary('Continue', onward)));
+        mapLayout(wrap, mapStage('failed'), 'Not mapped', `${params.error} Playing in rough follow.`, '',
+            [button('btn rec-text-btn', 'Tap along', () => { close(); openMapping(); }), primary('Continue', onward)], true);
         return 'Not mapped';
     }
-    wrap.append(actions(button('btn rec-text-btn', 'Skip mapping', () => { cancelMapping(); onward(); })));
+    const skip = button('btn rec-text-btn split-cancel-run', 'Skip mapping', () => { cancelMapping(); onward(); });
+    const { bigEl } = mapLayout(wrap, mapStage('run'), '0%', 'Mapping the recording', 'The cursor follows once it is mapped', [skip]);
     cancelMapping();
     const run = mapping = { controller: new AbortController() };
     // After the view is in place: the run reads the score, which holds the page for a moment
@@ -678,13 +708,13 @@ function mapView(wrap, params) {
         try {
             const done = await autoMap(getSongKey(), mediaOf(file), {
                 signal: run.controller.signal,
-                onProgress: (share) => { if (mapping === run) status.textContent = `Mapping the recording… ${Math.round(share * 100)}%`; }
+                onProgress: (share) => { if (mapping === run) bigEl.textContent = `${Math.round(share * 100)}%`; }
             });
             if (mapping !== run) return;
             mapping = null;
             const result = {
                 text: `Mapped ${done.placed} of ${done.total} bars${done.doubtful ? `, ${done.doubtful} worth checking` : ''}`,
-                doubtful: done.doubtful
+                placed: done.placed, total: done.total, doubtful: done.doubtful
             };
             if (splits()) offerSplit(file, result);
             // With bars in doubt the dialog stays, so the way back to rough follow is there when the result is
@@ -706,27 +736,18 @@ function cancelMapping() {
     mapping = null;
 }
 
-/** How mapping went, with the way back to rough follow while bars are in doubt. */
-function mapResult(file, result) {
-    const box = el('div');
-    const line = note(result.text);
-    line.setAttribute('role', 'status');
-    box.append(line);
-    if (result.doubtful) {
-        const out = button('se-add', 'Use rough follow', () => {
-            setMapAside(getSongKey(), mediaOf(file));
-            result.text = 'Playing in rough follow. The map is kept under Mapping.';
-            result.doubtful = 0;
-            line.textContent = result.text;
-            out.remove();
-        });
-        box.append(out);
-    }
-    return box;
-}
-
+/** How mapping went: the picture settled, the count of bars, and the way back to rough follow while bars are in doubt. */
 function mappedView(wrap, { file, result }) {
-    wrap.append(fact(file.name, 'Added to Full band'), mapResult(file, result), actions(primary('Done', () => close())));
+    const rough = button('btn rec-text-btn', 'Use rough follow', () => {
+        setMapAside(getSongKey(), mediaOf(file));
+        result.text = 'Playing in rough follow. The map is kept under Mapping.';
+        result.doubtful = 0;
+        text.bigEl.textContent = 'Rough follow';
+        text.phaseEl.textContent = 'The map is kept under Mapping.';
+        rough.remove();
+    });
+    const text = mapLayout(wrap, mapStage('done', result.doubtful), `Mapped ${result.placed} of ${result.total} bars`,
+        `${result.doubtful} worth checking`, '', result.doubtful ? [rough, primary('Done', () => close())] : [primary('Done', () => close())], true);
     return 'Mapped';
 }
 
