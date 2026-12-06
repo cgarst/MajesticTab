@@ -953,6 +953,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
                 case 'removeVideo': out = await housekeeping.removeVideo(store, snap, ctx, req, baseFor(path)); break;
                 case 'removeMissing': out = await housekeeping.removeMissing(store, ctx, req, baseFor(path)); break;
                 case 'removeScores': out = await housekeeping.removeScores(store, snap, ctx, req, baseFor(path)); break;
+                case 'removeUnmapped': out = await housekeeping.removeUnmapped(store, snap, ctx, req); break;
                 case 'removePacks': out = await housekeeping.removePacks(store, snap, ctx, req); break;
                 case 'delete': {
                     let ignored = [];

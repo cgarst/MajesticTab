@@ -659,6 +659,31 @@ export async function removeScores(store, snap, { root, view }, { scoreIds = [],
 }
 
 /**
+ * Delete audio files listed under "Audio not yet assigned" in Manage files. Refuses without `confirmed: true` and refuses any
+ * path the song's view does not list as unmapped now, so a file a recording uses is never deleted here.
+ * @param req  { rels: [string], confirmed }
+ * @returns { ok, deleted: [path], kept: [path] } | { ok: false, reason }
+ */
+export async function removeUnmapped(store, snap, { root, view }, { rels = [], confirmed = false } = {}) {
+    if (confirmed !== true) return { ok: false, reason: 'not-confirmed', deleted: [], kept: [] };
+    const list = [...new Set((rels || []).filter(Boolean))];
+    if (!list.length) return { ok: false, reason: 'nothing-to-remove', deleted: [], kept: [] };
+    const known = new Set(view?.unmapped?.audio || []);
+    if (list.some((rel) => !known.has(rel))) return { ok: false, reason: 'not-unmapped', deleted: [], kept: list };
+    const table = snap?.reconciled?.state?.table || {};
+    const paths = list.map((rel) => `${root.path}/${rel}`).sort();
+    const deleted = [], kept = [];
+    for (const p of paths) {
+        if (!table[p]) continue;
+        try { await store.delete(p, { ifVersion: table[p].version }); deleted.push(p); } catch (err) {
+            if (err instanceof ConflictError) kept.push(p);
+            else return { ...failure(err), deleted, kept: paths.filter((x) => !deleted.includes(x)) };
+        }
+    }
+    return { ok: true, deleted, kept };
+}
+
+/**
  * Delete one or more `.mpak` files from a song folder in Manage files. Refuses without `confirmed: true` and refuses any
  * path that is not a `.mpak` listed in the song's folder. Needs `confirmed: true`.
  * @param req  { rels: [string], confirmed }

@@ -128,6 +128,11 @@ export async function openPathFilesDialog(path, { onChanged = null, lib = getFol
             const rels = state.pending.rels;
             return run(() => lib.housekeep('removePacks', path, { rels, confirmed: true }), (o) => (o.kept?.length ? 'Deleted. A file that changed meanwhile was kept.' : 'Deleted'));
         }
+        if (act === 'remove-audio' && row) { state.pending = { rid: row.id, act: 'remove-audio', label: `Delete ${row.name}`, text: 'Deletes this audio file from the folder library. This cannot be undone.', confirm: 'Delete', go: 'remove-audio-go', danger: true, rels: [row.rel] }; paint(); return; }
+        if (act === 'remove-audio-go' && state.pending?.rels) {
+            const rels = state.pending.rels;
+            return run(() => lib.housekeep('removeUnmapped', path, { rels, confirmed: true }), (o) => (o.kept?.length ? 'Deleted. A file that changed meanwhile was kept.' : 'Deleted'));
+        }
         if (act === 'section-delete') {
             const sec = sections.find((s) => s.key === btn.dataset.section);
             if (!sec) return;
@@ -135,6 +140,11 @@ export async function openPathFilesDialog(path, { onChanged = null, lib = getFol
                 const scoreIds = sec.rows.map((r) => r.acts.find((a) => a.act === 'remove-tab')?.data?.scoreId).filter(Boolean);
                 if (!scoreIds.length) return;
                 state.pending = { rid: '#section:tabs', act: 'remove-tab', label: 'Delete all tabs', text: `Deletes all ${plural(scoreIds.length, 'tab', 'tabs')} from this song. The song keeps its audio.`, confirm: 'Delete', go: 'remove-tab-go', danger: true, scoreIds };
+                paint();
+            } else if (sec.key === 'audio') {
+                const rels = sec.rows.map((r) => r.rel);
+                if (!rels.length) return;
+                state.pending = { rid: '#section:audio', act: 'remove-audio', label: 'Delete all unassigned audio', text: `Deletes all ${plural(rels.length, 'unassigned audio file', 'unassigned audio files')} from the folder library. This cannot be undone.`, confirm: 'Delete', go: 'remove-audio-go', danger: true, rels };
                 paint();
             } else if (sec.key === 'other') {
                 const paths = sec.rows.flatMap((r) => r.acts.find((a) => a.act === 'delete')?.data?.paths || []);

@@ -100,9 +100,9 @@ export function songSections(data, upkeepRows = []) {
         id: `audio:${a.rel}`, name: a.rel, rel: a.rel, select: true,
         meta: [formatSize(a.size), formatDate(a.modifiedTime)].filter(Boolean),
         notes: [...(a.flags.includes('looks-like-a-copy') ? [a.flags.includes('copy-of-existing-file') ? 'Looks like a second copy of a file in this folder.' : 'The name looks like a copy.'] : []), ...a.suggestions.map(suggestionText).filter(Boolean)],
-        acts: [{ act: 'assign', label: 'Assign' }, { act: 'ignore', label: 'Ignore' }],
+        acts: [{ act: 'assign', label: 'Assign' }, { act: 'ignore', label: 'Ignore' }, { act: 'remove-audio', label: 'Delete', danger: true }],
     }));
-    out.push({ key: 'audio', title: 'Audio not yet assigned', rows: audio, empty: 'Every audio file in this folder is assigned.', stemAction: audio.length >= 2 });
+    out.push({ key: 'audio', title: 'Audio not yet assigned', rows: audio, empty: 'Every audio file in this folder is assigned.', stemAction: audio.length >= 2, deleteAll: audio.length > 0 });
     const missing = data.unmapped.missing.map((m) => ({
         id: `missing:${m.recording}:${m.path}`, name: m.path, meta: ['Listed by the song, not found'],
         notes: [m.relink.length ? (m.ambiguous ? 'More than one file has the same size. Pick the right one.' : 'A file of the same size is here.') : m.relinkReason === 'no-size-recorded' ? 'No size was recorded, so no file can be matched.' : 'No file of that size was found.'],

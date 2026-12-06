@@ -41,7 +41,8 @@ test('Manage files model: unmapped audio with suggestions, missing entries with 
     assert.deepEqual(by.audio.rows.map((r) => r.rel).sort(), ['Tune - bass.flac', 'Tune - drums.flac', 'Tune backing.flac']);
     assert.equal(by.audio.stemAction, true);
     assert.ok(by.audio.rows.find((r) => r.rel === 'Tune backing.flac').notes.some((n) => /suggests backing track/.test(n)));
-    assert.deepEqual(by.audio.rows[0].acts.map((a) => a.label), ['Assign', 'Ignore']);
+    assert.deepEqual(by.audio.rows[0].acts.map((a) => a.label), ['Assign', 'Ignore', 'Delete']);
+    assert.equal(by.audio.deleteAll, true);
     assert.equal(by.missing.rows.length, 1);
     assert.equal(by.missing.rows[0].name, 'Gone.flac');
     assert.ok(by.other.rows.some((r) => r.name === 'photo.jpg' && r.acts.some((a) => a.label === 'Delete' && a.danger) && r.acts.some((a) => a.label === 'Keep')));
@@ -117,7 +118,7 @@ test('the dialog only sends confirmed: true from a confirm step, writes only thr
     const all = f.split('\n');
     const hits = all.map((l, i) => [l, i]).filter(([l]) => l.includes('confirmed: true') && !l.trim().startsWith('//'));
     assert.ok(hits.length >= 4);
-    for (const [l, i] of hits) assert.ok(all.slice(Math.max(0, i - 4), i + 1).some((x) => /act === '(delete|stemset|relink|move|remove-rec|remove-missing|remove-tab|remove-pack|bulk-delete)-go'/.test(x)), `not in a confirm handler: ${l}`);
+    for (const [l, i] of hits) assert.ok(all.slice(Math.max(0, i - 4), i + 1).some((x) => /act === '(delete|stemset|relink|move|remove-rec|remove-missing|remove-tab|remove-pack|remove-audio|bulk-delete)-go'/.test(x)), `not in a confirm handler: ${l}`);
     assert.doesNotMatch(f, /libraryStore|fileStore|localStorage|indexedDB|createIndexedDbStore|saveSongToLibrary/);
     assert.match(f, /if \(!lib\?\.enabled/, 'both entry points stop with the flag off');
     const m = src('pathFilesModel.js');
@@ -130,7 +131,7 @@ test('section Delete all renders for deletable sections and requires a second st
     const secs = songSections(lib.manage(T), up.rows.filter((r) => r.folder === T));
     const html = sectionsHtml(secs);
     assert.match(html, /data-act="section-delete" data-section="other"/);
-    assert.doesNotMatch(html, /data-act="section-delete" data-section="audio"/);
+    assert.match(html, /data-act="section-delete" data-section="audio"/);
     const confirmHtml = sectionsHtml(secs, { pending: { rid: '#section:other', label: 'Delete all other files', text: 'Deletes all 1 file.', confirm: 'Delete', go: 'delete-go', danger: true } });
     assert.match(confirmHtml, /data-act="cancel"/);
     assert.match(confirmHtml, /data-act="delete-go"/);
@@ -160,4 +161,18 @@ test('folder-library Manage files lists Tabs and deletes them on confirmed remov
     const after = songSections(lib.manage(T), []).find((s) => s.key === 'tabs');
     assert.equal(after.rows.length, 0);
     assert.equal(after.deleteAll, false);
+});
+
+test('folder-library Manage files deletes unassigned audio only when confirmed and still unassigned', async () => {
+    const lib = await setup();
+    const rels = songSections(lib.manage(T), []).find((s) => s.key === 'audio').rows.map((r) => r.rel);
+    assert.equal((await lib.housekeep('removeUnmapped', T, { rels })).reason, 'not-confirmed');
+    assert.equal((await lib.housekeep('removeUnmapped', T, { rels: ['Tune.gp5'], confirmed: true })).reason, 'not-unmapped');
+    const out = await lib.housekeep('removeUnmapped', T, { rels, confirmed: true });
+    assert.equal(out.ok, true);
+    assert.deepEqual(out.deleted.sort(), rels.map((r) => `${T}/${r}`).sort());
+    const after = songSections(lib.manage(T), []).find((s) => s.key === 'audio');
+    assert.equal(after.rows.length, 0);
+    assert.equal(after.deleteAll, false);
+    assert.equal(lib.getSong(T).scores.length, 1);
 });
