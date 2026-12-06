@@ -40,7 +40,7 @@ jobs:
       matrix:
         # fdroid is built (signed) by build.yml's android-no-gms job for the release; F-Droid builds its own unsigned
         # copy from source. The appstore channels get a timestamp build number that stays above the TestFlight betas of the same version.
-        channel: [play, msstore, appstore-ios, appstore-mac]
+        channel: [msstore, appstore-ios, appstore-mac]
     uses: ./.github/workflows/store-build.yml
     secrets: inherit
     with:
@@ -49,53 +49,6 @@ jobs:
 
   # Submit the store binaries built above. These need the secrets listed in each job; a missing secret
   # fails only that job, never the GitHub release.
-  publish-play:
-    needs: [build, store]
-    runs-on: ubuntu-latest
-    steps:
-      # Checkout first: it cleans untracked files, which would delete the downloaded artifact.
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v8
-        with:
-          name: store-play
-          path: store-play
-      - uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: '3.3'
-          bundler-cache: true
-      - name: Decode Play service account
-        env:
-          PLAY_SERVICE_ACCOUNT_JSON_B64: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON_B64 }}
-        run: |
-          test -n "$PLAY_SERVICE_ACCOUNT_JSON_B64" || { echo "::error::Missing PLAY_SERVICE_ACCOUNT_JSON_B64 secret"; exit 1; }
-          echo "$PLAY_SERVICE_ACCOUNT_JSON_B64" | base64 -d > "$RUNNER_TEMP/play-sa.json"
-      # Uploads the AAB and debug symbols, then syncs the listing text and images from
-      # fastlane/metadata/android and support/listing (the Play API has no desktop screenshot type).
-      - name: Upload to Google Play
-        env:
-          PLAY_SERVICE_ACCOUNT_JSON: ${{ runner.temp }}/play-sa.json
-          # Target track for stable releases (production by default, which sends it to Google's review).
-          # Set the PLAY_PROMOTE_TO repo variable to alpha to hold stable releases in closed testing.
-          PLAY_TRACK: ${{ vars.PLAY_TRACK }}
-          PLAY_PROMOTE_TO: ${{ vars.PLAY_PROMOTE_TO || 'production' }}
-          PLAY_RELEASE_STATUS: ${{ vars.PLAY_RELEASE_STATUS || 'completed' }}
-          PIN_PLAY: ${{ vars.PIN_PLAY }}
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          pinned="${PIN_PLAY#v}"
-          pinned="$(printf '%s' "$pinned" | tr -d '[:space:]')"
-          if [ -n "$pinned" ] && [ "$pinned" != "$version" ]; then
-            echo "::notice::play is pinned to $pinned; skipping upload for $version"
-            exit 0
-          fi
-          # Fastlane reads the changelog named after the AAB's versionCode, which is the Play code (build/play-version-code.mjs).
-          versionCode=$(node build/play-version-code.mjs)
-          changelog="fastlane/metadata/android/en-US/changelogs/${versionCode}.txt"
-          notes=$(node build/release-notes.mjs --platform android)
-          rm -f "$changelog"
-          printf '%s\n' "$notes" > "$changelog"
-          bundle exec fastlane android release aab:'store-play/*.aab' symbols:'store-play/*-symbols.zip' release_name:"$GITHUB_REF_NAME"
-
   publish-msstore:
     needs: [build, store]
     runs-on: windows-latest
@@ -296,12 +249,12 @@ jobs:
 
   # Open the next version on main once every channel above has finished and at least one store or distribution channel
   # published successfully, so a single failed channel (re-run it afterwards) does not leave main on a released version and
-  # break the beta workflows (testflight-beta.yml, play-beta.yml). A bump commit pushed with the workflow token does
+  # break the beta workflows (testflight-beta.yml). A bump commit pushed with the workflow token does
   # not start other workflows, so it does not trigger a canary build. Skipped when main has already moved past this version.
   bump-next:
-    needs: [build, store, publish-play, publish-msstore, publish-appstore-ios, publish-appstore-mac, publish, publish-fdroid, publish-flatpak]
+    needs: [build, store, publish-msstore, publish-appstore-ios, publish-appstore-mac, publish, publish-fdroid, publish-flatpak]
     if: >-
-      ${{ !cancelled() && (needs.publish-play.result == 'success' || needs.publish-msstore.result == 'success' ||
+      ${{ !cancelled() && (needs.publish-msstore.result == 'success' ||
       needs.publish-appstore-ios.result == 'success' || needs.publish-appstore-mac.result == 'success' ||
       needs.publish.result == 'success') }}
     runs-on: ubuntu-latest
@@ -330,8 +283,8 @@ jobs:
           echo "::error::Could not push the bump to main"
           exit 1
 
-  # Kick off the beta workflows on main now that bump-next has opened the next version,
-  # so TestFlight and Play internal testers get stable's features without waiting for the nightly cron.
+  # Kick off the TestFlight beta workflow on main now that bump-next has opened the next version,
+  # so TestFlight testers get stable's features without waiting for the nightly cron.
   trigger-betas:
     needs: bump-next
     runs-on: ubuntu-latest
@@ -342,4 +295,3 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh workflow run testflight-beta.yml --repo "${{ github.repository }}" --ref main
-          gh workflow run play-beta.yml --repo "${{ github.repository }}" --ref main
