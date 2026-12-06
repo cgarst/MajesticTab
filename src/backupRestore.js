@@ -36,6 +36,7 @@ import {
     getSaveProviders, saveToProvider, getPreferredStorage
 } from './fileProviders.js';
 import { showToast } from './utils/toast.js';
+import { startBackgroundTask } from './utils/androidBackgroundTask.js';
 import { clearDeviceLocalEntry } from './folderLibraryPlayer.js';
 import { backupTreeNote, restoreInspectNote, restoreTreeParts } from './folderLibraryText.js';
 import { holdSync } from './autoSync.js';
@@ -1310,6 +1311,15 @@ function waitingHtml(label) {
  * while the amount is unknown, which shows a moving segment instead of a fill. The element is the one place a
  * task reports on itself, so a result replaces the progress where it was.
  */
+const taskBgHandles = new WeakMap();
+
+function endTaskBg(el, outcome = 'done', message = '') {
+    const handle = taskBgHandles.get(el);
+    if (!handle) return;
+    taskBgHandles.delete(el);
+    handle.end(outcome, message);
+}
+
 function showTaskProgress(el, { label, detail = '', value = null, onCancel = null }) {
     if (!el) return;
     if (!el.querySelector(':scope > .task-progress')) {
@@ -1337,11 +1347,26 @@ function showTaskProgress(el, { label, detail = '', value = null, onCancel = nul
     if (known) track.setAttribute('aria-valuenow', String(Math.round(pct)));
     else track.removeAttribute('aria-valuenow');
     box.querySelector('.task-progress-fill').style.transform = known ? `scaleX(${pct / 100})` : '';
+
+    let handle = taskBgHandles.get(el);
+    if (!handle) {
+        handle = startBackgroundTask({
+            kind: 'backup',
+            title: label,
+            detail,
+            indeterminate: !known,
+            onCancel,
+        });
+        taskBgHandles.set(el, handle);
+    } else {
+        handle.update({ title: label, detail, percent: pct, indeterminate: !known });
+    }
 }
 
 /** A finished task's outcome, in the same place the progress was. kind: 'done' | 'warn' | 'error'. */
 function showTaskResult(el, kind, content, { html = false } = {}) {
     if (!el) return;
+    endTaskBg(el, kind === 'error' ? 'error' : 'done', kind === 'error' ? (typeof content === 'string' ? content : 'Task failed') : '');
     el.style.display = 'block';
     el.className = `task-status task-status-${kind}`;
     el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
@@ -1352,6 +1377,7 @@ function showTaskResult(el, kind, content, { html = false } = {}) {
 /** Hides a status element and clears what it showed. */
 function clearTaskStatus(el) {
     if (!el) return;
+    endTaskBg(el, 'done', '');
     el.style.display = 'none';
     el.className = 'task-status';
     el.textContent = '';

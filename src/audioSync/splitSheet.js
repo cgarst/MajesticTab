@@ -8,12 +8,22 @@ import { setSlotSource } from './realAudioController.js';
 import { adoptStemSet } from './audioFilePlayer.js';
 import { splitRecording, splitStatus, splittable, useCpuOnly, setCpuOnly, removeModel } from './stemSplit.js';
 import { showToast } from '../utils/toast.js';
+import { startBackgroundTask } from '../utils/androidBackgroundTask.js';
 
 const PHASES = {
     read: 'Reading the recording', model: 'Downloading the model', prepare: 'Getting ready',
     split: 'Separating', encode: 'Saving the tracks',
 };
 const phaseText = (phase, percent) => `${PHASES[phase] || 'Working'}…${phase === 'prepare' ? '' : ` ${percent}%`}`;
+const overallPercent = (phase, percent) => {
+    const p = Math.max(0, Math.min(100, Number(percent) || 0));
+    if (phase === 'read') return Math.round(p * 0.05);
+    if (phase === 'model') return 5 + Math.round(p * 0.10);
+    if (phase === 'prepare') return 15;
+    if (phase === 'split') return 15 + Math.round(p * 0.70);
+    if (phase === 'encode') return 85 + Math.round(p * 0.15);
+    return p;
+};
 
 let running = null;    // { controller } while a split runs
 
@@ -90,7 +100,9 @@ export async function renderSplit(body, file, opts) {
     const takes = {
         card: 'Under a minute with a fast graphics card, several without. Needs 5 GB of free memory.',
         apple: 'Usually under a minute. Needs 4 GB of free memory.',
-    }[info.graphics] || 'Takes several minutes. Keep MajesticTab open.';
+    }[info.graphics] || (globalThis.window?.AndroidBackgroundTasks
+        ? 'Takes several minutes. You can switch apps while it runs.'
+        : 'Takes several minutes. Keep MajesticTab open.');
     const card = info.graphics === 'card';
     const needs = el('p', 'add-stems-intro', `Runs on this device. ${takes}${info.modelInstalled ? '' : ` Downloads a ${size} model the first time.`}`);
 
@@ -135,25 +147,46 @@ export async function renderSplit(body, file, opts) {
         cancel.textContent = 'Cancel';
         opts.onRunning?.();
         say(phaseText('read', 0));
+        const bg = startBackgroundTask({
+            kind: 'split',
+            title: 'Separating instruments',
+            detail: `${PHASES.read} · ${file.name}`,
+            indeterminate: false,
+            onCancel: () => { cancelSplit(); opts.onCancel(); },
+        });
         try {
             const done = await splitRecording(songKey, file, {
                 cpu: card && box.checked, signal: run.controller.signal,
-                onProgress: (phase, percent) => { if (running === run) say(phaseText(phase, percent)); },
+                onProgress: (phase, percent) => {
+                    if (running !== run) return;
+                    say(phaseText(phase, percent));
+                    bg.update({
+                        detail: `${PHASES[phase] || 'Working'} · ${file.name}`,
+                        percent: overallPercent(phase, percent),
+                        indeterminate: phase === 'prepare',
+                    });
+                },
             });
-            if (running !== run) return;
+            if (running !== run) { bg.end('cancelled'); return; }
             running = null;
             if (getSongKey() === songKey) {
                 setSlotSource('local', 'original');
                 setSlotSource('local', 'backing');
                 await adoptStemSet(done.lead);
             }
+            bg.end('done', `Separated into ${done.count} tracks`);
             opts.onDone();
             showToast(`Separated into ${done.count} tracks`, 'success');
         } catch (e) {
-            if (running !== run) return;
+            if (running !== run) { bg.end('cancelled'); return; }
             running = null;
             stage.hidden = true;
-            if (e.name !== 'AbortError') console.warn('[Split stems] could not split:', e);
+            if (e.name !== 'AbortError') {
+                console.warn('[Split stems] could not split:', e);
+                bg.end('error', e.message || 'The song could not be split');
+            } else {
+                bg.end('cancelled');
+            }
             say(e.name === 'AbortError' ? '' : (e.message || 'The song could not be split'));
             go.disabled = box.disabled = false;
             opts.onRunning?.();

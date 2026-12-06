@@ -468,14 +468,31 @@ if (target === 'android') {
   }
   // The library folder in the Files app (read-only): a DocumentsProvider the page configures through the AndroidLibraryFiles bridge.
   await cp(path.join(tauriDir, 'android-LibraryDocumentsProvider.kt'), path.join(androidPackageDir, 'LibraryDocumentsProvider.kt'));
+  // Foreground service for long-running sync, backup/restore, and stem splitting progress notifications.
+  await cp(path.join(tauriDir, 'android-BackgroundTaskService.kt'), path.join(androidPackageDir, 'BackgroundTaskService.kt'));
   // Jam mode: LAN sockets plus mDNS discovery (multicast) for finding hosts; tuner: microphone.
   const manifestPath = path.join(androidProject, 'app', 'src', 'main', 'AndroidManifest.xml');
   let manifest = await readFile(manifestPath, 'utf8');
-  for (const permission of ['ACCESS_NETWORK_STATE', 'ACCESS_WIFI_STATE', 'CHANGE_WIFI_MULTICAST_STATE', 'RECORD_AUDIO', 'MODIFY_AUDIO_SETTINGS']) {
+  for (const permission of [
+    'ACCESS_NETWORK_STATE',
+    'ACCESS_WIFI_STATE',
+    'CHANGE_WIFI_MULTICAST_STATE',
+    'RECORD_AUDIO',
+    'MODIFY_AUDIO_SETTINGS',
+    'POST_NOTIFICATIONS',
+    'FOREGROUND_SERVICE',
+    'FOREGROUND_SERVICE_DATA_SYNC',
+    'WAKE_LOCK',
+  ]) {
     const tag = `<uses-permission android:name="android.permission.${permission}" />`;
     if (!manifest.includes(tag)) {
       manifest = manifest.replace('<uses-permission android:name="android.permission.INTERNET" />', `<uses-permission android:name="android.permission.INTERNET" />\n    ${tag}`);
     }
+  }
+  const mediaProcessingTag = '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />';
+  manifest = manifest.replace(new RegExp(`[ \\t]*${mediaProcessingTag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n?`), '');
+  if (channelCapabilities.stemSplit) {
+    manifest = manifest.replace('<uses-permission android:name="android.permission.INTERNET" />', `<uses-permission android:name="android.permission.INTERNET" />\n    ${mediaProcessingTag}`);
   }
   // Android TV: Play hides apps from devices lacking a *required* feature, and the permissions above imply microphone
   // and wifi as required (TVs often have neither a mic nor wifi). Touchscreen is required unless declared otherwise.
@@ -540,6 +557,10 @@ if (target === 'android') {
   if (channelCapabilities.stemSplit) {
     manifest = manifest.replace('</application>', '    <service android:name=".StemService" android:exported="false" android:process=":split" />\n    </application>');
   }
+  // Background task foreground service for sync, backup/restore, and stem splitting progress notifications.
+  manifest = manifest.replace(/[ \t]*<service\s+android:name="\.BackgroundTaskService"[^>]*\/>\n?/, '');
+  const bgServiceTypes = channelCapabilities.stemSplit ? 'dataSync|mediaProcessing' : 'dataSync';
+  manifest = manifest.replace('</application>', `    <service android:name=".BackgroundTaskService" android:exported="false" android:foregroundServiceType="${bgServiceTypes}" />\n    </application>`);
   // The documents provider is dropped and re-added like the update provider, so a manifest from an earlier build is refreshed.
   manifest = manifest.replace(/[ \t]*<provider\s+android:name="\.LibraryDocumentsProvider"[\s\S]*?<\/provider>\s*/, '');
   manifest = manifest.replace('</application>', `<provider

@@ -16,6 +16,7 @@ import { webdavConfigFormHtml, saveWebDavConfigFromForm } from './webdavUi.js';
 import { getS3Config, clearS3Config } from './s3Client.js';
 import { getWebDavConfig, clearWebDavConfig } from './webdavClient.js';
 import { showToast, dismissToast } from './utils/toast.js';
+import { startBackgroundTask } from './utils/androidBackgroundTask.js';
 import { buildSyncReport, loadHistory, recordReport, quietLine } from './syncReport.js';
 import { reportBodyHtml, historyHtml } from './syncReportView.js';
 import { treeReportBody, treeReviewText } from './syncTreeView.js';
@@ -33,6 +34,16 @@ import {
 let modal = null;
 let authHandler = null;
 let session = 0;
+let syncBgTask = null;
+let syncBgPct = 0;
+let syncBgIndeterminate = false;
+
+function endSyncBg(outcome = 'done', message = '') {
+    syncBgTask?.end(outcome, message);
+    syncBgTask = null;
+    syncBgPct = 0;
+    syncBgIndeterminate = false;
+}
 let context = null;
 let reloadOnClose = false;
 
@@ -400,17 +411,25 @@ function showUpgrade(target, store, probe) {
 }
 
 function showProgress(target, { upgrade = false } = {}) {
+    const title = `${upgrade ? 'Upgrading' : 'Syncing with'} ${targetLabel(target)}`;
+    endSyncBg();
+    syncBgPct = 0;
+    syncBgIndeterminate = false;
+    syncBgTask = startBackgroundTask({ kind: 'sync', title, detail: 'Starting…', indeterminate: false });
     frame(`
         <div class="task-progress" role="status" aria-live="polite">
             <div class="task-progress-text"><span class="task-progress-label" id="syncProgressPercent">0%</span><span class="task-progress-detail" id="syncProgressText">Starting...</span></div>
             ${progressTrack('syncProgressBar')}
         </div>
-        <p class="sync-hint">Keep this window open until it finishes.</p>`, { subtitle: `${upgrade ? 'Upgrading' : 'Syncing with'} ${targetLabel(target)}` });
+        <p class="sync-hint">Keep this window open until it finishes.</p>`, { subtitle: title });
 }
 
-function setProgressText(text) {
+function setProgressText(text, fromSetProgress = false) {
     const textEl = modal.querySelector('#syncProgressText');
     if (textEl) textEl.textContent = text;
+    if (!fromSetProgress) {
+        syncBgTask?.update({ detail: text || '', percent: syncBgPct, indeterminate: syncBgIndeterminate });
+    }
 }
 
 function setProgress(pct, text) {
@@ -420,7 +439,10 @@ function setProgress(pct, text) {
     modal.querySelector('#syncProgressBar')?.setAttribute('aria-valuenow', String(clamped));
     const pctEl = modal.querySelector('#syncProgressPercent');
     if (pctEl) pctEl.textContent = `${clamped}%`;
-    if (text !== undefined) setProgressText(text);
+    syncBgPct = clamped;
+    syncBgIndeterminate = false;
+    if (text !== undefined) setProgressText(text, true);
+    syncBgTask?.update({ detail: text ?? '', percent: clamped, indeterminate: false });
 }
 
 function updateProgress({ phase, current, total, text }) {
@@ -437,6 +459,7 @@ function reportOf(r, target, source = 'manual') {
 }
 
 function showDone(target, r, { title = 'Sync complete', report = null } = {}) {
+    endSyncBg('done', title);
     if (report && r.items) {
         const view = reportBodyHtml(report, { where: targetLabel(target), escape: escapeHtml, formatBytes });
         const failed = report.counts.failed;
@@ -507,6 +530,7 @@ function wireModal() {
 }
 
 function showError(message, note = '') {
+    endSyncBg('error', message);
     frame(notice(escapeHtml(message), { error: true }) + (note ? `<p class="sync-hint">${escapeHtml(note)}</p>` : ''),
         { subtitle: 'Sync stopped', footer: button('close', 'Close') + button('retry', 'Try again', { primary: true }) });
 }

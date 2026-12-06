@@ -5,6 +5,7 @@
 import { StoreTooNewError } from './storage/storeInfo.js';
 import { ConflictError } from './storage/contract.js';
 import { treePausedDetail } from './syncTreeView.js';
+import { startBackgroundTask } from './utils/androidBackgroundTask.js';
 
 export const AUTO_SYNC_KEY = 'majestictab_auto_sync';
 export const DATA_CHANGED_EVENT = 'majestictab:data-changed';
@@ -286,6 +287,58 @@ export function createAutoSyncController(deps) {
 
 let defaultController = null;
 let initialized = false;
+let autoSyncBg = null;
+let autoSyncBgTimer = null;
+
+function clearAutoSyncBgTimer() {
+    if (autoSyncBgTimer !== null) {
+        clearTimeout(autoSyncBgTimer);
+        autoSyncBgTimer = null;
+    }
+}
+
+function updateAutoSyncBg(state) {
+    if (state?.status === 'syncing') {
+        const p = state.progress;
+        if (!autoSyncBg && p?.total >= 5) {
+            clearAutoSyncBgTimer();
+            autoSyncBg = startBackgroundTask({
+                id: 'auto-sync',
+                kind: 'sync',
+                title: 'Syncing library',
+                detail: p.name || '',
+                indeterminate: false,
+            });
+        } else if (!autoSyncBg && autoSyncBgTimer === null) {
+            autoSyncBgTimer = setTimeout(() => {
+                autoSyncBgTimer = null;
+                const cur = defaultController?.getState();
+                if (cur?.status === 'syncing' && !autoSyncBg) {
+                    autoSyncBg = startBackgroundTask({
+                        id: 'auto-sync',
+                        kind: 'sync',
+                        title: 'Syncing library',
+                        detail: cur.progress?.name || 'Checking for changes…',
+                        indeterminate: !(cur.progress?.total > 0),
+                    });
+                }
+            }, 2500);
+        }
+        if (autoSyncBg && p?.total > 0) {
+            autoSyncBg.update({
+                detail: p.name || `${p.current} of ${p.total}`,
+                percent: Math.round((p.current / p.total) * 100),
+                indeterminate: false,
+            });
+        }
+        return;
+    }
+    clearAutoSyncBgTimer();
+    if (autoSyncBg) {
+        autoSyncBg.end(state?.status === 'error' ? 'error' : 'done', '');
+        autoSyncBg = null;
+    }
+}
 
 function isBrowserBusy() {
     try {
@@ -371,6 +424,7 @@ function getController() {
             try {
                 window.dispatchEvent(new CustomEvent(STATE_CHANGED_EVENT, { detail: state }));
             } catch (_) {}
+            updateAutoSyncBg(state);
         },
         // The same report a manual sync keeps: stored on this device (the last 20), announced for a quiet line in the UI
         onReport: async (result) => {

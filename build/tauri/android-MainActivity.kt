@@ -27,6 +27,10 @@ class MainActivity : TauriActivity() {
   private var pendingOpenUrl: String? = null
   private var pendingOpenMpakFile: java.io.File? = null
   private var pendingOpenMpakName: String? = null
+  @Volatile
+  var isInForeground: Boolean = false
+    private set
+  private var notificationPermissionAsked: Boolean = false
 
   // @stemSplit:begin (removed by build-tauri.mjs on channels that do not split stems)
   private var splitter: android.content.ServiceConnection? = null
@@ -46,8 +50,6 @@ class MainActivity : TauriActivity() {
     val flags = android.content.Context.BIND_AUTO_CREATE or android.content.Context.BIND_IMPORTANT
     check(bindService(intent, connection, flags)) { "StemService could not be bound" }
     splitter = connection
-    // A split takes minutes, and Android is quick to end an app that has gone dark
-    window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
   }
 
   /** Lets StemService go, which ends its process. */
@@ -56,7 +58,6 @@ class MainActivity : TauriActivity() {
     val connection = splitter ?: return
     splitter = null
     unbindService(connection)
-    window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
   }
   // @stemSplit:end
 
@@ -484,6 +485,53 @@ class MainActivity : TauriActivity() {
         } catch (_: Exception) { false }
       }
     }, "AndroidLibraryFiles")
+
+    webView.addJavascriptInterface(object {
+      @JavascriptInterface
+      fun begin(id: String, kind: String, title: String, detail: String, indeterminate: Boolean, cancellable: Boolean) {
+        ensureNotificationPermission()
+        BackgroundTaskService.begin(this@MainActivity, id, kind, title, detail, indeterminate, cancellable)
+      }
+
+      @JavascriptInterface
+      fun update(id: String, title: String, detail: String, percent: Int, indeterminate: Boolean) {
+        BackgroundTaskService.update(this@MainActivity, id, title, detail, percent, indeterminate)
+      }
+
+      @JavascriptInterface
+      fun end(id: String, outcome: String, message: String) {
+        BackgroundTaskService.end(this@MainActivity, id, outcome, message)
+      }
+    }, "AndroidBackgroundTasks")
+  }
+
+  override fun onResume() {
+    super.onResume()
+    isInForeground = true
+  }
+
+  override fun onPause() {
+    isInForeground = false
+    super.onPause()
+  }
+
+  private fun ensureNotificationPermission() {
+    if (notificationPermissionAsked || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return
+    val perm = android.Manifest.permission.POST_NOTIFICATIONS
+    if (androidx.core.content.ContextCompat.checkSelfPermission(this, perm) == android.content.pm.PackageManager.PERMISSION_GRANTED) return
+    notificationPermissionAsked = true
+    runOnUiThread {
+      try {
+        requestPermissions(arrayOf(perm)) { _ -> }
+      } catch (_: Exception) {}
+    }
+  }
+
+  fun dispatchBackgroundTaskCancel(id: String) {
+    val wv = mainWebView ?: return
+    val js = "window.__onBackgroundTaskCancel && window.__onBackgroundTaskCancel(" +
+      org.json.JSONObject.quote(id) + ");"
+    runOnUiThread { wv.evaluateJavascript(js, null) }
   }
 
   // A .mpak has no magic number and no rule on entry order, so this only guesses a name from a leading manifest; the app
