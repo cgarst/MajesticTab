@@ -14,7 +14,6 @@ const PHASES = {
     read: 'Reading the recording', model: 'Downloading the model', prepare: 'Getting ready',
     split: 'Separating', encode: 'Saving the tracks', save: 'Adding to your library',
 };
-const phaseText = (phase, percent) => `${PHASES[phase] || 'Working'}…${phase === 'prepare' || phase === 'save' ? '' : ` ${percent}%`}`;
 const overallPercent = (phase, percent) => {
     const p = Math.max(0, Math.min(100, Number(percent) || 0));
     if (phase === 'read') return Math.round(p * 0.05);
@@ -49,32 +48,42 @@ function el(tag, className, text) {
     return e;
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const svgPath = (parent, className, d) => {
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('class', className);
+    path.setAttribute('d', d);
+    path.setAttribute('pathLength', '1');
+    parent.append(path);
+    return path;
+};
+
+/**
+ * The picture: one line (the song) splitting into four lanes. It keeps its place in every state; only the dot and the
+ * light on the lines change. idle: the dot breathes. starting: one burst of light runs out along the lines. running:
+ * light flows out along them without end. The lanes are one group at one opacity, so they do not add up where they meet.
+ */
 function splitAnimStage() {
-    const stage = el('div', 'se-anim-stage');
+    const stage = el('div', 'split-stage');
     stage.setAttribute('aria-hidden', 'true');
-    stage.hidden = true;
-    const svgNS = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(svgNS, 'svg');
-    svg.setAttribute('class', 'se-stem-anim');
-    svg.setAttribute('viewBox', '0 0 300 96');
-    const paths = [
-        'M 10 48 C 110 48, 120 14, 290 14',
-        'M 10 48 C 110 48, 120 36, 290 36',
-        'M 10 48 C 110 48, 120 60, 290 60',
-        'M 10 48 C 110 48, 120 82, 290 82',
-    ];
-    for (const d of paths) {
-        const lane = document.createElementNS(svgNS, 'path');
-        lane.setAttribute('class', 'se-stem-lane');
-        lane.setAttribute('d', d);
-        svg.append(lane);
-    }
-    paths.forEach((d, i) => {
-        const pulse = document.createElementNS(svgNS, 'path');
-        pulse.setAttribute('class', `se-stem-pulse p${i + 1}`);
-        pulse.setAttribute('d', d);
-        svg.append(pulse);
-    });
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 300 300');
+    const trunk = 'M 8 150 L 60 150';
+    const lanes = [25, 100, 200, 275].map((y) => `M 60 150 C 150 150, 160 ${y}, 290 ${y}`);
+    const base = document.createElementNS(SVG_NS, 'g');
+    base.setAttribute('class', 'split-lanes');
+    for (const d of [trunk, ...lanes]) svgPath(base, 'split-lane', d);
+    svg.append(base);
+    svgPath(svg, 'split-burst b0', trunk);
+    lanes.forEach((d, i) => svgPath(svg, `split-burst b${i + 1}`, d));
+    svgPath(svg, 'split-flow t0', trunk);
+    lanes.forEach((d, i) => svgPath(svg, `split-flow f${i}`, d));
+    const dot = document.createElementNS(SVG_NS, 'circle');
+    dot.setAttribute('class', 'split-dot');
+    dot.setAttribute('cx', '9');
+    dot.setAttribute('cy', '150');
+    dot.setAttribute('r', '6');
+    svg.append(dot);
     stage.append(svg);
     return stage;
 }
@@ -82,33 +91,28 @@ function splitAnimStage() {
 /**
  * Draws the split of `file` (`{ id, name }`) into `body`.
  * @param {object} opts
- * @param {Node[]} [opts.preview] what the parts will play, shown above the cost
  * @param {string} [opts.cancelText] the way out: "Not now" when the split is offered after an add
  * @param {() => void} opts.onCancel
  * @param {() => void} opts.onDone
- * @param {() => void} [opts.onRunning] the split started
+ * @param {(running: boolean) => void} [opts.onRunning] the split started (true) or stopped on an error (false)
  */
 export async function renderSplit(body, file, opts) {
     const songKey = getSongKey();
     const info = await splitStatus({ fresh: true });
     if (!info || !songKey || !body.isConnected) return;
     const size = `${Math.round(info.modelBytes / 1e6)} MB`;
+    const card = info.graphics === 'card';
+    // How long it takes, by what runs it (stem_split.rs). Only a graphics card can be kept off: a Mac's graphics are part
+    // of its one chip, and the processor takes over there by itself if they cannot run the model.
+    const quick = card || info.graphics === 'apple';
+    const background = info.graphics === 'phone' ? Boolean(info.background) : Boolean(globalThis.window?.AndroidBackgroundTasks);
+    const stay = quick ? '' : (background ? 'You can switch apps' : 'Keep MajesticTab open');
 
     const source = el('p', 'split-stems-file', file.name);
     source.title = file.name;
-    // What a split takes, by what runs it (stem_split.rs). Only a graphics card can be kept off: a Mac's graphics are part
-    // of its one chip, and the processor takes over there by itself if they cannot run the model.
-    const takes = {
-        card: 'Under a minute with a fast graphics card, several without. Needs 5 GB of free memory.',
-        apple: 'Usually under a minute. Needs 4 GB of free memory.',
-        phone: info.background
-            ? 'A few minutes at most. You can leave MajesticTab: it runs slower then, and finishes when you come back.'
-            : 'A few minutes at most. Keep MajesticTab open.',
-    }[info.graphics] || (globalThis.window?.AndroidBackgroundTasks
-        ? 'Takes several minutes. You can switch apps while it runs.'
-        : 'Takes several minutes. Keep MajesticTab open.');
-    const card = info.graphics === 'card';
-    const needs = el('p', 'add-stems-intro', `Runs on this device. ${takes}${info.modelInstalled ? '' : ` Downloads a ${size} model the first time.`}`);
+    const needs = el('p', 'split-caption', `Runs on this device · ${quick ? 'about a minute' : 'a few minutes'}`);
+    const download = el('p', 'split-caption', `Downloads a ${size} model first`);
+    download.hidden = info.modelInstalled;
 
     const device = el('label', 'split-stems-option');
     const box = el('input', 'form-check-input');
@@ -123,7 +127,13 @@ export async function renderSplit(body, file, opts) {
     const say = (text) => note.replaceChildren(...(text ? [el('p', null, text)] : []));
     if (!running && splitUnfinished(file.id)) say('The last split of this file did not finish.');
 
-    const actions = el('div', 'add-stems-actions se-actions');
+    // What is shown while it runs: the progress and the step, in the same place as the file name and notes
+    const percentEl = el('div', 'split-percent', '0%');
+    percentEl.setAttribute('aria-hidden', 'true');
+    const phaseEl = el('p', 'split-phase', PHASES.read);
+    phaseEl.setAttribute('role', 'status');
+    const stayEl = el('p', 'split-stay', stay);
+
     const remove = el('button', 'btn btn-sm rec-text-btn split-stems-remove', `Remove the model (${size})`);
     remove.type = 'button';
     remove.hidden = !info.modelInstalled;
@@ -138,20 +148,53 @@ export async function renderSplit(body, file, opts) {
             remove.disabled = false;
         }
     });
+    const stop = () => { cancelSplit(); opts.onCancel(); };
     const cancel = el('button', 'btn btn-sm rec-text-btn', opts.cancelText || 'Cancel');
     cancel.type = 'button';
-    cancel.addEventListener('click', () => { cancelSplit(); opts.onCancel(); });
+    cancel.addEventListener('click', stop);
+    const cancelRun = el('button', 'btn btn-sm rec-text-btn split-cancel-run', 'Cancel');
+    cancelRun.type = 'button';
+    cancelRun.addEventListener('click', stop);
     const go = el('button', 'btn btn-sm btn-theme-primary add-stems-go', 'Separate instruments');
     go.type = 'button';
+
+    // idle -> starting (the burst, 450ms) -> running; an error or a stop goes back to idle. Each state shows one layer of
+    // text and one row of buttons (both layers share a grid cell, so nothing below the picture moves).
+    const idleInfo = el('div', 'split-layer split-layer-idle');
+    idleInfo.append(source, needs, download, ...(card ? [device] : []), note);
+    const runInfo = el('div', 'split-layer split-layer-run');
+    runInfo.append(percentEl, phaseEl, stayEl);
+    const infoBox = el('div', 'split-info');
+    infoBox.append(idleInfo, runInfo);
+    const idleRow = el('div', 'split-layer split-row split-layer-idle');
+    idleRow.append(remove, cancel, go);
+    const runRow = el('div', 'split-layer split-row split-layer-run');
+    runRow.append(cancelRun);
+    const actions = el('div', 'add-stems-actions se-actions split-actions');
+    actions.append(idleRow, runRow);
+    const view = el('div', 'split-view');
+    view.append(stage, infoBox, actions);
+
+    let startTimer = 0;
+    const setState = (state) => {
+        view.dataset.state = state;
+        for (const layer of view.querySelectorAll('.split-layer-idle')) layer.inert = state !== 'idle';
+        for (const layer of view.querySelectorAll('.split-layer-run')) layer.inert = state === 'idle';
+    };
+    setState('idle');
+
     go.addEventListener('click', async () => {
         if (running) return;
         const run = running = { controller: new AbortController() };
         go.disabled = box.disabled = true;
-        remove.hidden = true;
-        stage.hidden = false;
-        cancel.textContent = 'Cancel';
-        opts.onRunning?.();
-        say(phaseText('read', 0));
+        percentEl.textContent = '0%';
+        phaseEl.textContent = PHASES.read;
+        say('');
+        const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        setState(reduced ? 'running' : 'starting');
+        if (!reduced) startTimer = setTimeout(() => { if (running === run) setState('running'); }, 450);
+        cancelRun.focus({ preventScroll: true });
+        opts.onRunning?.(true);
         const bg = startBackgroundTask({
             kind: 'split',
             title: 'Separating instruments',
@@ -164,10 +207,12 @@ export async function renderSplit(body, file, opts) {
                 cpu: card && box.checked, signal: run.controller.signal,
                 onProgress: (phase, percent) => {
                     if (running !== run) return;
-                    say(phaseText(phase, percent));
+                    const overall = overallPercent(phase, percent);
+                    percentEl.textContent = `${overall}%`;
+                    phaseEl.textContent = PHASES[phase] || 'Working';
                     bg.update({
                         detail: `${PHASES[phase] || 'Working'} · ${file.name}`,
-                        percent: overallPercent(phase, percent),
+                        percent: overall,
                         indeterminate: phase === 'prepare' || phase === 'save',
                     });
                 },
@@ -185,7 +230,8 @@ export async function renderSplit(body, file, opts) {
         } catch (e) {
             if (running !== run) { bg.end('cancelled'); return; }
             running = null;
-            stage.hidden = true;
+            clearTimeout(startTimer);
+            setState('idle');
             if (e.name !== 'AbortError') {
                 console.warn('[Split stems] could not split:', e);
                 bg.end('error', e.message || 'The song could not be split');
@@ -194,10 +240,10 @@ export async function renderSplit(body, file, opts) {
             }
             say(e.name === 'AbortError' ? '' : (e.message || 'The song could not be split'));
             go.disabled = box.disabled = false;
-            opts.onRunning?.();
+            opts.onRunning?.(false);
+            go.focus({ preventScroll: true });
         }
     });
-    actions.append(remove, cancel, go);
-    body.replaceChildren(stage, source, ...(opts.preview || []), needs, ...(card ? [device] : []), note, actions);
+    body.replaceChildren(view);
     go.focus({ preventScroll: true });
 }

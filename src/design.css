@@ -6541,14 +6541,55 @@ body.phone-reader #soundEditBody .se-primary, body.phone-reader #soundEditBody .
 @keyframes seSnapT4 { 0%, 60% { transform: translateX(11px); opacity: 0.4; } 67%, 84% { transform: translateX(0); opacity: 1; } 94%, 100% { transform: translateX(11px); opacity: 0.4; } }
 @keyframes seSnapT5 { 0%, 76% { transform: translateX(-8px); opacity: 0.4; } 82%, 86% { transform: translateX(0); opacity: 1; } 94%, 100% { transform: translateX(-8px); opacity: 0.4; } }
 
-.se-stem-anim { width: 100%; max-width: 300px; height: 96px; }
-.se-stem-lane { fill: none; stroke: var(--ink); stroke-width: 2.2; stroke-linecap: round; opacity: 0.35; }
-.se-stem-pulse { fill: none; stroke: var(--ink); stroke-width: 2.6; stroke-linecap: round; stroke-dasharray: 42 260; animation: seStemFlow 2.6s linear infinite; }
-.se-stem-pulse.p1 { stroke: var(--action); animation-delay: 0s; }
-.se-stem-pulse.p2 { animation-delay: -0.65s; }
-.se-stem-pulse.p3 { animation-delay: -1.3s; }
-.se-stem-pulse.p4 { animation-delay: -1.95s; }
-@keyframes seStemFlow { from { stroke-dashoffset: 302; } to { stroke-dashoffset: 0; } }
+/* Split into stems: the picture keeps its place, only the dot and the light on the lines change (splitSheet.js) */
+.split-view { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+.split-stage { flex: 1 1 auto; min-height: 220px; display: grid; place-items: center; padding: 8px 0; }
+.split-stage svg { width: 100%; height: 100%; max-width: 380px; max-height: 380px; overflow: visible; }
+.split-lanes { opacity: 0.35; }
+.split-lane { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; }
+.split-burst, .split-flow { fill: none; stroke: var(--ink); stroke-width: 3.4; stroke-linecap: round; opacity: 0; }
+.split-burst { stroke-dasharray: 0.2 2; }
+.split-flow { stroke-dasharray: 0.16 0.84; }
+.split-burst.b0, .split-flow.t0, .split-flow.f0 { stroke: var(--action); }
+.split-dot { fill: var(--action); transform-box: view-box; transform-origin: 9px 150px; }
+.split-view[data-state="idle"] .split-dot { animation: splitBreathe 2.5s ease-in-out infinite; }
+.split-view[data-state="running"] .split-dot { animation: splitPulse 1.3s ease-in-out infinite; }
+.split-view[data-state="starting"] .split-burst { animation: splitBurst var(--dur-slow) var(--ease-out) both; }
+.split-view[data-state="starting"] .split-burst:not(.b0) { animation-delay: 100ms; }
+.split-view[data-state="running"] .split-flow { opacity: 1; animation: splitFlow 2.6s linear infinite; transition: opacity var(--dur-base) var(--ease-out); }
+.split-flow.t0 { animation-duration: 1.3s !important; stroke-dasharray: 0.3 0.7; }
+.split-flow.f1 { animation-delay: -0.65s !important; }
+.split-flow.f2 { animation-delay: -1.3s !important; }
+.split-flow.f3 { animation-delay: -1.95s !important; }
+@keyframes splitBreathe { 50% { opacity: 0.4; transform: scale(0.8); } }
+@keyframes splitPulse { 50% { opacity: 0.35; } }
+@keyframes splitBurst { from { opacity: 1; stroke-dashoffset: 0.2; } to { opacity: 1; stroke-dashoffset: -1; } }
+@keyframes splitFlow { from { stroke-dashoffset: 0.16; } to { stroke-dashoffset: -0.84; } }
+
+/* Each state shows one layer of text and one row of buttons; the layers share a cell, so nothing below the picture moves.
+   Out is faster than in: the run layer waits for the idle one to leave. */
+.split-info, .split-actions { display: grid; }
+.split-info { flex: none; min-height: 120px; align-content: start; }
+.split-layer { grid-area: 1 / 1; opacity: 0; visibility: hidden; transition: opacity var(--dur-fast) var(--ease-out), visibility 0s linear var(--dur-fast); }
+.split-layer-run { transform: translateY(8px); }
+.split-view[data-state="idle"] .split-layer-idle,
+.split-view:not([data-state="idle"]) .split-layer-run { opacity: 1; visibility: visible; transition: opacity var(--dur-base) var(--ease-out) var(--dur-fast), transform var(--dur-base) var(--ease-out) var(--dur-fast), visibility 0s; }
+.split-view:not([data-state="idle"]) .split-layer-run { transform: none; }
+.split-stems-file, .split-caption { text-align: center; }
+.split-caption { margin: 4px 0 0; font-size: 14px; color: var(--ink2); }
+.split-stems-file { color: var(--ink2); font-size: 14px; }
+.split-percent { text-align: center; font: 600 44px/1 var(--font-display); }
+.split-phase { margin: 6px 0 4px; text-align: center; font-size: 15px; color: var(--ink2); }
+.split-stay { margin: 0; text-align: center; font-size: 13px; color: var(--ink2); opacity: 0.75; }
+.split-layer-idle .add-stems-notes { text-align: center; margin-top: 8px; }
+.split-layer-idle .split-stems-option { justify-content: center; margin: 4px 0 0; }
+#soundEditBody .split-actions { display: grid; flex-wrap: nowrap; }
+#soundEditBody .split-row { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+body.phone-reader #soundEditBody .split-cancel-run { flex: 1 1 auto; background: var(--s2); color: var(--ink) !important; }
+@media (prefers-reduced-motion: reduce) {
+  .split-stage * { animation: none !important; transition: none !important; }
+  .split-layer { transition: none !important; transform: none !important; }
+}
 @media (prefers-reduced-motion: reduce) {
   .se-anim-stage * { animation: none !important; }
 }

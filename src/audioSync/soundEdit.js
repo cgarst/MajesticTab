@@ -738,14 +738,26 @@ function splitView(wrap, { file, offer, mapped }) {
     }
     const inner = el('div', 'se-view');
     wrap.append(inner);
+    const title = offer ? 'Separate the instruments?' : 'Separate instruments';
     renderSplit(inner, file, {
-        preview: [preview(offer ? 'What you get' : 'After separating', { type: 'stems', stems: [] }).node],
         cancelText: offer ? 'Not now' : 'Cancel',
         onCancel: () => (offer ? added('Added to Full band') : back()),
         onDone: () => { useOriginal(); close(); },
-        onRunning: chrome
+        onRunning: (on) => { chrome(); retitle(on ? 'Separating' : title); }
     });
-    return offer ? 'Separate the instruments?' : 'Separate instruments';
+    return title;
+}
+
+/** Changes the dialog title with a short fade out and in (opacity only; none under reduced motion). */
+function retitle(text) {
+    const title = $('soundEditTitle');
+    if (title.textContent === text) return;
+    if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches || !title.animate) { title.textContent = text; return; }
+    title.animate({ opacity: [1, 0] }, { duration: 150, easing: 'ease-out', fill: 'forwards' }).finished.then(() => {
+        title.textContent = text;
+        title.animate({ opacity: [0, 1] }, { duration: 250, easing: 'ease-out' });
+        for (const a of title.getAnimations()) if (a.fill === 'forwards') a.cancel();
+    }).catch(() => { title.textContent = text; });
 }
 
 function midiView(wrap) {
