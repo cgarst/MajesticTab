@@ -680,6 +680,14 @@ export function setupSystemBackNavigation(getConfig) {
                     window.history.pushState({ appNav: true, depth: 1 }, '');
                 } catch {}
             }
+            // Put the address back in step with the screen the app stepped to (not the popped-to #tools)
+            if (handled) {
+                Promise.all([import('../libraryModal.js'), import('./urlRouter.js')]).then(([lib, router]) => {
+                    if (!lib.isLibraryOpen?.()) return;
+                    const view = lib.getActiveLibraryView?.();
+                    if (view && view !== 'tools') router.updateUrl(view, null, true);
+                }).catch(() => {});
+            }
         });
     }
 
