@@ -27,6 +27,7 @@ import { fitBarPoints } from './audioSync/fitBarPoints.js';
 import { unitsToPoints, scoreSyncKey, legacyScoreSyncKey, textBlocksOf } from './audioSync/anchors.js';
 import { songKeyFor, ownSongKey } from './songKey.js';
 import { pathLibrary } from './folderLibraryPath.js';
+import { getCoverArtUrl } from './musicbrainz.js';
 
 export const MPAK_FORMAT = 'mpak';
 export const MPAK_VERSION = 1;
@@ -1030,6 +1031,8 @@ export async function unpackMpak(input, options = {}) {
     if (header.song?.recordingMbid) tabFile.recordingMbid = header.song.recordingMbid;
     if (header.song?.artistMbid) tabFile.artistMbid = header.song.artistMbid;
     if (header.song?.albumMbid) tabFile.albumMbid = header.song.albumMbid;
+    const songCover = header.song?.coverUrl || getCoverArtUrl(header.song?.albumMbid, header.song?.musicbrainz?.releaseId);
+    if (songCover && !tabFile.coverUrl) tabFile.coverUrl = songCover;
     if (input?.sourceUrl && !tabFile.sourceUrl) tabFile.sourceUrl = input.sourceUrl;
     if (input?.sourceWebsite && !tabFile.sourceWebsite) tabFile.sourceWebsite = input.sourceWebsite;
     if (input?.providerId && !tabFile.providerId) tabFile.providerId = input.providerId;
@@ -1037,7 +1040,11 @@ export async function unpackMpak(input, options = {}) {
     const otherScores = supported.slice(1)
         .map((sc) => ({ score: sc, bytes: opened.scoreBytes(sc.id) }))
         .filter((x) => x.bytes)
-        .map((x) => ({ score: x.score, file: scoreFileOf(x.score, x.bytes) }));
+        .map((x) => {
+            const file = scoreFileOf(x.score, x.bytes);
+            if (songCover && !file.coverUrl) file.coverUrl = songCover;
+            return { score: x.score, file };
+        });
     // packFile: the pack as it was given (a File or Blob), so the folder library can keep it byte for byte
     return { header, opened, part: opened, tabFile, score, otherScores, packName: input?.name || '', packFile: input && typeof input.arrayBuffer === 'function' ? input : null };
 }

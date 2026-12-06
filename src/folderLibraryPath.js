@@ -5,6 +5,7 @@
 // branch runs unchanged. Nothing here writes, migrates or opens a store. The library it reads is `window.majesticFolderLibrary`
 // (installed by installFolderLibraryHook), or one passed in for tests.
 import { syncFor as mergeSyncFor } from './storage/songFolderMerge.js';
+import { coverUrlOf } from './folderLibraryMusicBrainz.js';
 
 /** A path id has a folder separator, is not absolute and carries no URL scheme. Today's ids (song_..., tab_..., pack ids) never do.
  *  Escape: an id that must stay an old record id although it holds a "/" is written with a scheme, for example `id:a/b`; folder names never contain a colon (it becomes `_`), so no path can look like that. */
@@ -105,6 +106,7 @@ export async function fileForPath(path, tabRef = null, lib = getFolderLibrary(),
     }
     Object.assign(file, {
         songTitle: isBook ? (v.bookInfo?.title || v.title) : v.title, librarySongTitle: isBook ? (v.bookInfo?.title || v.title) : v.title, artist: v.artist || '', album: v.album || '',
+        coverUrl: isBook ? null : (coverUrlOf(v.ids) || null),
         tabId: r.score?.sha256 ?? null, tabName: file.name, librarySongId: isBook ? null : path, libraryBook: isBook,
         editableText: !isBook && typeof r.score?.sha256 === 'string' && r.score.sha256.startsWith('file:'),   // a loose text tab is edited in place (lib.saveTextTab)
         startPage: ref.startPage ?? file.startPage ?? null, endPage: ref.endPage ?? file.endPage ?? null,
