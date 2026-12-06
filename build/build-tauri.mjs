@@ -773,7 +773,7 @@ if (target === 'android') {
     const result = spawnSync(command, ['--version'], { env, stdio: 'ignore' });
     if (result.error) fail(`The Linux target requires ${command}.`);
   }
-  // The app is compiled inside the Flatpak build itself (the GNOME SDK, offline, from the sources JSON files).
+  // The app is compiled inside the Flatpak build itself (the GNOME SDK, with network access for npm and Cargo).
   // The manifest gets this build's channel and CI values, and sits beside its source files.
   const flatpakDir = path.join(tauriDir, 'flatpak');
   const manifestPath = path.join(flatpakDir, 'manifest.local.yml');

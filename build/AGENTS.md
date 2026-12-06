@@ -50,9 +50,9 @@ F-Droid's recipe deletes `build/tauri/plugins` before building (its source scan 
 - Before pushing a change that adds a local plugin crate or path dependency, copy `build/` to a scratch directory, delete `build/tauri/plugins` there, run `node build/cargo-toml.mjs fdroid android` and then `cargo metadata --format-version 1 --manifest-path build/tauri/src-tauri/Cargo.toml --filter-platform armv7-linux-androideabi > /dev/null`. It must resolve. `cargo-toml.mjs` rewrites the file it sits next to, so never run it in the real tree.
 - F-Droid builds a tagged commit, so the fix reaches it only with a new release; the recipe's `commit:` for the failing version must point at a commit that has the fix (or the version must be re-cut).
 
-## Flatpak sources
+## Flatpak build
 
-The Linux build (`node build/build-tauri.mjs linux`, and CI) compiles the app inside the GNOME SDK from `build/tauri/flatpak/manifest.yml`, offline. The offline dependency lists `build/tauri/flatpak/cargo-sources.json` and `node-sources.json` are generated from `src-tauri/Cargo.lock` and `package-lock.json`. Whenever either lockfile changes, run `build/tauri/flatpak/update-sources.sh` (needs `flatpak-node-generator` on PATH and `FLATPAK_CARGO_GENERATOR` pointing at `flatpak-cargo-generator.py`, both from github.com/flatpak/flatpak-builder-tools) and commit the result; CI's Linux build fails when they are stale.
+The Linux build (`node build/build-tauri.mjs linux`, and CI) compiles the app inside the GNOME SDK from `build/tauri/flatpak/manifest.yml`. The build step has network access (`--share=network`), and npm and Cargo download the versions in `package-lock.json` and `src-tauri/Cargo.lock`.
 
 ## Stem splitting (Windows x64, macOS arm64, iOS, Android arm64)
 

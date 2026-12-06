@@ -1,4 +1,5 @@
-# Builds MajesticTab from source inside the GNOME SDK, offline.
+# Builds MajesticTab from source inside the GNOME SDK. The build has network access, so npm and Cargo download the
+# versions in the lockfiles.
 # build/build-tauri.mjs linux fills in the channel and CI values below
 # (see build/flatpak-manifest.mjs) and writes the .flatpak. Keep the lines it replaces in step with it.
 app-id: net.zathu.majestictab
@@ -25,19 +26,19 @@ modules:
       # The SDK's default -O2 is appended after aws-lc-sys's own -O0 and breaks its jitterentropy build.
       cflags: -pipe -g
       cflags-override: true
+      build-args:
+        - --share=network
       append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/node26/bin
       env:
         CARGO_HOME: /run/build/majestictab/cargo
-        CARGO_NET_OFFLINE: 'true'
         CARGO_TARGET_DIR: /run/build/majestictab/build/tauri/target
-        XDG_CACHE_HOME: /run/build/majestictab/flatpak-node/cache
-        npm_config_cache: /run/build/majestictab/flatpak-node/npm-cache
-        npm_config_offline: 'true'
+        XDG_CACHE_HOME: /run/build/majestictab/cache
+        npm_config_cache: /run/build/majestictab/npm-cache
         MAJESTICTAB_STORE_CHANNEL: direct
         MAJESTICTAB_CHANNEL: dev
         MAJESTICTAB_BUILD_ID: dev
     build-commands:
-      - cd build/tauri && npm ci --offline
+      - cd build/tauri && npm ci
       - node build/cargo-toml.mjs direct
       - cd build/tauri && node prepare-tauri-frontend.mjs
       - cd build/tauri && node generate-icons.mjs linux
@@ -68,5 +69,3 @@ modules:
           - build/tauri/src-tauri/target
           - build/tauri/src-tauri/icons
           - build/tauri/src-tauri/gen
-      - cargo-sources.json
-      - node-sources.json

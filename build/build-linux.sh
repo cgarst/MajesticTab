@@ -108,13 +108,13 @@ for a in "$@"; do
     case "$a" in
         *.yml)
             copy="$(dirname "$a")/manifest.limited.yml"
-            sed "s/^\( *\)CARGO_NET_OFFLINE: 'true'/&\n\1CARGO_BUILD_JOBS: '${MAJESTICTAB_BUILD_JOBS:-4}'/" "$a" > "$copy"
+            sed "s/^\( *\)CARGO_HOME: .*/&\n\1CARGO_BUILD_JOBS: '${MAJESTICTAB_BUILD_JOBS:-4}'/" "$a" > "$copy"
             # Cargo's target folder lives on the host and is shared into the build, so a rebuild recompiles only the
             # app, not its ~600 dependencies (the Flatpak build folder is thrown away every time). The install step
             # reads the binary from there too.
             if [ -n "${MAJESTICTAB_CARGO_TARGET:-}" ]; then
                 sed -i \
-                    -e "s|^\( *\)cflags-override: true|&\n\1build-args:\n\1  - --filesystem=${MAJESTICTAB_CARGO_TARGET}|" \
+                    -e "s|^\( *\)build-args:|&\n\1  - --filesystem=${MAJESTICTAB_CARGO_TARGET}|" \
                     -e "s|CARGO_TARGET_DIR: .*|CARGO_TARGET_DIR: ${MAJESTICTAB_CARGO_TARGET}|" \
                     -e "s|build/tauri/target/release/majestictab|${MAJESTICTAB_CARGO_TARGET}/release/majestictab|" "$copy"
             fi

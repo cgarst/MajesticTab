@@ -77,7 +77,7 @@ node build/build-tauri.mjs macos --debug-tools
 ### Platform requirements
 
 - **macOS and Windows:** Build installers on their respective host operating systems. Desktop builds are unsigned unless signing credentials are configured in `.env`.
-- **Linux:** Builds a Flatpak inside the GNOME SDK runtime and requires `flatpak` and `flatpak-builder`. When `Cargo.lock` or `package-lock.json` changes, regenerate the offline Flatpak dependency manifests with `build/tauri/flatpak/update-sources.sh`.
+- **Linux:** Builds a Flatpak inside the GNOME SDK runtime and requires `flatpak` and `flatpak-builder`. The build downloads npm and Cargo dependencies, so it needs network access.
 - **Android:** Requires Android Studio SDK Platform, Platform-Tools, Command-line Tools, NDK (Side by side), JDK 17–26 (JDK 17 recommended), and `ANDROID_HOME`, `NDK_HOME`, and `JAVA_HOME` set. Produces `dist/MajesticTab-android-debug.apk` (or signed release outputs when keystore variables are present).
 - **iOS:** Requires macOS with Xcode and `xcodegen` (`brew install xcodegen`):
   ```bash
