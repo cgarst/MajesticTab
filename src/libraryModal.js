@@ -24,7 +24,7 @@ import { getStoredFile, saveStoredFile } from './fileStore.js';
 import { loadFile, getCurrentFile } from './main.js';
 import { openFromProvider, getFileProviders, openLibraryPath } from './fileProviders.js';
 import { cloudStateHtml } from './folderFilesMenu.js';
-import { getTarget, targetLabel } from './syncBackend.js';
+import { getTarget, targetLabel, syncProviderNames } from './syncBackend.js';
 /** The sync location's name for the song rows' cloud icon ("Google Drive"). */
 const cloudName = () => { try { return targetLabel(getTarget()); } catch { return 'your cloud'; } };
 import { pathLibrary, getFolderLibrary } from './folderLibraryPath.js';
@@ -1128,6 +1128,15 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
             const { openToolOnNextRender } = await import('./utils/toolsPage.js');
             openToolOnNextRender('bulkimport');
             switchView('tools');
+        });
+
+        makeRowAccessible(container.querySelector('#emptyStateSyncBtn'), async () => {
+            try {
+                const { openSyncModal } = await import('./syncUi.js');
+                await openSyncModal();
+            } catch (_) {
+                switchView('settings');
+            }
         });
 
         makeRowAccessible(container.querySelector('#emptyStateRestoreBtn'), async () => {
@@ -2431,6 +2440,8 @@ export function libraryEmptyStateHtml({ icon, title, message, actionsHtml = '' }
 
 // Welcomes and handholds new users when the library is empty
 export function libraryEmptyWelcomeHtml({ title, subtitle }) {
+    const names = syncProviderNames();
+    const syncDesc = `Bring in a library you already keep in ${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
     return `
     <div class="empty-welcome-container" role="region" aria-label="Welcome and getting started">
       <div class="empty-welcome-hero">
@@ -2443,6 +2454,17 @@ export function libraryEmptyWelcomeHtml({ title, subtitle }) {
         <div class="empty-section-header">Other ways to get started</div>
         <div class="empty-action-list" role="list">
           
+          <div class="empty-action-row" id="emptyStateOpenFileBtn" role="button" tabindex="0" aria-label="Open a single file: Play a tab without adding it to your library">
+            <div class="empty-action-icon flex-shrink-0" aria-hidden="true">
+              <i class="bi-file-earmark-music"></i>
+            </div>
+            <div class="empty-action-content">
+              <div class="empty-action-title">Open a single file</div>
+              <div class="empty-action-desc">Play a tab without adding it to your library</div>
+            </div>
+            <i class="bi-chevron-right empty-action-chevron flex-shrink-0" aria-hidden="true"></i>
+          </div>
+
           <div class="empty-action-row" id="emptyStateBulkImportBtn" role="button" tabindex="0" aria-label="Bulk import a folder of tabs: Scan and auto-match an entire directory of .gp*, PDF, text, or .mpak files">
             <div class="empty-action-icon flex-shrink-0" aria-hidden="true">
               <i class="bi-folder-symlink"></i>
@@ -2454,13 +2476,24 @@ export function libraryEmptyWelcomeHtml({ title, subtitle }) {
             <i class="bi-chevron-right empty-action-chevron flex-shrink-0" aria-hidden="true"></i>
           </div>
 
-          <div class="empty-action-row" id="emptyStateRestoreBtn" role="button" tabindex="0" aria-label="Restore a backup: Bring your library from Google Drive, iCloud, S3, WebDAV, or a local snapshot">
+          <div class="empty-action-row" id="emptyStateSyncBtn" role="button" tabindex="0" aria-label="Sync with cloud storage: ${syncDesc}">
+            <div class="empty-action-icon flex-shrink-0" aria-hidden="true">
+              <i class="bi-arrow-repeat"></i>
+            </div>
+            <div class="empty-action-content">
+              <div class="empty-action-title">Sync with cloud storage</div>
+              <div class="empty-action-desc">${syncDesc}</div>
+            </div>
+            <i class="bi-chevron-right empty-action-chevron flex-shrink-0" aria-hidden="true"></i>
+          </div>
+
+          <div class="empty-action-row" id="emptyStateRestoreBtn" role="button" tabindex="0" aria-label="Restore from a backup file: Open a .mtbackup file made with Backup">
             <div class="empty-action-icon flex-shrink-0" aria-hidden="true">
               <i class="bi-cloud-arrow-down"></i>
             </div>
             <div class="empty-action-content">
-              <div class="empty-action-title">Restore a backup</div>
-              <div class="empty-action-desc">Bring your library from Google Drive, iCloud, S3, WebDAV, or a local snapshot</div>
+              <div class="empty-action-title">Restore from a backup file</div>
+              <div class="empty-action-desc">Open a .mtbackup file made with Backup</div>
             </div>
             <i class="bi-chevron-right empty-action-chevron flex-shrink-0" aria-hidden="true"></i>
           </div>
@@ -2472,17 +2505,6 @@ export function libraryEmptyWelcomeHtml({ title, subtitle }) {
             <div class="empty-action-content">
               <div class="empty-action-title">Add custom music</div>
               <div class="empty-action-desc">Name your own song or exercise, then attach a tab file</div>
-            </div>
-            <i class="bi-chevron-right empty-action-chevron flex-shrink-0" aria-hidden="true"></i>
-          </div>
-
-          <div class="empty-action-row" id="emptyStateOpenFileBtn" role="button" tabindex="0" aria-label="Open a single file: Play a tab without adding it to your library">
-            <div class="empty-action-icon flex-shrink-0" aria-hidden="true">
-              <i class="bi-file-earmark-music"></i>
-            </div>
-            <div class="empty-action-content">
-              <div class="empty-action-title">Open a single file</div>
-              <div class="empty-action-desc">Play a tab without adding it to your library</div>
             </div>
             <i class="bi-chevron-right empty-action-chevron flex-shrink-0" aria-hidden="true"></i>
           </div>

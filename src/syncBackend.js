@@ -4,6 +4,7 @@
 import { createProviderStore } from './storageProviders.js';
 import { localBaselines } from './packSyncLocal.js';
 import { getPreferredStorage, setPreferredStorage } from './fileProviders.js';
+import { isIcloudDriveSupported } from './icloudDrive.js';
 
 export const DRIVE = 'google-drive';
 export const FOLDER = 'folder';
@@ -16,6 +17,18 @@ export const MASS_REMOVAL_SHARE = 0.5;
 export const MASS_REMOVAL_MIN = 5;
 
 export const LAST_LOCATION_KEY = 'majestictab_sync_location';
+
+/** The cloud services this device can sync with, for text that lists them: no iCloud Drive off Apple devices, no Google Drive in a build without it. */
+export function syncProviderNames() {
+    return [
+        // @googleDrive:begin
+        'Google Drive',
+        // @googleDrive:end
+        ...(isIcloudDriveSupported() ? ['iCloud Drive'] : []),
+        'S3',
+        'WebDAV',
+    ];
+}
 
 export const getTarget = getPreferredStorage;
 export const setTarget = setPreferredStorage;
