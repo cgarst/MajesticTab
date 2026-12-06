@@ -6589,6 +6589,9 @@ body.phone-reader .sound-mixer-card { max-width: none !important; border-radius:
   .tauri-windows .library-sync-status, .tauri-linux .library-sync-status { padding-top: 20px; }
   .tauri-macos .library-sync-status { padding-top: 36px; }
 }
+/* With the native search field (Apple shells) the field floats over the top --native-search-top of the page: the line starts below it, and the content under the line no longer reserves that room itself */
+body.native-search:not(.native-search-pane) .library-sync-status { padding-top: var(--native-search-top, 0px); }
+body.native-search:not(.native-search-pane) .library-sync-status:not([hidden]) ~ .library-page-body .library-page-container { padding-top: 8px !important; }
 .lss-line { display: flex; align-items: center; gap: 8px; padding: 0 4px; min-height: 20px; font-variant-numeric: tabular-nums; }
 .lss-loader { display: none; flex: none; }
 .library-sync-status[data-mode="syncing"] .lss-loader { display: inline-flex; }
