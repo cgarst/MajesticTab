@@ -1,6 +1,7 @@
 // libraryModal.js
 // Artwork-rich MusicBrainz-powered Tab Library Page aligned to themes.
 
+import { mountLibrarySyncStatus } from './librarySyncStatus.js';
 import { initNativeTabBar, setNativeTabActive, syncNativeSearch, focusNativeSearch } from './nativeTabBar.js';
 import { mountSettingsPage, parkSettingsPage } from './utils/settingsPage.js';
 import { setDropdownViewportInsets } from './utils/floating.js';
@@ -918,6 +919,7 @@ export async function renderLibraryModal() {
 
     await renderView();
     syncWebCtaBanner(page);
+    mountLibrarySyncStatus();
 }
 
 export async function switchLibraryView(view, pushHistory = true) {

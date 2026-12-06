@@ -6621,3 +6621,20 @@ body.phone-reader .sound-mixer-card { max-width: none !important; border-radius:
   .settings-page .hud-pill-group.bar-number-pills .hud-sliding-pill { display: none; }
   .settings-page .hud-pill-group.bar-number-pills.has-sliding-pill .btn.active { background: var(--s3) !important; }
 }
+
+/* Sync status in the library: a quiet line above the search bar, and a row when sync needs the person. Plain grey text, one dot for "working". */
+.library-sync-status { padding: 12px max(env(safe-area-inset-right, 0px), 20px) 0 max(env(safe-area-inset-left, 0px), 20px); font-size: 13px; color: var(--ink2); }
+.library-sync-status[hidden], .library-sync-status [hidden] { display: none !important; }
+.lss-line { display: flex; align-items: center; gap: 8px; padding: 0 4px; min-height: 20px; font-variant-numeric: tabular-nums; }
+.lss-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--hue); flex: none; display: none; }
+.library-sync-status[data-mode="syncing"] .lss-dot { display: block; animation: lssPulse 1.4s ease-in-out infinite; }
+@keyframes lssPulse { 50% { opacity: .25; } }
+.lss-link, .lss-row-action { all: unset; cursor: pointer; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.lss-link:focus-visible, .lss-row-action:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 2px; }
+.lss-row { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 12px 14px; background: var(--s2); border-radius: var(--r-card); }
+.lss-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.lss-row-title { color: var(--ink); font-size: 14px; }
+.lss-row-sub { font-size: 13px; }
+.lss-row-action { font-weight: 600; padding: 6px 4px; }
+@media (pointer: coarse) { .lss-link, .lss-row-action { min-height: 44px; display: inline-flex; align-items: center; } }
+@media (prefers-reduced-motion: reduce) { .library-sync-status[data-mode="syncing"] .lss-dot { animation: none; } }
