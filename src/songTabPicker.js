@@ -79,7 +79,13 @@ export function openSongTabPicker(o) {
 
     const p = { root, scrim, anchor: o.anchor };
 
-    const sourceRow = (prov) => `<li><button type="button" class="tabpick-row" data-act="add" data-provider-id="${esc(prov.id)}">${esc(PROVIDER_LABELS[prov.id] || prov.name)}</button></li>`;
+    const sourceIcon = (prov) => {
+        if (!prov.icon) return '';
+        const tint = String(prov.icon).startsWith('icon-') ? '' : ` ${prov.iconColorClass || ''}`;
+        return `<span class="tabpick-icon" aria-hidden="true"><i class="${esc(prov.icon)}${esc(tint)}"></i></span>`;
+    };
+    const sourceRow = (prov, { withIcon = false } = {}) =>
+        `<li><button type="button" class="tabpick-row" data-act="add" data-provider-id="${esc(prov.id)}">${withIcon ? sourceIcon(prov) : ''}${esc(PROVIDER_LABELS[prov.id] || prov.name)}</button></li>`;
 
     function addView() {
         const byId = new Map(o.providers.map((x) => [x.id, x]));
@@ -90,8 +96,8 @@ export function openSongTabPicker(o) {
         return `
           ${tabs.length ? '<div class="tabpick-bar"><button type="button" class="tabpick-back" data-act="back">Back</button></div>' : ''}
           ${isSheet ? `<h2 class="tabpick-title">${tabs.length ? 'Add another tab' : 'Add a tab'}</h2>` : ''}
-          <ul class="tabpick-list">${primary.map(sourceRow).join('')}${o.on.addText ? '<li><button type="button" class="tabpick-row" data-act="text">Enter as text</button></li>' : ''}</ul>
-          ${more.length ? `<p class="tabpick-label" id="tabpickMore">More sources</p><ul class="tabpick-list" aria-labelledby="tabpickMore">${more.map(sourceRow).join('')}</ul>` : ''}
+          <ul class="tabpick-list">${primary.map((p) => sourceRow(p)).join('')}${o.on.addText ? '<li><button type="button" class="tabpick-row" data-act="text">Enter as text</button></li>' : ''}</ul>
+          ${more.length ? `<p class="tabpick-label" id="tabpickMore">More sources</p><ul class="tabpick-list" aria-labelledby="tabpickMore">${more.map((p) => sourceRow(p, { withIcon: true })).join('')}</ul>` : ''}
           ${dropHint}`;
     }
 

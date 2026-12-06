@@ -3798,7 +3798,7 @@ async function toggleSongTabsPicker(anchor, songId, mode, { forceOpen = false } 
     }
     const song = await getPlayableSong(songId);   // a folder library song is read from the folder library, not the old records
     if (!song) return;
-    const providers = getFileProviders().map(p => ({ id: p.id, name: p.name }));
+    const providers = getFileProviders().map(p => ({ id: p.id, name: p.name, icon: p.icon, iconColorClass: p.iconColorClass }));
     openSongTabPicker({
         anchor,
         song,
