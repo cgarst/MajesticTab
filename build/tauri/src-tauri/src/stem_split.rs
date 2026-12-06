@@ -518,30 +518,33 @@ mod host {
         path.to_string_lossy().into_owned()
     }
 
-    fn alive(pid: u32) -> bool {
-        Path::new(&format!("/proc/{pid}")).exists()
-    }
-
     fn listen(file: &Path, say: &dyn Fn(&'static str, usize)) -> Result<Heard, Error> {
         let mut input = File::open(file)?;
         let mut pending = Vec::new();
         let mut heard = Heard::default();
-        let mut pid = None;
+        let mut pid: Option<u32> = None;
+        let mut gone = false;
         let started = Instant::now();
         loop {
-            // Looked at before reading, so that what a process wrote just before it ended is not missed
-            let gone = pid.is_some_and(|pid| !alive(pid));
+            // The activity appends "died" when the system tells it the service's process is gone, so it is read after
+            // everything the process wrote before it ended
             input.read_to_end(&mut pending)?;
             while let Some(end) = pending.iter().position(|&b| b == b'\n') {
                 let line: Vec<u8> = pending.drain(..=end).collect();
                 let line = String::from_utf8_lossy(&line[..end]).into_owned();
+                if line == "died" {
+                    gone = true;
+                    continue;
+                }
                 match line.strip_prefix("pid ") {
                     Some(number) => pid = number.parse().ok(),
                     None => heard.line(&line, say),
                 }
             }
             let silent = pid.is_none() && started.elapsed() > START;
-            if heard.ended.is_some() || gone || silent || CANCEL.load(Ordering::SeqCst) {
+            let cancelled = CANCEL.load(Ordering::SeqCst);
+            if heard.ended.is_some() || gone || silent || cancelled {
+                eprintln!("stem split: listening ends, ended {} gone {gone} silent {silent} cancelled {cancelled} pid {pid:?}", heard.ended.is_some());
                 return Ok(heard);
             }
             sleep(POLL);

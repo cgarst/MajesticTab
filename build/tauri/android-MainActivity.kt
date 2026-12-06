@@ -45,7 +45,14 @@ class MainActivity : TauriActivity() {
     }
     val connection = object : android.content.ServiceConnection {
       override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) {}
-      override fun onServiceDisconnected(name: android.content.ComponentName?) {}
+      // The system calls this when the service's process dies; unbinding does not. The app reads the line as the end.
+      override fun onServiceDisconnected(name: android.content.ComponentName?) {
+        try {
+          java.io.File(heard).appendText("died\n")
+        } catch (e: Exception) {
+          android.util.Log.e("StemService", "could not record the end", e)
+        }
+      }
     }
     val flags = android.content.Context.BIND_AUTO_CREATE or android.content.Context.BIND_IMPORTANT
     check(bindService(intent, connection, flags)) { "StemService could not be bound" }
