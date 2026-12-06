@@ -112,12 +112,27 @@ function actions(...children) {
 
 const primary = (text, onClick) => button('btn btn-theme-primary se-primary', text, onClick);
 
+let activePicker = null;
+
 function pickFiles(accept, multiple, onFiles) {
+    activePicker?.remove();
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = accept;
     input.multiple = multiple;
-    input.addEventListener('change', () => { const files = [...(input.files || [])]; if (files.length) onFiles(files); });
+    input.hidden = true;
+    activePicker = input;
+    const cleanup = () => {
+        if (activePicker === input) activePicker = null;
+        input.remove();
+    };
+    input.addEventListener('change', () => {
+        const files = [...(input.files || [])];
+        cleanup();
+        if (files.length) onFiles(files);
+    });
+    input.addEventListener('cancel', cleanup);
+    document.body.appendChild(input);
     input.click();
 }
 
@@ -158,7 +173,7 @@ async function offerSplit(file, mapped = null) {
 }
 
 /** Adds `file` to Full band and carries on from there; `say` shows what is happening, or why it failed. */
-async function addAndPrepare(file, say) {
+async function addAndPrepare(file, say, onFail = null) {
     if (adding) return;
     adding = true;
     chrome();
@@ -168,8 +183,8 @@ async function addAndPrepare(file, say) {
     const out = await addAudioFile(file, { part: 'original' });
     adding = false;
     chrome();
-    if (!out.meta) { say(out.error); return; }
-    afterAdd(out.meta);
+    if (!out.meta) { say(out.error); onFail?.(); return; }
+    if (isOpen() && getSongKey() === songAtOpen) afterAdd(out.meta);
 }
 
 const errorLine = () => {
@@ -222,11 +237,10 @@ function showSongAudioOffer() {
     if (offer.hidden === show) offer.hidden = !show;
 }
 
-/** The picker opens on the press itself; the dialog opens once there is a file, to add it and carry on. */
+/** The picker opens on the press itself; the dialog opens straight into adding the chosen file and carrying on. */
 const addSongAudio = () => pickFiles(STEM_FILE_TYPES, false, ([file]) => {
-    openSoundEdit();
-    const line = $('soundEditBody')?.querySelector('.se-promo .se-error');
-    if (isOpen()) addAndPrepare(file, (text) => { if (line) line.textContent = text; });
+    if (adding) return;
+    openSoundEdit({ view: 'adding', file });
 });
 
 // --- What the parts play now ------------------------------------------------------------------------------------------
@@ -802,7 +816,19 @@ function detailView(wrap, params) {
     return entry.title;
 }
 
-const VIEWS = { home: homeView, part: partView, type: typeView, video: videoView, file: fileView, stems: stemsView, stemFiles: stemFilesView, split: splitView, map: mapView, mapped: mappedView, midi: midiView, detail: detailView };
+function addingView(wrap, { file }) {
+    const status = note(`Adding ${file.name}…`);
+    status.setAttribute('role', 'status');
+    wrap.append(fact(file.name, 'Full band'), status);
+    addAndPrepare(file, (text) => { status.textContent = text; }, () => {
+        if (current?.view === 'adding') {
+            wrap.append(actions(primary('Choose another file', () => chooseSong(status))));
+        }
+    });
+    return 'Adding audio';
+}
+
+const VIEWS = { home: homeView, adding: addingView, part: partView, type: typeView, video: videoView, file: fileView, stems: stemsView, stemFiles: stemFilesView, split: splitView, map: mapView, mapped: mappedView, midi: midiView, detail: detailView };
 
 // --- Wiring ------------------------------------------------------------------------------------------------------------
 
