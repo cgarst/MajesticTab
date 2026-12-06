@@ -59,7 +59,7 @@ test('the cloud marker: the prompt offers the download when another device conve
     const s1 = await conversionPromptState(libWith(null), { ...withMarker, countOldSongs: async () => 12 });
     assert.deepEqual([s1.kind, s1.marker.device, s1.location], ['download', 'Mac', 'drive|x']);
     const s0 = await conversionPromptState(libWith(null), { ...withMarker, countOldSongs: async () => 0 });
-    assert.equal(s0.kind, 'download', 'a new device with no old library downloads too');
+    assert.equal(s0, null, 'a device with no old library is never prompted: its library comes by sync');
     const busy = await conversionPromptState(libWith(null, [{ path: 'A/B/C/song.json' }]), { ...withMarker, countOldSongs: async () => 12 });
     assert.equal(busy.kind, 'download', 'a new library that already has files (brought by a sync, after an undo) is offered the download too, never a conversion on top of it (found in the two-device run)');
     assert.equal(await conversionPromptState(libWith({ state: 'done', source: 'live' }), withMarker), null);
