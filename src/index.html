@@ -118,7 +118,7 @@
       });
       if (nameEl) nameEl.textContent = answer;
       if (revealEl) {
-        revealEl.style.setProperty('--reveal-delay', `${(dotsDone + 0.45).toFixed(2)}s`);
+        revealEl.style.setProperty('--reveal-delay', `${((dotsDone + 0.45) / 2).toFixed(2)}s`);
       }
     })();
   </script>

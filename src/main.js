@@ -1240,9 +1240,19 @@ let bootRender = null;
 function removeBootSplash() {
     if (window.__holdSplash || new URLSearchParams(location.search).has('holdSplash')) return;
     const splash = document.getElementById('bootSplash');
-    if (!splash) return;
-    splash.classList.add('boot-done');
-    setTimeout(() => splash.remove(), 200);
+    if (!splash || splash.dataset.leaving) return;
+    splash.dataset.leaving = '1';
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+        splash.classList.add('boot-done');
+        setTimeout(() => splash.remove(), 200);
+        return;
+    }
+    splash.classList.add('boot-leaving');
+    setTimeout(() => {
+        splash.classList.add('boot-done');
+        setTimeout(() => splash.remove(), 200);
+    }, 320);
 }
 
 async function initApp() {
