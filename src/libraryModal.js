@@ -1,7 +1,7 @@
 // libraryModal.js
 // Artwork-rich MusicBrainz-powered Tab Library Page aligned to themes.
 
-import { librarySyncLineHtml } from './librarySyncStatus.js';
+import { librarySyncButtonHtml } from './librarySyncStatus.js';
 import { initNativeTabBar, setNativeTabActive, syncNativeSearch, focusNativeSearch } from './nativeTabBar.js';
 import { mountSettingsPage, parkSettingsPage } from './utils/settingsPage.js';
 import { setDropdownViewportInsets } from './utils/floating.js';
@@ -1086,7 +1086,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
     const groupByRowHtml = (extraHtml = '') => artists.length === 0 ? '' : `<div class="lib-groupby-row"><div class="hud-pill-group lib-groupby" role="group" aria-label="Group by">
         <button type="button" class="btn btn-sm ${inTunings ? '' : 'active'}" data-lib-groupby="artists" aria-pressed="${!inTunings}">Artists</button>
         <button type="button" class="btn btn-sm ${inTunings ? 'active' : ''}" data-lib-groupby="tunings" aria-pressed="${inTunings}">Tunings</button>
-      </div>${extraHtml}${librarySyncLineHtml()}</div>`;
+      </div>${extraHtml}${librarySyncButtonHtml()}</div>`;
     const headerHtml = `
     <div class="library-page-container ${inTunings ? 'tunings-view' : ''}">
       ${libraryHeaderHtml({
@@ -2447,7 +2447,7 @@ export function libraryEmptyWelcomeHtml({ title, subtitle }) {
     const syncDesc = `Bring in a library you already keep in ${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
     return `
     <div class="empty-welcome-container" role="region" aria-label="Welcome and getting started">
-      ${librarySyncLineHtml()}
+      ${librarySyncButtonHtml()}
       <div class="empty-welcome-hero">
         <h2 class="empty-welcome-title">${title}</h2>
         <p class="empty-welcome-sub">${subtitle}</p>

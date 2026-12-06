@@ -1186,7 +1186,8 @@ function getOrCreateModal() {
 }
 
 
-/** The slot under a data task's row on the Settings page. Opens the library first when its navigation is not on screen. */
+/** The slot under a data task's row on the Settings page. Opens the library first when its navigation is not on screen.
+ *  'sync' has no slot: it only brings up the Cloud sync section. */
 export async function getSettingsDataHost(tab) {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     if (!document.getElementById('libraryNavSettingsBtn')) {
@@ -1200,7 +1201,7 @@ export async function getSettingsDataHost(tab) {
         navBtn.click();
         await wait(450);
     }
-    // The sync task is in Cloud sync; every other data task is in Data management
+    // Sync is in Cloud sync; every data task is in Data management
     const sectionId = tab === 'sync' ? 'cloud' : 'library';
     for (let i = 0; i < 30 && !document.querySelector(`.setnav [data-section="${sectionId}"]`); i++) await wait(100);
     const section = document.querySelector(`.setnav [data-section="${sectionId}"]`);
@@ -1209,8 +1210,7 @@ export async function getSettingsDataHost(tab) {
 }
 
 export function setTaskOpenState(openTab) {
-    // One task is open at a time; the sync task lives in its own module and closes itself
-    if (openTab !== 'sync') window.dispatchEvent(new CustomEvent('dataTaskOpened', { detail: { task: openTab } }));
+    // One task is open at a time
     document.querySelectorAll('.data-task-slot').forEach((slot) => {
         const open = slot.dataset.task === openTab;
         slot.hidden = !open;

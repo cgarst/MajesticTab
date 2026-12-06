@@ -4101,7 +4101,8 @@ body > #controllerHelpModal { display: none; }
 #syncModal .theme-modal-footer, #syncModal .sync-footer { border: 0; display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 8px 16px 16px; }
 #syncModal .sync-title { margin: 0; font-size: 17px; font-weight: 600; color: var(--ink); }
 #syncModal .sync-subtitle { color: var(--ink2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#syncModal .sync-body { padding: 4px 16px 12px; color: var(--ink); font-size: 14px; }
+#syncModal .sync-card:focus { outline: none; }
+#syncModal .sync-body { min-height: 0; overflow-y: auto; padding: 4px 16px 12px; color: var(--ink); font-size: 14px; }
 #syncModal .text-white, #syncModal .text-white-50, #syncModal .text-muted { color: var(--ink2) !important; }
 #syncModal .form-label { color: var(--ink2) !important; }
 #syncModal .sync-lead { color: var(--ink2); margin: 0 0 12px; }
@@ -4139,15 +4140,6 @@ body > #controllerHelpModal { display: none; }
 
 #syncModal .task-status { margin-top: 0; margin-bottom: 12px; }
 #syncModal pre { border: 0 !important; }
-
-/* Embedded in Settings under its row: the row names the task, so no header, card or second title */
-#syncModal.tool-embedded .sync-card { max-width: none; }
-#syncModal.tool-embedded .sync-body { padding: 0; }
-#syncModal.tool-embedded .sync-footer { padding: 8px 0 0; }
-#syncModal.tool-embedded .sync-subtitle { display: none; }
-#syncModal.tool-embedded .sync-option { background: transparent; border-radius: var(--r-control, 8px); transition: background var(--dur-fast, 150ms) var(--ease-out); }
-@media (hover: hover) { #syncModal.tool-embedded .sync-option:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); } }
-#syncModal.tool-embedded .sync-rows, #syncModal.tool-embedded .sync-danger-row { background: color-mix(in srgb, var(--ink) 5%, var(--s3)); border-radius: var(--r-control, 8px); }
 
 /* ==========================================================================
    Master Search & Live Search Stream (Reimagined Flat Ground Ladder)
@@ -6581,33 +6573,56 @@ body.phone-reader .sound-mixer-card { max-width: none !important; border-radius:
   .settings-page .hud-pill-group.bar-number-pills.has-sliding-pill .btn.active { background: var(--s3) !important; }
 }
 
-/* Sync status in the library: a row above the search bar when sync needs the person; otherwise a quiet grey line at the end of the Artists | Tunings row. */
-.library-sync-status { padding: 12px max(env(safe-area-inset-right, 0px), 20px) 0 max(env(safe-area-inset-left, 0px), 20px); font-size: 13px; color: var(--ink2); }
-.library-sync-status[hidden], .library-sync-status [hidden], .lss-line[hidden], .lss-line [hidden] { display: none !important; }
-/* The desktop shells lay a transparent drag strip over the top of the library (20px, 36px on macOS): start below it so View and the row action take clicks */
-@media (min-width: 577px) {
-  .tauri-windows .library-sync-status, .tauri-linux .library-sync-status { padding-top: 20px; }
-  .tauri-macos .library-sync-status { padding-top: 36px; }
+/* Sync in the library (librarySyncStatus.js): a button at the end of the Artists | Tunings row, and its panel */
+.lss-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; margin-left: auto; min-width: 36px; height: 36px; padding: 0 8px; background: transparent; border: 0; border-radius: var(--r-control); color: var(--ink2); font-size: 13px; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.lss-btn[hidden] { display: none; }
+.lib-groupby-row .lib-ghost-action ~ .lss-btn { margin-left: 0; }
+.empty-welcome-container > .lss-btn { display: flex; margin: 0 0 8px auto; width: max-content; }
+.empty-welcome-container > .lss-btn[hidden] { display: none; }
+@media (hover: hover) { .lss-btn:hover { background: var(--s2); color: var(--ink); } }
+.lss-btn[aria-expanded="true"] { background: var(--s2); color: var(--ink); }
+.lss-btn[data-mode="attention"] { background: var(--s2); color: var(--ink); font-weight: 600; padding: 0 12px; }
+.lss-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+@media (pointer: coarse) { .lss-btn { min-width: 44px; height: 44px; } }
+.lss-icon { display: inline-block; width: 18px; height: 18px; font-size: 18px; line-height: 18px; text-align: center; }
+.lss-icon::before { display: block; vertical-align: 0; line-height: 18px; }
+.lss-btn[data-mode="syncing"] .lss-icon { animation: lss-turn 1s linear infinite; }
+.lss-btn[data-mode="done"] .lss-icon { animation: lss-in var(--dur-base) var(--ease-out); }
+.lss-still { display: none; }
+@keyframes lss-turn { to { transform: rotate(360deg); } }
+@keyframes lss-in { from { opacity: 0; transform: scale(0.8); } }
+@media (prefers-reduced-motion: reduce) {
+  .lss-btn .lss-icon { animation: none !important; }
+  .lss-still { display: inline; }
 }
-/* With the native search field (Apple shells) the field floats over the top --native-search-top of the page: the line starts below it, and the content under the line no longer reserves that room itself */
-body.native-search:not(.native-search-pane) .library-sync-status { padding-top: var(--native-search-top, 0px); }
-body.native-search:not(.native-search-pane) .library-sync-status:not([hidden]) ~ .library-page-body .library-page-container { padding-top: 8px !important; }
-.lss-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; column-gap: 6px; flex: 1 1 96px; min-width: 0; margin-left: auto; font-size: 12px; line-height: 16px; text-align: right; color: var(--ink2); font-variant-numeric: tabular-nums; }
-.empty-welcome-container > .lss-line { flex: none; justify-content: flex-start; margin: 0 0 12px; text-align: left; }
-.lss-main { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
-.lss-loader { display: none; flex: none; }
-.lss-line[data-mode="syncing"] .lss-loader { display: inline-flex; }
-.lss-line.is-swapping { animation: lss-in var(--dur-fast) var(--ease-out); }
-@keyframes lss-in { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .lss-line.is-swapping { animation: none; } }
-.lss-link, .lss-row-action { all: unset; cursor: pointer; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
-.lss-link:focus-visible, .lss-row-action:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 2px; }
-.lss-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: var(--s2); border-radius: var(--r-card); }
-.lss-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.lss-row-title { color: var(--ink); font-size: 14px; }
-.lss-row-sub { font-size: 13px; }
-.lss-row-action { font-weight: 600; padding: 6px 4px; }
-@media (pointer: coarse) { .lss-link, .lss-row-action { min-height: 44px; display: inline-flex; align-items: center; } }
+
+/* The panel: a popover under the button (placed by script), a bottom sheet on a phone */
+.theme-modal-backdrop.lss-layer { background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; padding: 0; top: 0; height: 100%; }
+.lss-layer .theme-modal-card.lss-panel { position: absolute; width: 300px; max-width: calc(100vw - 16px); max-height: calc(100% - 16px); background: var(--s2) !important; box-shadow: var(--shadow-float) !important; transform-origin: top right; animation: popIn var(--dur-base) var(--ease-out); }
+.lss-panel:focus { outline: none; }
+.lss-panel-body { padding: 16px; overflow-y: auto; color: var(--ink); }
+.lss-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--ink); }
+.lss-sub { margin: 2px 0 12px; font-size: 13px; color: var(--ink2); overflow-wrap: anywhere; }
+.lss-sub:empty { display: none; }
+.lss-recent { list-style: none; margin: 0 -8px 12px; padding: 0; }
+.lss-recent-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; min-height: 36px; padding: 6px 8px; background: transparent; border: 0; border-radius: var(--r-control); color: var(--ink); font-size: 13px; text-align: left; }
+.lss-recent-what { min-width: 0; }
+.lss-recent-when { flex: none; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.lss-main-action { display: block; width: 100%; min-height: 40px; }
+.lss-links { display: flex; flex-direction: column; margin-top: 4px; }
+.lss-link { min-height: 36px; background: transparent; border: 0; border-radius: var(--r-control); color: var(--ink2); font-size: 13px; }
+@media (hover: hover) { .lss-recent-row:hover, .lss-link:hover { background: var(--s3); color: var(--ink); } }
+.lss-recent-row:focus-visible, .lss-link:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+@media (pointer: coarse) { .lss-recent-row, .lss-link, .lss-main-action { min-height: 44px; } }
+@media (max-width: 576px) {
+  .theme-modal-backdrop.lss-layer { align-items: flex-end; background: rgba(0, 0, 0, 0.6); }
+  .lss-layer .theme-modal-card.lss-panel { position: static; width: 100%; max-width: none; max-height: 85dvh; border-radius: var(--r-card) var(--r-card) 0 0 !important; box-shadow: none !important; animation: lss-sheet var(--dur-slow) var(--ease-out); }
+  .lss-panel-body { padding: 20px max(env(safe-area-inset-right, 0px), 20px) calc(env(safe-area-inset-bottom, 0px) + 12px) max(env(safe-area-inset-left, 0px), 20px); }
+  .lss-layer.is-closing .theme-modal-card.lss-panel { animation: lss-sheet-out var(--dur-fast) ease-in forwards; }
+}
+@keyframes lss-sheet { from { transform: translateY(100%); } }
+@keyframes lss-sheet-out { to { transform: translateY(100%); } }
+@media (prefers-reduced-motion: reduce) { .lss-layer .theme-modal-card.lss-panel { animation: none !important; } }
 
 /* Desktop two-pane: the artist (or tuning) name shares one row with the count, the pin and the menu, so there is no empty line above the name */
 .pane-head-wrap { display: contents; }

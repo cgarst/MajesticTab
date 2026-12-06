@@ -347,7 +347,7 @@ async function sendToCloud(S) {
                 else if (p.phase === 'settings') progress(S, { label: 'Adding your SoundFonts and search providers…' });
                 else if (p.total > 0) progress(S, { label: `Sending your library to ${where}…`, detail: `${p.current} of ${p.total}`, value: (p.current / p.total) * 100 });
             } }));
-        if (r?.status === 'done') { backend.rememberLocation(place.location); onManualSyncComplete(); }
+        if (r?.status === 'done') { backend.noteSynced(place.location); onManualSyncComplete(); }
         return r;
     }).catch((err) => ({ error: err?.message || String(err) }));
     const failed = out?.report?.counts?.failed || 0;

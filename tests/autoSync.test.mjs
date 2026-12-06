@@ -278,3 +278,16 @@ test('the folder library is compared against the location the opened store names
     assert.deepEqual(seen, ['s3|bucket/lib']);
     assert.deepEqual(calls.remembered, ['s3|bucket/lib']);
 });
+
+test('"Sync now" runs with auto-sync off, and its report is a manual one', async () => {
+    const reports = [];
+    const { deps, calls } = makeDeps({
+        isEnabled: () => false,
+        applyPackSync: async () => ({ items: [], downloaded: 0 }),
+        onReport: (result, info) => reports.push(info),
+    });
+    const res = await createAutoSyncController(deps).run({ force: true, reason: 'manual' });
+    assert.equal(res.status, 'ok');
+    assert.equal(calls.plan, 1);
+    assert.deepEqual(reports, [{ manual: true }]);
+});

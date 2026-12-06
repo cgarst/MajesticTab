@@ -364,9 +364,6 @@ export function initSettingsPage() {
     const swatch = take('drawerThemeSwatch');
     const themeName = take('drawerThemeName');
     const defaultsBtn = take('defaultsModalBtn');
-    const syncBtn = take('syncDataBtn');
-    const syncStatus = take('syncStatusLine');
-    if (syncStatus) syncStatus.remove();
     const backupBtn = take('backupDataBtn');
     const restoreBtn = take('restoreDataBtn');
     const moreData = body.querySelector('.settings-advanced-details');
@@ -531,11 +528,9 @@ export function initSettingsPage() {
     // The data tasks are rows like every other setting. Choosing one opens it in place under its row, and only one
     // is open at a time. They are the same screens the old popup had.
     const taskRow = (tab, title, help, label, danger, name = title) => {
-        const isSync = tab === 'sync';
         // The verb is the visible action; the button stretches over its row so the whole row is the target
         const btn = el('button', 'btn btn-sm srow-ghost srow-hit' + (danger ? ' is-danger' : ''), label);
         btn.type = 'button';
-        if (isSync) btn.id = 'syncTaskBtn';
         btn.dataset.label = label;
         btn.setAttribute('aria-label', name);
         btn.setAttribute('aria-expanded', 'false');
@@ -547,10 +542,6 @@ export function initSettingsPage() {
         slot.dataset.task = tab;
         slot.hidden = true;
         btn.addEventListener('click', async () => {
-            if (isSync) {
-                const sync = await import('../syncUi.js');
-                return btn.getAttribute('aria-expanded') === 'true' ? sync.closeSyncModal() : sync.openSyncModal();
-            }
             if (tab === 'tabsets') return (await import('../tabSetsUi.js')).toggleTabSetsTask(slot);
             if (tab === 'convert') return (await import('../conversionUi.js')).toggleConversionTask(slot);
             if (tab === 'libplace') return (await import('../libraryPlaceUi.js')).toggleLibraryPlaceTask(slot);
@@ -568,21 +559,22 @@ export function initSettingsPage() {
         const g = group(title, ...tasks.flat());
         return g;
     };
-    const syncTask = taskRow('sync', 'Sync with cloud storage', 'Keep this device and your backup location matching.', 'Not synced');
     if (libraryHere()) panes.appearance.appendChild(group('Library', makeHideNoTabSongsRow()));
-    const historyBtn = el('button', 'btn btn-sm srow-ghost srow-hit', 'View');
-    historyBtn.type = 'button';
-    historyBtn.setAttribute('aria-label', 'View recent syncs');
-    historyBtn.addEventListener('click', async () => (await import('../syncUi.js')).openSyncHistory());
-    const historyRow = row('Recent syncs', 'What the last syncs sent, received, combined or removed. Kept on this device only.', historyBtn);
-    historyRow.classList.add('srow-task');
+    // Where sync goes. Syncing itself, and what it did, are on the library's sync button (librarySyncStatus.js)
+    const locationBtn = el('button', 'btn btn-sm srow-ghost srow-hit', 'Set up');
+    locationBtn.type = 'button';
+    locationBtn.id = 'syncLocationBtn';
+    locationBtn.addEventListener('click', async () => (await import('../syncUi.js')).openSyncModal({ view: 'choose' }));
+    const locationRow = row('Sync location', ' ', locationBtn);
+    locationRow.classList.add('srow-task');
+    locationRow.querySelector('.st span').id = 'syncLocationText';
     // Remove the old library from the sync location (oldLayoutRemovalUi.js): shown only when its preconditions hold
     const oldLayoutTask = taskRow('oldlayout', 'Remove the old library from your sync location', 'The library in its earlier layout, kept beside your library in folders. Devices with an older version of MajesticTab stop syncing until they\'re updated.', 'Remove', true, 'Remove the old library from your sync location');
     oldLayoutTask[0].hidden = true;
     if (panes.cloud && libraryHere()) {
         import('../oldLayoutRemovalUi.js').then(async (m) => { const st = await m.oldLayoutStatus(); if (st.ok) oldLayoutTask[0].hidden = false; }).catch(() => {});
     }
-    if (panes.cloud) panes.cloud.appendChild(group('Cloud storage', ...syncTask, makeAutoSyncRow(), historyRow, makeHybridSyncRow(), makeEvictLocalFilesRow(), ...oldLayoutTask));
+    if (panes.cloud) panes.cloud.appendChild(group('Cloud storage', locationRow, makeAutoSyncRow(), makeHybridSyncRow(), makeEvictLocalFilesRow(), ...oldLayoutTask));
     if (!isApp()) panes.library?.appendChild(group('Library', makeBrowserLibraryRow()));
     if (androidLibraryFilesAvailable() && libraryHere()) panes.library?.appendChild(group('Library files', makeAndroidLibraryFilesRow()));
     // A browser without its library flag (libraryHere.js) has no Data management pane: nothing below is shown (the flag is set in localStorage)
@@ -634,8 +626,9 @@ export function initSettingsPage() {
             taskRow('delete', 'Delete all data', 'Removes your library, setlists and settings from this device.', 'Delete', true)]);
     danger.classList.add('danger');
     panes.library?.appendChild(danger);
+    queueMicrotask(() => import('../syncUi.js').then((m) => m.refreshSyncStatus()).catch(() => {}));   // fills the Sync location row once the page is in the document
     // keep the originals referenced so their ids stay unique if anything still looks them up
-    void syncBtn; void moreData; void clearCache; void deleteAll; void backupBtn; void restoreBtn;
+    void moreData; void clearCache; void deleteAll; void backupBtn; void restoreBtn;
 
     // Classical tab (in Data management): what the downloaded archive takes up, updating it, who it comes from, and removing it.
     let classtabBusy = false;

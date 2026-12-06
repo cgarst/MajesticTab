@@ -1,6 +1,6 @@
 // syncUi.js
-// The Sync task: a row in Settings (Cloud sync and Data management) that opens in place under its row. One tap, then a single review of exactly what will change
-// (see syncEngine.js), one confirmation, and a short result. The sync location is remembered.
+// The Sync dialog: setting up the location, the review of what will change, the result and past reports. It opens over
+// whatever view is showing; the library's sync button (librarySyncStatus.js) and Settings, Sync location lead here.
 import { planSync, applySync, clearSyncBase } from './syncEngine.js';
 import { UPGRADE_MARKER_NAME } from './incrementalBackup.js';
 import { planPackSync, applyPackSync, exportLocalToStore, seedItemBaselines, replaceRemoteFromLocal, ITEM_ACTION } from './storage/packSync.js';
@@ -16,7 +16,7 @@ import { webdavConfigFormHtml, saveWebDavConfigFromForm } from './webdavUi.js';
 import { getS3Config, clearS3Config } from './s3Client.js';
 import { getWebDavConfig, clearWebDavConfig } from './webdavClient.js';
 import { showToast } from './utils/toast.js';
-import { initLibrarySyncStatus, updateLibrarySyncStatus, noteSyncReport } from './librarySyncStatus.js';
+import { initLibrarySyncStatus, updateLibrarySyncStatus, renderLibrarySync } from './librarySyncStatus.js';
 import { startBackgroundTask } from './utils/androidBackgroundTask.js';
 import { buildSyncReport, loadHistory, recordReport } from './syncReport.js';
 import { reportBodyHtml, historyHtml } from './syncReportView.js';
@@ -25,11 +25,11 @@ import { getFolderLibrary } from './folderLibraryPath.js';
 import { isConversionBusy } from './conversionBusy.js';
 import {
     DRIVE, FOLDER, ICLOUD, S3, WEBDAV, MASS_REMOVAL_SHARE, MASS_REMOVAL_MIN,
-    getTarget, setTarget, providerOf, rememberLocation, lastSyncedAt, appVersion,
+    getTarget, setTarget, providerOf, noteSynced, lastSyncedAt, appVersion,
     targetLabel, resolveBackend,
 } from './syncBackend.js';
 import {
-    getAutoSyncState, isAutoSyncEnabled, onManualSyncComplete, runWithSyncLock, initAutoSync, STATE_CHANGED_EVENT,
+    getAutoSyncState, onManualSyncComplete, runWithSyncLock, triggerAutoSync, initAutoSync, STATE_CHANGED_EVENT,
 } from './autoSync.js';
 
 let modal = null;
@@ -47,6 +47,8 @@ function endSyncBg(outcome = 'done', message = '') {
 }
 let context = null;
 let reloadOnClose = false;
+let closeTimer = 0;
+let opener = null;
 
 // Set just before sending the user to Google, so a failed sign-in shows the Connect screen instead of looping
 const AUTO_AUTH_KEY = 'majestictab_sync_auto_auth';
@@ -61,106 +63,94 @@ function relativeTime(ms) {
     return `${days} day${days === 1 ? '' : 's'} ago`;
 }
 
-const PAUSE_NOTE = {
-    'needs-auth': 'sign in to resume auto-sync',
-    'needs-permission': 'allow folder access to resume auto-sync',
-    'needs-review': 'review changes in Sync',
-    'needs-upgrade': 'upgrade needed in Sync',
-    'store-too-new': 'update MajesticTab to sync',
-    'offline': 'offline',
-};
+const SHORT_NAME = { [DRIVE]: 'Google Drive', [ICLOUD]: 'iCloud Drive', [S3]: 'S3 bucket', [WEBDAV]: 'WebDAV server', [FOLDER]: 'Backup folder' };
 
-const PAUSE_BUTTON = {
-    'needs-auth': 'Sign in',
-    'needs-permission': 'Allow folder',
-    'needs-review': 'Review',
-    'needs-upgrade': 'Upgrade',
-    'store-too-new': 'Update app',
-    'offline': 'Offline',
-};
-
-/** Fills the consolidated sync status button in Settings. */
+/** The Sync location row in Settings, and the library's sync button. */
 export function refreshSyncStatus() {
-    const btn = document.getElementById('syncTaskBtn');
-    if (!btn) return;
-    const at = lastSyncedAt();
     const target = getTarget();
-    const auto = getAutoSyncState();
-
-    let shortText = 'Not synced';
-    let fullText = 'Not synced yet';
-
-    if (auto.status === 'syncing' && target) {
-        shortText = 'Syncing...';
-        fullText = `Syncing with ${targetLabel(target)}...`;
-    } else {
-        if (at && target) {
-            const rel = relativeTime(at);
-            shortText = rel === 'just now' ? 'Synced just now' : `Synced ${rel}`;
-            fullText = `Last synced ${rel} with ${targetLabel(target)}`;
-        }
-        if (auto.status === 'paused' && PAUSE_NOTE[auto.reason]) {
-            shortText = PAUSE_BUTTON[auto.reason] || shortText;
-            fullText = `${fullText} · ${PAUSE_NOTE[auto.reason]}`;
-        } else if (auto.status === 'error') {
-            shortText = 'Sync failed';
-            fullText = `${fullText} · auto-sync failed`;
-        }
+    const text = document.getElementById('syncLocationText');
+    if (text) text.textContent = target ? SHORT_NAME[target] || targetLabel(target) : 'Choose where your synced library is kept.';
+    const btn = document.getElementById('syncLocationBtn');
+    if (btn) {
+        btn.textContent = target ? 'Change' : 'Set up';
+        btn.setAttribute('aria-label', target ? 'Change sync location' : 'Set up sync');
     }
-
-    btn.dataset.label = shortText;
-    btn.title = fullText;
-    btn.setAttribute('aria-label', `Sync with cloud storage: ${fullText}`);
-    if (btn.getAttribute('aria-expanded') !== 'true') {
-        btn.textContent = shortText;
-    }
+    renderLibrarySync();
 }
 
 // --- modal shell ---
 
 function getModal() {
     if (modal) return modal;
-    modal = document.getElementById('syncModal');
-    if (!modal) {
-        modal = document.createElement('div');
-        modal.id = 'syncModal';
-        modal.className = 'theme-modal-backdrop tool-embedded';
-        modal.setAttribute('aria-label', 'Sync');
-        modal.style.display = 'none';
-        document.body.appendChild(modal);
-    }
+    modal = document.createElement('div');
+    modal.id = 'syncModal';
+    modal.className = 'theme-modal-backdrop';
+    modal.style.display = 'none';
+    document.body.appendChild(modal);
+    // A press beside the dialog closes it, but not while a sync is running in it
+    modal.addEventListener('mousedown', (e) => { if (e.target === modal && !syncBgTask) closeSyncModal(); });
     return modal;
 }
 
-/** Stops whatever the task is doing and puts its element back out of the way. */
+const isOpen = () => Boolean(modal) && modal.style.display !== 'none' && !modal.classList.contains('is-closing');
+
+function onKey(e) {
+    if (e.key !== 'Escape' || !isOpen()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    closeSyncModal();
+}
+
+/** Stops whatever the dialog is doing and hides it. */
 function reset() {
     session++;
     stopChecking();
     context = null;
+    clearTimeout(closeTimer);
+    document.removeEventListener('keydown', onKey, true);
     if (modal) {
+        modal.classList.remove('is-closing');
         modal.style.display = 'none';
-        document.body.appendChild(modal);
     }
     refreshSyncStatus();
 }
 
-export async function closeSyncModal() {
-    const mod = await import('./backupRestore.js');
-    reset();
-    mod.setTaskOpenState(null);
+/** What a sync changed on this device is redrawn in the library behind the dialog. */
+function announceChanges() {
+    window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+    window.dispatchEvent(new CustomEvent('library:refresh'));
+}
+
+export function closeSyncModal() {
+    if (!isOpen()) return;
+    session++;
+    stopChecking();
+    context = null;
+    document.removeEventListener('keydown', onKey, true);
+    modal.classList.add('is-closing');
+    closeTimer = setTimeout(() => { modal.style.display = 'none'; modal.classList.remove('is-closing'); }, 160);
+    if (opener?.isConnected) opener.focus?.({ preventScroll: true });
     if (reloadOnClose) {
         reloadOnClose = false;
-        if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+        announceChanges();
     }
+    refreshSyncStatus();
 }
 
 function frame(body, { subtitle = '', footer = '' } = {}) {
-    // The row names the task, so the screen opens with its own state line instead of a second title
+    const hadFocus = modal.contains(document.activeElement);
     modal.innerHTML = `
-    <div class="theme-modal-card backup-modal-card sync-card" role="region" aria-label="Sync">
+    <div class="theme-modal-card backup-modal-card sync-card" role="dialog" aria-modal="true" aria-labelledby="syncModalTitle" tabindex="-1">
+      <div class="theme-modal-header">
+        <div class="theme-modal-titles"><h2 class="theme-modal-title mb-0 fs-6 fw-bold" id="syncModalTitle">Sync</h2></div>
+        <div class="theme-modal-actions">
+          <button type="button" class="brand-btn theme-modal-close-btn p-1 px-2" data-sync-action="close" aria-label="Close"><i class="bi-x-lg" aria-hidden="true"></i></button>
+        </div>
+      </div>
       <div class="theme-modal-body sync-body">${subtitle ? `<div class="sync-subtitle">${subtitle}</div>` : ''}${body}</div>
       ${footer ? `<div class="theme-modal-footer sync-footer">${footer}</div>` : ''}
     </div>`;
+    if (hadFocus || !modal.contains(document.activeElement)) modal.querySelector('.sync-card').focus({ preventScroll: true });
 }
 
 const button = (action, label, { primary = false, danger = false } = {}) =>
@@ -499,7 +489,7 @@ function showDone(target, r, { title = 'Sync complete', report = null } = {}) {
         { subtitle: `Synced with ${targetLabel(target)}`, footer: button('close', 'Done', { primary: true }) });
 }
 
-/** The recent syncs on this device (not synced), newest first. Not verified in a browser. */
+/** The recent syncs on this device (not synced), newest first. */
 function showHistory() {
     const target = getTarget();
     frame(historyHtml(loadHistory(localStorage), { where: target ? targetLabel(target) : 'the cloud', escape: escapeHtml }),
@@ -514,22 +504,6 @@ function showPastReport(index) {
     frame(`<div class="task-status" role="status"><strong>${escapeHtml(new Date(report.at).toLocaleString())}</strong>
         <span class="task-status-detail">${view.head || 'Nothing changed.'}</span></div>${view.list}`,
         { subtitle: report.source === 'auto' ? 'Automatic sync' : 'Manual sync', footer: button('history', 'Recent syncs') + button('close', 'Done', { primary: true }) });
-}
-
-/** Opens the Sync task on the list of recent syncs (Settings, Cloud storage, and the auto sync notice). */
-export async function openSyncHistory() {
-    const back = await import('./backupRestore.js');
-    const host = await back.getSettingsDataHost('sync');
-    if (!host) return;
-    back.closeBackupModal();
-    reset();
-    getModal();
-    reloadOnClose = false;
-    host.appendChild(modal);
-    modal.style.display = 'block';
-    back.setTaskOpenState('sync');
-    wireModal();
-    showHistory();
 }
 
 function wireModal() {
@@ -610,7 +584,7 @@ async function start({ interactive = false } = {}) {
         const plan = await planPackSync({ store, local, baselines: localBaselines, location: location(target, store), hybrid });
         stopChecking();
         if (mine !== session) return;
-        context = { target, legacy, store, local, plan, plannedHybrid: hybrid };
+        context = { target, legacy, store, local, plan };
         // Nothing to review: still settle the library and settings, which have no review of their own
         if (!plan.items.length) return apply({ quiet: true });
         showReview(target, store, plan);
@@ -637,7 +611,7 @@ async function apply({ quiet = false } = {}) {
             },
         }));
         if (mine !== session) return;
-        rememberLocation(location(target, store));
+        noteSynced(location(target, store));
         onManualSyncComplete();
         context = null;
         showDone(target, result, { title: quiet ? 'Everything is in sync' : 'Sync complete', report: reportOf(result, target) });
@@ -668,16 +642,23 @@ async function startTree(lib, target, store, mine, setStep, { confirmed = false 
                 else if (p.total > 0) setStep(`${p.current} of ${p.total}`);
             },
         }));
+        const changedHere = out?.status !== 'needs-confirm' && Boolean(out?.plan?.items.some((i) => i.ok !== false && i.direction !== 'toCloud' && i.action !== 'forget' && i.action !== 'note' && i.action !== 'skip'));
+        if (out && out.status !== 'needs-confirm') {
+            noteSynced(location(target, store));
+            onManualSyncComplete();
+        }
+        if (mine !== session) {
+            if (changedHere) announceChanges();
+            refreshSyncStatus();
+            return;
+        }
         stopChecking();
-        if (mine !== session) return;
         if (!out) return showError('The library folders could not be synced on this device.');
         if (out.status === 'needs-confirm') return showTreeReview(target, store, out);
-        rememberLocation(location(target, store));
-        onManualSyncComplete();
         context = null;
         const view = treeReportBody(out.report, { where: place, escape: escapeHtml, formatBytes });
         const failed = out.report.counts.failed;
-        reloadOnClose = out.plan.items.some((i) => i.ok !== false && i.direction !== 'toCloud' && i.action !== 'forget' && i.action !== 'note' && i.action !== 'skip');
+        reloadOnClose = changedHere;
         frame(`<div class="task-status" role="status"><strong>${out.report.entries.length ? 'Sync complete' : 'Everything is in sync'}</strong>
             <span class="task-status-detail">${view.head || 'The library folders are up to date.'}</span></div>
             ${failed ? notice(`${failed} file${failed === 1 ? '' : 's'} could not be synced and will be tried again next time.`, { error: true }) : ''}
@@ -732,7 +713,7 @@ async function replaceRemote() {
             },
         }));
         if (mine !== session) return;
-        rememberLocation(location(target, store));
+        noteSynced(location(target, store));
         onManualSyncComplete();
         context = null;
         showDone(target, result, { title: `Replaced ${where(target)}` });
@@ -904,7 +885,7 @@ export async function estimateReclaimableForTarget() {
 /** Removes local copies of files already in the sync location, invoked from the first-level Settings row. */
 export async function evictLocalFilesFromSettings() {
     const target = getTarget();
-    if (!target) return openSyncModal();
+    if (!target) return openSyncModal({ view: 'choose' });
     const mine = ++session;
     try {
         const opened = await openLocation(target, mine, () => {}, true);
@@ -941,124 +922,53 @@ export async function evictLocalFilesFromSettings() {
     }
 }
 
-/** Opens the Sync task under its row in Settings and compares. Used by the row and by the Sync button in the library. */
-async function onHybridToggle(checked) {
-    if (!context?.plan || !context?.store) return;
-    const { target, store, local } = context;
-    if (checked) {
-        const basePlan = context.fullPlan || context.plan;
-        context.fullPlan = basePlan;
-        context.plan = {
-            ...basePlan,
-            items: basePlan.items.filter((i) => !(i.kind === 'soundfont' && i.action === ITEM_ACTION.DOWNLOAD)),
-        };
-        return showReview(target, store, context.plan);
-    }
-    if (context.fullPlan && !context.plannedHybrid) {
-        context.plan = context.fullPlan;
-        return showReview(target, store, context.plan);
-    }
-    // Originally planned with hybrid=true, so SoundFont downloads were omitted; re-plan without re-opening or probing
-    const applyBtn = modal.querySelector('[data-sync-action="apply"]');
-    if (applyBtn) { applyBtn.disabled = true; applyBtn.textContent = 'Updating...'; }
-    const mine = session;
-    try {
-        const plan = await planPackSync({ store, local, baselines: localBaselines, location: location(target, store), hybrid: false });
-        if (mine !== session || !context) return;
-        context.plan = plan;
-        context.fullPlan = plan;
-        context.plannedHybrid = false;
-        showReview(target, store, plan);
-    } catch (err) {
-        if (mine !== session) return;
-        console.error('[Sync] Could not update comparison:', err);
-        showError(err.message);
-    }
-}
-
-export async function openSyncModal() {
-    const back = await import('./backupRestore.js');
-    const host = await back.getSettingsDataHost('sync');
-    if (!host) return console.warn('[Sync] Settings is not available');
-    back.closeBackupModal();
+/**
+ * Opens the dialog. view: 'sync' compares and syncs, 'choose' picks the location, 'history' lists past syncs,
+ * a number shows that past report. `interactive` comes from a press that may prompt for folder access.
+ */
+export async function openSyncModal({ view = 'sync', interactive = false } = {}) {
+    const from = document.activeElement;
     reset();
+    opener = from;
     getModal();
     reloadOnClose = false;
-    host.appendChild(modal);
-    modal.style.display = 'block';
-    back.setTaskOpenState('sync');
+    modal.style.display = 'flex';
+    document.addEventListener('keydown', onKey, true);
     wireModal();
-    await start();
+    if (view === 'choose') return showChooseLocation();
+    if (view === 'history') return showHistory();
+    if (typeof view === 'number') return showPastReport(view);
+    await start({ interactive });
 }
 
-let slotHiddenByUs = false;
-
-/** While auto-sync runs, Settings shows the same progress as a manual sync, in the Sync row's slot. */
-function updateSettingsAutoProgress(auto) {
-    const slot = document.querySelector('.data-task-slot[data-task="sync"]');
-    if (!slot) return;
-    let box = slot.querySelector(':scope > [data-auto-sync-progress]');
-    const show = auto.status === 'syncing' && getTarget() && modal?.style.display !== 'block';
-    if (!show) {
-        box?.remove();
-        if (slotHiddenByUs && !slot.children.length) slot.hidden = true;
-        slotHiddenByUs = false;
-        return;
-    }
-    if (!box) {
-        box = document.createElement('div');
-        box.dataset.autoSyncProgress = '';
-        box.innerHTML = `<div class="task-progress" role="status" aria-live="polite">
-            <div class="task-progress-text"><span class="task-progress-label" data-pct>0%</span><span class="task-progress-detail" data-text>Starting...</span></div>
-            ${progressTrack('autoSyncSlotBar')}
-        </div>`;
-        if (slot.hidden) { slot.hidden = false; slotHiddenByUs = true; }
-        slot.appendChild(box);
-    }
-    const p = auto.progress;
-    const push = p && (p.action === ITEM_ACTION.UPLOAD || p.action === ITEM_ACTION.DELETE_REMOTE);
-    const track = box.querySelector('#autoSyncSlotBar');
-    const fill = box.querySelector('#autoSyncSlotBarFill');
-    if (p?.total > 0) {
-        const share = Math.max(0, p.current - 1) / p.total;
-        const pct = Math.max(0, Math.min(99, Math.round(push ? 50 + share * 49 : share * 50)));
-        track.classList.remove('is-indeterminate');
-        track.setAttribute('aria-valuenow', String(pct));
-        fill.style.transform = `scaleX(${pct / 100})`;
-        box.querySelector('[data-pct]').textContent = `${pct}%`;
-        box.querySelector('[data-text]').textContent = p.name || 'Syncing...';
-    } else {
-        track.classList.add('is-indeterminate');
-        box.querySelector('[data-text]').textContent = 'Checking...';
-    }
-}
-
-function updateAutoSyncHud(state) {
-    const auto = state || getAutoSyncState();
-    updateSettingsAutoProgress(auto);
-    updateLibrarySyncStatus(auto);
+/** "Sync now" on the library's panel: the same run as auto-sync, with its guards, whether or not auto-sync is on. */
+function syncNow() {
+    if (isConversionBusy()) return openSyncModal();   // the dialog says why sync waits
+    return triggerAutoSync({ force: true, reason: 'manual' });
 }
 
 export function initSync() {
-    // The Sync row in Settings opens the task itself (settingsPage.js); another data task opening closes this one
-    window.addEventListener('dataTaskOpened', () => { if (modal?.style.display === 'block') reset(); });
-    window.addEventListener('sync:hybridChanged', (e) => {
-        if (modal?.style.display === 'block') onHybridToggle(Boolean(e.detail?.enabled));
-    });
     // Desktop and mobile sign in without reloading the page, so resume the comparison that was waiting on it
     window.addEventListener('googleAuthSuccess', (e) => {
-        if (e.detail?.state !== 'sync' || modal?.style.display !== 'block') return;
+        if (e.detail?.state !== 'sync' || !isOpen()) return;
         sessionStorage.removeItem(AUTO_AUTH_KEY);
         start({ interactive: true });
     });
-    // Auto sync wrote its report; when something changed, the library's status line keeps a way to read it
-    window.addEventListener('majestictab:sync-report', (e) => noteSyncReport(e.detail));
-    window.addEventListener(STATE_CHANGED_EVENT, (e) => {
-        refreshSyncStatus();
-        updateAutoSyncHud(e.detail);
+    // The panel lists past syncs, and auto sync writes its report after the state change
+    window.addEventListener('majestictab:sync-report', () => renderLibrarySync());
+    window.addEventListener(STATE_CHANGED_EVENT, (e) => updateLibrarySyncStatus(e.detail));
+    initLibrarySyncStatus({
+        target: getTarget,
+        state: getAutoSyncState,
+        lastSyncedAt,
+        ago: relativeTime,
+        history: () => loadHistory(localStorage),
+        syncNow,
+        fix: (reason) => openSyncModal({ interactive: reason === 'needs-permission' }),
+        openReport: (index) => openSyncModal({ view: index }),
+        openHistory: () => openSyncModal({ view: 'history' }),
+        openSettings: async () => (await import('./backupRestore.js')).getSettingsDataHost('sync'),
     });
-    initLibrarySyncStatus({ openSync: () => openSyncModal(), openHistory: () => openSyncHistory(), isEnabled: isAutoSyncEnabled, lastSyncedAt, ago: relativeTime });
     refreshSyncStatus();
-    updateAutoSyncHud(getAutoSyncState());
     initAutoSync();
 }

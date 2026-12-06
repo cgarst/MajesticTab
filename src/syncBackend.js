@@ -39,10 +39,20 @@ export function rememberLocation(location) {
     try { localStorage.setItem(LAST_LOCATION_KEY, location); } catch (_) {}
 }
 
+const LAST_SYNCED_KEY = 'majestictab_last_synced';
+
+/** A sync with `location` finished. The folder library's sync keeps no time in the pack baselines, so it is kept here. */
+export function noteSynced(location) {
+    rememberLocation(location);
+    try { localStorage.setItem(LAST_SYNCED_KEY, JSON.stringify({ location, at: Date.now() })); } catch (_) {}
+}
+
 export function lastSyncedAt() {
     try {
         const l = localStorage.getItem(LAST_LOCATION_KEY);
-        return l ? localBaselines.get(l)?.syncedAt || 0 : 0;
+        if (!l) return 0;
+        const noted = JSON.parse(localStorage.getItem(LAST_SYNCED_KEY) || 'null');
+        return Math.max(noted?.location === l ? noted.at : 0, localBaselines.get(l)?.syncedAt || 0);
     } catch (_) {
         return 0;
     }

@@ -1,173 +1,247 @@
-// Sync status in the library. It replaces the sync toasts; nothing is drawn at the top of the screen while all is well.
+// Sync in the library: one button at the end of the Artists | Tunings row (and in the empty library's welcome) that shows
+// the state of sync, and a panel that says what happened and starts a sync. Nothing here leads to Settings except the
+// panel's "Sync settings". The button is hidden until a sync location is set up.
 //
-// States: syncing ("Syncing", "12 of 40") and synced, which stays and counts up ("Synced just now", "Synced 3 min ago",
-// with "3 changes" as a link when the last sync changed something), are a line at the end of the Artists | Tunings row.
-// Paused or failed needs the person: a row above the library says what to do. Nothing shows while auto sync is off or
-// before the first sync on this device.
+// The button: arrows at rest, turning with the count while syncing, a check for a moment when done, a crossed cloud when
+// offline, and a warning with a word ("Sign in", "Review") when sync needs the person. The panel is a popover under the
+// button, and a bottom sheet on a phone.
+import { summarizeCounts } from './syncReport.js';
+import { treeSummary } from './syncTreeView.js';
 
 const TICK_MS = 30000;
+const DONE_MS = 2000;
+const CLOSE_MS = 160;
+const RECENT_SHOWN = 3;
+const SHEET_QUERY = '(max-width: 576px)';
 
-let hooks = { openSync: () => {}, openHistory: () => {}, isEnabled: () => true, lastSyncedAt: () => 0, ago: () => '' };
-let model = { mode: 'idle' };   // see render()
-let syncedHere = 0;             // when a sync finished while this page was open; the stored time (Settings shows it too) is the other source
-let changes = 0;                // what the last sync changed; set by its report, which may land just before or after the state change
+const PLACE = { 'google-drive': 'Google Drive', icloud: 'iCloud Drive', s3: 'S3 bucket', webdav: 'WebDAV server', folder: 'Backup folder' };
+const WHERE = { 'google-drive': 'Google Drive', icloud: 'iCloud Drive', s3: 'your S3 bucket', webdav: 'your WebDAV server', folder: 'your backup folder' };
+
+/** What the person has to do for each paused reason: the button's word, the panel's title and its main action. */
+const NEEDS = {
+    'needs-auth': { word: 'Sign in', title: 'Sign in to resume sync' },
+    'needs-permission': { word: 'Allow', title: 'Allow folder access to resume sync', action: 'Allow access' },
+    'needs-review': { word: 'Review', title: 'Review changes to resume sync', action: 'Review changes' },
+    'needs-upgrade': { word: 'Upgrade', title: 'The sync location needs an upgrade' },
+    'store-too-new': { word: 'Update', title: 'Update MajesticTab to keep syncing', action: null },
+    'needs-folder': { word: 'Fix', title: 'Choose the sync folder again', action: 'Choose folder' },
+    'needs-icloud': { word: 'Fix', title: 'iCloud Drive is not available', action: 'Check iCloud' },
+    'needs-s3': { word: 'Fix', title: 'Check the bucket settings', action: 'Bucket settings' },
+    'needs-webdav': { word: 'Fix', title: 'Check the server settings', action: 'Server settings' },
+};
+
+/**
+ * The button and the panel's head for a sync state. Pure, so it runs under node.
+ * mode: 'syncing' | 'attention' | 'offline' | 'done' | 'rest'. `action` is the panel's main button, or null for none.
+ */
+export function syncView(auto, { online = true, justDone = false, syncedText = '' } = {}) {
+    if (auto?.status === 'syncing') {
+        const p = auto.progress;
+        const count = p?.total > 0 ? `${Math.min(p.total, Math.max(1, p.current))} of ${p.total}` : '';
+        return { mode: 'syncing', icon: 'bi-arrow-repeat', word: count, title: count ? `Syncing ${count}` : 'Syncing', detail: '', action: 'Syncing', act: null };
+    }
+    if (auto?.status === 'error') {
+        return { mode: 'attention', icon: 'bi-exclamation-triangle', word: 'Retry', title: 'Could not sync', detail: auto.detail || '', action: 'Try again', act: 'now' };
+    }
+    const need = auto?.status === 'paused' ? NEEDS[auto.reason] : null;
+    if (need) {
+        const action = need.action === undefined ? need.word : need.action;
+        const detail = auto.reason === 'needs-review' ? auto.detail || '' : '';
+        return { mode: 'attention', icon: 'bi-exclamation-triangle', word: need.word, title: need.title, detail, action, act: action ? 'fix' : null };
+    }
+    if (!online || (auto?.status === 'paused' && auto.reason === 'offline')) {
+        return { mode: 'offline', icon: 'bi-cloud-slash', word: '', title: 'Offline', detail: syncedText, action: 'Sync now', act: online ? 'now' : null };
+    }
+    return { mode: justDone ? 'done' : 'rest', icon: justDone ? 'bi-check-lg' : 'bi-arrow-repeat', word: '', title: syncedText || 'Not synced yet', detail: '', action: 'Sync now', act: 'now' };
+}
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+let hooks = {
+    target: () => null, state: () => ({ status: 'idle' }), lastSyncedAt: () => 0, ago: () => '', history: () => [],
+    syncNow: () => {}, fix: () => {}, openReport: () => {}, openHistory: () => {}, openSettings: () => {},
+};
+let auto = { status: 'idle' };
+let wasSyncing = false;
+let finished = { target: null, at: 0 };   // a sync that finished while this page was open, before its time is stored
+let doneTimer = 0;
 let tickTimer = 0;
+let panel = null;
 
-export function initLibrarySyncStatus(h) {
-    hooks = { ...hooks, ...h };
-    settle();
-    render();
-}
-
-/** What the person has to do for each paused reason. Reasons not listed (offline, needs-setup) show nothing. */
-function problemFor(auto) {
-    if (auto.status === 'error') return { title: 'Could not sync', sub: auto.detail || '', action: 'Open Sync' };
-    if (auto.status !== 'paused') return null;
-    switch (auto.reason) {
-        case 'needs-auth': return { title: 'Sign in to resume sync', sub: '', action: 'Sign in' };
-        case 'needs-permission': return { title: 'Allow folder access to resume sync', sub: '', action: 'Allow' };
-        case 'needs-review': return { title: 'Review changes to resume sync', sub: auto.detail || '', action: 'Review' };
-        case 'needs-upgrade': return { title: 'The sync location needs an upgrade', sub: '', action: 'Open Sync' };
-        case 'store-too-new': return { title: 'Update MajesticTab to keep syncing', sub: '', action: null };
-        default: return null;
-    }
-}
-
-function changeCount(report) {
-    const c = report?.counts || {};
-    const r = report?.records || {};
-    return (c.sent || 0) + (c.received || 0) + (c.merged || 0) + (c.removedHere || 0) + (c.removedThere || 0) + (c.conflicts || 0) + (c.failed || 0)
-        + (r.pulled || 0) + (r.pushed || 0) + (r.removedHere || 0) + (r.removedThere || 0);
-}
-
-/** The problem row, created once as the first child of the library page. Null while the page does not exist yet. */
-function ensureRow() {
-    const page = document.getElementById('libraryPage');
-    if (!page) return null;
-    let el = page.querySelector(':scope > #librarySyncStatus');
-    if (!el) {
-        el = document.createElement('div');
-        el.id = 'librarySyncStatus';
-        el.className = 'library-sync-status';
-        el.setAttribute('role', 'status');
-        el.hidden = true;
-        el.innerHTML = `<div class="lss-row"><div class="lss-row-text"><span class="lss-row-title"></span><span class="lss-row-sub"></span></div><button type="button" class="lss-row-action"></button></div>`;
-        el.querySelector('.lss-row-action').addEventListener('click', () => hooks.openSync());
-        page.prepend(el);
-    }
-    if (!page.dataset.syncLineBound) {
-        // The line is redrawn with the library content, so its button is handled here
-        page.dataset.syncLineBound = '1';
-        page.addEventListener('click', (e) => { if (e.target.closest('.lss-link')) hooks.openHistory(); });
-    }
-    return el;
-}
-
-/** The quiet states as a line. The library puts it at the end of the Artists | Tunings row, and in the empty library's welcome. */
-export function librarySyncLineHtml() {
-    const shown = model.mode === 'syncing' || model.mode === 'synced';
-    // Progress changes with every file: announce the settled state only
-    return `<div class="lss-line" role="status" aria-live="${model.mode === 'syncing' ? 'off' : 'polite'}" data-mode="${model.mode}"${shown ? '' : ' hidden'}>`
-        + `<span class="lss-main"><span class="mt-loader lss-loader" aria-hidden="true"><i></i><i></i><i></i></span><span class="lss-text">${shown ? model.text : ''}</span></span>`
-        + `<span class="lss-count"${model.count ? '' : ' hidden'}>${model.count || ''}</span>`
-        + `<button type="button" class="lss-link"${model.changes ? '' : ' hidden'}>${model.changes || ''}</button></div>`;
-}
-
-function syncedAt() {
-    return Math.max(hooks.lastSyncedAt() || 0, syncedHere);
-}
+const online = () => typeof navigator === 'undefined' || navigator.onLine !== false;
 
 function syncedText() {
-    const rel = hooks.ago(syncedAt());
+    const target = hooks.target();
+    const at = Math.max(hooks.lastSyncedAt() || 0, finished.target === target ? finished.at : 0);
+    if (!at) return '';
+    const rel = hooks.ago(at);
     return rel === 'just now' ? 'Synced just now' : `Synced ${rel}`;
 }
 
-/** Model for "not syncing, no problem": the time since the last sync, or nothing. */
-function settle() {
-    model = syncedAt() && hooks.isEnabled()
-        ? { mode: 'synced', text: syncedText(), changes: changes ? `${changes} ${changes === 1 ? 'change' : 'changes'}` : '' }
-        : { mode: 'idle' };
+const view = () => syncView(auto, { online: online(), justDone: Boolean(doneTimer), syncedText: syncedText() });
+
+function buttonInner(v) {
+    return `<i class="${v.icon} lss-icon" aria-hidden="true"></i>`
+        + (v.word ? `<span class="lss-word">${esc(v.word)}</span>` : '')
+        + (v.mode === 'syncing' && !v.word ? '<span class="lss-word lss-still">Syncing</span>' : '');
 }
 
-function render() {
-    const el = ensureRow();
-    if (!el) return;
-    const m = model;
-    el.hidden = !m.problem;
-    if (m.problem) {
-        el.querySelector('.lss-row-title').textContent = m.problem.title;
-        el.querySelector('.lss-row-sub').textContent = m.problem.sub;
-        el.querySelector('.lss-row-sub').hidden = !m.problem.sub;
-        const act = el.querySelector('.lss-row-action');
-        act.hidden = !m.problem.action;
-        act.textContent = m.problem.action || '';
-    }
-    const shown = m.mode === 'syncing' || m.mode === 'synced';
-    document.querySelectorAll('#libraryPage .lss-line').forEach((line) => {
-        const modeChanged = line.dataset.mode !== m.mode;
-        line.setAttribute('aria-live', m.mode === 'syncing' ? 'off' : 'polite');
-        line.dataset.mode = m.mode;
-        line.hidden = !shown;
-        line.querySelector('.lss-text').textContent = shown ? m.text : '';
-        const count = line.querySelector('.lss-count');
-        count.hidden = !m.count;
-        count.textContent = m.count || '';
-        const link = line.querySelector('.lss-link');
-        link.hidden = !m.changes;
-        link.textContent = m.changes || '';
-        // Fade between states, not on every progress count
-        if (modeChanged) {
-            line.classList.remove('is-swapping');
-            void line.offsetWidth;
-            line.classList.add('is-swapping');
-        }
+const buttonLabel = (v) => `Sync: ${v.title}`;
+
+/** The button, as the library draws it into its own markup. */
+export function librarySyncButtonHtml() {
+    const v = view();
+    return `<button type="button" class="lss-btn" data-mode="${v.mode}" aria-haspopup="dialog" aria-expanded="${panel ? 'true' : 'false'}"`
+        + ` aria-label="${esc(buttonLabel(v))}" title="${esc(v.title)}"${hooks.target() ? '' : ' hidden'}>${buttonInner(v)}</button>`;
+}
+
+/** Redraws every button on screen and the open panel. */
+export function renderLibrarySync() {
+    if (typeof document === 'undefined') return;
+    const v = view();
+    const shown = Boolean(hooks.target());
+    document.querySelectorAll('#libraryPage .lss-btn').forEach((btn) => {
+        btn.hidden = !shown;
+        btn.setAttribute('aria-expanded', String(Boolean(panel)));
+        btn.setAttribute('aria-label', buttonLabel(v));
+        btn.title = v.title;
+        const html = buttonInner(v);
+        // Only on a change, so the turning arrows do not start over with every progress count
+        if (btn.dataset.mode !== v.mode) { btn.dataset.mode = v.mode; btn.innerHTML = html; return; }
+        const word = btn.querySelector('.lss-word');
+        if (v.word && word && !word.classList.contains('lss-still')) word.textContent = v.word;
+        else if (btn.innerHTML !== html) btn.innerHTML = html;
     });
+    if (!shown) closePanel();
+    else paintPanel(v);
 }
 
-/** Keeps "3 min ago" current while the line is showing. */
-function ensureTick() {
-    if (tickTimer || typeof setInterval === 'undefined') return;
-    tickTimer = setInterval(() => {
-        if (model.mode !== 'synced' && model.mode !== 'idle') return;
-        settle();
-        render();
-    }, TICK_MS);
+// --- panel ---
+
+function summaryOf(report, where) {
+    return (report.tree ? treeSummary(report.counts || {}, where) : summarizeCounts(report.counts || {}, where)) || 'Nothing changed';
 }
 
-let wasSyncing = false;
+function recentHtml() {
+    const target = hooks.target();
+    const list = hooks.history().slice(0, RECENT_SHOWN);
+    if (!list.length) return '';
+    return `<ul class="lss-recent" aria-label="Recent syncs">${list.map((r, i) => `<li><button type="button" class="lss-recent-row" data-lss="report" data-index="${i}">`
+        + `<span class="lss-recent-what">${esc(summaryOf(r, WHERE[target] || 'the cloud'))}</span><span class="lss-recent-when">${esc(hooks.ago(Date.parse(r.at) || r.at))}</span></button></li>`).join('')}</ul>`;
+}
+
+function paintPanel(v = view()) {
+    if (!panel) return;
+    const body = panel.querySelector('.lss-panel-body');
+    const place = PLACE[hooks.target()] || '';
+    const html = `
+        <h2 class="lss-title" id="lssTitle">${esc(v.title)}</h2>
+        <p class="lss-sub">${esc([place, v.detail].filter(Boolean).join(' · '))}</p>
+        ${recentHtml()}
+        ${v.action ? `<button type="button" class="btn btn-theme-primary lss-main-action" data-lss="${v.act || ''}"${v.act ? '' : ' disabled'}>${esc(v.action)}</button>` : ''}
+        <div class="lss-links">
+            ${hooks.history().length ? '<button type="button" class="lss-link" data-lss="history">All recent syncs</button>' : ''}
+            <button type="button" class="lss-link" data-lss="settings">Sync settings</button>
+        </div>`;
+    if (body.dataset.html === html) return;
+    const focused = body.contains(document.activeElement) ? document.activeElement.dataset.lss : null;
+    body.dataset.html = html;
+    body.innerHTML = html;
+    if (focused !== null) (body.querySelector(`[data-lss="${focused}"]:not(:disabled)`) || panel.querySelector('.lss-panel')).focus({ preventScroll: true });
+}
+
+/** Under the button's right edge, kept inside the window. A phone's sheet is placed by CSS alone. */
+function placePanel(btn) {
+    const card = panel?.querySelector('.lss-panel');
+    if (!card) return;
+    if (window.matchMedia(SHEET_QUERY).matches) { card.style.top = ''; card.style.left = ''; return; }
+    const r = btn.getBoundingClientRect();
+    const width = card.offsetWidth;
+    card.style.left = `${Math.max(8, Math.min(window.innerWidth - width - 8, r.right - width))}px`;
+    card.style.top = `${Math.max(8, Math.min(window.innerHeight - card.offsetHeight - 8, r.bottom + 6))}px`;
+}
+
+function onKey(e) {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    closePanel();
+}
+
+const onResize = () => closePanel();
+
+function closePanel({ refocus = true } = {}) {
+    if (!panel) return;
+    const el = panel;
+    panel = null;
+    document.removeEventListener('keydown', onKey, true);
+    window.removeEventListener('resize', onResize);
+    el.classList.add('is-closing');
+    setTimeout(() => el.remove(), CLOSE_MS);
+    document.querySelectorAll('#libraryPage .lss-btn').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+    if (refocus) document.querySelector('#libraryPage .lss-btn')?.focus({ preventScroll: true });
+}
+
+function openPanel(btn) {
+    closePanel({ refocus: false });
+    // A theme-modal backdrop, so Escape, controllers and the native tab bar treat it as the dialog it is
+    panel = document.createElement('div');
+    panel.id = 'librarySyncPanel';
+    panel.className = 'theme-modal-backdrop lss-layer';
+    panel.innerHTML = '<div class="theme-modal-card lss-panel" role="dialog" aria-modal="true" aria-labelledby="lssTitle" tabindex="-1"><div class="lss-panel-body"></div></div>';
+    document.body.appendChild(panel);
+    panel.style.display = 'flex';
+    panel.addEventListener('click', (e) => {
+        if (e.target === panel) return closePanel();
+        const el = e.target.closest('[data-lss]');
+        const act = el?.dataset.lss;
+        if (!act) return;
+        if (act === 'now') return void hooks.syncNow();
+        closePanel({ refocus: false });
+        if (act === 'fix') hooks.fix(auto.reason);
+        else if (act === 'report') hooks.openReport(Number(el.dataset.index));
+        else if (act === 'history') hooks.openHistory();
+        else if (act === 'settings') hooks.openSettings();
+    });
+    document.addEventListener('keydown', onKey, true);
+    window.addEventListener('resize', onResize);
+    paintPanel();
+    placePanel(btn);
+    btn.setAttribute('aria-expanded', 'true');
+    panel.querySelector('.lss-panel').focus({ preventScroll: true });
+}
+
+// --- state ---
+
+export function initLibrarySyncStatus(h) {
+    hooks = { ...hooks, ...h };
+    auto = hooks.state() || auto;
+    // The library redraws its content, so the button is handled from the document
+    document.addEventListener('click', (e) => {
+        const btn = e.target.closest?.('#libraryPage .lss-btn');
+        if (btn) openPanel(btn);
+    });
+    window.addEventListener('online', renderLibrarySync);
+    window.addEventListener('offline', renderLibrarySync);
+    if (!tickTimer) tickTimer = setInterval(renderLibrarySync, TICK_MS);   // keeps "3 min ago" current
+    renderLibrarySync();
+}
 
 /** Called on every auto-sync state change. */
-export function updateLibrarySyncStatus(auto) {
-    if (!auto) return;
-    ensureTick();
-    if (auto.status === 'syncing') {
+export function updateLibrarySyncStatus(next) {
+    if (!next) return;
+    auto = next;
+    if (next.status === 'syncing') {
         wasSyncing = true;
-        changes = 0;
-        const p = auto.progress;
-        const count = p?.total > 0 ? `${Math.min(p.total, Math.max(1, p.current))} of ${p.total}` : '';
-        model = { mode: 'syncing', text: 'Syncing', count };
-        render();
-        return;
-    }
-    const problem = problemFor(auto);
-    if (problem) {
-        wasSyncing = false;
-        model = { mode: 'problem', problem };
-        render();
-        return;
-    }
-    if (wasSyncing && auto.status === 'idle') {
-        wasSyncing = false;
-        syncedHere = Date.now();
+        clearTimeout(doneTimer);
+        doneTimer = 0;
     } else {
+        if (wasSyncing && next.status === 'idle') {
+            finished = { target: hooks.target(), at: Date.now() };
+            clearTimeout(doneTimer);
+            doneTimer = setTimeout(() => { doneTimer = 0; renderLibrarySync(); }, DONE_MS);
+        }
         wasSyncing = false;
     }
-    settle();
-    render();
-}
-
-/** Auto sync wrote its report: what it changed is shown with the time, with a way to read it. */
-export function noteSyncReport(report) {
-    changes = changeCount(report);
-    if (model.mode === 'synced') { settle(); render(); }
+    renderLibrarySync();
 }

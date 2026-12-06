@@ -86,6 +86,7 @@ export function createAutoSyncController(deps) {
     let pending = false;
     let dirtyTimer = null;
     let holds = 0;
+    let manual = false;   // the run in flight was asked for with "Sync now"
 
     const setState = (next) => {
         state = { ...state, ...next };
@@ -146,7 +147,7 @@ export function createAutoSyncController(deps) {
                     }
                     onRememberLocation?.(loc);
                     setState({ status: 'idle', reason: null, detail: null, progress: null });
-                    if (tree.report?.entries?.length) onReport?.({ treeReport: tree.report });
+                    if (tree.report?.entries?.length) onReport?.({ treeReport: tree.report }, { manual });
                     if (tree.plan.items.some((i) => i.ok !== false && i.direction !== 'toCloud' && i.action !== 'forget' && i.action !== 'note' && i.action !== 'skip')) onPulledChanges?.(tree);
                     return { status: 'ok', result: tree };
                 }
@@ -194,7 +195,7 @@ export function createAutoSyncController(deps) {
             onRememberLocation?.(loc);
             setState({ status: 'idle', reason: null, detail: null, progress: null });
 
-            if (result?.items) onReport?.(result);
+            if (result?.items) onReport?.(result, { manual });
             const pulled = (result?.downloaded || 0) + (result?.merged || 0) + (result?.deletedLocal || 0);
             if (pulled > 0 || result?.recordsChanged) {
                 onPulledChanges?.(result);
@@ -211,7 +212,8 @@ export function createAutoSyncController(deps) {
     };
 
     const run = async ({ force = false, reason = 'auto' } = {}) => {
-        if (!isEnabled()) return { status: 'skipped', reason: 'disabled' };
+        // "Sync now" runs with auto-sync off too; everything else waits for the switch
+        if (!isEnabled() && reason !== 'manual') return { status: 'skipped', reason: 'disabled' };
         if (holds > 0) {
             // A restore or bulk import is changing the library: no run starts, forced ones included
             pending = true;
@@ -234,6 +236,7 @@ export function createAutoSyncController(deps) {
         }
 
         pending = false;
+        manual = reason === 'manual';
         const res = await runWithLock(executeSync);
         if (pending && isEnabled() && state.status === 'idle') {
             pending = false;
@@ -342,7 +345,8 @@ function updateAutoSyncBg(state) {
 
 function isBrowserBusy() {
     try {
-        if (document.getElementById('syncModal')?.style.display === 'block') return true;
+        const sync = document.getElementById('syncModal');
+        if (sync && sync.style.display !== 'none') return true;
         if (document.getElementById('audioSyncModal')?.style.display === 'block') return true;
         if (document.body?.classList.contains('is-playing')) return true;
     } catch (_) {}
@@ -417,7 +421,7 @@ function getController() {
             return lib.syncTree(store, { location, auto: true, history: null });
         },
         appVersion: async () => (await load()).backend.appVersion(),
-        onRememberLocation: () => {},
+        onRememberLocation: async (loc) => (await load()).backend.noteSynced(loc),
         isOnline: () => (typeof navigator === 'undefined' ? true : navigator.onLine !== false),
         isBusy: isBrowserBusy,
         onStateChange: (state) => {
@@ -427,10 +431,11 @@ function getController() {
             updateAutoSyncBg(state);
         },
         // The same report a manual sync keeps: stored on this device (the last 20), announced for a quiet line in the UI
-        onReport: async (result) => {
+        onReport: async (result, { manual = false } = {}) => {
             try {
                 const { buildSyncReport, recordReport } = await import('./syncReport.js');
-                const report = result.treeReport ? { ...result.treeReport, source: 'auto' } : buildSyncReport(result, { source: 'auto' });
+                const source = manual ? 'manual' : 'auto';
+                const report = result.treeReport ? { ...result.treeReport, source } : buildSyncReport(result, { source });
                 recordReport(localStorage, report);
                 window.dispatchEvent(new CustomEvent('majestictab:sync-report', { detail: report }));
             } catch (_) {}

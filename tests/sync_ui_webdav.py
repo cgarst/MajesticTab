@@ -90,8 +90,8 @@ with sync_playwright() as p:
         files = dav_paths(url)
         check('the store holds store.json, library.json and two packs under MajesticTab Library',
               all(any(f.endswith(x) for f in files) for x in ('MajesticTab Library/store.json', 'MajesticTab Library/library.json', 'MajesticTab Library/profile.json')) and len({f.split('/packs/')[1].split('/')[0] for f in files if '/packs/' in f}) == 2, files[:12])
-        status = A.evaluate("document.getElementById('syncStatusLine')?.textContent || ''")
-        check('the status line says when it last synced', 'Last synced' in status, status)
+        at = A.evaluate("import('/src/syncBackend.js').then(m => m.lastSyncedAt())")
+        check('the time of the sync is kept', at > 0, at)
         # a second open finds nothing to do, quietly
         open_sync(A); wait_for(A, 'Everything is in sync')
         check('syncing again settles without a review', True)
