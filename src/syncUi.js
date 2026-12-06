@@ -29,7 +29,7 @@ import {
     targetLabel, resolveBackend,
 } from './syncBackend.js';
 import {
-    getAutoSyncState, onManualSyncComplete, runWithSyncLock, initAutoSync, STATE_CHANGED_EVENT,
+    getAutoSyncState, isAutoSyncEnabled, onManualSyncComplete, runWithSyncLock, initAutoSync, STATE_CHANGED_EVENT,
 } from './autoSync.js';
 
 let modal = null;
@@ -991,19 +991,6 @@ export async function openSyncModal() {
     await start();
 }
 
-function getAutoSyncProgressBar() {
-    let bar = document.getElementById('autoSyncProgressBar');
-    if (!bar) {
-        bar = document.createElement('div');
-        bar.id = 'autoSyncProgressBar';
-        bar.className = 'auto-sync-progress';
-        bar.setAttribute('aria-hidden', 'true');
-        bar.innerHTML = '<div class="auto-sync-progress-fill"></div>';
-        document.body.appendChild(bar);
-    }
-    return bar;
-}
-
 let slotHiddenByUs = false;
 
 /** While auto-sync runs, Settings shows the same progress as a manual sync, in the Sync row's slot. */
@@ -1049,23 +1036,6 @@ function updateSettingsAutoProgress(auto) {
 function updateAutoSyncHud(state) {
     const auto = state || getAutoSyncState();
     updateSettingsAutoProgress(auto);
-    const bar = getAutoSyncProgressBar();
-    if (auto.status === 'syncing') {
-        bar.classList.add('is-active');
-        if (auto.progress?.total > 0) {
-            const ratio = Math.min(1, Math.max(0.04, auto.progress.current / auto.progress.total));
-            bar.classList.remove('is-indeterminate');
-            bar.style.setProperty('--sync-progress', String(ratio));
-        } else {
-            bar.classList.add('is-indeterminate');
-            bar.style.removeProperty('--sync-progress');
-        }
-        updateLibrarySyncStatus(auto);
-        return;
-    }
-
-    bar.classList.remove('is-active', 'is-indeterminate');
-    bar.style.removeProperty('--sync-progress');
     updateLibrarySyncStatus(auto);
 }
 
@@ -1087,7 +1057,7 @@ export function initSync() {
         refreshSyncStatus();
         updateAutoSyncHud(e.detail);
     });
-    initLibrarySyncStatus({ openSync: () => openSyncModal(), openHistory: () => openSyncHistory() });
+    initLibrarySyncStatus({ openSync: () => openSyncModal(), openHistory: () => openSyncHistory(), isEnabled: isAutoSyncEnabled, lastSyncedAt, ago: relativeTime });
     refreshSyncStatus();
     updateAutoSyncHud(getAutoSyncState());
     initAutoSync();

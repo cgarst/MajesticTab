@@ -1,19 +1,23 @@
 // Sync status in the library: one quiet line above the search bar, and a row for a problem that needs the person.
-// It replaces the sync toasts. The 3px bar across the top of the screen (syncUi.js) stays as the "working" signal.
+// It replaces the sync toasts. Progress shows here and in Settings; nothing is drawn at the top of the screen.
 //
-// States: syncing ("Syncing · 12 of 40"), done with changes ("Synced · 3 changes" and a View link, kept until the
-// next sync), done with none ("Synced just now", gone after a few seconds), paused or failed (the line says so, a row
-// below says what to do), idle (nothing). The line is a sibling of the library content, so view changes do not wipe it.
+// States: syncing ("Syncing · 12 of 40"); synced, which stays and counts up ("Synced just now", "Synced 3 min ago",
+// with "· 3 changes" and a View link when the last sync changed something); paused or failed (the line says so, a row
+// below says what to do). Nothing shows while auto sync is off or before the first sync on this device. The line is a
+// sibling of the library content, so view changes do not wipe it.
 
-const DONE_FADE_MS = 4000;
+const TICK_MS = 30000;
 
-let hooks = { openSync: () => {}, openHistory: () => {} };
+let hooks = { openSync: () => {}, openHistory: () => {}, isEnabled: () => true, lastSyncedAt: () => 0, ago: () => '' };
 let model = { mode: 'idle' };   // see render()
-let wasSyncing = false;
-let fadeTimer = 0;
+let syncedHere = 0;             // when a sync finished while this page was open; the stored time (Settings shows it too) is the other source
+let changes = 0;                // what the last sync changed; set by its report, which may land just before or after the state change
+let tickTimer = 0;
 
-export function initLibrarySyncStatus({ openSync, openHistory }) {
-    hooks = { openSync, openHistory };
+export function initLibrarySyncStatus(h) {
+    hooks = { ...hooks, ...h };
+    settle();
+    render();
 }
 
 /** What the person has to do for each paused reason. Reasons not listed (offline, needs-setup) show nothing. */
@@ -37,10 +41,6 @@ function changeCount(report) {
         + (r.pulled || 0) + (r.pushed || 0) + (r.removedHere || 0) + (r.removedThere || 0);
 }
 
-function clearFade() {
-    if (fadeTimer) { clearTimeout(fadeTimer); fadeTimer = 0; }
-}
-
 /** The element, created once as the first child of the library page. Null while the page does not exist yet. */
 function ensureEl() {
     const page = document.getElementById('libraryPage');
@@ -52,7 +52,7 @@ function ensureEl() {
         el.className = 'library-sync-status';
         el.setAttribute('role', 'status');
         el.hidden = true;
-        el.innerHTML = `<div class="lss-line"><span class="lss-dot" aria-hidden="true"></span><span class="lss-text"></span><button type="button" class="lss-link" hidden></button></div>
+        el.innerHTML = `<div class="lss-line"><span class="mt-loader lss-loader" aria-hidden="true"><i></i><i></i><i></i></span><span class="lss-text"></span><button type="button" class="lss-link" hidden></button></div>
             <div class="lss-row" hidden><div class="lss-row-text"><span class="lss-row-title"></span><span class="lss-row-sub"></span></div><button type="button" class="lss-row-action"></button></div>`;
         el.querySelector('.lss-link').addEventListener('click', () => hooks.openHistory());
         el.querySelector('.lss-row-action').addEventListener('click', () => hooks.openSync());
@@ -61,10 +61,26 @@ function ensureEl() {
     return el;
 }
 
+function syncedAt() {
+    return Math.max(hooks.lastSyncedAt() || 0, syncedHere);
+}
+
+function syncedText() {
+    const rel = hooks.ago(syncedAt());
+    const ago = rel === 'just now' ? 'Synced just now' : `Synced ${rel}`;
+    return changes ? `${ago} · ${changes} ${changes === 1 ? 'change' : 'changes'}` : ago;
+}
+
+/** Model for "not syncing, no problem": the time since the last sync, or nothing. */
+function settle() {
+    model = syncedAt() && hooks.isEnabled()
+        ? { mode: 'synced', text: syncedText(), link: changes ? 'View' : '' }
+        : { mode: 'idle' };
+}
+
 function render() {
     const el = ensureEl();
     if (!el) return;
-    const line = el.querySelector('.lss-line');
     const text = el.querySelector('.lss-text');
     const link = el.querySelector('.lss-link');
     const row = el.querySelector('.lss-row');
@@ -87,15 +103,27 @@ function render() {
         act.textContent = m.problem.action || '';
         row.hidden = false;
     }
-    line.hidden = false;
 }
+
+/** Keeps "3 min ago" current while the line is showing. */
+function ensureTick() {
+    if (tickTimer || typeof setInterval === 'undefined') return;
+    tickTimer = setInterval(() => {
+        if (model.mode !== 'synced' && model.mode !== 'idle') return;
+        settle();
+        render();
+    }, TICK_MS);
+}
+
+let wasSyncing = false;
 
 /** Called on every auto-sync state change. */
 export function updateLibrarySyncStatus(auto) {
     if (!auto) return;
+    ensureTick();
     if (auto.status === 'syncing') {
-        clearFade();
         wasSyncing = true;
+        changes = 0;
         const p = auto.progress;
         const count = p?.total > 0 ? ` · ${Math.min(p.total, Math.max(1, p.current))} of ${p.total}` : '';
         model = { mode: 'syncing', text: `Syncing${count}` };
@@ -104,38 +132,25 @@ export function updateLibrarySyncStatus(auto) {
     }
     const problem = problemFor(auto);
     if (problem) {
-        clearFade();
         wasSyncing = false;
         model = { mode: 'problem', text: problem.line, problem };
         render();
         return;
     }
     if (wasSyncing && auto.status === 'idle') {
-        // Finished. A report with changes (noteSyncReport) turns this into the kept line.
         wasSyncing = false;
-        model = { mode: 'done', text: 'Synced just now' };
-        render();
-        clearFade();
-        fadeTimer = setTimeout(() => {
-            fadeTimer = 0;
-            if (model.mode === 'done') { model = { mode: 'idle' }; render(); }
-        }, DONE_FADE_MS);
-        return;
-    }
-    if (model.mode === 'syncing' || model.mode === 'problem') {
+        syncedHere = Date.now();
+    } else {
         wasSyncing = false;
-        model = { mode: 'idle' };
-        render();
     }
+    settle();
+    render();
 }
 
-/** Auto sync wrote a report. When it changed something, the line stays with a way to read it. */
+/** Auto sync wrote its report: what it changed is shown with the time, with a way to read it. */
 export function noteSyncReport(report) {
-    const n = changeCount(report);
-    if (!n || model.mode === 'syncing' || model.mode === 'problem') return;
-    clearFade();
-    model = { mode: 'changed', text: `Synced · ${n} ${n === 1 ? 'change' : 'changes'}`, link: 'View' };
-    render();
+    changes = changeCount(report);
+    if (model.mode === 'synced') { settle(); render(); }
 }
 
 /** The library page rebuilt its content: put the line back in place. */

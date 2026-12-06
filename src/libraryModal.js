@@ -2313,7 +2313,7 @@ function artistMenuHtml(hierarchy, artistName) {
 
 // Two-pane songs detail pane header (Artists, Tunings, Setlists, Pinned, Recents)
 export function libraryPaneHeadHtml({ backLabel = 'Library', backId = 'paneBackBtn', backAct = '', countText = '', actionsHtml = '', title = '', titleActionsHtml = '' }) {
-    return `
+    const head = `
       <h3 class="pane-head">
         <button class="btn btn-sm btn-ghost in-view-back-btn p-1 px-2" id="${escapeHtml(backId)}" ${backAct ? `data-act="${escapeHtml(backAct)}"` : ''} type="button"><i class="bi-chevron-left"></i> ${escapeHtml(backLabel)}</button>
         ${countText ? `<span class="tnum ms-auto">${escapeHtml(countText)}</span>` : ''}
@@ -2325,6 +2325,8 @@ export function libraryPaneHeadHtml({ backLabel = 'Library', backId = 'paneBackB
         ${titleActionsHtml}
       </div>` : ''}
     `;
+    // With a title, desktop widths lay the head and the title out as one row: name, then count, pin and menu (design.css)
+    return title ? `<div class="pane-head-wrap">${head}</div>` : head;
 }
 
 const WEB_CTA_COLLAPSED_KEY = 'majestictab_web_cta_collapsed';
