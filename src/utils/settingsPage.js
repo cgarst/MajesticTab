@@ -746,7 +746,7 @@ export function initSettingsPage() {
         updates.className = '';
         updates.removeAttribute('style');
         updates.replaceChildren(group('App updates',
-            row('Update channel', 'None turns automatic checks off. Canary gets early builds.', channelGroup),
+            row('Update channel', 'None turns automatic checks off. Alpha gets early builds.', channelGroup),
             checkRow));
         panes.updates.appendChild(updates);
     }

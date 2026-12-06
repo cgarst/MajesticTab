@@ -6,7 +6,7 @@ const CHANNEL_KEY = 'updateChannel';
 const LAST_CHECK_KEY = 'updateLastCheck';
 const DISMISSED_KEY = 'updateDismissed';
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
-const CHANNELS = ['none', 'canary', 'stable'];
+const CHANNELS = ['none', 'alpha', 'stable'];
 let defaultChannel = 'stable';
 
 // A dismissal hides one release's banner for one throttle interval, then it shows again.
@@ -21,7 +21,7 @@ function isDismissed(label) {
 
 export function getUpdateChannel() {
     let saved = localStorage.getItem(CHANNEL_KEY);
-    if (saved === 'nightly') saved = 'canary';
+    if (saved === 'nightly' || saved === 'canary') saved = 'alpha';
     return CHANNELS.includes(saved) ? saved : defaultChannel;
 }
 
@@ -58,7 +58,7 @@ async function getAuthToken() {
 }
 
 async function fetchRelease(channel) {
-    const path = channel === 'canary' ? 'releases/tags/canary' : 'releases/latest';
+    const path = channel === 'alpha' ? 'releases/tags/alpha' : 'releases/latest';
     const headers = { Accept: 'application/vnd.github+json' };
     const token = await getAuthToken();
     if (token) headers.Authorization = `Bearer ${token}`;
@@ -75,17 +75,17 @@ export async function checkForUpdate(buildInfo, channel = getUpdateChannel()) {
     if (!release) return null;
 
     let label;
-    if (channel === 'canary') {
-        // Canary releases are named "Canary <buildId>".
-        const id = (release.name || '').replace(/^Canary\s+/i, '').trim();
+    if (channel === 'alpha') {
+        // Alpha releases are named "Alpha <buildId>".
+        const id = (release.name || '').replace(/^Alpha\s+/i, '').trim();
         if (!id || id === buildInfo.buildId) return null;
         if (buildInfo.channel === 'dev') {
-            // Local builds have no canary id: compare the release time to the build's commit time instead.
+            // Local builds have no alpha id: compare the release time to the build's commit time instead.
             if (!buildInfo.commit || !buildInfo.commitDate) return null;
             if (id.endsWith(buildInfo.commit)) return null;
             if (!(Date.parse(release.published_at) > Date.parse(buildInfo.commitDate))) return null;
         }
-        label = `Canary ${id}`;
+        label = `Alpha ${id}`;
     } else {
         if (!isNewerVersion(release.tag_name, buildInfo.version)) return null;
         label = release.tag_name;
@@ -252,10 +252,10 @@ async function runCheck(buildInfo, { manual }) {
     }
 }
 
-/** "1.0.19", with the canary build or local commit when there is one. */
+/** "1.0.19", with the alpha build or local commit when there is one. */
 export function formatBuildVersion(buildInfo) {
-    return buildInfo.channel === 'canary'
-        ? `${buildInfo.version} (canary ${buildInfo.buildId})`
+    return buildInfo.channel === 'alpha'
+        ? `${buildInfo.version} (alpha ${buildInfo.buildId})`
         : buildInfo.channel === 'dev' && buildInfo.commit
             ? `${buildInfo.version} (local ${buildInfo.commit})`
             : buildInfo.version;
@@ -276,8 +276,8 @@ export async function initUpdater() {
         return;
     }
 
-    // Canary builds follow canary until the user picks otherwise.
-    if (buildInfo.channel === 'canary') defaultChannel = 'canary';
+    // Alpha builds follow alpha until the user picks otherwise.
+    if (buildInfo.channel === 'alpha') defaultChannel = 'alpha';
 
     const section = document.getElementById('updateSettingsCard');
     if (section) section.hidden = false;

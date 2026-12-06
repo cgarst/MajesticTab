@@ -784,9 +784,9 @@ if (target === 'android') {
     debugTools,
   }));
   process.on('exit', () => rmSync(manifestPath, { force: true }));
-  // Two branches of the one app id: canary builds go to `canary`, everything else (releases, local builds) to `stable`.
+  // Two branches of the one app id: alpha builds go to `alpha`, everything else (releases, local builds) to `stable`.
   // The Zathu Flatpak repo imports the bundle onto the branch it was built with.
-  const flatpakBranch = env.MAJESTICTAB_CHANNEL === 'canary' ? 'canary' : 'stable';
+  const flatpakBranch = env.MAJESTICTAB_CHANNEL === 'alpha' ? 'alpha' : 'stable';
   const repoDir = path.join(tauriDir, 'target', 'flatpak-repo');
   const buildDir = path.join(tauriDir, 'target', 'flatpak-build');
   const flatpakCacheDir = path.join(rootDir, '.flatpak-builder');

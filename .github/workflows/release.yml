@@ -250,7 +250,7 @@ jobs:
   # Open the next version on main once every channel above has finished and at least one store or distribution channel
   # published successfully, so a single failed channel (re-run it afterwards) does not leave main on a released version and
   # break the beta workflows (testflight-beta.yml). A bump commit pushed with the workflow token does
-  # not start other workflows, so it does not trigger a canary build. Skipped when main has already moved past this version.
+  # not start other workflows, so it does not trigger an alpha build. Skipped when main has already moved past this version.
   bump-next:
     needs: [build, store, publish-msstore, publish-appstore-ios, publish-appstore-mac, publish, publish-fdroid, publish-flatpak]
     if: >-

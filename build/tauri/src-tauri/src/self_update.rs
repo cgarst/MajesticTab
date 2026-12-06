@@ -52,7 +52,7 @@ const REPO_API: &str = "https://api.github.com/repos/cgarst/MajesticTab";
 #[cfg(all(feature = "self-update", not(any(target_os = "android", target_os = "ios"))))]
 async fn release_asset_urls(token: &str, channel: &str) -> Result<std::collections::HashMap<String, String>, String> {
     let path = match channel {
-        "canary" => "releases/tags/canary",
+        "alpha" => "releases/tags/alpha",
         "stable" => "releases/latest",
         other => return Err(format!("Unknown update channel: {other}")),
     };
@@ -107,7 +107,7 @@ pub async fn install_update(app: tauri::AppHandle, channel: String) -> Result<()
         manifest
     } else {
         match channel.as_str() {
-            "canary" => format!("{REPO_DOWNLOADS}/download/canary/latest.json"),
+            "alpha" => format!("{REPO_DOWNLOADS}/download/alpha/latest.json"),
             "stable" => format!("{REPO_DOWNLOADS}/latest/download/latest.json"),
             other => return Err(format!("Unknown update channel: {other}")),
         }
@@ -117,7 +117,7 @@ pub async fn install_update(app: tauri::AppHandle, channel: String) -> Result<()
     let updater = builder
         .endpoints(vec![endpoint])
         .map_err(|e| e.to_string())?
-        // The JS side already confirmed the manifest is newer; canary versions are not ordered semver.
+        // The JS side already confirmed the manifest is newer; alpha versions are not ordered semver.
         .version_comparator(|_current, _remote| true)
         .build()
         .map_err(|e| e.to_string())?;

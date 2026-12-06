@@ -5,7 +5,7 @@ name: Store build
 # The fdroid channel builds the unsigned APK F-Droid's own server builds from source; here it only checks
 # that the build still works and gives you the file to inspect.
 # These upload workflow artifacts only. They never create a GitHub release or latest.json, so a store
-# binary can't become an update target for the `direct` builds (release.yml and canary.yml, unchanged).
+# binary can't become an update target for the `direct` builds (release.yml and alpha.yml, unchanged).
 
 on:
   workflow_call:

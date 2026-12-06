@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Download the latest MajesticTab canary DMG and install it into /Applications.
+# Download the latest MajesticTab alpha DMG and install it into /Applications.
 # The repo is private, so this needs the GitHub CLI signed in (gh auth login).
 set -euo pipefail
 
@@ -28,10 +28,10 @@ if pgrep -x "$APP_NAME" >/dev/null; then
   pkill -x "$APP_NAME" 2>/dev/null || true
 fi
 
-echo "Downloading canary DMG..."
-gh release download canary --repo "$REPO" --pattern '*_aarch64.dmg' --dir "$WORK/dl"
+echo "Downloading alpha DMG..."
+gh release download alpha --repo "$REPO" --pattern '*_aarch64.dmg' --dir "$WORK/dl"
 DMG="$(find "$WORK/dl" -maxdepth 1 -name '*.dmg' -print -quit)"
-[ -n "$DMG" ] || { echo "No aarch64 DMG in canary release" >&2; exit 1; }
+[ -n "$DMG" ] || { echo "No aarch64 DMG in alpha release" >&2; exit 1; }
 
 echo "Mounting..."
 mkdir -p "$MOUNT"

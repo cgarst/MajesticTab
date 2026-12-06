@@ -1,6 +1,6 @@
 name: TestFlight beta
 
-# Internal TestFlight builds of main for iOS and macOS, between canary and a stable release. They go to App Store Connect only:
+# Internal TestFlight builds of main for iOS and macOS, between alpha and a stable release. They go to App Store Connect only:
 # no GitHub release, no latest.json, so no other platform and no auto-updater ever sees them.
 #
 # Runs on demand only (no schedule). A run is skipped when main has not moved since the last beta (the testflight-latest tag), unless forced.

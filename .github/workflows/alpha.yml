@@ -1,4 +1,4 @@
-name: Canary
+name: Alpha
 
 on:
   push:
@@ -8,7 +8,7 @@ on:
       - 'src/**'
       - 'build/**'
       - '.github/workflows/build.yml'
-      - '.github/workflows/canary.yml'
+      - '.github/workflows/alpha.yml'
       - '!**/*.md'
       - '!build/tauri/flatpak/**'
       - '!build/update-fdroid-recipe.py'
@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: canary
+  group: alpha
   cancel-in-progress: true
 
 permissions:
@@ -45,7 +45,7 @@ jobs:
     uses: ./.github/workflows/build.yml
     secrets: inherit
     with:
-      channel: canary
+      channel: alpha
       build_id: ${{ needs.check.outputs.build_id }}
 
   publish:
@@ -65,26 +65,26 @@ jobs:
         run: |
           app_version=$(node -p "require('./build/tauri/src-tauri/tauri.conf.json').version")
           node build/make-update-manifest.mjs artifacts "${app_version}" \
-            "https://github.com/${{ github.repository }}/releases/download/canary" \
-            artifacts/latest.json "Canary ${{ needs.check.outputs.build_id }}"
+            "https://github.com/${{ github.repository }}/releases/download/alpha" \
+            artifacts/latest.json "Alpha ${{ needs.check.outputs.build_id }}"
       # The updater reads each signature from latest.json, so the .sig files are not release assets.
       - name: Drop updater signature files
         run: rm -f artifacts/*.sig
-      - name: Replace canary release
+      - name: Replace alpha release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<EOF
-          Automated canary build of $GITHUB_SHA.
+          Automated alpha build of $GITHUB_SHA.
           EOF
-          gh release delete canary --cleanup-tag --yes || true
-          gh release create canary artifacts/* \
+          gh release delete alpha --cleanup-tag --yes || true
+          gh release create alpha artifacts/* \
             --target "$GITHUB_SHA" \
             --prerelease \
-            --title "Canary ${{ needs.check.outputs.build_id }}" \
+            --title "Alpha ${{ needs.check.outputs.build_id }}" \
             --notes-file notes.md
 
-  # Put the canary Flatpak bundles on the `canary` branch of the Zathu Flatpak repo (see release.yml for the token).
+  # Put the alpha Flatpak bundles on the `alpha` branch of the Zathu Flatpak repo (see release.yml for the token).
   publish-flatpak:
     needs: publish
     runs-on: ubuntu-latest
@@ -99,4 +99,4 @@ jobs:
           fi
           gh api repos/cgarst/zathu-flatpak/dispatches -f event_type=publish-flatpak \
             -f "client_payload[source_repo]=${{ github.repository }}" \
-            -f "client_payload[tag]=canary"
+            -f "client_payload[tag]=alpha"
