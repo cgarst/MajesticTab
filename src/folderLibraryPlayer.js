@@ -367,17 +367,28 @@ export const stemsNotAdded = (out, total) => (out?.partial && out.written?.lengt
  * count, added } or null when the open song is not a path song (the caller's own flow runs). Throws, with the add flow's own text, when the set was not saved completely: nothing
  * is deleted, so a half-made group stays in the folder and shows as a stem recording with missing files.
  */
-export async function pathAddStems(key, { stems, groupName = 'Stems' }) {
+export async function pathAddStems(key, { stems, groupName = 'Stems', mixAudioId = null }) {
     const hit = pathCtxOf(key);
     if (!hit) return null;
     const { ctx } = hit;
-    const out = await queueWrite(ctx, () => ctx.lib.addStems(ctx.path, { groupName, stems: stems.map((s) => ({ name: s.name, label: s.label, instrument: s.instrument, data: s.data })) }), 'stems');
+    const ref = parsePathAudioId(mixAudioId);
+    const mix = ref?.path === ctx.path ? ref.recordingId : null;
+    const out = await queueWrite(ctx, () => ctx.lib.addStems(ctx.path, { groupName, mix, stems: stems.map((s) => ({ name: s.name, label: s.label, instrument: s.instrument, data: s.data })) }), 'stems');
     if (!out?.ok) throw new Error(stemsNotAdded(out, stems.length));
+    if (mix && out.added) await copyMappings(ctx, mix, out.recordingId);
     const view = viewOf(ctx);
     const rec = view?.recordings.find((r) => r.id === out.recordingId);
     const lead = stemGroupFiles(view, rec).find((f) => f.file === out.leadFile);
     if (!lead) throw new Error('The stems were not added');
     return { lead: { id: lead.audioId, name: lead.file, type: stems[0].type || mimeOf(lead.file), size: stems[0].data.byteLength, durationMs: stems[0].durationMs ?? null, fingerprint: lead.sha256, peaks: null, songKeys: [key], savedAt: Date.now(), pathAudio: true }, count: out.files.length, added: out.added };
+}
+
+/** Stems split from a recording are on its timeline, so they start with its mappings: a copy each, which stays when the mix is removed. */
+async function copyMappings(ctx, from, to) {
+    for (const s of viewOf(ctx)?.recordings.find((r) => r.id === from)?.syncs || []) {
+        if (s.stale || !s.data?.points?.length) continue;
+        await queueWrite(ctx, () => ctx.lib.writeMapping(ctx.path, { scoreSha: s.score, recordingId: to, anchorType: s.anchorType, points: s.data.points }), 'mapping');
+    }
 }
 
 /** The audio files of a path song are read through the library; a write to the audio store for one is refused (adding audio is the folder rules' job, not built). */
@@ -428,7 +439,8 @@ function stemGroupMetas(ctx) {
         const files = stemGroupFiles(view, rec);
         if (!files.length) continue;
         const leadKey = `local_${files[0].audioId}`;
-        out[leadKey] = { role: 'original', label: rec.label || 'Stems', ...(files.length > 1 ? { stems: files.map((f) => ({ audioId: f.audioId, label: f.name, ...(f.instrument ? { instrument: f.instrument } : {}) })) } : {}) };
+        const mix = rec.stemGroup.mix;   // the recording the set was split from, so it is not offered for splitting again
+        out[leadKey] = { role: 'original', label: rec.label || 'Stems', ...(mix ? { splitFrom: `local_${pathAudioId(view.path, mix)}` } : {}), ...(files.length > 1 ? { stems: files.map((f) => ({ audioId: f.audioId, label: f.name, ...(f.instrument ? { instrument: f.instrument } : {}) })) } : {}) };
         files.slice(1).forEach((f) => { out[`local_${f.audioId}`] = { role: 'stem', stemOf: leadKey, label: f.name, ...(f.instrument ? { instrument: f.instrument } : {}) }; });
     }
     return out;

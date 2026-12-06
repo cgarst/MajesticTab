@@ -12,6 +12,7 @@ import { setRecordingMeta, listRecordingMeta } from './recordingMeta.js';
 import { decodeAudio } from './audioDecode.js';
 import { aacSupported, encodeM4a } from './aacFile.js';
 import { mediaKey } from './syncStore.js';
+import { isPathKey, pathAddStems } from '../folderLibraryPlayer.js';
 
 const RATE = 44100;
 const CHUNK_FRAMES = 1 << 18;
@@ -92,6 +93,7 @@ const environment = () => ({
     encode: encodeM4a,
     getFile: getAudioFile,
     save: saveAudioFile,
+    addToFolder: pathAddStems,
     unlink: unlinkAudioFile,
     setMeta: setRecordingMeta,
 });
@@ -140,6 +142,8 @@ export async function splitRecording(songKey, file, { cpu = false, onProgress, s
 
         const present = PARTS.filter((p) => outcome.stems.some((s) => s.name === p.source && s.levelDb > SILENT_DB));
         const parts = present.length >= 2 ? present : PARTS.filter((p) => outcome.stems.some((s) => s.name === p.source));
+        const inFolder = isPathKey(songKey);   // folder library: the set is written as one stem group once every part is encoded
+        const pending = [];
         const base = String(file.name || 'Song').replace(/\.[a-z0-9]{1,5}$/i, '');
         for (const [i, part] of parts.entries()) {
             check();
@@ -153,13 +157,17 @@ export async function splitRecording(songKey, file, { cpu = false, onProgress, s
                 return samples;
             }, outcome.frames, { signal, onProgress: say });
             const buffer = encoded.slice().buffer;
-            const meta = await env.save({
-                name: `${base} - ${part.label}.m4a`, type: 'audio/mp4', data: buffer, songKey,
-                durationMs: Math.round(outcome.frames * 1000 / RATE),
-            });
-            saved.push({ meta, part });
+            const track = { name: `${base} - ${part.label}.m4a`, type: 'audio/mp4', data: buffer, durationMs: Math.round(outcome.frames * 1000 / RATE) };
+            if (inFolder) pending.push({ ...track, label: part.label, instrument: part.instrument });
+            else saved.push({ meta: await env.save({ ...track, songKey }), part });
         }
         check();
+        const left = PARTS.filter((p) => !parts.includes(p)).map((p) => p.label);
+        if (inFolder) {
+            const added = await env.addToFolder(songKey, { stems: pending, mixAudioId: file.id });
+            if (!added) throw new Error('The stems were not added');
+            return { lead: added.lead, count: pending.length, left, device: outcome.device };
+        }
         const lead = saved[0];
         const leadKey = mediaKey({ kind: 'local', audioId: lead.meta.id });
         env.setMeta(songKey, { kind: 'local', audioId: lead.meta.id }, {
@@ -169,7 +177,6 @@ export async function splitRecording(songKey, file, { cpu = false, onProgress, s
         for (const { meta, part } of saved.slice(1)) {
             env.setMeta(songKey, { kind: 'local', audioId: meta.id }, { role: 'stem', stemOf: leadKey, label: part.label, instrument: part.instrument });
         }
-        const left = PARTS.filter((p) => !parts.includes(p)).map((p) => p.label);
         return { lead: lead.meta, count: saved.length, left, device: outcome.device };
     } catch (e) {
         // Nothing half-made is kept

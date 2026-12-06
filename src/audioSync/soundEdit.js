@@ -18,7 +18,7 @@ import { offerMapping, openMapping } from './mapRow.js';
 import { isShown } from '../utils/readerPanels.js';
 import { getInstrumentMode } from '../utils/tuningUtils.js';
 import { getSongKey, addVideo, buildQuery, getDefaultQuery, extractVideoId, partVideos, moveVideoChoice, removeVideoChoice, getVideoInfo, VIDEO_LIST_CHANGED_EVENT } from '../soundPlayer.js';
-import { pathVideoSharesRecording, isPathKey } from '../folderLibraryPlayer.js';
+import { pathVideoSharesRecording } from '../folderLibraryPlayer.js';
 import { switchRealAudioSlot, slotSelection, hasEmbeddedAudio } from './realAudioController.js';
 import { addAudioFile, fileEntries, filesForPart, looseStemEntries, missingFiles, moveFile, removeFile, startRelink } from './audioFilePlayer.js';
 import { renderAddStems, stemsBusy, STEM_FILE_TYPES } from './addStems.js';
@@ -138,7 +138,7 @@ function pickFiles(accept, multiple, onFiles) {
 
 // --- From one audio file: map it to the tab, then split it, in that order ---------------------------------------------
 
-const canSplitSong = () => splitHere && !isPathKey(getSongKey());
+const canSplitSong = () => splitHere;
 /** Only a Guitar Pro score has the notes a recording is mapped against. */
 const canMapSong = () => document.body.classList.contains('gp-file-active') && canAutoMap({ kind: 'local', audioId: 'any' });
 const mediaOf = (file) => ({ kind: 'local', audioId: file.id, name: file.name, durationMs: file.durationMs ?? null, fingerprint: file.fingerprint });
@@ -594,7 +594,7 @@ function stemsView(wrap) {
     wrap.append(splitPart);
     const newError = errorLine();
     (async () => {
-        if (!await splitStatus() || isPathKey(getSongKey())) return;
+        if (!await splitStatus()) return;
         const entries = fileEntries().filter((e) => !e.stems);
         const able = [];
         for (const e of entries) if (await canSplit(e.file.id)) able.push(e);

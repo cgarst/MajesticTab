@@ -4,7 +4,6 @@
 // dialog's close button stop a split; a stray press outside the dialog does not.
 
 import { getSongKey } from '../soundPlayer.js';
-import { isPathKey } from '../folderLibraryPlayer.js';
 import { setSlotSource } from './realAudioController.js';
 import { adoptStemSet } from './audioFilePlayer.js';
 import { splitRecording, splitStatus, splittable, useCpuOnly, setCpuOnly, removeModel } from './stemSplit.js';
@@ -26,10 +25,10 @@ export function cancelSplit() {
     running = null;
 }
 
-/** Can this song's file be split here? Not in the folder library yet, and only where the build has the separator. */
+/** Can this song's file be split here? Only where the build has the separator. */
 export async function canSplit(audioId) {
     const songKey = getSongKey();
-    return Boolean(songKey) && !isPathKey(songKey) && splittable(songKey, audioId) && Boolean(await splitStatus());
+    return Boolean(songKey) && splittable(songKey, audioId) && Boolean(await splitStatus());
 }
 
 function el(tag, className, text) {

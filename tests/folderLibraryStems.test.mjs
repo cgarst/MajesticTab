@@ -12,7 +12,8 @@ import { writeStemGroup } from '../src/folderLibraryWrite.js';
 import { sha256 } from '../src/mpak/core/index.js';
 import { reconcile } from '../src/storage/songFolderReconcile.js';
 import { loadSongView } from '../src/storage/songFolderMerge.js';
-import { pathPlayerKey, keyStorage, forgetPathContexts, pathAddStems, pathAudioFile, pathAudioList, pathCtxOf, pathWritesDone, setDeviceLocalStorage, stemsNotAdded } from '../src/folderLibraryPlayer.js';
+import { pathPlayerKey, keyStorage, forgetPathContexts, pathAddStems, pathAudioFile, pathAudioList, pathCtxOf, pathWritesDone, setDeviceLocalStorage, stemsNotAdded, pathSaveAudio, commitMapping, mappingRecord } from '../src/folderLibraryPlayer.js';
+import { PARTS, splittable, splitRecording } from '../src/audioSync/stemSplit.js';
 import { listRecordingMeta } from '../src/audioSync/recordingMeta.js';
 import { stemsOfMeta } from '../src/audioSync/stemSet.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
@@ -139,6 +140,40 @@ test('Add stems on a path song: the player gets one stem recording from the fold
     assert.equal([...device.m.keys()].length, 0, 'no device-local entry was made for the folder\'s own meta');
     assert.ok(lib.getSong(T).recordings.some((r) => r.stemGroup));
     assert.ok(pathCtxOf(key));
+    delete globalThis.localStorage; setDeviceLocalStorage(null);
+});
+
+test('a split of a path song: the set is a stem group that names its mix, starts with the mix mapping, and the mix is not offered again', async () => {
+    const { lib, key, dump } = await setup();
+    const mix = await pathSaveAudio(key, { name: 'Take.mp3', type: 'audio/mpeg', data: u8('mix bytes').buffer, role: 'original' });
+    const points = [{ bar: 0, occurrence: 0, pos: 0, timeMs: 100 }, { bar: 1, occurrence: 0, pos: 0, timeMs: 2100 }];
+    assert.equal(commitMapping(key, { kind: 'local', audioId: mix.id }, { anchorType: 'bar', points, updatedAt: 1 }), true);
+    assert.equal(splittable(key, mix.id), true);
+    const env = {
+        invoke: async (command) => {
+            if (command === 'stem_split_run') return { device: 'cpu', frames: 2, gain: 1, stems: PARTS.map((p) => ({ name: p.source, levelDb: -20 })) };
+            if (command === 'stem_split_read') return Float32Array.of(1, -1, 0.5, 0).buffer;
+            return null;
+        },
+        listen: async () => () => {},
+        decode: async () => ({ frames: 2, left: new Float32Array(2), right: new Float32Array(2) }),
+        encode: (() => { let n = 0; return async () => u8(`stem ${n++}`); })(),
+        getFile: pathAudioFile,
+        save: async () => assert.fail('a path song saves nothing to the audio store'),
+        unlink: async () => {},
+        setMeta: () => assert.fail('the folder gives the meta'),
+        addToFolder: pathAddStems,
+    };
+    const done = await splitRecording(key, mix, {}, env);
+    await pathWritesDone(key);
+    assert.equal(done.count, PARTS.length);
+    const json = JSON.parse((await dump())[`${T}/Stems/stems.json`]);
+    assert.equal(`${json.mix}`.startsWith('a-'), true);
+    assert.equal(listRecordingMeta(key)[`local_${done.lead.id}`].splitFrom, `local_${mix.id}`);
+    assert.equal(splittable(key, mix.id), false);
+    forgetPathContexts();
+    pathPlayerKey({ librarySongId: T, tabId: await sha256(u8('score')), artist: 'Band', title: 'Tune' }, lib);   // reopened: read from the folder, not the session
+    assert.deepEqual(mappingRecord(key, { kind: 'local', audioId: done.lead.id })?.points.map((p) => p.timeMs), [100, 2100]);
     delete globalThis.localStorage; setDeviceLocalStorage(null);
 });
 
