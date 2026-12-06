@@ -179,14 +179,21 @@ const shortPlace = (target) => target === DRIVE ? 'Drive' : target === ICLOUD ? 
 
 let checkingTimer = null;
 
+let checkingBg = false;
+
 function stopChecking() {
     clearInterval(checkingTimer);
     checkingTimer = null;
+    // The compare screen's own background task (the folder library sync runs on it); a later screen starts its own
+    if (checkingBg) { checkingBg = false; endSyncBg('done', ''); }
 }
 
 /** Show the compare screen; returns a setter for the current step. A timer shows how long it has run. */
 function showChecking(target, { title = `Comparing this device with ${targetLabel(target)}`, subtitle = 'Checking for changes' } = {}) {
     stopChecking();
+    endSyncBg();
+    syncBgTask = startBackgroundTask({ kind: 'sync', title, detail: 'Starting…', indeterminate: true });
+    checkingBg = true;
     frame(`<div class="task-progress" role="status" aria-live="polite">
         <div class="task-progress-text"><span class="task-progress-label">${escapeHtml(title)}</span><span class="task-progress-detail" data-sync-step>Starting...</span></div>
         ${progressTrack('', true)}
@@ -202,6 +209,9 @@ function showChecking(target, { title = `Comparing this device with ${targetLabe
     return (text) => {
         const el = document.querySelector('[data-sync-step]');
         if (el) el.textContent = text;
+        const m = /(\d+) of (\d+)/.exec(text || '');
+        const total = m ? Number(m[2]) : 0;
+        if (checkingBg) syncBgTask?.update({ detail: text || '', percent: total > 0 ? (Number(m[1]) / total) * 100 : 0, indeterminate: total <= 0 });
     };
 }
 
@@ -412,6 +422,7 @@ function showUpgrade(target, store, probe) {
 
 function showProgress(target, { upgrade = false } = {}) {
     const title = `${upgrade ? 'Upgrading' : 'Syncing with'} ${targetLabel(target)}`;
+    checkingBg = false;
     endSyncBg();
     syncBgPct = 0;
     syncBgIndeterminate = false;
