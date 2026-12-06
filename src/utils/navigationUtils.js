@@ -671,6 +671,9 @@ export function setupSystemBackNavigation(getConfig) {
                 return;
             }
             const handled = handleBack();
+            // The address the back gesture popped to is the previous screen's (such as #tools under an open artist);
+            // tell the URL router the app already stepped back itself, so it does not also jump to that screen
+            if (handled) window.__majesticBackHandledAt = Date.now();
             // Re-arm the guard entry so the next back gesture is also caught
             if (handled || !window.history.state?.depth) {
                 try {

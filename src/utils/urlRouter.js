@@ -186,6 +186,9 @@ export function initUrlRouter() {
     // Listen to hash and popstate changes
     const onUrlChange = async () => {
         if (isSyncingUrl) return;
+        // The system back handler's popstate listener may run after this one: let it decide first
+        await new Promise((r) => setTimeout(r, 0));
+        if (Date.now() - (window.__majesticBackHandledAt || 0) < 300) return;
         const route = getRouteFromUrl();
         if (route) {
             await navigateToUrlRoute(route);
