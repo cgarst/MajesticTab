@@ -2875,7 +2875,7 @@ function setupLibraryFilter(container, context = {}) {
                 </div>
               </div>
               <div class="text-center py-5 text-muted">
-                <div class="spinner-border spinner-border-sm text-info mb-2" role="status"></div>
+                <div class="mt-loader mb-2" role="status"><i></i><i></i><i></i><span class="visually-hidden">Loading…</span></div>
                 <div>Loading studio albums for ${escapeHtml(artistName)}…</div>
               </div>
             </div>
@@ -4272,7 +4272,7 @@ function setupSongRowActions(container) {
             if (!selectedArtist || !targetAlb) return;
             const origHtml = exploreLibBtn.innerHTML;
             exploreLibBtn.disabled = true;
-            exploreLibBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status"></span> Looking up...';
+            exploreLibBtn.innerHTML = '<span class="mt-loader me-1" aria-hidden="true"><i></i><i></i><i></i></span> Looking up...';
 
             try {
                 let releaseGroupMbid = targetAlb.albumMbid || targetAlb.songs?.find(s => s.albumMbid)?.albumMbid;
@@ -5073,7 +5073,7 @@ async function exploreAlbumTracklist(releaseGroupMbid, container, parentArtist =
       ` : ''}
 
       <div class="text-center py-5 text-muted" id="tracklistLoadingSpinner">
-        <div class="spinner-border spinner-border-sm text-info mb-2" role="status"></div>
+        <div class="mt-loader mb-2" role="status"><i></i><i></i><i></i><span class="visually-hidden">Loading…</span></div>
         <div class="mb-3">Fetching album tracklist…</div>
       </div>
       <div class="search-stream-list" id="albumTracksChecklist" style="display: none;"></div>
@@ -5199,7 +5199,7 @@ async function exploreAlbumTracklist(releaseGroupMbid, container, parentArtist =
             if (!btn || btn.disabled) return;
             const origHtml = btn.innerHTML;
             btn.disabled = true;
-            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span> Updating…';
+            btn.innerHTML = '<span class="mt-loader me-1" aria-hidden="true"><i></i><i></i><i></i></span> Updating…';
             try {
                 const stats = await updateAlbumMetadataInLibrary(albumData);
                 // Also update any viewHistory references to this album

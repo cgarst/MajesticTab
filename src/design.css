@@ -2794,7 +2794,21 @@ body.fretboard-open {
 .loading-card-subtitle, .loading-card-stage { color: var(--ink2) !important; font-size: 13px; }
 .loading-card-track { height: 4px; border: 0 !important; border-radius: 2px; background: var(--s3) !important; box-sizing: border-box; }
 .loading-card-fill { background: var(--hue) !important; border-radius: 2px; }
-@media (prefers-reduced-motion: reduce) { .loading-card-panel, .loading-card, .loading-card-fill { transition: none !important; } }
+.loading-card-strings { position: relative; width: 100%; height: 68px; padding: 12px 16px; border-radius: calc(var(--r-card) - 4px); background: var(--s1); display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
+.loading-card-string { width: 100%; height: 1.5px; background: var(--ink2); opacity: 0.3; border-radius: 1px; animation: loadingStringGlow 2.4s var(--ease-out) infinite; }
+.loading-card-string:nth-child(2) { animation-delay: 0.12s; }
+.loading-card-string:nth-child(3) { animation-delay: 0.24s; }
+.loading-card-string:nth-child(4) { animation-delay: 0.36s; }
+.loading-card-string:nth-child(5) { animation-delay: 0.48s; }
+.loading-card-string:nth-child(6) { animation-delay: 0.6s; }
+.loading-card-playhead-track { position: absolute; top: 8px; bottom: 8px; left: 16px; right: 16px; pointer-events: none; animation: loadingPlayheadSweep 2.4s linear infinite; }
+.loading-card-playhead { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; background: var(--action); border-radius: 1px; }
+@keyframes loadingStringGlow { 0%, 100% { opacity: 0.28; } 35% { opacity: 0.85; } }
+@keyframes loadingPlayheadSweep { 0% { transform: translateX(0); opacity: 0; } 10% { opacity: 1; } 85% { transform: translateX(100%); opacity: 1; } 96% { transform: translateX(102%); opacity: 0; } 100% { transform: translateX(0); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .loading-card-panel, .loading-card, .loading-card-fill { transition: none !important; }
+  .loading-card-strings * { animation: none !important; }
+}
 
 .backup-summary-box { background: var(--s2) !important; border: 0 !important; box-shadow: none !important; }
 .backup-summary-box i { display: none; }
@@ -6129,7 +6143,7 @@ body.phone-reader:not(.library-view-active) .rec-strip.is-loose .rec-actions .ct
    ========================================================================== */
 #bootSplash {
   position: fixed; inset: 0; z-index: 2147483000;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(28px, 5vh, 48px);
   background: var(--ground);
   transition: opacity var(--dur-fast) var(--ease-out);
 }
@@ -6137,15 +6151,76 @@ body.phone-reader:not(.library-view-active) .rec-strip.is-loose .rec-actions .ct
 /* Top strip so the desktop window can still be dragged while the splash covers the title bar */
 #bootSplash .boot-drag { display: none; }
 html:is(.tauri-macos, .tauri-windows):not(.window-fullscreen) #bootSplash .boot-drag { display: block; position: absolute; top: 0; left: 0; right: 0; height: 40px; }
-#bootSplash .boot-brand { display: flex; flex-direction: column; align-items: center; gap: 20px; }
-/* A crisp white outline (no blur) keeps the dark pick visible on the darkest grounds */
-#bootSplash .boot-mark { width: 128px; height: 128px; filter: drop-shadow(2px 0 0 #fff) drop-shadow(-2px 0 0 #fff) drop-shadow(0 2px 0 #fff) drop-shadow(0 -2px 0 #fff); }
-#bootSplash .boot-wordmark { font: 700 28px/1 var(--font-display); letter-spacing: -.01em; color: var(--ink); }
+#bootSplash .boot-brand { display: flex; flex-direction: column; align-items: center; }
+#bootSplash .boot-wordmark { font: 700 clamp(34px, 5vw, 64px)/1 var(--font-display); letter-spacing: -.01em; color: var(--ink); }
 #bootSplash .boot-wordmark b { font-weight: 700; color: var(--ink2); }
-#bootSplash .boot-bar { width: 120px; height: 2px; border-radius: 1px; background: var(--s3); overflow: hidden; }
-#bootSplash .boot-bar::after { content: ""; display: block; width: 40%; height: 100%; background: var(--ink2); animation: bootSlide 1.1s ease-in-out infinite; }
-@keyframes bootSlide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
-@media (prefers-reduced-motion: reduce) { #bootSplash .boot-bar::after { animation: none; width: 100%; opacity: 0.5; } }
+#bootSplash .boot-chord-wrap { display: flex; flex-direction: column; align-items: center; gap: 20px; width: min(520px, 86vw); }
+#bootSplash .boot-chord-reveal { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+#bootSplash .boot-chord-name { font: 600 clamp(17px, 2.2vw, 22px)/1.1 var(--font-display); letter-spacing: 0.01em; color: var(--ink); opacity: 0; animation: bootChordReveal 520ms var(--ease-out) var(--reveal-delay, 1.2s) forwards; }
+#bootSplash .boot-chord-rule { width: 48px; height: 2px; border-radius: 1px; background: var(--action); transform: scaleX(0); opacity: 0; animation: bootRuleIn 380ms var(--ease-out) calc(var(--reveal-delay, 1.2s) + 120ms) forwards; }
+@keyframes bootChordReveal {
+  0%   { opacity: 0; transform: translateX(55vw); filter: blur(6px); }
+  75%  { opacity: 1; transform: translateX(-4px); filter: blur(0); }
+  100% { opacity: 1; transform: translateX(0); filter: blur(0); }
+}
+@keyframes bootRuleIn {
+  from { opacity: 0; transform: scaleX(0); }
+  to   { opacity: 1; transform: scaleX(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #bootSplash .boot-chord-name { animation: none; opacity: 1; transform: none; filter: none; }
+  #bootSplash .boot-chord-rule { animation: none; opacity: 1; transform: scaleX(1); }
+}
+#bootSplash .boot-status { display: flex; align-items: center; gap: 8px; font-size: clamp(13px, 1.4vw, 14px); color: var(--ink2); }
+#bootSplash .boot-fretboard { position: relative; width: 100%; height: clamp(108px, 18vw, 176px); display: flex; flex-direction: column; justify-content: space-between; padding: clamp(6px, 1.1vw, 11px) 0; }
+#bootSplash .boot-fret-wires { position: absolute; inset: 0; padding-right: 20%; display: flex; justify-content: space-between; pointer-events: none; }
+#bootSplash .boot-fretboard.is-lh .boot-fret-wires { padding-right: 0; padding-left: 20%; flex-direction: row-reverse; }
+#bootSplash .boot-fret-wires i { width: 2px; height: 100%; background: var(--s3); }
+#bootSplash .boot-fret-wires i:first-child { width: 6px; background: var(--ink2); opacity: 0.6; }
+#bootSplash .boot-fb-string { position: relative; width: 100%; background: var(--ink2); opacity: 0.38; }
+#bootSplash .boot-fb-vib { position: absolute; top: 50%; height: 14px; margin-top: -7px; overflow: visible; opacity: 0; transform-origin: center; animation: bootStringPluck 2.0s linear infinite; pointer-events: none; }
+#bootSplash .boot-fb-vib path { fill: var(--ink); }
+#bootSplash .boot-fretboard.is-lh .boot-fb-vib { --vib-flip: -1; }
+@keyframes bootStringPluck {
+  0%   { transform: scaleX(var(--vib-flip, 1)) scaleY(0.12); opacity: 0.08; }
+  2%   { transform: scaleX(var(--vib-flip, 1)) scaleY(1.30); opacity: 1; }
+  6%   { transform: scaleX(var(--vib-flip, 1)) scaleY(0.32); opacity: 0.94; }
+  10%  { transform: scaleX(var(--vib-flip, 1)) scaleY(1.06); opacity: 0.90; }
+  15%  { transform: scaleX(var(--vib-flip, 1)) scaleY(0.30); opacity: 0.86; }
+  20%  { transform: scaleX(var(--vib-flip, 1)) scaleY(0.92); opacity: 0.82; }
+  25%  { transform: scaleX(var(--vib-flip, 1)) scaleY(0.28); opacity: 0.78; }
+  30%  { transform: scaleX(var(--vib-flip, 1)) scaleY(0.82); opacity: 0.74; }
+  36%  { transform: scaleX(var(--vib-flip, 1)) scaleY(0.26); opacity: 0.68; }
+  42%  { transform: scaleX(var(--vib-flip, 1)) scaleY(0.72); opacity: 0.64; }
+  48%  { transform: scaleX(var(--vib-flip, 1)) scaleY(0.26); opacity: 0.58; }
+  55%  { transform: scaleX(var(--vib-flip, 1)) scaleY(0.62); opacity: 0.54; }
+  62%  { transform: scaleX(var(--vib-flip, 1)) scaleY(0.24); opacity: 0.48; }
+  69%  { transform: scaleX(var(--vib-flip, 1)) scaleY(0.54); opacity: 0.44; }
+  76%  { transform: scaleX(var(--vib-flip, 1)) scaleY(0.24); opacity: 0.38; }
+  83%  { transform: scaleX(var(--vib-flip, 1)) scaleY(0.44); opacity: 0.34; }
+  90%  { transform: scaleX(var(--vib-flip, 1)) scaleY(0.22); opacity: 0.28; }
+  96%  { transform: scaleX(var(--vib-flip, 1)) scaleY(0.30); opacity: 0.20; }
+  100% { transform: scaleX(var(--vib-flip, 1)) scaleY(0.12); opacity: 0.08; }
+}
+#bootSplash .boot-fb-dot { position: absolute; width: clamp(14px, 2.4vw, 24px); height: clamp(14px, 2.4vw, 24px); border-radius: 50%; background: var(--action); transform: translate(-50%, -50%) scale(0.6); opacity: 0; animation: bootFbDotIn 350ms var(--ease-out) forwards; }
+@keyframes bootFbDotIn {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(0.6); }
+  to   { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #bootSplash .boot-fb-vib { animation: none; opacity: 0; }
+  #bootSplash .boot-fb-dot { animation: none; opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+/* Inline & cloud loader: three beat ticks replacing generic .spinner-border */
+.mt-loader { display: inline-flex; align-items: center; justify-content: center; gap: 3px; width: 20px; height: 16px; vertical-align: middle; }
+.mt-loader i { display: block; width: 2px; height: 14px; border-radius: 1px; background: var(--ink2); animation: mtTickBar 1.1s var(--ease-out) infinite; }
+.mt-loader i:nth-child(2) { animation-delay: 0.18s; background: var(--action); }
+.mt-loader i:nth-child(3) { animation-delay: 0.36s; }
+.mt-loader-lg { width: 28px; height: 22px; gap: 4px; }
+.mt-loader-lg i { width: 3px; height: 20px; }
+@keyframes mtTickBar { 0%, 100% { transform: scaleY(0.35); opacity: 0.45; } 45% { transform: scaleY(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .mt-loader i { animation: none; transform: scaleY(0.7); opacity: 0.8; } }
 
 /* While a tab loads, the playback chrome waits: the dock, the fretboard and the page strip belong to the tab that is
    opening, not the one that was open before (`body.reader-loading`, set by utils/loadingCard.js). */

@@ -101,7 +101,7 @@ export function openWebDavBrowser(onPick) {
 
     const showListing = async () => {
         const mine = ++request;
-        frame('<div class="small text-white-50"><span class="spinner-border spinner-border-sm me-2" role="status"></span>Loading...</div>', btn('settings', 'Server settings') + btn('close', 'Close'));
+        frame('<div class="small text-white-50 d-flex align-items-center"><span class="mt-loader me-2" aria-hidden="true"><i></i><i></i><i></i></span>Loading...</div>', btn('settings', 'Server settings') + btn('close', 'Close'));
         try {
             const items = (await davList(config, dir)) || [];
             if (mine !== request) return;
@@ -126,7 +126,7 @@ export function openWebDavBrowser(onPick) {
     };
 
     const pick = async (path) => {
-        frame('<div class="small text-white-50"><span class="spinner-border spinner-border-sm me-2" role="status"></span>Downloading...</div>');
+        frame('<div class="small text-white-50 d-flex align-items-center"><span class="mt-loader me-2" aria-hidden="true"><i></i><i></i><i></i></span>Downloading...</div>');
         try {
             const bytes = await (await davGet(config, path)).arrayBuffer();
             const file = new File([bytes], path.split('/').pop());

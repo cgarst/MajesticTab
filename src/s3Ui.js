@@ -126,7 +126,7 @@ export function openS3Browser(onPick) {
 
     const showListing = async () => {
         const mine = ++request;
-        frame('<div class="small text-white-50"><span class="spinner-border spinner-border-sm me-2" role="status"></span>Loading...</div>', btn('settings', 'Bucket Settings') + btn('close', 'Close'));
+        frame('<div class="small text-white-50 d-flex align-items-center"><span class="mt-loader me-2" aria-hidden="true"><i></i><i></i><i></i></span>Loading...</div>', btn('settings', 'Bucket Settings') + btn('close', 'Close'));
         try {
             const base = s3BasePrefix(config);
             const { objects, folders } = await s3List(config, base + prefix, { delimiter: '/' });
@@ -153,7 +153,7 @@ export function openS3Browser(onPick) {
     };
 
     const pick = async (key) => {
-        frame('<div class="small text-white-50"><span class="spinner-border spinner-border-sm me-2" role="status"></span>Downloading...</div>');
+        frame('<div class="small text-white-50 d-flex align-items-center"><span class="mt-loader me-2" aria-hidden="true"><i></i><i></i><i></i></span>Downloading...</div>');
         try {
             const bytes = await (await s3Get(config, key)).arrayBuffer();
             const file = new File([bytes], key.split('/').pop());

@@ -46,7 +46,7 @@ export function openIcloudBrowser(onPick) {
 
     const showListing = async () => {
         const mine = ++request;
-        frame('<div class="small text-white-50"><span class="spinner-border spinner-border-sm me-2" role="status"></span>Loading...</div>');
+        frame('<div class="small text-white-50 d-flex align-items-center"><span class="mt-loader me-2" aria-hidden="true"><i></i><i></i><i></i></span>Loading...</div>');
         try {
             const listing = await listIcloudDirectory(dir);
             if (mine !== request) return;

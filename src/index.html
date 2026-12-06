@@ -25,7 +25,102 @@
 <script>try { var t = localStorage.getItem('majestictab_theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}</script>
 </head>
 <body class="library-view-active">
-  <div id="bootSplash" role="status" aria-label="Loading"><div class="boot-drag" data-tauri-drag-region aria-hidden="true"></div><div class="boot-brand" aria-hidden="true"><img class="boot-mark" src="icons/android-chrome-192x192.png" alt="" width="128" height="128"><span class="boot-wordmark">Majestic<b>Tab</b></span></div><div class="boot-bar" aria-hidden="true"></div></div>
+  <div id="bootSplash" role="status" aria-label="Loading"><div class="boot-drag" data-tauri-drag-region aria-hidden="true"></div><div class="boot-brand" aria-hidden="true"><span class="boot-wordmark">Majestic<b>Tab</b></span></div><div class="boot-chord-wrap" aria-hidden="true"><div class="boot-fretboard" id="bootFretboard"><div class="boot-fret-wires"><i></i><i></i><i></i><i></i><i></i></div></div><div class="boot-chord-reveal" id="bootChordReveal"><span class="boot-chord-name" id="bootChordName"></span><span class="boot-chord-rule"></span></div></div><div class="boot-status" aria-hidden="true"><span class="mt-loader"><i></i><i></i><i></i></span><span>Loading…</span></div></div>
+  <script>
+    (() => {
+      let isLH = false, isFlip = false, stringCount = 6;
+      try {
+        isLH = localStorage.getItem('majestictab_fretboard_left_handed') === 'true';
+        isFlip = localStorage.getItem('majestictab_fretboard_flip_strings') === 'true';
+        const sc = parseInt(localStorage.getItem('majestictab_string_count'), 10);
+        if (sc === 6 || sc === 7 || sc === 8) stringCount = sc;
+      } catch (_) {}
+
+      // Movable chord shapes from utils/chordShapeDefaults.js (low E -> high e)
+      const shapes = [
+        ['1 3 3 2 1 1', 'Major triad'], ['x 1 3 3 3 1', 'Major triad'], ['x x 1 3 4 3', 'Major triad'],
+        ['1 3 3 1 1 1', 'Minor triad'], ['x 1 3 3 2 1', 'Minor triad'],
+        ['1 3 1 2 1 1', 'Dominant seventh'], ['x 1 3 1 3 1', 'Dominant seventh'],
+        ['1 3 1 1 1 1', 'Minor seventh'], ['x 1 3 1 2 1', 'Minor seventh'],
+        ['1 x 2 2 1 x', 'Major seventh'], ['x 1 3 2 3 1', 'Major seventh'],
+        ['x 1 3 2 2 1', 'Minor major seventh'], ['2 1 3 1 2 1', 'Major ninth'],
+        ['1 3 1 2 4 4', 'Seven sharp nine'], ['x 2 1 2 3 x', 'Seven sharp nine'],
+        ['1 3 1 2 1 2', 'Seven flat nine'], ['1 2 3 1 3 1', 'Diminished seventh'],
+        ['x 2 3 1 3 1', 'Diminished seventh'], ['1 2 3 1 4 1', 'Half-diminished seventh'],
+        ['x 1 2 1 2 x', 'Half-diminished seventh'], ['1 3 3 2 3 x', 'Major sixth'],
+        ['x 1 3 3 3 3', 'Major sixth'], ['1 3 3 3 1 1', 'Suspended fourth'],
+        ['x 1 3 3 1 1', 'Suspended second'], ['1 x 3 2 2 1', 'Augmented triad'],
+        ['x 1 4 3 3 x', 'Augmented triad'], ['1 3 1 1 1 3', 'Minor ninth'],
+        ['x 4 3 1 4 x', 'Add nine'], ['2 1 2 1 1 2', 'Nine flat five'],
+        ['1 1 1 2 1 1', 'Dominant eleventh']
+      ];
+      const fb = document.getElementById('bootFretboard');
+      const revealEl = document.getElementById('bootChordReveal');
+      const nameEl = document.getElementById('bootChordName');
+      if (!fb) return;
+      if (isLH) fb.classList.add('is-lh');
+
+      const strings = [];
+      for (let r = 0; r < stringCount; r++) {
+        const s = document.createElement('div');
+        s.className = 'boot-fb-string';
+        // Gauge from thinnest (high e) to thickest (low B/F#)
+        const pitchIdx = isFlip ? (stringCount - 1 - r) : r;
+        const px = 1.4 + (pitchIdx / (stringCount - 1)) * 2.6;
+        s.style.height = `${px.toFixed(2)}px`;
+        fb.appendChild(s);
+        strings.push(s);
+      }
+
+      const [pattern, answer] = shapes[Math.floor(Math.random() * shapes.length)];
+      const frets = pattern.split(' ');
+      const fretX = [10, 30, 50, 70];
+      const wireX = [20, 40, 60, 80];
+      let step = 0;
+      const sounded = [];
+      frets.forEach((f, i) => {
+        const n = Number(f);
+        if (!n) return;
+        const r = isFlip ? (stringCount - 6 + i) : (5 - i);
+        const y = 8 + (r / (stringCount - 1)) * 84;
+        const dot = document.createElement('div');
+        dot.className = 'boot-fb-dot';
+        dot.style.left = `${isLH ? 100 - fretX[n - 1] : fretX[n - 1]}%`;
+        dot.style.top = `${y.toFixed(2)}%`;
+        dot.style.animationDelay = `${(step++ * 0.12).toFixed(2)}s`;
+        fb.appendChild(dot);
+        sounded.push({ r, w: wireX[n - 1] });
+      });
+      const dotsDone = Math.max(step - 1, 0) * 0.12 + 0.35;
+      const svgNS = 'http://www.w3.org/2000/svg';
+      sounded.forEach(({ r, w }, idx) => {
+        const strEl = strings[r];
+        if (!strEl) return;
+        const vib = document.createElementNS(svgNS, 'svg');
+        vib.setAttribute('class', 'boot-fb-vib');
+        vib.setAttribute('viewBox', '0 0 100 24');
+        vib.setAttribute('preserveAspectRatio', 'none');
+        const path = document.createElementNS(svgNS, 'path');
+        path.setAttribute('d', 'M 0 12 Q 3 6.5 100 7 L 100 17 Q 3 17.5 0 12 Z');
+        vib.appendChild(path);
+        if (isLH) {
+          vib.style.left = '0';
+          vib.style.right = `calc(${w}% + 2px)`;
+          vib.style.width = `calc(${100 - w}% - 2px)`;
+        } else {
+          vib.style.left = `calc(${w}% + 2px)`;
+          vib.style.right = '0';
+          vib.style.width = `calc(${100 - w}% - 2px)`;
+        }
+        vib.style.animationDelay = `${(dotsDone + idx * 0.07).toFixed(2)}s`;
+        strEl.appendChild(vib);
+      });
+      if (nameEl) nameEl.textContent = answer;
+      if (revealEl) {
+        revealEl.style.setProperty('--reveal-delay', `${(dotsDone + 0.45).toFixed(2)}s`);
+      }
+    })();
+  </script>
   <div id="updateBanner" class="update-banner" hidden role="status">
     <i class="bi bi-cloud-arrow-down-fill update-banner-icon"></i>
     <div class="update-banner-content">
@@ -559,7 +654,8 @@
         
         <!-- Loading Indicator with Cancel Button -->
         <div id="ytLoadingIndicator" class="yt-state-card d-flex flex-column justify-content-center align-items-center p-3 text-center" style="display:none !important;">
-          <div class="spinner-border mb-2" role="status" style="width: 1.85rem; height: 1.85rem; border-width: 0.18em;">
+          <div class="mt-loader mt-loader-lg mb-2" role="status">
+            <i></i><i></i><i></i>
             <span class="visually-hidden">Searching YouTube…</span>
           </div>
           <div class="small fw-bold text-white mb-1">Searching YouTube…</div>
@@ -1977,7 +2073,16 @@
                     <div class="loading-card-subtitle" id="loadingCardSubtitle"></div>
                 </div>
             </div>
-            <div class="loading-card-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="loadingCardTrack">
+            <div class="loading-card-strings" aria-hidden="true">
+                <div class="loading-card-string"></div>
+                <div class="loading-card-string"></div>
+                <div class="loading-card-string"></div>
+                <div class="loading-card-string"></div>
+                <div class="loading-card-string"></div>
+                <div class="loading-card-string"></div>
+                <div class="loading-card-playhead-track"><div class="loading-card-playhead"></div></div>
+            </div>
+            <div class="loading-card-track visually-hidden" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="loadingCardTrack">
                 <div class="loading-card-fill" id="loadingCardFill"></div>
             </div>
             <div class="loading-card-stage" id="loadingCardStage"></div>
