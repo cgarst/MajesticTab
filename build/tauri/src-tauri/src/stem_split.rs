@@ -2,13 +2,15 @@
 //! decodes the audio, so the stems are on the same timeline the player uses, and sends it here as raw 44.1 kHz stereo
 //! floats in chunks. The stems are read back the same way, a block at a time, and the webview writes them as AAC with the
 //! system's encoder (src/audioSync/aacFile.js).
-//! One split runs at a time. Windows x64, macOS on Apple silicon and Android arm64 (`stem_split` in build.rs).
+//! One split runs at a time. Windows x64, macOS on Apple silicon, iOS and Android arm64 (`stem_split` in build.rs).
 //!
 //! The model runs in a process of its own: ONNX Runtime can be set up only once in a process, so a second split or the
 //! fall back to the processor needs a new one. It also gives the gigabytes back when it ends, and running out of memory
 //! there does not take the app with it. On a computer that process is the app started again with
 //! `--split-stems-worker`, which answers on its standard output. On Android it is a service of the app in its own
-//! process (android-StemService.kt), which calls back into this library and answers in a file.
+//! process (android-StemService.kt), which calls back into this library and answers in a file. iOS allows no second
+//! process, so there the model runs in the app, with a background task that lets it go on when the app is left
+//! (stem_split_ios.rs).
 
 use std::borrow::Cow;
 use std::fs::{self, File, OpenOptions};
@@ -45,8 +47,10 @@ pub struct Status {
     model_bytes: u64,
     running: bool,
     /// What can run the model beside the processor: "card" (a graphics card, which can be kept off), "apple" (the Mac's
-    /// own chip, through Core ML) or "none".
+    /// own chip, through Core ML), "phone" (the same on an iPhone or iPad) or "none".
     graphics: &'static str,
+    /// The split goes on when the app is left (iOS 26 and newer; Android has its own service for that).
+    background: bool,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -95,15 +99,24 @@ pub fn stem_split_status(app: AppHandle) -> Result<Status, String> {
     if total_memory().is_some_and(|bytes| bytes < LEAST_MEMORY) {
         return Err("This device does not have enough memory to split songs".into());
     }
+    #[cfg(target_os = "ios")]
+    if !ios::enough_memory(Device::CoreMl) {
+        return Err("This device does not have enough memory to split songs".into());
+    }
     Ok(Status {
         model_installed: installed(&models(&app)?),
         model_bytes: model::MODEL.size,
         running: RUNNING.load(Ordering::SeqCst),
         graphics: match Device::gpu() {
             Some(Device::WebGpu) => "card",
+            Some(Device::CoreMl) if cfg!(target_os = "ios") => "phone",
             Some(Device::CoreMl) => "apple",
             _ => "none",
         },
+        #[cfg(target_os = "ios")]
+        background: ios::can_go_on(),
+        #[cfg(not(target_os = "ios"))]
+        background: false,
     })
 }
 
@@ -150,14 +163,22 @@ pub fn stem_split_append(app: AppHandle, request: tauri::ipc::Request<'_>) -> Re
 }
 
 /// Splits what was sent. `cpu` keeps off the graphics card; without it the card is tried first and the processor takes
-/// over if it cannot run the model.
+/// over if it cannot run the model. `name` is the recording's, for what iOS shows while the app is left.
 #[tauri::command]
-pub async fn stem_split_run(app: AppHandle, cpu: bool) -> Result<Outcome, String> {
+pub async fn stem_split_run(app: AppHandle, cpu: bool, name: Option<String>) -> Result<Outcome, String> {
     if RUNNING.swap(true, Ordering::SeqCst) {
         return Err("Another song is being split".into());
     }
+    #[cfg(target_os = "ios")]
+    let task = ios::BackgroundTask::start(&app, name.unwrap_or_default());
+    #[cfg(not(target_os = "ios"))]
+    let _ = name;
     let result = tauri::async_runtime::spawn_blocking(move || run(&app, cpu)).await;
     RUNNING.store(false, Ordering::SeqCst);
+    #[cfg(target_os = "ios")]
+    if task.end(matches!(result, Ok(Ok(_)))) {
+        return Err("iOS stopped the split".into());
+    }
     result.map_err(text)?.map_err(|error| match error {
         Error::Cancelled => CANCELLED.into(),
         other => other.to_string(),
@@ -168,6 +189,12 @@ fn run(app: &AppHandle, cpu: bool) -> Result<Outcome, Error> {
     let dir = work(app).map_err(Error::Other)?;
     let models = models(app).map_err(Error::Other)?;
     let say = |phase: &'static str, percent: usize| {
+        #[cfg(target_os = "ios")]
+        ios::progress(phase, percent);
+        #[cfg(target_os = "ios")]
+        if percent % 5 == 0 {
+            ios::log(&format!("{phase} {percent}%"));
+        }
         let _ = app.emit(PROGRESS, Progress { phase, percent });
     };
     let file = model::ensure(&model::MODEL, &models, &CANCEL, &mut |p| say("model", p))?;
@@ -280,7 +307,7 @@ impl Heard {
 }
 
 /// The work of the process that runs the model: splits `dir`/mix.f32 on one device and tells how it goes, a line at a time.
-fn work_here(device: &str, model: &Path, dir: &Path, cache: &Path, say: &dyn Fn(&str)) {
+fn work_here(device: &str, model: &Path, dir: &Path, cache: &Path, cancel: &AtomicBool, say: &dyn Fn(&str)) {
     let split = || -> Result<chunks::Separated, Error> {
         let device = Device::available()
             .into_iter()
@@ -289,8 +316,7 @@ fn work_here(device: &str, model: &Path, dir: &Path, cache: &Path, say: &dyn Fn(
         let mut engine = Ort::new(model, device, 0, cache).map_err(Error::Engine)?;
         say("split 0");
         let mut shown = 0;
-        // The app cancels by ending this process
-        chunks::separate(&mut engine, &dir.join("mix.f32"), dir, &AtomicBool::new(false), &mut |percent| {
+        chunks::separate(&mut engine, &dir.join("mix.f32"), dir, cancel, &mut |percent| {
             if percent != shown {
                 shown = percent;
                 say(&format!("split {percent}"));
@@ -314,12 +340,12 @@ fn one_line(line: &str) -> String {
 }
 
 /// The process that runs the model on a computer: this app, started again.
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod host {
     use std::io::{BufRead, BufReader, Write};
     use std::path::Path;
     use std::process::{Child, Command, Stdio};
-    use std::sync::atomic::Ordering;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Mutex;
 
     use separator::engine::Device;
@@ -386,13 +412,60 @@ mod host {
                 std::process::exit(1);
             }
         };
-        work_here(&device.to_string_lossy(), Path::new(model), Path::new(dir), Path::new(cache), &say);
+        // The app cancels by ending this process
+        work_here(&device.to_string_lossy(), Path::new(model), Path::new(dir), Path::new(cache), &AtomicBool::new(false), &say);
         std::process::exit(0);
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub use host::run_helper_if_asked;
+
+#[cfg(target_os = "ios")]
+#[path = "stem_split_ios.rs"]
+mod ios;
+
+/// A line in the iOS log file (see stem_split_ios.rs).
+#[cfg(target_os = "ios")]
+pub fn ios_log(line: &str) {
+    ios::log(line);
+}
+
+/// iOS runs the model in the app itself.
+#[cfg(target_os = "ios")]
+mod host {
+    use std::cell::RefCell;
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    use std::path::Path;
+
+    use separator::engine::Device;
+    use separator::{chunks, Error};
+
+    use super::{ios, work_here, Heard, CANCEL};
+
+    pub fn separate(
+        _app: &tauri::AppHandle,
+        device: Device,
+        model: &Path,
+        dir: &Path,
+        cache: &Path,
+        say: &dyn Fn(&'static str, usize),
+    ) -> Result<chunks::Separated, Error> {
+        // Running out of memory here would end the app
+        if !ios::enough_memory(device) {
+            return Err(Error::Other("Not enough free memory. Close MajesticTab, open it again and retry.".into()));
+        }
+        say("prepare", 0);
+        let heard = RefCell::new(Heard::default());
+        let hear = |line: &str| heard.borrow_mut().line(line, say);
+        catch_unwind(AssertUnwindSafe(|| work_here(device.name(), model, dir, cache, &CANCEL, &hear)))
+            .map_err(|_| Error::Other("The splitter crashed".into()))?;
+        heard.into_inner().outcome()
+    }
+
+    /// The model looks at the cancel flag between segments.
+    pub fn stop() {}
+}
 
 /// The process that runs the model on Android: StemService, bound by the activity while a split runs. It writes what it
 /// has to say into a file, its process id first, and is ended by being let go.
@@ -401,7 +474,7 @@ mod host {
     use std::fs::{self, File, OpenOptions};
     use std::io::{Read, Write};
     use std::path::Path;
-    use std::sync::atomic::Ordering;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
     use std::thread::sleep;
     use std::time::{Duration, Instant};
@@ -530,7 +603,8 @@ mod host {
         };
         say(&format!("pid {}", std::process::id()));
         let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            work_here(&device, Path::new(&model), Path::new(&dir), Path::new(&cache), &say);
+            // The app cancels by ending this process
+            work_here(&device, Path::new(&model), Path::new(&dir), Path::new(&cache), &AtomicBool::new(false), &say);
         }));
         if ran.is_err() {
             say("error The splitter crashed");
@@ -568,6 +642,15 @@ pub fn stem_split_end(app: AppHandle) -> Result<(), String> {
     }
     let _ = fs::remove_dir_all(work(&app)?);
     Ok(())
+}
+
+/// A note from the page about how a split is going, for the log file on iOS (stem_split_ios.rs); nothing elsewhere.
+#[tauri::command]
+pub fn stem_split_note(note: String) {
+    #[cfg(target_os = "ios")]
+    ios::log(&format!("page: {note} (free {} MB)", ios::free_megabytes()));
+    #[cfg(not(target_os = "ios"))]
+    let _ = note;
 }
 
 #[tauri::command]

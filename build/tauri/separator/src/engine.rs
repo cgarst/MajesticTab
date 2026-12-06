@@ -30,7 +30,7 @@ pub enum Device {
 impl Device {
     /// The GPU this build can use, if any.
     pub fn gpu() -> Option<Device> {
-        if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        if cfg!(all(any(target_os = "macos", target_os = "ios"), target_arch = "aarch64")) {
             Some(Device::CoreMl)
         } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
             Some(Device::WebGpu)
@@ -55,8 +55,17 @@ impl Device {
 
 pub struct Ort {
     session: Session,
-    /// Dropped after the session, which uses it.
-    _environment: ort::environment::Environment,
+}
+
+/// ONNX Runtime takes one environment in a process, so it is made once and kept: iOS runs every split in the app.
+static ENVIRONMENT: std::sync::OnceLock<ort::environment::Environment> = std::sync::OnceLock::new();
+
+fn environment() -> Result<&'static ort::environment::Environment, String> {
+    if let Some(made) = ENVIRONMENT.get() {
+        return Ok(made);
+    }
+    let made = ort::init().with_telemetry(false).build().map_err(text)?;
+    Ok(ENVIRONMENT.get_or_init(|| made))
 }
 
 fn text<E: std::fmt::Display>(error: E) -> String {
@@ -67,8 +76,7 @@ impl Ort {
     /// `threads` 0 leaves the choice to ONNX Runtime. `cache` holds what CoreML compiles, so that only the first start
     /// of a model waits for it.
     pub fn new(model: &Path, device: Device, threads: usize, cache: &Path) -> Result<Self, String> {
-        let environment = ort::init().with_telemetry(false).build().map_err(text)?;
-        let mut builder = Session::builder(&environment).map_err(text)?;
+        let mut builder = Session::builder(environment()?).map_err(text)?;
         // Measured with this model on an M4: full graph optimization saves a tenth of the CPU time and takes 1 GB more,
         // and so do ONNX Runtime's memory arena and memory pattern.
         let level = if device == Device::Cpu { GraphOptimizationLevel::Disable } else { GraphOptimizationLevel::Level1 };
@@ -82,12 +90,19 @@ impl Ort {
                 let provider = ort::ep::CPU::default().with_arena_allocator(false).build();
                 builder = builder.with_execution_providers([provider]).map_err(text)?;
             }
-            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            #[cfg(all(any(target_os = "macos", target_os = "ios"), target_arch = "aarch64"))]
             Device::CoreMl => {
                 std::fs::create_dir_all(cache).map_err(text)?;
+                // On iOS the model stays off the graphics chip: as fast on an iPhone 15 Pro with 1.6 GB instead of 4.1 GB, it
+                // needs no entitlement, does not leak when a session is made again, and may go on in the background
+                let units = if cfg!(target_os = "ios") {
+                    ort::ep::coreml::ComputeUnits::CPUAndNeuralEngine
+                } else {
+                    ort::ep::coreml::ComputeUnits::All
+                };
                 let provider = ort::ep::CoreML::default()
                     .with_model_format(ort::ep::coreml::ModelFormat::MLProgram)
-                    .with_compute_units(ort::ep::coreml::ComputeUnits::All)
+                    .with_compute_units(units)
                     .with_static_input_shapes(true)
                     .with_model_cache_dir(cache.display())
                     .build()
@@ -104,7 +119,7 @@ impl Ort {
         }
         let _ = cache;
         let session = builder.commit_from_file(model).map_err(text)?;
-        Ok(Self { session, _environment: environment })
+        Ok(Self { session })
     }
 }
 

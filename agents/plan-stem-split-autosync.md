@@ -133,7 +133,7 @@ The separator, unchanged, built into a release build of the app as an optional d
 | macOS Intel | No prebuilt library. Leave the feature off. |
 | Android arm64 | Needs about 8 GB of memory. Gate on memory. |
 | Android armv7 | No prebuilt library. Off. |
-| iOS and iPadOS | A prebuilt library exists, but memory use is a risk (desktop guidance is about 4 GB free). Defer. |
+| iOS and iPadOS | Built: Core ML on the processor and Neural Engine (see iOS below). |
 | F-Droid | Does not accept the prebuilt library. Off. |
 | Web | No native separation. The aligner still works. |
 
@@ -148,6 +148,20 @@ Six decoded stereo stems are about 126 MB per minute, or about 630 MB for a 5 mi
 - **macOS Apple Silicon:** a 3:41 test signal took 22 s with Core ML (49 s the first time) and 40 s on the processor, with a peak footprint of about 4 GB (processor: 2.9 GB). The app's AAC output was checked against WKWebView and ffmpeg: no offset.
 - **Android arm64:** checked on an 8 GB emulator (Android 15, webview 124): split, cancel, a killed model process and a second split, and no AAC offset. A 20 s signal took about 30 s on the emulator.
 - **Not tested:** a physical Android device, a full-length song on Android, the app in the background during a split, an 8 GB Mac, and a split driven through the app’s dialog on either platform.
+
+### iOS (2026-12-05)
+
+Measured on an iPhone 15 Pro (iOS 27.2.1, app limit 3.4 GB, 6.1 GB with the increased memory entitlement) with a standalone test app and a synthetic signal.
+
+| Core ML compute units or processor | 4 minutes of audio | Peak memory |
+|---|---|---|
+| All (graphics chip) | 47.5 s | 4.1 GB: killed without the entitlement; each new session leaked about 400 MB |
+| Processor and Neural Engine | 47.2 s | 1.6 GB, no leak over ten sessions |
+| Processor only | 120 to 124 s | 2.3 GB |
+
+- Locking the screen without a background task suspends the split, which carries on afterwards.
+- With a continued processing task it went on while locked, about five times slower, and showed on the lock screen. The phone has no background GPU.
+- **Not tested:** the split inside the app, AAC encoding and six-stem playback on iOS, stem quality by ear, another heavy app in front, stopping from the system's progress display, other devices.
 
 ## Phase 3: use stems in the aligner
 

@@ -341,9 +341,16 @@ export function openSoundEdit(target = { view: 'home' }) {
     }
     songAtOpen = getSongKey();
     stack = target.view === 'home' ? [] : [{ view: 'home' }];
+    current = target;
+    // The dialog is up at once, as the answer to the tap; what goes in it is drawn after it has painted, so a slow view or a busy
+    // device never holds the tap back
+    $('soundEditBody').replaceChildren();
     openModal(MODAL);
-    show(target);
-    askSplit();
+    requestAnimationFrame(() => setTimeout(() => {
+        if (!isOpen() || current !== target || songAtOpen !== getSongKey()) return;
+        show(target);
+        askSplit();
+    }, 0));
 }
 
 /** Learns whether this build can split, and redraws a view that depends on it if the answer is new. */

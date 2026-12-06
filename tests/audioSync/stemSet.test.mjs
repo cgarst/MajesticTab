@@ -1,7 +1,7 @@
 // tests/audioSync/stemSet.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultMutedIds, getMutedIds, setMutedIds, resetMutedIds, stemsOfMeta, createStemSource, applyMutes, loadRecordingPeaks, loadRecordingFlux } from '../../src/audioSync/stemSet.js';
+import { defaultMutedIds, getMutedIds, setMutedIds, resetMutedIds, stemsOfMeta, createStemSource, chunkedFirst, MOBILE_DECODED_STEM_SECONDS, applyMutes, loadRecordingPeaks, loadRecordingFlux } from '../../src/audioSync/stemSet.js';
 import { stemSetOf, stemGroupOf } from '../../src/mpak.js';
 import { metaOfPackRecording, setRecordingMeta, listRecordingMeta, tracksNote } from '../../src/audioSync/recordingMeta.js';
 
@@ -161,4 +161,13 @@ test('the first recording decides between the stems and a full mix (SPEC section
     assert.equal(slots([full('mix', 'original'), ...band, full('backing', 'backing')]), 'backing', 'a pack that opens with its mix keeps its backing');
     assert.deepEqual(ids([rec('g'), full('mix', 'original')]), { original: 'mix', backing: null, solo: null }, 'a single stem is not a set');
     assert.equal(stemSetOf({ recordings: [rec('g'), full('mix', 'original')] }), null);
+});
+
+test('a big stem set is played in chunks on a phone and decoded whole elsewhere', () => {
+    const nineMinutes = Array(6).fill(9 * 60 * 1000);
+    assert.equal(chunkedFirst(nineMinutes, true), true);
+    assert.equal(chunkedFirst(nineMinutes, false), false);
+    assert.equal(chunkedFirst(Array(6).fill(3 * 60 * 1000), true), false);
+    assert.equal(chunkedFirst([null, undefined], true), false);
+    assert.equal(MOBILE_DECODED_STEM_SECONDS, 1440);
 });

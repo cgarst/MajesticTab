@@ -19,6 +19,9 @@ ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["coreml"] }
 
+[target.'cfg(all(target_os = "ios", target_arch = "aarch64"))'.dependencies]
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["coreml"] }
+
 [target.'cfg(all(target_os = "android", target_arch = "aarch64"))'.dependencies]
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["nnapi"] }
 

@@ -6,7 +6,7 @@
 import { getSongKey } from '../soundPlayer.js';
 import { setSlotSource } from './realAudioController.js';
 import { adoptStemSet } from './audioFilePlayer.js';
-import { splitRecording, splitStatus, splittable, useCpuOnly, setCpuOnly, removeModel } from './stemSplit.js';
+import { splitRecording, splitStatus, splittable, splitUnfinished, useCpuOnly, setCpuOnly, removeModel } from './stemSplit.js';
 import { showToast } from '../utils/toast.js';
 import { startBackgroundTask } from '../utils/androidBackgroundTask.js';
 
@@ -100,6 +100,9 @@ export async function renderSplit(body, file, opts) {
     const takes = {
         card: 'Under a minute with a fast graphics card, several without. Needs 5 GB of free memory.',
         apple: 'Usually under a minute. Needs 4 GB of free memory.',
+        phone: info.background
+            ? 'A few minutes at most. You can leave MajesticTab: it runs slower then, and finishes when you come back.'
+            : 'A few minutes at most. Keep MajesticTab open.',
     }[info.graphics] || (globalThis.window?.AndroidBackgroundTasks
         ? 'Takes several minutes. You can switch apps while it runs.'
         : 'Takes several minutes. Keep MajesticTab open.');
@@ -117,6 +120,7 @@ export async function renderSplit(body, file, opts) {
     const note = el('div', 'add-stems-notes');
     note.setAttribute('role', 'status');
     const say = (text) => note.replaceChildren(...(text ? [el('p', null, text)] : []));
+    if (!running && splitUnfinished(file.id)) say('The last split of this file did not finish.');
 
     const actions = el('div', 'add-stems-actions se-actions');
     const remove = el('button', 'btn btn-sm rec-text-btn split-stems-remove', `Remove the model (${size})`);

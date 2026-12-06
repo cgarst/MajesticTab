@@ -20,6 +20,7 @@ const PROGRESS_EVENT = 'stem-split-progress';
 /** A part quieter than this is not in the song (the model gives a faint trace of what it did not hear). */
 const SILENT_DB = -60;
 const DEVICE_KEY = 'majestictab_split_cpu';
+const UNFINISHED_KEY = 'majestictab_split_unfinished';
 
 // The separator's names, in the order the parts are listed; the first one that is there leads the set
 export const PARTS = [
@@ -35,9 +36,10 @@ const tauri = () => globalThis.window?.__TAURI__;
 
 let status = null;
 
-/** What the native side says (`{ modelInstalled, modelBytes, running, graphics }`), or null where this build cannot split. */
+/** What the native side says (`{ modelInstalled, modelBytes, running, graphics, background }`), or null where this build cannot split. */
 export async function splitStatus({ fresh = false } = {}) {
     if (!tauri()?.core || !(await aacSupported())) return null;
+    if (!status) note({ invoke: (c, a) => tauri().core.invoke(c, a) }, 'the page loaded');
     if (fresh || !status) status = tauri().core.invoke('stem_split_status').catch(() => null);
     return status;
 }
@@ -47,6 +49,10 @@ export const useCpuOnly = () => { try { return localStorage.getItem(DEVICE_KEY) 
 export const setCpuOnly = (on) => { try { if (on) localStorage.setItem(DEVICE_KEY, '1'); else localStorage.removeItem(DEVICE_KEY); } catch { /* optional */ } };
 
 export const removeModel = () => tauri().core.invoke('stem_split_remove_model');
+
+/** This device only: the split of this recording started and never ended, as when the system closed the app. */
+export const splitUnfinished = (audioId) => { try { return localStorage.getItem(UNFINISHED_KEY) === String(audioId); } catch { return false; } };
+const markUnfinished = (audioId) => { try { if (audioId) localStorage.setItem(UNFINISHED_KEY, String(audioId)); else localStorage.removeItem(UNFINISHED_KEY); } catch { /* optional */ } };
 
 /** Was this recording split already: another recording of the song names it as the mix its stems came from. */
 export function alreadySplit(songKey, audioId, storage) {
@@ -100,6 +106,9 @@ const environment = () => ({
 
 const aborted = () => new DOMException('Cancelled', 'AbortError');
 
+/** A note for the native log (iOS writes it to a file a computer can read; elsewhere it is dropped). Never throws. */
+const note = (env, text) => { try { Promise.resolve(env.invoke('stem_split_note', { note: text })).catch(() => {}); } catch { /* optional */ } };
+
 /**
  * Splits the recording `file` (its stored metadata, `{ id, name, durationMs }`) of a song and saves the stems.
  * @param {object} [options]
@@ -127,6 +136,8 @@ export async function splitRecording(songKey, file, { cpu = false, onProgress, s
         check();
         await env.invoke('stem_split_begin', { frames: audio.frames });
         begun = true;
+        note(env, `begin, ${audio.frames} frames`);
+        markUnfinished(file.id);
         signal?.addEventListener('abort', cancel);
         for (let from = 0; from < audio.frames; from += CHUNK_FRAMES) {
             check();
@@ -137,7 +148,9 @@ export async function splitRecording(songKey, file, { cpu = false, onProgress, s
         audio = null;
         stopListening = await env.listen(PROGRESS_EVENT, ({ payload }) => { if (!signal?.aborted) onProgress?.(payload.phase, payload.percent); });
         check();
-        const outcome = await env.invoke('stem_split_run', { cpu });
+        note(env, 'the model is running');
+        const outcome = await env.invoke('stem_split_run', { cpu, name: String(file.name || '') });
+        note(env, `the model is done, ${outcome.frames} frames, ${outcome.stems.length} stems`);
         check();
 
         const present = PARTS.filter((p) => outcome.stems.some((s) => s.name === p.source && s.levelDb > SILENT_DB));
@@ -149,6 +162,7 @@ export async function splitRecording(songKey, file, { cpu = false, onProgress, s
             check();
             const say = (done) => onProgress?.('encode', Math.round(100 * (i + done) / parts.length));
             say(0);
+            note(env, `encoding ${part.label}`);
             const encoded = await env.encode(async (from, count) => {
                 const bytes = await env.invoke('stem_split_read', { name: part.source, from, count });
                 const buffer = bytes instanceof ArrayBuffer ? bytes : new Uint8Array(bytes).slice().buffer;
@@ -156,12 +170,14 @@ export async function splitRecording(songKey, file, { cpu = false, onProgress, s
                 if (outcome.gain !== 1) for (let s = 0; s < samples.length; s++) samples[s] *= outcome.gain;
                 return samples;
             }, outcome.frames, { signal, onProgress: say });
+            note(env, `encoded ${part.label}, ${encoded.length} bytes`);
             const buffer = encoded.slice().buffer;
             const track = { name: `${base} - ${part.label}.m4a`, type: 'audio/mp4', data: buffer, durationMs: Math.round(outcome.frames * 1000 / RATE) };
             if (inFolder) pending.push({ ...track, label: part.label, instrument: part.instrument });
             else saved.push({ meta: await env.save({ ...track, songKey }), part });
         }
         check();
+        note(env, 'all parts encoded, saving');
         const left = PARTS.filter((p) => !parts.includes(p)).map((p) => p.label);
         if (inFolder) {
             const added = await env.addToFolder(songKey, { stems: pending, mixAudioId: file.id });
@@ -179,6 +195,7 @@ export async function splitRecording(songKey, file, { cpu = false, onProgress, s
         }
         return { lead: lead.meta, count: saved.length, left, device: outcome.device };
     } catch (e) {
+        note(env, `failed: ${e?.name || ''} ${e?.message || e}`);
         // Nothing half-made is kept
         for (const { meta } of saved) { try { await env.unlink(meta.id, songKey); } catch { /* best effort */ } }
         if (signal?.aborted || e === 'cancelled' || e?.message === 'cancelled') throw aborted();
@@ -186,6 +203,7 @@ export async function splitRecording(songKey, file, { cpu = false, onProgress, s
     } finally {
         signal?.removeEventListener('abort', cancel);
         stopListening?.();
+        markUnfinished(null);
         if (begun) await env.invoke('stem_split_end').catch(() => {});
     }
 }

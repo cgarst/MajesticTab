@@ -55,7 +55,22 @@ fn extract_deep_link_url(target: &str) -> Option<String> {
     }
 }
 
+/// A file another app shares in place (a Files folder, iCloud) can be read only while the app holds access to it. The
+/// access is kept for the run of the app: a song bundle is read piece by piece afterwards.
+#[cfg(target_os = "ios")]
+fn hold_access(target: &str) {
+    use objc2_foundation::{NSString, NSURL};
+    if let Some(url) = NSURL::URLWithString(&NSString::from_str(target)) {
+        let held = unsafe { url.startAccessingSecurityScopedResource() };
+        stem_split::ios_log(&format!("opened file: access held {held}"));
+    }
+}
+
 fn load_file_from_path_or_url(target: &str) -> Option<OpenedFilePayload> {
+    #[cfg(target_os = "ios")]
+    stem_split::ios_log(&format!("opened file: {target}"));
+    #[cfg(target_os = "ios")]
+    hold_access(target);
     let path = if let Ok(url) = tauri::Url::parse(target) {
         if url.scheme() == "file" {
             url.to_file_path().ok()?
@@ -66,6 +81,10 @@ fn load_file_from_path_or_url(target: &str) -> Option<OpenedFilePayload> {
         std::path::PathBuf::from(target)
     };
 
+    if !path.is_file() {
+        #[cfg(target_os = "ios")]
+        stem_split::ios_log(&format!("opened file: {} is not a file I can see ({:?})", path.display(), std::fs::metadata(&path).err()));
+    }
     if path.is_file() {
         let name = path.file_name()?.to_string_lossy().into_owned();
         let size = std::fs::metadata(&path).ok()?.len();
@@ -257,7 +276,7 @@ fn setup_macos_mouse_navigation(app_handle: tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    #[cfg(all(stem_split, not(target_os = "android")))]
+    #[cfg(all(stem_split, not(any(target_os = "android", target_os = "ios"))))]
     stem_split::run_helper_if_asked();
 
     #[cfg(target_os = "linux")]
@@ -466,6 +485,8 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         stem_split::stem_split_end,
         #[cfg(stem_split)]
         stem_split::stem_split_remove_model,
+        #[cfg(stem_split)]
+        stem_split::stem_split_note,
         jam::jam_now_ms,
         jam::jam_debug_autostart,
         jam::jam_keep_awake,
@@ -529,6 +550,8 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         stem_split::stem_split_end,
         #[cfg(stem_split)]
         stem_split::stem_split_remove_model,
+        #[cfg(stem_split)]
+        stem_split::stem_split_note,
         jam::jam_now_ms,
         jam::jam_debug_autostart,
         jam::jam_keep_awake,

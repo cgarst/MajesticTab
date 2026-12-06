@@ -1,8 +1,63 @@
 {
   "identifier": "net.zathu.majestictab",
   "bundle": {
+    "iOS": {
+      "minimumSystemVersion": "15.1"
+    },
     "icon": [
-      "icons/ios/AppIcon-512@2x.png"
+      "icons/ios/AppIcon.png"
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "gp",
+          "gp3",
+          "gp4",
+          "gp5",
+          "gpx"
+        ],
+        "name": "Guitar Pro Score",
+        "description": "Guitar Pro Score File",
+        "role": "Viewer",
+        "mimeType": "application/x-guitar-pro"
+      },
+      {
+        "ext": [
+          "mpak"
+        ],
+        "name": "MajesticTab Song",
+        "description": "MajesticTab song file: a tab with its recordings, sync points and tuning",
+        "role": "Viewer",
+        "mimeType": "application/vnd.mpak+zip",
+        "contentTypes": [
+          "net.zathu.majestictab.mpak"
+        ],
+        "exportedType": {
+          "identifier": "net.zathu.majestictab.mpak",
+          "conformsTo": [
+            "public.data",
+            "public.zip-archive"
+          ]
+        }
+      },
+      {
+        "ext": [
+          "pdf"
+        ],
+        "name": "PDF Document",
+        "description": "Portable Document Format",
+        "role": "Viewer",
+        "mimeType": "application/pdf"
+      },
+      {
+        "ext": [
+          "txt"
+        ],
+        "name": "Plain Text Tab",
+        "description": "Plain Text Tablature",
+        "role": "Viewer",
+        "mimeType": "text/plain"
+      }
     ]
   }
 }

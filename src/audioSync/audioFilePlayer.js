@@ -23,8 +23,9 @@ import { showToast } from '../utils/toast.js';
 import { listRecords, loadRecord, loadStoredRecord, saveRecord, deleteRecord, mediaKey, SYNC_CHANGED_EVENT } from './syncStore.js';
 import { listRecordingMeta, forgetRecordingMeta, setRecordingMeta, roleAfterMove, orderRecordings, roleLabel, tracksNote } from './recordingMeta.js';
 import { mountSyncRow } from './audioSyncUi.js';
-import { createStemSource, createChunkedStemSource, createStreamingStemSource, applyMutes, applyLevels, getMutedIds, setMutedIds, resetMutedIds, defaultMutedIds, lockedMutedIds, getLevels, setLevel, resetLevels, stemsOfMeta, canSolo, soloStemLead } from './stemSet.js';
+import { createStemSource, createChunkedStemSource, createStreamingStemSource, chunkedFirst, applyMutes, applyLevels, getMutedIds, setMutedIds, resetMutedIds, defaultMutedIds, lockedMutedIds, getLevels, setLevel, resetLevels, stemsOfMeta, canSolo, soloStemLead } from './stemSet.js';
 import { getInstrumentMode } from '../utils/tuningUtils.js';
+import { isIOSDevice } from '../utils/iosAudioUnlock.js';
 import { SLOTS, slotName, isSlot, otherSlots, partOfRole } from './slots.js';
 
 const LAST_FILE_KEY = (songKey) => `audio_file_last_${encodeURIComponent(String(songKey).toLowerCase())}`;
@@ -252,7 +253,9 @@ async function openStemSet(rec, stems) {
     let forceElement = false;
     try { forceElement = localStorage.getItem('mt_decoded_audio') === 'off'; } catch { /* optional */ }
     if (!forceElement && decodedPlaybackSupported()) {
-        for (const create of [createStemSource, createChunkedStemSource]) {
+        const mobile = isIOSDevice() || /android/i.test(globalThis.navigator?.userAgent || '');
+        const ways = chunkedFirst([spec.lead, ...others].map((p) => p.durationMs), mobile) ? [createChunkedStemSource, createStemSource] : [createStemSource, createChunkedStemSource];
+        for (const create of ways) {
             const decoded = create(spec);
             try {
                 await applyState(decoded);
