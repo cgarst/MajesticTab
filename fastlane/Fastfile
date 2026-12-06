@@ -138,7 +138,7 @@ end
 def testflight_distribution_options(platform = nil)
   groups = (ENV["TESTFLIGHT_GROUPS"] || "").split(",").map(&:strip).reject(&:empty?)
   if groups.empty?
-    # Internal-only beta (testflight-beta.yml): TESTFLIGHT_CHANGELOG is the "What to test" text. The lane waits for processing so the
+    # Internal-only beta (beta.yml): TESTFLIGHT_CHANGELOG is the "What to test" text. The lane waits for processing so the
     # text can be attached, but never distributes externally; internal groups with automatic distribution receive the build by themselves.
     changelog = (ENV["TESTFLIGHT_CHANGELOG"] || "").strip
     return { skip_waiting_for_build_processing: true } if changelog.empty?

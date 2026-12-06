@@ -31,6 +31,13 @@ jobs:
       channel: stable
       build_id: ${{ github.ref_name }}
 
+  libre:
+    needs: verify
+    uses: ./.github/workflows/android-libre.yml
+    secrets: inherit
+    with:
+      build_id: ${{ github.ref_name }}
+
   # Store binaries stay workflow artifacts (store-<channel>); publish excludes them so they never
   # reach the GitHub release or latest.json.
   store:
@@ -38,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # fdroid is built (signed) by build.yml's android-no-gms job for the release; F-Droid builds its own unsigned
+        # fdroid is built (signed) by the libre job for the release; F-Droid builds its own unsigned
         # copy from source. The appstore channels get a timestamp build number that stays above the TestFlight betas of the same version.
         channel: [msstore, appstore-ios, appstore-mac]
     uses: ./.github/workflows/store-build.yml
@@ -158,7 +165,7 @@ jobs:
           bundle exec fastlane mac release pkg:"$(ls store-appstore-mac/*.pkg)"
 
   publish:
-    needs: [build, store]
+    needs: [build, libre, store]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -187,7 +194,7 @@ jobs:
           node build/release-notes.mjs > notes.md
           gh release create "$GITHUB_REF_NAME" artifacts/* --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md
 
-  # Update the F-Droid recipe after the GitHub release has uploaded the three signed no-gms APKs.
+  # Update the F-Droid recipe after the GitHub release has uploaded the three signed libre APKs.
   publish-fdroid:
     needs: publish
     runs-on: ubuntu-latest
@@ -249,7 +256,7 @@ jobs:
 
   # Open the next version on main once every channel above has finished and at least one store or distribution channel
   # published successfully, so a single failed channel (re-run it afterwards) does not leave main on a released version and
-  # break the beta workflows (testflight-beta.yml). A bump commit pushed with the workflow token does
+  # break the beta workflow (beta.yml). A bump commit pushed with the workflow token does
   # not start other workflows, so it does not trigger an alpha build. Skipped when main has already moved past this version.
   bump-next:
     needs: [build, store, publish-msstore, publish-appstore-ios, publish-appstore-mac, publish, publish-fdroid, publish-flatpak]
@@ -283,8 +290,8 @@ jobs:
           echo "::error::Could not push the bump to main"
           exit 1
 
-  # Kick off the TestFlight beta workflow on main now that bump-next has opened the next version,
-  # so TestFlight testers get stable's features without waiting for the nightly cron.
+  # Kick off the beta workflow on main now that bump-next has opened the next version,
+  # so TestFlight testers get stable's features right away.
   trigger-betas:
     needs: bump-next
     runs-on: ubuntu-latest
@@ -294,4 +301,4 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh workflow run testflight-beta.yml --repo "${{ github.repository }}" --ref main
+          gh workflow run beta.yml --repo "${{ github.repository }}" --ref main

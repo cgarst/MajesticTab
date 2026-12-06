@@ -1,7 +1,7 @@
-name: TestFlight beta
+name: Beta
 
-# Internal TestFlight builds of main for iOS and macOS, between alpha and a stable release. They go to App Store Connect only:
-# no GitHub release, no latest.json, so no other platform and no auto-updater ever sees them.
+# Builds of main between alpha and a stable release: internal TestFlight builds for iOS and macOS, and the signed Android
+# libre APKs as workflow artifacts. No GitHub release and no latest.json, so no auto-updater ever sees them.
 #
 # Runs on demand only (no schedule). A run is skipped when main has not moved since the last beta (the testflight-latest tag), unless forced.
 # TESTFLIGHT_GROUPS is deliberately not passed, so nothing reaches external testers or Beta App Review. Turn on "Automatic
@@ -19,7 +19,7 @@ on:
         default: false
 
 concurrency:
-  group: testflight-beta
+  group: beta
   cancel-in-progress: false
 
 permissions:
@@ -51,6 +51,15 @@ jobs:
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "main has not changed since the last beta ($last)"
           fi
+
+  # Nothing waits for this, so a failure here does not hold back TestFlight.
+  libre:
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    uses: ./.github/workflows/android-libre.yml
+    secrets: inherit
+    with:
+      build_id: ${{ needs.check.outputs.build_id }}
 
   store:
     needs: check
@@ -112,7 +121,7 @@ jobs:
           export TESTFLIGHT_CHANGELOG="$(cat "$RUNNER_TEMP/whats-new.txt")"
           bundle exec fastlane ${{ matrix.lane }} beta ${{ matrix.arg }}:"$(ls store-${{ matrix.channel }}/*.${{ matrix.ext }})"
 
-  # Remember which commit the last complete beta (both platforms) was built from.
+  # Remember which commit the last complete TestFlight beta (both platforms) was built from.
   mark:
     needs: [check, upload]
     runs-on: ubuntu-latest
