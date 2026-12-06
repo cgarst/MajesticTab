@@ -82,16 +82,17 @@ const mimeOf = (name) => ({ mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac
 export function stemGroupFiles(view, rec) {
     if (!rec?.stemGroup) return [];
     const gone = new Set((view?.missing || []).filter((m) => m.recording === rec.id).map((m) => m.path));
-    return rec.stemGroup.stems.filter((x) => !gone.has(x.path)).map((x) => ({
-        file: x.file, name: x.name, instrument: x.instrument, audioId: pathAudioId(view.path, `${rec.id}/${x.file}`), sha256: rec.sources.find((s) => s.path === x.path)?.sha256 || '',
-    }));
+    return rec.stemGroup.stems.filter((x) => !gone.has(x.path)).map((x) => {
+        const source = rec.sources.find((s) => s.path === x.path);
+        return { file: x.file, name: x.name, instrument: x.instrument, audioId: pathAudioId(view.path, `${rec.id}/${x.file}`), sha256: source?.sha256 || '', size: source?.size || 0, durationMs: source?.durationMs ?? null };
+    });
 }
 
 /** The media a view recording stands for: its first YouTube source and its first audio file; a stem group (stems.json folder) stands for each of its stem files. */
 export function mediaOfRecording(path, rec, view = null) {
     const out = [];
     if (rec.stemGroup) {
-        for (const f of stemGroupFiles(view || { path, missing: [] }, rec)) out.push({ kind: 'local', audioId: f.audioId, name: f.file, durationMs: null, fingerprint: f.sha256 });
+        for (const f of stemGroupFiles(view || { path, missing: [] }, rec)) out.push({ kind: 'local', audioId: f.audioId, name: f.file, durationMs: f.durationMs, size: f.size, fingerprint: f.sha256 });
         return out;
     }
     const yt = rec.sources.find((s) => s.type === 'youtube' && s.videoId);

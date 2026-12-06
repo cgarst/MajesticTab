@@ -578,7 +578,9 @@ function entryOf(f, meta, nested, slot, songKey = getSongKey()) {
     const mutedNote = stems && slot && slot !== 'original'
         ? `${getMutedIds(songKey, slot, stems, getInstrumentMode()).length} of ${stems.length} stems muted`
         : '';
-    const detail = [roleLabel(meta), 'Audio file', mutedNote || tracksNote(meta), f.durationMs ? clock(f.durationMs) : 'Unknown length', megabytes(f.size), pointsLabel(count)].filter(Boolean).join(' \u00b7 ');
+    // A set of stems is one row: its size is all of its parts', not the lead's alone
+    const size = stems ? (stems.reduce((n, s) => n + (state.files.find((x) => x.id === s.audioId)?.size || 0), 0) || f.size) : f.size;
+    const detail = [roleLabel(meta), 'Audio file', mutedNote || tracksNote(meta), f.durationMs ? clock(f.durationMs) : 'Unknown length', megabytes(size), pointsLabel(count)].filter(Boolean).join(' \u00b7 ');
     return { file: f, meta, nested, title: meta?.label || f.name, detail, count, stems };
 }
 

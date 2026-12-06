@@ -12,16 +12,17 @@ import { startBackgroundTask } from '../utils/androidBackgroundTask.js';
 
 const PHASES = {
     read: 'Reading the recording', model: 'Downloading the model', prepare: 'Getting ready',
-    split: 'Separating', encode: 'Saving the tracks',
+    split: 'Separating', encode: 'Saving the tracks', save: 'Adding to your library',
 };
-const phaseText = (phase, percent) => `${PHASES[phase] || 'Working'}…${phase === 'prepare' ? '' : ` ${percent}%`}`;
+const phaseText = (phase, percent) => `${PHASES[phase] || 'Working'}…${phase === 'prepare' || phase === 'save' ? '' : ` ${percent}%`}`;
 const overallPercent = (phase, percent) => {
     const p = Math.max(0, Math.min(100, Number(percent) || 0));
     if (phase === 'read') return Math.round(p * 0.05);
     if (phase === 'model') return 5 + Math.round(p * 0.10);
     if (phase === 'prepare') return 15;
     if (phase === 'split') return 15 + Math.round(p * 0.70);
-    if (phase === 'encode') return 85 + Math.round(p * 0.15);
+    if (phase === 'encode') return 85 + Math.round(p * 0.13);
+    if (phase === 'save') return 98;
     return p;
 };
 
@@ -167,7 +168,7 @@ export async function renderSplit(body, file, opts) {
                     bg.update({
                         detail: `${PHASES[phase] || 'Working'} · ${file.name}`,
                         percent: overallPercent(phase, percent),
-                        indeterminate: phase === 'prepare',
+                        indeterminate: phase === 'prepare' || phase === 'save',
                     });
                 },
             });
