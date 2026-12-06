@@ -6581,9 +6581,9 @@ body.phone-reader .sound-mixer-card { max-width: none !important; border-radius:
   .settings-page .hud-pill-group.bar-number-pills.has-sliding-pill .btn.active { background: var(--s3) !important; }
 }
 
-/* Sync status in the library: a quiet line above the search bar, and a row when sync needs the person. Plain grey text, one dot for "working". */
+/* Sync status in the library: a row above the search bar when sync needs the person; otherwise a quiet grey line at the end of the Artists | Tunings row. */
 .library-sync-status { padding: 12px max(env(safe-area-inset-right, 0px), 20px) 0 max(env(safe-area-inset-left, 0px), 20px); font-size: 13px; color: var(--ink2); }
-.library-sync-status[hidden], .library-sync-status [hidden] { display: none !important; }
+.library-sync-status[hidden], .library-sync-status [hidden], .lss-line[hidden], .lss-line [hidden] { display: none !important; }
 /* The desktop shells lay a transparent drag strip over the top of the library (20px, 36px on macOS): start below it so View and the row action take clicks */
 @media (min-width: 577px) {
   .tauri-windows .library-sync-status, .tauri-linux .library-sync-status { padding-top: 20px; }
@@ -6592,12 +6592,17 @@ body.phone-reader .sound-mixer-card { max-width: none !important; border-radius:
 /* With the native search field (Apple shells) the field floats over the top --native-search-top of the page: the line starts below it, and the content under the line no longer reserves that room itself */
 body.native-search:not(.native-search-pane) .library-sync-status { padding-top: var(--native-search-top, 0px); }
 body.native-search:not(.native-search-pane) .library-sync-status:not([hidden]) ~ .library-page-body .library-page-container { padding-top: 8px !important; }
-.lss-line { display: flex; align-items: center; gap: 8px; padding: 0 4px; min-height: 20px; font-variant-numeric: tabular-nums; }
+.lss-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; column-gap: 6px; flex: 1 1 96px; min-width: 0; margin-left: auto; font-size: 12px; line-height: 16px; text-align: right; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.empty-welcome-container > .lss-line { flex: none; justify-content: flex-start; margin: 0 0 12px; text-align: left; }
+.lss-main { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
 .lss-loader { display: none; flex: none; }
-.library-sync-status[data-mode="syncing"] .lss-loader { display: inline-flex; }
+.lss-line[data-mode="syncing"] .lss-loader { display: inline-flex; }
+.lss-line.is-swapping { animation: lss-in var(--dur-fast) var(--ease-out); }
+@keyframes lss-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .lss-line.is-swapping { animation: none; } }
 .lss-link, .lss-row-action { all: unset; cursor: pointer; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .lss-link:focus-visible, .lss-row-action:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 2px; }
-.lss-row { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 12px 14px; background: var(--s2); border-radius: var(--r-card); }
+.lss-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: var(--s2); border-radius: var(--r-card); }
 .lss-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .lss-row-title { color: var(--ink); font-size: 14px; }
 .lss-row-sub { font-size: 13px; }

@@ -1,10 +1,9 @@
-// Sync status in the library: one quiet line above the search bar, and a row for a problem that needs the person.
-// It replaces the sync toasts. Progress shows here and in Settings; nothing is drawn at the top of the screen.
+// Sync status in the library. It replaces the sync toasts; nothing is drawn at the top of the screen while all is well.
 //
-// States: syncing ("Syncing · 12 of 40"); synced, which stays and counts up ("Synced just now", "Synced 3 min ago",
-// with "· 3 changes" and a View link when the last sync changed something); paused or failed (the line says so, a row
-// below says what to do). Nothing shows while auto sync is off or before the first sync on this device. The line is a
-// sibling of the library content, so view changes do not wipe it.
+// States: syncing ("Syncing", "12 of 40") and synced, which stays and counts up ("Synced just now", "Synced 3 min ago",
+// with "3 changes" as a link when the last sync changed something), are a line at the end of the Artists | Tunings row.
+// Paused or failed needs the person: a row above the library says what to do. Nothing shows while auto sync is off or
+// before the first sync on this device.
 
 const TICK_MS = 30000;
 
@@ -22,14 +21,14 @@ export function initLibrarySyncStatus(h) {
 
 /** What the person has to do for each paused reason. Reasons not listed (offline, needs-setup) show nothing. */
 function problemFor(auto) {
-    if (auto.status === 'error') return { line: 'Sync failed', title: 'Could not sync', sub: auto.detail || '', action: 'Open Sync' };
+    if (auto.status === 'error') return { title: 'Could not sync', sub: auto.detail || '', action: 'Open Sync' };
     if (auto.status !== 'paused') return null;
     switch (auto.reason) {
-        case 'needs-auth': return { line: 'Sync paused', title: 'Sign in to resume sync', sub: '', action: 'Sign in' };
-        case 'needs-permission': return { line: 'Sync paused', title: 'Allow folder access to resume sync', sub: '', action: 'Allow' };
-        case 'needs-review': return { line: 'Sync paused', title: 'Review changes to resume sync', sub: auto.detail || '', action: 'Review' };
-        case 'needs-upgrade': return { line: 'Sync paused', title: 'The sync location needs an upgrade', sub: '', action: 'Open Sync' };
-        case 'store-too-new': return { line: 'Sync paused', title: 'Update MajesticTab to keep syncing', sub: '', action: null };
+        case 'needs-auth': return { title: 'Sign in to resume sync', sub: '', action: 'Sign in' };
+        case 'needs-permission': return { title: 'Allow folder access to resume sync', sub: '', action: 'Allow' };
+        case 'needs-review': return { title: 'Review changes to resume sync', sub: auto.detail || '', action: 'Review' };
+        case 'needs-upgrade': return { title: 'The sync location needs an upgrade', sub: '', action: 'Open Sync' };
+        case 'store-too-new': return { title: 'Update MajesticTab to keep syncing', sub: '', action: null };
         default: return null;
     }
 }
@@ -41,8 +40,8 @@ function changeCount(report) {
         + (r.pulled || 0) + (r.pushed || 0) + (r.removedHere || 0) + (r.removedThere || 0);
 }
 
-/** The element, created once as the first child of the library page. Null while the page does not exist yet. */
-function ensureEl() {
+/** The problem row, created once as the first child of the library page. Null while the page does not exist yet. */
+function ensureRow() {
     const page = document.getElementById('libraryPage');
     if (!page) return null;
     let el = page.querySelector(':scope > #librarySyncStatus');
@@ -52,13 +51,26 @@ function ensureEl() {
         el.className = 'library-sync-status';
         el.setAttribute('role', 'status');
         el.hidden = true;
-        el.innerHTML = `<div class="lss-line"><span class="mt-loader lss-loader" aria-hidden="true"><i></i><i></i><i></i></span><span class="lss-text"></span><button type="button" class="lss-link" hidden></button></div>
-            <div class="lss-row" hidden><div class="lss-row-text"><span class="lss-row-title"></span><span class="lss-row-sub"></span></div><button type="button" class="lss-row-action"></button></div>`;
-        el.querySelector('.lss-link').addEventListener('click', () => hooks.openHistory());
+        el.innerHTML = `<div class="lss-row"><div class="lss-row-text"><span class="lss-row-title"></span><span class="lss-row-sub"></span></div><button type="button" class="lss-row-action"></button></div>`;
         el.querySelector('.lss-row-action').addEventListener('click', () => hooks.openSync());
         page.prepend(el);
     }
+    if (!page.dataset.syncLineBound) {
+        // The line is redrawn with the library content, so its button is handled here
+        page.dataset.syncLineBound = '1';
+        page.addEventListener('click', (e) => { if (e.target.closest('.lss-link')) hooks.openHistory(); });
+    }
     return el;
+}
+
+/** The quiet states as a line. The library puts it at the end of the Artists | Tunings row, and in the empty library's welcome. */
+export function librarySyncLineHtml() {
+    const shown = model.mode === 'syncing' || model.mode === 'synced';
+    // Progress changes with every file: announce the settled state only
+    return `<div class="lss-line" role="status" aria-live="${model.mode === 'syncing' ? 'off' : 'polite'}" data-mode="${model.mode}"${shown ? '' : ' hidden'}>`
+        + `<span class="lss-main"><span class="mt-loader lss-loader" aria-hidden="true"><i></i><i></i><i></i></span><span class="lss-text">${shown ? model.text : ''}</span></span>`
+        + `<span class="lss-count"${model.count ? '' : ' hidden'}>${model.count || ''}</span>`
+        + `<button type="button" class="lss-link"${model.changes ? '' : ' hidden'}>${model.changes || ''}</button></div>`;
 }
 
 function syncedAt() {
@@ -67,42 +79,49 @@ function syncedAt() {
 
 function syncedText() {
     const rel = hooks.ago(syncedAt());
-    const ago = rel === 'just now' ? 'Synced just now' : `Synced ${rel}`;
-    return changes ? `${ago} · ${changes} ${changes === 1 ? 'change' : 'changes'}` : ago;
+    return rel === 'just now' ? 'Synced just now' : `Synced ${rel}`;
 }
 
 /** Model for "not syncing, no problem": the time since the last sync, or nothing. */
 function settle() {
     model = syncedAt() && hooks.isEnabled()
-        ? { mode: 'synced', text: syncedText(), link: changes ? 'View' : '' }
+        ? { mode: 'synced', text: syncedText(), changes: changes ? `${changes} ${changes === 1 ? 'change' : 'changes'}` : '' }
         : { mode: 'idle' };
 }
 
 function render() {
-    const el = ensureEl();
+    const el = ensureRow();
     if (!el) return;
-    const text = el.querySelector('.lss-text');
-    const link = el.querySelector('.lss-link');
-    const row = el.querySelector('.lss-row');
     const m = model;
-    el.hidden = m.mode === 'idle';
-    el.dataset.mode = m.mode;
-    // Progress changes with every file: announce the settled states only
-    el.setAttribute('aria-live', m.mode === 'syncing' ? 'off' : 'polite');
-    link.hidden = true;
-    row.hidden = true;
-    if (m.mode === 'idle') { text.textContent = ''; return; }
-    text.textContent = m.text;
-    if (m.link) { link.textContent = m.link; link.hidden = false; }
+    el.hidden = !m.problem;
     if (m.problem) {
-        row.querySelector('.lss-row-title').textContent = m.problem.title;
-        row.querySelector('.lss-row-sub').textContent = m.problem.sub;
-        row.querySelector('.lss-row-sub').hidden = !m.problem.sub;
-        const act = row.querySelector('.lss-row-action');
+        el.querySelector('.lss-row-title').textContent = m.problem.title;
+        el.querySelector('.lss-row-sub').textContent = m.problem.sub;
+        el.querySelector('.lss-row-sub').hidden = !m.problem.sub;
+        const act = el.querySelector('.lss-row-action');
         act.hidden = !m.problem.action;
         act.textContent = m.problem.action || '';
-        row.hidden = false;
     }
+    const shown = m.mode === 'syncing' || m.mode === 'synced';
+    document.querySelectorAll('#libraryPage .lss-line').forEach((line) => {
+        const modeChanged = line.dataset.mode !== m.mode;
+        line.setAttribute('aria-live', m.mode === 'syncing' ? 'off' : 'polite');
+        line.dataset.mode = m.mode;
+        line.hidden = !shown;
+        line.querySelector('.lss-text').textContent = shown ? m.text : '';
+        const count = line.querySelector('.lss-count');
+        count.hidden = !m.count;
+        count.textContent = m.count || '';
+        const link = line.querySelector('.lss-link');
+        link.hidden = !m.changes;
+        link.textContent = m.changes || '';
+        // Fade between states, not on every progress count
+        if (modeChanged) {
+            line.classList.remove('is-swapping');
+            void line.offsetWidth;
+            line.classList.add('is-swapping');
+        }
+    });
 }
 
 /** Keeps "3 min ago" current while the line is showing. */
@@ -125,15 +144,15 @@ export function updateLibrarySyncStatus(auto) {
         wasSyncing = true;
         changes = 0;
         const p = auto.progress;
-        const count = p?.total > 0 ? ` · ${Math.min(p.total, Math.max(1, p.current))} of ${p.total}` : '';
-        model = { mode: 'syncing', text: `Syncing${count}` };
+        const count = p?.total > 0 ? `${Math.min(p.total, Math.max(1, p.current))} of ${p.total}` : '';
+        model = { mode: 'syncing', text: 'Syncing', count };
         render();
         return;
     }
     const problem = problemFor(auto);
     if (problem) {
         wasSyncing = false;
-        model = { mode: 'problem', text: problem.line, problem };
+        model = { mode: 'problem', problem };
         render();
         return;
     }
@@ -151,9 +170,4 @@ export function updateLibrarySyncStatus(auto) {
 export function noteSyncReport(report) {
     changes = changeCount(report);
     if (model.mode === 'synced') { settle(); render(); }
-}
-
-/** The library page rebuilt its content: put the line back in place. */
-export function mountLibrarySyncStatus() {
-    render();
 }
