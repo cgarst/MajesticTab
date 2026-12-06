@@ -1245,12 +1245,14 @@ function removeBootSplash() {
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     if (reduced) {
         splash.classList.add('boot-done');
+        window.dispatchEvent(new Event('majestictab:boot-done'));
         setTimeout(() => splash.remove(), 200);
         return;
     }
     splash.classList.add('boot-leaving');
     setTimeout(() => {
         splash.classList.add('boot-done');
+        window.dispatchEvent(new Event('majestictab:boot-done'));
         setTimeout(() => splash.remove(), 200);
     }, 320);
 }

@@ -251,7 +251,8 @@ function layoutWanted() {
 // The boot screen in index.html covers the whole window: the native rail and search field are native views above the
 // page, so they wait until it is gone
 function bootScreenUp() {
-    return Boolean(document.getElementById('bootSplash'));
+    const splash = document.getElementById('bootSplash');
+    return Boolean(splash && !splash.classList.contains('boot-done'));
 }
 
 function currentlyWanted() {
@@ -313,6 +314,7 @@ export function initNativeTabBar() {
     new MutationObserver(refresh).observe(document.body, { attributes: true, attributeFilter: ['class'] });
     // Dialogs are added to and removed from the body itself
     new MutationObserver(refresh).observe(document.body, { childList: true });
+    window.addEventListener('majestictab:boot-done', refresh);
     // The page re-renders its search field or shows/hides floating dialogs, so refresh (once per frame)
     let frame = 0;
     new MutationObserver(() => {

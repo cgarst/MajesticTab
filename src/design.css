@@ -2785,7 +2785,7 @@ body.fretboard-open {
 .loading-card.is-visible { transition: opacity var(--dur-base) var(--ease-out); }
 .loading-card-panel {
   background: var(--s2) !important; border: 0 !important; box-shadow: none !important; border-radius: var(--r-card) !important;
-  width: min(380px, 100%); padding: 16px 18px; gap: 14px;
+  width: min(460px, 100%); padding: 20px 22px; gap: 16px;
   transform: translate3d(0, 8px, 0); transition: transform var(--dur-base) var(--ease-out);
 }
 .loading-card.is-visible .loading-card-panel { transform: none; }
@@ -2794,15 +2794,15 @@ body.fretboard-open {
 .loading-card-subtitle, .loading-card-stage { color: var(--ink2) !important; font-size: 13px; }
 .loading-card-track { height: 4px; border: 0 !important; border-radius: 2px; background: var(--s3) !important; box-sizing: border-box; }
 .loading-card-fill { background: var(--hue) !important; border-radius: 2px; }
-.loading-card-strings { position: relative; width: 100%; height: 68px; padding: 12px 16px; border-radius: calc(var(--r-card) - 4px); background: var(--s1); display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
-.loading-card-string { width: 100%; height: 1.5px; background: var(--ink2); opacity: 0.3; border-radius: 1px; animation: loadingStringGlow 2.4s var(--ease-out) infinite; }
+.loading-card-strings { position: relative; width: 100%; height: 112px; padding: 16px 20px; border-radius: calc(var(--r-card) - 4px); background: var(--s1); display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
+.loading-card-string { width: 100%; height: 2px; background: var(--ink2); opacity: 0.3; border-radius: 1px; animation: loadingStringGlow 2.4s var(--ease-out) infinite; }
 .loading-card-string:nth-child(2) { animation-delay: 0.12s; }
 .loading-card-string:nth-child(3) { animation-delay: 0.24s; }
 .loading-card-string:nth-child(4) { animation-delay: 0.36s; }
 .loading-card-string:nth-child(5) { animation-delay: 0.48s; }
 .loading-card-string:nth-child(6) { animation-delay: 0.6s; }
-.loading-card-playhead-track { position: absolute; top: 8px; bottom: 8px; left: 16px; right: 16px; pointer-events: none; animation: loadingPlayheadSweep 2.4s linear infinite; }
-.loading-card-playhead { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; background: var(--action); border-radius: 1px; }
+.loading-card-playhead-track { position: absolute; top: 10px; bottom: 10px; left: 20px; right: 20px; pointer-events: none; animation: loadingPlayheadSweep 2.4s linear infinite; }
+.loading-card-playhead { position: absolute; top: 0; bottom: 0; left: 0; width: 2.5px; background: var(--action); border-radius: 1.5px; }
 @keyframes loadingStringGlow { 0%, 100% { opacity: 0.28; } 35% { opacity: 0.85; } }
 @keyframes loadingPlayheadSweep { 0% { transform: translateX(0); opacity: 0; } 10% { opacity: 1; } 85% { transform: translateX(100%); opacity: 1; } 96% { transform: translateX(102%); opacity: 0; } 100% { transform: translateX(0); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
