@@ -113,7 +113,7 @@ const note = (env, text) => { try { Promise.resolve(env.invoke('stem_split_note'
  * Splits the recording `file` (its stored metadata, `{ id, name, durationMs }`) of a song and saves the stems.
  * @param {object} [options]
  * @param {boolean} [options.cpu]
- * @param {(phase: 'read'|'model'|'prepare'|'split'|'encode', percent: number) => void} [options.onProgress]
+ * @param {(phase: 'read'|'model'|'prepare'|'split'|'encode'|'save', percent: number) => void} [options.onProgress]
  * @param {AbortSignal} [options.signal]
  * @returns {Promise<{ lead: object, count: number, left: string[], device: string }>} `lead` is the saved metadata of
  *   the set's lead file, `left` the labels of parts the song does not have
@@ -177,6 +177,7 @@ export async function splitRecording(songKey, file, { cpu = false, onProgress, s
             else saved.push({ meta: await env.save({ ...track, songKey }), part });
         }
         check();
+        onProgress?.('save', 0);   // the files are put into the library: there is no count for that, the sheet says what is happening
         note(env, 'all parts encoded, saving');
         const left = PARTS.filter((p) => !parts.includes(p)).map((p) => p.label);
         if (inFolder) {

@@ -163,7 +163,8 @@ async function encodePackets(read, length, { signal, onProgress } = {}) {
             encoder.encode(audio);
             audio.close();
             while (encoder.encodeQueueSize > 8 && !failure) await new Promise((r) => setTimeout(r, 4));
-            onProgress?.(Math.min(1, (from + count) / total));
+            // Not 1 yet: the encoder still has to flush, and the file is put together after that (encodeM4a says 1 when it is done)
+            onProgress?.(Math.min(0.95, 0.95 * (from + count) / total));
         }
         await encoder.flush();
         if (failure) throw failure;
@@ -224,5 +225,7 @@ export function encoderDelay() {
 export async function encodeM4a(read, length, options) {
     const delay = await encoderDelay();
     const { packets, setup } = await encodePackets(read, length, options);
-    return muxM4a({ packets, setup, delay, length });
+    const file = muxM4a({ packets, setup, delay, length });
+    options?.onProgress?.(1);
+    return file;
 }
