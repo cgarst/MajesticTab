@@ -10,7 +10,7 @@
 #
 # On immutable systems (SteamOS, Fedora Atomic, Bazzite, other ostree images) the host has no Node, Rust or WebKitGTK
 # headers and its root is read-only, so this re-runs itself inside the GNOME SDK Flatpak, the same runtime (and WebKitGTK)
-# the Flathub build uses. Everywhere else it runs directly and needs Node, Rust and Tauri's Linux libraries installed.
+# the Flatpak build uses. Everywhere else it runs directly and needs Node, Rust and Tauri's Linux libraries installed.
 set -e
 cd "$(dirname "$(readlink -f "$0")")"
 ROOT="$PWD"

@@ -1,5 +1,5 @@
 // Rewrites the crate's Cargo.toml for a channel and target: the lib crate types and the default features.
-// Used by build-tauri.mjs, and run directly by the Flathub manifest: node build/cargo-toml.mjs <channel> [target]
+// Used by build-tauri.mjs, and run directly by the Flatpak manifest: node build/cargo-toml.mjs <channel> [target]
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

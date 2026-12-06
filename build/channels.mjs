@@ -51,7 +51,7 @@ export const channels = {
     platforms: ['macos'],
     capabilities: { ...FULL, ...STORE_BUILD },
   },
-  flathub: {
+  flatpak: {
     platforms: ['linux'],
     capabilities: { ...FULL, selfUpdate: false },
   },

@@ -1,7 +1,7 @@
 #!/bin/sh
-# Regenerates cargo-sources.json and node-sources.json from the lockfiles. The Flatpak build (manifest.yml, and Flathub's
-# copy of it) runs offline from these files, so run this after any change to Cargo.lock or package-lock.json; CI's
-# Linux build fails when they are stale. Copy the result to the Flathub submission as well.
+# Regenerates cargo-sources.json and node-sources.json from the lockfiles. The Flatpak build (manifest.yml)
+# runs offline from these files, so run this after any change to Cargo.lock or package-lock.json; CI's
+# Linux build fails when they are stale.
 #
 # Needs flatpak-builder-tools (https://github.com/flatpak/flatpak-builder-tools):
 #   flatpak-node-generator on PATH (pip install ./node), and flatpak-cargo-generator.py

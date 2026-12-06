@@ -5,7 +5,7 @@ Each shot is captured from the app exactly as that channel ships it: the script 
 build/tauri/prepare-tauri-frontend.mjs for the channel (channel.json, files and options the channel excludes
 removed), checks it with build/verify-channel.mjs, and serves the result. Capture is at the store's device size, then composed into a flat
 marketing frame (Reimagined rules: tone steps, no gradients, glow or shadow; Barlow Condensed headline, sentence case, one subtitle) by
-rendering HTML in the same browser; Flathub shots are not made here (see flathub_screenshots.mjs). Only public-domain / test fixtures in tests/ are used (no copyrighted tabs).
+rendering HTML in the same browser; Flatpak shots are not made here (see flatpak_screenshots.mjs). Only public-domain / test fixtures in tests/ are used (no copyrighted tabs).
 
 Usage:
     pip install playwright pillow && playwright install chromium
@@ -259,7 +259,7 @@ COVER_CACHE = OUT_ROOT / ".cover-cache"
 
 
 def cover_data_url(artist, album):
-    """The invented album sleeve cached for this album (shared with flathub_screenshots.mjs), as a data URL."""
+    """The invented album sleeve cached for this album (shared with flatpak_screenshots.mjs), as a data URL."""
     slug = re.sub(r"[^\w]", "_", f"{artist}_{album}").lower()
     f = COVER_CACHE / f"{slug}.jpg"
     if not f.exists():

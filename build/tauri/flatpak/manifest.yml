@@ -1,5 +1,5 @@
-# Builds MajesticTab from source inside the GNOME SDK, offline, the way Flathub does (Flathub's manifest is this recipe
-# with a pinned git source and the flathub channel). build/build-tauri.mjs linux fills in the channel and CI values below
+# Builds MajesticTab from source inside the GNOME SDK, offline.
+# build/build-tauri.mjs linux fills in the channel and CI values below
 # (see build/flatpak-manifest.mjs) and writes the .flatpak. Keep the lines it replaces in step with it.
 app-id: net.zathu.majestictab
 runtime: org.gnome.Platform

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Capture the Flathub listing screenshots from the real, installed Flatpak on a KDE Plasma (Wayland) machine.
+// Capture the Flatpak listing screenshots from the real, installed Flatpak on a KDE Plasma (Wayland) machine.
 //
-// Flathub wants genuine window screenshots: native title bar, shadow and rounded corners, a non-maximized window of
+// The listing needs genuine window screenshots: native title bar, shadow and rounded corners, a non-maximized window of
 // at most 1000x700 (2000x1400 on HiDPI), no editing. So nothing here is composed or emulated. For every scene the
 // script launches the installed app with a throwaway profile and the Duo fixture, drives it over WebKit's remote
 // inspector, sizes the window with a KWin script, and takes the shot with Spectacle's active-window capture.
@@ -11,13 +11,13 @@
 // The remote inspector must be reachable: it is on every build so far, but check a release build if shots fail.
 //
 // Usage (without node on the host: flatpak run --share=network --talk-name=org.freedesktop.Flatpak
-//   --filesystem=<repo> --command=sh org.gnome.Sdk//51 -c "/usr/lib/sdk/node26/bin/node support/tools/flathub_screenshots.mjs"):
-//   node support/tools/flathub_screenshots.mjs                    # every scene
-//   node support/tools/flathub_screenshots.mjs --only gp_page     # some scenes
+//   --filesystem=<repo> --command=sh org.gnome.Sdk//51 -c "/usr/lib/sdk/node26/bin/node support/tools/flatpak_screenshots.mjs"):
+//   node support/tools/flatpak_screenshots.mjs                    # every scene
+//   node support/tools/flatpak_screenshots.mjs --only gp_page     # some scenes
 //   Options: --app <id> (default net.zathu.majestictab), --size 1000x700, --out <dir>, --port 9333
 //
-// Output: support/store/flathub/<NN>-<scene>.png, the files the Flatpak metainfo points at. The window is
-// captured as your Plasma theme draws it (platform defaults, as Flathub asks), so re-run on a stock Breeze setup.
+// Output: support/store/flatpak/<NN>-<scene>.png, the files the Flatpak metainfo points at. The window is
+// captured as your Plasma theme draws it (platform defaults), so re-run on a stock Breeze setup.
 import { execFileSync as exec, spawn as spawnProcess } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -31,7 +31,7 @@ const opt = (name, fallback) => {
 };
 const appId = opt('app', 'net.zathu.majestictab');
 const [width, height] = opt('size', '1000x700').split('x').map(Number);
-const outDir = path.resolve(opt('out', path.join(root, 'support/store/flathub')));
+const outDir = path.resolve(opt('out', path.join(root, 'support/store/flatpak')));
 const port = Number(opt('port', '9333'));
 const fixture = path.join(root, 'tests', 'Duo No 2 In G Major.gp5');
 const only = args.includes('--only') ? args.slice(args.indexOf('--only') + 1).filter((a) => !a.startsWith('--')) : null;

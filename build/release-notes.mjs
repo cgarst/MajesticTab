@@ -1,5 +1,5 @@
 // Prints the user-facing release notes for the current app version from support/listing/changelogs/<version>.txt, the
-// single source for every channel: Google Play, F-Droid, Flathub, Microsoft Store, GitHub releases,
+// single source for every channel: Google Play, F-Droid, Flatpak, Microsoft Store, GitHub releases,
 // and latest.json. Exits non-zero if the file is missing, still the placeholder, or
 // over Play's 500 character limit, so a release cannot go out without real notes.
 //

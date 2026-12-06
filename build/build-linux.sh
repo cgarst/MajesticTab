@@ -15,7 +15,7 @@
 # ostree images), the Flatpak apps org.flatpak.Builder and org.gnome.Sdk with the node26 extension, which this script
 # then uses to run Node and flatpak-builder. There Cargo's output is kept in ~/.cache/majestictab-dev/cargo-target, so
 # only the first build compiles every dependency; delete that folder for a clean compile, or set
-# MAJESTICTAB_CARGO_TARGET= (empty) to build as Flathub does, from scratch each time.
+# MAJESTICTAB_CARGO_TARGET= (empty) to build without a kept target, from scratch each time.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

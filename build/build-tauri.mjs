@@ -17,8 +17,8 @@ const target = process.argv[2];
 const channelOption = process.argv.slice(3).find((option) => option.startsWith('--channel='));
 const abiOption = process.argv.slice(3).find((option) => option.startsWith('--abi='));
 const buildOptions = process.argv.slice(3).filter((option) => option !== channelOption && option !== abiOption);
-// The Linux app is a Flatpak, which updates through its repo, so it defaults to the flathub channel (no self-update).
-const channel = channelOption ? channelOption.slice('--channel='.length) : target === 'ios' ? 'ios-source' : target === 'linux' ? 'flathub' : DEFAULT_CHANNEL;
+// The Linux app is a Flatpak, which updates through its repo, so it defaults to the flatpak channel (no self-update).
+const channel = channelOption ? channelOption.slice('--channel='.length) : target === 'ios' ? 'ios-source' : target === 'linux' ? 'flatpak' : DEFAULT_CHANNEL;
 const channelCapabilities = isValidChannel(channel) ? channels[channel].capabilities : {};
 const debugTools = buildOptions.includes('--debug-tools') || buildOptions.includes('--debug');
 const macosX64 = buildOptions.includes('--x86_64');
@@ -773,8 +773,8 @@ if (target === 'android') {
     const result = spawnSync(command, ['--version'], { env, stdio: 'ignore' });
     if (result.error) fail(`The Linux target requires ${command}.`);
   }
-  // The app is compiled inside the Flatpak build itself (the GNOME SDK, offline, from the sources JSON files), the same
-  // way Flathub builds it. The manifest gets this build's channel and CI values, and sits beside its source files.
+  // The app is compiled inside the Flatpak build itself (the GNOME SDK, offline, from the sources JSON files).
+  // The manifest gets this build's channel and CI values, and sits beside its source files.
   const flatpakDir = path.join(tauriDir, 'flatpak');
   const manifestPath = path.join(flatpakDir, 'manifest.local.yml');
   await writeFile(manifestPath, fillManifest(await readFile(path.join(flatpakDir, 'manifest.yml'), 'utf8'), {
