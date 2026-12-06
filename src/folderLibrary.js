@@ -360,20 +360,29 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
      * the whole pack), and a loose score or book PDF is read to cache its hash (the list matches scores to song.json by hash; the bytes are not kept).
      * One file at a time, with progress ({ phase: 'details', current, total, name }), since a large library has many.
      */
+    const DETAIL_READS = 6;
     async function readCloudDetails(remote, out, onProgress = () => {}, shouldStop = () => false) {
         const todo = out.report.entries.filter((e) => e.change === 'listed' && (isPackPath(e.path) || isHashedPath(e.path)) && out.baseline.files?.[e.path]?.l === CLOUD_ONLY);
         if (!todo.length) return;
         const base = basePackReader();
-        let n = 0;
-        for (const e of todo) {
-            if (shouldStop()) return;   // what is not read here is read by the next refresh, which brings the file down to read it
-            onProgress({ phase: 'details', current: n++, total: todo.length, name: e.path });
+        // Several at a time: each read is a few network round trips, so one after another a big library takes very long
+        let next = 0;
+        let done = 0;
+        const one = async (e) => {
             const b = out.baseline.files[e.path];
             try {
                 if (isPackPath(e.path)) await rememberPackSummary(e.path, { l: null, r: b.r, summary: await base(remote, { path: e.path, size: b.size, version: b.r }) });
                 else await cache.putKv(SCORE_HASH(e.path), { l: null, r: b.r, sha256: await hashBytesOf(e.path, { path: e.path, size: b.size, version: b.r }, remote) });
             } catch { /* the next refresh brings it down to read it */ }
-        }
+            onProgress({ phase: 'details', current: ++done, total: todo.length, name: e.path });
+        };
+        await Promise.all(Array.from({ length: Math.min(DETAIL_READS, todo.length) }, async () => {
+            while (next < todo.length) {
+                if (shouldStop()) return;   // what is not read here is read by the next refresh, which brings the file down to read it
+                await one(todo[next++]);
+            }
+        }));
+        if (shouldStop()) return;
         onProgress({ phase: 'details', current: todo.length, total: todo.length, name: '' });
     }
     /** "Keep all files on device" off (the old library's switch, the same key): online-only. Off with no storage (tests, and before the app sets it). */
