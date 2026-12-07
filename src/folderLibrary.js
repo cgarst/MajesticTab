@@ -18,7 +18,7 @@ import { ConflictError } from './storage/contract.js';
 import { createPackSummaryReader } from './storage/songFolderPackReader.js';
 import { storeSource } from './storage/packStore.js';
 import { sha256 } from './mpak/core/index.js';
-import { writeMappingFile, writeSelected, writeAudio, writeStemGroup, writePinned, writeDefaultTab, writeSongFacts, writeSongMusicBrainz } from './folderLibraryWrite.js';
+import { writeMappingFile, writeSelected, writeAudio, writeStemGroup, writePinned, writeDefaultTab, writeSongFacts, writeSongMusicBrainz, writeTabTuning, writeSynthMidi } from './folderLibraryWrite.js';
 import { readSongJson } from './storage/songJson.js';
 import * as housekeeping from './folderLibraryHousekeeping.js';
 import { planFolderMove, planFolderDelete, runFolderMove, runFolderDelete } from './storage/pathMove.js';
@@ -520,11 +520,11 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             return { ok: true, version: written.version };
         },
         /** Chooses or clears the recording for a role in a path song's song.json `selected`. Null where this device keeps no library. */
-        async setSelected(path, req) {
+        async setSelected(path, req, { reread = true } = {}) {
             const view = on() && store ? views.get(path) : null;
             if (!view) return null;
             const out = await writeSelected(store, view, req, baseFor(path));
-            if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
+            if (out.ok && reread) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
         },
         /** Pins or unpins a path song (`pinned` in its song.json, see writePinned), then reads the tree again so the lists show it. Null where this device keeps no library or for an unknown song. */
@@ -540,6 +540,22 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             const view = on() && store ? views.get(path) : null;
             if (!view) return null;
             const out = await writeDefaultTab(store, view, sha256, baseFor(path));
+            if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
+        },
+        /** Sets the tuning of a path song's PDF or text tab (see writeTabTuning), then reads the tree again. Null where this device keeps no library or for an unknown song. */
+        async setTabTuning(path, req) {
+            const view = on() && store ? views.get(path) : null;
+            if (!view) return null;
+            const out = await writeTabTuning(store, view, req, baseFor(path));
+            if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
+        },
+        /** Links a MIDI file to a path song's text or PDF tab, or removes it with null (see writeSynthMidi), then reads the tree again. Null where this device keeps no library or for an unknown song. */
+        async setSynthMidi(path, midi) {
+            const view = on() && store ? views.get(path) : null;
+            if (!view) return null;
+            const out = await writeSynthMidi(store, view, midi, baseFor(path));
             if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
         },
@@ -596,11 +612,11 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             return out;
         },
         /** Adds an audio file to a path song (a file in the song folder and a recordings entry in song.json; see writeAudio). Null where this device keeps no library. */
-        async addAudio(path, req) {
+        async addAudio(path, req, { reread = true } = {}) {   // reread false: the caller adds several and calls refresh() once
             const view = on() && store ? views.get(path) : null;
             if (!view) return null;
             const out = await writeAudio(store, view, req, baseFor(path));
-            if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
+            if (out.ok && reread) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
         },
         /**

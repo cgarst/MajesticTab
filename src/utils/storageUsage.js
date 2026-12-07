@@ -4,6 +4,7 @@
 // the network, so its figures are kept from the last time and "Refresh" lists it again.
 import { USAGE_KINDS, emptyUsage, cloudUsageFromEntries, sumSizes, totalOf, barSegments } from './storageUsageCore.js';
 import { formatBytes } from '../backupRestore.js';
+import { libraryFileRows } from '../folderLibraryUsage.js';
 
 const CACHE_KEY = 'majestictab_cloud_usage';
 
@@ -53,6 +54,33 @@ export async function readDeviceUsage() {
     const [audio, fonts, classtab] = await Promise.all([listAudioFiles(), listSoundFonts(), listClasstab()]);
     return { ...emptyUsage(), audio: sumSizes(audio), fonts: sumSizes(fonts), classtab: sumSizes(classtab), cache };
 }
+
+/** Every file of the library on this device as one row, biggest first (see libraryFileRows). */
+export async function readLargestFiles() {
+    const stats = await folderLibraryStats();
+    if (!stats) return [];
+    const [{ getFolderLibrary }, { listSoundFonts }, { listClasstab }] = await Promise.all([
+        import('../folderLibraryPath.js'), import('../soundFontStore.js'), import('../classtab/backup.js'),
+    ]);
+    const [fonts, classtab] = await Promise.all([listSoundFonts(), listClasstab()]);
+    return libraryFileRows(stats.entries, getFolderLibrary().listSongs(), { fonts, classtab });
+}
+
+/** Deletes what a row stands for: a library file through the same writers as Manage files, or a sound font. */
+export async function deleteLargestRow(row) {
+    if (row.remove.font) {
+        const { deleteSoundFont } = await import('../soundFontStore.js');
+        await deleteSoundFont(row.remove.font);
+        return;
+    }
+    const { getFolderLibrary } = await import('../folderLibraryPath.js');
+    const out = await getFolderLibrary()?.housekeep(row.remove.op, row.remove.path, row.remove.req);
+    if (!out?.ok || out.kept?.length) throw new Error(out?.reason || 'not deleted');
+    window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+    window.dispatchEvent(new CustomEvent('library:refresh'));
+}
+
+const PAGE = 50;
 
 /** What cloud storage holds, by kind. Null when there is no location or it cannot be reached without asking. */
 async function readCloudUsage() {
@@ -111,6 +139,7 @@ export function createStorageDiagram() {
         const { bytes: cloudBytes } = cloud || {};
         const hasCloud = Boolean(cloud?.target);
         const scale = Math.max(totalOf(device), totalOf(cloudBytes));
+        const keepTop = root.querySelector('.stor-files')?.scrollTop || 0;
         root.replaceChildren();
         root.appendChild(barBlock('This device', device, scale, deviceReady ? undefined : 'Reading…', !deviceReady));
         if (hasCloud) {
@@ -140,6 +169,102 @@ export function createStorageDiagram() {
         refreshBtn.addEventListener('click', () => refresh(true));
         foot.appendChild(refreshBtn);
         root.appendChild(foot);
+        root.appendChild(largestBlock());
+        const again = root.querySelector('.stor-files');
+        if (again && keepTop) again.scrollTop = keepTop;
+    };
+
+    // The "Largest files" disclosure: a scrollable list of this device's files by size, shown a page at a time
+    let largestOpen = false;
+    let largest = null;     // rows, or null while reading
+    let largestShown = PAGE;
+    const loadLargest = async () => {
+        const mine = ++largestSeq;
+        try { const rows = await readLargestFiles(); if (mine === largestSeq) largest = rows; }
+        catch (err) { console.warn('[Storage] Largest files failed', err); if (mine === largestSeq) largest = []; }
+        if (mine === largestSeq) draw(lastDevice);
+    };
+    let largestSeq = 0;
+    // Delete asks twice: the first press turns the button to "Confirm", which lapses after a few seconds
+    let armedRow = null;
+    let armTimer = null;
+    const deleteButton = (r) => {
+        const armed = armedRow === r;
+        const b = node('button', `stor-refresh stor-del${armed ? ' is-armed' : ''}`, armed ? 'Confirm' : 'Delete');
+        b.type = 'button';
+        b.setAttribute('aria-label', `${armed ? 'Confirm delete' : 'Delete'} ${r.name}`);
+        b.addEventListener('click', async () => {
+            clearTimeout(armTimer);
+            if (!armed) {
+                armedRow = r;
+                armTimer = setTimeout(() => { armedRow = null; draw(lastDevice); }, 4000);
+                draw(lastDevice);
+                return;
+            }
+            armedRow = null;
+            b.disabled = true;
+            try {
+                await deleteLargestRow(r);
+                largest = largest.filter((x) => x !== r);
+            } catch (err) { console.warn('[Storage] Delete failed', err); cloudNote = 'That could not be deleted.'; }
+            // The sync makes cloud storage follow: it removes from there what is gone here. Without cloud storage or with
+            // automatic sync off, the removal waits for the next sync, and the note says so.
+            let forceCloud = false;
+            let later = '';
+            if (cloud?.target) {
+                try {
+                    const { triggerAutoSync } = await import('../autoSync.js');
+                    const res = await triggerAutoSync({ force: true, reason: 'delete' });
+                    forceCloud = true;
+                    if (res?.status === 'skipped' || res?.status === 'deferred' || res?.status === 'paused') {
+                        later = 'Deleted here. It leaves cloud storage at the next sync.';
+                    }
+                } catch (err) { console.warn('[Storage] Sync after delete failed', err); later = 'Deleted here. It leaves cloud storage at the next sync.'; }
+            }
+            await refresh(forceCloud, true);
+            if (later) { cloudNote = later; draw(lastDevice); }
+        });
+        return b;
+    };
+    const largestBlock = () => {
+        const wrap = node('div', 'stor-largest');
+        const toggle = node('button', 'stor-more', largestOpen ? 'Hide largest files' : 'Show largest files');
+        toggle.type = 'button';
+        toggle.setAttribute('aria-expanded', String(largestOpen));
+        toggle.addEventListener('click', () => {
+            largestOpen = !largestOpen;
+            if (largestOpen) { largest = null; largestShown = PAGE; draw(lastDevice); loadLargest(); } else draw(lastDevice);
+        });
+        wrap.appendChild(toggle);
+        if (!largestOpen) return wrap;
+        if (!largest) { wrap.appendChild(node('p', 'stor-note', 'Reading…')); return wrap; }
+        if (!largest.length) { wrap.appendChild(node('p', 'stor-note', 'No files on this device.')); return wrap; }
+        const list = node('ol', 'stor-files');
+        list.tabIndex = 0;
+        list.setAttribute('aria-label', 'Files on this device by size');
+        for (const r of largest.slice(0, largestShown)) {
+            const li = node('li');
+            const text = node('span', 'stor-file-text');
+            text.append(node('span', 'stor-file-name', r.name));
+            if (r.owner && r.owner !== r.name) text.appendChild(node('span', 'stor-file-owner', r.owner));
+            li.append(node('i', `stor-key stor-k${r.index}`), text, node('span', 'stor-file-size', formatBytes(r.bytes)));
+            if (r.remove) li.appendChild(deleteButton(r));
+            list.appendChild(li);
+        }
+        if (largest.length > largestShown) {
+            const li = node('li', 'stor-files-more');
+            const more = node('button', 'stor-refresh', `Show ${Math.min(PAGE, largest.length - largestShown)} more of ${largest.length - largestShown}`);
+            more.type = 'button';
+            more.addEventListener('click', () => {
+                const top = list.scrollTop;
+                largestShown += PAGE; draw(lastDevice);
+                const again = root.querySelector('.stor-files'); if (again) again.scrollTop = top;
+            });
+            li.appendChild(more);
+            list.appendChild(li);
+        }
+        wrap.appendChild(list);
+        return wrap;
     };
 
     let lastDevice = emptyUsage();

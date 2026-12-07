@@ -12,6 +12,7 @@
 //   5. Import: each paired file is stored and attached to its song (an existing library song, or a new one from the match), or to
 //      its album. A switch leaves out files whose song or album already has a tab,
 //      and a file whose exact bytes the song already has is skipped whatever its name.
+//   Audio files: a second mode on the same page (audioImport.js) matches a folder of audio files to songs already in the library.
 // The page's state lives in this module, so leaving Tools while the lookups run does not lose them.
 
 import { readMpak } from '../mpak.js';
@@ -21,6 +22,7 @@ import { showToast } from '../utils/toast.js';
 import { STRATEGIES, pairFile, pairFromPack, coversTitle, baseNameOf, normName, sameArtist, sameTitle, looksLikeAlbumBook, VIA_LABEL } from './pairing.js';
 import { lookup, lookupAlbum, searchSongs, searchAlbums, normKey, resolveAlbumTracklist, matchTrack } from './matcher.js';
 import { canPickFolder, pickFilesOnly, pickAndScanFolder } from './scanFolder.js';
+import { renderAudioImport, audioImportReadout, onAudioImportChange } from './audioImport.js';
 import { packAdds, describeAdds } from './packContribution.js';
 import { holdSync } from '../autoSync.js';
 import { listAudioFiles, fingerprintOfHead } from '../audioSync/audioFileStore.js';
@@ -82,8 +84,12 @@ export function bulkImportReadout() {
         const done = state.rows.filter((r) => r.stage === 'done').length;
         return `${done} of ${state.rows.length}`;
     }
-    return '';
+    return audioImportReadout();
 }
+onAudioImportChange(() => {
+    const el = document.querySelector('[data-read="bulkimport"]');
+    if (el && el.textContent !== bulkImportReadout()) el.textContent = bulkImportReadout();
+});
 listeners.add(() => {
     const el = document.querySelector('[data-read="bulkimport"]');
     if (el && el.textContent !== bulkImportReadout()) el.textContent = bulkImportReadout();
@@ -923,12 +929,34 @@ function renderTabsImport(container) {
     };
 }
 
-// --- The page host ---------------------------------------------------------------------------------------------------
+// --- The two modes ---------------------------------------------------------------------------------------------------
+
+let mode = 'tabs'; // 'tabs' | 'audio'; kept while Tools is left, like each mode's own review
 
 export function renderBulkImportTool(container) {
     const host = document.createElement('div');
     host.className = 'imp-modes';
     container.appendChild(host);
-    const dispose = renderTabsImport(host);
+    const bar = document.createElement('div');
+    bar.className = 'imp-kind imp-mode-bar';
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', 'What to import');
+    const body = document.createElement('div');
+    host.append(bar, body);
+    let dispose = null;
+    const show = () => {
+        dispose?.();
+        body.replaceChildren();
+        bar.innerHTML = ['tabs', 'audio'].map((m) => `<button type="button" class="ct-text imp-kind-btn" data-mode="${m}" aria-pressed="${mode === m}">${m === 'tabs' ? 'Tabs' : 'Audio files'}</button>`).join('');
+        dispose = mode === 'audio' ? renderAudioImport(body) : renderTabsImport(body);
+    };
+    bar.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-mode]');
+        if (!btn || btn.dataset.mode === mode) return;
+        mode = btn.dataset.mode;
+        show();
+        bar.querySelector(`[data-mode="${mode}"]`)?.focus();
+    });
+    show();
     return () => dispose?.();
 }

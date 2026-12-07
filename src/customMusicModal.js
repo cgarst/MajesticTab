@@ -1,10 +1,26 @@
 // customMusicModal.js
 // "Add custom music" dialog: a song, exercise or PDF book that is not in the music catalog, saved to Custom Music.
-// Options: title, folder (nested with "/") and a book switch. A song gets its tab afterward from the tab picker; a book asks for its PDF on save.
+// Options: title, folder (nested with "/"), tuning, string count and a book switch. A song gets its tab afterward from the tab picker; a book asks for its PDF on save.
 
 import { openFromProvider } from './fileProviders.js';
 import { showToast } from './utils/toast.js';
 
+const TUNINGS = [
+    ['E Standard', 'E standard'],
+    ['Drop D', 'Drop D'],
+    ['Eb Standard', 'E flat standard'],
+    ['D Standard', 'D standard'],
+    ['Drop C', 'Drop C'],
+    ['7-String Standard', '7-string standard'],
+    ['7-String Drop A', '7-string drop A'],
+    ['8-String Standard', '8-string standard'],
+    ['Bass Standard', 'Bass standard'],
+    ['5-String Bass Standard', '5-string bass standard'],
+    ['6-String Bass Standard', '6-string bass standard'],
+    ['Open D', 'Open D'],
+    ['DADGAD', 'DADGAD']
+];
+const STRING_COUNTS = [['6', '6 strings'], ['7', '7 strings'], ['8', '8 strings'], ['4', '4 strings'], ['5', '5 strings']];
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /**
@@ -44,6 +60,22 @@ export function openCustomMusicModal({ initialTitle = '', folderPath = '', folde
             <datalist id="cmFolderList">${folders.map((f) => `<option value="${esc(f)}"></option>`).join('')}</datalist>
             <div class="cm-hint">Optional. Use a slash for subfolders. Blank puts it at the top of Custom Music.</div>
           </div>
+          <div class="cm-row">
+            <div class="cm-field">
+              <label class="form-label" for="cmTuning">Tuning</label>
+              <select class="form-select" id="cmTuning">
+                <option value="">Unspecified</option>
+                ${TUNINGS.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="cm-field">
+              <label class="form-label" for="cmStrings">Strings</label>
+              <select class="form-select" id="cmStrings">
+                <option value="">Unspecified</option>
+                ${STRING_COUNTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}
+              </select>
+            </div>
+          </div>
           <div class="cm-field">
             <div class="form-check form-switch cm-switch">
               <input class="form-check-input theme-switch" type="checkbox" role="switch" id="cmBook">
@@ -62,7 +94,7 @@ export function openCustomMusicModal({ initialTitle = '', folderPath = '', folde
 
     const $ = (sel) => modal.querySelector(sel);
     const bookEl = $('#cmBook'), saveEl = $('#cmSave');
-    const nameEl = $('#cmName'), folderEl = $('#cmFolder');
+    const nameEl = $('#cmName'), folderEl = $('#cmFolder'), tuningEl = $('#cmTuning'), stringsEl = $('#cmStrings');
 
     const close = () => {
         document.removeEventListener('keydown', onKey);
@@ -82,6 +114,8 @@ export function openCustomMusicModal({ initialTitle = '', folderPath = '', folde
         const title = nameEl.value.trim();
         if (!title) { nameEl.focus(); return; }
         const folder = folderEl.value.trim().replace(/^\/+|\/+$/g, '');
+        const tuning = tuningEl.value || null;
+        const stringCount = stringsEl.value ? parseInt(stringsEl.value, 10) : null;
         const where = `Custom Music${folder ? ' / ' + folder : ''}`;
 
         const { folderLibraryOn } = await import('./folderLibraryAdd.js');
@@ -94,7 +128,7 @@ export function openCustomMusicModal({ initialTitle = '', folderPath = '', folde
                     if (!/\.pdf$/i.test(picked?.name || '')) { showToast('Choose a PDF to add a book.', 'warning'); return; }
                     try {
                         const { addBookFile, bookAddText } = await import('./folderLibraryAdd.js');
-                        const out = await addBookFile(picked, { artistName: 'Custom Music', albumTitle: folder || 'Custom Music', name: title });
+                        const out = await addBookFile(picked, { artistName: 'Custom Music', albumTitle: folder || 'Custom Music', name: title, tuning, stringCount });
                         if (!out?.ok) { showToast(bookAddText(out), 'error'); return; }
                         showToast(`Added "${title}" to ${where}`, 'success');
                         close();
@@ -109,7 +143,7 @@ export function openCustomMusicModal({ initialTitle = '', folderPath = '', folde
         }
         // A song folder under Custom Music with song.json; its tab is added next (the picker)
         try {
-            const out = await folderLib.addMusic({ song: { title, isCustom: true, folderPath: folder || null } });
+            const out = await folderLib.addMusic({ song: { title, isCustom: true, folderPath: folder || null, tuning, stringCount } });
             if (!out?.ok) throw new Error(out?.reason || 'not added');
             const { folderLibrarySong } = await import('./folderLibrarySongs.js');
             showToast(`Added "${title}" to ${where}`, 'success');

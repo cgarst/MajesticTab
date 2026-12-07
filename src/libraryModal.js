@@ -24,6 +24,7 @@ import { getTarget, targetLabel, syncProviderNames } from './syncBackend.js';
 const cloudName = () => { try { return targetLabel(getTarget()); } catch { return 'your cloud'; } };
 import { pathLibrary, getFolderLibrary } from './folderLibraryPath.js';
 import { folderRecents, removeFolderRecent, clearFolderRecents, restoreFolderRecents } from './folderLibraryRecents.js';
+import { updateFolderAlbumMetadata } from './folderLibraryMusicBrainz.js';
 import { folderLibrarySong, markFolderLibraryStale, BOOK_NOT_OPENED, BOOKS_NOT_CHANGED, folderLibrarySongs } from './folderLibrarySongs.js';
 import { renderOpenFileView } from './openFileModal.js';
 import { libraryHere } from './libraryHere.js';
@@ -4652,6 +4653,9 @@ async function exploreAlbumTracklist(releaseGroupMbid, container, parentArtist =
               <i class="bi-chevron-left" aria-hidden="true"></i> <span>Albums</span>
             </button>
             <div class="d-flex align-items-center gap-2 flex-wrap">
+              <button type="button" class="btn btn-sm btn-theme-outline px-3 flex-shrink-0 ${hasAlbumInLibrary ? '' : 'd-none'}" id="updateAlbumMetadataBtn" title="Update metadata for this album and its songs in your library">
+                Update metadata
+              </button>
               <button type="button" class="btn btn-sm btn-theme-outline px-3 flex-shrink-0 ${hasAlbumInLibrary ? '' : 'd-none'}" id="viewAlbumInLibraryBtn">
                 View in library
               </button>
@@ -4690,6 +4694,33 @@ async function exploreAlbumTracklist(releaseGroupMbid, container, parentArtist =
                 await exploreAlbumTracklist(releaseGroupMbid, container, parentArtist, albumPreload);
             });
         }
+
+        targetContainer.querySelector('#updateAlbumMetadataBtn')?.addEventListener('click', async () => {
+            const btn = targetContainer.querySelector('#updateAlbumMetadataBtn');
+            if (!btn || btn.disabled) return;
+            const origHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="mt-loader me-1" aria-hidden="true"><i></i><i></i><i></i></span> Updating…';
+            try {
+                const stats = await updateFolderAlbumMetadata({ ...albumData, tracks: cleanTracks });
+                if (!stats) throw new Error('This device keeps no library');
+                if (stats.problems.length) {
+                    console.warn('Album metadata:', stats.problems);
+                    showToast(`${stats.problems.length} ${stats.problems.length === 1 ? 'song' : 'songs'} could not be updated`, 'warning');
+                } else if (stats.updated > 0) {
+                    showToast(`Updated metadata for "${albumData.title}" (${stats.updated} ${stats.updated === 1 ? 'song' : 'songs'})`, 'success');
+                } else {
+                    showToast(`Metadata for "${albumData.title}" is already up to date`, 'info');
+                }
+                window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+                await exploreAlbumTracklist(releaseGroupMbid, container, parentArtist, albumPreload);
+            } catch (err) {
+                console.error('Failed to update album metadata:', err);
+                showToast(`Failed to update metadata: ${err.message}`, 'error');
+                btn.innerHTML = origHtml;
+                btn.disabled = false;
+            }
+        });
 
         targetContainer.querySelector('#viewAlbumInLibraryBtn')?.addEventListener('click', async () => {
             pushLibraryNavigationState();
@@ -4734,6 +4765,7 @@ async function exploreAlbumTracklist(releaseGroupMbid, container, parentArtist =
                     parent.appendChild(statusSpan);
                 }
                 targetContainer.querySelector('#viewAlbumInLibraryBtn')?.classList.remove('d-none');
+                targetContainer.querySelector('#updateAlbumMetadataBtn')?.classList.remove('d-none');
             });
         });
 

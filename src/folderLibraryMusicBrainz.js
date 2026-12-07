@@ -112,3 +112,52 @@ export async function reloadFolderLibraryMetadata({ lib = getFolderLibrary(), on
     }
     return stats;
 }
+
+/**
+ * "Update metadata" on an album page: the library's songs of that album take the album's year, ids, track numbers, lengths and discs (replacing what is there,
+ * since the person asked), and a song of the artist still under a placeholder album moves into this one. Folder names are not respelled (Edit album does that).
+ * A song belongs to the album by its release group or recording id, by artist and album name, or, under a placeholder album, by artist and track title.
+ * @param albumData { title, artist, artistMbid, releaseGroupId, releaseId, year, tracks: [{ title, trackNumber, mediumNumber, length, recordingMbid }] }
+ * @returns { matched, updated, moved, problems: [string] }, or null where this device keeps no library
+ */
+export async function updateFolderAlbumMetadata(albumData = {}, { lib = getFolderLibrary() } = {}) {
+    if (!lib?.enabled) return null;
+    if (!lib.snapshot?.()) await lib.refresh();
+    const tracks = albumData.tracks || [];
+    const releaseGroup = albumData.releaseGroupId || '';
+    const byRecording = new Map(tracks.filter((t) => t.recordingMbid).map((t) => [t.recordingMbid, t]));
+    const trackOf = (v) => byRecording.get(v.ids?.musicbrainz?.recording)
+        || tracks.find((t) => norm(t.title) === norm(v.title))
+        || tracks.find((t) => t.trackNumber === v.trackNumber && (t.mediumNumber || 1) === (v.disc || 1)) || null;
+    const matches = lib.listSongs().filter((v) => {
+        if (v.kind === 'book' || v.path.split('/')[0] === CUSTOM) return false;
+        const mb = v.ids?.musicbrainz || {};
+        if (releaseGroup && mb.releaseGroup === releaseGroup) return true;
+        if (byRecording.has(mb.recording)) return true;
+        if (norm(v.artist) !== norm(albumData.artist)) return false;
+        if (norm(v.album) === norm(albumData.title)) return true;
+        return isPlaceholderAlbum(v.album) && tracks.some((t) => norm(t.title) === norm(v.title));
+    });
+    const stats = { matched: matches.length, updated: 0, moved: 0, problems: [] };
+    const posInt = (n) => (Number.isInteger(n) && n > 0 ? n : null);
+    for (const v of matches) {
+        const track = trackOf(v);
+        try {
+            const res = await lib.setSongMusicBrainz(v.path, {
+                replace: true, year: posInt(Number(albumData.year)),
+                ids: { recording: track?.recordingMbid || '', artist: albumData.artistMbid || '', releaseGroup },
+                trackNumber: posInt(track?.trackNumber), length: posInt(track?.length), disc: track ? posInt(track.mediumNumber) || 1 : null,
+            });
+            if (!res?.ok) { stats.problems.push(`${v.title}: ${res?.reason || 'not saved'}`); continue; }
+            const w = res.wrote;
+            let changed = w.year || w.ids.length > 0 || w.trackNumber || w.length || w.disc;
+            const segs = v.path.split('/');
+            if (segs.length === 3 && isPlaceholderAlbum(v.album) && albumData.title && !isPlaceholderAlbum(albumData.title)) {
+                const moved = await lib.enrichMove(v.path, `${segs[0]}/${cleanLayoutName(albumData.title, { kind: 'folder', fallback: 'Unknown Album' })}/${segs[2]}`);
+                if (moved?.ok) { stats.moved++; changed = true; } else if (moved) stats.problems.push(`${v.title}: not moved to the album`);
+            }
+            if (changed) stats.updated++;
+        } catch (err) { stats.problems.push(`${v.title}: ${err?.message || err}`); }
+    }
+    return stats;
+}

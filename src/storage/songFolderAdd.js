@@ -52,7 +52,7 @@ export function songFolderFor(meta, known = []) {
     return { path, existing: paths.some((p) => foldName(p) === foldName(path)) };
 }
 
-/** The facts song.json keeps for a song (the path has its names): year, track number, MusicBrainz ids. Only the ones given. */
+/** The facts song.json keeps for a song (the path has its names): year, track number, MusicBrainz ids, and the tuning and string count of a custom song. Only the ones given. */
 export function songFacts(meta) {
     const out = {};
     const year = Number(meta.year);
@@ -63,6 +63,8 @@ export function songFacts(meta) {
     if (Number.isInteger(length) && length > 0) out.length = length;   // seconds
     const disc = Number(meta.mediumNumber ?? meta.disc);
     if (Number.isInteger(disc) && disc > 1) out.disc = disc;   // disc 1 is the default and is not written
+    if (text(meta.tuning)) out.tuning = text(meta.tuning);
+    if (Number.isInteger(meta.stringCount) && meta.stringCount > 0) out.stringCount = meta.stringCount;
     const mb = {};
     if (text(meta.recordingMbid)) mb.recording = text(meta.recordingMbid);
     if (text(meta.artistMbid)) mb.artist = text(meta.artistMbid);

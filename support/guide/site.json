@@ -147,7 +147,7 @@
         {
           "slug": "bulk-import",
           "title": "Bulk import",
-          "desc": "Import a folder of tabs and pair each file with a song."
+          "desc": "Import a folder of tabs or audio files and pair each file with a song."
         },
         {
           "slug": "bulk-export",

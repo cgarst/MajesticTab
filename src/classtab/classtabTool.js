@@ -7,7 +7,7 @@ import {
     getCatalogRecord, installArchive, readArchiveEntry, onArchiveChange, ClasstabError
 } from './archive.js';
 import { canDownloadArchive, downloadArchive, readLocalZip, CLASSTAB_HOME, CLASSTAB_ZIP_URL } from './download.js';
-import { composerList, browse, pieceFacts, composerHeading, passesFilters, composerHasEra, catalogEras, nameParts, FILTERS, MORE_FILTERS } from './catalog.js';
+import { composerList, browse, pieceFacts, composerHeading, passesFilters, composerHasEra, catalogEras, nameParts, pieceMatcher, FILTERS, MORE_FILTERS } from './catalog.js';
 import { resolvePins, isPiecePinned, isComposerPinned, togglePiecePinChecked, toggleComposerPinChecked } from './pins.js';
 import { showToast } from '../utils/toast.js';
 import { isPathKey } from '../folderLibraryPlayer.js';
@@ -101,18 +101,31 @@ export async function addPieceToLibrary(piece, composer) {
     const recordings = videoId ? [{ id: `yt-${videoId}`, role: 'original', sources: [{ type: 'youtube', videoId }] }] : [];
     const midi = piece.midi_urls?.length ? await readArchiveEntry(piece.midi_urls[0]) : null;
     const extras = midi ? [{ name: piece.midi_urls[0].split('/').pop() || 'score.mid', data: midi }] : [];
-    const out = await folderLib.addMusic({ song: { title: piece.title, isCustom: true, folderPath: 'Classical tab' }, scores: [{ name: file.name, data: new Uint8Array(await file.arrayBuffer()), label: piece.title, tuning: meta?.primaryTuning || null, stringCount: meta?.stringCount || 6 }], recordings, select: videoId ? { original: `yt-${videoId}` } : null, extras });
+    const out = await folderLib.addMusic({ song: { title: piece.title, isCustom: true, folderPath: 'Classical tab' }, scores: [{ name: file.name, data: new Uint8Array(await file.arrayBuffer()), label: piece.title, tuning: meta?.primaryTuning || null, stringCount: meta?.stringCount || 6, sourceWebsite: CLASSTAB_SOURCE, sourceUrl: piece.tab_url }], recordings, select: videoId ? { original: `yt-${videoId}` } : null, extras });
     if (!out?.ok) { showToast('Could not add that to your library', 'error'); return false; }
     window.dispatchEvent(new CustomEvent('libraryDataChanged'));
     showToast(`Added "${piece.title}" to your library.`, 'success');
     return true;
 }
 
+/** Which pieces are already in the library: a test of (piece), from the songs under Custom Music / Classical tab. */
+async function libraryPieces() {
+    try {
+        const { folderLibraryOn } = await import('../folderLibraryAdd.js');
+        const lib = folderLibraryOn();
+        const { folderLibrarySongs } = await import('../folderLibrarySongs.js');
+        if (!lib || !(await folderLibrarySongs())) return () => false;
+        return pieceMatcher(lib.listSongs(), CLASSTAB_SOURCE);
+    } catch {
+        return () => false;
+    }
+}
+
 export function renderClasstabTool(container, { onDepth } = {}) {
     const state = {
         rec: null, query: '', filters: new Set(), era: null, composer: null, // composer: index into rec.composers
         job: null, // { text, cancel } while downloading or reading
-        message: '', error: '', menuFor: null,
+        message: '', error: '', menuFor: null, inLibrary: () => false,
         moreOpen: false, eraOpen: false,
         showPinned: null // null: the Pinned group when there are pins; true / false once the player picks
     };
@@ -148,6 +161,7 @@ export function renderClasstabTool(container, { onDepth } = {}) {
 
     async function refresh() {
         state.rec = await getCatalogRecord();
+        state.inLibrary = await libraryPieces();
         if (state.rec && (state.composer == null || !state.rec.composers[state.composer])) {
             const first = composerList(state.rec.composers)[0];
             state.composer = first ? first.index : null;
@@ -181,6 +195,7 @@ export function renderClasstabTool(container, { onDepth } = {}) {
             const res = await installArchive(bytes);
             state.rec = await getCatalogRecord();
             keepComposerByName(keep);
+            state.inLibrary = await libraryPieces();
             state.message = res.first
                 ? '' // the piece count is already in the header
                 : `Classical tab browser updated · ${res.added} new, ${res.changed} changed`;
@@ -232,7 +247,9 @@ export function renderClasstabTool(container, { onDepth } = {}) {
         const p = m.piece;
         const facts = pieceFacts(p);
         const key = `${m.composer}:${p.tab_url}`;
-        const meta = [showComposer ? c.name : '', ...facts].filter(Boolean).join(' · ');
+        // Adding is in the row's menu; a piece already added says so in its grey line
+        const mine = state.inLibrary(p);
+        const meta = [showComposer ? c.name : '', ...facts, mine ? 'In your library' : ''].filter(Boolean).join(' · ');
         const pinned = isPiecePinned(c.name, p.title);
         return `<div class="ct-row${state.menuFor === key ? ' ct-row-open' : ''}" role="listitem" data-key="${esc(key)}">
           <button type="button" class="ct-open" data-act="open" data-key="${esc(key)}">
@@ -243,7 +260,7 @@ export function renderClasstabTool(container, { onDepth } = {}) {
           <button type="button" class="ct-more" data-act="menu" data-key="${esc(key)}" aria-label="More for ${esc(p.title)}" aria-haspopup="menu" aria-expanded="${state.menuFor === key}">⋯</button>
           ${state.menuFor === key ? `<div class="ct-menu" role="menu">
             <button type="button" role="menuitem" data-act="open" data-key="${esc(key)}">Open</button>
-            <button type="button" role="menuitem" data-act="add" data-key="${esc(key)}">Add to library</button>
+            <button type="button" role="menuitem" data-act="add" data-key="${esc(key)}">${mine ? 'Add another copy' : 'Add to library'}</button>
             ${(p.video_links || []).map((v, i) => `<button type="button" role="menuitem" data-act="video" data-key="${esc(key)}" data-i="${i}">Open video${p.video_links.length > 1 ? ` · ${esc(v.performer)}` : ''}</button>`).join('')}
           </div>` : ''}
         </div>`;
@@ -497,7 +514,7 @@ export function renderClasstabTool(container, { onDepth } = {}) {
             if (!piece) return;
             try {
                 if (act === 'open') await openPiece(piece, composer);
-                else if (act === 'add') { if (await addPieceToLibrary(piece, composer)) render(); }
+                else if (act === 'add') { if (await addPieceToLibrary(piece, composer)) { state.inLibrary = await libraryPieces(); render(); } }
                 else openExternal(piece.video_links[Number(btn.dataset.i)].url);
             } catch (err) {
                 showToast(err?.message || 'Could not open that piece.', 'error');

@@ -331,6 +331,19 @@ function pickMidi() {
     });
 }
 
+/** A library song keeps its MIDI file beside the tab in its song folder; null removes it. Any other file keeps it while it is open. */
+async function keepSongMidi(file, midi) {
+    if (!file.librarySongId) return;
+    try {
+        const { getFolderLibrary } = await import('../folderLibraryPath.js');
+        const out = await getFolderLibrary()?.setSynthMidi(file.librarySongId, midi);
+        if (out && !out.ok) throw new Error(out.reason);
+    } catch (e) {
+        console.warn('[MIDI synth] not saved', e);
+        showToast(midi ? 'The MIDI file was not saved to your library' : 'The MIDI file was not removed from your library', 'warning');
+    }
+}
+
 let editing = null;   // set by initMidiSynthUi: what Edit sounds calls to change the open tab's MIDI file
 
 /** The open tab's MIDI link as Edit sounds shows it, or null when the tab is not a text or PDF tab. */
@@ -361,7 +374,9 @@ export function initMidiSynthUi(getCurrent) {
             }
         } catch (e) {
             showToast(e?.message || 'Could not use that MIDI file.', 'warning');
+            return;
         }
+        await keepSongMidi(file, { name: picked.name, data: picked.bytes });
     };
     const unlink = async () => {
         const file = getCurrent();
@@ -369,6 +384,7 @@ export function initMidiSynthUi(getCurrent) {
         delete file.synthMidiBytes;
         delete file.synthMidiName;
         delete file.synthMidiLoader;
+        await keepSongMidi(file, null);
         if (isStaffTxt(file)) {
             await setupStaffTxtSynth(file, null);
         } else {

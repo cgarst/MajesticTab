@@ -224,3 +224,76 @@ export function matchTrack(parsed, resolved) {
         trackNumber: t.trackNumber || null, mediumNumber: t.mediumNumber || 1, mediumTitle: t.mediumTitle || null, mediumFormat: t.mediumFormat || null
     };
 }
+
+/**
+ * Audio mode: the song in the library, among those that have a tab, that a file reads as. The readings of the path are tried in
+ * turn (see lookup); a song found under the artist the file names is a sure answer, one found by title alone is a guess for the
+ * person to look at. No network.
+ * @returns {{status: 'library'|'maybe'|'none', pick: object|null, candidates: object[]}}
+ */
+export function lookupLibraryAudio(parsed, songs, fileText = '', dirs = []) {
+    const pool = songs.filter((s) => !s.isAlbumTabContainer && (s.tabOptions || []).length > 0);
+    if (!parsed?.title || !pool.length) return { status: 'none', pick: null, candidates: [] };
+    const titles = [parsed.title, parsed.altTitle].filter(Boolean);
+    const readings = [];
+    for (const title of titles) {
+        readings.push({ artist: parsed.artist, album: parsed.album, title });
+        for (const a of parsed.alts || []) readings.push({ artist: a.artist, album: a.album, title: stripArtistPrefix(parsed.rawTitle || title, a.artist) });
+    }
+    const seen = new Set();
+    const candidates = [];
+    for (const reading of readings) {
+        for (const hit of findInLibrary(reading, pool)) {
+            if (!seen.has(hit.songId)) { seen.add(hit.songId); candidates.push({ hit, sure: Boolean(reading.artist) }); }
+        }
+        if (candidates.some((c) => c.sure)) break;
+    }
+    // The name reads as Title - Artist or has more words around the song than the parser took out: a library song whose artist and
+    // title both stand in the name as whole words is a sure match, whichever order and separators the person used.
+    if (!candidates.some((c) => c.sure)) {
+        for (const hit of findByWholeName(fileText, pool, dirs)) {
+            if (!seen.has(hit.songId)) { seen.add(hit.songId); candidates.unshift({ hit, sure: true }); }
+        }
+    }
+    const sure = candidates.filter((c) => c.sure);
+    if (sure.length) {
+        // The same song on two albums: the one on the file's album, else the first, but then it is a guess
+        const onAlbum = parsed.album ? sure.filter((c) => sameTitle(c.hit.album, parsed.album)) : [];
+        const chosen = onAlbum[0] || sure[0];
+        return { status: sure.length === 1 || onAlbum.length === 1 ? 'library' : 'maybe', pick: chosen.hit, candidates: candidates.map((c) => c.hit) };
+    }
+    if (candidates.length) return { status: 'maybe', pick: candidates[0].hit, candidates: candidates.map((c) => c.hit) };
+    // Nothing by title and artist: songs of that title by anyone are offered, never chosen
+    const loose = pool.filter((s) => closeTitle(s.title, parsed.title)).slice(0, 8).map(fromLibrary);
+    return { status: 'none', pick: null, candidates: loose };
+}
+
+/**
+ * Library songs whose artist and title both appear in the text as whole words (normalized, "the" left off the artist), in
+ * either order. The longest artist-and-title first, then a song whose album is one of the folders the file sits in.
+ */
+export function findByWholeName(text, pool, dirs = []) {
+    const hay = ` ${normName(text)} `;
+    if (hay.trim().length < 3) return [];
+    const has = (needle) => needle.length >= 2 && hay.includes(` ${needle} `);
+    const folders = dirs.map((d) => normName(d));
+    return pool
+        .filter((s) => !s.isAlbumTabContainer)
+        .map((s) => ({ s, artist: normKey(s.artist), title: normName(s.title) }))
+        .filter((x) => x.artist && x.title && has(x.artist) && has(x.title))
+        .sort((a, b) => (b.artist.length + b.title.length) - (a.artist.length + a.title.length)
+            || Number(folders.includes(normName(b.s.album))) - Number(folders.includes(normName(a.s.album))))
+        .map((x) => fromLibrary(x.s));
+}
+
+/** Songs with a tab whose title or artist contains the text, for the page's own search box. */
+export function searchLibrarySongs(text, songs, limit = 25) {
+    const q = normName(text);
+    if (!q) return [];
+    const words = q.split(' ');
+    return songs
+        .filter((s) => !s.isAlbumTabContainer && (s.tabOptions || []).length > 0)
+        .filter((s) => { const hay = `${normName(s.artist)} ${normName(s.title)}`; return words.every((w) => hay.includes(w)); })
+        .slice(0, limit)
+        .map(fromLibrary);
+}

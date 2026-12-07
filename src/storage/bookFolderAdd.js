@@ -25,10 +25,10 @@ export function booksFolderFor(meta, known = []) {
 
 /**
  * Adds a book: its PDF and book.json. When a book of the album already holds the same PDF (same sha256), that book is returned and nothing is written.
- * @param req { artist, album, isCustom?, folderPath?, name (the book's title), pdf: { name, data }, label?, known: song folder paths, books: book folder paths }
+ * @param req { artist, album, isCustom?, folderPath?, name (the book's title), pdf: { name, data }, label?, tuning?, stringCount?, known: song folder paths, books: book folder paths }
  * @returns { ok: true, path, pdf: { file, sha256 }, created } | { ok: false, reason, path }
  */
-export async function addBookToFolder(store, { artist, album, isCustom = false, folderPath = null, name, pdf, label = null, known = [], books = [] }) {
+export async function addBookToFolder(store, { artist, album, isCustom = false, folderPath = null, name, pdf, label = null, tuning = null, stringCount = null, known = [], books = [] }) {
     const bytes = toBytes(pdf.data);
     if (!bytes.byteLength) return { ok: false, reason: 'empty-file', path: null };
     const hash = await sha256(bytes);
@@ -52,6 +52,8 @@ export async function addBookToFolder(store, { artist, album, isCustom = false, 
             doc.book = { ...(doc.book || {}), title };
             if (!isCustom && text(artist)) doc.book.artist = text(artist);
             if (!isCustom && text(album)) doc.book.album = text(album);
+            if (text(tuning)) doc.book.tuning = text(tuning);
+            if (Number.isInteger(stringCount) && stringCount > 0) doc.book.stringCount = stringCount;
             doc.pdfs[hash] = { ...(doc.pdfs[hash] || {}), label: text(label) || file.replace(/\.pdf$/i, '') };
         });
     } catch (err) { return { ok: false, reason: err instanceof ConflictError ? 'conflict' : (err?.message || 'error'), path }; }

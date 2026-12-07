@@ -138,6 +138,9 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
         // length (seconds) and disc: app-side song.json fields (decided 2026-11-28), as the old library kept them
         length: Number.isInteger(over.length) && over.length > 0 ? over.length : null,
         disc: Number.isInteger(over.disc) && over.disc > 0 ? over.disc : null,
+        // the tuning and string count a custom song or book was given before it had a tab (song.json `song`, book.json `book`); a tab's own details win over them
+        tuning: typeof over.tuning === 'string' && over.tuning ? over.tuning : (kind === 'book' && typeof bookDoc?.book?.tuning === 'string' ? bookDoc.book.tuning || null : null),
+        stringCount: Number.isInteger(over.stringCount) && over.stringCount > 0 ? over.stringCount : (kind === 'book' && Number.isInteger(bookDoc?.book?.stringCount) ? bookDoc.book.stringCount : null),
         album: over.album ?? (kind === 'book' ? bookDoc?.book?.album : null) ?? (book ? null : bookHome ? segs[segs.length - 3] : kind === 'book' ? null : (segs.length >= 2 ? segs[segs.length - 2] : null)),
         artist: over.artist ?? (kind === 'book' ? bookDoc?.book?.artist : null) ?? (book ? null : bookHome ? segs[segs.length - 4] : kind === 'book' ? null : (segs.length >= 3 ? segs[segs.length - 3] : null)),
         ids: over.ids ?? null,
@@ -192,6 +195,9 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
             synthMidi = midis.map(([, s]) => s.sources[0].path).sort()[0];
             for (const [k] of midis) scores.delete(k);
         }
+        // the MIDI the person linked (song.json `synthMidi`, a file name in the folder) wins, also beside a score a pack or a book holds
+        const linked = typeof doc?.synthMidi === 'string' ? midis.find(([, s]) => s.sources[0].path === doc.synthMidi) : null;
+        if (linked) { synthMidi = doc.synthMidi; scores.delete(linked[0]); }
     }
     const folderToKey = new Map();   // tab folder name -> its score's key
     for (const t of parts.tabFolders || []) {

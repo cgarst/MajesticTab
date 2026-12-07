@@ -125,3 +125,20 @@ export function composerHeading(c) {
 export function formatUpdated(ts) {
     return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
+
+/**
+ * A test of (piece) -> already in the library, from the folder library's song views. A tab added from the archive records its archive name
+ * (`sourceUrl`); one added without it is known by its file name under Custom Music / Classical tab.
+ */
+export function pieceMatcher(views, source) {
+    const added = new Set();
+    const names = new Set();
+    for (const v of views) {
+        const here = String(v.path).startsWith('Custom Music/Classical tab/');
+        for (const s of v.scores || []) {
+            if (s.meta?.sourceWebsite === source && s.meta.sourceUrl) added.add(s.meta.sourceUrl);
+            else if (here) for (const src of s.sources || []) if (src.path) names.add(src.path.slice(src.path.lastIndexOf('/') + 1).toLowerCase());
+        }
+    }
+    return (piece) => added.has(piece.tab_url) || names.has(String(piece.tab_url).slice(String(piece.tab_url).lastIndexOf('/') + 1).toLowerCase());
+}

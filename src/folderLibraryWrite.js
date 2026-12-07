@@ -128,9 +128,10 @@ export async function writeSongFacts(store, view, { trackNumber, year, names }, 
  * What MusicBrainz found for a path song, written to its song.json `song`: the year and `ids.musicbrainz` (recording, artist, releaseGroup). FILLS ONLY: a year or an id
  * the person (or a pack) already put there is never replaced, and other `ids` entries are kept. Nothing is written when nothing is blank. Same ifVersion rules as every
  * song.json write. The cover is not stored: it is derived from the release group id and kept in the device-local art cache.
+ * `replace: true` is the album page's Update metadata, which the person pressed: a value MusicBrainz gives replaces the one there (a value it does not give is still kept).
  * @returns { ok: true, wrote: { year, ids: [keys] } } | { ok: false, reason: 'not-a-song' | 'bad-value' }
  */
-export async function writeSongMusicBrainz(store, view, { year, ids, trackNumber = null, length = null, disc = null } = {}, { songBaseline } = {}) {
+export async function writeSongMusicBrainz(store, view, { year, ids, trackNumber = null, length = null, disc = null, replace = false } = {}, { songBaseline } = {}) {
     if (!view || view.kind === 'book') return { ok: false, reason: 'not-a-song' };
     const okYear = year == null || (Number.isInteger(year) && year >= 1000 && year <= 2999);
     const mb = ids && typeof ids === 'object' ? ids : {};
@@ -142,20 +143,76 @@ export async function writeSongMusicBrainz(store, view, { year, ids, trackNumber
     const saved = await updateSongJson(store, view.path, (doc) => {
         Object.assign(wrote, { year: false, ids: [], trackNumber: false, length: false, disc: false });
         const song = doc.song && typeof doc.song === 'object' ? doc.song : {};
-        if (year != null && song.year == null) { song.year = year; wrote.year = true; }
+        const takes = (k, v) => (replace ? song[k] !== v : song[k] == null);
+        if (year != null && takes('year', year)) { song.year = year; wrote.year = true; }
         // the track number, length (seconds) and disc are filled the same way: only where song.json has none
-        if (posInt(trackNumber, 999) && song.trackNumber == null) { song.trackNumber = trackNumber; wrote.trackNumber = true; }
-        if (posInt(length, 86400) && song.length == null) { song.length = length; wrote.length = true; }
-        if (posInt(disc, 99) && disc > 1 && song.disc == null) { song.disc = disc; wrote.disc = true; }
+        if (posInt(trackNumber, 999) && takes('trackNumber', trackNumber)) { song.trackNumber = trackNumber; wrote.trackNumber = true; }
+        if (posInt(length, 86400) && takes('length', length)) { song.length = length; wrote.length = true; }
+        if (posInt(disc, 99) && disc > 1 && takes('disc', disc)) { song.disc = disc; wrote.disc = true; }
+        if (replace && disc === 1 && song.disc != null) { delete song.disc; wrote.disc = true; }
         const sids = song.ids && typeof song.ids === 'object' && !Array.isArray(song.ids) ? song.ids : {};
         const have = sids.musicbrainz && typeof sids.musicbrainz === 'object' && !Array.isArray(sids.musicbrainz) ? sids.musicbrainz : {};
         const next = { ...have };
-        for (const [k, v] of Object.entries(clean)) if (next[k] == null || next[k] === '') { next[k] = v; wrote.ids.push(k); }
+        for (const [k, v] of Object.entries(clean)) if (replace ? next[k] !== v : next[k] == null || next[k] === '') { next[k] = v; wrote.ids.push(k); }
         if (wrote.ids.length) { sids.musicbrainz = next; song.ids = sids; }
         if (wrote.year || wrote.ids.length || wrote.trackNumber || wrote.length || wrote.disc) doc.song = song;
     }, songBaseline ? { baseline: songBaseline.get() } : {});
     songBaseline?.set(saved.doc ? { doc: saved.doc, version: saved.version } : null);
     return { ok: true, wrote: { ...wrote, ids: [...wrote.ids] } };
+}
+
+/**
+ * Sets the tuning the player gave a PDF or text tab (`tabs.<id>.tuning`, with its string count when the tuning says it). No tuning ("Not set") is kept as an
+ * empty string, so a value from the file or an older entry does not come back.
+ */
+export async function writeTabTuning(store, view, { tabId, tuning, stringCount = null }, { songBaseline } = {}) {
+    if (!view || view.kind === 'book') return { ok: false, reason: 'not-a-song' };
+    const score = (view.scores || []).find((s) => s.sha256 === tabId);
+    if (!score) return { ok: false, reason: 'unknown-tab' };
+    const value = typeof tuning === 'string' ? tuning.trim() : '';
+    const saved = await updateSongJson(store, view.path, (doc) => {
+        const entry = { ...(doc.tabs[tabId] ?? score.meta ?? {}), tuning: value };
+        if (Number.isInteger(stringCount) && stringCount > 0) entry.stringCount = stringCount;
+        doc.tabs[tabId] = entry;
+    }, songBaseline ? { baseline: songBaseline.get() } : {});
+    songBaseline?.set(saved.doc ? { doc: saved.doc, version: saved.version } : null);
+    return { ok: true };
+}
+
+/**
+ * Links a MIDI file to a song's text or PDF tab: the file goes into the song folder and song.json `synthMidi` names it; the one it replaces is deleted.
+ * `midi` null removes the linked file. A MIDI inside a .mpak is not touched (the pack is never written).
+ * @returns { ok: true, file: name | null } | { ok: false, reason }
+ */
+export async function writeSynthMidi(store, view, midi, { songBaseline } = {}) {
+    if (!view || view.kind === 'book') return { ok: false, reason: 'not-a-song' };
+    const prefix = `${view.path}/`;
+    const previous = view.synthMidi || null;
+    let file = null;
+    if (midi) {
+        const bytes = midi.data instanceof Uint8Array ? midi.data : new Uint8Array(midi.data);
+        if (!bytes.byteLength) return { ok: false, reason: 'empty-file' };
+        const top = (await store.list(prefix)).filter((e) => !e.path.slice(prefix.length).includes('/'));
+        const taken = new Set(top.map((e) => foldName(e.path.slice(prefix.length))));
+        let name = cleanLayoutName(midi.name, { kind: 'file', fallback: 'score.mid' });
+        if (!/\.midi?$/i.test(name)) name = `${name}.mid`;
+        const hash = await sha256(bytes);
+        for (const e of top) {
+            if (!/\.midi?$/i.test(e.path) || (e.size != null && e.size !== bytes.byteLength)) continue;
+            if (await sha256(await store.read(e.path)) === hash) { file = e.path.slice(prefix.length); break; }
+        }
+        if (!file) {
+            file = uniqueName(name, taken, { kind: 'file' });
+            try { await store.write(`${prefix}${file}`, bytes, { ifVersion: null }); } catch (err) { if (err instanceof ConflictError) return { ok: false, reason: 'conflict' }; throw err; }
+        }
+    }
+    const saved = await updateSongJson(store, view.path, (doc) => { if (file) doc.synthMidi = file; else delete doc.synthMidi; }, songBaseline ? { baseline: songBaseline.get() } : {});
+    songBaseline?.set(saved.doc ? { doc: saved.doc, version: saved.version } : null);
+    if (previous && previous !== file) {
+        const entry = await store.stat(`${prefix}${previous}`);
+        if (entry) await store.delete(`${prefix}${previous}`, { ifVersion: entry.version });
+    }
+    return { ok: true, file };
 }
 
 /** A video added again after its Remove hid a pack's copy (song.json `removed`) shows again. */

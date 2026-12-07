@@ -150,7 +150,7 @@ export async function addAlbumToFolder(albumData = {}, tracks = []) {
  * Adds a PDF as a book of an album (`<Artist>/<Album>/Books/<name>/`); for the Custom Music artist the album is its folder (`Custom Music/[<folder>/]Books/<name>/`).
  * Only a PDF is a book. Returns the writer's result ({ ok, path, created, pdf }) or { ok: false, reason: 'not-a-pdf' }, or null where this device keeps no library.
  */
-export async function addBookFile(file, { artistName = '', albumTitle = '', name = '' } = {}) {
+export async function addBookFile(file, { artistName = '', albumTitle = '', name = '', tuning = null, stringCount = null } = {}) {
     const lib = folderLibraryOn();
     if (!lib) return null;
     if (!/\.pdf$/i.test(file?.name || '')) return { ok: false, reason: 'not-a-pdf' };
@@ -158,7 +158,7 @@ export async function addBookFile(file, { artistName = '', albumTitle = '', name
     const folder = isCustom && albumTitle && albumTitle !== 'Custom Music' ? albumTitle : null;
     return lib.addBook({
         artist: isCustom ? null : artistName, album: isCustom ? null : albumTitle, isCustom, folderPath: folder,
-        name: name || file.name.replace(/\.pdf$/i, ''), pdf: { name: file.name, data: await bytesOf(file) },
+        name: name || file.name.replace(/\.pdf$/i, ''), tuning, stringCount, pdf: { name: file.name, data: await bytesOf(file) },
     });
 }
 

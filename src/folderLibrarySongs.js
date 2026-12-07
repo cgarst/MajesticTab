@@ -9,6 +9,7 @@ import { dropStaleResume } from './folderLibraryResume.js';
 import { showToast } from './utils/toast.js';
 import { refreshFolderPins } from './folderLibraryPins.js';
 import { coverUrlOf } from './folderLibraryMusicBrainz.js';
+import { hiddenTuningsOf } from './utils/hiddenTunings.js';
 
 const CUSTOM = 'Custom Music';
 let stale = true;   // the tree is read at the first use and again after the library opens (markFolderLibraryStale), never at startup
@@ -40,15 +41,15 @@ export function viewToSong(view, tabs = null, files = null) {
         return {
             id: t.id, name: t.name, fileType: ext || undefined,
             startPage: t.startPage, endPage: t.endPage,
-            tuning: meta.tuning || null, sha256: t.id, providerId: 'folder',
+            tuning: (meta.tuning ?? view.tuning) || null, sha256: t.id, providerId: 'folder',   // '' is "Not set", chosen by the player
         };
     });
-    const tunings = [...new Set(tabOptions.map((t) => t.tuning).filter(Boolean))];
+    const tunings = [...new Set((tabOptions.length ? tabOptions.map((t) => t.tuning) : [view.tuning]).filter(Boolean))];
     return {
         id: view.path, title: view.title || segs[segs.length - 1],
         artist: isCustom ? CUSTOM : (view.artist || ''), album: isCustom ? folder : (view.album || ''),
         artistMbid: null, albumMbid: null, year: view.year ?? null, length: view.length ?? null, trackNumber: view.trackNumber ?? null, mediumNumber: view.disc ?? 1,
-        coverUrl: coverUrlOf(view.ids), tunings, hiddenTunings: [], stringCount: null,
+        coverUrl: coverUrlOf(view.ids), tunings, hiddenTunings: hiddenTuningsOf(view.path, tabOptions), stringCount: view.stringCount ?? null,
         tabOptions, defaultTabId: tabOptions.find((t) => t.id === view.defaultTab)?.id ?? tabOptions[0]?.id ?? null,
         pinned: view.pinned === true, packId: null, isCustom, folderPath: isCustom ? folder || null : null,
         isAlbumTabContainer: false, addedAt: null, lastOpenedAt: null, fromFolderLibrary: true,
@@ -111,7 +112,7 @@ export function folderAlbumBookTabs(artistName, albumTitle, lib = getFolderLibra
     for (const v of lib.listSongs()) {
         if (v.kind !== 'book' || !sameName(v.artist, artistName) || !sameName(v.album, albumTitle)) continue;
         for (const pdf of v.bookInfo?.pdfs || []) {
-            out.push({ id: pdf.rel, name: `${pdf.label}.pdf`, fileType: 'pdf', isPdf: true, providerId: 'folder', folderBookPath: v.path, pages: pdf.pages, pdfSha: pdf.sha256 || null });
+            out.push({ id: pdf.rel, name: `${pdf.label}.pdf`, fileType: 'pdf', isPdf: true, providerId: 'folder', folderBookPath: v.path, pages: pdf.pages, pdfSha: pdf.sha256 || null, tuning: v.tuning || null });
         }
     }
     return out;

@@ -47,7 +47,7 @@ export async function folderRecents(limit = 15, lib = getFolderLibrary()) {
             id: `${e.path}_recent`, name: tab?.name || song.title, fileName: tab?.name || song.title, tabId: tab?.id ?? null, tabName: tab?.name || null,
             startPage: tab?.startPage ?? null, endPage: tab?.endPage ?? null, providerId: 'folder', relativePath: e.path, librarySongId: e.path,
             songTitle: song.title, artist: song.artist, album: song.album, coverUrl: song.coverUrl || null, tuning: opt?.tuning || null, stringCount: null,
-            tunings: song.tunings, hiddenTunings: [], openedAt: e.openedAt, device: e.device,
+            tunings: song.tunings, hiddenTunings: song.hiddenTunings, openedAt: e.openedAt, device: e.device,
             ...(readFolderResume(e.path) || {}),   // this device's own position (not in the recents file)
         });
         if (out.length >= limit) break;
