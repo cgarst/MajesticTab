@@ -4618,14 +4618,17 @@ body > #controllerHelpModal { display: none; }
 /* The recording bar and the page strip both stay on text and PDF tabs, as the recording bar and the bar ruler do on Guitar Pro files */
 /* On Guitar Pro tabs the recording bar sits in the dock's ruler slot, directly above the bar ruler */
 #scoreRecStrip { margin-bottom: 4px; }
+/* A mapped recording has no bar of its own: the bar ruler is its progress. Only the wide dock below keeps its time. */
+#scoreRecStrip.is-synced { display: none; }
 body.rec-strip-on .dock-ruler:not(:has(.page-strip.in-dock)):has(.rec-strip) { display: block !important; }
 /* The status and actions share one wrapper; it is invisible to the layouts above and only the wide dock below uses it */
 .rec-end { display: contents; }
 /* A long state ("Check bar 12 · 148 points from the host") shortens with an ellipsis; it never pushes Add points off the bar */
 .rec-end > .rec-status { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Wide dock (tablet, desktop, a foldable's inner display and the short landscape phone), with a recording attached: two rows beside
-   the play buttons. The recording bar (time, track, sync state, Add points) is one row that stretches from the play buttons to
-   the right edge; under it sit the bar ruler, the tempo readout and the sound switch and toggles. */
+   the play buttons. Unmapped, the recording bar (time, track, rough follow) is the row from the play buttons to the right edge,
+   over the bar ruler, the tempo readout and the sound switch and toggles. Mapped, the bar ruler takes that row and the
+   recording's time takes the ruler's place under it. */
 @media (min-width: 641px) {
   /* tabletop (a foldable's inner display is this wide, but the folded pose uses the phone dock) keeps the recording bar above the ruler */
   :where(html:not(.duo-tabletop)) {
@@ -4642,6 +4645,9 @@ body.rec-strip-on .dock-ruler:not(:has(.page-strip.in-dock)):has(.rec-strip) { d
   body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) #barRuler { grid-column: 2; grid-row: 2; min-width: 0; }
   body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .dock-bpm { grid-column: 3; grid-row: 2; }
   body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .dock-tools { grid-column: 4; grid-row: 2; }
+  body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) #scoreRecStrip.is-synced:not([hidden]) { display: flex; grid-column: 2; grid-row: 2; }
+  body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) #scoreRecStrip.is-synced :is(.rec-track, .rec-end) { display: none; }
+  body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .dock-ruler:has(#scoreRecStrip.is-synced:not([hidden])) #barRuler { grid-column: 2 / -1; grid-row: 1; }
   /* The short landscape phone hides the tempo readout: the cluster takes its column */
   body.phone-reader.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .dock-tools { grid-column: 3 / -1; justify-self: end; }
   }

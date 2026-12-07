@@ -2,7 +2,7 @@
 // The reader's transport: a bar ruler in the bottom dock. It shows how a player thinks about position (bar
 // numbers and the song's own sections), not minutes. The song's sections are the ruler's segments, each named
 // inside itself (marks from songSections.js); a file with no usable marks is one plain segment with bar numbers.
-// The dock never names the section, so the ruler's length does not change through a song. Sync points are not drawn here: the recording bar has them.
+// The dock never names the section, so the ruler's length does not change through a song. Sync points are not drawn here: the Sync sheet has them.
 // Drag to seek; the dock's loop button loops the current part.
 // It never draws notation; AlphaTab owns that.
 

@@ -1,7 +1,8 @@
 // audioSync/scoreRecordingStrip.js
 // The recording bar for Guitar Pro tabs: the same two-bar layout the text and PDF tabs have. While Original is the
-// selected sound, the recording's own progress (time and a track with ticks at the map points) sits directly above the
-// bar ruler, with Earlier | Later during rough follow. The map state and the way into the Map sheet are the Sound panel's
+// selected sound, a recording with no map points shows its own progress (time and a track) above the bar ruler, with
+// Earlier | Later during rough follow. A mapped one has no track: the bar ruler is its progress and seeks it, and only
+// the time stays, beside the tempo on wide docks (design.css). The map state and the way into the Map sheet are the Sound panel's
 // Mapping row (mapRow.js). The sheet drives the existing sync controls (tap mode, the point editor) rather than copying them.
 
 import { getSongKey, playerState } from '../soundPlayer.js';
@@ -35,7 +36,7 @@ export function initScoreRecordingStrip() {
     strip.innerHTML = `
       <span class="rec-time" aria-hidden="true">0:00</span>
       <div class="rec-track" role="slider" tabindex="0" aria-label="Recording position">
-        <span class="rec-marks"></span><i class="rec-fill"></i><i class="rec-head"></i>
+        <i class="rec-fill"></i><i class="rec-head"></i>
       </div>
       <span class="rec-end"><span class="rec-status" role="status"></span><span class="rec-actions"></span></span>`;
     slot.prepend(strip);
@@ -43,7 +44,6 @@ export function initScoreRecordingStrip() {
     const track = strip.querySelector('.rec-track');
     const fill = strip.querySelector('.rec-fill');
     const head = strip.querySelector('.rec-head');
-    const marksEl = strip.querySelector('.rec-marks');
     const statusEl = strip.querySelector('.rec-status');
     const actionsEl = strip.querySelector('.rec-actions');
 
@@ -79,7 +79,6 @@ export function initScoreRecordingStrip() {
         const key = `${recKey}|${points.length}|${summary.full}|${summary.flaggedBar}|${canAuthor()}|${dur}|${loose}|${loose ? nudgeEnds() : ''}`;
         if (!force && key === drawnKey) return;
         drawnKey = key;
-        strip.classList.toggle('is-synced', points.length > 0);
         strip.classList.toggle('is-loose', loose);
         const n = points.length;
         const label = !n ? (loose ? 'Rough follow' : 'Not mapped') : syncStateText(n, summary, fromHost);
@@ -110,21 +109,6 @@ export function initScoreRecordingStrip() {
             group.append(part('earlier', 'Earlier', 'The recording is further back: move the marker up a line', !canEarlier), part('later', 'Later', 'The recording is further on: move the marker down a line', !canLater));
             actionsEl.replaceChildren(group);
         } else actionsEl.replaceChildren();
-        marksEl.replaceChildren();
-        if (dur) {
-            // A tab with hundreds of points would paint the whole track solid and hide the position: draw at most one
-            // tick per 4px of track
-            const width = track.clientWidth || 160;
-            let lastPx = -Infinity;
-            for (const p of [...points].sort((a, b) => a.timeMs - b.timeMs)) {
-                const px = Math.min(1, p.timeMs / dur) * width;
-                if (px - lastPx < 4) continue;
-                lastPx = px;
-                const t = document.createElement('i');
-                t.style.left = `${Math.min(100, (p.timeMs / dur) * 100)}%`;
-                marksEl.appendChild(t);
-            }
-        }
     }
 
     actionsEl.addEventListener('click', (e) => {
@@ -193,10 +177,12 @@ export function initScoreRecordingStrip() {
         if (!rec && !hidden) {
             const media = getActiveMedia();
             if (media) {
-                noPoints = media.kind === 'embedded' ? false
-                    : media.kind === 'youtube' ? !loadRecord(getSongKey(), media)?.points?.length : true;
+                noPoints = media.kind !== 'embedded'
+                    && !(sessionPointsFor(media) || loadRecord(getSongKey(), media)?.points)?.length;
             }
         }
+        // Set from the saved points before the player loads, so a mapped song never shows the track and then drops it
+        strip.classList.toggle('is-synced', reserved && !noPoints);
         document.body.classList.toggle('score-cursor-hidden', noPoints);
         if (!rec) return;
         const t = rec.source.getTimeMs() || 0;
