@@ -7,9 +7,9 @@
 // hidden from this song's labels and from Browse by tunings (and from the fretboard's tuning badge); it stays on the
 // song, and this list is the only place it comes back. Everything else (tuner, Guitar panel, playback) still uses the
 // real tuning.
-// A tab that is not in the library yet keeps its choices on the open file; Save to library writes them to the song.
+// The choices are kept on the open file, for as long as it is open.
 
-import { getTuningInfo, getInstrumentMode, extractScoreMetadata, allSongTunings, tuningKeyOf, getHiddenTuningKeys, detectFileMetadata, setCurrentHiddenTunings } from './tuningUtils.js';
+import { getTuningInfo, getInstrumentMode, extractScoreMetadata, tuningKeyOf, detectFileMetadata, setCurrentHiddenTunings } from './tuningUtils.js';
 import { getAdaptTuningOptions } from './tabAdapter.js';
 
 const $ = (id) => document.getElementById(id);
@@ -38,23 +38,11 @@ async function readState() {
     const file = getCurrentFile();
     if (!file) return null;
     const gp = isGpFile(file);
-    let song = null;
-    let tab = null;
-    if (file.librarySongId) {
-        const { getSongById } = await import('../libraryStore.js');
-        song = await getSongById(file.librarySongId);
-        tab = song?.tabOptions?.find((t) => t.id === file.tabId) || null;
-    }
-
     let tunings = [];
     let current = null; // the stored tuning of a PDF or text tab
     if (gp) {
         const score = window.gpState?.canvases?.[0]?.api?.score;
         tunings = score ? extractScoreMetadata(score).allTunings : [];
-        if (!tunings.length && song) tunings = allSongTunings(song);
-    } else if (tab) {
-        current = tab.tuning || null;
-        tunings = current ? [current] : [];
     } else if (file.tabTuning) {
         current = file.tabTuning.tuning || null;
         tunings = current ? [current] : [];
@@ -64,8 +52,8 @@ async function readState() {
         tunings = current ? [current] : [];
     }
 
-    const hidden = song ? getHiddenTuningKeys(song) : new Set(Array.isArray(file.hiddenTunings) ? file.hiddenTunings : []);
-    return { file, song, tab, gp, tunings, current, hidden };
+    const hidden = new Set(Array.isArray(file.hiddenTunings) ? file.hiddenTunings : []);
+    return { file, gp, tunings, current, hidden };
 }
 
 function labelOf(t) {
@@ -81,25 +69,16 @@ function summary(state) {
     return hiddenCount > 0 ? `${text} · ${hiddenCount} hidden` : text;
 }
 
+// A choice made here holds while the file is open
 async function setHidden(state, tuning, hidden) {
     const key = tuningKeyOf(tuning) || tuning;
-    if (state.song) {
-        const { setSongTuningHidden } = await import('../libraryStore.js');
-        await setSongTuningHidden(state.song.id, tuning, hidden);
-    } else {
-        const keys = new Set(Array.isArray(state.file.hiddenTunings) ? state.file.hiddenTunings : []);
-        if (hidden) keys.add(key); else keys.delete(key);
-        state.file.hiddenTunings = [...keys];
-    }
+    const keys = new Set(Array.isArray(state.file.hiddenTunings) ? state.file.hiddenTunings : []);
+    if (hidden) keys.add(key); else keys.delete(key);
+    state.file.hiddenTunings = [...keys];
 }
 
 async function setTuning(state, tuning) {
-    if (state.tab && state.song) {
-        const { setTabTuning } = await import('../libraryStore.js');
-        await setTabTuning(state.song.id, state.tab.id, tuning);
-    } else {
-        state.file.tabTuning = { tuning: tuning || null, source: 'user' };
-    }
+    state.file.tabTuning = { tuning: tuning || null, source: 'user' };
 }
 
 export function initSongTuningMenu() {

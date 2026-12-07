@@ -12,10 +12,8 @@ import { textState } from '../textProcessor/textHandler.js';
 import { applySoundFontsToApi } from '../soundFontStore.js';
 import { setActiveAudioMode } from '../utils/navigationUtils.js';
 import { attachAlphaTabApi, showSynthPlayer, hideSynthPlayer, detachAlphaTabApi, getPlayerContext, isSynthPlaying, synthPlayerState, setSilentSynthMode, updateSynthUI } from '../gpProcessor/gpPlayer.js';
-import { saveAudioFile, getAudioFile, putAudioRecord, unlinkAudioFile } from '../audioSync/audioFileStore.js';
 import { getLocalRecording } from '../audioSync/audioFilePlayer.js';
 import { playerState } from '../soundPlayer.js';
-import { getSongById } from '../libraryStore.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
 import { showToast } from '../utils/toast.js';
 import { beginSynthContextCapture } from '../utils/iosAudioUnlock.js';
@@ -142,37 +140,9 @@ export function removeMidiSynth() {
     hostEl = null;
 }
 
-// --- Storage: a library song keeps its MIDI in the audio store, under a key of its own so the sync editor never lists it
-
-const midiKey = (songId) => `midi:${songId}`;
-
-export async function saveSongMidi(songId, name, bytes) {
-    const { putLibraryRecord } = await import('../libraryStore.js');
-    const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-    const meta = await saveAudioFile({ name, type: 'audio/midi', data, songKey: midiKey(songId) });
-    const full = await getAudioFile(meta.id);
-    if (full && full.kind !== 'midi') await putAudioRecord({ ...full, kind: 'midi' });
-    const song = await getSongById(songId);
-    if (song) await putLibraryRecord('song', { ...song, synthMidi: { audioFileId: meta.id, name } });
-}
-
-export async function removeSongMidi(songId) {
-    const { putLibraryRecord } = await import('../libraryStore.js');
-    const song = await getSongById(songId);
-    if (!song?.synthMidi) return;
-    await unlinkAudioFile(song.synthMidi.audioFileId, midiKey(songId));
-    const { synthMidi, ...rest } = song;
-    await putLibraryRecord('song', rest);
-}
-
 async function bytesFor(file) {
     if (file.synthMidiBytes) return file.synthMidiBytes;
     if (typeof file.synthMidiLoader === 'function') return file.synthMidiLoader();
-    if (file.librarySongId) {
-        const song = await getSongById(file.librarySongId);
-        const rec = song?.synthMidi && await getAudioFile(song.synthMidi.audioFileId);
-        if (rec?.data) return new Uint8Array(rec.data);
-    }
     return null;
 }
 
@@ -379,7 +349,6 @@ export function initMidiSynthUi(getCurrent) {
             readMidiFile(picked.bytes); // refuse a file that is not MIDI before anything is stored
             file.synthMidiBytes = picked.bytes;
             file.synthMidiName = picked.name;
-            if (file.librarySongId) await saveSongMidi(file.librarySongId, picked.name, picked.bytes);
             currentHearMode = 'midi';
             if (isStaffTxt(file)) {
                 await setupStaffTxtSynth(file, picked.bytes);
@@ -400,7 +369,6 @@ export function initMidiSynthUi(getCurrent) {
         delete file.synthMidiBytes;
         delete file.synthMidiName;
         delete file.synthMidiLoader;
-        if (file.librarySongId) await removeSongMidi(file.librarySongId).catch(() => {});
         if (isStaffTxt(file)) {
             await setupStaffTxtSynth(file, null);
         } else {

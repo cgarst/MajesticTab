@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
 import { saveBookJson, newBookJson } from '../src/storage/bookJson.js';
@@ -14,7 +14,7 @@ import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 
 const u8 = (s) => new TextEncoder().encode(s);
-const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
+const flag = () => ({ getItem: () => null });   // the library's preference storage: nothing set
 const noPack = async () => { throw new Error('no pack'); };
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 const T = 'Band/Album/Tune', C = 'Custom Music/Etudes/Etude 1', C0 = 'Custom Music/Loose Etude', B = 'Band/Album/Books/Fake Book';
@@ -83,18 +83,6 @@ test('the tree is read at the first use and again only after the library opens',
     markFolderLibraryStale();
     await folderLibrarySongs(lib);
     assert.equal(calls.refresh, 2);
-});
-
-test('source patterns: the two views read the adapter first, the old records only as the flag-off branch; opening goes by path', () => {
-    const store = src('libraryStore.js');
-    assert.match(store, /getLibraryHierarchy\(\) \{\n\s+const songs = \(await folderLibrarySongs\(\)\) \?\? await getAllSongs\(\);/);
-    assert.match(store, /instrumentMode = getInstrumentMode\(\)\) \{\n\s+const songs = \(await folderLibrarySongs\(\)\) \?\? await getAllSongs\(\);/);
-    assert.equal(/export async function getAllSongs\(\) \{\n\s+const db/.test(store), true);   // the old reader itself is unchanged
-    const modal = src('libraryModal.js');
-    assert.match(modal, /async function loadSongTab\(song, tabOption, setlistContext = \{\}\) \{\n\s+if \(pathLibrary\(song\?\.id\)\) return openLibraryPath\(/);
-    assert.match(modal, /initLibraryTopBar\(\);\n\s+markFolderLibraryStale\(\);/);
-    assert.equal((modal.match(/getPlayableSong\(/g) || []).length, 6);   // six read-only sites: play or add to setlist (the fifth is the Recents row's add to setlist, library writes 1), and the tab picker of the "n tabs" button
-    assert.doesNotMatch(modal, /folderLibraryList|Folder library \(preview\)/);
 });
 
 test('library writes 5: a failed tree read shows the toast "The library could not be read", keeps what was loaded and is tried again', async () => {

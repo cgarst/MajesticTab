@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY, deviceName, FOLDER_LIBRARY_DEVICE_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary, deviceName, FOLDER_LIBRARY_DEVICE_KEY } from '../src/folderLibrary.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { recordOpen, listRecords, recordPath, deviceFileStem } from '../src/storage/libraryRecords.js';
 import { recordPathOpen, folderRecents, resetRecentDedupe } from '../src/folderLibraryRecents.js';
@@ -14,7 +14,7 @@ import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 
 const u8 = (s) => new TextEncoder().encode(s);
-const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
+const flag = () => ({ getItem: () => null });   // the library's preference storage: nothing set
 const noPack = async () => { throw new Error('no pack'); };
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 const T = 'Band/Album/Tune', T2 = 'Band/Album/Other';
@@ -116,15 +116,4 @@ test('the device name is made once, kept on this device and in no sync list', ()
     assert.ok(!src('backupRestore.js').includes(FOLDER_LIBRARY_DEVICE_KEY));
     assert.ok(!src('recordSync.js').includes(FOLDER_LIBRARY_DEVICE_KEY));
     assert.match(deviceName({ getItem() { throw new Error('x'); } }), /^d-/);
-});
-
-test('hooks: the Recents reads go through the folder recents first, the old code follows; the skip is gone', () => {
-    const lm = src('libraryModal.js');
-    assert.match(lm, /const getRecents = async \(limit\) => \(await folderRecents\(limit\)\) \?\? getLegacyRecents\(limit\);/);
-    assert.match(lm, /getRecents as getLegacyRecents/);
-    assert.match(src('libraryStore.js'), /pathLibrary\(fileInfo\.librarySongId\)\) \{ await recordPathOpen\(fileInfo\); return null; \}/);
-    assert.match(src('main.js'), /pathLibrary\(file\.librarySongId\)\) \{ recordPathOpen\(file\); return; \}/);
-    assert.doesNotMatch(src('libraryStore.js'), /a path open adds no recents entry/);
-    // the old store is untouched by the new module
-    assert.doesNotMatch(src('folderLibraryRecents.js'), /libraryStore|fileStore|localStorage/);
 });

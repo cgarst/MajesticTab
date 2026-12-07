@@ -4,7 +4,6 @@
 //! app on every Rust change, and a marker file keeps those relaunches (and webview reloads) from restoring again.
 //!
 //!   MAJESTICTAB_RESTORE_BACKUP  absolute path of the backup file
-//!   MAJESTICTAB_RESTORE_MODE    `merge` (default, adds what is missing) or `wipe` (replaces everything)
 //!   MAJESTICTAB_RESTORE_TOKEN   identifies the run.sh invocation (names the marker file)
 
 use std::path::PathBuf;
@@ -12,7 +11,6 @@ use std::path::PathBuf;
 #[derive(serde::Serialize)]
 pub struct RestoreRequest {
     name: String,
-    mode: &'static str,
     size: u64,
 }
 
@@ -45,7 +43,6 @@ pub fn debug_restore_request() -> Option<RestoreRequest> {
     };
     Some(RestoreRequest {
         name: path.file_name()?.to_string_lossy().into_owned(),
-        mode: if std::env::var("MAJESTICTAB_RESTORE_MODE").as_deref() == Ok("wipe") { "wipe" } else { "merge" },
         size: meta.len(),
     })
 }

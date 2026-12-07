@@ -20,7 +20,7 @@ import {
     formatTuningFromMidi,
     getTuningInfo
 } from '../utils/tuningUtils.js';
-import { addRecentOpened, updateLibrarySongFromScore } from '../libraryStore.js';
+import { addRecentOpened } from '../libraryStore.js';
 import {
     applyScoreAdaptation,
     getTabAdaptPref,
@@ -228,16 +228,6 @@ export async function loadGP(file, output, pageModeRadio, continuousModeRadio, d
                 tunings,
                 totalBars: api.score.masterBars?.length || null,
                 lastBar: 1
-            }).catch(() => {});
-
-            updateLibrarySongFromScore({
-                fileName: file.name,
-                title: api.score.title,
-                artist: api.score.artist,
-                album: api.score.album,
-                primaryTuning,
-                stringCount,
-                tunings
             }).catch(() => {});
         }
 

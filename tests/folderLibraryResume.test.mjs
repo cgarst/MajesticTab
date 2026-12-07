@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { setDeviceLocalStorage, DEVICE_LOCAL_KEY } from '../src/folderLibraryPlayer.js';
 import { saveFolderResume, readFolderResume } from '../src/folderLibraryResume.js';
@@ -37,7 +37,7 @@ test('the Recents list carries this device position, and the recents file does n
     const fake = createFakeIndexedDb();
     const s = createIndexedDbStore(fake); await s.open({ create: true }); await s.write(`${T}/Tune.gp5`, u8('a')); s.close();
     const noPack = async () => { throw new Error('no pack'); };
-    const lib = createFolderLibrary({ storage: { getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY ? '1' : null) }, ...fake, readPack: noPack, deviceId: 'phone' });
+    const lib = createFolderLibrary({ storage: { getItem: () => null }, ...fake, readPack: noPack, deviceId: 'phone' });
     await recordPathOpen({ path: T }, lib, 1000);
     saveFolderResume({ lastBar: 7, totalBars: 30 }, T);
     const [first] = await folderRecents(15, lib);
@@ -47,9 +47,4 @@ test('the Recents list carries this device position, and the recents file does n
     const { records } = await listRecords(c, 'recents');
     assert.deepEqual(Object.keys(records[0].doc.entries[0]).sort(), ['openedAt', 'path', 'sha256']);
     setDeviceLocalStorage(null);
-});
-
-test('hook: updateRecentPosition saves the folder position first, the old record update follows', () => {
-    assert.match(src('libraryStore.js'), /if \(saveFolderResume\(\{ lastBar, totalBars, positionUnit, scrollRatio \}\)\) return;[^\n]*\n\s+if \(!lastBar && !totalBars\) return;\n\s+if \(!libraryHere\(\)\) return;[^\n]*\n\s+try \{\n\s+const db = await getDB\(\);/);
-    assert.doesNotMatch(src('folderLibraryResume.js'), /BACKUP_SETTINGS_KEYS|recordOpen|localStorage/);
 });

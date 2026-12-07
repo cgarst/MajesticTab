@@ -17,15 +17,17 @@ const { deleteMainDatabase } = await import('../src/fileStore.js');
 const font = (fill, n = 2000) => { const b = new Uint8Array(n); b.fill(fill.charCodeAt(0)); b.set(new TextEncoder().encode('RIFF'), 0); b.set(new TextEncoder().encode('sfbk'), 8); return b; };
 const fileOf = (name, bytes) => ({ name, arrayBuffer: async () => bytes.buffer.slice(0) });
 
-test('with the folder library on, the old store\'s fonts move into the folder once; list, read, add and remove work on the folder; the old database can then go', async () => {
+test('with the folder library on, Remove the old library moves the old store\'s fonts into the folder; list, read, add and remove work on the folder; the old database can then go', async () => {
     // before the library: a font in the old store
     globalThis.majesticFolderLibrary = undefined;
     const old = await sf.addSoundFont(fileOf('Piano.sf2', font('p')));
     assert.equal((await sf.listSoundFonts()).length, 1);
 
-    // the folder library on: the font is moved into the folder (same id), and everything reads the folder
+    // the folder library on: everything reads the folder; the old font moves into it (same id) only when the old library is removed
     const store = createMemoryStore(); await store.open({ create: true });
-    globalThis.majesticFolderLibrary = { enabled: true, conversionContext: async () => ({ store }) };
+    globalThis.majesticFolderLibrary = { enabled: true, storeContext: async () => ({ store }) };
+    assert.deepEqual(await sf.listSoundFonts(), []);
+    await sf.moveOldFontsOnce(store);
     const listed = await sf.listSoundFonts();
     assert.deepEqual(listed.map((f) => [f.id, f.name, f.size]), [[old.id, 'Piano.sf2', 2000]]);
     assert.ok(await store.stat(`_library/soundfonts/${old.id}.sf2`) && await store.stat(`_library/soundfonts/${old.id}.json`));

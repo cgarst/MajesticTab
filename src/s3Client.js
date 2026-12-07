@@ -236,12 +236,6 @@ export async function s3PutBlob(config, key, blob, { contentType = 'application/
     }
 }
 
-export async function s3Delete(config, key) {
-    const res = await request(config, 'DELETE', key);
-    // 404 means it is already gone, which is the outcome we wanted
-    if (!res.ok && res.status !== 404) throw await failure(res, `Deleting ${key.split('/').pop()}`);
-}
-
 /** Resolves when the credentials and bucket work, throws with the reason otherwise. */
 export async function s3Check(config) {
     const res = await request(config, 'GET', '', { query: { 'list-type': 2, 'max-keys': 1, prefix: config.prefix ? `${config.prefix}/` : '' } });

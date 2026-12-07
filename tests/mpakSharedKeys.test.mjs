@@ -13,19 +13,7 @@ globalThis.localStorage ??= {
     get length() { return this._m.size; },
 };
 
-const { isSongSpecificName } = await import('../src/mpak.js');
 const { keysOfOtherSongs } = await import('../src/audioSync/libraryAudio.js');
-
-test('a score name shared by every pack is not a song key', () => {
-    assert.equal(isSongSpecificName('guitar-1-tablature', 'Hell’s Kitchen'), false);
-    assert.equal(isSongSpecificName('guitar-1-tablature', 'New Millennium'), false);
-    assert.equal(isSongSpecificName('guitar-1-tablature', ''), false);
-});
-
-test('a score name that carries the title is the song\'s own', () => {
-    assert.equal(isSongSpecificName("6 Hell's Kitchen", 'Hell’s Kitchen'), true);
-    assert.equal(isSongSpecificName('New Millennium', 'New Millennium'), true);
-});
 
 test('keys other songs remember are found, the song\'s own are not', () => {
     const store = new Map();

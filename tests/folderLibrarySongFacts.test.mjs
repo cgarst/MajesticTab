@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { readSongJson, updateSongJson } from '../src/storage/songJson.js';
 import { folderLibrarySongs, markFolderLibraryStale } from '../src/folderLibrarySongs.js';
@@ -12,7 +12,7 @@ import { parseFacts, factsChanged, FACTS_NOT_SAVED, FACTS_BAD_TRACK, FACTS_BAD_Y
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 
 const u8 = (s) => new TextEncoder().encode(s);
-const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
+const flag = () => ({ getItem: () => null });   // the library's preference storage: nothing set
 const noPack = async () => { throw new Error('no pack'); };
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 const T = 'Band/Album/Tune', B = 'Band/Album/Books/Fake Book';
@@ -112,12 +112,10 @@ test('words: parseFacts and factsChanged', () => {
     for (const t of [FACTS_NOT_SAVED, FACTS_BAD_TRACK, FACTS_BAD_YEAR]) assert.ok(!t.includes('&'));
 });
 
-test('source patterns: the dialog writes facts first, plans again after, uses the failed-write toast; the old edit is unchanged behind the guard', () => {
+test('source patterns: the dialog writes facts first, plans again after, uses the failed-write toast', () => {
     const d = src('pathMoveDialog.js');
     assert.match(d, /lib\.setSongFacts\(songId, facts\)/);
     assert.match(d, /showToast\(FACTS_NOT_SAVED, 'error'\)/);
     assert.match(d, /if \(!\(await before\(\)\)\) \{ ui\.close\(\); return; \}\n\s+plan = await lib\.planMove\(from, to, \{ books \}\);/);
     assert.match(d, /if \(to === songId\)/);
-    assert.match(src('libraryEditModal.js'), /if \(pathLibrary\(songId\)\) return \(await import\('\.\/pathMoveDialog\.js'\)\)\.openPathEditSong/);
-    assert.match(src('libraryEditModal.js'), /trackNumber: v\.track \|\| null/);
 });

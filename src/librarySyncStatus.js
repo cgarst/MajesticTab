@@ -5,7 +5,6 @@
 // The button: arrows at rest, turning with the count while syncing, a check for a moment when done, a crossed cloud when
 // offline, and a warning with a word ("Sign in", "Review") when sync needs the person. The panel is a popover under the
 // button, and a bottom sheet on a phone.
-import { summarizeCounts } from './syncReport.js';
 import { treeSummary } from './syncTreeView.js';
 
 const TICK_MS = 30000;
@@ -22,8 +21,6 @@ const NEEDS = {
     'needs-auth': { word: 'Sign in', title: 'Sign in to resume sync' },
     'needs-permission': { word: 'Allow', title: 'Allow folder access to resume sync', action: 'Allow access' },
     'needs-review': { word: 'Review', title: 'Review changes to resume sync', action: 'Review changes' },
-    'needs-upgrade': { word: 'Upgrade', title: 'The sync location needs an upgrade' },
-    'store-too-new': { word: 'Update', title: 'Update MajesticTab to keep syncing', action: null },
     'needs-folder': { word: 'Fix', title: 'Choose the sync folder again', action: 'Choose folder' },
     'needs-icloud': { word: 'Fix', title: 'iCloud Drive is not available', action: 'Check iCloud' },
     'needs-s3': { word: 'Fix', title: 'Check the bucket settings', action: 'Bucket settings' },
@@ -119,7 +116,7 @@ export function renderLibrarySync() {
 // --- panel ---
 
 function summaryOf(report, where) {
-    return (report.tree ? treeSummary(report.counts || {}, where) : summarizeCounts(report.counts || {}, where)) || 'Nothing changed';
+    return treeSummary(report.counts || {}, where) || 'Nothing changed';
 }
 
 function recentHtml() {

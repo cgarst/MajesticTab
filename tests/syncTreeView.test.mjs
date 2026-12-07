@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { createMemoryStore } from '../src/storage/memoryStore.js';
 import { runTreeSync, emptyBaseline } from '../src/storage/treeSync.js';
 import { treeSummary, treeReportBody, treeReviewText, treePausedDetail } from '../src/syncTreeView.js';
-import { reportBodyHtml, historyHtml } from '../src/syncReportView.js';
+import { historyHtml } from '../src/syncReportView.js';
 import { quietLine, reportHasChanges } from '../src/syncReport.js';
 
 const enc = new TextEncoder();
@@ -33,16 +33,11 @@ test('the report is grouped by song folder with the file lines beneath, sizes af
     assert.ok(v.list.indexOf('Setlists, pins and records') > v.list.indexOf('Two'));
 });
 
-test('reportBodyHtml, historyHtml and quietLine hand a tree report to the tree wording; an old report is read as before', async () => {
+test('historyHtml and quietLine word a tree report', async () => {
     const report = await sampleReport();
-    const body = reportBodyHtml(report, { escape: esc });
-    assert.match(body.list, /Sent to the cloud/);
     assert.match(historyHtml([report], { escape: esc }), /sent/);
     assert.match(quietLine(report, 'your bucket'), /^Synced: .*sent/);
     assert.ok(reportHasChanges(report));
-    const old = { counts: { sent: 1, received: 0, merged: 0, removedHere: 0, removedThere: 0, conflicts: 0, failed: 0, offline: 0, listed: 0 }, entries: [{ key: 'k', name: 'Song', kind: 'song', change: 'added', direction: 'toCloud', action: 'upload', size: 0 }], records: {} };
-    assert.match(reportBodyHtml(old, { escape: esc }).list, /Song/);
-    assert.equal(quietLine(old), 'Synced: 1 sent');
 });
 
 test('counts line: conflicts and skipped files are worded, nothing is empty when something happened', () => {

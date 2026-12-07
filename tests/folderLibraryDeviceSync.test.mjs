@@ -5,7 +5,7 @@
 // ways, copied in the cloud from the old layout's soundfonts/). Two devices share one in-memory cloud; each has its own fake stores.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createMemoryStore } from '../src/storage/memoryStore.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 const KEEP_ALWAYS_BYTES = 64 << 10;   // a size the old small-file rule kept; any size can stay in the cloud now
@@ -32,7 +32,7 @@ async function device(remote, { providers = [], deleted = {}, fonts = [], select
         selectedFontIds: () => state.selected,
         known: { get: () => new Set(state.known), set: (s) => { state.known = new Set(s); } },
     };
-    const ls = new Map([[FOLDER_LIBRARY_FLAG_KEY, '1'], ['majestictab_sync_hybrid', hybrid ? '1' : '0']]);
+    const ls = new Map([['majestictab_sync_hybrid', hybrid ? '1' : '0']]);
     const lib = createFolderLibrary({ storage: { getItem: (k) => (ls.has(k) ? ls.get(k) : null) }, ...createFakeIndexedDb(), readPack: noPack, createStore: async () => local, hashFile: async (p) => `h:${p}`, openRemote: async () => ({ remote, location: LOC }), deviceSync: { deps } });
     await lib.refresh();
     return { lib, local, state, sync: () => lib.syncTree(remote, { location: LOC, confirmed: true, history: null }) };
@@ -99,20 +99,6 @@ test('SoundFonts: with "Keep all files on device" on, a font comes down whole; a
     const C = await device(remote, { hybrid: true });
     for (let i = 0; i < 3; i++) { const out = await C.sync(); assert.equal(out.plan.items.filter((x) => x.action === 'delete-remote').length, 0); }
     assert.ok(await remote.stat('_library/soundfonts/sf_x.sf3'));
-});
-
-test('SoundFonts: the first upload copies a font the old layout holds (same id and size) instead of uploading it', async () => {
-    const remote = await cloud();
-    const bytes = font('q', 33 << 20);   // big enough for the copy index (the real thresholds)
-    await remote.write('soundfonts/sf_big', bytes);
-    const local = createMemoryStore(); await local.open({ create: true });
-    await local.write('_library/soundfonts/sf_big.sf2', bytes);
-    const calls = [];
-    const spy = Object.assign(Object.create(remote), { copy: (f, t, o) => { calls.push([f, t]); return remote.copy(f, t, o); }, write: (p, b, o) => { calls.push(['write', p]); return remote.write(p, b, o); } });
-    const out = await runTreeSync({ local, remote: spy, baseline: emptyBaseline(), confirmed: true });
-    assert.deepEqual(calls, [['soundfonts/sf_big', '_library/soundfonts/sf_big.sf2']]);
-    assert.equal(out.report.entries[0].copied, 'soundfonts/sf_big');
-    assert.equal((await remote.stat('_library/soundfonts/sf_big.sf2')).size, bytes.length);
 });
 
 test('SoundFonts: selecting a font kept in the cloud brings it down at once (no sync needed)', async () => {

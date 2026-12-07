@@ -2,7 +2,7 @@
 // Settings, Data management, "Library folder" (folder library): where this device keeps the folder library (libraryLocation.js), and moving it.
 //   - In a folder: the folder's path. On the desktop, "Move folder" picks another folder and moves the library there; "Change folder" opens the
 //     library in another folder instead (nothing is copied; the library in the current folder stays where it is).
-//   - Still in the app's own storage (a library made before it lived in a folder): "Move into a folder" moves it to this device's folder.
+//   - In a browser: that the library is in the browser's own storage.
 // A move copies and checks every file, switches, clears the old place, then reloads the app so the library opens from its new place. It holds cloud
 // sync while it runs, can be cancelled between files (nothing is cleared then), and a second run picks up what was already copied.
 import { getFolderLibrary } from './folderLibraryPath.js';
@@ -51,17 +51,8 @@ async function render(slot) {
         );
         return;
     }
-    if (place?.kind === 'folder') {
-        box.append(el('p', 'conv-lead', `Your library is in ${place.root}.`));
-        if (isDesktop()) box.append(actions(button('Change folder', () => changeFolder(box, place)), button('Move folder', () => moveFolder(box, place))));
-        return;
-    }
-    const target = await loc.libraryFolderRoot();
-    box.append(
-        el('p', 'conv-lead', `Your library is in the app's own storage. Move it into ${target}, a folder you can open and back up.`),
-        el('p', 'conv-sub', 'Every file is copied and checked first. The app\'s copy is removed only after that, and the app restarts in the new place.'),
-        actions(button('Move into a folder', () => move(box, null), { primary: true })),
-    );
+    box.append(el('p', 'conv-lead', `Your library is in ${place.root}.`));
+    if (isDesktop()) box.append(actions(button('Change folder', () => changeFolder(box, place)), button('Move folder', () => moveFolder(box, place))));
 }
 
 const pickFolder = (title) => globalThis.window.__TAURI__.dialog?.open?.({ directory: true, multiple: false, title }).catch(() => null);
@@ -107,7 +98,7 @@ async function move(box, toFolder) {
     if (isSyncRunning()) { box.appendChild(say('error', 'A sync is running. Wait for it to finish, then try again.')); return; }
     const loc = await import('./libraryLocation.js');
     const lib = getFolderLibrary();
-    if (!lib.localStore()) await lib.refresh();   // the store must be open: without one the move would read the browser's storage instead
+    if (!lib.localStore()) await lib.refresh();   // the store must be open
     if (!lib.localStore()) { box.appendChild(say('error', 'Your library is not open yet. Try again in a moment.')); return; }
     let stop = false;
     const label = el('span', 'task-progress-label', 'Copying your library…');

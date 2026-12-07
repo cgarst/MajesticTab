@@ -1,8 +1,7 @@
 // syncBackend.js
-// Shared, DOM-free helpers for resolving the configured sync target and opening its pack store.
+// Shared, DOM-free helpers for resolving the configured sync target and opening its store.
 // Used by both the interactive Sync task (syncUi.js) and background auto-sync (autoSync.js).
 import { createProviderStore } from './storageProviders.js';
-import { localBaselines } from './packSyncLocal.js';
 import { getPreferredStorage, setPreferredStorage } from './fileProviders.js';
 import { isIcloudDriveSupported } from './icloudDrive.js';
 
@@ -12,11 +11,12 @@ export const ICLOUD = 'icloud';
 export const S3 = 's3';
 export const WEBDAV = 'webdav';
 
-// A plan that removes this share of the tabs (and at least MASS_REMOVAL_MIN) is called out as unusual
-export const MASS_REMOVAL_SHARE = 0.5;
-export const MASS_REMOVAL_MIN = 5;
-
 export const LAST_LOCATION_KEY = 'majestictab_sync_location';
+
+// "Keep all files on device" (Settings): off keeps large files in the sync location until they are opened (storage/onlineOnly.js). Device-local.
+export const HYBRID_SYNC_KEY = 'majestictab_sync_hybrid';
+export const isHybridSyncEnabled = () => { try { return localStorage.getItem(HYBRID_SYNC_KEY) !== '0'; } catch { return true; } };
+export const setHybridSyncEnabled = (on) => { try { localStorage.setItem(HYBRID_SYNC_KEY, on ? '1' : '0'); } catch { /* storage unavailable */ } };
 
 /** The cloud services this device can sync with, for text that lists them: no iCloud Drive off Apple devices, no Google Drive in a build without it. */
 export function syncProviderNames() {
@@ -41,7 +41,7 @@ export function rememberLocation(location) {
 
 const LAST_SYNCED_KEY = 'majestictab_last_synced';
 
-/** A sync with `location` finished. The folder library's sync keeps no time in the pack baselines, so it is kept here. */
+/** A sync with `location` finished. */
 export function noteSynced(location) {
     rememberLocation(location);
     try { localStorage.setItem(LAST_SYNCED_KEY, JSON.stringify({ location, at: Date.now() })); } catch (_) {}
@@ -52,7 +52,7 @@ export function lastSyncedAt() {
         const l = localStorage.getItem(LAST_LOCATION_KEY);
         if (!l) return 0;
         const noted = JSON.parse(localStorage.getItem(LAST_SYNCED_KEY) || 'null');
-        return Math.max(noted?.location === l ? noted.at : 0, localBaselines.get(l)?.syncedAt || 0);
+        return noted?.location === l ? noted.at : 0;
     } catch (_) {
         return 0;
     }
@@ -75,41 +75,26 @@ export function targetLabel(target) {
                     : 'your backup folder';
 }
 
-export function isMassRemovalPlan(plan) {
-    const removals = (plan?.items || []).filter((c) => c.action === 'delete-local' || c.action === 'delete-remote').length;
-    const total = (plan?.items?.length || 0) + (plan?.unchanged || 0);
-    return {
-        removals,
-        total,
-        unusual: removals >= MASS_REMOVAL_MIN && removals / Math.max(1, total) >= MASS_REMOVAL_SHARE,
-    };
-}
-
-/** @returns {Promise<{status: 'ready', backend: object}|{status: string, folderName?: string}>} */
-export async function resolveBackend(target, { interactive = false } = {}) {
+/** Is the target ready to use? @returns {Promise<{status: 'ready'}|{status: string, folderName?: string}>} */
+export async function checkTarget(target, { interactive = false } = {}) {
     // @googleDrive:begin
     if (target === DRIVE) {
         const { isTokenValid, ensureFreshToken } = await import('./googleDrive.js');
         await ensureFreshToken();
-        if (!isTokenValid()) return { status: 'needs-auth' };
-        const { createDriveBackend } = await import('./driveBackup.js');
-        return { status: 'ready', backend: createDriveBackend() };
+        return { status: isTokenValid() ? 'ready' : 'needs-auth' };
     }
     // @googleDrive:end
     if (target === ICLOUD) {
-        const { getIcloudBackupFolder, createFolderBackend } = await import('./folderBackup.js');
-        const handle = await getIcloudBackupFolder();
-        return handle ? { status: 'ready', backend: createFolderBackend(handle) } : { status: 'needs-icloud' };
+        const { getIcloudBackupFolder } = await import('./folderBackup.js');
+        return { status: (await getIcloudBackupFolder()) ? 'ready' : 'needs-icloud' };
     }
     if (target === S3) {
-        const { createS3Backend } = await import('./s3Backup.js');
-        const backend = createS3Backend();
-        return backend ? { status: 'ready', backend } : { status: 'needs-s3' };
+        const { getS3Config } = await import('./s3Client.js');
+        return { status: getS3Config() ? 'ready' : 'needs-s3' };
     }
     if (target === WEBDAV) {
-        const { createWebDavBackend } = await import('./webdavBackup.js');
-        const backend = createWebDavBackend();
-        return backend ? { status: 'ready', backend } : { status: 'needs-webdav' };
+        const { getWebDavConfig } = await import('./webdavClient.js');
+        return { status: getWebDavConfig() ? 'ready' : 'needs-webdav' };
     }
     const folders = await import('./folderBackup.js');
     let handle = await folders.getSavedBackupFolder();
@@ -118,16 +103,25 @@ export async function resolveBackend(target, { interactive = false } = {}) {
     const granted = interactive
         ? await folders.ensureFolderPermission(handle)
         : (await folders.queryFolderPermission(handle)) === 'granted';
-    if (!granted) return { status: 'needs-permission', folderName: handle.name };
-    return { status: 'ready', backend: folders.createFolderBackend(handle) };
+    return granted ? { status: 'ready' } : { status: 'needs-permission', folderName: handle.name };
 }
 
 /** Opens a configured target non-interactively for background sync. */
 export async function openSyncStore(target, { interactive = false } = {}) {
-    const resolved = await resolveBackend(target, { interactive });
+    const resolved = await checkTarget(target, { interactive });
     if (resolved.status !== 'ready') return { status: resolved.status, folderName: resolved.folderName };
     const store = await createProviderStore(providerOf(target));
     if (!store) return { status: `needs-${target === FOLDER ? 'folder' : target}` };
     // `location` is the key of this location's sync records: the same one the sync screens use
-    return { status: 'ready', legacy: resolved.backend, store, location: locationOf(target, store) };
+    return { status: 'ready', store, location: locationOf(target, store) };
+}
+
+/** This device's sync location, opened without asking anything: { remote, location } or null (none set, offline, or not ready). */
+export async function openSyncLocation() {
+    if (globalThis.navigator?.onLine === false) return null;
+    const target = getTarget();
+    if (!target) return null;
+    const opened = await openSyncStore(target, { interactive: false });
+    if (opened?.status !== 'ready' || !opened.store) return null;
+    return { remote: opened.store, location: `${target}|${opened.store.location}` };   // the same key as the sync screens (baseline of that location)
 }

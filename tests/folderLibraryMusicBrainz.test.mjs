@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson, readSongJson } from '../src/storage/songJson.js';
 import { enrichFolderSong, reloadFolderLibraryMetadata, coverUrlOf, needsMusicBrainz, isPlaceholderAlbum } from '../src/folderLibraryMusicBrainz.js';
@@ -13,7 +13,7 @@ import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 
 const u8 = (s) => new TextEncoder().encode(s);
-const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
+const flag = () => ({ getItem: () => null });   // the library's preference storage: nothing set
 const noPack = async () => { throw new Error('no pack'); };
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 const REC = '11111111-1111-4111-8111-111111111111', ART = '22222222-2222-4222-8222-222222222222', RG = '33333333-3333-4333-8333-333333333333';
@@ -110,8 +110,4 @@ test('writes go only to song.json: fill-only, bad ids refused, other ids kept', 
     const out = await lib.setSongMusicBrainz(T, { year: 1900, ids: { recording: REC } });
     assert.equal(out.wrote.year, false); assert.deepEqual(out.wrote.ids, ['recording']);
     assert.equal(lib.getSong(T).ids.musicbrainz.release, '44444444-4444-4444-8444-444444444444');
-});
-
-test('source pattern: the reload hook is flag-gated and runs before the old records are read', () => {
-    assert.match(src('libraryStore.js'), /export async function reloadAllLibraryMetadata\(\{[^\n]*\} = \{\}\) \{\n\s+if \(getFolderLibrary\(\)\?\.enabled\) return reloadFolderLibraryMetadata\(/);
 });

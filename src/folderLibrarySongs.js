@@ -8,7 +8,6 @@ import { getFolderLibrary, pathLibrary, pathScoreTabs } from './folderLibraryPat
 import { dropStaleResume } from './folderLibraryResume.js';
 import { showToast } from './utils/toast.js';
 import { refreshFolderPins } from './folderLibraryPins.js';
-import { copyOldClasstabPinsOnce } from './folderLibraryPinsCopy.js';
 import { coverUrlOf } from './folderLibraryMusicBrainz.js';
 
 const CUSTOM = 'Custom Music';
@@ -64,7 +63,7 @@ export function viewToSong(view, tabs = null, files = null) {
 export async function folderLibrarySongs(lib = getFolderLibrary(), toast = showToast) {
     if (!lib?.enabled) return null;
     if (stale || !lib.snapshot?.()) {
-        try { await lib.refresh(); stale = false; await refreshFolderPins(lib); await copyOldClasstabPinsOnce(lib); try { dropStaleResume(lib.listSongs().map((v) => v.path)); } catch { /* optional */ } } catch (err) { console.warn('Folder library could not be read:', err); toast(LIBRARY_NOT_READ, 'error', 6000, 'folder-library-read'); }
+        try { await lib.refresh(); stale = false; await refreshFolderPins(lib); try { dropStaleResume(lib.listSongs().map((v) => v.path)); } catch { /* optional */ } } catch (err) { console.warn('Folder library could not be read:', err); toast(LIBRARY_NOT_READ, 'error', 6000, 'folder-library-read'); }
     }
     return lib.listSongs().map((v) => viewToSong(v, pathScoreTabs(v.path, lib), lib.filesStateNow?.(v.path) ?? null)).filter(Boolean);
 }

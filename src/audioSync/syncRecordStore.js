@@ -145,6 +145,3 @@ export const recordStorage = {
         return db ? cache.size : (ls()?.length ?? 0);
     }
 };
-
-/** Resolves when every write so far has reached IndexedDB. */
-export const flushSyncRecords = () => writes;

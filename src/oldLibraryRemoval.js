@@ -1,8 +1,7 @@
 // oldLibraryRemoval.js
-// Settings, Data management, "Remove the old library" (decided 2026-11-28): after a finished conversion the old library stays untouched until the
+// Settings, Data management, "Remove the old library" (decided 2026-11-28): a device converted by v1.2.11 or v1.2.12 keeps its old library untouched until the
 // person removes it here, to free its space. Removed: the old library's tab and pack files, its audio files, its song records, recents and setlists,
-// and its sync points. Kept: SoundFonts, the Classical tab archive, settings, and everything in the new library. After it Undo conversion is refused
-// (the converted library is the only copy). The app no longer runs the old pack sync, so emptying the old library here never reaches a sync
+// and its sync points. Kept: SoundFonts, the Classical tab archive, settings, and everything in the new library. The app no longer runs the old pack sync, so emptying the old library here never reaches a sync
 // location (the earlier "no cloud sync set up" limit is lifted, decided 2026-11-28).
 // Decided 2026-11-30: the app keeps nothing in the old databases once the library is converted. Its SoundFonts live in the library folder
 // (soundFontStore.js); any font still in the old store is moved there first and checked, and only then are the three old databases deleted whole
@@ -19,8 +18,8 @@ async function existingDatabases() {
 /** Whether the removal is offered: a finished conversion, and the old library not removed yet (or something of it left). */
 export async function oldLibraryRemovable(lib) {
     if (!lib?.enabled) return false;
-    const { conversionStatus } = await import('./storage/libraryConversion.js');
-    const m = await conversionStatus((await lib.conversionContext()).kv);
+    const { conversionStatus } = await import('./storage/conversionRecord.js');
+    const m = await conversionStatus((await lib.storeContext()).kv);
     if (!m || m.state !== 'done') return false;
     if (!m.oldRemovedAt) return true;
     const left = await oldLibrarySize();   // a removal that stopped part way is offered again to finish
@@ -48,10 +47,10 @@ export async function removeOldLibrary(lib) {
     const { isSyncRunning, holdSync } = await import('./autoSync.js');
     if (isSyncRunning()) return { ok: false, reason: 'sync-running' };
     return holdSync(async () => {
-        const { markOldLibraryRemoved } = await import('./storage/libraryConversion.js');
+        const { markOldLibraryRemoved } = await import('./storage/conversionRecord.js');
         // the SoundFonts first: any still in the old store go into the library folder, and each must be there before the database goes
         const sf = await import('./soundFontStore.js');
-        const st = (await lib.conversionContext())?.store;
+        const st = (await lib.storeContext())?.store;
         if (!st) return { ok: false, reason: 'the library could not be opened' };
         const names = await existingDatabases();
         if (!names || names.has('majestictab_db')) {
@@ -62,8 +61,8 @@ export async function removeOldLibrary(lib) {
                 if (!(await st.stat(fontMetaPath(f.id)))) return { ok: false, reason: `the SoundFont ${f.name} could not be moved into your library folder, so nothing was removed` };
             }
         }
-        // the mark first: if the removal stops part way, undo is already refused, and the row is offered again to finish
-        await markOldLibraryRemoved((await lib.conversionContext()).kv);
+        // the mark first: if the removal stops part way, the row is offered again to finish
+        await markOldLibraryRemoved((await lib.storeContext()).kv);
         const { deleteMainDatabase } = await import('./fileStore.js');
         const { deleteAudioDatabase } = await import('./audioSync/audioFileStore.js');
         const { deleteSyncRecordDatabase } = await import('./audioSync/syncRecordStore.js');

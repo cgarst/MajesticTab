@@ -17,8 +17,7 @@ test('syncing shows the count and offers no second start', () => {
 
 test('what needs the person has a word on the button', () => {
     const word = (reason) => syncView({ status: 'paused', reason }).word;
-    assert.deepEqual(['needs-auth', 'needs-permission', 'needs-review', 'needs-upgrade', 'needs-s3'].map(word), ['Sign in', 'Allow', 'Review', 'Upgrade', 'Fix']);
-    assert.equal(syncView({ status: 'paused', reason: 'store-too-new' }).action, null);
+    assert.deepEqual(['needs-auth', 'needs-permission', 'needs-review', 'needs-s3'].map(word), ['Sign in', 'Allow', 'Review', 'Fix']);
     const failed = syncView({ status: 'error', detail: 'No route' });
     assert.deepEqual([failed.word, failed.detail, failed.act], ['Retry', 'No route', 'now']);
 });

@@ -7,7 +7,6 @@
 //      tab: a file opened with the app, dropped, chosen or linked is added to that song (guideTarget.js).
 // Native apps only. Unit tested in tests/fillRun.test.mjs.
 
-import { getAllSongs } from '../libraryStore.js';
 import { folderLibrarySongs } from '../folderLibrarySongs.js';
 import { getSources, openWebSearch } from '../webSearch.js';
 import { sourceFetches } from '../urlImport/sourceKind.js';
@@ -81,7 +80,7 @@ export function missingTabsReadout() {
     return missingCount ? plural(missingCount, 'song', 'songs') : '';
 }
 
-const librarySongs = async () => (await folderLibrarySongs()) ?? getAllSongs();
+const librarySongs = async () => (await folderLibrarySongs()) ?? [];
 
 /** The next time the page is drawn it lists only these songs: the Bulk search of an artist or an album. `label` names them. */
 export function showMissingTabsOf(label, songIds) {

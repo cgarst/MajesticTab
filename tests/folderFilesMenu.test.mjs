@@ -2,7 +2,7 @@
 // A folder library song's or album's "…" menu: the download status (folderLibrary.folderFiles, folderFilesMenu.filesStatusText) and where Browse files points.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createMemoryStore } from '../src/storage/memoryStore.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { filesStatusText, cloudStateHtml } from '../src/folderFilesMenu.js';
@@ -20,7 +20,7 @@ async function setup({ withCloud = true } = {}) {
     for (const [p, b] of [[`${A}/song.json`, SONG()], [`${A}/Alpha.gp`, enc.encode('score a')], [`${A}/alpha.mp3`, big('a')],
         [`${B}/song.json`, SONG({ pinned: true })], [`${B}/Beta.gp`, enc.encode('score b')], [`${B}/beta.mp3`, big('b')]]) await remote.write(p, b, { ifVersion: null });
     const local = createMemoryStore(); await local.open({ create: true });
-    const ls = new Map([[FOLDER_LIBRARY_FLAG_KEY, '1'], ['majestictab_sync_hybrid', '1']]);
+    const ls = new Map([['majestictab_sync_hybrid', '1']]);
     const lib = createFolderLibrary({
         storage: { getItem: (k) => (ls.has(k) ? ls.get(k) : null) }, ...createFakeIndexedDb(), readPack: noPack,
         createStore: async () => local, hashFile: async (p) => `h:${p}`, openRemote: async () => ({ remote, location: LOC }),

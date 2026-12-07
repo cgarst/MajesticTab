@@ -56,29 +56,3 @@ export function mediaTags(song) {
     const local = localMediaTags(song);
     return Object.fromEntries(TAG_FLAGS.map((f) => [f, local[f] || Boolean(song[f])]));
 }
-
-/** The song with the flags this device can set (never cleared here: a device without the data must not erase another's). */
-export function withTagFlags(song) {
-    const local = localMediaTags(song);
-    const add = TAG_FLAGS.filter((f) => local[f] && !song[f]);
-    return add.length ? { ...song, ...Object.fromEntries(add.map((f) => [f, true])) } : song;
-}
-
-/** Updates `flags` on `song` to match what this device holds (used after deleting or moving files on this device). */
-export function reconcileTagFlags(song, flags = TAG_FLAGS) {
-    const local = localMediaTags(song);
-    let next = song;
-    for (const f of flags) {
-        const val = Boolean(local[f]);
-        if (Boolean(next[f]) !== val) {
-            if (next === song) next = { ...song };
-            if (val) next[f] = true; else delete next[f];
-        }
-    }
-    if (flags.includes('hasAudioFile') && !local.hasAudioFile && (next.hasSyncedAudio || next.syncedAudioUrl)) {
-        if (next === song) next = { ...song };
-        delete next.hasSyncedAudio;
-        delete next.syncedAudioUrl;
-    }
-    return next;
-}

@@ -1,14 +1,12 @@
 // folderLibrary.js
 // The one entry point to the folder-tree library (plan: song-folder-library-plan.md): the library wherever this device keeps one
-// (libraryHere.js: the app always, a browser only with its library flag). Where there is none (a browser without the flag, or "Not now" at the
-// conversion prompt) every call returns an empty result at once and touches nothing, and importing this file has no side effect.
+// (libraryHere.js: the app always, a browser only with its library flag). Where there is none (a browser without the flag) every call returns an empty result at once and touches nothing, and importing this file has no side effect.
 //
 // It: opens the library's own IndexedDB store (storage/indexedDbStore.js, database `majestictab_library_files`, never
 // `majestictab_db`), runs reconcile over it, builds a merged view per song and book with the pack reader, and keeps the reconcile
 // cache in a second own database (`majestictab_library_cache`): one row per file (path, size, version, modifiedTime) plus the feed
 // token, the per-song fingerprints and the hashes of loose scores. The cache is only a cache: it is never synced, and losing it costs
-// one full listing. The tree is read only except `writeMapping` and `setSelected` (wiring step 3: a path song's mappings and chosen recordings, to this library's own store only). Nothing here migrates, imports or changes the existing library; the live library
-// (libraryStore.js, fileStore.js) is not touched and does not call this file.
+// one full listing. The tree is read only except `writeMapping` and `setSelected` (wiring step 3: a path song's mappings and chosen recordings, to this library's own store only).
 import { libraryCounts, libraryUsage } from './folderLibraryUsage.js';
 import { libraryHere } from './libraryHere.js';
 import { createIndexedDbStore, INDEXED_DB_STORE_NAME } from './storage/indexedDbStore.js';
@@ -27,12 +25,10 @@ import { planFolderMove, planFolderDelete, runFolderMove, runFolderDelete } from
 import { planBulkRemove, runBulkRemove } from './storage/bulkRemove.js';
 import { followMove } from './folderLibraryMove.js';
 import { recordDeletion, readTombstones, tombstoneIndex, removedElsewhere } from './storage/libraryTombstones.js';
-import { planRecordsMigration, runRecordsMigration } from './storage/libraryRecordsMigration.js';
 import { collectTree, restoreTree as restoreTreeFiles } from './storage/treeBackup.js';
 import { runTreeSync, countTreeEntries, emptyBaseline, treeBaselineKey, CLOUD_ONLY, isCloudOnlyVersion, cloudOnlyVersion, TREE_CURRENT_KEY } from './storage/treeSync.js';
 import { keepRule, planEviction, applyEviction, fetchCloudOnly, CloudOnlyError, isPackPath, isHashedPath, canBeCloudOnly } from './storage/onlineOnly.js';
 import { createCloudOnlyView } from './storage/cloudOnlyView.js';
-import { moveLeftovers } from './storage/leftoverMove.js';
 import { markAfterTreeSync } from './storage/conversionMarker.js';
 import { exportSongAsMpak, exportTreeAsMpaks, exportTreeFiles } from './storage/folderExport.js';
 import { recordReport } from './syncReport.js';
@@ -40,7 +36,6 @@ import { readIgnored, recordOpen, readAllRecents, removeRecent, clearRecents, re
 
 /** The identity of a setlist's tombstone: its id with a scheme, so it can never be the path of a song folder (folder names have no colon). */
 export const setlistTombstonePath = (id) => `setlist:${id}`;
-export const FOLDER_LIBRARY_FLAG_KEY = 'majestictab_folder_library';   // the earlier preview switch: no longer read (left in storage, it is ignored)
 export const FOLDER_LIBRARY_CACHE_DB = 'majestictab_library_cache';
 export const FOLDER_LIBRARY_DEVICE_KEY = 'majestictab_library_device_id';   // device-local name of this device's `_library/recents` file; in no backup or sync list
 const FILES = 'files';
@@ -48,10 +43,7 @@ const KV = 'kv';
 
 const safeStorage = () => { try { return globalThis.localStorage || null; } catch { return null; } };
 
-/**
- * The folder library is the library wherever this device keeps one (libraryHere.js): the app always, a browser with its library flag. The
- * earlier per-device switch (FOLDER_LIBRARY_FLAG_KEY, "Folder library (preview)") is no longer read; a value left in storage is ignored.
- */
+/** The folder library is the library wherever this device keeps one (libraryHere.js): the app always, a browser with its library flag. */
 export function isFolderLibraryEnabled() { return libraryHere(); }
 
 /** This device's stable name for its recents file: made once, kept in localStorage (device-local, never synced), in memory when the storage cannot be written. */
@@ -181,7 +173,6 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
     // kept in the cloud only (storage/cloudOnlyView.js). `cloud` caches which files those are, from the current sync location's baseline.
     let raw = null, cloud = null;
     const CURRENT_LOCATION_KEY = TREE_CURRENT_KEY;
-    const LEFTOVERS_DONE_KEY = 'leftovers:moved';
     let views = new Map(), roots = [], issues = [], unfiled = [], lastState = null;
     let rootIndex = { of: null, map: new Map() };   // roots by path, for filesStateNow (rebuilt when the tree is read again)
     const pendingPaths = new Set();
@@ -225,8 +216,8 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         cloud = { location, files };
         return files;
     }
-    /** This device's sync location, opened without asking (the conversion prompt's opener by default): { remote, location } or null. */
-    const openLocation = async () => (openRemote ? openRemote() : (await import('./conversionPrompt.js')).openSyncLocation());
+    /** This device's sync location, opened without asking : { remote, location } or null. */
+    const openLocation = async () => (openRemote ? openRemote() : (await import('./syncBackend.js')).openSyncLocation());
     /** Opening a cloud-only file: brought down from the current location, written here, and recorded in its baseline. */
     // `folderLibrary:cloudFetch` events ({ phase: 'start' | 'done' | 'error', path, message }) let the app say that a file is downloading, and why it could not
     const sayFetch = (phase, path, message = '') => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:cloudFetch', { detail: { phase, path, message } })); } catch { /* no events here (tests) */ } };
@@ -428,22 +419,8 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         return [...pinned, ...lists.flatMap((l) => (l.entries || []).map((e) => e.path))];
     }
 
-    // The earlier conversion's root profile.json and soundfonts/ move into _library/ once (storage/leftoverMove.js): this device's own store only
-    let leftoversChecked = false;
-    async function moveLeftoversOnce() {
-        if (leftoversChecked) return;
-        leftoversChecked = true;
-        try {
-            if (await cache.getKv(LEFTOVERS_DONE_KEY)) return;
-            const out = await moveLeftovers(raw);
-            if (out.ok) await cache.putKv(LEFTOVERS_DONE_KEY, Date.now());
-            else console.warn('[library] the earlier conversion\'s settings and SoundFonts were not moved; nothing was removed', out.kept);
-        } catch (err) { console.warn('[library] the earlier conversion\'s settings and SoundFonts were not moved; nothing was removed', err); }
-    }
-
     async function refreshNow() {
         await ensureStore();
-        await moveLeftoversOnce();
         const hash = scoreHasher();
         const result = await reconcile(store, { state, hashFile: hash });
         state = result.state;
@@ -692,12 +669,6 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (!on()) return null;
             return readPins(await ensureStore());
         },
-        /** Copies the old Classical pins (the raw value of `majestictab_classtab_pins`) into `_library/pins`, create-only (an existing pin file is left alone, never replaced), by the same planner as the stage 4b migration so that run finds them there and does not copy twice. Returns the run report, or null where this device keeps no library. */
-        async copyClasstabPins(raw) {
-            if (!on()) return null;
-            const plan = planRecordsMigration({ library: {}, migration: { songs: [] }, settings: { majestictab_classtab_pins: raw } });
-            return runRecordsMigration(await ensureStore(), { setlists: [], pins: plan.pins, tombstones: [], recents: null, songPins: [] });
-        },
         /** Pins (`pinned: true`) or unpins an artist by name in `_library/pins` (synced with the library, one file per pin). Null where this device keeps no library. */
         async pinArtist(name, pinned) {
             if (!on()) return null;
@@ -712,16 +683,12 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (pinned) await pinRecord(await ensureStore(), spec); else await unpinRecord(await ensureStore(), spec);
             return true;
         },
-        // ---- conversion of the old library (stage 6, storage/libraryConversion.js); null where this device keeps no library ----
-        /**
-         * The parts the in-app conversion works on: the library's own store, a small key-value table for the manifest (the cache database: this device only, in no backup and no sync) and this
-         * device's name for the recents file. Null where this device keeps no library. The conversion writes to the store directly; call `refresh()` afterwards so the lists show the result (or the undo).
-         */
-        async conversionContext() {
+        /** The library's own store and a small key-value table of the cache database (this device only, in no backup and no sync). Null where this device keeps no library. */
+        async storeContext() {
             if (!on()) return null;
             const st = await ensureStore();
-            // a write here may reset a sync baseline (undo of a download): the cloud-only cache is read again
-            return { store: st, kv: { get: (k) => cache.getKv(k), put: (k, v) => { cloud = null; return cache.putKv(k, v); }, delete: (k) => { cloud = null; return cache.deleteKv(k); } }, deviceId: deviceId || deviceName() };
+            // a write here may reset a sync baseline: the cloud-only cache is read again
+            return { store: st, kv: { get: (k) => cache.getKv(k), put: (k, v) => { cloud = null; return cache.putKv(k, v); }, delete: (k) => { cloud = null; return cache.deleteKv(k); } } };
         },
         // ---- backup and restore of the tree (wiring step 6, storage/treeBackup.js); null where this device keeps no library ----
         /** Every file a backup carries (the song tree and `_library/`, this device's recents only): { device, files: [{ path, size, sha256, data }], skipped: [{ path, reason }] }. `keep(path, bytes)` may move the bytes to disk. Reads only. */
@@ -801,11 +768,10 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             }
             // search providers and SoundFonts from the tree into this device's stores
             if (ds && !out.stopped) { try { onProgress?.({ phase: 'settings' }); await ds.mod.afterTreeSync({ raw, deps: ds.deps }); } catch (err) { console.warn('[sync] settings and SoundFonts were not applied', err); } }
-            // The cloud hand-over (conversionMarker.js): a device that converted its own library leaves the marker after its first complete sync here
+            // A device that converted the earlier library leaves the marker after its first complete sync here (conversionMarker.js)
             if (!out.stopped) {
                 try {
-                    await markAfterTreeSync({ kv: { get: (k) => cache.getKv(k), put: (k, v) => cache.putKv(k, v) }, remote, location, report: out.report, songs: this.listSongs().length, device: deviceLabel(),   // shown on the other devices' prompt: words, not the internal id
-                        pinOldCloud: async (loc) => (await import('./conversionLateEdits.js')).pinOldCloudHere(loc) });
+                    await markAfterTreeSync({ kv: { get: (k) => cache.getKv(k), put: (k, v) => cache.putKv(k, v) }, remote, location, report: out.report, songs: this.listSongs().length, device: deviceLabel() });   // shown on other devices: words, not the internal id
                 } catch (err) { console.warn('[sync] the conversion marker could not be written; the next sync tries again', err); }
             }
             return out;

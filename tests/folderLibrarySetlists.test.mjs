@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { listRecords, recordPath, setlistFileStem } from '../src/storage/libraryRecords.js';
 import * as sl from '../src/folderLibrarySetlists.js';
@@ -12,7 +12,7 @@ import * as source from '../src/setlistSource.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 
-const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
+const flag = () => ({ getItem: () => null });   // the library's preference storage: nothing set
 const noPack = async () => { throw new Error('no pack'); };
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 const H = 'a'.repeat(64);
@@ -73,7 +73,7 @@ test('the old setlists are hidden: a record the old store holds is not listed, a
     assert.doesNotMatch(src('folderLibrarySetlists.js'), /^import .*(setlistStore|fileStore|libraryStore)|localStorage/m);
 });
 
-test('setlistSource: flag on goes to the folder library, flag off is the old store call', async () => {
+test('setlistSource: reads the folder library, and gives nothing where this device keeps none', async () => {
     const calls = [];
     const stub = { enabled: true, readSetlists: async () => { calls.push('read'); return []; } };
     globalThis.majesticFolderLibrary = stub;
@@ -81,24 +81,11 @@ test('setlistSource: flag on goes to the folder library, flag off is the old sto
         assert.deepEqual(await source.getAllSetlists(), []);
         assert.deepEqual(calls, ['read']);
         stub.enabled = false;
-        await assert.rejects(source.getAllSetlists());   // the old store (IndexedDB, absent in node) is reached, the folder library is not
+        assert.deepEqual(await source.getAllSetlists(), []);
         assert.deepEqual(calls, ['read']);
         delete globalThis.majesticFolderLibrary;
-        await assert.rejects(source.getSetlist('x'));
+        assert.equal(await source.getSetlist('x'), null);
     } finally { delete globalThis.majesticFolderLibrary; }
-});
-
-test('source patterns: the list, picker and player read through setlistSource; the old store file and the backup path are unchanged', () => {
-    const ui = src('setlistUi.js');
-    assert.match(ui, /\} from '\.\/setlistSource\.js';/);
-    assert.match(ui, /songById as getSongById, allSongs as getAllSongs, recents as getRecents/);
-    assert.doesNotMatch(ui, /from '\.\/setlistStore\.js'/);
-    assert.match(src('setlistPlayer.js'), /import \{ getSetlist \} from '\.\/setlistSource\.js';/);
-    assert.match(src('libraryStore.js'), /import \{ getAllSetlists, clearAllSetlists, importSetlists, putSetlistRecord, deleteSetlist \} from '\.\/setlistStore\.js';/);   // backup stays on the old store: folder setlists never reach library.json
-    const s = src('setlistSource.js');
-    for (const name of ['getAllSetlists', 'getSetlist', 'createSetlist', 'renameSetlist', 'deleteSetlist', 'addToSetlist', 'addManyToSetlist', 'removeFromSetlist', 'moveSetlistItem']) {
-        assert.match(s, new RegExp(`export const ${name} = \\(\\.\\.\\.a\\) => \\{ const l = on\\(\\); return l \\? folder\\.${name}\\(l, \\.\\.\\.a\\) : legacy\\.${name}\\(\\.\\.\\.a\\); \\};`));
-    }
 });
 
 test('deleting a setlist writes a tombstone for its id; an out-of-date copy of the file stays hidden and cannot be edited back', async () => {

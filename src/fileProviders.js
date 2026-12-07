@@ -1,7 +1,6 @@
 // fileProviders.js
 // Abstracted file providers for importing tab files and persisting them into the app file store.
 
-import { saveStoredFile } from './fileStore.js';
 import { loadFile } from './main.js';
 // @googleDrive:begin
 import { openDrivePicker, redirectToGoogleAuth, isTokenValid, ensureFreshToken, usesNativeDrivePicker } from './googleDrive.js';
@@ -11,13 +10,11 @@ import { hasFeature } from './channel.js';
 import { isIOSDevice } from './utils/iosAudioUnlock.js';
 import { openWebSearch, isNative as isNativeApp } from './webSearch.js';
 import { unwrapRedirectUrl } from './urlImport/openFromUrl.js';
-import { addTabOptionToSong, addTabOptionToAlbum, getSongById } from './libraryStore.js';
 import { detectFileMetadata } from './utils/tuningUtils.js';
 import { isSupportedTabFile } from './utils/fileHandlingUtils.js';
-import { isMpakFile, openMpak, unpackMpak, applyMpakExtras } from './mpak.js';
+import { isMpakFile, openMpak, unpackMpak } from './mpak.js';
 import { showToast } from './utils/toast.js';
-import { songKeyFor, ownSongKey } from './songKey.js';
-import { fileForPath, pathLibrary, getFolderLibrary } from './folderLibraryPath.js';
+import { fileForPath, pathLibrary } from './folderLibraryPath.js';
 import { libraryHere } from './libraryHere.js';
 
 const providers = new Map();
@@ -195,15 +192,9 @@ async function handlePickedFile(file, options = {}) {
     if (typeof options.onFileSelected === 'function') {
         try {
             const meta = await detectFileMetadata(file, file.name);
-            // noStore: the caller keeps the file itself (the folder library), so no copy goes into the old file store
-            const stored = options.noStore ? { id: null } : await saveStoredFile(file, 'local', {
-                sourceUrl: file.sourceUrl || null,
-                sourceWebsite: file.sourceWebsite || null
-            });
             options.onFileSelected({
                 file,
                 providerId: 'local',
-                fileStoreId: stored.id,
                 name: file.name,
                 meta,
                 sourceUrl: file.sourceUrl || null,
@@ -211,7 +202,7 @@ async function handlePickedFile(file, options = {}) {
                 mpakBundle
             });
         } catch (err) {
-            console.warn('Could not persist file to store:', err);
+            console.warn('Could not hand the picked file over:', err);
             showToast('Error attaching tab file', 'error');
         }
         return;
@@ -220,15 +211,15 @@ async function handlePickedFile(file, options = {}) {
     const targetId = options.songId || options.targetSong?.id;
     const isAlbumTab = Boolean(options.isAlbumTab && options.albumTitle);
 
-    // Folder library: a path song gets the score, or the whole .mpak as it is, in its folder; nothing goes to the old stores
-    if (targetId && pathLibrary(targetId)) {
+    // A song gets the score, or the whole .mpak as it is, in its folder
+    if (targetId) {
         try {
             const { folderLibraryOn } = await import('./folderLibraryAdd.js');
             const meta = mpakBundle ? null : await detectFileMetadata(file, file.name).catch(() => null);
             const req = mpakBundle?.packFile
                 ? { path: targetId, pack: { name: mpakBundle.packFile.name, data: new Uint8Array(await mpakBundle.packFile.arrayBuffer()), scoreHashes: (mpakBundle.header?.scores || []).map((x) => x.sha256).filter(Boolean) } }
                 : { path: targetId, scores: [{ name: file.name, data: new Uint8Array(await file.arrayBuffer()), label: file.name, tuning: file.tabTuning?.tuning || meta?.primaryTuning || null, stringCount: meta?.stringCount || null, sourceUrl: file.sourceUrl || null, sourceWebsite: file.sourceWebsite || null }] };
-            const out = await folderLibraryOn()?.addMusic(req);
+            const out = pathLibrary(targetId) ? await folderLibraryOn()?.addMusic(req) : null;
             if (!out?.ok) throw new Error(out?.reason || 'not added');
             const added = out.added.length > 0 || Boolean(out.pack?.added);
             if (!options.quiet) {
@@ -243,58 +234,7 @@ async function handlePickedFile(file, options = {}) {
         }
     }
 
-    if (targetId) {
-        try {
-            const meta = await detectFileMetadata(file, file.name);
-            const stored = await saveStoredFile(file, 'local', {
-                sourceUrl: file.sourceUrl || null,
-                sourceWebsite: file.sourceWebsite || null
-            });
-            const addedOption = await addTabOptionToSong(targetId, {
-                name: file.name,
-                providerId: 'local',
-                relativePath: file.name,
-                fileStoreId: stored.id,
-                tuning: file.tabTuning?.tuning || meta.primaryTuning,
-                tunings: file.tabTuning?.tuning ? [file.tabTuning.tuning] : meta.tunings,
-                tuningSource: file.tabTuning?.source || meta.tuningSource || null,
-                stringCount: meta.stringCount,
-                fileType: file.name.split('.').pop().toLowerCase(),
-                sourceUrl: file.sourceUrl || null,
-                sourceWebsite: file.sourceWebsite || null
-            });
-            if (mpakBundle) {
-                const song = await getSongById(targetId).catch(() => null);
-                const mainKey = (song?.artist && song?.title) ? songKeyFor(song) : (song?.title || file.name.replace(/\.[^/.]+$/, ''));
-                const aliasKeys = [];
-                if (mpakBundle.header?.song?.artist && mpakBundle.header?.song?.title) {
-                    const hk = `${mpakBundle.header.song.artist} - ${mpakBundle.header.song.title}`;
-                    if (hk.toLowerCase() !== mainKey.toLowerCase() && !(song && ownSongKey(song.id))) aliasKeys.push(hk);
-                }
-                const { rememberSongKey } = await import('./soundPlayer.js');
-                rememberSongKey(targetId, mainKey, { filename: file.name, tabName: addedOption?.name || file.name });
-                for (const ak of aliasKeys) rememberSongKey(targetId, ak, { filename: file.name, tabName: addedOption?.name || file.name });
-                await applyMpakExtras(mpakBundle.header, mpakBundle.part, {
-                    songKey: mainKey,
-                    aliasKeys,
-                    song: song || undefined,
-                    songId: targetId,
-                    applyToActiveReader: false
-                });
-            }
-            if (!options.quiet) {
-                showToast(`Added "${file.name}" to song`, 'success');
-                window.dispatchEvent(new CustomEvent('libraryDataChanged'));
-            }
-            return true;
-        } catch (err) {
-            console.warn('Could not persist file to store:', err);
-            showToast('Error attaching tab file', 'error');
-            return false;
-        }
-    }
-
-    if (isAlbumTab && getFolderLibrary()?.enabled) {   // folder library: a file added to an album is a book (a PDF), in the album's Books folder
+    if (isAlbumTab) {   // a file added to an album is a book (a PDF), in the album's Books folder
         try {
             const { addBookFile, bookAddText } = await import('./folderLibraryAdd.js');
             const out = await addBookFile(file, { artistName: options.artistName, albumTitle: options.albumTitle });
@@ -303,33 +243,6 @@ async function handlePickedFile(file, options = {}) {
             window.dispatchEvent(new CustomEvent('libraryDataChanged'));
         } catch (err) {
             console.warn('Could not add the book:', err);
-            showToast('Error attaching album tab file', 'error');
-        }
-        return;
-    }
-    if (isAlbumTab) {
-        try {
-            const meta = await detectFileMetadata(file, file.name);
-            const stored = await saveStoredFile(file, 'local', {
-                sourceUrl: file.sourceUrl || null,
-                sourceWebsite: file.sourceWebsite || null
-            });
-            await addTabOptionToAlbum(options.artistName, options.albumTitle, {
-                name: file.name,
-                providerId: 'local',
-                relativePath: file.name,
-                fileStoreId: stored.id,
-                tuning: meta.primaryTuning,
-                tunings: meta.tunings,
-                stringCount: meta.stringCount,
-                fileType: file.name.split('.').pop().toLowerCase(),
-                sourceUrl: file.sourceUrl || null,
-                sourceWebsite: file.sourceWebsite || null
-            });
-            showToast(`Added "${file.name}" to album`, 'success');
-            window.dispatchEvent(new CustomEvent('libraryDataChanged'));
-        } catch (err) {
-            console.warn('Could not persist album tab to store:', err);
             showToast('Error attaching album tab file', 'error');
         }
         return; // Do not auto-open when adding a tab to an album

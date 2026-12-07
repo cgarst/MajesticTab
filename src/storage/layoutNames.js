@@ -116,3 +116,8 @@ export function listingFingerprint(entries) {
         .sort();
     return `${lines.length}:${cyrb53(lines.join('\u0000'))}`;
 }
+
+/** Top-level names no artist may take (layout 2.6): the tree's own, and those of the earlier sync-store layout, which may sit beside it. */
+export const RESERVED_TOP_LEVEL = Object.freeze(['_library', 'soundfonts', 'classtab', 'profile.json', 'packs', 'library.json', 'blobs', 'manifests', 'tombstones.json']);
+/** Names a file may not take inside a song folder (layout 2.6). */
+export const RESERVED_IN_SONG = Object.freeze(['sync', 'song.json', 'book.json']);

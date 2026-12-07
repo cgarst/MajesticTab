@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
 import { saveBookJson, newBookJson } from '../src/storage/bookJson.js';
@@ -13,7 +13,7 @@ import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 
 const u8 = (s) => new TextEncoder().encode(s);
-const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
+const flag = () => ({ getItem: () => null });   // the library's preference storage: nothing set
 const noPack = async () => { throw new Error('no pack'); };
 const P = (...ms) => ms.map((timeMs, bar) => ({ timeMs, bar, occurrence: 0, pos: 0, source: 'manual' }));
 const mapping = (points, extra = {}) => JSON.stringify({ version: 1, recording: 'yt-abc123abc12', anchorType: 'bar', points, ...extra });
@@ -120,18 +120,6 @@ test('flag off: pathLibrary, resolveByPath and fileForPath all answer null, so e
     assert.equal(pathLibrary(T, null), null, 'no library installed at all');
     assert.equal(pathLibrary('song_1', { enabled: true }), null, 'flag on, id not a path: old branch');
 }));
-
-test('flag off, wiring: every call site is guarded by pathLibrary(...) and keeps the old code after it', () => {
-    const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
-    const lm = src('libraryModal.js');
-    assert.match(lm, /export async function openLibraryTab\(songId, tabId = null, setlistContext = \{\}\) \{\n    if \(pathLibrary\(songId\)\) return openLibraryPath\([^\n]*\n    const song = await getSongById\(songId\);/);
-    assert.match(lm, /export async function openRecentItem\(r\) \{\n[^\n]*\n        if \(pathLibrary\(r\.librarySongId\) && await openLibraryPath\([^\n]*\) return;\n/);
-    assert.match(src('setlistPlayer.js'), /async function openItem\(setlist, item\) \{\n[^\n]*\n    if \(pathLibrary\(item\.songId\)\) return openLibraryTab\([^\n]*\n    const song = await getSongById\(item\.songId\);/);
-    assert.match(src('songLibraryTags.js'), /export function mediaTags\(song\) \{\n[^\n]*\n    if \(pathLib\?\.getSong\(song\.id\)\) return tagsFromView\([^\n]*\n    const local = localMediaTags\(song\);/);
-    // saveToLibrary and navigationUtils open no library song, so they need no branch; a path-opened file carries librarySongId and is not savable
-    assert.match(src('saveToLibrary.js'), /!file\.librarySongId/);
-    assert.equal(src('folderLibraryPath.js').includes('http'), false, 'no url in a src comment');
-});
 
 test('an id with a slash is a path unless it is escaped with a scheme such as id:', () => {
     assert.equal(isLibraryPath('Band/Album/Song'), true);

@@ -27,8 +27,7 @@ export async function toggleOldLibraryTask(slot) {
 }
 
 /**
- * Draws the removal into `box`: what is removed and kept, then Remove the old library (danger) and Keep it. Used under its Settings row and on the
- * conversion's done screen (conversionUi.js). `keep` runs on Keep it. A finished removal restarts the app.
+ * Draws the removal into `box`: what is removed and kept, then Remove the old library (danger) and Keep it. Used under its Settings row. `keep` runs on Keep it. A finished removal restarts the app.
  */
 export async function showOldLibraryRemoval(box, { keep = () => {} } = {}) {
     const m = await import('./oldLibraryRemoval.js');

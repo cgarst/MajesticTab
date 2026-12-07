@@ -5966,22 +5966,6 @@ input[type=range]::-moz-range-thumb,
 .stor-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 0; list-style: none; font-size: 13px; color: var(--ink2); }
 .stor-legend li { display: inline-flex; align-items: center; gap: 8px; }
 .srows-advanced:not([hidden]) { display: contents; }
-.stor-largest { display: flex; flex-direction: column; gap: 8px; }
-.stor-more { align-self: flex-start; background: transparent; border: 0; padding: 0 8px; margin-left: -8px; min-height: 24px; color: var(--ink2); font-size: 13px; font-weight: 500; border-radius: var(--r-control, 8px); }
-.stor-more[aria-expanded="true"] { color: var(--ink); }
-@media (hover: hover) { .stor-more:hover { background: var(--s3); color: var(--ink); } }
-.stor-more:focus-visible, .stor-files:focus-visible { outline: 2px solid var(--hue); outline-offset: 1px; }
-@media (pointer: coarse) { .stor-more { min-height: 44px; } }
-.stor-files { margin: 0; padding: 0; list-style: none; max-height: 320px; overflow-y: auto; overscroll-behavior: contain; background: var(--s1); border-radius: var(--r-control, 8px); }
-.stor-files li { display: flex; align-items: center; gap: 10px; padding: 8px 12px; font-size: 13px; color: var(--ink); content-visibility: auto; contain-intrinsic-size: auto 36px; }
-.stor-files li:nth-child(even) { background: var(--s2); }
-.stor-file-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.stor-file-owner { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--ink2); }
-.stor-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.stor-file-size { flex: none; color: var(--ink2); font-variant-numeric: tabular-nums; }
-.stor-del { padding: 0 8px; }
-.stor-del.is-armed { color: var(--ink); background: var(--s3); }
-.stor-files .stor-files-more { justify-content: center; background: transparent; }
 .stor-key { display: block; width: 10px; height: 10px; border-radius: 3px; flex: none; }
 
 /* ==========================================================================
@@ -6348,14 +6332,11 @@ html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active)
 #syncModal .sync-report-name { display: block; font-size: 14px; overflow-wrap: anywhere; }
 #syncModal .sync-report-row .sync-hint, #syncModal .sync-report-open .sync-hint { display: block; margin-top: 2px; }
 
-/* ---------- Convert this library (Settings, Data management; folder library only): flat rows on the task's tone, no cards, no borders ---------- */
+/* ---------- Library tasks in Settings (Library folder, Remove the old library): flat rows on the task's tone, no cards, no borders ---------- */
 .conv { display: grid; gap: 12px; padding: 12px 0 4px; }
 .conv-lead { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink); max-width: 64ch; }
 .conv-sub { margin: 4px 0 -4px; font-size: 13px; font-weight: 600; color: var(--ink); }
 .conv-more { margin: -4px 0 0; font-size: 13px; color: var(--ink2); }
-/* the done screen's offer to remove the old library (conversionUi.js oldLibraryOffers): its rows spaced as the screen's own; nothing to offer, no gap */
-.conv-offers { display: grid; gap: 12px; }
-.conv-offers:empty { display: none; }
 .conv-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .conv-row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 8px 12px; background: var(--s2); font-size: 14px; line-height: 1.4; color: var(--ink); }
 .conv-row .conv-label { color: var(--ink2); min-width: 0; }
@@ -6384,12 +6365,6 @@ html.no-library [data-pincomp],
 html.no-library .ct-menu [data-act="add"] {
     display: none !important;
 }
-
-/* The conversion at startup (conversionPrompt.js): one page over the app, the conversion steps in a single column */
-.conv-prompt { position: fixed; inset: 0; z-index: 3000; overflow: auto; display: flex; justify-content: center; background: var(--ground);
-  padding: max(24px, env(safe-area-inset-top)) 16px max(32px, env(safe-area-inset-bottom)); }
-.conv-prompt-body { width: 100%; max-width: 640px; }
-.conv-prompt-body h1 { margin: 16px 0 4px; font-size: 22px; font-weight: 600; color: var(--ink); }
 
 /* ==========================================================================
    Edit sounds (audioSync/soundEdit.js): flat rows on tone steps, one primary action per view, and under each add form

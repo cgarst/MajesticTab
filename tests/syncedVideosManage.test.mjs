@@ -80,7 +80,6 @@ const {
     copySyncedVideoFromSibling,
     deleteSyncedVideos,
     updateActiveSong,
-    defaultTabFirst,
     playerState
 } = await import('../src/soundPlayer.js');
 
@@ -235,12 +234,4 @@ test('deleteSyncedVideos supports multi-select deletion of videos and associated
     deleteSyncedVideos(['v2']);
     assert.equal(getSyncedVideos().length, 0);
     assert.equal(listRecords(key).length, 0);
-});
-
-test('defaultTabFirst puts the default tab first and keeps the remembered order for the rest', () => {
-    const list = [{ key: 'a', tabName: 'Lead' }, { key: 'b', tabName: 'Rhythm' }, { key: 'c', tabName: 'Bass' }];
-    assert.deepEqual(defaultTabFirst(list, 'bass').map((e) => e.key), ['c', 'a', 'b']);
-    assert.deepEqual(defaultTabFirst(list, 'Rhythm').map((e) => e.key), ['b', 'a', 'c']);
-    assert.deepEqual(defaultTabFirst(list, '').map((e) => e.key), ['a', 'b', 'c'], 'no known default keeps the remembered order');
-    assert.deepEqual(defaultTabFirst(list, 'Nope').map((e) => e.key), ['a', 'b', 'c']);
 });

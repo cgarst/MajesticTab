@@ -4,13 +4,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson, readSongJson, updateSongJson } from '../src/storage/songJson.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 
 const u8 = (s) => new TextEncoder().encode(s);
-const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
+const flag = () => ({ getItem: () => null });   // the library's preference storage: nothing set
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 const A = 'Band/Old Album', S1 = `${A}/One`, S2 = `${A}/Two`, S3 = `${A}/Three`;
 

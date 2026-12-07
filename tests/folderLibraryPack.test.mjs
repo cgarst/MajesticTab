@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { buildMpak, concatParts, sha256 } from '../src/mpak/core/index.js';
 import { fileForPath, resolveByPath } from '../src/folderLibraryPath.js';
@@ -11,7 +11,7 @@ import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 
 const u8 = (s) => new TextEncoder().encode(s);
-const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
+const flag = () => ({ getItem: () => null });   // the library's preference storage: nothing set
 const F = 'Band/Album/Tune';
 
 async function packBytes({ external = false } = {}) {
@@ -83,9 +83,3 @@ test('flag off: no pack is read, no source is offered', () => noLibrary(async ()
     assert.equal(await fileForPath(F, null, lib), null);
     assert.equal(await lib.fileSource(`${F}/Tune.mpak`), null);
 }));
-
-test('wiring: the pack write paths refuse a path id behind pathLibrary, the old code unchanged after', () => {
-    const m = readFileSync(new URL('../src/mpak.js', import.meta.url), 'utf8');
-    assert.match(m, /export async function applyMpakExtras\(data, opened, options = \{\}\) \{\n    if \(pathLibrary\(options\.songId\)\) return;[^\n]*\n    const \{ saveAudioFile/);
-    assert.match(m, /    if \(pathLibrary\(targetSongId\)\) return null;[^\n]*\n    const \{ getSongById, findSongByPackId/);
-});

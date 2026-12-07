@@ -3,7 +3,7 @@
 // keep, move Unfiled and the two-step delete. The dialogs themselves are not importable in node (source-pattern tests in folderLibraryHousekeepingUi.test.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson, readSongJson } from '../src/storage/songJson.js';
 import { readIgnored } from '../src/storage/libraryRecords.js';
@@ -12,7 +12,7 @@ import { createMemoryStore } from '../src/storage/memoryStore.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 
 const u8 = (s) => new TextEncoder().encode(s);
-const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
+const flag = () => ({ getItem: () => null });   // the library's preference storage: nothing set
 const T = 'Band/Album/Tune';
 
 async function setup({ files = {}, doc = null } = {}) {

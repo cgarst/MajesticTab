@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { listRecords, pin } from '../src/storage/libraryRecords.js';
 import { refreshFolderPins, folderPinnedArtists, toggleFolderArtistPin, resetFolderPins, ARTIST_PIN_NOT_SAVED } from '../src/folderLibraryPins.js';
@@ -13,7 +13,7 @@ import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 
 const u8 = (s) => new TextEncoder().encode(s);
-const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
+const flag = () => ({ getItem: () => null });   // the library's preference storage: nothing set
 const noPack = async () => { throw new Error('no pack'); };
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 const tick = () => new Promise((r) => setTimeout(r, 30));
@@ -71,11 +71,7 @@ test('a write that fails leaves the pin as it was, toasts, and says it failed so
     assert.deepEqual(toasts, [[ARTIST_PIN_NOT_SAVED, 'error']]);
 });
 
-test('source patterns: the old device-key code follows its guards; the key is not synced or backed up by this change', () => {
-    const ls = src('libraryStore.js');
-    assert.match(ls, /export function getPinnedArtists\(\) \{\n\s+const folderPins = folderPinnedArtists\(\);[^\n]*\n\s+if \(folderPins\) return folderPins;\n\s+try \{\n\s+const raw = localStorage\.getItem\(PINNED_ARTISTS_STORAGE_KEY\);/);
-    assert.match(ls, /export function toggleArtistPinned\(artistName\) \{\n\s+if \(!artistName\) return false;\n\s+const pinned = getPinnedArtists\(\);/);
-    assert.match(ls, /export async function toggleArtistPinnedChecked\(artistName\) \{\n\s+const folder = await toggleFolderArtistPin\(artistName\);\n\s+return folder \|\| \{ pinned: toggleArtistPinned\(artistName\), ok: true \};/);
+test('the callers toast only on success; the pin module keeps no device key (source pattern)', () => {
     // the callers toast only on success
     assert.match(src('libraryModal.js'), /const \{ pinned, ok \} = await toggleArtistPinnedChecked\(artistName\);\n\s+if \(ok\) showToast/);
     assert.match(src('libraryModal.js'), /const \{ pinned, ok \} = await togglePinSongChecked\(songId\);\n\s+if \(ok\) showToast/);

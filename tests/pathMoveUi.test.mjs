@@ -61,17 +61,6 @@ test('device-local entries (stem levels, resume position) follow the new path; o
     } finally { setDeviceLocalStorage(null); }
 });
 
-test('call sites: guards come first with the old code after, and the old Remove from library text is kept for old songs', () => {
-    const edit = src('libraryEditModal.js');
-    assert.ok(edit.indexOf("pathLibrary(songId)") < edit.indexOf('await getSongById(songId)'));
-    assert.ok(edit.indexOf("pathLibrary(`${artistName}/${albumTitle}`)") < edit.indexOf('const norm = '));
-    const lm = src('libraryModal.js');
-    assert.ok(lm.indexOf("if (pathLibrary(btn.dataset.songId)) { const { openEditSongModal }") < lm.indexOf("const { openCustomMusicModal } = await import('./customMusicModal.js')"));
-    assert.ok(lm.indexOf('if (pathLibrary(songId)) {   // folder library (flag on): deleting') < lm.indexOf("if (btn.dataset.confirming === 'true') {\n                await deleteSongFromLibrary(songId);"));
-    assert.match(lm, /song\.fromFolderLibrary \? 'Delete song' : 'Remove from library'/);
-    assert.match(lm, /btn\.textContent = 'Remove from library'/);
-});
-
 test('dialog: confirmed true is sent only from the confirm button, after the plan; a refused plan goes back to the form with the reason', () => {
     const d = src('pathMoveDialog.js');
     assert.equal((d.match(/\{ confirmed: true \}/g) || []).length, 3, 'one for the move, one for the song delete, one for the book removal');

@@ -1,6 +1,5 @@
 // googleDrive.js
 import { loadFile } from './main.js';
-import { saveStoredFile } from './fileStore.js';
 import { showToast } from './utils/toast.js';
 import { isSupportedTabFile } from './utils/fileHandlingUtils.js';
 import { isIOSDevice } from './utils/iosAudioUnlock.js';
@@ -681,7 +680,7 @@ export async function pickDriveFile({ title = 'Select a file from Google Drive' 
 
 /**
  * Lets the user pick a tab file from Google Drive, then opens it or attaches it to the song or album in `options`.
- * Mirrors the Local Device provider's options (onFileSelected, songId/targetSong, album fields).
+ * Mirrors the Local Device provider's options (songId/targetSong, album fields).
  */
 export async function openDrivePicker(options = {}) {
     const savedOpts = restorePendingDriveOptions();
@@ -716,72 +715,20 @@ export async function openDrivePicker(options = {}) {
 }
 
 async function handleDriveFileSelected(fileObj, fileId, opts) {
-    const { onFileSelected, songId, targetSong, isAlbumTab, albumTitle, artistName } = opts;
+    const { songId, targetSong, isAlbumTab, albumTitle, artistName } = opts;
     const targetSongId = songId || targetSong?.id;
 
-    if (typeof onFileSelected === 'function') {
-        try {
-            if (fileObj.name.toLowerCase().endsWith('.mtbackup')) {
-                onFileSelected({ file: fileObj, providerId: 'google-drive', name: fileObj.name });
-                return;
-            }
-            const { detectFileMetadata } = await import('./utils/tuningUtils.js');
-            const meta = await detectFileMetadata(fileObj, fileObj.name);
-            const stored = await saveStoredFile(fileObj, 'google-drive', { driveFileId: fileId });
-            onFileSelected({ file: fileObj, providerId: 'google-drive', fileStoreId: stored.id, name: fileObj.name, meta });
-        } catch (err) {
-            console.warn('Could not process selected Drive file:', err);
-            onFileSelected({ file: fileObj, providerId: 'google-drive', name: fileObj.name });
-        }
-        return;
-    }
-
-    const attachTab = async (label, addTab) => {
-        try {
-            const { detectFileMetadata } = await import('./utils/tuningUtils.js');
-            const meta = await detectFileMetadata(fileObj, fileObj.name);
-            const stored = await saveStoredFile(fileObj, 'google-drive', { driveFileId: fileId });
-            await addTab({
-                name: fileObj.name,
-                providerId: 'google-drive',
-                relativePath: fileObj.name,
-                fileStoreId: stored.id,
-                driveFileId: fileId,
-                tuning: meta.primaryTuning,
-                tunings: meta.tunings,
-                stringCount: meta.stringCount,
-                fileType: fileObj.name.split('.').pop().toLowerCase()
-            });
-            showToast(`Added "${fileObj.name}" to ${label}`, 'success');
-            window.dispatchEvent(new CustomEvent('libraryDataChanged'));
-        } catch (err) {
-            console.error(`Could not persist Drive file to ${label}:`, err);
-            showToast(`Error attaching tab file to ${label}`, 'error');
-        }
-    };
-
-    const { pathLibrary } = await import('./folderLibraryPath.js');
-    if (targetSongId && pathLibrary(targetSongId)) {   // folder library: into the song's folder, as any picked file
+    if (targetSongId) {   // into the song's folder, as any picked file
         const { attachTabToSong } = await import('./fileProviders.js');
         await attachTabToSong(fileObj, { id: targetSongId });
         return;
     }
-    if (isAlbumTab && albumTitle && (await import('./folderLibraryPath.js')).getFolderLibrary()?.enabled) {   // folder library: a book of the album
+    if (isAlbumTab && albumTitle) {   // a book of the album
         const { addBookFile, bookAddText } = await import('./folderLibraryAdd.js');
         const out = await addBookFile(fileObj, { artistName, albumTitle }).catch(() => null);
         if (!out?.ok) { showToast(bookAddText(out), 'error'); return; }
         showToast(`Added "${fileObj.name}" to album`, 'success');
         window.dispatchEvent(new CustomEvent('libraryDataChanged'));
-        return;
-    }
-    if (targetSongId) {
-        const { addTabOptionToSong } = await import('./libraryStore.js');
-        await attachTab('song', (tab) => addTabOptionToSong(targetSongId, { ...tab, targetSong }));
-        return;
-    }
-    if (isAlbumTab && albumTitle) {
-        const { addTabOptionToAlbum } = await import('./libraryStore.js');
-        await attachTab('album', (tab) => addTabOptionToAlbum(artistName, albumTitle, tab));
         return;
     }
 

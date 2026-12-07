@@ -36,9 +36,3 @@ export function addAside(songKey, points) {
 export function removeAside(songKey, points) {
     if (isAside(songKey, points)) write(songKey, read(songKey).filter((s) => s !== signature(points)));
 }
-
-/** Save to library: what was set aside under the open file's key stays so under the song's. */
-export function copyAside(fromKey, toKey) {
-    const list = read(fromKey);
-    if (list.length) write(toKey, [...new Set([...read(toKey), ...list])]);
-}

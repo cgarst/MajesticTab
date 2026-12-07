@@ -120,24 +120,19 @@
 <ol>
   <li>Select <strong>Settings</strong> in the library navigation and then select <strong>Data management</strong>.</li>
   <li>Next to <strong>Create a backup</strong>, select <strong>Create</strong>.</li>
-  <li>Check the file name, then select <strong>Back up</strong>.</li>
+  <li>Under <strong>Save backup</strong>, select <strong>To file…</strong>, or one of your connected storage locations, such as <strong>To Google Drive</strong>.</li>
 </ol>
-<p>The backup is one <code>.mtbackup</code> file that MajesticTab saves on your device. To save it somewhere else, such as Google Drive, an S3 bucket or a WebDAV server, select <strong>Save somewhere else</strong> before you select <strong>Back up</strong>. The screen also shows when you last made a backup on this device.</p>
-<p>The file holds your library, setlists, settings and SoundFonts. Each song is stored as a standard <code>.mpak</code> file inside it, with its tabs, the recordings you saved with it and their map points. A backup is a standalone copy, good to keep before you change anything large.</p>
+<p>The backup is one <code>.mtbackup</code> file. It holds your library’s song folders, setlists, pins, this device’s recents, your settings, your SoundFonts and the classical tab archive. A backup is a standalone copy, good to keep before you change anything large. The screen also shows when you last made a backup on this device.</p>
 
 <h2 id="restore-a-backup">Restore a backup</h2>
 <ol>
   <li>In <strong>Data management</strong>, next to <strong>Restore from a backup</strong>, select <strong>Restore</strong>. On the start screen of an empty library, you can also select <strong>Restore from a backup file</strong>.</li>
-  <li>Choose a <code>.mtbackup</code> file (in the web app and on Mac and Windows you can also drop one on the screen). MajesticTab shows how many songs, setlists and SoundFonts it holds and when it was made.</li>
-  <li>Choose how to restore it, then select <strong>Restore backup</strong>:
-    <ul>
-      <li><strong>Add missing items</strong> keeps everything you have and adds what the backup has and you lack. Songs that are already in your library are left as they are.</li>
-      <li><strong>Replace all data</strong> erases your stored tabs, library, settings and audio files first, and replaces them with the backup. Tick the box to confirm.</li>
-    </ul>
-  </li>
+  <li>Choose a <code>.mtbackup</code> file (in the web app and on Mac and Windows you can also drop one on the screen). MajesticTab shows what it holds and when it was made.</li>
+  <li>Select <strong>Restore backup</strong>.</li>
 </ol>
+<p>Restoring adds what the backup has and you lack, and applies the settings in it. Files that are already in your library are left as they are.</p>
 <p>If a file is damaged or incomplete, MajesticTab restores what it can and tells you how many files were missing.</p>
-<p>Backups made by earlier versions of MajesticTab still restore. Snapshots that an earlier version saved to Google Drive, an S3 bucket, a WebDAV server or a backup folder are on the same screen, under the file picker.</p>
+<p>Backups made before version 1.2.11 cannot be restored.</p>
 
 <h2 id="sync-your-library-across-devices">Sync your library across devices</h2>
 <p>Select <strong>Settings</strong>, then <strong>Cloud sync</strong>, and next to <strong>Sync location</strong> select <strong>Set up</strong>. In an empty library you can also set up sync from the welcome screen. Choose one of these locations:</p>
@@ -158,13 +153,12 @@
 <p>MajesticTab uses your own account or folder. Sync is optional.</p>
 
 <h2 id="export-your-library">Export your library</h2>
-<p>To export your library as a spreadsheet, your map points, your original tab files or printable PDFs, select <strong>Tools</strong> in the library views and then select <strong>Bulk export</strong>. See <a href="bulk-export.html">Bulk export</a>. To export one tab as a PDF, open the song menu and select <strong>Export as PDF</strong>.</p>
+<p>To export your library as song packs or as its folders, select <strong>Tools</strong> in the library views and then select <strong>Bulk export</strong>. See <a href="bulk-export.html">Bulk export</a>. To export one tab as a PDF, open the song menu and select <strong>Export as PDF</strong>.</p>
 
 <h2 id="manage-stored-data">Manage stored data</h2>
 <p><strong>Data management</strong> also contains these rows:</p>
 <ul>
   <li><strong>Reload library metadata</strong> refreshes covers, durations and album details.</li>
-  <li><strong>Orphaned files</strong> finds stored tabs that no library song uses.</li>
   <li><strong>Clear cached data</strong> clears covers and downloads that MajesticTab keeps only to load faster.</li>
   <li><strong>Delete all data</strong> removes your library, setlists and settings from this device. Make a backup first.</li>
 </ul>

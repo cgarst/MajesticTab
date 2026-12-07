@@ -1,6 +1,6 @@
 // folderLibraryWrite.js
-// The writes a song opened by path makes, onto the folder library's own store (the flag-gated IndexedDB library, never library.json,
-// libraryStore.js or a per-key record), under the folder rules of the plan ("a folder per score"):
+// The writes a song opened by path makes, onto the folder library's own store (never a per-key
+// record), under the folder rules of the plan ("a folder per score"):
 //   * a mapping of a score that lives in its own tab folder goes to `<Tab>/sync/<recording id>.json`;
 //   * a mapping of a loose score, or of a recording a pack holds, goes to the song-level `sync/` and is named in song.json `sync`;
 //   * a mapping file records its score as `scoreSha256`; the pack is never written, the folder and its score are never moved;

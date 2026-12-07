@@ -32,10 +32,10 @@ export function oldLayoutStatus(lib = getFolderLibrary(), { fresh = false } = {}
 
 async function readOldLayoutStatus(lib) {
     if (!lib?.enabled) return { ok: false, reason: 'no-library' };
-    const place = await (await import('./conversionPrompt.js')).openSyncLocation().catch(() => null);
+    const place = await (await import('./syncBackend.js')).openSyncLocation().catch(() => null);
     if (!place?.remote) return { ok: false, reason: 'offline' };
-    const ctx = await lib.conversionContext();
-    const core = await import('./storage/libraryConversion.js');
+    const ctx = await lib.storeContext();
+    const core = await import('./storage/conversionRecord.js');
     const { treeBaselineKey } = await import('./storage/treeSync.js');
     const { oldLayoutRemovable } = await import('./storage/oldLayoutRemoval.js');
     const out = await oldLayoutRemovable({ remote: place.remote, manifest: await core.conversionStatus(ctx.kv), baseline: await ctx.kv.get(treeBaselineKey(place.location)) });
@@ -57,7 +57,7 @@ export async function toggleOldLayoutTask(slot) {
 
 /**
  * Draws the removal for a status that allows it (oldLayoutStatus, `ok`) into `box`: what is removed and what stays, the warning, then Remove the old library
- * (danger) and Keep it. Used under its Settings row and on the conversion's done screen (conversionUi.js).
+ * (danger) and Keep it. Used under its Settings row.
  */
 export function showOldLayoutRemoval(box, st, { keep = () => {}, done = null } = {}) {
     const where = st.place.remote.label || 'your sync location';

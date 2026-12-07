@@ -3,7 +3,7 @@
 // Any number can be enabled at once; AlphaTab layers them in load order, so later ones override earlier ones.
 import { parseSoundFontPresets, mergePresetSets, applyProgramMapping, GM_PROGRAM_NAMES } from './soundFontProgramMap.js';
 import { clampNegativeAttenuation, convertStereoSamplesToMono } from './soundFontSanitize.js';
-import { getDB, DB_NAME, STORE_SOUNDFONTS, arrayBufferToBase64Async, arrayBufferToBase64, base64ToArrayBuffer } from './fileStore.js';
+import { getDB, DB_NAME, STORE_SOUNDFONTS, base64ToArrayBuffer } from './fileStore.js';
 import { SOUNDFONT_DIR, fontFilePath, fontMetaPath, fontIdOfPath, serializeFontMeta, parseFontMeta } from './storage/librarySettings.js';
 import { libraryHere } from './libraryHere.js';
 
@@ -13,7 +13,6 @@ export const STORAGE_KEY_SOUNDFONT_SELECTION = 'majestictab_soundfont_selection'
 export const STORAGE_KEY_SOUNDFONT_ORDER = 'majestictab_soundfont_order';
 export const STORAGE_KEY_SOUNDFONT_STRICT = 'majestictab_soundfont_strict';
 export const STORAGE_KEY_SOUNDFONT_FORCED = 'majestictab_soundfont_forced';
-export const SOUNDFONT_BACKUP_STORE = 'soundfonts';
 
 const changeListeners = new Set();
 const emitChange = () => changeListeners.forEach(cb => { try { cb(); } catch (_) {} });
@@ -40,15 +39,14 @@ const BUILTIN_PRESETS = () => ({
 // ---- where the fonts live ----
 // With the folder library on, the SoundFonts are its files in `_library/soundfonts/` (<id>.sf2|sf3 and <id>.json, storage/librarySettings.js;
 // decided 2026-11-30): listed, read, added and removed there, synced with the library, and a font kept in the cloud only comes down when it is read.
-// This device's old store (the `soundfonts` store of majestictab_db) is then only read once, to move into the folder any font it holds that the folder
-// does not, so Remove the old library can delete that database. Without a folder library the old store is used as before.
+// This device's old store (the `soundfonts` store of majestictab_db) is then only read by Remove the old library (oldLibraryRemoval.js), which moves
+// into the folder any font the folder does not hold before it deletes that database. Without a folder library the old store is used as before.
 const folderLibrary = () => { const l = globalThis.majesticFolderLibrary; try { return l?.enabled ? l : null; } catch { return null; } };
 async function folderFonts() {
     const lib = folderLibrary();
     if (!lib) return null;
-    const st = (await lib.conversionContext())?.store;
+    const st = (await lib.storeContext())?.store;
     if (!st) return null;
-    await moveOldFontsOnce(st);
     return st;
 }
 /** Is the old database there at all? (Opening it would make it again, empty.) Unknown (no databases()): assumed there. */
@@ -378,29 +376,6 @@ export async function applySoundFontsToApi(api) {
     }));
     resolved.forEach((src, i) => api.loadSoundFont(src, i > 0));
     return sources.length;
-}
-
-/** Backup entries (same shape as stored tab files, tagged with `store`). */
-export async function collectSoundFontBackupEntries() {
-    const all = await request('readonly', s => s.getAll());
-    const entries = [];
-    for (const rec of (all || []).sort((a, b) => a.addedAt - b.addedAt)) {
-        let dataBase64;
-        try {
-            dataBase64 = await arrayBufferToBase64Async(rec.data);
-        } catch {
-            dataBase64 = arrayBufferToBase64(rec.data);
-        }
-        entries.push({
-            store: SOUNDFONT_BACKUP_STORE,
-            id: rec.id,
-            name: rec.name,
-            size: rec.size,
-            addedAt: rec.addedAt,
-            dataBase64
-        });
-    }
-    return entries;
 }
 
 /** @returns {Promise<boolean>} true if written (merge skips ids that already exist) */

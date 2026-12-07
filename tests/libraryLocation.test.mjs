@@ -90,45 +90,21 @@ async function withApp(fn) {
     try { await fn({ dir, ls, calls }); } finally { delete globalThis.window; delete globalThis.localStorage; await fsp.rm(dir, { recursive: true, force: true }); }
 }
 
-test('the app: an empty IndexedDB means the library starts in its folder; a library still in IndexedDB stays there until it is moved; the move switches and clears', async () => {
+test('the app keeps its library in its folder; moving it to another folder copies, switches, carries the records and clears', async () => {
     const loc = await import('../src/libraryLocation.js');
     await withApp(async ({ dir, ls }) => {
         const fake = createFakeIndexedDb();
-        const s1 = await loc.libraryStoreForThisDevice(fake);
-        assert.equal(s1.libraryPlace.kind, 'folder');
-        assert.equal(s1.libraryPlace.root, path.join(dir, 'Music', 'MajesticTab'));
-        assert.equal(ls.get(loc.LIBRARY_PLACE_KEY), 'folder');
-    });
-    await withApp(async ({ dir, ls }) => {
-        const fake = createFakeIndexedDb();
-        const { createIndexedDbStore } = await import('../src/storage/indexedDbStore.js');
-        const old = createIndexedDbStore(fake); await old.open({ create: true });
-        await old.write('Band/Album/Song/song.gp', u8('gp'));
-        await old.write('Band/Album/Song/song.json', u8('{"format":"majestictab_song","version":1,"tabs":{}}'));
-        const s = await loc.libraryStoreForThisDevice(fake);
-        assert.equal(s.libraryPlace.kind, 'app-storage', 'the library already there stays in use');
-        assert.equal(ls.get(loc.LIBRARY_PLACE_KEY), undefined);
-        // the library's records in the old place's cache (the conversion manifest, a sync baseline) and that place's own reconcile state
-        const { createCacheTable, FOLDER_LIBRARY_CACHE_DB } = await import('../src/folderLibrary.js');
-        const oldCache = createCacheTable({ indexedDB: fake.indexedDB, name: FOLDER_LIBRARY_CACHE_DB });
-        await oldCache.putKv('conversion:manifest', { state: 'done', source: 'live' });
-        await oldCache.putKv('tree-sync:s3|bucket', { files: { 'a': 1 } });
-        await oldCache.putKv('token', 'old-place-token');
-        oldCache.close();
-        const moved = await loc.moveLibrary({ from: s, deps: fake });
-        assert.equal(moved.ok, true, JSON.stringify(moved));
-        assert.equal(moved.copied, 2);
-        assert.equal(moved.cleared, 2, 'the old copy is cleared after the checked copy');
-        assert.equal(await fsp.readFile(path.join(dir, 'Music', 'MajesticTab', 'Band', 'Album', 'Song', 'song.gp'), 'utf8'), 'gp', 'a real file in the folder');
-        assert.equal(ls.get(loc.LIBRARY_PLACE_KEY), 'folder');
-        const newCache = createCacheTable({ indexedDB: fake.indexedDB, name: `majestictab_library_cache:${path.join(dir, 'Music', 'MajesticTab')}` });
-        assert.deepEqual(await newCache.getKv('conversion:manifest'), { state: 'done', source: 'live' }, 'the conversion record moves with the library');
-        assert.deepEqual(await newCache.getKv('tree-sync:s3|bucket'), { files: { a: 1 } }, 'so do the sync baselines');
-        assert.equal(await newCache.getKv('token'), null, 'the old place\'s own reconcile state is not carried');
-        newCache.close();
+        const { createCacheTable } = await import('../src/folderLibrary.js');
         const next = await loc.libraryStoreForThisDevice(fake);
         assert.equal(next.libraryPlace.kind, 'folder');
-        assert.deepEqual((await next.list('')).map((e) => e.path).sort(), ['Band/Album/Song/song.gp', 'Band/Album/Song/song.json']);
+        assert.equal(next.libraryPlace.root, path.join(dir, 'Music', 'MajesticTab'));
+        await next.open({ create: true });
+        await next.write('Band/Album/Song/song.gp', u8('gp'));
+        await next.write('Band/Album/Song/song.json', u8('{"format":"majestictab_song","version":1,"tabs":{}}'));
+        // the library's records on this device (the conversion record, a sync baseline) are kept per folder
+        const first = createCacheTable({ indexedDB: fake.indexedDB, name: `majestictab_library_cache:${next.libraryPlace.root}` });
+        await first.putKv('conversion:manifest', { state: 'done', source: 'live' });
+        first.close();
         // the desktop folder changes: the same copy, then the old folder is cleared and the new one remembered
         const other = path.join(dir, 'Elsewhere');
         // the sync records name each file by its version here; a cloud-only file is in the baseline only

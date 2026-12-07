@@ -5,7 +5,6 @@
 #   ./run.sh --restore-backup         also restore the newest .mtbackup in ~/Downloads (MAJESTICTAB_BACKUP_DIR to
 #                                     look elsewhere) into the app, adding what it is missing
 #   ./run.sh --restore-backup=FILE    restore that file instead
-#   ./run.sh --restore-backup --wipe  replace the app's data with the backup's instead of adding to it
 # The restore happens once per run, before the library opens; the dev watcher's relaunches don't repeat it.
 #
 # On immutable systems (SteamOS, Fedora Atomic, Bazzite, other ostree images) the host has no Node, Rust or WebKitGTK
@@ -20,20 +19,14 @@ usage() {
 }
 
 RESTORE=""
-WIPE=""
 for arg in "$@"; do
   case "$arg" in
     --restore-backup) RESTORE=newest ;;
     --restore-backup=*) RESTORE="${arg#*=}" ;;
-    --wipe) WIPE=1 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $arg" >&2; usage >&2; exit 2 ;;
   esac
 done
-if [ -n "$WIPE" ] && [ -z "$RESTORE" ]; then
-  echo "--wipe only applies together with --restore-backup." >&2
-  exit 2
-fi
 
 # Resolve the backup on the host, before any Flatpak re-exec, so the sandbox is given the file and its folder.
 # (Inside the Flatpak this script runs again with no options and the resolved values already in the environment.)
@@ -52,9 +45,8 @@ if [ -n "$RESTORE" ]; then
   fi
   RESTORE="$(cd "$(dirname "$RESTORE")" && pwd)/$(basename "$RESTORE")"
   export MAJESTICTAB_RESTORE_BACKUP="$RESTORE"
-  export MAJESTICTAB_RESTORE_MODE="$([ -n "$WIPE" ] && echo wipe || echo merge)"
   export MAJESTICTAB_RESTORE_TOKEN="$$-$(date +%s)"
-  echo "Will restore $RESTORE ($([ -n "$WIPE" ] && echo 'replacing all data' || echo 'adding what is missing')) when the app starts."
+  echo "Will restore $RESTORE (adding what is missing) when the app starts."
 fi
 
 # Debugging hooks for the WebKitGTK webview (override or set to empty to disable):
@@ -85,7 +77,6 @@ if [ ! -e /.flatpak-info ] && [ "$(uname -s)" = Linux ] && is_immutable; then
     RESTORE_ARGS=(
       --filesystem="$(dirname "$MAJESTICTAB_RESTORE_BACKUP"):ro"
       --env=MAJESTICTAB_RESTORE_BACKUP="$MAJESTICTAB_RESTORE_BACKUP"
-      --env=MAJESTICTAB_RESTORE_MODE="$MAJESTICTAB_RESTORE_MODE"
       --env=MAJESTICTAB_RESTORE_TOKEN="$MAJESTICTAB_RESTORE_TOKEN"
     )
   fi

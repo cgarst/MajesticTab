@@ -196,12 +196,6 @@ export async function unlinkAudioFile(id, songKey) {
     else { await request('readwrite', s => s.delete(id)); cacheDelete(id); }
 }
 
-/** Writes a complete record as it is (used when restoring a backup, which keeps the original id). */
-export async function putAudioRecord(record) {
-    await request('readwrite', s => s.put(record));
-    cacheSet(record);
-}
-
 /** Stores the waveform of a file that was restored without one. */
 export async function setAudioPeaks(id, peaks, durationMs = null) {
     if (isPathAudioId(id)) return;   // folder library: the library's audio is not a record of this store
@@ -211,12 +205,6 @@ export async function setAudioPeaks(id, peaks, durationMs = null) {
     if (durationMs !== null && rec.durationMs == null) rec.durationMs = durationMs;
     await request('readwrite', s => s.put(rec));
     cacheSet(rec);
-}
-
-/** Deletes an audio file record by id. */
-export async function deleteAudioFile(id) {
-    await request('readwrite', s => s.delete(id));
-    cacheDelete(id);
 }
 
 export async function clearAllAudioFiles() {
@@ -247,9 +235,6 @@ export async function deleteAudioDatabase() {
     return deleted;
 }
 
-/** Cheap change detector for a file: its fingerprint covers the content, the size guards against truncation. */
-export const audioFingerprint = (meta) => `${meta.size || 0}:${meta.fingerprint || ''}`;
-
 const REMOVED_AUDIO_KEY = 'majestictab_removed_audio';
 
 function readRemovedAudioMap() {
@@ -272,22 +257,6 @@ export function recordRemovedAudio(songKey, { name, size = 0 } = {}) {
     if (!list.some((x) => x.name === name && (x.size || 0) === (size || 0))) {
         list.push({ name, size: size || 0 });
         map[k] = list;
-        writeRemovedAudioMap(map);
-    }
-}
-
-export function getRemovedAudio(songKey) {
-    if (!songKey) return [];
-    const list = readRemovedAudioMap()[String(songKey).toLowerCase()];
-    return Array.isArray(list) ? list : [];
-}
-
-export function clearRemovedAudio(songKey) {
-    if (!songKey) return;
-    const k = String(songKey).toLowerCase();
-    const map = readRemovedAudioMap();
-    if (k in map) {
-        delete map[k];
         writeRemovedAudioMap(map);
     }
 }

@@ -7,11 +7,10 @@
 // Every file is written create-only and checked after writing; book.json and song.json go through their merge-on-conflict writers. Nothing is replaced or deleted.
 // Pure with respect to the app: works on any store of contract.js.
 import { ConflictError } from './contract.js';
-import { cleanLayoutName, uniqueName, foldName } from './layoutNames.js';
+import { cleanLayoutName, uniqueName, foldName, RESERVED_IN_SONG } from './layoutNames.js';
 import { updateSongJson } from './songJson.js';
 import { readBookJson, updateBookJson } from './bookJson.js';
 import { songFolderFor } from './songFolderAdd.js';
-import { RESERVED_IN_SONG } from './libraryMigrationPlan.js';
 import { sha256 } from '../mpak/core/index.js';
 
 const text = (v) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim());

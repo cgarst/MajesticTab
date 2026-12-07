@@ -6,7 +6,7 @@ import { chunksOf, tee, hashStored, hashChunks } from '../src/storage/streamFile
 import { createSha256 } from '../src/storage/sha256Stream.js';
 import { sha256 } from '../src/mpak/core/index.js';
 import { writeBackup, openBackup, blobSource } from '../src/storage/mtbackup.js';
-import { toLibraryDoc, toProfileDoc } from '../src/storage/libraryDocs.js';
+import { emptyLibraryDoc, toProfileDoc } from '../src/storage/libraryDocs.js';
 
 const big = new Uint8Array(2.5 * 1024 * 1024).map((_, i) => (i * 7) % 251);
 
@@ -34,12 +34,12 @@ test('tee passes the chunks on while it hashes and counts them; chunksOf reads a
 });
 
 test('a backup entry is read in pieces whose CRC is checked at the end', async () => {
-    const blob = await writeBackup({ libraryDoc: toLibraryDoc({ songs: [], recents: [], setlists: [] }), profileDoc: toProfileDoc({}), packs: [{ packId: 'p', data: new Blob([big]) }] });
+    const blob = await writeBackup({ libraryDoc: emptyLibraryDoc(), profileDoc: toProfileDoc({}), tree: { files: [{ path: 'A/B/C/big.bin', sha256: await sha256(big), data: new Blob([big]) }] } });
     const opened = await openBackup(blobSource(blob));
-    assert.deepEqual(await hashChunks(opened.chunks(opened.packs[0])), { size: big.length, sha256: await sha256(big) });
+    assert.deepEqual(await hashChunks(opened.chunks(opened.tree[0])), { size: big.length, sha256: await sha256(big) });
     // flip a byte inside the stored entry: the stream fails when it ends
     const bytes = new Uint8Array(await blob.arrayBuffer());
     bytes[Math.floor(bytes.length / 2)] ^= 1;
     const bad = await openBackup(blobSource(new Blob([bytes])));
-    await assert.rejects(() => hashChunks(bad.chunks(bad.packs[0])), /crc mismatch/);
+    await assert.rejects(() => hashChunks(bad.chunks(bad.tree[0])), /crc mismatch/);
 });

@@ -1,29 +1,27 @@
 // setlistSource.js
-// The setlist list, picker and player read setlists through this file. Where this device keeps no library every call is the old setlistStore.js call, unchanged (the same
-// function, the same arguments). Otherwise it is the folder library's `_library/setlists` record (folderLibrarySetlists.js) and the old store is not touched.
-// The song and recents reads the picker needs follow the same rule: a path id and the recents come from the folder library, any other id from the old records.
-import * as legacy from './setlistStore.js';
+// The setlist list, picker and player read setlists through this file: the library's `_library/setlists` record (folderLibrarySetlists.js),
+// its songs and its recents. A browser that keeps no library (libraryHere.js) has none of them.
 import * as folder from './folderLibrarySetlists.js';
-import { getSongById, getAllSongs, getRecents as getLegacyRecents } from './libraryStore.js';
-import { getFolderLibrary, pathLibrary } from './folderLibraryPath.js';
+import { getFolderLibrary } from './folderLibraryPath.js';
 import { folderLibrarySongs, folderLibrarySong } from './folderLibrarySongs.js';
 import { folderRecents } from './folderLibraryRecents.js';
 
 const on = () => { try { const lib = getFolderLibrary(); return lib?.enabled ? lib : null; } catch { return null; } };
+const call = (name, none) => async (...a) => { const l = on(); return l ? folder[name](l, ...a) : none; };
 
-export const getAllSetlists = (...a) => { const l = on(); return l ? folder.getAllSetlists(l, ...a) : legacy.getAllSetlists(...a); };
-export const getSetlist = (...a) => { const l = on(); return l ? folder.getSetlist(l, ...a) : legacy.getSetlist(...a); };
-export const createSetlist = (...a) => { const l = on(); return l ? folder.createSetlist(l, ...a) : legacy.createSetlist(...a); };
-export const renameSetlist = (...a) => { const l = on(); return l ? folder.renameSetlist(l, ...a) : legacy.renameSetlist(...a); };
-export const deleteSetlist = (...a) => { const l = on(); return l ? folder.deleteSetlist(l, ...a) : legacy.deleteSetlist(...a); };
-export const addToSetlist = (...a) => { const l = on(); return l ? folder.addToSetlist(l, ...a) : legacy.addToSetlist(...a); };
-export const addManyToSetlist = (...a) => { const l = on(); return l ? folder.addManyToSetlist(l, ...a) : legacy.addManyToSetlist(...a); };
-export const removeFromSetlist = (...a) => { const l = on(); return l ? folder.removeFromSetlist(l, ...a) : legacy.removeFromSetlist(...a); };
-export const moveSetlistItem = (...a) => { const l = on(); return l ? folder.moveSetlistItem(l, ...a) : legacy.moveSetlistItem(...a); };
+export const getAllSetlists = call('getAllSetlists', []);
+export const getSetlist = call('getSetlist', null);
+export const createSetlist = call('createSetlist', null);
+export const renameSetlist = call('renameSetlist', null);
+export const deleteSetlist = call('deleteSetlist', null);
+export const addToSetlist = call('addToSetlist', null);
+export const addManyToSetlist = call('addManyToSetlist', null);
+export const removeFromSetlist = call('removeFromSetlist', null);
+export const moveSetlistItem = call('moveSetlistItem', null);
 
-/** A song for a setlist row: a path id from the folder library, any other id from the old records. */
-export const songById = (id) => (pathLibrary(id) ? Promise.resolve(folderLibrarySong(id)) : getSongById(id));
-/** The picker's songs: the folder library's only (the old records are not listed), else the old records. */
-export const allSongs = async () => (await folderLibrarySongs()) ?? getAllSongs();
-/** The picker's recents: merged across devices else the old store. */
-export const recents = async (limit) => (await folderRecents(limit)) ?? getLegacyRecents(limit);
+/** A song for a setlist row. */
+export const songById = async (id) => folderLibrarySong(id);
+/** The picker's songs. */
+export const allSongs = async () => (await folderLibrarySongs()) ?? [];
+/** The picker's recents, merged across devices. */
+export const recents = async (limit) => (await folderRecents(limit)) ?? [];

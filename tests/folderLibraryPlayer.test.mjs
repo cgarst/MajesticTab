@@ -3,7 +3,7 @@
 // Fake IndexedDB, injected library and storage; nothing runs in a browser (the player, the sheets and the audio panel are not importable in node).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
 import { buildMpak, concatParts, sha256 } from '../src/mpak/core/index.js';
@@ -14,7 +14,7 @@ import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 
 const u8 = (s) => new TextEncoder().encode(s);
-const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
+const flag = () => ({ getItem: () => null });   // the library's preference storage: nothing set
 const P = (...ms) => ms.map((timeMs, bar) => ({ timeMs, bar, occurrence: 0, pos: 0, source: 'manual' }));
 const mapping = (points, extra = {}) => JSON.stringify({ version: 1, recording: 'yt-abc123abc12', anchorType: 'bar', points, ...extra });
 const yt = { id: 'yt-abc123abc12', role: 'original', sources: [{ type: 'youtube', videoId: 'abc123abc12' }] };
@@ -262,7 +262,7 @@ test('the Song menu lists a path song\'s scores from the merged view (read only)
     await noLibrary(async () => assert.equal(pathScoreTabs(T, (await setup(false)).lib), null));   // a device that keeps no library
     const { readFileSync } = await import('node:fs');
     const menu = readFileSync(new URL('../src/utils/readerViewMenu.js', import.meta.url), 'utf8');
-    assert.ok(menu.indexOf('pathScoreTabs(file.librarySongId)') > 0 && menu.indexOf('pathScoreTabs(file.librarySongId)') < menu.indexOf('await getSongById(file.librarySongId)'), 'the path guard comes before the old branch');
+    assert.ok(menu.includes('pathScoreTabs(file.librarySongId)'), 'the menu reads the scores from the folder library');
 });
 
 test('adding audio to a path song writes a file in the song folder and a recordings entry with sha256 and size; it is reused, not chosen, and never a per-key record', async () => {

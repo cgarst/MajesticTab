@@ -23,8 +23,7 @@ import { parseSongJson, serializeSongJson, mergeSongJson } from './songJson.js';
 import { KINDS, LIBRARY_DIR, pinIdentity } from './libraryRecords.js';
 import { readTombstones, tombstoneIndex } from './libraryTombstones.js';
 import { CONVERSION_MARKER_PATH } from './conversionMarker.js';
-import { PROVIDERS_PATH, parseProviders, serializeProviders, mergeProviders, fontIdOfPath, isFontFilePath } from './librarySettings.js';
-import { buildCopySources, COPY_MIN_BYTES, COPY_PLAN_MIN_BYTES } from './cloudCopy.js';
+import { PROVIDERS_PATH, parseProviders, serializeProviders, mergeProviders, } from './librarySettings.js';
 
 export const SYNC_PREVIEW_SONGS = 20;
 /** Mergeable JSON files up to this size keep their text in the baseline, as the base of the next three-way merge (a few KB each). */
@@ -207,31 +206,6 @@ async function checkedWrite(store, path, bytes, ifVersion) {
     }
     return back.version || version;
 }
-/**
- * Copy in the cloud (cloudCopy.js): a new file whose bytes the old layout in `remote` already holds is copied there on the service's side. The
- * copy is checked (its size, and the service's content hashes of source and copy where it reports them); anything else (no source, an error, a
- * mismatch) and the file is uploaded as usual, over a bad copy if one was left. Resolves the version, or null when it fell back.
- */
-async function tryCopy(it, { remote, bytes, copySources }) {
-    if (!copySources || typeof remote.copy !== 'function' || it.remote || bytes.length < COPY_MIN_BYTES) return null;
-    let src;
-    try {
-        const index = await copySources();
-        src = index?.get(await sha256(bytes));
-        const fontId = fontIdOfPath(it.path);
-        if (!src && fontId && isFontFilePath(it.path)) src = index?.fonts?.get(fontId);   // a SoundFont: the old layout's copy of the same id
-    } catch { return null; }
-    if (!src || src.size !== bytes.length || src.path === it.path) return null;
-    try {
-        const out = await remote.copy(src.path, it.path, { ifVersion: null });
-        const back = await remote.stat(it.path);
-        if (!back || back.size !== bytes.length) throw new Error('the copy has another size');
-        if (out?.contentHash && out?.sourceHash && out.contentHash !== out.sourceHash) throw new Error('the copy has another content hash');
-        it.copied = src.path;
-        return back.version || out.version;
-    } catch { return null; }
-}
-
 async function checkedDelete(store, path, ifVersion) {
     await store.delete(path, { ifVersion });
     if (await store.stat(path)) throw new Error(`${path} was not removed, it is tried again next time`);
@@ -256,7 +230,7 @@ export function mergeTexts(path, localText, remoteText, baseText) {
  * Applies a plan. Never throws for one file: a failure is that file's item (`ok: false`, `reason`) and the baseline keeps its old entry for it.
  * Returns { items: [{ ...planned, ok, reason?, size, ... }], baseline }.
  */
-export async function applyTreeSync(plan, { local, remote, baseline = emptyBaseline(), now = Date.now(), onProgress = () => {}, shouldStop = () => false, onlineOnly = null, copySources = null } = {}) {
+export async function applyTreeSync(plan, { local, remote, baseline = emptyBaseline(), now = Date.now(), onProgress = () => {}, shouldStop = () => false, onlineOnly = null } = {}) {
     const files = { ...(baseline.files || {}) };
     const done = [];
     let n = 0, fetched = 0;
@@ -282,7 +256,7 @@ export async function applyTreeSync(plan, { local, remote, baseline = emptyBasel
             if (moves(planned)) fetched++;
             const it = { ...planned };
             try {
-                await applyOne(it, { local, remote, files, onlineOnly, copySources });
+                await applyOne(it, { local, remote, files, onlineOnly });
                 it.ok = true;
             } catch (err) {
                 it.ok = false;
@@ -298,7 +272,7 @@ export async function applyTreeSync(plan, { local, remote, baseline = emptyBasel
     return { items: done, baseline: { at: now, files } };
 }
 
-async function applyOne(it, { local, remote, files, onlineOnly = null, copySources = null }) {
+async function applyOne(it, { local, remote, files, onlineOnly = null }) {
     const { path } = it;
     checkStorePath(path);
     if (it.action === 'forget') { delete files[path]; return; }
@@ -306,12 +280,7 @@ async function applyOne(it, { local, remote, files, onlineOnly = null, copySourc
     if (it.action === 'skip') return;
     if (it.action === 'upload') {
         const bytes = await local.read(path);
-        let rv = await tryCopy(it, { remote, bytes, copySources });
-        if (rv === null) {
-            // a copy that was made but failed its check is in the way: the upload replaces it
-            const left = !it.remote && copySources && typeof remote.copy === 'function' ? await remote.stat(path).catch(() => null) : null;
-            rv = await checkedWrite(remote, path, bytes, it.remote ? it.remote.version : (left ? left.version : null));
-        }
+        const rv = await checkedWrite(remote, path, bytes, it.remote ? it.remote.version : null);
         const lv = (await local.stat(path))?.version ?? it.local.version;
         files[path] = { l: lv, r: rv, size: bytes.length, ...keepBase(path, bytes) };
         it.size = bytes.length;
@@ -390,7 +359,7 @@ async function ensureCopy(store, path, bytes) {
  * @param o.songRoots   the song folders (reconcile's roots), to count songs exactly
  * Resolves { status: 'done' | 'paused' | 'needs-confirm', plan, gate, report, baseline }. `baseline` is what to save (the old one unless something was applied).
  */
-export async function runTreeSync({ local, remote, baseline = emptyBaseline(), auto = false, confirmed = false, songRoots = null, now = Date.now(), target = '', onProgress, shouldStop, onlineOnly = null, copyInCloud = true } = {}) {
+export async function runTreeSync({ local, remote, baseline = emptyBaseline(), auto = false, confirmed = false, songRoots = null, now = Date.now(), target = '', onProgress, shouldStop, onlineOnly = null } = {}) {
     const [l, r] = [await local.list(''), await remote.list('')];
     const tombstones = await readTombstoneIndex(local, remote);
     const plan = planTreeSync({ local: l, remote: r, baseline, tombstones, onlineOnly });
@@ -398,14 +367,7 @@ export async function runTreeSync({ local, remote, baseline = emptyBaseline(), a
     const source = auto ? 'auto' : 'manual';
     if (gate.action === 'pause') return { status: 'paused', plan, gate, baseline, report: buildTreeSyncReport(plan, { at: now, source, target, planned: true, songRoots }) };
     if (gate.action === 'confirm' && !confirmed) return { status: 'needs-confirm', plan, gate, baseline, report: buildTreeSyncReport(plan, { at: now, source, target, planned: true, songRoots }) };
-    // copy in the cloud: when this sync sends a lot of new files (the first upload of a converted library), what the old layout already holds is
-    // copied there instead of uploaded; the index of it is read once, on the first upload that could use it
-    let copySources = null;
-    if (copyInCloud && typeof remote.copy === 'function') {
-        const newBytes = plan.items.filter((i) => i.action === 'upload' && !i.remote && i.size >= COPY_MIN_BYTES).reduce((n, i) => n + i.size, 0);
-        if (newBytes >= COPY_PLAN_MIN_BYTES) { let index = null; copySources = () => (index ??= buildCopySources(remote).catch(() => new Map())); }
-    }
-    const applied = await applyTreeSync(plan, { local, remote, baseline, now, onProgress, shouldStop, onlineOnly, copySources });
+    const applied = await applyTreeSync(plan, { local, remote, baseline, now, onProgress, shouldStop, onlineOnly });
     return { status: 'done', plan, gate, baseline: applied.baseline, stopped: Boolean(applied.stopped), report: buildTreeSyncReport(applied, { at: now, source, target, songRoots }) };
 }
 
@@ -422,7 +384,6 @@ function entryOf(it, planned, songRoots) {
     if (it.sentBack) e.sentBack = true;
     if (it.copy) e.copy = it.copy;
     if (it.cloudOnly && e.change !== 'failed') { e.change = 'listed'; e.reason = 'kept in the cloud until it is opened'; }
-    if (it.copied && e.change !== 'failed') { e.copied = it.copied; e.reason = 'copied in the cloud from the old library, not uploaded'; }
     return e;
 }
 
@@ -437,7 +398,7 @@ export function countTreeEntries(entries) {
         else if (e.action === 'merge') c.merged++;
         else if (e.action === 'delete-local') c.removedHere++;
         else if (e.action === 'delete-remote') c.removedThere++;
-        else if (e.action === 'upload') { c.sent++; if (e.copied) c.copied = (c.copied || 0) + 1; }
+        else if (e.action === 'upload') c.sent++;
         else if (e.action === 'download') c.received++;
     }
     return c;

@@ -122,99 +122,6 @@ export function base64ToArrayBuffer(base64) {
     return bytes.buffer;
 }
 
-/**
- * Save a File or Blob into the persistent store.
- * @param {File|Blob} file
- * @param {string} providerId (e.g. 'local', 'google-drive', 'web-search')
- * @param {object} [metadata]
- * @returns {Promise<object>} Stored record
- */
-export async function saveStoredFile(file, providerId = 'local', metadata = {}) {
-    const db = await getDB();
-    const arrayBuffer = await file.arrayBuffer();
-    const name = file.name || metadata.name || 'Untitled';
-    const id = metadata.id || (metadata.driveFileId ? `google-drive_${metadata.driveFileId}` : `${providerId}_${name}_${Date.now()}`);
-    const record = {
-        id,
-        name,
-        type: file.type || metadata.type || 'application/octet-stream',
-        size: file.size || arrayBuffer.byteLength,
-        providerId,
-        metadata,
-        data: arrayBuffer,
-        savedAt: Date.now(),
-        lastModified: file.lastModified || Date.now()
-    };
-
-    return new Promise((resolve, reject) => {
-        const tx = storedFilesWriteTx(db);
-        const store = tx.objectStore(STORE_NAME);
-        const req = store.put(record);
-
-        req.onsuccess = () => resolve(record);
-        req.onerror = () => reject(req.error);
-    });
-}
-
-/**
- * Write a complete file record as-is, replacing any record with the same id.
- * @param {object} record
- */
-export async function putStoredFileRecord(record) {
-    const db = await getDB();
-    return new Promise((resolve, reject) => {
-        const tx = storedFilesWriteTx(db);
-        const req = tx.objectStore(STORE_NAME).put(record);
-        req.onsuccess = () => resolve(record);
-        req.onerror = () => reject(req.error);
-    });
-}
-
-/**
- * Retrieve a stored record by ID and construct a File object.
- * @param {string} id
- * @returns {Promise<{ record: object, file: File }|null>}
- */
-export async function getStoredFile(id) {
-    const db = await getDB();
-    return new Promise((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readonly');
-        const store = tx.objectStore(STORE_NAME);
-        const req = store.get(id);
-
-        req.onsuccess = () => {
-            const record = req.result;
-            if (!record) {
-                resolve(null);
-                return;
-            }
-            const blob = new Blob([record.data], { type: record.type });
-            const file = new File([blob], record.name, {
-                type: record.type,
-                lastModified: record.lastModified
-            });
-            resolve({ record, file });
-        };
-        req.onerror = () => reject(req.error);
-    });
-}
-
-/**
- * Retrieve a raw stored file record by ID (including binary data).
- * @param {string} id
- * @returns {Promise<object|null>}
- */
-export async function getStoredFileRecord(id) {
-    const db = await getDB();
-    return new Promise((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readonly');
-        const store = tx.objectStore(STORE_NAME);
-        const req = store.get(id);
-        req.onsuccess = () => resolve(req.result || null);
-        req.onerror = () => reject(req.error);
-    });
-}
-
 let storedFilesCache = null;
 let storedFilesCacheVersion = 0;
 
@@ -291,27 +198,6 @@ export async function getAllStoredFiles() {
     // Only keep it if nothing wrote while we were reading
     if (version === storedFilesCacheVersion) storedFilesCache = { signature, version, items };
     return items.map((m) => ({ ...m }));
-}
-
-/** Read the metadata ahead of time, off the critical path, so the first Data screen opens at once. */
-export function prewarmStoredFiles() {
-    return getAllStoredFiles().catch(() => {});
-}
-
-/**
- * Delete a file record from the store by ID.
- * @param {string} id
- */
-export async function deleteStoredFile(id) {
-    const db = await getDB();
-    return new Promise((resolve, reject) => {
-        const tx = storedFilesWriteTx(db);
-        const store = tx.objectStore(STORE_NAME);
-        const req = store.delete(id);
-
-        req.onsuccess = () => resolve(true);
-        req.onerror = () => reject(req.error);
-    });
 }
 
 /**

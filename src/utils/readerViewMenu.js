@@ -518,12 +518,6 @@ function arrangeSongPanel() {
             if (pathTabs) {
                 song = { id: file.librarySongId };
                 tabs = pathTabs;
-            } else if (file?.librarySongId && !file.mpakStandalone) {
-                const { getSongById } = await import('../libraryStore.js');
-                if (mySeq !== scoreSyncSeq) return;
-                song = await getSongById(file.librarySongId);
-                if (mySeq !== scoreSyncSeq) return;
-                tabs = Array.isArray(song?.tabOptions) ? song.tabOptions : [];
             }
             scoreSelect.replaceChildren();
             activeScoreSwitch = null;

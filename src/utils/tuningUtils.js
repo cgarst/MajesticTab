@@ -1182,17 +1182,6 @@ export function setTabStringCountPreference(file, value, instrumentMode = getIns
         }
     }
 
-    if (file.librarySongId && file.tabId) {
-        import('../libraryStore.js').then(store => {
-            if (typeof store.updateTabOptionOnSong === 'function') {
-                store.updateTabOptionOnSong(file.librarySongId, file.tabId, {
-                    preferredStringCount: file.preferredStringCount,
-                    [`preferredStringCount_${instrumentMode}`]: safe
-                }).catch(err => console.warn('Could not save preferredStringCount to library store:', err));
-            }
-        }).catch(() => {});
-    }
-
     return safe;
 }
 
@@ -1261,13 +1250,6 @@ export function clearTabStringCountPreference(file, instrumentMode = getInstrume
         if (key) localStorage.removeItem(key);
         if (file.name) localStorage.removeItem(`gp_tab_strings_${instrumentMode}_${file.name.toLowerCase().replace(/[^a-z0-9_-]/g, '_')}`);
     } catch { /* storage can be blocked */ }
-    if (file.librarySongId && file.tabId) {
-        import('../libraryStore.js').then((store) => {
-            if (typeof store.updateTabOptionOnSong === 'function') {
-                store.updateTabOptionOnSong(file.librarySongId, file.tabId, { preferredStringCount: file.preferredStringCount || {}, [`preferredStringCount_${instrumentMode}`]: null });
-            }
-        }).catch(() => {});
-    }
 }
 
 /**

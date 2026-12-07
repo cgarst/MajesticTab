@@ -8,9 +8,8 @@
 // Every file is written create-only (ifVersion null) and read back (size); song.json goes through updateSongJson (merged with a change made meanwhile). Nothing is ever
 // replaced or deleted. Pure with respect to the app: works on any store of contract.js, so the tests use memoryStore.
 import { ConflictError } from './contract.js';
-import { cleanLayoutName, uniqueName, foldName } from './layoutNames.js';
+import { cleanLayoutName, uniqueName, foldName, RESERVED_TOP_LEVEL, RESERVED_IN_SONG } from './layoutNames.js';
 import { updateSongJson } from './songJson.js';
-import { RESERVED_TOP_LEVEL, RESERVED_IN_SONG } from './libraryMigrationPlan.js';
 import { sha256 } from '../mpak/core/index.js';
 import { isTextTabRel, textTabId } from './songFolderMerge.js';
 

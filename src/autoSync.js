@@ -1,28 +1,13 @@
 // autoSync.js
 // Background two-way data sync scheduler and single-flight coordinator.
-// Reuses the packSync pipeline (planPackSync / applyPackSync) non-interactively and pauses quietly
-// whenever user action is required (auth, folder permission, upgrade, or unusual mass removals).
-import { StoreTooNewError } from './storage/storeInfo.js';
-import { ConflictError } from './storage/contract.js';
+// Syncs the folder library (folderLibrary.syncTree) non-interactively and pauses quietly whenever user action is required (auth, folder
+// permission, or a sync that would change many songs).
 import { treePausedDetail } from './syncTreeView.js';
 import { startBackgroundTask } from './utils/androidBackgroundTask.js';
 
 export const AUTO_SYNC_KEY = 'majestictab_auto_sync';
 export const DATA_CHANGED_EVENT = 'majestictab:data-changed';
 export const STATE_CHANGED_EVENT = 'autoSyncStateChanged';
-
-const MASS_REMOVAL_SHARE = 0.5;
-const MASS_REMOVAL_MIN = 5;
-
-function isMassRemovalPlan(plan) {
-    const removals = (plan?.items || []).filter((c) => c.action === 'delete-local' || c.action === 'delete-remote').length;
-    const total = (plan?.items?.length || 0) + (plan?.unchanged || 0);
-    return {
-        removals,
-        total,
-        unusual: removals >= MASS_REMOVAL_MIN && removals / Math.max(1, total) >= MASS_REMOVAL_SHARE,
-    };
-}
 
 const STARTUP_DELAY_MS = 4000;
 const DIRTY_DEBOUNCE_MS = 20000;
@@ -55,17 +40,7 @@ export function createAutoSyncController(deps) {
         isEnabled,
         getTarget: readTarget,
         openStore,
-        probeLocation: probe,
-        needsUpgrade: checkUpgrade,
-        writeStoreInfo: writeInfo,
-        createLocalAdapter: makeLocal,
-        baselines,
-        locationOf: locOf,
-        isHybrid,
-        planPackSync: planSync,
-        applyPackSync: applySync,
-        treeSync = null,   // the folder library: async ({ store, location }) -> a syncTree result; null (no library on this device) takes the pack path below
-        appVersion: readVersion,
+        treeSync,   // async ({ store, location }) -> a syncTree result; null on a device that keeps no library (which never syncs)
         onRememberLocation,
         onPulledChanges,
         onReport,
@@ -77,8 +52,6 @@ export function createAutoSyncController(deps) {
         clearTimeoutFn = clearTimeout,
         dirtyDebounceMs = DIRTY_DEBOUNCE_MS,
         visibilityCooldownMs = VISIBILITY_COOLDOWN_MS,
-        ConflictErrorClass = ConflictError,
-        StoreTooNewErrorClass = StoreTooNewError,
     } = deps;
 
     let state = { status: 'idle', reason: null, detail: null, progress: null, lastAttemptAt: 0 };
@@ -130,82 +103,25 @@ export function createAutoSyncController(deps) {
                 setState({ status: 'paused', reason: opened.status, detail: opened.folderName || null, progress: null });
                 return { status: 'paused', reason: opened.status };
             }
-            const { legacy, store } = opened;
-            const loc = opened.location || locOf(target, store);
+            const { store } = opened;
+            const loc = opened.location || `${target}|${store.location}`;
 
-            if (treeSync) {
-                const tree = await treeSync({ store, location: loc });
-                if (tree) {
-                    if (tree.status === 'paused') {
-                        // more than 20 songs would change: nothing was applied; the person runs it by hand
-                        setState({ status: 'paused', reason: 'needs-review', detail: treePausedDetail(tree.gate), progress: null });
-                        return { status: 'paused', reason: 'needs-review' };
-                    }
-                    if (tree.status !== 'done') {
-                        setState({ status: 'paused', reason: 'needs-review', detail: tree.gate ? treePausedDetail(tree.gate) : null, progress: null });
-                        return { status: 'paused', reason: 'needs-review' };
-                    }
-                    onRememberLocation?.(loc);
-                    setState({ status: 'idle', reason: null, detail: null, progress: null });
-                    if (tree.report?.entries?.length) onReport?.({ treeReport: tree.report }, { manual });
-                    if (tree.plan.items.some((i) => i.ok !== false && i.direction !== 'toCloud' && i.action !== 'forget' && i.action !== 'note' && i.action !== 'skip')) onPulledChanges?.(tree);
-                    return { status: 'ok', result: tree };
-                }
+            const tree = await treeSync({ store, location: loc });
+            if (!tree) {
+                setState({ status: 'idle', reason: null, detail: null, progress: null });
+                return { status: 'skipped', reason: 'no-library' };
             }
-
-            const probed = await probe({ legacy, current: store });
-            if (checkUpgrade(probed) || probed.partial) {
-                setState({ status: 'paused', reason: 'needs-upgrade', detail: null, progress: null });
-                return { status: 'paused', reason: 'needs-upgrade' };
-            }
-            if (probed.state === 'none') {
-                await store.open({ create: true });
-                await writeInfo(store, { appVersion: await readVersion() });
-            }
-
-            const local = makeLocal();
-            const hybrid = isHybrid();
-            let plan = await planSync({ store, local, baselines, location: loc, hybrid });
-
-            const mass = isMassRemovalPlan(plan);
-            if (mass.unusual) {
-                setState({ status: 'paused', reason: 'needs-review', detail: `${mass.removals} of ${mass.total}`, progress: null });
+            if (tree.status !== 'done') {
+                // more than 20 songs would change: nothing was applied; the person runs it by hand
+                setState({ status: 'paused', reason: 'needs-review', detail: tree.gate ? treePausedDetail(tree.gate) : null, progress: null });
                 return { status: 'paused', reason: 'needs-review' };
             }
-
-            const onProgress = ({ current, total, action, name }) => {
-                if (total > 0) setState({ progress: { current, total, action, name } });
-            };
-
-            let result;
-            try {
-                result = await applySync({ store, local, baselines, location: loc, hybrid, plan, onProgress });
-            } catch (err) {
-                if (!(err instanceof ConflictErrorClass)) throw err;
-                // Another device wrote while we were planning: re-plan once and retry.
-                plan = await planSync({ store, local, baselines, location: loc, hybrid });
-                const retryMass = isMassRemovalPlan(plan);
-                if (retryMass.unusual) {
-                    setState({ status: 'paused', reason: 'needs-review', detail: `${retryMass.removals} of ${retryMass.total}`, progress: null });
-                    return { status: 'paused', reason: 'needs-review' };
-                }
-                result = await applySync({ store, local, baselines, location: loc, hybrid, plan, onProgress });
-            }
-
             onRememberLocation?.(loc);
             setState({ status: 'idle', reason: null, detail: null, progress: null });
-
-            if (result?.items) onReport?.(result, { manual });
-            const pulled = (result?.downloaded || 0) + (result?.merged || 0) + (result?.deletedLocal || 0);
-            if (pulled > 0 || result?.recordsChanged) {
-                onPulledChanges?.(result);
-            }
-            return { status: 'ok', result };
+            if (tree.report?.entries?.length) onReport?.(tree.report, { manual });
+            if (tree.plan.items.some((i) => i.ok !== false && i.direction !== 'toCloud' && i.action !== 'forget' && i.action !== 'note' && i.action !== 'skip')) onPulledChanges?.(tree);
+            return { status: 'ok', result: tree };
         } catch (err) {
-            if (err instanceof StoreTooNewErrorClass) {
-                setState({ status: 'paused', reason: 'store-too-new', detail: null, progress: null });
-                return { status: 'paused', reason: 'store-too-new' };
-            }
             setState({ status: 'error', reason: 'error', detail: err?.message || 'Sync failed', progress: null });
             return { status: 'error', error: err };
         }
@@ -356,63 +272,16 @@ function isBrowserBusy() {
 function getController() {
     if (defaultController) return defaultController;
     // Lazy-load browser-coupled storage/provider modules so autoSync.js stays Node-safe and light at startup.
-    let cached = null;
-    const load = () => (cached ??= Promise.all([
-        import('./storage/packSync.js'),
-        import('./storage/upgrade.js'),
-        import('./storage/storeInfo.js'),
-        import('./packSyncLocal.js'),
-        import('./syncBackend.js'),
-    ]).then(([packSync, upgrade, storeInfo, localMod, backend]) => ({
-        packSync, upgrade, storeInfo, localMod, backend,
-    })));
+    const load = () => import('./syncBackend.js');
     defaultController = createAutoSyncController({
         isEnabled: isAutoSyncEnabled,
         getTarget: () => true,   // the chosen target is read in openStore, which also names the location
         openStore: async () => {
-            const { backend } = await load();
+            const backend = await load();
             const target = backend.getTarget();
             if (!target) return { status: 'needs-setup' };
             return backend.openSyncStore(target, { interactive: false });
         },
-        probeLocation: async (args) => {
-            const { upgrade } = await load();
-            const probed = await upgrade.probeLocation(args);
-            return { ...probed, _needsUpgrade: upgrade.needsUpgrade(probed) };
-        },
-        needsUpgrade: (p) => Boolean(p?._needsUpgrade),
-        writeStoreInfo: async (s, info) => (await load()).storeInfo.writeStoreInfo(s, info),
-        createLocalAdapter: () => null,
-        baselines: { get: () => null, set: () => {}, clear: () => {} },
-        locationOf: (t, s) => `${t}|${s.location}`,
-        isHybrid: () => false,
-        planPackSync: async ({ store, location }) => {
-            const { packSync, localMod, backend } = await load();
-            const target = backend.getTarget();
-            const loc = backend.locationOf(target, store);
-            return packSync.planPackSync({
-                store,
-                local: localMod.createLocalAdapter(),
-                baselines: localMod.localBaselines,
-                location: loc || location,
-                hybrid: localMod.isHybridSyncEnabled(),
-            });
-        },
-        applyPackSync: async ({ store, location }) => {
-            const { packSync, localMod, backend } = await load();
-            const target = backend.getTarget();
-            const loc = backend.locationOf(target, store);
-            const res = await packSync.applyPackSync({
-                store,
-                local: localMod.createLocalAdapter(),
-                baselines: localMod.localBaselines,
-                location: loc || location,
-                hybrid: localMod.isHybridSyncEnabled(),
-            });
-            backend.rememberLocation(loc);
-            return res;
-        },
-        // The folder library: the tree is synced; null only on a device that keeps no library (which never syncs), so the pack path no longer runs in the app
         treeSync: async ({ store, location }) => {
             const { getFolderLibrary } = await import('./folderLibraryPath.js');
             const lib = getFolderLibrary();
@@ -420,8 +289,7 @@ function getController() {
             await lib.refresh();
             return lib.syncTree(store, { location, auto: true, history: null });
         },
-        appVersion: async () => (await load()).backend.appVersion(),
-        onRememberLocation: async (loc) => (await load()).backend.noteSynced(loc),
+        onRememberLocation: async (loc) => (await load()).noteSynced(loc),
         isOnline: () => (typeof navigator === 'undefined' ? true : navigator.onLine !== false),
         isBusy: isBrowserBusy,
         onStateChange: (state) => {
@@ -431,11 +299,10 @@ function getController() {
             updateAutoSyncBg(state);
         },
         // The same report a manual sync keeps: stored on this device (the last 20), announced for a quiet line in the UI
-        onReport: async (result, { manual = false } = {}) => {
+        onReport: async (treeReport, { manual = false } = {}) => {
             try {
-                const { buildSyncReport, recordReport } = await import('./syncReport.js');
-                const source = manual ? 'manual' : 'auto';
-                const report = result.treeReport ? { ...result.treeReport, source } : buildSyncReport(result, { source });
+                const { recordReport } = await import('./syncReport.js');
+                const report = { ...treeReport, source: manual ? 'manual' : 'auto' };
                 recordReport(localStorage, report);
                 window.dispatchEvent(new CustomEvent('majestictab:sync-report', { detail: report }));
             } catch (_) {}

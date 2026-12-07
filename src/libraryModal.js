@@ -6,14 +6,9 @@ import { initNativeTabBar, setNativeTabActive, syncNativeSearch, focusNativeSear
 import { mountSettingsPage, parkSettingsPage } from './utils/settingsPage.js';
 import { setDropdownViewportInsets } from './utils/floating.js';
 import {
-    getLibraryHierarchy, getLibraryTuningsHierarchy,
-    saveSongToLibrary, addAlbumToLibrary, deleteSongFromLibrary,
-    deleteAlbumFromLibrary, getSongById, addTabOptionToSong, updateTabOptionOnSong, moveTabOptionToSong, getAllSongs, setDefaultTabOption,
-    togglePinSongChecked, toggleArtistPinnedChecked, isArtistPinned, getAlbumTabOptions, addTabOptionToAlbum, removeTabOptionFromAlbum, setDefaultAlbumTabOption, getAlbumTabSongId,
-    getRecents as getLegacyRecents, clearRecents, deleteRecentItem, getRecentItem, restoreRecentItem, addRecentOpened, updateRecentPosition,
-    updateAlbumMetadataInLibrary, cleanTitle
+    addAlbumToLibrary, togglePinSongChecked, toggleArtistPinnedChecked, isArtistPinned, getAlbumTabOptions,
+    getLibraryHierarchy, getLibraryTuningsHierarchy, cleanTitle, updateRecentPosition,
 } from './libraryStore.js';
-import { retargetSetlistTab } from './setlistStore.js';
 import {
     searchMusicBrainz, getArtistAlbums, getAlbumTracks,
     getPlaceholderCoverSvg, isDvdOrBlurayMedium, isVinylOrTapeMedium,
@@ -21,8 +16,7 @@ import {
     cleanTrackTitleForMatching
 } from './musicbrainz.js';
 import { rankCatalogArtists, rankCatalogAlbums, rankCatalogSongs, splitCatalogArtists } from './catalogRank.js';
-import { getStoredFile, saveStoredFile } from './fileStore.js';
-import { loadFile, getCurrentFile } from './main.js';
+import { getCurrentFile } from './main.js';
 import { openFromProvider, getFileProviders, openLibraryPath } from './fileProviders.js';
 import { cloudStateHtml } from './folderFilesMenu.js';
 import { getTarget, targetLabel, syncProviderNames } from './syncBackend.js';
@@ -30,7 +24,7 @@ import { getTarget, targetLabel, syncProviderNames } from './syncBackend.js';
 const cloudName = () => { try { return targetLabel(getTarget()); } catch { return 'your cloud'; } };
 import { pathLibrary, getFolderLibrary } from './folderLibraryPath.js';
 import { folderRecents, removeFolderRecent, clearFolderRecents, restoreFolderRecents } from './folderLibraryRecents.js';
-import { folderLibrarySong, markFolderLibraryStale, BOOK_NOT_OPENED, BOOKS_NOT_CHANGED } from './folderLibrarySongs.js';
+import { folderLibrarySong, markFolderLibraryStale, BOOK_NOT_OPENED, BOOKS_NOT_CHANGED, folderLibrarySongs } from './folderLibrarySongs.js';
 import { renderOpenFileView } from './openFileModal.js';
 import { libraryHere } from './libraryHere.js';
 import { renderSetlistsView, openAddToSetlistModal } from './setlistUi.js';
@@ -38,7 +32,7 @@ import { detectFileMetadata, getTuningInfo, tuningMatchesQuery, setCustomTuningN
 import { renderTuningBarsSvg } from './utils/tuningVisual.js';
 import { updateGlobalAudioControls } from './utils/navigationUtils.js';
 import { isSupportedTabFile, canAcceptTabDrop } from './utils/fileHandlingUtils.js';
-import { isMpakFile, saveMpakToLibrary } from './mpak.js';
+import { isMpakFile } from './mpak.js';
 import { mediaTags } from './songLibraryTags.js';
 import { showToast } from './utils/toast.js';
 import { scoreOptionsState, pauseSynthPlayer } from './gpProcessor/gpPlayer.js';
@@ -54,7 +48,7 @@ import { songHasSyncPoints } from './audioSync/syncStore.js';
 import { songHasLocalSlot } from './audioSync/libraryAudio.js';
 import { isNative, openWebSearch, defaultSourceFetches } from './webSearch.js';
 import { openSongTabPicker, closeSongTabPicker, isSongTabPickerOpen } from './songTabPicker.js';
-import { visibleTabs, setOf } from './tabSets.js';
+import { visibleTabs } from './tabSets.js';
 
 export const HIDE_NO_TAB_SONGS_KEY = 'majestictab_hide_no_tab_songs';
 
@@ -656,8 +650,8 @@ export async function handleGetTabSingleSong(songItem, { addOnly = false, naviga
     const artist = songItem.artist || '';
 
     // Check if song already exists in library
-    let targetSong = songItem.id ? await getSongById(songItem.id) : null;
-    if (!targetSong) {
+    let targetSong = null;
+    {
         const hierarchy = await getLibraryHierarchy();
         for (const art of hierarchy.artists || []) {
             if (cleanTrackTitleForMatching(art.name) === cleanTrackTitleForMatching(artist)) {
@@ -683,24 +677,11 @@ export async function handleGetTabSingleSong(songItem, { addOnly = false, naviga
         }
     }
 
-    if (!targetSong && getFolderLibrary()?.enabled) {   // folder library: a song with no tab yet is its folder with song.json
+    if (!targetSong) {   // a song with no tab yet is its folder with song.json
         const { songMetaOf } = await import('./folderLibraryAdd.js');
-        const out = await getFolderLibrary().addMusic({ song: songMetaOf({ title, artist, album: songItem.album || '', recordingMbid: songItem.recordingMbid || songItem.id || '', artistMbid: songItem.artistMbid || '', year: songItem.year || null, trackNumber: songItem.trackNumber || null }) });
+        const out = await getFolderLibrary()?.addMusic({ song: songMetaOf({ title, artist, album: songItem.album || '', recordingMbid: songItem.recordingMbid || songItem.id || '', artistMbid: songItem.artistMbid || '', year: songItem.year || null, trackNumber: songItem.trackNumber || null }) });
         if (!out?.ok) { showToast(`Could not add "${title}" to the library`, 'error'); return null; }
         targetSong = folderLibrarySong(out.path);
-        window.dispatchEvent(new CustomEvent('libraryDataChanged'));
-    }
-    if (!targetSong) {
-        targetSong = await saveSongToLibrary({
-            title,
-            artist,
-            album: songItem.album || '',
-            recordingMbid: songItem.recordingMbid || songItem.id || '',
-            artistMbid: songItem.artistMbid || '',
-            coverUrl: songItem.coverUrl || null,
-            year: songItem.year || null,
-            length: songItem.length || null
-        });
         window.dispatchEvent(new CustomEvent('libraryDataChanged'));
     }
 
@@ -727,8 +708,7 @@ export async function handleGetTabSingleSong(songItem, { addOnly = false, naviga
 }
 
 /**
- * Adds an album to the library, links tabs the library already has to its tracks, and opens a web search for the first
- * track still without a tab
+ * Adds an album to the library and opens a web search for the first track still without a tab
  */
 export async function handleAddAlbumBatch(albumItem, btnEl, { addOnly = false, navigate = false } = {}) {
     if (!albumItem) return;
@@ -791,29 +771,12 @@ export async function handleAddAlbumBatch(albumItem, btnEl, { addOnly = false, n
             return;
         }
 
-        // Pre-flight library scan: match against existing artist songs with tabs
-        const existingArtistSongs = [
-            ...(artistObj?.songs || []),
-            ...(artistObj?.albums || []).flatMap(al => al.songs || [])
-        ];
-
         const queue = albumTracks.map((track, idx) => {
-            const cleanTitle = cleanTrackTitleForMatching(track.title);
             let hasTab = songHasTabs(track);
             let alreadyInLib = false;
             let fileName = track.tabOptions?.[0]?.name || null;
 
-            if (!hasTab) {
-                const matchSong = existingArtistSongs.find(s => s.id !== track.id && cleanTrackTitleForMatching(s.title) === cleanTitle && songHasTabs(s));
-                if (matchSong && matchSong.tabOptions?.[0] && !pathLibrary(track.id)) {   // folder library: a tab is a file in another folder, not linked across songs
-                    hasTab = true;
-                    alreadyInLib = true;
-                    fileName = matchSong.tabOptions[0].name;
-                    addTabOptionToSong(track.id, matchSong.tabOptions[0]).catch(() => {});
-                }
-            } else {
-                alreadyInLib = true;
-            }
+            if (hasTab) alreadyInLib = true;
 
             return {
                 trackNumber: track.trackNumber || (idx + 1),
@@ -1173,7 +1136,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
     // The resume card is the same whichever way the library is grouped
     let resumeHtml = '';
     try {
-        const [last] = await getRecents(1);
+        const [last] = (await folderRecents(1) ?? []);
         if (last) {
             const name = last.songTitle || last.name || 'Untitled';
             const lastBar = Number(last.lastBar) || 1;
@@ -1692,7 +1655,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
             // The default pick is remembered, or the first artist filled in above would replace it on the next render
             if (pinnedActive && pinnedGroupSelected === null) pinnedGroupSelected = true;
             let recentsList = [];
-            try { recentsList = await getRecents(15); } catch (_) { recentsList = []; }
+            try { recentsList = (await folderRecents(15) ?? []); } catch (_) { recentsList = []; }
             const recentsActive = recentsList.length > 0 && pinnedGroupSelected === 'recents';
             const recentsGroupHtml = recentsList.length > 0 ? `
               <button type="button" class="library-card pinned-group-card" id="libRecentsGroupBtn" ${recentsActive ? 'aria-current="true"' : ''}>
@@ -1827,7 +1790,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
 
     // Resume opens the newest recent directly
     container.querySelector('#libResumeBtn')?.addEventListener('click', async () => {
-        const [latest] = await getRecents(1);
+        const [latest] = (await folderRecents(1) ?? []);
         if (!latest) return;
         const targetBar = Number(latest.lastBar) || 1;
         const scrollRatio = typeof latest.scrollRatio === 'number' ? latest.scrollRatio : null;
@@ -1914,7 +1877,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
             showToast(`"${file.name}" is not a supported tab file (.gp, .gp3, .gp4, .gp5, .gpx, .pdf, .txt, .mpak)`, 'warning');
             return;
         }
-        if (getFolderLibrary()?.enabled && isMpakFile(file)) {   // a pack is a song of its own, named by what it carries, not a score file
+        if (isMpakFile(file)) {   // a pack is a song of its own, named by what it carries, not a score file
             try {
                 const { addMpakFileAsSong } = await import('./folderLibraryAdd.js');
                 const out = await addMpakFileAsSong(file, { isCustom: true, folderPath: target.folderPath || null });
@@ -1928,50 +1891,12 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
             }
             return;
         }
-        if (getFolderLibrary()?.enabled) {   // folder library: a song folder under Custom Music with the file in it
-            try {
-                const meta = await detectFileMetadata(file, file.name).catch(() => null);
-                const songTitle = file.name.replace(/\.[^/.]+$/, '').trim();
-                const out = await getFolderLibrary().addMusic({ song: { title: songTitle, isCustom: true, folderPath: target.folderPath || null }, scores: [{ name: file.name, data: new Uint8Array(await file.arrayBuffer()), tuning: meta?.tuning || meta?.primaryTuning || null, stringCount: meta?.stringCount || null }] });
-                if (!out?.ok) throw new Error(out?.reason || 'not added');
-                showToast(`Added "${songTitle}" to Custom Music${target.folderPath ? ' / ' + target.folderPath : ''}`, 'success');
-                window.dispatchEvent(new CustomEvent('libraryDataChanged'));
-                renderLibraryBrowseView(container);
-            } catch (err) {
-                console.warn('Could not attach dropped file:', err);
-                showToast('Error attaching dropped file', 'error');
-            }
-            return;
-        }
+        // A song folder under Custom Music with the file in it
         try {
-            const meta = await detectFileMetadata(file, file.name);
-            const stored = await saveStoredFile(file, 'local');
+            const meta = await detectFileMetadata(file, file.name).catch(() => null);
             const songTitle = file.name.replace(/\.[^/.]+$/, '').trim();
-            const tabOption = {
-                id: `tab_local_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
-                name: file.name,
-                source: 'local',
-                providerId: 'local',
-                fileStoreId: stored.id,
-                fileSize: file.size,
-                tunings: meta.tuning ? [meta.tuning] : [],
-                stringCount: meta.stringCount || null,
-                addedAt: Date.now()
-            };
-            const song = {
-                id: `song_custom_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
-                title: songTitle,
-                artist: 'Custom Music',
-                album: target.folderPath,
-                folderPath: target.folderPath,
-                isCustom: true,
-                tunings: meta.tuning ? [meta.tuning] : [],
-                stringCount: meta.stringCount || null,
-                tabOptions: [tabOption],
-                defaultTabId: tabOption.id,
-                addedAt: Date.now()
-            };
-            await saveSongToLibrary(song);
+            const out = await getFolderLibrary().addMusic({ song: { title: songTitle, isCustom: true, folderPath: target.folderPath || null }, scores: [{ name: file.name, data: new Uint8Array(await file.arrayBuffer()), tuning: meta?.tuning || meta?.primaryTuning || null, stringCount: meta?.stringCount || null }] });
+            if (!out?.ok) throw new Error(out?.reason || 'not added');
             showToast(`Added "${songTitle}" to Custom Music${target.folderPath ? ' / ' + target.folderPath : ''}`, 'success');
             window.dispatchEvent(new CustomEvent('libraryDataChanged'));
             renderLibraryBrowseView(container);
@@ -2935,7 +2860,7 @@ function setupLibraryFilter(container, context = {}) {
                 return;
             }
 
-            const songs = await getAllSongs();
+            const songs = (await folderLibrarySongs()) ?? [];
             const existingAlbumKeys = new Set(songs.map(s => {
                 if (s.albumMbid) return `mbid:${s.albumMbid}`;
                 return `${(s.artist || '').toLowerCase().trim()}:::${(s.album || '').toLowerCase().trim()}`;
@@ -3673,67 +3598,25 @@ function importTabFromProvider(songId, providerId) {
         openFromProvider(providerId, { songId });
         return;
     }
-    // @googleDrive:begin
-    if (providerId === 'google-drive') {
-        getSongById(songId).then(song => {
-            openFromProvider('google-drive', {
-                songId,
-                targetSong: song,
-                songName: song?.title,
-                artist: song?.artist,
-                query: song ? `${song.artist} ${song.title}` : ''
-            });
-        }).catch(() => {
-            openFromProvider('google-drive', { songId });
-        });
-        return;
-    }
-    // @googleDrive:end
-    getSongById(songId).then(song => {
-        if (!song) return;
-        openFromProvider(providerId, {
-            songId: song.id,
-            targetSong: song,
-            songName: song.title,
-            artist: song.artist,
-            query: `${song.artist} ${song.title}`
-        });
+    const song = folderLibrarySong(songId);
+    if (!song) return;
+    openFromProvider(providerId, {
+        songId: song.id,
+        targetSong: song,
+        songName: song.title,
+        artist: song.artist,
+        query: `${song.artist} ${song.title}`
     });
 }
 
 // Pick the whole-album PDF and the page range for a song's tab (new range, or edit the one on `tabId`)
-async function openAlbumPdfPagesFor(songId, tabId) {
-    if (pathLibrary(songId)) {   // folder library: the page range of the album's book goes into the song's own song.json
-        const song = folderLibrarySong(songId);
-        if (!song) return;
-        const { folderAlbumBookTabs } = await import('./folderLibrarySongs.js');
-        const books = (selectedArtist && selectedAlbum) ? folderAlbumBookTabs(selectedArtist.name, selectedAlbum.title) || [] : [];
-        if (!books.length) { showToast('No whole-album PDF found for this album.', 'warning'); return; }
-        const existingTab = tabId ? song.tabOptions?.find((t) => t.id === tabId) : (song.tabOptions?.find((t) => t.startPage) || null);
-        openSetAlbumPdfPagesModal(song, books, existingTab, { isCustom: Boolean(selectedArtist?.isCustom) });
-        return;
-    }
-    const song = await getSongById(songId);
+async function openAlbumPdfPagesFor(songId, tabId) {   // the page range of the album's book goes into the song's own song.json
+    const song = folderLibrarySong(songId);
     if (!song) return;
-    const albumTabs = (selectedArtist && selectedAlbum)
-        ? await getAlbumTabOptions(selectedArtist.name, selectedAlbum.title)
-        : [];
-    let albumPdfTabs = albumTabs.filter(t => (t.name || '').toLowerCase().endsWith('.pdf') || t.isPdf || t.fileType === 'pdf');
-    const existingTab = tabId ? song.tabOptions?.find(t => t.id === tabId) : (song.tabOptions?.find(t => t.isAlbumRange || t.startPage) || null);
-    if (albumPdfTabs.length === 0 && existingTab?.fileStoreId) {
-        albumPdfTabs = [{
-            id: existingTab.fileStoreId,
-            name: existingTab.name?.replace(/\s*\(pp\.\s*\d+-\d+\)/, '') || 'Album PDF',
-            fileStoreId: existingTab.fileStoreId,
-            relativePath: existingTab.relativePath,
-            fileType: 'pdf'
-        }];
-    }
-    if (albumPdfTabs.length === 0) {
-        showToast('No whole-album PDF found for this album.', 'warning');
-        return;
-    }
-    openSetAlbumPdfPagesModal(song, albumPdfTabs, existingTab, { isCustom: Boolean(selectedArtist?.isCustom) });
+    const books = (selectedArtist && selectedAlbum) ? await getAlbumTabOptions(selectedArtist.name, selectedAlbum.title) : [];
+    if (!books.length) { showToast('No whole-album PDF found for this album.', 'warning'); return; }
+    const existingTab = tabId ? song.tabOptions?.find((t) => t.id === tabId) : (song.tabOptions?.find((t) => t.startPage) || null);
+    openSetAlbumPdfPagesModal(song, books, existingTab, { isCustom: Boolean(selectedArtist?.isCustom) });
 }
 
 /**
@@ -3777,39 +3660,16 @@ async function manageFolderBooks(btn, artistName, albumTitle) {
     });
 }
 
-// "Enter as text": an empty .txt tab the player types into. It opens at once, and the reader asks for the text until there is some.
+// "Enter as text": an empty .txt in the song's folder, known by its name (`file:<name>`) so edits keep its id. It opens at once, and the
+// reader asks for the text until there is some.
 async function addTextTabToSong(songId) {
-    if (pathLibrary(songId)) {   // folder library: an empty .txt in the song's folder, known by its name (`file:<name>`) so edits keep its id; it opens at once
-        try {
-            const view = getFolderLibrary().getSong(songId);
-            const title = songId.slice(songId.lastIndexOf('/') + 1).replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Song';
-            const out = await getFolderLibrary().addMusic({ path: songId, scores: [{ name: `${title} (text).txt`, data: new TextEncoder().encode('\n'), label: `${title} (text)` }], makeDefault: !(view?.scores || []).length });
-            if (!out?.ok || !out.added[0]) throw new Error(out?.reason || 'not added');
-            window.dispatchEvent(new CustomEvent('libraryDataChanged'));
-            await openLibraryPath(songId, out.added[0].sha256, {}, { beforeLoad: () => closeLibraryModal() });
-        } catch (err) {
-            console.warn('Could not add a text tab:', err);
-            showToast('Could not add a text tab', 'error');
-        }
-        return;
-    }
     try {
-        const song = await getSongById(songId);
-        if (!song) return;
-        const taken = new Set((song.tabOptions || []).map(t => t.name));
-        const base = `${String(song.title || 'Song').replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Song'} (text)`;
-        let name = `${base}.txt`;
-        for (let n = 2; taken.has(name); n++) name = `${base} ${n}.txt`;
-        const file = new File(['\n'], name, { type: 'text/plain' });
-        const stored = await saveStoredFile(file, 'local', { editableText: true });
-        const option = await addTabOptionToSong(songId, {
-            name, providerId: 'local', relativePath: name, fileStoreId: stored.id,
-            fileType: 'txt', editableText: true, isDefault: !(song.tabOptions || []).length
-        });
+        const view = getFolderLibrary().getSong(songId);
+        const title = songId.slice(songId.lastIndexOf('/') + 1).replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Song';
+        const out = await getFolderLibrary().addMusic({ path: songId, scores: [{ name: `${title} (text).txt`, data: new TextEncoder().encode('\n'), label: `${title} (text)` }], makeDefault: !(view?.scores || []).length });
+        if (!out?.ok || !out.added[0]) throw new Error(out?.reason || 'not added');
         window.dispatchEvent(new CustomEvent('libraryDataChanged'));
-        const fresh = await getSongById(songId);
-        const tab = fresh?.tabOptions?.find(t => t.id === option?.id) || fresh?.tabOptions?.find(t => t.fileStoreId === stored.id);
-        if (fresh && tab) await loadSongTab(fresh, tab);
+        await openLibraryPath(songId, out.added[0].sha256, {}, { beforeLoad: () => closeLibraryModal() });
     } catch (err) {
         console.warn('Could not add a text tab:', err);
         showToast('Could not add a text tab', 'error');
@@ -3822,7 +3682,7 @@ async function toggleSongTabsPicker(anchor, songId, mode, { forceOpen = false } 
         closeSongTabPicker();
         return;
     }
-    const song = await getPlayableSong(songId);   // a folder library song is read from the folder library, not the old records
+    const song = folderLibrarySong(songId);
     if (!song) return;
     const providers = getFileProviders().map(p => ({ id: p.id, name: p.name, icon: p.icon, iconColorClass: p.iconColorClass }));
     openSongTabPicker({
@@ -3839,12 +3699,9 @@ async function toggleSongTabsPicker(anchor, songId, mode, { forceOpen = false } 
         on: {
             openTab: (tab) => loadSongTab(song, tab),
             makeDefault: async (tabId) => {
-                const lib = pathLibrary(songId);
-                if (lib) {   // folder library: `defaultTab` in the song's song.json
-                    const out = await lib.setDefaultTab(songId, tabId).catch(() => null);
-                    if (!out?.ok) { showToast('The default tab was not saved', 'error'); return; }
-                    markFolderLibraryStale();
-                } else await setDefaultTabOption(songId, tabId);
+                const out = await pathLibrary(songId)?.setDefaultTab(songId, tabId).catch(() => null);   // `defaultTab` in song.json
+                if (!out?.ok) { showToast('The default tab was not saved', 'error'); return; }
+                markFolderLibraryStale();
                 showToast('Set default tab', 'success');
                 await renderView({ keepScroll: true });
             },
@@ -3854,11 +3711,6 @@ async function toggleSongTabsPicker(anchor, songId, mode, { forceOpen = false } 
         }
     });
 }
-
-/** Recents: the folder library's (merged across devices) else the old store, unchanged. */
-const getRecents = async (limit) => (await folderRecents(limit)) ?? getLegacyRecents(limit);
-/** A song to play or add to a setlist: a path id (folder library) is read from the folder library, any other id from the old records. */
-const getPlayableSong = (id) => (pathLibrary(id) ? Promise.resolve(folderLibrarySong(id)) : getSongById(id));
 
 function renderSongRow(song, options = {}) {
     if (isHideNoTabSongsEnabled() && !options.forceShow && (!song?.tabOptions || song.tabOptions.length === 0)) {
@@ -4074,35 +3926,14 @@ function setupSongRowActions(container) {
             const targetAlb = selectedArtist.albums?.find(a => a.title === albumTitle) || selectedAlbum;
             if (!targetAlb) return;
 
-            if (getFolderLibrary()?.enabled) {   // folder library: the album's song and book folders go, after a note that says what (bulkRemoveDialog.js)
-                const { askDeleteAlbum } = await import('./bulkRemoveDialog.js');
-                return askDeleteAlbum(selectedArtist.name, targetAlb.title, { onDone: async () => {
-                    const leavingAlbum = selectedAlbum?.title === targetAlb.title;
-                    if (leavingAlbum) selectedAlbum = null;
-                    if (selectedAlbumFilter === targetAlb.title) selectedAlbumFilter = 'all';
-                    await renderView({ keepScroll: !leavingAlbum });
-                } });
-            }
-
-            if (deleteAlbumBtn.dataset.confirming === 'true') {
-                const songIds = (targetAlb.songs || []).map(s => s.id);
-                await deleteAlbumFromLibrary(selectedArtist.name, targetAlb.title, songIds);
-                // Deleting a row from the artist's album list leaves the view as it is; leaving the deleted album's own page does not
-                const leavingAlbum = selectedAlbum?.title === albumTitle;
+            // The album's song and book folders go, after a note that says what (bulkRemoveDialog.js)
+            const { askDeleteAlbum } = await import('./bulkRemoveDialog.js');
+            return askDeleteAlbum(selectedArtist.name, targetAlb.title, { onDone: async () => {
+                const leavingAlbum = selectedAlbum?.title === targetAlb.title;
                 if (leavingAlbum) selectedAlbum = null;
-                if (selectedAlbumFilter === albumTitle) selectedAlbumFilter = 'all';
+                if (selectedAlbumFilter === targetAlb.title) selectedAlbumFilter = 'all';
                 await renderView({ keepScroll: !leavingAlbum });
-            } else {
-                deleteAlbumBtn.dataset.confirming = 'true';
-                const origHtml = deleteAlbumBtn.innerHTML;
-                deleteAlbumBtn.textContent = 'Press again to delete';
-                setTimeout(() => {
-                    if (deleteAlbumBtn.dataset.confirming === 'true') {
-                        deleteAlbumBtn.dataset.confirming = 'false';
-                        deleteAlbumBtn.innerHTML = origHtml;
-                    }
-                }, 4000);
-            }
+            } });
         });
     });
 
@@ -4151,7 +3982,7 @@ function setupSongRowActions(container) {
     container.querySelectorAll('.add-to-setlist-btn').forEach(btn => {
         btn.addEventListener('click', async (e) => {
             e.stopPropagation();
-            const song = await getPlayableSong(btn.dataset.songId);
+            const song = folderLibrarySong(btn.dataset.songId);
             const tab = song?.tabOptions && ((song.defaultTabId && song.tabOptions.find(t => t.id === song.defaultTabId)) || song.tabOptions[0]);
             if (song && tab) openAddToSetlistModal({ songId: song.id, tabId: tab.id, title: song.title });
         });
@@ -4221,7 +4052,7 @@ function setupSongRowActions(container) {
         card.addEventListener('click', async (e) => {
             if (e.target.closest('.navigate-to-album-btn') || e.target.closest('.pin-song-btn')) return;
             const songId = card.dataset.songId;
-            const song = await getPlayableSong(songId);
+            const song = folderLibrarySong(songId);
             if (song && song.tabOptions?.length > 0) {
                 const targetTab = (song.defaultTabId && song.tabOptions.find(t => t.id === song.defaultTabId)) || song.tabOptions[0];
                 await loadSongTab(song, targetTab);
@@ -4247,7 +4078,7 @@ function setupSongRowActions(container) {
     container.querySelectorAll('.play-default-tab-btn').forEach(btn => {
         btn.addEventListener('click', async () => {
             const songId = btn.dataset.songId;
-            const song = await getPlayableSong(songId);
+            const song = folderLibrarySong(songId);
             if (song && song.tabOptions?.length > 0) {
                 const targetTab = (song.defaultTabId && song.tabOptions.find(t => t.id === song.defaultTabId)) || song.tabOptions[0];
                 await loadSongTab(song, targetTab);
@@ -4359,7 +4190,7 @@ function setupSongRowActions(container) {
 
     container.querySelectorAll('.play-album-tab-chip-btn').forEach(btn => {
         btn.addEventListener('click', async (e) => {
-            if (e.target.closest('.remove-album-tab-chip-btn') || e.target.closest('.set-default-album-tab-btn')) return;
+            if (e.target.closest('.remove-album-tab-chip-btn')) return;
             e.stopPropagation();
             const folderTitle = btn.dataset.albumTitle || getBookFolderTitle();
             if (!selectedArtist || !folderTitle) return;
@@ -4367,9 +4198,7 @@ function setupSongRowActions(container) {
             const albumTabs = await getAlbumTabOptions(selectedArtist.name, folderTitle);
             const tab = albumTabs.find(t => t.id === tabId);
             if (tab) {
-                const albumSongId = getAlbumTabSongId(selectedArtist.name, folderTitle);
                 await loadSongTab({
-                    id: albumSongId,
                     title: selectedAlbum ? selectedAlbum.title : (btn.dataset.albumTitle || tab.name || folderTitle),
                     artist: selectedArtist.name,
                     album: folderTitle,
@@ -4379,83 +4208,28 @@ function setupSongRowActions(container) {
         });
     });
 
-    container.querySelectorAll('.set-default-album-tab-btn').forEach(btn => {
-        btn.addEventListener('click', async (e) => {
-            e.stopPropagation();
-            if (!selectedArtist || !selectedAlbum) return;
-            const tabId = btn.dataset.tabId;
-            await setDefaultAlbumTabOption(selectedArtist.name, selectedAlbum.title, tabId);
-            showToast('Set default album tab', 'success');
-            await renderView({ keepScroll: true });
-        });
-    });
-
     container.querySelectorAll('.remove-album-tab-chip-btn').forEach(btn => {
         btn.addEventListener('click', async (e) => {
             e.stopPropagation();
             const folderTitle = getBookFolderTitle();
             if (!selectedArtist || !folderTitle) return;
             const tabId = btn.dataset.tabId;
-            if (getFolderLibrary()?.enabled) {   // folder library: removing a book removes its folder, with the songs made from its pages (the note names them)
-                const { folderAlbumBookTabs } = await import('./folderLibrarySongs.js');
-                const tab = (folderAlbumBookTabs(selectedArtist.name, folderTitle) || []).find((t) => t.id === tabId);
-                if (!tab?.folderBookPath) { showToast(BOOKS_NOT_CHANGED, 'info'); return; }
-                const { openPathDeleteBook } = await import('./pathMoveDialog.js');
-                await openPathDeleteBook(tab.folderBookPath, { title: tab.name.replace(/\.pdf$/i, ''), onDeleted: () => { window.dispatchEvent(new CustomEvent('libraryDataChanged')); renderView({ keepScroll: true }); } });
-                return;
-            }
-            await removeTabOptionFromAlbum(selectedArtist.name, folderTitle, tabId);
-            showToast('Removed album tab', 'info');
-            await renderView({ keepScroll: true });
+            // Removing a book removes its folder, with the songs made from its pages (the note names them)
+            const { folderAlbumBookTabs } = await import('./folderLibrarySongs.js');
+            const tab = (folderAlbumBookTabs(selectedArtist.name, folderTitle) || []).find((t) => t.id === tabId);
+            if (!tab?.folderBookPath) { showToast(BOOKS_NOT_CHANGED, 'info'); return; }
+            const { openPathDeleteBook } = await import('./pathMoveDialog.js');
+            await openPathDeleteBook(tab.folderBookPath, { title: tab.name.replace(/\.pdf$/i, ''), onDeleted: () => { window.dispatchEvent(new CustomEvent('libraryDataChanged')); renderView({ keepScroll: true }); } });
         });
     });
 
 
-    // Manage an album's books: open, make default, remove, or move to another album or a song
+    // Manage an album's books: open, remove, or move to another album
     container.querySelectorAll('.manage-album-tabs-btn').forEach(btn => {
         btn.addEventListener('click', async (e) => {
             e.stopPropagation();
             if (!selectedArtist) return;
-            const artistName = selectedArtist.name;
-            const albumTitle = btn.dataset.albumTitle;
-            if (getFolderLibrary()?.enabled) { await manageFolderBooks(btn, artistName, albumTitle); return; }   // folder library: open, move to another album, remove
-            const containerId = getAlbumTabSongId(artistName, albumTitle);
-            const record = await getSongById(containerId);
-            if (!record) return;
-            const anchor = btn.closest('.dropdown')?.querySelector('.dropdown-toggle') || btn;
-            openSongTabPicker({
-                anchor,
-                song: { ...record, title: albumTitle },
-                mode: 'list',
-                providers: [],
-                canEditRange: false,
-                isSynced: () => false,
-                tabMeta: (t) => (t.startPage && t.endPage) ? formatPageRange(t.startPage, t.endPage) : '',
-                on: {
-                    openTab: (tab) => loadSongTab({ id: containerId, title: albumTitle, artist: artistName, album: albumTitle, coverUrl: selectedAlbum?.coverUrl }, tab),
-                    makeDefault: async (tabId) => { await setDefaultAlbumTabOption(artistName, albumTitle, tabId); showToast('Set default album tab', 'success'); await renderView({ keepScroll: true }); },
-                    removeTab: async (tabId, opts) => { await removeTabOptionFromAlbum(artistName, albumTitle, tabId, opts); showToast('Removed album tab', 'info'); await renderView({ keepScroll: true }); },
-                    listSongs: async () => (await getAllSongs())
-                        .map(x => x.isAlbumTabContainer
-                            ? { id: x.id, title: `${x.album || x.title} (album books)`, artist: x.artist, album: '' }
-                            : { id: x.id, title: x.title, artist: x.artist, album: x.album })
-                        .sort((x, y) => (x.artist || '').localeCompare(y.artist || '') || (x.album || '').localeCompare(y.album || '') || (x.title || '').localeCompare(y.title || '')),
-                    moveTab: async (tabId, toSongId) => {
-                        const target = await getSongById(toSongId);
-                        const setIds = setOf(record, tabId).map(t => t.id);
-                        const moved = await moveTabOptionToSong(containerId, tabId, toSongId, { withSet: true });
-                        if (!moved) { showToast('Could not move the book.', 'danger'); return; }
-                        for (const id of (setIds.length ? setIds : [tabId])) await retargetSetlistTab(id, containerId, toSongId);
-                        const left = await getSongById(containerId);
-                        if (left && left.isCustom && !(left.tabOptions || []).length) await deleteSongFromLibrary(containerId);
-                        showToast(`Moved to ${target?.album || target?.title || 'the song'}`, 'success');
-                        window.dispatchEvent(new CustomEvent('libraryDataChanged'));
-                        await renderView({ keepScroll: true });
-                    },
-                    editRange: () => {},
-                    addFrom: () => {}
-                }
-            });
+            await manageFolderBooks(btn, selectedArtist.name, btn.dataset.albumTitle);
         });
     });
 
@@ -4463,8 +4237,8 @@ function setupSongRowActions(container) {
     container.querySelectorAll('.manage-song-files-btn').forEach(btn => {
         btn.addEventListener('click', async (e) => {
             e.stopPropagation();
-            const { openSongFilesDialog } = await import('./songFilesDialog.js');
-            openSongFilesDialog(btn.dataset.songId, { onChanged: () => renderView({ keepScroll: true }) });
+            const { openPathFilesDialog } = await import('./pathFilesDialog.js');
+            openPathFilesDialog(btn.dataset.songId, { onChanged: () => renderView({ keepScroll: true }) });
         });
     });
 
@@ -4472,8 +4246,8 @@ function setupSongRowActions(container) {
     container.querySelectorAll('.edit-song-btn').forEach(btn => {
         btn.addEventListener('click', async (e) => {
             e.stopPropagation();
-            const { openEditSongModal } = await import('./libraryEditModal.js');
-            openEditSongModal(btn.dataset.songId, { onSaved: () => window.dispatchEvent(new CustomEvent('libraryDataChanged')) });
+            const { openPathEditSong } = await import('./pathMoveDialog.js');
+            openPathEditSong(btn.dataset.songId, { onSaved: () => window.dispatchEvent(new CustomEvent('libraryDataChanged')) });
         });
     });
 
@@ -4482,8 +4256,8 @@ function setupSongRowActions(container) {
         btn.addEventListener('click', async (e) => {
             e.stopPropagation();
             if (!selectedArtist) return;
-            const { openEditAlbumModal } = await import('./libraryEditModal.js');
-            openEditAlbumModal(
+            const { openPathEditAlbum } = await import('./pathMoveDialog.js');
+            openPathEditAlbum(
                 { artistName: selectedArtist.name, albumTitle: btn.dataset.albumTitle },
                 { onSaved: () => {
                     if (selectedAlbum?.title === btn.dataset.albumTitle) selectedAlbum = null;
@@ -4493,25 +4267,12 @@ function setupSongRowActions(container) {
         });
     });
 
-    // Edit a custom song's title, folder, tuning and strings (in Edit Mode)
+    // Edit a custom song (in Edit Mode)
     container.querySelectorAll('.edit-custom-song-btn').forEach(btn => {
         btn.addEventListener('click', async (e) => {
             e.stopPropagation();
-            if (pathLibrary(btn.dataset.songId)) { const { openEditSongModal } = await import('./libraryEditModal.js'); return openEditSongModal(btn.dataset.songId, { onSaved: () => window.dispatchEvent(new CustomEvent('libraryDataChanged')) }); }   // folder library: the edit moves the song folder
-            const song = await getSongById(btn.dataset.songId);
-            if (!song) return;
-            const { openCustomMusicModal } = await import('./customMusicModal.js');
-            let folders = [];
-            try {
-                const hierarchy = await getLibraryHierarchy();
-                const custom = (hierarchy.artists || []).find(a => a.isCustom);
-                folders = [...new Set((custom?.albums || []).map(al => (al.folderPath || al.title || '').trim()).filter(Boolean))].sort();
-            } catch (_) { /* suggestions only */ }
-            openCustomMusicModal({
-                song,
-                folders,
-                onSaved: () => window.dispatchEvent(new CustomEvent('libraryDataChanged'))
-            });
+            const { openPathEditSong } = await import('./pathMoveDialog.js');   // the edit moves the song folder
+            await openPathEditSong(btn.dataset.songId, { onSaved: () => window.dispatchEvent(new CustomEvent('libraryDataChanged')) });
         });
     });
 
@@ -4520,45 +4281,17 @@ function setupSongRowActions(container) {
         btn.addEventListener('click', async (e) => {
             e.stopPropagation();
             const songId = btn.dataset.songId;
-            if (pathLibrary(songId)) {   // folder library: deleting a song deletes its folder, after a note that says what goes (pathMoveDialog.js)
-                const { openPathDelete } = await import('./pathMoveDialog.js');
-                return openPathDelete(songId, { onDeleted: async () => {
-                    const hierarchy = await getLibraryHierarchy();   // as below: leave an album or artist that has no songs left
-                    const currentArtist = hierarchy.artists.find(a => a.name === selectedArtist?.name);
-                    const currentAlbum = currentArtist?.albums.find(a => a.title === selectedAlbum?.title);
-                    let selectionChanged = false;
-                    if (selectedAlbum && (!currentAlbum || currentAlbum.songs.length === 0)) { selectedAlbum = null; selectionChanged = true; }
-                    if (!currentArtist || (currentArtist.songs.length === 0 && currentArtist.albums.length === 0)) { selectedArtist = null; selectedAlbum = null; selectedFolderPath = []; selectionChanged = true; }
-                    await renderView({ keepScroll: !selectionChanged });
-                } });
-            }
-            if (btn.dataset.confirming === 'true') {
-                await deleteSongFromLibrary(songId);
-                const hierarchy = await getLibraryHierarchy();
+            // Deleting a song deletes its folder, after a note that says what goes (pathMoveDialog.js)
+            const { openPathDelete } = await import('./pathMoveDialog.js');
+            return openPathDelete(songId, { onDeleted: async () => {
+                const hierarchy = await getLibraryHierarchy();   // as below: leave an album or artist that has no songs left
                 const currentArtist = hierarchy.artists.find(a => a.name === selectedArtist?.name);
                 const currentAlbum = currentArtist?.albums.find(a => a.title === selectedAlbum?.title);
                 let selectionChanged = false;
-                if (selectedAlbum && (!currentAlbum || currentAlbum.songs.length === 0)) {
-                    selectedAlbum = null;
-                    selectionChanged = true;
-                }
-                if (!currentArtist || (currentArtist.songs.length === 0 && currentArtist.albums.length === 0)) {
-                    selectedArtist = null;
-                    selectedAlbum = null;
-                    selectedFolderPath = [];
-                    selectionChanged = true;
-                }
+                if (selectedAlbum && (!currentAlbum || currentAlbum.songs.length === 0)) { selectedAlbum = null; selectionChanged = true; }
+                if (!currentArtist || (currentArtist.songs.length === 0 && currentArtist.albums.length === 0)) { selectedArtist = null; selectedAlbum = null; selectedFolderPath = []; selectionChanged = true; }
                 await renderView({ keepScroll: !selectionChanged });
-            } else {
-                btn.dataset.confirming = 'true';
-                btn.textContent = 'Press again to remove';
-                setTimeout(() => {
-                    if (btn.dataset.confirming === 'true') {
-                        btn.dataset.confirming = 'false';
-                        btn.textContent = 'Remove from library';
-                    }
-                }, 3000);
-            }
+            } });
         });
     });
 
@@ -4575,7 +4308,7 @@ function setupSongRowActions(container) {
         // Click row's empty space (outside actions) to play default tab
         const handleRowClick = async (e) => {
             if (e.target.closest('button, .tab-row, .dropdown, a, input')) return;
-            const song = await getPlayableSong(songId);
+            const song = folderLibrarySong(songId);
             if (song && song.tabOptions?.length > 0) {
                 const targetTab = (song.defaultTabId && song.tabOptions.find(t => t.id === song.defaultTabId)) || song.tabOptions[0];
                 await loadSongTab(song, targetTab);
@@ -4682,19 +4415,11 @@ function setupSongRowActions(container) {
                 if (isMpakFile(file)) {
                     try {
                         const matchedSong = matchSongInAlbum(selectedAlbum.songs, file.name);
-                        if (getFolderLibrary()?.enabled) {   // folder library: onto its song's folder, or a song of its own in this album
-                            if (matchedSong && await attachFileToSong(file, matchedSong.id)) { addedCount++; continue; }
-                            if (matchedSong) continue;
-                            const { addMpakFileAsSong } = await import('./folderLibraryAdd.js');
-                            const out = await addMpakFileAsSong(file, selectedAlbum.isCustom ? { isCustom: true, folderPath: selectedAlbum.folderPath || null } : { artist: selectedArtist?.name, album: selectedAlbum.title || selectedAlbum.name });
-                            if (!out?.ok) throw new Error('Could not add .mpak song file');
-                            showToast(`Added "${file.name}" to library`, 'success');
-                            addedCount++;
-                            continue;
-                        }
-                        await saveMpakToLibrary(file, {
-                            targetSongId: matchedSong?.id || null
-                        });
+                        // Onto its song's folder, or a song of its own in this album
+                        if (matchedSong) { if (await attachFileToSong(file, matchedSong.id)) addedCount++; continue; }
+                        const { addMpakFileAsSong } = await import('./folderLibraryAdd.js');
+                        const out = await addMpakFileAsSong(file, selectedAlbum.isCustom ? { isCustom: true, folderPath: selectedAlbum.folderPath || null } : { artist: selectedArtist?.name, album: selectedAlbum.title || selectedAlbum.name });
+                        if (!out?.ok) throw new Error('Could not add .mpak song file');
                         showToast(`Added "${file.name}" to library`, 'success');
                         addedCount++;
                     } catch (err) {
@@ -4725,49 +4450,10 @@ function setupSongRowActions(container) {
     gamepadManager.onLibraryViewRendered();
 }
 
-/**
- * Helper to save a file to persistent store and attach it as a tab option on a song
- */
+/** Adds a tab file to a song's folder */
 async function attachFileToSong(file, songId) {
     if (!file) return false;
-    if (pathLibrary(songId)) return (await import('./fileProviders.js')).attachTabToSong(file, { id: songId });   // folder library: into the song's folder
-    if (isMpakFile(file)) {
-        try {
-            await saveMpakToLibrary(file, {
-                targetSongId: songId || null
-            });
-            showToast(`Added "${file.name}" to song`, 'success');
-            return true;
-        } catch (err) {
-            console.error('Error attaching dropped .mpak to song:', err);
-            showToast(`Error attaching tab: ${err.message}`, 'error');
-            return false;
-        }
-    }
-    if (!(await isSupportedTabFile(file))) {
-        showToast(`"${file.name}" is not a supported tab file (.gp, .gp3, .gp4, .gp5, .gpx, .pdf, .txt, .mpak)`, 'warning');
-        return false;
-    }
-    try {
-        const meta = await detectFileMetadata(file, file.name);
-        const stored = await saveStoredFile(file, 'local');
-        await addTabOptionToSong(songId, {
-            name: file.name,
-            providerId: 'local',
-            relativePath: file.name,
-            fileStoreId: stored.id,
-            tuning: meta.primaryTuning,
-            tunings: meta.tunings,
-            stringCount: meta.stringCount,
-            fileType: file.name.split('.').pop().toLowerCase()
-        });
-        showToast(`Added "${file.name}" to song`, 'success');
-        return true;
-    } catch (err) {
-        console.error('Error attaching dropped tab to song:', err);
-        showToast(`Error attaching tab: ${err.message}`, 'error');
-        return false;
-    }
+    return (await import('./fileProviders.js')).attachTabToSong(file, { id: songId });
 }
 
 /**
@@ -4816,231 +4502,19 @@ function matchSongInAlbum(songs, fileName) {
     return songs.length === 1 ? songs[0] : null;
 }
 
-/**
- * Load a song's tab into MajesticTab viewer
- */
 /** Open a library song's tab by id (null tabId = default tab), optionally as part of a setlist. */
 export async function openLibraryTab(songId, tabId = null, setlistContext = {}) {
-    if (pathLibrary(songId)) return openLibraryPath(songId, tabId, setlistContext, { beforeLoad: () => closeLibraryModal() });   // folder library only
-    const song = await getSongById(songId);
-    if (!song?.tabOptions?.length) return false;
-    const tab = (tabId && song.tabOptions.find(t => t.id === tabId))
-        || (song.defaultTabId && song.tabOptions.find(t => t.id === song.defaultTabId))
-        || song.tabOptions[0];
-    return loadSongTab(song, tab, setlistContext);
+    if (!pathLibrary(songId)) return false;
+    return openLibraryPath(songId, tabId, setlistContext, { beforeLoad: () => closeLibraryModal() });
 }
 
+/** Load a song's tab into the viewer: a song opens from its folder, an album book opens as its PDF, whole. */
 async function loadSongTab(song, tabOption, setlistContext = {}) {
-    if (pathLibrary(song?.id)) return openLibraryPath(song.id, tabOption?.id ?? null, setlistContext, { beforeLoad: () => closeLibraryModal() });   // folder library: a path song opens from the folder
-    if (tabOption?.folderBookPath && pathLibrary(tabOption.folderBookPath)) {   // folder library: an album book opens as its PDF, whole
-        const opened = await openLibraryPath(tabOption.folderBookPath, tabOption.id, setlistContext, { beforeLoad: () => closeLibraryModal() });
-        if (!opened) showToast(BOOK_NOT_OPENED, 'error');
-        return opened;
-    }
-    try {
-        let file = null;
-        if (tabOption.fileStoreId) {
-            const stored = await getStoredFile(tabOption.fileStoreId);
-            if (stored && stored.file) {
-                file = stored.file;
-            }
-        }
-        if (!file && tabOption.driveFileId) {
-            const stored = await getStoredFile(`google-drive_${tabOption.driveFileId}`);
-            if (stored && stored.file) {
-                file = stored.file;
-            }
-        }
-        // @googleDrive:begin
-        if (!file && tabOption.providerId === 'google-drive' && tabOption.driveFileId) {
-            try {
-                showToast(`Downloading "${tabOption.name}" from Google Drive...`, 'info');
-                const { downloadDriveFile, isTokenValid, ensureFreshToken } = await import('./googleDrive.js');
-                await ensureFreshToken();
-                if (isTokenValid()) {
-                    file = await downloadDriveFile(tabOption.driveFileId, tabOption.name);
-                    if (file) {
-                        const { saveStoredFile } = await import('./fileStore.js');
-                        await saveStoredFile(file, 'google-drive', { driveFileId: tabOption.driveFileId, id: tabOption.fileStoreId });
-                    }
-                }
-            } catch (dlErr) {
-                console.warn('Could not download tab from Google Drive:', dlErr);
-            }
-        }
-        // @googleDrive:end
-        let heldLoading = false;
-        let loadingOutput = null;
-        let endLoadingHoldFn = null;
-        let downloadFailureReason = null;
-        // A hybrid device keeps a song's audio in the store until the song is opened. A song whose score is already here may still
-        // lack its audio; this is answered from this device alone, so a song that needs nothing opens without any request.
-        const hadFile = Boolean(file);
-        let wantsAudio = false;
-        if (hadFile) {
-            try {
-                const { getTarget } = await import('./syncBackend.js');
-                const { songMayNeedRemoteAudio } = await import('./packSyncLocal.js');
-                wantsAudio = await songMayNeedRemoteAudio(song, getTarget());
-            } catch { /* the song opens as it is */ }
-        }
-        try {
-            if (!file || wantsAudio) {
-                try {
-                    const { isPackId } = await import('./mpak.js');
-                    const packId = isPackId(song.id) ? song.id : (isPackId(song.packId) ? song.packId : null);
-                    if (packId) {
-                        const { getTarget, openSyncStore, locationOf } = await import('./syncBackend.js');
-                        const target = getTarget();
-                        if (target) {
-                            const { beginLoadingHold, endLoadingHold, setCurrentLoadingProgress, setLoadingProgressRange } = await import('./utils/loadingCard.js');
-                            loadingOutput = typeof document !== 'undefined' ? document.getElementById('output') : null;
-                            endLoadingHoldFn = endLoadingHold;
-                            closeLibraryModal(true);
-                            beginLoadingHold(loadingOutput, {
-                                title: song.title || tabOption.name,
-                                subtitle: song.artist || '',
-                                coverUrl: getSynchronousCachedArtUrl(song.coverUrl) || song.coverUrl || '',
-                                stage: 'Connecting to sync…',
-                            });
-                            heldLoading = true;
-                            setLoadingProgressRange(0, 35);
-                            setCurrentLoadingProgress(15, 'Connecting to sync…');
-
-                            const opened = await openSyncStore(target, { interactive: !hadFile });
-                            const store = opened?.status === 'ready' ? opened.store : null;
-                            if (!store) {
-                                downloadFailureReason = `sync store not ready (${opened?.status || 'unavailable'})`;
-                            } else {
-                                setCurrentLoadingProgress(40, hadFile ? 'Checking for audio…' : 'Downloading score…');
-                                const { fetchPackOnDemand, fetchSongAudioIfNeeded } = await import('./packSyncLocal.js');
-                                const mb = (n) => (n / 1048576).toFixed(n >= 10485760 ? 0 : 1);
-                                const options = {
-                                    location: locationOf(target, store),
-                                    // Each step names what it fetches: the score first (40 to 55), then the audio (55 to 90)
-                                    onProgress: ({ loaded, total, phase }) => {
-                                        const frac = total > 0 ? Math.min(1, loaded / total) : 0;
-                                        const audio = phase === 'audio';
-                                        const what = audio ? 'audio' : (hadFile ? 'song details' : 'score');
-                                        setCurrentLoadingProgress(audio ? 55 + frac * 35 : 40 + frac * 15, total > 0 ? `Downloading ${what} · ${mb(loaded)} of ${mb(total)} MB` : `Downloading ${what}…`);
-                                    },
-                                };
-                                if (hadFile) {
-                                    // The score is here; only the audio is missing. The song keeps the tab it has.
-                                    await fetchSongAudioIfNeeded(store, song, options);
-                                    setCurrentLoadingProgress(90, 'Opening…');
-                                    song = (await getSongById(song.id)) || song;
-                                    tabOption = song.tabOptions?.find((t) => t.id === tabOption.id) || tabOption;
-                                } else {
-                                    // The audio comes with the song: opening it is asking for it
-                                    await fetchPackOnDemand(store, packId, { ...options, includeAudio: true, targetSongId: song.id });
-                                    setCurrentLoadingProgress(90, 'Opening…');
-                                    const refreshed = await getSongById(song.id);
-                                    const tabs = refreshed?.tabOptions || [];
-                                    const isSameTab = (t) =>
-                                        t.id === tabOption.id
-                                        || (tabOption.sha256 && t.sha256 === tabOption.sha256)
-                                        || (tabOption.relativePath && t.relativePath === tabOption.relativePath)
-                                        || t.name === tabOption.name;
-                                    const match = tabs.find((t) => t.fileStoreId && isSameTab(t))
-                                        || tabs.find(isSameTab)
-                                        || tabs.find((t) => t.fileStoreId)
-                                        || tabs[0];
-                                    if (match?.fileStoreId) {
-                                        const stored = await getStoredFile(match.fileStoreId);
-                                        if (stored?.file) {
-                                            file = stored.file;
-                                            tabOption = match;
-                                            song = refreshed;
-                                        }
-                                    }
-                                    if (!file) {
-                                        downloadFailureReason = `score missing after pack download (tabs=${refreshed?.tabOptions?.length ?? 0}, fileStoreId=${match?.fileStoreId ?? 'none'})`;
-                                    }
-                                }
-                            }
-                            if (file) {
-                                setLoadingProgressRange(35, 100);
-                            }
-                        }
-                    }
-                } catch (dlErr) {
-                    console.warn('Could not download song from sync store:', dlErr);
-                    downloadFailureReason = dlErr?.message || String(dlErr);
-                }
-            }
-
-            if (file) {
-                file.songTitle = song.title;
-                file.librarySongTitle = song.title;
-                file.artist = song.artist;
-                file.album = song.album;
-                file.coverUrl = getSynchronousCachedArtUrl(song.coverUrl) || song.coverUrl || null;
-                file.tunings = song.tunings;
-                file.hiddenTunings = song.hiddenTunings || [];
-                file.startPage = (tabOption.startPage !== undefined && tabOption.startPage !== null) ? parseInt(tabOption.startPage, 10) : null;
-                file.endPage = (tabOption.endPage !== undefined && tabOption.endPage !== null) ? parseInt(tabOption.endPage, 10) : null;
-                file.tabId = tabOption.id;
-                file.tabName = tabOption.name || file.name;
-                file.fileStoreId = tabOption.fileStoreId;
-                file.editableText = Boolean(tabOption.editableText);
-                file.songStringCount = song.stringCount || null;
-                file.preferredStringCount = tabOption.preferredStringCount || null;
-                file.librarySongId = song.id;
-                file.sourceUrl = tabOption.sourceUrl || null;
-                file.sourceWebsite = tabOption.sourceWebsite || null;
-                file.providerId = tabOption.providerId || 'local';
-                file.addedAt = tabOption.addedAt || song.addedAt || null;
-                file.setlistId = setlistContext.setlistId || null;
-                file.setlistItemId = setlistContext.setlistItemId || null;
-                closeLibraryModal();
-                await loadFile(file);
-
-                // Record recent with full library and specific tab metadata
-                const recentId = (song.id && tabOption.id)
-                    ? `${song.id}_tab_${tabOption.id}`
-                    : (file.name + (tabOption.startPage ? `_p${tabOption.startPage}_${tabOption.endPage}` : ''));
-                await addRecentOpened({
-                    id: recentId,
-                    name: tabOption.name || file.name,
-                    fileName: file.name,
-                    tabId: tabOption.id,
-                    tabName: tabOption.name || file.name,
-                    startPage: tabOption.startPage,
-                    endPage: tabOption.endPage,
-                    fileStoreId: tabOption.fileStoreId,
-                    providerId: tabOption.providerId || 'local',
-                    relativePath: tabOption.relativePath || file.name,
-                    librarySongId: song.id,
-                    songTitle: song.title,
-                    artist: song.artist,
-                    album: song.album,
-                    coverUrl: song.coverUrl,
-                    tunings: song.tunings,
-                    hiddenTunings: song.hiddenTunings || [],
-                    preferredStringCount: tabOption.preferredStringCount || null
-                });
-                return true;
-            }
-        } finally {
-            if (heldLoading && endLoadingHoldFn) {
-                endLoadingHoldFn(loadingOutput);
-            }
-        }
-        if (heldLoading && !getCurrentFile()) {
-            await openLibraryModal();
-        }
-        showToast(
-            downloadFailureReason
-                ? `Could not open "${song.title}": ${downloadFailureReason}`
-                : `Tab file not found locally. Please re-import tab for ${song.title}.`,
-            'warning'
-        );
-    } catch (err) {
-        console.error('Failed to load song tab:', err);
-        showToast(`Error opening tab: ${err.message}`, 'error');
-    }
-    return false;
+    if (pathLibrary(song?.id)) return openLibraryTab(song.id, tabOption?.id ?? null, setlistContext);
+    const book = tabOption?.folderBookPath;
+    const opened = book ? await openLibraryTab(book, tabOption.id, setlistContext) : false;
+    if (!opened) showToast(book ? BOOK_NOT_OPENED : `Could not open "${song?.title || tabOption?.name}"`, 'error');
+    return opened;
 }
 
 async function exploreAlbumTracklist(releaseGroupMbid, container, parentArtist = null, albumPreload = null) {
@@ -5127,7 +4601,7 @@ async function exploreAlbumTracklist(releaseGroupMbid, container, parentArtist =
             return;
         }
 
-        const existingSongs = await getAllSongs();
+        const existingSongs = (await folderLibrarySongs()) ?? [];
         const existingSongMap = new Map();
         for (const s of existingSongs) {
             if (s.recordingMbid) existingSongMap.set(`rec:${s.recordingMbid}`, s);
@@ -5149,7 +4623,7 @@ async function exploreAlbumTracklist(releaseGroupMbid, container, parentArtist =
         const partialInLib = missingTracks.length > 0 && missingTracks.length < cleanTracks.length;
         const hasAlbumInLibrary = (cleanTracks.length > missingTracks.length) || existingSongs.some(s =>
             (s.albumMbid && (s.albumMbid === albumData.releaseGroupId || s.albumMbid === albumData.releaseId)) ||
-            (cleanTitle(s.artist) === cleanTitle(albumData.artist) && cleanTitle(s.album || (s.isAlbumTabContainer ? s.title : '')) === cleanTitle(albumData.title))
+            (cleanTitle(s.artist) === cleanTitle(albumData.artist) && cleanTitle(s.album) === cleanTitle(albumData.title))
         );
 
         const cover = getSynchronousCachedArtUrl(albumData.coverUrl) || albumData.coverUrl || preloadCover || getPlaceholderCoverSvg(albumData.title);
@@ -5178,9 +4652,6 @@ async function exploreAlbumTracklist(releaseGroupMbid, container, parentArtist =
               <i class="bi-chevron-left" aria-hidden="true"></i> <span>Albums</span>
             </button>
             <div class="d-flex align-items-center gap-2 flex-wrap">
-              <button type="button" class="btn btn-sm btn-theme-outline px-3 flex-shrink-0 ${hasAlbumInLibrary ? '' : 'd-none'}" id="updateAlbumMetadataBtn" title="Update metadata for this album and its songs in your library">
-                Update metadata
-              </button>
               <button type="button" class="btn btn-sm btn-theme-outline px-3 flex-shrink-0 ${hasAlbumInLibrary ? '' : 'd-none'}" id="viewAlbumInLibraryBtn">
                 View in library
               </button>
@@ -5219,41 +4690,6 @@ async function exploreAlbumTracklist(releaseGroupMbid, container, parentArtist =
                 await exploreAlbumTracklist(releaseGroupMbid, container, parentArtist, albumPreload);
             });
         }
-
-        targetContainer.querySelector('#updateAlbumMetadataBtn')?.addEventListener('click', async () => {
-            const btn = targetContainer.querySelector('#updateAlbumMetadataBtn');
-            if (!btn || btn.disabled) return;
-            const origHtml = btn.innerHTML;
-            btn.disabled = true;
-            btn.innerHTML = '<span class="mt-loader me-1" aria-hidden="true"><i></i><i></i><i></i></span> Updating…';
-            try {
-                const stats = await updateAlbumMetadataInLibrary(albumData);
-                // Also update any viewHistory references to this album
-                for (const entry of viewHistory) {
-                    if (entry.selectedAlbum && (
-                        entry.selectedAlbum.title === albumData.title ||
-                        entry.selectedAlbum.albumMbid === (albumData.releaseGroupId || albumData.releaseId) ||
-                        (entry.selectedArtist?.name === albumData.artist && cleanTitle(entry.selectedAlbum.title) === cleanTitle(albumData.title))
-                    )) {
-                        entry.selectedAlbum.title = albumData.title;
-                        entry.selectedAlbum.albumMbid = albumData.releaseGroupId || albumData.releaseId;
-                        entry.selectedAlbum.year = albumData.year;
-                    }
-                }
-                if (stats.updatedSongsCount > 0) {
-                    showToast(`Updated metadata for "${albumData.title}" (${stats.updatedSongsCount} ${stats.updatedSongsCount === 1 ? 'song' : 'songs'})`, 'success');
-                } else {
-                    showToast(`Metadata for "${albumData.title}" is already up to date`, 'info');
-                }
-                window.dispatchEvent(new CustomEvent('libraryDataChanged'));
-                await exploreAlbumTracklist(releaseGroupMbid, container, parentArtist, albumPreload);
-            } catch (err) {
-                console.error('Failed to update album metadata:', err);
-                showToast(`Failed to update metadata: ${err.message}`, 'error');
-                btn.innerHTML = origHtml;
-                btn.disabled = false;
-            }
-        });
 
         targetContainer.querySelector('#viewAlbumInLibraryBtn')?.addEventListener('click', async () => {
             pushLibraryNavigationState();
@@ -5298,7 +4734,6 @@ async function exploreAlbumTracklist(releaseGroupMbid, container, parentArtist =
                     parent.appendChild(statusSpan);
                 }
                 targetContainer.querySelector('#viewAlbumInLibraryBtn')?.classList.remove('d-none');
-                targetContainer.querySelector('#updateAlbumMetadataBtn')?.classList.remove('d-none');
             });
         });
 
@@ -5446,53 +4881,10 @@ function renderAddAlbumTracksList(tracks, existingSongMap = new Map(), artistNam
 // -----------------------------------------------------------------------------
 // 3. RECENTS VIEW (Enriched with Library & Metadata, Edit Mode & Individual Delete)
 // -----------------------------------------------------------------------------
-/** Opens a recent item's tab: its library song and tab first, then the stored file. */
+/** Opens a recent item's tab from its song's folder; opening it from here records nothing. */
 export async function openRecentItem(r) {
-        // Folder library only (path id): a recent that holds a song path opens by path, nothing is recorded
-        if (pathLibrary(r.librarySongId) && await openLibraryPath(r.librarySongId, r.tabId || null, {}, { beforeLoad: () => closeLibraryModal() })) return;
-
-        // 1. If associated with a library song, load that specific tab
-        if (r.librarySongId) {
-            const song = await getSongById(r.librarySongId);
-            if (song && Array.isArray(song.tabOptions) && song.tabOptions.length > 0) {
-                const specificTab = (r.tabId && song.tabOptions.find(t => t.id === r.tabId))
-                    || (r.fileStoreId && song.tabOptions.find(t => t.fileStoreId === r.fileStoreId))
-                    || (r.name && song.tabOptions.find(t => t.name === r.name || t.relativePath === r.name))
-                    || (r.fileName && song.tabOptions.find(t => t.name === r.fileName || t.relativePath === r.fileName))
-                    || (song.defaultTabId && song.tabOptions.find(t => t.id === song.defaultTabId))
-                    || song.tabOptions[0];
-                if (specificTab) {
-                    await loadSongTab(song, specificTab);
-                    return;
-                }
-            }
-        }
-
-        // 2. Direct fileStoreId loading
-        if (r.fileStoreId) {
-            const stored = await getStoredFile(r.fileStoreId);
-            if (stored?.file) {
-                stored.file.songTitle = r.songTitle || r.name;
-                stored.file.librarySongTitle = r.songTitle || r.name;
-                stored.file.artist = r.artist || '';
-                stored.file.album = r.album || '';
-                stored.file.coverUrl = getSynchronousCachedArtUrl(r.coverUrl) || r.coverUrl || null;
-                stored.file.startPage = r.startPage || null;
-                stored.file.endPage = r.endPage || null;
-                stored.file.tabId = r.tabId || null;
-                stored.file.tabName = r.tabName || r.name;
-                stored.file.fileStoreId = r.fileStoreId;
-                stored.file.preferredStringCount = r.preferredStringCount || null;
-                stored.file.sourceUrl = stored.record?.metadata?.sourceUrl || null;
-                stored.file.sourceWebsite = stored.record?.metadata?.sourceWebsite || null;
-                stored.file.providerId = stored.record?.providerId || r.providerId || 'local';
-                stored.file.addedAt = stored.record?.savedAt || null;
-                closeLibraryModal();
-                await loadFile(stored.file);
-                return;
-            }
-        }
-        showToast(`File "${r.name}" could not be restored from storage.`, 'warning');
+    if (pathLibrary(r.librarySongId) && await openLibraryPath(r.librarySongId, r.tabId || null, {}, { beforeLoad: () => closeLibraryModal() })) return;
+    showToast(`File "${r.name}" could not be opened.`, 'warning');
 }
 
 // The "Add tab" sources for this client, straight from the provider registry: Web Search on the desktop app, iCloud Drive
@@ -5632,23 +5024,13 @@ function bindRecentRows(container, rerender) {
         btn.addEventListener('click', async (e) => {
             e.stopPropagation();
             const id = btn.dataset.recentId;
-            // Folder library: edit this device's own recents file only; the old store is not touched.
-            const folderOut = await removeFolderRecent(id).catch(() => undefined);
-            if (folderOut !== null) {
-                if (folderOut === undefined) { showToast('The item was not removed', 'error'); return; }
-                const gone = folderOut.entry;
-                showToast(folderOut.stillShown ? 'Removed here. Another device still lists it.' : 'Removed item from recents', 'info', 6000, null, gone ? {
-                    label: 'Undo',
-                    onClick: async () => { await restoreFolderRecents([gone]); await rerender(); }
-                } : null);
-                await rerender();
-                return;
-            }
-            const removed = await getRecentItem(id);
-            await deleteRecentItem(id);
-            showToast('Removed item from recents', 'info', 6000, null, removed ? {
+            // Edits this device's own recents file only
+            const out = await removeFolderRecent(id).catch(() => null);
+            if (!out) { showToast('The item was not removed', 'error'); return; }
+            const gone = out.entry;
+            showToast(out.stillShown ? 'Removed here. Another device still lists it.' : 'Removed item from recents', 'info', 6000, null, gone ? {
                 label: 'Undo',
-                onClick: async () => { await restoreRecentItem(removed); await rerender(); }
+                onClick: async () => { await restoreFolderRecents([gone]); await rerender(); }
             } : null);
             await rerender();
         });
@@ -5657,22 +5039,15 @@ function bindRecentRows(container, rerender) {
     const clearBtn = container.querySelector('#clearRecentsBtn');
     clearBtn?.addEventListener('click', async () => {
         if (clearBtn.dataset.confirming === 'true') {
-            // Folder library: empty this device's own recents file only; the old store is not touched.
-            const folderOut = await clearFolderRecents().catch(() => undefined);
-            if (folderOut === undefined) { showToast('The history was not cleared', 'error'); return; }
-            if (folderOut !== null) {
-                isRecentsEditMode = false;
-                const was = folderOut.entries;
-                showToast(folderOut.stillShown ? 'Cleared here. Other devices still list items.' : 'Cleared recent history', 'info', 6000, null, was.length ? {
-                    label: 'Undo',
-                    onClick: async () => { await restoreFolderRecents(was); await rerender(); }
-                } : null);
-                await rerender();
-                return;
-            }
-            await clearRecents();
+            // Empties this device's own recents file only
+            const out = await clearFolderRecents().catch(() => null);
+            if (!out) { showToast('The history was not cleared', 'error'); return; }
             isRecentsEditMode = false;
-            showToast('Cleared recent history', 'info');
+            const was = out.entries;
+            showToast(out.stillShown ? 'Cleared here. Other devices still list items.' : 'Cleared recent history', 'info', 6000, null, was.length ? {
+                label: 'Undo',
+                onClick: async () => { await restoreFolderRecents(was); await rerender(); }
+            } : null);
             await rerender();
         } else {
             clearBtn.dataset.confirming = 'true';
@@ -5689,7 +5064,7 @@ function bindRecentRows(container, rerender) {
     container.querySelectorAll('.add-recent-to-setlist-btn').forEach(btn => {
         btn.addEventListener('click', async (e) => {
             e.stopPropagation();
-            const song = await getPlayableSong(btn.dataset.songId);
+            const song = folderLibrarySong(btn.dataset.songId);
             const tabId = (btn.dataset.tabId && song?.tabOptions?.some(t => t.id === btn.dataset.tabId))
                 ? btn.dataset.tabId
                 : ((song?.defaultTabId && song.tabOptions.find(t => t.id === song.defaultTabId)) || song?.tabOptions?.[0])?.id;
@@ -5717,7 +5092,7 @@ function bindRecentRows(container, rerender) {
 }
 
 async function renderRecentsView(container) {
-    const recents = await getRecents(15);
+    const recents = (await folderRecents(15) ?? []);
 
     if (recents.length === 0) {
         container.innerHTML = `
@@ -5923,7 +5298,7 @@ export function openSetAlbumPdfPagesModal(song, albumPdfTabs = [], existingTab =
     }
 
     const isEdit = Boolean(existingTab);
-    const selectedSourceId = (existingTab && albumPdfTabs.find(t => (existingTab.fileStoreId && t.fileStoreId === existingTab.fileStoreId) || t.id === existingTab.id)?.id) || albumPdfTabs[0].id;
+    const selectedSourceId = (existingTab && albumPdfTabs.find(t => t.id === existingTab.id)?.id) || albumPdfTabs[0].id;
     const initialTab = albumPdfTabs.find(t => t.id === selectedSourceId) || albumPdfTabs[0];
     const initialStart = existingTab?.startPage || 1;
     const initialEnd = existingTab?.endPage || initialStart;
@@ -6031,47 +5406,18 @@ export function openSetAlbumPdfPagesModal(song, albumPdfTabs = [], existingTab =
         const endPage = parseInt(endInput.value, 10) || startPage;
         const customName = (nameInput.value || '').trim() || `${selTab.name} (pp. ${startPage}-${endPage})`;
 
-        if (pathLibrary(song.id) && selTab?.folderBookPath) {   // folder library: a tab of the song naming the book's PDF and the pages
-            try {
-                const { folderBookPdfSha } = await import('./folderLibrarySongs.js');
-                const sha = await folderBookPdfSha(selTab);
-                const out = sha ? await getFolderLibrary().setBookPages(song.id, sha, { startPage, endPage, label: customName }) : null;
-                if (!out?.ok) throw new Error(out?.reason || 'the book PDF could not be read');
-                closeModal();
-                showToast(`${isEdit ? 'Updated' : 'Saved'} PDF page range for ${song.title}`, 'success');
-                window.dispatchEvent(new CustomEvent('libraryDataChanged'));
-            } catch (err) {
-                console.warn('Could not save the page range:', err);
-                showToast('Could not save the page range', 'error');
-            }
-            await renderView();
-            return;
-        }
-        if (isEdit && existingTab) {
-            await updateTabOptionOnSong(song.id, existingTab.id, {
-                name: customName,
-                startPage: startPage,
-                endPage: endPage,
-                fileStoreId: selTab.fileStoreId || existingTab.fileStoreId,
-                relativePath: selTab.relativePath || selTab.name || existingTab.relativePath,
-                isAlbumRange: true
-            });
+        // A tab of the song naming the book's PDF and the pages
+        try {
+            const { folderBookPdfSha } = await import('./folderLibrarySongs.js');
+            const sha = await folderBookPdfSha(selTab);
+            const out = sha ? await getFolderLibrary().setBookPages(song.id, sha, { startPage, endPage, label: customName }) : null;
+            if (!out?.ok) throw new Error(out?.reason || 'the book PDF could not be read');
             closeModal();
-            showToast(`Updated PDF page range for ${song.title}`, 'success');
-        } else {
-            await addTabOptionToSong(song.id, {
-                name: customName,
-                fileStoreId: selTab.fileStoreId,
-                providerId: selTab.providerId || 'local',
-                relativePath: selTab.relativePath || selTab.name,
-                startPage: startPage,
-                endPage: endPage,
-                isAlbumRange: true,
-                tuning: selTab.tuning || song.tunings?.[0] || 'E Standard',
-                tunings: selTab.tunings || song.tunings || ['E Standard']
-            });
-            closeModal();
-            showToast(`Saved PDF page range for ${song.title}`, 'success');
+            showToast(`${isEdit ? 'Updated' : 'Saved'} PDF page range for ${song.title}`, 'success');
+            window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+        } catch (err) {
+            console.warn('Could not save the page range:', err);
+            showToast('Could not save the page range', 'error');
         }
         await renderView();
     });
@@ -6205,57 +5551,21 @@ export function openBookPdfSongsModal(artistName, album, bookPdfs = []) {
             return;
         }
 
-        if (source.folderBookPath && getFolderLibrary()?.enabled) {   // folder library: each song is a slice, a folder inside the book naming its pages
-            try {
-                const { folderBookPdfSha } = await import('./folderLibrarySongs.js');
-                const sha = await folderBookPdfSha(source);
-                if (!sha) throw new Error('the book PDF could not be read');
-                const out = await getFolderLibrary().addSlices(source.folderBookPath, sha, entries.map((x) => ({ ...x, tuning: source.tuning || null })));
-                if (!out?.added.length) throw new Error(out?.failed?.[0]?.reason || 'not added');
-                closeModal();
-                showToast(`Added ${out.added.length} ${out.added.length === 1 ? 'song' : 'songs'} from ${source.name}`, out.failed.length ? 'warning' : 'success');
-                window.dispatchEvent(new CustomEvent('libraryDataChanged'));
-                await renderView();
-            } catch (err) {
-                console.warn('Could not add songs from the book:', err);
-                showToast('Could not add those songs', 'error');
-            }
-            return;
+        // Each song is a slice: a folder inside the book naming its pages
+        try {
+            const { folderBookPdfSha } = await import('./folderLibrarySongs.js');
+            const sha = await folderBookPdfSha(source);
+            if (!sha) throw new Error('the book PDF could not be read');
+            const out = await getFolderLibrary().addSlices(source.folderBookPath, sha, entries.map((x) => ({ ...x, tuning: source.tuning || null })));
+            if (!out?.added.length) throw new Error(out?.failed?.[0]?.reason || 'not added');
+            closeModal();
+            showToast(`Added ${out.added.length} ${out.added.length === 1 ? 'song' : 'songs'} from ${source.name}`, out.failed.length ? 'warning' : 'success');
+            window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+            await renderView();
+        } catch (err) {
+            console.warn('Could not add songs from the book:', err);
+            showToast('Could not add those songs', 'error');
         }
-        const stamp = Date.now();
-        for (let i = 0; i < entries.length; i++) {
-            const { title, startPage, endPage } = entries[i];
-            const song = {
-                id: `custom_${stamp}_${i}_${Math.random().toString(36).slice(2, 6)}`,
-                title,
-                artist: artistName,
-                album: album.title,
-                folderPath: album.title,
-                isCustom: true,
-                tunings: source.tunings || (source.tuning ? [source.tuning] : []),
-                stringCount: source.stringCount || null,
-                addedAt: stamp + i
-            };
-            await saveSongToLibrary(song);
-            await addTabOptionToSong(song.id, {
-                name: `${title} (pp. ${startPage}-${endPage})`,
-                fileStoreId: source.fileStoreId,
-                providerId: source.providerId || 'local',
-                relativePath: source.relativePath || source.name,
-                driveFileId: source.driveFileId || null,
-                fileType: 'pdf',
-                startPage,
-                endPage,
-                isAlbumRange: true,
-                tuning: source.tuning || null,
-                tunings: source.tunings || [],
-                isDefault: true
-            });
-        }
-        closeModal();
-        showToast(`Added ${entries.length} ${entries.length === 1 ? 'song' : 'songs'} from ${source.name}`, 'success');
-        window.dispatchEvent(new CustomEvent('libraryDataChanged'));
-        await renderView();
     });
 
     document.addEventListener('keydown', handleKeyDown);

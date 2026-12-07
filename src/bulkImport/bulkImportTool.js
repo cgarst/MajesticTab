@@ -12,36 +12,28 @@
 //   5. Import: each paired file is stored and attached to its song (an existing library song, or a new one from the match), or to
 //      its album. A switch leaves out files whose song or album already has a tab,
 //      and a file whose exact bytes the song already has is skipped whatever its name.
-//   Audio files: a second mode on the same page (audioImport.js) matches a folder of audio files to songs already in the library.
 // The page's state lives in this module, so leaving Tools while the lookups run does not lose them.
 
-import { fillSongTrack } from '../libraryTrackNumbers.js';
-import { getAllSongs, saveSongToLibrary, getSongById, mapOpenFileToSong, findMatchingSongInLibrary, getAlbumTabOptions, addTabOptionToAlbum } from '../libraryStore.js';
-import { readMpak, saveMpakToLibrary } from '../mpak.js';
+import { readMpak } from '../mpak.js';
 import { lookupMusicBrainzByIds } from '../musicbrainz.js';
-import { saveStoredFile, getStoredFileRecord } from '../fileStore.js';
-import { sha256 } from '../mpak/core/index.js';
 import { detectFileMetadata } from '../utils/tuningUtils.js';
 import { showToast } from '../utils/toast.js';
 import { STRATEGIES, pairFile, pairFromPack, coversTitle, baseNameOf, normName, sameArtist, sameTitle, looksLikeAlbumBook, VIA_LABEL } from './pairing.js';
 import { lookup, lookupAlbum, searchSongs, searchAlbums, normKey, resolveAlbumTracklist, matchTrack } from './matcher.js';
 import { canPickFolder, pickFilesOnly, pickAndScanFolder } from './scanFolder.js';
-import { renderAudioImport, audioImportReadout, onAudioImportChange } from './audioImport.js';
 import { packAdds, describeAdds } from './packContribution.js';
 import { holdSync } from '../autoSync.js';
 import { listAudioFiles, fingerprintOfHead } from '../audioSync/audioFileStore.js';
 import { libraryAudioKey, songAudioKeys, keysOfOtherSongs, readLibraryAudio } from '../audioSync/libraryAudio.js';
 import { listRecords, mediaKey } from '../audioSync/syncStore.js';
 
-// Folder library: the songs it lists, never the old records; matching and "already has a tab" use them, and the import writes song folders
 const folderLib = async () => { const { getFolderLibrary } = await import('../folderLibraryPath.js'); const lib = getFolderLibrary(); return lib?.enabled ? lib : null; };
 async function librarySongs() {
     const { folderLibrarySongs } = await import('../folderLibrarySongs.js');
-    return (await folderLibrarySongs().catch(() => null)) ?? await getAllSongs();
+    return (await folderLibrarySongs()) ?? [];
 }
-/** The library song a song description is, or null: the folder library's by title and artist when it is on, else the old library's match. */
+/** The library song a song description is, by title and artist, or null. */
 async function matchInLibrary(info) {
-    if (!(await folderLib())) return findMatchingSongInLibrary(info);
     const songs = state.songs.length ? state.songs : await librarySongs();
     return songs.find((s) => !s.isCustom && sameTitle(s.title, info?.title) && sameArtist(s.artist, info?.artist) && (!info?.album || !s.album || sameTitle(s.album, info.album))) || null;
 }
@@ -90,12 +82,8 @@ export function bulkImportReadout() {
         const done = state.rows.filter((r) => r.stage === 'done').length;
         return `${done} of ${state.rows.length}`;
     }
-    return audioImportReadout();
+    return '';
 }
-onAudioImportChange(() => {
-    const el = document.querySelector('[data-read="bulkimport"]');
-    if (el && el.textContent !== bulkImportReadout()) el.textContent = bulkImportReadout();
-});
 listeners.add(() => {
     const el = document.querySelector('[data-read="bulkimport"]');
     if (el && el.textContent !== bulkImportReadout()) el.textContent = bulkImportReadout();
@@ -265,24 +253,6 @@ function markSiblings() {
             if (!r.dupSeen) { r.dupSeen = true; if (!r.forced) r.excluded = true; }
         }
     }
-}
-
-const hashCache = new Map(); // stored file id -> sha256 of its bytes
-async function hashOfBytes(buffer) { return sha256(new Uint8Array(buffer)); }
-
-/** Does the song already have a tab with exactly these bytes, whatever it is called? Sizes are compared first, so most checks read nothing. */
-async function songHasSameFile(song, file, fileHash) {
-    for (const t of song?.tabOptions || []) {
-        if (t.sha256) { if (t.sha256 === fileHash.value) return true; continue; }
-        if (!t.fileStoreId) continue;
-        try {
-            const rec = await getStoredFileRecord(t.fileStoreId);
-            if (!rec || (rec.size || rec.data?.byteLength) !== file.size) continue;
-            if (!hashCache.has(t.fileStoreId)) hashCache.set(t.fileStoreId, await hashOfBytes(rec.data));
-            if (hashCache.get(t.fileStoreId) === fileHash.value) return true;
-        } catch { /* a tab that cannot be read is not a match */ }
-    }
-    return false;
 }
 
 function makeRow(entry, i) {
@@ -528,32 +498,6 @@ function setKind(row, kind) {
     resolveRow(row, null);
 }
 
-async function songFor(pick) {
-    if (pick.source === 'custom') {
-        const artist = pick.artist || 'Custom Music';
-        const known = state.songs.find((s) => s.isCustom && sameTitle(s.title, pick.title) && sameTitle(s.artist, artist) && sameTitle(s.album, pick.album));
-        if (known) return known;
-        const song = await saveSongToLibrary({ title: pick.title, artist, album: pick.album, isCustom: true });
-        state.songs.push(song);
-        return song;
-    }
-    if (pick.songId) {
-        const s = await getSongById(pick.songId);
-        if (s) return fillSongTrack(s);
-    }
-    const known = state.songs.find((s) => (pick.recordingMbid && s.recordingMbid === pick.recordingMbid)
-        || (sameTitle(s.title, pick.title) && sameArtist(s.artist, pick.artist) && (!pick.album || sameTitle(s.album, pick.album))));
-    if (known) return fillSongTrack(known);
-    const song = await saveSongToLibrary({
-        title: pick.title, artist: pick.artist, artistMbid: pick.artistMbid, album: pick.album, albumMbid: pick.albumMbid,
-        recordingMbid: pick.recordingMbid, year: pick.year, length: pick.length, coverUrl: pick.coverUrl,
-        trackNumber: pick.trackNumber, mediumNumber: pick.mediumNumber, mediumTitle: pick.mediumTitle, mediumFormat: pick.mediumFormat
-    });
-    state.songs.push(song);
-    // A song found by name carries no track number: take it, and the disc, from the album's tracklist
-    return fillSongTrack(song);
-}
-
 /** One row into the folder library: an album row is a book (a PDF), a song row goes into its song folder (a .mpak kept as it is). 'done' or 'skipped'; throws on a failure. */
 export async function importToFolder(lib, row, file) {
     const pick = row.pick;
@@ -583,23 +527,6 @@ export async function importToFolder(lib, row, file) {
     return out.added.length || out.pack?.added || out.created ? 'done' : 'skipped';
 }
 
-/** A tab book goes on the album (under the library's own names when it has the album), not on a song. */
-async function importAlbumTab(row, file) {
-    const pick = row.pick;
-    const artist = pick.artist || 'Custom Music';
-    const existing = await getAlbumTabOptions(artist, pick.title);
-    if (existing.some((t) => t.name === file.name)) return 'skipped';
-    const meta = await detectFileMetadata(file, file.name).catch(() => ({}));
-    const stored = await saveStoredFile(file, 'local', { name: file.name, type: file.type, relativePath: row.entry.path });
-    await addTabOptionToAlbum(artist, pick.title, {
-        name: file.name, providerId: 'local', relativePath: row.entry.path, fileStoreId: stored.id,
-        tuning: meta?.primaryTuning, tunings: meta?.tunings, stringCount: meta?.stringCount,
-        fileType: file.name.split('.').pop().toLowerCase(), isCustom: pick.source === 'custom',
-        artistMbid: pick.artistMbid, albumMbid: pick.albumMbid, coverUrl: pick.coverUrl, year: pick.year
-    });
-    return 'done';
-}
-
 async function runImport() {
     // What already has a tab is judged by the library as it is now, before this import adds any
     state.songs = await librarySongs().catch(() => state.songs);
@@ -625,44 +552,9 @@ async function runImport() {
         if (controller.signal.aborted) break;
         try {
             const file = await row.entry.getFile();
-            if (lib) {   // folder library: through the song folder and book writers (the same bytes are never added twice)
-                const r = await importToFolder(lib, row, file);
-                if (r === 'skipped') { row.imported = 'skipped'; row.note = 'Already added'; skipped++; } else { row.imported = 'done'; added++; }
-                state.importDone++;
-                notify(row.id);
-                continue;
-            }
-            if (row.kind === 'album') {
-                if ((await importAlbumTab(row, file)) === 'skipped') { row.imported = 'skipped'; row.note = 'Already added'; skipped++; }
-                else { row.imported = 'done'; added++; }
-                state.importDone++;
-                notify(row.id);
-                continue;
-            }
-            const song = await songFor(row.pick);
-            if (row.entry.ext === 'mpak') {
-                const saved = await saveMpakToLibrary(file, {
-                    targetSongId: song.id,
-                    relativePath: row.entry.path,
-                    queryMusicBrainz: false
-                });
-                const updated = saved?.song || song;
-                const i = state.songs.findIndex((s) => s.id === song.id);
-                if (i >= 0) state.songs[i] = (await getSongById(song.id)) || updated; else state.songs.push(updated);
-                row.imported = 'done';
-                added++;
-            } else if (await songHasSameFile(state.songs.find((s) => s.id === song.id) || song, file, { value: await hashOfBytes(await file.arrayBuffer()) })) {
-                // Judged against the song as it is now, including tabs this run has added, and by content, not name
-                row.imported = 'skipped';
-                row.note = 'Same file already added';
-                skipped++;
-            } else {
-                const { song: updated } = await mapOpenFileToSong(file, song.id, file.name, 'local', row.entry.path);
-                const i = state.songs.findIndex((s) => s.id === song.id);
-                if (i >= 0) state.songs[i] = (await getSongById(song.id)) || updated; else state.songs.push(updated);
-                row.imported = 'done';
-                added++;
-            }
+            if (!lib) throw new Error('This device keeps no library');
+            const r = await importToFolder(lib, row, file);   // the same bytes are never added twice
+            if (r === 'skipped') { row.imported = 'skipped'; row.note = 'Already added'; skipped++; } else { row.imported = 'done'; added++; }
         } catch (err) {
             console.error('[Bulk import] Could not import', row.entry.path, err);
             row.imported = 'error';
@@ -1031,34 +923,12 @@ function renderTabsImport(container) {
     };
 }
 
-// --- The two modes ---------------------------------------------------------------------------------------------------
-
-let mode = 'tabs'; // 'tabs' | 'audio'; kept while Tools is left, like each mode's own review
+// --- The page host ---------------------------------------------------------------------------------------------------
 
 export function renderBulkImportTool(container) {
     const host = document.createElement('div');
     host.className = 'imp-modes';
     container.appendChild(host);
-    const bar = document.createElement('div');
-    bar.className = 'imp-kind imp-mode-bar';
-    bar.setAttribute('role', 'group');
-    bar.setAttribute('aria-label', 'What to import');
-    const body = document.createElement('div');
-    host.append(bar, body);
-    let dispose = null;
-    const show = () => {
-        dispose?.();
-        body.replaceChildren();
-        bar.innerHTML = ['tabs', 'audio'].map((m) => `<button type="button" class="ct-text imp-kind-btn" data-mode="${m}" aria-pressed="${mode === m}">${m === 'tabs' ? 'Tabs' : 'Audio files'}</button>`).join('');
-        dispose = mode === 'audio' ? renderAudioImport(body) : renderTabsImport(body);
-    };
-    bar.addEventListener('click', (e) => {
-        const btn = e.target.closest('[data-mode]');
-        if (!btn || btn.dataset.mode === mode) return;
-        mode = btn.dataset.mode;
-        show();
-        bar.querySelector(`[data-mode="${mode}"]`)?.focus();
-    });
-    show();
+    const dispose = renderTabsImport(host);
     return () => dispose?.();
 }

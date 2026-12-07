@@ -2,7 +2,7 @@
 // Wiring step 3b: a path song's writes take their ifVersion base from a stat when the song opens, not at the first write.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson, readSongJson } from '../src/storage/songJson.js';
 import { sha256 } from '../src/mpak/core/index.js';
@@ -24,7 +24,7 @@ async function setup() {
     await s.write(`${T}/Lead/sync/yt-abc123abc12.json`, u8(mapping(P(0, 1000))));
     await saveSongJson(s, T, { base: null, next: { ...newSongJson(), recordings: [yt] } });
     s.close();
-    const lib = createFolderLibrary({ storage: { getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY ? '1' : null) }, ...fake });
+    const lib = createFolderLibrary({ storage: { getItem: () => null }, ...fake });
     await lib.refresh();
     const other = async () => { const t = createIndexedDbStore(fake); await t.open({}); return t; };   // another writer on the same store
     return { lib, sha, other };

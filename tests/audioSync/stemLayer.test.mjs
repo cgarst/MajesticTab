@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { flattenStemLayer, nestStemLayer, recordingSources, stemsOf } from '../../src/mpak/stemLayer.js';
-import { expectedFiles } from '../../src/storage/packStore.js';
 
 const file = (path) => ({ type: 'file', path });
 const nested = () => [
@@ -44,9 +43,4 @@ test('stemsComplete is dropped from a recording that has no stem layer', () => {
 test('the sources of a recording include its stems', () => {
     assert.deepEqual(recordingSources(nested()[0]).map((s) => s.path || s.videoId), ['audio/mix.mp3', 'lUBCXGeK694', 'audio/gtr.mp3', 'audio/bass.mp3']);
     assert.deepEqual(stemsOf({ stems: 'x' }), []);
-});
-
-test('the files a manifest needs include the audio of the stems', () => {
-    const want = [...expectedFiles({ scores: [], recordings: nested() }).keys()];
-    assert.deepEqual(want, ['audio/mix.mp3', 'audio/gtr.mp3', 'audio/bass.mp3']);
 });

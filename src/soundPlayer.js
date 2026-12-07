@@ -407,15 +407,6 @@ export function getSongKey() {
     return base;
 }
 
-/** Moves the active reader from an opened file's or .mpak's own key to a saved library song's key. */
-export function promotePackToLibrary(song) {
-    if (!song?.id) return;
-    playerState.packId = null;
-    playerState.librarySongId = song.id;
-    playerState.artist = song.artist || '';
-    if (song.title) playerState.title = song.title;
-}
-
 /**
  * Get default automated query string for the current song and mode
  */
@@ -936,39 +927,16 @@ export function rememberSongKey(librarySongId, key, meta = {}) {
     } catch { /* optional */ }
 }
 
-// The name of each library song's default tab, learned from the library when a tab opens (the sibling order is read
-// synchronously, so it uses what is known; without it the remembered-key order stands).
-const defaultTabNames = new Map();
-
-/** Entries with the one whose tab name is `defaultTabName` first; the rest keep their order. */
-export function defaultTabFirst(entries, defaultTabName) {
-    const want = String(defaultTabName || '').toLowerCase();
-    if (!want) return entries;
-    const isDefault = (e) => String(e.tabName || '').toLowerCase() === want;
-    return [...entries.filter(isDefault), ...entries.filter((e) => !isDefault(e))];
-}
-
 function siblingSongKeys() {
     const own = getSongKey() || '';
     if (!playerState.librarySongId) return [];
     if (pathPlayerKey(playerState)) return [];   // folder library: other tabs read through syncFor in the merged view, no remembered keys
     try {
         const raw = JSON.parse(localStorage.getItem(songKeysStore(playerState.librarySongId)) || '[]');
-        return defaultTabFirst(raw
+        return raw
             .map(item => (typeof item === 'string' ? { key: item } : item))
-            .filter(e => e.key && e.key.toLowerCase() !== own.toLowerCase()), defaultTabNames.get(playerState.librarySongId));
+            .filter(e => e.key && e.key.toLowerCase() !== own.toLowerCase());
     } catch { return []; }
-}
-
-function learnDefaultTabName(songId) {
-    if (!songId) return;
-    import('./libraryStore.js').then((m) => m.getSongById(songId)).then((song) => {
-        const tabs = Array.isArray(song?.tabOptions) ? song.tabOptions : [];
-        const name = (tabs.find((t) => t.id === song?.defaultTabId) || tabs[0])?.name || '';
-        if (name === (defaultTabNames.get(songId) || '')) return;
-        defaultTabNames.set(songId, name);
-        if (playerState.librarySongId === songId) window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
-    }).catch(() => {});
 }
 
 /**
@@ -1015,25 +983,6 @@ export async function getSiblingSyncedVideos() {
 
     // From remembered score keys
     siblingSongKeys().forEach(e => siblingEntries.push(e));
-
-    // Also look up tabs from libraryStore
-    try {
-        const { getSongById } = await import('./libraryStore.js');
-        const song = await getSongById(playerState.librarySongId);
-        if (song && Array.isArray(song.tabOptions)) {
-            song.tabOptions.forEach(tab => {
-                const tabKey = tab.name || '';
-                if (tabKey && tabKey.toLowerCase() !== (playerState.tabName || '').toLowerCase() && tabKey.toLowerCase() !== own.toLowerCase()) {
-                    siblingEntries.push({
-                        key: tabKey,
-                        tabName: tab.name,
-                        sourceWebsite: tab.sourceWebsite || null,
-                        sourceUrl: tab.sourceUrl || null
-                    });
-                }
-            });
-        }
-    } catch { /* optional */ }
 
     const seenKeys = new Set();
     const out = [];
@@ -1530,11 +1479,6 @@ export function updateActiveSong({
         sourceWebsite: playerState.sourceWebsite,
         sourceUrl: playerState.sourceUrl
     });
-    // Audio the bulk import attached to this library song is linked to the key the reader uses for it
-    const adoptId = playerState.librarySongId;
-    const adoptKey = getSongKey();
-    if (!pathLibrary(adoptId)) import('./audioSync/libraryAudio.js').then((m) => m.adoptLibraryAudio(adoptId, adoptKey)).catch(() => {});   // a path song has no bulk-imported audio to adopt
-    learnDefaultTabName(adoptId);
     playerState.customQueries = { original: '', backing: '', solo: '' };
     playerState.customQuery = '';
     setVideoId(null, 'song');

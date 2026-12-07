@@ -20,12 +20,10 @@ import {
 import { flattenStemLayer, nestStemLayer, recordingSources } from './mpak/stemLayer.js';
 import { decodeText } from './utils/decodeText.js';
 import { getInstrumentMode } from './utils/tuningUtils.js';
-import { linkSets } from './tabSets.js';
 import { newPackId } from './mpakSession.js';
 import { toSyncPoints, fromSyncPoints } from './audioSync/syncStore.js';
 import { fitBarPoints } from './audioSync/fitBarPoints.js';
 import { unitsToPoints, scoreSyncKey, legacyScoreSyncKey, textBlocksOf } from './audioSync/anchors.js';
-import { songKeyFor, ownSongKey } from './songKey.js';
 import { pathLibrary } from './folderLibraryPath.js';
 import { getCoverArtUrl } from './musicbrainz.js';
 
@@ -146,14 +144,8 @@ export function normalizeMpakSong(rawSong = {}, rawHeader = {}) {
 }
 
 /** The tuning the player set by hand for the open tab (PDF or text), or null. */
-async function manualTuning(file) {
-    if (file.tabTuning?.source === 'user' && file.tabTuning.tuning) return file.tabTuning.tuning;
-    if (!file.librarySongId) return null;
-    try {
-        const { getSongById } = await import('./libraryStore.js');
-        const tab = (await getSongById(file.librarySongId))?.tabOptions?.find((t) => t.id === file.tabId);
-        return tab?.tuningSource === 'user' && tab.tuning ? tab.tuning : null;
-    } catch { return null; }
+function manualTuning(file) {
+    return file.tabTuning?.source === 'user' && file.tabTuning.tuning ? file.tabTuning.tuning : null;
 }
 
 function toManifestTuning(raw) {
@@ -170,23 +162,11 @@ function sanitizeSegment(name, fallback) {
     return cleaned && cleaned !== '.' && cleaned !== '..' ? cleaned : fallback;
 }
 
-// The MIDI linked to a tab: held on the file (just linked, or from a pack), loaded on demand, or kept with its library song
+// The MIDI linked to a tab: held on the file (just linked, or from a pack) or loaded on demand
 async function synthMidiBytesOf(file) {
     if (file?.synthMidiBytes) return file.synthMidiBytes;
     if (typeof file?.synthMidiLoader === 'function') return file.synthMidiLoader();
-    if (!file?.librarySongId) return null;
-    const { getSongById } = await import('./libraryStore.js');
-    const song = await getSongById(file.librarySongId);
-    if (!song?.synthMidi) return null;
-    const { getAudioFile } = await import('./audioSync/audioFileStore.js');
-    const rec = await getAudioFile(song.synthMidi.audioFileId);
-    return rec?.data ? new Uint8Array(rec.data) : null;
-}
-
-async function synthMidiNameOf(file) {
-    if (!file?.librarySongId) return null;
-    const { getSongById } = await import('./libraryStore.js');
-    return (await getSongById(file.librarySongId))?.synthMidi?.name || null;
+    return null;
 }
 
 function inferTabFormat(file) {
@@ -264,39 +244,6 @@ const STORED_ANCHORS = ['bar', 'pdf', 'text'];
 const GP_FORMATS = ['gp3', 'gp4', 'gp5', 'gp', 'gpx'];
 
 /**
- * Does a score's file name belong to this song? A name like "guitar-1-tablature" is the same in every pack of a set, so a song
- * key made from it would be shared by all those songs. A name that carries the song's title is the song's own.
- */
-export function isSongSpecificName(baseName, title) {
-    const flat = (v) => String(v || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-    const t = flat(title);
-    return Boolean(t) && flat(baseName).includes(t);
-}
-
-function rememberLibrarySongKey(librarySongId, key, meta = {}) {
-    if (!librarySongId || !key) return;
-    try {
-        const storageKey = `yt_song_keys_${librarySongId}`;
-        const raw = JSON.parse(localStorage.getItem(storageKey) || '[]');
-        const list = raw.map(item => (typeof item === 'string' ? { key: item } : item));
-        const entry = {
-            key,
-            filename: meta.filename || '',
-            tabName: meta.tabName || '',
-            sourceWebsite: meta.sourceWebsite || null,
-            sourceUrl: meta.sourceUrl || null,
-        };
-        const existingIdx = list.findIndex(e => e.key && e.key.toLowerCase() === key.toLowerCase());
-        if (existingIdx >= 0) {
-            list[existingIdx] = { ...list[existingIdx], ...entry };
-        } else {
-            list.push(entry);
-        }
-        localStorage.setItem(storageKey, JSON.stringify(list.slice(-20)));
-    } catch { /* optional */ }
-}
-
-/**
  * A PDF cut down to the pages a song uses, for a pack of one song from a book. Returns `{ bytes, pages, firstPage, lastPage }`
  * (the book pages it covers), or null when there is nothing to cut: no range, the range is the whole file, pdf-lib is not
  * loaded or the file cannot be read. The caller then stores the PDF whole with its range.
@@ -326,35 +273,6 @@ async function trimPdfToRange(bytes, startPage, endPage) {
 const syncWindowOf = (run) => (run.trimmed
     ? { firstPage: run.trimmed.firstPage, lastPage: run.trimmed.lastPage, pageOffset: run.trimmed.firstPage - 1 }
     : { firstPage: run.entry.startPage || 1, lastPage: run.entry.endPage || run.entry.pages || null });
-
-/**
- * The other tabs of the open song that can go in its pack: the ones in the library whose file is stored on this device and
- * that the app can show. Returns inputs for `buildMpak`'s `scores` option. Never throws.
- */
-export async function otherLibraryScores(file) {
-    if (!file?.librarySongId) return [];
-    try {
-        const { getSongById } = await import('./libraryStore.js');
-        const { getStoredFile } = await import('./fileStore.js');
-        const song = await getSongById(file.librarySongId);
-        const out = [];
-        for (const t of song?.tabOptions || []) {
-            if (t.id === file.tabId || !t.fileStoreId) continue;
-            const stored = await getStoredFile(t.fileStoreId);
-            const f = stored?.file;
-            if (!f || !SUPPORTED_SCORE_FORMATS.includes(inferTabFormat(f))) continue;
-            out.push({
-                file: f,
-                label: t.name && t.name !== f.name ? t.name : undefined,
-                origin: typeof t.origin === 'string' && t.origin ? t.origin : undefined,
-                tuning: t.tuningSource === 'user' ? t.tuning : null,
-                startPage: Number.isInteger(t.startPage) ? t.startPage : undefined,
-                endPage: Number.isInteger(t.endPage) ? t.endPage : undefined,
-            });
-        }
-        return out;
-    } catch { return []; }
-}
 
 /**
  * Builds a v1 .mpak bundle for the open song. Returns `{ blob, filename }`. The open tab is the primary score. The song's
@@ -388,13 +306,7 @@ export async function buildMpak(file, options = {}) {
         } catch { /* headless environment */ }
     }
 
-    let libSong = options.song || null;
-    if (!libSong && file?.librarySongId) {
-        try {
-            const { getSongById } = await import('./libraryStore.js');
-            libSong = await getSongById(file.librarySongId);
-        } catch { /* optional */ }
-    }
+    const libSong = options.song || null;
 
     const priorMpakSong = (file?.mpakSong && typeof file.mpakSong === 'object') ? file.mpakSong : {};
     const rawSongMeta = {
@@ -425,15 +337,14 @@ export async function buildMpak(file, options = {}) {
     // The open tab's set (src/tabSets.js): from its library tab, else from the pack it was opened from
     const primaryTab = libSong?.tabOptions?.find((t) => t.id === file?.tabId);
     const primaryOrigin = primaryTab?.origin || file?.mpakOrigin || undefined;
-    // The open tab's name, when it is not just its file name, as the other scores carry theirs (otherLibraryScores)
+    // The open tab's name, when it is not just its file name, as the other scores carry theirs (options.scores)
     const primaryLabel = (primaryTab?.name && primaryTab.name !== file?.name ? primaryTab.name : file?.mpakLabel) || undefined;
-    const inputs = [{ file, label: primaryLabel, origin: primaryOrigin, tuning: await manualTuning(file), startPage: options.startPage ?? file.mpakPageRange?.startPage ?? file.startPage, endPage: options.endPage ?? file.mpakPageRange?.endPage ?? file.endPage, pages: options.pages ?? file.mpakPageRange?.pages }, ...(options.scores ?? await otherLibraryScores(file))];
+    const inputs = [{ file, label: primaryLabel, origin: primaryOrigin, tuning: manualTuning(file), startPage: options.startPage ?? file.mpakPageRange?.startPage ?? file.startPage, endPage: options.endPage ?? file.mpakPageRange?.endPage ?? file.endPage, pages: options.pages ?? file.mpakPageRange?.pages }, ...(options.scores ?? [])];
     for (const input of inputs) {
         const sFile = input.file;
         const format = inferTabFormat(sFile);
         const sName = sFile.name || `score.${format}`;
         let bytes = new Uint8Array(await sFile.arrayBuffer());
-        const asStored = bytes;   // options.describe: a score kept as it is stored is handed back by reference, not as bytes
         // The tab's own hash names its sync records, even when the bytes are converted below
         const openSha256 = await sha256(bytes);
         // The same file twice (and the same pages of it) is one score
@@ -451,7 +362,7 @@ export async function buildMpak(file, options = {}) {
         // A song from a book goes in with only its own pages (options.trimPdf false keeps the whole book and the range)
         const trimmed = format === 'pdf' && options.trimPdf !== false ? await trimPdfToRange(bytes, input.startPage, input.endPage) : null;
         if (trimmed) bytes = trimmed.bytes;
-        files.set(path, options.describe && bytes === asStored && typeof sFile.slice === 'function' ? { blob: sFile, length: bytes.length } : bytes);
+        files.set(path, bytes);
         const entry = { id, path, format, sha256: await sha256(bytes), name: sName };
         if (input.label) entry.label = input.label;
         if (typeof input.origin === 'string' && input.origin) entry.origin = input.origin; // SPEC section 6.4
@@ -491,7 +402,7 @@ export async function buildMpak(file, options = {}) {
         try {
             const midiBytes = await synthMidiBytesOf(file);
             if (midiBytes?.byteLength) {
-                const midiName = file.synthMidiName || (await synthMidiNameOf(file)) || 'score.mid';
+                const midiName = file.synthMidiName || 'score.mid';
                 let midiPath = `score/${sanitizeSegment(midiName, 'score.mid')}`;
                 if (usedScorePaths.has(midiPath.toLowerCase())) midiPath = `score/midi-${sanitizeSegment(midiName, 'score.mid')}`;
                 const midiU8 = new Uint8Array(midiBytes);
@@ -508,11 +419,7 @@ export async function buildMpak(file, options = {}) {
     // for its packs, else the one the file was opened with. A song that has none gets one now, kept for its later packs.
     let packId = options.id || (isPackId(libSong?.id) ? libSong.id : null) || (isPackId(libSong?.packId) ? libSong.packId : null)
         || (isPackId(file?.mpakId) ? file.mpakId : null);
-    if (!packId) packId = libSong?.id && !options.describe ? (globalThis.crypto?.randomUUID?.() || await derivedPackId(primary.entry.sha256)).toLowerCase() : await derivedPackId(primary.entry.sha256);   // describe: the same song gives the same id every time
-    // options.readOnly (the conversion's snapshot): the old library is not written, so the song keeps no new pack id
-    if (!options.readOnly && libSong?.id && !isPackId(libSong.id) && libSong.packId !== packId) {
-        try { await (await import('./libraryStore.js')).setSongPackId(libSong.id, packId); } catch { /* the id is still written to this pack */ }
-    }
+    if (!packId) packId = libSong?.id ? (globalThis.crypto?.randomUUID?.() || await derivedPackId(primary.entry.sha256)).toLowerCase() : await derivedPackId(primary.entry.sha256);
 
     const manifest = {
         format: MPAK_FORMAT,
@@ -526,8 +433,6 @@ export async function buildMpak(file, options = {}) {
     };
 
     const usedNames = new Set();
-    // options.excludeAudioIds (the conversion's reader): files that match more than one song go to none, so no pack of this song takes them
-    const excluded = new Set(options.excludeAudioIds || []);
     const packedAudio = new Set(); // ids of the audio files already in the pack
     const packedHashes = new Set(); // and their hashes: the same bytes stored twice go in once
     const attachSyncs = (recording, mediaId, syncRecsMap = null) => {
@@ -552,7 +457,7 @@ export async function buildMpak(file, options = {}) {
         if (usedNames.has(audioName.toLowerCase())) audioName = `${rec.id.slice(0, 8)}-${audioName}`;
         usedNames.add(audioName.toLowerCase());
         const audioPath = `audio/${audioName}`;
-        files.set(audioPath, options.describe ? { audioId: rec.id, length: audioBytes.length } : audioBytes);
+        files.set(audioPath, audioBytes);
         const fileSrc = { type: 'file', path: audioPath, mime: rec.type || 'audio/mpeg', sha256: hash };
         if (Number.isFinite(rec.durationMs) && rec.durationMs >= 0) fileSrc.durationMs = rec.durationMs;
         packedAudio.add(rec.id);
@@ -584,7 +489,7 @@ export async function buildMpak(file, options = {}) {
                 if (stems) {
                     const loadedStems = [];
                     for (const s of stems) {
-                        const rec = excluded.has(s.audioId) ? null : await getAudioFile(s.audioId);
+                        const rec = await getAudioFile(s.audioId);
                         if (rec?.data) loadedStems.push({ stem: s, rec });
                     }
                     if (loadedStems.length >= 2) {
@@ -648,7 +553,7 @@ export async function buildMpak(file, options = {}) {
                 const slotFile = getSlotSourceFn(role) === 'local' ? localStorage.getItem(`audio_file_${enc(songKey)}_${role}`) : null;
                 const found = metas.filter(([k, m]) => k.startsWith('local_') && m.role === role && !m.stems)
                     .map(([k, meta]) => ({ role, audioId: k.slice('local_'.length), meta }))
-                    .filter((m) => !excluded.has(m.audioId) && !packedAudio.has(m.audioId))
+                    .filter((m) => !packedAudio.has(m.audioId))
                     .sort((a, b) => (a.meta.packIndex ?? Infinity) - (b.meta.packIndex ?? Infinity));
                 if (!found.length || found.some((m) => m.audioId === slotFile)) continue;
                 const video = metas.find(([k, m]) => k.startsWith('yt_') && m.formOf === `local_${found[0].audioId}`)?.[0].slice('yt_'.length);
@@ -670,7 +575,7 @@ export async function buildMpak(file, options = {}) {
             if (source === 'local') {
                 let id = localStorage.getItem(`audio_file_${enc(songKey)}_${slot}`);
                 if (!id && slot === 'original') id = localStorage.getItem(`audio_file_last_${enc(songKey)}`);
-                const rec = id && !excluded.has(id) ? await getAudioFile(id) : null;
+                const rec = id ? await getAudioFile(id) : null;
                 // The backing slot can hold one of the set's own stems (both sounds play the set): that one is already packed
                 if (rec?.data && !(packedStemSet && packedAudio.has(id))) {
                     sources.push(await packAudioBytes(rec, `${slot}.audio`));
@@ -743,22 +648,19 @@ export async function buildMpak(file, options = {}) {
         const keys = [...new Set([songKey, ...(libSong?.id ? songAudioKeys(libSong) : [])].filter(Boolean))]
             .filter((k) => k === songKey || !otherKeys.has(k.toLowerCase()));
         const candidates = new Map(); // audio id -> slot
-        const add = (id, slot) => { if (id && !excluded.has(id) && !candidates.has(id) && !packedAudio.has(id)) candidates.set(id, slot); };
+        const add = (id, slot) => { if (id && !candidates.has(id) && !packedAudio.has(id)) candidates.set(id, slot); };
         for (const k of keys) {
             for (const slot of SLOTS) add(localStorage.getItem(`audio_file_${enc(k)}_${slot}`), slot);
             add(localStorage.getItem(`audio_file_last_${enc(k)}`), 'original');
         }
         if (libSong?.id) for (const e of readLibraryAudio(libSong.id)) add(e.audioId, e.slot);
         for (const k of keys) for (const meta of await listAudioFilesForSong(k)) add(meta.id, 'original');
-        // options.forceAudioIds (the conversion's reader): files the audio store itself links to this song go in whatever the slots and keys above say
-        const forced = new Set(options.forceAudioIds || []);
-        for (const id of forced) add(id, 'original');
 
         // A file linked only to other songs' keys is theirs, however it reached this song (an attachment by id included)
         const ownKeys = new Set(keys.flatMap((k) => [k.toLowerCase(), enc(k).toLowerCase()]));
         let n = 0;
         for (const [id, slot] of candidates) {
-            if (!forced.has(id) && isForeignAudio(await getAudioMeta(id), ownKeys)) continue;
+            if (isForeignAudio(await getAudioMeta(id), ownKeys)) continue;
             const rec = await getAudioFile(id);
             if (!rec?.data) continue;
             const audioBytes = new Uint8Array(rec.data);
@@ -769,7 +671,7 @@ export async function buildMpak(file, options = {}) {
             if (usedNames.has(audioName.toLowerCase())) audioName = `${id.slice(0, 8)}-${audioName}`;
             usedNames.add(audioName.toLowerCase());
             const audioPath = `audio/${audioName}`;
-            files.set(audioPath, options.describe ? { audioId: id, length: audioBytes.length } : audioBytes);
+            files.set(audioPath, audioBytes);
             const fileSrc = { type: 'file', path: audioPath, mime: rec.type || 'audio/mpeg', sha256: hash };
             if (Number.isFinite(rec.durationMs) && rec.durationMs >= 0) fileSrc.durationMs = rec.durationMs;
             n += 1;
@@ -888,9 +790,6 @@ export async function buildMpak(file, options = {}) {
     }
     if (Object.keys(entries).length) manifest.entries = entries;
 
-    // options.describe (the conversion's reader): the manifest and the files without building the pack; scores kept as stored and audio are references
-    // ({ blob } / { audioId }, with `length`), sync files are bytes. Writes nothing and holds no audio in memory.
-    if (options.describe) return { manifest, files, packId };
     const { parts } = await coreBuildMpak(manifest, files);
     const clean = (s) => String(s || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim();
     const artist = clean(normSong.artist);
@@ -1102,7 +1001,6 @@ export async function openMpak(file, options = {}) {
             console.warn('[mpak] warnings while opening bundle:', opened.warnings);
         }
 
-        let keepExistingSlots = false; // the pack went into a library song that was there: what it plays stays
         try {
             const songInfo = header.song || {};
             const pending = takeMatchingPendingBrowserTarget(songInfo);
@@ -1111,7 +1009,7 @@ export async function openMpak(file, options = {}) {
             // Only a download the user started from a web search for a chosen song is saved here. Opening a file (from
             // the OS, a picker or a drop) never adds to the library: the user saves it with Save to library.
             if (targetSongId && pathLibrary(targetSongId)) {
-                // folder library: the pack goes into the song's folder as it is, and the song then opens from there
+                // The pack goes into the song's folder as it is, and the song then opens from there
                 const { folderLibraryOn } = await import('./folderLibraryAdd.js');
                 const out = await folderLibraryOn()?.addMusic({ path: targetSongId, pack: { name: file?.name || 'Song.mpak', data: new Uint8Array(await file.arrayBuffer()), scoreHashes: (header.scores || []).map((x) => x.sha256).filter(Boolean) } });
                 if (out?.ok) {
@@ -1119,21 +1017,9 @@ export async function openMpak(file, options = {}) {
                     const { openLibraryPath } = await import('./fileProviders.js');
                     if (await openLibraryPath(targetSongId, unpacked.score?.sha256 || null)) return;
                 }
-            } else if (targetSongId) {
-                const saved = await saveMpakToLibrary(unpacked, {
-                    targetSongId,
-                    queryMusicBrainz: true,
-                });
-                keepExistingSlots = Boolean(saved?.merged);
-                if (saved?.song?.id) {
-                    tabFile.librarySongId = saved.song.id;
-                    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-                        window.dispatchEvent(new CustomEvent('libraryDataChanged'));
-                    }
-                }
             }
         } catch (e) {
-            console.warn('[mpak] auto-merge on openMpak failed:', e);
+            console.warn('[mpak] could not add the pack to the song:', e);
         }
 
         // A pack that was not saved to the library keeps its scores in the Song menu, so the other scores open from the pack
@@ -1150,7 +1036,6 @@ export async function openMpak(file, options = {}) {
         await loadFile(tabFile);
         if (hasAudio) setLoadingProgressRange(50, 100);
         await applyMpakExtras(header, opened, {
-            keepExistingSlots,
             onProgress: (pct, stage) => setCurrentLoadingProgress(pct, stage),
         });
         setCurrentLoadingProgress(100, 'Ready');
@@ -1339,7 +1224,6 @@ export async function applyMpakExtras(data, opened, options = {}) {
     if (pathLibrary(options.songId)) return;   // folder library: the pack's audio and sync are read through the merged view (wiring step 3), never copied into the per-key stores
     const { saveAudioFile, linkAudioFile } = await import('./audioSync/audioFileStore.js');
     const { readAudioDuration } = await import('./audioSync/audioDuration.js');
-    const { attachLibraryAudio, attachLibraryAudioAlternate } = await import('./audioSync/libraryAudio.js');
     const { saveRecord, loadStoredRecord, samePoints, setSyncSharedFromOriginal, mediaKey, SYNC_CHANGED_EVENT } = await import('./audioSync/syncStore.js');
     const { setRecordingMeta, metaOfPackRecording, listRecordingMeta } = await import('./audioSync/recordingMeta.js');
     const { stemsOfMeta } = await import('./audioSync/stemSet.js');
@@ -1381,14 +1265,6 @@ export async function applyMpakExtras(data, opened, options = {}) {
             updateRecordingSlots = rac.updateRealAudioPanelView; // the whole panel: source switch, sections and the slot rows
             hasEmbeddedAudio = rac.hasEmbeddedAudio;
         } catch { /* headless environment */ }
-    }
-
-    let targetSong = options.song || null;
-    if (!targetSong && options.songId) {
-        try {
-            const { getSongById } = await import('./libraryStore.js');
-            targetSong = await getSongById(options.songId);
-        } catch { /* optional */ }
     }
 
     const slots = mapRecordingsToSlots(data, { instrumentMode: getInstrumentMode() });
@@ -1514,7 +1390,6 @@ export async function applyMpakExtras(data, opened, options = {}) {
                         localStorage.setItem(`audio_file_${enc(k)}_${slot}`, already.audioId);
                         localStorage.setItem(`real_audio_source_${enc(k)}_${slot}`, 'local');
                     }
-                    if (targetSong) { try { attachLibraryAudio(targetSong, already.audioId, slot); } catch { /* optional */ } }
                     if (applyToActiveReader) setSlotSource('local', slot);
                 }
                 continue;
@@ -1552,9 +1427,6 @@ export async function applyMpakExtras(data, opened, options = {}) {
                         localStorage.setItem(`audio_file_${enc(k)}_${slot}`, meta.id);
                         if (slot === 'original') localStorage.setItem(`audio_file_last_${enc(k)}`, meta.id);
                         localStorage.setItem(`real_audio_source_${enc(k)}_${slot}`, 'local');
-                    }
-                    if (targetSong) {
-                        try { (keep ? attachLibraryAudioAlternate : attachLibraryAudio)(targetSong, meta.id, slot); } catch { /* optional */ }
                     }
                     if (applyToActiveReader && !keep) {
                         setSlotSource('local', slot);
@@ -1622,9 +1494,6 @@ export async function applyMpakExtras(data, opened, options = {}) {
                     durationMs: fileSrc.durationMs ?? (await readAudioDuration(audioBuf, fileSrc.mime))?.durationMs ?? null,
                 });
                 for (const k of allKeys) if (k !== primaryKey) await linkAudioFile(meta.id, k).catch(() => {});
-                if (targetSong && !stemSet?.members.includes(rec)) { // the parts of a stem set are not recordings of their own
-                    try { attachLibraryAudioAlternate(targetSong, meta.id, partOfRole(rec.role)); } catch { /* optional */ }
-                }
                 const media = { kind: 'local', audioId: meta.id, name: meta.name, durationMs: meta.durationMs ?? null, fingerprint: meta.fingerprint };
                 resolvedMedia.set(rec.id, media);
                 reportAudioProgress();
@@ -1719,8 +1588,8 @@ export async function applyMpakExtras(data, opened, options = {}) {
 
     if (applyToActiveReader) {
         if (onProgress && totalAudioFiles) onProgress(90, 'Preparing mixer…');
-        // The audio player listed the song's files when the score loaded, before they were stored here. Without a library
-        // song (attachLibraryAudio sends this event) it would keep an empty list: Synth audio, no file to play.
+        // The audio player listed the song's files when the score loaded, before they were stored here. Without this event it
+        // would keep an empty list: Synth audio, no file to play.
         try {
             const { AUDIO_FILES_CHANGED_EVENT } = await import('./audioSync/audioBackup.js');
             window.dispatchEvent(new CustomEvent(AUDIO_FILES_CHANGED_EVENT));
@@ -1739,250 +1608,4 @@ export async function applyMpakExtras(data, opened, options = {}) {
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
         window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
     }
-}
-
-/**
- * The tab of `song` that holds this score file, or null. Tabs added from a pack record the score's SHA-256; an older tab
- * has none, so it is matched by file type, name and size.
- */
-async function findTabOfScore(song, file, entry) {
-    const sha = entry?.sha256 || file?.contentSha256 || null;
-    const fileName = file?.name || '';
-    const ext = fileName.split('.').pop().toLowerCase();
-    const label = entry?.label || '';
-    const entryName = entry?.name || '';
-    const remoteCandidates = [];
-
-    for (const t of song?.tabOptions || []) {
-        // Typed text changes after it has synced, so its hash and size say nothing: the same name is the same tab
-        if (t.editableText && ext === 'txt' && fileName && (t.name === fileName || (t.relativePath || '').split(/[\\/]/).pop() === fileName)) return t;
-        if (sha && t.sha256) {
-            if (t.sha256 === sha) return t;
-            continue;
-        }
-        if (!t.fileStoreId) {
-            const tabExt = (t.fileType || '').toLowerCase();
-            if (tabExt && ext && tabExt !== ext) continue;
-            const relBase = (t.relativePath || '').split(/[\\/]/).pop();
-            if (
-                (fileName && (relBase === fileName || t.name === fileName))
-                || (label && t.name === label)
-                || (entryName && (relBase === entryName || t.name === entryName))
-            ) {
-                return t;
-            }
-            if (!t.sha256) remoteCandidates.push(t);
-            continue;
-        }
-        if (t.fileType !== ext) continue;
-        try {
-            const { getStoredFileRecord } = await import('./fileStore.js');
-            const rec = await getStoredFileRecord(t.fileStoreId);
-            if (rec && rec.size === file.size && rec.name === file.name) return t;
-        } catch { /* compare no further */ }
-    }
-    return remoteCandidates.length === 1 ? remoteCandidates[0] : null;
-}
-
-/**
- * Gives the tabs that a pack added their set (src/tabSets.js): each tab takes its score's `origin`, and the scores of one
- * origin in this pack link to the first of them (the primary score when it is one). Sets are per file: a tab the song
- * already had from another pack is not pulled into this pack's set, and a tab that is already in a set keeps it, so adding
- * the same pack again changes nothing. `tabOptions` is the Map from each score's file to its tab, in pack order; the tabs in
- * it are updated in place. Returns the song as stored afterwards, or null when nothing changed. `store` is for tests: the
- * `updateTabOptionOnSong` and `getSongById` it uses.
- */
-export async function linkImportedSets(song, tabOptions, store = null) {
-    const items = [...tabOptions].map(([file, tab]) => ({ tab, origin: file?.mpakOrigin || null })).filter((x) => x.tab?.id);
-    if (!items.some((x) => x.origin)) return null;
-    const updates = new Map();
-    const want = (tab) => { if (!updates.has(tab.id)) updates.set(tab.id, {}); return updates.get(tab.id); };
-    for (const { tab, origin } of items) if (origin && !tab.origin) want(tab).origin = origin;
-    const links = linkSets(items.filter((x) => x.origin).map((x) => ({ id: x.tab.id, origin: x.origin })));
-    const byId = new Map(items.map((x) => [x.tab.id, x.tab]));
-    for (const [variantId, headId] of links) {
-        const variant = byId.get(variantId);
-        const head = byId.get(headId);
-        if (variant.variantOf || head.variantOf) continue; // already in a set: it keeps it, and a variant is never a head
-        want(variant).variantOf = headId;
-    }
-    if (!updates.size) return null;
-    const { updateTabOptionOnSong, getSongById } = store || await import('./libraryStore.js');
-    for (const [tabId, patch] of updates) {
-        try {
-            Object.assign(byId.get(tabId), await updateTabOptionOnSong(song.id, tabId, patch) || patch);
-        } catch (e) {
-            console.warn('[mpak] could not put the', tabId, 'tab in its set:', e);
-        }
-    }
-    return getSongById(song.id);
-}
-
-/**
- * Saves an .mpak bundle to the library, using its MusicBrainz IDs (`recordingMbid`, `artistMbid`, `albumMbid`)
- * and song metadata to either:
- *   - Add the song in the proper Artist > Album > Song hierarchy (querying MusicBrainz by ID when needed), or
- *   - Merge into an existing library song as another tab option,
- * and attaches the bundle's recordings and sync points to the library song.
- */
-export async function saveMpakToLibrary(input, options = {}) {
-    const {
-        targetSongId = null,
-        tabName = null,
-        providerId = 'local',
-        relativePath = '',
-        queryMusicBrainz = true,
-        allowTextFallback = false,
-        keepExistingSlots = undefined,
-        // sha256 -> { tuning, tunings, stringCount, tuningSource } that another device already read from the same score
-        tuningHints = null,
-    } = options;
-
-    const unpacked = (input && input.header && input.part && input.tabFile)
-        ? input
-        : await unpackMpak(input);
-    const { header, part, tabFile } = unpacked;
-
-    if (pathLibrary(targetSongId)) return null;   // folder library: a pack write to a path song is wiring step 3, not done here
-    const { getSongById, findSongByPackId, setSongPackId, resolveAndSaveOrMergeSong, mapOpenFileToSong } = await import('./libraryStore.js');
-
-    let song = null;
-    let merged = false;
-    let created = false;
-    const packId = isPackId(header.id) ? header.id : null;
-
-    if (targetSongId) {
-        song = await getSongById(targetSongId);
-        if (song) merged = true;
-    }
-
-    // A pack with an `id` is the song that has that id (SPEC section 4), whatever its title or artist now say
-    if (!song && packId) {
-        song = await findSongByPackId(packId);
-        if (song) merged = true;
-    }
-
-    if (!song) {
-        const resolved = await resolveAndSaveOrMergeSong(packId ? { ...(header.song || {}), id: packId } : (header.song || {}), {
-            queryMusicBrainz,
-            allowTextFallback,
-        });
-        song = resolved.song;
-        merged = resolved.merged;
-        created = resolved.created;
-        // Found by its title and artist, not its id: the song now remembers the pack's id, so its next pack carries it
-        if (merged && packId && song.id !== packId && song.packId !== packId) song = (await setSongPackId(song.id, packId)) || song;
-    }
-
-    // A score the song already has (the same file, by its SHA-256) is not added again, so adding the same pack twice, or a
-    // second pack that carries the same score, leaves one tab. A different score becomes another tab, named by its label.
-    const addScore = async (file, entry, name) => {
-        const existing = await findTabOfScore(song, file, entry);
-        if (existing) {
-            // A song record synced from library.json (dynamic/hybrid mode) can carry a tab's sha256 without a local fileStore entry.
-            const { getStoredFileRecord, saveStoredFile } = await import('./fileStore.js');
-            const hasLocalFile = existing.fileStoreId && Boolean(await getStoredFileRecord(existing.fileStoreId));
-            if (hasLocalFile && existing.editableText) {
-                // The pack carries the newer typed text: this device's file takes it, under the same file id
-                const { saveStoredFile: save } = await import('./fileStore.js');
-                await save(file, existing.providerId || 'local', { id: existing.fileStoreId, editableText: true });
-                const { updateTabOptionOnSong } = await import('./libraryStore.js');
-                const sha = entry?.sha256 || file?.contentSha256 || null;
-                const updatedTab = await updateTabOptionOnSong(song.id, existing.id, { sha256: sha });
-                return { song: (await getSongById(song.id)) || song, tabOption: updatedTab || existing, stored: null, duplicate: true };
-            }
-            if (hasLocalFile) return { song, tabOption: existing, stored: null, duplicate: true };
-            const stored = await saveStoredFile(file, providerId, {
-                name: file.name,
-                type: file.type,
-                relativePath: relativePath || file.name,
-                songId: song.id,
-                sourceUrl: file.sourceUrl || null,
-                sourceWebsite: file.sourceWebsite || null,
-            });
-            const { updateTabOptionOnSong } = await import('./libraryStore.js');
-            const sha = entry?.sha256 || file?.contentSha256 || null;
-            const updatedTab = await updateTabOptionOnSong(song.id, existing.id, {
-                fileStoreId: stored.id,
-                ...(sha && !existing.sha256 ? { sha256: sha } : {}),
-            });
-            const refreshedSong = (await getSongById(song.id)) || song;
-            return { song: refreshedSong, tabOption: updatedTab, stored, duplicate: false };
-        }
-        const label = entry?.label || null;
-        // The same score (by SHA-256) was already read on the device that synced it, so its tuning is not parsed again
-        const hint = tuningHints?.get(entry?.sha256 || file?.contentSha256);
-        if (hint) file.tuningHint = hint;
-        return mapOpenFileToSong(file, song.id, name || label || file.name, providerId, file.name);
-    };
-    const mapped = await addScore(tabFile, unpacked.score, tabName);
-    song = mapped.song || song;
-    const tabOption = mapped.tabOption;
-    const tabOptions = new Map();
-    if (tabOption) tabOptions.set(tabFile, tabOption);
-
-    // The pack's other scores (a PDF beside a Guitar Pro file, say) become more tabs of the song
-    if (tabFile.synthMidiBytes && song?.id) {
-        try {
-            const { saveSongMidi } = await import('./classtab/midiSynth.js');
-            await saveSongMidi(song.id, tabFile.synthMidiName || 'score.mid', tabFile.synthMidiBytes);
-            song = (await getSongById(song.id)) || song;
-        } catch (e) { console.warn('[mpak] could not save the pack MIDI:', e); }
-    }
-    for (const other of unpacked.otherScores || []) {
-        try {
-            const added = await addScore(other.file, other.score, null);
-            song = added.song || song;
-            if (added.tabOption) tabOptions.set(other.file, added.tabOption);
-        } catch (e) {
-            console.warn('[mpak] could not add the', other.score.id, 'score to the song:', e);
-        }
-    }
-
-    song = (await linkImportedSets(song, tabOptions)) || song;
-
-    const mainKey = (song.artist && song.title)
-        ? songKeyFor(song)
-        : (song.title || tabFile.name.replace(/\.[^/.]+$/, ''));
-
-    // A song with a key of its own has no other names: the plain artist and title, or a file name, would be the other song's
-    const aliasSet = new Set();
-    const hasOwnKey = Boolean(ownSongKey(song.id));
-    const headerKey = (header.song?.artist && header.song?.title)
-        ? `${header.song.artist} - ${header.song.title}`
-        : (header.song?.title || '');
-    if (!hasOwnKey && headerKey && headerKey.toLowerCase() !== mainKey.toLowerCase()) aliasSet.add(headerKey);
-    const baseName = (tabFile.name || '').replace(/\.[^/.]+$/, '').trim();
-    if (!hasOwnKey && baseName && baseName.toLowerCase() !== mainKey.toLowerCase() && isSongSpecificName(baseName, song.title)) aliasSet.add(baseName);
-    const aliasKeys = Array.from(aliasSet);
-
-    const keyMeta = {
-        filename: tabFile.name,
-        tabName: tabOption?.name || tabFile.name,
-        sourceUrl: tabFile.sourceUrl || null,
-        sourceWebsite: tabFile.sourceWebsite || null,
-    };
-    rememberLibrarySongKey(song.id, mainKey, keyMeta);
-    for (const ak of aliasKeys) {
-        rememberLibrarySongKey(song.id, ak, keyMeta);
-    }
-
-    await applyMpakExtras(header, part, {
-        songKey: mainKey,
-        aliasKeys,
-        song,
-        applyToActiveReader: false,
-        // A song that already had audio keeps it: the pack's recording is stored beside it, with its sync points
-        keepExistingSlots: keepExistingSlots !== undefined ? keepExistingSlots : merged,
-    });
-
-    return {
-        song,
-        tabOption,
-        tabOptions,
-        stored: mapped.stored,
-        merged,
-        created,
-        header,
-    };
 }

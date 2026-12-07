@@ -3,7 +3,7 @@
 // verified moves with rollback, references that follow, and the flag-off contract. Over a fake IndexedDB library and the memory store.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { createMemoryStore } from '../src/storage/memoryStore.js';
 import { saveSongJson, newSongJson, readSongJson } from '../src/storage/songJson.js';
@@ -13,7 +13,7 @@ import { planFolderMove, planFolderDelete, runFolderMove, rewritePath, rewriteDe
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 
 const u8 = (s) => new TextEncoder().encode(s);
-const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
+const flag = () => ({ getItem: () => null });   // the library's preference storage: nothing set
 const T = 'Band/Album/Tune';
 const DEVICE = 'd-test';
 

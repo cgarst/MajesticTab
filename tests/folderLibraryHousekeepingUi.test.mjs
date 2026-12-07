@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
 import { songSections, attentionSections, sectionsHtml, rowHtml, failText, suggestionText, kindText, ASSIGN_CHOICES } from '../src/pathFilesModel.js';
@@ -24,7 +24,7 @@ async function setup() {
     })) await s.write(p, u8(v));
     await saveSongJson(s, T, { base: null, next: { ...newSongJson(), recordings: [{ id: 'original-aaaaaaaa', role: 'original', sources: [{ type: 'file', path: 'Gone.flac', size: 4, sha256: 'a'.repeat(64) }] }] } });
     s.close();
-    const lib = createFolderLibrary({ storage: { getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY ? '1' : null) }, ...fake });
+    const lib = createFolderLibrary({ storage: { getItem: () => null }, ...fake });
     await lib.refresh();
     return lib;
 }
@@ -100,19 +100,6 @@ test('failure text is plain and says nothing was changed', () => {
     assert.match(failText({ reason: 'error' }), /Nothing was changed/);
 });
 
-test('call sites: songFilesDialog guards a path song first and its old code follows unchanged; Settings always shows the row', () => {
-    const f = src('songFilesDialog.js');
-    const head = f.indexOf('export async function openSongFilesDialog(songId');
-    const guard = f.indexOf('const pathLib = pathLibrary(songId);', head);
-    const old = f.indexOf('const song = await getSongById(songId);', head);
-    assert.ok(head > 0 && guard > head && old > guard, 'the guard comes before the old first line');
-    assert.match(f, /if \(pathLib\) return \(await import\('\.\/pathFilesDialog\.js'\)\)\.openPathFilesDialog/);
-    const s = src('utils/settingsPage.js');
-    assert.match(s, /taskRow\('reload', 'Reload library metadata'[^\n]*\n\s*makeNeedsAttentionRow\(\)\]\);/, 'Needs attention is always there (no flag), beside Reload');
-    assert.doesNotMatch(s, /advancedRows\.appendChild\(makeNeedsAttentionRow/);   // not under Advanced procedures
-    assert.ok(s.indexOf("taskGroup('Upkeep'") < s.indexOf('makeNeedsAttentionRow()]'));   // in the Data management pane's Upkeep group
-});
-
 test('the dialog only sends confirmed: true from a confirm step, writes only through folderLibrary.housekeep, and never opens a store or touches library.json', () => {
     const f = src('pathFilesDialog.js');
     const all = f.split('\n');
@@ -136,10 +123,7 @@ test('section Delete all renders for deletable sections and requires a second st
     assert.match(confirmHtml, /data-act="cancel"/);
     assert.match(confirmHtml, /data-act="delete-go"/);
     assert.doesNotMatch(confirmHtml, /data-act="section-delete" data-section="other"/);
-    const sf = src('songFilesDialog.js');
-    assert.match(sf, /data-act="section-delete"/);
-    assert.match(sf, /data-act="section-cancel"/);
-    assert.match(sf, /data-act="section-here"/);
+    assert.match(src('pathFilesDialog.js'), /act === 'section-delete'/);
 });
 
 test('folder-library Manage files lists Tabs and deletes them on confirmed removeScores', async () => {

@@ -104,12 +104,3 @@ export function hideProgress(container, bar) {
     bar.classList.remove('indeterminate');
     container.style.display = 'none';
 }
-
-/**
- * Update progress bar
- * @param {HTMLElement} bar Progress bar element
- * @param {number} progress Progress percentage (0-100)
- */
-export function updateProgress(bar, progress) {
-    bar.style.width = `${progress.toFixed(1)}%`;
-}

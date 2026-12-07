@@ -262,10 +262,10 @@ test('helpers: conflictName and mergeKindOf', () => {
 });
 
 // ---- the folder library entry point ----
-import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
-const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
+const flag = () => ({ getItem: () => null });   // the library's preference storage: nothing set
 const noPack = async () => { throw new Error('no pack'); };
 
 test('folderLibrary.syncTree: null with the flag off; with it on the baseline persists on the device and a second run has nothing to do', async () => {
@@ -284,7 +284,7 @@ test('folderLibrary.syncTree: null with the flag off; with it on the baseline pe
     assert.equal(r1.status, 'done');
     assert.ok((await remote.list('_library/recents/')).length === 1);
     // online-only (the default) keeps the score in the cloud, whatever its size; the library lists it
-    assert.ok((await (await lib.conversionContext()).store.list('')).some((e) => e.path === 'B/A/Two/two.gp5'));
+    assert.ok((await (await lib.storeContext()).store.list('')).some((e) => e.path === 'B/A/Two/two.gp5'));
     assert.equal(loadHistory(history).length, 1);
     const r2 = await lib.syncTree(remote, { location: 'cloud-1', history });
     assert.equal(r2.report.entries.length, 0);

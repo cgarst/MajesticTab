@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { readDirectory, bytesSource } from '../src/mpak/core/index.js';
@@ -12,7 +12,7 @@ import { backupTreeNote, restoreInspectNote, restoreTreeParts, exportWarningSent
 
 const enc = new TextEncoder();
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
-const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
+const flag = () => ({ getItem: () => null });   // the library's preference storage: nothing set
 const noPack = async () => { throw new Error('no pack'); };
 
 async function library() {
@@ -85,12 +85,9 @@ test('export warnings: one sentence per kind, one line for a single export (prop
     assert.equal(exportWarningLine(w), 'Exported, but some details could not be included.');
 });
 
-test('call sites are guards with the old code after them (source pattern)', () => {
-    const tool = src('bulkExport/bulkExportTool.js');
-    assert.ok(tool.indexOf('if (treeLibrary()) {') < tool.indexOf("let modeContentHtml = '';"));
-    assert.ok(tool.includes("if (act === 'export-tree') handleExportTree();\n        else if (act === 'export-metadata')"));
+test('call sites (source pattern): the backup card and the PDF export say what the library left out', () => {
     const back = src('backupRestore.js');
-    assert.ok(back.includes('backupTreeNote(made)') && back.includes('restoreTreeParts(r)') && back.includes('restoreInspectNote(i)'));
+    assert.ok(back.includes('backupTreeNote(made)') && back.includes('restoreTreeParts(r)') && back.includes('restoreInspectNote(info)'));
     const exp = src('exportPdf.js');
     assert.ok(exp.includes('exportWarningLine(folderPack.warnings)'));
     for (const f of ['folderLibraryText.js', 'bulkExport/bulkExportTree.js']) assert.ok(!/https?:\/\//.test(src(f)), f);

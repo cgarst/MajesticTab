@@ -147,12 +147,12 @@
         {
           "slug": "bulk-import",
           "title": "Bulk import",
-          "desc": "Import a folder of tabs or audio files and pair each file with a song."
+          "desc": "Import a folder of tabs and pair each file with a song."
         },
         {
           "slug": "bulk-export",
           "title": "Bulk export",
-          "desc": "Export your library as a spreadsheet, map data, tab files or PDFs."
+          "desc": "Export your library as song packs or as its folders."
         }
       ]
     },

@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveBookJson, newBookJson } from '../src/storage/bookJson.js';
 import { sha256 } from '../src/mpak/core/index.js';
@@ -14,7 +14,7 @@ import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 
 const u8 = (s) => new TextEncoder().encode(s);
-const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
+const flag = () => ({ getItem: () => null });   // the library's preference storage: nothing set
 const noPack = async () => { throw new Error('no pack'); };
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 const B = 'Band/Album/Books/Fake Book', B2 = 'Custom Music/Etudes/Books/Etude Book';
@@ -70,14 +70,13 @@ test('a PDF that cannot be read answers null (the caller toasts)', async () => {
     assert.equal(await fileForPath(B, 'fake.pdf', failing), null);
 });
 
-test('source patterns: the hooks are flag-gated and books cannot be changed here', () => {
-    const store = src('libraryStore.js'), modal = src('libraryModal.js');
-    assert.match(store, /const folderBooks = folderAlbumBookTabs\(artistName, albumTitle\);[\s\S]{0,160}if \(folderBooks\) return folderBooks;/);
-    assert.match(modal, /tabOption\?\.folderBookPath && pathLibrary\(tabOption\.folderBookPath\)[\s\S]{0,300}showToast\(BOOK_NOT_OPENED, 'error'\)/);
+test('source patterns: books open, change and go through the folder library', () => {
+    const modal = src('libraryModal.js');
+    assert.match(modal, /const book = tabOption\?\.folderBookPath;[\s\S]{0,200}showToast\(book \? BOOK_NOT_OPENED/);
     // adding songs from a book and removing a book go to the folder library (slices, the book removal note); only the album's manage menu still says not yet
     // the album's books menu has its folder library version (open, move to another album, remove): no book action says "not yet" any more
     assert.equal((modal.match(/getFolderLibrary\(\)\?\.enabled\) \{ showToast\(BOOKS_NOT_CHANGED/g) || []).length, 0);
-    assert.match(modal, /if \(getFolderLibrary\(\)\?\.enabled\) \{ await manageFolderBooks\(btn, artistName, albumTitle\); return; \}/);
+    assert.match(modal, /await manageFolderBooks\(btn, selectedArtist\.name, btn\.dataset\.albumTitle\);/);
     assert.match(modal, /getFolderLibrary\(\)\.addSlices\(source\.folderBookPath, sha,/);
     assert.match(modal, /openPathDeleteBook\(tab\.folderBookPath,/);
 });

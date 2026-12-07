@@ -20,11 +20,9 @@ test('the active path song is known only with the flag on and a path id', () => 
     assert.equal(activePathSong(lib), false);
 });
 
-test('recents and old-record writers start with a path guard, the old code follows', () => {
+test('recents writers start with a path guard', () => {
     const ls = src('libraryStore.js');
-    assert.match(ls, /export async function addRecentOpened[\s\S]*?pathLibrary\(fileInfo\.librarySongId\)\) \{ await recordPathOpen\(fileInfo\); return null; \}/);
-    assert.match(ls, /export async function updateRecentPosition[^\n]*\n\s*if \(saveFolderResume\(\{ lastBar, totalBars, positionUnit, scrollRatio \}\)\) return;/);
-    assert.match(ls, /export async function updateLibrarySongFromScore[^\n]*\n\s*if \(activePathSong\(\)\) return false;/);
+    assert.match(ls, /export async function addRecentOpened[\s\S]*?libraryHere\(\) && pathLibrary\(fileInfo\?\.librarySongId\)\) await recordPathOpen\(fileInfo\);/);
     assert.match(src('main.js'), /export function recordFileToRecents\(file\) \{\n\s*if \(pathLibrary\(file\.librarySongId\)\) \{ recordPathOpen\(file\); return; \}/);
     assert.match(src('soundPlayer.js'), /setActiveLibraryId\(librarySongId\)/);
 });

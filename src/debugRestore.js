@@ -17,16 +17,17 @@ export async function restoreDebugBackup() {
     }
     if (!request) return false;
 
-    const label = `${request.name} (${request.mode === 'wipe' ? 'replace all' : 'add missing'})`;
+    const label = request.name;
     console.log(`[Debug Restore] Restoring ${label}, ${request.size} bytes`);
     showToast(`Restoring ${label}...`, 'info', 5000);
     try {
         const bytes = await invoke('debug_restore_data');
         const file = new File([bytes], request.name, { type: 'application/octet-stream' });
-        const { restoreBackup } = await import('./backupRestore.js');
-        const result = await restoreBackup(file, { mode: request.mode });
+        const { restoreMtBackup } = await import('./mtbackup.js');
+        const { holdSync } = await import('./autoSync.js');
+        const result = await holdSync(() => restoreMtBackup(file));
         console.log('[Debug Restore] Done:', result);
-        showToast(`Restored ${request.name}: ${result.filesImported} tabs, ${result.songsImported} songs`, 'success', 5000);
+        showToast(`Restored ${request.name}: ${result.tree?.counts.added || 0} library files`, 'success', 5000);
         return true;
     } catch (e) {
         console.error('[Debug Restore] Failed:', e);

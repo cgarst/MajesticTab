@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary } from '../src/folderLibrary.js';
 import { saveBookJson, newBookJson } from '../src/storage/bookJson.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { readSongJson, saveSongJson, newSongJson, updateSongJson } from '../src/storage/songJson.js';
@@ -13,7 +13,7 @@ import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 
 const u8 = (s) => new TextEncoder().encode(s);
-const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
+const flag = () => ({ getItem: () => null });   // the library's preference storage: nothing set
 const noPack = async () => { throw new Error('no pack'); };
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 const T = 'Band/Album/Tune', U = 'Band/Album/Other', B = 'Band/Album/Books/Fake Book';
@@ -81,12 +81,6 @@ test('a book folder has no song.json and cannot be pinned', async () => {
     const out = await lib.setPinned(B, true);
     assert.deepEqual(out, { ok: false, reason: 'not-a-song' });
     assert.equal(await toggleFolderSongPin(B, lib, () => {}), false);
-});
-
-test('source patterns: the old toggle follows its path guard; the Song menu reads a path song from the folder library', () => {
-    assert.match(src('libraryStore.js'), /export async function togglePinSong\(songId\) \{\n\s+if \(pathLibrary\(songId\)\) return toggleFolderSongPin\(songId\);[^\n]*\n\s+const song = await getSongById\(songId\);\n\s+if \(!song\) return false;\n\s+song\.pinned = !Boolean\(song\.pinned\);\n\s+await saveSongToLibrary\(song\);/);
-    assert.match(src('songPin.js'), /pathLibrary\(file\.librarySongId\) \? folderLibrarySong\(file\.librarySongId\) : await getSongById\(file\.librarySongId\)/);
-    assert.doesNotMatch(src('folderLibrarySongs.js'), /saveSongToLibrary|getSongById|localStorage/);
 });
 
 test('the result form says ok only when the write was saved, so the callers toast success only then', async () => {

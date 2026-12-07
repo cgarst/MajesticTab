@@ -2,7 +2,7 @@
 // src/folderLibrary.js on the fake IndexedDB (tests/storage/fakeIndexedDb.mjs). Not run in a browser.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFolderLibrary, isFolderLibraryEnabled, installFolderLibraryHook, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary, isFolderLibraryEnabled, installFolderLibraryHook } from '../src/folderLibrary.js';
 import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
@@ -11,7 +11,7 @@ import { sha256 } from '../src/mpak/core/index.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 
 const u8 = (s) => new TextEncoder().encode(s);
-const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
+const flag = () => ({ getItem: () => null });   // the library's preference storage: nothing set
 const noPack = async () => { throw new Error('no pack in this test'); };
 
 // A fake whose every call is recorded, to show the flag-off path touches nothing
@@ -54,18 +54,11 @@ test('no library here (a browser without its library flag): nothing is opened, r
     assert.equal('majesticFolderLibrary' in target, false);
 }));
 
-test('the folder library is on wherever there is a library; the earlier switch in storage is ignored', async () => {
+test('the folder library is on wherever there is a library', async () => {
     assert.equal(isFolderLibraryEnabled(), true, 'here (node, as the app) a library is kept');
     await noLibrary(async () => {
-        globalThis.localStorage.getItem = (k) => (k === FOLDER_LIBRARY_FLAG_KEY ? '1' : null);   // the old preview switch left on
-        assert.equal(isFolderLibraryEnabled(), false, 'a browser without its library flag keeps none, whatever the old switch says');
+        assert.equal(isFolderLibraryEnabled(), false, 'a browser without its library flag keeps none');
     });
-});
-
-test('flag key is not in the backup settings and no file under src/ other than the module reads it', async () => {
-    const { readFileSync } = await import('node:fs');
-    const backup = readFileSync(new URL('../src/backupRestore.js', import.meta.url), 'utf8');
-    assert.equal(backup.includes(FOLDER_LIBRARY_FLAG_KEY), false);
 });
 
 test('flag on: the hook installs, and an empty store gives an empty library', async () => {
@@ -216,7 +209,7 @@ test('text tabs: known by their name (file:<name>), so an edit in place keeps th
     assert.equal(view.recordings.find((x) => x.id === 'yt-abc')?.syncs[0]?.score, 'file:C (text).txt', 'the mapping still belongs to it');
     assert.deepEqual(view.orphaned, { tabs: [], sync: [] });
     // a second edit based on the version from before the first is refused (another device's change is never overwritten)
-    const store = (await lib.conversionContext()).store;
+    const store = (await lib.storeContext()).store;
     await store.write('A/B/C/C (text).txt', u8('changed elsewhere\n'), {});
     const clash = await lib.saveTextTab('A/B/C', 'file:C (text).txt', u8('mine\n'));
     assert.deepEqual(clash, { ok: false, reason: 'conflict' });
@@ -322,7 +315,7 @@ test('a Classical piece: its MIDI beside the text tab is the tab\'s synth (not a
     // adding the piece again writes nothing new
     const again = await lib.addMusic({ song: { title: 'Romance', isCustom: true, folderPath: 'Classical tab' }, scores: [{ name: 'romance.txt', data: u8('e|--0--|\n') }], extras: [{ name: 'romance.mid', data: midi }] });
     assert.equal(again.added.length, 0);
-    assert.equal((await (await lib.conversionContext()).store.list('Custom Music/Classical tab/Romance/')).length, 3, 'tab, MIDI and song.json');
+    assert.equal((await (await lib.storeContext()).store.list('Custom Music/Classical tab/Romance/')).length, 3, 'tab, MIDI and song.json');
 });
 
 test('setSongNames with a year: an album\'s year goes to each song in one batch, a song\'s track number stays', async () => {

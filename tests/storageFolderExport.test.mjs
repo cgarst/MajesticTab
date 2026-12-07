@@ -201,10 +201,10 @@ test('flag off and the old bulk export are untouched (source pattern): nothing i
 });
 
 // ---- the folder library entry points and the app hook ----
-import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { readFileSync } from 'node:fs';
-const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
+const flag = () => ({ getItem: () => null });   // the library's preference storage: nothing set
 
 test('folderLibrary.exportMpak and exportAll: null with the flag off; with it on a path song exports and an unknown path is null', async () => {
     const off = createFolderLibrary({ storage: flag(false), ...createFakeIndexedDb() });

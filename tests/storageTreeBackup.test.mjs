@@ -3,8 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryStore } from '../src/storage/memoryStore.js';
-import { writeBackup, openBackup, blobSource, BACKUP_VERSION, BACKUP_TREE_VERSION } from '../src/storage/mtbackup.js';
-import { toLibraryDoc, toProfileDoc } from '../src/storage/libraryDocs.js';
+import { writeBackup, openBackup, blobSource, BACKUP_VERSION } from '../src/storage/mtbackup.js';
+import { emptyLibraryDoc, toProfileDoc } from '../src/storage/libraryDocs.js';
 import { collectTree, restoreTree, treeSkipReason } from '../src/storage/treeBackup.js';
 import { saveSetlist, recordOpen, pin, recordPath, deviceFileStem } from '../src/storage/libraryRecords.js';
 import { recordDeletion } from '../src/storage/libraryTombstones.js';
@@ -13,7 +13,7 @@ const enc = new TextEncoder();
 const H = 'a'.repeat(64);
 const put = (store, path, text) => store.write(path, typeof text === 'string' ? enc.encode(text) : text);
 const text = async (store, path) => new TextDecoder().decode(await store.read(path));
-const libraryDoc = () => toLibraryDoc({ collections: [], songs: [], recents: [], setlists: [] });
+const libraryDoc = () => emptyLibraryDoc();
 
 async function sourceLibrary() {
     const s = createMemoryStore(); await s.open({ create: true });
@@ -60,25 +60,20 @@ test('a file that cannot be read is skipped with its reason and the rest is stil
     assert.ok(files.some((f) => f.path === 'Band/Album/One/song.json'));
 });
 
-test('a backup with a tree is version 4 and lists the files; one without a tree is exactly as before (version 3, no tree keys)', async () => {
+test('a backup lists the files of the tree', async () => {
     const s = await sourceLibrary();
     const tree = await collectTree(s, { device: 'mine' });
     const withTree = await openBackup(blobSource(await writeBackup({ libraryDoc: libraryDoc(), profileDoc: toProfileDoc({}), tree: { device: 'mine', files: tree.files }, now: 1700000000000 })));
-    assert.equal(withTree.header.version, BACKUP_TREE_VERSION);
+    assert.equal(withTree.header.version, BACKUP_VERSION);
     assert.equal(withTree.header.treeDevice, 'mine');
     assert.equal(withTree.header.summary.treeFiles, tree.files.length);
     assert.equal(withTree.tree.length, tree.files.length);
     assert.deepEqual(withTree.missing, []);
     const flac = withTree.tree.find((e) => e.path.endsWith('audio.flac'));
     assert.equal((await withTree.readTree(flac)).length, 5000);
-
-    const plain = await openBackup(blobSource(await writeBackup({ libraryDoc: libraryDoc(), profileDoc: toProfileDoc({}), now: 1700000000000 })));
-    assert.equal(plain.header.version, BACKUP_VERSION);
-    assert.ok(!('tree' in plain.header) && !('treeDevice' in plain.header) && !('treeFiles' in plain.header.summary));
-    assert.deepEqual(plain.tree, []);
 });
 
-test('an old backup (no tree) and a damaged tree are read: a tree entry the archive lacks is listed as missing', async () => {
+test('a damaged tree is read: a tree entry the archive lacks is listed as missing', async () => {
     const { zipParts, concatParts } = await import('../src/mpak/core/index.js');
     const header = { format: 'majestictab_backup', version: 4, library: libraryDoc(), profile: toProfileDoc({}), tree: [{ path: 'A/B/C/x.txt', archive: 'tree/A/B/C/x.txt', size: 1, sha256: H }], packs: [], soundFonts: [], classtab: [] };
     const bytes = await concatParts((await zipParts([{ name: 'backup.json', data: enc.encode(JSON.stringify(header)) }])).parts);
@@ -202,10 +197,10 @@ test('the folder-library flag key is not in the backup settings (source pattern)
 
 // ---- the folder library entry points and the app hooks ----
 import { readFileSync } from 'node:fs';
-import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
-const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
+const flag = () => ({ getItem: () => null });   // the library's preference storage: nothing set
 const noPack = async () => { throw new Error('no pack'); };
 
 test('folderLibrary.backupTree and restoreTree: null with the flag off (nothing opened), real with the flag on', async () => {
@@ -230,10 +225,10 @@ test('folderLibrary.backupTree and restoreTree: null with the flag off (nothing 
     assert.equal(again.counts.unchanged, got.files.length);   // a second restore changes nothing
 });
 
-test('app hooks (source pattern): flag-gated, tree only when the library says so, flag key not carried', () => {
+test('app hooks (source pattern): the tree comes from the library, flag key not carried', () => {
     const src = readFileSync(new URL('../src/mtbackup.js', import.meta.url), 'utf8');
     assert.match(src, /folderLib\?\.enabled/g);
-    assert.ok(src.includes('tree, now'));
+    assert.ok(src.includes('tree: { device: got.device, files: got.files }'));
     assert.ok(src.includes('result.treeSkipped'));
     assert.ok(!src.includes('majestictab_folder_library'));
 });

@@ -3,14 +3,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { libraryUsage, libraryCounts } from '../src/folderLibraryUsage.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 
 const u8 = (s) => new TextEncoder().encode(s);
-const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
+const flag = () => ({ getItem: () => null });   // the library's preference storage: nothing set
 const noPack = async () => { throw new Error('no pack'); };
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 
@@ -49,10 +49,10 @@ test('flag on: stats gives the store\'s figures; flag off: null', async () => {
     await noLibrary(async () => assert.equal(await (await library(false)).stats(), null));   // a device that keeps no library
 });
 
-test('callers: the diagram and the backup card use the figures only when the library gives them', () => {
-    assert.match(src('utils/storageUsage.js'), /const folder = await folderLibraryStats\(\);\n\s+if \(folder\)/);
+test('callers: the diagram and the backup card use the figures of the library', () => {
+    assert.match(src('utils/storageUsage.js'), /await folderLibraryStats\(\)/);
     assert.match(src('utils/storageUsage.js'), /if \(!lib\?\.enabled\) return null;/);
-    assert.match(src('backupRestore.js'), /folderStats\n?\s*\? /);
+    assert.match(src('backupRestore.js'), /folderStats\?\.counts \|\| \{ songs: 0/);
 });
 
 test('Delete all data: eraseAll removes the library store and its cache database and nothing else; flag off does nothing', async () => {
@@ -73,9 +73,9 @@ test('Delete all data: eraseAll removes the library store and its cache database
     assert.equal(lib.listSongs().length, 0, 'the lists are empty after the erase');
 });
 
-test('Delete all data: the flow erases the library after the old data, and the card counts the library when the flag is on', () => {
+test('Delete all data: the flow erases the library after the old data, and the card counts the library', () => {
     const b = src('backupRestore.js');
     assert.ok(b.indexOf('await clearAllLibraryData();\n    try { await globalThis.majesticFolderLibrary?.eraseAll?.()') > 0);
-    assert.match(b, /id="deleteStatSongs">\$\{folderStats \? folderStats\.counts\.songs/);
-    assert.match(b, /Library files \(\$\{formatBytes\(folderStats\.counts\.bytes\)\}\)/);
+    assert.match(b, /id="deleteStatSongs">\$\{counts\.songs\}/);
+    assert.match(b, /Library files \(\$\{formatBytes\(counts\.bytes\)\}\)/);
 });

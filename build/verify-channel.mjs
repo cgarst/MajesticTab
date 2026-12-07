@@ -94,8 +94,8 @@ export async function verifyChannel(id, options = {}) {
   if (!expected.googleDrive) {
     const capabilityFile = path.join(tauriDir, 'src-tauri', 'capabilities', 'google-auth.json');
     if (await readFile(capabilityFile, 'utf8').then(() => true, () => false)) errors.push('capabilities/google-auth.json is present in a channel without Google Drive');
-    // The Drive modules are replaced by stubs (build/tauri/stubs/no-drive), which must export what the real ones do
-    for (const [module, stubFile] of [['googleDrive.js', 'googleDrive.js'], ['driveBackup.js', 'driveBackup.js']]) {
+    // The Drive module is replaced by a stub (build/tauri/stubs/no-drive), which must export what the real one does
+    for (const [module, stubFile] of [['googleDrive.js', 'googleDrive.js']]) {
       const exportNames = (text) => [...text.matchAll(/^export\s+(?:async\s+)?(?:function|const)\s+(\w+)/gm)].map((m) => m[1]).sort().join();
       const real = await readFile(path.join(tauriDir, '..', '..', 'src', module), 'utf8').catch(() => null);
       const stub = await readFile(path.join(tauriDir, 'stubs', 'no-drive', stubFile), 'utf8').catch(() => null);
@@ -104,7 +104,7 @@ export async function verifyChannel(id, options = {}) {
     // Call sites are cut out at prepare time (// @googleDrive:begin ... end), leaving nothing that imports the modules
     for (const [name, text] of contents) {
       if (/@googleDrive:(?:begin|end)/.test(text)) errors.push(`${name} still has a @googleDrive marker (unbalanced or not stripped)`);
-      if (name !== 'googleDrive.js' && name !== 'driveBackup.js' && name !== 'googleDesktopClient.js' && name !== 'googleTvClient.js' && /['"]\.\/(?:googleDrive|driveBackup|googleDesktopClient|googleTvClient)\.js['"]/.test(text)) {
+      if (name !== 'googleDrive.js' && name !== 'googleDesktopClient.js' && name !== 'googleTvClient.js' && /['"]\.\/(?:googleDrive|googleDesktopClient|googleTvClient)\.js['"]/.test(text)) {
         errors.push(`${name} still imports the Google Drive modules`);
       }
     }

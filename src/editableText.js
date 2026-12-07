@@ -4,13 +4,12 @@
 // empty the modal opens by itself when the tab is opened.
 
 import { getCurrentFile, loadFile, refreshTextTab } from './main.js';
-import { saveStoredFile } from './fileStore.js';
 import { showToast } from './utils/toast.js';
 import { buildStaff, insertBlockEdit, chordEdit, addBar, staffKey, SECTIONS, CHORD_ROOTS, CHORD_QUALITIES } from './textProcessor/textEditing.js';
 
 // a folder library text tab (id `file:<name>`) has no file store id: it is saved into its song folder
 const isFolderText = (f) => typeof f?.tabId === 'string' && f.tabId.startsWith('file:') && Boolean(f.librarySongId);
-const isEditable = (f) => Boolean(f && f.editableText && (f.fileStoreId || isFolderText(f)) && !f.jamTransient);
+const isEditable = (f) => Boolean(f && f.editableText && isFolderText(f) && !f.jamTransient);
 
 let modal = null;
 let editing = null;
@@ -111,20 +110,9 @@ async function save() {
     const text = document.getElementById('editTextArea').value;
     try {
         const next = new File([text.trim() ? text : '\n'], file.name, { type: 'text/plain' });
-        if (isFolderText(file)) {
-            const { getFolderLibrary } = await import('./folderLibraryPath.js');
-            const out = await getFolderLibrary()?.saveTextTab(file.librarySongId, file.tabId, new Uint8Array(await next.arrayBuffer()));
-            if (!out?.ok) { showToast(out?.reason === 'conflict' ? 'The text was changed elsewhere since you opened it, so it was not saved' : 'Could not save the text', 'error'); return; }
-            Object.assign(next, file);
-            close();
-            if (!(await refreshTextTab(next))) await loadFile(next, { keepMode: true });
-            return;
-        }
-        await saveStoredFile(next, file.providerId || 'local', { id: file.fileStoreId, editableText: true });
-        // The tab's recorded hash described the old text; a stale one stops a pack of the new text matching this tab
-        if (file.librarySongId && file.tabId) {
-            try { (await import('./libraryStore.js')).updateTabOptionOnSong(file.librarySongId, file.tabId, { sha256: null }).catch(() => {}); } catch (_) {}
-        }
+        const { getFolderLibrary } = await import('./folderLibraryPath.js');
+        const out = await getFolderLibrary()?.saveTextTab(file.librarySongId, file.tabId, new Uint8Array(await next.arrayBuffer()));
+        if (!out?.ok) { showToast(out?.reason === 'conflict' ? 'The text was changed elsewhere since you opened it, so it was not saved' : 'Could not save the text', 'error'); return; }
         // The reader shows the new text with everything else about the tab kept
         Object.assign(next, file);
         close();

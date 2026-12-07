@@ -4,12 +4,11 @@
 // so); Remove local copies frees only what the cloud holds; a delete the person asks for reaches the cloud; an undo of a download never does.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createMemoryStore } from '../src/storage/memoryStore.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { CLOUD_ONLY, treeBaselineKey } from '../src/storage/treeSync.js';
 const KEEP_ALWAYS_BYTES = 64 << 10;   // a size the old small-file rule kept; any size can stay in the cloud now
-import { runDownload, undoConversion } from '../src/storage/libraryConversion.js';
 
 const enc = new TextEncoder();
 const big = (c) => { const b = new Uint8Array(KEEP_ALWAYS_BYTES + 5000); b.fill(c.charCodeAt(0)); return b; };
@@ -23,7 +22,7 @@ async function setup({ hybrid = true } = {}) {
     for (const [p, b] of [[`${A}/song.json`, SONG()], [`${A}/Alpha.gp`, enc.encode('score a')], [`${A}/alpha.mp3`, big('a')],
         [`${B}/song.json`, SONG({ pinned: true })], [`${B}/Beta.gp`, enc.encode('score b')], [`${B}/beta.mp3`, big('b')]]) await remote.write(p, b, { ifVersion: null });
     const local = createMemoryStore(); await local.open({ create: true });
-    const ls = new Map([[FOLDER_LIBRARY_FLAG_KEY, '1'], ['majestictab_sync_hybrid', hybrid ? '1' : '0']]);
+    const ls = new Map([['majestictab_sync_hybrid', hybrid ? '1' : '0']]);
     let online = true;
     const lib = createFolderLibrary({
         storage: { getItem: (k) => (ls.has(k) ? ls.get(k) : null) }, ...createFakeIndexedDb(), readPack: noPack,
@@ -46,7 +45,7 @@ test('a download with online-only: recordings of a song that is not pinned stay 
     assert.ok(here.includes(`${B}/beta.mp3`), 'the pinned song is whole');
     assert.ok(!here.includes(`${A}/Alpha.gp`), 'a score stays in the cloud too, whatever its size');
     assert.ok(here.includes(`${B}/Beta.gp`), 'the pinned song\'s score comes down');
-    const view = await t.lib.conversionContext();
+    const view = await t.lib.storeContext();
     const listed = (await view.store.list('')).map((e) => e.path);
     assert.ok(listed.includes(`${A}/alpha.mp3`), 'the library\'s view lists it');
     assert.ok((await view.store.stat(`${A}/alpha.mp3`)).version.startsWith(CLOUD_ONLY), 'a cloud-only entry');
@@ -59,7 +58,7 @@ test('a download with online-only: recordings of a song that is not pinned stay 
 test('opening a cloud-only recording brings it down; offline it says so and writes nothing', async () => {
     const t = await setup();
     await t.lib.syncTree(t.remote, { location: LOC, confirmed: true, history: null });
-    const { store } = await t.lib.conversionContext();
+    const { store } = await t.lib.storeContext();
     t.setOnline(false);
     await assert.rejects(store.read(`${A}/alpha.mp3`), (e) => e.name === 'CloudOnlyError' && e.offline && /Connect to the internet/.test(e.message));
     assert.ok(!(await paths(t.local)).includes(`${A}/alpha.mp3`));
@@ -90,25 +89,11 @@ test('Remove local copies frees only what the cloud holds, never the pinned song
 test('a delete the person asks for removes a cloud-only file in the cloud at the next sync', async () => {
     const t = await setup();
     await t.lib.syncTree(t.remote, { location: LOC, confirmed: true, history: null });
-    const { store } = await t.lib.conversionContext();
+    const { store } = await t.lib.storeContext();
     assert.equal(await store.delete(`${A}/alpha.mp3`), true);
     const next = await t.lib.syncTree(t.remote, { location: LOC, confirmed: true, history: null });
     assert.deepEqual(deletions(next).map((i) => i.path), [`${A}/alpha.mp3`]);
     assert.equal(await t.remote.stat(`${A}/alpha.mp3`), null);
-});
-
-test('undo of a download under online-only removes nothing in the cloud: the reset baseline is never turned into removals', async () => {
-    const t = await setup();
-    const ctx = await t.lib.conversionContext();
-    const res = await runDownload({ kv: ctx.kv, store: ctx.store, location: LOC, syncTree: ({ shouldStop, onProgress }) => t.lib.syncTree(t.remote, { location: LOC, confirmed: true, history: null, shouldStop, onProgress }) });
-    assert.equal(res.ok, true, JSON.stringify(res));
-    assert.equal(await t.lib.isCloudOnly(`${A}/alpha.mp3`), true);
-    const undo = await undoConversion({ store: ctx.store, kv: ctx.kv });
-    assert.equal(undo.ok, true, JSON.stringify(undo));
-    assert.deepEqual(await ctx.kv.get(treeBaselineKey(LOC)), { at: 0, files: {} }, 'the baseline was forgotten, and not marked afterwards');
-    const next = await t.lib.syncTree(t.remote, { location: LOC, confirmed: true, history: null });
-    assert.equal(deletions(next).length, 0);
-    assert.equal((await t.remote.list('')).length, 6);
 });
 
 test('opening through the library says it is downloading (and why not, offline); Manage files does not call a cloud-only recording missing', async () => {
@@ -149,7 +134,7 @@ async function packSetup({ hybrid = true, fake = createFakeIndexedDb(), stores =
         await remote.write(`${P}/Packed.mpak`, packBytes('Packed', 'a'.repeat(64)), { ifVersion: null });
         local = createMemoryStore(); await local.open({ create: true });
     }
-    const ls = new Map([[FOLDER_LIBRARY_FLAG_KEY, '1'], ['majestictab_sync_hybrid', hybrid ? '1' : '0']]);
+    const ls = new Map([['majestictab_sync_hybrid', hybrid ? '1' : '0']]);
     let online = true;
     const reads = [];
     const lib = createFolderLibrary({
@@ -201,7 +186,7 @@ test('a cloud change to a cloud-only pack refreshes its summary at the next sync
 test('a pack with no cached summary is brought down, never dropped from the list', async () => {
     const t = await packSetup();
     await sync(t);
-    const { kv } = await t.lib.conversionContext();
+    const { kv } = await t.lib.storeContext();
     await kv.delete(`packSummary:${P}/Packed.mpak`);
     // the next start of the app (nothing in memory): the list reads the pack, finds no summary, and brings the pack down
     const next = await packSetup({ fake: t.fake, stores: { remote: t.remote, local: t.local } });
@@ -266,7 +251,7 @@ async function scoreSetup({ hybrid = true, fake = createFakeIndexedDb(), stores 
         await remote.write(`${S}/Scored.gp5`, scoreBytes('x'), { ifVersion: null });
         local = createMemoryStore(); await local.open({ create: true });
     }
-    const ls = new Map([[FOLDER_LIBRARY_FLAG_KEY, '1'], ['majestictab_sync_hybrid', hybrid ? '1' : '0']]);
+    const ls = new Map([['majestictab_sync_hybrid', hybrid ? '1' : '0']]);
     let online = true;
     const lib = createFolderLibrary({   // no hashFile: real sha256 of the bytes, as in the app
         storage: { getItem: (k) => (ls.has(k) ? ls.get(k) : null) }, ...fake, readPack: noPack,
@@ -309,7 +294,7 @@ test('a cloud change to a cloud-only score refreshes its hash at the next sync, 
 test('a score whose cached hash is gone is never dropped from the list (the reconcile table still has it; with neither, it is brought down as packs are)', async () => {
     const t = await scoreSetup();
     await sync(t);
-    const { kv } = await t.lib.conversionContext();
+    const { kv } = await t.lib.storeContext();
     await kv.delete(`scoreHash:${S}/Scored.gp5`);
     const next = await scoreSetup({ fake: t.fake, stores: { remote: t.remote, local: t.local } });   // a new start: nothing in memory
     assert.ok(hasScore(next.lib, await sha256(scoreBytes('x'))), 'still listed with its score');
@@ -338,23 +323,6 @@ test('Remove local copies of a score keeps its hash, the list still shows it, an
     assert.ok(await t.remote.stat(`${S}/Scored.gp5`));
 });
 
-test('undo of a download removes a recording opened on demand since (it is the cloud\'s copy), and keeps one the person changed (found in the two-device run)', async () => {
-    const t = await setup();
-    const ctx = await t.lib.conversionContext();
-    const res = await runDownload({ kv: ctx.kv, store: ctx.store, location: LOC, syncTree: ({ shouldStop, onProgress }) => t.lib.syncTree(t.remote, { location: LOC, confirmed: true, history: null, shouldStop, onProgress }) });
-    assert.equal(res.ok, true);
-    await t.lib.readFile(`${A}/alpha.mp3`);   // opened: it came down
-    const { undoPlan } = await import('../src/storage/libraryConversion.js');
-    const plan = await undoPlan({ store: ctx.store, kv: ctx.kv });
-    assert.ok(plan.remove.includes(`${A}/alpha.mp3`), 'part of the download');
-    assert.ok(!plan.changed.includes(`${A}/alpha.mp3`));
-    // the same file changed by the person after it came down is theirs: kept unless ticked
-    const st = await t.local.stat(`${A}/alpha.mp3`);
-    await t.local.write(`${A}/alpha.mp3`, enc.encode('edited here'), { ifVersion: st.version });
-    const plan2 = await undoPlan({ store: ctx.store, kv: ctx.kv });
-    assert.ok(plan2.changed.includes(`${A}/alpha.mp3`));
-});
-
 test('group loose stems of a song kept in the cloud: the stems move inside the cloud (nothing comes down), the records follow, and the next sync changes nothing more', async () => {
     const remote = createMemoryStore(); await remote.open({ create: true });
     const S = 'Band/Album/Stemmy';
@@ -364,7 +332,7 @@ test('group loose stems of a song kept in the cloud: the stems move inside the c
     for (const [p, b] of [[`${S}/song.json`, enc.encode(JSON.stringify(song))], [`${S}/Stemmy.gp`, enc.encode('score s')], [`${S}/g.m4a`, big('g')], [`${S}/b.m4a`, big('b')],
         [`${S}/sync/stem-1.x.json`, enc.encode(JSON.stringify({ version: 1, recording: 'stem-1', anchorType: 'bar', points: [] }))]]) await remote.write(p, b, { ifVersion: null });
     const local = createMemoryStore(); await local.open({ create: true });
-    const ls = new Map([[FOLDER_LIBRARY_FLAG_KEY, '1'], ['majestictab_sync_hybrid', '1']]);
+    const ls = new Map([['majestictab_sync_hybrid', '1']]);
     const lib = createFolderLibrary({ storage: { getItem: (k) => (ls.has(k) ? ls.get(k) : null) }, ...createFakeIndexedDb(), readPack: noPack, createStore: async () => local, hashFile: async (p) => `h:${p}`, openRemote: async () => ({ remote, location: LOC }) });
     await lib.refresh();
     await lib.syncTree(remote, { location: LOC, confirmed: true, history: null });
@@ -393,7 +361,7 @@ test('a song whose stems.json was written where the files were not (cloud only) 
     const stems = { format: 'majestictab_stems', version: 1, stems: [{ file: 'g.m4a', name: 'G', instrument: 'guitar', size: g.length }, { file: 'b.m4a', name: 'B', instrument: 'bass', size: b.length }] };
     for (const [p, x] of [[`${S}/song.json`, enc.encode(JSON.stringify(song))], [`${S}/Half.gp`, enc.encode('score h')], [`${S}/g.m4a`, g], [`${S}/b.m4a`, b], [`${S}/Stems/stems.json`, enc.encode(JSON.stringify(stems))]]) await remote.write(p, x, { ifVersion: null });
     const local = createMemoryStore(); await local.open({ create: true });
-    const ls = new Map([[FOLDER_LIBRARY_FLAG_KEY, '1'], ['majestictab_sync_hybrid', '1']]);
+    const ls = new Map([['majestictab_sync_hybrid', '1']]);
     const lib = createFolderLibrary({ storage: { getItem: (k) => (ls.has(k) ? ls.get(k) : null) }, ...createFakeIndexedDb(), readPack: noPack, createStore: async () => local, hashFile: async (p) => `h:${p}`, openRemote: async () => ({ remote, location: LOC }) });
     await lib.refresh();
     await lib.syncTree(remote, { location: LOC, confirmed: true, history: null });

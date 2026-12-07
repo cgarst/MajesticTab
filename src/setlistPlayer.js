@@ -2,10 +2,8 @@
 // Plays a setlist: queues its tabs in order and drives the Previous/Next buttons and [ ] shortcuts.
 
 import { getSetlist } from './setlistSource.js';
-import { getSongById } from './libraryStore.js';
 import { openLibraryTab } from './libraryModal.js';
 import { showToast } from './utils/toast.js';
-import { pathLibrary } from './folderLibraryPath.js';
 
 function navEls() {
     return {
@@ -17,15 +15,9 @@ function navEls() {
 }
 
 async function openItem(setlist, item) {
-    // Folder library only (path id): an item that holds a song path opens by path
-    if (pathLibrary(item.songId)) return openLibraryTab(item.songId, item.tabId, { setlistId: setlist.id, setlistItemId: item.id });
-    const song = await getSongById(item.songId);
-    const hasTab = song && (item.tabId ? song.tabOptions?.some(t => t.id === item.tabId) : song.tabOptions?.length);
-    if (!hasTab) {
-        showToast(`"${song?.title || 'A song'}" has no tab to open. Skipped.`, 'warning');
-        return false;
-    }
-    return openLibraryTab(song.id, item.tabId, { setlistId: setlist.id, setlistItemId: item.id });
+    const opened = await openLibraryTab(item.songId, item.tabId, { setlistId: setlist.id, setlistItemId: item.id });
+    if (!opened) showToast('A song has no tab to open. Skipped.', 'warning');
+    return opened;
 }
 
 /** Start playing a setlist at the given index (first playable item at or after it). */

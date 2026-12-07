@@ -221,8 +221,7 @@ function refreshAll() {
 // The native bar belongs to the library at every width (phones, iPads, the iPhone Duo in portrait, macOS):
 // A dialog floating over the library (the From URL box, the S3 and WebDAV browsers, the Drive picker): the glass bar and
 // field are native views above the page, so they would sit on top of it. Embedded Tools panes and Settings data tasks are not floating.
-// The startup conversion prompt (conversionPrompt.js) covers the whole window and has no search, so the chrome goes for it too.
-const FLOATING_DIALOG = '#conversionPrompt, .theme-modal-backdrop:not(.tool-embedded):not(.is-embedded):not(.is-closing), .picker-dialog, .picker-dialog-bg, [class*="picker-dialog"], [class*="picker-frame"], iframe[src*="picker"]';
+const FLOATING_DIALOG = '.theme-modal-backdrop:not(.tool-embedded):not(.is-embedded):not(.is-closing), .picker-dialog, .picker-dialog-bg, [class*="picker-dialog"], [class*="picker-frame"], iframe[src*="picker"]';
 function dialogOpen() {
     if (document.body.classList.contains('drive-picker-active') ||
         document.body.classList.contains('picker-open') ||

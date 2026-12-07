@@ -185,12 +185,6 @@ export async function davPut(config, path, body, contentType = 'application/octe
     if (!res.ok) throw failure(res, `Uploading ${path.split('/').pop()}`);
 }
 
-export async function davDelete(config, path) {
-    const res = await request(config, 'DELETE', path);
-    // 404 means it is already gone, which is the outcome we wanted
-    if (!res.ok && res.status !== 404) throw failure(res, `Deleting ${path.split('/').pop()}`);
-}
-
 /** Resolves when the address and credentials work, throws with the reason otherwise. Creates the folder when it is missing. */
 export async function davCheck(config) {
     const res = await request(config, 'PROPFIND', '', { body: PROPFIND_BODY, headers: { Depth: '0', 'Content-Type': 'application/xml; charset=utf-8' } });

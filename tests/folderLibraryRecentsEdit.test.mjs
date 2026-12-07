@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createFolderLibrary, FOLDER_LIBRARY_FLAG_KEY } from '../src/folderLibrary.js';
+import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { recordOpen, listRecords, mergeRecents } from '../src/storage/libraryRecords.js';
 import { removeFolderRecent, clearFolderRecents, restoreFolderRecents, resetRecentDedupe } from '../src/folderLibraryRecents.js';
@@ -12,7 +12,7 @@ import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 
 const u8 = (s) => new TextEncoder().encode(s);
-const flag = (on) => ({ getItem: (k) => (k === FOLDER_LIBRARY_FLAG_KEY && on ? '1' : null) });
+const flag = () => ({ getItem: () => null });   // the library's preference storage: nothing set
 const noPack = async () => { throw new Error('no pack'); };
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 const T = 'Band/Album/Tune', T2 = 'Band/Album/Other';
@@ -85,11 +85,4 @@ test('a removal survives a conflict merge unless the other writer opened the pat
     assert.deepEqual(mergeRecents(base, ours, theirs).entries.map((e) => e.path), ['a', 'b']);
     // an open merged as before: both devices' new entries are kept
     assert.deepEqual(mergeRecents(base, { entries: [{ path: 'c', openedAt: 5 }, ...base.entries] }, { entries: [{ path: 'd', openedAt: 6 }, ...base.entries] }).entries.map((e) => e.path), ['d', 'c', 'b', 'a']);
-});
-
-test('hooks: the Recents edit controls try the folder edit first, the old calls follow', () => {
-    const lm = src('libraryModal.js');
-    assert.match(lm, /const folderOut = await removeFolderRecent\(id\)[\s\S]*?const removed = await getRecentItem\(id\);\n\s+await deleteRecentItem\(id\);/);
-    assert.match(lm, /const folderOut = await clearFolderRecents\(\)[\s\S]*?await clearRecents\(\);\n\s+isRecentsEditMode = false;/);
-    assert.doesNotMatch(src('folderLibraryRecents.js'), /libraryStore|fileStore|localStorage/);
 });

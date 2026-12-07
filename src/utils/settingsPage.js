@@ -14,7 +14,7 @@ import { isNative } from '../webSearch.js';
 import { initWebSearchSettings } from './webSearchSettings.js';
 import { isHideNoTabSongsEnabled, setHideNoTabSongsEnabled } from '../libraryModal.js';
 import { isAutoSyncEnabled, setAutoSyncEnabled, triggerAutoSync, STATE_CHANGED_EVENT } from '../autoSync.js';
-import { isHybridSyncEnabled, setHybridSyncEnabled } from '../packSyncLocal.js';
+import { isHybridSyncEnabled, setHybridSyncEnabled } from '../syncBackend.js';
 import { getSyncPlaceLabel, evictLocalFilesFromSettings, estimateReclaimableForTarget } from '../syncUi.js';
 import { formatBytes } from '../backupRestore.js';
 import { createStorageDiagram } from './storageUsage.js';
@@ -534,16 +534,10 @@ export function initSettingsPage() {
         btn.dataset.label = label;
         btn.setAttribute('aria-label', name);
         btn.setAttribute('aria-expanded', 'false');
-        // The first open reads every stored tab once; start that as soon as the pointer is near
-        const warm = () => import('../fileStore.js').then((m) => m.prewarmStoredFiles()).catch(() => {});
-        btn.addEventListener('pointerenter', warm, { once: true });
-        btn.addEventListener('focus', warm, { once: true });
         const slot = el('div', 'data-task-slot');
         slot.dataset.task = tab;
         slot.hidden = true;
         btn.addEventListener('click', async () => {
-            if (tab === 'tabsets') return (await import('../tabSetsUi.js')).toggleTabSetsTask(slot);
-            if (tab === 'convert') return (await import('../conversionUi.js')).toggleConversionTask(slot);
             if (tab === 'libplace') return (await import('../libraryPlaceUi.js')).toggleLibraryPlaceTask(slot);
             if (tab === 'oldlib') return (await import('../oldLibraryRemovalUi.js')).toggleOldLibraryTask(slot);   // after a finished conversion only
             if (tab === 'oldlayout') return (await import('../oldLayoutRemovalUi.js')).toggleOldLayoutTask(slot);   // the old layout in the sync location
@@ -581,26 +575,12 @@ export function initSettingsPage() {
     const libraryRows = libraryHere();
     // Storage first: what is on this device and what is in cloud storage
     if (libraryRows) panes.library?.appendChild(createStorageDiagram());
-    // Convert this library: shown only until the conversion is done (an unfinished one, or an undo an earlier build started, still shows it)
-    const convertTask = taskRow('convert', 'Convert this library', 'Copy your library from its earlier form into folders. Your earlier library is not changed.', 'Convert', false, 'Convert this library');
-    convertTask[0].hidden = true;
-    if (libraryRows) {
-        (async () => {
-            const { getFolderLibrary } = await import('../folderLibraryPath.js');
-            const lib = getFolderLibrary();
-            if (!lib?.enabled) { convertTask[0].hidden = false; return; }
-            const ctx = await lib.conversionContext();
-            const m = await (await import('../storage/libraryConversion.js')).conversionStatus(ctx.kv);
-            if (m?.state !== 'done') convertTask[0].hidden = false;
-        })().catch(() => { convertTask[0].hidden = false; });
-    }
     if (libraryRows) panes.library?.appendChild(taskGroup('Back up and restore',
         ...[taskRow('backup', 'Create a backup', 'Save your library to one file you keep.', 'Create'),
             taskRow('restore', 'Restore from a backup', 'Bring a backup file back.', 'Restore'),
-            ...convertTask,
             taskRow('libplace', 'Library folder', 'Where this device keeps your library, and moving it to another folder.', 'Open', false, 'Library folder')]));
     // Upkeep for the library in folders. The earlier library's repairs (duplicates, tab sets, missing files, orphaned files and the rest) are not
-    // offered: they work on the library from before the conversion, which stays only as the source of a conversion
+    // offered: they worked on the library from before the folders
     const upkeep = taskGroup('Upkeep',
         ...[taskRow('reload', 'Reload library metadata', 'Refresh covers, durations and album details.', 'Reload'),
             makeNeedsAttentionRow()]);
@@ -608,7 +588,7 @@ export function initSettingsPage() {
     // Classical tab sits in Data management, above the Danger zone; renderClasstabPane fills it
     const classtabHost = el('div', 'classtab-host');
     panes.library?.appendChild(classtabHost);
-    // Remove the old library (oldLibraryRemoval.js): shown only after a finished conversion
+    // Remove the old library (oldLibraryRemoval.js): shown only on a device that converted it
     const oldLibTask = taskRow('oldlib', 'Remove the old library', 'Frees the space your library took before it was converted.', 'Remove', true, 'Remove the old library');
     oldLibTask[0].hidden = true;
     if (libraryRows) {
@@ -819,8 +799,6 @@ export function initSettingsPage() {
         shell.dataset.pane = 'page';
         wrap.dataset.section = id;
         shell.dataset.section = id;
-        // The data screens count every stored tab; read them while the page is being looked at
-        if (id === 'library') (window.requestIdleCallback || setTimeout)(() => import('../fileStore.js').then((m) => m.prewarmStoredFiles()).catch(() => {}));
         if (focus) page.scrollTop = 0;
     }
     nav.addEventListener('click', (e) => {

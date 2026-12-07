@@ -49,7 +49,7 @@ import { migrateS3Secret } from './s3Client.js';
 import { openLibraryModal, closeLibraryModal, isLibraryOpen } from './libraryModal.js';
 import { pathLibrary } from './folderLibraryPath.js';
 import { recordPathOpen } from './folderLibraryRecents.js';
-import { addRecentOpened, updateRecentPosition, migrateCorruptedCustomContainers } from './libraryStore.js';
+import { addRecentOpened, updateRecentPosition } from './libraryStore.js';
 import { inferTuningFromTextOrName, detectFileMetadata, getInstrumentMode, setInstrumentMode, getDefaultGpStringCount, setDefaultGpStringCount } from './utils/tuningUtils.js';
 import { initBackupRestore } from './backupRestore.js';
 import { initSync } from './syncUi.js';
@@ -1009,20 +1009,6 @@ async function initAppInner() {
     // @googleDrive:begin
     migrateGoogleAuth();
     // @googleDrive:end
-    // A browser without its library flag (libraryHere.js) reads and changes nothing in the library it may have saved before. Neither does a device with the
-    // folder library: its old library is only the source of a conversion, never changed, and once removed its databases are not opened again
-    if (libraryHere() && !globalThis.majesticFolderLibrary?.enabled) {
-    migrateCorruptedCustomContainers().catch(console.warn);
-    // Own keys a restore or a pack sync gave by mistake (songDataKey.js): every start, since an older backup brings them back
-    import('./songDataKey.js').then(async ({ removeMistakenOwnKeys }) => {
-        const { getAllSongs } = await import('./libraryStore.js');
-        const { listOwnRecords } = await import('./audioSync/syncStore.js');
-        const { listAudioFiles } = await import('./audioSync/audioFileStore.js');
-        const n = await removeMistakenOwnKeys({ getAllSongs, listOwnRecords, listAudioFiles });
-        if (n) console.log(`[Migration] Removed ${n} song key(s) given by mistake.`);
-    }).catch(console.warn);
-    }
-
     initIOSAudioUnlock();
     setupExportPDFButton();
     setupSaveToLibraryButton();
@@ -1043,7 +1029,6 @@ async function initAppInner() {
     initSoundMixer();
     initMapRow();
     initRealAudioController();
-    if (libraryHere()) import('./audioSync/libraryAudio.js').then((m) => m.adoptAllUnassignedAudio()).catch(() => {});
     initSynthPlayer();
     initMidiSynthUi(getCurrentFile);
     initClasstabSongMenu(getCurrentFile);
@@ -1195,8 +1180,6 @@ async function initAppInner() {
             bootRender = openLibraryModal('library');
         }
     }
-    // An old library not converted yet: the conversion prompt over the app (conversionPrompt.js). Not in test mode (?test=), which opens a file.
-    if (!testFile) import('./conversionPrompt.js').then(async (m) => m.maybeShowConversionPrompt((await import('./folderLibraryPath.js')).getFolderLibrary())).catch(() => {});
 
     // Create navigation config with getters for dynamic values
     const getNavigationConfig = () => ({

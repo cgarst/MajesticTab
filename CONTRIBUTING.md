@@ -16,7 +16,7 @@ Thank you for your interest in contributing to MajesticTab. This guide covers ho
   - `src/fretboard/` — Interactive virtual fretboard
   - `src/tuner/` and `src/metronome/` — Chromatic microphone tuner and visual metronome
   - `src/jam/` — Local-network multi-device Jam sessions
-  - `src/libraryModal.js`, `src/libraryStore.js`, `src/syncEngine.js` — Song library, setlists, backups, and cloud sync (Google Drive, S3, WebDAV, iCloud)
+  - `src/libraryModal.js`, `src/folderLibrary.js`, `src/storage/` — Song library, setlists, backups, and cloud sync (Google Drive, S3, WebDAV, iCloud)
 - `build/` — Tauri v2 native wrapper (`build/tauri/`), Flatpak manifest, and cross-platform build scripts
 - `docs/` — Public website and privacy policy (`https://majestictab.zathu.net/`)
 - `support/` — Store metadata, branding source SVGs, and screenshot/artwork generators
@@ -46,7 +46,7 @@ Install Node.js, Rust, and the platform prerequisites listed in the [Tauri v2 gu
 
 This prepares the vendored local frontend (`build/tauri/frontend-dist/`) and runs `npm run tauri:dev -- --features debug-tools` with web inspector devtools enabled.
 
-To test with your own library data, `./run.sh --restore-backup` automatically imports the newest `.mtbackup` archive from `~/Downloads` when the dev app starts (add `--wipe` to replace existing dev data instead of merging).
+To test with your own library data, `./run.sh --restore-backup` automatically imports the newest `.mtbackup` archive from `~/Downloads` when the dev app starts.
 
 ---
 
