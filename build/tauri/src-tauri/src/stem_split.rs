@@ -2,7 +2,7 @@
 //! decodes the audio, so the stems are on the same timeline the player uses, and sends it here as raw 44.1 kHz stereo
 //! floats in chunks. The stems are read back the same way, a block at a time, and the webview writes them as AAC with the
 //! system's encoder (src/audioSync/aacFile.js).
-//! One split runs at a time. Windows x64, macOS on Apple silicon, iOS and Android arm64 (`stem_split` in build.rs).
+//! One split runs at a time. Windows x64, macOS on Apple silicon, iOS, and Android arm64 and x86_64 (`stem_split` in build.rs).
 //!
 //! The model runs in a process of its own: ONNX Runtime can be set up only once in a process, so a second split or the
 //! fall back to the processor needs a new one. It also gives the gigabytes back when it ends, and running out of memory
@@ -37,6 +37,9 @@ const CANCELLED: &str = "cancelled";
 #[cfg(target_os = "android")]
 const LEAST_MEMORY: u64 = 6_800_000_000;
 
+/// The model is in the Android package (the F-Droid channel): StemService copies it out, and nothing is downloaded.
+const BUNDLED: bool = cfg!(all(feature = "bundled-model", target_os = "android"));
+
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
 
@@ -45,6 +48,8 @@ static CANCEL: AtomicBool = AtomicBool::new(false);
 pub struct Status {
     model_installed: bool,
     model_bytes: u64,
+    /// The model came with the app, so there is nothing to download or remove.
+    bundled: bool,
     running: bool,
     /// What can run the model beside the processor: "card" (a graphics card, which can be kept off), "apple" (the Mac's
     /// own chip, through Core ML), "phone" (the same on an iPhone or iPad) or "none".
@@ -104,7 +109,8 @@ pub fn stem_split_status(app: AppHandle) -> Result<Status, String> {
         return Err("This device does not have enough memory to split songs".into());
     }
     Ok(Status {
-        model_installed: installed(&models(&app)?),
+        model_installed: BUNDLED || installed(&models(&app)?),
+        bundled: BUNDLED,
         model_bytes: model::MODEL.size,
         running: RUNNING.load(Ordering::SeqCst),
         graphics: match Device::gpu() {
@@ -197,7 +203,11 @@ fn run(app: &AppHandle, cpu: bool) -> Result<Outcome, Error> {
         }
         let _ = app.emit(PROGRESS, Progress { phase, percent });
     };
-    let file = model::ensure(&model::MODEL, &models, &CANCEL, &mut |p| say("model", p))?;
+    let file = if BUNDLED {
+        models.join(model::MODEL.file)
+    } else {
+        model::ensure(&model::MODEL, &models, &CANCEL, &mut |p| say("model", p))?
+    };
     let mix = dir.join("mix.f32");
 
     let first = if cpu { Device::Cpu } else { Device::available()[0] };

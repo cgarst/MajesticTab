@@ -1,9 +1,11 @@
+import { createHash } from 'node:crypto';
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { rewriteCargoToml } from './cargo-toml.mjs';
+import { rewriteCargoToml, rewriteSeparatorToml } from './cargo-toml.mjs';
+import { buildOrt } from './build-ort.mjs';
 import { verifyOrExit } from './verify-channel.mjs';
 import { fillManifest } from './flatpak-manifest.mjs';
 import { playVersionCode } from './play-version-code.mjs';
@@ -338,6 +340,33 @@ async function ensureCrateTypeForTarget(currentTarget) {
     // Restore the committed Cargo.toml so builds don't leave the tree dirty.
     process.on('exit', () => writeFileSync(cargoTomlPath, originalContent));
   }
+  const separatorTomlPath = path.join(tauriDir, 'src-tauri', 'separator', 'Cargo.toml');
+  const separatorToml = await readFile(separatorTomlPath, 'utf8');
+  const rewritten = rewriteSeparatorToml(separatorToml, channel);
+  if (rewritten !== separatorToml) {
+    await writeFile(separatorTomlPath, rewritten);
+    process.on('exit', () => writeFileSync(separatorTomlPath, separatorToml));
+  }
+}
+
+// The separation model as separator/src/model.rs names it, checked, for channels that put it in the package.
+async function separationModel() {
+  const source = await readFile(path.join(tauriDir, 'src-tauri', 'separator', 'src', 'model.rs'), 'utf8');
+  const constant = source.slice(source.indexOf('pub const MODEL'));
+  const field = (name) => new RegExp(`${name}: "?([^",\\n]+)"?,`).exec(constant)?.[1];
+  const [url, file, size, sha256] = ['url', 'file', 'size', 'sha256'].map(field);
+  if (!url || !file || !size || !sha256) fail('Could not read the model from separator/src/model.rs.');
+  const cached = path.join(tauriDir, 'target', 'model', file);
+  const matches = async () => {
+    const data = await readFile(cached).catch(() => null);
+    return data?.length === Number(size.replaceAll('_', '')) && createHash('sha256').update(data).digest('hex') === sha256;
+  };
+  if (!(await matches())) {
+    await mkdir(path.dirname(cached), { recursive: true });
+    run('curl', ['-sSfL', '--retry', '3', '-o', cached, url]);
+    if (!(await matches())) fail(`The downloaded ${file} does not have the size and checksum in separator/src/model.rs.`);
+  }
+  return { path: cached, file };
 }
 
 // Channels without Google Drive build without the google-auth plugin, so its capability file (which names the
@@ -443,17 +472,19 @@ if (target === 'android') {
   await rm(path.join(androidRes, 'drawable-v24', 'ic_launcher_foreground.xml'), { force: true });
   await rm(path.join(androidRes, 'drawable', 'ic_launcher_background.xml'), { force: true });
   await cp(path.join(tauriDir, 'src-tauri', 'icons', 'android'), androidRes, { recursive: true });
+  // 32-bit ARM cannot split: the fdroid channel's package for it leaves out the service, its permission and the model.
+  const splitsHere = Boolean(channelCapabilities.stemSplit) && abi !== 'armeabi-v7a';
   let mainActivity = await readFile(path.join(tauriDir, 'android-MainActivity.kt'), 'utf8');
   if (!channelCapabilities.selfUpdate) {
     mainActivity = mainActivity.replace(/[ \t]*\/\/ @selfUpdate:begin[^\n]*\n[\s\S]*?\/\/ @selfUpdate:end[^\n]*\n?/, '');
   }
-  if (!channelCapabilities.stemSplit) {
+  if (!splitsHere) {
     mainActivity = mainActivity.replace(/[ \t]*\/\/ @stemSplit:begin[^\n]*\n[\s\S]*?\/\/ @stemSplit:end[^\n]*\n\n?/, '');
   }
   await writeFile(path.join(androidPackageDir, 'MainActivity.kt'), mainActivity);
-  // Splitting a recording into stems runs in a service of its own, on arm64 only (src/stem_split.rs).
+  // Splitting a recording into stems runs in a service of its own, on 64-bit devices (src/stem_split.rs).
   const stemServiceFile = path.join(androidPackageDir, 'StemService.kt');
-  if (channelCapabilities.stemSplit) {
+  if (splitsHere) {
     await cp(path.join(tauriDir, 'android-StemService.kt'), stemServiceFile);
   } else {
     await rm(stemServiceFile, { force: true });
@@ -491,7 +522,7 @@ if (target === 'android') {
   }
   const mediaProcessingTag = '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />';
   manifest = manifest.replace(new RegExp(`[ \\t]*${mediaProcessingTag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n?`), '');
-  if (channelCapabilities.stemSplit) {
+  if (splitsHere) {
     manifest = manifest.replace('<uses-permission android:name="android.permission.INTERNET" />', `<uses-permission android:name="android.permission.INTERNET" />\n    ${mediaProcessingTag}`);
   }
   // Android TV: Play hides apps from devices lacking a *required* feature, and the permissions above imply microphone
@@ -554,12 +585,12 @@ if (target === 'android') {
   }
   // The stem splitter's service, dropped and re-added like the providers.
   manifest = manifest.replace(/[ \t]*<service\s+android:name="\.StemService"[^>]*\/>\n?/, '');
-  if (channelCapabilities.stemSplit) {
+  if (splitsHere) {
     manifest = manifest.replace('</application>', '    <service android:name=".StemService" android:exported="false" android:process=":split" />\n    </application>');
   }
   // Background task foreground service for sync, backup/restore, and stem splitting progress notifications.
   manifest = manifest.replace(/[ \t]*<service\s+android:name="\.BackgroundTaskService"[^>]*\/>\n?/, '');
-  const bgServiceTypes = channelCapabilities.stemSplit ? 'dataSync|mediaProcessing' : 'dataSync';
+  const bgServiceTypes = splitsHere ? 'dataSync|mediaProcessing' : 'dataSync';
   manifest = manifest.replace('</application>', `    <service android:name=".BackgroundTaskService" android:exported="false" android:foregroundServiceType="${bgServiceTypes}" />\n    </application>`);
   // The documents provider is dropped and re-added like the update provider, so a manifest from an earlier build is refreshed.
   manifest = manifest.replace(/[ \t]*<provider\s+android:name="\.LibraryDocumentsProvider"[\s\S]*?<\/provider>\s*/, '');
@@ -654,6 +685,19 @@ if (target === 'android') {
   const outputsDir = path.join(androidProject, 'app', 'build', 'outputs');
   await rm(path.join(outputsDir, 'apk'), { recursive: true, force: true });
   await rm(path.join(outputsDir, 'bundle'), { recursive: true, force: true });
+  const modelAssets = path.join(androidProject, 'app', 'src', 'main', 'assets');
+  // One left by an earlier build must not ride along
+  for (const name of await readdir(modelAssets).catch(() => [])) {
+    if (name.endsWith('.onnx')) await rm(path.join(modelAssets, name));
+  }
+  if (splitsHere && channelCapabilities.bundledModel) {
+    const model = await separationModel();
+    await mkdir(modelAssets, { recursive: true });
+    await cp(model.path, path.join(modelAssets, model.file));
+  }
+  if (splitsHere && channelCapabilities.ortFromSource) {
+    env.ORT_LIB_PATH = await buildOrt({ abi, sdk: androidSdk, ndk: env.NDK_HOME });
+  }
   run('npm', ['run', 'tauri', '--', 'android', 'build', '--apk', ...(buildAab ? ['--aab'] : []), ...(signRelease || unsignedRelease ? [] : ['--debug']), ...versionCodeArgs, '--target', ...androidTargets]);
   await verifyOrExit(channel, { androidProject });
   const apk = await findAndroidArtifact(path.join(outputsDir, 'apk'), '.apk');

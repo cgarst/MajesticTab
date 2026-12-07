@@ -22,7 +22,7 @@ ort = { version = "=2.0.0-rc.15", default-features = false, features = ["coreml"
 [target.'cfg(all(target_os = "ios", target_arch = "aarch64"))'.dependencies]
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["coreml"] }
 
-[target.'cfg(all(target_os = "android", target_arch = "aarch64"))'.dependencies]
+[target.'cfg(all(target_os = "android", any(target_arch = "aarch64", target_arch = "x86_64")))'.dependencies]
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["nnapi"] }
 
 [target.'cfg(all(target_os = "windows", target_arch = "x86_64"))'.dependencies]

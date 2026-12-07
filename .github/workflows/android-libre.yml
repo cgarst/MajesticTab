@@ -38,7 +38,7 @@ jobs:
       - name: Install build tools from Debian
         run: |
           apt-get update
-          apt-get install -y git ca-certificates curl unzip build-essential openjdk-21-jdk-headless nodejs npm rustup
+          apt-get install -y git ca-certificates curl unzip build-essential openjdk-21-jdk-headless nodejs npm rustup cmake ninja-build python3
           update-java-alternatives -s java-1.21.0-openjdk-amd64 || true
       - uses: actions/checkout@v5
       - name: Install Rust 1.99.1

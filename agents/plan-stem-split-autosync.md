@@ -113,7 +113,7 @@ The separator, unchanged, built into a release build of the app as an optional d
 
 ### Integration
 
-- **In this repo.** The separator is a crate of this repo (`build/tauri/separator`); it needs no restructuring.
+- **In this repo.** The separator is a crate of this repo (`build/tauri/src-tauri/separator`); it needs no restructuring.
 - **Decoding.** Use the webview's decoder and send 44.1 kHz float PCM to Rust in chunks, written to a temporary file. The stems then share the player's timeline.
 - **Encoding.** Encode MP3 in process. LAME is LGPL, so check static linking for store builds first. Test that encoder delay does not shift stems against the mix in each webview.
 - **Tauri wiring.** Run on a blocking thread, report progress through events, support cancel, run one job at a time, keep the disk space check, and fall back from GPU to CPU.

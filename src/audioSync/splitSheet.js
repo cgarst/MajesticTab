@@ -136,7 +136,7 @@ export async function renderSplit(body, file, opts) {
 
     const remove = el('button', 'btn btn-sm rec-text-btn split-stems-remove', `Remove the model (${size})`);
     remove.type = 'button';
-    remove.hidden = !info.modelInstalled;
+    remove.hidden = !info.modelInstalled || Boolean(info.bundled);
     remove.addEventListener('click', async () => {
         remove.disabled = true;
         try {

@@ -8,6 +8,7 @@ import android.os.IBinder
 import android.os.Process
 import android.util.Log
 import androidx.annotation.Keep
+import java.io.File
 import kotlin.concurrent.thread
 
 /**
@@ -21,12 +22,23 @@ class StemService : Service() {
 
     private external fun split(device: String, model: String, dir: String, cache: String, heard: String)
 
+    /** A package that carries the model (the F-Droid one) puts it where the app expects the downloaded one. */
+    private fun unpack(model: File) {
+        if (model.exists() || assets.list("")?.contains(model.name) != true) return
+        model.parentFile?.mkdirs()
+        val part = File(model.path + ".part")
+        assets.open(model.name).use { input -> part.outputStream().use { input.copyTo(it) } }
+        // Only a whole file gets the model's name
+        check(part.renameTo(model)) { "could not keep the model" }
+    }
+
     override fun onBind(intent: Intent): IBinder {
         val args = listOf("device", "model", "dir", "cache", "heard").map { intent.getStringExtra(it).orEmpty() }
         if (!started) {
             started = true
             thread {
                 try {
+                    unpack(File(args[1]))
                     System.loadLibrary("majestictab_lib")
                     split(args[0], args[1], args[2], args[3], args[4])
                 } catch (e: Throwable) {

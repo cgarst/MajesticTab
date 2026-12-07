@@ -54,9 +54,11 @@ F-Droid's recipe deletes `build/tauri/plugins` before building (its source scan 
 
 The Linux build (`node build/build-tauri.mjs linux`, and CI) compiles the app inside the GNOME SDK from `build/tauri/flatpak/manifest.yml`. The build step has network access (`--share=network`), and npm and Cargo download the versions in `package-lock.json` and `src-tauri/Cargo.lock`.
 
-## Stem splitting (Windows x64, macOS arm64, iOS, Android arm64)
+## Stem splitting (Windows x64, macOS arm64, iOS, Android arm64 and x86_64)
 
-The `stem-split` Cargo feature (channel capability `stemSplit`, on for `direct`, `msstore`, `play`, `ios-source` and `appstore-ios`) adds the separator (`build/tauri/separator`, ported in part from Demucs) with ONNX Runtime. The targets are Windows x64, macOS on Apple silicon and iOS (Core ML) and Android arm64 (CPU): `src-tauri/build.rs` sets `cfg(stem_split)` for them, and the same list is in the dependency sections of `src-tauri/Cargo.toml`. `cargo-toml.mjs` removes the dependencies for channels without the capability. F-Droid does not take ONNX Runtime's prebuilt library, and `appstore-mac` stays off while its minimum is macOS 12.0.
+The `stem-split` Cargo feature (channel capability `stemSplit`, on for `direct`, `msstore`, `play`, `fdroid`, `ios-source` and `appstore-ios`) adds the separator (`build/tauri/src-tauri/separator`, ported in part from Demucs) with ONNX Runtime. The targets are Windows x64, macOS on Apple silicon and iOS (Core ML) and Android arm64 and x86_64 (CPU): `src-tauri/build.rs` sets `cfg(stem_split)` for them, and the same list is in the dependency sections of `src-tauri/Cargo.toml`. `cargo-toml.mjs` removes the dependencies for channels without the capability. `appstore-mac` stays off while its minimum is macOS 12.0.
+
+- **F-Droid (libre, arm64 and x86_64):** F-Droid does not take ONNX Runtime's prebuilt library, so `fdroid` has `ortFromSource`: `build-ort.mjs` compiles the pinned commit (the version `ort-sys` downloads elsewhere: move them together) with a source-built `protoc`, telemetry off, always under `/tmp/majestictab-ort/<abi>` so builds match, and `cargo-toml.mjs` takes the download features out of `separator/Cargo.toml`. It needs `cmake`, `ninja-build` and `python3`. `ONNX_SOURCE_DIR` names an existing checkout. With `bundledModel`, `build-tauri.mjs` checks the released model against `model.rs` and packs it into the APK's assets, `StemService` copies it out on first use and the app downloads nothing. The 32-bit ARM APK gets neither. The `separator` crate stays inside `src-tauri`: Cargo hashes the absolute path of a local crate outside it, which made two builds in different folders differ.
 
 - **Windows:** ONNX Runtime's `dxcompiler.dll` and `webgpu_dawn.dll` must ship beside the app, so `build-tauri.mjs` builds with `--no-bundle`, copies them to a staging folder and then runs `tauri bundle` with them as resources. The `msstore` package gets them copied into its layout. A plain `npm run tauri -- build` makes an installer without them.
 - **macOS:** ONNX Runtime needs macOS 13.4, so `build-tauri.mjs` raises the minimum of Apple silicon builds that split. The Intel build keeps the old minimum.
@@ -68,7 +70,7 @@ The `stem-split` Cargo feature (channel capability `stemSplit`, on for `direct`,
 
 **AAC differs by webview** (`aacFile.js` handles both): WebKit returns the encoder's whole ES descriptor where Chromium returns the AudioSpecificConfig, and Apple's decoder leaves out its own 2112 samples on top of the edit list unless the file has the `roll` sample group.
 
-The model is the asset of this repository's `model-htdemucs-6s-split-1` release, a prerelease that is never marked latest (the updater reads the latest release). `build/tauri/separator/export_model.py` makes it; a new export gets a new release and file name, and its size and SHA-256 go into `separator/src/model.rs`. Its tests run from `src-tauri` with `cargo test -p separator`.
+The model is the asset of this repository's `model-htdemucs-6s-split-1` release, a prerelease that is never marked latest (the updater reads the latest release). `build/tauri/src-tauri/separator/export_model.py` makes it; a new export gets a new release and file name, and its size and SHA-256 go into `separator/src/model.rs`. Its tests run from `src-tauri` with `cargo test -p separator`.
 
 ## AppImage
 

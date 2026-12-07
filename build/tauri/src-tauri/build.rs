@@ -26,7 +26,7 @@ fn main() {
     if std::env::var_os("CARGO_FEATURE_STEM_SPLIT").is_some()
         && matches!(
             (target("CARGO_CFG_TARGET_OS").as_str(), target("CARGO_CFG_TARGET_ARCH").as_str()),
-            ("windows", "x86_64") | ("macos", "aarch64") | ("ios", "aarch64") | ("android", "aarch64")
+            ("windows", "x86_64") | ("macos", "aarch64") | ("ios", "aarch64") | ("android", "aarch64") | ("android", "x86_64")
         )
     {
         println!("cargo:rustc-cfg=stem_split");

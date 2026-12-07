@@ -12,9 +12,9 @@ const FULL = {
   googleDrive: true,
   youtube: 'full', // 'full' | 'official-origin' (official IFrame origin, no Referer override)
   // Splitting a recording into stems: Windows x64 (direct and Microsoft Store), macOS on Apple silicon (direct), iOS
-  // (built from source and the App Store) and Android arm64 (direct and Play). The targets are in
-  // tauri/src-tauri/build.rs. Not for F-Droid, which does not take
-  // ONNX Runtime's prebuilt library.
+  // (built from source and the App Store) and Android arm64 and x86_64 (direct and Play). The targets are in
+  // tauri/src-tauri/build.rs. The F-Droid channel (Android arm64 and x86_64) compiles ONNX Runtime itself (`ortFromSource`, build-ort.mjs),
+  // because F-Droid does not take the prebuilt library, and carries the model in the APK (`bundledModel`).
   stemSplit: false,
 };
 
@@ -35,7 +35,7 @@ export const channels = {
   // release key for the GitHub release (and F-Droid's reproducible-build check).
   fdroid: {
     platforms: ['android'],
-    capabilities: { ...FULL, selfUpdate: false, googleDrive: false },
+    capabilities: { ...FULL, selfUpdate: false, googleDrive: false, stemSplit: true, ortFromSource: true, bundledModel: true },
   },
   // What `node build/build-tauri.mjs ios` builds by default: an iOS app compiled from source for the builder's own device.
   // No self-update, because iOS builds are never published as downloads (only the App Store build is).
@@ -81,10 +81,11 @@ export function resolveChannel(id) {
 
 /** Cargo features the channel builds with (build/tauri/src-tauri/Cargo.toml replaces its `default` with these). */
 export function cargoFeatures(id) {
-  const { selfUpdate, googleDrive, stemSplit } = channels[id].capabilities;
+  const { selfUpdate, googleDrive, stemSplit, bundledModel } = channels[id].capabilities;
   return [
     ...(selfUpdate ? ['self-update'] : []),
     ...(googleDrive ? ['google-auth'] : []),
     ...(stemSplit ? ['stem-split'] : []),
+    ...(bundledModel ? ['bundled-model'] : []),
   ];
 }

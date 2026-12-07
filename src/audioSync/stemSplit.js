@@ -36,7 +36,7 @@ const tauri = () => globalThis.window?.__TAURI__;
 
 let status = null;
 
-/** What the native side says (`{ modelInstalled, modelBytes, running, graphics, background }`), or null where this build cannot split. */
+/** What the native side says (`{ modelInstalled, modelBytes, bundled, running, graphics, background }`), or null where this build cannot split. */
 export async function splitStatus({ fresh = false } = {}) {
     if (!tauri()?.core || !(await aacSupported())) return null;
     if (!status) note({ invoke: (c, a) => tauri().core.invoke(c, a) }, 'the page loaded');

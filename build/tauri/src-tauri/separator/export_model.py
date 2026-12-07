@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Make the separation model: export only the network of Demucs' htdemucs_6s, from the official checkpoint, to ONNX.
 
-    uv run build/tauri/separator/export_model.py --out <folder>
+    uv run build/tauri/src-tauri/separator/export_model.py --out <folder>
 
 The model takes `mix` [1,2,343980] and its spectrogram `mag` [1,4,2048,336] and gives `spec` [1,6,4,2048,336] and
 `wave` [1,6,2,343980]; a source is istft(spec) + wave. Its large weights are stored as float16, which halves the download,

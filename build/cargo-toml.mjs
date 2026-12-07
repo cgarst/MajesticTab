@@ -36,6 +36,12 @@ export function rewriteCargoToml(content, target, channel) {
   return content;
 }
 
+/** A channel that compiles ONNX Runtime itself must not be able to download it: separator/Cargo.toml without that. */
+export function rewriteSeparatorToml(content, channel) {
+  if (!channels[channel].capabilities.ortFromSource) return content;
+  return content.replace('"download-binaries", "tls-native", "copy-dylibs", ', '');
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [channel, target = 'desktop'] = process.argv.slice(2);
   if (!channel) {
