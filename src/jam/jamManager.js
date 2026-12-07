@@ -7,7 +7,8 @@ import { createHostAdapter } from './jamHostAdapter.js';
 import { createClientAdapter } from './jamClientAdapter.js';
 import { createJamModal } from './jamModal.js';
 import { guestNameFromUserAgent } from './jamRoster.js';
-import { loadSetting, saveSetting, primeAudio, setScreenWakeLock, createCoalescer } from './jamCommon.js';
+import { loadSetting, saveSetting, primeAudio, createCoalescer } from './jamCommon.js';
+import { setScreenAwake } from '../utils/screenAwake.js';
 import { showToast } from '../utils/toast.js';
 
 const settings = {
@@ -111,7 +112,7 @@ export function initJamMode({ loadFile, getCurrentFile, recordFileToRecents }) {
                 return;
             }
             role = 'host';
-            setScreenWakeLock(true);
+            setScreenAwake('jam', true);
             startHostAdapter();
             hostAdapter.start(getCurrentFile?.());
             refresh();
@@ -125,7 +126,7 @@ export function initJamMode({ loadFile, getCurrentFile, recordFileToRecents }) {
             role = 'off';
             try { await jam.hostStop(); } catch (_) {}
             setMulticastEnabled(false);
-            setScreenWakeLock(false);
+            setScreenAwake('jam', false);
             refresh();
         },
 
@@ -134,7 +135,7 @@ export function initJamMode({ loadFile, getCurrentFile, recordFileToRecents }) {
             primeAudio();
             reconnect = { addr, pin, attempt: 0, timer: null, enabled: true };
             role = 'client';
-            setScreenWakeLock(true);
+            setScreenAwake('jam', true);
             startClientAdapter();
             clientAdapter.start();
             try {
@@ -154,7 +155,7 @@ export function initJamMode({ loadFile, getCurrentFile, recordFileToRecents }) {
             clearTimeout(reconnect.timer);
             try { await jam.clientDisconnect(); } catch (_) {}
             setMulticastEnabled(false);
-            setScreenWakeLock(false);
+            setScreenAwake('jam', false);
             clientAdapter?.stop();
             clientAdapter = null;
             role = 'off';

@@ -86,33 +86,6 @@ export function primeAudio() {
     } catch (_) {}
 }
 
-let wakeLock = null;
-let wakeLockWanted = false;
-
-async function requestWakeLock() {
-    if (!wakeLockWanted || wakeLock || document.visibilityState !== 'visible') return;
-    try {
-        wakeLock = await navigator.wakeLock?.request('screen');
-        wakeLock?.addEventListener?.('release', () => { wakeLock = null; });
-    } catch (_) {
-        wakeLock = null;
-    }
-}
-
-document.addEventListener('visibilitychange', requestWakeLock);
-
-/** Keep the screen on during a jam session (the browser drops the lock when hidden; re-acquired on return). */
-export function setScreenWakeLock(on) {
-    wakeLockWanted = Boolean(on);
-    window.__TAURI__?.core?.invoke?.('jam_keep_awake', { on: wakeLockWanted }).catch(() => {});
-    if (wakeLockWanted) {
-        requestWakeLock();
-    } else if (wakeLock) {
-        wakeLock.release().catch(() => {});
-        wakeLock = null;
-    }
-}
-
 export function waitForPlayerReady(timeoutMs = 25000) {
     return new Promise((resolve) => {
         const started = performance.now();

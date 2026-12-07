@@ -164,6 +164,24 @@ fn is_debug_tools_enabled() -> bool {
     cfg!(all(feature = "debug-tools", not(any(target_os = "android", target_os = "ios"))))
 }
 
+/// iOS: hold off dimming and auto-lock (src/utils/screenAwake.js). Elsewhere the page does it.
+#[tauri::command]
+fn keep_screen_awake(app: tauri::AppHandle, on: bool) {
+    #[cfg(target_os = "ios")]
+    {
+        let _ = app.run_on_main_thread(move || unsafe {
+            use objc2::runtime::AnyObject;
+            use objc2::{class, msg_send};
+            let ui_app: *mut AnyObject = msg_send![class!(UIApplication), sharedApplication];
+            if !ui_app.is_null() {
+                let _: () = msg_send![ui_app, setIdleTimerDisabled: on];
+            }
+        });
+    }
+    #[cfg(not(target_os = "ios"))]
+    let _ = (app, on);
+}
+
 #[tauri::command]
 fn configure_ios_main_window(_app: tauri::AppHandle) {
     #[cfg(target_os = "ios")]
@@ -489,7 +507,7 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         stem_split::stem_split_note,
         jam::jam_now_ms,
         jam::jam_debug_autostart,
-        jam::jam_keep_awake,
+        keep_screen_awake,
         jam::jam_local_addresses,
         jam::jam_host_start,
         jam::jam_host_stop,
@@ -554,7 +572,7 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         stem_split::stem_split_note,
         jam::jam_now_ms,
         jam::jam_debug_autostart,
-        jam::jam_keep_awake,
+        keep_screen_awake,
         jam::jam_local_addresses,
         jam::jam_host_start,
         jam::jam_host_stop,

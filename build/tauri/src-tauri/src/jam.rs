@@ -158,25 +158,6 @@ pub fn jam_debug_autostart() -> Option<String> {
     }
 }
 
-/// Keep the screen awake during a session. The webview's Screen Wake Lock covers most
-/// platforms; WKWebView on iOS is unreliable there, so disable the idle timer natively.
-#[tauri::command]
-pub fn jam_keep_awake(app: AppHandle, on: bool) {
-    #[cfg(target_os = "ios")]
-    {
-        let _ = app.run_on_main_thread(move || unsafe {
-            use objc2::runtime::AnyObject;
-            use objc2::{class, msg_send};
-            let ui_app: *mut AnyObject = msg_send![class!(UIApplication), sharedApplication];
-            if !ui_app.is_null() {
-                let _: () = msg_send![ui_app, setIdleTimerDisabled: on];
-            }
-        });
-    }
-    #[cfg(not(target_os = "ios"))]
-    let _ = (app, on);
-}
-
 #[tauri::command]
 pub fn jam_local_addresses() -> Vec<String> {
     local_addresses()

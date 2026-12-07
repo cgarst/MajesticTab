@@ -7,6 +7,7 @@ import android.util.Base64
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
@@ -265,6 +266,15 @@ class MainActivity : TauriActivity() {
           } catch (e: Exception) {
             android.util.Log.w("MajesticTab", "setSystemBars failed", e)
           }
+        }
+      }
+
+      // Holds the screen on during playback (src/utils/screenAwake.js). Applies only while the app is in front.
+      @JavascriptInterface
+      fun setKeepScreenOn(on: Boolean) {
+        runOnUiThread {
+          if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+          else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
       }
     }, "AndroidImmersive")

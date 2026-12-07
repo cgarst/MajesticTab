@@ -64,7 +64,7 @@
       post({ to: 'host', msg: JSON.stringify(v) });
     },
     jam_client_disconnect: () => { connected = false; },
-    jam_keep_awake: () => {}
+    keep_screen_awake: () => {}
   };
   // Fake players for screenshots and demos: they appear in the host's roster without a second window.
   window.__jamMock = {
