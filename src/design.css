@@ -2168,27 +2168,16 @@ body.fretboard-open {
 .library-song-row .sub .chip.no-tab { color: var(--ink2) !important; font-weight: 400; }
 .library-song-rowwrap.no-tab .library-song-row .t b { color: var(--ink2); }
 .library-song-row .sub .chip i { display: none; }
-.library-song-row .sub .chip + .chip::before, .library-song-row .sub .album-label + .chip::before { content: "\00b7"; margin-right: 8px; }
 .library-song-row .sub .chip.text-muted { opacity: 1 !important; }
-/* On a narrow row the artist and album keep a readable share and the tuning gives way first. Before, the label shrank
-   to nothing and left only the separators ("· 7-String Standard · ·"). */
-.library-song-row .sub .album-label { flex: 0 1 auto; min-width: min(12ch, 45%); overflow: hidden; text-overflow: ellipsis; }
-.library-song-row .sub .chip { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 1.2; }
-/* A narrow row cannot hold everything. The short format chip (GP, PDF pages) never shrinks; the artist/album and the tuning
-   give way first, then the audio and Mapped chips, and every cut ends in an ellipsis. Before, the chips were cut
-   mid-word ("YouT") by the row's edge with no ellipsis. */
-.library-song-row .sub .album-label, .library-song-row .sub .chip:not(.sec):not(.no-tab) { flex-shrink: 4; }
-.library-song-row .sub .chip.song-format, .library-song-row .sub .chip.sec:not(.song-audio):not(.song-mapped), .library-song-row .sub .chip.no-tab { flex: 0 0 auto; }
-.library-song-row .sub .chip.song-audio, .library-song-row .sub .chip.song-mapped { flex: 0 1 auto; min-width: 3ch; }
-/* On a phone the meta line is only about 155px wide beside the duration and the tab count, so it wraps instead of cutting
-   facts off: each fact keeps its whole text on one line of its own (the separators give way to a gap), and the row
-   grows by one line when it needs it. */
+/* The meta line wraps when the row is too narrow for it, at any width: each fact stays whole and the row grows by a
+   line. Cutting them off left "7-…" and facts drawn over each other. Each separator hangs in the gap before its fact,
+   so a fact that starts a new line has its dot outside the line, where overflow: hidden removes it. */
+.library-song-rowwrap .library-song-row .t .sub { flex-wrap: wrap !important; white-space: normal !important; overflow: hidden; gap: 1px 16px; }
+.library-song-row .sub .album-label { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.library-song-row .sub .chip { position: relative; flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: visible; display: block; line-height: 1.2; }
+.library-song-row .sub .chip + .chip::before, .library-song-row .sub .album-label + .chip::before { content: "\00b7"; position: absolute; right: 100%; width: 16px; text-align: center; }
 @media (max-width: 576px) {
-  .library-song-rowwrap .library-song-row .t .sub { flex-wrap: wrap !important; white-space: normal !important; overflow: visible; gap: 1px 12px; }
-  .library-song-row .sub .chip + .chip::before, .library-song-row .sub .album-label + .chip::before { content: none; margin: 0; }
-  .library-song-row .sub .album-label { flex: 0 1 auto; min-width: 0; max-width: 100%; }
   .library-song-row .sub .chip, .library-song-row .sub .album-label { font-size: 12px; }
-  .library-song-row .sub .chip, .library-song-row .sub .chip.song-audio, .library-song-row .sub .chip.song-mapped { flex: 0 1 auto; min-width: 0; max-width: 100%; }
 }
 .library-song-rowwrap.library-song-row-pinned { border-left: 0; }
 
@@ -5145,9 +5134,6 @@ body.library-view-active .yt-sheet { display: none !important; }
 .yt-danger-row .rec-text-btn { color: var(--danger) !important; }
 
 .vrow .slot .t b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-
-/* Library rows: file type and audio sit with the meta; on a narrow row the artist/album and tuning give way, these stay whole */
-.library-song-row .sub .song-format, .library-song-row .sub .song-audio, .library-song-row .sub .song-mapped { flex: none; overflow: visible; }
 
 /* ---------- Bulk Export Tool (Tools > Bulk export) ---------- */
 .tools-shell .tool-pane:has(.bulkexport-tool-embedded) { overflow-y: auto; padding-bottom: 24px; }
