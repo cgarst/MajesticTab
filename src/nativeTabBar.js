@@ -23,7 +23,8 @@ let state = 'idle'; // idle | starting | on | unsupported
 let verticalMode = false; // the system keeps its bars in a vertical strip (iPhone Duo / macOS); the native side reports it
 let activeKey = 'library';
 let wantVisible = false;
-let shown = null; // what the native bar was last told (true = hidden), to skip repeats
+let wantDim = null; // a dialog is open beside the macOS rail: how dark the rail is (the scrim's alpha), else null
+let shown = null; // what the native bar was last told, to skip repeats
 let visibilityTimer = 0;
 let firstVisibilitySent = false;
 
@@ -187,16 +188,18 @@ function applyVisibility() {
     const inLibrary = document.body.classList.contains('library-view-active');
     document.body.classList.toggle('native-tabbar', inLibrary);
     document.body.classList.toggle('native-rail', inLibrary && isMac);
-    if (shown === !wantVisible) return;
-    shown = !wantVisible;
+    const hidden = !wantVisible;
+    const dim = hidden ? null : wantDim;
+    const key = `${hidden}|${dim}`;
+    if (shown === key) return;
+    shown = key;
     // The native bar is a separate AppKit view: told at once, it changes before the page does, because opening a song
     // keeps the main thread busy and the page only repaints when that ends (the glass went, then the library sat there
     // for half a second, then the reader cut in). Wait for the page's own next paint so both change in the same frame.
     // The first call (boot) is not a transition and goes straight through.
-    const hidden = !wantVisible;
     const send = () => {
-        if (shown !== hidden) return; // told something else since
-        invoke('visibility', { hidden }).catch(() => {});
+        if (shown !== key) return; // told something else since
+        invoke('visibility', { hidden, dim }).catch(() => {});
     };
     if (visibilityTimer) clearTimeout(visibilityTimer);
     visibilityTimer = 0;
@@ -220,8 +223,39 @@ function refreshAll() {
 
 // The native bar belongs to the library at every width (phones, iPads, the iPhone Duo in portrait, macOS):
 // A dialog floating over the library (the From URL box, the S3 and WebDAV browsers, the Drive picker): the glass bar and
-// field are native views above the page, so they would sit on top of it. Embedded Tools panes and Settings data tasks are not floating.
+// field are native views above the page, so they would sit on top of it (the macOS rail can stay, see railDim). Embedded Tools panes and Settings data tasks are not floating.
 const FLOATING_DIALOG = '.theme-modal-backdrop:not(.tool-embedded):not(.is-embedded):not(.is-closing), .picker-dialog, .picker-dialog-bg, [class*="picker-dialog"], [class*="picker-frame"], iframe[src*="picker"]';
+function floatingDialogs() {
+    return Array.from(document.querySelectorAll(FLOATING_DIALOG)).filter(el => {
+        if (!el.isConnected) return false;
+        if (el.closest('.data-task-slot, .tool-pane-host, .tool-embedded, .is-embedded')) return false;
+        const style = window.getComputedStyle ? getComputedStyle(el) : el.style;
+        if (style.display === 'none' || style.visibility === 'hidden') return false;
+        const rect = el.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+    });
+}
+
+// The macOS rail stays up beside a dialog, darkened like the page under its scrim. Returns that darkness, or null when
+// the rail has to go: a dialog reaches over it, or it is not one of ours (the Drive picker) so its box is unknown.
+function railDim() {
+    if (!document.documentElement.classList.contains('tauri-macos')) return null;
+    if (document.body.classList.contains('drive-picker-active') || document.body.classList.contains('picker-open')) return null;
+    const dialogs = floatingDialogs();
+    if (!dialogs.length) return null;
+    const railWidth = parseFloat(document.documentElement.style.getPropertyValue('--native-rail-w')) || 0;
+    let dim = 0;
+    for (const dialog of dialogs) {
+        const card = dialog.querySelector('.theme-modal-card');
+        if (!card || card.getBoundingClientRect().left < railWidth) return null;
+        const color = getComputedStyle(dialog).backgroundColor.match(/[\d.]+/g)?.map(Number) || [];
+        // Stacked scrims darken on top of each other
+        const alpha = color.length === 4 ? color[3] : color.length === 3 ? 1 : 0;
+        dim = 1 - (1 - dim) * (1 - alpha);
+    }
+    return Math.round(dim * 100) / 100;
+}
+
 function dialogOpen() {
     if (document.body.classList.contains('drive-picker-active') ||
         document.body.classList.contains('picker-open') ||
@@ -230,14 +264,7 @@ function dialogOpen() {
         (document.body.classList.contains('modal-open') && !document.querySelector('.tool-embedded, .is-embedded, .data-task-slot'))) {
         return true;
     }
-    return Array.from(document.querySelectorAll(FLOATING_DIALOG)).some(el => {
-        if (!el.isConnected) return false;
-        if (el.closest('.data-task-slot, .tool-pane-host, .tool-embedded, .is-embedded')) return false;
-        const style = window.getComputedStyle ? getComputedStyle(el) : el.style;
-        if (style.display === 'none' || style.visibility === 'hidden') return false;
-        const rect = el.getBoundingClientRect();
-        return rect.width > 0 && rect.height > 0;
-    });
+    return floatingDialogs().length > 0;
 }
 
 // Whether the library layout (rail room, search room) applies. It does not wait for the boot screen, so the page is
@@ -254,8 +281,12 @@ function bootScreenUp() {
     return Boolean(splash && !splash.classList.contains('boot-done'));
 }
 
-function currentlyWanted() {
-    return !bootScreenUp() && layoutWanted();
+function updateWanted() {
+    const inLibrary = !bootScreenUp() && document.body.classList.contains('library-view-active');
+    const open = inLibrary && dialogOpen();
+    const dim = open ? railDim() : null;
+    wantVisible = inLibrary && (!open || dim !== null);
+    wantDim = dim;
 }
 
 // Resolves once the native chrome has said what room it takes (or that there is none), so the boot screen can wait
@@ -296,7 +327,7 @@ async function start() {
 }
 
 function refresh() {
-    wantVisible = currentlyWanted();
+    updateWanted();
     if (state === 'idle') start().then(refresh);
     else refreshAll();
 }
@@ -330,7 +361,7 @@ export function initNativeTabBar() {
         scrollFrame = requestAnimationFrame(() => { scrollFrame = 0; syncSearch(); });
     }, { capture: true, passive: true });
     window.addEventListener('resize', () => {
-        if (state === 'on') syncSearch();
+        if (state === 'on') refresh(); // a narrower window can bring a dialog over the rail
     }, { passive: true });
     // A theme change sets data-theme (and classes) on the root or body
     const themeChanged = new MutationObserver(syncAppearance);

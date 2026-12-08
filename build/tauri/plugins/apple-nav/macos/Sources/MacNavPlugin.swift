@@ -164,6 +164,20 @@ final class MacRailButton: NSControl {
     }
 }
 
+// MARK: - MacRailScrim
+
+// Laid over the rail while a page dialog is open: the page's own scrim cannot reach a native view. It also takes the
+// clicks, so the rail is as inert as the page behind the dialog.
+final class MacRailScrim: NSView {
+    override var isFlipped: Bool { return true }
+    override var mouseDownCanMoveWindow: Bool { return false }
+
+    override func mouseDown(with event: NSEvent) {
+        // Same window-drag strip as the rail under it
+        if convert(event.locationInWindow, from: nil).y < 52 { window?.performDrag(with: event) }
+    }
+}
+
 // MARK: - MacRailView
 
 final class MacRailView: NSVisualEffectView {
@@ -235,6 +249,25 @@ final class MacRailView: NSVisualEffectView {
         let trailing = topStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6)
         NSLayoutConstraint.activate([top, leading, trailing])
         topConstraint = top
+    }
+
+    private var scrim: MacRailScrim?
+
+    // nil takes the scrim away; 0 still blocks clicks (a popover with a clear backdrop)
+    func setDim(_ alpha: CGFloat?) {
+        guard let alpha = alpha else {
+            scrim?.removeFromSuperview()
+            scrim = nil
+            return
+        }
+        let view = scrim ?? MacRailScrim(frame: bounds)
+        if scrim == nil {
+            view.autoresizingMask = [.width, .height]
+            view.wantsLayer = true
+            addSubview(view, positioned: .above, relativeTo: nil)
+            scrim = view
+        }
+        view.layer?.backgroundColor = NSColor.black.withAlphaComponent(alpha).cgColor
     }
 
     func setFullscreen(_ fullscreen: Bool) {
@@ -648,9 +681,10 @@ final class MacNavPlugin: NSObject, WKUIDelegate {
         rail.settingsButton?.isSelected = (rail.settingsButton?.index == index)
     }
 
-    func setVisibility(hidden: Bool) {
+    func setVisibility(hidden: Bool, dim: Double) {
         webHidden = hidden
         railView?.isHidden = hidden
+        railView?.setDim(dim >= 0 ? CGFloat(dim) : nil) // negative: no dialog
         searchHostingView?.isHidden = hidden || !searchWanted
     }
 
@@ -824,10 +858,10 @@ public func appleNavMacSelect(pluginPtr: UnsafeMutableRawPointer, index: Int32) 
 }
 
 @_cdecl("apple_nav_mac_visibility")
-public func appleNavMacVisibility(pluginPtr: UnsafeMutableRawPointer, hidden: Bool) {
+public func appleNavMacVisibility(pluginPtr: UnsafeMutableRawPointer, hidden: Bool, dim: Double) {
     runOnMainAsync {
         let plugin = Unmanaged<MacNavPlugin>.fromOpaque(pluginPtr).takeUnretainedValue()
-        plugin.setVisibility(hidden: hidden)
+        plugin.setVisibility(hidden: hidden, dim: dim)
     }
 }
 

@@ -27,7 +27,7 @@ mod desktop {
                 min_major: i32,
             ) -> bool;
             fn apple_nav_mac_select(plugin_ptr: *mut c_void, index: i32);
-            fn apple_nav_mac_visibility(plugin_ptr: *mut c_void, hidden: bool);
+            fn apple_nav_mac_visibility(plugin_ptr: *mut c_void, hidden: bool, dim: f64);
             fn apple_nav_mac_appearance(
                 plugin_ptr: *mut c_void,
                 dark: bool,
@@ -109,8 +109,8 @@ mod desktop {
             unsafe { apple_nav_mac_select(plugin, index) }
         }
 
-        pub fn visibility(plugin: *mut c_void, hidden: bool) {
-            unsafe { apple_nav_mac_visibility(plugin, hidden) }
+        pub fn visibility(plugin: *mut c_void, hidden: bool, dim: f64) {
+            unsafe { apple_nav_mac_visibility(plugin, hidden, dim) }
         }
 
         pub fn appearance(plugin: *mut c_void, dark: bool, tint: Option<String>) {
@@ -207,16 +207,20 @@ mod desktop {
     }
 
     #[tauri::command]
-    pub fn visibility<R: Runtime>(app: AppHandle<R>, hidden: bool) -> Result<(), String> {
+    pub fn visibility<R: Runtime>(
+        app: AppHandle<R>,
+        hidden: bool,
+        dim: Option<f64>,
+    ) -> Result<(), String> {
         #[cfg(target_os = "macos")]
         {
             if let Ok(plugin) = macos_ffi::get_or_create_plugin(&app) {
-                macos_ffi::visibility(plugin, hidden);
+                macos_ffi::visibility(plugin, hidden, dim.unwrap_or(-1.0));
             }
         }
         #[cfg(not(target_os = "macos"))]
         {
-            let _ = (app, hidden);
+            let _ = (app, hidden, dim);
         }
         Ok(())
     }
