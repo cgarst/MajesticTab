@@ -1,5 +1,5 @@
 // bulkRemoveDialog.js
-// The library menus' "Delete all tabs" (song, album, artist), "Delete album" and "Delete artist" in the folder library: what is covered, a note that says what
+// The library menus' "Delete all tabs" (song, disc, album, artist), "Delete all songs" (disc), "Delete album" and "Delete artist" in the folder library: what is covered, a note that says what
 // goes, and the confirm button. The work is storage/bulkRemove.js through folderLibrary.planBulkRemove / applyBulkRemove.
 import { getFolderLibrary } from './folderLibraryPath.js';
 import { getLibraryHierarchy, isArtistPinned, toggleArtistPinnedChecked } from './libraryStore.js';
@@ -69,6 +69,20 @@ export const askDeleteSongTabs = (song, { onDone } = {}) => ask({ mode: 'tabs', 
 
 export async function askDeleteAlbumTabs(artistName, albumTitle, { onDone } = {}) {
     return ask({ mode: 'tabs', heading: 'Delete all tabs', name: albumTitle, ...(await artistScope(artistName, albumTitle)), onDone });
+}
+
+/** The song folders of one disc of an album. Books belong to the whole album, so a disc takes none. */
+async function discScope(artistName, albumTitle, disc) {
+    const album = (await getLibraryHierarchy()).artists.find((a) => a.name === artistName)?.albums.find((a) => a.title === albumTitle);
+    return { songs: (album?.songs || []).filter((s) => (s.mediumNumber || 1) === disc).map((s) => s.id) };
+}
+
+export async function askDeleteDiscTabs(artistName, albumTitle, disc, name, { onDone } = {}) {
+    return ask({ mode: 'tabs', heading: 'Delete all tabs', name, ...(await discScope(artistName, albumTitle, disc)), onDone });
+}
+
+export async function askDeleteDisc(artistName, albumTitle, disc, name, { onDone } = {}) {
+    return ask({ mode: 'all', heading: 'Delete all songs', name, ...(await discScope(artistName, albumTitle, disc)), onDone });
 }
 
 export async function askDeleteArtistTabs(artistName, { onDone } = {}) {

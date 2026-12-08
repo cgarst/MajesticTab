@@ -1562,7 +1562,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
                       </div>
 
                       <div class="album-block-tracks library-songs-list">
-                        ${renderAlbumSongsList(alb.songs, { albumTabs: albTabs })}
+                        ${renderAlbumSongsList(alb.songs, { albumTabs: albTabs, discMenuAlbum: alb.title })}
                       </div>
                     </div>
                     `;
@@ -3874,6 +3874,27 @@ function getAlbumSetlistItems(songs) {
     });
 }
 
+/** The "\u2026" menu of one disc's heading: the album menu's actions that can apply to a part of an album. `songs` are all of the disc's songs. */
+function discMenuHtml(albumTitle, discNumber, label, songs) {
+    const data = `data-album-title="${escapeHtml(albumTitle)}" data-disc="${discNumber}" data-disc-label="${escapeHtml(label)}"`;
+    const item = (cls, text) => `<li><button class="dropdown-item small ${cls}" ${data}>${text}</button></li>`;
+    const upper = [
+        songs.some(s => !songHasTabs(s)) ? item('disc-bulk-search-btn', 'Bulk search') : '',
+        songs.some(songHasTabs) ? item('disc-add-to-setlist-btn', 'Add to setlist') : '',
+    ].join('');
+    return `
+    <div class="dropdown flex-shrink-0">
+      <button class="btn btn-sm btn-theme-icon text-muted dropdown-toggle" type="button" data-dropdown-toggle aria-expanded="false" title="${escapeHtml(label)} options" aria-label="${escapeHtml(label)} options">
+        <i class="bi-three-dots"></i>
+      </button>
+      <ul class="dropdown-menu dropdown-menu-end theme-dropdown-menu">
+        ${upper}${upper ? '<li><hr class="dropdown-divider"></li>' : ''}
+        ${songs.some(songHasTabContent) ? item('text-danger delete-disc-tabs-btn', 'Delete all tabs') : ''}
+        ${item('text-danger delete-disc-btn', 'Delete all songs')}
+      </ul>
+    </div>`;
+}
+
 function renderAlbumSongsList(songs, options = {}) {
     let cleanSongs = getCleanAlbumSongs(songs);
     if (isHideNoTabSongsEnabled()) {
@@ -3916,7 +3937,10 @@ function renderAlbumSongsList(songs, options = {}) {
 
         return `
         <div class="library-medium-section mb-2">
-          <div class="library-disc-header">${headerText}<span class="library-disc-count"> \u00b7 ${grp.songs.length} ${grp.songs.length === 1 ? 'track' : 'tracks'}</span></div>
+          <div class="library-disc-header d-flex align-items-center justify-content-between gap-2">
+            <span class="min-w-0">${headerText}<span class="library-disc-count"> \u00b7 ${grp.songs.length} ${grp.songs.length === 1 ? 'track' : 'tracks'}</span></span>
+            ${options.discMenuAlbum ? discMenuHtml(options.discMenuAlbum, grp.mediumNumber, `${formatLabel} ${grp.mediumNumber}`, songs.filter(s => (s.mediumNumber || 1) === grp.mediumNumber)) : ''}
+          </div>
           <div class="d-flex flex-column gap-2">
             ${grp.songs.map(song => renderSongRow(song, options)).join('')}
           </div>
@@ -3959,6 +3983,46 @@ function setupSongRowActions(container) {
         btn.addEventListener('click', async (e) => {
             e.stopPropagation();
             if (selectedArtist) (await import('./bulkRemoveDialog.js')).askDeleteAlbumTabs(selectedArtist.name, btn.dataset.albumTitle, { onDone: redraw });
+        });
+    });
+    // One disc of a multi-disc album: the same actions, over that disc's songs
+    const discSongs = (btn) => (selectedArtist?.albums?.find(a => a.title === btn.dataset.albumTitle)?.songs || [])
+        .filter(s => (s.mediumNumber || 1) === Number(btn.dataset.disc));
+    const discName = (btn) => `${btn.dataset.albumTitle}, ${btn.dataset.discLabel}`;
+    container.querySelectorAll('.delete-disc-tabs-btn, .delete-disc-btn').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            if (!selectedArtist) return;
+            const dialogs = await import('./bulkRemoveDialog.js');
+            const ask = btn.classList.contains('delete-disc-btn') ? dialogs.askDeleteDisc : dialogs.askDeleteDiscTabs;
+            ask(selectedArtist.name, btn.dataset.albumTitle, Number(btn.dataset.disc), discName(btn), { onDone: redraw });
+        });
+    });
+    container.querySelectorAll('.disc-add-to-setlist-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const items = getAlbumSetlistItems(discSongs(btn));
+            if (items.length === 0) {
+                showToast('No songs with tabs on this disc.', 'info');
+                return;
+            }
+            openAddToSetlistModal({
+                title: `${discName(btn)} \u00b7 ${items.length} ${items.length === 1 ? 'song' : 'songs'}`,
+                items,
+                defaultNewName: discName(btn)
+            });
+        });
+    });
+    container.querySelectorAll('.disc-bulk-search-btn').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const ids = discSongs(btn).filter(s => !songHasTabs(s)).map(s => s.id);
+            if (ids.length === 0) return;
+            if (!isNative() && !defaultSourceFetches()) {
+                showToast(BULK_SEARCH_NEEDS_APP, 'warning');
+                return;
+            }
+            await openBulkSearch(discName(btn), ids);
         });
     });
     container.querySelectorAll('.delete-artist-tabs-btn').forEach(btn => {

@@ -4417,12 +4417,14 @@ body > #controllerHelpModal { display: none; }
 /* The row menu is a plain ⋯: no caret, and the placeholder on rows without a menu is exactly as wide */
 .song-actions .dropdown > .dropdown-toggle.btn-theme-icon::after,
 .album-header-actions .dropdown > .dropdown-toggle.btn-theme-icon::after,
-.artist-head-title .dropdown > .dropdown-toggle.btn-theme-icon::after { display: none; }
+.artist-head-title .dropdown > .dropdown-toggle.btn-theme-icon::after,
+.library-disc-header .dropdown > .dropdown-toggle.btn-theme-icon::after { display: none; }
 .song-actions .dropdown > .dropdown-toggle.btn-theme-icon,
 .album-header-actions .dropdown > .dropdown-toggle.btn-theme-icon,
-.artist-head-title .dropdown > .dropdown-toggle.btn-theme-icon { min-width: 36px; display: inline-flex; align-items: center; justify-content: center; }
+.artist-head-title .dropdown > .dropdown-toggle.btn-theme-icon,
+.library-disc-header .dropdown > .dropdown-toggle.btn-theme-icon { min-width: 36px; display: inline-flex; align-items: center; justify-content: center; }
 .song-actions-spacer { width: 36px; }
-@media (pointer: coarse) { .song-actions .dropdown > .dropdown-toggle.btn-theme-icon, .artist-head-title .dropdown > .dropdown-toggle.btn-theme-icon, .song-actions-spacer { min-width: 44px; width: 44px; } }
+@media (pointer: coarse) { .song-actions .dropdown > .dropdown-toggle.btn-theme-icon, .artist-head-title .dropdown > .dropdown-toggle.btn-theme-icon, .library-disc-header .dropdown > .dropdown-toggle.btn-theme-icon, .song-actions-spacer { min-width: 44px; width: 44px; } }
 
 /* Album list rows on phones: title and year get the full width, the actions sit under them */
 @media (max-width: 576px) {
@@ -5973,6 +5975,7 @@ input[type=range]::-moz-range-thumb,
 /* A disc heading in a multi-disc album: a quiet line of grey text above its tracks, not a box */
 .library-disc-header { background: transparent; border: 0; border-radius: 0; box-shadow: none; padding: 12px 16px 4px; font-size: 13px; color: var(--ink2); }
 .library-disc-header .library-disc-count { color: var(--ink2); opacity: .8; }
+.library-disc-header.d-flex { padding-block: 8px 4px; padding-inline-end: 16px; }
 
 /* ---------- Storage diagram (Settings, Data management): two bars to one scale, one hue per kind ----------
    The one place besides the bar ruler's section families where hue is allowed: the kinds must be told apart at a glance. */
