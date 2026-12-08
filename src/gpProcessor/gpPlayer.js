@@ -1108,7 +1108,10 @@ function upcomingTurn() {
     const box = here.visualBounds || here.realBounds;
     const staff = staffGroupBounds(here.bars?.[0]) || box;
     const inMargin = box.x >= MARK_MARGIN;
-    return { count, up, layer, x: inMargin ? box.x - MARK_MARGIN : -6, y: inMargin ? staff.y : staff.y - MARK_HEIGHT };
+    // A turned line sits close under the top of the view, so above it there may not be room: the mark stays in view
+    const viewTop = output.scrollTop + view.safeTop - container.offsetTop;
+    const y = Math.max(inMargin ? staff.y : staff.y - MARK_HEIGHT, viewTop + 2);
+    return { count, up, layer, x: inMargin ? box.x - MARK_MARGIN : -6, y };
 }
 
 /**
