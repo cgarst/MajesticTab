@@ -10,8 +10,9 @@
 //      (MusicBrainz release groups) and imported as the album's tab book. Any row can be switched between the two.
 //   4b. Several files for one song: the best stays checked, the rest are left out with a note (markSiblings).
 //   5. Import: each paired file is stored and attached to its song (an existing library song, or a new one from the match), or to
-//      its album. A switch leaves out files whose song or album already has a tab,
-//      and a file whose exact bytes the song already has is skipped whatever its name.
+//      its album. A switch leaves out files whose song or album already has a tab.
+//   6. Already imported (dedupe.js): a file whose exact bytes are anywhere in the library is not offered, whatever its name.
+//      A changed version of a tab its song has (same file name, other bytes) is offered as a replacement, unchecked.
 //   Audio files: a second mode on the same page (audioImport.js) matches a folder of audio files to songs already in the library.
 // The page's state lives in this module, so leaving Tools while the lookups run does not lose them.
 
@@ -24,6 +25,9 @@ import { lookup, lookupAlbum, searchSongs, searchAlbums, normKey, resolveAlbumTr
 import { canPickFolder, pickFilesOnly, pickAndScanFolder } from './scanFolder.js';
 import { renderAudioImport, audioImportReadout, onAudioImportChange } from './audioImport.js';
 import { packAdds, describeAdds } from './packContribution.js';
+import { libraryHashes, changedTab } from './dedupe.js';
+import { getFolderLibrary } from '../folderLibraryPath.js';
+import { sha256 } from '../mpak/core/index.js';
 import { holdSync } from '../autoSync.js';
 import { listAudioFiles, fingerprintOfHead } from '../audioSync/audioFileStore.js';
 import { libraryAudioKey, songAudioKeys, keysOfOtherSongs, readLibraryAudio } from '../audioSync/libraryAudio.js';
@@ -72,6 +76,7 @@ const state = {
     importDone: 0,
     importTotal: 0,
     songs: [], // library songs, for matching and for finding a song again
+    held: new Map(), // sha256 -> the library song or book holding those bytes
     knownArtists: new Map(), // artists the library and the chosen folder's folder names suggest, for files that name none
     controller: null,
     scanController: null
@@ -103,10 +108,13 @@ listeners.add(() => {
 /** What a row is, for the page: ready (will be imported), attention (needs a look), or left out. */
 function verdict(row) {
     if (row.imported) return 'done';
+    if (row.same) return 'same';
     if (row.stage === 'error' && !row.manual) return 'attention';
     if (row.stage !== 'done' && !row.manual) return 'wait';
     if (!row.pick) return 'attention';
     if (row.addsPending) return 'wait'; // what a pack adds is still being worked out: not yet "already has a tab" or ready
+    // Replacing a tab the library has is never the default: only the row's own check takes it
+    if (row.replaces) return row.forced && !row.excluded ? 'ready' : 'changed';
     if (state.skipExisting && !row.forced && (row.entry.ext === 'mpak' && row.adds ? row.adds.total === 0 : row.hadTab)) return 'have';
     if (row.excluded) return 'out';
     // A guess is not imported until the person has looked at it (checked it, or chosen a song)
@@ -114,7 +122,7 @@ function verdict(row) {
 }
 const statusText = (row) => {
     const text = baseStatusText(row);
-    return row.kind === 'album' && row.pick && !row.imported && row.stage === 'done' && verdict(row) !== 'have' ? `Album tab · ${text}` : text;
+    return row.kind === 'album' && row.pick && !row.imported && row.stage === 'done' && !['have', 'same'].includes(verdict(row)) ? `Album tab · ${text}` : text;
 };
 const baseStatusText = (row) => {
     if (row.imported === 'done') return 'Imported';
@@ -124,6 +132,10 @@ const baseStatusText = (row) => {
     if (row.stage === 'working') return 'Looking up…';
     if (row.stage === 'error') return 'Lookup failed';
     if (row.addsPending && row.pick) return 'Checking the pack…';
+    if (row.same) return 'Already imported';
+    if (row.dupOf && row.excluded && !row.forced && row.hash && row.dupOf.hash === row.hash) return `Same file as ${row.dupOf.entry.name}`;
+    if (verdict(row) === 'changed') return 'Changed · check to replace your tab';
+    if (row.replaces) return 'Replaces your tab';
     if (row.dupOf && row.excluded && !row.forced) return `Same song as ${row.dupOf.entry.name}`;
     if (verdict(row) === 'have') return row.entry.ext === 'mpak' && row.adds ? 'Nothing new in it' : row.kind === 'album' ? 'Album already has a tab book' : 'Already has a tab';
     if (row.entry.ext === 'mpak' && row.adds?.total && row.status !== 'maybe') return describeAdds(row.adds);
@@ -216,10 +228,50 @@ function markHad(row) {
     if (row.entry?.ext === 'mpak') computeAdds(row).then(() => notify(row.id)).catch(() => {});
 }
 
+// --- Files the library already has ------------------------------------------------------------------------------------
+
+const readHeld = () => { const lib = getFolderLibrary(); return lib?.enabled ? libraryHashes(lib.listSongs()) : new Map(); };
+
+async function hashOf(row) {
+    if (row.hash === undefined) {
+        try { row.hash = await sha256(new Uint8Array(await (await row.entry.getFile()).arrayBuffer())); } catch { row.hash = null; }
+    }
+    return row.hash;
+}
+
+/** Is this tab file's every byte already in the library? Then the row shows where it is and is not offered. */
+async function checkHeld(row) {
+    if (row.entry.ext === 'mpak') return false;   // a pack is judged by what it would add (computeAdds)
+    const view = state.held.get(await hashOf(row));
+    row.same = Boolean(view);
+    if (!view) return false;
+    const book = view.kind === 'book';
+    const song = state.songs.find((s) => s.id === view.path);
+    const title = book ? (view.bookInfo?.title || view.title) : (song?.title || view.title);
+    Object.assign(row, {
+        kind: book ? 'album' : 'song', status: 'library', candidates: [], replaces: null, stage: 'done', error: '',
+        pick: { source: 'library', kind: book ? 'album' : 'song', songId: book ? '' : view.path, title, artist: song?.artist || view.artist || '', album: song?.album || view.album || '', year: song?.year || '' }
+    });
+    return true;
+}
+
+/** The library song holding every score of a pack, or null. */
+function songHoldingPack(row) {
+    const hashes = row.packScores || [];
+    const view = hashes.length ? state.held.get(hashes[0]) : null;
+    if (!view || view.kind === 'book' || !hashes.every((h) => state.held.get(h) === view)) return null;
+    return state.songs.find((s) => s.id === view.path) || null;
+}
+
 function markHadTab(row) {
     const p = row.pick;
     row.hadTab = false;
+    row.replaces = null;
     if (!p) return;
+    if (row.kind !== 'album' && row.entry.ext !== 'mpak' && !row.same) {
+        const song = knownSong(p);
+        row.replaces = song ? changedTab(getFolderLibrary()?.getSong(song.id), row.entry.name, row.hash) : null;
+    }
     const artist = p.artist || 'Custom Music';
     if (row.kind === 'album') {
         row.hadTab = state.songs.some((s) => s.isAlbumTabContainer && (s.tabOptions || []).length > 0 && sameArtist(s.artist, artist) && sameTitle(s.album || s.title, p.title));
@@ -243,9 +295,20 @@ const familyOf = (ext) => (/^(gp[345x]?|mscz)$/.test(ext) ? 'score' : ext === 'p
  */
 function markSiblings() {
     const groups = new Map();
+    const twins = new Map(); // the same bytes under several names or folders
+    const leaveOut = (r, best) => {
+        r.dupOf = best;
+        if (!r.dupSeen) { r.dupSeen = true; if (!r.forced) r.excluded = true; }
+    };
+    for (const r of state.rows) r.dupOf = null;
     for (const r of state.rows) {
-        r.dupOf = null;
-        if (r.imported || !r.pick || r.kind === 'album' || r.entry.ext === 'mpak' || (r.stage !== 'done' && !r.manual)) continue;
+        if (r.imported || r.same || !r.pick || !r.hash || (r.stage !== 'done' && !r.manual)) continue;
+        const first = twins.get(r.hash);
+        if (!first) twins.set(r.hash, r);
+        else leaveOut(r, first);
+    }
+    for (const r of state.rows) {
+        if (r.dupOf || r.imported || r.same || !r.pick || r.kind === 'album' || r.entry.ext === 'mpak' || (r.stage !== 'done' && !r.manual)) continue;
         const p = r.pick;
         const who = p.songId || p.recordingMbid || [p.artist || 'Custom Music', p.title].map(normName).join('\u0000');
         const key = `${who}\u0001${familyOf(r.entry.ext)}`;
@@ -256,22 +319,22 @@ function markSiblings() {
     for (const list of groups.values()) {
         if (list.length < 2) continue;
         const best = [...list].sort((a, b) => ((b.forced || b.manual) - (a.forced || a.manual)) || (rank(a) - rank(b)) || ((b.entry.size || 0) - (a.entry.size || 0)) || a.entry.path.localeCompare(b.entry.path))[0];
-        for (const r of list) {
-            if (r === best) continue;
-            r.dupOf = best;
-            if (!r.dupSeen) { r.dupSeen = true; if (!r.forced) r.excluded = true; }
-        }
+        for (const r of list) if (r !== best) leaveOut(r, best);
     }
 }
 
 function makeRow(entry, i) {
-    return { id: `r${i}`, entry, kind: 'song', manualKind: false, hadTab: false, adds: null, addsSeq: 0, addsPending: false, forced: false, parsed: null, stage: 'queued', status: 'none', pick: null, candidates: [], before: null, excluded: false, confirmed: false, manual: false, imported: '', note: '', error: '' };
+    return { id: `r${i}`, entry, kind: 'song', manualKind: false, hadTab: false, same: false, replaces: null, adds: null, addsSeq: 0, addsPending: false, forced: false, parsed: null, stage: 'queued', status: 'none', pick: null, candidates: [], before: null, excluded: false, confirmed: false, manual: false, imported: '', note: '', error: '' };
 }
 
 /** The song written in a pack's manifest ({} when it has none, null when the pack cannot be read). Read once per row. */
 async function packSongOf(row) {
     if (row.packSong === undefined) {
-        try { row.packSong = (await readMpak(await row.entry.getFile())).header?.song || {}; } catch { row.packSong = null; }
+        try {
+            const { header } = await readMpak(await row.entry.getFile());
+            row.packSong = header?.song || {};
+            row.packScores = (header?.scores || []).map((x) => x.sha256).filter(Boolean);
+        } catch { row.packSong = null; }
     }
     return row.packSong;
 }
@@ -286,6 +349,7 @@ async function resolveRow(row, signal) {
     row.stage = 'working';
     notify(row.id);
     try {
+        if (!row.manual && await checkHeld(row)) return;
         if (row.entry.ext === 'mpak') {
             const mpakSong = await packSongOf(row);
             if (!mpakSong) throw new Error('Could not read the pack');
@@ -300,12 +364,13 @@ async function resolveRow(row, signal) {
                     via: 'metadata'
                 } : null);
             row.kind = 'song';
-            const libMatch = await matchInLibrary(mpakSong).catch(() => null);
+            const libMatch = songHoldingPack(row) || await matchInLibrary(mpakSong).catch(() => null);
             if (libMatch && !row.manual) {
                 row.status = 'match';
                 row.pick = {
                     source: 'library',
                     song: libMatch,
+                    songId: libMatch.id,
                     title: libMatch.title,
                     artist: libMatch.artist,
                     album: libMatch.album || '',
@@ -402,7 +467,7 @@ const nameGroups = () => (state.strategy === 'metadata' ? [] : groupByAlbum( // 
 async function packGroups() {
     const items = [];
     for (const row of state.rows) {
-        if (row.entry.ext !== 'mpak' || row.manual || row.imported || !row.packSong) continue;
+        if (row.entry.ext !== 'mpak' || row.manual || row.imported || !row.packSong || songHoldingPack(row)) continue;
         const parsed = pairFromPack(row.packSong);
         if (parsed && !(await matchInLibrary(row.packSong).catch(() => null))) items.push({ row, parsed });
     }
@@ -421,6 +486,7 @@ async function settleAlbum(g, signal) {
     for (const { row, parsed, pick } of matched) {
         // A row the person has decided on while the lookups ran is left as they set it
         if (row.manual || row.manualKind || row.imported || row.confirmed || row.excluded || row.forced) continue;
+        if (await checkHeld(row)) { notify(row.id); continue; }
         const shared = row.entry.ext === 'mpak' && (uses.get(pick.recordingMbid || pick.title) > 1 || !coversTitle(pick.title, parsed.title));
         // A song the library already has, on whatever album, takes the file: the tracklist title also finds names run together
         const named = findReadingInLibrary(parsed, state.songs);
@@ -482,6 +548,7 @@ async function runLookups() {
     state.controller = controller;
     state.lookingUp = true;
     state.songs = await librarySongs().catch(() => []);
+    state.held = readHeld();
     const known = new Map();
     const addKnown = (name) => { const key = normKey(name); if (key.length >= 3 && !known.has(key)) known.set(key, name); };
     state.songs.forEach((s) => { if (s.artist && !s.isCustom && s.artist !== 'Unknown Artist') addKnown(s.artist); });
@@ -498,7 +565,7 @@ function restartLookups() {
     state.controller?.abort();
     for (const row of state.rows) {
         if (row.manual || row.imported) continue;
-        Object.assign(row, { stage: 'queued', status: 'none', pick: null, candidates: [], before: null, parsed: null, error: '', excluded: false, confirmed: false, forced: false, hadTab: false, adds: null, addsPending: false });
+        Object.assign(row, { stage: 'queued', status: 'none', pick: null, candidates: [], before: null, parsed: null, error: '', excluded: false, confirmed: false, forced: false, hadTab: false, same: false, replaces: null, dupSeen: false, adds: null, addsPending: false });
         if (!row.manualKind) row.kind = 'song';
     }
     runLookups();
@@ -552,6 +619,12 @@ function setKind(row, kind) {
 export async function importToFolder(lib, row, file) {
     const pick = row.pick;
     const data = new Uint8Array(await file.arrayBuffer());
+    if (row.replaces) {
+        const meta = await detectFileMetadata(file, file.name).catch(() => null);
+        const out = await lib.replaceScore(row.replaces.path, { rel: row.replaces.rel, data, tuning: meta?.primaryTuning || null, stringCount: meta?.stringCount || null }, { reread: false });
+        if (!out?.ok) throw new Error(out?.reason || 'not replaced');
+        return out.changed ? 'replaced' : 'skipped';
+    }
     if (row.kind === 'album') {
         const { addBookFile } = await import('../folderLibraryAdd.js');
         const out = await addBookFile(file, { artistName: pick.source === 'custom' ? 'Custom Music' : (pick.artist || 'Custom Music'), albumTitle: pick.title });
@@ -616,6 +689,11 @@ async function runImport(controller) {
     state.songs = await librarySongs().catch(() => state.songs);
     const lib = await folderLib();
     if (controller.signal.aborted) return;
+    state.held = readHeld();
+    for (const r of state.rows) {
+        if (!r.imported && r.stage === 'done') await checkHeld(r);
+        if (controller.signal.aborted) return;
+    }
     state.rows.forEach((r) => { if (!r.imported) markHadTab(r); });
     markSiblings();
     audioFilesCache = null;
@@ -633,6 +711,7 @@ async function runImport(controller) {
     state.importTotal = todo.length;
     notify();
     let added = 0;
+    let replaced = 0;
     let skipped = 0;
     let failed = 0;
     for (const row of todo) {
@@ -641,7 +720,9 @@ async function runImport(controller) {
             const file = await row.entry.getFile();
             if (!lib) throw new Error('This device keeps no library');
             const r = await importToFolder(lib, row, file);   // the same bytes are never added twice
-            if (r === 'skipped') { row.imported = 'skipped'; row.note = 'Already added'; skipped++; } else { row.imported = 'done'; added++; }
+            if (r === 'skipped') { row.imported = 'skipped'; row.note = 'Already added'; skipped++; }
+            else if (r === 'replaced') { row.imported = 'done'; replaced++; }
+            else { row.imported = 'done'; added++; }
         } catch (err) {
             console.error('[Bulk import] Could not import', row.entry.path, err);
             row.imported = 'error';
@@ -656,13 +737,14 @@ async function runImport(controller) {
     state.importController = null;
     audioFilesCache = null;
     const parts = [plural(added, 'tab', 'tabs') + ' imported'];
+    if (replaced) parts.push(`${replaced} replaced`);
     if (skipped) parts.push(`${skipped} already in the library`);
     if (failed) parts.push(`${failed} failed`);
     if (controller.signal.aborted) parts.unshift('Cancelled');
     state.summary = parts.join(' · ');
-    if (added) {
+    if (added || replaced) {
         window.dispatchEvent(new CustomEvent('libraryDataChanged'));
-        showToast(`Imported ${plural(added, 'tab', 'tabs')}`, 'success');
+        showToast(added ? `Imported ${plural(added, 'tab', 'tabs')}` : `Replaced ${plural(replaced, 'tab', 'tabs')}`, 'success');
     }
     notify();
 }
@@ -678,7 +760,7 @@ function renderTabsImport(container) {
     let searchSeq = 0;
 
     const counts = () => {
-        const c = { ready: 0, attention: 0, out: 0, wait: 0, done: 0, have: 0 };
+        const c = { ready: 0, attention: 0, out: 0, wait: 0, done: 0, have: 0, same: 0, changed: 0 };
         for (const r of state.rows) c[verdict(r)]++;
         return c;
     };
@@ -743,13 +825,13 @@ function renderTabsImport(container) {
         return `
         <div class="imp-row is-${v}${open ? ' is-open' : ''}" data-row="${row.id}">
           <div class="imp-line">
-            <input type="checkbox" class="form-check-input imp-check" data-act="include" aria-label="Import ${esc(row.entry.name)}" ${v === 'ready' ? 'checked' : ''} ${!row.pick || row.imported || busy || v === 'wait' ? 'disabled' : ''}>
+            <input type="checkbox" class="form-check-input imp-check" data-act="include" aria-label="Import ${esc(row.entry.name)}" ${v === 'ready' ? 'checked' : ''} ${!row.pick || row.imported || busy || v === 'wait' || v === 'same' ? 'disabled' : ''}>
             <div class="imp-text">
               <span class="imp-file" title="${esc(row.entry.path)}">${esc(row.entry.path)}</span>
               ${suggestionHtml(row)}
             </div>
             <span class="imp-state">${esc(statusText(row))}${via && row.pick && !row.manual && !row.imported && row.status !== 'library' ? ` · from ${esc(via)}` : ''}</span>
-            ${row.imported || busy ? '' : `${row.stage === 'error' ? '<button type="button" class="ct-text imp-retry" data-act="retry">Retry</button>' : ''}<button type="button" class="ct-text imp-change" data-act="change" aria-expanded="${open}">${row.pick ? 'Change' : (row.kind === 'album' ? 'Find album' : 'Find song')}</button>`}
+            ${row.imported || busy || v === 'same' ? '' : `${row.stage === 'error' ? '<button type="button" class="ct-text imp-retry" data-act="retry">Retry</button>' : ''}<button type="button" class="ct-text imp-change" data-act="change" aria-expanded="${open}">${row.pick ? 'Change' : (row.kind === 'album' ? 'Find album' : 'Find song')}</button>`}
           </div>
           ${open ? searchHtml(row) : ''}
         </div>`;
@@ -762,6 +844,8 @@ function renderTabsImport(container) {
         if (c.ready) parts.push(`${c.ready} ready`);
         if (c.attention) parts.push(`${c.attention} need a look`);
         if (c.have) parts.push(`${c.have} already ${c.have === 1 ? 'has a tab' : 'have a tab'}`);
+        if (c.same) parts.push(`${c.same} already imported`);
+        if (c.changed) parts.push(`${c.changed} changed`);
         if (state.lookingUp) parts.push(`Looking up ${state.rows.filter((r) => r.stage === 'done').length} of ${total}`);
         return parts.join(' · ');
     }
@@ -810,7 +894,7 @@ function renderTabsImport(container) {
             <button type="button" class="ct-text" data-act="select-none">Select none</button>
             <button type="button" class="ct-text" data-act="choose">Choose another folder</button>`}
           </div>
-          ${importing ? '' : `<label class="be-option imp-fallback"><input type="checkbox" class="form-check-input" data-act="skip-existing" ${state.skipExisting ? 'checked' : ''}><span class="be-option-text"><span class="be-option-title">Skip files that add nothing new</span><span class="be-option-sub">A tab file is left out when its song, or its album’s tab book, already has a tab. A pack is left out when its song already has its score, stems, audio and sync data. Check its row to import it anyway.</span></span></label>`}
+          ${importing ? '' : `<label class="be-option imp-fallback"><input type="checkbox" class="form-check-input" data-act="skip-existing" ${state.skipExisting ? 'checked' : ''}><span class="be-option-text"><span class="be-option-title">Skip files that add nothing new</span><span class="be-option-sub">A tab file is left out when its song, or its album’s tab book, already has a tab. A pack is left out when its song already has its score, stems, audio and sync data. Check its row to import it anyway. A file already imported is never offered again.</span></span></label>`}
           ${importing ? '' : `<label class="be-option imp-fallback"><input type="checkbox" class="form-check-input" data-act="custom-fallback" ${state.customFallback ? 'checked' : ''}><span class="be-option-text"><span class="be-option-title">Import files with no good match as custom music</span><span class="be-option-sub">MusicBrainz is tried first. Songs it cannot find, or only guesses at, are saved under the names from the file.</span></span></label>`}
           ${state.summary ? `<div class="be-status" role="status">${esc(state.summary)}</div>` : ''}
         </div>

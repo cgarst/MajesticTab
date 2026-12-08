@@ -23,6 +23,7 @@ import { readSongJson } from './storage/songJson.js';
 import * as housekeeping from './folderLibraryHousekeeping.js';
 import { planFolderMove, planFolderDelete, runFolderMove, runFolderDelete, isInside } from './storage/pathMove.js';
 import { planBulkRemove, runBulkRemove } from './storage/bulkRemove.js';
+import { replaceScoreFile } from './storage/songFolderReplace.js';
 import { followMove } from './folderLibraryMove.js';
 import { foldName } from './storage/layoutNames.js';
 import { planSongCombine, runSongCombine } from './storage/songCombine.js';
@@ -520,6 +521,15 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (started) await started.catch(() => {});
             await this.refresh();
             return { ok: true, version: written.version };
+        },
+        /** Writes a newer version of a score over its file in a path song (see replaceScoreFile). Null where this device keeps no library or for an unknown song. */
+        async replaceScore(path, req, { reread = true } = {}) {   // reread false: the caller changes several and calls refresh() once
+            const view = on() && store ? views.get(path) : null;
+            if (!view) return null;
+            const out = await replaceScoreFile(store, path, req);
+            if (out.ok) versions.set(`${path}/${req.rel}`, out.version);
+            if (out.ok && out.changed && reread) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
         },
         /** Chooses or clears the recording for a role in a path song's song.json `selected`. Null where this device keeps no library. */
         async setSelected(path, req, { reread = true } = {}) {
