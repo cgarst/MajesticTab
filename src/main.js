@@ -962,6 +962,11 @@ async function checkNativeOpenedFiles() {
             const opened = event.payload;
             await openNativePayload(opened);
         });
+        // macOS menu bar: File > Open File
+        window.__TAURI__.event.listen('menu-open-file', async () => {
+            const { openFromProvider } = await import('./fileProviders.js');
+            await openFromProvider('local');
+        });
         window.__TAURI__.event.listen('app-open-url', async (event) => {
             await handleAppOpenUrl(event.payload);
         });

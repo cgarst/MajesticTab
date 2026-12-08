@@ -292,6 +292,21 @@ fn setup_macos_mouse_navigation(app_handle: tauri::AppHandle) {
     }
 }
 
+/// Tauri's default menu bar with Open File at the top of the File menu. The page shows the picker (src/main.js).
+#[cfg(target_os = "macos")]
+fn macos_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    let menu = Menu::default(app)?;
+    for item in menu.items()? {
+        let Some(file) = item.as_submenu() else { continue };
+        if file.text()? == "File" {
+            let open = MenuItem::with_id(app, "open-file", "Open File\u{2026}", true, Some("CmdOrCtrl+O"))?;
+            file.prepend_items(&[&open, &PredefinedMenuItem::separator(app)?])?;
+        }
+    }
+    Ok(menu)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(all(stem_split, not(any(target_os = "android", target_os = "ios"))))]
@@ -484,6 +499,13 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
 
     #[cfg(all(feature = "self-update", not(any(target_os = "android", target_os = "ios"))))]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(macos_menu).on_menu_event(|app, event| {
+        if event.id() == "open-file" {
+            let _ = app.emit("menu-open-file", ());
+        }
+    });
 
     #[cfg(target_os = "macos")]
     let builder = builder.invoke_handler(tauri::generate_handler![
