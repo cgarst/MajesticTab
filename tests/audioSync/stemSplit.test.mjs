@@ -1,7 +1,7 @@
 // Run with: node --test tests/audioSync/stemSplit.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PARTS, interleave, splittable, splitRecording, audioMessage } from '../../src/audioSync/stemSplit.js';
+import { PARTS, interleave, splittable, splitRecording, audioMessage, progressReporter } from '../../src/audioSync/stemSplit.js';
 import { listRecordingMeta, setRecordingMeta } from '../../src/audioSync/recordingMeta.js';
 
 const memory = () => {
@@ -96,4 +96,18 @@ test('audio goes to the app as bytes, and as base64 on Android', () => {
     const bytes = Uint8Array.from({ length: 70000 }, (_, i) => i % 251);
     assert.equal(audioMessage(bytes, false), bytes);
     assert.deepEqual(new Uint8Array(Buffer.from(audioMessage(bytes, true).base64, 'base64')), bytes);
+});
+
+test('the progress stays "Getting ready" until a stretch of the song is done, and keeps no room for a download there is none of', () => {
+    const seen = [];
+    const report = progressReporter((phase, _percent, overall) => seen.push([phase, overall]));
+    report('read', 100);
+    report('prepare', 0);
+    report('split', 0);
+    report('split', 50);
+    assert.deepEqual(seen, [['read', 5], ['prepare', 5], ['split', 45]]);
+    seen.length = 0;
+    report('model', 100);
+    report('prepare', 0);
+    assert.deepEqual(seen, [['model', 15], ['prepare', 15]]);
 });

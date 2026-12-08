@@ -121,6 +121,8 @@ import { closeAllReaderPanels } from './utils/readerPanels.js';
 import { renderToolsPage, releaseEmbeddedTools, forgetResume } from './utils/toolsPage.js';
 import { bulkExportReadout } from './bulkExport/bulkExportTool.js';
 import { missingTabsReadout } from './bulkFill/missingTabsTool.js';
+import { bulkStemsReadout, refreshBulkStemsCount } from './bulkStems/bulkStemsTool.js';
+import { splitStatus } from './audioSync/stemSplit.js';
 import { bulkImportReadout } from './bulkImport/bulkImportTool.js';
 import { CLASSTAB_HOME } from './classtab/download.js';
 
@@ -816,7 +818,7 @@ export async function handleAddAlbumBatch(albumItem, btnEl, { addOnly = false, n
 
 const BULK_SEARCH_NEEDS_APP = 'Bulk search needs the MajesticTab desktop or mobile app, or a service as the default search provider (Settings, Web search). On the web, you can add songs individually or drop tab files.';
 
-/** Bulk search of an artist or an album: Fill in missing tabs, listing just their songs that have no tab. */
+/** Bulk search of an artist or an album: Find missing tabs, listing just their songs that have no tab. */
 async function openBulkSearch(label, songIds) {
     (await import('./bulkFill/missingTabsTool.js')).showMissingTabsOf(label, songIds);
     (await import('./utils/toolsPage.js')).openToolOnNextRender('missingtabs');
@@ -4999,11 +5001,14 @@ function renderToolsView(container) {
         ...(libraryHere() ? [
             { id: 'openfile', group: 'library', title: 'Open file' },
             { id: 'bulkimport', group: 'library', title: 'Bulk import', readout: bulkImportReadout },
-            { id: 'missingtabs', group: 'library', title: 'Fill in missing tabs', readout: missingTabsReadout },
+            { id: 'missingtabs', group: 'library', title: 'Find missing tabs', readout: missingTabsReadout },
+            // Listed once this build says it can split (stemSplit.js)
+            { id: 'bulkstems', group: 'library', title: 'Bulk generate stems', readout: bulkStemsReadout, available: async () => Boolean(await splitStatus()) },
             { id: 'bulkexport', group: 'library', title: 'Bulk export', readout: bulkExportReadout },
         ] : [])
     );
     if (libraryHere()) import('./bulkFill/missingTabsTool.js').then((m) => m.refreshMissingTabsCount()).catch(() => {});
+    if (libraryHere()) splitStatus().then(async (info) => { if (info) await refreshBulkStemsCount(); }).catch(() => {});
     renderToolsPage(container, { tools, escapeHtml });
 }
 

@@ -1,0 +1,210 @@
+// bulkStemsTool.js
+// Bulk generate stems, a page in Tools: lists the library songs that have a full band audio file and no stems, in artist,
+// album and track order, and splits them one after another on this device (audioSync/stemSplit.js). Only builds that can
+// split show it. What a split saves and chooses is what the reader's own Split into stems does (audioSync/splitSheet.js).
+
+import { folderLibrarySongs } from '../folderLibrarySongs.js';
+import { getFolderLibrary } from '../folderLibraryPath.js';
+import { pathPlayerKey, pathAudioId, pathWritesDone, keyStorage } from '../folderLibraryPlayer.js';
+import { splitRecording, splitStatus, useCpuOnly, setCpuOnly } from '../audioSync/stemSplit.js';
+import { slotFileKey, slotSourceKey } from '../audioSync/slotKeys.js';
+import { holdSync } from '../autoSync.js';
+import { startBackgroundTask } from '../utils/androidBackgroundTask.js';
+import { unsplitRecording, createStemRun } from './stemQueue.js';
+
+const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+const byText = (a, b) => String(a || '').localeCompare(String(b || ''), undefined, { sensitivity: 'base', numeric: true });
+const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
+
+const PHASES = { read: 'Reading', model: 'Downloading the model', prepare: 'Getting ready', split: 'Separating', encode: 'Saving', save: 'Adding' };
+let artist = ''; // '' is every artist
+let listedCount = null;
+const listeners = new Set();
+let run = null; // outlives the page: leaving Tools does not stop it
+
+/** Readout for the Tools row. */
+export const bulkStemsReadout = () => (listedCount ? plural(listedCount, 'song', 'songs') : '');
+
+function publishCount(n) {
+    listedCount = n;
+    const el = document.querySelector('[data-read="bulkstems"]');
+    if (el && el.textContent !== bulkStemsReadout()) el.textContent = bulkStemsReadout();
+}
+
+/** Songs with a full band audio file and no stems, each with the recording a split reads (`mix`). */
+export async function listUnsplitSongs() {
+    const songs = (await folderLibrarySongs().catch(() => null)) ?? [];
+    const lib = getFolderLibrary();
+    const out = [];
+    for (const song of songs) {
+        const mix = unsplitRecording(lib.getSong(song.id));
+        if (mix) out.push({ ...song, mix });
+    }
+    out.sort((a, b) => byText(a.artist, b.artist) || byText(a.album, b.album)
+        || ((a.trackNumber || 1e6) - (b.trackNumber || 1e6)) || byText(a.title, b.title));
+    return out;
+}
+
+export async function refreshBulkStemsCount() {
+    publishCount((await listUnsplitSongs()).length);
+}
+
+/** Splits one song's recording, then makes the stems its Full band and Backing, as a split from the reader does. */
+async function splitSong(song, { signal, onProgress }) {
+    const songKey = pathPlayerKey({ librarySongId: song.id, tabId: song.defaultTabId, artist: song.artist, title: song.title });
+    if (!songKey) throw new Error('This song is not in the library');
+    const source = song.mix.sources.find((s) => s.type === 'file' && s.path);
+    await holdSync(async () => {
+        const done = await splitRecording(songKey, { id: pathAudioId(song.id, song.mix.id), name: baseName(source.path) }, { cpu: useCpuOnly(), signal, onProgress });
+        for (const slot of ['original', 'backing']) {
+            keyStorage.setItem(slotSourceKey(songKey, slot), 'local');
+            keyStorage.setItem(slotFileKey(songKey, slot), done.lead.id);
+        }
+        await pathWritesDone(songKey);
+    });
+}
+
+function startRun(songs) {
+    if (!run?.running) run = createStemRun({ splitOne: splitSong, onChange: () => { for (const fn of listeners) fn(); } });
+    const mine = run;
+    if (mine.running) { mine.add(songs); return; }
+    let task = null;
+    const follow = () => {
+        const item = mine.items.get(mine.current);
+        if (item) task?.update({ detail: `${PHASES[item.phase] || 'Working'} · ${mine.count('done') + 1} of ${mine.total}`, percent: item.overall, indeterminate: item.phase === 'prepare' || item.phase === 'save' });
+    };
+    listeners.add(follow);
+    task = startBackgroundTask({ kind: 'split', title: 'Separating instruments', indeterminate: false, onCancel: () => mine.stop() });
+    mine.add(songs).then(() => {
+        listeners.delete(follow);
+        const done = mine.count('done');
+        task.end(mine.error ? 'error' : 'done', mine.error || `${plural(done, 'song', 'songs')} split into stems`);
+        if (done) window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+    });
+}
+
+export function renderBulkStemsTool(container) {
+    let alive = true;
+    let songs = null; // null while reading
+    let info; // splitStatus(): undefined while asking, null where this build cannot split
+    const root = document.createElement('div');
+    root.className = 'be-root';
+    container.appendChild(root);
+
+    function rowHtml(song) {
+        const item = run?.items.get(song.id);
+        const active = item?.state === 'splitting' || item?.state === 'queued';
+        const status = item?.state === 'splitting' ? `${PHASES[item.phase] || 'Working'} ${item.overall}%`
+            : item?.state === 'queued' ? 'Waiting…'
+            : item?.state === 'done' ? 'Added'
+            : item?.state === 'failed' ? item.message : '';
+        return `
+          <div class="missingtabs-row" role="listitem">
+            <div class="missingtabs-info">
+              <span class="missingtabs-title">${esc(song.title)}</span>
+              <span class="missingtabs-sub" title="${esc(status)}">${esc(song.artist)}${song.album ? ` · ${esc(song.album)}` : ''}${status && !active ? ` · ${esc(status)}` : ''}</span>
+            </div>
+            <div class="missingtabs-meta">
+              ${active ? `<span class="missingtabs-state" title="${esc(status)}">${esc(status)}</span>`
+                : item?.state === 'done' ? ''
+                : `<button type="button" class="btn btn-sm btn-theme-outline" data-act="split-song" data-song-id="${esc(song.id)}" aria-label="Split ${esc(song.artist)} – ${esc(song.title)}">Split</button>`}
+            </div>
+            ${item?.state === 'splitting' ? `<span class="missingtabs-bar" style="transform: scaleX(${item.overall / 100})"></span>` : ''}
+          </div>`;
+    }
+
+    function render() {
+        if (!alive || !root.isConnected) return;
+        if (info === null) { root.innerHTML = '<p class="ct-sub">This device can’t split recordings into stems.</p>'; return; }
+        if (!songs || !info) { root.innerHTML = '<p class="ct-sub" role="status">Reading your library…</p>'; return; }
+        const artists = [...new Set(songs.map((s) => s.artist))].sort(byText);
+        if (artist && !artists.includes(artist)) artist = '';
+        const scoped = artist ? songs.filter((s) => s.artist === artist) : songs;
+        const left = scoped.filter((s) => !run?.items.has(s.id) || run.items.get(s.id).state === 'failed');
+        const running = Boolean(run?.running);
+        const done = run?.count('done') || 0;
+        const failed = run?.count('failed') || 0;
+        const card = info.graphics === 'card';
+        const quick = card || info.graphics === 'apple';
+        const needs = [
+            `Runs on this device, ${quick ? 'about a minute' : 'a few minutes'} a song.`,
+            info.modelInstalled || done ? '' : `The first split downloads a ${Math.round(info.modelBytes / 1e6)} MB model.`,
+            info.graphics === 'phone' || globalThis.window?.AndroidBackgroundTasks ? '' : 'Keep MajesticTab open.',
+        ].filter(Boolean).join(' ');
+        const current = running ? songs.find((s) => s.id === run.current) : null;
+        const settled = done + failed;
+        const progress = running ? `
+          <div class="fill-progress" role="status">
+            <div class="fill-progress-head">
+              <span>${esc(`${plural(settled, 'song', 'songs')} of ${run.total.toLocaleString()} done`)}</span>
+              <span>${current ? esc(current.title) : ''}</span>
+            </div>
+            <div class="job-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${run.total}" aria-valuenow="${settled}"><div class="job-progress-fill" style="transform: scaleX(${run.total ? settled / run.total : 0})"></div></div>
+          </div>` : '';
+        const summary = !running && settled ? `<div class="be-stats-row" role="status">${esc([done ? `${done.toLocaleString()} added` : '', failed ? `${failed.toLocaleString()} failed` : ''].filter(Boolean).join(' · '))}</div>` : '';
+        const action = running ? '<button type="button" class="btn btn-sm btn-theme-outline" data-act="stop">Stop</button>'
+            : left.length ? `<button type="button" class="btn btn-sm btn-theme-primary" data-act="split-all">Split ${plural(left.length, 'song', 'songs')}</button>` : '';
+        const unsplit = songs.filter((s) => run?.items.get(s.id)?.state !== 'done');
+        const stats = unsplit.length ? `${plural(unsplit.length, 'song', 'songs')} with audio and no stems · ${plural(new Set(unsplit.map((s) => s.artist)).size, 'artist', 'artists')}`
+            : 'No song has audio that still needs stems.';
+        root.innerHTML = `
+          <p class="ct-sub">Make guitar, bass, drums, keys and vocal stems from each song’s full band audio. ${esc(needs)}</p>
+          <div class="be-stats-row" role="status">${esc(stats)}</div>
+          ${artists.length > 1 ? `
+          <label class="be-option be-field">
+            <span class="be-option-title">Artist</span>
+            <select class="form-select form-select-sm" data-act="artist" aria-label="Artist" ${running ? 'disabled' : ''}>
+              <option value="">All artists</option>
+              ${artists.map((a) => `<option value="${esc(a)}" ${a === artist ? 'selected' : ''}>${esc(a)} (${songs.filter((s) => s.artist === a).length})</option>`).join('')}
+            </select>
+          </label>` : ''}
+          ${card && songs.length ? `
+          <label class="split-stems-option">
+            <input type="checkbox" class="form-check-input" data-act="cpu" ${useCpuOnly() ? 'checked' : ''} ${running ? 'disabled' : ''}>
+            <span>Do not use the graphics card</span>
+          </label>` : ''}
+          ${progress}${summary}${run?.error ? `<p class="ct-sub fill-error" role="alert">${esc(run.error)}</p>` : ''}
+          ${action ? `<div class="be-actions">${action}</div>` : ''}
+          ${scoped.length ? `<div class="missingtabs-list" role="list" aria-label="Songs without stems">${scoped.map(rowHtml).join('')}</div>` : ''}`;
+    }
+
+    async function load() {
+        const list = await listUnsplitSongs();
+        if (!alive) return;
+        // A song split in this session stays listed as Added, though the library no longer counts it
+        const kept = (songs || []).filter((s) => run?.items.get(s.id)?.state === 'done' && !list.some((x) => x.id === s.id));
+        publishCount(list.length);
+        songs = [...list, ...kept];
+        render();
+    }
+
+    root.addEventListener('click', (e) => {
+        const button = e.target.closest('button[data-act]');
+        if (!button || !songs) return;
+        const { act, songId } = button.dataset;
+        if (act === 'stop') run?.stop();
+        else if (act === 'split-all') startRun((artist ? songs.filter((s) => s.artist === artist) : songs).filter((s) => run?.items.get(s.id)?.state !== 'done'));
+        else if (act === 'split-song') startRun(songs.filter((s) => s.id === songId));
+    });
+    root.addEventListener('change', (e) => {
+        if (e.target.dataset.act === 'artist') { artist = e.target.value; render(); }
+        if (e.target.dataset.act === 'cpu') setCpuOnly(e.target.checked);
+    });
+    // While a run is going the list is held, so rows do not jump away under it
+    const onData = () => { if (!run?.running) load(); };
+    window.addEventListener('libraryDataChanged', onData);
+    // Progress ticks come in bursts: one redraw per frame
+    let frame = 0;
+    const onRun = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; render(); }); };
+    listeners.add(onRun);
+
+    render();
+    splitStatus({ fresh: true }).then((out) => { info = out; if (out) load(); else render(); });
+
+    return () => {
+        alive = false;
+        listeners.delete(onRun);
+        window.removeEventListener('libraryDataChanged', onData);
+    };
+}

@@ -104,6 +104,25 @@ const environment = () => ({
     setMeta: setRecordingMeta,
 });
 
+/**
+ * Turns the steps of a split into `onProgress(phase, percent, overall)`, `overall` being how far the whole of it is.
+ * Loading the model and the first stretch of the song give no count, so that wait is "Getting ready" until the separator
+ * has finished something, and the model's download has a share only when there is one.
+ */
+export function progressReporter(onProgress) {
+    let from = 5;   // where separating starts: after reading, or after the download
+    return (phase, percent) => {
+        if (phase === 'model') from = 15;
+        if (phase === 'split' && !percent) return;
+        const p = Math.max(0, Math.min(100, Number(percent) || 0));
+        const overall = {
+            read: p * 0.05, model: 5 + p * 0.10, prepare: from,
+            split: from + p * (85 - from) / 100, encode: 85 + p * 0.13, save: 98,
+        }[phase] ?? p;
+        onProgress?.(phase, percent, Math.round(overall));
+    };
+}
+
 const aborted = () => new DOMException('Cancelled', 'AbortError');
 
 /** A note for the native log (iOS writes it to a file a computer can read; elsewhere it is dropped). Never throws. */
@@ -113,13 +132,33 @@ const note = (env, text) => { try { Promise.resolve(env.invoke('stem_split_note'
  * Splits the recording `file` (its stored metadata, `{ id, name, durationMs }`) of a song and saves the stems.
  * @param {object} [options]
  * @param {boolean} [options.cpu]
- * @param {(phase: 'read'|'model'|'prepare'|'split'|'encode'|'save', percent: number) => void} [options.onProgress]
+ * @param {(phase: 'read'|'model'|'prepare'|'split'|'encode'|'save', percent: number, overall: number) => void} [options.onProgress]
  * @param {AbortSignal} [options.signal]
  * @returns {Promise<{ lead: object, count: number, left: string[], device: string }>} `lead` is the saved metadata of
  *   the set's lead file, `left` the labels of parts the song does not have
  * @throws nothing is kept then. An `AbortError` when cancelled, else an Error whose message says why.
  */
-export async function splitRecording(songKey, file, { cpu = false, onProgress, signal } = {}, env = environment()) {
+export async function splitRecording(songKey, file, options = {}, env = environment()) {
+    // The native side has one work folder: a second split (the reader's, or Bulk generate stems) would clear the first's.
+    // One that was just cancelled is waited for.
+    while (current) {
+        if (!current.signal?.aborted) throw new Error('Another song is being split');
+        await current.done;
+    }
+    let release;
+    current = { signal: options.signal, done: new Promise((resolve) => { release = resolve; }) };
+    try {
+        return await splitNow(songKey, file, options, env);
+    } finally {
+        current = null;
+        release();
+    }
+}
+
+let current = null;   // { signal, done } while a split is going
+
+async function splitNow(songKey, file, { cpu = false, onProgress: listener, signal }, env) {
+    const onProgress = progressReporter(listener);
     const check = () => { if (signal?.aborted) throw aborted(); };
     const cancel = () => { env.invoke('stem_split_cancel').catch(() => {}); };
     const saved = [];
@@ -127,7 +166,7 @@ export async function splitRecording(songKey, file, { cpu = false, onProgress, s
     let begun = false;
     try {
         check();
-        onProgress?.('read', 0);
+        onProgress('read', 0);
         // The audio in a Guitar Pro file brings its own bytes: it is not in the audio store
         const stored = file.data ? file : await env.getFile(file.id);
         if (!stored?.data) throw new Error('This audio file is not on this device');
@@ -144,10 +183,10 @@ export async function splitRecording(songKey, file, { cpu = false, onProgress, s
             check();
             const chunk = interleave(audio.left, audio.right, from, Math.min(CHUNK_FRAMES, audio.frames - from));
             await env.invoke('stem_split_append', audioMessage(new Uint8Array(chunk.buffer)));
-            onProgress?.('read', Math.round(100 * Math.min(1, (from + CHUNK_FRAMES) / audio.frames)));
+            onProgress('read', Math.round(100 * Math.min(1, (from + CHUNK_FRAMES) / audio.frames)));
         }
         audio = null;
-        stopListening = await env.listen(PROGRESS_EVENT, ({ payload }) => { if (!signal?.aborted) onProgress?.(payload.phase, payload.percent); });
+        stopListening = await env.listen(PROGRESS_EVENT, ({ payload }) => { if (!signal?.aborted) onProgress(payload.phase, payload.percent); });
         check();
         note(env, 'the model is running');
         const outcome = await env.invoke('stem_split_run', { cpu, name: String(file.name || '') });
@@ -161,7 +200,7 @@ export async function splitRecording(songKey, file, { cpu = false, onProgress, s
         const base = String(file.name || 'Song').replace(/\.[a-z0-9]{1,5}$/i, '');
         for (const [i, part] of parts.entries()) {
             check();
-            const say = (done) => onProgress?.('encode', Math.round(100 * (i + done) / parts.length));
+            const say = (done) => onProgress('encode', Math.round(100 * (i + done) / parts.length));
             say(0);
             note(env, `encoding ${part.label}`);
             const encoded = await env.encode(async (from, count) => {
@@ -178,7 +217,7 @@ export async function splitRecording(songKey, file, { cpu = false, onProgress, s
             else saved.push({ meta: await env.save({ ...track, songKey }), part });
         }
         check();
-        onProgress?.('save', 0);   // the files are put into the library: there is no count for that, the sheet says what is happening
+        onProgress('save', 0);   // the files are put into the library: there is no count for that, the sheet says what is happening
         note(env, 'all parts encoded, saving');
         const left = PARTS.filter((p) => !parts.includes(p)).map((p) => p.label);
         if (inFolder) {

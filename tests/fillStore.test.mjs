@@ -1,5 +1,5 @@
 // Run with: node --test tests/fillStore.test.mjs
-// The cache file of Fill in missing tabs: what is saved, and that a restored run carries on from it.
+// The cache file of Find missing tabs: what is saved, and that a restored run carries on from it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadFillState, saveFillState, clearFillState, snapshotOf } from '../src/bulkFill/fillStore.js';

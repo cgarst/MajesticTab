@@ -141,8 +141,13 @@
         },
         {
           "slug": "missing-tabs",
-          "title": "Fill in missing tabs",
+          "title": "Find missing tabs",
           "desc": "Search the web for a tab of each song that has none."
+        },
+        {
+          "slug": "bulk-stems",
+          "title": "Bulk generate stems",
+          "desc": "Split the audio of many songs into stems, one after another."
         },
         {
           "slug": "bulk-import",

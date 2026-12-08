@@ -42,7 +42,7 @@ export async function releaseEmbeddedTools(keep = false) {
     if (!embedded) return;
     const { id, el, dispose } = embedded;
     embedded = null;
-    if (id === 'openfile' || id === 'classtab' || id === 'bulkexport' || id === 'missingtabs' || id === 'bulkimport') {
+    if (id === 'openfile' || id === 'classtab' || id === 'bulkexport' || id === 'missingtabs' || id === 'bulkstems' || id === 'bulkimport') {
         dispose?.(keep);
         el.remove();
         return;
@@ -108,6 +108,14 @@ async function openTool(id, pane, onDepth) {
         embedded = { id, el, dispose: renderMissingTabsTool(el) };
         return;
     }
+    if (id === 'bulkstems') {
+        const { renderBulkStemsTool } = await import('../bulkStems/bulkStemsTool.js');
+        const el = document.createElement('div');
+        el.className = 'tool-embedded missingtabs-tool-embedded';
+        pane.appendChild(el);
+        embedded = { id, el, dispose: renderBulkStemsTool(el) };
+        return;
+    }
     if (REFERENCE_TOOLS.includes(id)) (await import('../referenceLibrary.js')).openReferenceModal(id);
     else if (id === 'tuner') $('tunerToggleBtn')?.click();
     else if (id === 'metronome') $('metronomeToggleBtn')?.click();
@@ -145,7 +153,7 @@ export function renderToolsPage(container, { tools, escapeHtml }) {
       </div>
       <div class="setwrap" data-pane="list">
         <nav class="setnav" aria-label="Tools">
-          ${groupTools(tools).map((g) => `<div class="setgroup" role="group">${g.map((t) => `<button type="button" data-tool="${t.id}" ${t.disabled ? 'disabled aria-disabled="true"' : ''} aria-current="false">
+          ${groupTools(tools).map((g) => `<div class="setgroup" role="group">${g.map((t) => `<button type="button" data-tool="${t.id}" ${t.available ? 'hidden' : ''} ${t.disabled ? 'disabled aria-disabled="true"' : ''} aria-current="false">
             <span class="tool-name">${escapeHtml(t.title)}</span><span class="tool-read" data-read="${t.id}" title="${escapeHtml(t.readout?.() || '')}">${escapeHtml(t.readout?.() || '')}</span><i class="bi-chevron-right chev" aria-hidden="true"></i></button>`).join('')}</div>`).join('')}
         </nav>
         <div class="setpage tool-pane">
@@ -162,6 +170,8 @@ export function renderToolsPage(container, { tools, escapeHtml }) {
     const nav = container.querySelector('.setnav');
     const host = container.querySelector('.tool-pane-host');
     const back = container.querySelector('.setback');
+    // A tool only some builds have is listed once it says so
+    tools.filter((t) => t.available).forEach((t) => t.available().then((yes) => { if (yes) nav.querySelector(`[data-tool="${t.id}"]`)?.removeAttribute('hidden'); }).catch(() => {}));
     const sectionTitles = container.querySelectorAll('.sethead-section, .tool-stage-title');
     const stageExtra = container.querySelector('.tool-stage-extra');
     const headExtra = container.querySelector('.sethead-extra');

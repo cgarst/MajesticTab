@@ -1,5 +1,5 @@
 // fillStore.js
-// Keeps what "Fill in missing tabs" has settled in a cache file (one JSON entry in the browser's Cache Storage, like the
+// Keeps what "Find missing tabs" has settled in a cache file (one JSON entry in the browser's Cache Storage, like the
 // album artwork), so a restart does not lose it: the songs a run has added, the ones that wait for a pick (with the address
 // of each match), the ones that failed, and the ones no provider had. It is a cache: Settings > Clear cached data removes it,
 // and it is never in a backup or the sync. Nothing here fails the caller: without Cache Storage the state lasts the session.

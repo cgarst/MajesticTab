@@ -15,17 +15,6 @@ const PHASES = {
     read: 'Reading the recording', model: 'Downloading the model', prepare: 'Getting ready',
     split: 'Separating', encode: 'Saving the tracks', save: 'Adding to your library',
 };
-const overallPercent = (phase, percent) => {
-    const p = Math.max(0, Math.min(100, Number(percent) || 0));
-    if (phase === 'read') return Math.round(p * 0.05);
-    if (phase === 'model') return 5 + Math.round(p * 0.10);
-    if (phase === 'prepare') return 15;
-    if (phase === 'split') return 15 + Math.round(p * 0.70);
-    if (phase === 'encode') return 85 + Math.round(p * 0.13);
-    if (phase === 'save') return 98;
-    return p;
-};
-
 let running = null;    // { controller } while a split runs
 
 export const splitRunning = () => Boolean(running);
@@ -206,9 +195,8 @@ export async function renderSplit(body, file, opts) {
         try {
             const done = await splitRecording(songKey, file, {
                 cpu: card && box.checked, signal: run.controller.signal,
-                onProgress: (phase, percent) => {
+                onProgress: (phase, _percent, overall) => {
                     if (running !== run) return;
-                    const overall = overallPercent(phase, percent);
                     percentEl.textContent = `${overall}%`;
                     phaseEl.textContent = PHASES[phase] || 'Working';
                     bg.update({
