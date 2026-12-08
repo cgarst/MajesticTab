@@ -338,3 +338,26 @@ test('progress counts the files that move: a file online-only keeps in the cloud
     assert.equal(seen.find((p) => p.name === 'A/B/S/song.json').fetched, 0, 'not counted while it is coming down');
     assert.deepEqual([out.report.counts.received, out.report.counts.listed], [1, 2]);
 });
+
+test('a run that is cut off has already saved the finished large files, so the next one does not read them back', async () => {
+    const a = await mk(), c = await mk();
+    for (const n of [1, 2, 3, 4, 5, 6]) await put(a, `B/A/S${n}/take.flac`, new Uint8Array(1 << 20).fill(n));
+    const saved = [];
+    await sync(a, c, emptyBaseline(), { onCheckpoint: (b) => saved.push(b) });
+    assert.equal(saved.length, 6, 'one save for each large file');
+    // cut off after the first save: what it records is left alone, only the rest is compared (4 files run at once, so it can hold up to 4)
+    const recorded = Object.keys(saved[0].files);
+    assert.ok(recorded.length >= 1 && recorded.length < 6);
+    const next = planTreeSync({ local: await a.list(''), remote: await c.list(''), baseline: saved[0] });
+    assert.equal(next.items.length, 6 - recorded.length);
+    assert.ok(next.items.every((i) => i.action === 'compare' && !recorded.includes(i.path)));
+});
+
+test('a checkpoint that fails does not fail the run', async (t) => {
+    t.mock.method(console, 'warn', () => {});
+    const a = await mk(), c = await mk();
+    await put(a, 'B/A/One/take.flac', new Uint8Array(1 << 20));
+    const r = await sync(a, c, emptyBaseline(), { onCheckpoint: () => { throw new Error('full'); } });
+    assert.equal(r.report.counts.sent, 1);
+    assert.equal(r.report.counts.failed, 0);
+});

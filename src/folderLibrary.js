@@ -761,7 +761,12 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (ds) { try { await ds.mod.beforeTreeSync({ raw, view: store, remote, deps: ds.deps }); cloud = null; } catch (err) { console.warn('[sync] settings and SoundFonts were not prepared', err); } }
             // online-only: the device's own bytes are synced (never the view), and what it does not keep stays in the cloud
             const onlineOnly = onlineOnlyOn() ? await currentKeepRule({ downloaded: true }) : null;
-            const out = await runTreeSync({ local: raw, remote, baseline, auto, confirmed, songRoots: roots.map((r) => r.path), target: remote.label || '', onProgress, shouldStop, onlineOnly });
+            // saved while the run goes on; the location becomes the current one only when there was none, so a first sync that is cut off still shows its cloud-only files
+            const onCheckpoint = async (partial) => {
+                await cache.putKv(key, partial);
+                if (!(await cache.getKv(CURRENT_LOCATION_KEY))) await cache.putKv(CURRENT_LOCATION_KEY, location);
+            };
+            const out = await runTreeSync({ onCheckpoint, local: raw, remote, baseline, auto, confirmed, songRoots: roots.map((r) => r.path), target: remote.label || '', onProgress, shouldStop, onlineOnly });
             if (out.status !== 'done') return out;
             await cache.putKv(key, out.baseline);
             await cache.putKv(CURRENT_LOCATION_KEY, location);
@@ -773,7 +778,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             // not at the next sync, so a downloaded pinned song is complete at once
             if (onlineOnly && !out.stopped && out.plan.items.some((i) => i.direction === 'toDevice' && /(^|\/)song\.json$|^_library\/setlists\//.test(i.path))) {
                 const again = await currentKeepRule({ downloaded: true });
-                const more = await runTreeSync({ local: raw, remote, baseline: out.baseline, confirmed: true, songRoots: roots.map((r) => r.path), target: remote.label || '', onProgress, shouldStop, onlineOnly: again });
+                const more = await runTreeSync({ onCheckpoint, local: raw, remote, baseline: out.baseline, confirmed: true, songRoots: roots.map((r) => r.path), target: remote.label || '', onProgress, shouldStop, onlineOnly: again });
                 if (more.status === 'done') {
                     await cache.putKv(key, more.baseline);
                     cloud = null;

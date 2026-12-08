@@ -197,6 +197,9 @@ export function syncGate(plan, { auto = false, limit = SYNC_PREVIEW_SONGS, songR
 // ---- applying ----------------------------------------------------------------------------------------------------------
 
 const APPLY_CONCURRENCY = 4;
+// when the record of what has synced is handed to onCheckpoint during a run: after a file this large, else this long after the last time
+const CHECKPOINT_BYTES = 1 << 20;
+const CHECKPOINT_MS = 5000;
 
 async function checkedWrite(store, path, bytes, ifVersion) {
     const { version } = await store.write(path, bytes, { ifVersion });
@@ -229,8 +232,10 @@ export function mergeTexts(path, localText, remoteText, baseText) {
 /**
  * Applies a plan. Never throws for one file: a failure is that file's item (`ok: false`, `reason`) and the baseline keeps its old entry for it.
  * Returns { items: [{ ...planned, ok, reason?, size, ... }], baseline }.
+ * `onCheckpoint(baseline)` is given the record so far while files are still being applied, so a run that is cut off (app quit or suspended) does
+ * not have to read the finished files back to compare them. A checkpoint that fails does not stop the run.
  */
-export async function applyTreeSync(plan, { local, remote, baseline = emptyBaseline(), now = Date.now(), onProgress = () => {}, shouldStop = () => false, onlineOnly = null } = {}) {
+export async function applyTreeSync(plan, { local, remote, baseline = emptyBaseline(), now = Date.now(), onProgress = () => {}, shouldStop = () => false, onlineOnly = null, onCheckpoint = null } = {}) {
     const files = { ...(baseline.files || {}) };
     const done = [];
     let n = 0, fetched = 0;
@@ -245,6 +250,15 @@ export async function applyTreeSync(plan, { local, remote, baseline = emptyBasel
     const results = new Array(total);
     let next = 0;
     let stopped = false;
+    let savedAt = Date.now(), saving = Promise.resolve();
+    // one save at a time and in order, so an older record never lands on top of a newer one
+    const checkpoint = (it) => {
+        if (!onCheckpoint || !it.ok || ((it.size || 0) < CHECKPOINT_BYTES && Date.now() - savedAt < CHECKPOINT_MS)) return saving;
+        savedAt = Date.now();
+        const snapshot = { at: now, files: { ...files } };
+        saving = saving.then(() => onCheckpoint(snapshot)).catch((err) => console.warn('[sync] progress was not saved', err));
+        return saving;
+    };
     const worker = async () => {
         for (;;) {
             // a stop between files: what was applied keeps its baseline entry, the rest is planned again by the next sync
@@ -263,6 +277,7 @@ export async function applyTreeSync(plan, { local, remote, baseline = emptyBasel
                 it.reason = err instanceof ConflictError ? 'changed while syncing, it is tried again next time' : (err.message || 'unknown error');
             }
             results[at] = it;
+            await checkpoint(it);
         }
     };
     await Promise.all(Array.from({ length: Math.min(APPLY_CONCURRENCY, total) }, worker));
@@ -359,7 +374,7 @@ async function ensureCopy(store, path, bytes) {
  * @param o.songRoots   the song folders (reconcile's roots), to count songs exactly
  * Resolves { status: 'done' | 'paused' | 'needs-confirm', plan, gate, report, baseline }. `baseline` is what to save (the old one unless something was applied).
  */
-export async function runTreeSync({ local, remote, baseline = emptyBaseline(), auto = false, confirmed = false, songRoots = null, now = Date.now(), target = '', onProgress, shouldStop, onlineOnly = null } = {}) {
+export async function runTreeSync({ local, remote, baseline = emptyBaseline(), auto = false, confirmed = false, songRoots = null, now = Date.now(), target = '', onProgress, shouldStop, onlineOnly = null, onCheckpoint } = {}) {
     const [l, r] = [await local.list(''), await remote.list('')];
     const tombstones = await readTombstoneIndex(local, remote);
     const plan = planTreeSync({ local: l, remote: r, baseline, tombstones, onlineOnly });
@@ -367,7 +382,7 @@ export async function runTreeSync({ local, remote, baseline = emptyBaseline(), a
     const source = auto ? 'auto' : 'manual';
     if (gate.action === 'pause') return { status: 'paused', plan, gate, baseline, report: buildTreeSyncReport(plan, { at: now, source, target, planned: true, songRoots }) };
     if (gate.action === 'confirm' && !confirmed) return { status: 'needs-confirm', plan, gate, baseline, report: buildTreeSyncReport(plan, { at: now, source, target, planned: true, songRoots }) };
-    const applied = await applyTreeSync(plan, { local, remote, baseline, now, onProgress, shouldStop, onlineOnly });
+    const applied = await applyTreeSync(plan, { local, remote, baseline, now, onProgress, shouldStop, onlineOnly, onCheckpoint });
     return { status: 'done', plan, gate, baseline: applied.baseline, stopped: Boolean(applied.stopped), report: buildTreeSyncReport(applied, { at: now, source, target, songRoots }) };
 }
 
