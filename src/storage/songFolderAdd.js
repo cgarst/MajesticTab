@@ -90,7 +90,7 @@ function tabDetails(s) {
  * @param req.pack    { name, data, scoreHashes?: [sha256] } a .mpak, kept as it is; `scoreHashes` (its scores) make a second add of the same pack, or of a score it holds, a no-op
  * @param req.known   the song folder paths the library has (to reuse a folder's spelling and find the song)
  * @param req.have    sha256 values of the scores the song already has (loose or in a pack), when the caller knows them; otherwise the folder's loose files are hashed
- * @param req.makeDefault  the first added score becomes the song's default tab when it has none (default true)
+ * @param req.makeDefault  what is added becomes the song's default tab: a new pack's first score, else the first new score (default true)
  * @param req.recordings   song.json recording entries to add (by id, an existing id is left as it is)
  * @param req.select       { original?: id, backing?: id, solo?: id } picks for roles that have none yet
  * @param req.extras       [{ name, data }] files written beside the scores with no tab entry (a text or PDF tab's synth MIDI)
@@ -190,7 +190,9 @@ export async function addToSongFolder(store, { song = {}, path: into = null, sco
             const back = new Set([...added.map((a) => a.sha256), ...scoreBytesHashes, ...(Array.isArray(pack?.scoreHashes) ? pack.scoreHashes : [])]);
             if (Array.isArray(doc.removed)) doc.removed = doc.removed.filter((x) => !back.has(x));
             for (const a of added) if (!doc.tabs[a.sha256] && Object.keys(a.details).length) doc.tabs[a.sha256] = a.details;
-            if (makeDefault && !doc.defaultTab && added.length) doc.defaultTab = added[0].sha256;
+            // the newest tab opens first: a new pack's own (it is the one its audio is mapped to), else the first new score
+            const newest = (packOut?.added && pack.scoreHashes?.[0]) || added[0]?.sha256;
+            if (makeDefault && newest) doc.defaultTab = newest;
             // recordings: song.json entries (a YouTube video), added when the id is new; `select` picks one for a role only when the role has no pick yet
             for (const r of recordings) if (r?.id && !doc.recordings.some((x) => x?.id === r.id)) doc.recordings.push(r);
             for (const [role, id] of Object.entries(select || {})) {

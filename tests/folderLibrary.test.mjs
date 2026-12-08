@@ -162,6 +162,22 @@ test('addMusic: a new song shows in the library at once with its score; the same
     });
 });
 
+test('addMusic: what is added last opens first, a pack with its own score too; adding what the song has already leaves the default', async () => {
+    const fake = createFakeIndexedDb();
+    const lib = createFolderLibrary({ storage: flag(true), ...fake, readPack: noPack });
+    await lib.refresh();
+    const song = { artist: 'A', album: 'B', title: 'C' };
+    const first = u8('first tab'), second = u8('second tab');
+    const mine = await sha256(second), theirs = await sha256(u8('pack score'));
+    await lib.addMusic({ song, scores: [{ name: 'one.gp', data: first }] });
+    assert.equal((await lib.addMusic({ song, scores: [{ name: 'two.gp', data: second }] })).defaultTab, mine);
+    assert.equal((await lib.addMusic({ song, scores: [{ name: 'one again.gp', data: first }] })).defaultTab, mine);
+    const pack = { name: 'C.mpak', data: u8('pack bytes'), scoreHashes: [theirs] };
+    assert.equal((await lib.addMusic({ song, pack })).defaultTab, theirs);
+    assert.equal((await lib.addMusic({ song, scores: [{ name: 'three.txt', data: u8('e|-|\n') }], makeDefault: false })).defaultTab, theirs);
+    assert.equal((await lib.addMusic({ song, pack })).defaultTab, theirs);
+});
+
 test('addAlbumToFolder: one song.json folder per track, read once at the end, a second add of the album adds nothing new', async () => {
     const fake = createFakeIndexedDb();
     const lib = createFolderLibrary({ storage: flag(true), ...fake, readPack: noPack });
