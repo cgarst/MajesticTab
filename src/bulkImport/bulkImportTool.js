@@ -374,57 +374,59 @@ async function resolveRow(row, signal) {
 }
 
 /**
- * Files that sit in the same Artist/Album folder are looked up together: one album search and one tracklist fetch resolve every
- * file in the folder that reads as one of its tracks, in place of a search for each file. Folders of fewer than three files cost
- * about the same either way and are left to the per-file lookup, as is anything the album did not settle.
+ * Files of one album are matched together: one album search and one tracklist fetch resolve every file that reads as one of its
+ * tracks, in place of a search for each file. Albums of fewer than three files cost about the same either way and are left to
+ * the per-file lookup, as is anything the album did not settle.
  */
 const ALBUM_GROUP_MIN = 3;
-async function resolveAlbumGroups(signal) {
+function groupByAlbum(items) {
     const groups = new Map();
-    for (const row of state.rows) {
-        if (signal.aborted) return;
-        if (row.manual || row.imported || row.stage === 'done') continue;
-        let parsed = null;
-        if (row.entry.ext === 'mpak') {
-            // A pack's album and song are in its manifest. A song the library already has is left to the per-file lookup.
-            const song = await packSongOf(row);
-            parsed = pairFromPack(song);
-            if (parsed && await matchInLibrary(song).catch(() => null)) continue;
-        } else if (state.strategy !== 'metadata') { // that pairing needs the files read first
-            parsed = pairFile(row.entry, state.strategy, null);
-        }
+    for (const { row, parsed } of items) {
         if (!parsed?.artist || !parsed.album || looksLikeAlbumBook(parsed, row.entry)) continue;
         const key = `${normKey(parsed.artist)}|${normName(parsed.album)}`;
         if (!groups.has(key)) groups.set(key, { artist: parsed.artist, album: parsed.album, items: [] });
         groups.get(key).items.push({ row, parsed });
     }
-    for (const g of groups.values()) {
-        if (signal.aborted) return;
-        if (g.items.length < ALBUM_GROUP_MIN) continue;
-        let resolved = null;
-        try { resolved = await resolveAlbumTracklist(g.artist, g.album, { songs: state.songs, signal }); }
-        catch (err) { if (signal.aborted || err?.name === 'AbortError') return; console.warn('[Bulk import] Album lookup failed for', g.artist, g.album, err); }
-        if (!resolved) continue;
-        // Packs that are parts of one track ("A Change of Seasons" in seven packs) all read as that track, and a pack of two songs reads as one of them: those stay guesses
-        const matched = g.items.filter(({ row }) => !row.manual).map(({ row, parsed }) => ({ row, parsed, pick: matchTrack(parsed, resolved) })).filter((m) => m.pick);
-        const uses = new Map();
-        for (const m of matched) if (m.row.entry.ext === 'mpak') { const k = m.pick.recordingMbid || m.pick.title; uses.set(k, (uses.get(k) || 0) + 1); }
-        for (const { row, parsed, pick } of matched) {
-            const shared = row.entry.ext === 'mpak' && (uses.get(pick.recordingMbid || pick.title) > 1 || !coversTitle(pick.title, parsed.title));
-            // A song the library already has, on whatever album, takes the file: the tracklist title also finds names run together
-            const named = findReadingInLibrary(parsed, state.songs);
-            const known = named || findReadingInLibrary(pick, state.songs);
-            if (known) {
-                Object.assign(row, { parsed, kind: 'song', ...known, status: shared && !named ? 'maybe' : 'library', stage: 'done', error: '' });
-                takeFallback(row);
-                markHad(row);
-                notify(row.id);
-                continue;
-            }
-            Object.assign(row, { parsed, kind: 'song', pick, status: shared ? 'maybe' : 'match', candidates: [pick], stage: 'done', error: '' });
-            markHad(row);
-            notify(row.id);
-        }
+    return [...groups.values()].filter((g) => g.items.length >= ALBUM_GROUP_MIN);
+}
+
+/** The albums the file and folder names give, with no file read. */
+const nameGroups = () => (state.strategy === 'metadata' ? [] : groupByAlbum( // that pairing needs the files read first
+    state.rows.filter((r) => !r.manual && !r.imported && r.stage !== 'done' && r.entry.ext !== 'mpak')
+        .map((row) => ({ row, parsed: pairFile(row.entry, state.strategy, null) }))));
+
+/** The albums of the packs, from the manifests already read. A song the library already has is left to the per-file lookup. */
+async function packGroups() {
+    const items = [];
+    for (const row of state.rows) {
+        if (row.entry.ext !== 'mpak' || row.manual || row.imported || !row.packSong) continue;
+        const parsed = pairFromPack(row.packSong);
+        if (parsed && !(await matchInLibrary(row.packSong).catch(() => null))) items.push({ row, parsed });
+    }
+    return groupByAlbum(items);
+}
+
+async function settleAlbum(g, signal) {
+    let resolved = null;
+    try { resolved = await resolveAlbumTracklist(g.artist, g.album, { songs: state.songs, signal }); }
+    catch (err) { if (signal.aborted || err?.name === 'AbortError') return; console.warn('[Bulk import] Album lookup failed for', g.artist, g.album, err); }
+    if (!resolved || signal.aborted) return;
+    // Packs that are parts of one track ("A Change of Seasons" in seven packs) all read as that track, and a pack of two songs reads as one of them: those stay guesses
+    const matched = g.items.map(({ row, parsed }) => ({ row, parsed, pick: matchTrack(parsed, resolved) })).filter((m) => m.pick);
+    const uses = new Map();
+    for (const m of matched) if (m.row.entry.ext === 'mpak') { const k = m.pick.recordingMbid || m.pick.title; uses.set(k, (uses.get(k) || 0) + 1); }
+    for (const { row, parsed, pick } of matched) {
+        // A row the person has decided on while the lookups ran is left as they set it
+        if (row.manual || row.manualKind || row.imported || row.confirmed || row.excluded || row.forced) continue;
+        const shared = row.entry.ext === 'mpak' && (uses.get(pick.recordingMbid || pick.title) > 1 || !coversTitle(pick.title, parsed.title));
+        // A song the library already has, on whatever album, takes the file: the tracklist title also finds names run together
+        const named = findReadingInLibrary(parsed, state.songs);
+        const known = named || findReadingInLibrary(pick, state.songs);
+        const answer = known ? { ...known, status: shared && !named ? 'maybe' : 'library' } : { pick, status: shared ? 'maybe' : 'match', candidates: [pick] };
+        Object.assign(row, { parsed, kind: 'song', ...answer, before: null, stage: 'done', error: '' });
+        if (known) takeFallback(row);
+        markHad(row);
+        notify(row.id);
     }
 }
 
@@ -434,6 +436,40 @@ async function resolveWithRetry(row, signal) {
         await resolveRow(row, signal);
         if (row.stage !== 'error' || signal?.aborted || attempt >= 3) return;
         await new Promise((r) => setTimeout(r, 2000 * attempt));
+    }
+}
+
+/**
+ * Each file is looked up as soon as it has been read. Several are in hand at once, so one that is slow to read (still coming
+ * down from cloud storage) does not hold up the rest; MusicBrainz requests are queued one at a time whatever asks for them.
+ */
+const LOOKUPS_AT_ONCE = 4;
+async function lookUpRows(signal) {
+    const one = async (row) => {
+        if (signal.aborted || row.manual || row.imported || row.stage === 'done' || row.stage === 'working') return;
+        await resolveWithRetry(row, signal);
+    };
+    const groupOf = new Map(nameGroups().flatMap((g) => g.items.map(({ row }) => [row, g])));
+    const queued = new Set();
+    const jobs = [];
+    for (const row of state.rows) {
+        const g = groupOf.get(row);
+        if (!g) jobs.push(() => one(row));
+        else if (!queued.has(g)) {
+            queued.add(g);
+            jobs.push(async () => {
+                await settleAlbum(g, signal);
+                for (const item of g.items) await one(item.row);
+            });
+        }
+    }
+    let next = 0;
+    const worker = async () => { while (next < jobs.length && !signal.aborted) await jobs[next++](); };
+    await Promise.all(Array.from({ length: LOOKUPS_AT_ONCE }, worker));
+    // A pack names its album inside it, so packs of one album are only known once they have been read
+    for (const g of await packGroups()) {
+        if (signal.aborted) return;
+        await settleAlbum(g, signal);
     }
 }
 
@@ -449,12 +485,7 @@ async function runLookups() {
     state.rows.forEach((r) => (r.entry.dirs || []).slice(1).forEach(addKnown));
     state.knownArtists = known;
     notify();
-    await resolveAlbumGroups(controller.signal);
-    for (const row of state.rows) {
-        if (controller.signal.aborted) break;
-        if (row.manual || row.stage === 'done' || row.imported) continue;
-        await resolveWithRetry(row, controller.signal);
-    }
+    await lookUpRows(controller.signal);
     if (state.controller === controller) { state.lookingUp = false; state.controller = null; }
     markSiblings();
     notify();
@@ -614,7 +645,10 @@ function renderTabsImport(container) {
 
     function suggestionHtml(row) {
         const p = row.pick;
-        if (!p) return `<span class="imp-sugg is-none">${esc(row.parsed ? [row.parsed.artist, row.parsed.title].filter(Boolean).join(' – ') : 'Nothing found in the name or the file')}</span>`;
+        if (!p) {
+            const read = row.parsed ? [row.parsed.artist, row.parsed.title].filter(Boolean).join(' – ') : row.stage === 'done' ? 'Nothing found in the name or the file' : '';
+            return `<span class="imp-sugg is-none">${esc(read || 'Not looked up yet')}</span>`;
+        }
         const sub = [p.kind === 'album' ? '' : p.album, p.year].filter(Boolean).join(' · ');
         return `<span class="imp-sugg">${esc(p.artist || 'Custom Music')} – ${esc(p.title)}${sub ? `<span class="imp-sub"> · ${esc(sub)}</span>` : ''}</span>`;
     }
