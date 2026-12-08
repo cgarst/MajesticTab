@@ -116,8 +116,13 @@ export async function writeSongFacts(store, view, { trackNumber, year, names }, 
             if (v === undefined) continue;
             if (v === null) delete song[k]; else song[k] = v;
         }
-        // `names` ({ title, artist, album }): a name that song.json already carries follows a rename, so the folder and the facts agree (song.json wins over the folder name in the view)
-        for (const k of ['title', 'artist', 'album']) if (typeof names?.[k] === 'string' && names[k] && typeof song[k] === 'string' && song[k].trim()) song[k] = names[k];
+        // `names` ({ title, artist, album }): a name that song.json already carries follows a rename, so the folder and the facts agree (song.json wins over the folder name
+        // in the view). A name the folder cannot hold as typed ("?", ":", a trailing ".") is added, or the list would show the folder's version of it
+        for (const k of ['title', 'artist', 'album']) {
+            const name = names?.[k];
+            if (typeof name !== 'string' || !name) continue;
+            if ((typeof song[k] === 'string' && song[k].trim()) || cleanLayoutName(name) !== name.normalize('NFC')) song[k] = name;
+        }
         if (Object.keys(song).length) doc.song = song; else delete doc.song;
     }, songBaseline ? { baseline: songBaseline.get() } : {});
     songBaseline?.set(saved.doc ? { doc: saved.doc, version: saved.version } : null);

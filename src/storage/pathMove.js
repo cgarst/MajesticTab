@@ -130,20 +130,38 @@ const failure = (err) => (err instanceof ConflictError ? { reason: 'changed' } :
 export async function runFolderMove(store, plan, { confirmed = false } = {}) {
     if (confirmed !== true) return { ok: false, reason: 'not-confirmed', moved: [] };
     if (!plan?.ok || !plan.files.length) return { ok: false, reason: 'plan', problems: plan?.problems || [], moved: [] };
+    // A change of capitalization only: on a disk that ignores case the target "exists" already (it is the source), and moving file by file would keep the old
+    // folder spelling. Every file goes to a temporary folder first, which empties and removes the old one, then to the new name.
+    const caseOnly = foldName(plan.from) === foldName(plan.to);
+    const temp = `${plan.from} (renaming)`;
+    const tempOf = (f) => `${temp}${f.from.slice(plan.from.length)}`;
     for (const f of plan.files) {
         const cur = await store.stat(f.from);
         if (!cur || cur.version !== f.version) return { ok: false, reason: 'changed', path: f.from, moved: [] };
-        if (await store.stat(f.to)) return { ok: false, reason: 'exists', path: f.to, moved: [] };
+        const free = caseOnly ? tempOf(f) : f.to;
+        if (await store.stat(free)) return { ok: false, reason: 'exists', path: free, moved: [] };
     }
     const done = [];
-    for (const f of plan.files) {
-        try { await moveFile(store, f.from, f.to, { ifVersion: f.version }); done.push(f); } catch (err) {
-            const stuck = [];
-            for (const m of [...done].reverse()) { try { await moveFile(store, m.to, m.from); } catch { stuck.push(m.to); } }
-            return { ok: false, ...failure(err), path: f.from, moved: stuck.length ? stuck : [], rolledBack: stuck.length === 0, stuck };
+    const move = async (from, to, ifVersion) => {
+        const { version } = await moveFile(store, from, to, { ifVersion });
+        done.push({ from, to });
+        return version;
+    };
+    let current = null;
+    try {
+        if (caseOnly) {
+            const staged = [];
+            for (const f of plan.files) { current = f; staged.push(await move(f.from, tempOf(f), f.version)); }
+            for (const [i, f] of plan.files.entries()) { current = f; await move(tempOf(f), f.to, staged[i]); }
+        } else {
+            for (const f of plan.files) { current = f; await move(f.from, f.to, f.version); }
         }
+    } catch (err) {
+        const stuck = [];
+        for (const m of [...done].reverse()) { try { await moveFile(store, m.to, m.from); } catch { stuck.push(m.to); } }
+        return { ok: false, ...failure(err), path: current.from, moved: stuck.length ? stuck : [], rolledBack: stuck.length === 0, stuck };
     }
-    return { ok: true, moved: done.map((f) => f.to) };
+    return { ok: true, moved: plan.files.map((f) => f.to) };
 }
 
 // ---- write: delete ---------------------------------------------------------------------------------------------------------------

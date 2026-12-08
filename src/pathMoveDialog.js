@@ -139,15 +139,19 @@ export async function openPathEditSong(songId, { onSaved = () => {}, lib = getFo
             if (parsed.error) { show(parsed.error); return; }
             const changed = factsChanged(parsed, song);
             const to = slice ? `${slice.parent}/${targetPath({ artist: CUSTOM, title: v.title }).split('/').pop()}` : targetPath(custom ? { artist: CUSTOM, title: v.title, folder: v.folder } : { artist: v.artist, album: v.album, title: v.title });
-            if (to === songId) {   // the name is as it was: only the track number and year can have changed
-                if (changed && !(await saveFacts(lib, songId, parsed))) { ui.close(); return; }
-                if (changed) { showToast(`Saved "${v.title}"`, 'success'); onSaved(); }
+            // a name that song.json carries (a song with no file, or a real name the folder cannot hold) is renamed with the folder, else the list keeps showing the old one
+            const names = slice || custom ? { title: v.title } : { title: v.title, artist: v.artist, album: v.album };
+            if (to === songId) {   // the folder stays: the track number, the year, or a name only song.json can hold ("Why" to "Why?")
+                const renamed = Object.keys(names).some((k) => names[k] && names[k] !== (song[k] || ''));
+                if (changed || renamed) {
+                    if (!(await saveFacts(lib, songId, { ...(changed ? parsed : {}), ...(renamed ? { names } : {}) }))) { ui.close(); return; }
+                    showToast(`Saved "${v.title}"`, 'success');
+                    onSaved();
+                }
                 ui.close();
                 return;
             }
-            // a name that song.json carries (a song with no file, or a real name the folder cannot hold) is renamed with the folder, else the list keeps showing the old one
-            const names = custom ? { title: v.title } : { title: v.title, artist: v.artist, album: v.album };
-            const withNames = lib.getSong?.(songId)?.hasSongJson === true;
+            const withNames = lib.getSong?.(songId)?.hasSongJson === true || Object.values(names).some((n) => n && targetPath({ artist: CUSTOM, title: n }) !== `${CUSTOM}/${n.normalize('NFC')}`);
             const write = { ...(changed ? parsed : {}), ...(withNames ? { names } : {}) };
             confirmMove({ lib, from: songId, to, title: v.title, ui, back: show, onDone: () => { onSaved(); }, before: changed || withNames ? () => saveFacts(lib, songId, write) : null });
         });

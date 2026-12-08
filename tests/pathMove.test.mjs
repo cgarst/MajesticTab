@@ -3,6 +3,11 @@
 // verified moves with rollback, references that follow, and the flag-off contract. Over a fake IndexedDB library and the memory store.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import os from 'node:os';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import { createNativeFolderStore } from '../src/storage/folderStore.js';
+import { nodeTauriFs } from './storage/fakes.mjs';
 import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { createMemoryStore } from '../src/storage/memoryStore.js';
@@ -271,4 +276,25 @@ test('references: path rewrite is by whole segments; device keys and resume keys
     assert.equal(rewriteDeviceKey('rec_meta_unrelated', T, 'x/y/z'), null);
     const doc = { entries: [{ id: 'a', path: T }, { id: 'b', path: 'Z/Y/X' }] };
     assert.equal(rewriteEntries(doc, T, 'Q/R/S'), 1);
+});
+
+test('a change of capitalization only renames the folder on a disk that ignores case', async () => {
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'mt-case-'));
+    try {
+        const s = createNativeFolderStore(dir, { fs: nodeTauriFs, rootName: null });
+        await s.open({ create: true });
+        const from = 'Band/Album/the tune';
+        await s.write(`${from}/a.gp5`, u8('score'));
+        await s.write(`${from}/sync/x.json`, u8('{}'));
+        const plan = planFolderMove({ files: await s.list(`${from}/`), roots: [{ path: from, kind: 'song' }], from, to: 'Band/Album/The Tune' });
+        assert.equal((await runFolderMove(s, plan, { confirmed: true })).ok, true);
+        assert.deepEqual(await fsp.readdir(path.join(dir, 'Band/Album')), ['The Tune']);
+        assert.deepEqual((await s.list('')).map((e) => e.path).sort(), ['Band/Album/The Tune/a.gp5', 'Band/Album/The Tune/sync/x.json']);
+    } finally { await fsp.rm(dir, { recursive: true, force: true }); }
+});
+
+test('a title the folder cannot hold as typed is kept in song.json', async () => {
+    const { lib } = await setup();
+    assert.equal((await lib.setSongFacts(T, { names: { title: 'Tune?', artist: 'Band', album: 'Album' } })).ok, true);
+    assert.equal(lib.getSong(T).title, 'Tune?');
 });
