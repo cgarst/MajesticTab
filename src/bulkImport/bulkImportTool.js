@@ -67,6 +67,8 @@ const state = {
     openId: null, // the row whose search panel is open
     lookingUp: false,
     summary: '',
+    preparing: false, // Import was clicked and the run is not counted yet
+    importController: null,
     importDone: 0,
     importTotal: 0,
     songs: [], // library songs, for matching and for finding a song again
@@ -79,6 +81,7 @@ const notify = (id) => listeners.forEach((cb) => { try { cb(id); } catch (e) { c
 
 /** Readout for the Tools row. */
 export function bulkImportReadout() {
+    if (state.preparing) return 'Preparing';
     if (state.phase === 'importing') return `${Math.min(state.importDone + 1, state.importTotal)} of ${state.importTotal}`;
     if (state.phase === 'review' && state.lookingUp) {
         const done = state.rows.filter((r) => r.stage === 'done').length;
@@ -578,21 +581,54 @@ export async function importToFolder(lib, row, file) {
     return out.added.length || out.pack?.added || out.created ? 'done' : 'skipped';
 }
 
-async function runImport() {
+const importingLabel = () => (state.preparing ? 'Preparing…' : `Importing ${state.importDone} of ${state.importTotal}…`);
+
+/** The click: the page shows the run at once, before the wait for a sync in progress and the checks the run starts with. */
+function startImport() {
+    if (state.phase !== 'review') return;
+    const controller = new AbortController();
+    Object.assign(state, { phase: 'importing', preparing: true, importController: controller, importDone: 0, importTotal: 0, summary: '' });
+    notify();
+    holdSync(() => runImport(controller)).catch((err) => {
+        console.error('[Bulk import] Could not import', err);
+        if (state.importController !== controller) return;
+        endPreparing();
+        showToast('Could not import', 'error');
+    });
+}
+
+/** Back to the review from a run that has imported nothing: cancelled, failed, or with nothing left to do. */
+function endPreparing() {
+    state.preparing = false;
+    state.phase = 'review';
+    state.importController = null;
+    notify();
+}
+
+function cancelImport() {
+    state.importController?.abort();
+    if (state.preparing) endPreparing();   // at once: a sync being waited for can take a while
+}
+
+async function runImport(controller) {
+    if (controller.signal.aborted) return;
     // What already has a tab is judged by the library as it is now, before this import adds any
     state.songs = await librarySongs().catch(() => state.songs);
     const lib = await folderLib();
+    if (controller.signal.aborted) return;
     state.rows.forEach((r) => { if (!r.imported) markHadTab(r); });
     markSiblings();
     audioFilesCache = null;
-    for (const r of state.rows) if (!r.imported && r.entry.ext === 'mpak') await computeAdds(r);
+    for (const r of state.rows) {
+        if (!r.imported && r.entry.ext === 'mpak') await computeAdds(r);
+        if (controller.signal.aborted) { notify(); return; }   // this check ended after the page was redrawn
+    }
     const todo = state.rows.filter((r) => verdict(r) === 'ready' && !r.imported);
-    if (!todo.length) { notify(); return; }
-    state.controller?.abort();
-    const controller = new AbortController();
-    state.controller = controller;
+    if (!todo.length) { endPreparing(); return; }
+    state.controller?.abort();   // the lookups, which ran on until the run was counted
+    state.controller = null;
     state.lookingUp = false;
-    state.phase = 'importing';
+    state.preparing = false;
     state.importDone = 0;
     state.importTotal = todo.length;
     notify();
@@ -617,7 +653,7 @@ async function runImport() {
     }
     if (lib) { await lib.refresh().catch(() => {}); state.songs = await librarySongs().catch(() => state.songs); }   // the folders this run made, read once
     state.phase = 'review';
-    state.controller = null;
+    state.importController = null;
     audioFilesCache = null;
     const parts = [plural(added, 'tab', 'tabs') + ' imported'];
     if (skipped) parts.push(`${skipped} already in the library`);
@@ -760,7 +796,7 @@ function renderTabsImport(container) {
           <div class="be-stats-row" role="status" data-part="head">${headHtml()}</div>
           ${importing ? `<div class="be-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round((state.importDone / Math.max(1, state.importTotal)) * 100)}"><div class="be-progress-fill" style="width:${Math.round((state.importDone / Math.max(1, state.importTotal)) * 100)}%"></div></div>` : ''}
           <div class="be-actions imp-actions">
-            <button type="button" class="btn btn-sm btn-theme-primary" data-act="import" ${importing || !c.ready ? 'disabled' : ''}>${importing ? `Importing ${state.importDone} of ${state.importTotal}…` : (c.ready ? `Import ${plural(c.ready, 'tab', 'tabs')}` : 'Import')}</button>
+            <button type="button" class="btn btn-sm btn-theme-primary" data-act="import" ${importing || !c.ready ? 'disabled' : ''}>${importing ? importingLabel() : (c.ready ? `Import ${plural(c.ready, 'tab', 'tabs')}` : 'Import')}</button>
             ${importing ? '<button type="button" class="ct-text" data-act="cancel-import">Cancel</button>' : ''}
             ${importing ? '' : `
             <label class="imp-strategy-pick">
@@ -813,7 +849,7 @@ function renderTabsImport(container) {
             const bar = root.querySelector('.be-progress-fill');
             if (bar) bar.style.width = `${Math.round((state.importDone / Math.max(1, state.importTotal)) * 100)}%`;
             const btn = root.querySelector('[data-act="import"]');
-            if (btn) btn.textContent = `Importing ${state.importDone} of ${state.importTotal}…`;
+            if (btn) btn.textContent = importingLabel();
         }
     }
 
@@ -875,8 +911,8 @@ function renderTabsImport(container) {
         const row = state.rows.find((r) => r.id === rowId);
         if (act === 'choose') choose();
         else if (act === 'cancel-scan') { state.scanController?.abort(); }
-        else if (act === 'import') holdSync(runImport);
-        else if (act === 'cancel-import') state.controller?.abort();
+        else if (act === 'import') startImport();
+        else if (act === 'cancel-import') cancelImport();
         else if (act === 'select-all' || act === 'select-none') {
             // Every row in view that has a song or album to go to; “Check this” rows count as looked at. Rows left out for
             // already having a tab stay out while that switch is on (check a row by hand to import it anyway).
