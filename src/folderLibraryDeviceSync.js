@@ -10,7 +10,7 @@
 //                      fonts were in both).
 // No other setting syncs. `before` runs on this device's bytes before the tree sync, `after` once it is done.
 import { PROVIDERS_PATH, parseProviders, serializeProviders, mergeProviders, newProviders, SOUNDFONT_DIR, fontFilePath, fontMetaPath, fontIdOfPath, serializeFontMeta, parseFontMeta } from './storage/librarySettings.js';
-import { TAB_SOURCES_KEY, TAB_SOURCES_DELETED_KEY, readSourceList, readTombstones } from './recordSync.js';
+import { TAB_SOURCES_KEY, TAB_SOURCES_DELETED_KEY, readSourceList, readTombstones, defaultFirst } from './recordSync.js';
 import { NotFoundError } from './storage/contract.js';
 
 const KNOWN_FONTS_KEY = 'majestictab_library_soundfonts_known';
@@ -112,7 +112,12 @@ export async function afterTreeSync({ raw, deps }) {
     if (parsed.doc && !parsed.readOnly) {
         const merged = mergeProviders(null, parsed.doc, deps.getProviders());
         const now = deps.getProviders();
-        if (serializeProviders(newProviders(now.sources, now.deleted)) !== serializeProviders(merged)) deps.setProviders({ sources: merged.sources, deleted: merged.deleted });
+        if (serializeProviders(newProviders(now.sources, now.deleted)) !== serializeProviders(merged)) {
+            // The file lists providers by id; keep this device's order, with new ones at the end and the default first.
+            const at = new Map(now.sources.map((s, i) => [s.id, i]));
+            const sources = [...merged.sources].sort((a, b) => (at.get(a.id) ?? at.size) - (at.get(b.id) ?? at.size));
+            deps.setProviders({ sources: defaultFirst(sources), deleted: merged.deleted });
+        }
     }
     if (deps.fontsInFolder) return;   // the folder is the store: nothing to bring in
     const known = deps.known.get();

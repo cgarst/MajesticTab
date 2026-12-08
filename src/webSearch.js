@@ -2,6 +2,7 @@
 // Web search for tabs: the search provider list and the handoff of a search to the system's default web browser.
 
 import { sourceFetchesCached, sourceFetches } from './urlImport/sourceKind.js';
+import { defaultFirst } from './recordSync.js';
 
 export const SOURCES_STORAGE_KEY = 'majestictab_tab_sources';
 export const SOURCES_DELETED_KEY = 'majestictab_tab_sources_deleted';
@@ -134,6 +135,12 @@ export function getSources() {
                     localStorage.setItem(DUCKDUCKGO_FIRST_KEY, '1');
                     changed = true;
                 }
+                // A default picked before picks were timed: mark it with the oldest time, so it syncs and any later pick wins.
+                if (!parsed.some(s => s.defaultAt) && parsed[0].id !== DEFAULT_SOURCES[0].id) {
+                    parsed[0].defaultAt = 1;
+                    changed = true;
+                }
+                defaultFirst(parsed);
                 if (changed) {
                     saveSources(parsed);
                 }
@@ -224,16 +231,23 @@ export function extractSourceWebsite(url) {
 }
 
 export function stampSourceChanges(edited) {
+    // A new pick of the default does not count as an edit of the provider: `defaultAt` merges on its own.
+    const content = ({ updatedAt, defaultAt, ...rest }) => JSON.stringify(rest);
     const now = Date.now();
-    const before = new Map(getSources().map(s => [s.id, s]));
+    const current = getSources();
+    const before = new Map(current.map(s => [s.id, s]));
     let tombs = {};
     try { tombs = JSON.parse(localStorage.getItem(SOURCES_DELETED_KEY)) || {}; } catch {}
     for (const s of edited) {
         const old = before.get(s.id);
-        if (!old || JSON.stringify({ ...old, updatedAt: 0 }) !== JSON.stringify({ ...s, updatedAt: 0 })) {
+        if (old?.defaultAt) s.defaultAt = Math.max(old.defaultAt, s.defaultAt || 0);
+        if (!old || content(old) !== content(s)) {
             s.updatedAt = now;
             delete tombs[s.id];
         }
+    }
+    if (edited[0] && edited[0].id !== current[0]?.id) {
+        edited[0].defaultAt = Math.max(now, ...current.map(s => (s.defaultAt || 0) + 1));
     }
     const kept = new Set(edited.map(s => s.id));
     for (const [id, old] of before) {

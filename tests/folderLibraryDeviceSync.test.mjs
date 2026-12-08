@@ -115,3 +115,26 @@ test('SoundFonts: selecting a font kept in the cloud brings it down at once (no 
     assert.equal(new Uint8Array(B.state.fonts.get('sf_g').data).length, KEEP_ALWAYS_BYTES + 4000);
     assert.ok(await B.local.stat('_library/soundfonts/sf_g.sf2'), 'now on the device, so a sync keeps it');
 });
+
+test('search providers: the default syncs, the newest pick wins, and a sync never resets it', async () => {
+    const remote = await cloud();
+    const p = (id, extra = {}) => ({ id, name: id, isSeed: !id.startsWith('source_'), ...extra });
+    const order = (d) => d.state.providers.sources.map((s) => s.id);
+    const A = await device(remote, { providers: [p('google', { defaultAt: 10 }), p('duckduckgo')] });
+    const B = await device(remote, { providers: [p('duckduckgo'), p('google')] });
+    await A.sync();
+    await B.sync();
+    assert.deepEqual(order(B), ['google', 'duckduckgo'], 'B takes A\'s default');
+    // B picks a provider of its own while A edits it: both are kept
+    B.state.providers.sources = [p('source_1', { updatedAt: 20, defaultAt: 30 }), p('google', { defaultAt: 10 }), p('duckduckgo')];
+    await B.sync();
+    await A.sync();
+    assert.deepEqual(order(A), ['source_1', 'google', 'duckduckgo'], 'the newer pick wins on A');
+    A.state.providers.sources[0] = { ...A.state.providers.sources[0], name: 'Renamed', updatedAt: 40 };
+    B.state.providers.sources = [B.state.providers.sources.find((s) => s.id === 'duckduckgo'), ...B.state.providers.sources.filter((s) => s.id !== 'duckduckgo')];
+    B.state.providers.sources[0].defaultAt = 50;
+    await B.sync();
+    await A.sync();
+    assert.equal(order(A)[0], 'duckduckgo');
+    assert.equal(A.state.providers.sources.find((s) => s.id === 'source_1').name, 'Renamed');
+});

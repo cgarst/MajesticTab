@@ -32,7 +32,21 @@ export function readTombstones(value) {
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 }
 
-/** Merge two tab-source lists by id: newer updatedAt wins, and a deletion tombstone wins over older edits. */
+/**
+ * Moves the default search provider to the front of the list: the default is the first entry, and which entry that is syncs as
+ * `defaultAt`, the time it was picked (the newest pick wins). A list with no pick keeps its order.
+ */
+export function defaultFirst(sources) {
+    let best = 0;
+    for (let i = 1; i < sources.length; i++) if ((Number(sources[i].defaultAt) || 0) > (Number(sources[best].defaultAt) || 0)) best = i;
+    if (best > 0) sources.unshift(...sources.splice(best, 1));
+    return sources;
+}
+
+/**
+ * Merge two tab-source lists by id: newer updatedAt wins, and a deletion tombstone wins over older edits. `defaultAt` is merged on
+ * its own, so picking the default on one device and editing that provider on another keeps both.
+ */
 export function mergeSourceLists(mine, theirs, mineTombs, theirTombs) {
     const tombs = { ...theirTombs };
     for (const [id, at] of Object.entries(mineTombs)) tombs[id] = Math.max(Number(tombs[id]) || 0, Number(at) || 0);
@@ -43,7 +57,9 @@ export function mergeSourceLists(mine, theirs, mineTombs, theirTombs) {
         const other = theirById.get(x.id);
         const pick = other && mineIds.has(x.id) && (other.updatedAt || 0) > (x.updatedAt || 0) ? other : x;
         if (!pick.isSeed && (Number(tombs[pick.id]) || 0) > (pick.updatedAt || 0)) continue;
-        sources.push(pick);
+        const { defaultAt, ...entry } = pick;
+        const pickedAt = Math.max(Number(defaultAt) || 0, Number(x.defaultAt) || 0, Number(other?.defaultAt) || 0);
+        sources.push(pickedAt ? { ...entry, defaultAt: pickedAt } : entry);
     }
     return { sources, tombs };
 }
