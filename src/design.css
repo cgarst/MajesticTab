@@ -4351,6 +4351,8 @@ body > #controllerHelpModal { display: none; }
   padding: 6px; background: var(--s2); color: var(--ink); border-radius: var(--r-card); box-shadow: 0 8px 28px rgb(0 0 0 / 0.32);
   animation: popIn var(--dur-base) var(--ease-out); transform-origin: top right;
 }
+/* Adding is a short menu of sources; only the tab list and the song search need the full width */
+@media (min-width: 577px) { .tabpick[data-mode="add"] { width: 300px; } }
 .tabpick.is-closing { animation: tabpickOut var(--dur-fast) ease-in forwards; pointer-events: none; }
 @keyframes tabpickOut { to { opacity: 0; } }
 .tabpick-scrim { position: fixed; inset: 0; z-index: 1089; background: rgb(0 0 0 / 0.45); animation: scrimIn var(--dur-base) var(--ease-out); }

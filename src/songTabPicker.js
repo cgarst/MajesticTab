@@ -152,6 +152,7 @@ export function openSongTabPicker(o) {
     }
 
     function paint(focusSel) {
+        root.dataset.mode = mode; // set before placing: the width depends on it
         root.innerHTML = mode === 'add' ? addView() : mode === 'move' ? moveView() : listView();
         placePanel(p);
         const target = (focusSel && root.querySelector(focusSel)) || root.querySelector('.tabpick-row, .tabpick-back');
