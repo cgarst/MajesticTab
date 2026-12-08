@@ -72,6 +72,8 @@ Release desktop builds disable the JavaScript inspector and webview devtools by 
 node build/build-tauri.mjs macos --debug-tools
 # or on macOS to build and install to /Applications:
 ./build/build-macos.sh --debug
+# or on Windows to build, install and start the app:
+.uilduild-windows.ps1 --dev
 ```
 
 ### Platform requirements
