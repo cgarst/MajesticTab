@@ -237,7 +237,7 @@ function songAudioPromise() {
 }
 
 const hasNoAudio = () => !hasEmbeddedAudio() && !fileEntries().length && !missingFiles().length;
-const searchWeb = () => openAudioSearch(getDefaultQuery('original'));
+const searchWeb = () => openAudioSearch(getDefaultQuery('original'), { hasAudio: Boolean(service) });
 
 /** Getting the audio from the service: `{ title, text, label, run, view }`, or null when no provider has audio. */
 function serviceStep() {

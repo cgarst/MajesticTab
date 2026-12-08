@@ -3,6 +3,7 @@
 
 import { sourceFetchesCached, sourceFetches } from './urlImport/sourceKind.js';
 import { defaultFirst } from './recordSync.js';
+import { showToast } from './utils/toast.js';
 
 export const SOURCES_STORAGE_KEY = 'majestictab_tab_sources';
 export const SOURCES_DELETED_KEY = 'majestictab_tab_sources_deleted';
@@ -274,10 +275,17 @@ export async function openWebSearch(options = {}) {
  * Searches the web for a song's audio file in the system browser: with the default provider when it opens a web page,
  * else with DuckDuckGo. It asks nothing first, so the web app's new tab opens on the press itself.
  * @param {string} query artist and title
+ * @param {{hasAudio?: boolean}} [options] `hasAudio`: a provider was found that gets audio
  */
-export async function openAudioSearch(query) {
+export async function openAudioSearch(query, { hasAudio = false } = {}) {
     const first = getSources()[0];
-    const source = first && !sourceFetchesCached(first) ? first : DEFAULT_SOURCES[0];
+    const fallback = !first || sourceFetchesCached(first);
+    const source = fallback ? DEFAULT_SOURCES[0] : first;
+    // A download service with no audio is a fault in the provider (out of date or unreachable), not a normal choice
+    if (first && fallback) {
+        const why = hasAudio ? `${first.name} can’t open a web search` : `${first.name} didn’t offer audio`;
+        showToast(`${why}, so this search uses ${source.name}.`, hasAudio ? 'info' : 'error', 6000);
+    }
     await openInBrowser(buildSearchUrl(source, withSearchWords(query, 'audio')));
 }
 
