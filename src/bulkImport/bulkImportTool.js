@@ -11,8 +11,9 @@
 //   4b. Several files for one song: the best stays checked, the rest are left out with a note (markSiblings).
 //   5. Import: each paired file is stored and attached to its song (an existing library song, or a new one from the match), or to
 //      its album. A switch leaves out files whose song or album already has a tab.
-//   6. Already imported (dedupe.js): a file whose exact bytes are anywhere in the library is not offered, whatever its name.
-//      A changed version of a tab its song has (same file name, other bytes) is offered as a replacement, unchecked.
+//   6. Already imported (dedupe.js): a file whose exact bytes are anywhere in the library is not offered, whatever its name,
+//      nor is a pack with the file name and size of one the library has.
+//      A changed version of a tab or pack its song has (same file name, other content) is offered as a replacement, unchecked.
 //   Audio files: a second mode on the same page (audioImport.js) matches a folder of audio files to songs already in the library.
 // The page's state lives in this module, so leaving Tools while the lookups run does not lose them.
 
@@ -25,13 +26,10 @@ import { lookup, lookupAlbum, searchSongs, searchAlbums, normKey, resolveAlbumTr
 import { canPickFolder, pickFilesOnly, pickAndScanFolder } from './scanFolder.js';
 import { renderAudioImport, audioImportReadout, onAudioImportChange } from './audioImport.js';
 import { packAdds, describeAdds } from './packContribution.js';
-import { libraryHashes, changedTab } from './dedupe.js';
+import { libraryHashes, libraryPacks, packFolderOf, songHolds, changedTab, changedPack } from './dedupe.js';
 import { getFolderLibrary } from '../folderLibraryPath.js';
 import { sha256 } from '../mpak/core/index.js';
 import { holdSync } from '../autoSync.js';
-import { listAudioFiles, fingerprintOfHead } from '../audioSync/audioFileStore.js';
-import { libraryAudioKey, songAudioKeys, keysOfOtherSongs, readLibraryAudio } from '../audioSync/libraryAudio.js';
-import { listRecords, mediaKey } from '../audioSync/syncStore.js';
 
 const folderLib = async () => { const { getFolderLibrary } = await import('../folderLibraryPath.js'); const lib = getFolderLibrary(); return lib?.enabled ? lib : null; };
 async function librarySongs() {
@@ -77,6 +75,7 @@ const state = {
     importTotal: 0,
     songs: [], // library songs, for matching and for finding a song again
     held: new Map(), // sha256 -> the library song or book holding those bytes
+    packs: new Map(), // the library's packs by name and size (dedupe.js)
     knownArtists: new Map(), // artists the library and the chosen folder's folder names suggest, for files that name none
     controller: null,
     scanController: null
@@ -134,8 +133,8 @@ const baseStatusText = (row) => {
     if (row.addsPending && row.pick) return 'Checking the pack…';
     if (row.same) return 'Already imported';
     if (row.dupOf && row.excluded && !row.forced && row.hash && row.dupOf.hash === row.hash) return `Same file as ${row.dupOf.entry.name}`;
-    if (verdict(row) === 'changed') return 'Changed · check to replace your tab';
-    if (row.replaces) return 'Replaces your tab';
+    if (verdict(row) === 'changed') return `Changed · check to replace your ${row.replaces.pack ? 'pack' : 'tab'}`;
+    if (row.replaces) return `Replaces your ${row.replaces.pack ? 'pack' : 'tab'}`;
     if (row.dupOf && row.excluded && !row.forced) return `Same song as ${row.dupOf.entry.name}`;
     if (verdict(row) === 'have') return row.entry.ext === 'mpak' && row.adds ? 'Nothing new in it' : row.kind === 'album' ? 'Album already has a tab book' : 'Already has a tab';
     if (row.entry.ext === 'mpak' && row.adds?.total && row.status !== 'maybe') return describeAdds(row.adds);
@@ -146,10 +145,6 @@ const baseStatusText = (row) => {
 };
 
 // --- What a pack would add --------------------------------------------------------------------------------------------
-
-let audioFilesCache = null;
-const audioFilesNow = async () => (audioFilesCache ||= await listAudioFiles().catch(() => []));
-const lowerKey = (k) => String(k || '').toLowerCase();
 
 /** The library song a pick points at, or null when importing it would create the song. Does not create anything. */
 function knownSong(pick) {
@@ -162,18 +157,9 @@ function knownSong(pick) {
         || (sameTitle(s.title, pick.title) && sameArtist(s.artist, pick.artist) && (!pick.album || sameTitle(s.album, pick.album)))) || null;
 }
 
-/** The first megabyte of a pack's audio file, read from the archive without reading the file whole; null when it cannot be. */
-async function headOf(file, opened, path) {
-    try {
-        const r = opened.range(path);
-        return new Uint8Array(await file.slice(r.start, Math.min(r.end, r.start + 1048576)).arrayBuffer());
-    } catch { return null; }
-}
-
 /**
- * Works out what an .mpak row would add to its song and keeps it on the row (`row.adds`, null when it cannot be told). A file the
- * song already has is found by its size, then by the stored fingerprint of its first megabyte. Only the song's own audio counts:
- * keys another song also remembers do not say whose a file is.
+ * Works out what an .mpak row would add to its song and keeps it on the row (`row.adds`, null when it cannot be told), by what the
+ * song folder holds: its scores, the audio of its recordings and their sync.
  */
 async function computeAdds(row) {
     if (row.entry.ext !== 'mpak') return;
@@ -182,33 +168,10 @@ async function computeAdds(row) {
     let adds = null;
     if (row.pick) {
         try {
-            const file = await row.entry.getFile();
-            const { header, opened } = await readMpak(file);
+            const { header } = await readMpak(await row.entry.getFile());
             const song = knownSong(row.pick);
-            let isSameFile = async () => null;
-            let hasSync = () => false;
-            if (song) {
-                const stored = await audioFilesNow();
-                const others = keysOfOtherSongs(song.id);
-                const own = lowerKey(libraryAudioKey(song));
-                const keys = [...new Set([libraryAudioKey(song), ...songAudioKeys(song)].filter(Boolean))].filter((k) => lowerKey(k) === own || !others.has(lowerKey(k)));
-                const keySet = new Set(keys.map(lowerKey));
-                const ids = new Set(readLibraryAudio(song.id).map((e) => e.audioId));
-                const mine = stored.filter((f) => ids.has(f.id) || (f.songKeys || []).some((k) => keySet.has(lowerKey(k))));
-                isSameFile = async (src) => {
-                    const near = mine.filter((f) => f.size === src.size);
-                    if (!near.length) return null;
-                    const head = await headOf(file, opened, src.path);
-                    if (!head) return near[0].id;
-                    const fp = await fingerprintOfHead(src.size, head);
-                    return near.find((f) => f.fingerprint === fp)?.id || null;
-                };
-                const shas = (header.scores || []).map((sc) => sc.sha256).filter(Boolean);
-                const have = new Set(keys.flatMap((k) => [k, `text:${k}`, ...shas.map((h) => `score:${h}:${k}`)])
-                    .flatMap((k) => listRecords(k)).map((r) => mediaKey(r.media)).filter(Boolean));
-                hasSync = (rec, media) => have.has(mediaKey(media));
-            }
-            adds = await packAdds({ manifest: header, song, isSameFile, hasSync });
+            const holds = songHolds(song ? getFolderLibrary()?.getSong(song.id) : null);
+            adds = await packAdds({ manifest: header, song, ...holds });
         } catch (err) {
             console.warn('[Bulk import] Could not tell what', row.entry.path, 'adds:', err);
         }
@@ -230,7 +193,11 @@ function markHad(row) {
 
 // --- Files the library already has ------------------------------------------------------------------------------------
 
-const readHeld = () => { const lib = getFolderLibrary(); return lib?.enabled ? libraryHashes(lib.listSongs()) : new Map(); };
+function readHeld() {
+    const lib = getFolderLibrary();
+    state.held = lib?.enabled ? libraryHashes(lib.listSongs()) : new Map();
+    state.packs = libraryPacks(lib?.enabled ? lib.snapshot()?.reconciled.state.table : null);
+}
 
 async function hashOf(row) {
     if (row.hash === undefined) {
@@ -239,10 +206,22 @@ async function hashOf(row) {
     return row.hash;
 }
 
-/** Is this tab file's every byte already in the library? Then the row shows where it is and is not offered. */
+/** A file's size, without reading it where the entry can say. */
+async function sizeOf(entry) {
+    try { return entry.size ?? (entry.getSize ? await entry.getSize() : (await entry.getFile()).size); } catch { return null; }
+}
+
+/** The library song or book that already has this file: a tab file by its bytes, a pack by its name and size. */
+async function holderOf(row) {
+    if (row.entry.ext !== 'mpak') return state.held.get(await hashOf(row)) || null;
+    row.size = await sizeOf(row.entry);
+    const folder = packFolderOf(state.packs, row.entry.name, row.size);
+    return folder ? getFolderLibrary()?.getSong(folder) || null : null;
+}
+
+/** Is this file already in the library? Then the row shows where it is and is not offered. A pack that differs is judged by what it adds. */
 async function checkHeld(row) {
-    if (row.entry.ext === 'mpak') return false;   // a pack is judged by what it would add (computeAdds)
-    const view = state.held.get(await hashOf(row));
+    const view = await holderOf(row);
     row.same = Boolean(view);
     if (!view) return false;
     const book = view.kind === 'book';
@@ -268,9 +247,11 @@ function markHadTab(row) {
     row.hadTab = false;
     row.replaces = null;
     if (!p) return;
-    if (row.kind !== 'album' && row.entry.ext !== 'mpak' && !row.same) {
-        const song = knownSong(p);
-        row.replaces = song ? changedTab(getFolderLibrary()?.getSong(song.id), row.entry.name, row.hash) : null;
+    const song = row.kind !== 'album' && !row.same ? knownSong(p) : null;
+    const lib = song ? getFolderLibrary() : null;
+    if (lib) {
+        row.replaces = row.entry.ext === 'mpak' ? changedPack(lib.snapshot()?.reconciled.state.table, song.id, row.entry.name, row.size)
+            : changedTab(lib.getSong(song.id), row.entry.name, row.hash);
     }
     const artist = p.artist || 'Custom Music';
     if (row.kind === 'album') {
@@ -548,7 +529,7 @@ async function runLookups() {
     state.controller = controller;
     state.lookingUp = true;
     state.songs = await librarySongs().catch(() => []);
-    state.held = readHeld();
+    readHeld();
     const known = new Map();
     const addKnown = (name) => { const key = normKey(name); if (key.length >= 3 && !known.has(key)) known.set(key, name); };
     state.songs.forEach((s) => { if (s.artist && !s.isCustom && s.artist !== 'Unknown Artist') addKnown(s.artist); });
@@ -583,6 +564,9 @@ export function loadScanResult(result) {
     notify();
     if (state.rows.length) runLookups();
 }
+
+/** What each row is and says, for tests. */
+export const bulkImportRows = () => state.rows.map((r) => ({ name: r.entry.name, verdict: verdict(r), status: statusText(r) }));
 
 // --- Import ----------------------------------------------------------------------------------------------------------
 
@@ -620,8 +604,19 @@ export async function importToFolder(lib, row, file) {
     const pick = row.pick;
     const data = new Uint8Array(await file.arrayBuffer());
     if (row.replaces) {
-        const meta = await detectFileMetadata(file, file.name).catch(() => null);
-        const out = await lib.replaceScore(row.replaces.path, { rel: row.replaces.rel, data, tuning: meta?.primaryTuning || null, stringCount: meta?.stringCount || null }, { reread: false });
+        const { path, rel, pack } = row.replaces;
+        let req;
+        if (pack) {
+            // the scores of the old pack, by their id in it, move to the new pack's
+            const now = new Map(((await readMpak(file)).header.scores || []).map((x) => [x.id, x.sha256]));
+            const moved = (lib.getSong(path)?.scores || []).flatMap((s) => s.sources.filter((x) => x.kind === 'pack' && x.pack === rel).map((x) => [s.sha256, now.get(x.packScoreId)]))
+                .filter(([from, to]) => to && from !== to);
+            req = { rel, data, moved };
+        } else {
+            const meta = await detectFileMetadata(file, file.name).catch(() => null);
+            req = { rel, data, tuning: meta?.primaryTuning || null, stringCount: meta?.stringCount || null };
+        }
+        const out = await lib.replaceScore(path, req, { reread: false });
         if (!out?.ok) throw new Error(out?.reason || 'not replaced');
         return out.changed ? 'replaced' : 'skipped';
     }
@@ -689,16 +684,15 @@ async function runImport(controller) {
     state.songs = await librarySongs().catch(() => state.songs);
     const lib = await folderLib();
     if (controller.signal.aborted) return;
-    state.held = readHeld();
+    readHeld();
     for (const r of state.rows) {
         if (!r.imported && r.stage === 'done') await checkHeld(r);
         if (controller.signal.aborted) return;
     }
     state.rows.forEach((r) => { if (!r.imported) markHadTab(r); });
     markSiblings();
-    audioFilesCache = null;
     for (const r of state.rows) {
-        if (!r.imported && r.entry.ext === 'mpak') await computeAdds(r);
+        if (!r.imported && !r.same && r.entry.ext === 'mpak') await computeAdds(r);
         if (controller.signal.aborted) { notify(); return; }   // this check ended after the page was redrawn
     }
     const todo = state.rows.filter((r) => verdict(r) === 'ready' && !r.imported);
@@ -735,7 +729,6 @@ async function runImport(controller) {
     if (lib) { await lib.refresh().catch(() => {}); state.songs = await librarySongs().catch(() => state.songs); }   // the folders this run made, read once
     state.phase = 'review';
     state.importController = null;
-    audioFilesCache = null;
     const parts = [plural(added, 'tab', 'tabs') + ' imported'];
     if (replaced) parts.push(`${replaced} replaced`);
     if (skipped) parts.push(`${skipped} already in the library`);

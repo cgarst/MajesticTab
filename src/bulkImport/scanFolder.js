@@ -3,7 +3,7 @@
 //   - desktop app: Tauri's folder dialog and fs plugin
 //   - Chrome and Edge: the File System Access API
 //   - other browsers: a folder input (webkitdirectory), which hands over the files at once
-// Result: { rootName, entries: [{ path, dirs, name, ext, size, getFile() }] }. `dirs` are the folders above the file, from the
+// Result: { rootName, entries: [{ path, dirs, name, ext, size, getSize?(), getFile() }] }. `dirs` are the folders above the file, from the
 // chosen folder's own name down. Nothing is read until getFile() is called.
 
 import { SUPPORTED_TAB_EXTENSIONS } from '../utils/fileHandlingUtils.js';
@@ -52,6 +52,7 @@ async function scanNative(onProgress, signal, kind) {
             } else if (item.isFile && isTab(item.name) && !skipFile(item.name)) {
                 entries.push({
                     path: [...dirs.slice(1), item.name].join('/'), dirs, name: item.name, ext: extOf(item.name), size: null,
+                    getSize: async () => (await fs.stat(path)).size,
                     getFile: async () => new File([await fs.readFile(path)], item.name)
                 });
                 onProgress?.(entries.length);

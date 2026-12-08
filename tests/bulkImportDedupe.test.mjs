@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { readSongJson } from '../src/storage/songJson.js';
-import { libraryHashes, changedTab } from '../src/bulkImport/dedupe.js';
+import { libraryHashes, libraryPacks, packFolderOf, songHolds, changedTab, changedPack } from '../src/bulkImport/dedupe.js';
 import { sha256 } from '../src/mpak/core/index.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 
@@ -45,4 +45,19 @@ test('the same bytes are known, a changed file is a replacement, and replacing k
     const check = createIndexedDbStore(fake);
     await check.open({});
     assert.deepEqual((await readSongJson(check, SONG)).doc.tabs, { [next]: { label: 'Tune.gp5' } });
+});
+
+test('a pack is known by name and size, a changed one is a replacement, and its audio is what the song holds', async () => {
+    const table = { 'Band/Album/Tune/Band - Tune.mpak': { size: 100, version: 'cloud-only:1' } };
+    const packs = libraryPacks(table);
+    assert.equal(packFolderOf(packs, 'band - tune.mpak', 100), 'Band/Album/Tune');
+    assert.equal(packFolderOf(packs, 'Band - Tune.mpak', 101), null);
+    assert.deepEqual(changedPack(table, 'Band/Album/Tune', 'Band - Tune.mpak', 101), { path: 'Band/Album/Tune', rel: 'Band - Tune.mpak', pack: true });
+    assert.equal(changedPack(table, 'Band/Album/Tune', 'Band - Tune.mpak', 100), null);
+    assert.equal(changedPack(table, 'Band/Album/Tune', 'Other.mpak', 101), null);
+
+    const holds = songHolds({ recordings: [{ id: 'r', sources: [{ type: 'file', path: 'audio/a.m4a', size: 5 }], syncs: [{}] }] });
+    assert.equal(await holds.isSameFile({ size: 5 }), 'r');
+    assert.equal(await holds.isSameFile({ size: 6 }), null);
+    assert.equal(holds.hasSync(null, { kind: 'local', audioId: 'r' }), true);
 });
