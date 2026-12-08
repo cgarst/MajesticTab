@@ -9,6 +9,7 @@ import { getDefaultGpNotationMode, setGpNotationMode } from '../gpProcessor/gpPr
 import { brandMarkSvg } from '../brandMark.js';
 import { getShowTurnCount, setShowTurnCount } from './turnCount.js';
 import { getBarNumbers, setBarNumbers, getBarNumberColor, setBarNumberColor } from './barNumbers.js';
+import { isTabTrackColorsEnabled, setTabTrackColorsEnabled, TAB_COLORS_EVENT } from './trackColors.js';
 import { canQuitApp } from './quitApp.js';
 import { isNative } from '../webSearch.js';
 import { initWebSearchSettings } from './webSearchSettings.js';
@@ -217,6 +218,19 @@ function makeTurnCountRow() {
         checked: getShowTurnCount(),
         onChange: setShowTurnCount
     });
+}
+
+function makeTrackColorsRow() {
+    const r = makeSwitchRow({
+        id: 'settingsTrackColorSwitch',
+        title: 'Color by track',
+        help: 'When a Guitar Pro tab shows more than one track, give each its fretboard color. Also in View.',
+        checked: isTabTrackColorsEnabled(),
+        onChange: setTabTrackColorsEnabled
+    });
+    // View has the same switch
+    globalThis.addEventListener?.(TAB_COLORS_EVENT, () => { r.querySelector('input').checked = isTabTrackColorsEnabled(); });
+    return r;
 }
 
 function makeHideNoTabSongsRow() {
@@ -498,6 +512,7 @@ export function initSettingsPage() {
             });
             return seg;
         };
+        panes.reading.appendChild(group('Tracks', makeTrackColorsRow()));
         panes.reading.appendChild(group('Bar numbers', ...makeBarNumberRows()));
         panes.reading.appendChild(group('While playing', makeTurnCountRow()));
         panes.reading.appendChild(group('Song sections', row('Minimum section size', 'Shorter labeled sections are joined with adjacent parts.', makeMinBarsSelector())));

@@ -2,6 +2,7 @@
 // Shared per-track color palette: drives fretboard markers and the opt-in colored tab notation
 
 const STORAGE_KEY_TAB_COLORS = 'majestictab_tab_track_colors';
+export const TAB_COLORS_EVENT = 'gp:tabColors';
 
 // Ten well-separated hues (Okabe-Ito style, safe for common color blindness). A track's color is keyed to its
 // score track index, so it never changes when other tracks are shown or hidden.
@@ -42,6 +43,7 @@ export function setTabTrackColorsEnabled(enabled) {
     try {
         localStorage.setItem(STORAGE_KEY_TAB_COLORS, enabled ? 'true' : 'false');
     } catch { /* preference is optional */ }
+    globalThis.dispatchEvent?.(new Event(TAB_COLORS_EVENT));
 }
 
 function hexToRgb(hex) {
@@ -80,7 +82,11 @@ const BEAT_ELEMENTS = [
     'StandardNotationStem', 'StandardNotationFlags', 'StandardNotationBeams', 'StandardNotationTuplet',
     'StandardNotationEffects', 'StandardNotationRests'
 ];
-const BAR_SOLID_ELEMENTS = ['GuitarTabsClef', 'StandardNotationClef'];
+const BAR_SOLID_ELEMENTS = [
+    'GuitarTabsClef', 'GuitarTabsBarLines', 'GuitarTabsTimeSignature', 'GuitarTabsRepeats',
+    'StandardNotationClef', 'StandardNotationBarLines', 'StandardNotationTimeSignature', 'StandardNotationRepeats',
+    'StandardNotationKeySignature'
+];
 const BAR_SOFT_ELEMENTS = ['GuitarTabsStaffLine', 'StandardNotationStaffLine'];
 
 function forEachBar(track, fn) {
@@ -168,10 +174,13 @@ export function applyTabTrackColors(score, visibleTrackIndices) {
 
 const CURVE_MAX_DISTANCE = 45;
 const isDefaultInk = (v) => v == null || v === '' || /^#000(000)?$/i.test(v);
+// The music font's six- and four-string "TAB" clefs
+const TAB_CLEF_CHARS = ['', ''];
 
 /**
- * AlphaTab has no per-track style for ties, slurs, bends and similar curves, so color the ones it drew in the
- * default ink after render: each belongs to the track staff it sits closest to. Must run before Page mode
+ * AlphaTab has no per-track style for ties, slurs, bends and similar curves, and ignores the clef color for the
+ * TAB clef, so color the ones it drew in the default ink after render: each belongs to the track staff it sits
+ * closest to. Must run before Page mode
  * clones the rendered blocks. Only active with 2+ visible tracks.
  * @param {Object} api AlphaTab API
  * @param {HTMLElement} container element AlphaTab renders into
@@ -199,18 +208,25 @@ export function tintTrackCurves(api, container) {
         const offX = parseFloat(block.style.left) || 0;
         const offY = parseFloat(block.style.top) || 0;
 
-        for (const path of svg.querySelectorAll('path')) {
-            const fill = path.getAttribute('fill');
-            const stroke = path.getAttribute('stroke');
-            const style = path.getAttribute('style') || '';
-            const strokedCurve = (fill === 'none' || style.includes('fill: none')) && /^#000(000)?$/i.test(stroke || '');
-            const filledShape = style.includes('stroke: none') && isDefaultInk(fill);
-            if (!strokedCurve && !filledShape) continue;
+        for (const el of svg.querySelectorAll('path, text')) {
+            const fill = el.getAttribute('fill');
+            let attribute = 'fill';
+            if (el.tagName === 'text') {
+                if (!TAB_CLEF_CHARS.includes(el.textContent) || !isDefaultInk(fill)) continue;
+            } else {
+                const style = el.getAttribute('style') || '';
+                const strokedCurve = (fill === 'none' || style.includes('fill: none'))
+                    && /^#000(000)?$/i.test(el.getAttribute('stroke') || '');
+                if (strokedCurve) attribute = 'stroke';
+                else if (!style.includes('stroke: none') || !isDefaultInk(fill)) continue;
+            }
 
             let box;
-            try { box = path.getBBox(); } catch { continue; }
-            const cx = box.x + box.width / 2 + offX;
-            const cy = box.y + box.height / 2 + offY;
+            try { box = el.getBBox(); } catch { continue; }
+            // Music font glyphs are placed by a translate on their parent group, which getBBox leaves out
+            const shift = el.tagName === 'text' ? el.parentNode.transform?.baseVal.consolidate()?.matrix : null;
+            const cx = box.x + box.width / 2 + offX + (shift?.e || 0);
+            const cy = box.y + box.height / 2 + offY + (shift?.f || 0);
 
             let best = null;
             let bestDistance = CURVE_MAX_DISTANCE;
@@ -222,7 +238,7 @@ export function tintTrackCurves(api, container) {
             if (!best) continue;
 
             const hex = TRACK_HUES[getTrackColorIndexFor(best.trackIndex)].sheet;
-            path.setAttribute(strokedCurve ? 'stroke' : 'fill', hex);
+            el.setAttribute(attribute, hex);
         }
     }
 }

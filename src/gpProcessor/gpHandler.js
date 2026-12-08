@@ -35,7 +35,7 @@ import {
 import { buildTrackMix, bindTrackMix } from './mixerPanel.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
 import { setOverride, setNotationOverride } from '../utils/sessionOverrides.js';
-import { applyTabTrackColors, isTabTrackColorsEnabled, setTabTrackColorsEnabled, TRACK_PALETTE, getTrackColorIndexFor } from '../utils/trackColors.js';
+import { applyTabTrackColors, isTabTrackColorsEnabled, setTabTrackColorsEnabled, TAB_COLORS_EVENT, TRACK_PALETTE, getTrackColorIndexFor } from '../utils/trackColors.js';
 import { applyBarNumbers, BAR_NUMBERS_EVENT } from '../utils/barNumbers.js';
 import { fitScoreText } from '../utils/scoreTextFit.js';
 
@@ -891,10 +891,7 @@ export function populateGpTrackSelectionUI(api) {
     const colorSwitch = document.getElementById('tabTrackColorSwitch');
     if (colorSwitch) {
         colorSwitch.checked = isTabTrackColorsEnabled();
-        colorSwitch.onchange = () => {
-            setTabTrackColorsEnabled(colorSwitch.checked);
-            applyGpTrackSelection((api.tracks || []).map(t => t.index));
-        };
+        colorSwitch.onchange = () => setTabTrackColorsEnabled(colorSwitch.checked);
     }
 
     const currentRendered = (api.tracks || []).map(t => t.index);
@@ -906,6 +903,16 @@ globalThis.addEventListener?.(BAR_NUMBERS_EVENT, () => {
     const { api, container } = gpState.canvases[0] || {};
     if (!api?.score || !container) return;
     applyBarNumbers(api);
+    rerenderGpScore(api, container);
+});
+
+// Color by track changed, in View or in Settings, Reading
+globalThis.addEventListener?.(TAB_COLORS_EVENT, () => {
+    const colorSwitch = document.getElementById('tabTrackColorSwitch');
+    if (colorSwitch) colorSwitch.checked = isTabTrackColorsEnabled();
+    const { api, container } = gpState.canvases[0] || {};
+    if (!api?.score || !container) return;
+    applyTabTrackColors(api.score, (api.tracks || []).map(t => t.index));
     rerenderGpScore(api, container);
 });
 
