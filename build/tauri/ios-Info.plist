@@ -63,6 +63,10 @@
 				<string>gp5</string>
 				<string>gpx</string>
 			</array>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>net.zathu.majestictab.guitarpro</string>
+			</array>
 			<key>CFBundleTypeName</key>
 			<string>Guitar Pro Score</string>
 			<key>CFBundleTypeRole</key>
@@ -117,6 +121,30 @@
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
 			<string>Default</string>
+		</dict>
+	</array>
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>net.zathu.majestictab.guitarpro</string>
+			<key>UTTypeDescription</key>
+			<string>Guitar Pro Score</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>gp</string>
+					<string>gp3</string>
+					<string>gp4</string>
+					<string>gp5</string>
+					<string>gpx</string>
+				</array>
+			</dict>
 		</dict>
 	</array>
 	<key>UTExportedTypeDeclarations</key>

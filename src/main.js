@@ -887,7 +887,8 @@ async function handleAppOpenUrl(rawUrl) {
     return false;
 }
 
-function androidMpakSource(meta) {
+// A file Android handed to the app. The bridge reads it in ranges, so a song bundle is never held whole.
+function androidFileSource(meta) {
     return {
         name: meta.name,
         size: meta.size,
@@ -896,8 +897,8 @@ function androidMpakSource(meta) {
             return {
                 async arrayBuffer() {
                     if (!len) return new ArrayBuffer(0);
-                    const b64 = window.AndroidOpen?.readOpenedMpakRange?.(start, len);
-                    if (!b64) throw new Error('Could not read the song file');
+                    const b64 = window.AndroidOpen?.readOpenedFileRange?.(start, len);
+                    if (!b64) throw new Error('Could not read the file');
                     const bin = atob(b64);
                     const bytes = new Uint8Array(bin.length);
                     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -908,17 +909,30 @@ function androidMpakSource(meta) {
     };
 }
 
-async function openAndroidMpakMeta(metaJson) {
+async function openAndroidFile(metaJson) {
     if (!metaJson) return false;
     try {
         const meta = typeof metaJson === 'string' ? JSON.parse(metaJson) : metaJson;
         if (!meta?.name || !meta?.size) return false;
-        const { openMpak } = await import('./mpak.js');
-        await openMpak(androidMpakSource(meta));
+        const source = androidFileSource(meta);
+        const { claimForGuide } = await import('./bulkFill/guideTarget.js');
+        if (/\.mpak$/i.test(meta.name)) {
+            if (await claimForGuide(source)) return true;
+            const { openMpak } = await import('./mpak.js');
+            await openMpak(source);
+            return true;
+        }
+        const parts = [];
+        for (let at = 0; at < meta.size; at += 1 << 20) {
+            parts.push(await source.slice(at, at + (1 << 20)).arrayBuffer());
+        }
+        const file = new File(parts, meta.name, { type: 'application/octet-stream' });
+        if (await claimForGuide(file)) return true;
+        await loadFile(file);
         return true;
     } catch (err) {
         const { showToast } = await import('./utils/toast.js');
-        showToast(err?.message || 'Could not open that song file', 'error');
+        showToast(err?.message || 'Could not open that file', 'error');
         return false;
     }
 }
@@ -926,15 +940,15 @@ async function openAndroidMpakMeta(metaJson) {
 async function checkNativeOpenedFiles() {
     if (typeof window !== 'undefined') {
         window.__onAppOpenUrl = (url) => { handleAppOpenUrl(url); };
-        window.__onAndroidOpenMpak = (meta) => { openAndroidMpakMeta(meta); };
+        window.__onAndroidOpenFile = (meta) => { openAndroidFile(meta); };
     }
 
     if (window.AndroidOpen) {
         try {
             const pendingUrl = window.AndroidOpen.takePendingUrl?.();
             if (pendingUrl && await handleAppOpenUrl(pendingUrl)) return true;
-            const pendingMpak = window.AndroidOpen.takePendingMpak?.();
-            if (pendingMpak && await openAndroidMpakMeta(pendingMpak)) return true;
+            const pendingFile = window.AndroidOpen.takePendingFile?.();
+            if (pendingFile && await openAndroidFile(pendingFile)) return true;
         } catch (e) {
             console.warn('[Native Open] Android pending intent check failed:', e);
         }

@@ -19,7 +19,10 @@
         "name": "Guitar Pro Score",
         "description": "Guitar Pro Score File",
         "role": "Viewer",
-        "mimeType": "application/x-guitar-pro"
+        "mimeType": "application/x-guitar-pro",
+        "contentTypes": [
+          "net.zathu.majestictab.guitarpro"
+        ]
       },
       {
         "ext": [

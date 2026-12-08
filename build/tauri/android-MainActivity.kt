@@ -26,8 +26,8 @@ class MainActivity : TauriActivity() {
   private var webViewsConfigured = 0
   private var multicastLock: WifiManager.MulticastLock? = null
   private var pendingOpenUrl: String? = null
-  private var pendingOpenMpakFile: java.io.File? = null
-  private var pendingOpenMpakName: String? = null
+  private var pendingFile: java.io.File? = null
+  private var pendingFileName: String? = null
   @Volatile
   var isInForeground: Boolean = false
     private set
@@ -127,12 +127,26 @@ class MainActivity : TauriActivity() {
         }
       } catch (_: Exception) {}
     }
-    return uri.lastPathSegment?.substringAfterLast('/') ?: "song.mpak"
+    return uri.lastPathSegment?.substringAfterLast('/') ?: "file"
   }
 
   private fun handleIncomingIntent(intent: android.content.Intent?) {
-    if (intent?.action != android.content.Intent.ACTION_VIEW) return
-    val uri = intent.data ?: return
+    // Open with sends VIEW; the share sheet sends SEND or SEND_MULTIPLE (only the first file is opened)
+    val uri = when (intent?.action) {
+      android.content.Intent.ACTION_VIEW -> intent.data
+      android.content.Intent.ACTION_SEND ->
+        androidx.core.content.IntentCompat.getParcelableExtra(intent, android.content.Intent.EXTRA_STREAM, android.net.Uri::class.java)
+      android.content.Intent.ACTION_SEND_MULTIPLE ->
+        androidx.core.content.IntentCompat.getParcelableArrayListExtra(intent, android.content.Intent.EXTRA_STREAM, android.net.Uri::class.java)?.firstOrNull()
+      else -> return
+    }
+    if (uri == null) {
+      // Shared text or a link, with no file
+      showCannotOpen()
+      return
+    }
+    // Only a link opened with VIEW is a link to the app
+    if (uri.scheme == "majestictab" && intent.action != android.content.Intent.ACTION_VIEW) return
     if (uri.scheme == "majestictab") {
       val urlStr = uri.toString()
       pendingOpenUrl = urlStr
@@ -148,31 +162,32 @@ class MainActivity : TauriActivity() {
       Thread {
         try {
           val rawName = queryUriDisplayName(uri)
-          val dest = java.io.File(cacheDir, "opened-intent.mpak")
+          val dest = java.io.File(cacheDir, "opened-intent")
           contentResolver.openInputStream(uri)?.use { input ->
             dest.outputStream().use { output -> input.copyTo(output) }
-          } ?: return@Thread
-          if (!dest.isFile || dest.length() < 8) return@Thread
+          } ?: throw java.io.IOException("No stream for the file")
           val head = ByteArray(64)
           val n = dest.inputStream().use { it.read(head) }
-          val headStr = String(head, 0, maxOf(0, n), Charsets.ISO_8859_1)
-          val isMpak = looksLikeMpak(headStr) || intent.type == "application/vnd.mpak+zip" || rawName.endsWith(".mpak", ignoreCase = true)
-          if (!isMpak) return@Thread
-          val displayName = if (rawName.endsWith(".mpak", ignoreCase = true)) rawName else "$rawName.mpak"
-          pendingOpenMpakFile = dest
-          pendingOpenMpakName = displayName
+          val displayName = openableName(rawName, intent.type, String(head, 0, maxOf(0, n), Charsets.ISO_8859_1))
+          if (displayName == null) {
+            showCannotOpen()
+            return@Thread
+          }
+          pendingFile = dest
+          pendingFileName = displayName
           val meta = org.json.JSONObject()
             .put("name", displayName)
             .put("size", dest.length())
             .toString()
           runOnUiThread {
             mainWebView?.evaluateJavascript(
-              "window.__onAndroidOpenMpak && window.__onAndroidOpenMpak(" + meta + ");",
+              "window.__onAndroidOpenFile && window.__onAndroidOpenFile(" + meta + ");",
               null
             )
           }
         } catch (e: Exception) {
           android.util.Log.w("MajesticTab", "Failed to read incoming file intent", e)
+          showCannotOpen()
         }
       }.start()
     }
@@ -288,10 +303,10 @@ class MainActivity : TauriActivity() {
       }
 
       @JavascriptInterface
-      fun takePendingMpak(): String? {
-        val file = pendingOpenMpakFile ?: return null
-        val name = pendingOpenMpakName ?: return null
-        pendingOpenMpakName = null
+      fun takePendingFile(): String? {
+        val file = pendingFile ?: return null
+        val name = pendingFileName ?: return null
+        pendingFileName = null
         if (!file.isFile) return null
         return org.json.JSONObject()
           .put("name", name)
@@ -300,8 +315,8 @@ class MainActivity : TauriActivity() {
       }
 
       @JavascriptInterface
-      fun readOpenedMpakRange(offset: Long, length: Int): String? {
-        val file = pendingOpenMpakFile ?: return null
+      fun readOpenedFileRange(offset: Long, length: Int): String? {
+        val file = pendingFile ?: return null
         if (!file.isFile || offset < 0 || length <= 0) return null
         return try {
           java.io.RandomAccessFile(file, "r").use { raf ->
@@ -549,6 +564,27 @@ class MainActivity : TauriActivity() {
     val js = "window.__onBackgroundTaskCancel && window.__onBackgroundTaskCancel(" +
       org.json.JSONObject.quote(id) + ");"
     runOnUiThread { wv.evaluateJavascript(js, null) }
+  }
+
+  // The name the app opens a file by, which picks the reader by its extension. A name without a usable one gets it
+  // from the first bytes or the type; null is a file the app cannot read.
+  private fun openableName(name: String, type: String?, head: String): String? {
+    if (Regex("\\.(gp|gp3|gp4|gp5|gpx|mpak|pdf|txt)$", RegexOption.IGNORE_CASE).containsMatchIn(name)) return name
+    val ext = when {
+      looksLikeMpak(head) || type == "application/vnd.mpak+zip" || type == "application/x-majestictab-song" -> "mpak"
+      head.startsWith("%PDF") || type == "application/pdf" -> "pdf"
+      head.startsWith("BCFZ") || head.startsWith("BCFS") -> "gpx"
+      head.startsWith("FICHIER GUITAR PRO", 1) || type == "application/x-guitar-pro" -> "gp5"
+      type == "text/plain" -> "txt"
+      else -> return null
+    }
+    return "$name.$ext"
+  }
+
+  private fun showCannotOpen() {
+    runOnUiThread {
+      android.widget.Toast.makeText(this, "MajesticTab can't open this file", android.widget.Toast.LENGTH_LONG).show()
+    }
   }
 
   // A .mpak has no magic number and no rule on entry order, so this only guesses a name from a leading manifest; the app
