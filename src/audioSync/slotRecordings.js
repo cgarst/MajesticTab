@@ -87,7 +87,7 @@ export function initSlotRecordings({ synth }) {
             const sel = slotSelection(slot);
             const rows = [];
             if (slot === 'original' && hasEmbeddedAudio()) {
-                rows.push(sourceRow('Audio in the Guitar Pro file', 'Stored in the song file · Mapped', sel?.kind === 'embedded', () => { goHere(); switchRealAudioSource('embedded'); }));
+                rows.push(sourceRow('Song audio', 'From the Guitar Pro file · Mapped', sel?.kind === 'embedded', () => { goHere(); switchRealAudioSource('embedded'); }));
             }
             rows.push(...buildFileRows({
                 slot,

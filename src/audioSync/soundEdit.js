@@ -36,7 +36,10 @@ import { isJamHosting } from './jamBridge.js';
 export const EDIT_SOUNDS_EVENT = 'majestictab:edit-sounds';
 
 const MODAL = 'soundEditModal';
-const EMBEDDED_TITLE = 'Audio in the Guitar Pro file';
+const EMBEDDED_TITLE = 'Song audio';
+const EMBEDDED_DETAIL = 'From the Guitar Pro file';
+// The audio in the Guitar Pro file has no name of its own, so a sentence does not quote one
+const sourceName = (entry) => (entry.file.embedded ? 'the song’s audio' : `“${entry.title}”`);
 const $ = (id) => document.getElementById(id);
 
 let stack = [];       // views under the current one
@@ -233,7 +236,7 @@ function nextStep(error) {
 function splitStep() {
     const entry = canSplitSong() && !stemSets().length ? unsplitSource() : null;
     if (!entry) return null;
-    return { title: 'Split your recording into stems', text: `Makes Full band, Backing and ${nameOf('solo')} from “${entry.title}”.`, label: 'Split into stems', run: () => goSplit(entry), file: entry.file };
+    return { title: 'Split your recording into stems', text: `Makes Full band, Backing and ${nameOf('solo')} from ${sourceName(entry)}.`, label: 'Split into stems', run: () => goSplit(entry), file: entry.file };
 }
 
 /** The top of the first view while a step is left: the dialog's one primary action. */
@@ -412,7 +415,7 @@ const openFile = (id, part) => () => go({ view: 'detail', kind: 'file', id, part
 function partItems(part) {
     const items = [];
     const add = (key, title, detail, open, missing = false) => items.push({ key, title, detail, open, missing });
-    if (part === 'original' && hasEmbeddedAudio()) add('embedded', EMBEDDED_TITLE, 'Stored in the song file', null);
+    if (part === 'original' && hasEmbeddedAudio()) add('embedded', EMBEDDED_TITLE, EMBEDDED_DETAIL, null);
     const sel = slotSelection(part);
     for (const e of fileEntries({ include: filesForPart(part, sel), slot: part })) {
         if (!e.stems) add(e.file.id, e.title, e.detail, openFile(e.file.id, part));
@@ -500,7 +503,7 @@ function typeView(wrap, { part }) {
     if (splits && part === 'original') wrap.append(file, video);
     else if (splits && !stemSets().length) {
         const entry = unsplitSource();
-        wrap.append(row('Split a full band recording', entry ? `Makes Backing and ${nameOf('solo')} from “${entry.title}”` : 'Choose an audio file of the song, then split it',
+        wrap.append(row('Split a full band recording', entry ? `Makes Backing and ${nameOf('solo')} from ${sourceName(entry)}` : 'Choose an audio file of the song, then split it',
             () => (entry ? goSplit(entry) : chooseSong(error))), video, file, error);
     } else wrap.append(video, file);
     return `Add to ${nameOf(part)}`;
@@ -639,7 +642,7 @@ function stemsView(wrap) {
         for (const e of entries) if (await canSplit(e.file.id)) able.push(e);
         splitPart.append(heading('Split a full band recording'));
         const mix = stemSets().length ? null : embeddedMix();
-        if (mix) splitPart.append(row(EMBEDDED_TITLE, 'Stored in the song file', () => go({ view: 'split', file: mix })));
+        if (mix) splitPart.append(row(EMBEDDED_TITLE, EMBEDDED_DETAIL, () => go({ view: 'split', file: mix })));
         for (const e of able) splitPart.append(row(e.title, e.detail, () => go({ view: 'split', file: { id: e.file.id, name: e.file.name } })));
         splitPart.append(row('Choose a new audio file', 'It is added to Full band, then split', () => chooseSong(newError)), newError);
     })();

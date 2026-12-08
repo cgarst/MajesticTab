@@ -462,8 +462,8 @@ function renderEmbeddedRow(selected) {
     btn.setAttribute('aria-checked', selected ? 'true' : 'false');
     const rd = document.createElement('span'); rd.className = 'rd'; rd.setAttribute('aria-hidden', 'true');
     const t = document.createElement('span'); t.className = 't';
-    const b = document.createElement('b'); b.textContent = 'Audio in the Guitar Pro file';
-    const sub = document.createElement('span'); sub.textContent = 'Stored in the song file · Mapped';
+    const b = document.createElement('b'); b.textContent = 'Song audio';
+    const sub = document.createElement('span'); sub.textContent = 'From the Guitar Pro file · Mapped';
     t.append(b, sub);
     btn.append(rd, t);
     btn.addEventListener('click', () => switchRealAudioSource('embedded'));
