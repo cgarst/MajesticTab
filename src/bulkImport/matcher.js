@@ -44,11 +44,37 @@ const rank = (c, parsed) => (closeTitle(c.title, parsed.title) ? 4 : 0)
     - (hasVersionTag(c.title) && !hasVersionTag(parsed.title) ? 0.5 : 0)
     + (parsed.length && c.length && Math.abs(c.length - parsed.length) <= LENGTH_SLACK_MS ? 0.25 : 0);
 
+/** The ways a parsed path can be read: each artist and album it may name, with the title that goes with it. */
+function readingsOf(parsed) {
+    if (!parsed?.title) return [];
+    const base = parsed.rawTitle ?? parsed.title;
+    const readings = [{ artist: parsed.artist, album: parsed.album || '' }, ...(parsed.alts || [])];
+    // The song's name alone is the last resort: it can only ever be a guess
+    if (parsed.artist) readings.push({ artist: '', album: '' });
+    const attempts = [];
+    readings.forEach((h, i) => {
+        const titles = [i === 0 ? parsed.title : stripArtistPrefix(base, h.artist)];
+        if (parsed.altTitle) titles.push(stripArtistPrefix(parsed.altTitle, h.artist));
+        [...new Set(titles.filter(Boolean))].forEach((title) => attempts.push({ ...parsed, ...h, title }));
+    });
+    return attempts;
+}
+
+/** The library songs for the first reading that names an artist and is in the library, as a lookup() answer; otherwise null. */
+export function findReadingInLibrary(parsed, songs) {
+    for (const a of readingsOf(parsed)) {
+        if (!a.artist) continue;
+        const known = findInLibrary(a, songs);
+        if (known.length) return { status: 'library', pick: known[0], candidates: known };
+    }
+    return null;
+}
+
 /**
  * @returns {Promise<{status: 'library'|'match'|'maybe'|'none', pick: object|null, candidates: object[]}>}
  *   library: the song is already in the library (the tab is added to it)
  *   match: MusicBrainz gave this song and artist by name
- *   maybe: something came back, but the name or artist differs: the person should look
+ *   maybe: something came back, but the name or artist differs, or only the title is the library song's: the person should look
  *   none: nothing to offer
  */
 const MAX_SEARCHES = 6; // MusicBrainz answers one request a second: a hard file gets a few tries, not a dozen
@@ -60,16 +86,17 @@ const MAX_SEARCHES = 6; // MusicBrainz answers one request a second: a hard file
  */
 export async function lookup(parsed, { songs = [], signal, knownArtists = null } = {}) {
     const found = await lookupReadings(parsed, { songs, signal });
+    if (found.pick?.source === 'library') return found;
     // A file with no artist ("Chords/stairway to heaven chords.pdf") is a search by title alone, and a famous title has
     // hundreds of covers that MusicBrainz ranks above the original. If one of the answers is by an artist this library or
     // this folder already has, search that artist's song: that is far more likely to be the one meant.
-    if (found.status !== 'match' && found.status !== 'library' && !parsed?.artist && knownArtists?.size && found.candidates.length) {
+    if (found.status !== 'match' && !parsed?.artist && knownArtists?.size && found.candidates.length) {
         const tried = new Set();
         for (const c of found.candidates) {
             const key = normKey(c.artist);
             if (!knownArtists.has(key) || tried.has(key) || tried.size >= 2) continue;
             tried.add(key);
-            const r = await lookupTitle({ ...parsed, artist: knownArtists.get(key), album: '' }, { songs: [], signal });
+            const r = await lookupTitle({ ...parsed, artist: knownArtists.get(key), album: '' }, { signal });
             // The file never named the artist, so this stays a suggestion for the person to confirm
             if (r.status === 'match') return { ...r, status: 'maybe' };
         }
@@ -82,35 +109,25 @@ export const normKey = (name) => normName(name).replace(/^the /, '');
 
 async function lookupReadings(parsed, { songs = [], signal } = {}) {
     if (!parsed?.title) return { status: 'none', pick: null, candidates: [] };
-    const base = parsed.rawTitle ?? parsed.title;
-    const readings = [{ artist: parsed.artist, album: parsed.album || '' }, ...(parsed.alts || [])];
-    // The song's name alone is the last resort: it can only ever be a guess
-    if (parsed.artist) readings.push({ artist: '', album: '' });
-    const attempts = [];
-    readings.forEach((h, i) => {
-        const titles = [i === 0 ? parsed.title : stripArtistPrefix(base, h.artist)];
-        if (parsed.altTitle) titles.push(stripArtistPrefix(parsed.altTitle, h.artist));
-        [...new Set(titles.filter(Boolean))].forEach((title) => attempts.push({ ...parsed, ...h, title }));
-    });
-    for (const a of attempts) {
-        if (!a.artist) continue;
-        const known = findInLibrary(a, songs);
-        if (known.length) return { status: 'library', pick: known[0], candidates: known };
-    }
+    const known = findReadingInLibrary(parsed, songs);
+    if (known) return known;
+    const attempts = readingsOf(parsed);
+    // A file that names no artist is the library's song when only one has that title. It stays a guess to check.
+    const byTitle = parsed.artist ? [] : [...new Map(attempts.flatMap((a) => findInLibrary({ ...a, artist: '' }, songs)).map((c) => [c.songId, c])).values()];
+    const lone = byTitle.length === 1 ? { status: 'maybe', pick: byTitle[0], candidates: byTitle } : null;
+    // With no artist in any reading, MusicBrainz could only guess too, so it is not asked
+    if (lone && !attempts.some((a) => a.artist)) return lone;
     let best = null;
     for (const a of attempts.slice(0, MAX_SEARCHES)) {
-        const r = await lookupTitle(a, { songs: [], signal });
+        const r = await lookupTitle(a, { signal });
         if (r.status === 'match') return r;
         if (!best && r.status !== 'none') best = r;
     }
-    return best || { status: 'none', pick: null, candidates: [] };
+    return lone || best || { status: 'none', pick: null, candidates: [] };
 }
 
-async function lookupTitle(parsed, { songs, signal }) {
+async function lookupTitle(parsed, { signal }) {
     if (!parsed?.title) return { status: 'none', pick: null, candidates: [] };
-    const known = findInLibrary(parsed, songs);
-    if (known.length && (parsed.artist || known.length === 1)) return { status: 'library', pick: known[0], candidates: known };
-
     const found = await searchSongs([parsed.artist, parsed.title].filter(Boolean).join(' '), { signal, limit: parsed.artist ? 25 : 100 });
     if (!found.length) return { status: 'none', pick: null, candidates: [] };
     const ranked = found.map((c, i) => ({ c, i, r: rank(c, parsed) })).sort((a, b) => b.r - a.r || a.i - b.i);

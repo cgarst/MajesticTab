@@ -20,7 +20,7 @@ import { lookupMusicBrainzByIds } from '../musicbrainz.js';
 import { detectFileMetadata } from '../utils/tuningUtils.js';
 import { showToast } from '../utils/toast.js';
 import { STRATEGIES, pairFile, pairFromPack, coversTitle, baseNameOf, normName, sameArtist, sameTitle, looksLikeAlbumBook, VIA_LABEL } from './pairing.js';
-import { lookup, lookupAlbum, searchSongs, searchAlbums, normKey, resolveAlbumTracklist, matchTrack } from './matcher.js';
+import { lookup, lookupAlbum, searchSongs, searchAlbums, normKey, resolveAlbumTracklist, matchTrack, findReadingInLibrary } from './matcher.js';
 import { canPickFolder, pickFilesOnly, pickAndScanFolder } from './scanFolder.js';
 import { renderAudioImport, audioImportReadout, onAudioImportChange } from './audioImport.js';
 import { packAdds, describeAdds } from './packContribution.js';
@@ -411,6 +411,16 @@ async function resolveAlbumGroups(signal) {
         for (const m of matched) if (m.row.entry.ext === 'mpak') { const k = m.pick.recordingMbid || m.pick.title; uses.set(k, (uses.get(k) || 0) + 1); }
         for (const { row, parsed, pick } of matched) {
             const shared = row.entry.ext === 'mpak' && (uses.get(pick.recordingMbid || pick.title) > 1 || !coversTitle(pick.title, parsed.title));
+            // A song the library already has, on whatever album, takes the file: the tracklist title also finds names run together
+            const named = findReadingInLibrary(parsed, state.songs);
+            const known = named || findReadingInLibrary(pick, state.songs);
+            if (known) {
+                Object.assign(row, { parsed, kind: 'song', ...known, status: shared && !named ? 'maybe' : 'library', stage: 'done', error: '' });
+                takeFallback(row);
+                markHad(row);
+                notify(row.id);
+                continue;
+            }
             Object.assign(row, { parsed, kind: 'song', pick, status: shared ? 'maybe' : 'match', candidates: [pick], stage: 'done', error: '' });
             markHad(row);
             notify(row.id);
@@ -485,10 +495,10 @@ function applyCustomFallback() {
     }
 }
 
-/** With the switch on, a row MusicBrainz gave nothing for, or only a guess, becomes custom music (the guess stays a candidate). */
+/** With the switch on, a row MusicBrainz gave nothing for, or only a guess, becomes custom music (the guess stays a candidate). A guess at a library song stays. */
 function takeFallback(row) {
     if (!state.customFallback || row.manual || !row.parsed?.title || row.before) return;
-    if (row.pick && row.status !== 'maybe') return;
+    if (row.pick && (row.status !== 'maybe' || row.pick.source === 'library')) return;
     row.before = { pick: row.pick, status: row.status };
     row.pick = row.kind === 'album' ? customPick({ title: row.parsed.album || row.parsed.title, artist: row.parsed.artist }, 'album') : customPick(row.parsed);
     row.status = 'custom';
