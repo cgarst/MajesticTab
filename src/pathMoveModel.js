@@ -97,17 +97,22 @@ export const NAMES_NOT_SAVED = 'The album name was not saved in every song, so n
 export const FACTS_NOT_SAVED = 'The track number and year were not saved';
 export const FACTS_BAD_TRACK = 'The track number must be a whole number from 1 to 999.';
 export const FACTS_BAD_YEAR = 'The year must be four digits, such as 1998.';
+export const FACTS_BAD_DISC = 'The CD number must be a whole number from 1 to 99.';
 
-/** The track number and year typed in Edit song: { trackNumber, year } (null = empty) or { error }. Pure. */
-export function parseFacts({ track = '', year = '' } = {}) {
+/** The track number and year typed in Edit song: { trackNumber, year } (null = empty) or { error }. `disc` is in the answer only when the form has a CD number. Pure. */
+export function parseFacts({ track = '', year = '', disc } = {}) {
     const t = String(track).trim(), y = String(year).trim();
     if (t && !/^\d{1,3}$/.test(t)) return { error: FACTS_BAD_TRACK };
     if (y && !/^\d{4}$/.test(y)) return { error: FACTS_BAD_YEAR };
     const trackNumber = t ? Number(t) : null, yr = y ? Number(y) : null;
     if (trackNumber === 0) return { error: FACTS_BAD_TRACK };
     if (yr !== null && yr < 1000) return { error: FACTS_BAD_YEAR };
-    return { trackNumber, year: yr };
+    if (disc === undefined) return { trackNumber, year: yr };
+    const d = String(disc).trim();
+    if (d && (!/^\d{1,2}$/.test(d) || Number(d) === 0)) return { error: FACTS_BAD_DISC };
+    return { trackNumber, year: yr, disc: d ? Number(d) : null };
 }
 
-/** True when the typed track or year differs from what the song has now. */
-export const factsChanged = (facts, song) => (facts.trackNumber ?? null) !== (song?.trackNumber ?? null) || (facts.year ?? null) !== (song?.year ?? null);
+/** True when the typed track, year or CD number differs from what the song has now (a song with no CD number is on CD 1). */
+export const factsChanged = (facts, song) => (facts.trackNumber ?? null) !== (song?.trackNumber ?? null) || (facts.year ?? null) !== (song?.year ?? null)
+    || (facts.disc !== undefined && (facts.disc ?? 1) !== (song?.mediumNumber ?? 1));

@@ -129,7 +129,7 @@ async function saveFacts(lib, songId, facts) {
 }
 
 /**
- * Edit song for a path song: title, artist, album (a Custom Music song: title and folder), track number and year. A changed name moves the song folder after a note that says what
+ * Edit song for a path song: title, artist, album (a Custom Music song: title and folder), CD number (a multi-disc album), track number and year. A changed name moves the song folder after a note that says what
  * changes; the track number and year are written to song.json (ifVersion, base taken when the song opened) and, when the name also changed, before the move. Only the track number
  * and year changed: written at once, no second step.
  */
@@ -139,6 +139,10 @@ export async function openPathEditSong(songId, { onSaved = () => {}, lib = getFo
     if (lib.noteOpened) { try { await lib.noteOpened(songId); } catch { /* the write reads the file itself */ } }
     const custom = song.isCustom;
     const facts = [{ key: 'track', label: 'Track number', value: song.trackNumber ?? '' }, { key: 'year', label: 'Year', value: song.year ?? '' }];
+    // An album with songs past the first disc also asks which CD this song is on
+    const fold = (s) => String(s ?? '').normalize('NFC').toLowerCase();
+    const multiDisc = !custom && Boolean(song.album) && (lib.listSongs?.() || []).some((s) => s.disc > 1 && fold(s.artist) === fold(song.artist) && fold(s.album) === fold(song.album));
+    if (multiDisc) facts.unshift({ key: 'disc', label: 'CD number', value: song.mediumNumber ?? 1 });
     const slice = sliceOf(songId);   // a slice stays in its book's folder: only its title can change its place
     const fields = [...(slice
         ? [{ key: 'title', label: 'Title', value: song.title, required: true }]
@@ -156,7 +160,7 @@ export async function openPathEditSong(songId, { onSaved = () => {}, lib = getFo
             for (const f of fields) v[f.key] = ui.body.querySelector(`#pm_${f.key}`).value.trim();
             ui.values = v;
             if (fields.some((f) => f.required && !v[f.key])) { show(''); return; }
-            const parsed = parseFacts({ track: v.track, year: v.year });
+            const parsed = parseFacts({ track: v.track, year: v.year, disc: v.disc });
             if (parsed.error) { show(parsed.error); return; }
             const changed = factsChanged(parsed, song);
             const to = slice ? `${slice.parent}/${targetPath({ artist: CUSTOM, title: v.title }).split('/').pop()}` : targetPath(custom ? { artist: CUSTOM, title: v.title, folder: v.folder } : { artist: v.artist, album: v.album, title: v.title });

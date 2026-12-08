@@ -106,14 +106,14 @@ export async function planSongCombine(store, { from, to }) {
     return { ok: !problems.length, problems, from, to, moves, same, renames, has, docs, count: moves.length, bytes: moves.reduce((n, m) => n + m.size, 0) };
 }
 
-/** The combined song.json. `typed` ({ trackNumber?, year?, names? }) is what the person entered in the dialog, which wins. Null when neither song needs one. */
+/** The combined song.json. `typed` ({ trackNumber?, year?, disc?, names? }) is what the person entered in the dialog, which wins. Null when neither song needs one. */
 export function combinedSongJson(plan, typed = {}) {
     const keep = plan.docs.to?.doc, other = plan.docs.from?.doc ? renameRefs(plan.docs.from.doc, plan.renames) : null;
     const doc = other ? fillEmpty(keep || newSongJson(), other) : structuredClone(keep || newSongJson());
     const removed = [...(keep?.removed || []).filter((x) => !plan.has.from.has(x)), ...(other?.removed || []).filter((x) => !plan.has.to.has(x))];
     doc.removed = [...new Set(removed)];
     const song = { ...(doc.song || {}) };
-    for (const k of ['trackNumber', 'year']) if (typed[k] !== undefined && typed[k] !== null) song[k] = typed[k];
+    for (const k of ['trackNumber', 'year', 'disc']) if (typed[k] !== undefined && typed[k] !== null) song[k] = typed[k];
     for (const k of ['title', 'artist', 'album']) {
         const name = typed.names?.[k];
         if (name && (song[k] || cleanLayoutName(name) !== name.normalize('NFC'))) song[k] = name;

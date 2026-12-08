@@ -101,18 +101,20 @@ export async function writeDefaultTab(store, view, sha256, { songBaseline } = {}
 }
 
 /**
- * Sets the track number and the year of a path song in `song` of its song.json (the same override object as title, artist and album), through updateSongJson (ifVersion, merged on
- * a conflict). A value of null removes it; `song` is removed when it ends up empty. Undefined leaves a field alone. A value that is not a whole number (track 1 to 999, year 1000 to 2999)
+ * Sets the track number, the year and the disc number of a path song in `song` of its song.json (the same override object as title, artist and album), through updateSongJson (ifVersion, merged on
+ * a conflict). A value of null removes it; `song` is removed when it ends up empty. Undefined leaves a field alone. A value that is not a whole number (track 1 to 999, year 1000 to 2999, disc 1 to 99)
  * is refused with { ok: false, reason: 'bad-value' } and nothing is written. A book folder has no song.json: { ok: false, reason: 'not-a-song' }.
  */
-export async function writeSongFacts(store, view, { trackNumber, year, names }, { songBaseline } = {}) {
+export async function writeSongFacts(store, view, { trackNumber, year, disc, names }, { songBaseline } = {}) {
     if (!view || view.kind === 'book') return { ok: false, reason: 'not-a-song' };
     const okTrack = (v) => v === undefined || v === null || (Number.isInteger(v) && v >= 1 && v <= 999);
     const okYear = (v) => v === undefined || v === null || (Number.isInteger(v) && v >= 1000 && v <= 2999);
-    if (!okTrack(trackNumber) || !okYear(year)) return { ok: false, reason: 'bad-value' };
+    const okDisc = (v) => v === undefined || v === null || (Number.isInteger(v) && v >= 1 && v <= 99);
+    if (!okTrack(trackNumber) || !okYear(year) || !okDisc(disc)) return { ok: false, reason: 'bad-value' };
     const saved = await updateSongJson(store, view.path, (doc) => {
         const song = doc.song && typeof doc.song === 'object' ? doc.song : {};
-        for (const [k, v] of [['trackNumber', trackNumber], ['year', year]]) {
+        // a chosen disc 1 is written too: MusicBrainz fills only a blank, so it will not move the song back to another disc
+        for (const [k, v] of [['trackNumber', trackNumber], ['year', year], ['disc', disc]]) {
             if (v === undefined) continue;
             if (v === null) delete song[k]; else song[k] = v;
         }

@@ -8,7 +8,7 @@ import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { readSongJson, updateSongJson } from '../src/storage/songJson.js';
 import { folderLibrarySongs, markFolderLibraryStale } from '../src/folderLibrarySongs.js';
-import { parseFacts, factsChanged, FACTS_NOT_SAVED, FACTS_BAD_TRACK, FACTS_BAD_YEAR } from '../src/pathMoveModel.js';
+import { parseFacts, factsChanged, FACTS_NOT_SAVED, FACTS_BAD_TRACK, FACTS_BAD_YEAR, FACTS_BAD_DISC } from '../src/pathMoveModel.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 
 const u8 = (s) => new TextEncoder().encode(s);
@@ -59,6 +59,21 @@ test('null removes a value and an empty song object is removed; other song field
     await lib.refresh();
     await lib.setSongFacts(T, { year: 2001 });
     assert.deepEqual((await readJson(fake, T)).song, { artist: 'Elsewhere', year: 2001 });
+});
+
+test('CD number: written to song.json, a chosen disc 1 included, and read back in the song record', async () => {
+    const { lib, fake } = await library();
+    for (const disc of [2, 1]) {
+        assert.equal((await lib.setSongFacts(T, { disc })).ok, true);
+        assert.deepEqual((await readJson(fake, T)).song, { disc });
+        markFolderLibraryStale();
+        assert.equal((await folderLibrarySongs(lib)).find((s) => s.id === T).mediumNumber, disc);
+    }
+    assert.deepEqual(await lib.setSongFacts(T, { disc: 0 }), { ok: false, reason: 'bad-value' });
+    assert.deepEqual(parseFacts({ disc: '2' }), { trackNumber: null, year: null, disc: 2 });
+    assert.equal(parseFacts({ disc: '0' }).error, FACTS_BAD_DISC);
+    assert.equal(factsChanged(parseFacts({ disc: '1' }), { mediumNumber: 1 }), false);
+    assert.equal(factsChanged(parseFacts({ disc: '2' }), { mediumNumber: 1 }), true);
 });
 
 test('a value that is not a whole number in range is refused and nothing is written', async () => {
