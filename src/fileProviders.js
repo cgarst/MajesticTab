@@ -13,7 +13,7 @@ import { unwrapRedirectUrl } from './urlImport/openFromUrl.js';
 import { detectFileMetadata } from './utils/tuningUtils.js';
 import { isSupportedTabFile } from './utils/fileHandlingUtils.js';
 import { isMpakFile, openMpak, unpackMpak } from './mpak.js';
-import { showToast } from './utils/toast.js';
+import { showToast, showBusyToast, dismissToast } from './utils/toast.js';
 import { fileForPath, pathLibrary } from './folderLibraryPath.js';
 import { libraryHere } from './libraryHere.js';
 
@@ -172,18 +172,23 @@ export async function attachTabToSong(file, song, { quiet = false } = {}) {
 /** Attach or open a file the user picked, depending on what the caller asked for (song, album, callback or plain open). */
 async function handlePickedFile(file, options = {}) {
     if (isMpakFile(file) && !options.onFileSelected && !options.songId && !options.targetSong?.id && !options.isAlbumTab) return openMpakSafely(file);
+    // Reading, unpacking and saving into the library can take a while: say so before any of it
+    const adding = !options.quiet && !options.onFileSelected && Boolean(options.songId || options.targetSong?.id || options.isAlbumTab);
+    if (adding) await showBusyToast(`Adding "${file.name}"...`, 'add-tab');
     let mpakBundle = null;
     if (isMpakFile(file)) {
         try {
             mpakBundle = await unpackMpak(file);
             file = mpakBundle.tabFile;
         } catch (err) {
+            dismissToast('add-tab');
             showToast(err?.message || 'Could not open that song file', 'error');
             return;
         }
     }
     if (typeof options.onFileSelected === 'function' || options.songId || options.targetSong?.id || options.isAlbumTab) {
         if (!(await isSupportedTabFile(file))) {
+            dismissToast('add-tab');
             showToast(`"${file.name}" is not a supported tab file (.gp, .gp3, .gp4, .gp5, .gpx, .pdf, .txt, .mpak)`, 'warning');
             return;
         }
@@ -213,6 +218,7 @@ async function handlePickedFile(file, options = {}) {
 
     // A song gets the score, or the whole .mpak as it is, in its folder
     if (targetId) {
+        const busyId = options.quiet ? null : 'add-tab';
         try {
             const { folderLibraryOn } = await import('./folderLibraryAdd.js');
             const meta = mpakBundle ? null : await detectFileMetadata(file, file.name).catch(() => null);
@@ -223,12 +229,13 @@ async function handlePickedFile(file, options = {}) {
             if (!out?.ok) throw new Error(out?.reason || 'not added');
             const added = out.added.length > 0 || Boolean(out.pack?.added);
             if (!options.quiet) {
-                showToast(added ? `Added "${file.name}" to song` : `The song already has "${file.name}"`, added ? 'success' : 'info');
+                showToast(added ? `Added "${file.name}" to song` : `The song already has "${file.name}"`, added ? 'success' : 'info', 3500, busyId);
                 window.dispatchEvent(new CustomEvent('libraryDataChanged'));
             }
             return true;
         } catch (err) {
             console.warn('Could not add the file to the song folder:', err);
+            dismissToast(busyId);
             showToast('Error attaching tab file', 'error');
             return false;
         }
@@ -238,11 +245,12 @@ async function handlePickedFile(file, options = {}) {
         try {
             const { addBookFile, bookAddText } = await import('./folderLibraryAdd.js');
             const out = await addBookFile(file, { artistName: options.artistName, albumTitle: options.albumTitle });
-            if (!out?.ok) { showToast(bookAddText(out), out?.reason === 'not-a-pdf' ? 'warning' : 'error'); return; }
-            showToast(out.created ? `Added "${file.name}" to album` : `The album already has "${file.name}"`, out.created ? 'success' : 'info');
+            if (!out?.ok) { showToast(bookAddText(out), out?.reason === 'not-a-pdf' ? 'warning' : 'error', 3500, 'add-tab'); return; }
+            showToast(out.created ? `Added "${file.name}" to album` : `The album already has "${file.name}"`, out.created ? 'success' : 'info', 3500, 'add-tab');
             window.dispatchEvent(new CustomEvent('libraryDataChanged'));
         } catch (err) {
             console.warn('Could not add the book:', err);
+            dismissToast('add-tab');
             showToast('Error attaching album tab file', 'error');
         }
         return; // Do not auto-open when adding a tab to an album
@@ -473,7 +481,7 @@ function looksLikeTabFileUrl(url) {
 export async function openTabFromUrl(text, options = {}) {
     try {
         const pageUrl = unwrapRedirectUrl((text || '').trim());
-        showToast('Fetching...', 'info', 1500);
+        await showBusyToast('Fetching...', 'fetch-tab');
         // An address that is not itself a tab file may still serve one (a download endpoint) or start a job (a service
         // that describes itself), so ask it first. An address that is neither is a page: the native apps open it in the
         // system browser, unless the caller wants a file only (a search source that fetches).
@@ -484,6 +492,7 @@ export async function openTabFromUrl(text, options = {}) {
             if (probed?.choose) {
                 // The service found several matches and starts nothing until one is picked: ask again with the choice.
                 const { chooseMatch } = await import('./urlImport/chooseMatch.js');
+                dismissToast('fetch-tab');
                 const value = await chooseMatch(probed.choose);
                 if (value !== null) await openTabFromUrl(probed.choose.addressFor(value), options);
                 return;
@@ -494,6 +503,7 @@ export async function openTabFromUrl(text, options = {}) {
                     : 'Could not get a file from that service. In the browser it must be served over https and allow cross-origin requests.');
             }
             if (!probed && isNativeApp()) {
+                dismissToast('fetch-tab');
                 await openWebSearch({ ...options, startUrl: pageUrl });
                 return;
             }
@@ -515,11 +525,14 @@ export async function openTabFromUrl(text, options = {}) {
         const { extractSourceWebsite } = await import('./webSearch.js');
         file.sourceWebsite = extractSourceWebsite(file.sourceUrl);
         if (!(await isSupportedTabFile(file))) {
+            dismissToast('fetch-tab');
             showToast(`"${file.name}" is not a supported tab file (.gp, .gp3, .gp4, .gp5, .gpx, .pdf, .txt, .mpak)`, 'warning');
             return;
         }
+        dismissToast('fetch-tab');
         await handlePickedFile(file, options);
     } catch (error) {
+        dismissToast('fetch-tab');
         if (error?.message !== 'Cancelled.') showToast(error?.message || 'Could not open that address.', 'error');
     }
 }

@@ -58,6 +58,8 @@ export function showToast(message, type = 'info', duration = 3500, id = null, ac
         if (existing) {
             existing.className = `theme-toast theme-toast-${type} theme-toast-visible`;
             existing.setAttribute('role', type === 'error' ? 'alert' : 'status');
+            const loader = existing.querySelector('.mt-loader');
+            if (loader) { loader.className = 'theme-toast-dot'; loader.innerHTML = ''; }
             const msgEl = existing.querySelector('.theme-toast-message');
             if (msgEl) msgEl.textContent = message;
             const prevAction = existing.querySelector('.theme-toast-action');
@@ -124,6 +126,27 @@ export function showToast(message, type = 'info', duration = 3500, id = null, ac
     if (duration > 0) {
         toast._dismissTimer = setTimeout(dismiss, duration);
     }
+}
+
+/**
+ * A toast with the loader, for work the person is waiting on. It stays until a showToast with the same id replaces it or dismissToast(id).
+ * Resolves once it has been painted, so work that holds the main thread cannot start before it is seen.
+ * @param {string} message
+ * @param {string} id
+ */
+export function showBusyToast(message, id) {
+    if (typeof document === 'undefined') return Promise.resolve();
+    showToast(message, 'info', 0, id);
+    const dot = document.querySelector(`#themeToastContainer [data-toast-id="${id}"] .theme-toast-dot`);
+    if (dot) {
+        dot.className = 'mt-loader';
+        dot.innerHTML = '<i></i><i></i><i></i>';
+    }
+    // The timer covers a hidden page, where animation frames do not run
+    return new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        setTimeout(resolve, 100);
+    });
 }
 
 function escapeHtml(str) {

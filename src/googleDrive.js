@@ -1,6 +1,6 @@
 // googleDrive.js
 import { loadFile } from './main.js';
-import { showToast } from './utils/toast.js';
+import { showToast, showBusyToast, dismissToast } from './utils/toast.js';
 import { isSupportedTabFile } from './utils/fileHandlingUtils.js';
 import { isIOSDevice } from './utils/iosAudioUnlock.js';
 import { isTvMode } from './tvMode.js';
@@ -697,7 +697,9 @@ export async function openDrivePicker(options = {}) {
     if (!doc) return;
 
     try {
+        await showBusyToast(`Downloading "${doc.name}"...`, 'fetch-tab');
         const fileObj = await downloadDriveFile(doc.id, doc.name);
+        dismissToast('fetch-tab');
         const isBackup = doc.name.toLowerCase().endsWith('.mtbackup');
         if (!isBackup && !(await isSupportedTabFile(fileObj))) {
             showToast(`"${doc.name}" is not a supported tab file (.gp, .gp3, .gp4, .gp5, .gpx, .pdf, .txt, .mpak)`, 'warning');
@@ -706,6 +708,7 @@ export async function openDrivePicker(options = {}) {
         await handleDriveFileSelected(fileObj, doc.id, opts);
     } catch (err) {
         console.error('Error downloading file from Drive:', err);
+        dismissToast('fetch-tab');
         if (/authorization expired/i.test(err.message)) {
             redirectToGoogleAuth('open_drive_browser', opts);
             return;
