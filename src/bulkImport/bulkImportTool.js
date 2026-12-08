@@ -19,7 +19,7 @@ import { readMpak } from '../mpak.js';
 import { lookupMusicBrainzByIds } from '../musicbrainz.js';
 import { detectFileMetadata } from '../utils/tuningUtils.js';
 import { showToast } from '../utils/toast.js';
-import { STRATEGIES, pairFile, pairFromPack, coversTitle, baseNameOf, normName, sameArtist, sameTitle, looksLikeAlbumBook, VIA_LABEL } from './pairing.js';
+import { STRATEGIES, pairFile, pairFromPack, coversTitle, baseNameOf, normName, sameArtist, sameTitle, looksLikeAlbumBook, VIA_LABEL, sameAlbum } from './pairing.js';
 import { lookup, lookupAlbum, searchSongs, searchAlbums, normKey, resolveAlbumTracklist, matchTrack, findReadingInLibrary } from './matcher.js';
 import { canPickFolder, pickFilesOnly, pickAndScanFolder } from './scanFolder.js';
 import { renderAudioImport, audioImportReadout, onAudioImportChange } from './audioImport.js';
@@ -556,10 +556,14 @@ export async function importToFolder(lib, row, file) {
         return out.created ? 'done' : 'skipped';
     }
     const { songMetaOf } = await import('../folderLibraryAdd.js');
+    // The number the file name starts with stands in when the pick has none, for the album the file itself is from. A bare
+    // number that may be part of the title (`altTitle`) is not one.
+    const read = row.parsed;
+    const fileTrack = read && !read.altTitle && (pick.source === 'custom' || (read.album && sameAlbum(read.album, pick.album))) ? read.trackNumber : null;
     const into = pick.songId && lib.getSong(pick.songId) ? { path: pick.songId } : {
         song: songMetaOf(pick.source === 'custom'
-            ? { title: pick.title, isCustom: true, folderPath: pick.album || null }
-            : { title: pick.title, artist: pick.artist, album: pick.album, year: pick.year, trackNumber: pick.trackNumber, recordingMbid: pick.recordingMbid, artistMbid: pick.artistMbid, albumMbid: pick.albumMbid }),
+            ? { title: pick.title, isCustom: true, folderPath: pick.album || null, trackNumber: fileTrack }
+            : { title: pick.title, artist: pick.artist, album: pick.album, year: pick.year, trackNumber: pick.trackNumber ?? fileTrack, mediumNumber: pick.mediumNumber, length: pick.length, recordingMbid: pick.recordingMbid, artistMbid: pick.artistMbid, albumMbid: pick.albumMbid }),
     };
     let req;
     if (row.entry.ext === 'mpak') {

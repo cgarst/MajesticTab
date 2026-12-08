@@ -11,7 +11,8 @@ const cache = new Map(); // search text -> candidates (a folder of one album ask
 const fromRecording = (r) => ({
     source: 'musicbrainz',
     title: r.title, artist: r.artist, artistMbid: r.artistMbid || '', album: r.album || '', albumMbid: r.albumMbid || '',
-    recordingMbid: r.recordingMbid || r.id || '', year: r.year || null, length: r.length || null, coverUrl: r.coverUrl || null
+    recordingMbid: r.recordingMbid || r.id || '', year: r.year || null, length: r.length || null, coverUrl: r.coverUrl || null,
+    trackNumber: r.trackNumber || null, mediumNumber: r.mediumNumber || null
 });
 const fromLibrary = (s) => ({
     source: 'library', songId: s.id,

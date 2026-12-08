@@ -7,6 +7,7 @@
 //     (`enrichMove`), only when its plan is clean; otherwise nothing moves and the problem is returned.
 // A lookup answer is used only when its title and artist are the song's (a text match that names another song is dropped). The lookup is injected for tests. Nothing here
 // runs where this device keeps no library: every function answers null at once.
+import { sameAlbum } from './bulkImport/pairing.js';
 import { getFolderLibrary } from './folderLibraryPath.js';
 import { cleanLayoutName } from './storage/layoutNames.js';
 import { getCoverArtUrl, lookupMusicBrainzByIds } from './musicbrainz.js';
@@ -62,7 +63,16 @@ export async function enrichFolderSong(path, { lib = getFolderLibrary(), lookup 
     let out = { path, status: 'skipped' };
     const year = Number.isInteger(found.year) ? found.year : null;
     const ids = { recording: found.recordingMbid || '', artist: found.artistMbid || '', releaseGroup: found.albumMbid || '' };
-    const facts = { trackNumber: Number.isInteger(found.trackNumber) ? found.trackNumber : null, length: Number.isInteger(found.length) ? found.length : null, disc: Number.isInteger(found.mediumNumber) ? found.mediumNumber : null };
+    // A track and disc number belong to one album. A recording is on many, so when the answer is for another one, the song's own tracklist is asked.
+    const onAlbum = (r) => isPlaceholderAlbum(view.album) || (mb.releaseGroup && r.albumMbid ? r.albumMbid === mb.releaseGroup : !r.album || sameAlbum(r.album, view.album));
+    let placed = onAlbum(found) ? found : null;
+    if (!placed && mb.releaseGroup && view.trackNumber == null) {
+        try {
+            const r = await lookup({ title: view.title, artist: view.artist, album: view.album, albumMbid: mb.releaseGroup });
+            if (r && onAlbum(r) && norm(r.title) === norm(view.title)) placed = r;
+        } catch { /* the numbers stay empty */ }
+    }
+    const facts = { trackNumber: Number.isInteger(placed?.trackNumber) ? placed.trackNumber : null, length: Number.isInteger(found.length) ? found.length : null, disc: Number.isInteger(placed?.mediumNumber) ? placed.mediumNumber : null };
     if (year != null || Object.values(ids).some(Boolean) || Object.values(facts).some((v) => v != null)) {
         let res;
         try { res = await lib.setSongMusicBrainz(path, { year, ids, ...facts }); } catch (err) { return { path, status: 'error', error: err?.message || String(err) }; }

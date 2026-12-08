@@ -623,10 +623,17 @@ function scoreAndRankRecordings(recordings, query) {
             }
         }
 
+        // A search result's release lists only the medium and track this recording is on: `track-offset` counts the tracks before it
+        const medium = (bestRelease?.media || []).find((m) => m.track?.length || m.tracks?.length);
+        const onMedium = medium?.track?.[0] || medium?.tracks?.[0];
+        const trackNumber = Number.isInteger(medium?.['track-offset']) ? medium['track-offset'] + 1 : (parseInt(onMedium?.number, 10) || null);
+
         return {
             id: rec.id,
             recordingMbid: rec.id,
             title: recTitle,
+            trackNumber,
+            mediumNumber: medium?.position || null,
             artist: artistCredit,
             artistMbid: rec['artist-credit']?.[0]?.artist?.id || '',
             album: albumTitle,
@@ -745,7 +752,8 @@ async function remembered(key, compute, worthKeeping = (v) => Array.isArray(v) ?
  */
 export function searchMusicBrainz(query, type = 'artist', options = {}) {
     if (!query || !query.trim()) return Promise.resolve([]);
-    return remembered(`s|${type}|${options.limit || ''}|${query.trim().toLowerCase()}`, () => searchMusicBrainzFresh(query, type, options));
+    // 'song2': song answers kept before they carried the track number are asked again
+    return remembered(`s|${type === 'song' ? 'song2' : type}|${options.limit || ''}|${query.trim().toLowerCase()}`, () => searchMusicBrainzFresh(query, type, options));
 }
 
 async function searchMusicBrainzFresh(query, type = 'artist', options = {}) {

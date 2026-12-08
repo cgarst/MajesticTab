@@ -35,7 +35,7 @@ const found = (title, over = {}) => ({ title, artist: 'Band', album: 'Real Album
 test('fills the year and ids into song.json and never replaces a year that is there', async () => {
     const lib = await library();
     const calls = [];
-    const r = await enrichFolderSong(T, { lib, lookup: async (i, o) => { calls.push([i, o]); return found('Tune', { trackNumber: 4, length: 245, mediumNumber: 2 }); } });
+    const r = await enrichFolderSong(T, { lib, lookup: async (i, o) => { calls.push([i, o]); return found('Tune', { album: 'Album', trackNumber: 4, length: 245, mediumNumber: 2 }); } });
     assert.equal(r.status, 'filled'); assert.equal(r.year, false); assert.deepEqual(r.ids.sort(), ['artist', 'recording', 'releaseGroup']);
     assert.deepEqual([r.trackNumber, r.length, r.disc], [true, true, true]);
     const view = lib.getSong(T);
@@ -45,6 +45,19 @@ test('fills the year and ids into song.json and never replaces a year that is th
     assert.equal(calls[0][1].allowTextFallback, true);
     // second run: ids, year, track and length are there: nothing to do, no lookup
     assert.equal((await enrichFolderSong(T, { lib, lookup: async () => { throw new Error('no lookup'); } })).status, 'skipped');
+});
+
+test('a track number from another album is not taken; the song\u2019s own tracklist is asked when its release group is known', async () => {
+    const lib = await library();
+    await enrichFolderSong(T, { lib, lookup: async () => found('Tune', { trackNumber: 9, mediumNumber: 2 }) });
+    assert.deepEqual([lib.getSong(T).trackNumber, lib.getSong(T).disc ?? null], [null, null]);
+    // the song now has the release group RG; an answer for another one sends a second lookup to RG's tracklist
+    const other = '44444444-4444-4444-8444-444444444444';
+    const calls = [];
+    await enrichFolderSong(T, { lib, lookup: async (i) => { calls.push(i); return calls.length === 1 ? found('Tune', { albumMbid: other, trackNumber: 9 }) : found('Tune', { album: 'Album', trackNumber: 3 }); } });
+    assert.equal(calls[1].albumMbid, RG);
+    assert.equal(calls[1].recordingMbid, undefined);
+    assert.equal(lib.getSong(T).trackNumber, 3);
 });
 
 test('the year is filled when blank', async () => {
