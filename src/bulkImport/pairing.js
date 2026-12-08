@@ -33,18 +33,30 @@ export function stripTrackNumber(name, { loose = false } = {}) {
     return { title: s, trackNumber: null };
 }
 
+/**
+ * "(jammit stems)", "[HQ]" and any other bracketed note after a song is ignored. One in front ("(Don't Fear) The Reaper") is
+ * part of the name, as is a part number ("(Part II)"), and a name that is nothing but brackets is kept.
+ */
+const stripTrailingNote = (title) => {
+    let t = String(title ?? '').trim();
+    for (let before = ''; t !== before;) {
+        before = t;
+        t = t.replace(/(?<=\S)\s*(?:\((?!\s*(?:part|pt)\b)[^()]*\)|\[(?!\s*(?:part|pt)\b)[^\[\]]*\])$/i, '').trim();
+    }
+    return t;
+};
+
 /** Words tab files tend to carry after the song: "(tab)", "(Guitar Pro)", "(ver 2)", "tabs". */
 export function cleanSongTitle(title) {
     let t = clean(title);
     t = t.replace(/\s*[\(\[][^)\]]*\b(?:tabs?|guitar pro|power tab|gp[345x]?|ver(?:sion)?\.?\s*\d+|v\d+|official|pro)\b[^)\]]*[\)\]]/gi, '');
-    // Trailing leftovers, one at a time: "ver2 JR", "(Majestic)", "(2)", " GP", " chords", a saved date "#9-08-11-2026"
+    // Trailing leftovers, one at a time: "ver2 JR", a bracketed note, " GP", " chords", a saved date "#9-08-11-2026"
     for (let i = 0; i < 4; i++) {
         const before = t;
         t = t.replace(/\s+(?:tabs?|chords?|guitar pro|gp\d?|pro)$/i, '')
             .replace(/\s+ver(?:sion)?\.?\s*\d+\w*(?:\s+[A-Za-z]{1,4})?$/i, '')
-            .replace(/\s*\((?:majestic|\d{1,2})\)$/i, '')
-            .replace(/\s*[\(\[]stems?[\)\]]$/i, '')
             .replace(/\s*#[\d-]{6,}$/, '');
+        t = stripTrailingNote(t);
         if (t === before) break;
     }
     return t.replace(/\s+/g, ' ').trim();
@@ -129,7 +141,7 @@ export function pairFromPack(song) {
     const title = clean(song?.title);
     const artist = clean(song?.artist);
     if (!title || !artist) return null;
-    return { artist, album: cleanAlbumName(song.album), title, rawTitle: title, trackNumber: song.trackNumber || null, length: Number(song.length) || null, via: 'pack' };
+    return { artist, album: cleanAlbumName(song.album), title: stripTrailingNote(title), rawTitle: title, trackNumber: song.trackNumber || null, length: Number(song.length) || null, via: 'pack' };
 }
 
 /** The file's name without its extension. */
@@ -243,7 +255,8 @@ export function closeTitle(a, b) {
     const x = titleKey(a);
     const y = titleKey(b);
     if (!x || !y) return false;
-    if (x === y) return true;
+    // A subtitle the file name lost ("Norwegian Wood (This Bird Has Flown)") still reads as the song
+    if (x === y || titleKey(stripTrailingNote(a)) === titleKey(stripTrailingNote(b))) return true;
     const [short, long] = x.length <= y.length ? [x, y] : [y, x];
     return short.split(' ').length >= 2 && long.endsWith(` ${short}`);
 }
