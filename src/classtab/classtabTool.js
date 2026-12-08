@@ -108,16 +108,16 @@ export async function addPieceToLibrary(piece, composer) {
     return true;
 }
 
-/** Which pieces are already in the library: a test of (piece), from the songs under Custom Music / Classical tab. */
-async function libraryPieces() {
+/** Which pieces are already in the library: (piece) -> its song's path or null, from the songs under Custom Music / Classical tab. */
+export async function libraryPieces() {
     try {
         const { folderLibraryOn } = await import('../folderLibraryAdd.js');
         const lib = folderLibraryOn();
         const { folderLibrarySongs } = await import('../folderLibrarySongs.js');
-        if (!lib || !(await folderLibrarySongs())) return () => false;
+        if (!lib || !(await folderLibrarySongs())) return () => null;
         return pieceMatcher(lib.listSongs(), CLASSTAB_SOURCE);
     } catch {
-        return () => false;
+        return () => null;
     }
 }
 
@@ -125,7 +125,7 @@ export function renderClasstabTool(container, { onDepth } = {}) {
     const state = {
         rec: null, query: '', filters: new Set(), era: null, composer: null, // composer: index into rec.composers
         job: null, // { text, cancel } while downloading or reading
-        message: '', error: '', menuFor: null, inLibrary: () => false,
+        message: '', error: '', menuFor: null, inLibrary: () => null,
         moreOpen: false, eraOpen: false,
         showPinned: null // null: the Pinned group when there are pins; true / false once the player picks
     };

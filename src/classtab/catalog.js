@@ -127,18 +127,18 @@ export function formatUpdated(ts) {
 }
 
 /**
- * A test of (piece) -> already in the library, from the folder library's song views. A tab added from the archive records its archive name
+ * A lookup of (piece) -> the path of the library song that has it, or null, from the folder library's song views. A tab added from the archive records its archive name
  * (`sourceUrl`); one added without it is known by its file name under Custom Music / Classical tab.
  */
 export function pieceMatcher(views, source) {
-    const added = new Set();
-    const names = new Set();
+    const added = new Map();
+    const names = new Map();
     for (const v of views) {
         const here = String(v.path).startsWith('Custom Music/Classical tab/');
         for (const s of v.scores || []) {
-            if (s.meta?.sourceWebsite === source && s.meta.sourceUrl) added.add(s.meta.sourceUrl);
-            else if (here) for (const src of s.sources || []) if (src.path) names.add(src.path.slice(src.path.lastIndexOf('/') + 1).toLowerCase());
+            if (s.meta?.sourceWebsite === source && s.meta.sourceUrl) added.set(s.meta.sourceUrl, v.path);
+            else if (here) for (const src of s.sources || []) if (src.path) names.set(src.path.slice(src.path.lastIndexOf('/') + 1).toLowerCase(), v.path);
         }
     }
-    return (piece) => added.has(piece.tab_url) || names.has(String(piece.tab_url).slice(String(piece.tab_url).lastIndexOf('/') + 1).toLowerCase());
+    return (piece) => added.get(piece.tab_url) ?? names.get(String(piece.tab_url).slice(String(piece.tab_url).lastIndexOf('/') + 1).toLowerCase()) ?? null;
 }

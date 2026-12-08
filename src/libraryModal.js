@@ -615,6 +615,36 @@ export function closeLibraryModal(force = false) {
     }
 }
 
+/** Search's "Show in library": opens the artist, album or folder that holds the song, scrolls to its row and marks it for a moment. */
+async function showSongInLibrary(songId) {
+    const holds = (list) => (list || []).some(s => s.id === songId);
+    const artists = (await getLibraryHierarchy()).artists || [];
+    const artist = artists.find(a => holds(a.songs) || (a.albums || []).some(al => holds(al.songs)));
+    if (!artist) { showToast('Could not find that song in your library.', 'warning'); return; }
+    const album = (artist.albums || []).find(al => holds(al.songs)) || null;
+    pushLibraryNavigationState();
+    activeView = 'library';
+    libraryBrowseMode = 'artists';
+    libraryFilterQuery = '';
+    searchSubView = null;
+    selectedArtist = artist;
+    pinnedGroupSelected = false;
+    selectedAlbum = album;
+    selectedAlbumFilter = 'all';
+    // Only custom folders nest: an album title may itself contain "/"
+    selectedFolderPath = !album ? [] : artist.isCustom ? (album.folderPath || album.title).split('/') : [album.title];
+    activeLibraryPane = 'songs';
+    updateUrl('library');
+    await renderLibraryModal();
+    const row = document.querySelector(`#libraryPage .library-song-row[data-song-id="${CSS.escape(songId)}"]`);
+    if (!row) return;
+    const wrap = row.closest('.library-song-rowwrap');
+    wrap.scrollIntoView({ block: 'center' });   // the row itself has no box on a phone
+    row.focus({ preventScroll: true });
+    wrap.classList.add('is-shown');
+    setTimeout(() => wrap.classList.remove('is-shown'), 2000);
+}
+
 /**
  * Navigate directly to an album inside the library
  */
@@ -3259,10 +3289,11 @@ function setupLibraryFilter(container, context = {}) {
                       ${escapeHtml(s.artist || '')}${s.album ? ` · ${escapeHtml(s.album)}` : ''}${tuningDisplay ? ` · ${escapeHtml(tuningDisplay)}` : ''}
                     </div>
                   </div>
+                  <button type="button" class="btn btn-sm lib-ghost-action show-in-library-btn flex-shrink-0" data-song-id="${escapeHtml(s.id)}">Show in library</button>
                   ${hasTabs ? `
-                  <button type="button" class="btn btn-sm btn-theme-outline play-default-tab-btn flex-shrink-0 ms-2" data-song-id="${s.id}">Play</button>
+                  <button type="button" class="btn btn-sm lib-ghost-action play-default-tab-btn flex-shrink-0" data-song-id="${s.id}">Play</button>
                   ` : `
-                  <button type="button" class="btn btn-sm lib-ghost-action local-song-find-tab-btn flex-shrink-0 ms-2" data-song-id="${s.id}" data-title="${escapeHtml(s.title)}" data-artist="${escapeHtml(s.artist || '')}" data-album="${escapeHtml(s.album || '')}">Find tab</button>
+                  <button type="button" class="btn btn-sm lib-ghost-action local-song-find-tab-btn flex-shrink-0" data-song-id="${s.id}" data-title="${escapeHtml(s.title)}" data-artist="${escapeHtml(s.artist || '')}" data-album="${escapeHtml(s.album || '')}">Find tab</button>
                   `}
                 </div>
                 `;
@@ -3319,6 +3350,13 @@ function setupLibraryFilter(container, context = {}) {
 
         // Wire song row play actions
         setupSongRowActions(filterResults);
+
+        filterResults.querySelectorAll('.show-in-library-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                showSongInLibrary(btn.dataset.songId);
+            });
+        });
 
         // Wire local song find tab buttons
         filterResults.querySelectorAll('.local-song-find-tab-btn').forEach(btn => {
@@ -3458,7 +3496,8 @@ async function renderClasstabSearchSection(slot, rawQuery) {
         ${res.pieces.map((m, i) => `<div class="search-stream-row is-navigable" data-ct-piece="${i}" tabindex="0">
           <div class="search-row-meta min-w-0 flex-grow-1"><div class="search-row-title text-truncate">${pin(m.pinned)}${escapeHtml(m.piece.title)}</div>
           <div class="search-row-sub text-truncate">${escapeHtml(m.composer.name)}</div></div>
-          <button type="button" class="btn btn-sm btn-theme-outline flex-shrink-0 ms-2" data-ct-open="${i}">Open</button></div>`).join('')}
+          ${m.songId ? `<button type="button" class="btn btn-sm lib-ghost-action flex-shrink-0" data-ct-show="${i}">Show in library</button>` : ''}
+          <button type="button" class="btn btn-sm lib-ghost-action flex-shrink-0" data-ct-open="${i}">Open</button></div>`).join('')}
         ${res.total > res.pieces.length ? `<div class="search-stream-row is-navigable" data-ct-all tabindex="0"><div class="search-row-meta flex-grow-1"><div class="search-row-title">See all ${res.total.toLocaleString()} in Classical tab</div></div></div>` : ''}
       </div>`;
     slot.hidden = false;
@@ -3477,6 +3516,8 @@ async function renderClasstabSearchSection(slot, rawQuery) {
         } catch (err) { showToast(err?.message || 'Could not open that piece.', 'error'); }
     };
     slot.addEventListener('click', (e) => {
+        const showBtn = e.target.closest('[data-ct-show]');
+        if (showBtn) { showSongInLibrary(res.pieces[Number(showBtn.dataset.ctShow)].songId); return; }
         const openBtn = e.target.closest('[data-ct-open]');
         if (openBtn) { open(Number(openBtn.dataset.ctOpen)); return; }
         const row = e.target.closest('[data-ct-piece]');

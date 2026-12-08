@@ -1873,6 +1873,8 @@ body.fretboard-open {
   border-bottom: none;
 }
 @media (hover: hover) { .library-song-rowwrap:hover { background: var(--s2) !important; } }
+/* The song search's "Show in library" landed on */
+.library-song-rowwrap.is-shown { background: var(--s2) !important; }
 .library-song-rowwrap.library-song-row-pinned {
   border-left: 2px solid var(--warn);
 }
@@ -6665,3 +6667,6 @@ body.phone-reader .sound-mixer-card { max-width: none !important; border-radius:
   .pane .pane-head-wrap > .pane-head-title > :not(h2) { order: 2; flex: none; }
   .pane .pane-head-wrap > h3.pane-head > .pin-artist-btn { margin-right: 0 !important; }
 }
+
+/* Library search on a phone: "Show in library" and Play leave no room for the leading play button, which only repeats Play */
+@media (max-width: 599px) { #libLocalSearchResultsList .btn-theme-icon.play-default-tab-btn { display: none !important; } }

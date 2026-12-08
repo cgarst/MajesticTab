@@ -115,9 +115,10 @@ test('the largest files are listed biggest first and Delete removes the file', a
     assert.deepEqual(libraryFileRows((await lib.stats()).entries, lib.listSongs()), []);
 });
 
-test('a Classical tab piece added to the library says so', async () => {
+test('a Classical tab piece added to the library names its song', async () => {
     const lib = await library({ 'Custom Music/Classical tab/Old Add/old.txt': 'tab' });
     await lib.addMusic({ song: { title: 'Study', isCustom: true, folderPath: 'Classical tab' }, scores: [{ name: 'study.txt', data: u8('s'), sourceWebsite: 'Source', sourceUrl: 'study.txt' }] });
     const mine = pieceMatcher(lib.listSongs(), 'Source');
-    assert.deepEqual(['study.txt', 'old.txt', 'other.txt'].map((tab_url) => mine({ tab_url })), [true, true, false]);
+    const [added, byName, none] = ['study.txt', 'old.txt', 'other.txt'].map((tab_url) => mine({ tab_url }));
+    assert.deepEqual([added, byName, none], ['Custom Music/Classical tab/Study', 'Custom Music/Classical tab/Old Add', null]);
 });
