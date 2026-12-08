@@ -402,3 +402,24 @@ test('a pack with a nested stem layer and stemsComplete sets stemDefault and inh
     ]);
     assert.equal(syncFor(view, view.stemDefault.lead, view.scores[0].sha256)?.data.points[1].timeMs, 100);
 });
+
+test('a pack sync that is a list of bar times is put on the played bars of its score', async () => {
+    const score = u8('not read: the played bars are given');
+    const sync = u8(JSON.stringify({ version: 1, recording: 'r1', score: 'main', anchorType: 'bar', points: [1.5, 3] }));
+    const manifest = {
+        format: 'mpak', version: 1, id: 'times-1', song: { title: 'Tune' },
+        scores: [{ id: 'main', path: 'score/a.gp', format: 'gp', sha256: await sha256(score), size: score.length }],
+        recordings: [{ id: 'r1', role: 'original', sources: [{ type: 'youtube', videoId: 'abcdefghijk' }], sync: { main: 'sync/r1.json' } }],
+        entries: { 'sync/r1.json': { size: sync.length, sha256: await sha256(sync) } },
+    };
+    const bytes = concatParts((await buildMpak(manifest, new Map([['score/a.gp', score], ['sync/r1.json', sync]]))).parts);
+    const read = async (playedBars) => {
+        const s = createMemoryStore();
+        await s.write(`${F}/a.mpak`, bytes);
+        const { view } = await load(s, F, { readPack: createPackSummaryReader({ readPlayedBars: async () => playedBars }) });
+        return view.recordings[0].syncs;
+    };
+    const syncs = await read([{ barIndex: 0, occurrence: 0 }, { barIndex: 0, occurrence: 1 }]);
+    assert.deepEqual(syncs[0].data.points, [{ timeMs: 1500, bar: 0, occurrence: 0, pos: 0 }, { timeMs: 3000, bar: 0, occurrence: 1, pos: 0 }]);
+    assert.deepEqual(await read([{ barIndex: 0, occurrence: 0 }]), [], 'more times than bars: left out');
+});
