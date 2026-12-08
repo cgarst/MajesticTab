@@ -9,7 +9,7 @@
 //     a store with no tombstone left: a baseline older than the prune horizon also forces a full reconcile.
 //   - A recents file untouched for months is LISTED for upkeep (`findIdleDeviceFiles`); this module never removes one.
 import { ConflictError } from './contract.js';
-import { listRecords, updateRecord, newTombstone, tombstoneFileStem } from './libraryRecords.js';
+import { listRecords, readRecord, updateRecord, newTombstone, tombstoneFileStem } from './libraryRecords.js';
 
 export const TOMBSTONE_MAX_AGE_DAYS = 90;
 export const DEVICE_IDLE_DAYS = 120;
@@ -39,13 +39,19 @@ export function needsFullReconcile({ baselineAt, kept, now = Date.now(), maxAgeD
     return baselineAt < now - maxAgeDays * DAY;
 }
 
-/** path (folded) -> latest deletedAt. */
+/**
+ * path (folded) -> latest deletedAt. A path that something was moved back to since (`restoredAt` in any of the documents, which may come from two stores)
+ * is left out: a moved file keeps its old time, so the deletion would otherwise hide it from sync.
+ */
 export function tombstoneIndex(docs) {
-    const index = new Map();
+    const index = new Map(), restored = new Map();
+    const latest = (map, k, t) => { if (t > (map.get(k) || 0)) map.set(k, t); };
     for (const d of docs) {
         const k = foldPath(d.path);
-        if (!index.has(k) || d.deletedAt > index.get(k)) index.set(k, d.deletedAt);
+        latest(index, k, d.deletedAt);
+        latest(restored, k, d.restoredAt || 0);
     }
+    for (const [k, t] of restored) if (t >= index.get(k)) index.delete(k);
     return index;
 }
 
@@ -54,9 +60,20 @@ export const removedElsewhere = ({ path, itemTime = 0, index }) => (index.get(fo
 
 /** Records a deletion. A second deletion of the same path keeps the later time. A rename is delete-old plus add-new, so only the old path gets one. */
 export const recordDeletion = (store, path, { now = Date.now() } = {}) => updateRecord(store, 'tombstone', tombstoneFileStem(path), () => newTombstone(path, now), (d) => {
-    d.deletedAt = Math.max(d.deletedAt, now);
+    d.deletedAt = Math.max(d.deletedAt, now, (d.restoredAt || 0) + 1);
     return d;
 });
+
+/** Marks a deleted path as in use again (a song moved to it). The record stays, so the mark reaches the other copies. No record here: nothing is written. */
+export async function recordRestore(store, path, { now = Date.now() } = {}) {
+    const stem = tombstoneFileStem(path);
+    if (!(await readRecord(store, 'tombstone', stem))) return false;
+    await updateRecord(store, 'tombstone', stem, () => newTombstone(path, now), (d) => {
+        d.restoredAt = Math.max(d.restoredAt || 0, d.deletedAt, now);
+        return d;
+    });
+    return true;
+}
 
 /**
  * Deletes the tombstone files older than the limit. Only well-formed files are removed; an unreadable one is reported and stays.

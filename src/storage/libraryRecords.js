@@ -167,7 +167,12 @@ export function mergeRecents(base, ours, theirs, { limit = RECENTS_LIMIT } = {})
 }
 
 export const mergePin = (base, ours, theirs) => ({ ...theirs, ...ours, pinnedAt: Math.min(num(ours.pinnedAt) ?? Infinity, num(theirs.pinnedAt) ?? Infinity) });
-export const mergeTombstone = (base, ours, theirs) => ({ ...theirs, ...ours, deletedAt: Math.max(num(ours.deletedAt) ?? 0, num(theirs.deletedAt) ?? 0) });
+export const mergeTombstone = (base, ours, theirs) => {
+    const out = { ...theirs, ...ours, deletedAt: Math.max(num(ours.deletedAt) ?? 0, num(theirs.deletedAt) ?? 0) };
+    const restoredAt = Math.max(num(ours.restoredAt) ?? 0, num(theirs.restoredAt) ?? 0);
+    if (restoredAt) out.restoredAt = restoredAt;
+    return out;
+};
 
 /** Two devices keeping the same file: the earlier time and the later size stay. */
 export const mergeIgnore = (base, ours, theirs) => ({ ...theirs, ...ours, ignoredAt: Math.min(num(ours.ignoredAt) ?? Infinity, num(theirs.ignoredAt) ?? Infinity), size: num(ours.size) ?? num(theirs.size) });
@@ -176,7 +181,7 @@ const ORDERS = {
     setlist: ['format', 'version', 'id', 'name', 'createdAt', 'updatedAt', 'entries'],
     recents: ['format', 'version', 'device', 'updatedAt', 'entries'],
     pin: ['format', 'version', 'kind', 'name', 'composer', 'pinnedAt'],
-    tombstone: ['format', 'version', 'path', 'deletedAt'],
+    tombstone: ['format', 'version', 'path', 'deletedAt', 'restoredAt'],
     ignore: ['format', 'version', 'path', 'size', 'ignoredAt'],
 };
 
