@@ -16,21 +16,29 @@ export function rankOf(unitIds, unit) {
 
 /**
  * The ids of the points that jump back to a unit (or earlier bar in the same unit) than the point before them (a repeat),
- * points sorted by time. Points naming an unknown unit are skipped.
+ * points sorted by time. Points naming an unknown unit are skipped. Two points with a place on the same PDF page (`x`, `y`)
+ * are a repeat only when the second is higher on the page, or further left on the same line.
  * @returns {Set<any>} the `id` of each such point
  */
+/** Points this close in height (a fraction of the page) are on the same line of music. */
+const SAME_LINE = 0.02;
+
 export function backJumps(points, unitIds) {
     const out = new Set();
     let prev = -1;
     let prevBarOffset = -1;
     let prevColStartFrac = -1;
+    let prevPoint = null;
     for (const p of points) {
         const r = rankOf(unitIds, p.barIndex);
         if (r < 0) continue;
         const bo = p.barOffset ?? 0;
         const cf = p.colStartFrac ?? null;
         if (prev >= 0) {
-            if (r < prev || (r === prev && bo < prevBarOffset)) {
+            if (r === prev && Number.isFinite(p.y) && Number.isFinite(prevPoint.y)) {
+                const rise = prevPoint.y - p.y;
+                if (rise > SAME_LINE || (Math.abs(rise) <= SAME_LINE && p.x < prevPoint.x)) out.add(p.id);
+            } else if (r < prev || (r === prev && bo < prevBarOffset)) {
                 out.add(p.id);
             } else if (r === prev && bo === prevBarOffset) {
                 if (cf === null || prevColStartFrac === null || cf <= prevColStartFrac) {
@@ -41,6 +49,7 @@ export function backJumps(points, unitIds) {
         prev = r;
         prevBarOffset = bo;
         prevColStartFrac = cf;
+        prevPoint = p;
     }
     return out;
 }

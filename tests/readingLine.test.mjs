@@ -132,3 +132,14 @@ test('the last bar of a staff system keeps the line in that system until the nex
     const plain = [{ barIndex: 10, timeMs: 0 }, { barIndex: 13, timeMs: 3000 }];
     assert.ok(positionAt(plain, ids, 1500) > 1);
 });
+
+test('backJumps reads places on a PDF page: down and rightwards is not a repeat', () => {
+    const at = (id, x, y) => ({ id, barIndex: 0, x, y, timeMs: 0 });
+    const list = [
+        at('a', 0.1, 0.2), at('b', 0.5, 0.205), at('c', 0.5, 0.2), // along a line, and held in place
+        at('d', 0.1, 0.4), at('e', 0.6, 0.4), // the next line
+        at('f', 0.2, 0.4), // back along the line
+        at('g', 0.1, 0.2) // back up the page
+    ];
+    assert.deepEqual([...backJumps(list, [0])], ['f', 'g']);
+});
