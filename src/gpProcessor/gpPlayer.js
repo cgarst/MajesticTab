@@ -989,8 +989,10 @@ function measureScoreView(output) {
     const topBarEl = document.getElementById('topBar');
     const topBarBottom = (!tabletop && topBarEl && getComputedStyle(topBarEl).display !== 'none') ? topBarEl.getBoundingClientRect().bottom : 0;
     const safeTop = Math.max(0, Math.max(safe.top, topBarBottom) - outputRect.top);
-    // The page ends above the room the dock takes at the bottom of the score
-    const dockRoom = Math.min(parseFloat(getComputedStyle(output).paddingBottom) || 0, visibleViewportHeight * 0.25);
+    // The page ends above the room the dock takes at the bottom of the score. With the fretboard open the padding is the
+    // scroll tail that lifts the last line above it, and the fretboard is already off the height, so only the margin counts
+    const padding = parseFloat(getComputedStyle(output).paddingBottom) || 0;
+    const dockRoom = Math.min(padding, fretboardHeight ? 16 : visibleViewportHeight * 0.25);
     return {
         isFretboardOpen, tabletop, visibleViewportHeight, outputRect, safe, safeTop,
         topPadding: 12 + safeTop, usableBottom: visibleViewportHeight - dockRoom
