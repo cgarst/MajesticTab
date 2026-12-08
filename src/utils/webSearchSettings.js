@@ -7,8 +7,8 @@ import {
     stampSourceChanges,
     DEFAULT_SOURCES,
     openWebSearch,
-    getSourceToken,
-    setSourceToken
+    getSearchWords,
+    setSearchWords
 } from '../webSearch.js';
 import { showToast } from './toast.js';
 import { sourceFetchesCached } from '../urlImport/sourceKind.js';
@@ -51,11 +51,22 @@ function note(text) {
     return el('p', 'snote', text);
 }
 
+/** The words a search that opens a web page carries after the artist and song. */
+function wordsRow(kind, title, help) {
+    const input = el('input', 'form-control form-control-sm');
+    input.type = 'text';
+    input.value = getSearchWords(kind);
+    input.setAttribute('aria-label', title);
+    input.style.width = '180px';
+    input.addEventListener('change', () => setSearchWords(kind, input.value));
+    return row(title, help, input);
+}
+
 function makeProvidersGroup() {
     const container = el('div', 'sgroup');
     const heading = el('h3', '', 'Search providers');
     container.appendChild(heading);
-    container.appendChild(note('Choose where web search looks for tabs.'));
+    container.appendChild(note('Choose where web search looks for tabs and audio.'));
 
     const listWrap = el('div', 'mt-2');
     container.appendChild(listWrap);
@@ -93,10 +104,12 @@ function makeProvidersGroup() {
             }
         });
 
-        const defaultRow = row('Default search provider', 'Opened first when searching for a tab.', defaultSelect);
+        const defaultRow = row('Default search provider', 'Used to search for tabs and audio.', defaultSelect);
         const defaultGroup = el('div', 'sgroup');
         const defaultRows = el('div', 'srows');
         defaultRows.appendChild(defaultRow);
+        defaultRows.appendChild(wordsRow('tab', 'Words added to tab searches', 'Helps a web search find tabs.'));
+        defaultRows.appendChild(wordsRow('audio', 'Words added to audio searches', 'Helps a web search find audio files.'));
         defaultGroup.appendChild(defaultRows);
         listWrap.appendChild(defaultGroup);
 
@@ -111,8 +124,7 @@ function makeProvidersGroup() {
 
         // Individual provider rows
         const renderProvider = (src, rowsEl) => {
-            const queryLabel = src.queryFormat === 'song_only' ? 'Song name only' : 'Artist and song';
-            const helpText = `${src.urlTemplate || 'No URL template'} • ${queryLabel}${sourceFetchesCached(src) ? ' • Fetches a file' : ''}${src.isSeed ? ' • Built-in' : ''}`;
+            const helpText = `${src.urlTemplate || 'No URL template'}${sourceFetchesCached(src) ? ' • Fetches a file' : ''}${src.isSeed ? ' • Built-in' : ''}`;
 
             const editBtn = el('button', 'btn btn-sm srow-ghost', 'Edit');
             editBtn.type = 'button';
@@ -152,42 +164,14 @@ function makeProvidersGroup() {
                 const urlInput = el('input', 'form-control form-control-sm font-monospace');
                 urlInput.type = 'text';
                 urlInput.value = src.urlTemplate || '';
-                urlInput.placeholder = 'https://example.com/search?q=$s';
+                urlInput.placeholder = 'https://example.com/search?q=%s';
                 urlInput.disabled = Boolean(src.isSeed);
-                const urlHint = el('div', 'form-text small text-white-50 mt-1', 'Use <code>$s</code> where search keywords should be inserted.');
+                const urlHint = el('div', 'form-text small text-white-50 mt-1', 'Use <code>%s</code> where search keywords should be inserted.');
                 const urlWrap = el('div');
                 urlWrap.appendChild(urlLabelRow);
                 urlWrap.appendChild(urlInput);
                 urlWrap.appendChild(urlHint);
                 editorSlot.appendChild(urlWrap);
-
-                // Query format
-                const queryLabelEl = el('label', 'small text-white-50 mb-1', 'Search query format');
-                const querySelect = el('select', 'form-select form-select-sm');
-                const optBoth = el('option', '', 'Artist and song name (e.g. Carulli Duo No 2 In G Major)');
-                optBoth.value = 'artist_song';
-                const optSong = el('option', '', 'Song name only (e.g. Duo No 2 In G Major)');
-                optSong.value = 'song_only';
-                querySelect.appendChild(optBoth);
-                querySelect.appendChild(optSong);
-                querySelect.value = src.queryFormat || 'artist_song';
-                const queryWrap = el('div');
-                queryWrap.appendChild(queryLabelEl);
-                queryWrap.appendChild(querySelect);
-                editorSlot.appendChild(queryWrap);
-
-                let tokenInput = null;
-                if (!src.isSeed && (src.urlTemplate || '').includes('$token')) {
-                    const tokenWrap = el('div');
-                    tokenWrap.appendChild(el('label', 'small text-white-50 mb-1', 'Access token'));
-                    tokenInput = el('input', 'form-control form-control-sm font-monospace');
-                    tokenInput.type = 'password';
-                    tokenInput.autocomplete = 'off';
-                    tokenInput.value = getSourceToken(src.id);
-                    tokenWrap.appendChild(tokenInput);
-                    tokenWrap.appendChild(el('div', 'form-text small text-white-50 mt-1', 'Kept on this device only. It is not synced or backed up.'));
-                    editorSlot.appendChild(tokenWrap);
-                }
 
                 // Action buttons footer
                 const footer = el('div', 'd-flex align-items-center justify-content-between pt-2 mt-1');
@@ -195,7 +179,6 @@ function makeProvidersGroup() {
                     const delBtn = el('button', 'btn btn-theme-danger btn-sm', '<i class="bi-trash me-1"></i>Delete');
                     delBtn.type = 'button';
                     delBtn.addEventListener('click', () => {
-                        setSourceToken(src.id, '');
                         const all = getSources().filter((s) => s.id !== src.id);
                         stampSourceChanges(all);
                         saveSources(all);
@@ -212,16 +195,14 @@ function makeProvidersGroup() {
                 testProviderBtn.type = 'button';
                 testProviderBtn.title = 'Test this provider in your web browser, or check the service for one that fetches a file';
                 testProviderBtn.addEventListener('click', async () => {
-                    let fetches = src.kind === 'api';
-                    if (!src.kind) {
-                        testProviderBtn.disabled = true;
-                        try {
-                            const { classifyAddress } = await import('../urlImport/sourceKind.js');
-                            const { httpFetch } = await import('../urlImport/openFromUrl.js');
-                            fetches = (await classifyAddress(urlInput.value.trim() || src.urlTemplate, httpFetch())).kind === 'job';
-                        } finally {
-                            testProviderBtn.disabled = false;
-                        }
+                    let fetches = false;
+                    testProviderBtn.disabled = true;
+                    try {
+                        const { classifyAddress } = await import('../urlImport/sourceKind.js');
+                        const { httpFetch } = await import('../urlImport/openFromUrl.js');
+                        fetches = (await classifyAddress(urlInput.value.trim() || src.urlTemplate, httpFetch())).kind === 'job';
+                    } finally {
+                        testProviderBtn.disabled = false;
                     }
                     if (fetches) {
                         // Reads the service's description only; it starts no job.
@@ -243,8 +224,7 @@ function makeProvidersGroup() {
                     const draft = {
                         ...src,
                         name: nameInput.value.trim() || src.name,
-                        urlTemplate: uVal,
-                        queryFormat: querySelect.value
+                        urlTemplate: uVal
                     };
                     const all = getSources();
                     const idx = all.findIndex((s) => s.id === src.id);
@@ -253,10 +233,7 @@ function makeProvidersGroup() {
                     stampSourceChanges(all);
                     saveSources(all);
                     await hideSettings();
-                    openWebSearch({
-                        targetSourceId: draft.id,
-                        query: draft.queryFormat === 'song_only' ? 'Duo No 2 In G Major' : 'Carulli Duo No 2 In G Major'
-                    });
+                    openWebSearch({ targetSourceId: draft.id, query: 'Carulli Duo No 2 In G Major' });
                 });
 
                 const cancelBtn = el('button', 'btn btn-theme-outline btn-sm', 'Cancel');
@@ -289,9 +266,6 @@ function makeProvidersGroup() {
                                 if (!target.defaultUrl) target.defaultUrl = uVal;
                             }
                         }
-                        target.queryFormat = querySelect.value;
-                        if (tokenInput) setSourceToken(src.id, tokenInput.value.trim());
-
                         stampSourceChanges(all);
                         saveSources(all);
                             showToast('Search provider updated', 2500);
@@ -300,7 +274,8 @@ function makeProvidersGroup() {
                 });
 
                 btnGroup.appendChild(cancelBtn);
-                btnGroup.appendChild(saveBtn);
+                // A built-in has nothing to change
+                if (!src.isSeed) btnGroup.appendChild(saveBtn);
                 footer.appendChild(btnGroup);
                 editorSlot.appendChild(footer);
             };
@@ -352,7 +327,6 @@ function makeProvidersGroup() {
                 name: 'Custom Source',
                 urlTemplate: '',
                 defaultUrl: '',
-                queryFormat: 'artist_song',
                 isSeed: false
             };
             all.push(newSrc);
@@ -360,7 +334,7 @@ function makeProvidersGroup() {
             saveSources(all);
             renderList(newId);
         });
-        const addRow = row('Add custom search provider', 'Add another tab website or search engine using $s for keywords.', addBtn);
+        const addRow = row('Add custom search provider', 'Add another tab website or search engine using %s for keywords.', addBtn);
         addRow.classList.add('srow-task');
         customRows.appendChild(addRow);
 

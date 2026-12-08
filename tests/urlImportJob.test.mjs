@@ -81,24 +81,22 @@ test('a service that asks for a token anywhere but the query gets none sent', as
     assert.ok(calls.every((c) => !c.headers.Authorization), 'no Authorization header is ever sent');
 });
 
-test('a source address gets its device-only token, or loses the token parameter', async () => {
-    const { applySourceToken, setSourceToken, SOURCE_TOKENS_KEY } = await import('../src/webSearch.js');
-    const src = { id: 's1' };
-    const template = `${HOST}/api/get?q=a+b&first=1&token=$token`;
-    assert.equal(applySourceToken(template, src), `${HOST}/api/get?q=a+b&first=1`);
-    assert.equal(applySourceToken(`${HOST}/f?token=$token&q=x`, src), `${HOST}/f?q=x`);
-    assert.equal(applySourceToken(`${HOST}/f?q=x`, src), `${HOST}/f?q=x`);
-    setSourceToken('s1', 'a&b');
-    assert.equal(applySourceToken(template, src), `${HOST}/api/get?q=a+b&first=1&token=a%26b`);
-    assert.match(store.get(SOURCE_TOKENS_KEY), /a&b/);
-    setSourceToken('s1', '');
-    assert.equal(store.get(SOURCE_TOKENS_KEY), '{}');
+test('a built-in address comes from the code, and only a web page search gets the extra words', async () => {
+    const { getSources, buildSearchUrl, getSearchWords, setSearchWords, withSearchWords, DEFAULT_SOURCES, SOURCES_STORAGE_KEY } = await import('../src/webSearch.js');
+    store.set(SOURCES_STORAGE_KEY, JSON.stringify(DEFAULT_SOURCES.map((d) => ({ ...d, urlTemplate: `${d.urlTemplate}+old`, defaultUrl: 'x' }))));
+    assert.deepEqual(getSources().map((s) => s.urlTemplate), DEFAULT_SOURCES.map((d) => d.urlTemplate));
+    assert.equal(getSearchWords('tab'), 'guitar pro tab');
+    assert.equal(withSearchWords('a b', 'audio'), 'a b mp3');
+    setSearchWords('audio', '');
+    assert.equal(withSearchWords('a b', 'audio'), 'a b', 'an emptied field adds nothing');
+    assert.equal(buildSearchUrl({ urlTemplate: `${HOST}/api/get?q=%s&token=abc` }, 'a & b'), `${HOST}/api/get?q=a+%26+b&token=abc`);
 });
 
 test('the default provider decides whether a search fetches a file or opens a browser tab', async () => {
     const { defaultSourceFetches, SOURCES_STORAGE_KEY, DEFAULT_SOURCES } = await import('../src/webSearch.js');
     const seeds = DEFAULT_SOURCES.map((d) => ({ ...d }));
-    const service = { id: 'source_1', name: 'Service', urlTemplate: `${HOST}/api/get?q=$s`, defaultUrl: '', queryFormat: 'artist_song', kind: 'api', isSeed: false };
+    const service = { id: 'source_1', name: 'Service', urlTemplate: `${HOST}/api/get?q=%s`, defaultUrl: '', isSeed: false };
+    (await import('../src/urlImport/sourceKind.js')).rememberKind(service.urlTemplate, 'job');
     store.set(SOURCES_STORAGE_KEY, JSON.stringify([...seeds, service]));
     store.set('majestictab_tab_sources_duckduckgo_first', '1');
     assert.equal(defaultSourceFetches(), false, 'a search engine is first');

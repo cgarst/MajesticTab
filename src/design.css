@@ -6447,6 +6447,8 @@ button.rec-part-empty { display: block; width: 100%; min-height: 44px; padding: 
 @keyframes seView { from { opacity: 0; transform: translateX(var(--se-from)); } }
 @media (prefers-reduced-motion: reduce) { .se-fwd, .se-back { animation: none; } }
 .se-view.is-drop { background: var(--s2); }
+.se-progress { flex: none; padding: 8px 10px; font-size: 13px; }
+.se-progress .job-progress-head { margin-bottom: 8px; }
 .se-heading { display: block; margin: 16px 0 4px; font-size: 13px; font-weight: 400; line-height: 1.45; color: var(--ink2); }
 .se-note { margin: 4px 0 8px; font-size: 13px; color: var(--ink2); }
 /* A view of rows: its headings and notes start where the text of the rows does */

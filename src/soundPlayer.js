@@ -19,22 +19,17 @@ import { pathLibrary, setActiveLibraryId } from './folderLibraryPath.js';
 import { pathPlayerKey, keyStorage, pathVideos, pathVideoSharesRecording, pathMoveVideo, pathRemoveVideo } from './folderLibraryPlayer.js';
 import { showSheet, closeSheet, resetPeek, isVideoShown, visibleVideoRect, onSheetChange, onSheetMove, onSheetTransition, initYtSheet } from './ytSheet.js';
 
-let activeSearchController = null;
-
 export let playerState = {
     isOpen: false,
     trackMode: 'original', // Default to 'original' (left button)
     artist: '',
     title: '',
     filename: '',
-    customQueries: { original: '', backing: '', solo: '' },
-    customQuery: '',
     currentVideoId: null,
     currentTime: 0,
     duration: 0, // seconds, as the embed reports it
     isPlaying: false,
     hasStarted: false,
-    isSearching: false,
     playbackRate: 1
 };
 
@@ -105,7 +100,7 @@ function emitYouTubeEvent(type, detail = {}) {
     });
 }
 
-/** `source`: 'user' (picked in the panel), 'auto' (saved or searched), 'song' (reset on file load) or 'jam'. */
+/** `source`: 'user' (picked in the panel), 'auto' (saved or synced), 'song' (reset on file load) or 'jam'. */
 function setVideoId(videoId, source) {
     if (playerState.currentVideoId === videoId) return;
     playerState.currentVideoId = videoId;
@@ -113,7 +108,7 @@ function setVideoId(videoId, source) {
     playerState.duration = 0;
     updateFoundVideo();
     lookupVideoInfo(videoId);
-    // A video the person picked or pasted is remembered at once; one that was only found by search, when it plays
+    // A video the person picked or pasted is remembered at once; any other, when it plays
     if (videoId && source === 'user') rememberCurrentVideo();
     // A new video opens the sheet fully again; lowering it was a choice about the one before.
     resetPeek();
@@ -377,7 +372,7 @@ export function extractVideoId(urlOrText) {
     }
     
     // Standard watch URL: youtube.com/watch?v=ID, youtu.be/ID, embed/ID, music.youtube.com/watch?v=ID
-    const watchMatch = text.match(/(?:youtube(?:-nocookie)?\.com\/(?:watch\?.*v=|embed\/|v\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/i);
+    const watchMatch = text.match(/(?:youtube(?:-nocookie)?\.com\/(?:watch\?.*v=|embed\/|v\/|shorts\/|live\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/i);
     if (watchMatch) {
         return watchMatch[1];
     }
@@ -408,7 +403,7 @@ export function getSongKey() {
 }
 
 /**
- * Get default automated query string for the current song and mode
+ * The text "Search on YouTube" opens the browser with, for the current song and mode
  */
 export function getDefaultQuery(mode = playerState.trackMode) {
     const { artist, title } = playerState;
@@ -428,32 +423,12 @@ export function getDefaultQuery(mode = playerState.trackMode) {
 }
 
 /**
- * Build the query string for YouTube based on current song info, overrides, and mode
- */
-export function buildQuery(mode = playerState.trackMode) {
-    if (playerState.customQueries && playerState.customQueries[mode]) {
-        return playerState.customQueries[mode];
-    }
-    if (playerState.customQuery) {
-        return playerState.customQuery;
-    }
-
-    return getDefaultQuery(mode);
-}
-
-/**
- * Adds a video to the part that is open (Edit sounds switches to it first): a YouTube link or video ID is added as it is,
- * anything else is a search whose first match is added. Either way the video goes onto the list of videos for this recording.
+ * Adds a video, by its YouTube link or ID, to the part that is open (Edit sounds switches to it first). It goes onto the
+ * list of videos for this recording.
  */
 export function addVideo(typed) {
-    const text = String(typed || '').trim();
-    if (!text) return;
-    if (playerState.isSearching) cancelYouTubeSearch();
-    const videoId = extractVideoId(text);
-    if (!videoId) {
-        redoSearchWithQuery(text);
-        return;
-    }
+    const videoId = extractVideoId(String(typed || ''));
+    if (!videoId) return;
     useYouTubeSource();
     setVideoId(videoId, 'user');
     keyStorage.setItem(getStorageKey(), videoId);
@@ -464,197 +439,29 @@ export function addVideo(typed) {
 }
 
 /**
- * Switch between the original recording and the backing track: updates the search string
- * (adds "guitar backing track" for backing) and searches again unless a video is saved for that mode.
+ * Switch between the original recording and the backing track, loading the video saved for that mode.
  * The recording panel's slot rows and the track radios both come through here.
  */
 export function setYouTubeTrackMode(mode) {
     if (!isSlot(mode)) return;
     if (playerState.trackMode === mode) { applySyncedDefaults(); renderSyncedVideos(); return; }
-    if (playerState.isSearching) {
-        cancelYouTubeSearch();
-    }
     playerState.trackMode = mode;
     setVideoId(null, 'user');
     loadCurrentTrack(true, { source: 'user' });
 }
 
-/**
- * Redo YouTube search with an optional query override
- */
-export function redoSearchWithQuery(override = null) {
-    const mode = playerState.trackMode;
-    const query = String(override || '').trim();
-    const defaultQuery = getDefaultQuery(mode);
-
-    if (playerState.isSearching) {
-        cancelYouTubeSearch();
-    }
-
-    if (!playerState.customQueries) {
-        playerState.customQueries = { original: '', backing: '', solo: '' };
-    }
-
-    if (!query || query === defaultQuery) {
-        playerState.customQueries[mode] = '';
-        playerState.customQuery = '';
-    } else {
-        playerState.customQueries[mode] = query;
-        playerState.customQuery = query;
-    }
-
-    // Clear saved video ID so the search runs fresh
-    keyStorage.removeItem(getStorageKey());
-    useYouTubeSource();
-    markUserPick(mode); // an explicit search wins over the synced default
-    clearVideoRemoved(mode);
-    setVideoId(null, 'user');
-
-    loadCurrentTrack(true, { source: 'user', search: true });
-}
-
-/**
- * Public Invidious and Piped mirrors for client-side multi-mirror search
- */
-const PUBLIC_MIRRORS = [
-    { type: 'piped', url: 'https://pipedapi.ducks.party' },
-    { type: 'piped', url: 'https://api.piped.private.coffee' }
-];
-
-/**
- * Search YouTube using Tauri native backend if available
- */
-async function fetchYouTubeNativeSearch(query) {
-    if (typeof window !== 'undefined' && window.__TAURI__?.core?.invoke) {
-        try {
-            const vid = await window.__TAURI__.core.invoke('youtube_search', { query });
-            if (vid && /^[a-zA-Z0-9_-]{11}$/.test(vid)) {
-                return vid;
-            }
-        } catch (e) {
-            console.warn('[YouTube Native Search Error]', e);
-        }
-    }
-    return null;
-}
-
-/**
- * Attempt to search public mirrors concurrently for a matching video ID
- */
-async function fetchMultiMirrorSearch(query, parentSignal = null) {
-    const fetchFromMirror = async (mirror) => {
-        const timeoutController = new AbortController();
-        const timeoutId = setTimeout(() => timeoutController.abort(), 3500);
-
-        if (parentSignal) {
-            parentSignal.addEventListener('abort', () => timeoutController.abort(), { once: true });
-        }
-
-        try {
-            const endpoint = mirror.type === 'invidious'
-                ? `${mirror.url}/api/v1/search?q=${encodeURIComponent(query)}&type=video`
-                : `${mirror.url}/search?q=${encodeURIComponent(query)}&filter=videos`;
-
-            const res = await fetch(endpoint, {
-                signal: timeoutController.signal,
-                headers: { 'Accept': 'application/json' }
-            });
-            clearTimeout(timeoutId);
-
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const data = await res.json();
-
-            if (mirror.type === 'invidious' && Array.isArray(data) && data.length > 0) {
-                const vid = data[0].videoId;
-                if (vid && /^[a-zA-Z0-9_-]{11}$/.test(vid)) return vid;
-            } else if (mirror.type === 'piped' && data?.items?.length > 0) {
-                const vid = data.items[0].url?.replace('/watch?v=', '');
-                if (vid && /^[a-zA-Z0-9_-]{11}$/.test(vid)) return vid;
-            }
-            throw new Error('No video found in response');
-        } catch (e) {
-            clearTimeout(timeoutId);
-            throw e;
-        }
-    };
-
-    try {
-        return await Promise.any(PUBLIC_MIRRORS.map(m => fetchFromMirror(m)));
-    } catch {
-        return null;
-    }
-}
-
-/**
- * Search YouTube Data API v3 if API key is configured in settings
- */
-async function fetchYouTubeApiKeySearch(query, parentSignal = null) {
-    const apiKey = localStorage.getItem('youtubeApiKey');
-    if (!apiKey) return null;
-
-    try {
-        const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=1&q=${encodeURIComponent(query)}&key=${encodeURIComponent(apiKey)}`;
-        const res = await fetch(url, { signal: parentSignal });
-        if (!res.ok) return null;
-        const data = await res.json();
-        if (data.items && data.items.length > 0) {
-            return data.items[0].id?.videoId || null;
-        }
-    } catch (e) {
-        if (e.name !== 'AbortError') {
-            console.warn('[YouTube API Search Error]', e);
-        }
-    }
-    return null;
-}
-
-/**
- * Cancel an ongoing automated search
- */
-export function cancelYouTubeSearch() {
-    if (activeSearchController) {
-        activeSearchController.abort();
-        activeSearchController = null;
-    }
-    playerState.isSearching = false;
-
-    const iframe = document.getElementById('ytIframe');
-    const prompt = document.getElementById('ytPlaceholderPrompt');
-    const loadingIndicator = document.getElementById('ytLoadingIndicator');
-
-    if (loadingIndicator) loadingIndicator.style.setProperty('display', 'none', 'important');
-    if (iframe) {
-        iframe.src = '';
-        iframe.style.display = 'none';
-        delete iframe.dataset.loaded;
-    }
-    if (prompt) {
-        prompt.style.setProperty('display', 'flex', 'important');
-    }
-    updatePanelTitle();
-}
-
-const SEARCH_TIMEOUT_MS = 15000;
-
-/**
- * Replace the spinner with an error and a "Try again" action after a search timeout
- */
-/** Panel state for a recording slot with no video: no embed, no search running, the paste-a-link prompt. */
+/** Panel state for a recording slot with no video: no embed, the prompt to add one. */
 function showNoVideoPrompt() {
     const iframe = document.getElementById('ytIframe');
     const prompt = document.getElementById('ytPlaceholderPrompt');
-    const loadingIndicator = document.getElementById('ytLoadingIndicator');
     const title = document.getElementById('ytPromptTitle');
-    const retry = document.getElementById('ytRetrySearchBtn');
     if (iframe) {
         iframe.src = '';
         iframe.style.display = 'none';
         delete iframe.dataset.loaded;
     }
-    if (loadingIndicator) loadingIndicator.style.setProperty('display', 'none', 'important');
     updatePanelTitle();
     if (title) title.textContent = 'No video attached.';
-    if (retry) retry.hidden = true;
     if (prompt) prompt.style.setProperty('display', 'flex', 'important');
 }
 
@@ -666,7 +473,6 @@ function clearVideoRemoved(mode = playerState.trackMode) {
 /** Detach the video from this song's recording slot and go back to having none (its sync points are kept). */
 export function removeYouTubeVideo() {
     if (!getSongKey()) return;
-    if (playerState.isSearching) cancelYouTubeSearch();
     pauseYouTube();
     try {
         keyStorage.removeItem(getStorageKey());
@@ -681,25 +487,13 @@ export function removeYouTubeVideo() {
     window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
 }
 
-function showSearchTimeout() {
-    const prompt = document.getElementById('ytPlaceholderPrompt');
-    const loadingIndicator = document.getElementById('ytLoadingIndicator');
-    const title = document.getElementById('ytPromptTitle');
-    const retry = document.getElementById('ytRetrySearchBtn');
-    if (loadingIndicator) loadingIndicator.style.setProperty('display', 'none', 'important');
-    updatePanelTitle();
-    if (title) title.textContent = 'The YouTube search timed out. Check your connection, then try again or paste a link under Edit sounds.';
-    if (retry) retry.hidden = false;
-    if (prompt) prompt.style.setProperty('display', 'flex', 'important');
-}
-
 /**
  * Update the YouTube iframe or prompt UI based on current video ID.
  * `videoId` forces a video without saving it for this song (Jam Mode).
  */
 /**
  * Is the slot's recording a local file (or the file's own audio) rather than a video? Then the player leaves YouTube alone:
- * no search, no loading, no sheet, until the person adds or picks a video in the Original audio panel.
+ * no loading, no sheet, until the person adds or picks a video in the Original audio panel.
  */
 function slotUsesOwnAudio(mode = playerState.trackMode) {
     const key = getSongKey();
@@ -715,186 +509,87 @@ function useYouTubeSource() {
     if (slotUsesOwnAudio()) window.dispatchEvent(new CustomEvent('majestictab:use-source', { detail: { source: 'youtube', load: false } }));
 }
 
-/** The person chose YouTube as the slot's source: show its saved video, or ask for a search or a link. Never searches. */
+/** The person chose YouTube as the slot's source: show its saved video, or ask for a link. */
 export function showYouTubeSource() {
     loadCurrentTrack(false);
 }
 
-async function loadCurrentTrack(autoplay = false, { videoId: forcedVideoId = null, source = 'auto', search = false } = {}) {
+function loadCurrentTrack(autoplay = false, { videoId: forcedVideoId = null, source = 'auto' } = {}) {
     const iframe = document.getElementById('ytIframe');
     const prompt = document.getElementById('ytPlaceholderPrompt');
-    const loadingIndicator = document.getElementById('ytLoadingIndicator');
-    const loadingQueryText = document.getElementById('ytLoadingQueryText');
 
-    // A slot that plays a local file never touches YouTube on its own (Jam, a pasted link and an explicit search still do)
-    if (source !== 'jam' && !forcedVideoId && !search && slotUsesOwnAudio()) {
-        if (playerState.isSearching) cancelYouTubeSearch();
-        if (loadingIndicator) loadingIndicator.style.setProperty('display', 'none', 'important');
-        return;
-    }
+    // A slot that plays a local file never touches YouTube on its own (Jam and a pasted link still do)
+    if (source !== 'jam' && !forcedVideoId && slotUsesOwnAudio()) return;
 
     // 1. Check if user already saved a video ID for this song & mode
     const storedId = keyStorage.getItem(getStorageKey());
     let videoId = forcedVideoId || storedId || playerState.currentVideoId;
-    // A recording defaults to a video the song already has sync points for, before any search
+    // A recording defaults to a video the song already has sync points for
     if (!videoId && !keyStorage.getItem(pickMarkerKey(playerState.trackMode))) {
         videoId = pickSyncedVideo(playerState.trackMode)?.videoId || null;
         if (videoId) keyStorage.setItem(getStorageKey(), videoId);
     }
 
-    // A search runs only when the person asks for it (the search field or Search again): opening a song, switching between
-    // Original and Backing or opening the panel never attaches a video by itself. The panel then asks for a search or a link.
-    if (!videoId && !search) {
+    // Opening a song or the panel, or switching parts, never attaches a video by itself: the panel asks for a link.
+    if (!videoId) {
         showNoVideoPrompt();
         return;
     }
 
-    // The video has to be on the screen while it plays, so playing opens the video sheet first (it also holds the
-    // searching and not-found states of the player). Loading without playing leaves it closed.
+    // The video has to be on the screen while it plays, so playing opens the video sheet first. Loading without playing
+    // leaves it closed.
     if (autoplay) showSheet();
-
-    // 2. If no ID, attempt search with visible loading indicator and cancel capability
-    if (!videoId) {
-        if (activeSearchController) {
-            activeSearchController.abort();
-            activeSearchController = null;
-        }
-
-        const query = buildQuery();
-        playerState.isSearching = true;
-
-        if (iframe) {
-            iframe.src = '';
-            iframe.style.display = 'none';
-            delete iframe.dataset.loaded;
-        }
-        if (prompt) prompt.style.setProperty('display', 'none', 'important');
-        if (loadingIndicator) {
-            loadingIndicator.style.setProperty('display', 'flex', 'important');
-            if (loadingQueryText) {
-                loadingQueryText.textContent = `"${query}"`;
-            }
-        }
-
-        activeSearchController = new AbortController();
-        const signal = activeSearchController.signal;
-
-        let timedOut = false;
-        let timer;
-        const timeout = new Promise((resolve) => {
-            timer = setTimeout(() => { timedOut = true; resolve(null); }, SEARCH_TIMEOUT_MS);
-        });
-        const runSearch = async () => {
-            // Check native search if on Tauri (desktop & mobile native)
-            let found = await fetchYouTubeNativeSearch(query);
-
-            // Check YouTube Data API if key provided
-            if (!found && !signal.aborted && !timedOut) {
-                found = await fetchYouTubeApiKeySearch(query, signal);
-            }
-
-            // If still no ID, attempt public mirrors search
-            if (!found && !signal.aborted && !timedOut) {
-                found = await fetchMultiMirrorSearch(query, signal);
-            }
-            return found;
-        };
-
-        try {
-            // A search that never settles (stalled native call or network) must not spin forever
-            videoId = await Promise.race([runSearch(), timeout]);
-        } catch (e) {
-            // Handled
-        }
-        clearTimeout(timer);
-
-        if (timedOut && !videoId && !signal.aborted) {
-            activeSearchController?.abort();
-            activeSearchController = null;
-            playerState.isSearching = false;
-            showSearchTimeout();
-            return;
-        }
-
-        if (signal.aborted) {
-            return;
-        }
-
-        activeSearchController = null;
-        playerState.isSearching = false;
-
-        if (videoId) {
-            keyStorage.setItem(getStorageKey(), videoId);
-        }
-    }
 
     setVideoId(videoId, source);
     updatePanelTitle();
 
-    if (loadingIndicator) loadingIndicator.style.setProperty('display', 'none', 'important');
-
-    if (videoId) {
-        // We have a valid video ID -> show iframe
-        if (prompt) prompt.style.setProperty('display', 'none', 'important');
-        if (iframe) {
-            iframe.style.display = 'block';
-            const autoplayParam = autoplay ? '1' : '0';
-            const relay = needsYouTubeRelay();
-            const embedUrl = relay ? new URL(YOUTUBE_RELAY_URL) : new URL(`https://www.youtube-nocookie.com/embed/${videoId}`);
-            if (relay) {
-                embedUrl.searchParams.set('v', videoId);
-            } else {
-                embedUrl.searchParams.set('enablejsapi', '1');
-                embedUrl.searchParams.set('playsinline', '1');
-            }
-            embedUrl.searchParams.set('autoplay', autoplayParam);
-
-            const origin = (typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null') ? window.location.origin : '';
-            const hostname = (typeof window !== 'undefined' && window.location?.hostname) ? window.location.hostname : '';
-            const isLocalOrInternalHost = !hostname || hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '127.0.0.1' || hostname === '[::1]';
-            const isValidHttpOrigin = origin && origin.startsWith('http') && !isLocalOrInternalHost && !origin.includes('tauri');
-            if (isValidHttpOrigin && !relay) {
-                embedUrl.searchParams.set('origin', origin);
-                embedUrl.searchParams.set('widget_referrer', origin);
-            }
-
-            if (playerState.currentTime > 0) {
-                embedUrl.searchParams.set('start', String(Math.floor(playerState.currentTime)));
-            }
-            if (autoplay) {
-                pauseSynthPlayer();
-                clearSynthHighlights();
-                playerState.isPlaying = true;
-                playerState.hasStarted = true;
-                setActiveAudioMode('youtube');
-                updatePlaybackControls();
-            }
-            const targetSrc = embedUrl.toString();
-            if (isNativeOverlayPlayer()) {
-                iframe.src = '';
-                iframe.style.visibility = 'hidden';
-            } else if (iframe.src !== targetSrc) {
-                iframe.style.visibility = 'visible';
-                iframe.src = targetSrc;
-            } else if (autoplay && iframe.contentWindow) {
-                iframe.style.visibility = 'visible';
-                sendYouTubeMessage(iframe, { event: 'command', func: 'playVideo', args: [] });
-            }
-            iframe.dataset.loaded = 'true';
-            syncNativeMacPlayerBounds(autoplay);
+    if (prompt) prompt.style.setProperty('display', 'none', 'important');
+    if (iframe) {
+        iframe.style.display = 'block';
+        const autoplayParam = autoplay ? '1' : '0';
+        const relay = needsYouTubeRelay();
+        const embedUrl = relay ? new URL(YOUTUBE_RELAY_URL) : new URL(`https://www.youtube-nocookie.com/embed/${videoId}`);
+        if (relay) {
+            embedUrl.searchParams.set('v', videoId);
+        } else {
+            embedUrl.searchParams.set('enablejsapi', '1');
+            embedUrl.searchParams.set('playsinline', '1');
         }
-    } else {
-        // No video ID yet -> show search & prompt screen
-        if (iframe) {
+        embedUrl.searchParams.set('autoplay', autoplayParam);
+
+        const origin = (typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null') ? window.location.origin : '';
+        const hostname = (typeof window !== 'undefined' && window.location?.hostname) ? window.location.hostname : '';
+        const isLocalOrInternalHost = !hostname || hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '127.0.0.1' || hostname === '[::1]';
+        const isValidHttpOrigin = origin && origin.startsWith('http') && !isLocalOrInternalHost && !origin.includes('tauri');
+        if (isValidHttpOrigin && !relay) {
+            embedUrl.searchParams.set('origin', origin);
+            embedUrl.searchParams.set('widget_referrer', origin);
+        }
+
+        if (playerState.currentTime > 0) {
+            embedUrl.searchParams.set('start', String(Math.floor(playerState.currentTime)));
+        }
+        if (autoplay) {
+            pauseSynthPlayer();
+            clearSynthHighlights();
+            playerState.isPlaying = true;
+            playerState.hasStarted = true;
+            setActiveAudioMode('youtube');
+            updatePlaybackControls();
+        }
+        const targetSrc = embedUrl.toString();
+        if (isNativeOverlayPlayer()) {
             iframe.src = '';
-            iframe.style.display = 'none';
+            iframe.style.visibility = 'hidden';
+        } else if (iframe.src !== targetSrc) {
             iframe.style.visibility = 'visible';
-            delete iframe.dataset.loaded;
+            iframe.src = targetSrc;
+        } else if (autoplay && iframe.contentWindow) {
+            iframe.style.visibility = 'visible';
+            sendYouTubeMessage(iframe, { event: 'command', func: 'playVideo', args: [] });
         }
-        syncNativeMacPlayerBounds();
-        if (prompt) {
-            prompt.style.setProperty('display', 'flex', 'important');
-        }
+        iframe.dataset.loaded = 'true';
+        syncNativeMacPlayerBounds(autoplay);
     }
 }
 
@@ -1105,7 +800,7 @@ function markUserPick(mode = playerState.trackMode) {
 }
 
 /**
- * When a song gets sync points (a tab download), a video found by search is replaced by the matching synced
+ * When a song gets sync points (a tab download), a video the user did not choose is replaced by the matching synced
  * one. A video the user chose is kept.
  */
 export function applySyncedDefaults({ reload = true } = {}) {
@@ -1119,9 +814,9 @@ export function applySyncedDefaults({ reload = true } = {}) {
         const userPicked = !!keyStorage.getItem(pickMarkerKey(mode));
         if (saved && (synced.has(saved) || userPicked)) {
             // Another listener may have stored the synced pick already (reload: false) while the panel is still
-            // searching or showing something else, so the pick still has to reach the screen.
+            // showing something else, so the pick still has to reach the screen.
             const pending = !userPicked && saved === pick.videoId && mode === playerState.trackMode
-                && (playerState.isSearching || playerState.currentVideoId !== pick.videoId);
+                && playerState.currentVideoId !== pick.videoId;
             if (!pending) continue;
         } else {
             keyStorage.setItem(getStorageKey(mode), pick.videoId);
@@ -1129,8 +824,6 @@ export function applySyncedDefaults({ reload = true } = {}) {
         if (mode === playerState.trackMode) changedCurrent = true;
     }
     if (changedCurrent && reload && playerState.isOpen && !playerState.isPlaying) {
-        // A search for this song is still running: drop it, the synced video replaces its result
-        if (playerState.isSearching) cancelYouTubeSearch();
         if (playerState.currentVideoId !== keyStorage.getItem(getStorageKey())) setVideoId(null, 'auto');
         loadCurrentTrack(false);
     }
@@ -1149,7 +842,7 @@ function rememberCurrentVideo() {
     if (lastRememberedId === `${songKey}|${playerState.trackMode}|${id}`) return;
     lastRememberedId = `${songKey}|${playerState.trackMode}|${id}`;
     const synced = new Set(getSyncedVideos().map((v) => v.videoId));
-    // Added by the person (a link or a search): say so, since the list below is where it now is
+    // Added by the person: say so, since the list below is where it now is
     const isNew = playerState.videoSource === 'user' && !getVideoChoices().some((c) => c.videoId === id && c.lastUsedAt > 1);
     rememberVideo(songKey, playerState.trackMode, id, (vid) => synced.has(vid));
     if (isNew) showToast('Added to the list of videos');
@@ -1338,7 +1031,6 @@ function initVideoList() {
 
 export function bindSyncedVideo(videoId) {
     if (!videoId) return;
-    if (playerState.isSearching) cancelYouTubeSearch();
     useYouTubeSource();
     keyStorage.setItem(getStorageKey(), videoId);
     clearVideoRemoved();
@@ -1359,7 +1051,7 @@ function updatePanelTitle() {
     const modeLabel = { original: 'Original', backing: 'Backing Track', solo: third }[playerState.trackMode];
     const sheetName = document.getElementById('ytSheetName');
     if (sheetName) sheetName.textContent = `${{ original: 'Original recording', backing: 'Backing track', solo: third }[playerState.trackMode]} · ${plainSongKey(getSongKey()) || 'No song'}`;
-    const query = buildQuery();
+    const query = getDefaultQuery();
     const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
 
     if (titleEl) {
@@ -1414,10 +1106,10 @@ export function toggleYouTubePanel(forceState = null) {
         toggleBtn?.classList.add('active');
         mobileBtn?.classList.add('active');
 
-        // Load the saved or searched video in the background so the panel can say what it found (the source line
+        // Load the saved video in the background so the panel can say what it has (the source line
         // and its sync state). It is not shown and does not play: the video sheet opens when playback starts.
         const iframe = document.getElementById('ytIframe');
-        if (!iframe?.dataset.loaded && !playerState.currentVideoId && !playerState.isSearching) {
+        if (!iframe?.dataset.loaded && !playerState.currentVideoId) {
             loadCurrentTrack(false);
         }
     } else {
@@ -1455,10 +1147,6 @@ export function updateActiveSong({
     tabId = null,
     libraryBook = false
 } = {}) {
-    if (activeSearchController) {
-        activeSearchController.abort();
-        activeSearchController = null;
-    }
     const { artist, title } = parseSongInfo(filename, scoreTitle, scoreArtist);
 
     playerState.artist = artist;
@@ -1479,13 +1167,10 @@ export function updateActiveSong({
         sourceWebsite: playerState.sourceWebsite,
         sourceUrl: playerState.sourceUrl
     });
-    playerState.customQueries = { original: '', backing: '', solo: '' };
-    playerState.customQuery = '';
     setVideoId(null, 'song');
     playerState.currentTime = 0;
     playerState.isPlaying = false;
     playerState.hasStarted = false;
-    playerState.isSearching = false;
 
     // A new song closes the video sheet and ensures the sound menu is closed
     closeSheet();
@@ -1498,7 +1183,7 @@ export function updateActiveSong({
         ytBtn.style.display = 'inline-flex';
     }
 
-    // Synced videos become the saved video of their part (no search)
+    // Synced videos become the saved video of their part
     applySyncedDefaults({ reload: false });
 
     // The part last used for this song, else the default one, among those with something to play
@@ -1515,7 +1200,7 @@ export function updateActiveSong({
         slotRadio.checked = true;
     }
 
-    // Reset iframe dataset.loaded and loading indicator
+    // Reset iframe dataset.loaded
     const iframe = document.getElementById('ytIframe');
     if (iframe) {
         iframe.src = '';
@@ -1524,10 +1209,6 @@ export function updateActiveSong({
         delete iframe.dataset.loaded;
     }
     syncNativeMacPlayerBounds();
-    const loadingIndicator = document.getElementById('ytLoadingIndicator');
-    if (loadingIndicator) {
-        loadingIndicator.style.setProperty('display', 'none', 'important');
-    }
 
     updatePanelTitle();
 
@@ -1543,23 +1224,8 @@ export function updateActiveSong({
 export function initYouTubePlayer() {
     const toggleBtn = document.getElementById('ytToggleBtn');
     const closeBtn = document.getElementById('ytPanelCloseBtn');
-    const cancelSearchBtn = document.getElementById('ytCancelSearchBtn');
     const originalRadio = document.getElementById('ytTrackOriginal');
     const backingRadio = document.getElementById('ytTrackBacking');
-    const ytApiKeyInput = document.getElementById('ytApiKeyInput');
-
-    // Load saved API Key if any
-    if (ytApiKeyInput) {
-        ytApiKeyInput.value = localStorage.getItem('youtubeApiKey') || '';
-        ytApiKeyInput.addEventListener('change', () => {
-            const key = ytApiKeyInput.value.trim();
-            if (key) {
-                localStorage.setItem('youtubeApiKey', key);
-            } else {
-                localStorage.removeItem('youtubeApiKey');
-            }
-        });
-    }
 
     // Toggle button in top bar
     toggleBtn?.addEventListener('click', (e) => {
@@ -1611,18 +1277,6 @@ export function initYouTubePlayer() {
     closeBtn?.addEventListener('click', (e) => {
         e.stopPropagation();
         toggleYouTubePanel(false);
-    });
-
-    document.getElementById('ytRetrySearchBtn')?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        e.currentTarget.hidden = true;
-        loadCurrentTrack(false, { search: true });
-    });
-
-    // Cancel search button in loading state
-    cancelSearchBtn?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        cancelYouTubeSearch();
     });
 
     initVideoList();
@@ -1842,11 +1496,6 @@ export const jamYouTubeControl = {
     hasPlayed: () => iframePlayed,
     /** Load `videoId` at `timeSec` without saving it as this song's choice. */
     load(videoId, { playing = false, timeSec = 0 } = {}) {
-        if (activeSearchController) {
-            activeSearchController.abort();
-            activeSearchController = null;
-        }
-        playerState.isSearching = false;
         playerState.currentTime = Math.max(0, timeSec || 0);
         timeReportedAt = performance.now();
         loadCurrentTrack(playing, { videoId, source: 'jam' });

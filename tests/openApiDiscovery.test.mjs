@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
     serviceDescLink, searchDescLink, choicesOf, readChoices, choiceAddress, linkAddress, parseOpenSearch, parseSpec, resolveRef, loadSpec, clearSpecCache, asyncMapping, findOperation, authOf,
-    buildTemplate, suggestSource, discoverFromAddress
+    buildTemplate, suggestSource, foldersOf, findDescription
 } from '../src/urlImport/openApiDiscovery.js';
 
 const text = readFileSync(new URL('./jobService.openapi.json', import.meta.url), 'utf8');
@@ -117,13 +117,13 @@ test('the OpenSearch description lists a page address and an API address', () =>
     assert.throws(() => parseOpenSearch(' '.repeat(600 * 1024)), /too large/);
 });
 
-test('the search address comes from the service, with the token slot added', () => {
+test('the search address comes from the service', () => {
     const [, api] = parseOpenSearch(SEARCH_XML);
     const built = buildTemplate(spec, findOperation(spec, `${HOST}/api/get`), api.template);
-    const url = new URL(built.template.replace('$s', 'S').replace('$token', 'T'));
+    const url = new URL(built.template.replace('%s', 'S'));
     assert.equal(url.origin, HOST);
     assert.equal(url.pathname, '/api/get');
-    assert.equal(built.template, `${HOST}/api/get?q=$s&first=1&token=$token`);
+    assert.equal(built.template, `${HOST}/api/get?q=%s&first=1`);
     assert.deepEqual(built.optional.map((o) => o.name).sort(), ['force', 'format', 'song']);
     assert.deepEqual(built.optional.find((o) => o.name === 'format').values, ['gp', 'mpak', 'band', 'all']);
     assert.equal(buildTemplate(spec, findOperation(spec, `${HOST}/api/get`), `${HOST}/api/get?q=x`), null);
@@ -134,37 +134,32 @@ test('a source is suggested with the service name and token need', () => {
     const found = suggestSource(spec, `${HOST}/openapi.json`, searchUrls);
     assert.equal(found.name, 'Guitar Pro sync service');
     assert.equal(found.needsToken, true);
-    assert.equal(found.template, `${HOST}/api/get?q=$s&first=1&token=$token`);
+    assert.equal(found.template, `${HOST}/api/get?q=%s&first=1`);
     const moved = suggestSource(spec, `${HOST}/openapi.json`, [{ type: 'application/json', template: 'http://internal:9/api/get?q={searchTerms}&first=1' }]);
-    assert.equal(moved.template, `${HOST}/api/get?q=$s&first=1&token=$token`, 'an address on another host stays on the entered origin');
+    assert.equal(moved.template, `${HOST}/api/get?q=%s&first=1`, 'an address on another host stays on the entered origin');
     assert.match(suggestSource(spec, `${HOST}/openapi.json`, []).error, /OpenSearch/);
     assert.match(suggestSource(spec, `${HOST}/openapi.json`, [{ type: 'text/html', template: `${HOST}/get?q={searchTerms}` }]).error, /OpenSearch/);
     assert.match(suggestSource(spec, `${HOST}/o`, [{ type: 'application/json', template: `${HOST}/nothing?q={searchTerms}` }]).error, /does not describe a way/);
 });
 
-test('discovery follows the Link header from a host, or reads a pasted description', async () => {
-    clearSpecCache();
+test('the descriptions are asked for in the folders of an address, never at the address itself', async () => {
+    assert.deepEqual(foldersOf(new URL(`${HOST}/gpsync/api/get?q=x`)), [`${HOST}/gpsync/api/`, `${HOST}/gpsync/`, `${HOST}/`]);
+    assert.deepEqual(foldersOf(new URL(`${HOST}/search?q=x`)), [`${HOST}/`]);
     const calls = [];
-    const fetchImpl = async (url) => {
+    const found = await findDescription(new URL(`${HOST}/gpsync/api/get?q=x`), async (url) => {
         calls.push(url);
-        if (url.endsWith('/openapi.json')) return reply(text);
-        if (url.endsWith('/opensearch.xml')) return reply(SEARCH_XML.replaceAll(HOST, 'https://svc.test:8080'));
-        return reply('<html></html>', { link: '</openapi.json>; rel="service-desc", </opensearch.xml>; rel="search"' });
-    };
-    let found = await discoverFromAddress('svc.test:8080', fetchImpl);
-    assert.equal(found.specUrl, 'https://svc.test:8080/openapi.json');
-    assert.deepEqual(calls, ['https://svc.test:8080/', 'https://svc.test:8080/openapi.json', 'https://svc.test:8080/opensearch.xml']);
-    assert.equal(found.searchUrls.length, 2);
-    clearSpecCache();
-    found = await discoverFromAddress(`${HOST}/openapi.json`, async () => reply(text));
-    assert.equal(found.spec.info.title, 'Guitar Pro sync service');
-    await assert.rejects(discoverFromAddress(HOST, async () => reply('<html></html>')), /not JSON/);
-    await assert.rejects(discoverFromAddress(HOST, async () => reply('', { ok: false, status: 502 })), /answered 502/);
+        if (url.endsWith('/api/')) throw new TypeError('no CORS headers');
+        return reply('', { link: '</gpsync/openapi.json>; rel="service-desc", </gpsync/opensearch.xml>; rel="search"' });
+    });
+    assert.deepEqual(found, { specUrl: `${HOST}/gpsync/openapi.json`, searchUrl: `${HOST}/gpsync/opensearch.xml` });
+    assert.deepEqual(calls, [`${HOST}/gpsync/api/`, `${HOST}/gpsync/`]);
+    assert.equal(await findDescription(new URL(HOST), async () => reply('<html></html>')), null);
+    await assert.rejects(findDescription(new URL(HOST), async () => { throw new TypeError('offline'); }), /Could not reach/);
 });
 
 test('a link to another origin is not followed, and a description is cached', async () => {
     clearSpecCache();
-    await assert.rejects(discoverFromAddress(HOST, async () => reply('<html></html>', { link: '<http://evil.test/openapi.json>; rel="service-desc"' })), /not JSON/);
+    assert.equal(await findDescription(new URL(HOST), async () => reply('', { link: '<http://evil.test/openapi.json>; rel="service-desc"' })), null);
     let n = 0;
     const fetchImpl = async () => { n++; return reply(text); };
     await loadSpec(`${HOST}/openapi.json`, fetchImpl);

@@ -8,9 +8,26 @@ export const SOURCES_STORAGE_KEY = 'majestictab_tab_sources';
 export const SOURCES_DELETED_KEY = 'majestictab_tab_sources_deleted';
 export const DUCKDUCKGO_FIRST_KEY = 'majestictab_tab_sources_duckduckgo_first';
 export const PENDING_BROWSER_TARGET_KEY = 'majestictab_pending_browser_target';
-// Access tokens for sources that fetch a file from a service. Kept on this device only: the key is not in the backup
-// or the sync, so a token typed here never travels with the provider list.
-export const SOURCE_TOKENS_KEY = 'majestictab_source_tokens';
+
+// Words added to a search that opens a web page (never to one that fetches a file). Kept on this device only.
+const SEARCH_WORDS = {
+    tab: { key: 'majestictab_search_words_tab', fallback: 'guitar pro tab' },
+    audio: { key: 'majestictab_search_words_audio', fallback: 'mp3' }
+};
+
+/** @param {'tab'|'audio'} kind */
+export function getSearchWords(kind) {
+    const { key, fallback } = SEARCH_WORDS[kind];
+    try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; }
+}
+
+/** An empty value is kept: nothing is added then. */
+export function setSearchWords(kind, words) {
+    try { localStorage.setItem(SEARCH_WORDS[kind].key, String(words || '').trim()); } catch {}
+}
+
+/** The search text with the words for its kind after it. */
+export const withSearchWords = (query, kind) => [String(query || '').trim(), getSearchWords(kind).trim()].filter(Boolean).join(' ');
 
 /**
  * True when the default search provider fetches a file itself (a service), so a search needs no browser window. It
@@ -32,55 +49,22 @@ export const DEFAULT_SOURCES = [
     {
         id: 'duckduckgo',
         name: 'DuckDuckGo',
-        urlTemplate: 'https://duckduckgo.com/?q=$s+guitar+pro+tab',
-        defaultUrl: 'https://duckduckgo.com/?q=$s+guitar+pro+tab',
-        queryFormat: 'artist_song',
+        urlTemplate: 'https://duckduckgo.com/?q=%s',
+        defaultUrl: 'https://duckduckgo.com/?q=%s',
         isSeed: true
     },
     {
         id: 'google',
         name: 'Google',
-        urlTemplate: 'https://www.google.com/search?q=$s+guitar+pro+tab',
-        defaultUrl: 'https://www.google.com/search?q=$s+guitar+pro+tab',
-        queryFormat: 'artist_song',
+        urlTemplate: 'https://www.google.com/search?q=%s',
+        defaultUrl: 'https://www.google.com/search?q=%s',
         isSeed: true
     }
 ];
 
-export function formatSearchQueryForSource(source, artist = '', songName = '') {
-    const art = (artist || '').trim();
-    const song = (songName || '').trim();
-
-    if (source?.queryFormat === 'song_only') {
-        return song || art;
-    }
-    if (art && song) {
-        return `${art} ${song}`;
-    }
-    return song || art;
-}
-
-function readTokens() {
-    try { return JSON.parse(localStorage.getItem(SOURCE_TOKENS_KEY)) || {}; } catch { return {}; }
-}
-
-export function getSourceToken(sourceId) {
-    return String(readTokens()[sourceId] || '');
-}
-
-/** Stores the access token for a source on this device. An empty token removes it. */
-export function setSourceToken(sourceId, token) {
-    const tokens = readTokens();
-    if (token) tokens[sourceId] = token; else delete tokens[sourceId];
-    try { localStorage.setItem(SOURCE_TOKENS_KEY, JSON.stringify(tokens)); } catch {}
-}
-
-/** Puts the source's device-only access token where its address template has `$token`; with no token, drops that parameter. */
-export function applySourceToken(url, source) {
-    if (!url.includes('$token')) return url;
-    const token = getSourceToken(source?.id);
-    if (token) return url.replace(/\$token/g, () => encodeURIComponent(token));
-    return url.replace(/([?&])[^?&=#]+=\$token(?=&|#|$)/g, (m, sep) => (sep === '?' ? '?' : '')).replace('?&', '?').replace(/[?&]$/, '');
+/** What a provider is searched for: the artist and the song name. */
+export function formatSearchQuery(artist = '', songName = '') {
+    return [artist, songName].map((part) => (part || '').trim()).filter(Boolean).join(' ');
 }
 
 export function getSources() {
@@ -110,10 +94,8 @@ export function getSources() {
                     const seed = DEFAULT_SOURCES[i];
                     const existing = parsed.find(s => s.id === seed.id);
                     if (existing && existing.isSeed) {
-                        if (!existing.queryFormat || ((existing.id === 'google' || existing.id === 'duckduckgo') && existing.queryFormat !== 'artist_song')) {
-                            existing.queryFormat = seed.queryFormat;
-                        }
-                        if ((existing.id === 'google' || existing.id === 'duckduckgo') && /\+guitar\+tab$/.test(existing.urlTemplate || '')) {
+                        // A built-in's address always comes from the code, whatever copy is saved.
+                        if (existing.urlTemplate !== seed.urlTemplate || existing.defaultUrl !== seed.defaultUrl) {
                             existing.urlTemplate = seed.urlTemplate;
                             existing.defaultUrl = seed.defaultUrl;
                             changed = true;
@@ -174,9 +156,8 @@ export function buildSearchUrl(source, query) {
     if (template && !/^https?:\/\//i.test(template)) {
         template = 'https://' + template;
     }
-    const hasPlaceholder = template.includes('$s') || template.includes('SEARCH+TERM') || template.includes('{search}');
 
-    if (template && !hasPlaceholder) {
+    if (template && !template.includes('%s')) {
         return template;
     }
 
@@ -184,29 +165,21 @@ export function buildSearchUrl(source, query) {
         if (source.id === 'google') return GOOGLE_HOME_URL;
         if (source.id === 'duckduckgo') return DUCKDUCKGO_HOME_URL;
         if (source.defaultUrl) {
-            return source.defaultUrl.replace(/\$s|SEARCH\+TERM/g, '').replace(/\{search\}/g, '').replace(/[?&]$/, '');
+            return source.defaultUrl.replace(/%s/g, '').replace(/[?&]$/, '');
         }
         if (template) {
             try {
                 const u = new URL(template);
                 return u.origin + (u.pathname && u.pathname !== '/' ? u.pathname : '/');
             } catch {
-                return template.replace(/\$s|SEARCH\+TERM/g, '').replace(/\{search\}/g, '').replace(/[?&]$/, '');
+                return template.replace(/%s/g, '').replace(/[?&]$/, '');
             }
         }
         return GOOGLE_HOME_URL;
     }
 
-    const encodedPlus = encodeURIComponent(term).replace(/%20/g, '+');
-    const encodedStandard = encodeURIComponent(term);
-
-    let url = template;
-    if (url.includes('$s') || url.includes('SEARCH+TERM')) {
-        url = url.replace(/\$s|SEARCH\+TERM/g, () => encodedPlus);
-    } else if (url.includes('{search}')) {
-        url = url.replace(/\{search\}/g, encodedStandard);
-    }
-    return url;
+    const encoded = encodeURIComponent(term).replace(/%20/g, '+');
+    return template.replace(/%s/g, () => encoded);
 }
 
 export function extractSourceWebsite(url) {
@@ -278,7 +251,7 @@ export async function openWebSearch(options = {}) {
     if (!query) {
         const artist = options.artist || options.targetSong?.artist || '';
         const songName = options.songName || options.targetSong?.title || '';
-        query = formatSearchQueryForSource(activeSource, artist, songName);
+        query = formatSearchQuery(artist, songName);
     }
     if (!query) {
         query = 'Carulli Duo No 2 In G Major';
@@ -291,15 +264,29 @@ export async function openWebSearch(options = {}) {
     if (!startUrl && await sourceFetches(activeSource)) {
         const { openTabFromUrl } = await import('./fileProviders.js');
         const { startUrl: _ignored, ...rest } = options;
-        await openTabFromUrl(applySourceToken(buildSearchUrl(activeSource, query), activeSource), { ...rest, fetchOnly: true });
+        await openTabFromUrl(buildSearchUrl(activeSource, query), { ...rest, fetchOnly: true });
         return;
     }
-    const targetUrl = startUrl || buildSearchUrl(activeSource, query);
+    await openInBrowser(startUrl || buildSearchUrl(activeSource, withSearchWords(query, 'tab')));
+}
 
+/**
+ * Searches the web for a song's audio file in the system browser: with the default provider when it opens a web page,
+ * else with DuckDuckGo. It asks nothing first, so the web app's new tab opens on the press itself.
+ * @param {string} query artist and title
+ */
+export async function openAudioSearch(query) {
+    const first = getSources()[0];
+    const source = first && !sourceFetchesCached(first) ? first : DEFAULT_SOURCES[0];
+    await openInBrowser(buildSearchUrl(source, withSearchWords(query, 'audio')));
+}
+
+/** Opens an address in the system browser (a new tab in the web app). */
+export async function openInBrowser(url) {
     const opener = window.__TAURI__?.opener;
     if (opener?.openUrl) {
-        await opener.openUrl(targetUrl);
+        await opener.openUrl(url);
     } else {
-        window.open(targetUrl, '_blank', 'noopener');
+        window.open(url, '_blank', 'noopener');
     }
 }

@@ -11,7 +11,7 @@ const { fetchTabForSong, confidentChoice } = await import('../src/bulkFill/fetch
 
 const song = (id, title, artist = 'Band') => ({ id, title, artist });
 const file = (name) => ({ name });
-const SRC = (id) => ({ id, name: id, urlTemplate: `https://${id}.test/api/get?q=$s`, kind: 'api' });
+const SRC = (id) => ({ id, name: id, urlTemplate: `https://${id}.test/api/get?q=%s` });
 
 test('each song is fetched and added, one at a time', async () => {
     const order = [];

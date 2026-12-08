@@ -101,6 +101,7 @@ async function sniffExtension(bytes, contentType) {
 }
 
 const JOB_BODY_MAX = 256 * 1024;
+const AUDIO_NAME = /\.(m4a|mp4|aac|mp3|ogg|opus|flac|wav|webm)$/i;
 
 /** What a service said about an address that answered with JSON: a job to follow, or null when it describes none. */
 async function jobFrom(res, address) {
@@ -165,12 +166,13 @@ async function refusalFrom(res, address) {
  * address as a page. A page is not read past its headers. Throws for a service that needs an access token, describes
  * its job incompletely, or refuses an address it lists as a job (the service's own message).
  * @param {string} urlText
- * @param {{strict?: boolean}} [options] strict: an address that cannot be reached throws (an error marked `fatal`)
- *   instead of answering null, for a run that must tell "no such tab" from "no connection"
+ * @param {{strict?: boolean, audio?: boolean}} [options] strict: an address that cannot be reached throws (an error
+ *   marked `fatal`) instead of answering null, for a run that must tell "no such tab" from "no connection". audio: the
+ *   file wanted is a song's audio rather than a tab
  * @returns {Promise<{file: File}|{job: object}|{choose: object}|null>} `choose` is a list the user picks from (the
  *   service found several matches); picking gives the address to ask again
  */
-export async function probeAddress(urlText, { strict = false } = {}) {
+export async function probeAddress(urlText, { strict = false, audio = false } = {}) {
     let url;
     let res;
     try {
@@ -207,7 +209,12 @@ export async function probeAddress(urlText, { strict = false } = {}) {
     try {
         const bytes = new Uint8Array(await res.arrayBuffer());
         let name = fileNameFor(url.href, res.headers?.get?.('content-disposition') || '');
-        if (!/\.(gp[345x]?|pdf|txt|mpak)$/i.test(name)) {
+        if (audio) {
+            if (!AUDIO_NAME.test(name)) {
+                if (!/^audio\//i.test(type)) return null;
+                name = `${name.replace(/\.[^.]*$/, '') || 'audio'}.${/mpeg/i.test(type) ? 'mp3' : 'm4a'}`;
+            }
+        } else if (!/\.(gp[345x]?|pdf|txt|mpak)$/i.test(name)) {
             const ext = await sniffExtension(bytes, type);
             if (!ext) return null;
             name = `${name.replace(/\.[^.]*$/, '') || 'tab-from-url'}.${ext}`;

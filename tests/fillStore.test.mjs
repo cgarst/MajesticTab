@@ -18,7 +18,7 @@ const fakeCaches = () => {
     };
 };
 
-const SRC = { id: 's1', name: 's1', urlTemplate: 'https://s1.test/api/get?q=$s', kind: 'api' };
+const SRC = { id: 's1', name: 's1', urlTemplate: 'https://s1.test/api/get?q=%s' };
 const song = (id, title) => ({ id, title, artist: 'Band' });
 
 test('settled states are saved, in-flight ones are not, and a pick keeps the address of each match', async () => {

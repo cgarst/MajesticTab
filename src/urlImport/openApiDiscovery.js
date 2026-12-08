@@ -267,9 +267,9 @@ export function parseOpenSearch(text) {
 const SEARCH_SLOT = /^\{searchTerms\??\}$/;
 
 /**
- * A search address template for an operation, from the application/json Url of an OpenSearch description: `$s` takes the
- * artist and song text, `$token` the access token. Everything else in the service's own template stays, and the
- * operation's other query parameters are listed in `optional` for the user to choose.
+ * A search address template for an operation, from the application/json Url of an OpenSearch description: `%s` takes the
+ * artist and song text. Everything else in the service's own template stays, and the operation's other query parameters
+ * are listed in `optional` for the user to choose. An access token is typed into the address by the user.
  * @param {object} found from findOperation (the operation the template calls)
  * @param {string} searchTemplate the OpenSearch template, on the entered origin
  * @returns {{template: string, optional: {name: string, values: string[], description: string}[]}|null} null when the
@@ -285,7 +285,7 @@ export function buildTemplate(spec, found, searchTemplate) {
         const value = eq < 0 ? '' : pair.slice(eq + 1);
         let decoded = value;
         try { decoded = decodeURIComponent(value); } catch { /* keep it raw */ }
-        if (SEARCH_SLOT.test(decoded)) { slot = decodeURIComponent(name); return `${name}=$s`; }
+        if (SEARCH_SLOT.test(decoded)) { slot = decodeURIComponent(name); return `${name}=%s`; }
         return pair;
     });
     if (!slot) return null;
@@ -297,7 +297,6 @@ export function buildTemplate(spec, found, searchTemplate) {
         const schema = resolveRef(spec, p.schema) || {};
         if (!p.required) optional.push({ name: p.name, values: Array.isArray(schema.enum) ? schema.enum.map(String) : [], description: String(p.description || '') });
     }
-    if (auth.queryName && !present.has(auth.queryName)) out.push(`${encode(auth.queryName)}=$token`);
     return { template: `${base}?${out.join('&')}`, optional };
 }
 
@@ -329,6 +328,24 @@ export function suggestSource(spec, specUrl, searchUrls = []) {
     return { name: String(spec.info?.title || new URL(origin).host).slice(0, 60), template: built.template, needsToken: authOf(spec, found.operation).required, optional: built.optional };
 }
 
+/**
+ * The service's address for a song's audio, from the audio/* Url of its OpenSearch description, when the description
+ * says that address starts a job.
+ * @returns {{template: string, tokenName: string|null}|null} `template` takes the search text or a video link in
+ *   place of `%s`; `tokenName` is the query parameter an access token goes in
+ */
+export function audioAddress(spec, specUrl, searchUrls = []) {
+    const audio = searchUrls.find((u) => u.type.startsWith('audio/'));
+    if (!audio) return null;
+    let template;
+    try { template = onOrigin(audio.template, new URL(specUrl).origin); } catch { return null; }
+    const found = findOperation(spec, template.replace(/\{searchTerms\??\}/g, 'x'));
+    if (!found || !asyncMapping(found.operation).mapping) return null;
+    const built = buildTemplate(spec, found, template);
+    if (!built) return null;
+    return { template: built.template, tokenName: authOf(spec, found.operation).queryName };
+}
+
 /** Loads an OpenSearch description from an address on the service's origin. */
 export async function loadOpenSearch(searchUrl, fetchImpl) {
     let res;
@@ -337,25 +354,47 @@ export async function loadOpenSearch(searchUrl, fetchImpl) {
     return parseOpenSearch(await res.text());
 }
 
+const FOLDER_DEPTH = 3;
+
 /**
- * Reads what an address is, for the source editor: the description itself, or a service that links to it, and the
- * search description the service links to (an empty list when it has none).
- * @param {string} address a host or the address of the description
- * @param {(url: string, init?: object) => Promise<Response>} fetchImpl
- * @returns {Promise<{spec: object, specUrl: string, searchUrls: {type: string, template: string}[]}>}
+ * The folders an address is in, deepest first, ending at the host's root. A service behind a path prefix answers under
+ * its prefix and not at the root. The address itself is never one of them, since asking it could start a job.
+ * @param {URL} url
+ * @returns {string[]}
  */
-export async function discoverFromAddress(address, fetchImpl) {
-    let url;
-    try { url = new URL(/^[a-z]+:\/\//i.test(address) ? address : `https://${address}`); } catch { throw new Error('That is not a web address.'); }
-    let res;
-    try { res = await fetchImpl(url.href, { headers: { Accept: 'application/json' } }); } catch { throw new Error('Could not reach that address.'); }
-    const sameOrigin = (href) => (href && new URL(href).origin === url.origin ? href : '');
-    const searchLink = sameOrigin(searchDescLink(res.headers?.get?.('link'), url.href));
-    const searchUrls = async () => { try { return searchLink ? await loadOpenSearch(searchLink, fetchImpl) : []; } catch { return []; } };
-    const link = serviceDescLink(res.headers?.get?.('link'), url.href);
-    if (link && new URL(link).origin === url.origin && link !== url.href) return { spec: await loadSpec(link, fetchImpl), specUrl: link, searchUrls: await searchUrls() };
-    if (!res.ok) throw new Error(`That address answered ${res.status}.`);
-    const spec = parseSpec(await res.text());
-    specCache.set(url.href, { spec, at: Date.now() });
-    return { spec, specUrl: url.href, searchUrls: await searchUrls() };
+export function foldersOf(url) {
+    const parts = url.pathname.split('/').slice(1, -1).filter(Boolean).slice(0, FOLDER_DEPTH);
+    const folders = [];
+    for (let n = parts.length; n >= 0; n--) folders.push(`${url.origin}/${parts.slice(0, n).map((p) => `${p}/`).join('')}`);
+    return folders;
+}
+
+/**
+ * Asks the folders of an address, deepest first, where the service's descriptions are (the Link header).
+ * @param {URL} url
+ * @param {(url: string, init?: object) => Promise<Response>} fetchImpl
+ * @param {number} [timeoutMs] for each request; a host that runs out of it is not asked again
+ * @returns {Promise<{specUrl: string, searchUrl: string}|null>} null when it answers and describes nothing; `searchUrl`
+ *   is '' when there is no search description. Only addresses on the same origin count.
+ * @throws {Error} when nothing could be reached
+ */
+export async function findDescription(url, fetchImpl, timeoutMs = 5000) {
+    let answered = false;
+    for (const folder of foldersOf(url)) {
+        const init = { headers: { Accept: 'application/json' } };
+        if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) init.signal = AbortSignal.timeout(timeoutMs);
+        let res;
+        try { res = await fetchImpl(folder, init); } catch (error) {
+            if (error?.name === 'TimeoutError' || error?.name === 'AbortError') break;
+            continue;   // in a browser, a folder that sends no CORS headers fails like this
+        }
+        answered = true;
+        try { await res.body?.cancel?.(); } catch { /* nothing to cancel */ }
+        const header = res.headers?.get?.('link');
+        const own = (href) => (href && new URL(href).origin === url.origin ? href : '');
+        const specUrl = own(serviceDescLink(header, folder));
+        if (specUrl) return { specUrl, searchUrl: own(searchDescLink(header, folder)) };
+    }
+    if (!answered) throw new Error('Could not reach that address.');
+    return null;
 }

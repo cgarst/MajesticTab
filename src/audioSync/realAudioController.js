@@ -12,7 +12,7 @@ import { isPathKey } from '../folderLibraryPlayer.js';
 import {
     applySyncedDefaults, renderSyncedVideos,
     getSongKey, playerState, getVideoInfo, jamYouTubeControl, onYouTubeEvent, isYouTubeAvailable, isYouTubePlaying, playPauseYouTube,
-    pauseYouTube, rewindYouTube10Seconds, setYouTubePlaybackRate, setYouTubeTrackMode, cancelYouTubeSearch, showYouTubeSource, getVideoChoices
+    pauseYouTube, rewindYouTube10Seconds, setYouTubePlaybackRate, setYouTubeTrackMode, showYouTubeSource, getVideoChoices
 } from '../soundPlayer.js';
 import {
     isAudioFileAvailable, isAudioFilePlaying, playPauseAudioFile, pauseAudioFile,
@@ -630,7 +630,6 @@ export function switchRealAudioSource(source, { load = true } = {}) {
 
     setSlotSource(source, state.slot);
     if (source !== 'youtube') {
-        cancelYouTubeSearch(); // a search under way stops: the slot plays its own audio now
         closeSheet(); // a local or embedded file has no video (closing pauses)
     } else if (load) showYouTubeSource(); // a video that is being added loads itself
     applyEmbeddedAudioMode();

@@ -7,7 +7,7 @@
 // Anything else throws. An error with `fatal` set means the whole run should stop (no connection, token refused), not
 // only this song. Unit tested in tests/fillRun.test.mjs.
 
-import { buildSearchUrl, applySourceToken, formatSearchQueryForSource, extractSourceWebsite } from '../webSearch.js';
+import { buildSearchUrl, formatSearchQuery, extractSourceWebsite } from '../webSearch.js';
 import { stripParams } from '../urlImport/asyncJob.js';
 import { sameArtist, sameTitle } from '../bulkImport/pairing.js';
 
@@ -36,8 +36,8 @@ const defaults = async () => {
 export async function fetchTabForSong(song, source, options = {}) {
     const { signal, onProgress } = options;
     const { probe, follow } = options.probe && options.follow ? options : await defaults();
-    const query = formatSearchQueryForSource(source, song.artist, song.title);
-    const address = options.address || applySourceToken(buildSearchUrl(source, query), source);
+    const query = formatSearchQuery(song.artist, song.title);
+    const address = options.address || buildSearchUrl(source, query);
     let probed;
     try {
         probed = await probe(address);
