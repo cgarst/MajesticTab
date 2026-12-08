@@ -811,10 +811,11 @@ function retitle(text) {
     const title = $('soundEditTitle');
     if (title.textContent === text) return;
     if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches || !title.animate) { title.textContent = text; return; }
-    title.animate({ opacity: [1, 0] }, { duration: 150, easing: 'ease-out', fill: 'forwards' }).finished.then(() => {
+    const out = title.animate({ opacity: [1, 0] }, { duration: 150, easing: 'ease-out', fill: 'forwards' });
+    out.finished.then(() => {
         title.textContent = text;
+        out.cancel();   // its fill would keep the title invisible
         title.animate({ opacity: [0, 1] }, { duration: 250, easing: 'ease-out' });
-        for (const a of title.getAnimations()) if (a.fill === 'forwards') a.cancel();
     }).catch(() => { title.textContent = text; });
 }
 

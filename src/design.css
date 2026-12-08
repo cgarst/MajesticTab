@@ -6506,8 +6506,9 @@ body.phone-reader #soundEditBody .se-primary, body.phone-reader #soundEditBody .
 /* Split into stems: the picture keeps its place, only the dot and the light on the lines change (splitSheet.js).
    The mapping views (soundEdit.js) use the same layout classes: the picture, the big line, two small ones, the buttons. */
 .split-view { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
-.split-stage { flex: 1 1 auto; min-height: 220px; display: grid; place-items: center; padding: 8px 0; }
-.split-stage svg { width: 100%; height: 100%; max-width: 380px; max-height: 380px; overflow: visible; }
+/* The picture takes the height that is left and never asks for its own, so the dialog does not scroll */
+.split-stage { position: relative; flex: 1 1 0; min-height: 120px; }
+.split-stage svg { position: absolute; inset: 8px 0; margin: auto; width: 100%; height: calc(100% - 16px); max-width: 380px; max-height: 380px; overflow: visible; }
 .split-lanes { opacity: 0.35; }
 .split-lane { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; }
 .split-burst, .split-flow { fill: none; stroke: var(--ink); stroke-width: 3.4; stroke-linecap: round; opacity: 0; }
