@@ -16,7 +16,7 @@ import {
 } from '../soundPlayer.js';
 import {
     isAudioFileAvailable, isAudioFilePlaying, playPauseAudioFile, pauseAudioFile,
-    rewindAudioFile10Seconds, setAudioFileRate, setAudioFileSlot, carryStemSetToSlot, renderAudioFile, renderAudioFileList, getLocalRecording, openAudioSource
+    rewindAudioFile10Seconds, setAudioFileRate, setAudioFileSlot, carryStemSetToSlot, renderAudioFile, renderAudioFileList, getLocalRecording, openAudioSource, prepareAudioFile
 } from './audioFilePlayer.js';
 import { createYouTubeSource } from './mediaSource.js';
 import { closeSheet } from '../ytSheet.js';
@@ -158,6 +158,23 @@ function ensureEmbeddedSource() {
         return true;
     })().finally(() => { embedded.loading = null; });
     return embedded.loading;
+}
+
+/**
+ * Part of opening a song: resolves once its recording on this device (a file, a stem set or the score's own audio) can
+ * play, so Play works as soon as the loading card goes. `onWait` is called only when there is something to wait for.
+ */
+export async function prepareRealAudio(onWait) {
+    try {
+        const source = getRealAudioActiveSource();
+        if (source === 'local') await prepareAudioFile(onWait);
+        else if (source === 'embedded') {
+            onWait?.();
+            await ensureEmbeddedSource();
+        }
+    } catch (e) {
+        console.warn('[Real Audio] could not prepare the sound:', e);
+    }
 }
 
 export function getSlotSource(slot = state.slot) {

@@ -117,18 +117,9 @@ export function createStemSource({ lead, others }, options = {}) {
 }
 
 /**
- * Decoded, a stereo stem is about 21 MB a minute. A phone's web view is ended well short of what a computer's holds, so a
- * set whose parts add up to more than this (a 9 minute song in six stems is 54 minutes, about 1.1 GB, and ended the page
- * on an iPhone 15 Pro) is played a few seconds at a time instead.
+ * The same a few seconds at a time, in step to the sample. AAC in MP4 only. Tried first: it is ready almost at once, and
+ * decoded whole a stereo stem is about 21 MB a minute, which for a long set ends a phone's web view.
  */
-export const MOBILE_DECODED_STEM_SECONDS = 24 * 60;
-
-/** Whether a set with these part lengths (ms, or null when unknown) is to be played in chunks before it is decoded whole. */
-export function chunkedFirst(durationsMs, mobile) {
-    return Boolean(mobile) && durationsMs.reduce((sum, ms) => sum + (Number(ms) || 0), 0) / 1000 > MOBILE_DECODED_STEM_SECONDS;
-}
-
-/** The same for a set too long to hold decoded: a few seconds at a time, in step to the sample. AAC in MP4 only. */
 export function createChunkedStemSource({ lead, others }, options = {}) {
     return createChunkedMixSource({ id: lead.id, base: lead, stems: others, mutableBase: true, ...options });
 }

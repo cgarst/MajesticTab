@@ -1,6 +1,6 @@
 // audioSync/chunkedMixSource.js
-// A MediaSource (see mediaSource.js) for a stem set too long to hold decoded (decodedMixSource.js): only a few seconds
-// of each stem around the position are decoded, and an audio worklet (chunkMixer.worklet.js) mixes them from one
+// A MediaSource (see mediaSource.js) for a stem set: only a few seconds of each stem around the position are decoded, so
+// it is ready almost at once and holds little memory. An audio worklet (chunkMixer.worklet.js) mixes them from one
 // position, so the stems stay in step to the sample. Several audio elements cannot do that: they drift, and every seek
 // that pulls one back is a hole in its sound (localMixSource.js, the last resort).
 //

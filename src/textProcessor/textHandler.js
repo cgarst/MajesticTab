@@ -287,6 +287,8 @@ export async function loadText(file, output, pageModeRadio, continuousModeRadio)
         } else {
             saveTextReadingPosition(true);
         }
+        const { prepareRealAudio } = await import('../audioSync/realAudioController.js');
+        await prepareRealAudio(() => setLoadingProgress(loadingToken, 90, 'Loading audio…'));
     } catch (err) {
         console.error('Error loading text file:', err);
         hideLoadingBar();

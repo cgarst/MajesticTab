@@ -23,9 +23,8 @@ import { showToast } from '../utils/toast.js';
 import { listRecords, loadRecord, loadStoredRecord, saveRecord, deleteRecord, mediaKey, SYNC_CHANGED_EVENT } from './syncStore.js';
 import { listRecordingMeta, forgetRecordingMeta, setRecordingMeta, roleAfterMove, orderRecordings, roleLabel, tracksNote } from './recordingMeta.js';
 import { mountSyncRow } from './audioSyncUi.js';
-import { createStemSource, createChunkedStemSource, createStreamingStemSource, chunkedFirst, applyMutes, applyLevels, getMutedIds, setMutedIds, resetMutedIds, defaultMutedIds, lockedMutedIds, getLevels, setLevel, resetLevels, stemsOfMeta, canSolo, soloStemLead } from './stemSet.js';
+import { createStemSource, createChunkedStemSource, createStreamingStemSource, applyMutes, applyLevels, getMutedIds, setMutedIds, resetMutedIds, defaultMutedIds, lockedMutedIds, getLevels, setLevel, resetLevels, stemsOfMeta, canSolo, soloStemLead } from './stemSet.js';
 import { getInstrumentMode } from '../utils/tuningUtils.js';
-import { isIOSDevice } from '../utils/iosAudioUnlock.js';
 import { SLOTS, slotName, isSlot, otherSlots, partOfRole } from './slots.js';
 
 const LAST_FILE_KEY = (songKey) => `audio_file_last_${encodeURIComponent(String(songKey).toLowerCase())}`;
@@ -181,6 +180,17 @@ export async function awaitAudioFilesReady() {
     if (loading) await loading;
 }
 
+/**
+ * Part of opening a song, when its sound is a local file: resolves once that file can play. `onWait` is called only if
+ * there is a file to wait for, so a song without one does not wait for the file list.
+ */
+export async function prepareAudioFile(onWait) {
+    if (!fileIdOfSlot(getSongKey(), state.currentSlot || 'original')) return;
+    onWait?.();
+    await pendingRefresh?.catch(() => {});
+    await ensureSource();
+}
+
 /** Does the part play a local file: Original when that is its chosen source, Backing and Solo unless another source is. */
 function opensOnFile(songKey, slot) {
     let source = null;
@@ -253,9 +263,8 @@ async function openStemSet(rec, stems) {
     let forceElement = false;
     try { forceElement = localStorage.getItem('mt_decoded_audio') === 'off'; } catch { /* optional */ }
     if (!forceElement && decodedPlaybackSupported()) {
-        const mobile = isIOSDevice() || /android/i.test(globalThis.navigator?.userAgent || '');
-        const ways = chunkedFirst([spec.lead, ...others].map((p) => p.durationMs), mobile) ? [createChunkedStemSource, createStemSource] : [createStemSource, createChunkedStemSource];
-        for (const create of ways) {
+        // In chunks first: ready after a few seconds of each stem. Decoding the whole set is for what chunks cannot read.
+        for (const create of [createChunkedStemSource, createStemSource]) {
             const decoded = create(spec);
             try {
                 await applyState(decoded);
@@ -282,11 +291,14 @@ async function openStemSet(rec, stems) {
 
 /** Loads the selected file from storage into a playable source. Resolves true when a source is ready. */
 let loading = null;
+let loadingId = null;
 function ensureSource() {
     if (state.source) return Promise.resolve(true);
     if (!state.currentId) return Promise.resolve(false);
-    loading ||= (async () => {
-        const id = state.currentId;
+    // A load still running for another file (the previous song's) is not this one's: it drops itself when it finishes
+    if (loading && loadingId === state.currentId) return loading;
+    const id = loadingId = state.currentId;
+    const run = (async () => {
         try {
             const rec = await getAudioFile(id);
             if (!rec) {
@@ -326,10 +338,11 @@ function ensureSource() {
             setStatus('Could not open the saved file');
             return false;
         } finally {
-            loading = null;
+            if (loadingId === id) loading = null;
         }
     })();
-    return loading;
+    loading = run;
+    return run;
 }
 
 /** A file is being picked or added: make a file the slot's sound (the controller switches the source). */

@@ -32,7 +32,7 @@ import { initAudioFilePlayer, updateSongForAudioFile } from './audioSync/audioFi
 import { initSoundEdit } from './audioSync/soundEdit.js';
 import { initSoundMixer } from './audioSync/soundMixer.js';
 import { initMapRow } from './audioSync/mapRow.js';
-import { initRealAudioController, updateSongForRealAudio, isRealAudioPlaying } from './audioSync/realAudioController.js';
+import { initRealAudioController, updateSongForRealAudio, isRealAudioPlaying, prepareRealAudio } from './audioSync/realAudioController.js';
 import { restoreDebugBackup } from './debugRestore.js';
 import { initSoundFontPanel } from './gpProcessor/soundFontPanel.js';
 import { initMixerPanel, wireModal, closeModal } from './gpProcessor/mixerPanel.js';
@@ -1435,6 +1435,7 @@ async function loadPDF(file) {
     } else if (pages.length > 0 || condensedCanvases.length > 0) {
         savePdfReadingPosition(true);
     }
+    await prepareRealAudio(() => setLoadingProgress(loadingToken, 95, 'Loading audio…'));
     setLoadingProgress(loadingToken, 100, 'Ready');
     } finally {
         // Let the freshly laid-out pages paint before the card fades out

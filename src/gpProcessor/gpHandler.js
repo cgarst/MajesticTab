@@ -5,7 +5,7 @@ import { enableContinuousScrollTracking } from '../utils/scrollUtils.js';
 import { createPageWrapper, createPageContainer, clearOutput, updatePageIndicator, updateScrollIndicator } from '../utils/renderUtils.js';
 import { updateActiveSong } from '../soundPlayer.js';
 import { updateSongForAudioFile } from '../audioSync/audioFilePlayer.js';
-import { updateSongForRealAudio } from '../audioSync/realAudioController.js';
+import { updateSongForRealAudio, prepareRealAudio } from '../audioSync/realAudioController.js';
 import { attachAlphaTabApi, detachAlphaTabApi, playerKeptOnReset, showScoreOptions, hideScoreOptions, reapplyJamTrackView, warmUpAfterLoad, applyPendingResumeBar, getMixerTracks } from './gpPlayer.js';
 import { waitForMainThreadIdle } from '../utils/mainThreadIdle.js';
 import { showLoadingCard, setLoadingProgress, setLoadingIdentity, hideLoadingCard } from '../utils/loadingCard.js';
@@ -238,6 +238,8 @@ export async function loadGP(file, output, pageModeRadio, continuousModeRadio, d
         setLoadingProgress(loadingToken, 70, 'Laying out pages…');
         await waitForGpLayout();
         await waitForMainThreadIdle();
+
+        await prepareRealAudio(() => setLoadingProgress(loadingToken, 75, 'Loading audio…'));
 
         // Warming the synth is part of loading: the card stays up until the first play would start promptly
         await warmUpAfterLoad(() => setLoadingProgress(loadingToken, 80, 'Warming up audio…'));
