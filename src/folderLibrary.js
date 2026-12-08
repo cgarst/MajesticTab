@@ -21,9 +21,11 @@ import { sha256 } from './mpak/core/index.js';
 import { writeMappingFile, writeSelected, writeAudio, writeStemGroup, writePinned, writeDefaultTab, writeSongFacts, writeSongMusicBrainz, writeTabTuning, writeSynthMidi } from './folderLibraryWrite.js';
 import { readSongJson } from './storage/songJson.js';
 import * as housekeeping from './folderLibraryHousekeeping.js';
-import { planFolderMove, planFolderDelete, runFolderMove, runFolderDelete } from './storage/pathMove.js';
+import { planFolderMove, planFolderDelete, runFolderMove, runFolderDelete, isInside } from './storage/pathMove.js';
 import { planBulkRemove, runBulkRemove } from './storage/bulkRemove.js';
 import { followMove } from './folderLibraryMove.js';
+import { foldName } from './storage/layoutNames.js';
+import { planSongCombine, runSongCombine } from './storage/songCombine.js';
 import { recordDeletion, readTombstones, tombstoneIndex, removedElsewhere } from './storage/libraryTombstones.js';
 import { collectTree, restoreTree as restoreTreeFiles } from './storage/treeBackup.js';
 import { runTreeSync, countTreeEntries, emptyBaseline, treeBaselineKey, CLOUD_ONLY, isCloudOnlyVersion, cloudOnlyVersion, TREE_CURRENT_KEY } from './storage/treeSync.js';
@@ -979,6 +981,25 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (started) await started.catch(() => {});
             await this.refresh();
             return { ...run, ...followed, from: plan.from, to: plan.to, songs: plan.songs, changes: run.moved.map((path, i) => ({ path: plan.files[i].from, to: path, change: 'moved' })) };
+        },
+        /** What combining the song `from` into the song `to` would do (storage/songCombine.js). Writes nothing. Null unless both are plain songs (no book, slice or song inside). */
+        async planCombine(from, to) {
+            if (!on() || !store || !lastState) return null;
+            const plain = (path) => {
+                const root = roots.find((r) => foldName(r.path) === foldName(path));
+                return root?.kind === 'song' && !root.parentBook && !roots.some((r) => r !== root && isInside(r.path, root.path)) ? root.path : null;
+            };
+            const a = plain(from), b = plain(to);
+            return a && b && a !== b ? planSongCombine(store, { from: a, to: b }) : null;
+        },
+        /** Applies a plan from planCombine, only with `confirmed: true`; the references to `from` then follow as for a move, and the tree is read again. */
+        async applyCombine(plan, { confirmed = false, typed } = {}) {
+            if (!on() || !store || !lastState) return null;
+            const run = await runSongCombine(store, plan, { confirmed, typed });
+            const followed = run.ok ? await followMove(store, { from: plan.from, to: plan.to, songs: [plan.from], deviceId: deviceId || deviceName() }) : {};
+            if (started) await started.catch(() => {});
+            await this.refresh();
+            return { ...run, ...followed, from: plan.from, to: plan.to };
         },
         /**
          * The metadata enrichment move (Unknown Album gets the real album): plans the move of a song to `to` and, when the plan has no problem, applies it without asking (decided 2026-11-24).

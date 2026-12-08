@@ -8,7 +8,7 @@ import { folderLibrarySong, sliceOf } from './folderLibrarySongs.js';
 import { refreshFolderPins } from './folderLibraryPins.js';
 import { followDeviceLocal } from './folderLibraryRename.js';
 import { targetPath } from './storage/pathMove.js';
-import { moveSummary, deleteSummary, deleteBookSummary, resultText, planProblemText, parseFacts, factsChanged, FACTS_NOT_SAVED, NAMES_NOT_SAVED } from './pathMoveModel.js';
+import { moveSummary, combineSummary, deleteSummary, deleteBookSummary, resultText, planProblemText, parseFacts, factsChanged, FACTS_NOT_SAVED, NAMES_NOT_SAVED } from './pathMoveModel.js';
 import { esc } from './pathFilesModel.js';
 import { showToast } from './utils/toast.js';
 
@@ -99,6 +99,27 @@ async function confirmMove({ lib, from, to, title, ui, back, onDone, before = nu
     });
 }
 
+/** The second step of Edit song when another song has the name: what combining them does, applied on confirm. False when the two cannot be combined. */
+async function confirmCombine({ lib, from, into, title, typed, ui, back, onDone }) {
+    const plan = await lib.planCombine?.(from, into);
+    if (!plan?.ok) return false;
+    ui.body.innerHTML = noteHtml(combineSummary(plan, title));
+    ui.body.querySelector('[data-back]').addEventListener('click', () => back(''));
+    const go = ui.body.querySelector('[data-confirm]');
+    go.focus({ preventScroll: true });
+    go.addEventListener('click', async () => {
+        go.disabled = true;
+        let out;
+        try { out = await lib.applyCombine(plan, { confirmed: true, typed }); } catch (err) { console.warn('[Combine]', err); out = { ok: false, reason: 'error' }; }
+        if (out?.ok) { try { followDeviceLocal(plan.from, plan.to); await refreshFolderPins(lib); } catch (err) { console.warn('[Combine] device entries', err); } }
+        const r = resultText(out, { what: 'move', title });
+        showToast(out?.ok ? `Combined into "${title}".` : r.text, r.kind);
+        ui.close();
+        if (out?.ok) onDone?.();
+    });
+    return true;
+}
+
 /** Writes the track number and year of a path song; a failure shows FACTS_NOT_SAVED (same style as the other failed writes) and answers false. */
 async function saveFacts(lib, songId, facts) {
     let out = null;
@@ -141,6 +162,14 @@ export async function openPathEditSong(songId, { onSaved = () => {}, lib = getFo
             const to = slice ? `${slice.parent}/${targetPath({ artist: CUSTOM, title: v.title }).split('/').pop()}` : targetPath(custom ? { artist: CUSTOM, title: v.title, folder: v.folder } : { artist: v.artist, album: v.album, title: v.title });
             // a name that song.json carries (a song with no file, or a real name the folder cannot hold) is renamed with the folder, else the list keeps showing the old one
             const names = slice || custom ? { title: v.title } : { title: v.title, artist: v.artist, album: v.album };
+            // Another song already has this name (its folder, or what the list shows for it): offer to make the two one. Not for a Save that only changes the track or year
+            const key = (s) => String(s ?? '').normalize('NFC').toLowerCase();
+            const renaming = Object.keys(names).some((k) => names[k] && names[k] !== (song[k] || ''));
+            if (!slice && (renaming || !changed)) {
+                const twin = (lib.listSongs?.() || []).find((s) => s.kind !== 'book' && s.path !== songId && (key(s.path) === key(to)
+                    || (key(s.title) === key(v.title) && key(s.artist) === key(custom ? song.artist : v.artist) && key(s.album) === key(custom ? v.folder : v.album))));
+                if (twin && (await confirmCombine({ lib, from: songId, into: twin.path, title: v.title, typed: { ...(changed ? parsed : {}), names }, ui, back: show, onDone: onSaved }))) return;
+            }
             if (to === songId) {   // the folder stays: the track number, the year, or a name only song.json can hold ("Why" to "Why?")
                 const renamed = Object.keys(names).some((k) => names[k] && names[k] !== (song[k] || ''));
                 if (changed || renamed) {

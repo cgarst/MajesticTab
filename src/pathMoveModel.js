@@ -44,6 +44,14 @@ export function moveSummary(plan) {
     };
 }
 
+/** The second step when the name belongs to another song: the two become one (storage/songCombine.js). */
+export function combineSummary(plan, title) {
+    const lines = [plan.count ? `${plural(plan.count, 'file', 'files')}, ${formatSize(plan.bytes)}, move into ${where(plan.to)}.` : `Everything is already in ${where(plan.to)}.`];
+    if (plan.same.length) lines.push(`${plural(plan.same.length, 'file that is', 'files that are')} in both is kept once.`);
+    lines.push('Details that one song is missing come from the other. Where both have one, the song already there keeps its own, except what you typed here.');
+    return { title: `Combine with "${title}"?`, lines, confirm: 'Combine', back: 'Back' };
+}
+
 /** The confirmation of a delete. */
 export function deleteSummary(plan, title) {
     const packs = plan.packs ? ` It includes ${plural(plan.packs, 'pack', 'packs')}.` : '';
