@@ -22,9 +22,9 @@ function write(key, value) {
     globalThis.dispatchEvent?.(new Event(BAR_NUMBERS_EVENT));
 }
 
-export const getBarNumbers = () => read(SHOW_KEY, ['all', 'line', 'hidden', 'file']);
+export const getBarNumbers = () => read(SHOW_KEY, ['line', 'all', 'hidden', 'file']);
 export const setBarNumbers = (value) => write(SHOW_KEY, value);
-export const getBarNumberColor = () => read(COLOR_KEY, ['red', 'gray']);
+export const getBarNumberColor = () => read(COLOR_KEY, ['gray', 'red']);
 export const setBarNumberColor = (value) => write(COLOR_KEY, value);
 export const barNumberColorValue = () => COLORS[getBarNumberColor()];
 

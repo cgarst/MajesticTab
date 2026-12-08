@@ -127,9 +127,9 @@ function makeChoice(label, options, current, onPick) {
 function makeBarNumberRows() {
     const rows = [
         row('Bar numbers', 'Which bars of a Guitar Pro tab are numbered. From file follows what the tab saved.',
-            makeChoice('Bar numbers', [['Every bar', 'all'], ['First of each line', 'line'], ['Hidden', 'hidden'], ['From file', 'file']], getBarNumbers(), setBarNumbers)),
-        row('Bar number color', 'Red, or a quieter gray.',
-            makeChoice('Bar number color', [['Red', 'red'], ['Gray', 'gray']], getBarNumberColor(), setBarNumberColor))
+            makeChoice('Bar numbers', [['First of each line', 'line'], ['Every bar', 'all'], ['Hidden', 'hidden'], ['From file', 'file']], getBarNumbers(), setBarNumbers)),
+        row('Bar number color', 'Gray, or a louder red.',
+            makeChoice('Bar number color', [['Gray', 'gray'], ['Red', 'red']], getBarNumberColor(), setBarNumberColor))
     ];
     rows[0].querySelector('.defaults-pills').classList.add('bar-number-pills');
     return rows;
