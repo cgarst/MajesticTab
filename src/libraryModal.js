@@ -333,7 +333,7 @@ export async function handleBack() {
                 await renderView();
                 if (poppedFolder) {
                     const card = Array.from(document.querySelectorAll('#libraryModalContent .album-card')).find(el => el.dataset.albumTitle === poppedFolder || el.dataset.folderName === poppedFolder);
-                    if (card) gamepadManager.setNavFocus(card);
+                    if (card) gamepadManager.restoreNavFocus(card);
                 }
                 return true;
             }
@@ -343,7 +343,7 @@ export async function handleBack() {
                 await renderView();
                 if (prevAlbumTitle) {
                     const card = Array.from(document.querySelectorAll('#libraryModalContent .album-card')).find(el => el.dataset.albumTitle === prevAlbumTitle);
-                    if (card) gamepadManager.setNavFocus(card);
+                    if (card) gamepadManager.restoreNavFocus(card);
                 }
                 return true;
             }
@@ -355,7 +355,7 @@ export async function handleBack() {
                 await renderView();
                 if (prevArtistName) {
                     const card = Array.from(document.querySelectorAll('#libraryModalContent .artist-card')).find(el => el.dataset.artistName === prevArtistName);
-                    if (card) gamepadManager.setNavFocus(card);
+                    if (card) gamepadManager.restoreNavFocus(card);
                 }
                 return true;
             }

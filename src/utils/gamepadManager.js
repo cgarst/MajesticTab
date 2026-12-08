@@ -612,6 +612,11 @@ class GamepadManager {
         }
     }
 
+    /** Puts focus back on the row you came from, for keyboard and controller only: after a tap it would read as selected. */
+    restoreNavFocus(target) {
+        if (this.lastInputWasNavigation) this.setNavFocus(target);
+    }
+
     getCurrentFocusedElement(container = document) {
         const active = document.activeElement;
         if (active && active !== document.body && active !== document.documentElement && container.contains(active) && this.isElementVisible(active)) {
