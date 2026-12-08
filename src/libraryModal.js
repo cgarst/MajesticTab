@@ -2806,41 +2806,6 @@ function setupLibraryFilter(container, context = {}) {
     let searchAbortController = null;
     let activeNavIndex = -1;
 
-    // 1. Song List View (Album Detail - specifically #libSongsList)
-    if (context.selectedAlbum) {
-        const applyAlbumFilter = () => {
-            const rawQuery = (filterInput.value || '').trim();
-            const query = rawQuery.toLowerCase();
-            if (clearBtn) clearBtn.style.display = query.length > 0 ? 'inline-flex' : 'none';
-            container.querySelectorAll('.library-filter-empty-msg').forEach(el => el.remove());
-            const songsList = container.querySelector('#libSongsList');
-            if (songsList) {
-                const songRows = songsList.querySelectorAll('.library-song-row');
-                let visibleCount = 0;
-                songRows.forEach(row => {
-                    const title = (row.dataset.songTitle || '').toLowerCase();
-                    const artist = (row.dataset.songArtist || '').toLowerCase();
-                    const matches = !query || title.includes(query) || artist.includes(query);
-                    row.style.display = matches ? '' : 'none';
-                    if (matches) visibleCount++;
-                });
-                if (visibleCount === 0 && query) {
-                    const emptyMsg = document.createElement('div');
-                    emptyMsg.className = 'library-filter-empty-msg text-center py-4 text-muted';
-                    emptyMsg.innerHTML = `<i class="bi-search fs-3 mb-2 d-block text-white-50"></i>No songs match "${escapeHtml(query)}"`;
-                    songsList.appendChild(emptyMsg);
-                }
-            }
-        };
-        filterInput.addEventListener('input', applyAlbumFilter);
-        clearBtn?.addEventListener('click', () => {
-            filterInput.value = '';
-            applyAlbumFilter();
-            filterInput.focus();
-        });
-        return;
-    }
-
     const viewArtistCatalogAlbums = async (artistMbid, artistName, targetContainer, originalQuery) => {
         searchSubView = { type: 'artist-albums', artistMbid, artistName, originalQuery, fromView: 'library' };
         const thisFetchToken = ++currentExploreArtistToken;
