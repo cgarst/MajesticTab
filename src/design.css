@@ -6484,6 +6484,8 @@ body.phone-reader .se-promo .se-primary { align-self: stretch; }
 .se-seg .btn { flex: 1; min-height: 40px; border: 0; color: var(--ink2); border-radius: calc(var(--r-control) - 2px); }
 .se-seg .btn[aria-pressed="true"] { background: var(--s3); color: var(--ink); font-weight: 600; }
 #soundEditBody .se-field { min-height: 44px; flex: none; font-size: 16px; border: 0; border-radius: var(--r-control); background: var(--s2); color: var(--ink); }
+.se-submit { display: flex; flex: none; margin-top: 8px; }
+#soundEditBody .se-submit .btn { min-height: 44px; }
 .se-links { display: flex; gap: 4px; margin-top: 4px; }
 .se-links .btn { min-height: 44px; display: inline-flex; align-items: center; color: var(--ink2); }
 .se-preview { flex: none; margin: 12px 0; padding: 0 14px 10px; border-radius: var(--r-card); background: var(--s2); }

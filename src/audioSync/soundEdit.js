@@ -952,10 +952,9 @@ function getView(wrap, params) {
     const start = (run) => { params.run = run; params.error = ''; show(params, 'none'); };
     const error = errorLine();
     error.textContent = params.error || '';
-    const choose = button('se-add', 'Choose audio file', () => chooseSong(error));
-    const web = button('se-add', 'Search the web', searchWeb);
-
     if (params.videoId) {
+        const choose = button('se-add', 'Choose audio file', () => chooseSong(error));
+        const web = button('se-add', 'Search the web', searchWeb);
         const watch = `https://www.youtube.com/watch?v=${params.videoId}`;
         const run = { address: service.addressFor(watch), videoId: params.videoId, name: getVideoInfo(params.videoId)?.title || 'The song’s video' };
         // Asked at once the first time; after a failure or Cancel it waits to be asked
@@ -970,7 +969,7 @@ function getView(wrap, params) {
     input.autocomplete = 'off';
     input.spellcheck = false;
     input.value = params.draft ?? getDefaultQuery('original');
-    const label = el('label', 'se-heading', 'Song or video link');
+    const label = el('label', 'se-heading', 'Search the web, or paste a YouTube link');
     label.htmlFor = input.id;
     const submit = primary('Search', () => {
         const text = input.value.trim();
@@ -986,14 +985,22 @@ function getView(wrap, params) {
     };
     input.addEventListener('input', sync);
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submit.click(); } });
-    wrap.append(label, input, error);
+    // Two ways in, each a section of its own: the service's button stays with its field, a file of one's own is below
+    wrap.classList.add('se-list');
+    const search = el('div', 'se-submit');
+    search.append(submit);
+    wrap.append(label, input, search, error);
     if (params.matches) {
         wrap.append(heading('Matches'), ...params.matches.map((m) => row(m.label, m.detail,
             () => start({ address: m.address, videoId: extractVideoId(m.value), name: m.label }))));
     }
+    wrap.append(heading(params.error ? 'Or add it another way' : 'Or use a file you have'),
+        row('Choose audio file', 'From this device', () => chooseSong(error)));
     // A service that did not answer leaves the other ways in
-    if (params.error) wrap.append(choose, web, button('se-add', 'Paste a video link', () => go({ view: 'video', part: 'original' })));
-    wrap.append(actions(submit));
+    if (params.error) {
+        wrap.append(row('Search the web', 'Download a file in your browser', searchWeb),
+            row('Paste a video link', 'Add it as a video', () => go({ view: 'video', part: 'original' })));
+    }
     sync();
     return title;
 }
