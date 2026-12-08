@@ -13,7 +13,7 @@
 
 </div>
 
-MajesticTab is a guitar tab reader and practice app. It opens Guitar Pro files (`.gp`, `.gp3` to `.gp5`, `.gpx`), PDFs, text tabs, and Music Pack (`.mpak`) song files, and works offline. It organizes your tabs by song, plays them along with the original recording or a SoundFont synth. It can rewrite them to fit a different guitar's tuning or string count, and lets your friends follow along over the local network.
+MajesticTab is a guitar tab reader and practice app. It opens Guitar Pro files (`.gp`, `.gp3` to `.gp5`, `.gpx`), PDFs, text tabs, and Music Pack (`.mpak`) song files, and works offline. It organizes your tabs by song, plays them along with the original recording or a SoundFont synth. With an audio file of a song, it can turn the guitar down so you play the part yourself. It can rewrite them to fit a different guitar's tuning or string count, and lets your friends follow along over the local network.
 
 ## Download
 
@@ -49,13 +49,23 @@ MajesticTab organizes your tabs by artist, album, and song.
 
 ### Play along with the original recording
 
-MajesticTab will automatically create a rough mapping of Guitar Pro tabs to the provided audio or YouTube video to allow auto-scrolling. You can also attach a separate backing track (e.g. no guitar) and switch between it and the original.
+Add a song's audio file to its Guitar Pro tab and the cursor follows the recording bar by bar, with nothing to line up by hand. MajesticTab listens to the file, compares it with the notes of the tab and places every bar, and tells you which ones are worth checking.
 
-To precisely map a YouTube video or a local audio file, select **Not mapped** and then **Tap along**, and tap each bar as you hear it. The cursor, metronome, and count-in follow the recording through tempo changes and drift. Staff-based text tabs with a linked MIDI file are aligned to it automatically, and scroll along as it plays. Other PDF and text tabs aren't mapped to a recording automatically, but you can tap along to a recording to map their pages or lines.
+A YouTube video follows a Guitar Pro tab roughly as soon as you link it. To map one precisely, or to correct a local audio file, select **Not mapped** or **Mapped** and then **Tap along**, and tap each bar as you hear it. The cursor, metronome, and count-in follow the recording through tempo changes and drift. Staff-based text tabs with a linked MIDI file are aligned to it automatically, and scroll along as it plays. Other PDF and text tabs aren't mapped to a recording automatically, but you can tap along to a recording to map their pages or lines.
 
 Without a recording, the built-in SoundFont synth plays Guitar Pro tabs offline. It allows per-track mixing, custom `.sf2` and `.sf3` SoundFonts, speed adjustment, and looping.
 
 ![The Recording panel with the original recording and a backing track, and a YouTube or local audio source](docs/img/app/original.webp)
+
+### Play the guitar part yourself
+
+Turn the guitar down and play with the rest of the band, or solo it to hear exactly what to play. You don't need to find a backing track: MajesticTab makes one from your audio file by splitting it into stems, which are separate tracks for guitar, bass, drums, keys, vocals and everything else.
+
+- **Backing** plays the band without your guitar (or bass, in bass mode).
+- **Guitars** plays your part on its own.
+- **Mixer** sets the volume of each instrument.
+
+It runs on your device and nothing is uploaded. It works in the Windows app, on Macs with Apple silicon, on iPhones and iPads with enough memory, and on Android devices with at least 8 GB of memory. The first split downloads a model of about 75 MB. The parts are estimates, so you can often hear a little of one instrument in another.
 
 ### Fit a tab to your guitar
 
