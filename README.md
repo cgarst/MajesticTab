@@ -13,7 +13,7 @@
 
 </div>
 
-MajesticTab is a guitar tab reader and practice app. It opens Guitar Pro files (`.gp`, `.gp3` to `.gp5`, `.gpx`), PDFs, text tabs, and Music Pack (`.mpak`) song files, and works offline. It organizes your tabs by song, plays them along with the original recording or a SoundFont synth. With an audio file of a song, it can turn the guitar down so you play the part yourself. It can rewrite them to fit a different guitar's tuning or string count, and lets your friends follow along over the local network.
+MajesticTab is a guitar tab reader and practice app. It opens Guitar Pro files (`.gp`, `.gp3` to `.gp5`, `.gpx`), PDFs, text tabs, and Music Pack (`.mpak`) song files, and works offline. It organizes your tabs by song, plays them along with the original recording or a SoundFont synth. With an audio file of a song, it can take out the recorded guitar so you play the part yourself. It can rewrite them to fit a different guitar's tuning or string count, and lets your friends follow along over the local network.
 
 ## Download
 
@@ -59,7 +59,7 @@ Without a recording, the built-in SoundFont synth plays Guitar Pro tabs offline.
 
 ### Play the guitar part yourself
 
-Turn the guitar down and play with the rest of the band, or solo it to hear exactly what to play. You don't need to find a backing track: MajesticTab makes one from your audio file by splitting it into stems, which are separate tracks for guitar, bass, drums, keys, vocals and everything else.
+Take out the recorded guitar and play its part with the rest of the band, or solo it to hear exactly what to play. You don't need to find a backing track: MajesticTab makes one from your audio file by splitting it into stems, which are separate tracks for guitar, bass, drums, keys, vocals and everything else.
 
 - **Backing** plays the band without your guitar (or bass, in bass mode).
 - **Guitars** plays your part on its own.
