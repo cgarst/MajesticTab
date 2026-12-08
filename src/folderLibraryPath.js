@@ -114,6 +114,15 @@ export async function fileForPath(path, tabRef = null, lib = getFolderLibrary(),
     return file;
 }
 
+/** The bytes of a song's score when they are on this device, else null: nothing is downloaded and the song does not count as opened. */
+export async function scoreBytesOnDevice(path, tabRef, lib = getFolderLibrary()) {
+    const ref = resolveByPath(path, tabRef, lib)?.scoreBytesRef;
+    const local = ref?.path ? lib.localStore?.() : null;
+    if (!local || !(await local.stat(ref.path))) return null;
+    const data = ref.kind === 'pack' ? await (await packScoreFile(lib, ref))?.arrayBuffer() : await local.read(ref.path);
+    return data ? new Uint8Array(data) : null;
+}
+
 async function packScoreFile(lib, ref, unpack) {
     try {
         const source = typeof lib.fileSource === 'function' ? await lib.fileSource(ref.path) : null;

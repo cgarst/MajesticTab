@@ -2,13 +2,34 @@
 // What "Bulk stem generation" can split, and its run: one song after another, because the separator takes one at a time.
 // No DOM and no imports; the split itself is passed in. Unit tested in tests/bulkStems.test.mjs.
 
+const hasStems = (view) => (view?.recordings || []).some((r) => r.stemGroup || r.stems?.length || r.role === 'stem');
+
+/**
+ * The tabs of a song (its merged view) whose own audio could be split, the default tab first: `.gp` files, the one format that
+ * carries audio, of a song with no stems and no full band file to split instead.
+ */
+export function embeddedTabs(view) {
+    if (!view || view.kind === 'book' || hasStems(view) || unsplitRecording(view)) return [];
+    const tabs = (view.scores || []).filter((s) => s.format === 'gp' && s.sha256).map((s) => s.sha256);
+    return tabs.sort((a, b) => (b === view.defaultTab) - (a === view.defaultTab));
+}
+
+/** Does this `.gp` file (a ZIP) hold audio? Only its list of entries is read; nothing is unpacked. */
+export function hasAudioAsset(bytes, unzip) {
+    let found = false;
+    try {
+        unzip(bytes, { filter: (f) => { found ||= /^Content\/Assets\/[^/]+$/.test(f.name) && !/\.(png|jpe?g|gif|bmp|svg)$/i.test(f.name); return false; } });
+    } catch { return false; }
+    return found;
+}
+
 /**
  * The recording of a library song (its merged view) to split: a full band audio file of a song that has no stems yet.
  * The one chosen for Full band, else the first. Null when there is nothing to split.
  */
 export function unsplitRecording(view) {
     const recordings = view?.recordings || [];
-    if (recordings.some((r) => r.stemGroup || r.stems?.length || r.role === 'stem')) return null;
+    if (hasStems(view)) return null;
     const gone = new Set((view?.missing || []).map((m) => m.recording));
     const able = recordings.filter((r) => r.role === 'original' && !gone.has(r.id) && r.sources.some((s) => s.type === 'file' && s.path));
     return able.find((r) => r.id === view.selected?.original) || able[0] || null;

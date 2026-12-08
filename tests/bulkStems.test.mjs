@@ -1,7 +1,7 @@
 // Bulk stem generation: which recordings are offered, and the one-at-a-time run.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { unsplitRecording, createStemRun } from '../src/bulkStems/stemQueue.js';
+import { unsplitRecording, embeddedTabs, hasAudioAsset, createStemRun } from '../src/bulkStems/stemQueue.js';
 
 const file = (id, role = 'original') => ({ id, role, sources: [{ type: 'file', path: `${id}.m4a` }] });
 
@@ -46,4 +46,20 @@ test('a model that cannot be downloaded ends the run', async () => {
     await run.add([{ id: 'a' }, { id: 'b' }]);
     assert.deepEqual(order, ['a']);
     assert.equal(run.error, 'no network');
+});
+
+test('a .gp tab is looked at only when there is no audio file or stems, the default tab first', () => {
+    const scores = [{ sha256: 'a', format: 'gp' }, { sha256: 'b', format: 'gp' }, { sha256: 'c', format: 'gp5' }];
+    assert.deepEqual(embeddedTabs({ scores, recordings: [], defaultTab: 'b' }), ['b', 'a']);
+    assert.deepEqual(embeddedTabs({ scores, recordings: [file('a')] }), []);
+    assert.deepEqual(embeddedTabs({ scores, recordings: [{ id: 's', role: 'stem', sources: [] }] }), []);
+});
+
+test('audio in a .gp file is found from its list of entries', () => {
+    const unzip = (names) => (_, { filter }) => names.forEach((name) => filter({ name }));
+    assert.equal(hasAudioAsset(null, unzip(['Content/score.gpif', 'Content/Assets/x.mp3'])), true);
+    assert.equal(hasAudioAsset(null, unzip(['Content/Assets/backing-track'])), true); // no extension, as AlphaTab writes it
+    assert.equal(hasAudioAsset(null, unzip(['Content/score.gpif', 'Content/Assets/cover.png'])), false);
+    assert.equal(hasAudioAsset(null, unzip(['Content/', 'Content/score.gpif'])), false);
+    assert.equal(hasAudioAsset(null, () => { throw new Error('not a zip'); }), false);
 });

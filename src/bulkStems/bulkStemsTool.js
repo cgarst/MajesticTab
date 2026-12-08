@@ -1,16 +1,18 @@
 // bulkStemsTool.js
-// Bulk stem generation, a page in Tools: lists the library songs that have a full band audio file and no stems, in artist,
-// album and track order, and splits them one after another on this device (audioSync/stemSplit.js). Only builds that can
+// Bulk stem generation, a page in Tools: lists the library songs that have full band audio (a file, or audio inside a .gp tab)
+// and no stems, in artist, album and track order, and splits them one after another on this device (audioSync/stemSplit.js). Only builds that can
 // split show it. What a split saves and chooses is what the reader's own Split into stems does (audioSync/splitSheet.js).
 
 import { folderLibrarySongs } from '../folderLibrarySongs.js';
-import { getFolderLibrary } from '../folderLibraryPath.js';
+import { getFolderLibrary, fileForPath, scoreBytesOnDevice } from '../folderLibraryPath.js';
 import { pathPlayerKey, pathAudioId, pathWritesDone, keyStorage } from '../folderLibraryPlayer.js';
 import { splitRecording, splitStatus, useCpuOnly, setCpuOnly } from '../audioSync/stemSplit.js';
 import { slotFileKey, slotSourceKey } from '../audioSync/slotKeys.js';
+import { getEmbeddedSyncPoints } from '../audioSync/realAudioController.js';
+import { saveRecord } from '../audioSync/syncStore.js';
 import { holdSync } from '../autoSync.js';
 import { startBackgroundTask } from '../utils/androidBackgroundTask.js';
-import { unsplitRecording, createStemRun } from './stemQueue.js';
+import { unsplitRecording, embeddedTabs, hasAudioAsset, createStemRun } from './stemQueue.js';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
@@ -32,31 +34,90 @@ function publishCount(n) {
     if (el && el.textContent !== bulkStemsReadout()) el.textContent = bulkStemsReadout();
 }
 
-/** Songs with a full band audio file and no stems, each with the recording a split reads (`mix`). */
+// Which tabs hold audio, by the tab's hash (its content never changes): a cache on this device, so each file is read once
+const CHECKED_KEY = 'majestictab_embedded_audio';
+const readChecked = () => { try { return JSON.parse(localStorage.getItem(CHECKED_KEY)) || {}; } catch { return {}; } };
+
+let checking = null;
+
+/** Reads the tabs not looked at yet. One whose file is not on this device is left for later. */
+function checkTabs(unchecked) {
+    checking ||= (async () => {
+        const checked = readChecked();
+        const save = () => { try { localStorage.setItem(CHECKED_KEY, JSON.stringify(checked)); } catch { /* read again next time */ } };
+        let read = 0;
+        for (const { path, tab } of unchecked) {
+            try {
+                const bytes = await scoreBytesOnDevice(path, tab);
+                if (!bytes) continue;
+                checked[tab] = hasAudioAsset(bytes, window.fflate.unzipSync) ? 1 : 0;
+                if (++read % 20 === 0) save();
+            } catch (e) { console.warn('[Bulk stems] could not check a tab:', e); }
+        }
+        save();
+    })().finally(() => { checking = null; });
+    return checking;
+}
+
+/**
+ * Songs with full band audio and no stems, each with what a split reads: a recording (`mix`) or a tab holding audio
+ * (`embeddedTab`). `unchecked` lists the tabs still to be read before the answer is complete.
+ */
 export async function listUnsplitSongs() {
     const songs = (await folderLibrarySongs().catch(() => null)) ?? [];
     const lib = getFolderLibrary();
+    const checked = readChecked();
     const out = [];
+    const unchecked = [];
     for (const song of songs) {
-        const mix = unsplitRecording(lib.getSong(song.id));
-        if (mix) out.push({ ...song, mix });
+        const view = lib.getSong(song.id);
+        const mix = unsplitRecording(view);
+        if (mix) { out.push({ ...song, mix }); continue; }
+        const tabs = embeddedTabs(view);
+        const embeddedTab = tabs.find((tab) => checked[tab] === 1);
+        if (embeddedTab) out.push({ ...song, embeddedTab });
+        else unchecked.push(...tabs.filter((tab) => !(tab in checked)).map((tab) => ({ path: song.id, tab })));
     }
     out.sort((a, b) => byText(a.artist, b.artist) || byText(a.album, b.album)
         || ((a.trackNumber || 1e6) - (b.trackNumber || 1e6)) || byText(a.title, b.title));
-    return out;
+    return { songs: out, unchecked };
 }
 
 export async function refreshBulkStemsCount() {
-    publishCount((await listUnsplitSongs()).length);
+    const { songs, unchecked } = await listUnsplitSongs();
+    publishCount(songs.length);
+    if (!unchecked.length) return;
+    await checkTabs(unchecked);
+    publishCount((await listUnsplitSongs()).songs.length);
+}
+
+/** The audio inside a song's `.gp` tab as a recording to split, with the file's own sync points. */
+async function embeddedRecording(song, songKey) {
+    const file = await fileForPath(song.id, song.embeddedTab);
+    if (!file) throw new Error('The tab file could not be read');
+    const score = window.alphaTab.importer.ScoreLoader.loadScoreFromBytes(new Uint8Array(await file.arrayBuffer()), new window.alphaTab.Settings());
+    const raw = score?.backingTrack?.rawAudioFile;
+    if (!raw?.byteLength) throw new Error('This tab file has no audio');
+    return {
+        embedded: true,
+        id: `embedded:${songKey}`,
+        name: `${song.title}.gp`,
+        data: { arrayBuffer: async () => raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) },
+        points: getEmbeddedSyncPoints(score),
+    };
 }
 
 /** Splits one song's recording, then makes the stems its Full band and Backing, as a split from the reader does. */
 async function splitSong(song, { signal, onProgress }) {
-    const songKey = pathPlayerKey({ librarySongId: song.id, tabId: song.defaultTabId, artist: song.artist, title: song.title });
+    const songKey = pathPlayerKey({ librarySongId: song.id, tabId: song.embeddedTab || song.defaultTabId, artist: song.artist, title: song.title });
     if (!songKey) throw new Error('This song is not in the library');
-    const source = song.mix.sources.find((s) => s.type === 'file' && s.path);
     await holdSync(async () => {
-        const done = await splitRecording(songKey, { id: pathAudioId(song.id, song.mix.id), name: baseName(source.path) }, { cpu: useCpuOnly(), signal, onProgress });
+        const mix = song.mix
+            ? { id: pathAudioId(song.id, song.mix.id), name: baseName(song.mix.sources.find((s) => s.type === 'file' && s.path).path) }
+            : await embeddedRecording(song, songKey);
+        const done = await splitRecording(songKey, mix, { cpu: useCpuOnly(), signal, onProgress });
+        // The Guitar Pro file's own points go with the stems themselves
+        if (mix.points?.length) saveRecord(songKey, { kind: 'local', audioId: done.lead.id, name: done.lead.name, durationMs: done.lead.durationMs ?? null, fingerprint: done.lead.fingerprint }, mix.points);
         for (const slot of ['original', 'backing']) {
             keyStorage.setItem(slotSourceKey(songKey, slot), 'local');
             keyStorage.setItem(slotFileKey(songKey, slot), done.lead.id);
@@ -87,6 +148,7 @@ function startRun(songs) {
 export function renderBulkStemsTool(container) {
     let alive = true;
     let songs = null; // null while reading
+    let looking = false; // tabs are being read for audio of their own
     let info; // splitStatus(): undefined while asking, null where this build cannot split
     const root = document.createElement('div');
     root.className = 'be-root';
@@ -147,10 +209,11 @@ export function renderBulkStemsTool(container) {
             : left.length ? `<button type="button" class="btn btn-sm btn-theme-primary" data-act="split-all">Split ${plural(left.length, 'song', 'songs')}</button>` : '';
         const unsplit = songs.filter((s) => run?.items.get(s.id)?.state !== 'done');
         const stats = unsplit.length ? `${plural(unsplit.length, 'song', 'songs')} with audio and no stems · ${plural(new Set(unsplit.map((s) => s.artist)).size, 'artist', 'artists')}`
-            : 'No song has audio that still needs stems.';
+            : looking ? '' : 'No song has audio that still needs stems.';
         root.innerHTML = `
-          <p class="ct-sub">Make guitar, bass, drums, keys and vocal stems from each song’s full band audio. ${esc(needs)}</p>
-          <div class="be-stats-row" role="status">${esc(stats)}</div>
+          <p class="ct-sub">Make guitar, bass, drums, keys and vocal stems from each song’s full band audio, from an audio file or from inside its Guitar Pro tab. ${esc(needs)}</p>
+          ${stats ? `<div class="be-stats-row" role="status">${esc(stats)}</div>` : ''}
+          ${looking ? '<p class="ct-sub" role="status">Checking Guitar Pro files for audio…</p>' : ''}
           ${artists.length > 1 ? `
           <label class="be-option be-field">
             <span class="be-option-title">Artist</span>
@@ -169,9 +232,11 @@ export function renderBulkStemsTool(container) {
           ${scoped.length ? `<div class="missingtabs-list" role="list" aria-label="Songs without stems">${scoped.map(rowHtml).join('')}</div>` : ''}`;
     }
 
-    async function load() {
-        const list = await listUnsplitSongs();
+    async function load({ check = true } = {}) {
+        const { songs: list, unchecked } = await listUnsplitSongs();
         if (!alive) return;
+        looking = check && unchecked.length > 0;
+        if (looking) checkTabs(unchecked).then(() => { if (alive) load({ check: false }); });
         // A song split in this session stays listed as Added, though the library no longer counts it
         const kept = (songs || []).filter((s) => run?.items.get(s.id)?.state === 'done' && !list.some((x) => x.id === s.id));
         publishCount(list.length);
