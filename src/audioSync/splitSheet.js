@@ -107,9 +107,9 @@ export async function renderSplit(body, file, opts) {
     const device = el('label', 'split-stems-option');
     const box = el('input', 'form-check-input');
     box.type = 'checkbox';
-    box.checked = useCpuOnly();
-    box.addEventListener('change', () => setCpuOnly(box.checked));
-    device.append(box, el('span', null, 'Do not use the graphics card'));
+    box.checked = !useCpuOnly();
+    box.addEventListener('change', () => setCpuOnly(!box.checked));
+    device.append(box, el('span', null, 'Use GPU acceleration'));
 
     const stage = splitAnimStage();
     const note = el('div', 'add-stems-notes');

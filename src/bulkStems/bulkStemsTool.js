@@ -224,8 +224,8 @@ export function renderBulkStemsTool(container) {
           </label>` : ''}
           ${card && songs.length ? `
           <label class="split-stems-option">
-            <input type="checkbox" class="form-check-input" data-act="cpu" ${useCpuOnly() ? 'checked' : ''} ${running ? 'disabled' : ''}>
-            <span>Do not use the graphics card</span>
+            <input type="checkbox" class="form-check-input" data-act="gpu" ${useCpuOnly() ? '' : 'checked'} ${running ? 'disabled' : ''}>
+            <span>Use GPU acceleration</span>
           </label>` : ''}
           ${progress}${summary}${run?.error ? `<p class="ct-sub fill-error" role="alert">${esc(run.error)}</p>` : ''}
           ${action ? `<div class="be-actions">${action}</div>` : ''}
@@ -254,7 +254,7 @@ export function renderBulkStemsTool(container) {
     });
     root.addEventListener('change', (e) => {
         if (e.target.dataset.act === 'artist') { artist = e.target.value; render(); }
-        if (e.target.dataset.act === 'cpu') setCpuOnly(e.target.checked);
+        if (e.target.dataset.act === 'gpu') setCpuOnly(!e.target.checked);
     });
     // While a run is going the list is held, so rows do not jump away under it
     const onData = () => { if (!run?.running) load(); };
