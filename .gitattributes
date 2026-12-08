@@ -1,0 +1,2 @@
+# Written by Tauri at build time with LF: keep them LF here too, or Windows shows them as modified
+build/tauri/plugins/*/permissions/** text eol=lf
