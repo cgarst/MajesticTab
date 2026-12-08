@@ -605,8 +605,11 @@ if (target === 'android') {
             </intent-filter>
         </provider>
     </application>`);
-  if (!manifest.includes('android:scheme="majestictab"')) {
-    const viewFilters = `
+  // The view filters are dropped and re-added like the providers. Chrome, Drive and most file managers do not know .mpak
+  // and hand it over as application/octet-stream with a URI that need not name the file, so that type is listed too;
+  // MainActivity ignores anything that turns out not to be a pack.
+  manifest = manifest.replace(/\s*<intent-filter>(?:(?!<\/intent-filter>)[\s\S])*?android:(?:scheme="majestictab"|scheme="content")[\s\S]*?<\/intent-filter>/g, '');
+  const viewFilters = `
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -621,6 +624,7 @@ if (target === 'android') {
                 <data android:scheme="file" />
                 <data android:mimeType="application/x-majestictab-song" />
                 <data android:mimeType="application/vnd.mpak+zip" />
+                <data android:mimeType="application/octet-stream" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -633,8 +637,7 @@ if (target === 'android') {
                 <data android:pathPattern=".*\\.mpak" />
             </intent-filter>
         `;
-    manifest = manifest.replace('</activity>', `${viewFilters}</activity>`);
-  }
+  manifest = manifest.replace('</activity>', `${viewFilters}</activity>`);
   await writeFile(manifestPath, manifest);
   // `tauri android build` rewrites these from the plugins compiled in, so ones left by an earlier build (possibly with
   // google-auth) are dropped here and the finished project is verified again after the build.
