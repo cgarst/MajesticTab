@@ -877,7 +877,7 @@ async function handleAppOpenUrl(rawUrl) {
 
     const singleUrl = parsed.searchParams.get('url');
     if (singleUrl) {
-        // While Find missing tabs waits for a tab, the file a service sends back belongs to that song
+        // While Bulk tab search waits for a tab, the file a service sends back belongs to that song
         if (await (await import('./bulkFill/guideTarget.js')).claimUrlForGuide(singleUrl)) return true;
         const { openTabFromUrl } = await import('./fileProviders.js');
         await openTabFromUrl(singleUrl);

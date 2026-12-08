@@ -1,5 +1,5 @@
 // missingTabsTool.js
-// Find missing tabs, a page in Tools: lists every library song that has no tab, in artist, album and track order,
+// Bulk tab search, a page in Tools: lists every library song that has no tab, in artist, album and track order,
 // and fills them in two lanes (the search providers in Settings decide which a song can use):
 //   1. Automated: providers that fetch a file themselves (a service that describes itself) are asked for every song, one
 //      after another, with no dialog (fillRun.js). Matches that are not plainly the song wait for a pick afterwards.

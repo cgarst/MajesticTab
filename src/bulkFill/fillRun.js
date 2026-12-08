@@ -1,5 +1,5 @@
 // fillRun.js
-// The automated lane of "Find missing tabs": one run over the songs that have no tab, asking every search provider that
+// The automated lane of "Bulk tab search": one run over the songs that have no tab, asking every search provider that
 // fetches files (in the user's order) for each song, one song at a time (these services download and convert audio), and
 // adding what comes back to the library. It never shows a dialog and never waits for a person:
 //   - a song a provider has no tab for goes on to the next provider; with none left it is 'missing';

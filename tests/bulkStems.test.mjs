@@ -1,4 +1,4 @@
-// Bulk generate stems: which recordings are offered, and the one-at-a-time run.
+// Bulk stem generation: which recordings are offered, and the one-at-a-time run.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { unsplitRecording, createStemRun } from '../src/bulkStems/stemQueue.js';

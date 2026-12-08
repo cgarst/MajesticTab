@@ -1,5 +1,5 @@
 // Run with: node --test tests/fillRun.test.mjs
-// The automated lane of Find missing tabs: the run over the songs, and the per-song fetch.
+// The automated lane of Bulk tab search: the run over the songs, and the per-song fetch.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 

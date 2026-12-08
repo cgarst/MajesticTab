@@ -1,5 +1,5 @@
 // guideTarget.js
-// The song the "Find missing tabs" walkthrough is waiting for a tab for. While it waits, a tab file the user hands to
+// The song the "Bulk tab search" walkthrough is waiting for a tab for. While it waits, a tab file the user hands to
 // the app by any route (open with from the browser's download, a drop, the Open file page) is added to that song instead
 // of opening in the reader. Nothing is claimed unless the walkthrough has said it is waiting.
 

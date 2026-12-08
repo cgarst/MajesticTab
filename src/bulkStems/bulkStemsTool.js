@@ -1,5 +1,5 @@
 // bulkStemsTool.js
-// Bulk generate stems, a page in Tools: lists the library songs that have a full band audio file and no stems, in artist,
+// Bulk stem generation, a page in Tools: lists the library songs that have a full band audio file and no stems, in artist,
 // album and track order, and splits them one after another on this device (audioSync/stemSplit.js). Only builds that can
 // split show it. What a split saves and chooses is what the reader's own Split into stems does (audioSync/splitSheet.js).
 
