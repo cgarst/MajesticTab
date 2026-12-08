@@ -4,7 +4,8 @@
 // dialog's close button stop a split; a stray press outside the dialog does not.
 
 import { getSongKey } from '../soundPlayer.js';
-import { setSlotSource } from './realAudioController.js';
+import { setSlotSource, pauseRealAudio, applyEmbeddedAudioMode } from './realAudioController.js';
+import { saveRecord } from './syncStore.js';
 import { adoptStemSet } from './audioFilePlayer.js';
 import { splitRecording, splitStatus, splittable, splitUnfinished, useCpuOnly, setCpuOnly, removeModel } from './stemSplit.js';
 import { showToast } from '../utils/toast.js';
@@ -219,10 +220,14 @@ export async function renderSplit(body, file, opts) {
             });
             if (running !== run) { bg.end('cancelled'); return; }
             running = null;
+            // Stems of a stored mix play with its map; the Guitar Pro file's own points go with the stems themselves
+            if (file.points?.length) saveRecord(songKey, { kind: 'local', audioId: done.lead.id, name: done.lead.name, durationMs: done.lead.durationMs ?? null, fingerprint: done.lead.fingerprint }, file.points);
             if (getSongKey() === songKey) {
+                if (file.embedded) pauseRealAudio();
                 setSlotSource('local', 'original');
                 setSlotSource('local', 'backing');
                 await adoptStemSet(done.lead);
+                applyEmbeddedAudioMode();
             }
             bg.end('done', `Separated into ${done.count} tracks`);
             opts.onDone();

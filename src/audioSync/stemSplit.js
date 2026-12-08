@@ -128,7 +128,8 @@ export async function splitRecording(songKey, file, { cpu = false, onProgress, s
     try {
         check();
         onProgress?.('read', 0);
-        const stored = await env.getFile(file.id);
+        // The audio in a Guitar Pro file brings its own bytes: it is not in the audio store
+        const stored = file.data ? file : await env.getFile(file.id);
         if (!stored?.data) throw new Error('This audio file is not on this device');
         const data = stored.data.arrayBuffer ? await stored.data.arrayBuffer() : stored.data;
         let audio;
@@ -188,7 +189,9 @@ export async function splitRecording(songKey, file, { cpu = false, onProgress, s
         const lead = saved[0];
         const leadKey = mediaKey({ kind: 'local', audioId: lead.meta.id });
         env.setMeta(songKey, { kind: 'local', audioId: lead.meta.id }, {
-            role: 'original', label: 'All stems', splitFrom: mediaKey({ kind: 'local', audioId: file.id }), stemsComplete: true,
+            role: 'original', label: 'All stems',
+            // Audio in the Guitar Pro file is not a recording a set can name
+            ...(file.embedded ? {} : { splitFrom: mediaKey({ kind: 'local', audioId: file.id }), stemsComplete: true }),
             stems: saved.map(({ meta, part }) => ({ audioId: meta.id, label: part.label, instrument: part.instrument })),
         });
         for (const { meta, part } of saved.slice(1)) {

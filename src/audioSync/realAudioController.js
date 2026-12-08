@@ -62,6 +62,24 @@ export function hasEmbeddedAudio() {
     return Boolean(synthPlayerState.audioSyncAvailable);
 }
 
+/**
+ * The audio in the open Guitar Pro file as a recording to split into stems (stemSplit.js): its bytes and the file's sync
+ * points, or null.
+ */
+export function embeddedMix() {
+    const score = window.gpApi?.score;
+    const raw = score?.backingTrack?.rawAudioFile;
+    if (!hasEmbeddedAudio() || !raw?.byteLength) return null;
+    return {
+        embedded: true,
+        id: `embedded:${getSongKey()}`,
+        name: score.title || 'Song',
+        // Copied only when a split reads it: the offers ask for this often
+        data: { arrayBuffer: async () => raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) },
+        points: getEmbeddedSyncPoints(score)
+    };
+}
+
 /** Sync points stored inside the Guitar Pro file (`exportFlatSyncPoints`), shaped like a saved sync record's points. */
 export function getEmbeddedSyncPoints(score = window.gpApi?.score) {
     try {

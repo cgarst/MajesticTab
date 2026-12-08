@@ -19,7 +19,7 @@ import { isShown } from '../utils/readerPanels.js';
 import { getInstrumentMode } from '../utils/tuningUtils.js';
 import { getSongKey, addVideo, buildQuery, getDefaultQuery, extractVideoId, partVideos, moveVideoChoice, removeVideoChoice, getVideoInfo, VIDEO_LIST_CHANGED_EVENT } from '../soundPlayer.js';
 import { pathVideoSharesRecording } from '../folderLibraryPlayer.js';
-import { switchRealAudioSlot, slotSelection, hasEmbeddedAudio } from './realAudioController.js';
+import { switchRealAudioSlot, slotSelection, hasEmbeddedAudio, embeddedMix } from './realAudioController.js';
 import { addAudioFile, fileEntries, filesForPart, looseStemEntries, missingFiles, moveFile, removeFile, startRelink } from './audioFilePlayer.js';
 import { renderAddStems, stemsBusy, STEM_FILE_TYPES } from './addStems.js';
 import { renderSplit, canSplit, splitRunning, cancelSplit } from './splitSheet.js';
@@ -154,6 +154,17 @@ function fullBandEntry(include = () => true) {
 
 const unsplitFile = () => fullBandEntry((e) => !e.stems && splittable(getSongKey(), e.file.id));
 
+/**
+ * What there is to split: a file under Full band, else the audio in the Guitar Pro file while the song has no stems.
+ * `{ file, title }` or null.
+ */
+function unsplitSource() {
+    const entry = unsplitFile();
+    if (entry) return entry;
+    const mix = stemSets().length ? null : embeddedMix();
+    return mix && { file: mix, title: EMBEDDED_TITLE };
+}
+
 const goSplit = (entry) => go({ view: 'split', file: entry.file });
 const goMap = (file) => go({ view: 'map', file });
 
@@ -207,16 +218,22 @@ function songAudioPromise() {
 /** The next step towards a mapped recording in stems, or null when there is none: `{ title, text, label, run }`. */
 function nextStep(error) {
     const full = fullBandEntry();
-    if (!full) {
+    // The audio in the Guitar Pro file is already the song's recording, with its own map: only the split is left
+    if (!full && !hasEmbeddedAudio()) {
         if (fileEntries().length || missingFiles().length || !(canMapSong() || canSplitSong())) return null;
         return { title: 'Add the song’s audio', text: songAudioPromise(), label: 'Choose audio file', run: () => chooseSong(error) };
     }
-    if (needsMap(full.file)) {
+    if (full && needsMap(full.file)) {
         return { title: 'Map your recording to the tab', text: `The cursor then follows “${full.title}”.`, label: 'Map automatically', run: () => goMap(full.file) };
     }
-    const entry = canSplitSong() && !stemSets().length ? unsplitFile() : null;
+    return splitStep();
+}
+
+/** The offer to split what the song has, while it has no stems: `{ title, text, label, run, file }`, or null. */
+function splitStep() {
+    const entry = canSplitSong() && !stemSets().length ? unsplitSource() : null;
     if (!entry) return null;
-    return { title: 'Split your recording into stems', text: `Makes Full band, Backing and ${nameOf('solo')} from “${entry.title}”.`, label: 'Split into stems', run: () => goSplit(entry) };
+    return { title: 'Split your recording into stems', text: `Makes Full band, Backing and ${nameOf('solo')} from “${entry.title}”.`, label: 'Split into stems', run: () => goSplit(entry), file: entry.file };
 }
 
 /** The top of the first view while a step is left: the dialog's one primary action. */
@@ -228,13 +245,28 @@ function promo(step, error) {
     return box;
 }
 
-// The same way in from the Sound panel, offered while the song has no audio file (a video cannot be mapped or split)
+/**
+ * The same way in from the Sound panel: adding the song's audio while it has none that could be mapped or split (a video
+ * cannot be), then splitting what it has. `{ label, text, run }`, or null.
+ */
+function panelStep() {
+    if (!getSongKey()) return null;
+    if (!hasEmbeddedAudio() && !fileEntries().length && !missingFiles().length) {
+        return canMapSong() || canSplitSong() ? { label: 'Add the song’s audio', text: songAudioPromise(), run: addSongAudio } : null;
+    }
+    const split = splitStep();
+    return split && { ...split, run: () => openSoundEdit({ view: 'split', file: split.file }) };
+}
+
 function showSongAudioOffer() {
     const offer = $('songAudioOffer');
     if (!offer) return;
-    const show = Boolean(getSongKey()) && (canMapSong() || canSplitSong()) && !fileEntries().length && !missingFiles().length;
-    if (show) $('songAudioHint').textContent = songAudioPromise();
-    if (offer.hidden === show) offer.hidden = !show;
+    const step = panelStep();
+    if (step) {
+        $('songAudioBtn').textContent = step.label;
+        $('songAudioHint').textContent = step.text;
+    }
+    if (offer.hidden === Boolean(step)) offer.hidden = !step;
 }
 
 /** The picker opens on the press itself; the dialog opens straight into adding the chosen file and carrying on. */
@@ -467,7 +499,7 @@ function typeView(wrap, { part }) {
     // Where a split can be had it leads: the full song first under Full band, and splitting it under Backing and Solo
     if (splits && part === 'original') wrap.append(file, video);
     else if (splits && !stemSets().length) {
-        const entry = unsplitFile();
+        const entry = unsplitSource();
         wrap.append(row('Split a full band recording', entry ? `Makes Backing and ${nameOf('solo')} from “${entry.title}”` : 'Choose an audio file of the song, then split it',
             () => (entry ? goSplit(entry) : chooseSong(error))), video, file, error);
     } else wrap.append(video, file);
@@ -606,6 +638,8 @@ function stemsView(wrap) {
         const able = [];
         for (const e of entries) if (await canSplit(e.file.id)) able.push(e);
         splitPart.append(heading('Split a full band recording'));
+        const mix = stemSets().length ? null : embeddedMix();
+        if (mix) splitPart.append(row(EMBEDDED_TITLE, 'Stored in the song file', () => go({ view: 'split', file: mix })));
         for (const e of able) splitPart.append(row(e.title, e.detail, () => go({ view: 'split', file: { id: e.file.id, name: e.file.name } })));
         splitPart.append(row('Choose a new audio file', 'It is added to Full band, then split', () => chooseSong(newError)), newError);
     })();
@@ -876,7 +910,7 @@ export function initSoundEdit() {
     const modal = $(MODAL);
     if (!modal) return;
     askSplit();
-    $('songAudioBtn')?.addEventListener('click', addSongAudio);
+    $('songAudioBtn')?.addEventListener('click', () => panelStep()?.run());
     // The panel's lists are redrawn whenever what the song has changes
     const lists = $('recBySlot');
     if (lists) new MutationObserver(showSongAudioOffer).observe(lists, { childList: true, subtree: true });
