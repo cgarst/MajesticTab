@@ -26,6 +26,7 @@ import { loadRecord, SYNC_CHANGED_EVENT, setSlotMediaResolver, setStemParentReso
 import { getRecordingMeta, listRecordingMeta } from './recordingMeta.js';
 import { SLOTS, isSlot } from './slots.js';
 import { soloStemLead } from './stemSet.js';
+import { pinLeadIn } from './leadIn.js';
 import { getInstrumentMode } from '../utils/tuningUtils.js';
 import { buildTimelineModel } from './timelineModel.js';
 import { playedBarsFromLookup, buildScoreTimeline } from './scorePositions.js';
@@ -83,14 +84,14 @@ export function embeddedMix() {
 /** Sync points stored inside the Guitar Pro file (`exportFlatSyncPoints`), shaped like a saved sync record's points. */
 export function getEmbeddedSyncPoints(score = window.gpApi?.score) {
     try {
-        return (score?.exportFlatSyncPoints?.() || []).map((p) => ({
+        return pinLeadIn(score, (score?.exportFlatSyncPoints?.() || []).map((p) => ({
             id: `e_${p.barIndex}_${p.barOccurence}_${Math.round(p.barPosition * 1000)}`,
             barIndex: p.barIndex,
             occurrence: p.barOccurence,
             pos: p.barPosition,
             timeMs: Math.max(0, p.millisecondOffset),
             source: 'auto'
-        }));
+        })));
     } catch { return []; }
 }
 
