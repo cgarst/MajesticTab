@@ -133,3 +133,19 @@ test('native folder store: move is a rename that keeps the version, and prunes t
         assert.deepEqual([...await s.read('new/f.bin')], [1, 2]);
     } finally { await fsp.rm(dir, { recursive: true, force: true }); }
 });
+
+test('native folder store: Windows\' "path not found" (os error 3, a bare string) is a missing file, so a first write into a new folder works', async () => {
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'mt-win-'));
+    tmpRoots.push(dir);
+    const winErrors = (fn) => async (p, ...rest) => {
+        try { return await fn(p, ...rest); } catch (err) {
+            if (err?.code === 'ENOENT') throw `failed: ${p} with error: The system cannot find the path specified. (os error 3)`;
+            throw err;
+        }
+    };
+    const s = createNativeFolderStore(dir, { fs: { ...nodeTauriFs, stat: winErrors(nodeTauriFs.stat), readDir: winErrors(nodeTauriFs.readDir) } });
+    await s.open({ create: true });
+    assert.equal(await s.stat('Artist/Song/song.json'), null);
+    await s.write('Artist/Song/song.json', new Uint8Array([1]), { ifVersion: null });
+    assert.deepEqual([...await s.read('Artist/Song/song.json')], [1]);
+});

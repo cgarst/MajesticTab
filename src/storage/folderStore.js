@@ -200,7 +200,8 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
     const rootDir = rootName ? `${base}${sep}${rootName}` : base;
     const abs = (path) => (path ? `${rootDir}${sep}${path.split('/').join(sep)}` : rootDir);
     const verified = new Set();
-    const isMissing = (err) => /not found|no such file|ENOENT|os error 2\b|does not exist/i.test(String(err?.message || err));
+    // os error 3 is Windows' answer when a folder above the path is missing too, as for the first file of a new song
+    const isMissing = (err) => /not found|no such file|ENOENT|os error [23]\b|cannot find the (file|path)|does not exist/i.test(String(err?.message || err));
 
     async function names(dirPath) {
         try { return await api().readDir(dirPath); } catch (err) {

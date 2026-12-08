@@ -274,7 +274,7 @@ export async function applyTreeSync(plan, { local, remote, baseline = emptyBasel
                 it.ok = true;
             } catch (err) {
                 it.ok = false;
-                it.reason = err instanceof ConflictError ? 'changed while syncing, it is tried again next time' : (err.message || 'unknown error');
+                it.reason = err instanceof ConflictError ? 'changed while syncing, it is tried again next time' : (err?.message || String(err || 'unknown error'));
             }
             results[at] = it;
             await checkpoint(it);
