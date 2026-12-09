@@ -201,7 +201,7 @@ const GENERATORS = {
     const out = await generateMobile();
     await cp(path.join(out, 'android'), path.join(iconsDir, 'android'), { recursive: true });
     // Status-bar icon (ic_stat_majestictab): the themed-icon art at full size. build-tauri.mjs copies this folder into the project's res/.
-    const stat = await generatePngs('android-stat', { box: 940, art: monochrome }, Object.values(NOTIFICATION_DENSITIES));
+    const stat = await generatePngs('android-stat', { box: 980, art: monochrome }, Object.values(NOTIFICATION_DENSITIES));
     for (const [density, size] of Object.entries(NOTIFICATION_DENSITIES)) {
       const target = path.join(iconsDir, 'android', `drawable-${density}`);
       await mkdir(target, { recursive: true });
