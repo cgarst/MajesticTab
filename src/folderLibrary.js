@@ -225,8 +225,13 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
     // `folderLibrary:cloudFetch` events ({ phase: 'start' | 'done' | 'error', path, message }) let the app say that a file is downloading, and why it could not
     const sayFetch = (phase, path, message = '') => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:cloudFetch', { detail: { phase, path, message } })); } catch { /* no events here (tests) */ } };
     const fetching = new Map();   // path -> the download in flight, so opening a file while its song downloads takes one download
+    let fetchChain = Promise.resolve();   // one download at a time: each one reads and writes the sync baseline, so two at once could lose an update (the library reads several songs at once)
     function fetchOne(path, { quiet = false } = {}) {
-        if (!fetching.has(path)) fetching.set(path, fetchOneNow(path, { quiet }).finally(() => fetching.delete(path)));
+        if (!fetching.has(path)) {
+            const run = fetchChain.then(() => fetchOneNow(path, { quiet }));
+            fetchChain = run.catch(() => {});
+            fetching.set(path, run.finally(() => fetching.delete(path)));
+        }
         return fetching.get(path);
     }
     async function fetchOneNow(path, { quiet = false } = {}) {
@@ -426,6 +431,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
     // (`folderLibrary:reading` events { phase: 'start' | 'progress' | 'done', current, total }; total is 0 until the songs are being read) and lists the
     // songs already read as it goes. A later read keeps the list it has until the new one is complete.
     let reading = null;
+    const SONG_READS_AT_ONCE = 6;
     const sayReading = (phase) => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:reading', { detail: { phase, ...(reading || { current: 0, total: 0 }) } })); } catch { /* no events here (tests) */ } };
 
     async function refreshNow() {
@@ -450,18 +456,29 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         const next = new Map();
         if (firstRead) { views = next; reading.total = result.roots.filter((r) => !r.hidden && r.kind !== 'both-markers').length; sayReading('progress'); }   // `next` is listed as it fills
         let lastSaid = Date.now();
-        for (const r of result.roots) {
-            if (r.hidden || r.kind === 'both-markers') continue;
-            if (firstRead && ++reading.current && Date.now() - lastSaid > 400) { lastSaid = Date.now(); sayReading('progress'); }
+        // A few songs are read at once: each is its own folder and file reads (a pack, song.json, a hash), which on a large library, a network drive or a
+        // cloud folder spend most of their time waiting. They share only the view cache and the hash table, both keyed by path.
+        const todo = result.roots.filter((r) => !r.hidden && r.kind !== 'both-markers');
+        let at = 0, failure = null;
+        const readOne = async (r) => {
             const bookRoot = r.parentBook ? byPath.get(r.parentBook) : null;
             // an album song can name a page range of its album's tab book (`<Album>/Books/<name>/`)
             const albumBookRoots = !r.parentBook && r.kind !== 'book' ? booksOfAlbum.get(r.path.slice(0, r.path.lastIndexOf('/'))) || [] : [];
             const { view } = await loadSongView(store, r, { readPack: reader, cache: viewCache, bookRoot, albumBookRoots, hashFile: hash, hashes: state.hashes });
             next.set(r.path, view);
-        }
+            if (firstRead && ++reading.current && Date.now() - lastSaid > 400) { lastSaid = Date.now(); sayReading('progress'); }
+        };
+        const worker = async () => {
+            while (!failure && at < todo.length) {
+                try { await readOne(todo[at++]); } catch (err) { failure ||= { err }; }
+            }
+        };
+        await Promise.all(Array.from({ length: Math.min(SONG_READS_AT_ONCE, todo.length) }, worker));
+        if (failure) throw failure.err;
         for (const p of [...viewCache.keys()]) if (!byPath.has(p)) viewCache.delete(p);
         await cache.save(state);
-        views = next; roots = result.roots; issues = result.issues; unfiled = result.unfiled; lastState = result.state;
+        // the views in the order of the tree, however the reads finished
+        views = new Map(todo.map((r) => [r.path, next.get(r.path)])); roots = result.roots; issues = result.issues; unfiled = result.unfiled; lastState = result.state;
         pendingPaths.clear();
     }
 
