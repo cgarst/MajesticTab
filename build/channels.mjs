@@ -9,7 +9,6 @@ export const DEFAULT_CHANNEL = 'direct';
 const FULL = {
   extensions: 'full', // 'full' | 'off'
   selfUpdate: true,
-  youtube: 'full', // 'full' | 'official-origin' (official IFrame origin, no Referer override)
   // Splitting a recording into stems: Windows x64 (direct and Microsoft Store), macOS on Apple silicon (direct and Mac App Store), iOS
   // (built from source and the App Store) and Android arm64 and x86_64 (direct and Play). The targets are in
   // tauri/src-tauri/build.rs. The F-Droid channel (Android arm64 and x86_64) compiles ONNX Runtime itself (`ortFromSource`, build-ort.mjs),
@@ -28,7 +27,7 @@ export const channels = {
   },
   play: {
     platforms: ['android'],
-    capabilities: { ...FULL, ...STORE_BUILD, youtube: 'official-origin', stemSplit: true },
+    capabilities: { ...FULL, ...STORE_BUILD, stemSplit: true },
   },
   // No Google Play services, no self-update. F-Droid builds it unsigned; the release workflow also signs it with the
   // release key for the GitHub release (and F-Droid's reproducible-build check).

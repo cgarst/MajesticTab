@@ -4,8 +4,7 @@
 const DEFAULTS = {
     channel: 'web',
     extensions: 'full',
-    selfUpdate: true,
-    youtube: 'full'
+    selfUpdate: true
 };
 
 let config = { ...DEFAULTS };
