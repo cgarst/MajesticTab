@@ -1317,7 +1317,10 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
             switchView('tools');
         });
 
-        makeRowAccessible(container.querySelector('#emptyStateSyncFolderBtn'), openLibraryFolderSettings);
+        makeRowAccessible(container.querySelector('#emptyStateSyncFolderBtn'), async () => {
+            const { chooseSyncedLibraryFolder } = await import('./libraryPlaceUi.js');
+            await chooseSyncedLibraryFolder();
+        });
 
         makeRowAccessible(container.querySelector('#emptyStateRestoreBtn'), async () => {
             try {
@@ -2601,8 +2604,8 @@ export function libraryReadErrorHtml() {
 // Welcomes and handholds new users when the library is empty
 export function libraryEmptyWelcomeHtml({ title, subtitle }) {
     const syncFolderDesc = isIcloudDriveSupported()
-        ? 'Open a library you already keep in iCloud Drive, Dropbox, Google Drive or another sync folder'
-        : 'Open a library you already keep in Dropbox, Google Drive, OneDrive or another sync folder';
+        ? 'Open a library you already keep in iCloud Drive or another cloud storage location'
+        : 'Open a library you already keep in a cloud storage location';
     return `
     <div class="empty-welcome-container" role="region" aria-label="Welcome and getting started">
       <div class="empty-welcome-hero">

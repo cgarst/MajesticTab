@@ -27,6 +27,11 @@ function button(label, onClick, { primary = false } = {}) {
 }
 const actions = (...b) => { const d = el('div', 'conv-actions'); d.append(...b.filter(Boolean)); return d; };
 const say = (kind, text) => { const s = el('div', `task-status task-status-${kind}`, text); s.setAttribute('role', kind === 'error' ? 'alert' : 'status'); return s; };
+const folderSummary = (found) => (found.library
+    ? 'MajesticTab opens the library in that folder.'
+    : found.empty
+    ? 'That folder is empty, so MajesticTab starts a new library there.'
+    : 'That folder has files but no MajesticTab library. Its folders show in your library as artists.');
 
 /** Opens the task under its row, or closes it when it is open (and no move is running). */
 export async function toggleLibraryPlaceTask(slot) {
@@ -79,9 +84,7 @@ async function choosePhoneFolder(box, place, phone, icloud = false) {
     }
     if (out.cancelled) return;
     const { pick, found } = out;
-    const what = found.library ? 'MajesticTab opens the library in that folder.'
-        : found.empty ? 'That folder is empty, so MajesticTab starts a new library there.'
-        : 'That folder has files but no MajesticTab library. Its folders show in your library as artists.';
+    const what = folderSummary(found);
     const back = async () => { await phone.abandonPhoneFolder(pick).catch(() => {}); render(box.parentElement); };
     const open = async () => {
         try { await phone.adoptPhoneFolder(pick); } catch (err) {
@@ -133,9 +136,7 @@ async function openDesktopFolder(box, place, picked) {
         box.replaceChildren(say('done', `MajesticTab restarts with the library in ${found.root}.`));
         restartInLibrary();
     };
-    const what = found.library ? 'MajesticTab opens the library in that folder.'
-        : found.empty ? 'That folder is empty, so MajesticTab starts a new library there.'
-        : 'That folder has files but no MajesticTab library. Its folders show in your library as artists.';
+    const what = folderSummary(found);
     box.replaceChildren(
         el('p', 'conv-lead', `Open the library in ${found.root}?`),
         el('p', 'conv-sub', `${what} Nothing is copied, and your library stays in ${place.root}; choose it again here to go back.`),
@@ -189,4 +190,174 @@ async function move(box, toFolder) {
         : out?.reason === 'same-folder' ? 'That is the folder the library is in already.'
         : `The move stopped${out?.problem?.path ? ` at ${out.problem.path}` : ''}: ${shortReason(out?.problem?.reason)}. Nothing was removed; the library stays where it was.`;
     box.replaceChildren(say(out?.stopped ? 'info' : 'error', why), actions(button('Back', () => render(box.parentElement))));
+}
+
+function showFolderChoiceModal({ title, lead, detail, confirmLabel, onConfirm, onCancel, error }) {
+    document.getElementById('libraryFolderChoiceModal')?.remove();
+    const modal = el('div', 'theme-modal-backdrop');
+    modal.id = 'libraryFolderChoiceModal';
+
+    const card = el('div', 'theme-modal-card cm-card');
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-modal', 'true');
+    card.setAttribute('aria-labelledby', 'libFolderChoiceTitle');
+
+    const header = el('div', 'theme-modal-header');
+    const titles = el('div', 'theme-modal-titles');
+    const h = el('h5', 'modal-title mb-0 fs-6 fw-bold text-white', title);
+    h.id = 'libFolderChoiceTitle';
+    titles.append(h);
+    const headerActions = el('div', 'theme-modal-actions');
+    const closeBtn = el('button', 'brand-btn theme-modal-close-btn p-1 px-2');
+    closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', 'Close');
+    closeBtn.innerHTML = '<i class="bi-x-lg" aria-hidden="true"></i>';
+    headerActions.append(closeBtn);
+    header.append(titles, headerActions);
+
+    const body = el('div', 'theme-modal-body cm-body');
+    const footer = el('div', 'theme-modal-footer cm-footer');
+    card.append(header, body, footer);
+    modal.append(card);
+    document.body.appendChild(modal);
+    modal.style.display = 'flex';
+
+    const opener = document.activeElement;
+    let settled = false;
+    const close = (fromCancel = true) => {
+        if (modal.classList.contains('is-closing')) return;
+        document.removeEventListener('keydown', onKey, true);
+        modal.classList.add('is-closing');
+        setTimeout(() => modal.remove(), 160);
+        if (opener?.isConnected) opener.focus?.({ preventScroll: true });
+        if (fromCancel && !settled) { settled = true; onCancel?.(); }
+    };
+    function onKey(e) {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
+    }
+    document.addEventListener('keydown', onKey, true);
+    closeBtn.addEventListener('click', () => close(true));
+    modal.addEventListener('mousedown', (e) => { if (e.target === modal) close(true); });
+
+    if (error) {
+        body.replaceChildren(say('error', error));
+        const okBtn = button('Close', () => close(true));
+        footer.replaceChildren(okBtn);
+        okBtn.focus({ preventScroll: true });
+        return;
+    }
+
+    const leadEl = el('p', 'mb-0 fw-bold', lead);
+    const detailEl = el('p', 'small text-muted mb-0', detail);
+    body.replaceChildren(leadEl, detailEl);
+
+    const cancelBtn = button('Cancel', () => close(true));
+    const confirmBtn = button(confirmLabel, async () => {
+        confirmBtn.disabled = true;
+        cancelBtn.disabled = true;
+        closeBtn.disabled = true;
+        try {
+            const doneText = await onConfirm();
+            settled = true;
+            body.replaceChildren(say('done', doneText));
+            footer.replaceChildren();
+        } catch (err) {
+            body.replaceChildren(say('error', err?.message || String(err)));
+            const backBtn = button('Close', () => close(true));
+            footer.replaceChildren(backBtn);
+            closeBtn.disabled = false;
+            backBtn.focus({ preventScroll: true });
+        }
+    }, { primary: true });
+    footer.replaceChildren(cancelBtn, confirmBtn);
+    confirmBtn.focus({ preventScroll: true });
+}
+
+/**
+ * Opens the folder picker directly from "Other ways to get started" and asks for confirmation in a modal.
+ */
+export async function chooseSyncedLibraryFolder() {
+    const lib = getFolderLibrary();
+    const loc = await import('./libraryLocation.js');
+    if (!loc.folderPlaceAvailable()) {
+        const { showToast } = await import('./utils/toast.js');
+        showToast('Choosing a library folder is only available in the MajesticTab app.', 'info');
+        return;
+    }
+    if (!lib?.enabled) {
+        const { showToast } = await import('./utils/toast.js');
+        showToast('Restart MajesticTab, then try again. The folder library starts with the app.', 'info');
+        return;
+    }
+    let place = lib.place();
+    if (!place) {
+        try { await lib.refresh(); } catch { /* ignore */ }
+        place = lib.place();
+    }
+
+    if (isDesktop()) {
+        const picked = await pickFolder('Choose a library folder to open');
+        if (!picked) return;
+        if (picked === place?.root) {
+            const { showToast } = await import('./utils/toast.js');
+            showToast('The library is in that folder already.', 'info');
+            return;
+        }
+        let found;
+        try { found = await loc.inspectLibraryFolder(picked); } catch (err) {
+            showFolderChoiceModal({
+                title: 'Could not open folder',
+                error: `That folder could not be read: ${shortReason(err?.message || err)}.`,
+            });
+            return;
+        }
+        const stayText = place?.root
+            ? `your library stays in ${place.root}`
+            : 'your previous library stays where it was';
+        showFolderChoiceModal({
+            title: 'Choose a synced library folder',
+            lead: `Open the library in ${found.root}?`,
+            detail: `${folderSummary(found)} Nothing is copied, and ${stayText}; choose it again in Settings to go back.`,
+            confirmLabel: found.library || found.empty ? 'Open' : 'Open anyway',
+            onConfirm: async () => {
+                loc.useLibraryFolder(picked);
+                restartInLibrary();
+                return `MajesticTab restarts with the library in ${found.root}.`;
+            },
+        });
+        return;
+    }
+
+    const phone = await import('./phoneLibraryFolder.js');
+    const platform = phone.phonePlatform();
+    if (!platform) return;
+    let out;
+    try { out = await phone.pickPhoneFolder(); } catch (err) {
+        showFolderChoiceModal({
+            title: 'Could not open folder',
+            error: `That folder could not be opened: ${shortReason(err?.message || err)}.`,
+        });
+        return;
+    }
+    if (out.cancelled) return;
+    const { pick, found } = out;
+    const stayText = place
+        ? `the library in ${place.name || place.root} stays there`
+        : 'your previous library stays where it was';
+    showFolderChoiceModal({
+        title: 'Choose a synced library folder',
+        lead: `Open the library in ${pick.name}?`,
+        detail: `${folderSummary(found)} Nothing is copied, and ${stayText}; choose it again in Settings to go back.`,
+        confirmLabel: found.library || found.empty ? 'Open' : 'Open anyway',
+        onCancel: () => { phone.abandonPhoneFolder(pick).catch(() => {}); },
+        onConfirm: async () => {
+            try {
+                await phone.adoptPhoneFolder(pick);
+            } catch (err) {
+                throw new Error(`The folder could not be kept: ${shortReason(err?.message || err)}.`);
+            }
+            restartInLibrary();
+            return `MajesticTab restarts with the library in ${pick.name}.`;
+        },
+    });
 }
