@@ -5,12 +5,15 @@
 //     access is on the folder has an ordinary path, so the library reads and writes it like any folder. JS keeps only the name, for display.
 //   - Android: the system folder picker, through tauri-plugin-android-fs. The folder has no path, only a content URI, which is kept here with the
 //     permission persisted (persistPickerUriPermission), and read and written by src/storage/safFolderStore.js.
+//   - iOS, iCloud Drive: the app's own iCloud folder (the ubiquity container shown as "MajesticTab" in iCloud Drive; src/icloudDrive.js). It needs no
+//     picker and no grant, so only `{ kind: 'icloud' }` is kept; the path is asked for at each launch. Files not on the device are fetched with
+//     icloud_download (libraryLocation.js).
 // The choice is a device setting: never backed up or synced. A folder that cannot be reached any more (the person left it, removed the app's access,
 // signed out of the provider) is reported as `lost`; the library opens in the default folder meanwhile, and the choice is kept so it comes back
 // when access does.
 import { createSafFolderStore } from './storage/safFolderStore.js';
 
-export const PHONE_FOLDER_KEY = 'majestictab_phone_library_folder';   // JSON { kind: 'ios' | 'saf', name, uri? }; absent: the default folder
+export const PHONE_FOLDER_KEY = 'majestictab_phone_library_folder';   // JSON { kind: 'ios' | 'icloud' | 'saf', name, uri? }; absent: the default folder
 
 const ls = () => { try { return globalThis.localStorage || null; } catch { return null; } };
 const readRecord = () => { try { return JSON.parse(ls()?.getItem(PHONE_FOLDER_KEY) || 'null'); } catch { return null; } };
@@ -47,6 +50,7 @@ export function resetPhoneFolderState() { state = null; }
  * What the library folder choice is on this device, found once per run:
  *   { kind: 'none' }                                  the default folder
  *   { kind: 'path', path, name, via? }                iOS: a chosen folder, access is on; `path` is where it is
+ *   { kind: 'icloud', path, name }                    iOS: the app's iCloud Drive folder; `path` is where it is
  *   { kind: 'saf', uri, name }                        Android: a chosen folder; `uri` is what safFolderStore.js takes
  *   { kind: 'lost', name, reason }                    a folder was chosen and cannot be reached: the default opens instead
  */
@@ -58,6 +62,13 @@ export function phoneFolderState() {
 
 async function findState() {
     const platform = phonePlatform();
+    if (platform === 'ios' && readRecord()?.kind === 'icloud') {
+        const { getIcloudDriveRoot } = await import('./icloudDrive.js');
+        const path = await getIcloudDriveRoot();
+        // iCloud Drive turned off or signed out: the default opens meanwhile, and the choice is kept so it comes back with iCloud
+        if (!path) return { kind: 'lost', name: 'iCloud Drive', reason: 'iCloud Drive is not available. Turn it on in Settings > Apple Account > iCloud, and make sure MajesticTab is allowed to use it.' };
+        return { kind: 'icloud', path, name: 'iCloud Drive' };
+    }
     if (platform === 'ios') {
         const r = await ios('restore');
         if (r?.state === 'ok') { writeRecord({ kind: 'ios', name: r.name }); return { kind: 'path', path: r.path, name: r.name, via: r.via }; }
@@ -128,11 +139,27 @@ export async function pickPhoneFolder() {
     throw new Error('This device cannot choose a library folder.');
 }
 
+/**
+ * iOS: what is in the app's iCloud Drive folder, before it becomes the library folder: { pick: { kind: 'icloud', name }, found } (the shape
+ * pickPhoneFolder answers, for adoptPhoneFolder). Throws when iCloud Drive is not available.
+ */
+export async function inspectIcloudFolder() {
+    if (phonePlatform() !== 'ios') throw new Error('iCloud Drive is not available on this device.');
+    const { getIcloudDriveRoot, ICLOUD_UNAVAILABLE_MESSAGE } = await import('./icloudDrive.js');
+    const root = await getIcloudDriveRoot();
+    if (!root) throw new Error(ICLOUD_UNAVAILABLE_MESSAGE);
+    const names = (await globalThis.window.__TAURI__.fs.readDir(root)).map((e) => e.name).filter((n) => n && !n.startsWith('.'));
+    return { pick: { kind: 'icloud', name: 'iCloud Drive', path: root }, found: { names, empty: names.length === 0, library: names.includes('_library') } };
+}
+
 const sameUri = (a, b) => Boolean(a && b && (a.uri || a) === (b.uri || b));
 
 /** Makes a picked folder the library folder from the next start. The app reloads afterwards (the caller). */
 export async function adoptPhoneFolder(pick) {
-    if (pick.kind === 'ios') {
+    if (pick.kind === 'icloud') {
+        await ios('forget').catch(() => {});   // a folder chosen in Files before is let go
+        writeRecord({ kind: 'icloud', name: pick.name });
+    } else if (pick.kind === 'ios') {
         await ios('keep');
         writeRecord({ kind: 'ios', name: pick.name });
     } else {
@@ -146,6 +173,7 @@ export async function adoptPhoneFolder(pick) {
 
 /** The person did not confirm: the grant the pick took is given back, and the folder they had stays. */
 export async function abandonPhoneFolder(pick) {
+    if (pick.kind === 'icloud') return;   // nothing was taken
     if (pick.kind === 'ios') { await ios('restore').catch(() => {}); return; }
     const afs = await loadAndroidFs();
     const current = readRecord();

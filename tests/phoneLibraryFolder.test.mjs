@@ -105,3 +105,20 @@ test('conflict copies from sync tools are recognised as copies of the original, 
     }
     assert.equal(looksLikeCopy('Opus 2.gp5'), false);
 });
+
+test('ios icloud: the app\'s iCloud folder is kept as a record, found at each start, and lost when iCloud is off', async () => {
+    let root = '/icloud/Documents';
+    const calls = [];
+    platform('iPhone', async (cmd) => { calls.push(cmd); if (cmd === 'icloud_drive_root') return root; return { state: 'none' }; });
+    globalThis.window.__TAURI__.fs = { readDir: async () => [{ name: '_library' }, { name: '.hidden' }] };
+    const m = await fresh();
+    const out = await m.inspectIcloudFolder();
+    assert.deepEqual(out, { pick: { kind: 'icloud', name: 'iCloud Drive', path: root }, found: { names: ['_library'], empty: false, library: true } });
+    await m.adoptPhoneFolder(out.pick);
+    assert.deepEqual(JSON.parse(localStorage.getItem(m.PHONE_FOLDER_KEY)), { kind: 'icloud', name: 'iCloud Drive' });
+    assert.deepEqual(await m.phoneFolderState(), { kind: 'icloud', path: root, name: 'iCloud Drive' });
+    assert.ok(!calls.includes('plugin:ios-folder|restore'), 'the Files grant is not consulted for the iCloud folder');
+    root = null; m.resetPhoneFolderState();
+    assert.equal((await m.phoneFolderState()).kind, 'lost');
+    assert.ok(localStorage.getItem(m.PHONE_FOLDER_KEY), 'the choice is kept for when iCloud comes back');
+});

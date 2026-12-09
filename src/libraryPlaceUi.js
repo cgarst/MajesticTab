@@ -3,7 +3,8 @@
 //   - In a folder: the folder's path. On the desktop, "Move folder" picks another folder and moves the library there; "Change folder" opens the
 //     library in another folder instead (nothing is copied; the library in the current folder stays where it is).
 //   - On a phone: "Choose folder" picks any folder (the Files app on iOS, the system folder picker on Android) so a sync tool can keep it in step, and
-//     "Use the default folder" goes back. Nothing is copied: the library in the folder left stays there.
+//     "Use the default folder" goes back. Nothing is copied: the library in the folder left stays there. On iOS "Use iCloud Drive" opens the app's own
+//     iCloud Drive folder (no picker); on a Mac it opens that folder as the desktop's library folder.
 //   - In a browser: that the library is in the browser's own storage.
 // A move copies and checks every file, switches, clears the old place, then reloads the app so the library opens from its new place. It
 // can be cancelled between files (nothing is cleared then), and a second run picks up what was already copied.
@@ -54,20 +55,26 @@ async function render(slot) {
         return;
     }
     box.append(el('p', 'conv-lead', `Your library is in ${place.name || place.root}.`));
-    if (isDesktop()) { box.append(actions(button('Change folder', () => changeFolder(box, place)), button('Move folder', () => moveFolder(box, place)))); return; }
+    if (isDesktop()) {
+        const icloud = await import('./icloudDrive.js');
+        box.append(actions(button('Change folder', () => changeFolder(box, place)), button('Move folder', () => moveFolder(box, place)),
+            icloud.isIcloudDriveSupported() ? button('Use iCloud Drive', () => useIcloudOnDesktop(box, place, icloud)) : null));
+        return;
+    }
     const phone = await import('./phoneLibraryFolder.js');
     if (!phone.phonePlatform()) return;
     const choice = await phone.phoneFolderState();
     if (choice.kind === 'lost') box.append(say('error', `The folder ${choice.name || 'you chose'} is not available${choice.reason ? `: ${shortReason(choice.reason)}` : ''}. MajesticTab is using the default folder. Choose the folder again, or keep the default.`));
     else if (place.chosen) box.append(el('p', 'conv-sub', 'A sync tool can keep this folder in step. MajesticTab reads it again each time you come back to the app.'));
-    box.append(actions(button('Choose folder', () => choosePhoneFolder(box, place, phone)), (place.chosen || choice.kind === 'lost') ? button('Use the default folder', () => useDefault(box, phone)) : null));
+    const icloudNow = choice.kind === 'icloud';
+    box.append(actions(button('Choose folder', () => choosePhoneFolder(box, place, phone)), icloudNow ? null : button('Use iCloud Drive', () => choosePhoneFolder(box, place, phone, true)), (place.chosen || choice.kind === 'lost') ? button('Use the default folder', () => useDefault(box, phone)) : null));
 }
 
 // Phones: the system picker, then what is in the folder, then a confirmation; the library restarts in the folder
-async function choosePhoneFolder(box, place, phone) {
+async function choosePhoneFolder(box, place, phone, icloud = false) {
     let out;
-    try { out = await phone.pickPhoneFolder(); } catch (err) {
-        box.replaceChildren(say('error', `That folder could not be opened: ${shortReason(err?.message || err)}.`), actions(button('Back', () => render(box.parentElement))));
+    try { out = await (icloud ? phone.inspectIcloudFolder() : phone.pickPhoneFolder()); } catch (err) {
+        box.replaceChildren(say('error', `${icloud ? 'iCloud Drive' : 'That folder'} could not be opened: ${shortReason(err?.message || err)}.`), actions(button('Back', () => render(box.parentElement))));
         return;
     }
     if (out.cancelled) return;
@@ -86,7 +93,7 @@ async function choosePhoneFolder(box, place, phone) {
     };
     box.replaceChildren(
         el('p', 'conv-lead', `Open the library in ${pick.name}?`),
-        el('p', 'conv-sub', `${what} Nothing is copied, and the library in ${place.name || place.root} stays there; choose it again here to go back.`),
+        el('p', 'conv-sub', `${what} Nothing is copied, and the library in ${place.name || place.root} stays there; choose it again here to go back.${icloud ? ' iCloud keeps it in step on your other Apple devices.' : ''}`),
         actions(button('Cancel', back), button(found.library || found.empty ? 'Open' : 'Open anyway', open, { primary: true })),
     );
 }
@@ -97,12 +104,24 @@ async function useDefault(box, phone) {
     setTimeout(() => globalThis.location.reload(), 1500);
 }
 
+// Mac: the app's iCloud Drive folder opens as the library folder, the same as a folder chosen with Change folder
+async function useIcloudOnDesktop(box, place, icloud) {
+    const root = await icloud.getIcloudDriveRoot().catch(() => null);
+    if (!root) { box.replaceChildren(say('error', icloud.ICLOUD_UNAVAILABLE_MESSAGE), actions(button('Back', () => render(box.parentElement)))); return; }
+    if (root === place.root) { box.replaceChildren(say('info', 'The library is in iCloud Drive already.'), actions(button('Back', () => render(box.parentElement)))); return; }
+    await openDesktopFolder(box, place, root);
+}
+
 const pickFolder = (title) => globalThis.window.__TAURI__.dialog?.open?.({ directory: true, multiple: false, title }).catch(() => null);
 
 // Opens the library in another folder: nothing is copied, and the library in the current folder stays there
 async function changeFolder(box, place) {
     const picked = await pickFolder('Choose a library folder to open');
     if (!picked || picked === place.root) return;
+    await openDesktopFolder(box, place, picked);
+}
+
+async function openDesktopFolder(box, place, picked) {
     const loc = await import('./libraryLocation.js');
     let found;
     try { found = await loc.inspectLibraryFolder(picked); } catch (err) {

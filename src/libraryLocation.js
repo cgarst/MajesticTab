@@ -33,14 +33,17 @@ export async function libraryFolderRoot(chosen = get(LIBRARY_FOLDER_KEY)) {
  * The store over a library folder: the folder itself is the library's root (artist folders directly in it).
  * `picked` (iOS): the folder was chosen in the Files app. A cloud provider or sync tool watches it, so changes to a file already there go through
  * the file coordinator, a file that is not on the device is fetched before it is read, and iCloud placeholders are listed as the files they stand for.
+ * `container` (iOS): the app's own iCloud Drive folder. It has no grant to coordinate, so files are written plainly; evicted files are listed and
+ * fetched with icloud_download.
  */
-export function folderLibraryStore(root, { picked = null } = {}) {
+export function folderLibraryStore(root, { picked = null, container = false } = {}) {
     const listTree = (dir, prefix, stubs) => invoke('library_folder_list', { root: dir, prefix: prefix || null, stubs: Boolean(stubs) });   // the whole listing in one call
     if (!picked) shareLibraryFolder(root);   // Android: the folder shows in the Files app (read-only) unless the setting is off
-    const coordinate = picked ? iosCoordination() : undefined;
+    const coordinate = picked && !container ? iosCoordination() : undefined;
+    const icloud = container ? { download: (path) => invoke('icloud_download', { path }), listsEvicted: true }
+        : coordinate ? { download: coordinate.fetch, listsEvicted: true } : undefined;
     const store = createNativeFolderStore(root, {
-        rootName: null, label: 'your library folder', rootLabel: picked?.name || root, listTree, coordinate,
-        icloud: coordinate ? { download: coordinate.fetch, listsEvicted: true } : undefined,
+        rootName: null, label: 'your library folder', rootLabel: picked?.name || root, listTree, coordinate, icloud,
     });
     return Object.assign(store, { libraryPlace: { kind: 'folder', root, ...(picked ? { name: picked.name, chosen: true } : {}) }, cacheName: `majestictab_library_cache:${root}` });
 }
@@ -86,8 +89,8 @@ export async function libraryStoreForThisDevice(deps = {}) {
         bindRescanOnResume(rescanLibrary, choice);
         return store;
     }
-    if (choice.kind === 'path') {
-        const store = folderLibraryStore(await libraryFolderRoot(choice.path), { picked: choice });
+    if (choice.kind === 'path' || choice.kind === 'icloud') {
+        const store = folderLibraryStore(await libraryFolderRoot(choice.path), { picked: choice, container: choice.kind === 'icloud' });
         bindRescanOnResume(rescanLibrary, choice);
         return store;
     }
