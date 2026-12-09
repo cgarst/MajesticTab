@@ -30,8 +30,8 @@ export async function togglePinSongChecked(songId) {
 /**
  * Return library organized as Artist > Album > Song hierarchy
  */
-export async function getLibraryHierarchy() {
-    const songs = (await folderLibrarySongs()) ?? [];
+export async function getLibraryHierarchy({ wait = true } = {}) {
+    const songs = (await folderLibrarySongs(undefined, undefined, { wait })) ?? [];
 
     const artistMap = new Map();
 
@@ -229,8 +229,8 @@ export async function getLibraryHierarchy() {
 /**
  * Return library organized by Tuning groups -> Song lists
  */
-export async function getLibraryTuningsHierarchy(instrumentMode = getInstrumentMode()) {
-    const songs = (await folderLibrarySongs()) ?? [];
+export async function getLibraryTuningsHierarchy(instrumentMode = getInstrumentMode(), { wait = true } = {}) {
+    const songs = (await folderLibrarySongs(undefined, undefined, { wait })) ?? [];
     const tuningMap = new Map();
 
     for (const song of songs) {

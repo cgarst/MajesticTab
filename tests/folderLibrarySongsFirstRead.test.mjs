@@ -1,0 +1,42 @@
+// Run with: node --test tests/folderLibrarySongsFirstRead.test.mjs
+// src/folderLibrarySongs.js: the library page lists the songs read so far during the very first read instead of waiting for all of it.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { folderLibrarySongs } from '../src/folderLibrarySongs.js';
+
+function fakeLibrary() {
+    let release; const gate = new Promise((r) => { release = r; });
+    let done = false, refreshes = 0;
+    const lib = {
+        enabled: true,
+        refresh() { refreshes++; return gate.then(() => { done = true; return true; }); },
+        snapshot: () => (done ? {} : null),
+        listSongs: () => (done ? [{ path: 'A/B/One' }, { path: 'A/B/Two' }] : [{ path: 'A/B/One' }]),
+        filesStateNow: () => null, getSong: () => null, scoreTabs: () => [], listBooks: () => [], pins: () => [],
+        readPins: async () => ({ artists: [], composers: [], pieces: [] }),
+    };
+    return { lib, release: () => release(), refreshes: () => refreshes };
+}
+
+test('wait: false returns what is read so far at once, starts one read, and the read finishing is announced', async () => {
+    const { lib, release, refreshes } = fakeLibrary();
+    const events = [];
+    const had = globalThis.dispatchEvent;
+    globalThis.dispatchEvent = (e) => { events.push(e.type); return true; };
+    try {
+        const toast = () => {};
+        const first = await folderLibrarySongs(lib, toast, { wait: false });
+        const again = await folderLibrarySongs(lib, toast, { wait: false });
+        assert.equal(first.length, 1, 'the songs read so far');
+        assert.equal(again.length, 1);
+        assert.equal(refreshes(), 1, 'one read, however many times the page asks');
+        assert.deepEqual(events, []);
+        let waited = false;
+        const full = folderLibrarySongs(lib, toast).then((s) => { waited = true; return s; });   // any other caller still waits for the whole read
+        await new Promise((r) => setTimeout(r, 10));
+        assert.equal(waited, false);
+        release();
+        assert.equal((await full).length, 2);
+        assert.ok(events.includes('folderLibrary:read'));
+    } finally { globalThis.dispatchEvent = had; }
+});

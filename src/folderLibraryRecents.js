@@ -31,9 +31,9 @@ export const resetRecentDedupe = () => lastRecorded.clear();
  * Recents as the old records the Recents view and its resume card expect, merged across devices. Null where this device keeps no library (the caller reads the old records).
  * An entry whose song is not in the tree now is left out of the list and kept in the file.
  */
-export async function folderRecents(limit = 15, lib = getFolderLibrary()) {
+export async function folderRecents(limit = 15, lib = getFolderLibrary(), { wait = true } = {}) {
     if (!lib?.enabled) return null;
-    try { await folderLibrarySongs(lib); } catch { /* the list below then holds what was loaded */ }
+    try { await folderLibrarySongs(lib, undefined, { wait }); } catch { /* the list below then holds what was loaded */ }
     let entries;
     try { entries = await lib.readRecents(50); } catch (err) { console.warn('Recents could not be read:', err); return []; }
     const out = [];

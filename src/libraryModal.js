@@ -1031,6 +1031,33 @@ function renderMiniBarRulerHtml(currentBar, totalBars) {
     </div>`;
 }
 
+// The first read of a library (folderLibrary.js) says how far it is. The page lists the songs read so far with a line above them, counts up in place,
+// and draws again as songs come in (not while the search box is in use) and once more when the read is complete (pins and the rest are in by then).
+const libraryReadingProgress = () => { const lib = getFolderLibrary(); return lib?.enabled ? lib.readingProgress?.() ?? null : null; };
+const readingText = (p) => (p.total ? `Reading your library · ${p.current.toLocaleString()} of ${p.total.toLocaleString()} songs` : 'Reading your library…');
+let libraryShownPartial = false, readingRedrawTimer = null, readingRedrawnAt = 0;
+function redrawLibraryWhileReading() {
+    readingRedrawTimer = null;
+    const input = document.getElementById('libFilterInput');
+    if (!libraryShownPartial || activeView !== 'library' || (input && (input.value || document.activeElement === input))) return;
+    readingRedrawnAt = readingProgressNow();
+    renderView({ keepScroll: true }).catch((err) => console.warn('[library] redraw failed', err));
+}
+const readingProgressNow = () => libraryReadingProgress()?.current ?? 0;
+globalThis.addEventListener?.('folderLibrary:reading', (e) => {
+    const p = e.detail;
+    if (!p || !libraryShownPartial) return;
+    const note = document.getElementById('libReadingNote');
+    if (note && p.phase !== 'done') note.textContent = readingText(p);
+    if (p.phase === 'progress' && p.current > readingRedrawnAt && !readingRedrawTimer) readingRedrawTimer = setTimeout(redrawLibraryWhileReading, 1500);
+});
+globalThis.addEventListener?.('folderLibrary:read', () => {
+    if (!libraryShownPartial) return;
+    libraryShownPartial = false;
+    clearTimeout(readingRedrawTimer); readingRedrawTimer = null; readingRedrawnAt = 0;
+    if (activeView === 'library' && document.getElementById('libraryModalContent')) renderView({ keepScroll: true }).catch((err) => console.warn('[library] redraw failed', err));
+});
+
 // // -----------------------------------------------------------------------------
 // 1. LIBRARY BROWSER VIEW (Artist > Album > Song / Tunings)
 // -----------------------------------------------------------------------------
@@ -1045,7 +1072,11 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
         blurActiveLibraryElement(container);
     }
     syncLibraryBottomNav();
-    const hierarchy = await getLibraryHierarchy();
+    // The very first read of a library can take a while: draw the songs read so far with a line saying how far it is, and again as more come in
+    const hierarchy = await getLibraryHierarchy({ wait: false });
+    const reading = libraryReadingProgress();
+    if (reading) libraryShownPartial = true;   // cleared only when the read is complete (folderLibrary:read), so that last draw is never missed
+    const readingHtml = reading ? `<div class="lib-reading-note" id="libReadingNote" role="status">${readingText(reading)}</div>` : '';
     let artists = hierarchy.artists || [];
     let pinnedSongs = hierarchy.pinnedSongs || [];
 
@@ -1100,7 +1131,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
 
         container.innerHTML = headerHtml + libraryListToolbarHtml({}) + `
           <div id="libBrowseContent">
-            ${libraryEmptyWelcomeHtml({ title: welcomeTitle, subtitle: welcomeSubtitle })}
+            ${readingHtml || libraryEmptyWelcomeHtml({ title: welcomeTitle, subtitle: welcomeSubtitle })}
           </div>
           <div id="libFilteredSearchResults" style="display: none;"></div>
         </div>
@@ -1169,7 +1200,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
     // The resume card is the same whichever way the library is grouped
     let resumeHtml = '';
     try {
-        const [last] = (await folderRecents(1) ?? []);
+        const [last] = (await folderRecents(1, undefined, { wait: false }) ?? []);
         if (last) {
             const name = last.songTitle || last.name || 'Untitled';
             const lastBar = Number(last.lastBar) || 1;
@@ -1195,7 +1226,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
     // A. TUNINGS BROWSE MODE
     // ==========================================
     if (libraryBrowseMode === 'tunings') {
-        const tuningsHierarchy = await getLibraryTuningsHierarchy();
+        const tuningsHierarchy = await getLibraryTuningsHierarchy(undefined, { wait: false });
         let allTuningGroups = tuningsHierarchy.tunings || [];
         if (isHideNoTabSongsEnabled()) {
             allTuningGroups = allTuningGroups
@@ -1688,7 +1719,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
             // The default pick is remembered, or the first artist filled in above would replace it on the next render
             if (pinnedActive && pinnedGroupSelected === null) pinnedGroupSelected = true;
             let recentsList = [];
-            try { recentsList = (await folderRecents(15) ?? []); } catch (_) { recentsList = []; }
+            try { recentsList = (await folderRecents(15, undefined, { wait: false }) ?? []); } catch (_) { recentsList = []; }
             const recentsActive = recentsList.length > 0 && pinnedGroupSelected === 'recents';
             const recentsGroupHtml = recentsList.length > 0 ? `
               <button type="button" class="library-card pinned-group-card" id="libRecentsGroupBtn" ${recentsActive ? 'aria-current="true"' : ''}>
@@ -1790,7 +1821,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
                   countText: `${totalSongsForPane} ${totalSongsForPane === 1 ? 'song' : 'songs'}${!isCustomArtist && selectedArtist.albums.length > 0 ? ` · ${selectedArtist.albums.length} ${selectedArtist.albums.length === 1 ? 'album' : 'albums'}` : ''}`,
                   actionsHtml: `${isCustomArtist ? `<button class="btn btn-sm btn-theme-icon me-1" id="addCustomSongBtn" title="Add custom song" aria-label="Add custom song"><i class="bi-plus-lg" aria-hidden="true"></i></button>` : ''}${!isCustomArtist && selectedArtist ? `<button class="btn btn-sm btn-theme-icon pin-artist-btn me-1 ${isArtistPinnedState ? 'text-warning' : 'text-muted'}" data-artist-name="${escapeHtml(selectedArtist.name)}" title="${isArtistPinnedState ? 'Unpin artist' : 'Pin artist'}"><i class="bi-pin-angle${isArtistPinnedState ? '-fill' : ''}"></i></button>` : ''}`,
                   title: selectedArtist.name,
-                  titleActionsHtml: isCustomArtist ? '' : artistMenuHtml(await getLibraryHierarchy(), selectedArtist.name)
+                  titleActionsHtml: isCustomArtist ? '' : artistMenuHtml(await getLibraryHierarchy({ wait: false }), selectedArtist.name)
               })}
               ${isCustomArtist ? breadcrumbHtml : ''}
               ${shelfHtml}
@@ -1813,7 +1844,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
     }
 
     if (!toolbarHtml) toolbarHtml = libraryListToolbarHtml({ actionsHtml: toolbarActionsHtml });
-    container.innerHTML = headerHtml + toolbarHtml + `
+    container.innerHTML = headerHtml + toolbarHtml + readingHtml + `
       <div id="libBrowseContent">${bodyHtml}</div>
       <div id="libFilteredSearchResults" style="display: none;"></div>
     </div>
