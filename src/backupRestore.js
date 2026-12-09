@@ -227,7 +227,7 @@ async function deleteAllAppDataHeld() {
 
 /**
  * Clear cached data including persistent album artwork, MusicBrainz queries,
- * YouTube caches, and older web search caches.
+ * YouTube caches, older web search caches, and the folder library index.
  * @returns {Promise<number>} Number of cache items removed
  */
 export async function clearAppCache() {
@@ -256,6 +256,16 @@ export async function clearAppCache() {
         }
         totalCleared += tdKeys.length;
         tdKeys.forEach(k => localStorage.removeItem(k));
+    } catch (_) {}
+
+    // Clear the folder library index so folders are re-read fresh from disk
+    try {
+        const { getFolderLibrary } = await import('./folderLibraryPath.js');
+        const lib = getFolderLibrary();
+        if (lib?.enabled && typeof lib.clearIndex === 'function') {
+            totalCleared += await lib.clearIndex();
+            lib.refresh().catch(() => {});
+        }
     } catch (_) {}
 
     return totalCleared;
@@ -716,28 +726,34 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
               Clearing cached data frees local storage without affecting your stored tab files, songs, playlists, or settings.
             </div>
             <div class="row g-2 text-white-50 small">
-              <div class="col-6 col-md-3">
+              <div class="col-6 col-md">
                 <div class="p-2 rounded-2 backup-stat-card">
                   <div class="text-white fw-bold fs-6"><i class="bi-image text-info"></i></div>
                   <div class="text-truncate text-white-50" style="font-size:0.72rem;">Album art</div>
                 </div>
               </div>
-              <div class="col-6 col-md-3">
+              <div class="col-6 col-md">
                 <div class="p-2 rounded-2 backup-stat-card">
                   <div class="text-white fw-bold fs-6"><i class="bi-disc text-primary"></i></div>
                   <div class="text-truncate text-white-50" style="font-size:0.72rem;">MusicBrainz</div>
                 </div>
               </div>
-              <div class="col-6 col-md-3">
+              <div class="col-6 col-md">
                 <div class="p-2 rounded-2 backup-stat-card">
                   <div class="text-white fw-bold fs-6"><i class="bi-youtube text-danger"></i></div>
                   <div class="text-truncate text-white-50" style="font-size:0.72rem;">YouTube video</div>
                 </div>
               </div>
-              <div class="col-6 col-md-3">
+              <div class="col-6 col-md">
                 <div class="p-2 rounded-2 backup-stat-card">
                   <div class="text-white fw-bold fs-6"><i class="bi-cloud-download text-success"></i></div>
                   <div class="text-truncate text-white-50" style="font-size:0.72rem;">Search queries</div>
+                </div>
+              </div>
+              <div class="col-6 col-md">
+                <div class="p-2 rounded-2 backup-stat-card">
+                  <div class="text-white fw-bold fs-6"><i class="bi-folder2-open text-warning"></i></div>
+                  <div class="text-truncate text-white-50" style="font-size:0.72rem;">Library index</div>
                 </div>
               </div>
             </div>

@@ -152,6 +152,22 @@ export function createCacheTable({ indexedDB: factory, IDBKeyRange: _range, name
             tx.objectStore(KV).delete(key);
             await done;
         },
+        /** Clears the saved folder index (`files`, `inputs`, and index metadata in `kv`) while keeping other `kv` entries intact. */
+        async clearIndex() {
+            const d = await open();
+            const tx = d.transaction([FILES, KV, INPUTS], 'readwrite');
+            const files = tx.objectStore(FILES), inputs = tx.objectStore(INPUTS), kv = tx.objectStore(KV);
+            const done = new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = () => reject(tx.error); });
+            done.catch(() => {});
+            const [fileRows, inputRows] = await Promise.all([request(files.getAll()), request(inputs.getAll())]);
+            const puts = [
+                ...fileRows.map((r) => request(files.delete(r.path))),
+                ...inputRows.map((r) => request(inputs.delete(r.path))),
+                ...['saved', 'token', 'songs', 'hashes'].map((k) => request(kv.delete(k))),
+            ];
+            await Promise.all(puts);
+            await done;
+        },
         close() { try { db?.close(); } catch { /* already closed */ } db = null; },
     };
 }
@@ -366,6 +382,18 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (!on()) return Promise.resolve(false);
             if (!started) started = refreshNow().then(() => true).finally(() => { started = null; });
             return started;
+        },
+        /** Clears the cached folder index so the next `refresh()` re-reads every song folder fresh from disk. */
+        async clearIndex() {
+            if (!on()) return 0;
+            if (started) await started.catch(() => {});
+            await ensureStore();
+            const count = (await cache.loadInputs()).length || viewCache.size || (state?.table ? 1 : 0);
+            await cache.clearIndex();
+            state = null; lastState = null; keptInputs = new Map(); storedInputPaths = new Set();
+            views = new Map(); roots = []; issues = []; unfiled = [];
+            viewCache.clear();
+            return count;
         },
         /** Songs and books, as merged views, ordered by path. Empty where this device keeps no library or before the first refresh. */
         listSongs() { return on() ? [...views.values()].sort((a, b) => (a.path < b.path ? -1 : 1)) : EMPTY; },

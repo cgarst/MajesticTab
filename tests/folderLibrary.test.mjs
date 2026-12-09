@@ -2,7 +2,7 @@
 // src/folderLibrary.js on the fake IndexedDB (tests/storage/fakeIndexedDb.mjs). Not run in a browser.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isFolderLibraryEnabled, installFolderLibraryHook } from '../src/folderLibrary.js';
+import { isFolderLibraryEnabled, installFolderLibraryHook, createCacheTable } from '../src/folderLibrary.js';
 import { createTestFolderLibrary as createFolderLibrary, cliNativeRead } from './storage/nativeReadHarness.mjs';
 import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
@@ -437,4 +437,45 @@ test('readingProgress is set as soon as refresh starts, even while createStore i
     await assert.rejects(pending, /folder unavailable/);
     assert.equal(lib.readingProgress(), null);
     lib.close();
+});
+
+test('clearIndex wipes the saved folder index so the next refresh re-reads fresh from disk', async () => {
+    const { fake } = spyFake();
+    await populate(fake);
+    const cache = createCacheTable({ ...fake });
+    await cache.putKv('keepMe', { ok: true });
+    cache.close();
+
+    const lib = createFolderLibrary({ storage: flag(true), ...fake, readPack: noPack });
+    const seen = [];
+    const had = globalThis.dispatchEvent;
+    globalThis.dispatchEvent = (e) => { if (e.type === 'folderLibrary:reading') seen.push(e.detail.phase); return true; };
+    try {
+        await lib.refresh();
+        assert.equal(await lib.hasSavedIndex(), true);
+        assert.ok(lib.snapshot());
+        assert.equal(lib.listSongs().length, 4);
+
+        const cleared = await lib.clearIndex();
+        assert.ok(cleared >= 1);
+        assert.equal(await lib.hasSavedIndex(), false);
+        assert.equal(lib.snapshot(), null);
+        assert.equal(lib.listSongs().length, 0);
+
+        // Other kv metadata in the cache table is preserved
+        const afterClear = createCacheTable({ ...fake });
+        assert.deepEqual(await afterClear.getKv('keepMe'), { ok: true });
+        afterClear.close();
+
+        // Next refresh runs as a fresh firstRead
+        seen.length = 0;
+        await lib.refresh();
+        assert.equal(seen[0], 'start');
+        assert.equal(seen.at(-1), 'done');
+        assert.equal(await lib.hasSavedIndex(), true);
+        assert.equal(lib.listSongs().length, 4);
+    } finally {
+        globalThis.dispatchEvent = had;
+        lib.close();
+    }
 });

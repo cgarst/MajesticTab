@@ -509,7 +509,7 @@ export function initSettingsPage() {
         }).catch(() => {});
     }
     const danger = taskGroup('Danger zone',
-        ...[...oldLibTask, taskRow('cache', 'Clear cached data', 'Covers and downloads, kept only to load faster.', 'Clear', true),
+        ...[...oldLibTask, taskRow('cache', 'Clear cached data', 'Covers, downloads and library index, kept only to load faster.', 'Clear', true),
             taskRow('delete', 'Delete all data', 'Removes your library, setlists and settings from this device.', 'Delete', true)]);
     danger.classList.add('danger');
     panes.library?.appendChild(danger);
