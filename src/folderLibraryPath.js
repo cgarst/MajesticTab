@@ -5,6 +5,7 @@
 // branch runs unchanged. Nothing here writes, migrates or opens a store. The library it reads is `window.majesticFolderLibrary`
 // (installed by installFolderLibraryHook), or one passed in for tests.
 import { syncFor as mergeSyncFor } from './storage/songFolderMerge.js';
+import { hasBarTimeSyncs, resolveBarTimeSyncs } from './storage/barTimeSyncs.js';
 import { coverUrlOf } from './folderLibraryMusicBrainz.js';
 
 /** A path id has a folder separator, is not absolute and carries no URL scheme. Today's ids (song_..., tab_..., pack ids) never do.
@@ -100,6 +101,19 @@ export async function fileForPath(path, tabRef = null, lib = getFolderLibrary(),
         file = new File([bytes], baseName(ref.path));
     }
     const v = r.view;
+    if (!isBook && hasBarTimeSyncs(v)) {
+        await resolveBarTimeSyncs(v, async (scoreSha, sc) => {
+            if (scoreSha === r.score?.sha256) return new Uint8Array(await file.arrayBuffer());
+            if (!sc) return null;
+            const otherRef = bytesRef(v, sc);
+            if (!otherRef?.path) return null;
+            if (otherRef.kind === 'pack') {
+                const f = await packScoreFile(lib, otherRef, unpack);
+                return f ? new Uint8Array(await f.arrayBuffer()) : null;
+            }
+            return typeof lib.readFile === 'function' ? await lib.readFile(otherRef.path).catch(() => null) : null;
+        });
+    }
     // a text or PDF tab's synth MIDI kept beside it in the folder (see songFolderMerge)
     if (!isBook && v.synthMidi && ['txt', 'pdf'].includes(r.score?.format)) {
         try { const midi = await lib.readFile(`${path}/${v.synthMidi}`); if (midi) { file.synthMidiBytes = midi; file.synthMidiName = baseName(v.synthMidi); } } catch { /* plays with the app's synth */ }

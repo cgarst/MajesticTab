@@ -403,7 +403,8 @@ test('a pack with a nested stem layer and stemsComplete sets stemDefault and inh
     assert.equal(syncFor(view, view.stemDefault.lead, view.scores[0].sha256)?.data.points[1].timeMs, 100);
 });
 
-test('a pack sync that is a list of bar times is put on the played bars of its score', async () => {
+test('a pack sync that is a list of bar times is kept raw at scan time and placed lazily by resolveBarTimeSyncs', async () => {
+    const { resolveBarTimeSyncs } = await import('../src/storage/barTimeSyncs.js');
     const score = u8('not read: the played bars are given');
     const sync = u8(JSON.stringify({ version: 1, recording: 'r1', score: 'main', anchorType: 'bar', points: [1.5, 3] }));
     const manifest = {
@@ -416,7 +417,9 @@ test('a pack sync that is a list of bar times is put on the played bars of its s
     const read = async (playedBars) => {
         const s = createMemoryStore();
         await s.write(`${F}/a.mpak`, bytes);
-        const { view } = await load(s, F, { readPack: createPackSummaryReader({ readPlayedBars: async () => playedBars }) });
+        const { view } = await load(s, F, { readPack: createPackSummaryReader() });
+        assert.deepEqual(view.recordings[0].syncs[0].data.points, [1.5, 3], 'scan keeps raw bar times');
+        await resolveBarTimeSyncs(view, async () => score, { readPlayedBars: async () => playedBars });
         return view.recordings[0].syncs;
     };
     const syncs = await read([{ barIndex: 0, occurrence: 0 }, { barIndex: 0, occurrence: 1 }]);

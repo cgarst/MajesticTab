@@ -13,8 +13,10 @@
 // What the merged view does not hold is not carried: a pack's beat files, instruments and tunings, `scoreTracks`, `origin`, embedded audio and alternate scores
 // (each is reported in `warnings` when the view shows it was there). A book slice carries the whole parent PDF with its page range, because the spec cannot hold only the pages.
 import {
-    openMpak, buildMpak, zipParts, sha256, derivedPackId, validateManifest, validateSync, ANCHOR,
+    openMpak, buildMpak, zipParts, sha256, derivedPackId, validateManifest, validateSync, ANCHOR, isBarTimes,
 } from '../mpak/core/index.js';
+import { placeBarTimeSync } from './barTimeSyncs.js';
+import { extractPlayedBarsFromFile } from '../urlImport/attachSync.js';
 import { storeSource } from './packStore.js';
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -49,7 +51,7 @@ export function specSyncFile(data, { recording, score }) {
  * Resolves { blob, filename, manifest, warnings: [{ code, ... }], counts: { scores, recordings, sync, audioFiles } }. Throws Error('nothing to export: ...') when no score could be read
  * (a pack needs at least one score).
  */
-export async function exportSongAsMpak(store, view, { now = Date.now(), generator = { name: 'MajesticTab' } } = {}) {
+export async function exportSongAsMpak(store, view, { now = Date.now(), generator = { name: 'MajesticTab' }, readPlayedBars = extractPlayedBarsFromFile } = {}) {
     if (!view || view.kind === 'book') throw new Error('nothing to export: a book is not a song');
     const warnings = [];
     const warn = (code, extra = {}) => warnings.push({ code, ...extra });
@@ -106,6 +108,8 @@ export async function exportSongAsMpak(store, view, { now = Date.now(), generato
     }
     if (!manifestScores.length) throw new Error('nothing to export: this song has no score that could be read');
     const scoreFormat = new Map(manifestScores.map((s) => [s.id, s.format]));
+    const scoreArchivePath = new Map(manifestScores.map((s) => [s.id, s.path]));
+    const playedByScoreId = new Map();
 
     // ---- audio sources: a file is embedded once however many recordings name it
     const audioByKey = new Map();
@@ -166,7 +170,16 @@ export async function exportSongAsMpak(store, view, { now = Date.now(), generato
         for (const s of syncs || []) {
             const scoreId = scoreIdBySha.get(s.score);
             if (!scoreId || sync[scoreId]) { if (!scoreId) warn('sync-score-missing', { recording: id }); continue; }
-            const data = specSyncFile(s.data, { recording: id, score: scoreId });
+            let raw = s.data;
+            if (isBarTimes(raw)) {
+                if (!playedByScoreId.has(scoreId)) {
+                    const bytes = files.get(scoreArchivePath.get(scoreId));
+                    playedByScoreId.set(scoreId, bytes ? await readPlayedBars(bytes) : null);
+                }
+                raw = placeBarTimeSync(raw, scoreFormat.get(scoreId), playedByScoreId.get(scoreId));
+                if (!raw) { warn('sync-invalid', { recording: id, score: scoreId, reason: 'the list of bar times does not fit the bars the score plays' }); continue; }
+            }
+            const data = specSyncFile(raw, { recording: id, score: scoreId });
             const errs = validateSync(data, scoreFormat.get(scoreId));
             if (errs.length) { warn('sync-invalid', { recording: id, score: scoreId, reason: errs[0] }); continue; }
             const text = new TextEncoder().encode(`${JSON.stringify(data, null, 2)}\n`);

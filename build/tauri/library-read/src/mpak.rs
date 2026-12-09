@@ -3,8 +3,8 @@
 //! does) and the sync and beat files, never audio, and never writes. Warnings and errors are the JavaScript texts, in the same order.
 //!
 //! Left to the JavaScript code (`Fail::NeedsJs`): a pack whose manifest, sync or beat file is not valid UTF-8 or JSON (the page's
-//! error text is the engine's own), an entry that cannot be inflated, and a sync file that is a list of bar times (SPEC 9.1): placing
-//! those on the score's played bars needs the notation library's reading of the score, which is not here.
+//! error text is the engine's own) or an entry that cannot be inflated.
+//! A sync file that is a list of bar times (SPEC 9.1) is passed through as-is and placed on the score's played bars lazily when opened or exported.
 
 use crate::check::{validate_beats, validate_manifest, validate_sync};
 use crate::fail::{msg, needs_js, Fail, R};
@@ -213,11 +213,6 @@ pub fn open_mpak<S: ByteSource>(mut source: S) -> R<Opened<S>> {
     Ok(opened)
 }
 
-/// `isBarTimes`: a bar-anchored sync file whose points are bare numbers
-fn is_bar_times(sync: &Value) -> bool {
-    sync.get("anchorType").and_then(Value::as_str) == Some("bar") && sync.get("points").and_then(Value::as_array).is_some_and(|p| p.first().is_some_and(Value::is_number))
-}
-
 fn pick(o: &Obj, keys: &[&str]) -> Obj {
     let mut out = Obj::new();
     for k in keys {
@@ -279,13 +274,8 @@ pub fn read_pack_summary<S: ByteSource>(source: S) -> R<Value> {
                 match opened.file(sync_path, u64::MAX) {
                     Ok(bytes) => {
                         let doc = parse_json_file(&bytes, sync_path)?;
-                        if is_bar_times(&doc) {
-                            return needs_js("a sync file that is a list of bar times needs the score's played bars");
-                        }
                         if truthy(&doc) {
                             sync.insert(score_id.clone(), doc);
-                        } else {
-                            warnings.push(format!("{sync_path}: the list of bar times does not fit the bars the score plays"));
                         }
                     }
                     Err(Fail::Message(e)) => warnings.push(format!("{sync_path}: {e}")),
