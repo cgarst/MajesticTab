@@ -15,7 +15,7 @@ import { pointProblems, syncFit } from './pointCheck.js';
 import { buildBeatMap } from './beatMap.js';
 import { loadFromUrl, setToPoints, setsFittingScore, detectSets } from './importers/index.js';
 import { getMidiTickLookup } from '../gpProcessor/gpPlayer.js';
-import { hasNativeHttp } from '../s3Client.js';
+import { hasNativeHttp } from '../utils/nativeHttp.js';
 import { createSyncTimeline } from './syncTimeline.js';
 import { doubtfulIds } from './mapDoubts.js';
 import { isTvMode } from '../tvMode.js';

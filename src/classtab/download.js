@@ -2,7 +2,7 @@
 // Gets the Classtab archive onto the device: streamed through the native shell (the site does not allow cross-origin
 // requests, so a browser build cannot do it and offers "Choose ZIP file" instead), or read from a file the user picks.
 
-import { hasNativeHttp } from '../s3Client.js';
+import { hasNativeHttp } from '../utils/nativeHttp.js';
 import { ClasstabError } from './archive.js';
 
 export const CLASSTAB_HOME = 'https://www.classtab.org/';

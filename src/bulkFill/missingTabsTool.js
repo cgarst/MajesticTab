@@ -560,12 +560,8 @@ export function renderMissingTabsTool(container) {
         } else if (act === 'export-manifest' && songs) {
             const json = JSON.stringify(serializeMissingSongs(inScope()), null, 2);
             const blob = new Blob([json], { type: 'application/json' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = 'missing-tabs.json';
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            const { saveOrDownloadBlob } = await import('../bulkExport/bulkExportCore.js');
+            await saveOrDownloadBlob(blob, 'missing-tabs.json');
         } else if (act === 'search-song' && songs) {
             const song = songs.find((s) => s.id === e.target.closest('[data-act]').dataset.songId);
             if (song && lanes?.api.length) searchSong(song);

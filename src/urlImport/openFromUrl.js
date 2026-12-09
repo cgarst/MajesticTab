@@ -1,7 +1,7 @@
 // urlImport/openFromUrl.js
 // The "From URL" flow: downloads a file directly from a web address, and leaves opening it to the caller.
 
-import { hasNativeHttp } from '../s3Client.js';
+import { hasNativeHttp } from '../utils/nativeHttp.js';
 import { parseWebAddress, fileNameFor } from './urlImport.js';
 import { decodeText, charsetOf } from '../utils/decodeText.js';
 import { serviceDescLink, loadSpec, findOperation, asyncMapping, authOf, linkAddress, choicesOf, readChoices, choiceAddress } from './openApiDiscovery.js';

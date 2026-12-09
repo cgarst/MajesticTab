@@ -4,9 +4,6 @@ import './utils/pointerFocus.js';
 import './utils/functionKeyGuard.js';
 import { processPDF } from './pdfProcessor/pdfProcessor.js';
 import { canvasSize, getActiveLazy, disposeActiveLazy } from './pdfProcessor/lazyPages.js';
-// @googleDrive:begin
-import { setupDrivePicker, migrateGoogleAuth } from './googleDrive.js';
-// @googleDrive:end
 import { setupExportPDFButton } from './exportPdf.js';
 import { setupSaveToLibraryButton } from './saveToLibrary.js';
 import { clearLooseStorage } from './looseStorage.js';
@@ -45,7 +42,6 @@ import { initTheming } from './themeEngine.js';
 import { initUpdater } from './updater.js';
 import { initSecureStore } from './secureStore.js';
 import { initSyncRecordStore } from './audioSync/syncRecordStore.js';
-import { migrateS3Secret } from './s3Client.js';
 import { openLibraryModal, closeLibraryModal, isLibraryOpen } from './libraryModal.js';
 import { pathLibrary } from './folderLibraryPath.js';
 import { recordPathOpen } from './folderLibraryRecents.js';
@@ -1005,10 +1001,6 @@ async function initAppInner() {
     await initSecureStore();
     await initSyncRecordStore(); // sync points live in IndexedDB: load them before anything reads them
     clearLooseStorage(); // what an earlier run kept for files opened outside the library; before any file opens
-    migrateS3Secret();
-    // @googleDrive:begin
-    migrateGoogleAuth();
-    // @googleDrive:end
     initIOSAudioUnlock();
     setupExportPDFButton();
     setupSaveToLibraryButton();
@@ -1016,9 +1008,6 @@ async function initAppInner() {
     setupSongPinButton();
     setupAddToSetlistButton();
     setupSetlistNav(getCurrentFile);
-    // @googleDrive:begin
-    setupDrivePicker();
-    // @googleDrive:end
     setupSettings();
     setupPinchToZoom();
     initUpdater();

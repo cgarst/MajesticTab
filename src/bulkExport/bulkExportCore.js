@@ -183,7 +183,21 @@ export async function saveOrDownloadBlob(blobOrFile, filename, { forcePrompt = f
         }
     }
 
-    // 3. Fallback: browser download link
+    // 3. Modern desktop browsers: File System Access save picker (falls back if user gesture expired)
+    if (typeof window !== 'undefined' && typeof window.showSaveFilePicker === 'function') {
+        try {
+            const handle = await window.showSaveFilePicker({ suggestedName: filename });
+            const writable = await handle.createWritable();
+            await blobOrFile.stream().pipeTo(writable);
+            showToast(`Saved ${filename}`, 'success');
+            return true;
+        } catch (e) {
+            if (e?.name === 'AbortError') return false;
+            if (e?.name !== 'SecurityError') console.warn('[BulkExport] Save picker failed, using browser download:', e);
+        }
+    }
+
+    // 4. Fallback: browser download link
     if (typeof document === 'undefined') return false;
 
     const link = document.createElement('a');

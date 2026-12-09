@@ -2,11 +2,6 @@
 // Abstracted file providers for importing tab files and persisting them into the app file store.
 
 import { loadFile } from './main.js';
-// @googleDrive:begin
-import { openDrivePicker, redirectToGoogleAuth, isTokenValid, ensureFreshToken, usesNativeDrivePicker } from './googleDrive.js';
-// @googleDrive:end
-import { isIcloudDriveSupported } from './icloudDrive.js';
-import { hasFeature } from './channel.js';
 import { isIOSDevice } from './utils/iosAudioUnlock.js';
 import { openWebSearch, isNative as isNativeApp } from './webSearch.js';
 import { unwrapRedirectUrl } from './urlImport/openFromUrl.js';
@@ -52,8 +47,8 @@ export function getFileProvider(id) {
     return undefined;
 }
 
-// A browser without its library flag (libraryHere.js) opens files from the device and the cloud drives only: no web search, S3, WebDAV or From URL
-const LIBRARY_ONLY_PROVIDERS = new Set(['web-search', 's3', 'webdav', 'url']);
+// A browser without its library flag (libraryHere.js) opens files from the device only: no web search or From URL
+const LIBRARY_ONLY_PROVIDERS = new Set(['web-search', 'url']);
 
 /**
  * Get all registered file providers (filtered for current environment)
@@ -84,20 +79,6 @@ export async function openFromProvider(id, options = {}) {
  */
 export function getSaveProviders() {
     return getFileProviders().filter(p => !p.id.startsWith('web-search') && typeof p.save === 'function');
-}
-
-const SYNC_TARGET_KEY = 'majestictab_sync_target';
-
-/** Where the user keeps their backups: 'google-drive', 'icloud', 's3', 'webdav', 'folder', or null until they choose. */
-export function getPreferredStorage() {
-    try {
-        const target = localStorage.getItem(SYNC_TARGET_KEY);
-        return target === 'google-drive' && !hasFeature('googleDrive') ? null : target;
-    } catch (_) { return null; }
-}
-
-export function setPreferredStorage(target) {
-    try { localStorage.setItem(SYNC_TARGET_KEY, target); } catch (_) {}
 }
 
 /**
@@ -308,6 +289,46 @@ export const LocalFileProvider = {
         input.click();
     },
     async save(fileBlob, filename = 'MajesticTab-backup.mtbackup') {
+        const cancelledError = () => Object.assign(new Error('Save cancelled.'), { cancelled: true });
+
+        // 1. iOS: Share Sheet (Save to Files, iCloud Drive, AirDrop, etc.)
+        if (isIOSDevice()) {
+            const { exportIOSFile } = await import('./bulkExport/bulkExportCore.js');
+            const file = new File([fileBlob], filename, { type: fileBlob.type || 'application/octet-stream' });
+            const saved = await exportIOSFile(file, filename, { forcePrompt: true });
+            if (!saved) throw cancelledError();
+            return { success: true, name: filename, providerId: 'local' };
+        }
+
+        // 2. Desktop Tauri: native Save dialog so the user chooses the destination
+        const tauri = window.__TAURI__;
+        if (tauri?.dialog?.save && tauri?.fs?.writeFile && !/Android/i.test(navigator.userAgent)) {
+            const path = await tauri.dialog.save({
+                defaultPath: filename,
+                filters: [{ name: 'MajesticTab backup', extensions: ['mtbackup'] }]
+            });
+            if (!path) throw cancelledError();
+            await tauri.fs.writeFile(path, new Uint8Array(await fileBlob.arrayBuffer()));
+            return { success: true, name: path.split(/[\\/]/).pop() || filename, path, providerId: 'local' };
+        }
+
+        // 3. Modern desktop browsers: File System Access save picker (falls back if user gesture expired)
+        if (typeof window !== 'undefined' && typeof window.showSaveFilePicker === 'function') {
+            try {
+                const handle = await window.showSaveFilePicker({
+                    suggestedName: filename,
+                    types: [{ description: 'MajesticTab backup', accept: { 'application/octet-stream': ['.mtbackup'] } }]
+                });
+                const writable = await handle.createWritable();
+                await fileBlob.stream().pipeTo(writable);
+                return { success: true, name: handle.name || filename, providerId: 'local' };
+            } catch (err) {
+                if (err?.name === 'AbortError') throw cancelledError();
+                if (err?.name !== 'SecurityError') throw err;
+            }
+        }
+
+        // 4. Fallback: browser download
         const url = URL.createObjectURL(fileBlob);
         const a = document.createElement('a');
         a.href = url;
@@ -319,131 +340,6 @@ export const LocalFileProvider = {
         document.body.removeChild(a);
         setTimeout(() => URL.revokeObjectURL(url), 10000);
         return { success: true, name: filename, providerId: 'local' };
-    }
-};
-
-// @googleDrive:begin
-// --- Built-in Provider: Google Drive ---
-export const GoogleDriveFileProvider = {
-    id: 'google-drive',
-    name: 'Google Drive',
-    icon: 'icon-gdrive',
-    iconColorClass: 'text-danger',
-    description: 'Save or load tab files and backups directly to your Google Drive account',
-    badge: 'Cloud',
-    actionLabel: 'Connect and Open',
-    async open(options = {}) {
-        if (!usesNativeDrivePicker()) await ensureFreshToken();
-        if (usesNativeDrivePicker() || isTokenValid()) {
-            openDrivePicker(options);
-        } else {
-            redirectToGoogleAuth('open_drive_browser', options);
-        }
-    },
-    async save(fileBlob, filename = 'MajesticTab-backup.mtbackup', options = {}) {
-        const { saveFileToDrive, isTokenValid: checkToken, ensureFreshToken: refreshToken, redirectToGoogleAuth: authDrive } = await import('./googleDrive.js');
-        await refreshToken();
-        if (!checkToken()) {
-            authDrive();
-            throw new Error('Please authorize Google Drive to save the file.');
-        }
-        const result = await saveFileToDrive(fileBlob, filename, options.folderId, options.onProgress);
-        return { success: true, name: filename, id: result.id, providerId: 'google-drive' };
-    }
-};
-// @googleDrive:end
-
-// --- Built-in Provider: iCloud Drive (macOS and iOS app only) ---
-// Uses the system's own pickers and file access, so nothing goes over the network from MajesticTab.
-export const ICloudDriveFileProvider = {
-    id: 'icloud-drive',
-    name: 'iCloud Drive',
-    icon: 'bi-cloud',
-    iconColorClass: 'text-info',
-    description: 'Open tab files from iCloud Drive, and save backups there',
-    badge: 'Cloud',
-    actionLabel: 'Open from iCloud',
-    async save(fileBlob, filename = 'MajesticTab-backup.mtbackup') {
-        const { saveToIcloudDrive } = await import('./icloudDrive.js');
-        await saveToIcloudDrive(fileBlob, filename);
-        return { success: true, name: filename, providerId: 'icloud-drive' };
-    },
-    async open(options = {}) {
-        const dialog = window.__TAURI__?.dialog;
-        if (isIOSDevice() || !dialog?.open) {
-            // iOS: the system picker can't start in iCloud Drive, so browse the folder in the app instead
-            const { openIcloudBrowser } = await import('./icloudUi.js');
-            return openIcloudBrowser((file) => handlePickedFile(file, options));
-        }
-        const { getIcloudDriveRoot } = await import('./icloudDrive.js');
-        // Ubiquity container (Documents) is the user-visible MajesticTab folder; in com~apple~CloudDocs/MajesticTab its parent is the top of iCloud Drive
-        const root = await getIcloudDriveRoot().catch(() => null);
-        const defaultPath = root ? (root.endsWith('/Documents') ? root : root.replace(/\/[^/]+$/, '')) : null;
-        const picked = await dialog.open({
-            multiple: false,
-            title: 'Open from iCloud Drive',
-            filters: [{ name: 'Tab files', extensions: ['gp', 'gp3', 'gp4', 'gp5', 'gpx', 'pdf', 'txt', 'mpak'] }],
-            ...(defaultPath ? { defaultPath } : {})
-        });
-        const path = Array.isArray(picked) ? picked[0] : picked;
-        if (!path) return;
-        try {
-            const bytes = await window.__TAURI__.fs.readFile(path);
-            const name = path.split(/[\\/]/).pop();
-            await handlePickedFile(new File([bytes], name), options);
-        } catch (err) {
-            console.warn('Could not read iCloud Drive file:', err);
-            showToast('Could not read that file from iCloud Drive', 'error');
-        }
-    }
-};
-
-// --- Built-in Provider: S3-compatible bucket ---
-// Talks to the bucket directly from the browser with the user's own access key (see s3Client.js).
-export const S3FileProvider = {
-    id: 's3',
-    name: 'S3 Bucket',
-    icon: 'bi-hdd-network',
-    iconColorClass: 'text-warning',
-    description: 'Open tab files from Amazon S3, Cloudflare R2, Backblaze B2, MinIO or any S3-compatible bucket',
-    saveDescription: 'Save backups to Amazon S3, Cloudflare R2, Backblaze B2, MinIO or any S3 bucket',
-    badge: 'Cloud',
-    actionLabel: 'Open from Bucket',
-    async open(options = {}) {
-        const { openS3Browser } = await import('./s3Ui.js');
-        openS3Browser((file) => handlePickedFile(file, options));
-    },
-    async save(fileBlob, filename = 'MajesticTab-backup.mtbackup', options = {}) {
-        const { getS3Config, s3PutBlob, s3BasePrefix } = await import('./s3Client.js');
-        const config = getS3Config();
-        if (!config) throw new Error('Connect an S3 bucket first (Sync or Open File > S3 Bucket).');
-        await s3PutBlob(config, `${s3BasePrefix(config)}${filename}`, fileBlob, { onProgress: options.onProgress });
-        return { success: true, name: filename, providerId: 's3' };
-    }
-};
-
-// --- Built-in Provider: WebDAV ---
-// Talks to the server directly with the user's own login (see webdavClient.js).
-export const WebDavFileProvider = {
-    id: 'webdav',
-    name: 'WebDAV',
-    icon: 'bi-hdd-rack',
-    iconColorClass: 'text-info',
-    description: 'Open tab files from Nextcloud, ownCloud, Synology or any WebDAV server',
-    saveDescription: 'Save backups to Nextcloud, ownCloud, Synology or any WebDAV server',
-    badge: 'Cloud',
-    actionLabel: 'Open from WebDAV',
-    async open(options = {}) {
-        const { openWebDavBrowser } = await import('./webdavUi.js');
-        openWebDavBrowser((file) => handlePickedFile(file, options));
-    },
-    async save(fileBlob, filename = 'MajesticTab-backup.mtbackup') {
-        const { getWebDavConfig, davPut, davEnsureDir } = await import('./webdavClient.js');
-        const config = getWebDavConfig();
-        if (!config) throw new Error('Connect a WebDAV server first (Sync or Open File > WebDAV).');
-        await davEnsureDir(config, '');
-        await davPut(config, filename, fileBlob);
-        return { success: true, name: filename, providerId: 'webdav' };
     }
 };
 
@@ -551,16 +447,7 @@ export const WebSearchProvider = {
 
 // Register built-in providers
 registerFileProvider(LocalFileProvider);
-// @googleDrive:begin
-registerFileProvider(GoogleDriveFileProvider);
-// @googleDrive:end
-registerFileProvider(S3FileProvider);
-registerFileProvider(WebDavFileProvider);
 registerFileProvider(UrlFileProvider);
-
-if (isIcloudDriveSupported()) {
-    registerFileProvider(ICloudDriveFileProvider);
-}
 
 // Native apps hand the search to the system browser; the web build opens a tab, or fetches the file when the default
 // search provider is a service.

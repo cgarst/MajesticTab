@@ -84,7 +84,7 @@ export async function pickBackupFolder({ defaultPath } = {}) {
         return nativeHandle(path);
     }
     if (!hasBrowserPicker()) {
-        throw new Error('This browser cannot open local folders. Use the desktop app, Chrome or Edge, or back up to Google Drive.');
+        throw new Error('This browser cannot open local folders. Use the desktop app, Chrome or Edge, or save a backup file instead.');
     }
     try {
         const handle = await window.showDirectoryPicker({ id: 'majestictab-backup', mode: 'readwrite' });

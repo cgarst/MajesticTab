@@ -24,8 +24,6 @@ import { deleteClasstab } from './classtab/backup.js';
 
 let modalElement = null;
 let currentBackupFile = null;
-let activeGoogleAuthHandler = null;
-let activeDriveAccountHandler = null;
 
 let activeReloadState = {
     running: false,
@@ -444,14 +442,6 @@ export async function openBackupModal(initialTab = 'backup', options = {}) {
 export function closeBackupModal() {
     leaveEmbeddedBackup();
     currentBackupFile = null;
-    if (activeGoogleAuthHandler) {
-        window.removeEventListener('googleAuthSuccess', activeGoogleAuthHandler);
-        activeGoogleAuthHandler = null;
-    }
-    if (activeDriveAccountHandler) {
-        window.removeEventListener('googleAuthChanged', activeDriveAccountHandler);
-        activeDriveAccountHandler = null;
-    }
     activeReloadState.listeners.clear();
     activeReloadState.completionListeners.clear();
 }
@@ -563,16 +553,6 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
 
     modal.innerHTML = `
     <div class="theme-modal-card backup-modal-card">
-      <!-- Linked Google account (shown only while connected) -->
-      <!-- @googleDrive:begin -->
-      <div id="driveAccountRow" class="px-3 pt-2 d-none align-items-center justify-content-between gap-2">
-        <span class="small text-white-50 text-truncate"><i class="icon-gdrive me-1"></i> Google Drive is connected on this device</span>
-        <button type="button" class="btn btn-sm btn-theme-outline px-2 py-1 flex-shrink-0" id="driveDisconnectBtn" style="font-size:0.72rem;">
-          <i class="bi-box-arrow-right me-1"></i> Disconnect
-        </button>
-      </div>
-      <!-- @googleDrive:end -->
-
       <!-- Modal Body -->
       <div class="theme-modal-body p-3">
         <!-- TAB 1: CREATE BACKUP -->
@@ -598,12 +578,7 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
             <div class="small fw-semibold text-white-50 mb-2">Save backup</div>
             <div class="d-flex align-items-center gap-2 flex-wrap" id="backupProviderButtons">
               ${providers.map((p) => {
-                  const label = p.id === 'local' ? 'To file…'
-                      : p.id === 's3' ? 'To S3 bucket'
-                      : p.id === 'webdav' ? 'To WebDAV'
-                      : p.id === 'google-drive' ? 'To Google Drive'
-                      : p.id === 'icloud-drive' ? 'To iCloud Drive'
-                      : `To ${p.name}`;
+                  const label = p.id === 'local' ? 'To file…' : `To ${p.name}`;
                   return `<button type="button" class="btn btn-sm btn-theme-outline px-3" data-backup-provider="${escapeHtml(p.id)}" data-provider-name="${escapeHtml(p.name)}">${escapeHtml(label)}</button>`;
               }).join('')}
             </div>
@@ -627,35 +602,7 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
               <button type="button" class="btn btn-sm btn-theme-outline px-3" id="restoreBrowseBtn">
                 <span>From file…</span>
               </button>
-              <!-- @googleDrive:begin -->
-              <button type="button" class="btn btn-sm btn-theme-outline px-3" id="restoreDriveBtn">
-                <span>From Google Drive</span>
-              </button>
-              <!-- @googleDrive:end -->
             </div>
-
-            <!-- @googleDrive:begin -->
-            <div id="restoreDriveContainer" class="mt-3 pt-3 text-start" style="display: none;">
-              <div class="d-flex align-items-center justify-content-between mb-2">
-                <span class="small fw-semibold text-white">Backups in Google Drive</span>
-                <button type="button" class="btn btn-sm btn-link p-0 text-white-50 text-decoration-none" id="restoreDriveCloseBtn" title="Close" aria-label="Close backups">
-                  <i class="bi-x-lg"></i>
-                </button>
-              </div>
-              <div class="d-flex justify-content-end mb-2">
-                <button type="button" class="btn btn-sm btn-theme-outline px-2 py-1" id="restoreDrivePickBtn" style="font-size: 0.72rem;">Pick a different file…</button>
-              </div>
-              <div id="restoreDriveLoading" class="py-3" style="display: none;">
-                <div class="task-progress"><div class="task-progress-text"><span class="task-progress-label">Looking for backups…</span></div><div class="task-progress-track is-indeterminate" role="progressbar" aria-label="Looking for backups"><div class="task-progress-fill"></div></div></div>
-              </div>
-              <div id="restoreDriveEmpty" class="py-3 text-center text-white-50 small" style="display: none;">No backups found in this Google Drive folder.</div>
-              <div id="restoreDriveError" class="py-2 text-danger small" style="display: none;"></div>
-              <div id="restoreDriveList" class="d-flex flex-column gap-2" style="max-height: 220px; overflow-y: auto;"></div>
-
-              <!-- Download progress -->
-              <div id="restoreDriveDownloadProgress" class="task-status mt-2" style="display:none;" role="status"></div>
-            </div>
-            <!-- @googleDrive:end -->
           </div>
 
           <!-- Step 2: Inspection Card (Hidden until file selected) -->
@@ -1118,157 +1065,6 @@ function attachModalHandlers(modal, options = {}) {
             restoreExecuteBtn.textContent = 'Try again';
         }
     });
-
-    // @googleDrive:begin
-    const restoreDriveBtn = modal.querySelector('#restoreDriveBtn');
-    const restoreDriveContainer = modal.querySelector('#restoreDriveContainer');
-    const restoreDriveLoading = modal.querySelector('#restoreDriveLoading');
-    const restoreDriveEmpty = modal.querySelector('#restoreDriveEmpty');
-    const restoreDriveError = modal.querySelector('#restoreDriveError');
-    const restoreDriveList = modal.querySelector('#restoreDriveList');
-
-    const renderDriveBackupsList = (backups) => {
-        restoreDriveList.innerHTML = '';
-        backups.forEach(b => {
-            const dateStr = b.modifiedTime
-                ? new Date(b.modifiedTime).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-                : 'Unknown date';
-            const item = document.createElement('div');
-            item.className = 'drive-backup-item d-flex align-items-center justify-content-between p-2 rounded-2';
-            item.style.cursor = 'pointer';
-            item.innerHTML = `
-                <div class="d-flex align-items-center gap-2 min-w-0 me-2 text-start">
-                    <div class="text-truncate">
-                        <div class="fw-semibold text-white small text-truncate" title="${escapeHtml(b.name)}">${escapeHtml(b.name)}</div>
-                        <div class="text-white-50" style="font-size: 0.7rem;">${escapeHtml(`${dateStr} • ${formatBytes(b.size)}`)}</div>
-                    </div>
-                </div>
-                <div class="d-flex align-items-center gap-2 flex-shrink-0 ms-2">
-                    <button type="button" class="btn btn-sm btn-theme-outline px-2 py-1 select-drive-backup-btn" style="font-size: 0.72rem;">Select</button>
-                </div>
-            `;
-            const btn = item.querySelector('.select-drive-backup-btn');
-            const setBusy = (busy) => {
-                restoreDriveList.querySelectorAll('.drive-backup-item').forEach(el => {
-                    el.style.pointerEvents = busy ? 'none' : '';
-                    el.style.opacity = busy ? '0.6' : '';
-                });
-                btn.disabled = busy;
-                btn.textContent = busy ? 'Loading…' : 'Select';
-            };
-            const onSelect = async (e) => {
-                e.stopPropagation();
-                setBusy(true);
-                const dlProgress = modal.querySelector('#restoreDriveDownloadProgress');
-                showTaskProgress(dlProgress, { label: `Downloading ${b.name}…`, detail: `0 B of ${formatBytes(b.size || 0)}`, value: 0 });
-                try {
-                    const { downloadDriveBackupFile } = await import('./googleDrive.js');
-                    const fileObj = await downloadDriveBackupFile(b.id, b.name, ({ loaded, total, percent }) => {
-                        showTaskProgress(dlProgress, { label: `Downloading ${b.name}…`, detail: `${formatBytes(loaded)} of ${formatBytes(total || b.size || loaded)}`, value: percent });
-                        btn.textContent = `${percent}%`;
-                    });
-                    clearTaskStatus(dlProgress);
-                    setBusy(false);
-                    await handleSelectedBackupFile(fileObj, 'Google Drive');
-                } catch (err) {
-                    console.error('Failed to download Drive backup:', err);
-                    showTaskResult(dlProgress, 'error', `Could not download the backup. ${err.message}`);
-                    setBusy(false);
-                }
-            };
-            item.addEventListener('click', onSelect);
-            btn.addEventListener('click', onSelect);
-            restoreDriveList.appendChild(item);
-        });
-    };
-
-    const loadGoogleDriveBackups = async () => {
-        const { isTokenValid, ensureFreshToken, redirectToGoogleAuth, fetchDriveBackups } = await import('./googleDrive.js');
-
-        await ensureFreshToken();
-        if (!isTokenValid()) {
-            redirectToGoogleAuth('restore_backup');
-            return;
-        }
-
-        restoreDriveContainer.style.display = 'block';
-        restoreDriveLoading.style.display = 'block';
-        restoreDriveEmpty.style.display = 'none';
-        restoreDriveError.style.display = 'none';
-        restoreDriveList.innerHTML = '';
-        restoreDriveBtn.disabled = true;
-        try {
-            const backups = await fetchDriveBackups();
-            if (!backups.length) restoreDriveEmpty.style.display = 'block';
-            else renderDriveBackupsList(backups);
-        } catch (err) {
-            console.error('Failed to fetch Drive backups:', err);
-            restoreDriveError.style.display = 'block';
-            restoreDriveError.textContent = `Could not load backups from Google Drive: ${err.message}`;
-        } finally {
-            restoreDriveLoading.style.display = 'none';
-            restoreDriveBtn.disabled = false;
-        }
-    };
-
-    restoreDriveBtn?.addEventListener('click', loadGoogleDriveBackups);
-    modal.querySelector('#restoreDriveCloseBtn')?.addEventListener('click', () => { restoreDriveContainer.style.display = 'none'; });
-
-    // A .mtbackup file the app didn't save itself: the user hands it over through the Google Picker
-    modal.querySelector('#restoreDrivePickBtn')?.addEventListener('click', async () => {
-        const { isTokenValid, ensureFreshToken, redirectToGoogleAuth, pickDriveFile, downloadDriveBackupFile, usesNativeDrivePicker } = await import('./googleDrive.js');
-        try {
-            if (!usesNativeDrivePicker()) await ensureFreshToken();
-            if (!usesNativeDrivePicker() && !isTokenValid()) {
-                redirectToGoogleAuth('restore_backup');
-                return;
-            }
-            const doc = await pickDriveFile({ title: 'Select a .mtbackup file from Google Drive' });
-            if (!doc) return;
-            if (!doc.name.toLowerCase().endsWith('.mtbackup')) {
-                showToast(`"${doc.name}" is not a .mtbackup file.`, 'warning');
-                return;
-            }
-            await handleSelectedBackupFile(await downloadDriveBackupFile(doc.id, doc.name), 'Google Drive');
-        } catch (err) {
-            console.error('Failed to pick Drive backup:', err);
-            showToast(err.message, 'error');
-        }
-    });
-    if (options.autoLoadDrive) {
-        loadGoogleDriveBackups();
-    }
-    if (activeGoogleAuthHandler) {
-        window.removeEventListener('googleAuthSuccess', activeGoogleAuthHandler);
-    }
-    const driveAccountRow = modal.querySelector('#driveAccountRow');
-    const refreshDriveAccountRow = async () => {
-        const { isGoogleDriveConnected } = await import('./googleDrive.js');
-        const connected = await isGoogleDriveConnected();
-        driveAccountRow?.classList.toggle('d-none', !connected);
-        driveAccountRow?.classList.toggle('d-flex', connected);
-    };
-    refreshDriveAccountRow();
-    if (activeDriveAccountHandler) window.removeEventListener('googleAuthChanged', activeDriveAccountHandler);
-    activeDriveAccountHandler = () => {
-        refreshDriveAccountRow();
-    };
-    window.addEventListener('googleAuthChanged', activeDriveAccountHandler);
-    modal.querySelector('#driveDisconnectBtn')?.addEventListener('click', async () => {
-        const { disconnectGoogleDrive } = await import('./googleDrive.js');
-        disconnectGoogleDrive();
-        showToast('Disconnected Google Drive on this device.', 'info');
-    });
-
-    activeGoogleAuthHandler = (e) => {
-        refreshDriveAccountRow();
-        if (e.detail?.state === 'restore_backup') {
-            if (currentBackupFile) return;
-            loadGoogleDriveBackups();
-        }
-    };
-    window.addEventListener('googleAuthSuccess', activeGoogleAuthHandler);
-    // @googleDrive:end
 
     // --- DELETE ALL DATA ACTION ---
     const deleteAllConfirmCheckbox = modal.querySelector('#deleteAllConfirmCheckbox');

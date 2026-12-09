@@ -5176,10 +5176,10 @@ export async function openRecentItem(r) {
     showToast(`File "${r.name}" could not be opened.`, 'warning');
 }
 
-// The "Add tab" sources for this client, straight from the provider registry: Web Search on the desktop app, iCloud Drive
-// where it is supported, Google Drive only in builds that include it. `attrs` ties each row to its song or album.
+// The "Add tab" sources for this client, straight from the provider registry: Web Search and From URL when a library is kept.
+// `attrs` ties each row to its song or album.
 function addTabProviderItemsHtml(buttonClass, attrs = '') {
-    const order = ['local', 'google-drive', 'icloud-drive', 's3', 'webdav', 'url', 'web-search'];
+    const order = ['local', 'url', 'web-search'];
     const rank = (p) => { const i = order.indexOf(p.id); return i < 0 ? order.length : i; };
     return [...getFileProviders()].sort((a, b) => rank(a) - rank(b)).map((p) => {
         const tint = String(p.icon).startsWith('icon-') ? '' : ` ${p.iconColorClass || ''}`;
