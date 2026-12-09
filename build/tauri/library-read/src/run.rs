@@ -39,6 +39,9 @@ pub fn run(source: &dyn Source, state: Option<State>, known: &BTreeMap<String, S
     let listing = source.list().map_err(|e| e.to_string())?;
     (emit.borrow_mut())(Event::Listed(listing.len()));
     let mut hashed = 0usize;
+    // Hashing is reported only while the list is reconciled: the songs' own hashes come later, when the bar already shows song progress, and
+    // an indeterminate "scores read" update then would throw it back to the start until the next song.
+    let reconciling = std::cell::Cell::new(true);
     let mut hasher = |path: &str, entry: &Entry| -> Result<HashOutcome, String> {
         if entry.remote_only {
             return Ok(HashOutcome::NeedsJs("not on this device".into()));
@@ -46,13 +49,16 @@ pub fn run(source: &dyn Source, state: Option<State>, known: &BTreeMap<String, S
         let file = source.open(path).map_err(|e| format!("{path}: {e}"))?;
         let hash = sha256_hex(file).map(HashOutcome::Hash).map_err(|e| format!("{path}: {e}"))?;
         hashed += 1;
-        (emit.borrow_mut())(Event::Hashed(hashed));
+        if reconciling.get() {
+            (emit.borrow_mut())(Event::Hashed(hashed));
+        }
         Ok(hash)
     };
     let (result, needs_js) = reconcile(listing, Options { range_read: true, cheap_list: true, state }, &mut hasher)?;
     if let Some(first) = needs_js.first() {
         return Ok(Finish::NeedsJs(format!("{}: {}", first.path, first.reason)));
     }
+    reconciling.set(false);
     (emit.borrow_mut())(Event::Reconciled(&result));
     let mut hashes = result.state.hashes.clone();
     let todo: Vec<usize> = result.roots.iter().enumerate().filter(|(_, r)| !r.hidden && r.kind != "both-markers").map(|(i, _)| i).collect();
