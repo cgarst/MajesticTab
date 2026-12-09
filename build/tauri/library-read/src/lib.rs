@@ -1,0 +1,8 @@
+//! Reads the folder library natively. Stage 1: listing, reconcile and score hashes (see src/storage/songFolderReconcile.js, which
+//! this must match exactly; tests/libraryReadParity.test.mjs compares the two on the same folders).
+
+pub mod hash;
+pub mod names;
+pub mod path_source;
+pub mod reconcile;
+pub mod source;
