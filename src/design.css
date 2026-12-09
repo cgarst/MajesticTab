@@ -2338,6 +2338,13 @@ body.fretboard-open {
   max-width: 560px;
 }
 
+.lib-read-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
 .empty-welcome-cta-group {
   display: flex;
   align-items: center;

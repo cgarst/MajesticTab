@@ -258,14 +258,14 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
     }
 
     /**
-     * The read done natively, or false when it is not (no native read here, a cloud-only file in the library, a library the native side cannot read whole): the page
+     * The read done natively, or false when it is not (no native read here, a library the native side cannot read whole): the page
      * then reads as before. A song folder it cannot read exactly is read here with `loadSongView`, so what the list shows is the same either way.
      */
     async function readTreeNatively(firstRead) {
         if (!nativeRead || hashFile || readPack) return false;   // a stand-in hasher or pack reader is the page's own read (tests)
         try { const st = storage === undefined ? safeStorage() : storage; if (st?.getItem('majestictab_native_read') === '0') return false; } catch { /* no storage: on */ }   // a switch for finding out which read a problem is in; this device only
         const place = nativePlaceOf(store?.libraryPlace);
-        if (!place || (await cloudFiles()).size) return false;   // a file kept in the cloud only is read from its cached hash and summary, by the page
+        if (!place) return false;
         nativeActive = true;
         let result = null;
         const songs = new Map();
@@ -315,31 +315,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         for (const p of pending.keep) next.set(p, before.kept.get(p));
         for (const row of pending.put) next.set(row.path, row);
         keptInputs = next; storedInputPaths = new Set(next.keys());
-        await rememberNativeDetails(result, songs);
         return true;
-    }
-
-    /** What the page's own read keeps as it goes, so a file that later stays in the cloud only keeps its place in the list: each score's hash and each pack's summary, per path. */
-    async function rememberNativeDetails(result, songs) {
-        const location = await cache.getKv(CURRENT_LOCATION_KEY);
-        const baseFiles = location ? (await cache.getKv(treeBaselineKey(location)))?.files : null;
-        for (const r of result.roots) {
-            const got = songs.get(r.path)?.inputs;
-            for (const f of r.files || []) {
-                const b = baseFiles?.[f.path];
-                const rv = b && b.l === f.version ? b.r : null;
-                if (isHashedPath(f.path)) {
-                    const sha = state.hashes?.[`${f.path}\u0000${f.size}\u0000${f.version}`];
-                    const c = sha ? await cache.getKv(SCORE_HASH(f.path)) : null;
-                    if (sha && (!c || c.l !== f.version || c.r !== rv || c.sha256 !== sha)) { try { await cache.putKv(SCORE_HASH(f.path), { l: f.version, r: rv, sha256: sha }); } catch { /* next time */ } }
-                }
-                const pack = got?.packs?.find((p) => p.rel === f.rel && p.summary);
-                if (pack) {
-                    const c = await cache.getKv(PACK_SUMMARY(f.path));
-                    if (!c || c.l !== f.version || c.r !== rv) await rememberPackSummary(f.path, { l: f.version, r: rv, summary: pack.summary });
-                }
-            }
-        }
     }
 
     async function readTree(firstRead) {

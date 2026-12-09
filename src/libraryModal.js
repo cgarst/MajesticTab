@@ -20,7 +20,7 @@ import { openFromProvider, getFileProviders, openLibraryPath } from './fileProvi
 import { pathLibrary, getFolderLibrary } from './folderLibraryPath.js';
 import { folderRecents, removeFolderRecent, clearFolderRecents, restoreFolderRecents } from './folderLibraryRecents.js';
 import { updateFolderAlbumMetadata } from './folderLibraryMusicBrainz.js';
-import { folderLibrarySong, markFolderLibraryStale, BOOK_NOT_OPENED, BOOKS_NOT_CHANGED, folderLibrarySongs } from './folderLibrarySongs.js';
+import { folderLibrarySong, markFolderLibraryStale, folderLibraryReadError, BOOK_NOT_OPENED, BOOKS_NOT_CHANGED, folderLibrarySongs } from './folderLibrarySongs.js';
 import { renderOpenFileView } from './openFileModal.js';
 import { libraryHere } from './libraryHere.js';
 import { renderSetlistsView, openAddToSetlistModal } from './setlistUi.js';
@@ -1127,10 +1127,11 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
     if (artists.length === 0) {
         const welcomeTitle = 'Welcome to MajesticTab';
         const welcomeSubtitle = 'Play and practice guitar tabs.';
+        const readFailed = !reading && folderLibraryReadError();
 
         container.innerHTML = headerHtml + libraryListToolbarHtml({}) + `
           <div id="libBrowseContent">
-            ${readingHtml || libraryEmptyWelcomeHtml({ title: welcomeTitle, subtitle: welcomeSubtitle })}
+            ${readingHtml || (readFailed ? libraryReadErrorHtml() : libraryEmptyWelcomeHtml({ title: welcomeTitle, subtitle: welcomeSubtitle }))}
           </div>
           <div id="libFilteredSearchResults" style="display: none;"></div>
         </div>
@@ -1139,6 +1140,19 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
         bindLibraryToolbarEvents(container);
         // An empty library still searches the catalog and the web
         setupLibraryFilter(container, { hierarchy, artists: [], selectedArtist: null, selectedAlbum: null, selectedTuning: null, pinnedSongs: [] });
+
+        container.querySelector('#libReadErrorChooseBtn')?.addEventListener('click', async () => {
+            const { getSettingsDataHost } = await import('./backupRestore.js');
+            const slot = await getSettingsDataHost('libplace');
+            if (slot && slot.hidden) {
+                const { toggleLibraryPlaceTask } = await import('./libraryPlaceUi.js');
+                await toggleLibraryPlaceTask(slot);
+            }
+        });
+        container.querySelector('#libReadErrorRetryBtn')?.addEventListener('click', () => {
+            markFolderLibraryStale();
+            renderView();
+        });
 
         const makeRowAccessible = (el, onClick) => {
             if (!el) return;
@@ -2418,6 +2432,20 @@ export function libraryEmptyStateHtml({ icon, title, message, actionsHtml = '' }
           <p class="text-muted ${actionsHtml ? 'mb-3' : 'mb-0'}">${message}</p>
           ${actionsHtml ? `<div class="d-flex gap-2 flex-wrap">${actionsHtml}</div>` : ''}
         </div>`;
+}
+
+export function libraryReadErrorHtml() {
+    return `
+    <div class="empty-welcome-container" role="region" aria-label="Library could not be read">
+      <div class="empty-welcome-hero">
+        <h2 class="empty-welcome-title">The library could not be read</h2>
+        <p class="empty-welcome-sub">Your library folder could not be opened. If you keep your library in a folder synced by iCloud Drive or another sync provider, choose that folder again in Settings.</p>
+        <div class="lib-read-error-actions">
+          <button type="button" class="btn btn-sm btn-theme-primary px-4" id="libReadErrorChooseBtn">Choose library folder</button>
+          <button type="button" class="btn btn-sm btn-theme-outline px-3" id="libReadErrorRetryBtn">Try again</button>
+        </div>
+      </div>
+    </div>`;
 }
 
 // Welcomes and handholds new users when the library is empty

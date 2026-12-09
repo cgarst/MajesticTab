@@ -17,6 +17,9 @@ let stale = true;   // the tree is read at the first use and again after the lib
 
 export const LIBRARY_NOT_READ = 'The library could not be read';
 
+/** True when the last attempt to read the folder library failed. */
+export function folderLibraryReadError() { return firstReadFailed; }
+
 /** The next read of the folder library's songs reads the tree again (the library opened). */
 export function markFolderLibraryStale() { stale = true; }
 

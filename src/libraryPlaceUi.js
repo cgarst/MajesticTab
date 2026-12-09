@@ -45,7 +45,7 @@ async function render(slot) {
     const loc = await import('./libraryLocation.js');
     if (!lib?.enabled) { box.appendChild(say('info', 'Restart MajesticTab, then open this again. The folder library starts with the app.')); return; }
     let place = lib.place();   // known since startup: no rescan or file count, so the task shows right away
-    if (!place) { await lib.refresh(); place = lib.place(); }   // the store is not open yet (only right after the app starts)
+    if (!place) { try { await lib.refresh(); } catch { /* show the folder controls even when the current folder cannot be read */ } place = lib.place(); }   // the store is not open yet (only right after the app starts)
     if (!loc.folderPlaceAvailable()) {
         const kept = await loc.keepBrowserStorage();
         box.append(
@@ -54,10 +54,10 @@ async function render(slot) {
         );
         return;
     }
-    box.append(el('p', 'conv-lead', `Your library is in ${place.name || place.root}.`));
+    box.append(el('p', 'conv-lead', place ? `Your library is in ${place.name || place.root}.` : 'Your current library folder could not be read.'));
     if (isDesktop()) {
         const icloud = await import('./icloudDrive.js');
-        box.append(actions(button('Change folder', () => changeFolder(box, place)), button('Move folder', () => moveFolder(box, place)),
+        box.append(actions(button('Change folder', () => changeFolder(box, place)), place ? button('Move folder', () => moveFolder(box, place)) : null,
             icloud.isIcloudDriveSupported() ? button('Use iCloud Drive', () => useIcloudOnDesktop(box, place, icloud)) : null));
         return;
     }
@@ -65,9 +65,9 @@ async function render(slot) {
     if (!phone.phonePlatform()) return;
     const choice = await phone.phoneFolderState();
     if (choice.kind === 'lost') box.append(say('error', `The folder ${choice.name || 'you chose'} is not available${choice.reason ? `: ${shortReason(choice.reason)}` : ''}. MajesticTab is using the default folder. Choose the folder again, or keep the default.`));
-    else if (place.chosen) box.append(el('p', 'conv-sub', 'A sync tool can keep this folder in step. MajesticTab reads it again each time you come back to the app.'));
+    else if (place?.chosen) box.append(el('p', 'conv-sub', 'A sync tool can keep this folder in step. MajesticTab reads it again each time you come back to the app.'));
     const icloudNow = choice.kind === 'icloud';
-    box.append(actions(button('Choose folder', () => choosePhoneFolder(box, place, phone)), icloudNow ? null : button('Use iCloud Drive', () => choosePhoneFolder(box, place, phone, true)), (place.chosen || choice.kind === 'lost') ? button('Use the default folder', () => useDefault(box, phone)) : null));
+    box.append(actions(button('Choose folder', () => choosePhoneFolder(box, place, phone)), icloudNow ? null : button('Use iCloud Drive', () => choosePhoneFolder(box, place, phone, true)), (place?.chosen || choice.kind === 'lost') ? button('Use the default folder', () => useDefault(box, phone)) : null));
 }
 
 // Phones: the system picker, then what is in the folder, then a confirmation; the library restarts in the folder
@@ -93,7 +93,7 @@ async function choosePhoneFolder(box, place, phone, icloud = false) {
     };
     box.replaceChildren(
         el('p', 'conv-lead', `Open the library in ${pick.name}?`),
-        el('p', 'conv-sub', `${what} Nothing is copied, and the library in ${place.name || place.root} stays there; choose it again here to go back.${icloud ? ' iCloud keeps it in step on your other Apple devices.' : ''}`),
+        el('p', 'conv-sub', `${what} Nothing is copied, and ${place ? `the library in ${place.name || place.root}` : 'your previous library'} stays there; choose it again here to go back.${icloud ? ' iCloud keeps it in step on your other Apple devices.' : ''}`),
         actions(button('Cancel', back), button(found.library || found.empty ? 'Open' : 'Open anyway', open, { primary: true })),
     );
 }
