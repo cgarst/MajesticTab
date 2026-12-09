@@ -9,7 +9,6 @@ export const DEFAULT_CHANNEL = 'direct';
 const FULL = {
   extensions: 'full', // 'full' | 'off'
   selfUpdate: true,
-  googleDrive: true,
   youtube: 'full', // 'full' | 'official-origin' (official IFrame origin, no Referer override)
   // Splitting a recording into stems: Windows x64 (direct and Microsoft Store), macOS on Apple silicon (direct and Mac App Store), iOS
   // (built from source and the App Store) and Android arm64 and x86_64 (direct and Play). The targets are in
@@ -35,7 +34,7 @@ export const channels = {
   // release key for the GitHub release (and F-Droid's reproducible-build check).
   fdroid: {
     platforms: ['android'],
-    capabilities: { ...FULL, selfUpdate: false, googleDrive: false, stemSplit: true, ortFromSource: true, bundledModel: true },
+    capabilities: { ...FULL, selfUpdate: false, stemSplit: true, ortFromSource: true, bundledModel: true },
   },
   // What `node build/build-tauri.mjs ios` builds by default: an iOS app compiled from source for the builder's own device.
   // No self-update, because iOS builds are never published as downloads (only the App Store build is).
@@ -81,10 +80,9 @@ export function resolveChannel(id) {
 
 /** Cargo features the channel builds with (build/tauri/src-tauri/Cargo.toml replaces its `default` with these). */
 export function cargoFeatures(id) {
-  const { selfUpdate, googleDrive, stemSplit, bundledModel } = channels[id].capabilities;
+  const { selfUpdate, stemSplit, bundledModel } = channels[id].capabilities;
   return [
     ...(selfUpdate ? ['self-update'] : []),
-    ...(googleDrive ? ['google-auth'] : []),
     ...(stemSplit ? ['stem-split'] : []),
     ...(bundledModel ? ['bundled-model'] : []),
   ];

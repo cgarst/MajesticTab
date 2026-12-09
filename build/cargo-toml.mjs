@@ -13,20 +13,15 @@ export function rewriteCargoToml(content, target, channel) {
   if (pattern.test(content)) {
     content = content.replace(pattern, crateTypes);
   }
-  // Channel capabilities (self-update, google-auth) become the crate's default features.
+  // Channel capabilities (self-update, stem-split) become the crate's default features.
   const defaultFeatures = `default = [${cargoFeatures(channel).map((feature) => `"${feature}"`).join(', ')}]`;
   content = content.replace(/^default\s*=\s*\[.*?\]$/m, defaultFeatures);
   // Drop the plugin crates the build never compiles, so the source tree can leave their directories out (F-Droid's
-  // recipe removes them: its source scan rejects iOS crates without a lock and the Google Play services plugin).
+  // recipe removes them: its source scan rejects iOS crates without a lock).
   // Android has no use for the iOS and Apple plugins (every `tauri-plugin-ios-*` and `tauri-plugin-apple-*` crate, so a
-  // new one is covered without touching this file); a channel without Google Drive has no use for google-auth.
+  // new one is covered without touching this file).
   if (target === 'android') {
     content = content.replace(/^tauri-plugin-(?:ios|apple)-[a-z0-9-]+ = .*\r?\n/gm, '');
-  }
-  if (!channels[channel].capabilities.googleDrive) {
-    content = content.replace(/^tauri-plugin-google-auth = .*\r?\n/m, '');
-    // lib.rs still names the feature in cfg attributes, so keep it declared, with nothing behind it.
-    content = content.replace(/^google-auth = \[.*?\]$/m, 'google-auth = []');
   }
   if (!channels[channel].capabilities.stemSplit) {
     // The separator comes from a git repository and brings a prebuilt library; a channel without it should not fetch either

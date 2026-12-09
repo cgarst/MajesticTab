@@ -88,10 +88,6 @@ node build/build-tauri.mjs macos --debug-tools
   ```
   Outputs `dist/MajesticTab-ios.ipa`. This is for installing on your own devices with your own signing. Do not distribute it: the Apple Developer Program License Agreement (section 7.6) only allows App Store, TestFlight and the other Apple channels for iOS apps.
 
-### Google Drive credentials
-
-Google Drive works in every build with no setup. The desktop OAuth client (`src/googleDesktopClient.js`) and Picker API key (`src/googleDrive.js`) are public by design for installed applications. To use your own Google Cloud project instead, set `GOOGLE_DESKTOP_CLIENT_ID`, `GOOGLE_DESKTOP_CLIENT_KEY`, and/or `GOOGLE_PICKER_API_KEY` in a git-ignored `.env` file at the repository root before building.
-
 ---
 
 ## PDF optimizer workflow

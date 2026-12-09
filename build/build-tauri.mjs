@@ -369,15 +369,6 @@ async function separationModel() {
   return { path: cached, file };
 }
 
-// Channels without Google Drive build without the google-auth plugin, so its capability file (which names the
-// plugin's permission) must not be present either. Restored on exit so builds don't leave the tree dirty.
-if (!channelCapabilities.googleDrive) {
-  const capabilityPath = path.join(tauriDir, 'src-tauri', 'capabilities', 'google-auth.json');
-  const capabilityContent = await readFile(capabilityPath, 'utf8');
-  rmSync(capabilityPath);
-  process.on('exit', () => writeFileSync(capabilityPath, capabilityContent));
-}
-
 if (channel === 'fdroid') {
   // build-info.js is embedded in the native library, so F-Droid's rebuild (no CI variables) only matches the APK
   // we publish if it records the same channel and build id the release workflow passes, and no git commit.
@@ -639,8 +630,8 @@ if (target === 'android') {
         `;
   manifest = manifest.replace('</activity>', `${viewFilters}</activity>`);
   await writeFile(manifestPath, manifest);
-  // `tauri android build` rewrites these from the plugins compiled in, so ones left by an earlier build (possibly with
-  // google-auth) are dropped here and the finished project is verified again after the build.
+  // `tauri android build` rewrites these from the plugins compiled in, so ones left by an earlier build are dropped
+  // here and the finished project is verified again after the build.
   await rm(path.join(androidProject, 'tauri.settings.gradle'), { force: true });
   await rm(path.join(androidProject, 'app', 'tauri.build.gradle.kts'), { force: true });
   await verifyOrExit(channel, { androidProject });

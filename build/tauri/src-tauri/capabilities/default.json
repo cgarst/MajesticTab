@@ -17,8 +17,6 @@
     "core:window:allow-is-fullscreen",
     "core:window:allow-set-fullscreen",
     "core:app:allow-exit",
-    "oauth:allow-start",
-    "oauth:allow-cancel",
     "opener:allow-open-url",
     "opener:allow-default-urls",
     "fs:default",

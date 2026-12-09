@@ -1,13 +1,13 @@
 // storage/contract.js
-// The one interface every storage backend (local folder, iCloud folder, S3, WebDAV, Google Drive) implements, so the
+// The one interface every storage backend (local folder, iCloud folder, memory) implements, so the
 // sync engine and the pack reader can work with paths and never with a provider's ids, listings or folder handles.
 //
 // A store is a flat set of files addressed by '/'-separated paths ("packs/<id>/manifest.json"). Folders are not objects:
-// they exist while a file is under them. Adapters that need real folders (a local folder, WebDAV, Drive) create and prune
+// they exist while a file is under them. Adapters that need real folders (a local folder) create and prune
 // them behind this interface.
 //
-//   label: string                                  for messages ("your S3 bucket")
-//   location: string                               for the UI ("bucket / MajesticTab")
+//   label: string                                  for messages ("your library folder")
+//   location: string                               for the UI ("MajesticTab")
 //   capabilities: { rangeRead, conditionalWrite, cheapList, realFolders }   see CAPABILITIES
 //   open({ create }) -> boolean                    resolves the root; false when absent and !create
 //   list(prefix = '') -> [{ path, size, version, modifiedTime }]   every file under prefix, recursively, in no set order
@@ -38,11 +38,11 @@
 // a path onto itself changes nothing. A store without the `move` capability has no move method; callers use moveFile(),
 // which falls back to copy, verify, then delete the source, so the source is never removed before the copy is checked.
 //
-// Copy (optional, the cloud hand-over: "copy in the cloud"). `copy(from, to, { ifVersion })` copies one file inside the store, on the service's
-// side (S3 CopyObject, Drive files.copy, WebDAV COPY, a file copy in a local folder), so no byte travels through the device. `ifVersion` is the
+// Copy (optional). `copy(from, to, { ifVersion })` copies one file inside the store, on the store's
+// side (a file copy in a local folder), so no byte travels through the device. `ifVersion` is the
 // version `to` must have (null: `to` must not exist). It throws NotFoundError when `from` is absent and ConflictError when `to` is in the way.
-// It returns { version, size, contentHash?, sourceHash? }: the copy's version and size, and, where the service reports one, the content hash of
-// the copy and of the source (Drive's md5Checksum, S3's ETag of a single-part object), which match for a faithful copy. A store without the
+// It returns { version, size, contentHash?, sourceHash? }: the copy's version and size, and, where reported, the content hash of
+// the copy and of the source, which match for a faithful copy. A store without the
 // `copy` capability has no copy method, and callers upload instead.
 //
 // Streaming (optional). `readChunks(path, { range, chunkSize })` returns an async iterable of Uint8Array pieces of the file (or of the
@@ -55,15 +55,15 @@
 
 /** What an adapter can do beyond the minimum. Callers branch on these, never on the provider name. */
 export const CAPABILITIES = Object.freeze({
-    /** read(path, { range }) fetches only those bytes (S3, WebDAV, Drive, local files). Without it the adapter reads the whole file and slices. */
+    /** read(path, { range }) fetches only those bytes (local files). Without it the adapter reads the whole file and slices. */
     rangeRead: 'rangeRead',
-    /** write/delete with ifVersion is enforced by the server (If-Match, If-None-Match, generation match), not by a check-then-write. */
+    /** write/delete with ifVersion is enforced by the backend, not by a check-then-write. */
     conditionalWrite: 'conditionalWrite',
-    /** list(prefix) is one cheap call (S3 listing, a directory read). False for Drive, where every folder level is a query. */
+    /** list(prefix) is one cheap call (a directory read). */
     cheapList: 'cheapList',
     /** Files are visible to the user as real files and folders and may be edited or moved outside the app. */
     realFolders: 'realFolders',
-    /** changesSince(token) is available (Drive's changes.list, WebDAV sync-collection). Without it callers always take a full list(). */
+    /** changesSince(token) is available. Without it callers always take a full list(). */
     changeFeed: 'changeFeed',
     /** move(from, to) is one native step (a rename, one transaction). Without it moveFile() copies, verifies and then deletes. */
     move: 'move',
@@ -89,7 +89,7 @@ const SEGMENT_BAD = /[\\\u0000-\u001f\u007f:*?"<>|]/;
 
 /**
  * Throws BadPathError unless `path` is a safe store path: no leading or trailing slash, no empty, "." or ".." segments,
- * no backslash, control character or character that Windows, WebDAV or an S3 key listing mishandles. Every adapter calls
+ * no backslash, control character or character that Windows or other filesystems mishandle. Every adapter calls
  * this first, so a name that works on one backend works on all of them.
  */
 export function checkStorePath(path) {

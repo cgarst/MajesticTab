@@ -1429,7 +1429,6 @@ export function recordFileToRecents(file) {
         startPage: file.startPage || null,
         endPage: file.endPage || null,
         fileStoreId: file.fileStoreId || null,
-        driveFileId: file.driveFileId || null,
         librarySongId: file.librarySongId || null,
         standalone: Boolean(file.mpakStandalone),
         providerId: file.providerId || 'local',

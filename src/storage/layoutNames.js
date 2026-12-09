@@ -16,7 +16,7 @@ export const MAX_NAME_BYTES = 240;
 const INVALID = /[\\/\u0000-\u001f\u007f-\u009f:*?"<>|​-‏‪-‮⁠-⁩﻿￾￿]/g;
 const RESERVED_WINDOWS = /^(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[0-9¹²³])$/i;
 
-/** Compares names: NFC, then lower case. The same fold the folder, WebDAV and Drive stores use for their case-twin checks. */
+/** Compares names: NFC, then lower case. The same fold the folder store uses for its case-twin checks. */
 export const foldName = (name) => String(name).normalize('NFC').toLowerCase();
 
 const utf8Length = (s) => new TextEncoder().encode(s).length;

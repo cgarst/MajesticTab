@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
-  "identifier": "s3-http",
-  "description": "Outbound requests to the S3-compatible bucket the user configures, whose address is not known in advance",
+  "identifier": "http",
+  "description": "Outbound HTTP/HTTPS requests from the app without browser CORS rules (URL imports, MusicBrainz, Classtab)",
   "windows": ["main"],
   "permissions": [
     {

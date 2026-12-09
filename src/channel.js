@@ -5,7 +5,6 @@ const DEFAULTS = {
     channel: 'web',
     extensions: 'full',
     selfUpdate: true,
-    googleDrive: true,
     youtube: 'full'
 };
 

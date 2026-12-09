@@ -378,10 +378,6 @@ function arrangeSongPanel() {
         'local': 'This Device',
         'web-search': 'Web Search',
         'tab-downloader': 'Web Search', // the id files were saved with before it was renamed
-        'google-drive': 'Google Drive',
-        'icloud-drive': 'iCloud Drive',
-        's3': 'Amazon S3',
-        'webdav': 'WebDAV',
         'url': 'Web URL'
     };
 

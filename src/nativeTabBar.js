@@ -222,9 +222,9 @@ function refreshAll() {
 }
 
 // The native bar belongs to the library at every width (phones, iPads, the iPhone Duo in portrait, macOS):
-// A dialog floating over the library (the From URL box, the S3 and WebDAV browsers, the Drive picker): the glass bar and
-// field are native views above the page, so they would sit on top of it (the macOS rail can stay, see railDim). Embedded Tools panes and Settings data tasks are not floating.
-const FLOATING_DIALOG = '.theme-modal-backdrop:not(.tool-embedded):not(.is-embedded):not(.is-closing), .picker-dialog, .picker-dialog-bg, [class*="picker-dialog"], [class*="picker-frame"], iframe[src*="picker"]';
+// A dialog floating over the library (such as the From URL box): the glass bar and field are native views above the
+// page, so they would sit on top of it (the macOS rail can stay, see railDim). Embedded Tools panes and Settings data tasks are not floating.
+const FLOATING_DIALOG = '.theme-modal-backdrop:not(.tool-embedded):not(.is-embedded):not(.is-closing)';
 function floatingDialogs() {
     return Array.from(document.querySelectorAll(FLOATING_DIALOG)).filter(el => {
         if (!el.isConnected) return false;

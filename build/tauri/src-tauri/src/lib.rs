@@ -341,7 +341,6 @@ pub fn run() {
         })
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_http::init())
-        .plugin(tauri_plugin_oauth::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|_app| {
             #[cfg(target_os = "macos")]
@@ -447,10 +446,6 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
             )
             .build(),
     );
-
-    // Google Drive sign-in; pulls in Google Play services on Android, so the F-Droid channel builds without it.
-    #[cfg(feature = "google-auth")]
-    let builder = builder.plugin(tauri_plugin_google_auth::init());
 
     // System navigation chrome for the library destinations (Liquid Glass on iOS 26+ and macOS Tahoe+); see plugins/apple-nav.
     #[cfg(any(target_os = "ios", target_os = "macos"))]

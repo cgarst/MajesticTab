@@ -316,8 +316,8 @@ async fn serve_web_asset(app: &AppHandle, mut stream: TcpStream, head: String) {
     }
     let path = target.split(['?', '#']).next().unwrap_or("").trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
-    // Never expose the desktop OAuth secret module, or anything outside the bundle.
-    if path.contains("..") || path.contains('\\') || path.ends_with("googleDrive.local.js") {
+    // Never expose anything outside the bundle.
+    if path.contains("..") || path.contains('\\') {
         write_http(&mut stream, "404 Not Found", "text/plain", b"Not found").await;
         return;
     }

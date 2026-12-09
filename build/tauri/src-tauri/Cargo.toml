@@ -9,10 +9,8 @@ edition = "2021"
 
 [features]
 # Store channels turn these off (see build/channels.mjs); build-tauri.mjs rewrites `default` per channel.
-default = ["self-update", "google-auth", "stem-split"]
+default = ["self-update", "stem-split"]
 debug-tools = ["tauri/devtools"]
-# Google Drive sign-in (the plugin links Google Play services on Android)
-google-auth = ["dep:tauri-plugin-google-auth"]
 # In-app updater (desktop only; the dependency does not exist on mobile)
 self-update = ["dep:tauri-plugin-updater"]
 # Splitting a recording into stems (Windows x64, macOS on Apple silicon, iOS, and Android arm64 and x86_64: nowhere else)
@@ -29,12 +27,10 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = ["unstable"] }
-tauri-plugin-oauth = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-fs = "2"
-# Lets the S3 client call buckets without browser CORS rules
+# Lets the app make outbound HTTP requests without browser CORS rules
 tauri-plugin-http = "2"
-tauri-plugin-google-auth = { path = "../plugins/google-auth", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"

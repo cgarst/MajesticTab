@@ -1492,7 +1492,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
             ${libraryEmptyStateHtml({
               icon: 'bi-collection',
               title: 'Your library is empty',
-              message: 'Add songs by importing local tab files or connecting Google Drive.'
+              message: 'Add songs by importing local tab files or searching above.'
             })}
             `;
             toolbarHtml = libraryListToolbarHtml({

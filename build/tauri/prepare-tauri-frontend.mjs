@@ -64,16 +64,10 @@ const allowedRemoteHosts = new Set([
   'accounts.google.com',
   'api.github.com',
   'www.classtab.org', // Classical tab: the archive download and the credit link to the site's home page
-  'cloud.example.com', // placeholder text in the WebDAV form, never requested
   'example.com', // placeholder text in the custom search provider URL field, never requested
-  'apis.google.com',
-  'developers.google.com',
   'github.com',
   'chordoptions.com', // credit link in the About modal for the default movable chord shapes
   'policies.google.com',
-  'accounts.google.com',
-  'oauth2.googleapis.com',
-  'www.googleapis.com',
   'www.youtube-nocookie.com',
   'youtube-nocookie.com',
   'www.youtube.com',
@@ -156,55 +150,6 @@ async function validateRemoteUrls(directory) {
   }
 }
 
-async function loadEnvFiles() {
-  const possiblePaths = [
-    path.join(rootDir, '.env'),
-    path.join(scriptDir, '.env'),
-    path.join(rootDir, 'build', '.env'),
-  ];
-  for (const envPath of possiblePaths) {
-    try {
-      const content = await readFile(envPath, 'utf8');
-      for (const line of content.split('\n')) {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith('#')) continue;
-        const match = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(trimmed);
-        if (match) {
-          const key = match[1];
-          let val = match[2].trim();
-          if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-            val = val.slice(1, -1);
-          }
-          if (!process.env[key]) {
-            process.env[key] = val;
-          }
-        }
-      }
-    } catch {}
-  }
-}
-
-// The Android TV client (src/googleTvClient.js) is empty in the repository and filled from GOOGLE_TV_CLIENT_ID and
-// GOOGLE_TV_CLIENT_SECRET.
-async function applyClientOverrides(fileName, overrides) {
-  const file = path.join(frontendDir, fileName);
-  let source = await readFile(file, 'utf8');
-  for (const [name, value] of Object.entries(overrides)) {
-    if (!value) continue;
-    const pattern = new RegExp(`(export const ${name} = )'[^']*'`);
-    if (!pattern.test(source)) throw new Error(`${fileName} has no ${name} to override.`);
-    source = source.replace(pattern, (_, prefix) => `${prefix}${JSON.stringify(value)}`);
-  }
-  await writeFile(file, source);
-}
-
-async function applyTvClientOverrides() {
-  await applyClientOverrides('googleTvClient.js', {
-    TV_CLIENT_ID: (process.env.GOOGLE_TV_CLIENT_ID || '').trim(),
-    TV_CLIENT_KEY: (process.env.GOOGLE_TV_CLIENT_SECRET || '').trim(),
-  });
-}
-
 async function writeBuildInfo() {
   const tauriConfig = JSON.parse(await readFile(path.join(scriptDir, 'src-tauri', 'tauri.conf.json'), 'utf8'));
   const info = {
@@ -229,46 +174,6 @@ async function writeChannelConfig() {
   const channelConfig = resolveChannel(id);
   await writeFile(path.join(frontendDir, 'channel.json'), `${JSON.stringify(channelConfig, null, 2)}\n`);
   console.log(`Distribution channel: ${id}`);
-}
-
-// Call sites of tagged modules sit between `// @tag:begin` and `// @tag:end` lines (`<!-- ... -->`
-// inside HTML templates), and are cut out here.
-function makeTagBlockPattern(tag) {
-  return new RegExp(`[ \\t]*(?:\\/\\/|<!--)[ \\t]*@${tag}:begin[ \\t]*(?:-->)?[ \\t]*\\r?\\n[\\s\\S]*?[ \\t]*(?:\\/\\/|<!--)[ \\t]*@${tag}:end[ \\t]*(?:-->)?[ \\t]*(?:\\r?\\n)?`, 'g');
-}
-
-async function stripTaggedBlocks(directory, tag) {
-  const pattern = makeTagBlockPattern(tag);
-  let count = 0;
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    const entryPath = path.join(directory, entry.name);
-    if (entry.isDirectory()) {
-      if (entry.name !== 'vendor') count += await stripTaggedBlocks(entryPath, tag);
-    } else if (/\.(?:html|js|mjs)$/i.test(entry.name)) {
-      const source = await readFile(entryPath, 'utf8');
-      const stripped = source.replace(pattern, '');
-      if (stripped !== source) {
-        await writeFile(entryPath, stripped);
-        count++;
-      }
-    }
-  }
-  return count;
-}
-
-// Channels without Google Drive get inert modules in place of the real ones, so no Drive code, OAuth client ID or
-// key ships. Callers are gated on the googleDrive capability and never reach the stubs.
-async function stubOutGoogleDrive() {
-  const stubDir = path.join(scriptDir, 'stubs', 'no-drive');
-  for (const name of await readdir(stubDir)) {
-    await cp(path.join(stubDir, name), path.join(frontendDir, name));
-  }
-  await rm(path.join(frontendDir, 'googleTvClient.js'), { force: true });
-  await rm(path.join(frontendDir, 'googleDrive.local.js'), { force: true });
-  await rm(path.join(frontendDir, 'pickerKey.local.js'), { force: true });
-  await rm(path.join(frontendDir, 'storage', 'driveStore.js'), { force: true });
-  const stripped = await stripTaggedBlocks(frontendDir, 'googleDrive');
-  console.log(`Google Drive stubbed out and stripped from ${stripped} files: channel has no googleDrive capability.`);
 }
 
 async function minifyAppScripts(directory) {
@@ -311,23 +216,6 @@ try {
   await cp(sourceDir, frontendDir, { recursive: true });
   await writeBuildInfo();
   await writeChannelConfig();
-  const channel = process.env.MAJESTICTAB_STORE_CHANNEL || DEFAULT_CHANNEL;
-  const channelConfig = resolveChannel(channel);
-  const driveEnabled = channelConfig.googleDrive;
-  if (!driveEnabled) {
-    await stubOutGoogleDrive();
-  }
-  if (androidBuild && driveEnabled) {
-    // Android TV signs in with the device flow and its own client; the rest of Android uses Play services.
-    await loadEnvFiles();
-    await applyTvClientOverrides();
-  } else {
-    await rm(path.join(frontendDir, 'googleTvClient.js'), { force: true });
-  }
-  const pickerApiKey = driveEnabled ? (process.env.GOOGLE_PICKER_API_KEY || '').trim() : '';
-  if (pickerApiKey) {
-    await writeFile(path.join(frontendDir, 'pickerKey.local.js'), `export const PICKER_API_KEY = '${pickerApiKey}';\n`);
-  }
   for (const [source, destination] of assets) {
     await copyAsset(source, destination);
   }
