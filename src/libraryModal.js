@@ -21,6 +21,7 @@ import { pathLibrary, getFolderLibrary } from './folderLibraryPath.js';
 import { folderRecents, removeFolderRecent, clearFolderRecents, restoreFolderRecents } from './folderLibraryRecents.js';
 import { updateFolderAlbumMetadata } from './folderLibraryMusicBrainz.js';
 import { folderLibrarySong, markFolderLibraryStale, folderLibraryReadError, BOOK_NOT_OPENED, BOOKS_NOT_CHANGED, folderLibrarySongs } from './folderLibrarySongs.js';
+import { isIcloudDriveSupported } from './icloudDrive.js';
 import { renderOpenFileView } from './openFileModal.js';
 import { libraryHere } from './libraryHere.js';
 import { renderSetlistsView, openAddToSetlistModal } from './setlistUi.js';
@@ -2443,11 +2444,14 @@ export function libraryEmptyStateHtml({ icon, title, message, actionsHtml = '' }
 }
 
 export function libraryReadErrorHtml() {
+    const syncHint = isIcloudDriveSupported()
+        ? 'If you keep your library in a folder synced by iCloud Drive or another sync provider, choose that folder again in Settings.'
+        : 'If you keep your library in a synced folder, choose that folder again in Settings.';
     return `
     <div class="empty-welcome-container" role="region" aria-label="Library could not be read">
       <div class="empty-welcome-hero">
         <h2 class="empty-welcome-title">The library could not be read</h2>
-        <p class="empty-welcome-sub">Your library folder could not be opened. If you keep your library in a folder synced by iCloud Drive or another sync provider, choose that folder again in Settings.</p>
+        <p class="empty-welcome-sub">Your library folder could not be opened. ${syncHint}</p>
         <div class="lib-read-error-actions">
           <button type="button" class="btn btn-sm btn-theme-primary px-4" id="libReadErrorChooseBtn">Choose library folder</button>
           <button type="button" class="btn btn-sm btn-theme-outline px-3" id="libReadErrorRetryBtn">Try again</button>
@@ -2458,6 +2462,9 @@ export function libraryReadErrorHtml() {
 
 // Welcomes and handholds new users when the library is empty
 export function libraryEmptyWelcomeHtml({ title, subtitle }) {
+    const syncFolderDesc = isIcloudDriveSupported()
+        ? 'Open a library you already keep in iCloud Drive, Dropbox, Google Drive or another sync folder'
+        : 'Open a library you already keep in Dropbox, Google Drive, OneDrive or another sync folder';
     return `
     <div class="empty-welcome-container" role="region" aria-label="Welcome and getting started">
       <div class="empty-welcome-hero">
@@ -2492,13 +2499,13 @@ export function libraryEmptyWelcomeHtml({ title, subtitle }) {
             <i class="bi-chevron-right empty-action-chevron flex-shrink-0" aria-hidden="true"></i>
           </div>
 
-          <div class="empty-action-row" id="emptyStateSyncFolderBtn" role="button" tabindex="0" aria-label="Choose a synced library folder: Open a library you already keep in iCloud Drive, Dropbox, Google Drive or another sync folder">
+          <div class="empty-action-row" id="emptyStateSyncFolderBtn" role="button" tabindex="0" aria-label="Choose a synced library folder: ${syncFolderDesc}">
             <div class="empty-action-icon flex-shrink-0" aria-hidden="true">
               <i class="bi-arrow-repeat"></i>
             </div>
             <div class="empty-action-content">
               <div class="empty-action-title">Choose a synced library folder</div>
-              <div class="empty-action-desc">Open a library you already keep in iCloud Drive, Dropbox, Google Drive or another sync folder</div>
+              <div class="empty-action-desc">${syncFolderDesc}</div>
             </div>
             <i class="bi-chevron-right empty-action-chevron flex-shrink-0" aria-hidden="true"></i>
           </div>
