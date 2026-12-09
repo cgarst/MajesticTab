@@ -168,8 +168,10 @@ function gatherViaRust(root) {
     return JSON.parse(run.stdout);
 }
 
-/** Folders the Rust read hands to the JavaScript, and why: the wording of these errors comes from the JavaScript engine, or needs the notation library. */
-const LEFT_TO_JS = ['Bundles/BarTimes', 'Bundles/NotJson', 'Docs/NotJson', 'Docs/StemsUgly'];
+/** Folders the Rust read hands to the JavaScript: none in this fixture now that JSON/UTF-8/zip errors and bar times stay in Rust. */
+const LEFT_TO_JS = [];
+/** Folders whose pack/sync error wording comes from Rust (serde_json) rather than V8, so only the prefix is compared. */
+const RUST_ERROR_WORDING = ['Bundles/NotJson'];
 
 test('what the merge reads of each folder: song.json, packs, sync files, stems, books, the same in Rust and JavaScript', { skip }, async () => {
     const { root } = await setup();
@@ -185,6 +187,10 @@ test('what the merge reads of each folder: song.json, packs, sync files, stems, 
     const got = Object.fromEntries(rust.roots.filter((r) => r.inputs).map((r) => [r.path, r.inputs]));
     for (const p of Object.keys(js.inputs)) {
         if (LEFT_TO_JS.includes(p)) continue;
+        if (RUST_ERROR_WORDING.includes(p)) {
+            assert.match(got[p].packs[0].error, /^manifest is not valid JSON:/, `rust error wording of ${p}`);
+            continue;
+        }
         assert.deepEqual(got[p], js.inputs[p], `inputs of ${p}`);
     }
     assert.deepEqual(Object.keys(got).sort(), Object.keys(js.inputs).filter((p) => !LEFT_TO_JS.includes(p)).sort());
@@ -296,6 +302,10 @@ test('the picked folder: what the merge reads of each folder', { skip }, async (
         const got = Object.fromEntries(rust.roots.filter((r) => r.inputs).map((r) => [r.path, r.inputs]));
         for (const p of Object.keys(expected)) {
             if (LEFT_TO_JS.includes(p)) continue;
+            if (RUST_ERROR_WORDING.includes(p)) {
+                assert.match(got[p].packs[0].error, /^manifest is not valid JSON:/, `rust error wording of ${p}${extra.length ? ' (pipes)' : ''}`);
+                continue;
+            }
             assert.deepEqual(got[p], expected[p], `inputs of ${p}${extra.length ? ' (pipes)' : ''}`);
         }
         assert.deepEqual(rust.hashes, hashes);

@@ -51,9 +51,32 @@ pub async fn icloud_drive_root(app: AppHandle) -> Result<Option<String>, String>
 /// when the download finishes, and the caller waits for that.
 #[tauri::command]
 pub async fn icloud_download(path: String) -> Result<(), String> {
+    start_download(std::path::Path::new(&path))
+}
+
+fn start_download(path: &std::path::Path) -> Result<(), String> {
     use objc2_foundation::{NSString, NSURL};
-    let url = NSURL::fileURLWithPath(&NSString::from_str(&path));
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
     NSFileManager::defaultManager()
         .startDownloadingUbiquitousItemAtURL_error(&url)
         .map_err(|e| e.localizedDescription().to_string())
+}
+
+/// Requests an evicted iCloud file and waits up to 120s (checking `cancelled`) until the real file is on disk.
+pub fn fetch_evicted(path: &std::path::Path, cancelled: &dyn Fn() -> bool) -> Result<(), String> {
+    if path.exists() {
+        return Ok(());
+    }
+    start_download(path)?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    while !path.exists() {
+        if cancelled() {
+            return Err("cancelled".into());
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(format!("iCloud has not finished downloading {}. Try again in a moment.", path.display()));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    Ok(())
 }

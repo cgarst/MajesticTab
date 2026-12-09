@@ -2,7 +2,7 @@
 //! the 30 bytes at each entry's local header, and an entry only when asked. Stored and Deflate, ZIP64, no encryption. Error texts are the
 //! JavaScript ones (`MpakError` messages) because the page shows them in a song's problems.
 
-use crate::fail::{msg, needs_js, R};
+use crate::fail::{msg, R};
 use crc32fast::Hasher;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -56,7 +56,7 @@ fn read_exact<S: ByteSource>(source: &mut S, start: u64, end: u64) -> R<Vec<u8>>
     match source.read(start, end) {
         Ok(v) if v.len() as u64 == end - start => Ok(v),
         Ok(v) => msg(format!("short read at {start}: wanted {} bytes, got {}", end - start, v.len())),
-        Err(e) => needs_js(format!("read at {start}: {e}")),
+        Err(e) => msg(format!("read at {start}: {e}")),
     }
 }
 
@@ -80,7 +80,7 @@ fn u32_at(b: &[u8], at: usize) -> u32 {
 /// A 64-bit field as a safe JavaScript integer. A field past the end of its buffer is a RangeError in the page (its text is the engine's).
 fn big(b: &[u8], at: usize) -> R<u64> {
     if at + 8 > b.len() {
-        return needs_js("zip64 field past the end of its record");
+        return msg("zip64 field past the end of its record");
     }
     let n = u64::from_le_bytes(b[at..at + 8].try_into().unwrap());
     if n > MAX_SAFE {
@@ -247,7 +247,7 @@ pub fn read_entry<S: ByteSource>(source: &mut S, e: &ZipEntry, max_size: u64) ->
         let mut out = Vec::new();
         let mut decoder = flate2::read::DeflateDecoder::new(&raw[..]).take(cap + 1);
         if let Err(err) = decoder.read_to_end(&mut out) {
-            return needs_js(format!("cannot inflate {}: {err}", e.name));
+            return msg(format!("cannot inflate {}: {err}", e.name));
         }
         if out.len() as u64 > cap {
             return msg(format!("entry exceeds size or ratio limit: {}", e.name));

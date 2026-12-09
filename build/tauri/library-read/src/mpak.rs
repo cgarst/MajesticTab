@@ -2,12 +2,10 @@
 //! reader uses it, and of src/storage/songFolderPackReader.js. It reads the manifest, every score (to check its hash, as the JavaScript
 //! does) and the sync and beat files, never audio, and never writes. Warnings and errors are the JavaScript texts, in the same order.
 //!
-//! Left to the JavaScript code (`Fail::NeedsJs`): a pack whose manifest, sync or beat file is not valid UTF-8 or JSON (the page's
-//! error text is the engine's own) or an entry that cannot be inflated.
 //! A sync file that is a list of bar times (SPEC 9.1) is passed through as-is and placed on the score's played bars lazily when opened or exported.
 
 use crate::check::{validate_beats, validate_manifest, validate_sync};
-use crate::fail::{msg, needs_js, Fail, R};
+use crate::fail::{msg, Fail, R};
 use crate::hash::sha256_hex;
 use crate::jsval::*;
 use crate::zip::*;
@@ -42,10 +40,10 @@ fn utf8_text(bytes: &[u8]) -> Option<&str> {
 }
 
 fn parse_json_file(bytes: &[u8], what: &str) -> R<Value> {
-    let Some(text) = utf8_text(bytes) else { return needs_js(format!("{what} is not valid UTF-8")) };
+    let Some(text) = utf8_text(bytes) else { return msg(format!("{what} is not valid UTF-8")) };
     match serde_json::from_str(text) {
         Ok(v) => Ok(v),
-        Err(_) => needs_js(format!("{what} is not JSON this reader accepts")),
+        Err(e) => msg(format!("{what} is not valid JSON: {e}")),
     }
 }
 
@@ -64,10 +62,10 @@ pub fn open_mpak<S: ByteSource>(mut source: S) -> R<Opened<S>> {
         return msg("manifest has a byte order mark");
     }
     let manifest: Value = {
-        let Ok(text) = std::str::from_utf8(&mbytes) else { return needs_js("manifest is not valid UTF-8") };
+        let Ok(text) = std::str::from_utf8(&mbytes) else { return msg("manifest is not valid UTF-8") };
         match serde_json::from_str(text) {
             Ok(v) => v,
-            Err(_) => return needs_js("manifest is not JSON this reader accepts"),
+            Err(e) => return msg(format!("manifest is not valid JSON: {e}")),
         }
     };
     if let Some(v) = manifest.get("version").and_then(|v| v.as_f64()) {
@@ -76,7 +74,7 @@ pub fn open_mpak<S: ByteSource>(mut source: S) -> R<Opened<S>> {
         }
     }
     match validate_manifest(&manifest) {
-        Err(()) => return needs_js("manifest uses a name every JavaScript object has"),
+        Err(()) => return msg("invalid manifest: unsupported key name"),
         Ok(errs) if !errs.is_empty() => return msg(format!("invalid manifest:\n  {}", errs.join("\n  "))),
         Ok(_) => {}
     }
@@ -108,9 +106,6 @@ pub fn open_mpak<S: ByteSource>(mut source: S) -> R<Opened<S>> {
     // a sync or beat file listed in `entries` is checked against its size and hash; a mismatch is a warning
     let mut check_entry = |path: &str, bytes: &[u8], warnings: &mut Vec<String>| -> R<()> {
         let Some(map) = entries_info else { return Ok(()) };
-        if is_object_prototype_name(path) {
-            return needs_js("an entry named like a JavaScript object member");
-        }
         let Some(info) = map.get(path).and_then(Value::as_object) else { return Ok(()) };
         if !checked.insert(path.to_string()) {
             return Ok(());
@@ -145,7 +140,10 @@ pub fn open_mpak<S: ByteSource>(mut source: S) -> R<Opened<S>> {
                 };
                 let format = t.and_then(|t| s(t, "format"));
                 match validate_sync(&sf, format) {
-                    Err(()) => return needs_js("sync file uses a name every JavaScript object has"),
+                    Err(()) => {
+                        warnings.push(format!("{sp}: unsupported key name"));
+                        continue;
+                    }
                     Ok(se) if !se.is_empty() => {
                         warnings.push(format!("{sp}: {}", se.join("; ")));
                         continue;

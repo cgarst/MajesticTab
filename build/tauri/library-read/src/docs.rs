@@ -2,7 +2,7 @@
 //! bookJson.js and stemsJson.js. Only the read side: Rust never writes these files. Problems are listed in the order and with the texts
 //! the JavaScript gives, because the library shows them. A file that is not JSON this reader accepts is left to the JavaScript code.
 
-use crate::fail::{needs_js, R};
+use crate::fail::R;
 use crate::jsval::*;
 use crate::names::check_store_path;
 use serde_json::{json, Value};
@@ -42,7 +42,7 @@ pub fn text_of(bytes: &[u8]) -> String {
 
 /// `parseFormatFile`
 pub fn parse_format_file(text: &str, format: &str, version: f64) -> R<Parsed> {
-    let Ok(raw) = serde_json::from_str::<Value>(text) else { return needs_js("not JSON this reader accepts") };
+    let Ok(raw) = serde_json::from_str::<Value>(text) else { return Ok(Parsed { doc: None, problems: vec!["not-json".into()], read_only: true }) };
     let Value::Object(raw) = raw else { return Ok(Parsed { doc: None, problems: vec!["not-an-object".into()], read_only: true }) };
     if raw.get("format").and_then(Value::as_str) != Some(format) {
         return Ok(Parsed { doc: None, problems: vec!["wrong-format".into()], read_only: true });

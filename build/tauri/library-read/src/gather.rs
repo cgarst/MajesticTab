@@ -5,7 +5,7 @@
 //! for the whole folder, and the JavaScript reads that one.
 
 use crate::docs::*;
-use crate::fail::{needs_js, Fail, R};
+use crate::fail::{msg, needs_js, Fail, R};
 use crate::jsval::*;
 use crate::mpak::read_pack_summary;
 use crate::names::*;
@@ -22,37 +22,40 @@ fn hash_key(f: &crate::reconcile::FileOut) -> String {
     format!("{}\u{0}{}\u{0}{}", f.path, f.size, f.version)
 }
 
-/// A small file's bytes, or None when it is not there. Any other failure is the page's own error text, so it is left to the JavaScript.
-fn read_small(source: &dyn Source, path: &str) -> R<Option<Vec<u8>>> {
+/// A small file's bytes, or None when it is not there.
+fn read_small(source: &dyn Source, path: &str, remote: &dyn Fn(&str) -> bool) -> R<Option<Vec<u8>>> {
+    if remote(path) && !source.fetch(path).map_err(Fail::Message)? {
+        return needs_js(format!("{path} is not on this device"));
+    }
     match source.open(path) {
         Ok(mut f) => {
             let mut out = Vec::new();
             match f.read_to_end(&mut out) {
                 Ok(_) => Ok(Some(out)),
-                Err(e) => needs_js(format!("{path}: {e}")),
+                Err(e) => msg(format!("{path}: {e}")),
             }
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => needs_js(format!("{path}: {e}")),
+        Err(e) => msg(format!("{path}: {e}")),
     }
 }
 
 fn version_of(root: &RootOut, rel: &str) -> R<String> {
     match root.files.iter().find(|f| f.rel == rel) {
         Some(f) => Ok(f.version.clone()),
-        None => needs_js(format!("{rel} is not in the listing")),
+        None => msg(format!("{rel} is not in the listing")),
     }
 }
 
 /// `readFormatFile`: Some(value) as `{ doc, problems, readOnly, version }`, or None when the file is not there
-fn read_doc(source: &dyn Source, root: &RootOut, rel_in_root: &str, parse: fn(&str) -> R<Parsed>) -> R<Option<Parsed>> {
+fn read_doc(source: &dyn Source, root: &RootOut, rel_in_root: &str, parse: fn(&str) -> R<Parsed>, remote: &dyn Fn(&str) -> bool) -> R<Option<Parsed>> {
     let path = format!("{}/{rel_in_root}", root.path);
-    let Some(bytes) = read_small(source, &path)? else { return Ok(None) };
+    let Some(bytes) = read_small(source, &path, remote)? else { return Ok(None) };
     Ok(Some(parse(&text_of(&bytes))?))
 }
 
 fn read_book(source: &dyn Source, br: &RootOut, hashes: &mut BTreeMap<String, String>, hasher: Hasher, remote: &dyn Fn(&str) -> bool) -> R<Value> {
-    let stored = if br.parts.book_json { read_doc(source, br, "book.json", parse_book_json)? } else { None };
+    let stored = if br.parts.book_json { read_doc(source, br, "book.json", parse_book_json, remote)? } else { None };
     let wanted = stored.as_ref().and_then(|p| p.doc.as_ref()).and_then(|d| d.get("pdfs")).and_then(Value::as_object).map_or(0, |o| o.len());
     let mut pdfs = Vec::new();
     for rel in &br.parts.pdfs {
@@ -60,7 +63,7 @@ fn read_book(source: &dyn Source, br: &RootOut, hashes: &mut BTreeMap<String, St
         let key = hash_key(f);
         let mut sha = hashes.get(&key).filter(|s| !s.is_empty()).cloned();
         if sha.is_none() && wanted > 0 {
-            if remote(&f.path) {
+            if remote(&f.path) && !source.fetch(&f.path).map_err(Fail::Message)? {
                 return needs_js(format!("{} is not on this device", f.path));
             }
             let entry = crate::source::Entry { path: f.path.clone(), size: f.size, version: f.version.clone(), modified_time: f.modified_time.clone(), remote_only: false };
@@ -70,7 +73,7 @@ fn read_book(source: &dyn Source, br: &RootOut, hashes: &mut BTreeMap<String, St
                     sha = Some(h);
                 }
                 Ok(HashOutcome::NeedsJs(why)) => return needs_js(why),
-                Err(e) => return needs_js(e),
+                Err(e) => return msg(e),
             }
         }
         pdfs.push(json!({ "rel": rel, "sha256": sha }));
@@ -82,7 +85,7 @@ fn read_book(source: &dyn Source, br: &RootOut, hashes: &mut BTreeMap<String, St
 /// page range of it, and the hash is remembered). `remote` says a file's bytes are not on this device.
 pub fn gather_song_inputs(index: usize, roots: &[RootOut], source: &dyn Source, hashes: &mut BTreeMap<String, String>, hasher: Hasher, remote: &dyn Fn(&str) -> bool) -> R<Value> {
     let root = &roots[index];
-    let song_json = if root.parts.song_json { read_doc(source, root, "song.json", parse_song_json)? } else { None };
+    let song_json = if root.parts.song_json { read_doc(source, root, "song.json", parse_song_json, remote)? } else { None };
     let song_value = match &song_json {
         Some(p) => p.to_value(Some(&version_of(root, "song.json")?)),
         None => Value::Null,
@@ -90,16 +93,22 @@ pub fn gather_song_inputs(index: usize, roots: &[RootOut], source: &dyn Source, 
     let mut packs = Vec::new();
     for rel in &root.parts.mpak {
         let f = root.files.iter().find(|x| &x.rel == rel).unwrap();
-        if remote(&f.path) {
+        if remote(&f.path) && !source.fetch(&f.path).map_err(Fail::Message)? {
             return needs_js(format!("{} is not on this device", f.path));
         }
         let opened = match source.open_seekable(&f.path) {
             Ok(file) => FileSource::new(file),
-            Err(e) => return needs_js(format!("{}: {e}", f.path)),
+            Err(e) => {
+                packs.push(json!({ "rel": rel, "summary": null, "error": format!("{}: {e}", f.path) }));
+                continue;
+            }
         };
         let opened = match opened {
             Ok(s) => s,
-            Err(e) => return needs_js(format!("{}: {e}", f.path)),
+            Err(e) => {
+                packs.push(json!({ "rel": rel, "summary": null, "error": format!("{}: {e}", f.path) }));
+                continue;
+            }
         };
         match read_pack_summary(opened) {
             Ok(summary) => packs.push(json!({ "rel": rel, "summary": summary })),
@@ -109,8 +118,15 @@ pub fn gather_song_inputs(index: usize, roots: &[RootOut], source: &dyn Source, 
     }
     let read_sync = |rel: &str| -> R<Value> {
         let path = format!("{}/{rel}", root.path);
-        let Some(bytes) = read_small(source, &path)? else { return Ok(json!({ "error": "missing" })) };
-        let Ok(data) = serde_json::from_str::<Value>(&text_of(&bytes)) else { return needs_js(format!("{rel} is not JSON this reader accepts")) };
+        let bytes = match read_small(source, &path, remote) {
+            Ok(Some(b)) => b,
+            Ok(None) => return Ok(json!({ "error": "missing" })),
+            Err(Fail::Message(e) | Fail::NeedsJs(e)) => return Ok(json!({ "error": e })),
+        };
+        let data = match serde_json::from_str::<Value>(&text_of(&bytes)) {
+            Ok(d) => d,
+            Err(e) => return Ok(json!({ "error": e.to_string() })),
+        };
         if !truthy(&data) {
             return Ok(json!({ "error": "missing" }));
         }
@@ -141,15 +157,17 @@ pub fn gather_song_inputs(index: usize, roots: &[RootOut], source: &dyn Source, 
             continue;
         }
         let rel = format!("{}/stems.json", g.dir);
-        let value = match read_doc(source, root, &rel, parse_stems_json)? {
-            None => json!({ "error": "missing" }),
-            Some(p) if p.doc.is_none() => json!({ "error": p.problems.join(",") }),
-            Some(p) => json!({ "doc": p.doc, "problems": p.problems, "readOnly": p.read_only }),
+        let value = match read_doc(source, root, &rel, parse_stems_json, remote) {
+            Ok(None) => json!({ "error": "missing" }),
+            Ok(Some(p)) if p.doc.is_none() => json!({ "error": p.problems.join(",") }),
+            Ok(Some(p)) => json!({ "doc": p.doc, "problems": p.problems, "readOnly": p.read_only }),
+            Err(Fail::Message(e)) => json!({ "error": e }),
+            Err(f) => return Err(f),
         };
         stems_data.insert(g.dir.clone(), value);
     }
     let book_doc = if root.kind == "book" && root.parts.book_json {
-        read_doc(source, root, "book.json", parse_book_json)?.and_then(|p| p.doc).map_or(Value::Null, Value::Object)
+        read_doc(source, root, "book.json", parse_book_json, remote)?.and_then(|p| p.doc).map_or(Value::Null, Value::Object)
     } else {
         Value::Null
     };

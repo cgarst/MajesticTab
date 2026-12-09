@@ -26,4 +26,9 @@ pub trait Source {
     fn open_seekable(&self, path: &str) -> std::io::Result<File> {
         self.open(path)
     }
+    /// Brings a `remote_only` file onto this device so `open` can read it.
+    /// Returns `Ok(true)` once local, `Ok(false)` when this source cannot fetch remote files.
+    fn fetch(&self, _path: &str) -> Result<bool, String> {
+        Ok(false)
+    }
 }

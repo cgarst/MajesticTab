@@ -54,7 +54,10 @@ function library(root, nativeRead, name) {
     return createFolderLibrary({ storage: { getItem: () => null }, ...createFakeIndexedDb(), createStore: async () => store, cacheName: name, nativeRead });
 }
 
-const listed = (lib) => plain(lib.listSongs());
+const listed = (lib) => plain(lib.listSongs()).map((x) => ({
+    ...x,
+    problems: (x.problems || []).map((p) => (p.code === 'pack-unreadable' && /^manifest is not (?:valid )?JSON/.test(p.detail || '') ? { ...p, detail: 'manifest is not valid JSON' } : p)),
+}));
 
 test('a first read with the native events lists what the page\'s own read lists', { skip }, async () => {
     const { tmp, root } = await folder();
@@ -141,7 +144,7 @@ test('a new session does not read again the song folders whose files are unchang
     await first.refresh();
     const total = songsRead.length;
     assert.ok(total > 8);
-    assert.ok(allSongEvents.length > total, 'fixture includes needsJs songs too');
+    assert.equal(allSongEvents.length, total, 'Rust reads every song in the fixture natively');
     first.close();
 
     // the app starts again: nothing is in memory, and nothing changed
@@ -150,7 +153,7 @@ test('a new session does not read again the song folders whose files are unchang
     const second = make(counting(cliRead(tmp, root, calls)));
     await second.refresh();
     assert.ok(calls[1].known >= allSongEvents.length);
-    assert.equal(allSongEvents.length, 0, 'no song folder (including needsJs) is read again');
+    assert.equal(allSongEvents.length, 0, 'no song folder is read again');
     assert.equal(songsRead.length, 0, 'no song folder Rust can read is read again');
     assert.deepEqual(listed(second), listed(first));
     second.close();

@@ -61,7 +61,13 @@ fn now_ms() -> u64 {
 
 fn source_of(app: &AppHandle, place: Place) -> Result<Box<dyn Source>, String> {
     match place {
-        Place::Path { root, stubs } => Ok(Box::new(PathSource::new(root, stubs))),
+        Place::Path { root, stubs } => {
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            if stubs {
+                return Ok(Box::new(PathSource::with_fetcher(root, stubs, |p| crate::icloud::fetch_evicted(p, &|| CANCEL.load(Ordering::SeqCst)))));
+            }
+            Ok(Box::new(PathSource::new(root, stubs)))
+        }
         #[cfg(target_os = "android")]
         Place::Saf { uri } => {
             use tauri::Manager;

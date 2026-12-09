@@ -10,14 +10,21 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+pub type Fetcher = Box<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
+
 pub struct PathSource {
     pub root: PathBuf,
     pub stubs: bool,
+    fetcher: Option<Fetcher>,
 }
 
 impl PathSource {
     pub fn new(root: impl Into<PathBuf>, stubs: bool) -> Self {
-        PathSource { root: root.into(), stubs }
+        PathSource { root: root.into(), stubs, fetcher: None }
+    }
+
+    pub fn with_fetcher(root: impl Into<PathBuf>, stubs: bool, fetcher: impl Fn(&Path) -> Result<(), String> + Send + Sync + 'static) -> Self {
+        PathSource { root: root.into(), stubs, fetcher: Some(Box::new(fetcher)) }
     }
 }
 
@@ -104,6 +111,15 @@ impl Source for PathSource {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid path"));
         }
         File::open(path.split('/').fold(self.root.clone(), |p, s| p.join(s)))
+    }
+
+    fn fetch(&self, path: &str) -> Result<bool, String> {
+        let Some(f) = &self.fetcher else { return Ok(false) };
+        if path.split('/').any(|p| p == ".." || p == ".") {
+            return Err("invalid path".into());
+        }
+        f(&path.split('/').fold(self.root.clone(), |p, s| p.join(s)))?;
+        Ok(true)
     }
 }
 
