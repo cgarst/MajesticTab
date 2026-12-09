@@ -69,6 +69,32 @@ class MainActivity : TauriActivity() {
   }
   // @stemSplit:end
 
+  // The native library read (src-tauri/src/library_task.rs) keeps its foreground service going through these four calls, which Rust makes
+  // over JNI on the main thread. The page may be frozen while the app is left, so the progress does not go through it.
+  private val libraryCancelled = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+  @androidx.annotation.Keep
+  fun libraryTaskBegin(id: String, title: String, detail: String) {
+    libraryCancelled.remove(id)
+    ensureNotificationPermission()
+    BackgroundTaskService.begin(this, id, "library", title, detail, true, true)
+  }
+
+  @androidx.annotation.Keep
+  fun libraryTaskUpdate(id: String, detail: String, percent: Int, indeterminate: Boolean) {
+    BackgroundTaskService.update(this, id, "", detail, percent, indeterminate)
+  }
+
+  @androidx.annotation.Keep
+  fun libraryTaskEnd(id: String, outcome: String, message: String) {
+    BackgroundTaskService.end(this, id, outcome, message)
+    libraryCancelled.remove(id)
+  }
+
+  /** Whether Cancel was tapped on the task's notification. */
+  @androidx.annotation.Keep
+  fun libraryTaskCancelled(id: String): Boolean = libraryCancelled.contains(id)
+
   override fun onCreate(savedInstanceState: Bundle?) {
     instance = this
     WebView.setWebContentsDebuggingEnabled(
@@ -560,6 +586,7 @@ class MainActivity : TauriActivity() {
   }
 
   fun dispatchBackgroundTaskCancel(id: String) {
+    libraryCancelled.add(id)
     val wv = mainWebView ?: return
     val js = "window.__onBackgroundTaskCancel && window.__onBackgroundTaskCancel(" +
       org.json.JSONObject.quote(id) + ");"

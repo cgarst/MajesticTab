@@ -70,14 +70,13 @@ keyring = { version = "3", features = ["windows-native"] }
 separator = { path = "separator", optional = true }
 fs4 = { version = "1.1", optional = true }
 
-# Stem splitting on Android: the service that runs the model calls in through JNI (the version Tauri's webview uses)
-[target.'cfg(all(target_os = "android", any(target_arch = "aarch64", target_arch = "x86_64")))'.dependencies]
-jni = "0.21.1"
-
 # Folders chosen with Android's folder picker (Storage Access Framework): files are reached by content URI, not path. Pinned exactly: the
 # webview side (build/tauri/package.json, tauri-plugin-android-fs-api) must be the same version. Used by src/storage/safFolderStore.js.
 [target.'cfg(target_os = "android")'.dependencies]
 tauri-plugin-android-fs = "=31.0.1"
+# JNI: the stem service that runs the model calls in through it, and the library read calls the activity (src/library_task.rs) the same way
+# (the version Tauri's webview uses)
+jni = "0.21.1"
 
 # Hands a link or file opened while the app is running to that window, not a second copy
 [target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
