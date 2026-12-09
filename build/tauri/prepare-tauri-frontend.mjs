@@ -184,9 +184,7 @@ async function loadEnvFiles() {
   }
 }
 
-// The desktop OAuth client (src/googleDesktopClient.js) is public by design and committed. GOOGLE_DESKTOP_CLIENT_ID
-// and GOOGLE_DESKTOP_CLIENT_KEY replace its values for builds that use a different Google Cloud client. The Android TV
-// client (src/googleTvClient.js) is empty in the repository and filled from GOOGLE_TV_CLIENT_ID and
+// The Android TV client (src/googleTvClient.js) is empty in the repository and filled from GOOGLE_TV_CLIENT_ID and
 // GOOGLE_TV_CLIENT_SECRET.
 async function applyClientOverrides(fileName, overrides) {
   const file = path.join(frontendDir, fileName);
@@ -198,13 +196,6 @@ async function applyClientOverrides(fileName, overrides) {
     source = source.replace(pattern, (_, prefix) => `${prefix}${JSON.stringify(value)}`);
   }
   await writeFile(file, source);
-}
-
-async function applyDesktopClientOverrides() {
-  await applyClientOverrides('googleDesktopClient.js', {
-    DESKTOP_CLIENT_ID: (process.env.GOOGLE_DESKTOP_CLIENT_ID || '').trim(),
-    DESKTOP_CLIENT_KEY: (process.env.GOOGLE_DESKTOP_CLIENT_KEY || '').trim(),
-  });
 }
 
 async function applyTvClientOverrides() {
@@ -272,7 +263,6 @@ async function stubOutGoogleDrive() {
   for (const name of await readdir(stubDir)) {
     await cp(path.join(stubDir, name), path.join(frontendDir, name));
   }
-  await rm(path.join(frontendDir, 'googleDesktopClient.js'), { force: true });
   await rm(path.join(frontendDir, 'googleTvClient.js'), { force: true });
   await rm(path.join(frontendDir, 'googleDrive.local.js'), { force: true });
   await rm(path.join(frontendDir, 'pickerKey.local.js'), { force: true });
@@ -326,13 +316,6 @@ try {
   const driveEnabled = channelConfig.googleDrive;
   if (!driveEnabled) {
     await stubOutGoogleDrive();
-  }
-  if (androidBuild || iosBuild) {
-    // Phones sign in through the platform's own flow and never load the desktop client.
-    await rm(path.join(frontendDir, 'googleDesktopClient.js'), { force: true });
-  } else if (driveEnabled) {
-    await loadEnvFiles();
-    await applyDesktopClientOverrides();
   }
   if (androidBuild && driveEnabled) {
     // Android TV signs in with the device flow and its own client; the rest of Android uses Play services.
