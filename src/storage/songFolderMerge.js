@@ -574,6 +574,11 @@ export function buildViewFromInputs(root, { songJson, packs, syncData, tabSyncDa
     });
 }
 
+/** What a song's view depends on beyond its own folder: the fingerprints of its book and of its album's books, or null when it has none. */
+export function bookPrintOf(bookRoot = null, albumBookRoots = []) {
+    return [bookRoot?.fingerprint ?? '', ...albumBookRoots.map((b) => b.fingerprint)].join('|') || null;
+}
+
 /**
  * Reads one reconciled folder into a song view.
  * @param deps.cache     optional Map path -> { fingerprint, view }: an unchanged folder is returned without a read
@@ -581,7 +586,7 @@ export function buildViewFromInputs(root, { songJson, packs, syncData, tabSyncDa
  * (the other parameters are those of `gatherSongInputs`)
  */
 export async function loadSongView(store, root, { readPack, cache = null, bookRoot = null, albumBookRoots = [], hashFile = null, hashes = {}, inputs = null } = {}) {
-    const bookPrint = [bookRoot?.fingerprint ?? '', ...albumBookRoots.map((b) => b.fingerprint)].join('|') || null;
+    const bookPrint = bookPrintOf(bookRoot, albumBookRoots);
     const cached = cache?.get(root.path);
     if (cached && cached.fingerprint === root.fingerprint && cached.book === bookPrint) return { view: cached.view, fromCache: true };
     const read = inputs || await gatherSongInputs(store, root, { readPack, bookRoot, albumBookRoots, hashFile, hashes });

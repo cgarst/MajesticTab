@@ -122,3 +122,49 @@ test('a library that is not in a folder, or has a file kept in the cloud only, i
     await lib.refresh();
     assert.equal(calls.length, 1);
 });
+
+test('a new session does not read again the song folders whose files are unchanged, and reads the ones that changed', { skip }, async () => {
+    const { tmp, root } = await folder();
+    const idb = createFakeIndexedDb();
+    const make = (nativeRead) => {
+        const store = Object.assign(createNativeFolderStore(root, { fs: nodeTauriFs, rootName: '' }), { libraryPlace: { kind: 'folder', root }, cacheName: 'warm', close() {} });
+        return createFolderLibrary({ storage: { getItem: () => null }, ...idb, createStore: async () => store, cacheName: 'warm', nativeRead });
+    };
+    const calls = [];
+    const songsRead = [];
+    const counting = (read) => async (place, state, known, onEvent) => read(place, state, known, (e) => { if (e.type === 'song' && e.inputs) songsRead.push(e.path); onEvent(e); });
+    const first = make(counting(cliRead(tmp, root, calls)));
+    await first.refresh();
+    const total = songsRead.length;
+    assert.ok(total > 8);
+    first.close();
+
+    // the app starts again: nothing is in memory, and nothing changed
+    songsRead.length = 0;
+    const second = make(counting(cliRead(tmp, root, calls)));
+    await second.refresh();
+    assert.ok(calls[1].known >= total - 6, 'the saved inputs are handed to the native read (a folder the page has to read has none)');
+    assert.equal(songsRead.length, 0, 'no song folder Rust can read is read again');
+    assert.deepEqual(listed(second), listed(first));
+    second.close();
+
+    // one folder changes while the app is closed
+    await fsp.writeFile(path.join(root, 'Band/Album/Multi/Lead/Lead.gp5'), 'lead, edited');
+    songsRead.length = 0;
+    const third = make(counting(cliRead(tmp, root, calls)));
+    await third.refresh();
+    assert.deepEqual(songsRead, ['Band/Album/Multi']);
+    const js = library(root, null, 'warm-js');
+    await js.refresh();
+    assert.deepEqual(listed(third), listed(js));
+    third.close();
+
+    // saved inputs of another format are dropped and read again
+    const db = await new Promise((ok, no) => { const r = idb.indexedDB.open('warm', 2); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+    await new Promise((ok) => { const tx = db.transaction(['inputs'], 'readwrite'); const st = tx.objectStore('inputs'); st.getAll().onsuccess = (e) => { for (const row of e.target.result) st.put({ ...row, format: -1 }); tx.oncomplete = ok; }; });
+    songsRead.length = 0;
+    const fourth = make(counting(cliRead(tmp, root, calls)));
+    await fourth.refresh();
+    assert.equal(songsRead.length, total);
+    assert.deepEqual(listed(fourth), listed(js));
+});

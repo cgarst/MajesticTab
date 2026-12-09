@@ -13,7 +13,7 @@ import { createIndexedDbStore, INDEXED_DB_STORE_NAME } from './storage/indexedDb
 import { addToSongFolder, songFolderFor } from './storage/songFolderAdd.js';
 import { addBookToFolder, addSlicesToBook, setSongBookPages } from './storage/bookFolderAdd.js';
 import { reconcile, MOVED_HASHES_KEY } from './storage/songFolderReconcile.js';
-import { loadSongView, isTextTabRel, isTextTabId } from './storage/songFolderMerge.js';
+import { loadSongView, bookPrintOf, isTextTabRel, isTextTabId } from './storage/songFolderMerge.js';
 import { ConflictError } from './storage/contract.js';
 import { createPackSummaryReader } from './storage/songFolderPackReader.js';
 import { storeSource } from './storage/packStore.js';
@@ -38,7 +38,7 @@ import { recordReport } from './syncReport.js';
 import { readIgnored, recordOpen, readAllRecents, removeRecent, clearRecents, restoreRecents, listRecords, saveSetlist, setlistFileStem, deleteRecord, pin as pinRecord, unpin as unpinRecord, readPins } from './storage/libraryRecords.js';
 import { startBackgroundTask } from './utils/androidBackgroundTask.js';
 import { startIosBackgroundTask } from './utils/iosBackgroundTask.js';
-import { nativePlaceOf, nativeRead as defaultNativeRead } from './libraryReadNative.js';
+import { nativePlaceOf, nativeRead as defaultNativeRead, NATIVE_INPUTS_FORMAT } from './libraryReadNative.js';
 
 /** The identity of a setlist's tombstone: its id with a scheme, so it can never be the path of a song folder (folder names have no colon). */
 export const setlistTombstonePath = (id) => `setlist:${id}`;
@@ -46,6 +46,7 @@ export const FOLDER_LIBRARY_CACHE_DB = 'majestictab_library_cache';
 export const FOLDER_LIBRARY_DEVICE_KEY = 'majestictab_library_device_id';   // device-local name of this device's `_library/recents` file; in no backup or sync list
 const FILES = 'files';
 const KV = 'kv';
+const INPUTS = 'inputs';   // per song folder: what the native read gathered of it, with the fingerprint it was read at (see `readTreeNatively`)
 
 const safeStorage = () => { try { return globalThis.localStorage || null; } catch { return null; } };
 
@@ -87,10 +88,12 @@ export function createCacheTable({ indexedDB: factory, IDBKeyRange: _range, name
         if (db) return db;
         if (!idb()) throw new Error('IndexedDB is not available here');
         db = await new Promise((resolve, reject) => {
-            const req = idb().open(name, 1);
+            const req = idb().open(name, 2);
             req.onupgradeneeded = () => {
-                req.result.createObjectStore(FILES, { keyPath: 'path' });
-                req.result.createObjectStore(KV, { keyPath: 'key' });
+                const have = req.result.objectStoreNames;
+                if (!have.contains(FILES)) req.result.createObjectStore(FILES, { keyPath: 'path' });
+                if (!have.contains(KV)) req.result.createObjectStore(KV, { keyPath: 'key' });
+                if (!have.contains(INPUTS)) req.result.createObjectStore(INPUTS, { keyPath: 'path' });
             };
             req.onsuccess = () => resolve(req.result);
             req.onerror = () => reject(req.error);
@@ -110,10 +113,18 @@ export function createCacheTable({ indexedDB: factory, IDBKeyRange: _range, name
                 token: meta.token ?? null, songs: meta.songs || {}, hashes: meta.hashes || {},
             };
         },
-        /** Replaces the saved state in one transaction: changed rows are put, rows no longer listed are deleted. */
-        async save(state) {
+        /** Every row of the `inputs` table (the native read's gathered inputs per song folder). */
+        async loadInputs() {
             const d = await open();
-            const tx = d.transaction([FILES, KV], 'readwrite');
+            return request(d.transaction([INPUTS], 'readonly').objectStore(INPUTS).getAll());
+        },
+        /**
+         * Replaces the saved state in one transaction: changed rows are put, rows no longer listed are deleted.
+         * `inputs` ({ put: [row], drop: [path] }) is written in that same transaction, so the state and the inputs it describes are never from different reads.
+         */
+        async save(state, inputs = null) {
+            const d = await open();
+            const tx = d.transaction(inputs ? [FILES, KV, INPUTS] : [FILES, KV], 'readwrite');
             const files = tx.objectStore(FILES), kv = tx.objectStore(KV);
             const done = new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = () => reject(tx.error); });
             done.catch(() => {});
@@ -129,6 +140,11 @@ export function createCacheTable({ indexedDB: factory, IDBKeyRange: _range, name
             puts.push(request(kv.put({ key: 'songs', value: state.songs || {} })));
             puts.push(request(kv.put({ key: 'hashes', value: state.hashes || {} })));
             puts.push(request(kv.put({ key: 'saved', value: true })));
+            if (inputs) {
+                const rows = tx.objectStore(INPUTS);
+                for (const path of inputs.drop) puts.push(request(rows.delete(path)));
+                for (const row of inputs.put) puts.push(request(rows.put(row)));
+            }
             await Promise.all(puts);
             await done;
         },
@@ -176,6 +192,7 @@ const EMPTY = Object.freeze([]);
  */
 export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: range, readPack, hashFile, cacheName, createStore, deviceId, openRemote = null, deviceSync, nativeRead = defaultNativeRead } = {}) {
     let store = null, cache = null, state = null, started = null;
+    let keptInputs = null, storedInputPaths = null;   // the native read's saved inputs per song folder (valid ones), and every path that has a row
     // Online-only (storage/onlineOnly.js): `raw` is this device's bytes and what tree sync works on; `store` is the view that also shows the files
     // kept in the cloud only (storage/cloudOnlyView.js). `cloud` caches which files those are, from the current sync location's baseline.
     let raw = null, cloud = null;
@@ -204,6 +221,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
                 cache = createCacheTable({ indexedDB: factory, IDBKeyRange: range, name: made.cacheName || cacheName });
                 await made.open({ create: true });
                 state = await cache.load();
+                keptInputs = null; storedInputPaths = null;
                 if (!state) { const moved = await cache.getKv(MOVED_HASHES_KEY); if (moved) state = { hashes: moved }; }   // just moved here: only the score hashes
                 raw = made;
                 store = createCloudOnlyView(made, { cloudFiles, fetch: fetchOne, removeCloudOnly });
@@ -479,7 +497,16 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         let result = null;
         const songs = new Map();
         const known = {};
+        // What an earlier read left for each song folder is not read again while the folder's fingerprint is the same, nor is a view the page holds
+        if (!keptInputs) {
+            keptInputs = new Map(); storedInputPaths = new Set();
+            try {
+                for (const row of await cache.loadInputs()) { storedInputPaths.add(row.path); if (row.format === NATIVE_INPUTS_FORMAT) keptInputs.set(row.path, row); }
+            } catch (err) { console.warn('[library] the saved song inputs could not be read', err); }
+        }
+        for (const [p, c] of keptInputs) known[p] = c.fingerprint;
         for (const [p, c] of viewCache) known[p] = c.fingerprint;
+        const pending = { put: [], keep: new Set() };
         const onEvent = (m) => {
             if (m.type === 'reconciled') {
                 result = m.result;
@@ -499,7 +526,22 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         state = { ...result.state, hashes: finish.hashes };
         result.state = state;   // one table, which a song read here goes on filling, as in the page's own read
         // the count the person sees came from the native side, song by song; the merge here is quick and does not count again
-        await finishTree(result, async (r, ctx) => loadSongView(store, r, { ...ctx, inputs: songs.get(r.path)?.inputs || null }), scoreHasher(), firstRead, false);
+        // A folder Rust did not read again is served from what was saved for it, if that was read at this fingerprint and with the same books around it; if not, the page reads it
+        const load = async (r, ctx) => {
+            const fresh = songs.get(r.path)?.inputs || null;
+            const book = bookPrintOf(ctx.bookRoot, ctx.albumBookRoots);
+            const old = keptInputs.get(r.path);
+            const saved = !fresh && old && old.fingerprint === r.fingerprint && old.book === book ? old : null;
+            if (fresh) pending.put.push({ path: r.path, fingerprint: r.fingerprint, book, format: NATIVE_INPUTS_FORMAT, inputs: fresh });
+            else if (saved) pending.keep.add(r.path);
+            return loadSongView(store, r, { ...ctx, inputs: fresh || saved?.inputs || null });
+        };
+        const before = { kept: keptInputs, stored: storedInputPaths };
+        await finishTree(result, load, scoreHasher(), firstRead, false, pending);
+        const next = new Map();
+        for (const p of pending.keep) next.set(p, before.kept.get(p));
+        for (const row of pending.put) next.set(row.path, row);
+        keptInputs = next; storedInputPaths = new Set(next.keys());
         await rememberNativeDetails(result, songs);
         return true;
     }
@@ -536,7 +578,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
     }
 
     /** From a reconcile to the list: every song folder's view (read by `load`, a few at once), the view cache and the state saved. */
-    async function finishTree(result, load, hash, firstRead, counting = true) {
+    async function finishTree(result, load, hash, firstRead, counting = true, pending = null) {
         const reader = packReader();
         const byPath = new Map(result.roots.map((r) => [r.path, r]));
         const booksOfAlbum = new Map();   // album folder -> its book roots (`<Album>/Books/<name>`)
@@ -568,7 +610,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         await Promise.all(Array.from({ length: Math.min(SONG_READS_AT_ONCE, todo.length) }, worker));
         if (failure) throw failure.err;
         for (const p of [...viewCache.keys()]) if (!byPath.has(p)) viewCache.delete(p);
-        await cache.save(state);
+        await cache.save(state, pending && { put: pending.put, drop: [...storedInputPaths].filter((p) => !pending.keep.has(p) && !pending.put.some((r) => r.path === p)) });
         // the views in the order of the tree, however the reads finished
         views = new Map(todo.map((r) => [r.path, next.get(r.path)])); roots = result.roots; issues = result.issues; unfiled = result.unfiled; lastState = result.state;
         pendingPaths.clear();
@@ -1218,7 +1260,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         async eraseAll() {
             if (!on()) return null;
             store?.close(); cache?.close(); store = null; cache = null; started = null;
-            views = new Map(); roots = []; issues = []; unfiled = []; lastState = null; state = null;
+            views = new Map(); roots = []; issues = []; unfiled = []; lastState = null; state = null; keptInputs = null; storedInputPaths = null;
             viewCache.clear(); versions.clear(); opened.clear();
             const idb = factory || globalThis.indexedDB;
             const names = [INDEXED_DB_STORE_NAME, cacheName || FOLDER_LIBRARY_CACHE_DB];

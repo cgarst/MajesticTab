@@ -14,6 +14,13 @@ export function nativePlaceOf(place) {
     return null;
 }
 
+/**
+ * The shape of what the native read gathers for a song folder, which the page saves per folder (folderLibrary.js, the cache database's `inputs` table) and uses
+ * instead of reading the folder again while its fingerprint is the same. Raise it in the same change that alters what library-read's gather.rs returns,
+ * or reads from a pack or JSON file differently: saved inputs of another format are dropped and read again.
+ */
+export const NATIVE_INPUTS_FORMAT = 1;
+
 let availability = null;
 /**
  * Reads the library natively.
