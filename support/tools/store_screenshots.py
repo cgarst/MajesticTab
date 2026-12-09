@@ -13,7 +13,7 @@ Usage:
     python3 tools/store_screenshots.py play-tablet-7           # Play 7-inch tablet shots (also play-tablet-10, play-tv, play-desktop)
     python3 tools/store_screenshots.py msstore                 # all Microsoft Store desktop shots
     python3 tools/store_screenshots.py play-all                # every Play device type (phone, 7" and 10" tablet, TV, Chromebook), one run
-    python3 tools/store_screenshots.py all                     # every store above, one run, up to 4 stores at once
+    python3 tools/store_screenshots.py all                     # every non-Play store above, one run, up to 4 stores at once
     python3 tools/store_screenshots.py all -j 1                # the same, one store at a time
     python3 tools/store_screenshots.py play --only gp_scroll   # one shot
     python3 tools/store_screenshots.py play --raw              # also keep the unframed captures
@@ -679,13 +679,14 @@ def compose(page, raw_path, out_path, size, headline, subtitle, device):
 
 
 # Groups of stores run together by one name. play-all is every Google Play device type (they share one `play` build).
+# Google Play targets are excluded from `all` (run `play-all` explicitly if needed).
 GROUPS = {"play-all": ["play", "play-tablet-7", "play-tablet-10", "play-tv", "play-desktop"],
-          "all": list(STORES)}
+          "all": [name for name in STORES if not name.startswith("play")]}
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("channel", choices=[*STORES, *GROUPS], help="A store, `play-all` for every Google Play device type, or `all` for every store, in one run")
+    ap.add_argument("channel", choices=[*STORES, *GROUPS], help="A store, `play-all` for every Google Play device type, or `all` for every non-Play store, in one run")
     ap.add_argument("--only", nargs="*", help="Only these shot ids")
     ap.add_argument("--no-prepare", action="store_true", help="Reuse build/tauri/frontend-dist-<channel> as is")
     ap.add_argument("--raw", action="store_true", help="Keep unframed captures in raw/")
