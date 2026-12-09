@@ -2,13 +2,14 @@
 // src/folderLibrarySongs.js: the library page lists the songs read so far during the very first read instead of waiting for all of it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { folderLibrarySongs } from '../src/folderLibrarySongs.js';
+import { folderLibrarySongs, markFolderLibraryStale } from '../src/folderLibrarySongs.js';
 
-function fakeLibrary() {
+function fakeLibrary({ hasSavedIndex } = {}) {
     let release; const gate = new Promise((r) => { release = r; });
     let done = false, refreshes = 0;
     const lib = {
         enabled: true,
+        ...(hasSavedIndex !== undefined ? { hasSavedIndex: async () => hasSavedIndex } : {}),
         refresh() { refreshes++; return gate.then(() => { done = true; return true; }); },
         snapshot: () => (done ? {} : null),
         listSongs: () => (done ? [{ path: 'A/B/One' }, { path: 'A/B/Two' }] : [{ path: 'A/B/One' }]),
@@ -38,5 +39,22 @@ test('wait: false returns what is read so far at once, starts one read, and the 
         release();
         assert.equal((await full).length, 2);
         assert.ok(events.includes('folderLibrary:read'));
+    } finally { globalThis.dispatchEvent = had; }
+});
+
+test('wait: false waits for the cached read when the library is already indexed', async () => {
+    markFolderLibraryStale();
+    const { lib, release, refreshes } = fakeLibrary({ hasSavedIndex: true });
+    const had = globalThis.dispatchEvent;
+    globalThis.dispatchEvent = () => true;
+    try {
+        let settled = false;
+        const p = folderLibrarySongs(lib, () => {}, { wait: false }).then((s) => { settled = true; return s; });
+        await new Promise((r) => setTimeout(r, 15));
+        assert.equal(settled, false, 'waits while the already-indexed read finishes');
+        assert.equal(refreshes(), 1);
+        release();
+        const songs = await p;
+        assert.equal(songs.length, 2, 'returns the full list at once with no index hero');
     } finally { globalThis.dispatchEvent = had; }
 });

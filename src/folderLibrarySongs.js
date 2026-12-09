@@ -72,10 +72,12 @@ export async function folderLibrarySongs(lib = getFolderLibrary(), toast = showT
             try { await lib.refresh(); stale = false; firstReadFailed = false; await refreshFolderPins(lib); try { dropStaleResume(lib.listSongs().map((v) => v.path)); } catch { /* optional */ } } catch (err) { firstReadFailed = true; console.warn('Folder library could not be read:', err); toast(LIBRARY_NOT_READ, 'error', 6000, 'folder-library-read'); }
             try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:read')); } catch { /* no events here (tests) */ }
         };
-        // The library page does not wait for the very first read: it lists the songs read so far and draws again as more come (`folderLibrary:reading`).
+        // The library page does not wait when indexing is required: it lists the songs read so far and draws again as more come (`folderLibrary:reading`).
+        // When the library is already indexed on disk, wait for the cached read so the splash stays up a moment longer instead of flashing the index animation.
         // A read that failed is waited for the next time, as before, so the page does not start it again in a loop.
-        if (!wait && !firstReadFailed && !lib.snapshot?.()) { if (!readInBackground) readInBackground = read().finally(() => { readInBackground = null; }); }
-        else await (readInBackground || read());
+        const indexed = !wait && !firstReadFailed && !lib.snapshot?.() && lib.hasSavedIndex ? await lib.hasSavedIndex() : false;
+        if (!wait && !firstReadFailed && !lib.snapshot?.() && !indexed) { if (!readInBackground) readInBackground = read().finally(() => { readInBackground = null; }); }
+        else await (readInBackground || (readInBackground = read().finally(() => { readInBackground = null; })));
     }
     return lib.listSongs().map((v) => viewToSong(v, pathScoreTabs(v.path, lib), lib.filesStateNow?.(v.path) ?? null)).filter(Boolean);
 }

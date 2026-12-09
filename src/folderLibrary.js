@@ -350,6 +350,12 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         get enabled() { return on(); },
         /** How far the first read of the library is: { current, total } (total 0 while the folders are still being listed), or null when none is running. */
         readingProgress() { return reading ? { ...reading } : null; },
+        /** True when this library already has a saved index from an earlier read. */
+        async hasSavedIndex() {
+            if (!on()) return false;
+            try { await ensureStore(); } catch { return false; }
+            return Boolean(state?.table);
+        },
         /** Where this library lives: { kind: 'folder', root } or { kind: 'app-storage' }; null before the store is opened. */
         place() { return store?.libraryPlace || (store ? { kind: 'app-storage', root: null } : null); },
         /** The open store (for moving the library: libraryLocation.moveLibrary). Null before it is opened. */
