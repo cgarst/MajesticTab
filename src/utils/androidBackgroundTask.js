@@ -1,5 +1,5 @@
 // androidBackgroundTask.js
-// Bridges long-running JS tasks (sync, backup/restore, stem splitting) to Android's BackgroundTaskService
+// Bridges long-running JS tasks (sync, backup/restore, stem splitting, the first read of a library) to Android's BackgroundTaskService
 // so Android keeps the app alive in the background and shows a progress notification. No-op elsewhere.
 
 const cancelHandlers = new Map();
@@ -29,7 +29,7 @@ const NOOP_HANDLE = Object.freeze({
  * Starts an Android foreground-service progress notification for a long-running task.
  * @param {object} options
  * @param {string} [options.id] - Stable task id; auto-generated if omitted.
- * @param {'sync'|'backup'|'split'} [options.kind='sync']
+ * @param {'sync'|'backup'|'split'|'library'} [options.kind='sync']
  * @param {string} options.title
  * @param {string} [options.detail='']
  * @param {boolean} [options.indeterminate=true]

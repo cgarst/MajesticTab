@@ -17,7 +17,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Keeps long-running work (sync, backup/restore, stem splitting) alive when the user leaves the app or locks the
+ * Keeps long-running work (sync, backup/restore, stem splitting, reading a library) alive when the user leaves the app or locks the
  * screen, and shows a determinate or indeterminate progress notification for each active task.
  */
 class BackgroundTaskService : Service() {

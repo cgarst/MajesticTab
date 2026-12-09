@@ -393,3 +393,14 @@ test('the first read says how far it is and lists the songs read so far; a later
         assert.equal(seen.length, before, 'a later read is not a first read: no events');
     } finally { globalThis.dispatchEvent = had; lib.close(); }
 });
+
+test('Android: a first read that is over within a couple of seconds posts no background notification', async () => {
+    const { fake } = spyFake();
+    await populate(fake);
+    const calls = [];
+    const had = globalThis.window;
+    globalThis.window = { AndroidBackgroundTasks: { begin: (...a) => calls.push(['begin', ...a]), update: () => {}, end: (...a) => calls.push(['end', ...a]) } };
+    const lib = createFolderLibrary({ storage: flag(true), ...fake, readPack: noPack });
+    try { await lib.refresh(); } finally { globalThis.window = had; lib.close(); }
+    assert.deepEqual(calls, []);
+});
