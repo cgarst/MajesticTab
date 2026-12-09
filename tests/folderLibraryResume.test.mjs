@@ -4,7 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createFolderLibrary, createCacheTable } from '../src/folderLibrary.js';
+import { createCacheTable } from '../src/folderLibrary.js';
+import { createTestFolderLibrary as createFolderLibrary } from './storage/nativeReadHarness.mjs';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { setDeviceLocalStorage, DEVICE_LOCAL_KEY } from '../src/folderLibraryPlayer.js';
 import { saveFolderResume, readFolderResume } from '../src/folderLibraryResume.js';

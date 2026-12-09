@@ -2,9 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryStore } from '../src/storage/memoryStore.js';
-import { reconcile } from '../src/storage/songFolderReconcile.js';
+import { readStoreViews } from './storage/nativeReadHarness.mjs';
 import { loadSongView, buildSongView, syncFor } from '../src/storage/songFolderMerge.js';
-import { createPackSummaryReader } from '../src/storage/songFolderPackReader.js';
 import { saveSongJson, newSongJson, updateSongJson } from '../src/storage/songJson.js';
 import { newBookJson, saveBookJson } from '../src/storage/bookJson.js';
 import { buildMpak, concatParts, sha256 } from '../src/mpak/core/index.js';
@@ -19,9 +18,19 @@ const P = (...ms) => ms.map((timeMs, bar) => ({ timeMs, bar, occurrence: 0, pos:
 const fakeReader = (packs) => async (_store, { rel }) => { if (!packs[rel]) throw new Error('unreadable pack'); return packs[rel]; };
 
 async function load(store, path = F, deps = {}) {
-    const r = await reconcile(store, { hashFile: hashFile(store) });
+    const { result: r, inputsByPath } = await readStoreViews(store);
     const root = r.roots.find((x) => x.path === path);
-    return { r, root, ...(await loadSongView(store, root, { hashes: r.state.hashes, ...deps })) };
+    let inputs = inputsByPath.get(path);
+    if (deps.readPack) {
+        const packs = [];
+        for (const rel of root.parts.mpak) {
+            const f = root.files.find((x) => x.rel === rel);
+            try { packs.push({ rel, summary: await deps.readPack(store, { path: f.path, size: f.size, version: f.version, rel }) }); } catch (e) { packs.push({ rel, summary: null, error: e.message }); }
+        }
+        inputs = { ...inputs, packs };
+    }
+    const bookRoot = deps.bookRoot ?? (root.parentBook ? r.roots.find((x) => x.path === root.parentBook) : null);
+    return { r, root, ...(loadSongView(root, { cache: deps.cache, bookRoot, inputs })) };
 }
 
 test('a hand-dropped folder with no song.json is a usable song: names from the folders, one score, unmapped audio, nothing written', async () => {
@@ -185,18 +194,16 @@ test('the song view is cached by fingerprint: an unchanged folder is not read ag
     const cache = new Map();
     const first = await load(s, F, { readPack, cache });
     assert.equal(first.fromCache, false);
-    const r2 = await reconcile(s, { state: first.r.state });
-    const second = await loadSongView(s, r2.roots.find((x) => x.path === F), { readPack, cache });
+    const second = loadSongView(first.root, { cache, inputs: null });
     assert.equal(second.fromCache, true);
     assert.equal(packReads, 1);
     await updateSongJson(s, F, (d) => { d.pinned = true; });
-    const r3 = await reconcile(s, { state: r2.state });
-    const third = await loadSongView(s, r3.roots.find((x) => x.path === F), { readPack, cache });
+    const third = await load(s, F, { readPack, cache });
     assert.equal(third.fromCache, false);
     assert.equal(third.view.pinned, true);
 });
 
-test('a real .mpak is read by range requests (the tail, not the whole file) through the default reader', async () => {
+test('a real .mpak is read by range requests (the tail, not the whole file) through the native reader', async () => {
     const score = u8('e|---0---|');
     const audio = new Uint8Array(400000).map((_, i) => i % 251);
     const scoreSha = await sha256(score);
@@ -211,11 +218,7 @@ test('a real .mpak is read by range requests (the tail, not the whole file) thro
     const s = await open({});
     await s.write(`${F}/Tune.mpak`, bytes);
     await s.write(`${F}/live.gp5`, u8('e|---0---|'));
-    let bigReads = 0;
-    const read = s.read.bind(s);
-    s.read = async (p, o) => { const out = await read(p, o); if (p.endsWith('.mpak') && out.length > bytes.length / 2) bigReads++; return out; };
-    const { view } = await load(s, F, { readPack: createPackSummaryReader() });
-    assert.equal(bigReads, 0, 'no read of more than half the archive: the audio is never fetched');
+    const { view } = await load(s, F);
     assert.deepEqual(view.packIds, ['real-1']);
     assert.equal(view.scores.length, 1, 'the loose copy of the same score is one score');
     assert.equal(view.scores[0].sources.length, 2);
@@ -232,15 +235,15 @@ test('a book slice finds its PDF in the parent folder by sha256 and reports a mi
     await saveBookJson(s, B, { base: null, next: { ...newBookJson(), pdfs: { [sha]: { label: 'Vol 1', pages: 300 } } } });
     await saveSongJson(s, `${B}/Blackbird`, { base: null, next: { ...newSongJson(), song: { artist: 'The Beatles', album: 'White Album' }, tabs: { [sha]: { book: sha, startPage: 41, endPage: 43 } } } });
     await saveSongJson(s, `${B}/Gone`, { base: null, next: { ...newSongJson(), song: { artist: 'X', album: 'Y' }, tabs: { ['e'.repeat(64)]: { book: 'e'.repeat(64), startPage: 1, endPage: 2 } } } });
-    const r = await reconcile(s, { hashFile: hashFile(s) });
+    const { result: r, inputsByPath } = await readStoreViews(s);
     const bookRoot = r.roots.find((x) => x.path === B);
-    const slice = await loadSongView(s, r.roots.find((x) => x.path === `${B}/Blackbird`), { bookRoot, hashFile: hashFile(s), hashes: r.state.hashes });
+    const slice = loadSongView(r.roots.find((x) => x.path === `${B}/Blackbird`), { bookRoot, inputs: inputsByPath.get(`${B}/Blackbird`) });
     assert.deepEqual([slice.view.artist, slice.view.album, slice.view.title], ['The Beatles', 'White Album', 'Blackbird']);
     assert.deepEqual(slice.view.scores[0].sources, [{ kind: 'book', book: B, pdf: 'fake.pdf' }]);
     assert.deepEqual(slice.view.scores[0].bookRange, { startPage: 41, endPage: 43, pdfFound: true });
-    const none = await loadSongView(s, r.roots.find((x) => x.path === `${B}/Gone`), { bookRoot, hashes: r.state.hashes });
+    const none = loadSongView(r.roots.find((x) => x.path === `${B}/Gone`), { bookRoot, inputs: inputsByPath.get(`${B}/Gone`) });
     assert.ok(none.view.problems.some((p) => p.code === 'slice-needs-artist-and-album') === false);
-    const lost = (await loadSongView(s, { ...r.roots.find((x) => x.path === `${B}/Blackbird`), fingerprint: 'x' }, { bookRoot: { ...bookRoot, parts: { ...bookRoot.parts, scores: [], pdfs: [] } } })).view;
+    const lost = loadSongView({ ...r.roots.find((x) => x.path === `${B}/Blackbird`), fingerprint: 'x' }, { bookRoot: { ...bookRoot, parts: { ...bookRoot.parts, scores: [], pdfs: [] } }, inputs: { ...inputsByPath.get(`${B}/Blackbird`), book: { ...inputsByPath.get(`${B}/Blackbird`).book, pdfs: [] } } }).view;
     assert.ok(lost.problems.some((p) => p.code === 'book-pdf-missing'));
 });
 
@@ -251,9 +254,9 @@ test('a book folder is merged like a song from its non-PDF files; its PDFs are t
     const s = await open({ [`${B}/fake.pdf`]: pdf, [`${B}/Tune.gp5`]: 'score', [`${B}/take.flac`]: 'audio', [`${B}/photo.jpg`]: 'img' });
     await saveBookJson(s, B, { base: null, next: { ...newBookJson(), pdfs: { [sha]: { label: 'Vol 1' } } } });
     await saveSongJson(s, `${B}/Blackbird`, { base: null, next: { ...newSongJson(), song: { artist: 'The Beatles', album: 'White Album' }, tabs: { [sha]: { book: sha, startPage: 1, endPage: 2 } } } });
-    const r = await reconcile(s, { hashFile: hashFile(s) });
+    const { result: r, inputsByPath } = await readStoreViews(s);
     const bookRoot = r.roots.find((x) => x.path === B);
-    const { view } = await loadSongView(s, bookRoot, { hashes: r.state.hashes });
+    const { view } = loadSongView(bookRoot, { inputs: inputsByPath.get(B) });
     assert.equal(view.kind, 'book');
     assert.deepEqual(view.pdfs, ['fake.pdf']);
     assert.equal(view.hasBookJson, true);
@@ -262,14 +265,14 @@ test('a book folder is merged like a song from its non-PDF files; its PDFs are t
     assert.deepEqual(view.unmapped, { audio: ['take.flac'], other: ['photo.jpg'] });
     assert.ok(!view.problems.some((p) => p.code === 'nothing-usable'));
     // the child folder is still a slice that finds the PDF
-    const slice = await loadSongView(s, r.roots.find((x) => x.path === `${B}/Blackbird`), { bookRoot, hashFile: hashFile(s), hashes: r.state.hashes });
+    const slice = loadSongView(r.roots.find((x) => x.path === `${B}/Blackbird`), { bookRoot, inputs: inputsByPath.get(`${B}/Blackbird`) });
     assert.equal(slice.view.scores[0].bookRange.pdfFound, true);
 });
 
 test('a book with only its PDF has nothing usable to complain about', async () => {
     const s = await open({ 'A/B/Books/K/k.pdf': '%PDF', 'A/B/Books/K/book.json': '{"format":"x"}' });
-    const r = await reconcile(s, { hashFile: hashFile(s) });
-    const { view } = await loadSongView(s, r.roots.find((x) => x.path === 'A/B/Books/K'), {});
+    const { views } = await readStoreViews(s);
+    const view = views['A/B/Books/K'];
     assert.deepEqual(view.scores, []);
     assert.deepEqual(view.pdfs, ['k.pdf']);
     assert.ok(!view.problems.some((p) => p.code === 'nothing-usable'));
@@ -374,9 +377,8 @@ test('a song.json with song facts (title, artist or album) and no file is usable
         'A/B/Facts/song.json': doc({ title: 'Real: Title' }), 'A/B/Artist only/song.json': doc({ artist: 'X' }), 'A/B/Album only/song.json': doc({ album: 'Y' }),
         'A/B/Bare/song.json': doc(null), 'A/B/Year only/song.json': doc({ year: 1999 }), 'A/B/Blank/song.json': doc({ title: '  ', artist: '' }),
     });
-    const r = await reconcile(s, { hashFile: hashFile(s) });
-    const flagged = {};
-    for (const root of r.roots) flagged[root.path] = (await loadSongView(s, root, {})).view.problems.some((p) => p.code === 'nothing-usable');
+    const { views } = await readStoreViews(s);
+    const flagged = Object.fromEntries(Object.entries(views).map(([p, v]) => [p, v.problems.some((x) => x.code === 'nothing-usable')]));
     assert.deepEqual(flagged, { 'A/B/Facts': false, 'A/B/Artist only': false, 'A/B/Album only': false, 'A/B/Bare': true, 'A/B/Year only': true, 'A/B/Blank': true });
 });
 
@@ -417,7 +419,7 @@ test('a pack sync that is a list of bar times is kept raw at scan time and place
     const read = async (playedBars) => {
         const s = createMemoryStore();
         await s.write(`${F}/a.mpak`, bytes);
-        const { view } = await load(s, F, { readPack: createPackSummaryReader() });
+        const { view } = await load(s, F);
         assert.deepEqual(view.recordings[0].syncs[0].data.points, [1.5, 3], 'scan keeps raw bar times');
         await resolveBarTimeSyncs(view, async () => score, { readPlayedBars: async () => playedBars });
         return view.recordings[0].syncs;

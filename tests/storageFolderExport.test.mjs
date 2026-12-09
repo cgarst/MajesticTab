@@ -3,9 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryStore } from '../src/storage/memoryStore.js';
-import { reconcile } from '../src/storage/songFolderReconcile.js';
-import { loadSongView } from '../src/storage/songFolderMerge.js';
-import { createPackSummaryReader } from '../src/storage/songFolderPackReader.js';
+import { readStoreViews } from './storage/nativeReadHarness.mjs';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
 import { newBookJson, saveBookJson } from '../src/storage/bookJson.js';
 import { openMpak, buildMpak, concatParts, sha256, validateManifest, validateSync, bytesSource } from '../src/mpak/core/index.js';
@@ -18,16 +16,9 @@ const hashFile = (store) => async (path) => sha256(await store.read(path));
 const bar = (...ms) => ms.map((timeMs, bar) => ({ timeMs, bar, occurrence: 0, pos: 0, source: 'manual' }));
 const reopen = async (blob) => openMpak(bytesSource(new Uint8Array(await blob.arrayBuffer())));
 
-async function viewsOf(store, readPack = createPackSummaryReader()) {
-    const r = await reconcile(store, { hashFile: hashFile(store) });
-    const byPath = new Map(r.roots.map((x) => [x.path, x]));
-    const out = [];
-    for (const root of r.roots) {
-        if (root.hidden || root.kind === 'both-markers') continue;
-        const bookRoot = root.parentBook ? byPath.get(root.parentBook) : null;
-        out.push((await loadSongView(store, root, { readPack, bookRoot, hashFile: hashFile(store), hashes: r.state.hashes })).view);
-    }
-    return out;
+async function viewsOf(store) {
+    const { result: r, views } = await readStoreViews(store);
+    return r.roots.filter((x) => !x.hidden && x.kind !== 'both-markers').map((x) => views[x.path]);
 }
 
 const F = 'Band/Album/Tune';
@@ -201,7 +192,7 @@ test('flag off and the old bulk export are untouched (source pattern): nothing i
 });
 
 // ---- the folder library entry points and the app hook ----
-import { createFolderLibrary } from '../src/folderLibrary.js';
+import { createTestFolderLibrary as createFolderLibrary } from './storage/nativeReadHarness.mjs';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { readFileSync } from 'node:fs';
 const flag = () => ({ getItem: () => null });   // the library's preference storage: nothing set

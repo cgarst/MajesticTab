@@ -2,7 +2,7 @@
 // Wiring step 3b: a path song's writes take their ifVersion base from a stat when the song opens, not at the first write.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFolderLibrary } from '../src/folderLibrary.js';
+import { createTestFolderLibrary as createFolderLibrary } from './storage/nativeReadHarness.mjs';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson, readSongJson } from '../src/storage/songJson.js';
 import { sha256 } from '../src/mpak/core/index.js';

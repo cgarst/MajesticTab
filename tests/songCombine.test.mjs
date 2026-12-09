@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { createFolderLibrary } from '../src/folderLibrary.js';
+import { createTestFolderLibrary as createFolderLibrary } from './storage/nativeReadHarness.mjs';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { createNativeFolderStore } from '../src/storage/folderStore.js';
 import { saveSongJson, newSongJson, readSongJson } from '../src/storage/songJson.js';

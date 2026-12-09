@@ -2,8 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryStore } from '../src/storage/memoryStore.js';
-import { reconcile } from '../src/storage/songFolderReconcile.js';
-import { loadSongView } from '../src/storage/songFolderMerge.js';
+import { readStoreViews } from './storage/nativeReadHarness.mjs';
 import { scanUpkeep } from '../src/storage/upkeepScan.js';
 import { classifyUnmapped } from '../src/storage/unmappedFiles.js';
 import { newSongJson, saveSongJson } from '../src/storage/songJson.js';
@@ -17,10 +16,9 @@ const F = 'Band/Album/Tune';
 const stemsText = (stems, extra = {}) => JSON.stringify({ format: 'majestictab_stems', version: 1, stems, ...extra });
 
 async function load(store, path = F) {
-    const r = await reconcile(store, { hashFile: hashFile(store) });
+    const { result: r, views } = await readStoreViews(store);
     const root = r.roots.find((x) => x.path === path);
-    const { view } = await loadSongView(store, root, { hashes: r.state.hashes });
-    return { r, root, view };
+    return { r, root, view: views[path] };
 }
 
 test('a folder with stems.json is a stem group: its audio and stems.json are not stray, the recording lists its files', async () => {

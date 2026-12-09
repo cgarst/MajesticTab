@@ -12,12 +12,10 @@ import { libraryHere } from './libraryHere.js';
 import { createIndexedDbStore, INDEXED_DB_STORE_NAME } from './storage/indexedDbStore.js';
 import { addToSongFolder, songFolderFor } from './storage/songFolderAdd.js';
 import { addBookToFolder, addSlicesToBook, setSongBookPages } from './storage/bookFolderAdd.js';
-import { reconcile, MOVED_HASHES_KEY } from './storage/songFolderReconcile.js';
+import { MOVED_HASHES_KEY } from './storage/songFolderReconcile.js';
 import { loadSongView, bookPrintOf, isTextTabRel, isTextTabId } from './storage/songFolderMerge.js';
 import { ConflictError } from './storage/contract.js';
-import { createPackSummaryReader } from './storage/songFolderPackReader.js';
 import { storeSource } from './storage/packStore.js';
-import { sha256 } from './mpak/core/index.js';
 import { writeMappingFile, writeSelected, writeAudio, writeStemGroup, writePinned, writeDefaultTab, writeSongFacts, writeSongMusicBrainz, writeTabTuning, writeSynthMidi } from './folderLibraryWrite.js';
 import { readSongJson } from './storage/songJson.js';
 import * as housekeeping from './folderLibraryHousekeeping.js';
@@ -30,8 +28,6 @@ import { planSongCombine, runSongCombine } from './storage/songCombine.js';
 import { collectTree, restoreTree as restoreTreeFiles } from './storage/treeBackup.js';
 import { exportSongAsMpak, exportTreeAsMpaks, exportTreeFiles } from './storage/folderExport.js';
 import { readIgnored, readAllRecents, RECENTS_LIMIT, listRecords, saveSetlist, setlistFileStem, deleteRecord, pin as pinRecord, unpin as unpinRecord, readPins } from './storage/libraryRecords.js';
-import { startBackgroundTask } from './utils/androidBackgroundTask.js';
-import { startIosBackgroundTask } from './utils/iosBackgroundTask.js';
 import { nativePlaceOf, nativeRead as defaultNativeRead, NATIVE_INPUTS_FORMAT } from './libraryReadNative.js';
 
 export const FOLDER_LIBRARY_CACHE_DB = 'majestictab_library_cache';
@@ -183,7 +179,7 @@ const EMPTY = Object.freeze([]);
  * @param deps.hashFile   async (path, entry) -> sha256; default reads the file from the store
  * @param deps.nativeRead  the native read (libraryReadNative.js nativeRead): default that one (it is null outside the app); null: never; tests pass a stand-in
  */
-export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: range, readPack, hashFile, cacheName, createStore, deviceId, nativeRead = defaultNativeRead } = {}) {
+export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: range, cacheName, createStore, deviceId, nativeRead = defaultNativeRead } = {}) {
     let store = null, cache = null, state = null, started = null;
     let keptInputs = null, storedInputPaths = null;   // the native read's saved inputs per song folder (valid ones), and every path that has a row
     let views = new Map(), roots = [], issues = [], unfiled = [], lastState = null;
@@ -234,58 +230,31 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         return opening;
     }
 
-    const basePackReader = () => readPack || createPackSummaryReader();
-    const packReader = () => basePackReader();
-    const hashBytesOf = (path, entry, st) => (hashFile ? hashFile(path, entry) : st.read(path).then((b) => sha256(b)));
-    const scoreHasher = () => (path, entry = {}) => hashBytesOf(path, entry, store);
-
     // The first read of a library (a new install, or a folder this device has not read before) can take a while on a large one, so it says how far it is
     // (`folderLibrary:reading` events { phase: 'start' | 'progress' | 'done', current, total }; total is 0 until the songs are being read) and lists the
     // songs already read as it goes. A later read keeps the list it has until the new one is complete.
     let reading = null;
     const SONG_READS_AT_ONCE = 6;
-    let readTask = null;   // the background task of the first read (Android and iOS), once it has started
-    let taskDue = false, nativeActive = false;
-    const startJsTask = () => {
-        if (readTask) return;
-        const android = startBackgroundTask({ id: 'library-read', kind: 'library', title: 'Indexing your library', indeterminate: true }), ios = startIosBackgroundTask();
-        readTask = { update: (o) => { android.update(o); ios.update(o); }, end: (...a) => { android.end(...a); ios.end(...a); } };
-    };
-    const sayReading = (phase) => { if (phase === 'progress' && reading?.total) readTask?.update({ detail: `${reading.current.toLocaleString()} of ${reading.total.toLocaleString()} songs`, percent: (100 * reading.current) / reading.total, indeterminate: false }); try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:reading', { detail: { phase, ...(reading || { current: 0, total: 0 }) } })); } catch { /* no events here (tests) */ } };
+    const sayReading = () => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:reading', { detail: { phase: reading ? 'progress' : 'done', ...(reading || { current: 0, total: 0 }) } })); } catch { /* no events here (tests) */ } };
+    const sayReadingPhase = (phase) => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:reading', { detail: { phase, ...(reading || { current: 0, total: 0 }) } })); } catch { /* no events here (tests) */ } };
 
     async function refreshNow() {
         const firstRead = !lastState;
-        if (firstRead) { reading = { current: 0, total: 0 }; sayReading('start'); }
-        // On Android and iPhone a long first read goes on in the background with a progress notification, as a sync or a stem split does
-        // (utils/androidBackgroundTask.js, utils/iosBackgroundTask.js; nothing elsewhere). Only when it is still running after a couple of seconds, so a small library posts none.
-        // A native read (libraryReadNative.js) holds its own task and moves it from its own thread, so the page's goes only to a read the page does itself.
-        taskDue = false; nativeActive = false;
-        const startTask = firstRead ? setTimeout(() => { taskDue = true; if (!nativeActive) startJsTask(); }, 2000) : null;
-        let failed = null;
+        if (firstRead) { reading = { current: 0, total: 0 }; sayReadingPhase('start'); }
         try {
             await ensureStore();
             await readTree(firstRead);
-        } catch (err) { failed = err; throw err; } finally {
+        } finally {
             if (firstRead) {
-                clearTimeout(startTask);
-                const total = reading.total;
-                sayReading('done'); reading = null;
-                readTask?.end(failed ? 'error' : 'done', failed ? 'The library could not be read' : `${total.toLocaleString()} ${total === 1 ? 'song' : 'songs'} in your library`);
-                readTask = null;
+                sayReadingPhase('done'); reading = null;
             }
         }
     }
 
-    /**
-     * The read done natively, or false when it is not (no native read here, a library the native side cannot read whole): the page
-     * then reads as before. A song folder it cannot read exactly is read here with `loadSongView`, so what the list shows is the same either way.
-     */
-    async function readTreeNatively(firstRead) {
-        if (!nativeRead || hashFile || readPack) return false;   // a stand-in hasher or pack reader is the page's own read (tests)
-        try { const st = storage === undefined ? safeStorage() : storage; if (st?.getItem('majestictab_native_read') === '0') return false; } catch { /* no storage: on */ }   // a switch for finding out which read a problem is in; this device only
-        const place = nativePlaceOf(store?.libraryPlace);
-        if (!place) return false;
-        nativeActive = true;
+    /** Reads the library natively (libraryReadNative.js) and merges each song folder with `loadSongView`. */
+    async function readTree(firstRead) {
+        const place = nativePlaceOf(store?.libraryPlace) || (nativeRead !== defaultNativeRead ? { kind: 'path', root: '', stubs: false } : null);
+        if (!place || !nativeRead) throw new Error('Native library read is unavailable');
         let result = null;
         const songs = new Map();
         const known = {};
@@ -302,54 +271,63 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         const onEvent = (m) => {
             if (m.type === 'reconciled') {
                 result = m.result;
-                if (firstRead) { reading.total = result.roots.filter((r) => !r.hidden && r.kind !== 'both-markers').length; sayReading('progress'); }
+                if (firstRead) { reading.total = result.roots.filter((r) => !r.hidden && r.kind !== 'both-markers').length; sayReading(); }
             } else if (m.type === 'song') songs.set(m.path, m);
-            else if (m.type === 'progress' && firstRead) { reading.current = m.done; sayReading('progress'); }
+            else if (m.type === 'progress' && firstRead) { reading.current = m.done; sayReading(); }
         };
-        let finish = null;
-        try { finish = await nativeRead(place, state, known, onEvent); } catch (err) { console.warn('[library] the native read failed, reading in the page', err); }
-        if (finish?.status !== 'done' || !result) {
-            // not read natively (or stopped when iOS ended its task): the page reads it all
-            nativeActive = false;
-            if (taskDue) startJsTask();
-            if (firstRead) reading.current = 0;
-            return false;
-        }
+        const finish = await nativeRead(place, state, known, onEvent);
+        if (finish?.status === 'cancelled') return;
+        if (finish?.status !== 'done' || !result) throw new Error(finish?.why || 'The library could not be read');
         state = { ...result.state, hashes: finish.hashes };
-        result.state = state;   // one table, which a song read here goes on filling, as in the page's own read
-        // the count the person sees came from the native side, song by song; the merge here is quick and does not count again
-        // A folder Rust did not read again is served from what was saved for it, if that was read at this fingerprint and with the same books around it; if not, the page reads it
-        const load = async (r, ctx) => {
+        result.state = state;
+        const wantsAlbumBook = (inputs) => Object.values(inputs?.songJson?.doc?.tabs || {}).some((e) => e && typeof e === 'object' && (typeof e.book === 'string' || e.startPage != null));
+        const byPath = new Map(result.roots.map((r) => [r.path, r]));
+        const booksOfAlbum = new Map();   // album folder -> its book roots (`<Album>/Books/<name>`)
+        for (const b of result.roots) {
+            if (b.kind !== 'book') continue;
+            const m = /^(.*)\/Books\/[^/]+$/.exec(b.path);
+            if (m) (booksOfAlbum.get(m[1]) || booksOfAlbum.set(m[1], []).get(m[1])).push(b);
+        }
+        let missing = 0;
+        for (const r of result.roots) {
+            if (r.hidden || r.kind === 'both-markers' || songs.has(r.path)) continue;
+            const bookRoot = r.parentBook ? byPath.get(r.parentBook) : null;
+            const albumBookRoots = !r.parentBook && r.kind !== 'book' ? booksOfAlbum.get(r.path.slice(0, r.path.lastIndexOf('/'))) || [] : [];
+            const book = bookPrintOf(bookRoot, albumBookRoots);
+            const vc = viewCache.get(r.path);
+            if (vc && vc.fingerprint === r.fingerprint && vc.book === book) continue;
+            const old = keptInputs.get(r.path);
+            if (old && old.fingerprint === r.fingerprint && (old.book === book || (!old.inputs?.albumBooks?.length && !wantsAlbumBook(old.inputs)))) continue;
+            delete known[r.path];
+            missing++;
+        }
+        if (missing) {
+            const retry = await nativeRead(place, state, known, (m) => { if (m.type === 'song') songs.set(m.path, m); });
+            if (retry?.status === 'cancelled') return;
+            if (retry?.status !== 'done') throw new Error(retry?.why || 'The library could not be read');
+            state = { ...result.state, hashes: retry.hashes };
+            result.state = state;
+        }
+        const load = (r, ctx) => {
             const fresh = songs.get(r.path)?.inputs || null;
             const book = bookPrintOf(ctx.bookRoot, ctx.albumBookRoots);
             const old = keptInputs.get(r.path);
-            const saved = !fresh && old && old.fingerprint === r.fingerprint && old.book === book ? old : null;
-            const res = await loadSongView(store, r, { ...ctx, inputs: fresh || saved?.inputs || null });
-            const inputs = fresh || (!saved && res.inputs ? res.inputs : null);
-            if (inputs) pending.put.push({ path: r.path, fingerprint: r.fingerprint, book, format: NATIVE_INPUTS_FORMAT, inputs });
+            const saved = !fresh && old && old.fingerprint === r.fingerprint && (old.book === book || (!old.inputs?.albumBooks?.length && !wantsAlbumBook(old.inputs))) ? old : null;
+            const res = loadSongView(r, { ...ctx, inputs: fresh || saved?.inputs || null });
+            if (fresh) pending.put.push({ path: r.path, fingerprint: r.fingerprint, book, format: NATIVE_INPUTS_FORMAT, inputs: fresh });
             else if (saved) pending.keep.add(r.path);
             return res;
         };
         const before = { kept: keptInputs, stored: storedInputPaths };
-        await finishTree(result, load, scoreHasher(), firstRead, false, pending);
+        await finishTree(result, load, firstRead, pending);
         const next = new Map();
         for (const p of pending.keep) next.set(p, before.kept.get(p));
         for (const row of pending.put) next.set(row.path, row);
         keptInputs = next; storedInputPaths = new Set(next.keys());
-        return true;
     }
 
-    async function readTree(firstRead) {
-        if (await readTreeNatively(firstRead)) return;
-        const hash = scoreHasher();
-        const result = await reconcile(store, { state, hashFile: hash });
-        state = result.state;
-        await finishTree(result, (r, ctx) => loadSongView(store, r, ctx), hash, firstRead);
-    }
-
-    /** From a reconcile to the list: every song folder's view (read by `load`, a few at once), the view cache and the state saved. */
-    async function finishTree(result, load, hash, firstRead, counting = true, pending = null) {
-        const reader = packReader();
+    /** From a reconcile to the list: every song folder's view, the view cache and the state saved. */
+    async function finishTree(result, load, firstRead, pending = null) {
         const byPath = new Map(result.roots.map((r) => [r.path, r]));
         const booksOfAlbum = new Map();   // album folder -> its book roots (`<Album>/Books/<name>`)
         for (const b of result.roots) {
@@ -358,23 +336,18 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (m) (booksOfAlbum.get(m[1]) || booksOfAlbum.set(m[1], []).get(m[1])).push(b);
         }
         const next = new Map();
-        if (firstRead) { views = next; reading.total = result.roots.filter((r) => !r.hidden && r.kind !== 'both-markers').length; sayReading('progress'); }   // `next` is listed as it fills
-        let lastSaid = Date.now();
-        // A few songs are read at once: each is its own folder and file reads (a pack, song.json, a hash), which on a large library, a network drive or a
-        // cloud folder spend most of their time waiting. They share only the view cache and the hash table, both keyed by path.
+        if (firstRead) { views = next; reading.total = result.roots.filter((r) => !r.hidden && r.kind !== 'both-markers').length; sayReading(); }
         const todo = result.roots.filter((r) => !r.hidden && r.kind !== 'both-markers');
         let at = 0, failure = null;
-        const readOne = async (r) => {
+        const readOne = (r) => {
             const bookRoot = r.parentBook ? byPath.get(r.parentBook) : null;
-            // an album song can name a page range of its album's tab book (`<Album>/Books/<name>/`)
             const albumBookRoots = !r.parentBook && r.kind !== 'book' ? booksOfAlbum.get(r.path.slice(0, r.path.lastIndexOf('/'))) || [] : [];
-            const { view } = await load(r, { readPack: reader, cache: viewCache, bookRoot, albumBookRoots, hashFile: hash, hashes: state.hashes });
+            const { view } = load(r, { cache: viewCache, bookRoot, albumBookRoots });
             next.set(r.path, view);
-            if (firstRead && counting && ++reading.current && Date.now() - lastSaid > 400) { lastSaid = Date.now(); sayReading('progress'); }
         };
         const worker = async () => {
             while (!failure && at < todo.length) {
-                try { await readOne(todo[at++]); } catch (err) { failure ||= { err }; }
+                try { readOne(todo[at++]); } catch (err) { failure ||= { err }; }
             }
         };
         await Promise.all(Array.from({ length: Math.min(SONG_READS_AT_ONCE, todo.length) }, worker));

@@ -2,7 +2,7 @@
 // "Delete all tabs" and "Delete album/artist" of the folder library (storage/bulkRemove.js), over the real folder library and a fake IndexedDB.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFolderLibrary } from '../src/folderLibrary.js';
+import { createTestFolderLibrary as createFolderLibrary } from './storage/nativeReadHarness.mjs';
 import { saveBookJson, newBookJson } from '../src/storage/bookJson.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { readSongJson } from '../src/storage/songJson.js';

@@ -3,7 +3,7 @@
 // Fake IndexedDB, injected library and storage; nothing runs in a browser (the player, the sheets and the audio panel are not importable in node).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFolderLibrary } from '../src/folderLibrary.js';
+import { createTestFolderLibrary as createFolderLibrary } from './storage/nativeReadHarness.mjs';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
 import { buildMpak, concatParts, sha256 } from '../src/mpak/core/index.js';

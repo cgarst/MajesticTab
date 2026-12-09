@@ -193,7 +193,7 @@ test('the folder-library flag key is not in the backup settings (source pattern)
 
 // ---- the folder library entry points and the app hooks ----
 import { readFileSync } from 'node:fs';
-import { createFolderLibrary } from '../src/folderLibrary.js';
+import { createTestFolderLibrary as createFolderLibrary } from './storage/nativeReadHarness.mjs';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 const flag = () => ({ getItem: () => null });   // the library's preference storage: nothing set

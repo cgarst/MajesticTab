@@ -59,29 +59,23 @@ const listed = (lib) => plain(lib.listSongs()).map((x) => ({
     problems: (x.problems || []).map((p) => (p.code === 'pack-unreadable' && /^manifest is not (?:valid )?JSON/.test(p.detail || '') ? { ...p, detail: 'manifest is not valid JSON' } : p)),
 }));
 
-test('a first read with the native events lists what the page\'s own read lists', { skip }, async () => {
+test('a first read with the native events lists the library', { skip }, async () => {
     const { tmp, root } = await folder();
     const calls = [];
     const native = library(root, cliRead(tmp, root, calls), 'native');
-    const js = library(root, null, 'js');
     await native.refresh();
-    await js.refresh();
     assert.equal(calls.length, 1);
     assert.deepEqual(calls[0].place, { kind: 'path', root, stubs: false });
-    assert.ok(listed(js).length > 8);
-    assert.deepEqual(listed(native), listed(js));
-    assert.deepEqual(plain(native.snapshot().reconciled.roots), plain(js.snapshot().reconciled.roots));
-    assert.deepEqual(plain(native.snapshot().reconciled.state.hashes), plain(js.snapshot().reconciled.state.hashes));
-    // the folders the native side hands back (an error text only the page's engine writes) are in the list all the same
+    assert.ok(listed(native).length > 8);
     assert.ok(listed(native).some((s) => s.path === 'Bundles/NotJson'));
+    assert.ok(Object.keys(native.snapshot().reconciled.state.hashes).length > 0);
 });
 
-test('a later read after a rename, an edit, a removal and a new song lists the same, and does not read again what the page already holds', { skip }, async () => {
+test('a later read after a rename, an edit, a removal and a new song updates the list without re-reading held songs', { skip }, async () => {
     const { tmp, root } = await folder();
     const calls = [];
     const native = library(root, cliRead(tmp, root, calls), 'native2');
-    const js = library(root, null, 'js2');
-    await native.refresh(); await js.refresh();
+    await native.refresh();
     const when = new Date(1_700_000_900_000);
     await fsp.rename(path.join(root, 'Band/Album/Tune'), path.join(root, 'Band/Album/Tune Renamed'));
     await fsp.writeFile(path.join(root, 'Band/Album/Multi/Lead/Lead.gp5'), 'lead, edited');
@@ -89,41 +83,29 @@ test('a later read after a rename, an edit, a removal and a new song lists the s
     await fsp.mkdir(path.join(root, 'Band/Album/Fresh'));
     await fsp.writeFile(path.join(root, 'Band/Album/Fresh/Fresh.gp5'), 'fresh');
     for (const f of ['Band/Album/Multi/Lead/Lead.gp5', 'Band/Album/Fresh/Fresh.gp5']) await fsp.utimes(path.join(root, f), when, when);
-    await native.refresh(); await js.refresh();
+    await native.refresh();
     assert.equal(calls.length, 2);
     assert.equal(calls[1].hadState, true);
     assert.ok(calls[1].known > 5, 'the songs the page holds are not read again');
-    assert.deepEqual(listed(native), listed(js));
-    assert.deepEqual(plain(native.snapshot().reconciled.roots), plain(js.snapshot().reconciled.roots));
+    assert.ok(native.getSong('Band/Album/Tune Renamed'));
+    assert.equal(native.getSong('Band/Album/Tune'), null);
+    assert.equal(native.getSong('Band/Album/Packed'), null);
+    assert.ok(native.getSong('Band/Album/Fresh'));
 });
 
-test('a native read that hands everything back, fails or is stopped leaves the page\'s own read to list the library', { skip }, async () => {
+test('a native read that fails or is stopped: cancelled keeps the list untouched, errors reject', { skip }, async () => {
     const { root } = await folder();
-    const js = library(root, null, 'js3');
-    await js.refresh();
+    const cancelled = library(root, async () => ({ status: 'cancelled' }), 'cancelled');
+    await cancelled.refresh();
+    assert.deepEqual(listed(cancelled), []);
     for (const [name, native] of [
         ['needs JS', async () => ({ status: 'needsJs', why: 'x' })],
-        ['cancelled', async () => ({ status: 'cancelled' })],
         ['throws', async () => { throw new Error('boom'); }],
         ['no native read here', async () => null],
     ]) {
         const lib = library(root, native, `fb-${name}`);
-        const warn = console.warn; console.warn = () => {};
-        try { await lib.refresh(); } finally { console.warn = warn; }
-        assert.deepEqual(listed(lib), listed(js), name);
+        await assert.rejects(() => lib.refresh(), name);
     }
-});
-
-test('a library that is not in a folder, or has a file kept in the cloud only, is read by the page', { skip }, async () => {
-    const { tmp, root } = await folder();
-    const calls = [];
-    const lib = library(root, cliRead(tmp, root, calls), 'place');
-    const store = Object.assign(createNativeFolderStore(root, { fs: nodeTauriFs, rootName: '' }), { libraryPlace: { kind: 'app-storage', root: null }, cacheName: 'place2' });
-    const other = createFolderLibrary({ storage: { getItem: () => null }, ...createFakeIndexedDb(), createStore: async () => store, cacheName: 'place2', nativeRead: cliRead(tmp, root, calls) });
-    await other.refresh();
-    assert.equal(calls.length, 0);
-    await lib.refresh();
-    assert.equal(calls.length, 1);
 });
 
 test('a new session does not read again the song folders whose files are unchanged, and reads the ones that changed', { skip }, async () => {
@@ -164,9 +146,6 @@ test('a new session does not read again the song folders whose files are unchang
     const third = make(counting(cliRead(tmp, root, calls)));
     await third.refresh();
     assert.deepEqual(songsRead, ['Band/Album/Multi']);
-    const js = library(root, null, 'warm-js');
-    await js.refresh();
-    assert.deepEqual(listed(third), listed(js));
     third.close();
 
     // saved inputs of another format are dropped and read again
@@ -176,5 +155,5 @@ test('a new session does not read again the song folders whose files are unchang
     const fourth = make(counting(cliRead(tmp, root, calls)));
     await fourth.refresh();
     assert.equal(songsRead.length, total);
-    assert.deepEqual(listed(fourth), listed(js));
+    assert.deepEqual(listed(fourth), listed(third));
 });

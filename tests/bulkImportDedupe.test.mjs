@@ -3,7 +3,7 @@
 // real folder library and a fake IndexedDB.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFolderLibrary } from '../src/folderLibrary.js';
+import { createTestFolderLibrary as createFolderLibrary } from './storage/nativeReadHarness.mjs';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { readSongJson } from '../src/storage/songJson.js';
 import { libraryHashes, libraryPacks, packFolderOf, songHolds, changedTab, changedPack } from '../src/bulkImport/dedupe.js';

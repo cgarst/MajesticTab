@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createFolderLibrary } from '../src/folderLibrary.js';
+import { createTestFolderLibrary as createFolderLibrary } from './storage/nativeReadHarness.mjs';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { listRecords, pin } from '../src/storage/libraryRecords.js';
 import { refreshFolderPins, folderPinnedArtists, toggleFolderArtistPin, resetFolderPins, ARTIST_PIN_NOT_SAVED } from '../src/folderLibraryPins.js';

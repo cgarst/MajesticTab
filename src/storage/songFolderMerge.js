@@ -33,10 +33,6 @@
 //  - A bar-anchored sync of the default tab's score is read through to the song's other scores (the stage 1 behaviour), see syncFor.
 //  - The label of a second, disagreeing sync is not worded here: the view says `alternateSyncOf`; the interface chooses the words.
 //  - A recording id with a colon (the plan's "yt:abc123") is kept exactly as given, and reported by songJson.js as not spec-safe.
-import { readIfExists, textDecoder } from './contract.js';
-import { readSongJson } from './songJson.js';
-import { readBookJson } from './bookJson.js';
-import { readStemsJson } from './stemsJson.js';
 import { flattenStemLayer } from '../mpak/stemLayer.js';
 import { stableStringify } from './songJson.js';
 
@@ -498,76 +494,7 @@ export function syncFor(view, recordingId, scoreSha, seen = new Set()) {
 
 const hashKey = (e) => `${e.path}\u0000${e.size}\u0000${e.version}`;
 
-/**
- * Reads what the merge needs of one reconciled folder: song.json, each pack's summary, the sync files, stems.json of the stem groups and the
- * book a slice belongs to. This is all of the reading in `loadSongView`; `buildViewFromInputs` is the rest. The native library read
- * (build/tauri/library-read, gather.rs) produces the same object, and tests/libraryReadParity.test.mjs compares the two.
- * @param store
- * @param root      one entry of `reconcile(...).roots`
- * @param deps.readPack  async (store, { path, size, version, rel }) -> pack summary (see songFolderPackReader.js); injected
- * @param deps.bookRoot  the reconcile root of the parent book, when `root.parentBook` is set (to find the PDF)
- * @param deps.albumBookRoots  the reconcile roots of the books of the song's album
- * @param deps.hashFile  async (path, entry) -> sha256, used only for a book's PDF candidates, once each (`deps.hashes` caches by path+size+version)
- * @returns { songJson, packs, syncData, tabSyncData, stemsData, bookDoc, book, albumBooks }
- */
-export async function gatherSongInputs(store, root, { readPack, bookRoot = null, albumBookRoots = [], hashFile = null, hashes = {} } = {}) {
-    const songJson = root.parts.songJson ? await readSongJson(store, root.path) : null;
-    const packs = [];
-    for (const rel of root.parts.mpak) {
-        const f = root.files.find((x) => x.rel === rel);
-        try { packs.push({ rel, summary: await readPack(store, { path: f.path, size: f.size, version: f.version, rel }) }); } catch (e) { packs.push({ rel, summary: null, error: e.message }); }
-    }
-    const syncData = {};
-    for (const e of songJson?.doc?.sync || []) {
-        if (!isObj(e) || typeof e.file !== 'string' || syncData[e.file] || !root.files.some((f) => f.rel === e.file)) continue;
-        try {
-            const bytes = await readIfExists(store, `${root.path}/${e.file}`);
-            const data = bytes ? JSON.parse(textDecoder.decode(bytes)) : null;
-            const err = data ? checkSyncData(data) : 'missing';
-            syncData[e.file] = err ? { error: err } : data;
-        } catch (err) { syncData[e.file] = { error: err.message }; }
-    }
-    const tabSyncData = {};
-    for (const t of root.parts.tabFolders || []) for (const file of t.sync || []) {
-        try {
-            const bytes = await readIfExists(store, `${root.path}/${file}`);
-            const data = bytes ? JSON.parse(textDecoder.decode(bytes)) : null;
-            const err = data ? checkSyncData(data) : 'missing';
-            tabSyncData[file] = err ? { error: err } : data;
-        } catch (err) { tabSyncData[file] = { error: err.message }; }
-    }
-    const stemsData = {};
-    for (const g of root.parts.stemGroups || []) {
-        if (!g.stemsJson) continue;
-        try {
-            const stored = await readStemsJson(store, `${root.path}/${g.dir}`);
-            stemsData[g.dir] = stored ? { doc: stored.doc, problems: stored.problems, readOnly: stored.readOnly } : { error: 'missing' };
-            if (stored && !stored.doc) stemsData[g.dir] = { error: stored.problems.join(',') };
-        } catch (err) { stemsData[g.dir] = { error: err.message }; }
-    }
-    let bookDoc = null;
-    if (root.kind === 'book' && root.parts.bookJson) bookDoc = (await readBookJson(store, root.path))?.doc ?? null;
-    const readBook = async (br) => {
-        const stored = br.parts.bookJson ? await readBookJson(store, br.path) : null;
-        const pdfs = [];
-        const wanted = new Set(Object.keys(stored?.doc?.pdfs || {}));
-        for (const rel of (br.parts.pdfs ?? br.parts.scores.filter((r) => fileExt(r) === 'pdf'))) {
-            const f = br.files.find((x) => x.rel === rel);
-            let sha = hashes[hashKey(f)] || null;
-            if (!sha && hashFile && wanted.size) { sha = await hashFile(f.path, f); hashes[hashKey(f)] = sha; }
-            pdfs.push({ rel, sha256: sha });
-        }
-        return { path: br.path, doc: stored?.doc ?? null, pdfs };
-    };
-    const book = root.parentBook && bookRoot ? await readBook(bookRoot) : null;
-    // the album's books are read only when song.json names a page range a score of the folder does not hold
-    const ownKeys = new Set(Object.values(root.scoreHashes || {}));
-    const wantsBook = !root.parentBook && root.kind !== 'book' && Object.entries(songJson?.doc?.tabs || {}).some(([k, e]) => isObj(e) && (typeof e.book === 'string' || e.startPage != null) && !ownKeys.has(k));
-    const albumBooks = wantsBook ? await Promise.all(albumBookRoots.map(readBook)) : [];
-    return { songJson, packs, syncData, tabSyncData, stemsData, bookDoc, book, albumBooks };
-}
-
-/** The song view of a reconciled folder from what `gatherSongInputs` read (or the native read gave). Pure. */
+/** The song view of a reconciled folder from what the native read gathered. Pure. */
 export function buildViewFromInputs(root, { songJson, packs, syncData, tabSyncData, stemsData, bookDoc, book, albumBooks }) {
     return buildSongView({
         path: root.path, files: root.files, parts: root.parts, songJson, packs, syncData, tabSyncData, stemsData, scoreHashes: root.scoreHashes || {}, book, kind: root.kind === 'book' ? 'book' : 'song', bookDoc, albumBooks,
@@ -580,17 +507,16 @@ export function bookPrintOf(bookRoot = null, albumBookRoots = []) {
 }
 
 /**
- * Reads one reconciled folder into a song view.
- * @param deps.cache     optional Map path -> { fingerprint, view }: an unchanged folder is returned without a read
- * @param deps.inputs    the folder's inputs when they were already read (the native read): used instead of reading through the store
- * (the other parameters are those of `gatherSongInputs`)
+ * Merges one reconciled folder into a song view from the native read's inputs.
+ * @param deps.cache     optional Map path -> { fingerprint, view }: an unchanged folder is returned without re-merging
+ * @param deps.inputs    the folder's inputs from the native read (library-read)
  */
-export async function loadSongView(store, root, { readPack, cache = null, bookRoot = null, albumBookRoots = [], hashFile = null, hashes = {}, inputs = null } = {}) {
+export function loadSongView(root, { cache = null, bookRoot = null, albumBookRoots = [], inputs } = {}) {
     const bookPrint = bookPrintOf(bookRoot, albumBookRoots);
     const cached = cache?.get(root.path);
     if (cached && cached.fingerprint === root.fingerprint && cached.book === bookPrint) return { view: cached.view, fromCache: true };
-    const read = inputs || await gatherSongInputs(store, root, { readPack, bookRoot, albumBookRoots, hashFile, hashes });
-    const view = buildViewFromInputs(root, read);
+    if (!inputs) throw new Error(`Missing native inputs for ${root.path}`);
+    const view = buildViewFromInputs(root, inputs);
     cache?.set(root.path, { fingerprint: root.fingerprint, book: bookPrint, view });
-    return { view, fromCache: false, inputs: inputs ? null : read };
+    return { view, fromCache: false };
 }

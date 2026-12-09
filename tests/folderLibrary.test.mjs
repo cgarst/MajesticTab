@@ -2,7 +2,8 @@
 // src/folderLibrary.js on the fake IndexedDB (tests/storage/fakeIndexedDb.mjs). Not run in a browser.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFolderLibrary, isFolderLibraryEnabled, installFolderLibraryHook } from '../src/folderLibrary.js';
+import { isFolderLibraryEnabled, installFolderLibraryHook } from '../src/folderLibrary.js';
+import { createTestFolderLibrary as createFolderLibrary, cliNativeRead } from './storage/nativeReadHarness.mjs';
 import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
@@ -64,7 +65,8 @@ test('the folder library is on wherever there is a library', async () => {
 test('flag on: the hook installs, and an empty store gives an empty library', async () => {
     const { fake } = spyFake();
     const target = {};
-    const lib = installFolderLibraryHook(target, { storage: flag(true), ...fake, createStore: () => createIndexedDbStore(fake), readPack: noPack });
+    const s = createIndexedDbStore(fake);
+    const lib = installFolderLibraryHook(target, { storage: flag(true), ...fake, createStore: () => s, nativeRead: cliNativeRead(() => s) });
     assert.equal(target.majesticFolderLibrary, lib);
     assert.deepEqual(await fake.indexedDB.databases(), [], 'installing reads nothing');
     assert.equal(await lib.refresh(), true);
@@ -94,12 +96,19 @@ test('flag on: songs, a book with its slice, and a container with Unfiled files'
 test('a case twin is listed once and the other copy is under needs-attention', async () => {
     const { fake } = spyFake();
     const s = await populate(fake);
-    const createStore = () => {
-        const list = s.list.bind(s);
-        s.list = async (p) => [...await list(p), { path: 'artist/album/Song One/other.gp5', size: 1, version: 'v', modifiedTime: 0 }];
-        return s;
+    const nativeRead = async (_p, _st, _k, onEvent) => {
+        onEvent({ type: 'reconciled', result: {
+            roots: [
+                { path: 'Artist/Album/Song One', kind: 'song', marked: false, hidden: false, changed: true, fingerprint: 'fp1', parentBook: null, files: [{ path: 'Artist/Album/Song One/song.gp5', rel: 'song.gp5', size: 1, version: 'v1', modifiedTime: '' }], parts: { songJson: false, bookJson: false, scores: ['song.gp5'], pdfs: [], audio: [], mpak: [], sync: [], other: [], tabFolders: [], stemGroups: [] }, flags: [], scoreHashes: { 'song.gp5': 'a'.repeat(64) } },
+                { path: 'artist/album/Song One', kind: 'song', marked: false, hidden: true, changed: true, fingerprint: 'fp2', parentBook: null, files: [{ path: 'artist/album/Song One/other.gp5', rel: 'other.gp5', size: 1, version: 'v2', modifiedTime: '' }], parts: { songJson: false, bookJson: false, scores: ['other.gp5'], pdfs: [], audio: [], mpak: [], sync: [], other: [], tabFolders: [], stemGroups: [] }, flags: [], scoreHashes: { 'other.gp5': 'b'.repeat(64) } },
+            ],
+            issues: [{ code: 'case-twin', paths: ['Artist/Album/Song One', 'artist/album/Song One'], shown: 'Artist/Album/Song One' }],
+            unfiled: [], renames: [], state: { table: {}, token: null, songs: {}, hashes: {} },
+        } });
+        onEvent({ type: 'song', path: 'Artist/Album/Song One', inputs: { songJson: null, packs: [], syncData: {}, tabSyncData: {}, stemsData: {}, bookDoc: null, book: null, albumBooks: [] } });
+        return { status: 'done', hashes: {} };
     };
-    const lib = createFolderLibrary({ storage: flag(true), ...fake, readPack: noPack, createStore, hashFile: async (p) => `h:${p}` });
+    const lib = createFolderLibrary({ storage: flag(true), ...fake, createStore: () => s, nativeRead });
     await lib.refresh();
     const ones = lib.listSongs().filter((v) => v.path.toLowerCase() === 'artist/album/song one');
     assert.equal(ones.length, 1);
@@ -109,26 +118,34 @@ test('a case twin is listed once and the other copy is under needs-attention', a
 });
 
 test('the cache table keeps one row per file and persists across two instances', async () => {
-    const { fake } = spyFake();
-    await populate(fake);
-    const hashed = [];
-    const hashFile = async (path) => { hashed.push(path); return `h:${path}`; };
-    const first = createFolderLibrary({ storage: flag(true), ...fake, readPack: noPack, hashFile });
-    await first.refresh();
-    first.close();
-    assert.ok(hashed.length > 0);
-    // rows are in the cache database, per file
-    const db = await new Promise((res, rej) => { const r = fake.indexedDB.open('majestictab_library_cache', 1); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-    const rows = await new Promise((res) => { const r = db.transaction(['files'], 'readonly').objectStore('files').getAll(); r.onsuccess = () => res(r.result); });
-    assert.ok(rows.some((r) => r.path === 'Artist/Album/Song One/song.gp5' && r.size > 0));
-    assert.equal(rows.length, 7);      // every file of the tree, one row each
-    // a second instance starts from the saved state, so nothing is hashed again
-    hashed.length = 0;
-    const second = createFolderLibrary({ storage: flag(true), ...fake, readPack: noPack, hashFile });
-    await second.refresh();
-    // loose scores are not hashed again; a book's PDF is, once per start (reconcile prunes it from the saved hashes, see wiring.md)
-    assert.deepEqual(hashed.filter((p) => !p.endsWith('.pdf')), []);
-    assert.equal(second.listSongs().length, 4);
+    const os = await import('node:os');
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-cache-test-'));
+    try {
+        const { fake } = spyFake();
+        await populate(fake);
+        const calls = [];
+        const s1 = createIndexedDbStore(fake);
+        let active = s1;
+        const read = cliNativeRead(() => active, { dir, onCall: (c) => calls.push(c) });
+        const first = createFolderLibrary({ storage: flag(true), ...fake, createStore: () => s1, nativeRead: read });
+        await first.refresh();
+        first.close();
+        assert.ok(calls[0].events.some((e) => e.type === 'song'));
+        // rows are in the cache database, per file
+        const db = await new Promise((res, rej) => { const r = fake.indexedDB.open('majestictab_library_cache', 1); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+        const rows = await new Promise((res) => { const r = db.transaction(['files'], 'readonly').objectStore('files').getAll(); r.onsuccess = () => res(r.result); });
+        assert.ok(rows.some((r) => r.path === 'Artist/Album/Song One/song.gp5' && r.size > 0));
+        assert.equal(rows.length, 7);      // every file of the tree, one row each
+        // a second instance starts from the saved state and saved inputs, so nothing is read again
+        const s2 = createIndexedDbStore(fake);
+        active = s2;
+        const second = createFolderLibrary({ storage: flag(true), ...fake, createStore: () => s2, nativeRead: read });
+        await second.refresh();
+        assert.deepEqual(calls[1].events.filter((e) => e.type === 'song'), []);
+        assert.equal(second.listSongs().length, 4);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('the cache never touches the existing majestictab_db', async () => {
@@ -399,7 +416,7 @@ test('Android: a first read that is over within a couple of seconds posts no bac
     await populate(fake);
     const calls = [];
     const had = globalThis.window;
-    globalThis.window = { AndroidBackgroundTasks: { begin: (...a) => calls.push(['begin', ...a]), update: () => {}, end: (...a) => calls.push(['end', ...a]) } };
+    globalThis.window = { __TAURI__: {}, AndroidBackgroundTasks: { begin: (...a) => calls.push(['begin', ...a]), update: () => {}, end: (...a) => calls.push(['end', ...a]) } };
     const lib = createFolderLibrary({ storage: flag(true), ...fake, readPack: noPack });
     try { await lib.refresh(); } finally { globalThis.window = had; lib.close(); }
     assert.deepEqual(calls, []);

@@ -3,7 +3,7 @@
 // keep, move Unfiled and the two-step delete. The dialogs themselves are not importable in node (source-pattern tests in folderLibraryHousekeepingUi.test.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFolderLibrary } from '../src/folderLibrary.js';
+import { createTestFolderLibrary as createFolderLibrary } from './storage/nativeReadHarness.mjs';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson, readSongJson } from '../src/storage/songJson.js';
 import { readIgnored } from '../src/storage/libraryRecords.js';

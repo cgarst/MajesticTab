@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createFolderLibrary } from '../src/folderLibrary.js';
+import { createTestFolderLibrary as createFolderLibrary } from './storage/nativeReadHarness.mjs';
 import { saveBookJson, newBookJson } from '../src/storage/bookJson.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { readSongJson, saveSongJson, newSongJson, updateSongJson } from '../src/storage/songJson.js';

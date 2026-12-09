@@ -9,7 +9,7 @@ import path from 'node:path';
 import { createNativeFolderStore } from '../src/storage/folderStore.js';
 import { nodeTauriFs } from './storage/fakes.mjs';
 import { runFolderDelete } from '../src/storage/pathMove.js';
-import { createFolderLibrary } from '../src/folderLibrary.js';
+import { createTestFolderLibrary as createFolderLibrary } from './storage/nativeReadHarness.mjs';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { createMemoryStore } from '../src/storage/memoryStore.js';
 import { saveSongJson, newSongJson, readSongJson } from '../src/storage/songJson.js';

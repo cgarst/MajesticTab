@@ -4,14 +4,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createFolderLibrary } from '../src/folderLibrary.js';
+import { createTestFolderLibrary as createFolderLibrary, readStoreViews } from './storage/nativeReadHarness.mjs';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { createMemoryStore } from '../src/storage/memoryStore.js';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
 import { writeStemGroup } from '../src/folderLibraryWrite.js';
 import { sha256 } from '../src/mpak/core/index.js';
-import { reconcile } from '../src/storage/songFolderReconcile.js';
-import { loadSongView } from '../src/storage/songFolderMerge.js';
 import { pathPlayerKey, keyStorage, forgetPathContexts, pathAddStems, pathAudioFile, pathAudioList, pathCtxOf, pathWritesDone, setDeviceLocalStorage, stemsNotAdded, pathSaveAudio, commitMapping, mappingRecord } from '../src/folderLibraryPlayer.js';
 import { PARTS, splittable, splitRecording } from '../src/audioSync/stemSplit.js';
 import { listRecordingMeta } from '../src/audioSync/recordingMeta.js';
@@ -50,8 +48,7 @@ async function setup() {
 test('writeStemGroup: stems.json first, then each file verified; the folder is a stem recording and song.json is untouched', async () => {
     const s = createMemoryStore(); await s.open({ create: true });
     await s.write(`${T}/Tune.gp5`, u8('score'));
-    const hash = (store) => async (p) => sha256(await store.read(p));
-    const view = async () => { const r = await reconcile(s, { hashFile: hash(s) }); return (await loadSongView(s, r.roots[0], { hashes: r.state.hashes })).view; };
+    const view = async () => (await readStoreViews(s)).views[T];
     const order = [];
     const w = s.write.bind(s); s.write = (p, ...a) => (order.push(p), w(p, ...a));
     const out = await writeStemGroup(s, await view(), { stems: set });
@@ -76,9 +73,7 @@ test('writeStemGroup: stems.json first, then each file verified; the folder is a
 test('a failed write deletes nothing and reports what is there: stems.json stays, the unwritten file shows as missing', async () => {
     const s = createMemoryStore(); await s.open({ create: true });
     await s.write(`${T}/Tune.gp5`, u8('score'));
-    const hash = (store) => async (p) => sha256(await store.read(p));
-    const r0 = await reconcile(s, { hashFile: hash(s) });
-    const view0 = (await loadSongView(s, r0.roots[0], { hashes: r0.state.hashes })).view;
+    const view0 = (await readStoreViews(s)).views[T];
     const w = s.write.bind(s); const deleted = [];
     s.write = (p, ...a) => { if (p.endsWith('Bass.flac')) throw new Error('disk full'); return w(p, ...a); };
     const d = s.delete?.bind(s); if (d) s.delete = (...a) => (deleted.push(a[0]), d(...a));
@@ -89,8 +84,7 @@ test('a failed write deletes nothing and reports what is there: stems.json stays
     assert.deepEqual(out.notWritten, ['Tune - Bass.flac']);
     assert.deepEqual(deleted, []);
     assert.ok(await s.stat(`${T}/Stems/stems.json`) && await s.stat(`${T}/Stems/Tune - Guitar.flac`));
-    const r1 = await reconcile(s, { hashFile: hash(s) });
-    const v1 = (await loadSongView(s, r1.roots[0], { hashes: r1.state.hashes })).view;
+    const v1 = (await readStoreViews(s)).views[T];
     assert.deepEqual(v1.missing.map((m) => m.path), ['Stems/Tune - Bass.flac']);
     assert.equal(v1.recordings.filter((r) => r.stemGroup).length, 1, 'the half-made group still shows');
     assert.match(stemsNotAdded(out, 2), /Only 1 of 2 stems were saved\. The folder "Stems" was left as it is\./);
@@ -99,8 +93,7 @@ test('a failed write deletes nothing and reports what is there: stems.json stays
 test('a file that reads back different is a verify failure, not a success', async () => {
     const s = createMemoryStore(); await s.open({ create: true });
     await s.write(`${T}/Tune.gp5`, u8('score'));
-    const r0 = await reconcile(s, { hashFile: async () => 'a'.repeat(64) });
-    const view0 = (await loadSongView(s, r0.roots[0], { hashes: r0.state.hashes })).view;
+    const view0 = (await readStoreViews(s)).views[T];
     const w = s.write.bind(s);
     s.write = (p, data, ...a) => w(p, p.endsWith('.flac') ? u8('corrupt!!') : data, ...a);
     const out = await writeStemGroup(s, view0, { stems: [set[0]] });

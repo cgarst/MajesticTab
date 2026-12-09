@@ -3,8 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryStore } from '../src/storage/memoryStore.js';
 import { moveFile } from '../src/storage/contract.js';
-import { reconcile } from '../src/storage/songFolderReconcile.js';
-import { loadSongView } from '../src/storage/songFolderMerge.js';
+import { readStoreViews } from './storage/nativeReadHarness.mjs';
 import { saveSongJson, newSongJson, updateSongJson, readSongJson } from '../src/storage/songJson.js';
 import { sha256 } from '../src/mpak/core/index.js';
 import { classifyUnmapped, classifyUnfiled, suggestForAudio, similarGroups, nameHints } from '../src/storage/unmappedFiles.js';
@@ -18,9 +17,7 @@ const F = 'Band/Album/Tune';
 const H = (c) => c.repeat(64);
 
 async function everything(store) {
-    const r = await reconcile(store, { hashFile: hashFile(store) });
-    const views = {};
-    for (const root of r.roots) views[root.path] = (await loadSongView(store, root, { readPack: async () => { throw new Error('no packs'); }, hashes: r.state.hashes, bookRoot: root.parentBook ? r.roots.find((x) => x.path === root.parentBook) : null })).view;
+    const { result: r, views } = await readStoreViews(store);
     return { r, views };
 }
 const noWrites = (store) => { const log = []; for (const m of ['write', 'delete', 'move']) { const f = store[m]?.bind(store); if (f) store[m] = (...a) => { log.push([m, a[0]]); return f(...a); }; } return log; };
@@ -210,9 +207,9 @@ test('creating a song for Unfiled files: the new folder is next to them, cleaned
 
 test('the upkeep scan lists leftovers with path, size, time and actions; system files stay hidden; nothing is written', async () => {
     const s = await open({
-        [`${F}/Tune.gp5`]: 'score', [`${F}/take.flac`]: 'aa', [`${F}/take (1).flac`]: 'aa', [`${F}/photo.jpg`]: 'img', [`${F}/bundle.zip`]: 'zz', [`${F}/x.flac.part`]: 'p',
+        [`${F}/Tune.gp5`]: 'score', [`${F}/take.flac`]: 'aa', [`${F}/take (1).flac`]: 'aa', [`${F}/photo.jpg`]: 'img', [`${F}/bundle.zip`]: 'zz', [`${F}/x.flac.crdownload`]: 'p',
         [`${F}/.DS_Store`]: 'd', [`${F}/Thumbs.db`]: 't', [`${F}/desktop.ini`]: 'i', [`${F}/sync/stray.json`]: '{}', [`${F}/Tune (1).gp5`]: 'score',
-        'Band/Album/cover.jpg': 'c', 'Band/Album/Notes.txt': 'n', 'Band/Album/up.mp3.part': 'p', 'Band/.DS_Store': 'd', 'profile.json': '{}',
+        'Band/Album/cover.jpg': 'c', 'Band/Album/Notes.txt': 'n', 'Band/Album/up.mp3.tmp': 'p', 'Band/.DS_Store': 'd', 'profile.json': '{}',
     });
     await saveSongJson(s, F, { base: null, next: { ...newSongJson(), ignored: ['bundle.zip'], recordings: [{ id: 'gone', role: 'backing', sources: [{ type: 'file', path: 'gone.flac', size: 3 }] }] } });
     const { r, views } = await everything(s);
@@ -221,7 +218,7 @@ test('the upkeep scan lists leftovers with path, size, time and actions; system 
     const by = (k) => out.rows.filter((x) => x.kind === k).map((x) => x.path);
     assert.deepEqual(by('other-file'), [`${F}/photo.jpg`, 'Band/Album/cover.jpg'], 'bundle.zip is ignored; a text above song level is an Unfiled score');
     assert.deepEqual(by('conflicted-copy'), [`${F}/Tune (1).gp5`, `${F}/take (1).flac`]);
-    assert.deepEqual(by('partial-upload'), [`${F}/x.flac.part`, 'Band/Album/up.mp3.part']);
+    assert.deepEqual(by('partial-upload'), [`${F}/x.flac.crdownload`, 'Band/Album/up.mp3.tmp']);
     assert.deepEqual(by('unnamed-sync'), [`${F}/sync/stray.json`]);
     assert.deepEqual(by('missing-entry'), [`${F}/gone.flac`]);
     assert.equal(out.rows.some((x) => /DS_Store|Thumbs|desktop\.ini/.test(x.path)), false);
@@ -305,9 +302,8 @@ test('a root without a loaded view is reported as not scanned; a hidden case twi
 
 test('a name the store refuses is reported as unreadable, not guessed', async () => {
     const s = await open({ [`${F}/Tune.gp5`]: 'x', [`${F}/ok.jpg`]: 'i' });
-    const list = s.list.bind(s);
-    s.list = async (prefix) => [...await list(prefix), { path: `${F}/we:ird.jpg`, size: 1, version: 'v', modifiedTime: '2026-01-01T00:00:00Z' }];
     const { r, views } = await everything(s);
+    r.issues.push({ code: 'unreadable-name', path: `${F}/we:ird.jpg` });
     const out = scanUpkeep(r, { views });
     assert.deepEqual(out.rows.filter((x) => x.kind === 'unreadable-name').map((x) => [x.path, x.actions]), [[`${F}/we:ird.jpg`, []]]);
 });

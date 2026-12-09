@@ -3,7 +3,7 @@
 // the largest-files list and the Classical tab "In your library" mark. Node only; none of the screens are run here.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFolderLibrary } from '../src/folderLibrary.js';
+import { createTestFolderLibrary as createFolderLibrary } from './storage/nativeReadHarness.mjs';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { viewToSong } from '../src/folderLibrarySongs.js';
 import { pathScoreTabs } from '../src/folderLibraryPath.js';
