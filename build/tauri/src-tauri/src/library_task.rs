@@ -5,7 +5,10 @@
 //! called over JNI the way stem_split.rs calls its service, so the notification moves while the page is frozen.
 //! iOS: library_task_ios.rs, which now holds the task itself.
 
-use library_read::task::{NoTask, Outcome, TaskSink};
+#[cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(unused_imports))]
+use library_read::task::{Outcome, TaskSink};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use library_read::task::NoTask;
 use tauri::AppHandle;
 
 /// The task for a read that starts now.
@@ -24,9 +27,6 @@ pub fn sink(app: &AppHandle) -> Box<dyn TaskSink> {
         Box::new(NoTask::default())
     }
 }
-
-#[allow(dead_code)]
-fn _uses(_: Outcome) {}
 
 #[cfg(target_os = "android")]
 mod android {
