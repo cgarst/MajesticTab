@@ -887,7 +887,7 @@ function createLibraryPageElement() {
 /**
  * Main render function for Tab Library Page
  */
-export async function renderLibraryModal() {
+export async function renderLibraryModal({ keepScroll = false } = {}) {
     initLibraryTopBar();
     const page = document.getElementById('libraryPage') || createLibraryPageElement();
     if (!page) return;
@@ -910,7 +910,7 @@ export async function renderLibraryModal() {
         page.appendChild(content);
     }
 
-    await renderView();
+    await renderView({ keepScroll });
     syncWebCtaBanner(page);
 }
 

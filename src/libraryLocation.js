@@ -80,7 +80,9 @@ export async function libraryStoreForThisDevice() {
         bindRescanOnResume(rescanLibrary, choice);
         return store;
     }
-    return folderLibraryStore(await libraryFolderRoot());
+    const store = folderLibraryStore(await libraryFolderRoot());
+    bindRescanOnResume(rescanLibrary, choice);
+    return store;
 }
 
 // The reconcile state of a place's own files: rebuilt from the new place's files, never carried

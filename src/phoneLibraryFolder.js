@@ -190,41 +190,90 @@ export async function useDefaultPhoneFolder() {
     resetPhoneFolderState();
 }
 
+function canRedrawLibraryInBackground(modal, doc = globalThis.document) {
+    if (!modal.isLibraryOpen()) return false;
+    if (modal.getActiveLibraryView?.() !== 'library') return false;
+    if (doc?.querySelector?.('.modal.show, .theme-modal-backdrop')) return false;
+    const active = doc?.activeElement;
+    if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT' || active.isContentEditable)) return false;
+    return true;
+}
+
+function librarySignature(lib) {
+    return lib.listSongs().map((v) => {
+        const scores = (v.scores || []).map((s) => `${s.id}:${s.name || ''}:${s.tuning || ''}`).join(',');
+        return `${v.path}|${v.title || ''}|${v.artist || ''}|${v.album || ''}|${v.pinned ? 1 : 0}|${v.defaultTab || ''}|${v.tuning || ''}|${scores}|${(v.unmapped?.audio || []).length}`;
+    }).join('\n');
+}
+
 /**
- * Reads the library folder again and redraws the library when what is in it changed (a song, a score, a recording added or removed by a sync tool).
- * Not the whole screen on every resume: nothing is redrawn when the listing is the same, so a person scrolling is not sent to the top.
+ * Reads the library folder again and redraws the library when what is in it changed (a song, a score, a recording, or metadata added or
+ * edited by a sync tool). Nothing is redrawn when the listing is the same, or while a dialog/input/other view is active, and scroll is kept.
  */
 export async function rescanLibrary() {
     const { getFolderLibrary } = await import('./folderLibraryPath.js');
     const lib = getFolderLibrary();
-    if (!lib?.enabled) return false;
-    const signature = () => lib.listSongs().map((v) => `${v.path}|${(v.scores || []).length}|${(v.unmapped?.audio || []).length}`).join('\n');
-    const before = signature();
+    if (!lib?.enabled || !lib.snapshot?.()) return false;
+    const before = librarySignature(lib);
     await lib.refresh();
-    if (signature() === before) return false;
+    if (librarySignature(lib) === before) return false;
     const { markFolderLibraryStale } = await import('./folderLibrarySongs.js');
     markFolderLibraryStale();
     const modal = await import('./libraryModal.js');
-    if (modal.isLibraryOpen()) await modal.renderLibraryModal();
+    if (canRedrawLibraryInBackground(modal)) await modal.renderLibraryModal({ keepScroll: true });
     return true;
 }
 
 const RESUME_MIN_MS = 4000;
+const PERIODIC_RESCAN_MS = 45000;
 let resumeBound = false;
 let lastRescan = 0;
+let rescanInFlight = null;
+let periodicTimer = null;
 /**
- * No phone has a folder watcher, and a sync tool changes files while MajesticTab is closed or in the background, so the library is read again whenever
- * the app comes back (not more than every few seconds). `rescan` is the library's refresh. Binds once.
+ * Re-reads the library when the app returns to the foreground or regains focus (throttled to every few seconds), and periodically while the
+ * Library screen is open and visible so external sync tools are picked up without restarting. Binds once.
  */
-export function bindRescanOnResume(rescan, choice, { doc = globalThis.document, now = () => Date.now() } = {}) {
+export function bindRescanOnResume(
+    rescan,
+    choice,
+    {
+        doc = globalThis.document,
+        win = globalThis.window,
+        now = () => Date.now(),
+        isLibraryOpen = null,
+        setIntervalFn = globalThis.setInterval,
+        clearIntervalFn = globalThis.clearInterval,
+        intervalMs = PERIODIC_RESCAN_MS,
+    } = {},
+) {
     if (resumeBound || !doc?.addEventListener) return false;
     resumeBound = true;
-    doc.addEventListener('visibilitychange', async () => {
-        if (doc.visibilityState !== 'visible' || now() - lastRescan < RESUME_MIN_MS) return;
+    const run = async () => {
+        if (doc.visibilityState !== 'visible' || rescanInFlight || now() - lastRescan < RESUME_MIN_MS) return;
         lastRescan = now();
-        await refreshFolderListing(choice);
-        try { await rescan(); } catch { /* the next resume tries again */ }
-    });
+        rescanInFlight = (async () => {
+            await refreshFolderListing(choice);
+            try { await rescan(); } catch { /* the next resume or tick tries again */ }
+        })().finally(() => { rescanInFlight = null; });
+        await rescanInFlight;
+    };
+    const onResume = () => run();
+    doc.addEventListener('visibilitychange', onResume);
+    win?.addEventListener?.('focus', onResume);
+    if (typeof setIntervalFn === 'function' && intervalMs > 0) {
+        const timerId = setIntervalFn(async () => {
+            if (doc.visibilityState !== 'visible') return;
+            const open = isLibraryOpen ? isLibraryOpen() : (await import('./libraryModal.js')).isLibraryOpen();
+            if (open) await run();
+        }, intervalMs);
+        timerId?.unref?.();
+        periodicTimer = () => clearIntervalFn?.(timerId);
+    }
     return true;
 }
-export function resetResumeForTests() { resumeBound = false; lastRescan = 0; }
+export function resetResumeForTests() {
+    resumeBound = false; lastRescan = 0; rescanInFlight = null;
+    try { periodicTimer?.(); } catch { /* ignore */ }
+    periodicTimer = null;
+}

@@ -122,3 +122,52 @@ test('ios icloud: the app\'s iCloud folder is kept as a record, found at each st
     assert.equal((await m.phoneFolderState()).kind, 'lost');
     assert.ok(localStorage.getItem(m.PHONE_FOLDER_KEY), 'the choice is kept for when iCloud comes back');
 });
+
+test('resume: window focus and periodic ticks rescan only when visible, open, and not overlapping', async () => {
+    const m = await fresh(); m.resetResumeForTests();
+    let t = 100000, runs = 0, visHandler, focusHandler, tickFn, cleared = false, open = false;
+    let release;
+    const doc = { visibilityState: 'visible', addEventListener: (ev, h) => { if (ev === 'visibilitychange') visHandler = h; } };
+    const win = { addEventListener: (ev, h) => { if (ev === 'focus') focusHandler = h; } };
+    const setIntervalFn = (fn) => { tickFn = fn; return 42; };
+    const clearIntervalFn = (id) => { if (id === 42) cleared = true; };
+
+    assert.equal(m.bindRescanOnResume(
+        () => new Promise((resolve) => { runs++; release = resolve; }),
+        { kind: 'none' },
+        { doc, win, now: () => t, isLibraryOpen: () => open, setIntervalFn, clearIntervalFn, intervalMs: 45000 },
+    ), true);
+
+    // Focus triggers a rescan, and a concurrent visibilitychange does not overlap while in flight
+    const p1 = focusHandler();
+    await Promise.resolve();
+    assert.equal(runs, 1);
+    t += 10000;
+    await visHandler();
+    assert.equal(runs, 1);
+    release();
+    await p1;
+
+    // Periodic tick does nothing while the library screen is closed (e.g. score view)
+    t += 45000;
+    await tickFn();
+    assert.equal(runs, 1);
+
+    // Periodic tick rescans when visible and the library screen is open
+    open = true;
+    t += 45000;
+    const p2 = tickFn();
+    await Promise.resolve();
+    assert.equal(runs, 2);
+    release();
+    await p2;
+
+    // Hidden document skips periodic tick
+    doc.visibilityState = 'hidden';
+    t += 45000;
+    await tickFn();
+    assert.equal(runs, 2);
+
+    m.resetResumeForTests();
+    assert.equal(cleared, true);
+});
