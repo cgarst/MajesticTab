@@ -1,0 +1,25 @@
+//! What the reconcile reads from: a listing of files, and a way to open one. The path store (desktop, iOS, the Android default
+//! folder) is `PathSource`; the Android picked-folder store is a second implementation in src-tauri (stage 3).
+
+use serde::{Deserialize, Serialize};
+use std::fs::File;
+
+/// One file as the store's `list()` reports it (contract.js): the version is the store's opaque change marker.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    pub path: String,
+    pub size: u64,
+    pub version: String,
+    pub modified_time: String,
+    /// A file kept in the cloud only or evicted by iCloud: its bytes are not here, so Rust never reads it
+    #[serde(default, skip_serializing)]
+    pub remote_only: bool,
+}
+
+pub trait Source {
+    /// Every visible file under the library root, sorted by UTF-16 path order.
+    fn list(&self) -> Result<Vec<Entry>, String>;
+    /// The file's bytes, read-only.
+    fn open(&self, path: &str) -> std::io::Result<File>;
+}
