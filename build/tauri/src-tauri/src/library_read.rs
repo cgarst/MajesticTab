@@ -141,7 +141,8 @@ pub async fn library_read(app: AppHandle, place: Place, state: Option<State>, kn
         match finish {
             Ok(Finish::Done { hashes }) => {
                 reporter.end(Outcome::Done, songs);
-                Ok(json!({ "status": "done", "hashes": hashes }))
+                on_event.send(json!({ "type": "done" })).map_err(|e| e.to_string())?;
+                Ok(json!({ "status": "done", "hashes": hashes, "channelDone": true }))
             }
             Ok(Finish::NeedsJs(why)) => {
                 // the page reads it all, with its own task

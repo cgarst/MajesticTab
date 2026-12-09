@@ -36,6 +36,14 @@ export async function nativeRead(place, state, known, onEvent) {
     if (availability === null) availability = Promise.resolve(core.invoke('library_read_available')).then(Boolean, () => false);
     if (!(await availability)) return null;
     const channel = new core.Channel();
-    channel.onmessage = onEvent;
-    return core.invoke('library_read', { place, state: state || null, known, onEvent: channel });
+    let seenDone = false;
+    let resolveDone = null;
+    const channelDone = new Promise((r) => { resolveDone = r; });
+    channel.onmessage = (m) => {
+        if (m?.type === 'done') { seenDone = true; resolveDone?.(); return; }
+        onEvent?.(m);
+    };
+    const res = await core.invoke('library_read', { place, state: state || null, known, onEvent: channel });
+    if (res?.status === 'done' && res.channelDone && !seenDone) await channelDone;
+    return res;
 }
