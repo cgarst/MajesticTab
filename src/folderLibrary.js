@@ -422,8 +422,20 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         return [...pinned, ...lists.flatMap((l) => (l.entries || []).map((e) => e.path))];
     }
 
+    // The first read of a library (a new install, or a folder this device has not read before) can take a while on a large one, so it says how far it is
+    // (`folderLibrary:reading` events { phase: 'start' | 'progress' | 'done', current, total }; total is 0 until the songs are being read) and lists the
+    // songs already read as it goes. A later read keeps the list it has until the new one is complete.
+    let reading = null;
+    const sayReading = (phase) => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:reading', { detail: { phase, ...(reading || { current: 0, total: 0 }) } })); } catch { /* no events here (tests) */ } };
+
     async function refreshNow() {
         await ensureStore();
+        const firstRead = !lastState;
+        if (firstRead) { reading = { current: 0, total: 0 }; sayReading('start'); }
+        try { await readTree(firstRead); } finally { if (firstRead) { sayReading('done'); reading = null; } }
+    }
+
+    async function readTree(firstRead) {
         const hash = scoreHasher();
         const result = await reconcile(store, { state, hashFile: hash });
         state = result.state;
@@ -436,8 +448,11 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (m) (booksOfAlbum.get(m[1]) || booksOfAlbum.set(m[1], []).get(m[1])).push(b);
         }
         const next = new Map();
+        if (firstRead) { views = next; reading.total = result.roots.filter((r) => !r.hidden && r.kind !== 'both-markers').length; sayReading('progress'); }   // `next` is listed as it fills
+        let lastSaid = Date.now();
         for (const r of result.roots) {
             if (r.hidden || r.kind === 'both-markers') continue;
+            if (firstRead && ++reading.current && Date.now() - lastSaid > 400) { lastSaid = Date.now(); sayReading('progress'); }
             const bookRoot = r.parentBook ? byPath.get(r.parentBook) : null;
             // an album song can name a page range of its album's tab book (`<Album>/Books/<name>/`)
             const albumBookRoots = !r.parentBook && r.kind !== 'book' ? booksOfAlbum.get(r.path.slice(0, r.path.lastIndexOf('/'))) || [] : [];
@@ -452,6 +467,8 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
 
     return {
         get enabled() { return on(); },
+        /** How far the first read of the library is: { current, total } (total 0 while the folders are still being listed), or null when none is running. */
+        readingProgress() { return reading ? { ...reading } : null; },
         /** Where this library lives: { kind: 'folder', root } or { kind: 'app-storage' }; null before the store is opened. */
         place() { return store?.libraryPlace || (store ? { kind: 'app-storage', root: null } : null); },
         /** The open store (for moving the library: libraryLocation.moveLibrary). Null before it is opened. */

@@ -12,6 +12,7 @@ import { coverUrlOf } from './folderLibraryMusicBrainz.js';
 import { hiddenTuningsOf } from './utils/hiddenTunings.js';
 
 const CUSTOM = 'Custom Music';
+let firstReadFailed = false, readInBackground = null;
 let stale = true;   // the tree is read at the first use and again after the library opens (markFolderLibraryStale), never at startup
 
 export const LIBRARY_NOT_READ = 'The library could not be read';
@@ -61,10 +62,17 @@ export function viewToSong(view, tabs = null, files = null) {
  * Every listed song as an old-shape record, from the folder library. Null where this device keeps no library (the caller reads the old records).
  * Reads the tree when it has not been read yet or the library opened since; a failed read keeps what was loaded, warns in the console and shows the toast LIBRARY_NOT_READ (one toast id, so a repeat replaces it), and is tried again at the next call.
  */
-export async function folderLibrarySongs(lib = getFolderLibrary(), toast = showToast) {
+export async function folderLibrarySongs(lib = getFolderLibrary(), toast = showToast, { wait = true } = {}) {
     if (!lib?.enabled) return null;
     if (stale || !lib.snapshot?.()) {
-        try { await lib.refresh(); stale = false; await refreshFolderPins(lib); try { dropStaleResume(lib.listSongs().map((v) => v.path)); } catch { /* optional */ } } catch (err) { console.warn('Folder library could not be read:', err); toast(LIBRARY_NOT_READ, 'error', 6000, 'folder-library-read'); }
+        const read = async () => {
+            try { await lib.refresh(); stale = false; firstReadFailed = false; await refreshFolderPins(lib); try { dropStaleResume(lib.listSongs().map((v) => v.path)); } catch { /* optional */ } } catch (err) { firstReadFailed = true; console.warn('Folder library could not be read:', err); toast(LIBRARY_NOT_READ, 'error', 6000, 'folder-library-read'); }
+            try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:read')); } catch { /* no events here (tests) */ }
+        };
+        // The library page does not wait for the very first read: it lists the songs read so far and draws again as more come (`folderLibrary:reading`).
+        // A read that failed is waited for the next time, as before, so the page does not start it again in a loop.
+        if (!wait && !firstReadFailed && !lib.snapshot?.()) { if (!readInBackground) readInBackground = read().finally(() => { readInBackground = null; }); }
+        else await (readInBackground || read());
     }
     return lib.listSongs().map((v) => viewToSong(v, pathScoreTabs(v.path, lib), lib.filesStateNow?.(v.path) ?? null)).filter(Boolean);
 }

@@ -1031,6 +1031,7 @@ body.fretboard-open .mobile-playback-dock { bottom: auto !important; }
 
 /* Group by (Artists | Tunings): a real switch at the top of the list pane, directly above the rows it regroups.
    style.css fixes .hud-pill-group at 35px, shorter than a touch-size button, so the box grows with its buttons. */
+.lib-reading-note { padding: 8px 20px; font-size: 13px; color: var(--ink2); }
 .lib-groupby-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 4px 20px 12px; }
 .lib-groupby { height: auto; }
 .lib-groupby-row .lib-ghost-action { margin-left: auto; }

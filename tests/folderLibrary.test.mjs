@@ -370,3 +370,26 @@ test('books move: a book with its slices into another album\'s Books folder; an 
     assert.equal((await lib.applyMove(album, { confirmed: true })).ok, true);
     assert.deepEqual(lib.getSong('A/Renamed/Elsewhere').scores.map((s) => [s.sources[0].book, s.bookRange.startPage]), [['A/Renamed/Books/Tab Book', 2]], 'the album song still finds the moved book');
 });
+
+test('the first read says how far it is and lists the songs read so far; a later read says nothing and keeps its list', async () => {
+    const { fake } = spyFake();
+    await populate(fake);
+    const lib = createFolderLibrary({ storage: flag(true), ...fake, readPack: noPack });
+    const seen = [];
+    const had = globalThis.dispatchEvent;
+    globalThis.dispatchEvent = (e) => { if (e.type === 'folderLibrary:reading') seen.push({ ...e.detail, listed: lib.listSongs().length, progress: lib.readingProgress() }); return true; };
+    try {
+        assert.equal(lib.readingProgress(), null, 'nothing is being read yet');
+        await lib.refresh();
+        assert.equal(seen[0].phase, 'start');
+        assert.equal(seen.at(-1).phase, 'done');
+        const total = seen.find((s) => s.phase === 'progress').total;
+        assert.equal(total, 4, 'the songs and books to read are counted before they are read');
+        assert.ok(seen.some((s) => s.listed < total), 'a read in progress lists fewer than the whole library');
+        assert.equal(lib.listSongs().length, 4);
+        assert.equal(lib.readingProgress(), null, 'the read is over');
+        const before = seen.length;
+        await lib.refresh();
+        assert.equal(seen.length, before, 'a later read is not a first read: no events');
+    } finally { globalThis.dispatchEvent = had; lib.close(); }
+});
