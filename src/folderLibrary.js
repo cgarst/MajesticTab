@@ -37,6 +37,7 @@ import { exportSongAsMpak, exportTreeAsMpaks, exportTreeFiles } from './storage/
 import { recordReport } from './syncReport.js';
 import { readIgnored, recordOpen, readAllRecents, removeRecent, clearRecents, restoreRecents, listRecords, saveSetlist, setlistFileStem, deleteRecord, pin as pinRecord, unpin as unpinRecord, readPins } from './storage/libraryRecords.js';
 import { startBackgroundTask } from './utils/androidBackgroundTask.js';
+import { startIosBackgroundTask } from './utils/iosBackgroundTask.js';
 
 /** The identity of a setlist's tombstone: its id with a scheme, so it can never be the path of a song folder (folder names have no colon). */
 export const setlistTombstonePath = (id) => `setlist:${id}`;
@@ -433,16 +434,16 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
     // songs already read as it goes. A later read keeps the list it has until the new one is complete.
     let reading = null;
     const SONG_READS_AT_ONCE = 6;
-    let readTask = null;   // the Android background task of the first read, once it has started
+    let readTask = null;   // the background task of the first read (Android and iOS), once it has started
     const sayReading = (phase) => { if (phase === 'progress' && reading?.total) readTask?.update({ detail: `${reading.current.toLocaleString()} of ${reading.total.toLocaleString()} songs`, percent: (100 * reading.current) / reading.total, indeterminate: false }); try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:reading', { detail: { phase, ...(reading || { current: 0, total: 0 }) } })); } catch { /* no events here (tests) */ } };
 
     async function refreshNow() {
         await ensureStore();
         const firstRead = !lastState;
         if (firstRead) { reading = { current: 0, total: 0 }; sayReading('start'); }
-        // On Android a long first read goes on in the background with a progress notification, as a sync or a stem split does (utils/androidBackgroundTask.js;
-        // nothing elsewhere). Only when it is still running after a couple of seconds, so a small library posts none.
-        const startTask = firstRead ? setTimeout(() => { readTask = startBackgroundTask({ id: 'library-read', kind: 'library', title: 'Reading your library', indeterminate: true }); }, 2000) : null;
+        // On Android and iPhone a long first read goes on in the background with a progress notification, as a sync or a stem split does
+        // (utils/androidBackgroundTask.js, utils/iosBackgroundTask.js; nothing elsewhere). Only when it is still running after a couple of seconds, so a small library posts none.
+        const startTask = firstRead ? setTimeout(() => { const android = startBackgroundTask({ id: 'library-read', kind: 'library', title: 'Reading your library', indeterminate: true }), ios = startIosBackgroundTask(); readTask = { update: (o) => { android.update(o); ios.update(o); }, end: (...a) => { android.end(...a); ios.end(...a); } }; }, 2000) : null;
         let failed = null;
         try { await readTree(firstRead); } catch (err) { failed = err; throw err; } finally {
             if (firstRead) {

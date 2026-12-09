@@ -11,6 +11,8 @@ mod debug_bridge;
 mod debug_restore;
 mod jam;
 mod library_folder;
+#[cfg(target_os = "ios")]
+mod library_task_ios;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod google_picker_desktop;
@@ -542,6 +544,12 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
 
     #[cfg(not(target_os = "macos"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        #[cfg(target_os = "ios")]
+        library_task_ios::library_task_begin,
+        #[cfg(target_os = "ios")]
+        library_task_ios::library_task_progress,
+        #[cfg(target_os = "ios")]
+        library_task_ios::library_task_end,
         #[cfg(stem_split)]
         stem_split::stem_split_status,
         #[cfg(stem_split)]

@@ -48,9 +48,9 @@ targets:
         LSSupportsOpeningDocumentsInPlace: true
         UIFileSharingEnabled: true
         UILaunchStoryboardName: LaunchScreen
-        # A split into stems goes on when the app is left (src/stem_split_ios.rs)
+        # A split into stems and the first read of a large library go on when the app is left (src/stem_split_ios.rs, src/library_task_ios.rs)
         UIBackgroundModes: [processing]
-        BGTaskSchedulerPermittedIdentifiers: ["net.zathu.majestictab.split.*"]
+        BGTaskSchedulerPermittedIdentifiers: ["net.zathu.majestictab.split.*", "net.zathu.majestictab.library.*"]
         UIRequiredDeviceCapabilities: [arm64, metal]
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
