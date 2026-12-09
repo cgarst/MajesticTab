@@ -1141,14 +1141,20 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
         // An empty library still searches the catalog and the web
         setupLibraryFilter(container, { hierarchy, artists: [], selectedArtist: null, selectedAlbum: null, selectedTuning: null, pinnedSongs: [] });
 
-        container.querySelector('#libReadErrorChooseBtn')?.addEventListener('click', async () => {
-            const { getSettingsDataHost } = await import('./backupRestore.js');
-            const slot = await getSettingsDataHost('libplace');
-            if (slot && slot.hidden) {
-                const { toggleLibraryPlaceTask } = await import('./libraryPlaceUi.js');
-                await toggleLibraryPlaceTask(slot);
+        const openLibraryFolderSettings = async () => {
+            try {
+                const { getSettingsDataHost } = await import('./backupRestore.js');
+                const slot = await getSettingsDataHost('libplace');
+                if (slot && slot.hidden) {
+                    const { toggleLibraryPlaceTask } = await import('./libraryPlaceUi.js');
+                    await toggleLibraryPlaceTask(slot);
+                }
+            } catch (_) {
+                switchView('settings');
             }
-        });
+        };
+
+        container.querySelector('#libReadErrorChooseBtn')?.addEventListener('click', openLibraryFolderSettings);
         container.querySelector('#libReadErrorRetryBtn')?.addEventListener('click', () => {
             markFolderLibraryStale();
             renderView();
@@ -1170,6 +1176,8 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
             openToolOnNextRender('bulkimport');
             switchView('tools');
         });
+
+        makeRowAccessible(container.querySelector('#emptyStateSyncFolderBtn'), openLibraryFolderSettings);
 
         makeRowAccessible(container.querySelector('#emptyStateRestoreBtn'), async () => {
             try {
@@ -2480,6 +2488,17 @@ export function libraryEmptyWelcomeHtml({ title, subtitle }) {
             <div class="empty-action-content">
               <div class="empty-action-title">Bulk import a folder of tabs</div>
               <div class="empty-action-desc">Scan and auto-match an entire directory of .gp*, PDF, text, or .mpak files</div>
+            </div>
+            <i class="bi-chevron-right empty-action-chevron flex-shrink-0" aria-hidden="true"></i>
+          </div>
+
+          <div class="empty-action-row" id="emptyStateSyncFolderBtn" role="button" tabindex="0" aria-label="Choose a synced library folder: Open a library you already keep in iCloud Drive, Dropbox, Google Drive or another sync folder">
+            <div class="empty-action-icon flex-shrink-0" aria-hidden="true">
+              <i class="bi-arrow-repeat"></i>
+            </div>
+            <div class="empty-action-content">
+              <div class="empty-action-title">Choose a synced library folder</div>
+              <div class="empty-action-desc">Open a library you already keep in iCloud Drive, Dropbox, Google Drive or another sync folder</div>
             </div>
             <i class="bi-chevron-right empty-action-chevron flex-shrink-0" aria-hidden="true"></i>
           </div>
