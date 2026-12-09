@@ -7,7 +7,7 @@ const store = new Map();
 globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
 
 const { createFillRun } = await import('../src/bulkFill/fillRun.js');
-const { fetchTabForSong, confidentChoice } = await import('../src/bulkFill/fetchForSong.js');
+const { fetchTabForSong, fetchAudioForSong, confidentChoice } = await import('../src/bulkFill/fetchForSong.js');
 
 const song = (id, title, artist = 'Band') => ({ id, title, artist });
 const file = (name) => ({ name });
@@ -211,4 +211,31 @@ test('enqueue with no run going runs just that song, with its own providers', as
     assert.deepEqual(asked, ['b:s2']);
     assert.equal(run.items.get('a').state, 'queued');
     assert.equal(run.items.get('b').state, 'added');
+});
+
+test('fetchAudioForSong: uses audio addressFor, sets audio MIME type, and handles choices and missing', async () => {
+    const audioSource = { id: 'svc', name: 'Svc', addressFor: (q) => `https://svc.test/audio?q=${encodeURIComponent(q)}` };
+    const probedUrls = [];
+    const rawFile = new File(['abc'], 'track.mp3', { type: 'application/octet-stream' });
+    const res1 = await fetchAudioForSong(song('a', 'One'), audioSource, {
+        probe: async (addr) => { probedUrls.push(addr); return { file: rawFile }; },
+        follow: async () => rawFile
+    });
+    assert.equal(res1.kind, 'file');
+    assert.equal(res1.file.type, 'audio/mpeg');
+    assert.equal(probedUrls[0], 'https://svc.test/audio?q=Band%20One');
+
+    const res2 = await fetchAudioForSong(song('b', 'Two'), audioSource, {
+        probe: async () => { throw Object.assign(new Error('not found'), { status: 404 }); },
+        follow: async () => rawFile
+    });
+    assert.deepEqual(res2, { kind: 'missing' });
+
+    const choose = { title: 'Svc', query: 'Band Two', options: [{ label: 'Two', detail: 'Band', value: '1' }], addressFor: (v) => `https://svc.test/audio?id=${v}` };
+    const res3 = await fetchAudioForSong(song('b', 'Two'), audioSource, {
+        probe: async (addr) => (addr.includes('id=1') ? { file: new File(['xyz'], 'two.m4a', { type: '' }) } : { choose }),
+        follow: async () => rawFile
+    });
+    assert.equal(res3.kind, 'file');
+    assert.equal(res3.file.type, 'audio/mp4');
 });

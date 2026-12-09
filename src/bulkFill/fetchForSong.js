@@ -10,6 +10,7 @@
 import { buildSearchUrl, formatSearchQuery, extractSourceWebsite } from '../webSearch.js';
 import { stripParams } from '../urlImport/asyncJob.js';
 import { sameArtist, sameTitle } from '../bulkImport/pairing.js';
+import { asAudio } from '../audioSync/serviceAudio.js';
 
 /** The one option that is plainly this song (same title, same artist), or null when none or several are. */
 export function confidentChoice(options, song) {
@@ -17,27 +18,17 @@ export function confidentChoice(options, song) {
     return hits.length === 1 ? hits[0] : null;
 }
 
-const defaults = async () => {
+const defaults = async (audio = false) => {
     const { probeAddress } = await import('../urlImport/openFromUrl.js');
     const { followJob } = await import('../urlImport/jobImport.js');
-    return { probe: (address) => probeAddress(address, { strict: true }), follow: followJob };
+    return { probe: (address) => probeAddress(address, { strict: true, audio }), follow: followJob };
 };
 
-/**
- * @param {{id: string, title: string, artist: string}} song
- * @param {object} source a search provider that fetches
- * @param {object} [options]
- * @param {string} [options.address] ask this address instead of searching (after a pick)
- * @param {AbortSignal} [options.signal]
- * @param {(update: {state: string, fraction: number|null, label: string}) => void} [options.onProgress]
- * @param {Function} [options.probe] (address) => probeAddress result; replaceable for tests
- * @param {Function} [options.follow] (job, {onProgress, signal}) => File; replaceable for tests
- */
-export async function fetchTabForSong(song, source, options = {}) {
+async function fetchForSong(song, source, options = {}, audio = false) {
     const { signal, onProgress } = options;
-    const { probe, follow } = options.probe && options.follow ? options : await defaults();
+    const { probe, follow } = options.probe && options.follow ? options : await defaults(audio);
     const query = formatSearchQuery(song.artist, song.title);
-    const address = options.address || buildSearchUrl(source, query);
+    const address = options.address || (audio ? source.addressFor(query) : buildSearchUrl(source, query));
     let probed;
     try {
         probed = await probe(address);
@@ -47,7 +38,7 @@ export async function fetchTabForSong(song, source, options = {}) {
     }
     if (probed?.choose) {
         const pick = confidentChoice(probed.choose.options, song);
-        if (pick && !options.address) return fetchTabForSong(song, source, { ...options, probe, follow, address: probed.choose.addressFor(pick.value) });
+        if (pick && !options.address) return fetchForSong(song, source, { ...options, probe, follow, address: probed.choose.addressFor(pick.value) }, audio);
         return { kind: 'choose', choose: probed.choose };
     }
     if (!probed) return { kind: 'missing' };
@@ -59,7 +50,27 @@ export async function fetchTabForSong(song, source, options = {}) {
     } else {
         file = probed.file;
     }
+    if (audio) file = asAudio(file);
     file.sourceUrl = sourceUrl;
     file.sourceWebsite = extractSourceWebsite(sourceUrl);
     return { kind: 'file', file, sourceUrl };
+}
+
+/**
+ * @param {{id: string, title: string, artist: string}} song
+ * @param {object} source a search provider that fetches
+ * @param {object} [options]
+ * @param {string} [options.address] ask this address instead of searching (after a pick)
+ * @param {AbortSignal} [options.signal]
+ * @param {(update: {state: string, fraction: number|null, label: string}) => void} [options.onProgress]
+ * @param {Function} [options.probe] (address) => probeAddress result; replaceable for tests
+ * @param {Function} [options.follow] (job, {onProgress, signal}) => File; replaceable for tests
+ */
+export function fetchTabForSong(song, source, options = {}) {
+    return fetchForSong(song, source, options, false);
+}
+
+/** Asks an audio-capable search provider for one song's audio file. */
+export function fetchAudioForSong(song, source, options = {}) {
+    return fetchForSong(song, source, options, true);
 }

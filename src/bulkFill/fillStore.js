@@ -6,8 +6,9 @@
 // Unit tested in tests/fillRun.test.mjs.
 
 export const FILL_CACHE_NAME = 'majestictab-fill-run';
-const ENTRY = '/majestictab-fill-run.json';
+const ENTRY = { tabs: '/majestictab-fill-run.json', audio: '/majestictab-fill-run-audio.json' };
 const MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+const entryFor = (mode) => ENTRY[mode] || ENTRY.tabs;
 
 /** What a run keeps: only settled states, and for a pick only what is needed to ask again. */
 export function snapshotOf({ songIds, items, notFound }) {
@@ -24,11 +25,11 @@ export function snapshotOf({ songIds, items, notFound }) {
 }
 
 /** @returns {Promise<object|null>} the saved state, or null when there is none, it is stale, or it cannot be read */
-export async function loadFillState(cacheStorage = globalThis.caches) {
+export async function loadFillState(cacheStorage = globalThis.caches, mode = 'tabs') {
     if (!cacheStorage) return null;
     try {
         const cache = await cacheStorage.open(FILL_CACHE_NAME);
-        const hit = await cache.match(ENTRY);
+        const hit = await cache.match(entryFor(mode));
         if (!hit) return null;
         const state = await hit.json();
         if (state?.v !== 1 || Date.now() - state.at > MAX_AGE_MS) return null;
@@ -36,11 +37,11 @@ export async function loadFillState(cacheStorage = globalThis.caches) {
     } catch { return null; }
 }
 
-export async function saveFillState(state, cacheStorage = globalThis.caches) {
+export async function saveFillState(state, cacheStorage = globalThis.caches, mode = 'tabs') {
     if (!cacheStorage) return false;
     try {
         const cache = await cacheStorage.open(FILL_CACHE_NAME);
-        await cache.put(ENTRY, new Response(JSON.stringify(state), { headers: { 'Content-Type': 'application/json' } }));
+        await cache.put(entryFor(mode), new Response(JSON.stringify(state), { headers: { 'Content-Type': 'application/json' } }));
         return true;
     } catch { return false; }
 }

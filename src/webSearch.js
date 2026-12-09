@@ -232,8 +232,9 @@ export function stampSourceChanges(edited) {
 
 /** Opens a search for the song in the system browser, and remembers the song so a tab opened next lands on it. */
 export async function openWebSearch(options = {}) {
+    const kind = options.kind === 'audio' ? 'audio' : 'tab';
     const songId = options.songId || options.targetSong?.id || null;
-    if (songId && typeof localStorage !== 'undefined') {
+    if (kind === 'tab' && songId && typeof localStorage !== 'undefined') {
         try {
             localStorage.setItem(PENDING_BROWSER_TARGET_KEY, JSON.stringify({
                 songId,
@@ -262,13 +263,13 @@ export async function openWebSearch(options = {}) {
 
     // A source that fetches a file from a service runs its address as a download, with a progress bar, instead of
     // opening it in the browser. What the address does is read from the service's own description.
-    if (!startUrl && await sourceFetches(activeSource)) {
+    if (!startUrl && kind !== 'audio' && await sourceFetches(activeSource)) {
         const { openTabFromUrl } = await import('./fileProviders.js');
         const { startUrl: _ignored, ...rest } = options;
         await openTabFromUrl(buildSearchUrl(activeSource, query), { ...rest, fetchOnly: true });
         return;
     }
-    await openInBrowser(startUrl || buildSearchUrl(activeSource, withSearchWords(query, 'tab')));
+    await openInBrowser(startUrl || buildSearchUrl(activeSource, withSearchWords(query, kind)));
 }
 
 /**

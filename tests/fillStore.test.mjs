@@ -78,3 +78,14 @@ test('a restored run keeps its added, failed and parked songs, and a parked pick
     assert.deepEqual(asked, ['d:', 'b:https://s1.test/api/get?song=1']);
     assert.equal(run.items.get('b').state, 'added');
 });
+
+test('tabs and audio modes keep separate saved states in the cache', async () => {
+    const caches = fakeCaches();
+    await saveFillState({ v: 1, at: Date.now(), songIds: ['t1'], items: {}, notFound: ['t1'] }, caches, 'tabs');
+    await saveFillState({ v: 1, at: Date.now(), songIds: ['a1'], items: {}, notFound: ['a1'] }, caches, 'audio');
+    assert.deepEqual((await loadFillState(caches, 'tabs')).songIds, ['t1']);
+    assert.deepEqual((await loadFillState(caches, 'audio')).songIds, ['a1']);
+    await clearFillState(caches);
+    assert.equal(await loadFillState(caches, 'tabs'), null);
+    assert.equal(await loadFillState(caches, 'audio'), null);
+});

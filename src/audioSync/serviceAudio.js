@@ -14,12 +14,12 @@ import { borrowRecord } from './borrowSync.js';
 const AUDIO_TYPES = { m4a: 'audio/mp4', mp4: 'audio/mp4', aac: 'audio/aac', mp3: 'audio/mpeg', ogg: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac', wav: 'audio/wav', webm: 'audio/webm' };
 
 /**
- * The first of the person's providers whose service has audio: the default one first, then the others. The built-ins
- * are web pages and are not asked.
- * @returns {Promise<{name: string, addressFor: (query: string) => string}|null>} `addressFor` takes search text or a
- *   video link, and carries the access token of the provider's own entry
+ * Every provider whose service has audio, in the user's order. The built-ins are web pages and are not asked.
+ * @returns {Promise<Array<{id: string, name: string, addressFor: (query: string) => string}>>} `addressFor` takes
+ *   search text or a video link, and carries the access token of the provider's own entry
  */
-export async function findAudioService(sources = getSources()) {
+export async function findAudioServices(sources = getSources()) {
+    const found = [];
     for (const source of sources) {
         let template = String(source.urlTemplate || '').trim();
         if (source.isSeed || !template) continue;
@@ -28,19 +28,29 @@ export async function findAudioService(sources = getSources()) {
         if (!audio) continue;
         let token = '';
         try { token = (audio.tokenName && new URL(template.replace(/%s/g, 'x')).searchParams.get(audio.tokenName)) || ''; } catch { /* no token */ }
-        return {
+        found.push({
+            id: source.id,
             name: source.name,
             addressFor(query) {
                 const url = audio.template.replace(/%s/g, () => encodeURIComponent(query));
                 return token ? `${url}&${encodeURIComponent(audio.tokenName)}=${encodeURIComponent(token)}` : url;
             }
-        };
+        });
     }
-    return null;
+    return found;
+}
+
+/**
+ * The first of the person's providers whose service has audio: the default one first, then the others. The built-ins
+ * are web pages and are not asked.
+ * @returns {Promise<{id: string, name: string, addressFor: (query: string) => string}|null>}
+ */
+export async function findAudioService(sources = getSources()) {
+    return (await findAudioServices(sources))[0] || null;
 }
 
 /** The file with an audio type: a service may send it as plain bytes, and the player goes by the type. */
-function asAudio(file) {
+export function asAudio(file) {
     if (/^audio\//i.test(file.type)) return file;
     const type = AUDIO_TYPES[/\.([^.]+)$/.exec(file.name)?.[1]?.toLowerCase()];
     return type ? new File([file], file.name, { type }) : file;

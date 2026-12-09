@@ -149,6 +149,60 @@ export async function attachTabToSong(file, song, { quiet = false } = {}) {
     return (await handlePickedFile(file, { songId: song.id, targetSong: song, quiet })) === true;
 }
 
+/**
+ * Adds an audio file to a library song as its Original recording and selects it.
+ * With `quiet` it shows no toast and does not announce the change: the caller (a run over many songs) does that once.
+ * @returns {Promise<boolean>} true when the file was added
+ */
+export async function attachAudioToSong(file, song, { quiet = false } = {}) {
+    if (!file || !song?.id) return false;
+    const busyId = quiet ? null : 'add-audio';
+    if (!quiet) await showBusyToast(`Adding "${file.name}"...`, busyId);
+    try {
+        const [{ MAX_AUDIO_BYTES }, { readAudioDuration }, { asAudio }, { getFolderLibrary }] = await Promise.all([
+            import('./audioSync/audioFileStore.js'),
+            import('./audioSync/audioDuration.js'),
+            import('./audioSync/serviceAudio.js'),
+            import('./folderLibraryPath.js')
+        ]);
+        const audio = asAudio(file);
+        if (!/^audio\//i.test(audio.type)) {
+            if (!quiet) showToast(`"${file.name}" is not a supported audio file`, 'warning', 3500, busyId);
+            return false;
+        }
+        if (audio.size > MAX_AUDIO_BYTES) {
+            if (!quiet) showToast(`"${file.name}" is too large`, 'warning', 3500, busyId);
+            return false;
+        }
+        const data = await audio.arrayBuffer();
+        if (!(await readAudioDuration(data, audio.type))) {
+            if (!quiet) showToast('This device cannot play that format', 'warning', 3500, busyId);
+            return false;
+        }
+        const lib = getFolderLibrary();
+        if (!lib?.enabled || !pathLibrary(song.id, lib)) {
+            if (!quiet) dismissToast(busyId);
+            return false;
+        }
+        const out = await lib.addAudio(song.id, { name: audio.name, data, role: 'original' }, { reread: false });
+        if (!out?.ok) throw new Error(out?.reason || 'not added');
+        const chosen = await lib.setSelected(song.id, { role: 'original', recordingId: out.recordingId }, { reread: true });
+        if (!chosen?.ok) throw new Error(chosen?.reason || 'not chosen');
+        if (!quiet) {
+            showToast(`Added "${audio.name}" to song`, 'success', 3500, busyId);
+            window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+        }
+        return true;
+    } catch (err) {
+        console.warn('Could not add the audio file to the song folder:', err);
+        if (!quiet) {
+            dismissToast(busyId);
+            showToast('Error attaching audio file', 'error');
+        }
+        return false;
+    }
+}
+
 /** Attach or open a file the user picked, depending on what the caller asked for (song, album, callback or plain open). */
 async function handlePickedFile(file, options = {}) {
     if (isMpakFile(file) && !options.onFileSelected && !options.songId && !options.targetSong?.id && !options.isAlbumTab) return openMpakSafely(file);
