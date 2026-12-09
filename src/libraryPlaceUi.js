@@ -54,12 +54,13 @@ async function render(slot) {
         return;
     }
     const phone = await import('./phoneLibraryFolder.js');
-    if (!phone.phonePlatform()) return;
+    const platform = phone.phonePlatform();
+    if (!platform) return;
     const choice = await phone.phoneFolderState();
     if (choice.kind === 'lost') box.append(say('error', `The folder ${choice.name || 'you chose'} is not available${choice.reason ? `: ${shortReason(choice.reason)}` : ''}. MajesticTab is using the default folder. Choose the folder again, or keep the default.`));
     else if (place?.chosen) box.append(el('p', 'conv-sub', 'A sync tool can keep this folder in step. MajesticTab reads it again each time you come back to the app.'));
     const icloudNow = choice.kind === 'icloud';
-    box.append(actions(button('Choose folder', () => choosePhoneFolder(box, place, phone)), icloudNow ? null : button('Use iCloud Drive', () => choosePhoneFolder(box, place, phone, true)), (place?.chosen || choice.kind === 'lost') ? button('Use the default folder', () => useDefault(box, phone)) : null));
+    box.append(actions(button('Choose folder', () => choosePhoneFolder(box, place, phone)), platform === 'ios' && !icloudNow ? button('Use iCloud Drive', () => choosePhoneFolder(box, place, phone, true)) : null, (place?.chosen || choice.kind === 'lost') ? button('Use the default folder', () => useDefault(box, phone)) : null));
 }
 
 const restartInLibrary = () => setTimeout(() => {
