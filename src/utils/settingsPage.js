@@ -603,7 +603,6 @@ export function initSettingsPage() {
         pane.appendChild(group('Classical tab',
             row('Size on this device', `${mb} MB \u00b7 ${rec.counts.pieces.toLocaleString()} pieces by ${rec.counts.composers.toLocaleString()} composers`),
             row('Update archive', `Last updated ${formatUpdated(rec.updatedAt)}. Downloads the archive again. Your songs stay.`, upd),
-            row('Backup', 'Not part of your backup. Download it again anytime. Songs you added to your library are backed up.'),
             await credit(),
             removeRow));
     };
