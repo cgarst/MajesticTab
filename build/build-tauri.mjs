@@ -968,9 +968,40 @@ if (target === 'android') {
         buildEnv.APPLE_API_KEY_PATH = path.resolve(rootDir, ascKeyPath);
       }
       // tauri.macos.conf.json defaults signingIdentity to "-" for unsigned local builds; clear it so APPLE_SIGNING_IDENTITY applies.
+      const macOS = { signingIdentity: null };
+      const devIdProfile = (process.env.MACOS_DEVELOPER_ID_PROVISIONING_PROFILE ?? '').trim();
+      if (devIdProfile) {
+        if (!(await stat(devIdProfile).catch(() => null))) fail(`MACOS_DEVELOPER_ID_PROVISIONING_PROFILE does not exist: ${devIdProfile}`);
+        const teamId = (process.env.APPLE_TEAM_ID ?? process.env.APPLE_DEVELOPMENT_TEAM ?? '').trim();
+        if (!teamId) fail('MACOS_DEVELOPER_ID_PROVISIONING_PROFILE requires APPLE_TEAM_ID (or APPLE_DEVELOPMENT_TEAM).');
+        const base = await readFile(path.join(tauriDir, 'src-tauri', 'Entitlements.plist'), 'utf8');
+        const extra = [
+          `\t<key>com.apple.application-identifier</key>`,
+          `\t<string>${teamId}.net.zathu.majestictab</string>`,
+          `\t<key>com.apple.developer.team-identifier</key>`,
+          `\t<string>${teamId}</string>`,
+          `\t<key>com.apple.developer.icloud-services</key>`,
+          `\t<array>`,
+          `\t\t<string>CloudDocuments</string>`,
+          `\t</array>`,
+          `\t<key>com.apple.developer.icloud-container-identifiers</key>`,
+          `\t<array>`,
+          `\t\t<string>iCloud.net.zathu.majestictab</string>`,
+          `\t</array>`,
+          `\t<key>com.apple.developer.ubiquity-container-identifiers</key>`,
+          `\t<array>`,
+          `\t\t<string>iCloud.net.zathu.majestictab</string>`,
+          `\t</array>`,
+        ].join('\n') + '\n';
+        const generated = path.join(tauriDir, 'target', 'Entitlements.direct.generated.plist');
+        await mkdir(path.dirname(generated), { recursive: true });
+        await writeFile(generated, base.replace('</dict>', `${extra}</dict>`));
+        macOS.entitlements = generated;
+        macOS.files = { 'embedded.provisionprofile': path.resolve(devIdProfile) };
+      }
       const macosSigningConfig = path.join(tauriDir, 'target', 'macos-signing-config.json');
       await mkdir(path.dirname(macosSigningConfig), { recursive: true });
-      await writeFile(macosSigningConfig, JSON.stringify({ bundle: { macOS: { signingIdentity: null } } }));
+      await writeFile(macosSigningConfig, JSON.stringify({ bundle: { macOS } }));
       buildArgs.push('--config', macosSigningConfig);
     } else {
       delete buildEnv.APPLE_SIGNING_IDENTITY;
