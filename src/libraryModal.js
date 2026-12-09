@@ -1050,6 +1050,8 @@ globalThis.addEventListener?.('folderLibrary:reading', (e) => {
     const note = document.getElementById('libReadingNote');
     if (note && p.phase !== 'done') note.textContent = readingText(p);
     if (p.phase === 'progress' && p.current > readingRedrawnAt && !readingRedrawTimer) readingRedrawTimer = setTimeout(redrawLibraryWhileReading, 1500);
+    // The songs are all listed when the read is done, whoever started it (the 'read' event below comes only from a read the library page asked for)
+    if (p.phase === 'done') { clearTimeout(readingRedrawTimer); readingRedrawTimer = null; redrawLibraryWhileReading(); }
 });
 globalThis.addEventListener?.('folderLibrary:read', () => {
     if (!libraryShownPartial) return;
@@ -1073,8 +1075,10 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
     }
     syncLibraryBottomNav();
     // The very first read of a library can take a while: draw the songs read so far with a line saying how far it is, and again as more come in
-    const hierarchy = await getLibraryHierarchy({ wait: false });
+    // Asked before the songs are listed, not after: a read that completes while the hierarchy is built would otherwise leave this draw (of the songs listed so far)
+    // looking complete, with nothing to draw it again when the read ends.
     const reading = libraryReadingProgress();
+    const hierarchy = await getLibraryHierarchy({ wait: false });
     if (reading) libraryShownPartial = true;   // cleared only when the read is complete (folderLibrary:read), so that last draw is never missed
     const readingHtml = reading ? `<div class="lib-reading-note" id="libReadingNote" role="status">${readingText(reading)}</div>` : '';
     let artists = hierarchy.artists || [];
