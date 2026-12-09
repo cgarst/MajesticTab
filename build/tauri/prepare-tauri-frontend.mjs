@@ -2,7 +2,7 @@ import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { transform } from 'esbuild';
+import { build, transform } from 'esbuild';
 import { DEFAULT_CHANNEL, resolveChannel } from '../channels.mjs';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -38,6 +38,7 @@ const licenses = [
   ['pdf-lib/LICENSE.md', 'vendor/licenses/pdf-lib.txt'],
   ['@soundtouchjs/audio-worklet/LICENSE', 'vendor/licenses/soundtouchjs.txt'],
   ['@coderline/alphatab/dist/font/Bravura-OFL.txt', 'vendor/licenses/bravura-ofl.txt'],
+  ['tauri-plugin-android-fs-api/LICENSE-MIT.txt', 'vendor/licenses/android-fs.txt'],
 ];
 
 const replacements = new Map([
@@ -299,6 +300,22 @@ async function minifyAppScripts(directory) {
   return count;
 }
 
+// The Android build's JS side of tauri-plugin-android-fs (the folder picker and content URI files), as one file the app imports when it is
+// asked to use a folder chosen on the phone (src/phoneLibraryFolder.js). Built here, not copied: the package is a set of modules with two
+// dependencies. The version in package.json is the plugin's Rust crate version (src-tauri/Cargo.toml); keep them equal.
+async function bundleAndroidFs() {
+  const outfile = path.join(frontendDir, 'vendor/android-fs/android-fs.js');
+  await build({
+    stdin: { contents: "export * from 'tauri-plugin-android-fs-api';", resolveDir: scriptDir, loader: 'js' },
+    bundle: true,
+    format: 'esm',
+    target: 'es2022',
+    minify: true,
+    legalComments: 'none',
+    outfile,
+  });
+}
+
 try {
   await rm(frontendDir, { recursive: true, force: true });
   await cp(sourceDir, frontendDir, { recursive: true });
@@ -334,6 +351,7 @@ try {
   for (const [source, destination] of licenses) {
     await copyAsset(source, destination);
   }
+  if (androidBuild) await bundleAndroidFs();
   // MajesticTab's own MPL text, shown in the About screen beside the third-party ones.
   await mkdir(path.join(frontendDir, 'vendor/licenses'), { recursive: true });
   await cp(path.join(rootDir, 'LICENSE'), path.join(frontendDir, 'vendor/licenses/majestictab.txt'));

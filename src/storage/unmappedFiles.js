@@ -46,12 +46,19 @@ export function nameHints(name) {
 /** The instrument a file name names for a stem ('drums', 'bass', 'vocals'), or null. */
 export const instrumentFromName = (name) => nameHints(name).find((h) => h.instrument)?.instrument ?? null;
 
-/** True when `name` looks like a provider's or a file manager's second copy: "Song (1).flac", "Song - Copy.flac", "conflicted copy". */
+// What a sync tool leaves when two devices changed a file: Syncthing "Song.sync-conflict-20240131-101500-ABC1234.gp5", Dropbox "Song (Name's conflicted
+// copy 2024-01-31).gp5", Google Drive and others "Song (1).gp5". They are shown as unmapped files for the person to keep or remove, never merged.
+const SYNC_CONFLICT = /\.sync-conflict-\d{8}-\d{6}(?:-[A-Z0-9]+)?(?=\.[^./]+$|$)/i;
+const DROPBOX_CONFLICT = / \([^()]*conflicted copy[^()]*\)(?=\.[^./]+$|$)/i;
+
+/** True when `name` looks like a provider's or a file manager's second copy: "Song (1).flac", "Song - Copy.flac", "conflicted copy", Syncthing's "sync-conflict". */
 export function looksLikeCopy(name) {
-    return /\(\d+\)(\.[^./]+)?$/.test(name) || / - copy(\s\(\d+\))?(\.[^./]+)?$/i.test(name) || /conflicted copy/i.test(name);
+    return /\(\d+\)(\.[^./]+)?$/.test(name) || / - copy(\s\(\d+\))?(\.[^./]+)?$/i.test(name) || /conflicted copy/i.test(name) || SYNC_CONFLICT.test(name);
 }
 /** "Song (1).flac" -> "Song.flac" (the name the copy was made from), or null when the name is not of that form. */
 export function copyOriginalName(name) {
+    if (SYNC_CONFLICT.test(name)) return name.replace(SYNC_CONFLICT, '');
+    if (DROPBOX_CONFLICT.test(name)) return name.replace(DROPBOX_CONFLICT, '');
     const m = /^(.*?)(?: \(\d+\)| - copy(?: \(\d+\))?)(\.[^./]+)?$/i.exec(name);
     return m ? `${m[1]}${m[2] || ''}` : null;
 }

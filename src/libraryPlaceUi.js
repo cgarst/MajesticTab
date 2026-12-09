@@ -2,6 +2,8 @@
 // Settings, Data management, "Library folder" (folder library): where this device keeps the folder library (libraryLocation.js), and moving it.
 //   - In a folder: the folder's path. On the desktop, "Move folder" picks another folder and moves the library there; "Change folder" opens the
 //     library in another folder instead (nothing is copied; the library in the current folder stays where it is).
+//   - On a phone: "Choose folder" picks any folder (the Files app on iOS, the system folder picker on Android) so a sync tool can keep it in step, and
+//     "Use the default folder" goes back. Nothing is copied: the library in the folder left stays there.
 //   - In a browser: that the library is in the browser's own storage.
 // A move copies and checks every file, switches, clears the old place, then reloads the app so the library opens from its new place. It holds cloud
 // sync while it runs, can be cancelled between files (nothing is cleared then), and a second run picks up what was already copied.
@@ -51,8 +53,48 @@ async function render(slot) {
         );
         return;
     }
-    box.append(el('p', 'conv-lead', `Your library is in ${place.root}.`));
-    if (isDesktop()) box.append(actions(button('Change folder', () => changeFolder(box, place)), button('Move folder', () => moveFolder(box, place))));
+    box.append(el('p', 'conv-lead', `Your library is in ${place.name || place.root}.`));
+    if (isDesktop()) { box.append(actions(button('Change folder', () => changeFolder(box, place)), button('Move folder', () => moveFolder(box, place)))); return; }
+    const phone = await import('./phoneLibraryFolder.js');
+    if (!phone.phonePlatform()) return;
+    const choice = await phone.phoneFolderState();
+    if (choice.kind === 'lost') box.append(say('error', `The folder ${choice.name || 'you chose'} is not available${choice.reason ? `: ${shortReason(choice.reason)}` : ''}. MajesticTab is using the default folder. Choose the folder again, or keep the default.`));
+    else if (place.chosen) box.append(el('p', 'conv-sub', 'A sync tool can keep this folder in step. MajesticTab reads it again each time you come back to the app.'));
+    box.append(actions(button('Choose folder', () => choosePhoneFolder(box, place, phone)), (place.chosen || choice.kind === 'lost') ? button('Use the default folder', () => useDefault(box, phone)) : null));
+}
+
+// Phones: the system picker, then what is in the folder, then a confirmation; the library restarts in the folder
+async function choosePhoneFolder(box, place, phone) {
+    let out;
+    try { out = await phone.pickPhoneFolder(); } catch (err) {
+        box.replaceChildren(say('error', `That folder could not be opened: ${shortReason(err?.message || err)}.`), actions(button('Back', () => render(box.parentElement))));
+        return;
+    }
+    if (out.cancelled) return;
+    const { pick, found } = out;
+    const what = found.library ? 'MajesticTab opens the library in that folder.'
+        : found.empty ? 'That folder is empty, so MajesticTab starts a new library there.'
+        : 'That folder has files but no MajesticTab library. Its folders show in your library as artists.';
+    const back = async () => { await phone.abandonPhoneFolder(pick).catch(() => {}); render(box.parentElement); };
+    const open = async () => {
+        try { await phone.adoptPhoneFolder(pick); } catch (err) {
+            box.replaceChildren(say('error', `The folder could not be kept: ${shortReason(err?.message || err)}.`), actions(button('Back', back)));
+            return;
+        }
+        box.replaceChildren(say('done', `MajesticTab restarts with the library in ${pick.name}.`));
+        setTimeout(() => globalThis.location.reload(), 1500);
+    };
+    box.replaceChildren(
+        el('p', 'conv-lead', `Open the library in ${pick.name}?`),
+        el('p', 'conv-sub', `${what} Nothing is copied, and the library in ${place.name || place.root} stays there; choose it again here to go back.`),
+        actions(button('Cancel', back), button(found.library || found.empty ? 'Open' : 'Open anyway', open, { primary: true })),
+    );
+}
+
+async function useDefault(box, phone) {
+    await phone.useDefaultPhoneFolder();
+    box.replaceChildren(say('done', 'MajesticTab restarts with the library in the default folder. The folder you chose keeps its files.'));
+    setTimeout(() => globalThis.location.reload(), 1500);
 }
 
 const pickFolder = (title) => globalThis.window.__TAURI__.dialog?.open?.({ directory: true, multiple: false, title }).catch(() => null);

@@ -2,8 +2,8 @@
 // Where this device keeps the folder library (decided 2026-11-28):
 //   - the desktop app: a visible folder, by default "Music/MajesticTab Library" (a library already in the earlier
 //     Music/MajesticTab stays there), which the person can change
-//   - the iOS app: "MajesticTab Library" in the app's Documents folder (On My iPhone in Files)
-//   - the Android app: the app's own folder
+//   - the iOS app: "MajesticTab Library" in the app's Documents folder (On My iPhone in Files), or any folder chosen in the Files app
+//   - the Android app: the app's own folder, or any folder chosen with the system folder picker (a content URI, no path)
 //   - a web browser: IndexedDB
 // The desktop can move the library to another folder: every file is copied and checked, the device switches, and only then is the old copy cleared.
 // The chosen folder is device-local: never backed up, never synced.
@@ -12,6 +12,7 @@ import { createIndexedDbStore } from './storage/indexedDbStore.js';
 import { copyStore, clearStore } from './storage/storeCopy.js';
 import { MOVED_HASHES_KEY } from './storage/songFolderReconcile.js';
 import { shareLibraryFolder } from './androidLibraryFiles.js';
+import { phoneFolderState, safStoreFor, iosCoordination, bindRescanOnResume, rescanLibrary } from './phoneLibraryFolder.js';
 
 export const LIBRARY_FOLDER_KEY = 'majestictab_library_folder';   // the folder chosen on the desktop (empty: the default)
 
@@ -28,12 +29,39 @@ export async function libraryFolderRoot(chosen = get(LIBRARY_FOLDER_KEY)) {
     return invoke('library_folder_root', { chosen: chosen || null });
 }
 
-/** The store over a library folder: the folder itself is the library's root (artist folders directly in it). */
-export function folderLibraryStore(root) {
-    const listTree = (dir, prefix) => invoke('library_folder_list', { root: dir, prefix: prefix || null });   // the whole listing in one call
-    shareLibraryFolder(root);   // Android: the folder shows in the Files app (read-only) unless the setting is off
-    const store = createNativeFolderStore(root, { rootName: null, label: 'your library folder', rootLabel: root, listTree });
-    return Object.assign(store, { libraryPlace: { kind: 'folder', root }, cacheName: `majestictab_library_cache:${root}` });
+/**
+ * The store over a library folder: the folder itself is the library's root (artist folders directly in it).
+ * `picked` (iOS): the folder was chosen in the Files app. A cloud provider or sync tool watches it, so changes to a file already there go through
+ * the file coordinator, a file that is not on the device is fetched before it is read, and iCloud placeholders are listed as the files they stand for.
+ */
+export function folderLibraryStore(root, { picked = null } = {}) {
+    const listTree = (dir, prefix, stubs) => invoke('library_folder_list', { root: dir, prefix: prefix || null, stubs: Boolean(stubs) });   // the whole listing in one call
+    if (!picked) shareLibraryFolder(root);   // Android: the folder shows in the Files app (read-only) unless the setting is off
+    const coordinate = picked ? iosCoordination() : undefined;
+    const store = createNativeFolderStore(root, {
+        rootName: null, label: 'your library folder', rootLabel: picked?.name || root, listTree, coordinate,
+        icloud: coordinate ? { download: coordinate.fetch, listsEvicted: true } : undefined,
+    });
+    return Object.assign(store, { libraryPlace: { kind: 'folder', root, ...(picked ? { name: picked.name, chosen: true } : {}) }, cacheName: `majestictab_library_cache:${root}` });
+}
+
+/** The store over a folder chosen with Android's folder picker. Its place has no path: `root` is the folder's name, for display. */
+async function safLibraryStore(choice) {
+    const store = await safStoreFor(choice);
+    return Object.assign(store, { libraryPlace: { kind: 'saf-folder', root: choice.name || 'the chosen folder', name: choice.name, chosen: true }, cacheName: `majestictab_library_cache:saf:${choice.uri.uri || choice.uri}` });
+}
+
+/** The folder opened on a phone: what the person chose (or the default, and why), found once at start. */
+export async function phoneFolderChoice() {
+    return folderPlaceAvailable() ? phoneFolderState() : { kind: 'none' };
+}
+
+// A chosen folder that cannot be reached any more: the default opens meanwhile, and the person is told once per run
+let toldLost = false;
+async function tellLost(choice) {
+    if (toldLost) return;
+    toldLost = true;
+    try { (await import('./utils/toast.js')).showToast(`The library folder${choice.name ? ` ${choice.name}` : ''} is not available. MajesticTab is using the default folder until you choose it again in Settings.`, 'warning'); } catch { /* no toast here */ }
 }
 
 const idbLibraryStore = (deps) => Object.assign(createIndexedDbStore(deps), { libraryPlace: { kind: 'app-storage', root: null } });
@@ -51,6 +79,18 @@ export async function keepBrowserStorage() {
 /** The store this device's folder library opens (folderLibrary's createStore): the library folder in the app, IndexedDB in a browser. */
 export async function libraryStoreForThisDevice(deps = {}) {
     if (!folderPlaceAvailable()) { keepBrowserStorage(); return idbLibraryStore(deps); }
+    const choice = await phoneFolderChoice();
+    if (choice.kind === 'lost') tellLost(choice);
+    if (choice.kind === 'saf') {
+        const store = await safLibraryStore(choice);
+        bindRescanOnResume(rescanLibrary, choice);
+        return store;
+    }
+    if (choice.kind === 'path') {
+        const store = folderLibraryStore(await libraryFolderRoot(choice.path), { picked: choice });
+        bindRescanOnResume(rescanLibrary, choice);
+        return store;
+    }
     return folderLibraryStore(await libraryFolderRoot());
 }
 

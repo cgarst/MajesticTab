@@ -185,15 +185,20 @@ export function createBrowserFolderStore(rootHandle, { rootName = 'MajesticTab L
 
 /**
  * @param rootPath absolute path of the folder the user chose
- * @param {{ fs?: object, rootName?: string, label?: string, rootLabel?: string, icloud?: { download?: (absPath: string) => Promise<void>, timeoutMs?: number, pollMs?: number } }} options
+ * @param {{ fs?: object, rootName?: string, label?: string, rootLabel?: string, icloud?: { download?: (absPath: string) => Promise<void>, listsEvicted?: boolean, timeoutMs?: number, pollMs?: number }, coordinate?: { replace?: Function, move?: Function, remove?: Function, fetch?: Function } }} options
  *   `fs` defaults to the Tauri plugin. `icloud` is for a folder inside iCloud Drive: a file that iCloud has moved out of
  *   the device is left as a hidden ".name.icloud" stub. It is listed under its real name with version "evicted" (and size 0),
- *   and reading it asks `download` to fetch it and waits for it to arrive.
+ *   and reading it asks `download` to fetch it and waits for it to arrive. `listsEvicted`: the one-call listing (`listTree`) reports those
+ *   stubs itself (`evicted: true` rows), so the folder need not be walked.
+ *   `coordinate` is for a folder a cloud provider watches (a folder chosen in the iOS Files app): the app's file coordinator does the writes that
+ *   change a file already there (`replace(partial, target)` puts the finished `.part` file over the target in one step, `move(from, to)`,
+ *   `remove(path)`), and `fetch(path)` makes a file available on the device. A read that fails, or comes back empty for a file that has a size,
+ *   is retried once after `fetch`. All paths are absolute.
  */
 /** Files a file manager leaves in a folder by itself; never part of a library. */
 const isFileManagerLitter = (name) => name === '.DS_Store' || name.startsWith('._') || /^(thumbs\.db|desktop\.ini)$/i.test(name);
 
-export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab Library', label = 'the folder', rootLabel, icloud, listTree } = {}) {
+export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab Library', label = 'the folder', rootLabel, icloud, listTree, coordinate } = {}) {
     const api = () => fs || window.__TAURI__.fs;
     const sep = rootPath.includes('\\') && !rootPath.includes('/') ? '\\' : '/';
     const base = rootPath.replace(/[\\/]+$/, '');
@@ -246,6 +251,9 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
         const mtime = info.mtime instanceof Date ? info.mtime.getTime() : Number(info.mtime || 0);
         return { path, size: info.size || 0, version: versionOf(mtime, info.size || 0, info.ino), modifiedTime: isoOf(mtime) };
     }
+
+    // The finished temporary file takes the target's place: through the file coordinator where a provider watches the folder, else a rename
+    const put = (partial, target) => (coordinate?.replace ? coordinate.replace(partial, target) : api().rename(partial, target));
 
     const stubOf = (name) => `.${name}.icloud`;
     const STUB = /^\.(.+)\.icloud$/;
@@ -302,11 +310,13 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
         async list(prefix = '') {
             checkStorePrefix(prefix);
             // The whole tree in one call to the app where it offers one (the library folder: libraryLocation.js); the walk below is one call per
-            // folder and one per file. Not for iCloud, whose evicted files are stubs only the walk knows. A failed call falls back to the walk.
-            if (listTree && !icloud) {
+            // folder and one per file. Not for iCloud unless the listing reports the stubs (`listsEvicted`). A failed call falls back to the walk.
+            if (listTree && (!icloud || icloud.listsEvicted)) {
                 let rows = null;
-                try { rows = await listTree(rootDir, prefix.replace(/\/$/, '')); } catch (_) { rows = null; }
-                if (Array.isArray(rows)) return rows.map((r) => ({ path: r.path, size: r.size || 0, version: versionOf(Number(r.mtime || 0), r.size || 0, r.ino), modifiedTime: isoOf(Number(r.mtime || 0)) }));
+                try { rows = await listTree(rootDir, prefix.replace(/\/$/, ''), Boolean(icloud)); } catch (_) { rows = null; }
+                if (Array.isArray(rows)) return rows.map((r) => (r.evicted
+                    ? { path: r.path, size: 0, version: 'evicted', modifiedTime: '' }
+                    : { path: r.path, size: r.size || 0, version: versionOf(Number(r.mtime || 0), r.size || 0, r.ino), modifiedTime: isoOf(Number(r.mtime || 0)) }));
             }
             const evicted = new Set();
             const paths = await walk(prefix.replace(/\/$/, ''), [], evicted);
@@ -333,11 +343,15 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
             }
             let bytes;
             try { bytes = await api().readFile(abs(path)); } catch (err) {
-                if (!isMissing(err)) throw err;
-                if (!(await evictedEntry(path))) throw new NotFoundError(`No such file: ${path}`);
-                await fetchEvicted(path);
+                if (isMissing(err)) {
+                    if (!(await evictedEntry(path))) throw new NotFoundError(`No such file: ${path}`);
+                    await fetchEvicted(path);
+                } else if (coordinate?.fetch) await coordinate.fetch(abs(path));   // a provider's file that is not on the device yet
+                else throw err;
                 bytes = await api().readFile(abs(path));
             }
+            // An empty answer for a file that has a size is a cloud placeholder read as nothing: fetch it, read again
+            if (coordinate?.fetch && !(bytes?.length) && ((await statPath(path))?.size || 0) > 0) { await coordinate.fetch(abs(path)); bytes = await api().readFile(abs(path)); }
             const whole = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
             return range ? whole.slice(Math.max(0, range.start ?? 0), Math.min(whole.length, range.end ?? whole.length)) : whole.slice();
         },
@@ -347,9 +361,11 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
             checkStorePath(path);
             let fh;
             try { fh = await api().open(abs(path), { read: true }); } catch (err) {
-                if (!isMissing(err)) throw err;
-                if (!(await evictedEntry(path))) throw new NotFoundError(`No such file: ${path}`);
-                await fetchEvicted(path);
+                if (isMissing(err)) {
+                    if (!(await evictedEntry(path))) throw new NotFoundError(`No such file: ${path}`);
+                    await fetchEvicted(path);
+                } else if (coordinate?.fetch) await coordinate.fetch(abs(path));
+                else throw err;
                 fh = await api().open(abs(path), { read: true });
             }
             try {
@@ -385,7 +401,7 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
                 fh = await api().open(partial, { write: true, create: true, truncate: true });
                 for await (const c of chunks) await fh.write(c);
                 await fh.close(); fh = null;
-                await api().rename(partial, abs(path));
+                await put(partial, abs(path));
             } catch (err) {
                 if (fh) { try { await fh.close(); } catch (_) {} }
                 try { await api().remove(partial); } catch (_) {}
@@ -404,7 +420,7 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
             const partial = `${abs(path)}${PART_SUFFIX}`;
             try {
                 await api().writeFile(partial, await toBytes(bytes));
-                await api().rename(partial, abs(path));
+                await put(partial, abs(path));
             } catch (err) {
                 try { await api().remove(partial); } catch (_) {}
                 throw err;
@@ -421,7 +437,7 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
                 await api().remove(abs(stubDir ? `${stubDir}/${stubOf(stubName)}` : stubOf(stubName)));
                 return true;
             }
-            await api().remove(abs(path));
+            await (coordinate?.remove ? coordinate.remove(abs(path)) : api().remove(abs(path)));
             await pruneEmptyDirs(splitPath(path)[0]);
             return true;
         },
@@ -455,7 +471,7 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
             await checkTwins(to);
             const [dir] = splitPath(to);
             if (dir) await api().mkdir(abs(dir), { recursive: true });
-            await api().rename(abs(from), abs(to));
+            await (coordinate?.move ? coordinate.move(abs(from), abs(to)) : api().rename(abs(from), abs(to)));
             await pruneEmptyDirs(splitPath(from)[0]);
             return { version: (await statPath(to)).version };
         },
