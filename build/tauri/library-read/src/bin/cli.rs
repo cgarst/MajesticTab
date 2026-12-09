@@ -19,7 +19,7 @@ fn main() {
         let text = std::fs::read_to_string(&args[i + 1]).expect("state file");
         serde_json::from_str(&text).expect("state json")
     });
-    let source: Box<dyn Source> = if args.iter().any(|a| a == "--tree") {
+    let source: Box<dyn Source + Sync> = if args.iter().any(|a| a == "--tree") {
         // `root` is a JSON file describing a tree behind a content provider (see tree_provider.rs); `--pipes` makes its files unable to seek
         let node: library_read::tree_provider::Node = serde_json::from_str(&std::fs::read_to_string(root).expect("tree file")).expect("tree json");
         let dir = std::env::temp_dir().join(format!("library-read-cli-{}", std::process::id()));
@@ -43,7 +43,7 @@ fn main() {
         let mut events = Vec::new();
         let finish = run(source.as_ref(), state, &known, &mut |event| match event {
             Event::Listed(found) => events.push(serde_json::json!({ "type": "listed", "found": found })),
-            Event::Hashed(_) => {}
+            Event::Hashed { .. } => {}
             Event::Reconciled(result) => events.push(serde_json::json!({ "type": "reconciled", "result": result })),
             Event::Song { path, inputs: Ok(inputs) } => events.push(serde_json::json!({ "type": "song", "path": path, "inputs": inputs })),
             Event::Song { path, inputs: Err(why) } => events.push(serde_json::json!({ "type": "song", "path": path, "needsJs": why })),
@@ -69,7 +69,7 @@ fn main() {
         let finish = run(source.as_ref(), state, &Default::default(), &mut |event| match event {
             Event::Song { path, inputs: Ok(inputs) } => roots.push(serde_json::json!({ "path": path, "inputs": inputs })),
             Event::Song { path, inputs: Err(why) } => roots.push(serde_json::json!({ "path": path, "needsJs": why })),
-            Event::Listed(_) | Event::Hashed(_) | Event::Reconciled(_) | Event::Progress { .. } => {}
+            Event::Listed(_) | Event::Hashed { .. } | Event::Reconciled(_) | Event::Progress { .. } => {}
         }, &mut || false);
         match finish {
             Ok(Finish::Done { hashes }) => println!("{}", serde_json::json!({ "roots": roots, "hashes": hashes, "reconcileNeedsJs": handed.drain(..).collect::<Vec<String>>() })),

@@ -9,14 +9,57 @@
 // replaced or deleted. Pure with respect to the app: works on any store of contract.js, so the tests use memoryStore.
 import { ConflictError } from './contract.js';
 import { cleanLayoutName, uniqueName, foldName, RESERVED_TOP_LEVEL, RESERVED_IN_SONG } from './layoutNames.js';
-import { updateSongJson } from './songJson.js';
-import { sha256 } from '../mpak/core/index.js';
+import { updateSongJson, putSongIndex } from './songJson.js';
+import { bytesSource, openMpak, sha256 } from '../mpak/core/index.js';
 import { isTextTabRel, textTabId } from './songFolderMerge.js';
 
 export const CUSTOM_MUSIC = 'Custom Music';
 const text = (v) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim());
 const isPlaceholderAlbum = (a) => !a || /^(unknown album|singles \/ other)$/i.test(a);
 const toBytes = (d) => (d instanceof Uint8Array ? d : new Uint8Array(d));
+
+const pickObj = (o, keys) => Object.fromEntries(keys.filter((k) => o && o[k] !== undefined).map((k) => [k, o[k]]));
+async function packSummaryOfBytes(bytes) {
+    try {
+        const opened = await openMpak(bytesSource(bytes));
+        const m = opened.manifest;
+        if (!m || typeof m !== 'object') return null;
+        const warnings = [...(opened.warnings || [])];
+        const scores = (Array.isArray(m.scores) ? m.scores : []).filter((t) => t && typeof t === 'object').map((t) => ({
+            ...pickObj(t, ['id', 'sha256', 'format', 'path', 'externalPath', 'size', 'label', 'startPage', 'endPage']),
+            alternates: (Array.isArray(t.alternates) ? t.alternates : []).filter((a) => a && typeof a === 'object').map((a) => pickObj(a, ['id', 'sha256', 'format'])),
+        }));
+        const recordings = [];
+        const flat = [];
+        for (const r of Array.isArray(m.recordings) ? m.recordings : []) {
+            if (!r || typeof r !== 'object') continue;
+            if (Array.isArray(r.stems) && r.stems.length) {
+                const { stems, ...parent } = r;
+                flat.push(parent, ...stems.map((s) => (s && typeof s === 'object' ? { ...s, role: 'stem', stemOf: r.id } : s)));
+            } else flat.push(r);
+        }
+        for (const r of flat) {
+            if (!r || typeof r !== 'object') continue;
+            const sync = {};
+            if (r.sync && typeof r.sync === 'object') {
+                for (const [scoreId, syncPath] of Object.entries(r.sync)) {
+                    try {
+                        const raw = await opened.file(syncPath);
+                        const doc = JSON.parse(new TextDecoder().decode(raw));
+                        if (doc && typeof doc === 'object') sync[scoreId] = doc;
+                    } catch (err) { warnings.push(`${syncPath}: ${err?.message || err}`); }
+                }
+            }
+            recordings.push({ ...pickObj(r, ['id', 'role', 'label', 'stems', 'stem', 'stemOf', 'stemsComplete', 'syncFrom', 'syncOffsetMs']), sources: Array.isArray(r.sources) ? r.sources : [], sync });
+        }
+        const summary = { id: m.id ?? null };
+        for (const k of ['title', 'artist']) if (m.song?.[k] !== undefined) summary[k] = m.song[k];
+        summary.scores = scores;
+        summary.recordings = recordings;
+        summary.warnings = warnings;
+        return summary;
+    } catch { return null; }
+}
 
 /**
  * The folder a song goes to, reusing the spelling of a folder that is already there (folded: case and Unicode form). `known` is the song folder paths the library has.
@@ -117,8 +160,8 @@ export async function addToSongFolder(store, { song = {}, path: into = null, sco
         }
     }
 
-    const added = [], skipped = [], scoreBytesHashes = [];
-    let packOut = null;
+    const added = [], skipped = [], scoreBytesHashes = [], indexScores = [];
+    let packOut = null, indexPack = null;
     const writeNew = async (name, bytes, fallback) => {
         const file = uniqueName(cleanLayoutName(name, { kind: 'file', fallback }), taken, { kind: 'file' });
         taken.add(foldName(file));
@@ -145,6 +188,8 @@ export async function addToSongFolder(store, { song = {}, path: into = null, sco
             else {
                 const file = await writeNew(pack.name || `${text(song.title) || 'Song'}.mpak`, bytes, 'Song.mpak');
                 packOut = { file, added: true };
+                const summary = pack.summary || await packSummaryOfBytes(bytes);
+                if (summary) indexPack = { file, size: bytes.byteLength, summary };
                 for (const h of hashes) held.add(h);
             }
         }
@@ -168,6 +213,7 @@ export async function addToSongFolder(store, { song = {}, path: into = null, sco
             if (held.has(hash)) { skipped.push({ sha256: hash, file: s.name, reason: 'already-here' }); continue; }
             const file = await writeNew(s.name, bytes, 'Score');
             held.add(hash);
+            indexScores.push({ file, size: bytes.byteLength, sha256: hash });
             // a loose text tab is known by its name (edited in place), every other score by its sha256
             added.push({ sha256: isTextTabRel(file) ? textTabId(file) : hash, file, details: tabDetails({ label: s.label || s.name, ...s }) });
         }
@@ -201,6 +247,7 @@ export async function addToSongFolder(store, { song = {}, path: into = null, sco
                 if (!doc.selected[role]) doc.selected[role] = id;
             }
             defaultTab = doc.defaultTab || null;
+            putSongIndex(doc, { scores: indexScores, packs: indexPack ? [indexPack] : [] });
         });
         defaultTab = saved?.doc?.defaultTab ?? defaultTab;
     } catch (err) { return fail(err); }

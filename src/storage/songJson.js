@@ -102,8 +102,29 @@ export function serializeFormatFile(doc, order) {
     for (const key of Object.keys(doc)) if (!(key in out)) out[key] = doc[key];
     return `${JSON.stringify(out, null, 2)}\n`;
 }
-const SONG_ORDER = ['format', 'version', 'song', 'pinned', 'tabs', 'defaultTab', 'recordings', 'selected', 'sync', 'removed', 'ignored'];
+const SONG_ORDER = ['format', 'version', 'song', 'pinned', 'tabs', 'defaultTab', 'recordings', 'selected', 'sync', 'removed', 'ignored', 'index'];
 export const serializeSongJson = (doc) => serializeFormatFile(doc, SONG_ORDER);
+
+/** Records portable file index entries ({ size, sha256 } for loose scores, { size, summary } for .mpak) on a song.json draft. */
+export function putSongIndex(doc, { scores = [], packs = [] } = {}) {
+    if (!scores.length && !packs.length) return;
+    const index = isObj(doc.index) ? doc.index : {};
+    if (scores.length) {
+        const map = isObj(index.scores) ? index.scores : {};
+        for (const s of scores) {
+            if (s?.file && typeof s.size === 'number' && SHA256.test(s.sha256)) map[s.file] = { size: s.size, sha256: s.sha256 };
+        }
+        if (Object.keys(map).length) index.scores = map;
+    }
+    if (packs.length) {
+        const map = isObj(index.packs) ? index.packs : {};
+        for (const p of packs) {
+            if (p?.file && typeof p.size === 'number' && isObj(p.summary)) map[p.file] = { size: p.size, summary: p.summary };
+        }
+        if (Object.keys(map).length) index.packs = map;
+    }
+    if (Object.keys(index).length) doc.index = index;
+}
 
 // ---- the merge -------------------------------------------------------------------------------------------------------------
 
@@ -179,9 +200,17 @@ export function mergeSongJson(base, ours, theirs) {
     out.sync = clone(mergeKeyed(b.sync || [], ours.sync || [], theirs.sync || [], (e) => e?.file, (_b, o) => o));
     out.removed = mergeStringSets(b.removed, ours.removed, theirs.removed);
     out.ignored = mergeStringSets(b.ignored, ours.ignored, theirs.ignored);
+    if (isObj(b.index) || isObj(ours.index) || isObj(theirs.index)) {
+        const idx = {};
+        for (const sub of ['scores', 'packs']) {
+            const m = mergeFields(isObj(b.index?.[sub]) ? b.index[sub] : {}, isObj(ours.index?.[sub]) ? ours.index[sub] : {}, isObj(theirs.index?.[sub]) ? theirs.index[sub] : {});
+            if (Object.keys(m).length) idx[sub] = clone(m);
+        }
+        if (Object.keys(idx).length) out.index = idx; else delete out.index;
+    }
     // Any other top-level field: ours where we changed it
     for (const key of new Set([...Object.keys(b), ...Object.keys(ours)])) {
-        if (['format', 'version', 'song', 'pinned', 'defaultTab', 'selected', 'tabs', 'recordings', 'sync', 'removed', 'ignored'].includes(key)) continue;
+        if (['format', 'version', 'song', 'pinned', 'defaultTab', 'selected', 'tabs', 'recordings', 'sync', 'removed', 'ignored', 'index'].includes(key)) continue;
         const v = pick(b[key], ours[key], theirs[key]);
         if (v === undefined) delete out[key]; else out[key] = clone(v);
     }

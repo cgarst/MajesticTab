@@ -125,9 +125,19 @@ impl<S: TaskSink> Reporter<S> {
     }
 
     /// While scores are hashed, before the songs are read: the first read of a library spends most of its time here.
-    pub fn hashing(&mut self, count: usize) {
-        if self.begin_if_due() && self.due(None) {
-            self.sink.update(&format!("{} scores read", group(count)), 0, true);
+    pub fn hashing(&mut self, done: usize, total: usize) {
+        if !self.begin_if_due() {
+            return;
+        }
+        if total > 0 {
+            let percent = ((100 * done) / total).min(100) as u8;
+            if done >= total || self.due(Some(percent)) {
+                self.last_at = Some((self.clock)());
+                self.last_percent = Some(percent);
+                self.sink.update(&format!("{} of {} scores", group(done), group(total)), percent, false);
+            }
+        } else if self.due(None) {
+            self.sink.update(&format!("{} scores read", group(done)), 0, true);
         }
     }
 

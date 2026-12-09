@@ -2,7 +2,8 @@
 // src/folderLibrary.js on the fake IndexedDB (tests/storage/fakeIndexedDb.mjs). Not run in a browser.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isFolderLibraryEnabled, installFolderLibraryHook, createCacheTable } from '../src/folderLibrary.js';
+import { isFolderLibraryEnabled, installFolderLibraryHook, createCacheTable, backfillSongJsonIndex } from '../src/folderLibrary.js';
+import { createMemoryStore } from '../src/storage/memoryStore.js';
 import { createTestFolderLibrary as createFolderLibrary, cliNativeRead } from './storage/nativeReadHarness.mjs';
 import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
@@ -400,7 +401,7 @@ test('the first read says how far it is and lists the songs read so far; a later
         await lib.refresh();
         assert.equal(seen[0].phase, 'start');
         assert.equal(seen.at(-1).phase, 'done');
-        const total = seen.find((s) => s.phase === 'progress').total;
+        const total = seen.find((s) => s.phase === 'progress' && s.scanPhase === 'songs').total;
         assert.equal(total, 4, 'the songs and books to read are counted before they are read');
         assert.ok(seen.some((s) => s.listed < total), 'a read in progress lists fewer than the whole library');
         assert.equal(lib.listSongs().length, 4);
@@ -432,7 +433,7 @@ test('readingProgress is set as soon as refresh starts, even while createStore i
         readPack: noPack,
     });
     const pending = lib.refresh();
-    assert.deepEqual(lib.readingProgress(), { current: 0, total: 0 });
+    assert.deepEqual(lib.readingProgress(), { scanPhase: 'listing', listed: 0, current: 0, total: 0 });
     rejectStore(new Error('folder unavailable'));
     await assert.rejects(pending, /folder unavailable/);
     assert.equal(lib.readingProgress(), null);
@@ -478,4 +479,26 @@ test('clearIndex wipes the saved folder index so the next refresh re-reads fresh
         globalThis.dispatchEvent = had;
         lib.close();
     }
+});
+
+test('backfillSongJsonIndex writes score and pack index entries and skips up-to-date folders', async () => {
+    const store = createMemoryStore();
+    await store.open({ create: true });
+    await store.write('Band/Album/Song/Tab.gp5', u8('score-bytes'));
+    await store.write('Band/Album/Song/Song.mpak', u8('pack-bytes'));
+    const sha = 'a'.repeat(64);
+    const roots = [{
+        path: 'Band/Album/Song',
+        kind: 'song',
+        hidden: false,
+        files: [{ rel: 'Tab.gp5', size: 11 }, { rel: 'Song.mpak', size: 10 }],
+        scoreHashes: { 'Tab.gp5': sha },
+    }];
+    const inputsByPath = new Map([['Band/Album/Song', { inputs: { songJson: null, packs: [{ rel: 'Song.mpak', summary: { id: 'p1', scores: [], recordings: [], warnings: [] } }] } }]]);
+    assert.equal(await backfillSongJsonIndex(store, roots, inputsByPath), 1);
+    const sj = JSON.parse(new TextDecoder().decode(await store.read('Band/Album/Song/song.json')));
+    assert.deepEqual(sj.index.scores['Tab.gp5'], { size: 11, sha256: sha });
+    assert.deepEqual(sj.index.packs['Song.mpak'], { size: 10, summary: { id: 'p1', scores: [], recordings: [], warnings: [] } });
+    inputsByPath.get('Band/Album/Song').inputs.songJson = { doc: sj, problems: [], readOnly: false, version: (await store.stat('Band/Album/Song/song.json')).version };
+    assert.equal(await backfillSongJsonIndex(store, roots, inputsByPath), 0);
 });

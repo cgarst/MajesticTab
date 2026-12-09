@@ -19,7 +19,7 @@ export function nativePlaceOf(place) {
  * instead of reading the folder again while its fingerprint is the same. Raise it in the same change that alters what library-read's gather.rs returns,
  * or reads from a pack or JSON file differently: saved inputs of another format are dropped and read again.
  */
-export const NATIVE_INPUTS_FORMAT = 2;
+export const NATIVE_INPUTS_FORMAT = 3;
 
 let availability = null;
 /**

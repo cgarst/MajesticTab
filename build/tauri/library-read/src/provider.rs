@@ -8,11 +8,11 @@
 use crate::names::cmp16;
 use crate::path_source::iso_of;
 use crate::source::{Entry, Source};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
 
 pub struct DocEntry {
     pub name: String,
@@ -40,15 +40,17 @@ pub struct ProviderSource<P: DocProvider> {
     ids: Mutex<HashMap<String, String>>,
 }
 
+const LIST_WORKERS: usize = 6;
+
 impl<P: DocProvider> ProviderSource<P> {
     pub fn new(provider: P, root_id: impl Into<String>, spool_dir: impl Into<PathBuf>) -> Self {
         ProviderSource { provider, root_id: root_id.into(), spool_dir: spool_dir.into(), ids: Mutex::new(HashMap::new()) }
     }
 
-    fn walk(&self, dir_id: &str, rel: &str, out: &mut Vec<Entry>, ids: &mut HashMap<String, String>) -> Result<(), String> {
+    fn read_one_dir(&self, dir_id: &str, rel: &str) -> Result<(Vec<Entry>, Vec<(String, String)>, Vec<(String, String)>), String> {
         let rows = match self.provider.read_dir(dir_id) {
             Ok(r) => r,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((Vec::new(), Vec::new(), Vec::new())),
             Err(e) => return Err(format!("{rel}: {e}")),
         };
         // a Map keyed by name in the JavaScript: of two children with one name, the later wins
@@ -63,23 +65,22 @@ impl<P: DocProvider> ProviderSource<P> {
                 }
             }
         }
-        let mut subdirs: Vec<(String, String)> = Vec::new();
+        let mut entries = Vec::new();
+        let mut ids = Vec::new();
+        let mut subdirs = Vec::new();
         for e in by_name {
             if e.name.starts_with('.') {
                 continue;
             }
             let child = if rel.is_empty() { e.name.clone() } else { format!("{rel}/{}", e.name) };
             if e.is_dir {
-                subdirs.push((child, e.id));
+                subdirs.push((e.id, child));
             } else if !e.name.ends_with(".part") {
-                out.push(Entry { path: child.clone(), size: e.size, version: format!("{}:{}", e.mtime_ms, e.size), modified_time: iso_of(e.mtime_ms), remote_only: false });
-                ids.insert(child, e.id);
+                entries.push(Entry { path: child.clone(), size: e.size, version: format!("{}:{}", e.mtime_ms, e.size), modified_time: iso_of(e.mtime_ms), remote_only: false });
+                ids.push((child, e.id));
             }
         }
-        for (child, id) in subdirs {
-            self.walk(&id, &child, out, ids)?;
-        }
-        Ok(())
+        Ok((entries, ids, subdirs))
     }
 
     /// Copies a file that cannot seek into an unnamed temporary file in the spool folder.
@@ -106,12 +107,82 @@ static SPOOLED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new
 
 impl<P: DocProvider> Source for ProviderSource<P> {
     fn list(&self) -> Result<Vec<Entry>, String> {
-        let mut out = Vec::new();
-        let mut ids = HashMap::new();
-        self.walk(&self.root_id, "", &mut out, &mut ids)?;
-        out.sort_by(|a, b| cmp16(&a.path, &b.path));
-        *self.ids.lock().unwrap() = ids;
-        Ok(out)
+        self.list_with_progress(&mut |_| {})
+    }
+
+    fn list_with_progress(&self, on_found: &mut (dyn FnMut(usize) + Send)) -> Result<Vec<Entry>, String> {
+        struct State {
+            queue: VecDeque<(String, String)>,
+            active: usize,
+            out: Vec<Entry>,
+            ids: HashMap<String, String>,
+            err: Option<String>,
+        }
+        let mut queue = VecDeque::new();
+        queue.push_back((self.root_id.clone(), String::new()));
+        let state = Mutex::new(State { queue, active: 0, out: Vec::new(), ids: HashMap::new(), err: None });
+        let cvar = Condvar::new();
+        let notify = Mutex::new(on_found);
+
+        std::thread::scope(|s| {
+            for _ in 0..LIST_WORKERS {
+                s.spawn(|| loop {
+                    let job = {
+                        let mut g = state.lock().unwrap();
+                        loop {
+                            if g.err.is_some() {
+                                return;
+                            }
+                            if let Some(item) = g.queue.pop_front() {
+                                g.active += 1;
+                                break item;
+                            }
+                            if g.active == 0 {
+                                return;
+                            }
+                            g = cvar.wait(g).unwrap();
+                        }
+                    };
+                    let res = self.read_one_dir(&job.0, &job.1);
+                    let found = {
+                        let mut g = state.lock().unwrap();
+                        g.active -= 1;
+                        let mut count = None;
+                        match res {
+                            Ok((entries, ids, subdirs)) => {
+                                if g.err.is_none() {
+                                    let added = !entries.is_empty();
+                                    g.out.extend(entries);
+                                    g.ids.extend(ids);
+                                    g.queue.extend(subdirs);
+                                    if added {
+                                        count = Some(g.out.len());
+                                    }
+                                }
+                            }
+                            Err(e) => {
+                                if g.err.is_none() {
+                                    g.err = Some(e);
+                                }
+                            }
+                        }
+                        cvar.notify_all();
+                        count
+                    };
+                    if let Some(n) = found {
+                        (notify.lock().unwrap())(n);
+                    }
+                });
+            }
+        });
+
+        let mut g = state.into_inner().unwrap();
+        if let Some(e) = g.err {
+            return Err(e);
+        }
+        g.out.sort_by(|a, b| cmp16(&a.path, &b.path));
+        *self.ids.lock().unwrap() = g.ids;
+        Ok(g.out)
     }
 
     fn open(&self, path: &str) -> std::io::Result<File> {

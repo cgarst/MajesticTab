@@ -1031,7 +1031,11 @@ function renderMiniBarRulerHtml(currentBar, totalBars) {
 // and draws again as songs come in (not while the search box is in use) and once more when the read is complete (pins and the rest are in by then).
 const libraryReadingProgress = () => { const lib = getFolderLibrary(); return lib?.enabled ? lib.readingProgress?.() ?? null : null; };
 const readingPct = (p) => (p.total ? Math.min(100, Math.round((p.current / p.total) * 100)) : 0);
-const readingCountsText = (p) => `${p.current.toLocaleString()} of ${p.total.toLocaleString()} songs`;
+const readingPhaseLabel = (p) => (p?.scanPhase === 'hashing' ? 'Reading scores…' : 'Indexing your library…');
+const readingCountsText = (p) => {
+    if (!p?.total) return p?.listed ? `${p.listed.toLocaleString()} files found` : '';
+    return `${p.current.toLocaleString()} of ${p.total.toLocaleString()} ${p.scanPhase === 'hashing' ? 'scores' : 'songs'}`;
+};
 
 function readingTabSystemSvg(x0, y0, width, notes) {
     const gap = 5.5, x1 = x0 + width, mid = x0 + width / 2, h = 5 * gap;
@@ -1079,11 +1083,12 @@ function readingBookSvg() {
 function readingHeroHtml(p) {
     const indet = !p.total;
     const pct = readingPct(p);
+    const detail = readingCountsText(p);
     return `<div class="lib-reading-hero" id="libReadingHero" role="status">
       <div class="lib-book-stage">${readingBookSvg()}</div>
       <div class="lib-reading-pct${indet ? ' is-scanning' : ''}" id="libReadingPct">${indet ? 'Scanning library…' : `${pct}%`}</div>
-      <p class="lib-reading-phase" id="libReadingPhase"${indet ? ' hidden' : ''}>Indexing your library…</p>
-      <p class="lib-reading-detail" id="libReadingDetail"${indet ? ' hidden' : ''}>${indet ? '' : readingCountsText(p)}</p>
+      <p class="lib-reading-phase" id="libReadingPhase"${indet ? ' hidden' : ''}>${readingPhaseLabel(p)}</p>
+      <p class="lib-reading-detail" id="libReadingDetail"${detail ? '' : ' hidden'}>${detail}</p>
       <div class="lib-reading-bar">
         <div class="task-progress-track${indet ? ' is-indeterminate' : ''}" id="libReadingTrack" role="progressbar" aria-valuemin="0" aria-valuemax="100"${indet ? '' : ` aria-valuenow="${pct}"`}>
           <div class="task-progress-fill" id="libReadingFill" style="${indet ? '' : `transform: scaleX(${pct / 100})`}"></div>
@@ -1095,6 +1100,7 @@ function readingHeroHtml(p) {
 function readingBannerHtml(p) {
     const indet = !p.total;
     const pct = readingPct(p);
+    const detail = readingCountsText(p);
     return `<div class="lib-reading-banner" id="libReadingBanner" role="status">
       <div class="lib-reading-banner-top">
         <svg class="lib-reading-banner-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -1104,8 +1110,8 @@ function readingBannerHtml(p) {
         </svg>
         <div class="lib-reading-banner-meta">
           <div>
-            <div class="lib-reading-banner-title" id="libReadingTitle">${indet ? 'Scanning library…' : 'Indexing your library…'}</div>
-            <div class="lib-reading-banner-count" id="libReadingCount"${indet ? ' hidden' : ''}>${indet ? '' : readingCountsText(p)}</div>
+            <div class="lib-reading-banner-title" id="libReadingTitle">${indet ? 'Scanning library…' : readingPhaseLabel(p)}</div>
+            <div class="lib-reading-banner-count" id="libReadingCount"${detail ? '' : ' hidden'}>${detail}</div>
           </div>
           <div class="lib-reading-banner-pct" id="libReadingBannerPct"${indet ? ' hidden' : ''}>${indet ? '' : `${pct}%`}</div>
         </div>
@@ -1119,6 +1125,7 @@ function readingBannerHtml(p) {
 function updateReadingProgressUi(p) {
     const indet = !p.total;
     const pct = readingPct(p);
+    const detail = readingCountsText(p);
     const pctEl = document.getElementById('libReadingPct');
     const phaseEl = document.getElementById('libReadingPhase');
     const detailEl = document.getElementById('libReadingDetail');
@@ -1132,15 +1139,18 @@ function updateReadingProgressUi(p) {
         pctEl.classList.toggle('is-scanning', indet);
         pctEl.textContent = indet ? 'Scanning library…' : `${pct}%`;
     }
-    if (phaseEl) phaseEl.hidden = indet;
-    if (detailEl) {
-        detailEl.hidden = indet;
-        if (!indet) detailEl.textContent = readingCountsText(p);
+    if (phaseEl) {
+        phaseEl.hidden = indet;
+        if (!indet) phaseEl.textContent = readingPhaseLabel(p);
     }
-    if (titleEl) titleEl.textContent = indet ? 'Scanning library…' : 'Indexing your library…';
+    if (detailEl) {
+        detailEl.hidden = !detail;
+        detailEl.textContent = detail;
+    }
+    if (titleEl) titleEl.textContent = indet ? 'Scanning library…' : readingPhaseLabel(p);
     if (countEl) {
-        countEl.hidden = indet;
-        if (!indet) countEl.textContent = readingCountsText(p);
+        countEl.hidden = !detail;
+        countEl.textContent = detail;
     }
     if (bannerPctEl) {
         bannerPctEl.hidden = indet;
@@ -1167,7 +1177,7 @@ globalThis.addEventListener?.('folderLibrary:reading', (e) => {
     const p = e.detail;
     if (!p || !libraryShownPartial) return;
     if (p.phase !== 'done') updateReadingProgressUi(p);
-    if (p.phase === 'progress' && p.current > readingRedrawnAt && !readingRedrawTimer) readingRedrawTimer = setTimeout(redrawLibraryWhileReading, 1500);
+    if (p.phase === 'progress' && (!p.scanPhase || p.scanPhase === 'songs') && p.current > readingRedrawnAt && !readingRedrawTimer) readingRedrawTimer = setTimeout(redrawLibraryWhileReading, 1500);
     // The songs are all listed when the read is done, whoever started it (the 'read' event below comes only from a read the library page asked for)
     if (p.phase === 'done') { clearTimeout(readingRedrawTimer); readingRedrawTimer = null; redrawLibraryWhileReading(); }
 });

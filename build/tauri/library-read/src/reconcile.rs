@@ -261,6 +261,26 @@ fn under<'a>(roots: &'a HashMap<String, Root>, path: &str) -> Option<&'a Root> {
 }
 
 pub fn reconcile(listing: Vec<Entry>, opts: Options, hasher: &mut dyn FnMut(&str, &Entry) -> Result<HashOutcome, String>) -> Result<(Reconciled, Vec<NeedsJs>), String> {
+    reconcile_with_progress(listing, opts, &mut |_| {}, hasher)
+}
+
+pub fn reconcile_with_progress(listing: Vec<Entry>, opts: Options, on_hash_total: &mut dyn FnMut(usize), hasher: &mut dyn FnMut(&str, &Entry) -> Result<HashOutcome, String>) -> Result<(Reconciled, Vec<NeedsJs>), String> {
+    let mut prehashed: HashMap<String, HashOutcome> = HashMap::new();
+    reconcile_with_batch(listing, opts, &mut |to_hash| {
+        on_hash_total(to_hash.len());
+        for (key, entry, _) in to_hash {
+            prehashed.insert(key.clone(), hasher(&entry.path, entry)?);
+        }
+        Ok(Some(std::mem::take(&mut prehashed)))
+    })?
+    .ok_or_else(|| "cancelled".to_string())
+}
+
+pub fn reconcile_with_batch(
+    listing: Vec<Entry>,
+    opts: Options,
+    batch_hasher: &mut dyn FnMut(&[(String, Entry, Option<String>)]) -> Result<Option<HashMap<String, HashOutcome>>, String>,
+) -> Result<Option<(Reconciled, Vec<NeedsJs>)>, String> {
     let state = opts.state;
     let mut table: BTreeMap<String, TableEntry> = BTreeMap::new();
     let mut listing = listing;
@@ -385,7 +405,16 @@ pub fn reconcile(listing: Vec<Entry>, opts: Options, hasher: &mut dyn FnMut(&str
         by_fold[at].1.push(i);
     }
 
-    let mut out_roots: Vec<RootOut> = Vec::new();
+    struct Prepared<'a> {
+        r: &'a Root,
+        recs: Vec<Rec>,
+        parts: Parts,
+        flags: Vec<Value>,
+        hidden: bool,
+        fingerprint: String,
+        changed: bool,
+    }
+    let mut prepared: Vec<Prepared> = Vec::new();
     for r in &list {
         let prefix = format!("{}/", r.path);
         let recs: Vec<Rec> = r.files.iter().map(|&i| Rec { e: files[i].clone(), rel: files[i].path[prefix.len()..].to_string() }).collect();
@@ -547,6 +576,28 @@ pub fn reconcile(listing: Vec<Entry>, opts: Options, hasher: &mut dyn FnMut(&str
         }
         let fingerprint = listing_fingerprint(recs.iter().map(|f| (f.e.path.as_str(), f.e.size, f.e.version.as_str())));
         let changed = prev.songs.get(&r.path).map_or(true, |b| b.fingerprint != fingerprint);
+        prepared.push(Prepared { r, recs, parts, flags, hidden, fingerprint, changed });
+    }
+    let mut to_hash: Vec<(String, Entry, Option<String>)> = Vec::new();
+    let mut seen_hash_keys: HashSet<String> = HashSet::new();
+    for p in &prepared {
+        if p.r.kind == "song" || p.r.kind == "book" {
+            let song_dir = if p.r.kind == "song" && p.parts.song_json { Some(p.r.path.clone()) } else { None };
+            for rel in p.parts.scores.iter().chain(p.parts.tab_folders.iter().filter_map(|t| t.score.as_ref())) {
+                let f = p.recs.iter().find(|x| &x.rel == rel).unwrap();
+                let key = hash_key(&f.e);
+                if hashes.get(&key).map_or(true, |h| h.is_empty()) && seen_hash_keys.insert(key.clone()) {
+                    to_hash.push((key, f.e.clone(), song_dir.clone()));
+                }
+            }
+        }
+    }
+    let Some(mut prehashed) = batch_hasher(&to_hash)? else {
+        return Ok(None);
+    };
+
+    let mut out_roots: Vec<RootOut> = Vec::with_capacity(prepared.len());
+    for Prepared { r, recs, parts, flags, hidden, fingerprint, changed } in prepared {
         let mut score_hashes: BTreeMap<String, String> = BTreeMap::new();
         if r.kind == "song" || r.kind == "book" {
             let rels: Vec<&String> = parts.scores.iter().chain(parts.tab_folders.iter().filter_map(|t| t.score.as_ref())).collect();
@@ -555,11 +606,13 @@ pub fn reconcile(listing: Vec<Entry>, opts: Options, hasher: &mut dyn FnMut(&str
                 let key = hash_key(&f.e);
                 live_hash_keys.insert(key.clone());
                 if hashes.get(&key).map_or(true, |h| h.is_empty()) {
-                    match hasher(&f.e.path, &f.e)? {
-                        HashOutcome::Hash(h) => {
-                            hashes.insert(key.clone(), h);
+                    if let Some(outcome) = prehashed.remove(&key) {
+                        match outcome {
+                            HashOutcome::Hash(h) => {
+                                hashes.insert(key.clone(), h);
+                            }
+                            HashOutcome::NeedsJs(reason) => needs_js.push(NeedsJs { path: f.e.path.clone(), reason }),
                         }
-                        HashOutcome::NeedsJs(reason) => needs_js.push(NeedsJs { path: f.e.path.clone(), reason }),
                     }
                 }
                 if let Some(h) = hashes.get(&key).filter(|h| !h.is_empty()) {
@@ -670,5 +723,5 @@ pub fn reconcile(listing: Vec<Entry>, opts: Options, hasher: &mut dyn FnMut(&str
         state: State { table, token: None, songs: next_songs, hashes },
         roots: out_roots,
     };
-    Ok((result, needs_js))
+    Ok(Some((result, needs_js)))
 }

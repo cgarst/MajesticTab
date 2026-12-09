@@ -13,9 +13,9 @@ use library_read::source::Source;
 use library_read::task::{Outcome, Reporter};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::ipc::Channel;
 use tauri::AppHandle;
@@ -59,7 +59,7 @@ fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
-fn source_of(app: &AppHandle, place: Place) -> Result<Box<dyn Source>, String> {
+fn source_of(app: &AppHandle, place: Place) -> Result<Box<dyn Source + Sync>, String> {
     match place {
         Place::Path { root, stubs } => {
             #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -94,18 +94,32 @@ pub async fn library_read(app: AppHandle, place: Place, state: Option<State>, kn
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = guard;
         let source = source_of(&app, place)?;
-        let reporter = RefCell::new(Reporter::new(crate::library_task::sink(&app), Box::new(now_ms)));
+        let reporter = Mutex::new(Reporter::new(crate::library_task::sink(&app), Box::new(now_ms)));
         let mut songs = 0usize;
+        let mut last_listed_at: Option<std::time::Instant> = None;
+        let mut last_hashed_at: Option<std::time::Instant> = None;
+        let min_ipc_gap = std::time::Duration::from_millis(150);
         let finish = run(
             source.as_ref(),
             state,
             &known.unwrap_or_default(),
             &mut |event| match event {
                 Event::Listed(found) => {
-                    reporter.borrow_mut().listing(found);
-                    let _ = on_event.send(json!({ "type": "listed", "found": found }));
+                    reporter.lock().unwrap().listing(found);
+                    let now = std::time::Instant::now();
+                    if last_listed_at.map_or(true, |t| now.duration_since(t) >= min_ipc_gap) {
+                        last_listed_at = Some(now);
+                        let _ = on_event.send(json!({ "type": "listed", "found": found }));
+                    }
                 }
-                Event::Hashed(count) => reporter.borrow_mut().hashing(count),
+                Event::Hashed { done, total } => {
+                    reporter.lock().unwrap().hashing(done, total);
+                    let now = std::time::Instant::now();
+                    if done == 0 || done >= total || last_hashed_at.map_or(true, |t| now.duration_since(t) >= min_ipc_gap) {
+                        last_hashed_at = Some(now);
+                        let _ = on_event.send(json!({ "type": "hashed", "done": done, "total": total }));
+                    }
+                }
                 Event::Reconciled(result) => {
                     let _ = on_event.send(json!({ "type": "reconciled", "result": result }));
                 }
@@ -117,13 +131,13 @@ pub async fn library_read(app: AppHandle, place: Place, state: Option<State>, kn
                 }
                 Event::Progress { done, total } => {
                     songs = total;
-                    reporter.borrow_mut().progress(done, total);
+                    reporter.lock().unwrap().progress(done, total);
                     let _ = on_event.send(json!({ "type": "progress", "done": done, "total": total }));
                 }
             },
-            &mut || CANCEL.load(Ordering::SeqCst) || reporter.borrow_mut().cancelled(),
+            &mut || CANCEL.load(Ordering::SeqCst) || reporter.lock().unwrap().cancelled(),
         );
-        let mut reporter = reporter.into_inner();
+        let mut reporter = reporter.into_inner().unwrap();
         match finish {
             Ok(Finish::Done { hashes }) => {
                 reporter.end(Outcome::Done, songs);

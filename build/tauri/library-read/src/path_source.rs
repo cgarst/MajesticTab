@@ -54,7 +54,7 @@ pub fn iso_of(ms: u64) -> String {
     format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{milli:03}Z", rem / 3600, rem % 3600 / 60, rem % 60)
 }
 
-fn walk(dir: &Path, rel: &str, stubs: bool, out: &mut Vec<Entry>) -> Result<(), String> {
+fn walk(dir: &Path, rel: &str, stubs: bool, out: &mut Vec<Entry>, on_found: &mut dyn FnMut(usize)) -> Result<(), String> {
     let entries = match std::fs::read_dir(dir) {
         Ok(e) => e,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -62,6 +62,8 @@ fn walk(dir: &Path, rel: &str, stubs: bool, out: &mut Vec<Entry>) -> Result<(), 
     };
     let entries: Vec<_> = entries.collect::<Result<_, _>>().map_err(|e: std::io::Error| e.to_string())?;
     let names: HashSet<String> = entries.iter().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    let mut subdirs: Vec<(PathBuf, String)> = Vec::new();
+    let before = out.len();
     for entry in entries {
         let name = entry.file_name().to_string_lossy().into_owned();
         let Ok(kind) = entry.file_type() else { continue };
@@ -77,7 +79,7 @@ fn walk(dir: &Path, rel: &str, stubs: bool, out: &mut Vec<Entry>) -> Result<(), 
             continue;
         }
         if kind.is_dir() {
-            walk(&entry.path(), &child(&name), stubs, out)?;
+            subdirs.push((entry.path(), child(&name)));
         } else if kind.is_file() && !name.ends_with(".part") {
             let Ok(meta) = std::fs::metadata(entry.path()) else { continue }; // removed meanwhile
             if !meta.is_file() {
@@ -95,13 +97,23 @@ fn walk(dir: &Path, rel: &str, stubs: bool, out: &mut Vec<Entry>) -> Result<(), 
             out.push(Entry { path: child(&name), size: meta.len(), version: format!("{mtime}:{}{ino_part}", meta.len()), modified_time: iso_of(mtime), remote_only: false });
         }
     }
+    if out.len() != before {
+        on_found(out.len());
+    }
+    for (path, child_rel) in subdirs {
+        walk(&path, &child_rel, stubs, out, on_found)?;
+    }
     Ok(())
 }
 
 impl Source for PathSource {
     fn list(&self) -> Result<Vec<Entry>, String> {
+        self.list_with_progress(&mut |_| {})
+    }
+
+    fn list_with_progress(&self, on_found: &mut (dyn FnMut(usize) + Send)) -> Result<Vec<Entry>, String> {
         let mut out = Vec::new();
-        walk(&self.root, "", self.stubs, &mut out)?;
+        walk(&self.root, "", self.stubs, &mut out, on_found)?;
         out.sort_by(|a, b| cmp16(&a.path, &b.path));
         Ok(out)
     }

@@ -17,7 +17,7 @@ import { loadSongView, bookPrintOf, isTextTabRel, isTextTabId } from './storage/
 import { ConflictError } from './storage/contract.js';
 import { storeSource } from './storage/packStore.js';
 import { writeMappingFile, writeSelected, writeAudio, writeStemGroup, writePinned, writeDefaultTab, writeSongFacts, writeSongMusicBrainz, writeTabTuning, writeSynthMidi } from './folderLibraryWrite.js';
-import { readSongJson } from './storage/songJson.js';
+import { readSongJson, updateSongJson, putSongIndex } from './storage/songJson.js';
 import * as housekeeping from './folderLibraryHousekeeping.js';
 import { planFolderMove, planFolderDelete, runFolderMove, runFolderDelete, isInside } from './storage/pathMove.js';
 import { planBulkRemove, runBulkRemove } from './storage/bulkRemove.js';
@@ -173,6 +173,56 @@ export function createCacheTable({ indexedDB: factory, IDBKeyRange: _range, name
 }
 
 const EMPTY = Object.freeze([]);
+const SHA256_RE = /^[0-9a-f]{64}$/;
+
+/**
+ * Backfills `song.json` `index` (`scores` and `packs`) for any song folder in `roots` whose `song.json` is missing it or has a stale size.
+ * Safe to run after a desktop library read: uses `updateSongJson` (`ifVersion` + `mergeSongJson`) and skips unreadable or newer-version `song.json`s.
+ */
+export async function backfillSongJsonIndex(store, roots, inputsByPath, { concurrency = 6 } = {}) {
+    if (!store || !Array.isArray(roots) || !inputsByPath) return 0;
+    const tasks = [];
+    for (const r of roots) {
+        if (r.kind !== 'song' || r.hidden) continue;
+        const inputs = inputsByPath.get(r.path)?.inputs;
+        const sj = inputs?.songJson;
+        if (sj && (!sj.doc || sj.readOnly)) continue;
+        const sizeByRel = new Map((r.files || []).map((f) => [f.rel, f.size]));
+        const idxScores = sj?.doc?.index?.scores;
+        const idxPacks = sj?.doc?.index?.packs;
+        const scores = [];
+        for (const [rel, sha256] of Object.entries(r.scoreHashes || {})) {
+            const size = sizeByRel.get(rel);
+            if (typeof size !== 'number' || !SHA256_RE.test(sha256)) continue;
+            const prev = idxScores?.[rel];
+            if (prev?.size === size && prev?.sha256 === sha256) continue;
+            scores.push({ file: rel, size, sha256 });
+        }
+        const packs = [];
+        for (const p of inputs?.packs || []) {
+            if (!p?.summary || typeof p.summary !== 'object') continue;
+            const size = sizeByRel.get(p.rel);
+            if (typeof size !== 'number') continue;
+            const prev = idxPacks?.[p.rel];
+            if (prev?.size === size && prev?.summary) continue;
+            packs.push({ file: p.rel, size, summary: p.summary });
+        }
+        if (scores.length || packs.length) tasks.push({ path: r.path, baseline: sj || null, scores, packs });
+    }
+    if (!tasks.length) return 0;
+    let at = 0, updated = 0;
+    const worker = async () => {
+        while (at < tasks.length) {
+            const t = tasks[at++];
+            try {
+                const res = await updateSongJson(store, t.path, (doc) => putSongIndex(doc, { scores: t.scores, packs: t.packs }), { baseline: t.baseline });
+                if (!res?.unchanged) updated++;
+            } catch { /* another writer or read-only folder; leave for next read */ }
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(concurrency, tasks.length) }, worker));
+    return updated;
+}
 
 /**
  * @param deps.storage    flag storage (getItem); default localStorage
@@ -234,16 +284,16 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
     }
 
     // The first read of a library (a new install, or a folder this device has not read before) can take a while on a large one, so it says how far it is
-    // (`folderLibrary:reading` events { phase: 'start' | 'progress' | 'done', current, total }; total is 0 until the songs are being read) and lists the
+    // (`folderLibrary:reading` events { phase: 'start' | 'progress' | 'done', scanPhase: 'listing' | 'hashing' | 'songs', listed, current, total }) and lists the
     // songs already read as it goes. A later read keeps the list it has until the new one is complete.
     let reading = null;
     const SONG_READS_AT_ONCE = 6;
-    const sayReading = () => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:reading', { detail: { phase: reading ? 'progress' : 'done', ...(reading || { current: 0, total: 0 }) } })); } catch { /* no events here (tests) */ } };
-    const sayReadingPhase = (phase) => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:reading', { detail: { phase, ...(reading || { current: 0, total: 0 }) } })); } catch { /* no events here (tests) */ } };
+    const sayReading = () => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:reading', { detail: { ...(reading || { scanPhase: 'listing', listed: 0, current: 0, total: 0 }), phase: reading ? 'progress' : 'done' } })); } catch { /* no events here (tests) */ } };
+    const sayReadingPhase = (phase) => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:reading', { detail: { ...(reading || { scanPhase: 'listing', listed: 0, current: 0, total: 0 }), phase } })); } catch { /* no events here (tests) */ } };
 
     async function refreshNow() {
         const firstRead = !lastState;
-        if (firstRead) { reading = { current: 0, total: 0 }; sayReadingPhase('start'); }
+        if (firstRead) { reading = { scanPhase: 'listing', listed: 0, current: 0, total: 0 }; sayReadingPhase('start'); }
         try {
             await ensureStore();
             await readTree(firstRead);
@@ -272,11 +322,13 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         for (const [p, c] of viewCache) known[p] = c.fingerprint;
         const pending = { put: [], keep: new Set() };
         const onEvent = (m) => {
-            if (m.type === 'reconciled') {
+            if (m.type === 'listed' && firstRead) { reading.scanPhase = 'listing'; reading.listed = m.found || 0; sayReading(); }
+            else if (m.type === 'hashed' && firstRead) { reading.scanPhase = 'hashing'; reading.current = m.done || 0; reading.total = m.total || 0; sayReading(); }
+            else if (m.type === 'reconciled') {
                 result = m.result;
-                if (firstRead) { reading.total = result.roots.filter((r) => !r.hidden && r.kind !== 'both-markers').length; sayReading(); }
+                if (firstRead) { reading.scanPhase = 'songs'; reading.current = 0; reading.total = result.roots.filter((r) => !r.hidden && r.kind !== 'both-markers').length; sayReading(); }
             } else if (m.type === 'song') songs.set(m.path, m);
-            else if (m.type === 'progress' && firstRead) { reading.current = m.done; sayReading(); }
+            else if (m.type === 'progress' && firstRead) { reading.scanPhase = 'songs'; reading.current = m.done; sayReading(); }
         };
         const finish = await nativeRead(place, state, known, onEvent);
         if (finish?.status === 'cancelled') return;
@@ -327,7 +379,14 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         for (const p of pending.keep) next.set(p, before.kept.get(p));
         for (const row of pending.put) next.set(row.path, row);
         keptInputs = next; storedInputPaths = new Set(next.keys());
+        if (isDesktopFolder(store)) void backfillSongJsonIndex(store, result.roots, keptInputs).catch((err) => console.warn('[library] song.json index backfill failed', err));
     }
+
+    const isDesktopFolder = (s) => {
+        if (s?.libraryPlace?.kind !== 'folder' || !globalThis.window?.__TAURI__?.core?.invoke) return false;
+        const ua = globalThis.navigator?.userAgent || '';
+        return !/iphone|ipad|ipod|android/i.test(ua) && !(globalThis.navigator?.maxTouchPoints > 1 && /macintosh/i.test(ua));
+    };
 
     /** From a reconcile to the list: every song folder's view, the view cache and the state saved. */
     async function finishTree(result, load, firstRead, pending = null) {

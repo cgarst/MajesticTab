@@ -84,15 +84,42 @@ fn read_book(source: &dyn Source, br: &RootOut, hashes: &mut BTreeMap<String, St
 /// Everything `loadSongView` reads for `roots[index]`. `hashes` is the score hash table (a book's PDF is hashed here when song.json names a
 /// page range of it, and the hash is remembered). `remote` says a file's bytes are not on this device.
 pub fn gather_song_inputs(index: usize, roots: &[RootOut], source: &dyn Source, hashes: &mut BTreeMap<String, String>, hasher: Hasher, remote: &dyn Fn(&str) -> bool) -> R<Value> {
+    gather_song_inputs_with_song_json(index, roots, source, hashes, hasher, remote, None)
+}
+
+pub fn gather_song_inputs_with_song_json(
+    index: usize,
+    roots: &[RootOut],
+    source: &dyn Source,
+    hashes: &mut BTreeMap<String, String>,
+    hasher: Hasher,
+    remote: &dyn Fn(&str) -> bool,
+    preloaded_song_json: Option<Value>,
+) -> R<Value> {
     let root = &roots[index];
-    let song_json = if root.parts.song_json { read_doc(source, root, "song.json", parse_song_json, remote)? } else { None };
-    let song_value = match &song_json {
-        Some(p) => p.to_value(Some(&version_of(root, "song.json")?)),
-        None => Value::Null,
+    let song_value = match preloaded_song_json {
+        Some(v) => v,
+        None => {
+            let song_json = if root.parts.song_json { read_doc(source, root, "song.json", parse_song_json, remote)? } else { None };
+            match &song_json {
+                Some(p) => p.to_value(Some(&version_of(root, "song.json")?)),
+                None => Value::Null,
+            }
+        }
     };
+    let song_doc_obj = song_value.as_object().and_then(|o| o.get("doc")).and_then(Value::as_object);
+    let indexed_packs = song_doc_obj.and_then(|d| d.get("index")).and_then(Value::as_object).and_then(|i| i.get("packs")).and_then(Value::as_object);
     let mut packs = Vec::new();
     for rel in &root.parts.mpak {
         let f = root.files.iter().find(|x| &x.rel == rel).unwrap();
+        if let Some(entry) = indexed_packs.and_then(|m| m.get(rel.as_str())).and_then(Value::as_object) {
+            if entry.get("size").and_then(Value::as_u64) == Some(f.size) {
+                if let Some(summary) = entry.get("summary").filter(|v| v.is_object()) {
+                    packs.push(json!({ "rel": rel, "summary": summary.clone() }));
+                    continue;
+                }
+            }
+        }
         if remote(&f.path) && !source.fetch(&f.path).map_err(Fail::Message)? {
             return needs_js(format!("{} is not on this device", f.path));
         }
@@ -136,7 +163,7 @@ pub fn gather_song_inputs(index: usize, roots: &[RootOut], source: &dyn Source, 
         })
     };
     let mut sync_data = Obj::new();
-    if let Some(Value::Array(entries)) = song_json.as_ref().and_then(|p| p.doc.as_ref()).and_then(|d| d.get("sync")) {
+    if let Some(Value::Array(entries)) = song_doc_obj.and_then(|d| d.get("sync")) {
         for e in entries {
             let Some(file) = e.get("file").and_then(Value::as_str).filter(|_| e.is_object()) else { continue };
             if sync_data.contains_key(file) || !root.files.iter().any(|f| f.rel == file) {
@@ -179,7 +206,7 @@ pub fn gather_song_inputs(index: usize, roots: &[RootOut], source: &dyn Source, 
     };
     // the album's books are read only when song.json names a page range a score of the folder does not hold
     let own_keys: std::collections::HashSet<&String> = root.score_hashes.values().collect();
-    let tabs = song_json.as_ref().and_then(|p| p.doc.as_ref()).and_then(|d| d.get("tabs")).and_then(Value::as_object);
+    let tabs = song_doc_obj.and_then(|d| d.get("tabs")).and_then(Value::as_object);
     let wants_book = root.parent_book.is_none()
         && root.kind != "book"
         && tabs.is_some_and(|t| {
