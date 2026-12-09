@@ -16,6 +16,89 @@ env()). The library is seeded with sample songs through libraryStore.js, so noth
 import argparse, asyncio, json, sys
 from playwright.async_api import async_playwright
 
+TAURI_STUB = r"""
+(() => {
+  if (window.__TAURI__?.fs) return;
+  const KEY = '__mock_tauri_fs_v1';
+  const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } };
+  const save = (db) => localStorage.setItem(KEY, JSON.stringify(db));
+  const norm = (p) => String(p || '').replace(/\\/g, '/').replace(/\/+/g, '/').replace(/\/$/, '') || '/';
+  const enc = (u8) => { let s = ''; for (let i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]); return btoa(s); };
+  const dec = (b64) => { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
+  const enoent = (p) => Object.assign(new Error('ENOENT: ' + p), { code: 'ENOENT' });
+  const fs = {
+    async readFile(p) { const k = norm(p), e = load()[k]; if (!e || e.d) throw enoent(k); return dec(e.v || ''); },
+    async writeFile(p, data) {
+      const k = norm(p), db = load(), u = data instanceof Uint8Array ? data : new Uint8Array(data);
+      const parts = k.split('/').filter(Boolean);
+      for (let i = 1; i < parts.length; i++) { const d = '/' + parts.slice(0, i).join('/'); if (!db[d]) db[d] = { d: 1, m: Date.now() }; }
+      db[k] = { d: 0, v: enc(u), s: u.length, m: Date.now() }; save(db);
+    },
+    async mkdir(p) {
+      const k = norm(p), db = load(), parts = k.split('/').filter(Boolean);
+      for (let i = 1; i <= parts.length; i++) { const d = '/' + parts.slice(0, i).join('/'); if (!db[d]) db[d] = { d: 1, m: Date.now() }; }
+      save(db);
+    },
+    async exists(p) { return Boolean(load()[norm(p)]); },
+    async stat(p) { const k = norm(p), e = load()[k]; if (!e) throw enoent(k); return { isDirectory: Boolean(e.d), isFile: !e.d, size: e.s || 0, mtime: e.m || 0 }; },
+    async readDir(p) {
+      const k = norm(p), db = load(); if (!db[k]?.d) throw enoent(k);
+      const pref = k === '/' ? '/' : k + '/', out = [], seen = new Set();
+      for (const [path, e] of Object.entries(db)) {
+        if (!path.startsWith(pref)) continue;
+        const rest = path.slice(pref.length);
+        if (!rest || rest.includes('/') || seen.has(rest)) continue;
+        seen.add(rest); out.push({ name: rest, isDirectory: Boolean(e.d), isFile: !e.d });
+      }
+      return out;
+    },
+    async remove(p, opts) {
+      const k = norm(p), db = load(); if (!db[k]) throw enoent(k);
+      const pref = k + '/';
+      for (const path of Object.keys(db)) if (path === k || (opts?.recursive && path.startsWith(pref))) delete db[path];
+      save(db);
+    },
+    async rename(from, to) {
+      const a = norm(from), b = norm(to), db = load(); if (!db[a]) throw enoent(a);
+      db[b] = db[a]; delete db[a]; save(db);
+    },
+  };
+  class Channel { constructor() { this.onmessage = () => {}; } }
+  const readLibrary = (onEvent) => {
+    const db = load(), prefix = '/mock-library/', roots = [];
+    for (const [path, e] of Object.entries(db)) {
+      if (e.d || !path.startsWith(prefix) || !path.endsWith('/song.json')) continue;
+      const relDir = path.slice(prefix.length, -'/song.json'.length);
+      if (!relDir || relDir.startsWith('_library/')) continue;
+      const doc = JSON.parse(new TextDecoder().decode(dec(e.v || '')));
+      roots.push({
+        path: relDir, kind: 'song', fingerprint: String(e.m || 1), files: ['song.json'], hidden: false,
+        parts: { scores: [], packs: [], audio: [], sync: [], other: [], tabFolders: [], stemGroups: [], pdfs: [] },
+      });
+      onEvent?.onmessage?.({
+        type: 'song', path: relDir,
+        inputs: { songJson: { doc, path: relDir + '/song.json' }, packs: [], syncData: {}, tabSyncData: {}, stemsData: null, bookDoc: null, book: null, albumBooks: [] },
+      });
+    }
+    onEvent?.onmessage?.({ type: 'reconciled', result: { roots, state: { table: {}, songs: {}, token: null }, removed: [] } });
+    return { status: 'done', hashes: {} };
+  };
+  window.__TAURI__ = {
+    event: { listen: async () => () => {} },
+    core: {
+      Channel,
+      invoke: async (cmd, args) => {
+        if (cmd === 'library_folder_root') return '/mock-library';
+        if (cmd === 'library_read_available') return true;
+        if (cmd === 'library_read') return readLibrary(args?.onEvent);
+        return null;
+      },
+    },
+    fs,
+  };
+})();
+"""
+
 SAMPLER = r"""
 (() => {
   window.__fl = []; let last = '';
@@ -51,9 +134,13 @@ async () => {
   const m = await import('/src/libraryStore.js');
   const arts = ['Haken', 'Dream Theater', 'Opeth', 'Tool', 'Porcupine Tree'];
   let n = 0;
-  for (const a of arts) for (let al = 0; al < 2; al++) for (let t = 0; t < 4; t++) {
-    await m.saveSongToLibrary({ title: `Song ${n} of ${a}`, artist: a, album: `Album ${al} ${a}`, year: 2010 + al, trackNumber: t + 1, tunings: ['E A D G B E'], stringCount: 6, pinned: n % 7 === 0, tabOptions: [] });
-    n++;
+  for (const a of arts) for (let al = 0; al < 2; al++) {
+    const tracks = [0, 1, 2, 3].map((t) => ({ title: `Song ${n + t} of ${a}`, trackNumber: t + 1 }));
+    const added = await m.addAlbumToLibrary({ title: `Album ${al} ${a}`, artist: a, year: 2010 + al }, tracks);
+    for (const song of added) {
+      if (n % 7 === 0 && song?.id) await m.togglePinSongChecked(song.id);
+      n++;
+    }
   }
   return n;
 }
@@ -73,6 +160,7 @@ async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(channel=a.channel) if a.channel else await p.chromium.launch()
         ctx = await b.new_context(viewport={'width': a.width, 'height': a.height}, device_scale_factor=2, is_mobile=True, has_touch=True)
+        await ctx.add_init_script(TAURI_STUB)
         await ctx.add_init_script(SAMPLER)
         pg = await ctx.new_page()
         errs = []
