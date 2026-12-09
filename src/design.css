@@ -6399,23 +6399,24 @@ html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active)
 @media (hover: hover) { .sf-nested:hover { background: var(--s3); } }
 
 /* ---------- Library tasks in Settings (Library folder, Remove the old library): flat rows on the task's tone, no cards, no borders ---------- */
-.conv { display: grid; gap: 12px; padding: 12px 0 4px; }
-.conv-lead { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink); max-width: 64ch; }
-.conv-sub { margin: 4px 0 -4px; font-size: 13px; font-weight: 600; color: var(--ink); }
-.conv-more { margin: -4px 0 0; font-size: 13px; color: var(--ink2); }
-.conv-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.conv { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px 0 4px; }
+.conv > * { min-width: 0; }
+.conv-lead { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink); max-width: 64ch; overflow-wrap: anywhere; }
+.conv-sub { margin: 4px 0 -4px; font-size: 13px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.conv-more { margin: -4px 0 0; font-size: 13px; color: var(--ink2); overflow-wrap: anywhere; }
+.conv-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .conv-row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 8px 12px; background: var(--s2); font-size: 14px; line-height: 1.4; color: var(--ink); }
 .conv-row .conv-label { color: var(--ink2); min-width: 0; }
 .conv-row .conv-label { flex: 1 1 auto; }
 .conv-row .conv-value { flex: 0 0 auto; text-align: right; white-space: nowrap; }
 .conv-row .conv-text { min-width: 0; overflow-wrap: anywhere; }
-.conv-notes { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 13px; line-height: 1.45; color: var(--ink2); max-width: 64ch; }
+.conv-notes { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; font-size: 13px; line-height: 1.45; color: var(--ink2); max-width: 64ch; overflow-wrap: anywhere; }
 .conv-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; padding-top: 4px; }
-.conv-progress { display: grid; gap: 8px; }
-.conv .task-status { margin: 0; }
+.conv-progress { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.conv .task-status { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 576px) {
   .conv-row { flex-direction: column; gap: 2px; }
-  .conv-row .conv-value { text-align: left; }
+  .conv-row .conv-value { text-align: left; white-space: normal; overflow-wrap: anywhere; }
   .conv-actions { justify-content: stretch; }
   .conv-actions .btn { flex: 1 1 100%; min-height: 44px; }
 }
