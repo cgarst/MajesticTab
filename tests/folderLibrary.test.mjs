@@ -404,3 +404,20 @@ test('Android: a first read that is over within a couple of seconds posts no bac
     try { await lib.refresh(); } finally { globalThis.window = had; lib.close(); }
     assert.deepEqual(calls, []);
 });
+
+test('readingProgress is set as soon as refresh starts, even while createStore is pending, and cleared if createStore fails', async () => {
+    const { fake } = spyFake();
+    let rejectStore;
+    const lib = createFolderLibrary({
+        storage: flag(true),
+        ...fake,
+        createStore: () => new Promise((_, rej) => { rejectStore = rej; }),
+        readPack: noPack,
+    });
+    const pending = lib.refresh();
+    assert.deepEqual(lib.readingProgress(), { current: 0, total: 0 });
+    rejectStore(new Error('folder unavailable'));
+    await assert.rejects(pending, /folder unavailable/);
+    assert.equal(lib.readingProgress(), null);
+    lib.close();
+});

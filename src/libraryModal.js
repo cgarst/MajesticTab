@@ -1192,11 +1192,13 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
         blurActiveLibraryElement(container);
     }
     syncLibraryBottomNav();
-    // The very first read of a library can take a while: draw the songs read so far with a line saying how far it is, and again as more come in
-    // Asked before the songs are listed, not after: a read that completes while the hierarchy is built would otherwise leave this draw (of the songs listed so far)
-    // looking complete, with nothing to draw it again when the read ends.
+    // The very first read of a library can take a while: draw the songs read so far with a line saying how far it is, and again as more come in.
+    // getLibraryHierarchy({ wait: false }) may itself start that first read (refresh()), so check readingProgress after it returns too; if a read
+    // that was already running finished while the hierarchy was built from partial songs, rebuild once from the complete list.
+    const readingBefore = libraryReadingProgress();
+    let hierarchy = await getLibraryHierarchy({ wait: false });
     const reading = libraryReadingProgress();
-    const hierarchy = await getLibraryHierarchy({ wait: false });
+    if (readingBefore && !reading) hierarchy = await getLibraryHierarchy({ wait: false });
     if (reading) libraryShownPartial = true;   // cleared only when the read is complete (folderLibrary:read), so that last draw is never missed
     const readingHtml = reading ? readingBannerHtml(reading) : '';
     let artists = hierarchy.artists || [];

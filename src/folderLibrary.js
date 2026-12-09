@@ -254,7 +254,6 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
     const sayReading = (phase) => { if (phase === 'progress' && reading?.total) readTask?.update({ detail: `${reading.current.toLocaleString()} of ${reading.total.toLocaleString()} songs`, percent: (100 * reading.current) / reading.total, indeterminate: false }); try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:reading', { detail: { phase, ...(reading || { current: 0, total: 0 }) } })); } catch { /* no events here (tests) */ } };
 
     async function refreshNow() {
-        await ensureStore();
         const firstRead = !lastState;
         if (firstRead) { reading = { current: 0, total: 0 }; sayReading('start'); }
         // On Android and iPhone a long first read goes on in the background with a progress notification, as a sync or a stem split does
@@ -263,7 +262,10 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         taskDue = false; nativeActive = false;
         const startTask = firstRead ? setTimeout(() => { taskDue = true; if (!nativeActive) startJsTask(); }, 2000) : null;
         let failed = null;
-        try { await readTree(firstRead); } catch (err) { failed = err; throw err; } finally {
+        try {
+            await ensureStore();
+            await readTree(firstRead);
+        } catch (err) { failed = err; throw err; } finally {
             if (firstRead) {
                 clearTimeout(startTask);
                 const total = reading.total;
