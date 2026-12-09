@@ -1,9 +1,12 @@
 //! The first read of a large library goes on when the iPhone app is left (iOS 26 and newer), with the system's own progress
 //! display. It is the continued processing task that a split into stems uses (stem_split_ios.rs, which this follows), with
-//! state of its own so the two never meet. Unlike a split, the read runs in the page (the library is read by the page's
-//! code), so this only keeps the app running and shows progress: whether the page goes on running while the app is left
-//! is what a first run on a device shows. The page calls the three commands below (src/utils/iosBackgroundTask.js).
-//! Nothing here on another platform.
+//! state of its own so the two never meet.
+//!
+//! The native read (src/library_task.rs, library-read's `Reporter`) holds this task itself through `IosTask`: it asks for the task, moves its
+//! progress, and stops when `cancelled()` says the system's time for the task is up (the expiration handler). The three commands below are the
+//! same task for the page's own read, which is what runs when a folder is left to the JavaScript read (src/utils/iosBackgroundTask.js); there
+//! the page goes on running only as far as iOS lets it. Whether the Rust thread goes on while the app is left is what a first run on a device
+//! shows. Nothing here on another platform.
 
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
@@ -35,10 +38,16 @@ static DONE: AtomicUsize = AtomicUsize::new(0);
 static CURRENT: AtomicU32 = AtomicU32::new(0);
 static NEXT: AtomicU32 = AtomicU32::new(1);
 static SUCCEEDED: AtomicBool = AtomicBool::new(false);
+/// iOS said the time for the task is up (its expiration handler ran while the task was still wanted).
+static EXPIRED: AtomicBool = AtomicBool::new(false);
 
 /// Asks for the task while the app is in front. Returns whether iOS has continued processing tasks (iOS 26 and newer).
 #[tauri::command]
 pub fn library_task_begin(app: AppHandle, subtitle: Option<String>) -> bool {
+    begin_task(&app, &subtitle.unwrap_or_default())
+}
+
+fn begin_task(app: &AppHandle, subtitle: &str) -> bool {
     let Some(class) = AnyClass::get(c"BGContinuedProcessingTaskRequest") else {
         log("this iOS has no continued processing tasks");
         return false;
@@ -46,10 +55,11 @@ pub fn library_task_begin(app: AppHandle, subtitle: Option<String>) -> bool {
     let id = NEXT.fetch_add(1, Ordering::SeqCst);
     DONE.store(0, Ordering::SeqCst);
     SUCCEEDED.store(false, Ordering::SeqCst);
+    EXPIRED.store(false, Ordering::SeqCst);
     CURRENT.store(id, Ordering::SeqCst);
     // An identifier is registered once in a run of the app, under the wildcard in Info.plist
     let identifier = format!("{}.library.{}-{id}", app.config().identifier, std::process::id());
-    submit(class, id, &identifier, &subtitle.unwrap_or_default());
+    submit(class, id, &identifier, subtitle);
     true
 }
 
@@ -58,6 +68,34 @@ pub fn library_task_begin(app: AppHandle, subtitle: Option<String>) -> bool {
 pub fn library_task_progress(done: usize, total: usize) {
     if total > 0 {
         DONE.fetch_max((done * 1000 / total).min(1000), Ordering::SeqCst);
+    }
+}
+
+/// The native read's task (library-read's `TaskSink`).
+pub struct IosTask {
+    app: AppHandle,
+}
+
+impl IosTask {
+    pub fn new(app: AppHandle) -> Self {
+        IosTask { app }
+    }
+}
+
+impl library_read::task::TaskSink for IosTask {
+    fn begin(&mut self, _title: &str, detail: &str) {
+        begin_task(&self.app, detail);
+    }
+    fn update(&mut self, _detail: &str, percent: u8, indeterminate: bool) {
+        if !indeterminate {
+            library_task_progress(percent as usize, 100);
+        }
+    }
+    fn end(&mut self, outcome: library_read::task::Outcome, _message: &str) {
+        library_task_end(outcome == library_read::task::Outcome::Done);
+    }
+    fn cancelled(&mut self) -> bool {
+        EXPIRED.load(Ordering::SeqCst)
     }
 }
 
@@ -102,7 +140,10 @@ fn submit(class: &AnyClass, id: u32, identifier: &str, subtitle: &str) {
 fn keep(id: u32, task: &AnyObject) {
     log(&format!("background task {id} started"));
     let expired = RcBlock::new(move || {
-        // The read is not stopped from here: it is the page's, and there is nothing to cancel it with yet
+        // The native read sees this through `cancelled()` and stops at its next song; the page's own read has nothing to cancel it with
+        if CURRENT.load(Ordering::SeqCst) == id {
+            EXPIRED.store(true, Ordering::SeqCst);
+        }
         log(&format!("background task {id} EXPIRED at {} of 1000, still wanted {}", DONE.load(Ordering::SeqCst), CURRENT.load(Ordering::SeqCst) == id));
     });
     let expired: &Block<dyn Fn()> = &expired;
