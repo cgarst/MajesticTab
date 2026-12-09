@@ -875,37 +875,6 @@ async function getArtistAlbumsFresh(artistMbid) {
 }
 
 /**
- * Get musician's related bands / artists (e.g. John Petrucci -> Dream Theater, Liquid Tension Experiment)
- */
-export async function getMusicianRelations(musicianMbid) {
-    if (!musicianMbid) return [];
-    const url = `${MB_BASE}/artist/${musicianMbid}?inc=artist-rels&fmt=json`;
-    const data = await fetchMusicBrainz(url);
-    const relations = data.relations || [];
-
-    const bands = [];
-    const seen = new Set();
-
-    for (const rel of relations) {
-        if (rel['target-type'] === 'artist' && rel.artist) {
-            const target = rel.artist;
-            if (!seen.has(target.id) && target.id !== musicianMbid) {
-                seen.add(target.id);
-                bands.push({
-                    id: target.id,
-                    name: target.name,
-                    type: rel.type || 'Member of',
-                    role: rel.attributes?.join(', ') || '',
-                    disambiguation: target.disambiguation || ''
-                });
-            }
-        }
-    }
-
-    return bands;
-}
-
-/**
  * Detect whether a medium format or medium title indicates a DVD, Blu-ray, or non-CD video medium.
  * Preserves CD audio formats (including Blu-spec CD, SACD, Digital Media, Vinyl, Cassette).
  */
@@ -1053,15 +1022,6 @@ export function filterInstrumentalBonusDiscs(tracks = []) {
     }
 
     return tracks.filter(t => !scrubbedMediumNumbers.has(t.mediumNumber || 1));
-}
-
-/**
- * Detect whether a medium is non-CD (DVD, Blu-ray, or Vinyl/Tape when CD is present).
- */
-export function isNonCdMedium(mediumOrFormat, hasCdMedia = true) {
-    if (isDvdOrBlurayMedium(mediumOrFormat)) return true;
-    if (hasCdMedia && isVinylOrTapeMedium(mediumOrFormat)) return true;
-    return false;
 }
 
 /**

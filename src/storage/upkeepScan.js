@@ -33,7 +33,7 @@
 import { fileKind, RESERVED_TOP_LEVEL } from './songFolderReconcile.js';
 import { cleanLayoutName, foldName, isInvisibleFile, layoutNameProblems } from './layoutNames.js';
 import { ignoredIndex, isIgnored } from './libraryRecords.js';
-import { copyOriginalName, looksLikeCopy, TEXT_EXTENSIONS } from './unmappedFiles.js';
+import { copyOriginalName, looksLikeCopy } from './unmappedFiles.js';
 
 const baseName = (path) => path.slice(path.lastIndexOf('/') + 1);
 const parentOf = (path) => { const i = path.lastIndexOf('/'); return i < 0 ? '' : path.slice(0, i); };

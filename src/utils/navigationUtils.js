@@ -11,7 +11,7 @@ import { isAutoScrollAvailable, isAutoScrolling, toggleAutoScroll, rewindAutoScr
 import { gamepadManager } from './gamepadManager.js';
 import { isTvMode } from '../tvMode.js';
 import { stepSetlist } from '../setlistPlayer.js';
-import { isYouTubeAvailable, rewindYouTubeToBeginning, toggleYouTubePanel, getSongKey, scheduleOriginalVideo, pauseYouTube, playerState } from '../soundPlayer.js';
+import { isYouTubeAvailable, rewindYouTubeToBeginning, toggleYouTubePanel, getSongKey, scheduleOriginalVideo, playerState } from '../soundPlayer.js';
 import { songHasSyncPoints } from '../audioSync/syncStore.js';
 import { songHasLocalAudio } from '../audioSync/libraryAudio.js';
 import {
@@ -757,16 +757,6 @@ export function setupMouseNavigation(getConfig) {
         window.__TAURI__.event.listen('mouse-nav-back', () => triggerNav(true)).catch(() => {});
         window.__TAURI__.event.listen('mouse-nav-forward', () => triggerNav(false)).catch(() => {});
     }
-}
-
-/**
- * Two-finger trackpad swipe back/forward for the native macOS app. WKWebView ships with
- * history swipe gestures off and never fires popstate for them, so read the horizontal
- * wheel deltas directly. (Browsers handle the swipe natively through popstate.)
- * @param {Function} getConfig Function to get current navigation configuration
- */
-export function setupTrackpadSwipeNavigation() {
-    // Swipe navigation gestures disabled
 }
 
 /**

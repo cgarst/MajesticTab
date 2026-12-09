@@ -54,19 +54,6 @@ export function deviceName(storage = safeStorage()) {
 }
 const memoryDevice = `d-${Math.random().toString(36).slice(2, 10)}`;
 
-/** What kind of device this is, in words for another device's screen ("converted on a Mac"): never the internal id deviceName() gives. */
-export function deviceLabel(nav = globalThis.navigator) {
-    const ua = String(nav?.userAgent || '');
-    const app = Boolean(globalThis.window?.__TAURI__);
-    if (/iPad/.test(ua) || (/Macintosh/.test(ua) && (nav?.maxTouchPoints || 0) > 1)) return 'an iPad';
-    if (/iPhone|iPod/.test(ua)) return 'an iPhone';
-    if (/Android/.test(ua)) return 'an Android device';
-    const os = /Mac OS X|Macintosh/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Linux|X11/.test(ua) ? 'Linux' : null;
-    if (!os) return 'another device';
-    if (!app) return `a web browser on ${os}`;
-    return { Mac: 'a Mac', Windows: 'a Windows PC', Linux: 'a Linux computer' }[os];
-}
-
 const request = (r) => new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
 
 /** The reconcile cache on its own database: per-file rows in `files`, and `kv` for the token, songs and hashes. */

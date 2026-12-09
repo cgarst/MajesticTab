@@ -1,6 +1,6 @@
 // soundPlayer.js
 // Collapsible YouTube / Backing Track player integrated into top bar
-import { SLOTS, slotName, isSlot, otherSlots, partOfRole } from './audioSync/slots.js';
+import { SLOTS, slotName, isSlot, partOfRole } from './audioSync/slots.js';
 import { pauseSynthPlayer, clearSynthHighlights, toggleSynthPanel, toggleScoreOptionsPanel, isSynthPlaying } from './gpProcessor/gpPlayer.js';
 import { showPanel, hidePanel, placePanel } from './utils/readerPanels.js';
 import { getMasterVolume, onMasterVolume } from './utils/masterVolume.js';
@@ -16,7 +16,7 @@ import { updateGlobalRewindButton, setActiveAudioMode } from './utils/navigation
 import { packSongKey, plainSongKey } from './mpakSession.js';
 import { ownSongKey, looseFileKey, FILE_KEY_MARK, OPEN_KEY_MARK } from './songKey.js';
 import { pathLibrary, setActiveLibraryId } from './folderLibraryPath.js';
-import { pathPlayerKey, keyStorage, pathVideos, pathVideoSharesRecording, pathMoveVideo, pathRemoveVideo } from './folderLibraryPlayer.js';
+import { pathPlayerKey, keyStorage, pathVideos, pathMoveVideo, pathRemoveVideo } from './folderLibraryPlayer.js';
 import { showSheet, closeSheet, resetPeek, isVideoShown, visibleVideoRect, onSheetChange, onSheetMove, onSheetTransition, initYtSheet } from './ytSheet.js';
 
 export let playerState = {

@@ -10,8 +10,8 @@
 // (also supports corresponding slash formats e.g. #/library, #/tools/scales, and query params e.g. ?view=tools&tab=scales)
 
 import { openLibraryModal, isLibraryOpen, switchLibraryView, goLibraryTab } from '../libraryModal.js';
-import { openTunerModal, closeTunerModal } from '../tuner/tuner.js';
-import { openMetronomeModal, closeMetronomeModal } from '../metronome/metronome.js';
+import { closeTunerModal } from '../tuner/tuner.js';
+import { closeMetronomeModal } from '../metronome/metronome.js';
 import { getActiveReferenceTab, setReferenceTabChangeListener, closeReferenceModal } from '../referenceLibrary.js';
 
 let isSyncingUrl = false;

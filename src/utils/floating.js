@@ -146,10 +146,6 @@ export function hideAllDropdowns() {
   return any;
 }
 
-export function isDropdownOpen() {
-  return open.size > 0;
-}
-
 function items(menu) {
   return [...menu.querySelectorAll(ITEM_SELECTOR)].filter((el) => el.offsetParent !== null);
 }

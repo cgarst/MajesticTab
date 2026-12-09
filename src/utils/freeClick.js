@@ -149,8 +149,6 @@ function tick() {
 
 // ---- The count-in ----
 
-export const isCountingIn = () => countInTimer !== 0;
-
 function cancelCountIn() {
     if (countInTimer) { clearTimeout(countInTimer); countInTimer = 0; }
 }
@@ -172,5 +170,3 @@ export function countInThen(start) {
     step();
     return true;
 }
-
-export function stopFreeClick() { cancelCountIn(); }

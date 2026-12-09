@@ -29,7 +29,7 @@ import { unitsToPoints, pointsToUnits, scoreSyncKey, legacyScoreSyncKey, textBlo
 import { sha256 } from '../mpak/core/index.js';
 import { getScrubState, applyScrubValue } from '../utils/pageScrubber.js';
 import { attachPillCursor } from '../utils/readerCursorShape.js';
-import { makeId, formatTime } from '../audioSync/syncEdit.js';
+import { makeId } from '../audioSync/syncEdit.js';
 import { showToast } from '../utils/toast.js';
 import { positionAt, barProgressAt, unitProgressAt, rankOf, backJumps, followTarget, glide } from './readingLine.js';
 import { createGlide, lineNeedsTurn, isLastLine, turnMs, easeSoft } from '../utils/pagedScroll.js';

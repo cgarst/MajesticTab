@@ -39,7 +39,3 @@ export async function nativeRead(place, state, known, onEvent) {
     channel.onmessage = onEvent;
     return core.invoke('library_read', { place, state: state || null, known, onEvent: channel });
 }
-
-export function cancelNativeRead() {
-    try { globalThis.window?.__TAURI__?.core?.invoke('library_read_cancel'); } catch { /* none running */ }
-}

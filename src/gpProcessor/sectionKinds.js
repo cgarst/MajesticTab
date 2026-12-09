@@ -10,8 +10,6 @@
 //
 // `family` is what the ruler colours by: six families, so a song's chorus looks the same in every file.
 
-export const FAMILIES = ['verse', 'chorus', 'bridge', 'solo', 'bookend', 'instrumental'];
-
 const WORDS = [
     ['chorus', 'pre-chorus', /^(pre ?chorus|prechorus|pre ?estribillo|build ?up|buildup)$/],
     ['chorus', 'post-chorus', /^(post ?chorus|postchorus)$/],

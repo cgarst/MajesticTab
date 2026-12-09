@@ -31,8 +31,6 @@ export function makePathKey(path, tabId, base) {
     return `${PATH_KEY_MARK}${encodeURIComponent(path)}|${tabId || ''} ${base || ''}`.trimEnd();
 }
 export const isPathKey = (key) => typeof key === 'string' && key.includes(PATH_KEY_MARK);
-/** A key as a person reads it (the mark and the path are dropped). */
-export const plainPathKey = (key) => (typeof key === 'string' && key.startsWith(PATH_KEY_MARK) ? key.replace(/^folderlib~\S+ ?/, '') : key);
 
 /** The song key for the reader's state when it holds a path song; null otherwise, so the caller's own key stands. */
 export function pathPlayerKey(ps, lib = getFolderLibrary()) {
@@ -391,9 +389,6 @@ async function copyMappings(ctx, from, to) {
         await queueWrite(ctx, () => ctx.lib.writeMapping(ctx.path, { scoreSha: s.score, recordingId: to, anchorType: s.anchorType, points: s.data.points }), 'mapping');
     }
 }
-
-/** The audio files of a path song are read through the library; a write to the audio store for one is refused (adding audio is the folder rules' job, not built). */
-export const refusePathAudioWrite = (idOrKey) => isPathKey(idOrKey) || isPathAudioId(idOrKey);
 
 // ---- keyStorage: localStorage for the slot choices, in memory for a path song ---------------------------------------------------
 

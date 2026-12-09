@@ -7,7 +7,6 @@
 
 import { decodeAudio } from './audioDecode.js';
 
-export const FLUX_PER_SECOND = 1000;
 const SMOOTH_MS = 5;
 const SEGMENT_S = 12;
 const MAX_SEGMENTS = 14;

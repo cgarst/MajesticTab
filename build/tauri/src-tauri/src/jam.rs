@@ -39,7 +39,6 @@ enum Outgoing {
 }
 
 struct Peer {
-    name: String,
     tx: mpsc::UnboundedSender<Outgoing>,
 }
 
@@ -417,10 +416,7 @@ async fn handle_peer(
             } else {
                 map.insert(
                     id.clone(),
-                    Peer {
-                        name: name.clone(),
-                        tx,
-                    },
+                    Peer { tx },
                 );
                 true
             }
@@ -563,19 +559,6 @@ pub fn jam_host_set_locked(state: State<'_, JamState>, locked: bool) -> Result<(
         host.gate.locked.store(locked, Ordering::SeqCst);
     }
     Ok(())
-}
-
-#[tauri::command]
-pub fn jam_host_peers(state: State<'_, JamState>) -> Result<Vec<Value>, String> {
-    let guard = state.host.lock().map_err(|e| e.to_string())?;
-    let Some(host) = guard.as_ref() else {
-        return Ok(vec![]);
-    };
-    let peers = host.peers.lock().map_err(|e| e.to_string())?;
-    Ok(peers
-        .iter()
-        .map(|(id, p)| json!({ "id": id, "name": p.name }))
-        .collect())
 }
 
 #[tauri::command]

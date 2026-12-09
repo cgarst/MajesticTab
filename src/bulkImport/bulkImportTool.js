@@ -564,9 +564,6 @@ export function loadScanResult(result) {
     if (state.rows.length) runLookups();
 }
 
-/** What each row is and says, for tests. */
-export const bulkImportRows = () => state.rows.map((r) => ({ name: r.entry.name, verdict: verdict(r), status: statusText(r) }));
-
 // --- Import ----------------------------------------------------------------------------------------------------------
 
 /** The switch changed: rows nothing matched take (or give back) the custom music answer. */

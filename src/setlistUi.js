@@ -8,7 +8,7 @@ import {
 import { songById as getSongById, allSongs as getAllSongs, recents as getRecents } from './setlistSource.js';
 import { getPlaceholderCoverSvg, hydrateCachedImages, getSynchronousCachedArtUrl } from './musicbrainz.js';
 import { playSetlist } from './setlistPlayer.js';
-import { libraryHeaderHtml, libraryListToolbarHtml, libraryEmptyStateHtml, setlistsEmptyWelcomeHtml, libraryPaneHeadHtml, bindTwoPaneFilter } from './libraryModal.js';
+import { libraryHeaderHtml, libraryListToolbarHtml, setlistsEmptyWelcomeHtml, libraryPaneHeadHtml, bindTwoPaneFilter } from './libraryModal.js';
 import { getCurrentFile } from './main.js';
 import { visibleTuningsForSong, visibleTuningLabel, isTuningHiddenForSong } from './utils/tuningUtils.js';
 import { showToast } from './utils/toast.js';

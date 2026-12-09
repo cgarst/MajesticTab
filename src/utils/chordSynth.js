@@ -92,9 +92,3 @@ export function strumWithSoundFont(midiNotes, { holdTicks = HOLD_TICKS, releaseT
         return false;
     }
 }
-
-export function releaseChordSynth() {
-    try { api?.destroy(); } catch (_) { /* already gone */ }
-    hostEl?.remove();
-    api = null; hostEl = null; ready = false; starting = null;
-}

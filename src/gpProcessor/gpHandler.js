@@ -1072,8 +1072,6 @@ export function syncGpNotationStringCountRadios(count = getEffectiveGpStringCoun
     });
 }
 
-export const syncGpStringCountRadios = syncGpNotationStringCountRadios;
-
 /**
  * Dynamically builds and updates the string count options in the Score Options panel
  */

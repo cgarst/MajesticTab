@@ -131,13 +131,6 @@ export async function listSoundFonts() {
         .sort((a, b) => a.addedAt - b.addedAt);
 }
 
-/** Stores a font record as it is (the folder library's fonts keep their ids). */
-export async function putSoundFontRecord({ id, name, size, addedAt, data = null }) {
-    if (await folderFonts()) { emitChange(); return; }   // the folder is the store: the font is there already
-    await request('readwrite', s => s.put({ id, name, size: size || data?.byteLength || 0, addedAt: addedAt || Date.now(), data }));
-    emitChange();
-}
-
 export async function getSoundFontData(id) {
     const st = await folderFonts();
     if (st) {

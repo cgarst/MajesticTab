@@ -11,7 +11,6 @@
 
 import { inferTuningFromTextOrName } from './tuningUtils.js';
 
-export const TUNING_SOURCES = ['user', 'classtab', 'header', 'filename'];
 const RANK = { user: 4, classtab: 3, header: 2, filename: 1 };
 
 /** Notes of the classical guitar's lute tuning, low string to high: the 3rd string lowered a half step to F sharp. */

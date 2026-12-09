@@ -187,23 +187,6 @@ export function placeBarTimes(sync, playedBars) {
 }
 
 /**
- * Checks an audio source's `sha256` by streaming it, so no audio is held whole. Returns true, false, or null when the
- * recording source has no hash. `hasher` is `() => ({ update(u8), digest() -> hex })`; the core has no streaming SHA-256
- * of its own, because Web Crypto has none, so a caller supplies one (Node's `crypto.createHash`, or a WASM hash).
- */
-export async function verifyAudioHash(opened, src, hasher) {
-  if (src.type !== 'file' || !src.sha256) return null;
-  const h = hasher();
-  const reader = opened.stream(src.path).getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    h.update(value);
-  }
-  return h.digest() === src.sha256;
-}
-
-/**
  * Builds a bundle as parts (see zipParts), without holding the audio in memory.
  * `files` is a Map or object of archive path -> Uint8Array | { source, start?, end? } (score, audio, sync).
  * The caller puts the score's `format` and `sha256` in `manifest`.

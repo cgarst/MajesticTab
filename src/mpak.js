@@ -1077,12 +1077,6 @@ function rememberPackScores(unpacked) {
     }
 }
 
-/** The other scores of the pack the open file came from, as `[{ id, name, detail }]`; empty when it is not from a pack. */
-export function otherPackScores(file) {
-    const pack = file && packScores.get(file);
-    return pack ? pack.entries.filter((e) => e.file !== file).map(({ id, name, detail }) => ({ id, name, detail })) : [];
-}
-
 /** All scores of the pack the open file came from, as `[{ id, name, detail, origin?, current }]`; empty when it is not from a pack. */
 export function packScoresOf(file) {
     const pack = file && packScores.get(file);

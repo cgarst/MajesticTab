@@ -10,7 +10,7 @@ import { gpState, renderGPPage, applyGpTrackSelection } from './gpHandler.js';
 import { getPagesPerView, isPhoneReader } from '../utils/viewModeUtils.js';
 import { updateGlobalRewindButton, setActiveAudioMode } from '../utils/navigationUtils.js';
 import { getInstrumentMode, getDefaultInstrumentMode, isTrackGuitar, isTrackBass } from '../utils/tuningUtils.js';
-import { enableIOSAudioPlayback, pauseIOSAudioPlayback, configureAudioSession, registerAudioContext, resumeTrackedAudioContexts, areTrackedAudioContextsRunning, recoverAudioContexts, beginSynthContextCapture, endSynthContextCapture, forgetSynthContexts, onSynthContextState, isSynthContextDead } from '../utils/iosAudioUnlock.js';
+import { enableIOSAudioPlayback, pauseIOSAudioPlayback, configureAudioSession, registerAudioContext, resumeTrackedAudioContexts, areTrackedAudioContextsRunning, recoverAudioContexts, endSynthContextCapture, forgetSynthContexts, onSynthContextState, isSynthContextDead } from '../utils/iosAudioUnlock.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
 import { applySoundFontsToApi } from '../soundFontStore.js';
 import { deriveSections, DEFAULT_MIN_BARS } from './songSections.js';
@@ -2205,43 +2205,6 @@ export function detachAlphaTabApi() {
     // narrows it) detaches and reattaches the player under it
     if (!document.body.classList.contains('midi-synth-none') && !document.body.classList.contains('midi-synth-source')) toggleSynthPanel(false);
     hideSynthPlayer();
-    updateSynthUI();
-}
-
-/**
- * Enable or disable embedded audio sync backing track for Guitar Pro 8 files
- * @param {boolean} enabled
- */
-export function setAudioSyncEnabled(enabled) {
-    if (!currentApi || !synthPlayerState.audioSyncAvailable) return;
-    synthPlayerState.audioSyncEnabled = enabled;
-
-    const wasPlaying = synthPlayerState.isPlaying;
-    if (wasPlaying) {
-        pauseSynthPlayer();
-    }
-
-    if (!enabled) {
-        beginSynthContextCapture();
-    } else {
-        forgetSynthContexts();
-    }
-
-    currentApi.settings.player.playerMode = enabled
-        ? alphaTab.PlayerMode.EnabledBackingTrack
-        : alphaTab.PlayerMode.EnabledSynthesizer;
-
-    currentApi.updateSettings();
-    if (typeof currentApi.loadMidiForScore === 'function') {
-        currentApi.loadMidiForScore();
-    }
-
-    currentApi.playbackSpeed = synthPlayerState.playbackSpeed;
-    try { currentApi.masterVolume = effectiveVolume(); } catch (_) {}
-    if (!enabled) {
-        applySoundFontsToApi(currentApi).catch((e) => console.error('[SoundFont] Failed to restore SoundFonts:', e));
-        applySynthTrackMode();
-    }
     updateSynthUI();
 }
 

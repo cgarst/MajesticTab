@@ -106,8 +106,6 @@ export function resetLevels(songKey, slot, storage = keyStorage) {
     try { storage.removeItem(levelsKey(songKey, slot)); } catch { /* optional */ }
 }
 
-export const isStemMutesKey = (key) => typeof key === 'string' && (key.startsWith(MUTES_PREFIX) || key.startsWith('stem_levels_'));
-
 /**
  * Builds the mixing source of a stem set. `lead` and each of `others` are `{ id, name, type, data, durationMs }`; the lead
  * keeps the clock. Every part starts switched off: the caller applies the muted list with `applyMutes`.

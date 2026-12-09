@@ -966,11 +966,6 @@ export function extractScoreMetadata(score, instrumentMode = getInstrumentMode()
     };
 }
 
-export function extractScoreTunings(score, instrumentMode = getInstrumentMode()) {
-    const meta = extractScoreMetadata(score, instrumentMode);
-    return meta.tunings;
-}
-
 export function inferTuningFromTextOrName(text) {
     if (!text) return null;
     const lower = text.toLowerCase();
@@ -1217,10 +1212,9 @@ export function setDefaultGpStringCount(value, instrumentMode = getInstrumentMod
 }
 
 /**
- * Backward compatibility aliases for settings menu default string count
+ * Backward compatibility alias for settings menu default string count
  */
 export const getGpStringCountPreference = getDefaultGpStringCount;
-export const setGpStringCountPreference = setDefaultGpStringCount;
 
 /**
  * Gets the effective string count for a tab: the temporary choice made in the Guitar panel for the open song,

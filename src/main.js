@@ -19,7 +19,7 @@ import { initTextSync } from './textSync/textSync.js';
 import { loadText, renderTextPage, textState, nextTextPage, prevTextPage, setTextLayoutMode, setPendingTextResume } from './textProcessor/textHandler.js';
 import { getTextMaxScalePercent } from './textProcessor/textProcessor.js';
 import { isFileType, showProgress, hideProgress, fileDropBroken } from './utils/fileHandlingUtils.js';
-import { setupFirstPageNavigation, setupPrevNextNavigation, setupKeyboardNavigation, setupMouseNavigation, setupSystemBackNavigation, setupViewModeToggles, setupTapClickNavigation, setupGlobalRewindButton, updateGlobalAudioControls, handleGlobalBack } from './utils/navigationUtils.js';
+import { setupFirstPageNavigation, setupPrevNextNavigation, setupKeyboardNavigation, setupMouseNavigation, setupSystemBackNavigation, setupViewModeToggles, setupTapClickNavigation, setupGlobalRewindButton, updateGlobalAudioControls } from './utils/navigationUtils.js';
 import { getPagesPerView, setTextPagesPerView } from './utils/viewModeUtils.js';
 import { clearOutput, updatePageIndicator, layoutPages, renderPage } from './utils/renderUtils.js';
 import { enableContinuousScrollTracking, scrollToPage } from './utils/scrollUtils.js';
@@ -40,7 +40,6 @@ import { initSynthPlayer, synthPlayerState, isSynthPlaying, playClick, initScore
 import { setPdfDocument, setBookmarkCurrentPageIndex, clearPdfBookmarks, initPdfBookmarksUI } from './pdfProcessor/pdfBookmarks.js';
 import { initTheming } from './themeEngine.js';
 import { initUpdater } from './updater.js';
-import { initSecureStore } from './secureStore.js';
 import { initSyncRecordStore } from './audioSync/syncRecordStore.js';
 import { openLibraryModal, closeLibraryModal, isLibraryOpen } from './libraryModal.js';
 import { pathLibrary } from './folderLibraryPath.js';
@@ -997,8 +996,6 @@ async function initAppInner() {
     console.log('[App Init] Current URL:', window.location.href);
     console.log('[App Init] Query string:', window.location.search);
 
-    // Detects the keychain only; secrets are read on first use so the OS password prompt isn't shown at launch
-    await initSecureStore();
     await initSyncRecordStore(); // sync points live in IndexedDB: load them before anything reads them
     clearLooseStorage(); // what an earlier run kept for files opened outside the library; before any file opens
     initIOSAudioUnlock();
@@ -1772,10 +1769,6 @@ export async function refreshTextTab(file) {
 
 export function getCondensedCanvases() {
     return condensedCanvases;
-}
-
-export function getPdfPages() {
-    return pages;
 }
 
 // Fullscreen toggle

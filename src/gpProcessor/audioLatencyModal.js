@@ -14,11 +14,6 @@ const median = (values) => {
     return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 };
 
-let _openModal = null;
-export function openAudioLatencyModal() {
-    if (_openModal) _openModal();
-}
-
 export function initAudioLatencyModal() {
     const slider = document.getElementById('latencySlider');
     const badge = document.getElementById('latencyBadge');
@@ -159,7 +154,6 @@ export function initAudioLatencyModal() {
         syncUI();
         openModal('latencyModal');
     };
-    _openModal = openLatency;
 
     ['synthLatencyCalBtn', 'ytLatencyCalBtn', 'latencyModalBtn'].forEach((btnId) => {
         document.getElementById(btnId)?.addEventListener('click', openLatency);

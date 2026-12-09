@@ -2,7 +2,7 @@
 // Procedural SVG generation for guitar and bass tunings (Option B: Stepped Pitch Bars)
 // Visualizes string count, standard baseline horizon, and relative semitone pitch drops.
 
-import { getTuningInfo, KNOWN_TUNINGS } from './tuningUtils.js';
+import { getTuningInfo } from './tuningUtils.js';
 
 const NOTE_PITCH_CLASSES = {
     c: 0, 'c#': 1, db: 1, d: 2, 'd#': 3, eb: 3, e: 4, f: 5, 'f#': 6, gb: 6,

@@ -103,9 +103,6 @@ export function songHasLocalSlot(songKey, slot) {
     return slot === 'original' && Boolean(read(`audio_file_last_${encodeURIComponent(String(songKey).toLowerCase())}`));
 }
 
-/** Is a local audio file the song's Original? */
-export const songHasLocalOriginal = (songKey) => songHasLocalSlot(songKey, 'original');
-
 /** Is there a local audio file in any slot? */
 export const songHasLocalAudio = (songKey) => SLOTS.some((slot) => songHasLocalSlot(songKey, slot));
 

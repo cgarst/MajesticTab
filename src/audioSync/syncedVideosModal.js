@@ -4,7 +4,6 @@
 // 2. Copy Synced Video: pick a synced video + sync points from another tab file of this song and copy it to this tab, recording origin.
 
 import {
-    getSongKey,
     getSyncedVideos,
     getSiblingSyncedVideos,
     copySyncedVideoFromSibling,

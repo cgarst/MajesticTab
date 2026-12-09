@@ -4030,10 +4030,6 @@ function renderSongRow(song, options = {}) {
     `;
 }
 
-export function renderSongList(songs, options = {}) {
-    return renderAlbumSongsList(songs, options);
-}
-
 function getCleanAlbumSongs(songs) {
     const hasCd = (songs || []).some(s => !isDvdOrBlurayMedium(s) && !isVinylOrTapeMedium(s));
     let cleanSongs = (songs || []).filter(s => !isDvdOrBlurayMedium(s) && !(hasCd && isVinylOrTapeMedium(s)));

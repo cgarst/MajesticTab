@@ -28,7 +28,7 @@ import { splitStatus, splittable } from './stemSplit.js';
 import { midiLinkState, linkMidiFile, unlinkMidiFile } from '../classtab/midiSynth.js';
 import { previewLines, stemPartTexts, synthNote, NOTHING } from './soundPreview.js';
 import { synthCovers } from '../utils/soundSwitch.js';
-import { SLOTS, slotName, otherSlots } from './slots.js';
+import { SLOTS, slotName } from './slots.js';
 import { SYNC_CHANGED_EVENT, loadStoredRecord, setMapAside } from './syncStore.js';
 import { autoMap, canAutoMap } from './autoMap.js';
 import { AUDIO_FILES_CHANGED_EVENT } from './audioBackup.js';

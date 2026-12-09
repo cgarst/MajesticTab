@@ -10,10 +10,6 @@ export function setGuideTarget(target) {
     waiting = target;
 }
 
-export function hasGuideTarget() {
-    return Boolean(waiting);
-}
-
 /** A link to a tab file (a majestictab deep link a service sends back). True when the walkthrough took it to add to its song. */
 export async function claimUrlForGuide(address) {
     if (!waiting?.acceptUrl || !address) return false;

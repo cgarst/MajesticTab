@@ -7,7 +7,6 @@ import { isTvMode } from '../tvMode.js';
 import { getDefaultGpDisplayScalePercent } from '../gpProcessor/gpProcessor.js';
 import { performAppBack } from './navigationUtils.js';
 import { isPhoneReader } from './viewModeUtils.js';
-import { isTabletop } from '../foldState.js';
 
 // Controller configuration constants
 // Reading mode is remembered across sessions on phones

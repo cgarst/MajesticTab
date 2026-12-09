@@ -78,12 +78,6 @@ const PANELS = [
     { button: 'ytToggleBtn', panel: 'ytDropdownPanel', close: click('ytPanelCloseBtn') }
 ];
 
-/** True when any reader panel is open (tabletop keeps one open in the bottom half) */
-export function anyReaderPanelOpen() {
-    return PANELS.some((p) => (p.panel ? isShown(document.getElementById(p.panel))
-        : document.getElementById(p.button)?.getAttribute('aria-expanded') === 'true'));
-}
-
 /** Close every open reader panel (the library has no reader chrome). */
 export function closeAllReaderPanels() {
     PANELS.forEach((p) => {

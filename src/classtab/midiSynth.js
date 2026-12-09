@@ -35,10 +35,6 @@ export let midiSynthActive = false;
 /** True when an actual .mid file is linked to the current text/PDF tab. */
 export let hasLinkedMidiFile = false;
 
-export function getTxtHearMode() {
-    return hasLinkedMidiFile ? currentHearMode : 'silent';
-}
-
 function buildVirtualScore(baseBpm, visualBars) {
     const bpm = Math.max(20, Math.min(320, Math.round(baseBpm || 100)));
     const bars = Array.isArray(visualBars) && visualBars.length > 0

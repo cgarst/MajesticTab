@@ -17,12 +17,8 @@ mod library_task;
 mod library_source_saf;
 #[cfg(target_os = "ios")]
 mod library_task_ios;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-mod google_picker_desktop;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod icloud;
-mod secrets;
 #[cfg(stem_split)]
 mod stem_split;
 mod self_update;
@@ -511,13 +507,10 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         jam::jam_host_send,
         jam::jam_host_kick,
         jam::jam_host_set_locked,
-        jam::jam_host_peers,
         jam::jam_discover,
         jam::jam_client_connect,
         jam::jam_client_send,
         jam::jam_client_disconnect,
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        google_picker_desktop::desktop_pick_drive_file,
         get_opened_file,
         get_opened_url,
         read_opened_file_range,
@@ -531,10 +524,6 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         library_read::library_read_available,
         library_read::library_read_cancel,
         self_update::update_install_mode,
-        secrets::secret_supported,
-        secrets::secret_get,
-        secrets::secret_set,
-        secrets::secret_delete,
         self_update::update_auth_token,
         self_update::install_update,
         configure_ios_main_window,
@@ -584,13 +573,10 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         jam::jam_host_send,
         jam::jam_host_kick,
         jam::jam_host_set_locked,
-        jam::jam_host_peers,
         jam::jam_discover,
         jam::jam_client_connect,
         jam::jam_client_send,
         jam::jam_client_disconnect,
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        google_picker_desktop::desktop_pick_drive_file,
         get_opened_file,
         get_opened_url,
         read_opened_file_range,
@@ -604,10 +590,6 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         library_read::library_read_available,
         library_read::library_read_cancel,
         self_update::update_install_mode,
-        secrets::secret_supported,
-        secrets::secret_get,
-        secrets::secret_set,
-        secrets::secret_delete,
         self_update::update_auth_token,
         self_update::install_update,
         configure_ios_main_window,

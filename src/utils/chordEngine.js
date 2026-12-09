@@ -319,11 +319,3 @@ export async function deriveMoveableShapes(stringCount = 6) {
     moveableCache[count] = shapes;
     return shapes;
 }
-
-/**
- * Synchronous accessor for already derived/cached moveable shapes.
- */
-export function deriveMoveableShapesSync(stringCount = 6) {
-    const count = [6, 7, 8].includes(Number(stringCount)) ? Number(stringCount) : 6;
-    return moveableCache[count] || null;
-}

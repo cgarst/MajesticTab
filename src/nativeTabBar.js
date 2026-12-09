@@ -370,8 +370,6 @@ export function initNativeTabBar() {
     refresh();
 }
 
-export const initNativeNavigation = initNativeTabBar;
-
 // Mirror the current destination ('library', 'setlists', 'tools', 'settings', or null for none)
 export function setNativeTabActive(key) {
     activeKey = TABS.some(t => t.key === key) ? key : null;
@@ -380,7 +378,6 @@ export function setNativeTabActive(key) {
     syncSearch();
 }
 
-export const setNativeNavActive = setNativeTabActive;
 export const syncNativeSearch = syncSearch;
 
 // The "/" shortcut: the web field is hidden while the native one is up, so the key focuses the native field instead.

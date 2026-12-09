@@ -22,11 +22,6 @@ function writeStorage(key, value) {
 }
 
 let _closeMenu = null;
-let _toggleMenu = null;
-
-export function toggleToolsMenu(triggerEl) {
-    if (_toggleMenu) _toggleMenu(triggerEl);
-}
 
 export function closeToolsMenu() {
     if (_closeMenu) _closeMenu();
@@ -94,7 +89,6 @@ export function initToolsMenu() {
     }
 
     _closeMenu = closeMenu;
-    _toggleMenu = toggleMenu;
 
     toggleBtn.addEventListener('click', (e) => {
         e.stopPropagation();

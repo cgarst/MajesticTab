@@ -223,14 +223,6 @@ export function isSynthContextDead() {
     return any;
 }
 
-/** The synth's live context, or null (read-only, for the stall check). */
-export function getSynthAudioContext() {
-    for (const ctx of synthContexts) {
-        if (ctx && ctx.state !== 'closed') return ctx;
-    }
-    return null;
-}
-
 /**
  * Resume tracked contexts and wait briefly for them to report running. Resolves false when a
  * context stays suspended/interrupted (iOS needs a user gesture) so the caller can rebuild.
