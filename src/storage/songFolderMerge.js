@@ -499,19 +499,18 @@ export function syncFor(view, recordingId, scoreSha, seen = new Set()) {
 const hashKey = (e) => `${e.path}\u0000${e.size}\u0000${e.version}`;
 
 /**
- * Reads one reconciled folder into a song view.
+ * Reads what the merge needs of one reconciled folder: song.json, each pack's summary, the sync files, stems.json of the stem groups and the
+ * book a slice belongs to. This is all of the reading in `loadSongView`; `buildViewFromInputs` is the rest. The native library read
+ * (build/tauri/library-read, gather.rs) produces the same object, and tests/libraryReadParity.test.mjs compares the two.
  * @param store
  * @param root      one entry of `reconcile(...).roots`
  * @param deps.readPack  async (store, { path, size, version, rel }) -> pack summary (see songFolderPackReader.js); injected
- * @param deps.cache     optional Map path -> { fingerprint, view }: an unchanged folder is returned without a read
  * @param deps.bookRoot  the reconcile root of the parent book, when `root.parentBook` is set (to find the PDF)
+ * @param deps.albumBookRoots  the reconcile roots of the books of the song's album
  * @param deps.hashFile  async (path, entry) -> sha256, used only for a book's PDF candidates, once each (`deps.hashes` caches by path+size+version)
+ * @returns { songJson, packs, syncData, tabSyncData, stemsData, bookDoc, book, albumBooks }
  */
-export async function loadSongView(store, root, { readPack, cache = null, bookRoot = null, albumBookRoots = [], hashFile = null, hashes = {} } = {}) {
-    const bookPrint = [bookRoot?.fingerprint ?? '', ...albumBookRoots.map((b) => b.fingerprint)].join('|') || null;
-    const cached = cache?.get(root.path);
-    if (cached && cached.fingerprint === root.fingerprint && cached.book === bookPrint) return { view: cached.view, fromCache: true };
-
+export async function gatherSongInputs(store, root, { readPack, bookRoot = null, albumBookRoots = [], hashFile = null, hashes = {} } = {}) {
     const songJson = root.parts.songJson ? await readSongJson(store, root.path) : null;
     const packs = [];
     for (const rel of root.parts.mpak) {
@@ -565,9 +564,28 @@ export async function loadSongView(store, root, { readPack, cache = null, bookRo
     const ownKeys = new Set(Object.values(root.scoreHashes || {}));
     const wantsBook = !root.parentBook && root.kind !== 'book' && Object.entries(songJson?.doc?.tabs || {}).some(([k, e]) => isObj(e) && (typeof e.book === 'string' || e.startPage != null) && !ownKeys.has(k));
     const albumBooks = wantsBook ? await Promise.all(albumBookRoots.map(readBook)) : [];
-    const view = buildSongView({
+    return { songJson, packs, syncData, tabSyncData, stemsData, bookDoc, book, albumBooks };
+}
+
+/** The song view of a reconciled folder from what `gatherSongInputs` read (or the native read gave). Pure. */
+export function buildViewFromInputs(root, { songJson, packs, syncData, tabSyncData, stemsData, bookDoc, book, albumBooks }) {
+    return buildSongView({
         path: root.path, files: root.files, parts: root.parts, songJson, packs, syncData, tabSyncData, stemsData, scoreHashes: root.scoreHashes || {}, book, kind: root.kind === 'book' ? 'book' : 'song', bookDoc, albumBooks,
     });
+}
+
+/**
+ * Reads one reconciled folder into a song view.
+ * @param deps.cache     optional Map path -> { fingerprint, view }: an unchanged folder is returned without a read
+ * @param deps.inputs    the folder's inputs when they were already read (the native read): used instead of reading through the store
+ * (the other parameters are those of `gatherSongInputs`)
+ */
+export async function loadSongView(store, root, { readPack, cache = null, bookRoot = null, albumBookRoots = [], hashFile = null, hashes = {}, inputs = null } = {}) {
+    const bookPrint = [bookRoot?.fingerprint ?? '', ...albumBookRoots.map((b) => b.fingerprint)].join('|') || null;
+    const cached = cache?.get(root.path);
+    if (cached && cached.fingerprint === root.fingerprint && cached.book === bookPrint) return { view: cached.view, fromCache: true };
+    const read = inputs || await gatherSongInputs(store, root, { readPack, bookRoot, albumBookRoots, hashFile, hashes });
+    const view = buildViewFromInputs(root, read);
     cache?.set(root.path, { fingerprint: root.fingerprint, book: bookPrint, view });
     return { view, fromCache: false };
 }

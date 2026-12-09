@@ -65,6 +65,7 @@ export async function writeFixture(root, files) {
         await fsp.utimes(full, when, when);
     }
     await fsp.mkdir(path.join(root, 'Empty folder'), { recursive: true });
-    await fsp.writeFile(path.join(root, 'Band/Album/Tune/.hidden'), 'h');
-    await fsp.writeFile(path.join(root, 'Band/Album/Tune/half.part'), 'p');
+    await fsp.mkdir(path.join(root, 'Hidden and half'), { recursive: true });
+    await fsp.writeFile(path.join(root, 'Hidden and half/.hidden'), 'h');
+    await fsp.writeFile(path.join(root, 'Hidden and half/half.part'), 'p');
 }
