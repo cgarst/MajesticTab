@@ -59,6 +59,12 @@ if (!letters) throw new Error(`No letters in ${sourceSvg}`);
 const monochrome = `<path d="${pickPath}" fill="none" stroke="#ffffff" stroke-width="${MONO_OUTLINE_WIDTH}"/>`
   + letters.replace('#b0bfda', '#ffffff');
 
+// Status-bar icon: Android draws it from the alpha only, at 24dp, so it is the pick alone, with a heavy stroke and no letters.
+const NOTIFICATION_OUTLINE_WIDTH = 40;
+const notification = `<path d="${pickPath}" fill="none" stroke="#ffffff" stroke-width="${NOTIFICATION_OUTLINE_WIDTH}"/>`;
+// Pixel size of each density's 24dp icon.
+const NOTIFICATION_DENSITIES = { mdpi: 24, hdpi: 36, xhdpi: 48, xxhdpi: 72, xxxhdpi: 96 };
+
 function composeSvg({ box, tile, art: artwork = inner }, backgroundOnly = false) {
   const offset = (CANVAS - box) / 2;
   const size = tile ? CANVAS - tile.inset * 2 : 0;
@@ -195,6 +201,14 @@ const GENERATORS = {
   async android() {
     const out = await generateMobile();
     await cp(path.join(out, 'android'), path.join(iconsDir, 'android'), { recursive: true });
+    // Dedicated status-bar glyph (ic_stat_majestictab): the monochrome launcher layer is padded for the adaptive mask and
+    // shows tiny at 24dp. build-tauri.mjs copies this folder into the project's res/.
+    const stat = await generatePngs('android-stat', { box: 850, art: notification }, Object.values(NOTIFICATION_DENSITIES));
+    for (const [density, size] of Object.entries(NOTIFICATION_DENSITIES)) {
+      const target = path.join(iconsDir, 'android', `drawable-${density}`);
+      await mkdir(target, { recursive: true });
+      await cp(path.join(stat, `${size}x${size}.png`), path.join(target, 'ic_stat_majestictab.png'));
+    }
   },
   // One 1024px image per appearance; Xcode derives every size from it.
   async ios() {
