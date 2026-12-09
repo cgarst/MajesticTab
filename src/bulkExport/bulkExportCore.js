@@ -2,6 +2,7 @@
 // Hands an exported file to the player: the share sheet on iPhone and iPad, a save dialog in the desktop app, else a download.
 
 import { isIOSDevice } from '../utils/iosAudioUnlock.js';
+import { hasAndroidShare, shareViaAndroid, isAndroidDevice } from '../utils/androidShare.js';
 import { showToast } from '../utils/toast.js';
 
 /**
@@ -165,8 +166,13 @@ export async function saveOrDownloadBlob(blobOrFile, filename, { forcePrompt = f
         ? blobOrFile
         : (typeof File !== 'undefined' ? new File([blobOrFile], filename, { type: mime }) : null);
 
-    // 1. iOS device (iPhone, iPad): WebKit blocks <a download> for blobs. Use native Share Sheet.
-    if (isIOSDevice() && file) {
+    // 1. Mobile Share Sheet (iOS, Android native app bridge, or Android browser with Web Share)
+    if (hasAndroidShare() && file) {
+        const ok = await shareViaAndroid(file);
+        if (ok) showToast(`Saved ${filename}`, 'success');
+        return ok;
+    }
+    if (file && (isIOSDevice() || (isAndroidDevice() && typeof navigator.share === 'function' && navigator.canShare?.({ files: [file] })))) {
         return await exportIOSFile(file, filename, { forcePrompt });
     }
 

@@ -3,6 +3,7 @@ import { getActiveLazy } from './pdfProcessor/lazyPages.js';
 import { gpState } from './gpProcessor/gpHandler.js';
 import { showToast } from './utils/toast.js';
 import { isIOSDevice } from './utils/iosAudioUnlock.js';
+import { hasAndroidShare, shareViaAndroid } from './utils/androidShare.js';
 import { exportWarningLine } from './folderLibraryText.js';
 
 let cachedAlphaTabFontCssPromise = null;
@@ -369,6 +370,10 @@ async function saveOrSharePdf(pdf, filename) {
   if (pdfOutputMode === 'share') {
     return shareFile(new File([pdf.output('blob')], filename, { type: 'application/pdf' }), 'Use Export as PDF instead.');
   }
+  if (hasAndroidShare()) {
+    const file = new File([pdf.output('blob')], filename, { type: 'application/pdf' });
+    return await shareViaAndroid(file);
+  }
   if (isIOSDevice()) {
     const blob = pdf.output('blob');
     const file = new File([blob], filename, { type: 'application/pdf' });
@@ -480,6 +485,12 @@ export async function exportMpakFile() {
 
 // Saves a file for the player: the native save dialog, the iOS share prompt, or a download
 async function exportFileOut(currentFile, filename) {
+  if (hasAndroidShare()) {
+    const file = new File([currentFile], filename, { type: currentFile.type || 'application/octet-stream' });
+    const ok = await shareViaAndroid(file);
+    if (ok) showToast(`Exported ${filename}`, 'success');
+    return ok;
+  }
   if (isIOSDevice()) {
     const file = new File([currentFile], filename, { type: currentFile.type || 'application/octet-stream' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -533,23 +544,6 @@ export function canShareFiles() {
 }
 
 // The Android app's own bridge to the system share sheet: its web view has no navigator.share.
-function hasAndroidShare() {
-  return typeof window !== 'undefined' && typeof window.AndroidShare?.finish === 'function';
-}
-
-async function shareViaAndroid(file) {
-  const bridge = window.AndroidShare;
-  if (!bridge.begin(file.name)) return false;
-  const chunk = 384 * 1024; // a multiple of 3, so each piece is valid base64 on its own
-  for (let at = 0; at < file.size; at += chunk) {
-    const bytes = new Uint8Array(await file.slice(at, at + chunk).arrayBuffer());
-    let bin = '';
-    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-    if (!bridge.append(btoa(bin))) return false;
-  }
-  return bridge.finish(file.type || 'application/octet-stream', file.name);
-}
-
 async function shareFile(file, failureHint) {
   if (hasAndroidShare()) {
     try {

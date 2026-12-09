@@ -3,6 +3,7 @@
 
 import { loadFile } from './main.js';
 import { isIOSDevice } from './utils/iosAudioUnlock.js';
+import { hasAndroidShare, shareViaAndroid, isAndroidDevice } from './utils/androidShare.js';
 import { openWebSearch, isNative as isNativeApp } from './webSearch.js';
 import { unwrapRedirectUrl } from './urlImport/openFromUrl.js';
 import { detectFileMetadata } from './utils/tuningUtils.js';
@@ -291,13 +292,21 @@ export const LocalFileProvider = {
     async save(fileBlob, filename = 'MajesticTab-backup.mtbackup') {
         const cancelledError = () => Object.assign(new Error('Save cancelled.'), { cancelled: true });
 
-        // 1. iOS: Share Sheet (Save to Files, iCloud Drive, AirDrop, etc.)
-        if (isIOSDevice()) {
-            const { exportIOSFile } = await import('./bulkExport/bulkExportCore.js');
+        // 1. Mobile Share Sheet: Android native bridge, iOS, or Android browser with Web Share
+        if (hasAndroidShare()) {
             const file = new File([fileBlob], filename, { type: fileBlob.type || 'application/octet-stream' });
-            const saved = await exportIOSFile(file, filename, { forcePrompt: true });
-            if (!saved) throw cancelledError();
+            const ok = await shareViaAndroid(file);
+            if (!ok) throw cancelledError();
             return { success: true, name: filename, providerId: 'local' };
+        }
+        if (isIOSDevice() || (isAndroidDevice() && typeof navigator.share === 'function')) {
+            const file = new File([fileBlob], filename, { type: fileBlob.type || 'application/octet-stream' });
+            if (isIOSDevice() || navigator.canShare?.({ files: [file] })) {
+                const { exportIOSFile } = await import('./bulkExport/bulkExportCore.js');
+                const saved = await exportIOSFile(file, filename, { forcePrompt: true });
+                if (!saved) throw cancelledError();
+                return { success: true, name: filename, providerId: 'local' };
+            }
         }
 
         // 2. Desktop Tauri: native Save dialog so the user chooses the destination
