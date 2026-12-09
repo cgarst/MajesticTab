@@ -13,7 +13,7 @@ const FULL = {
   // Splitting a recording into stems: Windows x64 (direct and Microsoft Store), macOS on Apple silicon (direct and Mac App Store), iOS
   // (built from source and the App Store) and Android arm64 and x86_64 (direct and Play). The targets are in
   // tauri/src-tauri/build.rs. The F-Droid channel (Android arm64 and x86_64) compiles ONNX Runtime itself (`ortFromSource`, build-ort.mjs),
-  // because F-Droid does not take the prebuilt library, and carries the model in the APK (`bundledModel`).
+  // because F-Droid does not take the prebuilt library, and downloads the model on first use like the other channels.
   stemSplit: false,
 };
 
@@ -34,7 +34,7 @@ export const channels = {
   // release key for the GitHub release (and F-Droid's reproducible-build check).
   fdroid: {
     platforms: ['android'],
-    capabilities: { ...FULL, selfUpdate: false, stemSplit: true, ortFromSource: true, bundledModel: true },
+    capabilities: { ...FULL, selfUpdate: false, stemSplit: true, ortFromSource: true },
   },
   // What `node build/build-tauri.mjs ios` builds by default: an iOS app compiled from source for the builder's own device.
   // No self-update, because iOS builds are never published as downloads (only the App Store build is).
