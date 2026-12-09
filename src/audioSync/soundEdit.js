@@ -265,10 +265,14 @@ function nextStep(error) {
         if (!songVideo()) extra.push(['Paste a video link', () => go({ view: 'video', part: 'original' })]);
         return { title: 'Add the song’s audio', text: songAudioPromise(), label: 'Choose audio file', run: choose, extra };
     }
-    if (full && needsMap(full.file)) {
-        return { title: 'Map your recording to the tab', text: `The cursor then follows “${full.title}”.`, label: 'Map automatically', run: () => goMap(full.file) };
-    }
-    return splitStep();
+    return mapStep() || splitStep();
+}
+
+/** The offer to map the Full band recording to the open Guitar Pro tab: `{ title, text, label, run, file }`, or null. */
+function mapStep() {
+    const full = fullBandEntry();
+    if (!full || !needsMap(full.file)) return null;
+    return { title: 'Map your recording to the tab', text: `The cursor then follows “${full.title}”.`, label: 'Map automatically', run: () => goMap(full.file), file: full.file };
 }
 
 /** The offer to split what the song has, while it has no stems: `{ title, text, label, run, file }`, or null. */
@@ -290,7 +294,8 @@ function promo(step, error) {
 
 /**
  * The same way in from the Sound panel: getting or adding the song's audio while it has none that could be mapped or
- * split (a video cannot be), then splitting what it has. `{ label, text, run }`, or null.
+ * split (a video cannot be), mapping an unmapped Full band recording, then splitting what it has.
+ * `{ label, text, run }`, or null.
  */
 function panelStep() {
     if (!getSongKey()) return null;
@@ -299,6 +304,8 @@ function panelStep() {
         if (get) return { ...get, run: () => openSoundEdit({ ...get.view }) };
         return canMapSong() || canSplitSong() ? { label: 'Add the song’s audio', text: songAudioPromise(), run: () => openSoundEdit() } : null;
     }
+    const map = mapStep();
+    if (map) return { ...map, run: () => openSoundEdit({ view: 'map', file: map.file }) };
     const split = splitStep();
     return split && { ...split, run: () => openSoundEdit({ view: 'split', file: split.file }) };
 }
@@ -1085,7 +1092,7 @@ export function initSoundEdit() {
     // The panel's lists are redrawn whenever what the song has changes
     const lists = $('recBySlot');
     if (lists) new MutationObserver(showSongAudioOffer).observe(lists, { childList: true, subtree: true });
-    [AUDIO_FILES_CHANGED_EVENT, 'majestictab:file-loaded'].forEach((evt) => window.addEventListener(evt, showSongAudioOffer));
+    [AUDIO_FILES_CHANGED_EVENT, SYNC_CHANGED_EVENT, 'majestictab:file-loaded'].forEach((evt) => window.addEventListener(evt, showSongAudioOffer));
 
     // A file downloaded in the browser can be dropped on the dialog while the song has no audio
     const takesDrop = () => isOpen() && !locked() && (current?.view === 'get' || current?.view === 'home') && hasNoAudio();
