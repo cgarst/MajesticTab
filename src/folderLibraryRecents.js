@@ -1,9 +1,7 @@
 // folderLibraryRecents.js
-// Recents of the folder library (plan: song-folder-library-plan.md, "Decided 2026-11-24 (library source, flag on, exclusive)"). With the device-local flag
-// `majestictab_folder_library` ON, opening a song by path records an entry in this device's `_library/recents` file (libraryRecords.recordOpen: newest first, one
-// entry per path, the last 15), and the Recents view reads every device's file merged (readAllRecents; an idle device file is only listed, never deleted).
-// This REVERSES the earlier "a path open adds no recents entry" step. Nothing here touches the old recents store: where this device keeps no library every call answers null at once.
-// Writes go to the flag-gated IndexedDB library store only, never library.json and never at startup (an open is the trigger).
+// Recents of the folder library. With the device-local flag `majestictab_folder_library` ON, opening a song by path records an entry in this device's
+// cache database (newest first, one entry per path, the last 15), and never writes to the library folder (`_library/recents`). Nothing here touches
+// the old recents store: where this device keeps no library every call answers null at once.
 import { getFolderLibrary, pathLibrary, pathScoreTabs } from './folderLibraryPath.js';
 import { readFolderResume } from './folderLibraryResume.js';
 import { folderLibrarySongs, folderLibrarySong } from './folderLibrarySongs.js';
@@ -47,7 +45,7 @@ export async function folderRecents(limit = 15, lib = getFolderLibrary(), { wait
             id: `${e.path}_recent`, name: tab?.name || song.title, fileName: tab?.name || song.title, tabId: tab?.id ?? null, tabName: tab?.name || null,
             startPage: tab?.startPage ?? null, endPage: tab?.endPage ?? null, providerId: 'folder', relativePath: e.path, librarySongId: e.path,
             songTitle: song.title, artist: song.artist, album: song.album, coverUrl: song.coverUrl || null, tuning: opt?.tuning || null, stringCount: null,
-            tunings: song.tunings, hiddenTunings: song.hiddenTunings, openedAt: e.openedAt, device: e.device,
+            tunings: song.tunings, hiddenTunings: song.hiddenTunings, openedAt: e.openedAt,
             ...(readFolderResume(e.path) || {}),   // this device's own position (not in the recents file)
         });
         if (out.length >= limit) break;
@@ -55,32 +53,29 @@ export async function folderRecents(limit = 15, lib = getFolderLibrary(), { wait
     return out;
 }
 
-// ---- editing: Remove from Recents, Clear history, Undo. They edit THIS device's own file only; another device's file is never touched. ----
+// ---- editing: Remove from Recents, Clear history, Undo. They edit this device's cached recents only. ----
 
 const pathOfRecentId = (id) => (typeof id === 'string' && id.endsWith('_recent') ? id.slice(0, -'_recent'.length) : null);
 
 /**
- * Remove one item (the row id is `<path>_recent`). Null where this device keeps no library. Otherwise { entry, stillShown }: `entry` is what this device's file held (null when the
- * item comes from another device's file only), `stillShown` is true when another device's file still lists the path, so the merged view keeps showing it.
+ * Remove one item (the row id is `<path>_recent`). Null where this device keeps no library. Otherwise { entry, stillShown: false }.
  */
 export async function removeFolderRecent(id, lib = getFolderLibrary()) {
     if (!lib?.enabled) return null;
     const path = pathOfRecentId(id);
     if (!path) return null;
     const out = await lib.removeRecent(path);
-    const rest = (await lib.readRecents(50)) || [];
-    return { entry: out ? out.entry : null, stillShown: rest.some((e) => e.path === path) };
+    return { entry: out ? out.entry : null, stillShown: false };
 }
 
-/** Clear history: empties this device's file. Null where this device keeps no library. Otherwise { entries, stillShown } (stillShown: other devices' files still list something). */
+/** Clear history: empties cached recents. Null where this device keeps no library. Otherwise { entries, stillShown: false }. */
 export async function clearFolderRecents(lib = getFolderLibrary()) {
     if (!lib?.enabled) return null;
     const out = await lib.clearRecents();
-    const rest = (await lib.readRecents(50)) || [];
-    return { entries: out ? out.entries : [], stillShown: rest.length > 0 };
+    return { entries: out ? out.entries : [], stillShown: false };
 }
 
-/** Undo of a remove or clear: puts the entries back into this device's file. Null where this device keeps no library. */
+/** Undo of a remove or clear: puts the entries back into cached recents. Null where this device keeps no library. */
 export async function restoreFolderRecents(entries, lib = getFolderLibrary()) {
     if (!lib?.enabled) return null;
     return lib.restoreRecents(entries);

@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createFolderLibrary } from '../src/folderLibrary.js';
+import { createFolderLibrary, createCacheTable } from '../src/folderLibrary.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { setDeviceLocalStorage, DEVICE_LOCAL_KEY } from '../src/folderLibraryPlayer.js';
 import { saveFolderResume, readFolderResume } from '../src/folderLibraryResume.js';
@@ -45,6 +45,10 @@ test('the Recents list carries this device position, and the recents file does n
     assert.equal(first.totalBars, 30);
     const c = createIndexedDbStore(fake); await c.open({});
     const { records } = await listRecords(c, 'recents');
-    assert.deepEqual(Object.keys(records[0].doc.entries[0]).sort(), ['openedAt', 'path', 'sha256']);
+    assert.equal(records.length, 0);
+    const cache = createCacheTable({ ...fake });
+    const cached = await cache.getKv('recents');
+    assert.deepEqual(Object.keys(cached[0]).sort(), ['openedAt', 'path', 'sha256']);
+    cache.close();
     setDeviceLocalStorage(null);
 });

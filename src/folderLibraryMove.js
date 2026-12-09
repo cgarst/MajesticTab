@@ -1,16 +1,15 @@
 // folderLibraryMove.js
 // The references a rename or move of a path song has to follow (plan: "Renames"). With the folder library only (its caller, folderLibrary.js, checks the flag), to the
-// library's own store only. Setlist entries and THIS device's recents entries are rewritten, kept files
-// and an artist's pin follow a folder rename. Other devices' recents files are never edited (they heal by score hash, or the entry drops out when it is not found). Each
+// library's own store only. Setlist entries, kept files and an artist's pin follow a folder rename, and cached recents on this device are rewritten. Each
 // step is tried on its own; a step that fails is returned as a warning and never undoes the move (the files have moved and are verified).
-import { listRecords, saveSetlist, readRecord, updateRecord, newRecents, deviceFileStem, readPins, pin as pinRecord, unpin as unpinRecord, readIgnored, keepFile, unkeepFile } from './storage/libraryRecords.js';
+import { listRecords, saveSetlist, readPins, pin as pinRecord, unpin as unpinRecord, readIgnored, keepFile, unkeepFile } from './storage/libraryRecords.js';
 import { rewriteEntries, rewritePath, isInside } from './storage/pathMove.js';
 import { foldName } from './storage/layoutNames.js';
 
 /**
  * Follows a finished move of `from` to `to`. `songs` are the song folders that were under `from` (their old paths). Returns { updated: { setlists, recents, kept, pins }, warnings: [{ what, error }] }.
  */
-export async function followMove(store, { from, to, songs = [], deviceId }) {
+export async function followMove(store, { from, to, songs = [], kv = null }) {
     const updated = { setlists: 0, recents: 0, kept: 0, pins: 0 };
     const warnings = [];
     const step = async (what, fn) => { try { await fn(); } catch (err) { warnings.push({ what, error: err?.message || String(err) }); } };
@@ -22,11 +21,14 @@ export async function followMove(store, { from, to, songs = [], deviceId }) {
         }
     });
     await step('recents', async () => {
-        if (!deviceId) return;
-        const stem = deviceFileStem(deviceId);
-        const have = await readRecord(store, 'recents', stem);
-        if (!have?.doc || have.readOnly || !have.doc.entries.some((e) => isInside(e.path, from))) return;
-        await updateRecord(store, 'recents', stem, () => newRecents(deviceId, Date.now()), (d) => { if (d.device === deviceId && rewriteEntries(d, from, to)) updated.recents++; return d; });
+        if (!kv) return;
+        const entries = await kv.get('recents');
+        if (!Array.isArray(entries) || !entries.some((e) => isInside(e.path, from))) return;
+        const doc = { entries: entries.map((e) => ({ ...e })) };
+        if (rewriteEntries(doc, from, to)) {
+            await kv.put('recents', doc.entries);
+            updated.recents++;
+        }
     });
     await step('kept files', async () => {
         for (const i of (await readIgnored(store)).items) {

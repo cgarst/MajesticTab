@@ -4,12 +4,11 @@
 // calls it.
 //
 //   collectTree(store, { device, keep })  every file of the tree to put in a backup: the song and book folders with their files,
-//                                         and `_library/` (setlists, pins, tombstones, kept-file records, and THIS device's recents file).
+//                                         and `_library/` (setlists, pins, tombstones and kept-file records; recents stay in cache).
 //                                         { files: [{ path, size, sha256, data }], skipped: [{ path, reason }] }
 //   restoreTree(store, entries, read, o)  writes them back into a store, create-only: a file that is already there is never replaced.
 //
-// Policy (decided in the plan, see "Library records"): recents are per device and only that device writes its own file, so a backup
-// carries this device's file only; another device's file is skipped. A restore is create-only and verified: every file is checked against
+// Policy: recents are kept in the device's cache and are not part of the library folder or backup; any `_library/recents/` file is skipped. A restore is create-only and verified: every file is checked against
 // the size and sha256 the backup recorded, written with ifVersion null (so it cannot overwrite a file that appeared meanwhile), and
 // checked again in the store (size always, content hash up to `verifyHashMax` bytes); a copy that does not verify is removed again.
 // A file that is already there and equal is "unchanged"; one that differs is "kept" and reported, never replaced. Settings are not in the
@@ -18,7 +17,7 @@ import { checkStorePath, ConflictError, NotFoundError, writeChunks } from './con
 import { createSha256 } from './sha256Stream.js';
 import { tee, hashStored } from './streamFiles.js';
 import { sha256 } from '../mpak/core/index.js';
-import { LIBRARY_DIR, recordPath, deviceFileStem } from './libraryRecords.js';
+import { LIBRARY_DIR } from './libraryRecords.js';
 import { isInvisibleFile, foldName } from './layoutNames.js';
 
 /** Top-level names of the old sync-store layout: they are not part of the song tree and have their own backup parts. */
@@ -28,11 +27,11 @@ const RECENTS_DIR = `${LIBRARY_DIR}/recents/`;
 const top = (path) => path.slice(0, path.indexOf('/') === -1 ? path.length : path.indexOf('/'));
 const foldPath = (path) => path.split('/').map(foldName).join('/');
 
-/** Why a store path is not part of a tree backup, or null when it is. `ownRecents` is the path of this device's recents file. */
-export function treeSkipReason(path, { ownRecents = null } = {}) {
+/** Why a store path is not part of a tree backup, or null when it is. */
+export function treeSkipReason(path) {
     if (isInvisibleFile(path)) return 'a system file';
     if (TREE_BACKUP_EXCLUDED_TOP.includes(top(path))) return 'not part of the song tree';
-    if (path.startsWith(RECENTS_DIR) && path !== ownRecents) return "another device's recents";
+    if (path.startsWith(RECENTS_DIR)) return 'recents are kept in cache';
     return null;
 }
 
@@ -42,12 +41,11 @@ export function treeSkipReason(path, { ownRecents = null } = {}) {
  * A file that cannot be read is skipped with its reason (the rest of the backup is still made).
  */
 export async function collectTree(store, { device = null, keep = async (_p, bytes) => bytes, onProgress = () => {} } = {}) {
-    const ownRecents = device ? recordPath('recents', deviceFileStem(device)) : null;
     const listed = (await store.list('')).sort((a, b) => (a.path < b.path ? -1 : 1));
     const files = [], skipped = [];
     let n = 0;
     for (const entry of listed) {
-        const why = treeSkipReason(entry.path, { ownRecents });
+        const why = treeSkipReason(entry.path);
         if (why) { skipped.push({ path: entry.path, reason: why }); continue; }
         onProgress({ phase: 'tree', current: ++n, total: listed.length, name: entry.path });
         try {
@@ -85,7 +83,7 @@ export async function restoreTree(store, entries, read, { dryRun = false, verify
     for (const e of sorted) {
         onProgress({ phase: 'tree', current: ++n, total: sorted.length, name: e.path });
         try { checkStorePath(e.path); } catch (err) { note(e, 'skipped', err.message); continue; }
-        const why = e.path.startsWith(RECENTS_DIR) ? null : treeSkipReason(e.path);
+        const why = treeSkipReason(e.path);
         if (why) { note(e, 'skipped', why); continue; }
         const there = present.get(foldPath(e.path));
         if (there && there.path !== e.path) { note(e, 'skipped', `a file whose name differs only in case is here (${there.path})`); continue; }

@@ -30,16 +30,15 @@ async function sourceLibrary() {
     return s;
 }
 
-test('collectTree takes the song tree and _library, this device\'s recents only, and no system, legacy or other-device files', async () => {
+test('collectTree takes the song tree and _library, and skips recents, system and legacy files', async () => {
     const s = await sourceLibrary();
     const { files, skipped } = await collectTree(s, { device: 'mine' });
     const paths = files.map((f) => f.path);
     assert.ok(paths.includes('Band/Album/One/song.json') && paths.includes('Band/Album/One/audio.flac') && paths.includes('Band/Album/One/sync/r1.json'));
-    assert.ok(paths.includes(recordPath('recents', deviceFileStem('mine'))));
-    assert.ok(!paths.includes(recordPath('recents', deviceFileStem('other'))));
+    assert.ok(!paths.some((p) => p.startsWith('_library/recents/')));
     assert.ok(paths.some((p) => p.startsWith('_library/setlists/')) && paths.some((p) => p.startsWith('_library/pins/')));
     assert.ok(!paths.some((p) => p.includes('.DS_Store') || p.startsWith('soundfonts/') || p === 'library.json'));
-    assert.deepEqual(skipped.map((x) => x.reason).sort(), ["a system file", "another device's recents", 'not part of the song tree', 'not part of the song tree'].sort());
+    assert.deepEqual(skipped.map((x) => x.reason).sort(), ['a system file', 'not part of the song tree', 'not part of the song tree', 'recents are kept in cache', 'recents are kept in cache'].sort());
     const flac = files.find((f) => f.path.endsWith('audio.flac'));
     assert.equal(flac.size, 5000); assert.equal(flac.sha256.length, 64);
 });
@@ -181,8 +180,7 @@ test('a path that is unsafe or system-owned is skipped on restore (never written
 test('treeSkipReason names why a path is left out', () => {
     assert.equal(treeSkipReason('A/B/C/song.json'), null);
     assert.equal(treeSkipReason('_library/setlists/x.json'), null);
-    assert.equal(treeSkipReason('_library/recents/d.json'), "another device's recents");
-    assert.equal(treeSkipReason('_library/recents/d.json', { ownRecents: '_library/recents/d.json' }), null);
+    assert.equal(treeSkipReason('_library/recents/d.json'), 'recents are kept in cache');
 });
 
 test('the folder-library flag key is not in the backup settings (source pattern)', async () => {
@@ -213,7 +211,7 @@ test('folderLibrary.backupTree and restoreTree: null with the flag off (nothing 
     await a.saveSetlist('s1', (d) => { d.name = 'Set'; });
     const got = await a.backupTree();
     assert.equal(got.device, 'd1');
-    assert.ok(got.files.some((f) => f.path.startsWith('_library/recents/')) && got.files.some((f) => f.path.startsWith('_library/setlists/')));
+    assert.ok(!got.files.some((f) => f.path.startsWith('_library/recents/')) && got.files.some((f) => f.path.startsWith('_library/setlists/')));
 
     const b = createFolderLibrary({ storage: flag(true), ...createFakeIndexedDb(), readPack: noPack, deviceId: 'd2' });
     const out = await b.restoreTree(got.files.map(({ data, ...e }) => e), async (e) => got.files.find((f) => f.path === e.path).data);

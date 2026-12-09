@@ -4,7 +4,7 @@
 // old text stays exactly as it was. Words follow agents/ui-copy.md: sentence case, "mapping" for audio or video to score, "sync" only for cloud sync.
 // The export-warning wording is PROPOSED and waits for the user's approval (NEEDS-DECISION.md, wiring step 6).
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const EXPECTED_SKIPS = new Set(['a system file', 'not part of the song tree', "another device's recents"]);
+const EXPECTED_SKIPS = new Set(['a system file', 'not part of the song tree', "another device's recents", 'recents are kept in cache']);
 
 /** After a backup: the part about the library folders, to follow the existing text. { text, warn }. */
 export function backupTreeNote(made) {

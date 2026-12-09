@@ -30,12 +30,12 @@ async function setup({ files = {} } = {}) {
     for (const [p, v] of Object.entries(all)) await s.write(p, u8(v));
     await saveSongJson(s, T, { base: null, next: { ...newSongJson(), pinned: true } });
     await saveSetlist(s, 'set1', (d) => { d.name = 'Set'; d.entries = [{ id: 'e1', path: T, sha256: null }, { id: 'e2', path: 'Band/Album/Other', sha256: null }]; return d; });
-    await recordOpen(s, DEVICE, { path: T, sha256: null });
     await recordOpen(s, 'd-other', { path: T, sha256: null });
     await pin(s, { kind: 'artist', name: 'Band' });
     s.close();
     const lib = createFolderLibrary({ storage: flag(true), deviceId: DEVICE, ...fake });
     await lib.refresh();
+    await lib.recordOpen(T);
     const peek = async () => { const t = createIndexedDbStore(fake); await t.open({}); return t; };
     return { lib, fake, peek };
 }
@@ -112,16 +112,16 @@ test('apply: the song moves with all its files, song.json and its pin come along
     assert.ok(out.changes.some((c) => c.path === `${T}/Tune.gp5` && c.to === 'Band/Real Album/Tune/Tune.gp5'), 'the files are listed for the sync report');
 });
 
-test('apply: setlist entries and this device\'s recents follow; another device\'s recents are not edited', async () => {
+test('apply: setlist entries and cached recents follow; _library/recents files are not edited', async () => {
     const { lib, peek } = await setup();
     const out = await lib.applyMove(await lib.planMove(T, 'Band/Real Album/Tune'), { confirmed: true });
     assert.deepEqual(out.updated, { setlists: 1, recents: 1, kept: 0, pins: 0 });
     const t = await peek();
     const set = (await listRecords(t, 'setlist')).records[0].doc;
     assert.deepEqual(set.entries.map((e) => e.path), ['Band/Real Album/Tune', 'Band/Album/Other']);
+    assert.deepEqual((await lib.readRecents()).map((e) => e.path), ['Band/Real Album/Tune']);
     const recents = (await listRecords(t, 'recents')).records;
-    assert.deepEqual(recents.find((r) => r.doc.device === DEVICE).doc.entries.map((e) => e.path), ['Band/Real Album/Tune']);
-    assert.deepEqual(recents.find((r) => r.doc.device === 'd-other').doc.entries.map((e) => e.path), [T], 'other devices\' files are never edited');
+    assert.deepEqual(recents.find((r) => r.doc.device === 'd-other').doc.entries.map((e) => e.path), [T], 'library folder recents are never edited');
 });
 
 test('apply: an album move moves every song in it and rewrites paths below the folder', async () => {

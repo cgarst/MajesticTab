@@ -4,9 +4,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createFolderLibrary } from '../src/folderLibrary.js';
+import { createFolderLibrary, createCacheTable } from '../src/folderLibrary.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
-import { recordOpen, listRecords, mergeRecents } from '../src/storage/libraryRecords.js';
+import { listRecords, mergeRecents } from '../src/storage/libraryRecords.js';
 import { removeFolderRecent, clearFolderRecents, restoreFolderRecents, resetRecentDedupe } from '../src/folderLibraryRecents.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
@@ -23,55 +23,56 @@ async function setup(on = true) {
     await s.open({ create: true });
     await s.write(`${T}/Tune.gp5`, u8('a'));
     await s.write(`${T2}/Other.gp5`, u8('b'));
-    // another device's file, written before this device does anything
-    await recordOpen(s, 'tablet', { path: T2, sha256: null }, { now: 500 });
-    await recordOpen(s, 'phone', { path: T, sha256: null }, { now: 1000 });
-    await recordOpen(s, 'phone', { path: T2, sha256: null }, { now: 2000 });
     s.close();
+    const c = createCacheTable({ ...fake });
+    await c.putKv('recents', [{ path: T2, sha256: null, openedAt: 2000 }, { path: T, sha256: null, openedAt: 1000 }]);
+    c.close();
     const lib = createFolderLibrary({ storage: flag(on), ...fake, readPack: noPack, deviceId: 'phone' });
-    const files = async () => { const c = createIndexedDbStore(fake); await c.open({}); const { records } = await listRecords(c, 'recents'); c.close?.(); return Object.fromEntries(records.map((r) => [r.doc.device, r.doc.entries.map((e) => e.path)])); };
-    return { lib, files };
+    const cached = async () => { const t = createCacheTable({ ...fake }); const v = (await t.getKv('recents')) || []; t.close(); return v.map((e) => e.path); };
+    const storeRecents = async () => { const t = createIndexedDbStore(fake); await t.open({}); const { records } = await listRecords(t, 'recents'); t.close?.(); return records; };
+    return { lib, cached, storeRecents };
 }
 
 test('flag off: every edit answers null and touches nothing', () => noLibrary(async () => {
-    const { lib, files } = await setup(false);
+    const { lib, cached, storeRecents } = await setup(false);
     assert.equal(await removeFolderRecent(`${T}_recent`, lib), null);
     assert.equal(await clearFolderRecents(lib), null);
     assert.equal(await restoreFolderRecents([{ path: T, openedAt: 1 }], lib), null);
     assert.equal(await removeFolderRecent(`${T}_recent`, null), null);
-    assert.deepEqual(await files(), { tablet: [T2], phone: [T2, T] });
+    assert.deepEqual(await cached(), [T2, T]);
+    assert.equal((await storeRecents()).length, 0);
 }));
 
-test('remove deletes the entry from this device file only, and Undo restores it', async () => {
+test('remove deletes the entry from cached recents only, and Undo restores it', async () => {
     resetRecentDedupe();
-    const { lib, files } = await setup();
+    const { lib, cached, storeRecents } = await setup();
     const out = await removeFolderRecent(`${T}_recent`, lib);
     assert.equal(out.entry.path, T);
     assert.equal(out.stillShown, false);
-    assert.deepEqual(await files(), { tablet: [T2], phone: [T2] });
+    assert.deepEqual(await cached(), [T2]);
+    assert.equal((await storeRecents()).length, 0);
     await restoreFolderRecents([out.entry], lib);
-    assert.deepEqual((await files()).phone, [T2, T]);
+    assert.deepEqual(await cached(), [T2, T]);
 });
 
-test('an item that another device also lists keeps showing; the other file is never edited', async () => {
-    const { lib, files } = await setup();
-    const out = await removeFolderRecent(`${T2}_recent`, lib);
-    assert.equal(out.stillShown, true, 'the tablet file still lists it');
-    assert.deepEqual(await files(), { tablet: [T2], phone: [T] });
-    // an item only another device holds: nothing of this device changes
+test('removing an unlisted item leaves cached recents unchanged', async () => {
+    const { lib, cached } = await setup();
     const t3 = await removeFolderRecent('Nowhere/Else_recent', lib);
     assert.equal(t3.entry, null);
+    assert.equal(t3.stillShown, false);
+    assert.deepEqual(await cached(), [T2, T]);
 });
 
-test('clear empties this device file only; Undo puts the entries back; no file is created', async () => {
-    const { lib, files } = await setup();
+test('clear empties cached recents; Undo puts the entries back; nothing is created when empty', async () => {
+    const { lib, cached, storeRecents } = await setup();
     const out = await clearFolderRecents(lib);
     assert.equal(out.entries.length, 2);
-    assert.equal(out.stillShown, true);
-    assert.deepEqual(await files(), { tablet: [T2], phone: [] });
+    assert.equal(out.stillShown, false);
+    assert.deepEqual(await cached(), []);
+    assert.equal((await storeRecents()).length, 0);
     await restoreFolderRecents(out.entries, lib);
-    assert.deepEqual((await files()).phone, [T2, T]);
-    // a device with no file: nothing is created
+    assert.deepEqual(await cached(), [T2, T]);
+    // a fresh library with no cached recents: nothing is created
     const fresh = createFolderLibrary({ storage: flag(true), ...createFakeIndexedDb(), readPack: noPack, deviceId: 'new' });
     assert.deepEqual(await fresh.clearRecents(), null);
     assert.equal(await fresh.removeRecent(T), null);

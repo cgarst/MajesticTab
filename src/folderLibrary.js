@@ -29,13 +29,14 @@ import { foldName } from './storage/layoutNames.js';
 import { planSongCombine, runSongCombine } from './storage/songCombine.js';
 import { collectTree, restoreTree as restoreTreeFiles } from './storage/treeBackup.js';
 import { exportSongAsMpak, exportTreeAsMpaks, exportTreeFiles } from './storage/folderExport.js';
-import { readIgnored, recordOpen, readAllRecents, removeRecent, clearRecents, restoreRecents, listRecords, saveSetlist, setlistFileStem, deleteRecord, pin as pinRecord, unpin as unpinRecord, readPins } from './storage/libraryRecords.js';
+import { readIgnored, readAllRecents, RECENTS_LIMIT, listRecords, saveSetlist, setlistFileStem, deleteRecord, pin as pinRecord, unpin as unpinRecord, readPins } from './storage/libraryRecords.js';
 import { startBackgroundTask } from './utils/androidBackgroundTask.js';
 import { startIosBackgroundTask } from './utils/iosBackgroundTask.js';
 import { nativePlaceOf, nativeRead as defaultNativeRead, NATIVE_INPUTS_FORMAT } from './libraryReadNative.js';
 
 export const FOLDER_LIBRARY_CACHE_DB = 'majestictab_library_cache';
-export const FOLDER_LIBRARY_DEVICE_KEY = 'majestictab_library_device_id';   // device-local name of this device's `_library/recents` file; in no backup or sync list
+export const FOLDER_LIBRARY_DEVICE_KEY = 'majestictab_library_device_id';   // device-local id; in no backup or sync list
+const RECENTS_KV_KEY = 'recents';
 const FILES = 'files';
 const KV = 'kv';
 const INPUTS = 'inputs';   // per song folder: what the native read gathered of it, with the fingerprint it was read at (see `readTreeNatively`)
@@ -191,6 +192,22 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
     const versions = new Map();   // mapping file path -> version this session last wrote or saw, for ifVersion
     const opened = new Map();   // song path -> { songJson: { doc, version } | null }: what the song's files were when it opened (the ifVersion base of every later write)
     const on = () => isFolderLibraryEnabled();
+    let recentsLock = Promise.resolve();
+    const withRecentsLock = (fn) => { const p = recentsLock.then(fn, fn); recentsLock = p.catch(() => {}); return p; };
+
+    async function loadCachedRecents() {
+        const cached = await cache.getKv(RECENTS_KV_KEY);
+        if (Array.isArray(cached)) return cached;
+        try {
+            const legacy = await readAllRecents(store, { limit: RECENTS_LIMIT });
+            if (legacy.entries?.length) {
+                const migrated = legacy.entries.map(({ path, sha256 = null, openedAt }) => ({ path, sha256: sha256 || null, openedAt }));
+                await cache.putKv(RECENTS_KV_KEY, migrated);
+                return migrated;
+            }
+        } catch { /* ignore unreadable legacy files */ }
+        return null;
+    }
 
     const baseFor = (path) => {
         const o = opened.get(path);
@@ -558,31 +575,71 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (out.ok || out.partial) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
         },
-        // ---- library records (`_library/`), to this library's own store; each call is null where this device keeps no library ----
-        /** Records an open of a path song in this device's `_library/recents` file (newest first, one entry per path, the last 15). */
-        async recordOpen(path, sha256 = null) {
-            if (!on() || !path) return null;
-            return recordOpen(await ensureStore(), deviceId || deviceName(), { path, sha256: sha256 || null });
+        // ---- recents (in this device's cache database, never in the library folder); each call is null where this device keeps no library ----
+        /** Records an open of a path song in the cache (newest first, one entry per path, the last 15). */
+        recordOpen(path, sha256 = null) {
+            if (!on() || !path) return Promise.resolve(null);
+            return withRecentsLock(async () => {
+                await ensureStore();
+                const cur = (await loadCachedRecents()) || [];
+                const open = { path, sha256: sha256 || null, openedAt: Date.now() };
+                const next = [open, ...cur.filter((e) => e.path !== path)]
+                    .sort((a, b) => b.openedAt - a.openedAt)
+                    .slice(0, RECENTS_LIMIT);
+                await cache.putKv(RECENTS_KV_KEY, next);
+                return open;
+            });
         },
-        /** Removes a path from THIS device's recents file only. { entry } (null when this device had no such entry) or null where this device keeps no library. */
-        async removeRecent(path) {
-            if (!on() || !path) return null;
-            return removeRecent(await ensureStore(), deviceId || deviceName(), path);
+        /** Removes a path from cached recents. { entry } (null when not listed) or null when there are no cached recents or this device keeps no library. */
+        removeRecent(path) {
+            if (!on() || !path) return Promise.resolve(null);
+            return withRecentsLock(async () => {
+                await ensureStore();
+                const cur = await loadCachedRecents();
+                if (!Array.isArray(cur)) return null;
+                const entry = cur.find((e) => e.path === path) || null;
+                await cache.putKv(RECENTS_KV_KEY, cur.filter((e) => e.path !== path));
+                return { entry };
+            });
         },
-        /** Empties THIS device's recents file only. { entries } (what was there) or null where this device keeps no library. */
-        async clearRecents() {
-            if (!on()) return null;
-            return clearRecents(await ensureStore(), deviceId || deviceName());
+        /** Empties cached recents. { entries } (what was there) or null when there are no cached recents or this device keeps no library. */
+        clearRecents() {
+            if (!on()) return Promise.resolve(null);
+            return withRecentsLock(async () => {
+                await ensureStore();
+                const cur = await loadCachedRecents();
+                if (!Array.isArray(cur)) return null;
+                await cache.putKv(RECENTS_KV_KEY, []);
+                return { entries: cur };
+            });
         },
-        /** Undo: puts removed entries back into this device's file. Null where this device keeps no library. */
-        async restoreRecents(entries) {
-            if (!on()) return null;
-            return restoreRecents(await ensureStore(), deviceId || deviceName(), entries);
+        /** Undo: puts removed entries back into cached recents. Null where this device keeps no library. */
+        restoreRecents(entries) {
+            if (!on()) return Promise.resolve(null);
+            const back = (entries || []).filter((e) => e && typeof e.path === 'string' && e.path && typeof e.openedAt === 'number' && Number.isFinite(e.openedAt))
+                .map(({ path, sha256 = null, openedAt }) => ({ path, sha256: sha256 || null, openedAt }));
+            if (!back.length) return Promise.resolve(null);
+            return withRecentsLock(async () => {
+                await ensureStore();
+                const cur = (await loadCachedRecents()) || [];
+                const byPath = new Map(cur.map((e) => [e.path, e]));
+                for (const e of back) {
+                    const have = byPath.get(e.path);
+                    if (!have || e.openedAt > have.openedAt) byPath.set(e.path, e);
+                }
+                const next = [...byPath.values()].sort((a, b) => b.openedAt - a.openedAt || (a.path < b.path ? -1 : 1)).slice(0, RECENTS_LIMIT);
+                await cache.putKv(RECENTS_KV_KEY, next);
+                return { entries: next };
+            });
         },
-        /** The opens of every device merged (idle device files are only listed, never removed): [{ path, sha256, openedAt, device }]. */
-        async readRecents(limit) {
-            if (!on()) return null;
-            return (await readAllRecents(await ensureStore(), limit ? { limit } : undefined)).entries;
+        /** Cached recents, newest first: [{ path, sha256, openedAt }]. */
+        readRecents(limit = RECENTS_LIMIT) {
+            if (!on()) return Promise.resolve(null);
+            return withRecentsLock(async () => {
+                await ensureStore();
+                const cur = await loadCachedRecents();
+                return (cur || []).slice(0, limit || RECENTS_LIMIT);
+            });
         },
         /** Every `_library/setlists` record that can be read: [{ id, name, createdAt, updatedAt, entries: [{ id, path, sha256 }] }]. Null where this device keeps no library. */
         async readSetlists() {
@@ -726,7 +783,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (!on() || !store || !lastState) return null;
             const run = await runFolderMove(store, plan, { confirmed });
             if (!run.ok) { if (run.moved?.length) { if (started) await started.catch(() => {}); await this.refresh(); } return { ...run, from: plan?.from, to: plan?.to }; }
-            const followed = await followMove(store, { from: plan.from, to: plan.to, songs: plan.songs, deviceId: deviceId || deviceName() });
+            const followed = await followMove(store, { from: plan.from, to: plan.to, songs: plan.songs, kv: { get: (k) => cache.getKv(k), put: (k, v) => cache.putKv(k, v) } });
             if (started) await started.catch(() => {});
             await this.refresh();
             return { ...run, ...followed, from: plan.from, to: plan.to, songs: plan.songs, changes: run.moved.map((path, i) => ({ path: plan.files[i].from, to: path, change: 'moved' })) };
@@ -745,7 +802,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         async applyCombine(plan, { confirmed = false, typed } = {}) {
             if (!on() || !store || !lastState) return null;
             const run = await runSongCombine(store, plan, { confirmed, typed });
-            const followed = run.ok ? await followMove(store, { from: plan.from, to: plan.to, songs: [plan.from], deviceId: deviceId || deviceName() }) : {};
+            const followed = run.ok ? await followMove(store, { from: plan.from, to: plan.to, songs: [plan.from], kv: { get: (k) => cache.getKv(k), put: (k, v) => cache.putKv(k, v) } }) : {};
             if (started) await started.catch(() => {});
             await this.refresh();
             return { ...run, ...followed, from: plan.from, to: plan.to };
