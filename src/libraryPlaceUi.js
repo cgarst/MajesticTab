@@ -5,8 +5,8 @@
 //   - On a phone: "Choose folder" picks any folder (the Files app on iOS, the system folder picker on Android) so a sync tool can keep it in step, and
 //     "Use the default folder" goes back. Nothing is copied: the library in the folder left stays there.
 //   - In a browser: that the library is in the browser's own storage.
-// A move copies and checks every file, switches, clears the old place, then reloads the app so the library opens from its new place. It holds cloud
-// sync while it runs, can be cancelled between files (nothing is cleared then), and a second run picks up what was already copied.
+// A move copies and checks every file, switches, clears the old place, then reloads the app so the library opens from its new place. It
+// can be cancelled between files (nothing is cleared then), and a second run picks up what was already copied.
 import { getFolderLibrary } from './folderLibraryPath.js';
 
 const el = (tag, cls = '', text = '') => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
@@ -136,8 +136,6 @@ async function moveFolder(box, place) {
 }
 
 async function move(box, toFolder) {
-    const { isSyncRunning, holdSync } = await import('./autoSync.js');
-    if (isSyncRunning()) { box.appendChild(say('error', 'A sync is running. Wait for it to finish, then try again.')); return; }
     const loc = await import('./libraryLocation.js');
     const lib = getFolderLibrary();
     if (!lib.localStore()) await lib.refresh();   // the store must be open
@@ -153,14 +151,14 @@ async function move(box, toFolder) {
     running = true;
     let out;
     try {
-        out = await holdSync(() => loc.moveLibrary({
+        out = await loc.moveLibrary({
             from: lib.localStore(), toFolder,
             shouldStop: () => stop,
             onProgress: ({ done, total, bytes: b, totalBytes }) => {
                 detail.textContent = `${done.toLocaleString()} of ${total.toLocaleString()} · ${size(b)} of ${size(totalBytes)}`;
                 fill.style.transform = `scaleX(${totalBytes ? b / totalBytes : done / Math.max(1, total)})`;
             },
-        }));
+        });
     } catch (err) { out = { ok: false, problem: { reason: err?.message || String(err) } }; }
     running = false;
     if (out?.ok) {

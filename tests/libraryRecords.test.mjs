@@ -1,16 +1,13 @@
 // Run with: node --test tests/libraryRecords.test.mjs
-// _library/ per-record files, tombstone pruning, device-file upkeep: memoryStore only.
+// _library/ per-record files: memoryStore only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryStore } from '../src/storage/memoryStore.js';
-import { writeText, readText, ConflictError } from '../src/storage/contract.js';
+import { writeText, readText } from '../src/storage/contract.js';
 import {
-    updateRecord, saveSetlist, recordOpen, readAllRecents, pin, unpin, readPins, listRecords, readRecord, recordPath, pinFileStem, tombstoneFileStem,
+    updateRecord, saveSetlist, recordOpen, readAllRecents, pin, unpin, readPins, listRecords, readRecord, recordPath, pinFileStem,
     setlistFileStem, deviceFileStem, newPin, newSetlist, mergeSetlist, mergeRecents, nameHash, RECENTS_LIMIT, LibraryRecordError,
 } from '../src/storage/libraryRecords.js';
-import {
-    pruneTombstones, needsFullReconcile, tombstoneIndex, removedElsewhere, recordDeletion, pruneTombstoneFiles, readTombstones, findIdleDeviceFiles,
-} from '../src/storage/libraryTombstones.js';
 
 const open = async () => { const s = createMemoryStore(); await s.open({ create: true }); return s; };
 const DAY = 86400000;
@@ -144,79 +141,6 @@ test('a write whose version moved on is retried against the stored file, not for
     const r = await saveFormatFile(s, recordPath('pin', p), { base: stored.doc, baseVersion: stored.version, next: { ...stored.doc, pinnedAt: 7 } }, KINDS.pin);
     assert.equal(r.merged, true);
     assert.equal((await readRecord(s, 'pin', p)).doc.pinnedAt, 2);   // the earlier pin time wins
-});
-
-test('tombstones: one file per deletion keyed by path; a later deletion of the same path keeps the later time', async () => {
-    const s = await open();
-    await recordDeletion(s, 'A/B/Gone', { now: 100 });
-    await recordDeletion(s, 'a/b/gone', { now: 300 });          // same folded path
-    const { docs } = await readTombstones(s);
-    assert.equal(docs.length, 1);
-    assert.equal(docs[0].deletedAt, 300);
-    assert.equal(docs[0].path, 'A/B/Gone');
-    assert.ok(s.dump().has(`_library/tombstones/${tombstoneFileStem('A/B/Gone')}.json`));
-});
-
-test('the old rule, keyed by path: a tombstone newer than the item means removed elsewhere', () => {
-    const index = tombstoneIndex([{ path: 'A/B/Gone', deletedAt: 500 }]);
-    assert.equal(removedElsewhere({ path: 'A/B/Gone', itemTime: 400, index }), true);
-    assert.equal(removedElsewhere({ path: 'a/b/gone', itemTime: 400, index }), true);
-    assert.equal(removedElsewhere({ path: 'A/B/Gone', itemTime: 600, index }), false);     // added again after the deletion
-    assert.equal(removedElsewhere({ path: 'A/B/Other', itemTime: 0, index }), false);
-});
-
-test('pruning by age: 90 days by default, and a file changed since listing is skipped', async () => {
-    const s = await open();
-    const now = 200 * DAY;
-    await recordDeletion(s, 'old/one', { now: now - 100 * DAY });
-    await recordDeletion(s, 'old/two', { now: now - 91 * DAY });
-    await recordDeletion(s, 'new/one', { now: now - 10 * DAY });
-    assert.deepEqual(pruneTombstones((await readTombstones(s)).docs, { now }).pruned.map((d) => d.path).sort(), ['old/one', 'old/two']);
-    s.failNext('delete', new ConflictError('moved', 'v9'), `_library/tombstones/${tombstoneFileStem('old/two')}`);
-    const r = await pruneTombstoneFiles(s, { now });
-    assert.equal(r.pruned.length, 1);
-    assert.equal(r.skipped.length, 1);
-    assert.deepEqual(r.kept.map((d) => d.path), ['new/one']);
-    assert.equal((await readTombstones(s)).docs.length, 2);
-});
-
-test('pruning never removes an unreadable tombstone file', async () => {
-    const s = await open();
-    await writeText(s, '_library/tombstones/junk.json', 'not json');
-    await writeText(s, '_library/tombstones/bad.json', JSON.stringify({ format: 'majestictab_tombstone', version: 1, path: 'x' }));
-    const r = await pruneTombstoneFiles(s, { now: 1e12 });
-    assert.deepEqual(r.pruned, []);
-    assert.equal(r.unreadable.length, 2);
-    assert.equal(await readText(s, '_library/tombstones/junk.json'), 'not json');
-});
-
-test('a baseline older than the oldest kept tombstone forces a full reconcile', () => {
-    const now = 300 * DAY;
-    const kept = [{ path: 'a', deletedAt: now - 60 * DAY }, { path: 'b', deletedAt: now - 5 * DAY }];
-    assert.equal(needsFullReconcile({ baselineAt: now - 61 * DAY, kept, now }), true);
-    assert.equal(needsFullReconcile({ baselineAt: now - 59 * DAY, kept, now }), false);
-    assert.equal(needsFullReconcile({ baselineAt: null, kept, now }), true);
-    // no tombstone left: older than the prune horizon forces it too
-    assert.equal(needsFullReconcile({ baselineAt: now - 91 * DAY, kept: [], now }), true);
-    assert.equal(needsFullReconcile({ baselineAt: now - 10 * DAY, kept: [], now }), false);
-});
-
-test('device files untouched for months are listed for upkeep and never removed', async () => {
-    const s = await open();
-    await recordOpen(s, 'old-phone', { path: 'A/B/C' }, { now: 1000 });
-    await recordOpen(s, 'laptop', { path: 'A/B/C' }, { now: 1000 + 150 * DAY });
-    await recordOpen(s, 'me', { path: 'A/B/C' }, { now: 1000 + 160 * DAY });
-    await writeText(s, '_library/recents/junk.json', 'not json');
-    const now = 1000 + 400 * DAY;
-    const before = [...s.dump().keys()].sort();
-    const rows = await findIdleDeviceFiles(s, { now, idleDays: 120, ownDevice: 'me' });
-    assert.deepEqual(rows.map((r) => r.device), ['old-phone', 'laptop']);
-    const late = await findIdleDeviceFiles(s, { now: Date.now() + 400 * DAY, idleDays: 120, ownDevice: 'me' });
-    assert.deepEqual(late.filter((r) => !r.readable).map((r) => r.path), ['_library/recents/junk.json']);   // unreadable: judged by the store's time
-    assert.equal(rows.find((r) => r.device === 'old-phone').readable, true);
-    assert.deepEqual([...s.dump().keys()].sort(), before);
-    // recent enough: not listed
-    assert.deepEqual(await findIdleDeviceFiles(s, { now: 1000 + 161 * DAY, idleDays: 120, ownDevice: 'me' }).then((r) => r.map((x) => x.device)), ['old-phone']);
 });
 
 test('nameHash is stable and 28 hex characters', () => {

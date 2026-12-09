@@ -8,15 +8,12 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { createNativeFolderStore } from '../src/storage/folderStore.js';
 import { nodeTauriFs } from './storage/fakes.mjs';
-import { runTreeSync } from '../src/storage/treeSync.js';
 import { runFolderDelete } from '../src/storage/pathMove.js';
-import { followMove } from '../src/folderLibraryMove.js';
 import { createFolderLibrary } from '../src/folderLibrary.js';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { createMemoryStore } from '../src/storage/memoryStore.js';
 import { saveSongJson, newSongJson, readSongJson } from '../src/storage/songJson.js';
 import { saveSetlist, recordOpen, pin, readPins, listRecords, keepFile, readIgnored, readAllRecents } from '../src/storage/libraryRecords.js';
-import { readTombstones } from '../src/storage/libraryTombstones.js';
 import { planFolderMove, planFolderDelete, runFolderMove, rewritePath, rewriteDeviceKey, rewriteEntries, isInside } from '../src/storage/pathMove.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 
@@ -115,24 +112,22 @@ test('apply: the song moves with all its files, song.json and its pin come along
     assert.ok(out.changes.some((c) => c.path === `${T}/Tune.gp5` && c.to === 'Band/Real Album/Tune/Tune.gp5'), 'the files are listed for the sync report');
 });
 
-test('apply: setlist entries and this device\'s recents follow; another device\'s recents are not edited; the old song path gets a tombstone', async () => {
+test('apply: setlist entries and this device\'s recents follow; another device\'s recents are not edited', async () => {
     const { lib, peek } = await setup();
     const out = await lib.applyMove(await lib.planMove(T, 'Band/Real Album/Tune'), { confirmed: true });
-    assert.deepEqual(out.updated, { setlists: 1, recents: 1, kept: 0, pins: 0, tombstones: 1 });
+    assert.deepEqual(out.updated, { setlists: 1, recents: 1, kept: 0, pins: 0 });
     const t = await peek();
     const set = (await listRecords(t, 'setlist')).records[0].doc;
     assert.deepEqual(set.entries.map((e) => e.path), ['Band/Real Album/Tune', 'Band/Album/Other']);
     const recents = (await listRecords(t, 'recents')).records;
     assert.deepEqual(recents.find((r) => r.doc.device === DEVICE).doc.entries.map((e) => e.path), ['Band/Real Album/Tune']);
     assert.deepEqual(recents.find((r) => r.doc.device === 'd-other').doc.entries.map((e) => e.path), [T], 'other devices\' files are never edited');
-    assert.deepEqual((await readTombstones(t)).docs.map((d) => d.path), [T]);
 });
 
-test('apply: an album move moves every song in it and rewrites paths below the folder; a tombstone for each song', async () => {
+test('apply: an album move moves every song in it and rewrites paths below the folder', async () => {
     const { lib, peek } = await setup();
     const out = await lib.applyMove(await lib.planMove('Band/Album', 'Band/Renamed'), { confirmed: true });
     assert.equal(out.ok, true);
-    assert.equal(out.updated.tombstones, 2);
     const set = (await listRecords(await peek(), 'setlist')).records[0].doc;
     assert.deepEqual(set.entries.map((e) => e.path), ['Band/Renamed/Tune', 'Band/Renamed/Other']);
     assert.ok(lib.getSong('Band/Renamed/Other'));
@@ -147,13 +142,11 @@ test('apply: an artist folder rename moves the artist\'s pin to the new name', a
     assert.deepEqual((await readPins(await peek())).artists, ['The Band']);
 });
 
-test('apply: a case-only rename keeps the song (no tombstone, pin and records stay)', async () => {
-    const { lib, peek } = await setup();
+test('apply: a case-only rename keeps the song (pin and records stay)', async () => {
+    const { lib } = await setup();
     const out = await lib.applyMove(await lib.planMove('Band', 'BAND'), { confirmed: true });
     assert.equal(out.ok, true, JSON.stringify(out));
-    assert.equal(out.updated.tombstones, 0);
     assert.equal(out.updated.pins, 0);
-    assert.deepEqual((await readTombstones(await peek())).docs, []);
     assert.ok(lib.getSong('BAND/Album/Tune'));
 });
 
@@ -227,7 +220,7 @@ test('delete: plan lists the folder (song.json last) and counts packs; refuses a
     assert.ok((await lib.planDelete('No/Such/Song')).problems.includes('nothing-there'));
 });
 
-test('delete: needs confirmed true; then writes the tombstone first, removes every file and the song leaves the library', async () => {
+test('delete: needs confirmed true; then removes every file and the song leaves the library', async () => {
     const { lib, peek } = await setup();
     const plan = await lib.planDelete(T);
     const before = await paths(peek);
@@ -237,11 +230,10 @@ test('delete: needs confirmed true; then writes the tombstone first, removes eve
     assert.equal(out.ok, true);
     assert.equal(out.deleted.length, 4);
     assert.ok(!(await paths(peek)).some((p) => p.startsWith(`${T}/`)));
-    assert.deepEqual((await readTombstones(await peek())).docs.map((d) => d.path), [T]);
     assert.equal(lib.getSong(T), null);
 });
 
-test('delete: a file changed after the plan keeps the whole song and leaves no tombstone', async () => {
+test('delete: a file changed after the plan keeps the whole song', async () => {
     const { lib, peek } = await setup();
     const plan = await lib.planDelete(T);
     await (await peek()).write(`${T}/Tune.flac`, u8('edited'));
@@ -250,7 +242,6 @@ test('delete: a file changed after the plan keeps the whole song and leaves no t
     assert.equal(out.reason, 'changed');
     assert.equal(out.deleted.length, 0);
     assert.ok((await paths(peek)).includes(`${T}/Tune.flac`));
-    assert.deepEqual((await readTombstones(await peek())).docs, []);
 });
 
 test('delete: a failure part-way stops, keeps song.json and reports what is left', async () => {
@@ -300,37 +291,4 @@ test('a title the folder cannot hold as typed is kept in song.json', async () =>
     const { lib } = await setup();
     assert.equal((await lib.setSongFacts(T, { names: { title: 'Tune?', artist: 'Band', album: 'Album' } })).ok, true);
     assert.equal(lib.getSong(T).title, 'Tune?');
-});
-
-test('a song renamed onto a path that was deleted before still syncs, and so does a rename back', async () => {
-    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'mt-sync-'));
-    try {
-        const open = async (name) => { const s = createNativeFolderStore(path.join(dir, name), { fs: nodeTauriFs, rootName: null }); await s.open({ create: true }); return s; };
-        const local = await open('device'), remote = await open('cloud');
-        let baseline;
-        const sync = async () => { baseline = (await runTreeSync({ local, remote, baseline, confirmed: true })).baseline; };
-        const songs = async (s) => (await s.list('')).map((e) => e.path).filter((p) => !p.startsWith('_library/')).sort();
-        const move = async (from, to) => {
-            const plan = planFolderMove({ files: await local.list(`${from}/`), roots: [{ path: from, kind: 'song' }], from, to });
-            assert.equal((await runFolderMove(local, plan, { confirmed: true })).ok, true);
-            await followMove(local, { from, to, songs: [from], deviceId: DEVICE });
-        };
-        await local.write('Band/Album/Empty/song.json', u8('{"empty":true}'));
-        await local.write('Band/Album/Wrong/a.gp5', u8('score'));
-        await sync();
-        await new Promise((r) => setTimeout(r, 20));
-        const del = planFolderDelete({ files: await local.list('Band/Album/Empty/'), roots: [{ path: 'Band/Album/Empty', kind: 'song' }], path: 'Band/Album/Empty' });
-        assert.equal((await runFolderDelete(local, del, { confirmed: true })).ok, true);
-        await sync();
-        for (const [from, to] of [['Band/Album/Wrong', 'Band/Album/Empty'], ['Band/Album/Empty', 'Band/Album/Wrong'], ['Band/Album/Wrong', 'Band/Album/Empty']]) {
-            await new Promise((r) => setTimeout(r, 20));
-            await move(from, to);
-            await sync();
-            assert.deepEqual(await songs(remote), [`${to}/a.gp5`], `cloud after ${from} -> ${to}`);
-        }
-        // a device that never saw any of it gets the song
-        const other = await open('other');
-        await runTreeSync({ local: other, remote, confirmed: true });
-        assert.deepEqual(await songs(other), ['Band/Album/Empty/a.gp5']);
-    } finally { await fsp.rm(dir, { recursive: true, force: true }); }
 });

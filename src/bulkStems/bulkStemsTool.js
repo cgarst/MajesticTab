@@ -10,7 +10,6 @@ import { splitRecording, splitStatus, useCpuOnly, setCpuOnly } from '../audioSyn
 import { slotFileKey, slotSourceKey } from '../audioSync/slotKeys.js';
 import { getEmbeddedSyncPoints } from '../audioSync/realAudioController.js';
 import { saveRecord } from '../audioSync/syncStore.js';
-import { holdSync } from '../autoSync.js';
 import { startBackgroundTask } from '../utils/androidBackgroundTask.js';
 import { unsplitRecording, embeddedTabs, hasAudioAsset, createStemRun } from './stemQueue.js';
 
@@ -111,19 +110,17 @@ async function embeddedRecording(song, songKey) {
 async function splitSong(song, { signal, onProgress }) {
     const songKey = pathPlayerKey({ librarySongId: song.id, tabId: song.embeddedTab || song.defaultTabId, artist: song.artist, title: song.title });
     if (!songKey) throw new Error('This song is not in the library');
-    await holdSync(async () => {
-        const mix = song.mix
-            ? { id: pathAudioId(song.id, song.mix.id), name: baseName(song.mix.sources.find((s) => s.type === 'file' && s.path).path) }
-            : await embeddedRecording(song, songKey);
-        const done = await splitRecording(songKey, mix, { cpu: useCpuOnly(), signal, onProgress });
-        // The Guitar Pro file's own points go with the stems themselves
-        if (mix.points?.length) saveRecord(songKey, { kind: 'local', audioId: done.lead.id, name: done.lead.name, durationMs: done.lead.durationMs ?? null, fingerprint: done.lead.fingerprint }, mix.points);
-        for (const slot of ['original', 'backing']) {
-            keyStorage.setItem(slotSourceKey(songKey, slot), 'local');
-            keyStorage.setItem(slotFileKey(songKey, slot), done.lead.id);
-        }
-        await pathWritesDone(songKey);
-    });
+    const mix = song.mix
+        ? { id: pathAudioId(song.id, song.mix.id), name: baseName(song.mix.sources.find((s) => s.type === 'file' && s.path).path) }
+        : await embeddedRecording(song, songKey);
+    const done = await splitRecording(songKey, mix, { cpu: useCpuOnly(), signal, onProgress });
+    // The Guitar Pro file's own points go with the stems themselves
+    if (mix.points?.length) saveRecord(songKey, { kind: 'local', audioId: done.lead.id, name: done.lead.name, durationMs: done.lead.durationMs ?? null, fingerprint: done.lead.fingerprint }, mix.points);
+    for (const slot of ['original', 'backing']) {
+        keyStorage.setItem(slotSourceKey(songKey, slot), 'local');
+        keyStorage.setItem(slotFileKey(songKey, slot), done.lead.id);
+    }
+    await pathWritesDone(songKey);
 }
 
 function startRun(songs) {

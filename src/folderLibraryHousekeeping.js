@@ -22,7 +22,6 @@ import { scanUpkeep } from './storage/upkeepScan.js';
 import { keepFile } from './storage/libraryRecords.js';
 import { saveStemsJson, newStemsJson } from './storage/stemsJson.js';
 import { stemGroupId } from './storage/songFolderMerge.js';
-import { isCloudOnlyVersion } from './storage/treeSync.js';
 import { cleanLayoutName, foldName, uniqueName } from './storage/layoutNames.js';
 
 const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
@@ -170,32 +169,23 @@ export function looseStems(view) {
  * with mapping entries): its song.json entries and files are renamed to the group id; a recording that shared a stem's mapping shares the group's; a pick of a stem
  * becomes the group, and the group is picked as the original when nothing is. Order: stems.json, the moves, the mapping files, then song.json, so a stop part way
  * leaves every file in place and a second run continues.
- * A file kept in the cloud only (online-only) is moved inside the cloud (`opts.moveCloudOnly`, folderLibrary.js), never brought down. A song whose stems.json
+ * A song whose stems.json
  * already lists files that are still at the top of the song folder (same name and size; a run that stopped, or one on a device that did not hold the files)
  * is finished the same way. Needs `confirmed: true`.
  * @returns { ok: true, dir, recordingId, moved } | { ok: false, reason, ... }
  */
-export async function groupLooseStems(store, snap, { root, view }, { confirmed = false } = {}, opts = {}) {
+export async function groupLooseStems(store, snap, { root, view }, { confirmed = false } = {}) {
     if (confirmed !== true) return { ok: false, reason: 'not-confirmed' };
     if (root.kind === 'book') return { ok: false, reason: 'book-folder' };
     const prefix = `${root.path}/`;
     let listing;
     try { listing = await store.list(prefix); } catch (err) { return failure(err); }
     const byPath = new Map(listing.map((e) => [e.path, e]));
-    const isCloudOnly = (e) => !!e && (e.cloudOnly === true || isCloudOnlyVersion(e.version));
-    /** One file into the group folder: inside the cloud when it is kept there only, else through the store (moveFile verifies before the original goes). */
-    const moveOne = async (from, to) => {
-        if (isCloudOnly(await store.stat(from))) {   // as it is now: hashing a file with no recorded sha256 may have brought it down
-            if (typeof opts.moveCloudOnly !== 'function') throw Object.assign(new Error('A file kept in the cloud only cannot be moved here'), { cloudOnly: true });
-            return opts.moveCloudOnly(from, to);
-        }
-        return moveFile(store, from, to);
-    };
     const runMoves = async (pairs, dir) => {
         const moved = [];
         for (const { rel, from, to } of pairs) {
-            try { await moveOne(from, to); moved.push(rel); } catch (err) {
-                return { ok: false, reason: err instanceof ConflictError ? 'changed' : err?.cloudOnly || err?.name === 'CloudOnlyError' ? 'cloud-only' : 'error', message: err?.message, dir, partial: true, moved, notMoved: pairs.map((x) => x.rel).filter((r) => !moved.includes(r)) };
+            try { await moveFile(store, from, to); moved.push(rel); } catch (err) {
+                return { ok: false, reason: err instanceof ConflictError ? 'changed' : 'error', message: err?.message, dir, partial: true, moved, notMoved: pairs.map((x) => x.rel).filter((r) => !moved.includes(r)) };
             }
         }
         return { ok: true, moved };

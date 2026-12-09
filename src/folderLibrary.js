@@ -27,21 +27,13 @@ import { replaceScoreFile } from './storage/songFolderReplace.js';
 import { followMove } from './folderLibraryMove.js';
 import { foldName } from './storage/layoutNames.js';
 import { planSongCombine, runSongCombine } from './storage/songCombine.js';
-import { recordDeletion, readTombstones, tombstoneIndex, removedElsewhere } from './storage/libraryTombstones.js';
 import { collectTree, restoreTree as restoreTreeFiles } from './storage/treeBackup.js';
-import { runTreeSync, countTreeEntries, emptyBaseline, treeBaselineKey, CLOUD_ONLY, isCloudOnlyVersion, cloudOnlyVersion, TREE_CURRENT_KEY } from './storage/treeSync.js';
-import { keepRule, planEviction, applyEviction, fetchCloudOnly, CloudOnlyError, isPackPath, isHashedPath, canBeCloudOnly } from './storage/onlineOnly.js';
-import { createCloudOnlyView } from './storage/cloudOnlyView.js';
-import { markAfterTreeSync } from './storage/conversionMarker.js';
 import { exportSongAsMpak, exportTreeAsMpaks, exportTreeFiles } from './storage/folderExport.js';
-import { recordReport } from './syncReport.js';
 import { readIgnored, recordOpen, readAllRecents, removeRecent, clearRecents, restoreRecents, listRecords, saveSetlist, setlistFileStem, deleteRecord, pin as pinRecord, unpin as unpinRecord, readPins } from './storage/libraryRecords.js';
 import { startBackgroundTask } from './utils/androidBackgroundTask.js';
 import { startIosBackgroundTask } from './utils/iosBackgroundTask.js';
 import { nativePlaceOf, nativeRead as defaultNativeRead, NATIVE_INPUTS_FORMAT } from './libraryReadNative.js';
 
-/** The identity of a setlist's tombstone: its id with a scheme, so it can never be the path of a song folder (folder names have no colon). */
-export const setlistTombstonePath = (id) => `setlist:${id}`;
 export const FOLDER_LIBRARY_CACHE_DB = 'majestictab_library_cache';
 export const FOLDER_LIBRARY_DEVICE_KEY = 'majestictab_library_device_id';   // device-local name of this device's `_library/recents` file; in no backup or sync list
 const FILES = 'files';
@@ -190,15 +182,10 @@ const EMPTY = Object.freeze([]);
  * @param deps.hashFile   async (path, entry) -> sha256; default reads the file from the store
  * @param deps.nativeRead  the native read (libraryReadNative.js nativeRead): default that one (it is null outside the app); null: never; tests pass a stand-in
  */
-export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: range, readPack, hashFile, cacheName, createStore, deviceId, openRemote = null, deviceSync, nativeRead = defaultNativeRead } = {}) {
+export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: range, readPack, hashFile, cacheName, createStore, deviceId, nativeRead = defaultNativeRead } = {}) {
     let store = null, cache = null, state = null, started = null;
     let keptInputs = null, storedInputPaths = null;   // the native read's saved inputs per song folder (valid ones), and every path that has a row
-    // Online-only (storage/onlineOnly.js): `raw` is this device's bytes and what tree sync works on; `store` is the view that also shows the files
-    // kept in the cloud only (storage/cloudOnlyView.js). `cloud` caches which files those are, from the current sync location's baseline.
-    let raw = null, cloud = null;
-    const CURRENT_LOCATION_KEY = TREE_CURRENT_KEY;
     let views = new Map(), roots = [], issues = [], unfiled = [], lastState = null;
-    let rootIndex = { of: null, map: new Map() };   // roots by path, for filesStateNow (rebuilt when the tree is read again)
     const pendingPaths = new Set();
     const viewCache = new Map();
     const versions = new Map();   // mapping file path -> version this session last wrote or saw, for ifVersion
@@ -223,231 +210,17 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
                 state = await cache.load();
                 keptInputs = null; storedInputPaths = null;
                 if (!state) { const moved = await cache.getKv(MOVED_HASHES_KEY); if (moved) state = { hashes: moved }; }   // just moved here: only the score hashes
-                raw = made;
-                store = createCloudOnlyView(made, { cloudFiles, fetch: fetchOne, removeCloudOnly });
+                store = made;
                 return store;
             })().finally(() => { opening = null; });
         }
         return opening;
     }
 
-    // ---- online-only (storage/onlineOnly.js) ----
-    /** Files kept in the cloud only: Map path -> { size }, from the current location's baseline. */
-    async function cloudFiles() {
-        if (cloud) return cloud.files;
-        const location = await cache.getKv(CURRENT_LOCATION_KEY);
-        const base = location ? await cache.getKv(treeBaselineKey(location)) : null;
-        const files = new Map(Object.entries(base?.files || {}).filter(([, b]) => b?.l === CLOUD_ONLY).map(([p, b]) => [p, { size: b.size || 0, r: b.r }]));
-        cloud = { location, files };
-        return files;
-    }
-    /** This device's sync location, opened without asking : { remote, location } or null. */
-    const openLocation = async () => (openRemote ? openRemote() : (await import('./syncBackend.js')).openSyncLocation());
-    /** Opening a cloud-only file: brought down from the current location, written here, and recorded in its baseline. */
-    // `folderLibrary:cloudFetch` events ({ phase: 'start' | 'done' | 'error', path, message }) let the app say that a file is downloading, and why it could not
-    const sayFetch = (phase, path, message = '') => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:cloudFetch', { detail: { phase, path, message } })); } catch { /* no events here (tests) */ } };
-    const fetching = new Map();   // path -> the download in flight, so opening a file while its song downloads takes one download
-    let fetchChain = Promise.resolve();   // one download at a time: each one reads and writes the sync baseline, so two at once could lose an update (the library reads several songs at once)
-    function fetchOne(path, { quiet = false } = {}) {
-        if (!fetching.has(path)) {
-            const run = fetchChain.then(() => fetchOneNow(path, { quiet }));
-            fetchChain = run.catch(() => {});
-            fetching.set(path, run.finally(() => fetching.delete(path)));
-        }
-        return fetching.get(path);
-    }
-    async function fetchOneNow(path, { quiet = false } = {}) {
-        const say = quiet ? () => {} : sayFetch;
-        await cloudFiles();
-        const location = cloud.location;
-        say('start', path);
-        try {
-            let place = null;
-            try { place = await openLocation(); } catch { place = null; }
-            if (!place?.remote) throw new CloudOnlyError('This file is in your cloud library. Connect to the internet to open it.', { path, offline: true });
-            if (place.location !== location) throw new CloudOnlyError('This file is in the cloud location you synced with before. Sync with it again to open it.', { path });
-            const key = treeBaselineKey(location);
-            const out = await fetchCloudOnly({ local: raw, remote: place.remote, baseline: (await cache.getKv(key)) || emptyBaseline(), path });
-            await cache.putKv(key, out.baseline);
-            cloud = null;
-            say('done', path);
-            return out.bytes;
-        } catch (err) { say('error', path, err?.message || 'It could not be downloaded.'); throw err; }
-    }
-
-    /**
-     * Moves a file kept in the cloud only (online-only) inside the cloud: copied on the service's side (no bytes through the device), checked, recorded in the
-     * baseline under its new path, then the original goes (only while it is still the version the baseline knows). Nothing is written here. A stop after the
-     * copy leaves both paths known, so the next sync changes nothing and a second run continues.
-     */
-    async function moveCloudOnly(from, to) {
-        await cloudFiles();
-        const location = cloud.location;
-        if (!location) throw new CloudOnlyError('This library does not sync, so a file kept in the cloud cannot be moved.', { path: from });
-        const key = treeBaselineKey(location);
-        const before = await cache.getKv(key);
-        const b = before?.files?.[from];
-        if (b?.l !== CLOUD_ONLY) throw new CloudOnlyError('This file is not kept in the cloud only.', { path: from });
-        let place = null;
-        try { place = await openLocation(); } catch { place = null; }
-        if (!place?.remote) throw new CloudOnlyError('This file is in your cloud library. Connect to the internet to move it.', { path: from, offline: true });
-        if (place.location !== location) throw new CloudOnlyError('This file is in the cloud location you synced with before. Sync with it again to move it.', { path: from });
-        // a store with no copy on the service's side: the bytes pass through once and are not kept here
-        const made = typeof place.remote.copy === 'function' ? await place.remote.copy(from, to, { ifVersion: null })
-            : await (async () => { const bytes = await place.remote.read(from); const w = await place.remote.write(to, bytes, { ifVersion: null }); return { version: w.version, size: bytes.byteLength }; })();
-        if ((made.contentHash && made.sourceHash && made.contentHash !== made.sourceHash) || (b.size && made.size && made.size !== b.size)) {
-            await place.remote.delete(to, { ifVersion: made.version }).catch(() => {});
-            throw new CloudOnlyError('The copy in the cloud could not be verified; the original was kept.', { path: from });
-        }
-        const withCopy = (await cache.getKv(key)) || emptyBaseline();
-        await cache.putKv(key, { ...withCopy, files: { ...withCopy.files, [to]: { l: CLOUD_ONLY, r: made.version, size: made.size || b.size || 0 } } });
-        cloud = null;
-        await place.remote.delete(from, { ifVersion: b.r });
-        const after = (await cache.getKv(key)) || emptyBaseline();
-        const files = { ...after.files };
-        delete files[from];
-        await cache.putKv(key, { ...after, files });
-        cloud = null;
-        return { version: cloudOnlyVersion(made.version) };
-    }
-
-    // ---- pack summaries (online-only): what the list reads from a pack, kept per path so a pack can stay in the cloud ----
-    // { l: the local version it was read from, r: the cloud version it describes, summary }. Valid for a cloud-only pack when r is the
-    // baseline's cloud version; a sync that sees a new cloud version reads the summary again (range reads of the cloud copy).
-    const PACK_SUMMARY = (path) => `packSummary:${path}`;
     const basePackReader = () => readPack || createPackSummaryReader();
-    async function rememberPackSummary(path, entry) { try { await cache.putKv(PACK_SUMMARY(path), entry); } catch { /* the next refresh reads it again */ } }
-    /** The merge's pack reader: a cloud-only pack from its cached summary (brought down when there is none yet, never dropped); any other read is remembered. */
-    function packReader() {
-        const base = basePackReader();
-        return async (st, info) => {
-            const location = cloud?.location ?? (await cache.getKv(CURRENT_LOCATION_KEY));
-            const b = location ? (await cache.getKv(treeBaselineKey(location)))?.files?.[info.path] : null;
-            if (isCloudOnlyVersion(info.version)) {
-                const c = await cache.getKv(PACK_SUMMARY(info.path));
-                if (c && b?.r != null && c.r === b.r) return c.summary;
-                await fetchOne(info.path);   // no summary for this cloud version yet: the pack comes down once, so the song stays in the list
-                const here = await raw.stat(info.path);
-                const summary = await base(raw, { ...info, size: here.size, version: here.version });
-                const after = (await cache.getKv(treeBaselineKey(location)))?.files?.[info.path];
-                await rememberPackSummary(info.path, { l: here.version, r: after?.r ?? null, summary });
-                return summary;
-            }
-            const summary = await base(st, info);
-            const c = await cache.getKv(PACK_SUMMARY(info.path));
-            const r = b && b.l === info.version ? b.r : null;   // the cloud holds these same bytes
-            if (!c || c.l !== info.version || c.r !== r) await rememberPackSummary(info.path, { l: info.version, r, summary });
-            return summary;
-        };
-    }
-    /** A cloud-only file removed in the library (a delete the person asked for): the next sync removes it in the cloud too. Read fresh, so a baseline reset meanwhile (undo) is never turned into removals. */
-    async function removeCloudOnly(path) {
-        const location = await cache.getKv(CURRENT_LOCATION_KEY);
-        if (!location) return;
-        const key = treeBaselineKey(location);
-        const base = await cache.getKv(key);
-        if (base?.files?.[path]?.l !== CLOUD_ONLY) { cloud = null; return; }
-        await cache.putKv(key, { ...base, files: { ...base.files, [path]: { ...base.files[path], l: 'removed-here' } } });
-        cloud = null;
-    }
-    // ---- score hashes (online-only): the list matches loose scores and book PDFs to song.json by hash; kept per path like pack summaries ----
-    // { l: the local version it was hashed from, r: the cloud version it describes, sha256 }
-    const SCORE_HASH = (path) => `scoreHash:${path}`;
+    const packReader = () => basePackReader();
     const hashBytesOf = (path, entry, st) => (hashFile ? hashFile(path, entry) : st.read(path).then((b) => sha256(b)));
-    /** The merge's and reconcile's hasher: a cloud-only score from its cached hash (brought down when there is none yet, never dropped); any other hash is remembered. */
-    function scoreHasher() {
-        return async (path, entry = {}) => {
-            const location = cloud?.location ?? (await cache.getKv(CURRENT_LOCATION_KEY));
-            const b = location ? (await cache.getKv(treeBaselineKey(location)))?.files?.[path] : null;
-            const c = await cache.getKv(SCORE_HASH(path));
-            if (entry.cloudOnly || isCloudOnlyVersion(entry.version)) {
-                if (c && b?.r != null && c.r === b.r) return c.sha256;
-                await fetchOne(path);   // no hash for this cloud version yet: the file comes down once, so the song keeps its tab
-                const here = await raw.stat(path);
-                const sha = await hashBytesOf(path, { ...entry, version: here.version, size: here.size }, raw);
-                const after = (await cache.getKv(treeBaselineKey(location)))?.files?.[path];
-                try { await cache.putKv(SCORE_HASH(path), { l: here.version, r: after?.r ?? null, sha256: sha }); } catch { /* read again next time */ }
-                return sha;
-            }
-            const sha = await hashBytesOf(path, entry, store);
-            const r = b && b.l === entry.version ? b.r : null;
-            if (isHashedPath(path) && (!c || c.l !== entry.version || c.r !== r || c.sha256 !== sha)) { try { await cache.putKv(SCORE_HASH(path), { l: entry.version, r, sha256: sha }); } catch { /* next time */ } }
-            return sha;
-        };
-    }
-    /** After a sync: a score or book PDF left in (or changed in) the cloud only is hashed from the cloud copy (read, not kept), so the list keeps it. */
-    /**
-     * After a sync, for each file it left (or that changed) in the cloud only: a pack has its summary read again from the cloud copy (range reads, not
-     * the whole pack), and a loose score or book PDF is read to cache its hash (the list matches scores to song.json by hash; the bytes are not kept).
-     * One file at a time, with progress ({ phase: 'details', current, total, name }), since a large library has many.
-     */
-    const DETAIL_READS = 6;
-    async function readCloudDetails(remote, out, onProgress = () => {}, shouldStop = () => false) {
-        const todo = out.report.entries.filter((e) => e.change === 'listed' && (isPackPath(e.path) || isHashedPath(e.path)) && out.baseline.files?.[e.path]?.l === CLOUD_ONLY);
-        if (!todo.length) return;
-        const base = basePackReader();
-        // Several at a time: each read is a few network round trips, so one after another a big library takes very long
-        let next = 0;
-        let done = 0;
-        const one = async (e) => {
-            const b = out.baseline.files[e.path];
-            try {
-                if (isPackPath(e.path)) await rememberPackSummary(e.path, { l: null, r: b.r, summary: await base(remote, { path: e.path, size: b.size, version: b.r }) });
-                else await cache.putKv(SCORE_HASH(e.path), { l: null, r: b.r, sha256: await hashBytesOf(e.path, { path: e.path, size: b.size, version: b.r }, remote) });
-            } catch { /* the next refresh brings it down to read it */ }
-            onProgress({ phase: 'details', current: ++done, total: todo.length, name: e.path });
-        };
-        await Promise.all(Array.from({ length: Math.min(DETAIL_READS, todo.length) }, async () => {
-            while (next < todo.length) {
-                if (shouldStop()) return;   // what is not read here is read by the next refresh, which brings the file down to read it
-                await one(todo[next++]);
-            }
-        }));
-        if (shouldStop()) return;
-        onProgress({ phase: 'details', current: todo.length, total: todo.length, name: '' });
-    }
-    /** "Keep all files on device" off (the old library's switch, the same key): online-only. Off with no storage (tests, and before the app sets it). */
-    const onlineOnlyOn = () => { const st = storage === undefined ? safeStorage() : storage; try { return Boolean(st) && st.getItem('majestictab_sync_hybrid') !== '0'; } catch { return false; } };
-    /**
-     * What a sync carries besides songs (folderLibraryDeviceSync.js): search providers and SoundFonts, with this device's own stores. `deviceSync`:
-     * { deps } (tests), null (none), or unset: this device's stores in a browser or the app, none elsewhere (node).
-     */
-    let deviceSyncLoaded = null;
-    async function deviceSyncOf() {
-        if (deviceSync === null) return null;
-        if (!deviceSyncLoaded) {
-            deviceSyncLoaded = (async () => {
-                if (deviceSync === undefined && (typeof window === 'undefined' || !globalThis.indexedDB)) return null;
-                const mod = await import('./folderLibraryDeviceSync.js');
-                return { mod, deps: deviceSync?.deps || await mod.defaultDeviceDeps() };
-            })().catch((err) => { console.warn('[sync] settings and SoundFonts are not synced on this device', err); return null; });
-        }
-        return deviceSyncLoaded;
-    }
-    /**
-     * What this device keeps whole: pinned songs, songs in setlists, and the SoundFonts it has selected. For a sync (`downloaded`), also every song whose
-     * files are all here (opened, so downloaded whole: openSong): a file that reaches it later comes down too, so a song is never left partly here. Remove
-     * local copies does not count those, so it can still free them.
-     */
-    async function currentKeepRule({ downloaded = false } = {}) {
-        const ds = await deviceSyncOf();
-        const extra = downloaded ? downloadedRoots() : [];
-        return keepRule({ keepRoots: [...(await keepRoots()), ...extra], keepPrefixes: ds ? ds.mod.keptFontPrefixes(ds.deps) : [] });
-    }
-    /** Song folders whose files are all on this device (at least one file that can stay in the cloud, none kept in the cloud only), from the last read of the tree. */
-    function downloadedRoots() {
-        return roots.filter((r) => r.kind !== 'book').filter((r) => {
-            const files = (r.files || []).filter((f) => canBeCloudOnly(f.path));
-            return files.length > 0 && !files.some((f) => isCloudOnlyVersion(f.version));
-        }).map((r) => r.path);
-    }
-    /** The folders this device keeps whole: pinned songs and songs in setlists. */
-    async function keepRoots() {
-        const pinned = [...views.values()].filter((v) => v.pinned).map((v) => v.path);
-        let lists = [];
-        try { lists = (await listRecords(raw, 'setlist')).records.map((r) => r.doc).filter(Boolean); } catch { lists = []; }
-        return [...pinned, ...lists.flatMap((l) => (l.entries || []).map((e) => e.path))];
-    }
+    const scoreHasher = () => (path, entry = {}) => hashBytesOf(path, entry, store);
 
     // The first read of a library (a new install, or a folder this device has not read before) can take a while on a large one, so it says how far it is
     // (`folderLibrary:reading` events { phase: 'start' | 'progress' | 'done', current, total }; total is 0 until the songs are being read) and lists the
@@ -624,8 +397,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         place() { return store?.libraryPlace || (store ? { kind: 'app-storage', root: null } : null); },
         /** The open store (for moving the library: libraryLocation.moveLibrary). Null before it is opened. */
         currentStore() { return store; },
-        /** The open store without the cloud-only view: only the files on this device (moving the library copies these, and never downloads). */
-        localStore() { return raw; },
+        localStore() { return store; },
         /** Opens the stores and reads the tree. Does nothing where this device keeps no library. Calls in progress are shared. */
         refresh() {
             if (!on()) return Promise.resolve(false);
@@ -841,22 +613,16 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (!on()) return null;
             const st = await ensureStore();
             const { records } = await listRecords(st, 'setlist');
-            const index = tombstoneIndex((await readTombstones(st)).docs);   // a setlist with a tombstone newer than the setlist itself is deleted: out-of-date copies stay hidden
-            return records.filter((r) => r.problems.every((p) => p === 'newer-version'))
-                .filter((r) => !removedElsewhere({ path: setlistTombstonePath(r.doc.id), itemTime: r.doc.createdAt ?? 0, index }))
-                .map((r) => r.doc);
+            return records.filter((r) => r.problems.every((p) => p === 'newer-version')).map((r) => r.doc);
         },
         /** Changes one setlist record (created when it is not there) with a per-entry merge on a conflict; `change(doc)` edits or returns the document. Null where this device keeps no library. */
         async saveSetlist(id, change) {
             if (!on()) return null;
-            const st = await ensureStore();
-            if (removedElsewhere({ path: setlistTombstonePath(id), itemTime: 0, index: tombstoneIndex((await readTombstones(st)).docs) })) return null;   // deleted: an out-of-date caller does not bring it back
-            return (await saveSetlist(st, id, change)).doc;
+            return (await saveSetlist(await ensureStore(), id, change)).doc;
         },
-        /** Deletes one setlist record and writes its tombstone first (a failed tombstone throws and deletes nothing), so a device with an old copy cannot bring it back. Null where this device keeps no library. */
+        /** Deletes one setlist record. Null where this device keeps no library. */
         async deleteSetlist(id) {
             if (!on()) return null;
-            await recordDeletion(await ensureStore(), setlistTombstonePath(id));
             await deleteRecord(await ensureStore(), 'setlist', setlistFileStem(id));
             return true;
         },
@@ -879,41 +645,19 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (pinned) await pinRecord(await ensureStore(), spec); else await unpinRecord(await ensureStore(), spec);
             return true;
         },
-        /** The library's own store and a small key-value table of the cache database (this device only, in no backup and no sync). Null where this device keeps no library. */
+        /** The library's own store and a small key-value table of the cache database (this device only, in no backup). Null where this device keeps no library. */
         async storeContext() {
             if (!on()) return null;
             const st = await ensureStore();
-            // a write here may reset a sync baseline: the cloud-only cache is read again
-            return { store: st, kv: { get: (k) => cache.getKv(k), put: (k, v) => { cloud = null; return cache.putKv(k, v); }, delete: (k) => { cloud = null; return cache.deleteKv(k); } } };
+            return { store: st, kv: { get: (k) => cache.getKv(k), put: (k, v) => cache.putKv(k, v), delete: (k) => cache.deleteKv(k) } };
         },
         // ---- backup and restore of the tree (wiring step 6, storage/treeBackup.js); null where this device keeps no library ----
         /** Every file a backup carries (the song tree and `_library/`, this device's recents only): { device, files: [{ path, size, sha256, data }], skipped: [{ path, reason }] }. `keep(path, bytes)` may move the bytes to disk. Reads only. */
-        async backupTree({ keep, onProgress = () => {}, shouldStop = () => false } = {}) {
+        async backupTree({ keep, onProgress = () => {} } = {}) {
             if (!on()) return null;
             const device = deviceId || deviceName();
-            await ensureStore();
-            // A backup is always complete (decided 2026-11-28): files kept in the cloud only are read from the cloud into the backup (nothing is
-            // kept on the device), shown as the backup's 'cloud' phase. Offline, a failed read or Cancel stops the whole backup: no partial backup.
-            const inCloud = new Set();
-            for (const path of (await cloudFiles()).keys()) if (!(await raw.stat(path))) inCloud.add(path);
-            let place = null;
-            if (inCloud.size) {
-                try { place = await openLocation(); } catch { place = null; }
-                if (!place?.remote || place.location !== cloud.location) throw new CloudOnlyError('Part of your library is kept in the cloud. Connect to the internet to finish the backup.', { offline: true });
-            }
-            let failure = null, done = 0;
-            const source = {
-                list: (prefix) => store.list(prefix),
-                read: async (path) => {
-                    if (!inCloud.has(path)) return raw.read(path);
-                    if (!failure && shouldStop()) failure = Object.assign(new Error('The backup was cancelled. Nothing was saved.'), { cancelled: true });
-                    if (failure) throw failure;
-                    onProgress({ phase: 'cloud', current: ++done, total: inCloud.size, name: path.slice(path.lastIndexOf('/') + 1) });
-                    try { return await place.remote.read(path); } catch { failure = new CloudOnlyError('Part of your library could not be downloaded. Connect to the internet to finish the backup.', { path, offline: true }); throw failure; }
-                },
-            };
-            const out = await collectTree(source, { device, keep, onProgress });
-            if (failure) throw failure;   // collectTree notes a failed file as skipped; a backup missing a cloud file is not written at all
+            const st = await ensureStore();
+            const out = await collectTree(st, { device, keep, onProgress });
             return { device, ...out };
         },
         /** Restores backup entries ([{ path, size, sha256 }], `read(entry)` gives the bytes) into this library's own store: create-only, verified, nothing replaced. Reads the tree again after a write. Null where this device keeps no library. */
@@ -923,164 +667,10 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (!opts.dryRun && out.counts.added) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
         },
-        // ---- sync of the tree with a remote store (wiring step 6, storage/treeSync.js); null where this device keeps no library ----
-        /**
-         * One sync of the whole tree with `remote` (any store that follows the contract). The baseline of that location lives on this device only, in the cache database
-         * (never synced, in no backup). Resolves { status: 'done' | 'paused' | 'needs-confirm', plan, gate, report, baseline }: a paused auto sync and a manual sync that needs
-         * a confirmation apply nothing and save nothing. A finished run is added to the device-local history (the last 20) and the tree is read again when this device changed.
-         */
-        async syncTree(remote, { location, auto = false, confirmed = false, history = safeStorage(), onProgress, shouldStop } = {}) {
-            if (!on() || !remote || !location) return null;
-            await ensureStore();
-            const key = treeBaselineKey(location);
-            const baseline = (await cache.getKv(key)) || emptyBaseline();
-            // search providers and SoundFonts: this device's into the tree first (folderLibraryDeviceSync.js)
-            const ds = await deviceSyncOf();
-            if (ds) { try { await ds.mod.beforeTreeSync({ raw, view: store, remote, deps: ds.deps }); cloud = null; } catch (err) { console.warn('[sync] settings and SoundFonts were not prepared', err); } }
-            // online-only: the device's own bytes are synced (never the view), and what it does not keep stays in the cloud
-            const onlineOnly = onlineOnlyOn() ? await currentKeepRule({ downloaded: true }) : null;
-            // saved while the run goes on; the location becomes the current one only when there was none, so a first sync that is cut off still shows its cloud-only files
-            const onCheckpoint = async (partial) => {
-                await cache.putKv(key, partial);
-                if (!(await cache.getKv(CURRENT_LOCATION_KEY))) await cache.putKv(CURRENT_LOCATION_KEY, location);
-            };
-            const out = await runTreeSync({ onCheckpoint, local: raw, remote, baseline, auto, confirmed, songRoots: roots.map((r) => r.path), target: remote.label || '', onProgress, shouldStop, onlineOnly });
-            if (out.status !== 'done') return out;
-            await cache.putKv(key, out.baseline);
-            await cache.putKv(CURRENT_LOCATION_KEY, location);
-            cloud = null;
-            await readCloudDetails(remote, out, onProgress, shouldStop);
-            if (history && out.report.entries.length) recordReport(history, out.report);
-            if (out.plan.items.some((i) => i.direction !== 'toCloud' && i.action !== 'forget' && i.action !== 'note')) { onProgress?.({ phase: 'library' }); if (started) await started.catch(() => {}); await this.refresh(); }
-            // online-only: descriptions or setlists that came down can make more songs kept (pinned, in a setlist); their recordings follow now,
-            // not at the next sync, so a downloaded pinned song is complete at once
-            if (onlineOnly && !out.stopped && out.plan.items.some((i) => i.direction === 'toDevice' && /(^|\/)song\.json$|^_library\/setlists\//.test(i.path))) {
-                const again = await currentKeepRule({ downloaded: true });
-                const more = await runTreeSync({ onCheckpoint, local: raw, remote, baseline: out.baseline, confirmed: true, songRoots: roots.map((r) => r.path), target: remote.label || '', onProgress, shouldStop, onlineOnly: again });
-                if (more.status === 'done') {
-                    await cache.putKv(key, more.baseline);
-                    cloud = null;
-                    await readCloudDetails(remote, more, onProgress, shouldStop);
-                    if (history && more.report.entries.length) recordReport(history, more.report);
-                    if (more.plan.items.some((i) => i.direction !== 'toCloud' && i.action !== 'forget' && i.action !== 'note')) { onProgress?.({ phase: 'library' }); await this.refresh(); }
-                    out.report.entries.push(...more.report.entries);
-                    out.report.counts = countTreeEntries(out.report.entries);   // the caller's counts cover both passes
-                }
-            }
-            // search providers and SoundFonts from the tree into this device's stores
-            if (ds && !out.stopped) { try { onProgress?.({ phase: 'settings' }); await ds.mod.afterTreeSync({ raw, deps: ds.deps }); } catch (err) { console.warn('[sync] settings and SoundFonts were not applied', err); } }
-            // A device that converted the earlier library leaves the marker after its first complete sync here (conversionMarker.js)
-            if (!out.stopped) {
-                try {
-                    await markAfterTreeSync({ kv: { get: (k) => cache.getKv(k), put: (k, v) => cache.putKv(k, v) }, remote, location, report: out.report, songs: this.listSongs().length, device: deviceLabel() });   // shown on other devices: words, not the internal id
-                } catch (err) { console.warn('[sync] the conversion marker could not be written; the next sync tries again', err); }
-            }
-            return out;
-        },
-        /**
-         * "Remove local copies" (online-only): removes the bytes here of files this device does not keep and the cloud holds at the same version as at
-         * the last sync with `location`; never pinned songs or songs in setlists. Resolves { removed: [path], freed, failed } or null where this device keeps no library.
-         */
-        async evictTree(remote, { location } = {}) {
-            if (!on() || !remote || !location) return null;
-            await ensureStore();
-            const key = treeBaselineKey(location);
-            const baseline = (await cache.getKv(key)) || emptyBaseline();
-            const items = planEviction({ local: await raw.list(''), remote: await remote.list(''), baseline, onlineOnly: await currentKeepRule() });
-            // a pack's summary is kept (read from its bytes now when there is none) before the bytes go, so the list still shows its song
-            const base = basePackReader();
-            for (const it of items.filter((x) => isPackPath(x.path))) {
-                const c = await cache.getKv(PACK_SUMMARY(it.path));
-                const r = baseline.files[it.path].r;
-                if (c && c.l === it.version) { if (c.r !== r) await rememberPackSummary(it.path, { ...c, r }); continue; }
-                try { await rememberPackSummary(it.path, { l: it.version, r, summary: await base(raw, { path: it.path, size: it.size, version: it.version }) }); } catch { items.splice(items.indexOf(it), 1); }   // unreadable: kept here
-            }
-            // a score's or book PDF's hash likewise (from reconcile's own table when it has it)
-            for (const it of items.filter((x) => isHashedPath(x.path))) {
-                const c = await cache.getKv(SCORE_HASH(it.path));
-                const r = baseline.files[it.path].r;
-                if (c && c.l === it.version) { if (c.r !== r) await cache.putKv(SCORE_HASH(it.path), { ...c, r }); continue; }
-                const known = state?.hashes?.[`${it.path}\u0000${it.size}\u0000${it.version}`];
-                try { await cache.putKv(SCORE_HASH(it.path), { l: it.version, r, sha256: known || await hashBytesOf(it.path, { path: it.path, size: it.size, version: it.version }, raw) }); } catch { items.splice(items.indexOf(it), 1); }
-            }
-            const out = await applyEviction(raw, baseline, items);
-            await cache.putKv(key, out.baseline);
-            await cache.putKv(CURRENT_LOCATION_KEY, location);
-            cloud = null;
-            if (out.removed.length) { if (started) await started.catch(() => {}); await this.refresh(); }
-            return { removed: out.removed, freed: out.freed, failed: out.failed };
-        },
-        /** What "Remove local copies" would free, from the last sync's baseline (no cloud is read): { files, bytes }. */
-        async estimateEviction() {
-            if (!on()) return null;
-            await ensureStore();
-            const location = await cache.getKv(CURRENT_LOCATION_KEY);
-            if (!location) return { files: 0, bytes: 0 };
-            const baseline = (await cache.getKv(treeBaselineKey(location))) || emptyBaseline();
-            const remote = Object.entries(baseline.files || {}).filter(([, b]) => b?.r != null).map(([path, b]) => ({ path, version: b.r }));
-            const items = planEviction({ local: await raw.list(''), remote, baseline, onlineOnly: await currentKeepRule() });
-            return { files: items.length, bytes: items.reduce((n, i) => n + i.size, 0) };
-        },
-        /**
-         * Where a song's files are, for its row in the library, from the last read of the tree (reads nothing): { here, inCloud, total } over the files that
-         * can stay in the cloud (canBeCloudOnly), or null where this device keeps no library, does not sync, or the folder is unknown.
-         */
-        filesStateNow(path) {
-            if (!on() || !cloud?.location) return null;
-            if (rootIndex.of !== roots) rootIndex = { of: roots, map: new Map(roots.map((r) => [r.path, r])) };
-            const root = rootIndex.map.get(path);
-            if (!root) return null;
-            const files = (root.files || []).filter((f) => canBeCloudOnly(f.path));
-            const inCloud = files.filter((f) => isCloudOnlyVersion(f.version)).length;
-            return { here: files.length - inCloud, inCloud, total: files.length };
-        },
-        /**
-         * Where the files of one folder (a song or an album) are, for its menu: { here, inCloud, total, cloud } where `here` counts the files on this device
-         * that can stay in the cloud (recordings, scores, packs, book PDFs; not song.json or mappings), `inCloud` the ones kept in the cloud only, and `cloud`
-         * whether this device syncs with a location. `first`: one entry directly inside the folder (to show it in the file manager). Null when off.
-         */
-        async folderFiles(prefix) {
-            if (!on()) return null;
-            await ensureStore();
-            const under = `${String(prefix).replace(/\/+$/, '')}/`;
-            const local = (await raw.list(under)).filter((e) => e.path.startsWith(under));
-            const files = await cloudFiles();
-            const inCloud = [...files.keys()].filter((p) => p.startsWith(under)).length;
-            const here = local.filter((e) => canBeCloudOnly(e.path)).length;
-            const first = local.length ? `${under}${local[0].path.slice(under.length).split('/')[0]}` : null;
-            return { here, inCloud, total: here + inCloud, cloud: Boolean(cloud.location), first };
-        },
-        /**
-         * Opening a song downloads all of it (decided 2026-11-30), so a song is either here whole or in the cloud: every file of the song folder kept in the
-         * cloud only comes down, one at a time. `folderLibrary:songFetch` events ({ phase: 'start' | 'progress' | 'done' | 'error', path, current, total, message })
-         * say so once for the song, not per file. Offline, nothing is tried and nothing is said (the next open tries again). Resolves { files, failed } or null.
-         */
-        async downloadSong(path) {
-            if (!on()) return null;
-            await ensureStore();
-            const under = `${path}/`;
-            const todo = [...(await cloudFiles()).keys()].filter((p) => p.startsWith(under));
-            if (!todo.length) return { files: 0, failed: 0 };
-            let place = null;
-            try { place = await openLocation(); } catch { place = null; }
-            if (!place?.remote) return { files: 0, failed: 0, offline: true };
-            const tell = (phase, extra = {}) => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:songFetch', { detail: { phase, path, total: todo.length, ...extra } })); } catch { /* no events here (tests) */ } };
-            tell('start', { current: 0 });
-            let done = 0, failed = 0, message = '';
-            for (const p of todo) {
-                try { await fetchOne(p, { quiet: true }); done++; } catch (err) { failed++; message = err?.message || message; }
-                tell('progress', { current: done + failed });
-            }
-            if (done) { if (started) await started.catch(() => {}); await this.refresh(); }
-            tell(failed ? 'error' : 'done', { current: done, message });
-            return { files: done, failed };
-        },
-        /** Is this file kept in the cloud only (opening it downloads it)? */
-        async isCloudOnly(path) { if (!on()) return false; await ensureStore(); return (await cloudFiles()).has(path); },
         /** What the store holds, for Settings and the backup card: { entries: [{ path, size }], counts, usage }. One listing, no file is read. Null where this device keeps no library or before the store is open. */
         async stats() {
             if (!on() || !store) return null;
-            const entries = (await raw.list('')).map((e) => ({ path: e.path, size: e.size }));   // what is on this device (not the cloud-only files)
+            const entries = (await store.list('')).map((e) => ({ path: e.path, size: e.size }));
             return { entries, counts: libraryCounts(entries, [...views.values()]), usage: libraryUsage(entries) };
         },
         // ---- export (wiring step 6, storage/folderExport.js); null where this device keeps no library or for an unknown song. Nothing is written to the library. ----
@@ -1119,7 +709,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
                 case 'assign': out = await housekeeping.assignAudio(store, ctx, req, baseFor(path)); break;
                 case 'ignore': out = await housekeeping.ignoreAudio(store, ctx, req, baseFor(path)); break;
                 case 'stemSet': out = await housekeeping.assignStemSet(store, ctx, req); break;
-                case 'groupStems': out = await housekeeping.groupLooseStems(store, snap, ctx, req, { ...baseFor(path), moveCloudOnly }); break;
+                case 'groupStems': out = await housekeeping.groupLooseStems(store, snap, ctx, req, baseFor(path)); break;
                 case 'relink': out = await housekeeping.relinkEntry(store, snap, ctx, req, baseFor(path)); break;
                 case 'moveUnfiled': out = await housekeeping.moveUnfiled(store, snap, req); break;
                 case 'keepRow': out = await housekeeping.keepRow(store, req.row, req.action, baseFor(req.action?.ignore?.folder)); break;

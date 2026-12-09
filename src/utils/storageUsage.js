@@ -1,22 +1,9 @@
 // storageUsage.js
-// The storage diagram at the top of Settings, Data management: two bars, one for this device and one for cloud storage,
-// drawn to the same scale, with one legend. One hue per kind (see agents/ui-principles.md). The device figures are read from the local stores at once. Cloud storage is listed over
-// the network, so its figures are kept from the last time and "Refresh" lists it again.
-import { USAGE_KINDS, emptyUsage, cloudUsageFromEntries, sumSizes, totalOf, barSegments } from './storageUsageCore.js';
+// The storage diagram at the top of Settings, Data management: a bar for this device,
+// with one legend. One hue per kind (see agents/ui-principles.md).
+import { USAGE_KINDS, emptyUsage, sumSizes, totalOf, barSegments } from './storageUsageCore.js';
 import { formatBytes } from '../backupRestore.js';
 import { libraryFileRows } from '../folderLibraryUsage.js';
-
-const CACHE_KEY = 'majestictab_cloud_usage';
-
-const readCache = (target) => {
-    try {
-        const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
-        return c && c.target === target && c.bytes ? c : null;
-    } catch { return null; }
-};
-const writeCache = (target, bytes) => {
-    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ target, bytes, at: Date.now() })); } catch { /* storage unavailable */ }
-};
 
 // The localStorage entries "Clear cached data" removes (YouTube lookups and tab search results), two bytes per character
 const CACHE_PREFIXES = ['yt_track_', 'yt_videos_', 'tab_downloader_'];
@@ -82,19 +69,6 @@ export async function deleteLargestRow(row) {
 
 const PAGE = 50;
 
-/** What cloud storage holds, by kind. Null when there is no location or it cannot be reached without asking. */
-async function readCloudUsage() {
-    const { getTarget, openSyncStore } = await import('../syncBackend.js');
-    const target = getTarget();
-    if (!target) return { target: null, bytes: null };
-    const opened = await openSyncStore(target, { interactive: false });
-    if (opened.status !== 'ready') return { target, bytes: null };
-    const lists = await Promise.all(['packs/', 'soundfonts/', 'classtab/'].map((p) => opened.store.list(p)));
-    const bytes = cloudUsageFromEntries(lists.flat());
-    writeCache(target, bytes);
-    return { target, bytes };
-}
-
 const node = (tag, className, text) => {
     const n = document.createElement(tag);
     if (className) n.className = className;
@@ -130,41 +104,26 @@ function barBlock(title, usage, scale, readout, loading = false) {
 export function createStorageDiagram() {
     const root = node('div', 'stor');
     root.setAttribute('aria-label', 'Storage');
-    let seq = 0;
-    let cloud = null;       // { target, bytes, at } as last shown
-    let cloudBusy = false;
-    let cloudNote = '';
+    let noteText = '';
 
     const draw = (device) => {
-        const { bytes: cloudBytes } = cloud || {};
-        const hasCloud = Boolean(cloud?.target);
-        const scale = Math.max(totalOf(device), totalOf(cloudBytes));
+        const scale = totalOf(device);
         const keepTop = root.querySelector('.stor-files')?.scrollTop || 0;
         root.replaceChildren();
         root.appendChild(barBlock('This device', device, scale, deviceReady ? undefined : 'Reading…', !deviceReady));
-        if (hasCloud) {
-            const place = cloud.placeLabel;
-            const readout = cloudBusy ? 'Checking…' : cloudBytes ? formatBytes(totalOf(cloudBytes)) : 'Not checked';
-            const b = barBlock(place, cloudBytes, scale, readout, cloudBusy);
-            root.appendChild(b);
-            if (cloudNote || cloud.at) {
-                const when = cloud.at ? `Checked ${new Date(cloud.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.` : '';
-                root.appendChild(node('p', 'stor-note', [cloudNote, when].filter(Boolean).join(' ')));
-            }
-        }
+        if (noteText) root.appendChild(node('p', 'stor-note', noteText));
         const legend = node('ul', 'stor-legend');
         for (const k of USAGE_KINDS) {
             const li = node('li');
             li.append(node('i', `stor-key stor-k${USAGE_KINDS.indexOf(k)}`), node('span', '', k.label));
-            const total = (device?.[k.id] || 0) + (cloudBytes?.[k.id] || 0);
+            const total = device?.[k.id] || 0;
             if (total > 0) legend.appendChild(li);
         }
-        // Legend on the left, one Refresh at the bottom right for both bars
         const foot = node('div', 'stor-foot');
         foot.appendChild(legend);
         const refreshBtn = node('button', 'stor-refresh', 'Refresh');
         refreshBtn.type = 'button';
-        refreshBtn.disabled = cloudBusy || !deviceReady;
+        refreshBtn.disabled = !deviceReady;
         refreshBtn.setAttribute('aria-label', 'Refresh storage');
         refreshBtn.addEventListener('click', () => refresh(true));
         foot.appendChild(refreshBtn);
@@ -204,25 +163,11 @@ export function createStorageDiagram() {
             armedRow = null;
             b.disabled = true;
             try {
+                noteText = '';
                 await deleteLargestRow(r);
                 largest = largest.filter((x) => x !== r);
-            } catch (err) { console.warn('[Storage] Delete failed', err); cloudNote = 'That could not be deleted.'; }
-            // The sync makes cloud storage follow: it removes from there what is gone here. Without cloud storage or with
-            // automatic sync off, the removal waits for the next sync, and the note says so.
-            let forceCloud = false;
-            let later = '';
-            if (cloud?.target) {
-                try {
-                    const { triggerAutoSync } = await import('../autoSync.js');
-                    const res = await triggerAutoSync({ force: true, reason: 'delete' });
-                    forceCloud = true;
-                    if (res?.status === 'skipped' || res?.status === 'deferred' || res?.status === 'paused') {
-                        later = 'Deleted here. It leaves cloud storage at the next sync.';
-                    }
-                } catch (err) { console.warn('[Storage] Sync after delete failed', err); later = 'Deleted here. It leaves cloud storage at the next sync.'; }
-            }
-            await refresh(forceCloud, true);
-            if (later) { cloudNote = later; draw(lastDevice); }
+            } catch (err) { console.warn('[Storage] Delete failed', err); noteText = 'That could not be deleted.'; }
+            await refresh(false, true);
         });
         return b;
     };
@@ -269,51 +214,17 @@ export function createStorageDiagram() {
 
     let lastDevice = emptyUsage();
     let deviceReady = false;
-    const loadCloud = async (force) => {
-        const { getTarget, targetLabel } = await import('../syncBackend.js');
-        const target = getTarget();
-        if (!target) { cloud = null; draw(lastDevice); return; }
-        const short = { 'Google Drive': 'Google Drive', 'iCloud Drive': 'iCloud Drive' };
-        const placeLabel = short[targetLabel(target)] || targetLabel(target).replace(/^your /, '').replace(/^./, (c) => c.toUpperCase());
-        const cached = readCache(target);
-        cloud = { target, placeLabel, bytes: cached?.bytes || null, at: cached?.at || 0 };
-        if (cached && !force) { draw(lastDevice); return; }
-        const mine = ++seq;
-        cloudBusy = true; cloudNote = '';
-        draw(lastDevice);
-        try {
-            const res = await readCloudUsage();
-            if (mine !== seq) return;
-            if (res.bytes) cloud = { ...cloud, bytes: res.bytes, at: Date.now() };
-            else cloudNote = 'Cloud storage could not be reached.';
-        } catch (err) {
-            if (mine !== seq) return;
-            console.warn('[Storage] Cloud usage failed', err);
-            cloudNote = 'Cloud storage could not be reached.';
-        } finally {
-            if (mine === seq) { cloudBusy = false; draw(lastDevice); }
-        }
-    };
 
     const refresh = async (force = false, quiet = false) => {
         if (force && !quiet) { deviceReady = false; draw(lastDevice); }
         try { lastDevice = await readDeviceUsage(); } catch (err) { console.warn('[Storage] Device usage failed', err); }
         deviceReady = true;
         draw(lastDevice);
-        await loadCloud(force);
     };
 
-    // Reflect changes: a sync or an eviction moves bytes between the two bars
     let refreshTimer = null;
     const soon = () => { clearTimeout(refreshTimer); refreshTimer = setTimeout(() => { if (root.isConnected) refresh(); }, 400); };
-    for (const ev of ['library:refresh', 'sync:hybridChanged']) window.addEventListener(ev, soon);
-    // Cloud storage is listed again only when a sync has just finished (not on every state change)
-    let wasSyncing = false;
-    window.addEventListener('autoSyncStateChanged', (e) => {
-        const status = e.detail?.status;
-        if (wasSyncing && status === 'idle' && root.isConnected && !root.closest('[hidden]')) loadCloud(true);
-        wasSyncing = status === 'syncing';
-    });
+    window.addEventListener('library:refresh', soon);
     root.refresh = refresh;
     draw(lastDevice);
     refresh();

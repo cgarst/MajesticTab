@@ -37,7 +37,7 @@
         {
           "slug": "backup-sync",
           "title": "Backup and sync",
-          "desc": "Back up your library to one .mtbackup file, or sync it through Google Drive, S3, WebDAV or iCloud."
+          "desc": "Back up your library to one .mtbackup file, or set your library folder inside an externally synced folder."
         }
       ]
     },

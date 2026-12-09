@@ -14,7 +14,6 @@ import { startBackgroundTask } from './utils/androidBackgroundTask.js';
 import { clearDeviceLocalEntry } from './folderLibraryPlayer.js';
 import { folderLibrarySongs } from './folderLibrarySongs.js';
 import { backupTreeNote, restoreInspectNote, restoreTreeParts } from './folderLibraryText.js';
-import { holdSync } from './autoSync.js';
 import { refreshAppearance } from './themeEngine.js';
 import { setGpDisplayScale } from './gpProcessor/gpProcessor.js';
 import { fileDropSupported } from './utils/fileHandlingUtils.js';
@@ -194,7 +193,7 @@ export function applyRestoredSettings(settings, { wipe = false } = {}) {
  * Completely delete all local application data, tabs, library, custom extensions, and settings.
  */
 export function deleteAllAppData() {
-    return holdSync(deleteAllAppDataHeld);
+    return deleteAllAppDataHeld();
 }
 
 async function deleteAllAppDataHeld() {
@@ -1097,12 +1096,11 @@ function attachModalHandlers(modal, options = {}) {
 
         try {
             const { restoreMtBackup } = await import('./mtbackup.js');
-            // Auto-sync must not run against a half-restored library
-            const r = await holdSync(() => restoreMtBackup(currentBackupFile, {
+            const r = await restoreMtBackup(currentBackupFile, {
                 onProgress: ({ current, total }) => {
                     if (total > 0) showTaskProgress(restoreStatusAlert, { label: 'Restoring your library…', detail: `${current} of ${total}`, value: (current / total) * 100 });
                 }
-            }));
+            });
             const treeParts = restoreTreeParts(r);
             const parts = [...treeParts.parts];
             if (r.soundFonts) parts.push(`${r.soundFonts} SoundFont${r.soundFonts === 1 ? '' : 's'}`);

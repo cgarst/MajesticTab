@@ -82,7 +82,7 @@ export function moveOldFontsOnce(st) {
 export async function listOldStoreFonts() {
     if (!(await oldDatabaseExists())) return [];
     const all = await request('readonly', (s) => s.getAll()).catch(() => []);
-    return (all || []).map(({ id, name, size, addedAt, inCloud, data }) => ({ id, name, size: size || data?.byteLength || 0, addedAt, inCloud: Boolean(inCloud && !data) }));
+    return (all || []).map(({ id, name, size, addedAt, data }) => ({ id, name, size: size || data?.byteLength || 0, addedAt }));
 }
 async function readFolderMetas(st) {
     const out = [];
@@ -95,7 +95,7 @@ async function readFolderMetas(st) {
         if (!meta || fontIdOfPath(e.path) !== meta.id) continue;
         const file = files.get(`${SOUNDFONT_DIR}${meta.file}`);
         if (!file) continue;
-        out.push({ ...meta, inCloud: Boolean(file.cloudOnly) });
+        out.push(meta);
     }
     return out;
 }
@@ -120,22 +120,21 @@ export function isSoundFontData(buffer) {
 }
 
 /**
- * @returns {Promise<Array<{id:string,name:string,size:number,addedAt:number,inCloud?:boolean}>>} Metadata only, oldest first. `inCloud`: a font
- * of the folder library kept in the cloud only (no bytes here yet; selecting it brings it down, folderLibraryDeviceSync.js).
+ * @returns {Promise<Array<{id:string,name:string,size:number,addedAt:number}>>} Metadata only, oldest first.
  */
 export async function listSoundFonts() {
     const st = await folderFonts();
-    if (st) return (await readFolderMetas(st)).map(({ id, name, size, addedAt, inCloud }) => ({ id, name, size, addedAt, ...(inCloud ? { inCloud: true } : {}) })).sort((a, b) => a.addedAt - b.addedAt);
+    if (st) return (await readFolderMetas(st)).map(({ id, name, size, addedAt }) => ({ id, name, size, addedAt })).sort((a, b) => a.addedAt - b.addedAt);
     const all = await request('readonly', s => s.getAll());
     return (all || [])
-        .map(({ id, name, size, addedAt, inCloud }) => ({ id, name, size, addedAt, ...(inCloud ? { inCloud: true } : {}) }))
+        .map(({ id, name, size, addedAt }) => ({ id, name, size, addedAt }))
         .sort((a, b) => a.addedAt - b.addedAt);
 }
 
-/** Stores a font record as it is (the folder library's fonts keep their ids): `data` null with `inCloud` lists a font whose bytes are in the cloud. */
-export async function putSoundFontRecord({ id, name, size, addedAt, data = null, inCloud = false }) {
-    if (await folderFonts()) { emitChange(); return; }   // the folder is the store: the font is there already (a sync or a download put it)
-    await request('readwrite', s => s.put({ id, name, size: size || data?.byteLength || 0, addedAt: addedAt || Date.now(), data, ...(inCloud && !data ? { inCloud: true } : {}) }));
+/** Stores a font record as it is (the folder library's fonts keep their ids). */
+export async function putSoundFontRecord({ id, name, size, addedAt, data = null }) {
+    if (await folderFonts()) { emitChange(); return; }   // the folder is the store: the font is there already
+    await request('readwrite', s => s.put({ id, name, size: size || data?.byteLength || 0, addedAt: addedAt || Date.now(), data }));
     emitChange();
 }
 

@@ -20,7 +20,6 @@ import { partOfRole } from '../audioSync/slots.js';
 import { pairFile, cleanAudioTitle, stripTrackNumber, baseNameOf, VIA_LABEL } from './pairing.js';
 import { lookupLibraryAudio, searchLibrarySongs } from './matcher.js';
 import { canPickFolder, pickAndScanFolder } from './scanFolder.js';
-import { holdSync } from '../autoSync.js';
 import { getInstrumentMode } from '../utils/tuningUtils.js';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -218,7 +217,7 @@ function startImport() {
     const controller = new AbortController();
     Object.assign(state, { phase: 'importing', preparing: true, importController: controller, importDone: 0, importTotal: 0, summary: '' });
     notify();
-    holdSync(() => runImport(controller)).catch((err) => {
+    runImport(controller).catch((err) => {
         console.error('[Bulk import audio] Could not import', err);
         if (state.importController !== controller) return;
         endPreparing();

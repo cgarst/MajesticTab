@@ -24,8 +24,7 @@ export async function restoreDebugBackup() {
         const bytes = await invoke('debug_restore_data');
         const file = new File([bytes], request.name, { type: 'application/octet-stream' });
         const { restoreMtBackup } = await import('./mtbackup.js');
-        const { holdSync } = await import('./autoSync.js');
-        const result = await holdSync(() => restoreMtBackup(file));
+        const result = await restoreMtBackup(file);
         console.log('[Debug Restore] Done:', result);
         showToast(`Restored ${request.name}: ${result.tree?.counts.added || 0} library files`, 'success', 5000);
         return true;

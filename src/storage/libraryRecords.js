@@ -5,15 +5,14 @@
 //   _library/setlists/<id>.json        a setlist: name and entries ({ id, path, sha256 }); the id is the file name
 //   _library/recents/<device>.json     one device's last N opens; only that device writes it, readers merge them
 //   _library/pins/<hash>.json          a pinned artist, Classical composer or piece: { kind, name, pinnedAt } (a piece also has `composer`)
-//   _library/tombstones/<hash>.json    a deletion: { path, deletedAt }
 //   _library/ignored/<hash>.json       a file above song level the person chose to Keep in the upkeep scan: { path, size, ignoredAt }
 //
 // A song's pin is not here: it lives in the song's own song.json (`pinned`).
-// The hash in a pin or tombstone file name is only a portable file name (no case, accent or character trouble in a path). The identity
+// The hash in a pin or ignored file name is only a portable file name (no case, accent or character trouble in a path). The identity
 // is inside the file, and a different identity found under a name is a collision that is reported and never overwritten.
 // Every file has a `format` and a `version`; an unreadable file (not JSON, other format, newer version) is reported and never replaced.
-// Writes use ifVersion; on a conflict the stored file is read again and merged per record (setlist entries by id, recents by path, pins and
-// tombstones by identity), so two devices changing different things lose nothing.
+// Writes use ifVersion; on a conflict the stored file is read again and merged per record (setlist entries by id, recents by path, pins by
+// identity), so two devices changing different things lose nothing.
 import { StorageError, readText } from './contract.js';
 import { parseFormatFile, serializeFormatFile, readFormatFile, saveFormatFile, stableStringify, same, JsonDocError } from './songJson.js';
 
@@ -53,7 +52,6 @@ export const stemFor = (id, prefix) => (SAFE_STEM.test(id) && !/\.json$/i.test(i
 
 export const pinIdentity = (pin) => (pin.kind === 'piece' ? `piece\u0000${foldText(pin.composer)}\u0001${foldText(pin.name)}` : `${pin.kind}\u0000${foldText(pin.name)}`);
 export const pinFileStem = (pin) => nameHash(pinIdentity(pin));
-export const tombstoneFileStem = (path) => nameHash(String(path).normalize('NFC').toLowerCase());
 export const ignoreFileStem = (path) => nameHash(String(path).normalize('NFC').toLowerCase());
 export const setlistFileStem = (id) => stemFor(String(id), 's');
 export const deviceFileStem = (device) => stemFor(String(device), 'd');
@@ -93,10 +91,6 @@ const checkPin = (doc, problems) => {
     if (typeof doc.name !== 'string' || !doc.name) problems.push('pin-without-name');
     if (doc.kind === 'piece' && (typeof doc.composer !== 'string' || !doc.composer)) problems.push('piece-without-composer');
     if (num(doc.pinnedAt) === null) problems.push('pin-without-time');
-};
-const checkTombstone = (doc, problems) => {
-    if (typeof doc.path !== 'string' || !doc.path) problems.push('tombstone-without-path');
-    if (num(doc.deletedAt) === null) problems.push('tombstone-without-time');
 };
 const checkIgnore = (doc, problems) => {
     if (typeof doc.path !== 'string' || !doc.path) problems.push('ignore-without-path');
@@ -167,12 +161,6 @@ export function mergeRecents(base, ours, theirs, { limit = RECENTS_LIMIT } = {})
 }
 
 export const mergePin = (base, ours, theirs) => ({ ...theirs, ...ours, pinnedAt: Math.min(num(ours.pinnedAt) ?? Infinity, num(theirs.pinnedAt) ?? Infinity) });
-export const mergeTombstone = (base, ours, theirs) => {
-    const out = { ...theirs, ...ours, deletedAt: Math.max(num(ours.deletedAt) ?? 0, num(theirs.deletedAt) ?? 0) };
-    const restoredAt = Math.max(num(ours.restoredAt) ?? 0, num(theirs.restoredAt) ?? 0);
-    if (restoredAt) out.restoredAt = restoredAt;
-    return out;
-};
 
 /** Two devices keeping the same file: the earlier time and the later size stay. */
 export const mergeIgnore = (base, ours, theirs) => ({ ...theirs, ...ours, ignoredAt: Math.min(num(ours.ignoredAt) ?? Infinity, num(theirs.ignoredAt) ?? Infinity), size: num(ours.size) ?? num(theirs.size) });
@@ -181,7 +169,6 @@ const ORDERS = {
     setlist: ['format', 'version', 'id', 'name', 'createdAt', 'updatedAt', 'entries'],
     recents: ['format', 'version', 'device', 'updatedAt', 'entries'],
     pin: ['format', 'version', 'kind', 'name', 'composer', 'pinnedAt'],
-    tombstone: ['format', 'version', 'path', 'deletedAt', 'restoredAt'],
     ignore: ['format', 'version', 'path', 'size', 'ignoredAt'],
 };
 
@@ -189,7 +176,6 @@ export const KINDS = Object.freeze({
     setlist: { dir: 'setlists', format: 'majestictab_setlist', parse: parseKind('majestictab_setlist', checkSetlist), merge: mergeSetlist },
     recents: { dir: 'recents', format: 'majestictab_recents', parse: parseKind('majestictab_recents', checkRecents), merge: mergeRecents },
     pin: { dir: 'pins', format: 'majestictab_pin', parse: parseKind('majestictab_pin', checkPin), merge: mergePin },
-    tombstone: { dir: 'tombstones', format: 'majestictab_tombstone', parse: parseKind('majestictab_tombstone', checkTombstone), merge: mergeTombstone },
     ignore: { dir: 'ignored', format: 'majestictab_ignore', parse: parseKind('majestictab_ignore', checkIgnore), merge: mergeIgnore },
 });
 for (const [name, k] of Object.entries(KINDS)) k.serialize = (doc) => serializeFormatFile(doc, ORDERS[name]);
@@ -204,7 +190,6 @@ export function newPin({ kind, name, composer }, now) {
     return pin;
 }
 export const newIgnore = (path, size, now) => ({ format: KINDS.ignore.format, version: RECORD_VERSION, path, size: num(size), ignoredAt: now });
-export const newTombstone = (path, now) => ({ format: KINDS.tombstone.format, version: RECORD_VERSION, path, deletedAt: now });
 
 // ---- reading and writing ---------------------------------------------------------------------------------------------------
 
@@ -216,7 +201,7 @@ const usable = (stored) => stored && stored.doc && !stored.readOnly;
 /** The identity a file name stands for, so a hash collision is caught instead of one record replacing another. */
 function identityOf(kind, doc) {
     if (kind === 'pin') return pinIdentity(doc);
-    if (kind === 'tombstone' || kind === 'ignore') return String(doc.path).normalize('NFC').toLowerCase();
+    if (kind === 'ignore') return String(doc.path).normalize('NFC').toLowerCase();
     if (kind === 'setlist') return doc.id;
     return doc.device;
 }

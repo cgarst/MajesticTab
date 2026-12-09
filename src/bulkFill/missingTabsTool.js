@@ -11,7 +11,6 @@ import { folderLibrarySongs } from '../folderLibrarySongs.js';
 import { getSources, openWebSearch } from '../webSearch.js';
 import { sourceFetches } from '../urlImport/sourceKind.js';
 import { attachTabToSong, openTabFromUrl } from '../fileProviders.js';
-import { holdSync } from '../autoSync.js';
 import { showToast } from '../utils/toast.js';
 import { createFillRun } from './fillRun.js';
 
@@ -354,7 +353,7 @@ export function renderMissingTabsTool(container) {
         if (!runSongs.length) return;
         const restored = { ...saved.items };
         for (const [id, item] of Object.entries(restored)) if (!byId.has(id) && item.state !== 'added') delete restored[id];
-        const run = createFillRun({ songs: runSongs, sources: lanes.api, remembered: notFound, restored, fetchOne: fetchTabForSong, around: holdSync,
+        const run = createFillRun({ songs: runSongs, sources: lanes.api, remembered: notFound, restored, fetchOne: fetchTabForSong,
             concurrency: FETCH_AT_ONCE, attach: (file, song) => attachTabToSong(file, song, { quiet: true }), onChange: notify });
         fill = { run, songIds: runSongs.map((s) => s.id) };
     }
@@ -373,7 +372,6 @@ export function renderMissingTabsTool(container) {
             remembered,
             fetchOne: fetchTabForSong,
             attach: (file, song) => attachTabToSong(file, song, { quiet: true }),
-            around: holdSync,
             concurrency: FETCH_AT_ONCE,
             onChange: notify
         });
@@ -400,7 +398,7 @@ export function renderMissingTabsTool(container) {
         if (!lanes?.api.length) return;
         const list = source ? [source] : lanes.api;
         if (!fill) {
-            const run = createFillRun({ songs: [], sources: lanes.api, remembered: notFound, fetchOne: fetchTabForSong, around: holdSync,
+            const run = createFillRun({ songs: [], sources: lanes.api, remembered: notFound, fetchOne: fetchTabForSong,
                 concurrency: FETCH_AT_ONCE, attach: (file, s) => attachTabToSong(file, s, { quiet: true }), onChange: notify });
             fill = { run, songIds: [] };
         }
@@ -426,7 +424,7 @@ export function renderMissingTabsTool(container) {
             const song = songs.find((s) => s.id === id);
             const value = await chooseMatch({ ...item.choose, query: song ? `${song.artist} ${song.title}` : item.choose.query });
             if (value === null) { if (parked.length > 1) break; continue; }
-            await holdSync(() => fill.run.resolvePick(id, value));
+            await fill.run.resolvePick(id, value);
         }
         if (fill.run.counts().added) window.dispatchEvent(new CustomEvent('libraryDataChanged'));
     }

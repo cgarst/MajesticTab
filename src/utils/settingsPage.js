@@ -1,5 +1,5 @@
 // settingsPage.js
-// Settings as a page: a title, a section list (Cloud sync, Data management, Player, Appearance, Reading, Controls, Sound,
+// Settings as a page: a title, a section list (Data management, Player, Appearance, Reading, Controls, Sound,
 // About) and grouped rows (title, one line of help, the control). The controls are the ones already in the
 // settings markup, moved into rows, so their ids and handlers keep working. Things you change while playing
 // (size, paper, pages) live in the reader's View menu, not here. Notation and the usual guitar are defaults here; the
@@ -14,9 +14,6 @@ import { canQuitApp } from './quitApp.js';
 import { isNative } from '../webSearch.js';
 import { initWebSearchSettings } from './webSearchSettings.js';
 import { isHideNoTabSongsEnabled, setHideNoTabSongsEnabled } from '../libraryModal.js';
-import { isAutoSyncEnabled, setAutoSyncEnabled, triggerAutoSync, STATE_CHANGED_EVENT } from '../autoSync.js';
-import { isHybridSyncEnabled, setHybridSyncEnabled } from '../syncBackend.js';
-import { getSyncPlaceLabel, evictLocalFilesFromSettings, estimateReclaimableForTarget } from '../syncUi.js';
 import { formatBytes } from '../backupRestore.js';
 import { createStorageDiagram } from './storageUsage.js';
 import { libraryHere, isApp, isBrowserLibraryOn, setBrowserLibraryOn } from '../libraryHere.js';
@@ -42,7 +39,6 @@ const $ = (id) => document.getElementById(id);
 }
 
 const SECTIONS = [
-    { id: 'cloud', label: 'Cloud sync', icon: 'bi-cloud', needsLibrary: true },
     { id: 'library', label: 'Data management', icon: 'bi-collection', needsLibrary: true },
     { id: 'player', label: 'Player', icon: 'bi-person' },
     { id: 'appearance', label: 'Appearance', icon: 'bi-palette' },
@@ -246,36 +242,6 @@ function makeHideNoTabSongsRow() {
     });
 }
 
-function makeAutoSyncRow() {
-    return makeSwitchRow({
-        id: 'autoSyncSwitch',
-        title: 'Auto-sync cloud storage',
-        help: 'Keep your library synced in the background when a location is connected.',
-        checked: isAutoSyncEnabled(),
-        onChange: (checked) => {
-            setAutoSyncEnabled(checked);
-            if (checked) {
-                triggerAutoSync({ force: true, reason: 'toggle' });
-            } else {
-                import('../syncUi.js').then((m) => m.refreshSyncStatus()).catch(() => {});
-            }
-        },
-    });
-}
-
-function makeHybridSyncRow() {
-    return makeSwitchRow({
-        id: 'hybridSyncSwitch',
-        title: 'Keep all files on device',
-        help: 'Downloads every song in your library during sync. When off, pinned songs and setlists still stay on this device while other files stay in your sync location until opened.',
-        checked: !isHybridSyncEnabled(),
-        onChange: (checked) => {
-            setHybridSyncEnabled(!checked);
-            window.dispatchEvent(new CustomEvent('sync:hybridChanged', { detail: { enabled: !checked } }));
-        },
-    });
-}
-
 // Browsers only: keep a library in this browser (libraryHere.js). Off: files open directly and nothing is saved; a library saved here before stays
 // in the browser's storage, hidden, and comes back when this is turned on. The app reloads so every screen starts with the new answer.
 function makeBrowserLibraryRow() {
@@ -293,7 +259,7 @@ function makeAndroidLibraryFilesRow() {
     return makeSwitchRow({
         id: 'androidLibraryFilesSwitch',
         title: 'Show the library in the Files app',
-        help: 'Lets you and other apps with file access browse and copy your library files. Nothing can be changed or deleted this way. Files kept in your sync location until opened are not shown.',
+        help: 'Lets you and other apps with file access browse and copy your library files. Nothing can be changed or deleted this way.',
         checked: isAndroidLibraryFilesOn(),
         onChange: async (checked) => {
             const { libraryFolderRoot } = await import('../libraryLocation.js');
@@ -316,51 +282,6 @@ function makeNeedsAttentionRow() {
     });
     const r = row('Needs attention', 'Unfiled files, extra files and folders in the folder library that need a look. Nothing is deleted or moved until you confirm.', btn);
     r.classList.add('srow-task');
-    return r;
-}
-
-function makeEvictLocalFilesRow() {
-    const btn = el('button', 'btn btn-sm srow-ghost srow-hit', 'Remove');
-    btn.type = 'button';
-    btn.id = 'evictLocalFilesBtn';
-    const r = row(' ', ' ', btn);
-    r.classList.add('srow-task');
-    const titleEl = r.querySelector('.st b');
-    const helpEl = r.querySelector('.st span');
-    let estimateSeq = 0;
-    const syncRow = () => {
-        const place = getSyncPlaceLabel();
-        const title = `Remove local files already in ${place}`;
-        if (titleEl) titleEl.textContent = title;
-        btn.setAttribute('aria-label', title);
-        const hidden = !isHybridSyncEnabled();
-        r.hidden = hidden;
-        if (helpEl) helpEl.textContent = `Frees space on this device while keeping your copies in ${place}.`;
-        if (hidden || !helpEl) return;
-        const seq = ++estimateSeq;
-        estimateReclaimableForTarget().then(({ bytes }) => {
-            if (seq !== estimateSeq || r.hidden) return;
-            helpEl.textContent = bytes > 0
-                ? `Frees ${formatBytes(bytes)} on this device while keeping your copies in ${place}.`
-                : `No local files to remove; copies stay in ${place}.`;
-        }).catch(() => {});
-    };
-    btn.addEventListener('click', async () => {
-        if (btn.disabled) return;
-        btn.disabled = true;
-        btn.textContent = 'Removing...';
-        try {
-            await evictLocalFilesFromSettings();
-        } finally {
-            btn.disabled = false;
-            btn.textContent = 'Remove';
-            syncRow();
-        }
-    });
-    window.addEventListener('sync:hybridChanged', syncRow);
-    window.addEventListener(STATE_CHANGED_EVENT, syncRow);
-    window.addEventListener('library:refresh', syncRow);
-    syncRow();
     return r;
 }
 
@@ -539,7 +460,7 @@ export function initSettingsPage() {
         panes.sound.appendChild(sfSection);
     }
 
-    // Cloud sync, and Data management (backup, upkeep). The Library switch lives in Appearance.
+    // Data management (backup, upkeep). The Library switch lives in Appearance.
     // The data tasks are rows like every other setting. Choosing one opens it in place under its row, and only one
     // is open at a time. They are the same screens the old popup had.
     const taskRow = (tab, title, help, label, danger, name = title) => {
@@ -555,7 +476,6 @@ export function initSettingsPage() {
         btn.addEventListener('click', async () => {
             if (tab === 'libplace') return (await import('../libraryPlaceUi.js')).toggleLibraryPlaceTask(slot);
             if (tab === 'oldlib') return (await import('../oldLibraryRemovalUi.js')).toggleOldLibraryTask(slot);   // after a finished conversion only
-            if (tab === 'oldlayout') return (await import('../oldLayoutRemovalUi.js')).toggleOldLayoutTask(slot);   // the old layout in the sync location
             const mod = await import('../backupRestore.js');
             if (btn.getAttribute('aria-expanded') === 'true') mod.closeBackupModal();
             else mod.openBackupModal(tab);
@@ -569,26 +489,11 @@ export function initSettingsPage() {
         return g;
     };
     if (libraryHere()) panes.appearance.appendChild(group('Library', makeHideNoTabSongsRow()));
-    // Where sync goes. Syncing itself, and what it did, are on the library's sync button (librarySyncStatus.js)
-    const locationBtn = el('button', 'btn btn-sm srow-ghost srow-hit', 'Set up');
-    locationBtn.type = 'button';
-    locationBtn.id = 'syncLocationBtn';
-    locationBtn.addEventListener('click', async () => (await import('../syncUi.js')).openSyncModal({ view: 'choose' }));
-    const locationRow = row('Sync location', ' ', locationBtn);
-    locationRow.classList.add('srow-task');
-    locationRow.querySelector('.st span').id = 'syncLocationText';
-    // Remove the old library from the sync location (oldLayoutRemovalUi.js): shown only when its preconditions hold
-    const oldLayoutTask = taskRow('oldlayout', 'Remove the old library from your sync location', 'The library in its earlier layout, kept beside your library in folders. Devices with an older version of MajesticTab stop syncing until they\'re updated.', 'Remove', true, 'Remove the old library from your sync location');
-    oldLayoutTask[0].hidden = true;
-    if (panes.cloud && libraryHere()) {
-        import('../oldLayoutRemovalUi.js').then(async (m) => { const st = await m.oldLayoutStatus(); if (st.ok) oldLayoutTask[0].hidden = false; }).catch(() => {});
-    }
-    if (panes.cloud) panes.cloud.appendChild(group('Cloud storage', locationRow, makeAutoSyncRow(), makeHybridSyncRow(), makeEvictLocalFilesRow(), ...oldLayoutTask));
     if (!isApp()) panes.library?.appendChild(group('Library', makeBrowserLibraryRow()));
     if (androidLibraryFilesAvailable() && libraryHere()) panes.library?.appendChild(group('Library files', makeAndroidLibraryFilesRow()));
     // A browser without its library flag (libraryHere.js) has no Data management pane: nothing below is shown (the flag is set in localStorage)
     const libraryRows = libraryHere();
-    // Storage first: what is on this device and what is in cloud storage
+    // Storage first: what is on this device
     if (libraryRows) panes.library?.appendChild(createStorageDiagram());
     if (libraryRows) panes.library?.appendChild(taskGroup('Back up and restore',
         ...[taskRow('backup', 'Create a backup', 'Save your library to one file you keep.', 'Create'),
@@ -621,7 +526,6 @@ export function initSettingsPage() {
             taskRow('delete', 'Delete all data', 'Removes your library, setlists and settings from this device.', 'Delete', true)]);
     danger.classList.add('danger');
     panes.library?.appendChild(danger);
-    queueMicrotask(() => import('../syncUi.js').then((m) => m.refreshSyncStatus()).catch(() => {}));   // fills the Sync location row once the page is in the document
     // keep the originals referenced so their ids stay unique if anything still looks them up
     void moreData; void clearCache; void deleteAll; void backupBtn; void restoreBtn;
 
@@ -826,7 +730,7 @@ export function initSettingsPage() {
     });
     // Wide: a section is always showing. Narrow: start on the list.
     const wide = () => window.matchMedia('(min-width: 900px)').matches;
-    show(panes.cloud ? 'cloud' : panes.library ? 'library' : SECTIONS.find((sec) => panes[sec.id])?.id);
+    show(panes.library ? 'library' : SECTIONS.find((sec) => panes[sec.id])?.id);
     if (!wide()) {
         wrap.dataset.pane = 'list';
         shell.dataset.pane = 'list';

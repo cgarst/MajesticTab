@@ -52,7 +52,6 @@ import { recordPathOpen } from './folderLibraryRecents.js';
 import { addRecentOpened, updateRecentPosition } from './libraryStore.js';
 import { inferTuningFromTextOrName, detectFileMetadata, getInstrumentMode, setInstrumentMode, getDefaultGpStringCount, setDefaultGpStringCount } from './utils/tuningUtils.js';
 import { initBackupRestore } from './backupRestore.js';
-import { initSync } from './syncUi.js';
 import { showToast } from './utils/toast.js';
 import { initGamepadManager } from './utils/gamepadManager.js';
 import { initJamMode } from './jam/jamManager.js';
@@ -93,24 +92,7 @@ import { libraryHere } from './libraryHere.js';
 
 // The folder library: the library wherever this device keeps one (libraryHere.js); it reads nothing until refresh() is called.
 if (libraryHere()) installFolderLibraryHook();   // a browser without its library flag keeps no library (libraryHere.js)
-// a SoundFont of the folder library kept in the cloud comes down when it is selected (folderLibraryDeviceSync.js)
-if (globalThis.majesticFolderLibrary?.enabled) import('./folderLibraryDeviceSync.js').then((m) => m.installSelectedFontFetch(globalThis.majesticFolderLibrary)).catch(() => {});
-document.documentElement?.classList?.toggle?.('no-library', !libraryHere());
-// Online-only (storage/onlineOnly.js): opening a recording or a book kept in the cloud only downloads it first; say so, and why when it can't
-window.addEventListener?.('folderLibrary:cloudFetch', (e) => {
-    const { phase, message } = e.detail || {};
-    if (phase === 'start') showToast('Downloading from your cloud library…', 'info', 30000, 'cloud-fetch');
-    else if (phase === 'done') showToast('Downloaded to this device.', 'success', 1500, 'cloud-fetch');
-    else if (phase === 'error') showToast(message || 'This file could not be downloaded.', 'warning', 6000, 'cloud-fetch');
-});
-// Opening a song kept in the cloud downloads the rest of it in the background (folderLibrary.downloadSong): one notice for the song, not one per file
-window.addEventListener?.('folderLibrary:songFetch', (e) => {
-    const { phase, current = 0, total = 0, message } = e.detail || {};
-    const files = (n) => `${n} ${n === 1 ? 'file' : 'files'}`;
-    if (phase === 'start' || phase === 'progress') showToast(`Downloading the song to this device: ${current} of ${files(total)}`, 'info', 120000, 'song-fetch');
-    else if (phase === 'done') showToast('The song is on this device.', 'success', 1500, 'song-fetch');
-    else if (phase === 'error') showToast(`Part of the song could not be downloaded${message ? `: ${message}` : ''}. Opening it again tries again.`, 'warning', 6000, 'song-fetch');
-});   // hides the controls that add to a library (style.css)
+document.documentElement?.classList?.toggle?.('no-library', !libraryHere());   // hides the controls that add to a library (style.css)
 
 // Initialize iOS audio unlock and session configuration as early as possible
 initIOSAudioUnlock();
@@ -839,7 +821,6 @@ function setupSettings() {
 
     // Initialize Backup & Restore
     initBackupRestore();
-    if (libraryHere()) initSync();   // no auto sync in a browser without its library flag
 
     // Quit button in Settings > About: native desktop apps only (Windows, macOS, Linux), never Android, iOS or the web
     if (canQuitApp()) {

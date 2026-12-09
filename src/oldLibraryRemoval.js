@@ -41,34 +41,29 @@ export async function oldLibrarySize() {
     return { files: files.length, audio: audio.length, fonts: fonts.length, records, bytes };
 }
 
-/** Removes the old library (see the header). Holds sync while it runs. Returns { ok } or { ok: false, reason }. */
+/** Removes the old library (see the header). Returns { ok } or { ok: false, reason }. */
 export async function removeOldLibrary(lib) {
     if (!(await oldLibraryRemovable(lib))) return { ok: false, reason: 'not-offered' };
-    const { isSyncRunning, holdSync } = await import('./autoSync.js');
-    if (isSyncRunning()) return { ok: false, reason: 'sync-running' };
-    return holdSync(async () => {
-        const { markOldLibraryRemoved } = await import('./storage/conversionRecord.js');
-        // the SoundFonts first: any still in the old store go into the library folder, and each must be there before the database goes
-        const sf = await import('./soundFontStore.js');
-        const st = (await lib.storeContext())?.store;
-        if (!st) return { ok: false, reason: 'the library could not be opened' };
-        const names = await existingDatabases();
-        if (!names || names.has('majestictab_db')) {
-            await sf.moveOldFontsOnce(st);
-            const { fontMetaPath } = await import('./storage/librarySettings.js');
-            for (const f of await sf.listOldStoreFonts()) {
-                if (f.inCloud) continue;
-                if (!(await st.stat(fontMetaPath(f.id)))) return { ok: false, reason: `the SoundFont ${f.name} could not be moved into your library folder, so nothing was removed` };
-            }
+    const { markOldLibraryRemoved } = await import('./storage/conversionRecord.js');
+    // the SoundFonts first: any still in the old store go into the library folder, and each must be there before the database goes
+    const sf = await import('./soundFontStore.js');
+    const st = (await lib.storeContext())?.store;
+    if (!st) return { ok: false, reason: 'the library could not be opened' };
+    const names = await existingDatabases();
+    if (!names || names.has('majestictab_db')) {
+        await sf.moveOldFontsOnce(st);
+        const { fontMetaPath } = await import('./storage/librarySettings.js');
+        for (const f of await sf.listOldStoreFonts()) {
+            if (!(await st.stat(fontMetaPath(f.id)))) return { ok: false, reason: `the SoundFont ${f.name} could not be moved into your library folder, so nothing was removed` };
         }
-        // the mark first: if the removal stops part way, the row is offered again to finish
-        await markOldLibraryRemoved((await lib.storeContext()).kv);
-        const { deleteMainDatabase } = await import('./fileStore.js');
-        const { deleteAudioDatabase } = await import('./audioSync/audioFileStore.js');
-        const { deleteSyncRecordDatabase } = await import('./audioSync/syncRecordStore.js');
-        // whole databases, so their files go and the space is really freed
-        const results = [await deleteMainDatabase(), await deleteAudioDatabase(), await deleteSyncRecordDatabase()];
-        if (results.some((ok) => ok === false)) return { ok: false, reason: 'a database could not be deleted' };
-        return { ok: true };
-    });
+    }
+    // the mark first: if the removal stops part way, the row is offered again to finish
+    await markOldLibraryRemoved((await lib.storeContext()).kv);
+    const { deleteMainDatabase } = await import('./fileStore.js');
+    const { deleteAudioDatabase } = await import('./audioSync/audioFileStore.js');
+    const { deleteSyncRecordDatabase } = await import('./audioSync/syncRecordStore.js');
+    // whole databases, so their files go and the space is really freed
+    const results = [await deleteMainDatabase(), await deleteAudioDatabase(), await deleteSyncRecordDatabase()];
+    if (results.some((ok) => ok === false)) return { ok: false, reason: 'a database could not be deleted' };
+    return { ok: true };
 }

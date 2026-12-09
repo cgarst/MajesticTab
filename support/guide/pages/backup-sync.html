@@ -1,4 +1,4 @@
-<p class="lead">Your library is stored on your device. You can save a copy to one file, or keep your devices in sync through cloud storage that you own.</p>
+<p class="lead">Your library is stored on your device. You can save a copy to one file, or point your library folder at an externally synced folder to keep devices in step.</p>
 
 <h2>Back up your library</h2>
 <ol>
@@ -19,22 +19,13 @@
 <p>Backups made before version 1.2.11 cannot be restored.</p>
 
 <h2>Sync your library across devices</h2>
-<p>Select <strong>Settings</strong>, then <strong>Cloud sync</strong>, and next to <strong>Sync location</strong> select <strong>Set up</strong>. In an empty library you can also set up sync from the welcome screen. Choose one of these locations:</p>
-<ul>
-  <li><strong>Google Drive</strong></li>
-  <li><strong>iCloud Drive</strong></li>
-  <li><strong>S3 bucket</strong></li>
-  <li><strong>WebDAV server</strong></li>
-  <li><strong>A folder on this device</strong></li>
-</ul>
-<p>MajesticTab then syncs this device with the location. If a sync would change many songs, it lists the changes first; select <strong>Sync now</strong> to apply them. Songs, recordings, collections, recents, setlists, SoundFonts, pins, web search sources and your chosen videos and recordings stay in step across your devices. Other settings, such as the instrument, strings and SoundFont choices, stay on each device; a backup file still holds them.</p>
-<p>By default, sync keeps your song list in step while leaving files in your sync location until you open a song (pinned songs and songs in setlists still download right away). Turn on <strong>Keep all files on device</strong> before syncing to download every song in your library onto this device. To clear copies already on this device when keeping files in the cloud, select <strong>Remove local files already in Drive</strong> (or your sync location).</p>
-<p>Turn on <strong>Auto-sync cloud storage</strong> to keep your library synced in the background whenever a location is connected.</p>
-
-<h3 id="sync-button">The sync button</h3>
-<p>Once a location is set up, the library has a sync button beside <strong>Artists</strong> and <strong>Tunings</strong>. Its arrows turn while a sync runs. A crossed-out cloud means you are offline. A warning with a word such as <strong>Sign in</strong> or <strong>Review</strong> means sync is waiting for you.</p>
-<p>Select the button to see when you last synced and what recent syncs changed, or to select <strong>Sync now</strong>, which works with auto-sync on or off.</p>
-<p>MajesticTab uses your own account or folder. Sync is optional.</p>
+<p>MajesticTab stores your library as plain folders and files. To keep multiple devices in step, set your library folder inside an externally managed sync folder (such as iCloud Drive, Syncthing, Dropbox or Nextcloud):</p>
+<ol>
+  <li>Select <strong>Settings</strong> in the library navigation and then select <strong>Data management</strong>.</li>
+  <li>Next to <strong>Library folder</strong>, select <strong>Open</strong>.</li>
+  <li>On desktop, select <strong>Move folder</strong> to copy your existing library into the synced folder, or <strong>Change folder</strong> to open a library already there. On a phone, select <strong>Choose folder</strong> and pick the synced folder.</li>
+</ol>
+<p>MajesticTab reads the folder again when you return to the app. Per-device preferences (such as instrument, strings and SoundFont selection) stay on each device.</p>
 
 <h2>Export your library</h2>
 <p>To export your library as song packs or as its folders, select <strong>Tools</strong> in the library views and then select <strong>Bulk export</strong>. See <a href="bulk-export.html">Bulk export</a>. To export one tab as a PDF, open the song menu and select <strong>Export as PDF</strong>.</p>
@@ -47,4 +38,4 @@
   <li><strong>Delete all data</strong> removes your library, setlists and settings from this device. Make a backup first.</li>
 </ul>
 
-<note>In the web version, the browser stores your data and can clear it. MajesticTab warns you that browser storage is temporary. Make backups, or use cloud sync.</note>
+<note>In the web version, the browser stores your data and can clear it. MajesticTab warns you that browser storage is temporary. Make regular backups, or use the native app.</note>

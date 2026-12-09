@@ -88,7 +88,7 @@ export function getSaveProviders() {
 
 const SYNC_TARGET_KEY = 'majestictab_sync_target';
 
-/** Where the user keeps their library: 'google-drive', 'icloud', 's3', 'webdav', 'folder', or null until they choose. Shared by Sync and Backup. */
+/** Where the user keeps their backups: 'google-drive', 'icloud', 's3', 'webdav', 'folder', or null until they choose. */
 export function getPreferredStorage() {
     try {
         const target = localStorage.getItem(SYNC_TARGET_KEY);
@@ -147,8 +147,6 @@ export async function openLibraryPath(path, tabRef = null, context = {}, { befor
     file.setlistItemId = context.setlistItemId || null;
     beforeLoad?.();
     await loadFile(file);
-    // the rest of the song (its other tabs, recordings, mappings) comes down now, in the background, so a song opened is never left partly here (folderLibrary.downloadSong)
-    pathLibrary(path)?.downloadSong?.(path).catch((err) => console.warn('[library] the song was not downloaded whole', err));
     return true;
 }
 

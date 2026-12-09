@@ -9,4 +9,4 @@ Read when writing UI text, headings, store listing or website copy. This applies
 - **Write "and", not "&"** in headlines and body copy. The ampersand is for places where space is strictly limited.
 - **Type:** system font for UI text. Barlow Condensed (`--font-display`) only for song titles, section titles and big numerals.
 
-- **Mapping, not sync, for a score and a recording.** Text the person sees about linking a video or audio file to a score (the points, the editor, a stale or borrowed mapping) says "mapping" (*Check the mapping*, *This score changed. Check the mapping.*). "Sync" in UI text means library cloud sync only. Code, the `sync/` folder and spec fields keep "sync".
+- **Mapping, not sync, for a score and a recording.** Text the person sees about linking a video or audio file to a score (the points, the editor, a stale or borrowed mapping) says "mapping" (*Check the mapping*, *This score changed. Check the mapping.*). Code, the `sync/` folder and spec fields keep "sync".

@@ -9,8 +9,6 @@
 // to the song folder and move with it, so they need no rewrite.
 import { moveFile, ConflictError } from './contract.js';
 import { layoutNameProblems, cleanLayoutName, foldName } from './layoutNames.js';
-import { recordDeletion } from './libraryTombstones.js';
-import { deleteRecord, tombstoneFileStem } from './libraryRecords.js';
 
 const RESERVED_TOP = new Set(['_library']);
 const CUSTOM = 'Custom Music';
@@ -167,9 +165,9 @@ export async function runFolderMove(store, plan, { confirmed = false } = {}) {
 // ---- write: delete ---------------------------------------------------------------------------------------------------------------
 
 /**
- * Applies a delete plan for one song folder. Refuses without `confirmed: true`. The deletion is recorded as a tombstone first (a failed tombstone deletes nothing); each file is
- * deleted with the version the plan saw, song.json last so a half-deleted song still shows; a file changed since is kept. The first failure stops the run. When nothing was deleted
- * the tombstone is taken back. Returns { ok: true, deleted: [path] } or { ok: false, reason, deleted, kept }.
+ * Applies a delete plan for one song folder. Refuses without `confirmed: true`. Each file is
+ * deleted with the version the plan saw, song.json last so a half-deleted song still shows; a file changed since is kept. The first failure stops the run.
+ * Returns { ok: true, deleted: [path] } or { ok: false, reason, deleted, kept }.
  */
 export async function runFolderDelete(store, plan, { confirmed = false } = {}) {
     if (confirmed !== true) return { ok: false, reason: 'not-confirmed', deleted: [], kept: [] };
@@ -178,11 +176,9 @@ export async function runFolderDelete(store, plan, { confirmed = false } = {}) {
         const cur = await store.stat(f.path);
         if (cur && cur.version !== f.version) return { ok: false, reason: 'changed', path: f.path, deleted: [], kept: plan.files.map((x) => x.path) };
     }
-    await recordDeletion(store, plan.path);
     const deleted = [];
     for (const f of plan.files) {
         try { await store.delete(f.path, { ifVersion: f.version }); deleted.push(f.path); } catch (err) {
-            if (!deleted.length) await deleteRecord(store, 'tombstone', tombstoneFileStem(plan.path)).catch(() => {});
             return { ok: false, ...failure(err), path: f.path, deleted, kept: plan.files.map((x) => x.path).filter((p) => !deleted.includes(p)) };
         }
     }

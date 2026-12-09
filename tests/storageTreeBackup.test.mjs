@@ -7,7 +7,6 @@ import { writeBackup, openBackup, blobSource, BACKUP_VERSION } from '../src/stor
 import { emptyLibraryDoc, toProfileDoc } from '../src/storage/libraryDocs.js';
 import { collectTree, restoreTree, treeSkipReason } from '../src/storage/treeBackup.js';
 import { saveSetlist, recordOpen, pin, recordPath, deviceFileStem } from '../src/storage/libraryRecords.js';
-import { recordDeletion } from '../src/storage/libraryTombstones.js';
 
 const enc = new TextEncoder();
 const H = 'a'.repeat(64);
@@ -26,7 +25,6 @@ async function sourceLibrary() {
     await put(s, 'library.json', '{}');
     await saveSetlist(s, 'set1', (d) => { d.name = 'Friday'; d.entries.push({ id: 'e1', path: 'Band/Album/One', sha256: H }); });
     await pin(s, { kind: 'artist', name: 'Band' });
-    await recordDeletion(s, 'Band/Album/Gone');
     await recordOpen(s, 'mine', { path: 'Band/Album/One', sha256: H });
     await recordOpen(s, 'other', { path: 'Band/Album/One', sha256: H });
     return s;
@@ -39,7 +37,7 @@ test('collectTree takes the song tree and _library, this device\'s recents only,
     assert.ok(paths.includes('Band/Album/One/song.json') && paths.includes('Band/Album/One/audio.flac') && paths.includes('Band/Album/One/sync/r1.json'));
     assert.ok(paths.includes(recordPath('recents', deviceFileStem('mine'))));
     assert.ok(!paths.includes(recordPath('recents', deviceFileStem('other'))));
-    assert.ok(paths.some((p) => p.startsWith('_library/setlists/')) && paths.some((p) => p.startsWith('_library/pins/')) && paths.some((p) => p.startsWith('_library/tombstones/')));
+    assert.ok(paths.some((p) => p.startsWith('_library/setlists/')) && paths.some((p) => p.startsWith('_library/pins/')));
     assert.ok(!paths.some((p) => p.includes('.DS_Store') || p.startsWith('soundfonts/') || p === 'library.json'));
     assert.deepEqual(skipped.map((x) => x.reason).sort(), ["a system file", "another device's recents", 'not part of the song tree', 'not part of the song tree'].sort());
     const flac = files.find((f) => f.path.endsWith('audio.flac'));

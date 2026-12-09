@@ -1,7 +1,6 @@
 // libraryModal.js
 // Artwork-rich MusicBrainz-powered Tab Library Page aligned to themes.
 
-import { librarySyncButtonHtml } from './librarySyncStatus.js';
 import { initNativeTabBar, setNativeTabActive, syncNativeSearch, focusNativeSearch } from './nativeTabBar.js';
 import { mountSettingsPage, parkSettingsPage } from './utils/settingsPage.js';
 import { setDropdownViewportInsets } from './utils/floating.js';
@@ -18,10 +17,6 @@ import {
 import { rankCatalogArtists, rankCatalogAlbums, rankCatalogSongs, splitCatalogArtists } from './catalogRank.js';
 import { getCurrentFile } from './main.js';
 import { openFromProvider, getFileProviders, openLibraryPath } from './fileProviders.js';
-import { cloudStateHtml } from './folderFilesMenu.js';
-import { getTarget, targetLabel, syncProviderNames } from './syncBackend.js';
-/** The sync location's name for the song rows' cloud icon ("Google Drive"). */
-const cloudName = () => { try { return targetLabel(getTarget()); } catch { return 'your cloud'; } };
 import { pathLibrary, getFolderLibrary } from './folderLibraryPath.js';
 import { folderRecents, removeFolderRecent, clearFolderRecents, restoreFolderRecents } from './folderLibraryRecents.js';
 import { updateFolderAlbumMetadata } from './folderLibraryMusicBrainz.js';
@@ -1117,7 +1112,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
     const groupByRowHtml = (extraHtml = '') => artists.length === 0 ? '' : `<div class="lib-groupby-row"><div class="hud-pill-group lib-groupby" role="group" aria-label="Group by">
         <button type="button" class="btn btn-sm ${inTunings ? '' : 'active'}" data-lib-groupby="artists" aria-pressed="${!inTunings}">Artists</button>
         <button type="button" class="btn btn-sm ${inTunings ? 'active' : ''}" data-lib-groupby="tunings" aria-pressed="${inTunings}">Tunings</button>
-      </div>${extraHtml}${librarySyncButtonHtml()}</div>`;
+      </div>${extraHtml}</div>`;
     const headerHtml = `
     <div class="library-page-container ${inTunings ? 'tunings-view' : ''}">
       ${libraryHeaderHtml({
@@ -1131,7 +1126,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
 
     if (artists.length === 0) {
         const welcomeTitle = 'Welcome to MajesticTab';
-        const welcomeSubtitle = 'Play, practice, and sync guitar tabs.';
+        const welcomeSubtitle = 'Play and practice guitar tabs.';
 
         container.innerHTML = headerHtml + libraryListToolbarHtml({}) + `
           <div id="libBrowseContent">
@@ -1160,15 +1155,6 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
             const { openToolOnNextRender } = await import('./utils/toolsPage.js');
             openToolOnNextRender('bulkimport');
             switchView('tools');
-        });
-
-        makeRowAccessible(container.querySelector('#emptyStateSyncBtn'), async () => {
-            try {
-                const { openSyncModal } = await import('./syncUi.js');
-                await openSyncModal();
-            } catch (_) {
-                switchView('settings');
-            }
         });
 
         makeRowAccessible(container.querySelector('#emptyStateRestoreBtn'), async () => {
@@ -2436,11 +2422,8 @@ export function libraryEmptyStateHtml({ icon, title, message, actionsHtml = '' }
 
 // Welcomes and handholds new users when the library is empty
 export function libraryEmptyWelcomeHtml({ title, subtitle }) {
-    const names = syncProviderNames();
-    const syncDesc = `Bring in a library you already keep in ${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
     return `
     <div class="empty-welcome-container" role="region" aria-label="Welcome and getting started">
-      ${librarySyncButtonHtml()}
       <div class="empty-welcome-hero">
         <h2 class="empty-welcome-title">${title}</h2>
         <p class="empty-welcome-sub">${subtitle}</p>
@@ -2469,17 +2452,6 @@ export function libraryEmptyWelcomeHtml({ title, subtitle }) {
             <div class="empty-action-content">
               <div class="empty-action-title">Bulk import a folder of tabs</div>
               <div class="empty-action-desc">Scan and auto-match an entire directory of .gp*, PDF, text, or .mpak files</div>
-            </div>
-            <i class="bi-chevron-right empty-action-chevron flex-shrink-0" aria-hidden="true"></i>
-          </div>
-
-          <div class="empty-action-row" id="emptyStateSyncBtn" role="button" tabindex="0" aria-label="Sync with cloud storage: ${syncDesc}">
-            <div class="empty-action-icon flex-shrink-0" aria-hidden="true">
-              <i class="bi-arrow-repeat"></i>
-            </div>
-            <div class="empty-action-content">
-              <div class="empty-action-title">Sync with cloud storage</div>
-              <div class="empty-action-desc">${syncDesc}</div>
             </div>
             <i class="bi-chevron-right empty-action-chevron flex-shrink-0" aria-hidden="true"></i>
           </div>
@@ -2745,8 +2717,6 @@ function bindLibraryToolbarEvents(container) {
         // Stay where the list is scrolled; resetting to the top made the content jump
         renderLibraryBrowseView(container, { keepScroll: true });
     });
-
-    container.querySelectorAll('[data-lib-sync]').forEach(b => b.addEventListener('click', () => import('./syncUi.js').then(m => m.openSyncModal())));
 }
 
 // "5 songs", "1 album": count plus its unit, lowercase, plural unless exactly 1
@@ -3833,7 +3803,6 @@ function renderSongRow(song, options = {}) {
           <span class="t">
             <b>${escapeHtml(song.title)}</b>
             <span class="sub">
-              ${song.fromFolderLibrary ? cloudStateHtml(song.filesState, cloudName()) : ''}
               ${options.showArtistAlbum ? ([song.artist, options.hideAlbum ? '' : song.album].filter(Boolean).length ? `<span class="album-label text-truncate">${escapeHtml([song.artist, options.hideAlbum ? '' : song.album].filter(Boolean).join(' · '))}</span>` : '') : (options.showAlbum && song.album ? `<span class="album-label text-truncate">${escapeHtml(song.album)}</span>` : '')}
               ${tuningChipsHtml}
               ${pdfChipHtml}

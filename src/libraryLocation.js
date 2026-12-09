@@ -108,15 +108,9 @@ function movedHashes(hashes, versions) {
     return out;
 }
 
-/** A cache record with the local versions of moved files renamed: the sync baselines (`treeSync:<location>`, files[path].l) and the per-file
- *  score hashes and pack summaries (`scoreHash:<path>`, `packSummary:<path>`, .l). A version that does not match the moved file's is left alone. */
+/** A cache record with the local versions of moved files renamed (`scoreHash:<path>`, `packSummary:<path>`, .l). A version that does not match the moved file's is left alone. */
 function withNewVersions(key, value, versions) {
     const renamed = (path, l) => { const v = versions.get(path); return v && v.to && typeof l === 'string' && l === v.from ? v.to : l; };
-    if (key.startsWith('treeSync:') && value?.files && typeof value.files === 'object') {
-        const files = {};
-        for (const [p, f] of Object.entries(value.files)) files[p] = f && typeof f === 'object' ? { ...f, l: renamed(p, f.l) } : f;
-        return { ...value, files };
-    }
     const m = /^(scoreHash|packSummary):(.+)$/.exec(key);
     if (m && value && typeof value === 'object' && 'l' in value) return { ...value, l: renamed(m[2], value.l) };
     return value;
@@ -124,10 +118,10 @@ function withNewVersions(key, value, versions) {
 
 /**
  * Each place keeps a cache database of its own (the store's cacheName; IndexedDB uses the default name). Besides the reconcile state of its files, its
- * `kv` table holds the library's records on this device: the conversion record, sync baselines, cloud-only state and the like. A move carries those
+ * `kv` table holds the library's records on this device: the conversion record and the like. A move carries those
  * to the new place's cache (a key the new place already has is kept), so the library opens there as it was.
  * `versions` (copyStore's Map path -> { from, to }): the records name each file by its version here, and a copy has a new one (its own mtime), so
- * they are renamed to the copy's; otherwise the next sync takes every moved file as changed here and sends it all again.
+ * they are renamed to the copy's.
  */
 export async function carryCacheRecords(from, to, deps = {}, versions = null) {
     const { createCacheTable, FOLDER_LIBRARY_CACHE_DB } = await import('./folderLibrary.js');

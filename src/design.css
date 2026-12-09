@@ -4085,54 +4085,6 @@ body > #controllerHelpModal { display: none; }
 }
 .setnav button svg:first-child { width: 1.5rem; height: 1.15rem; flex-shrink: 0; }
 
-/* ---------- Sync dialog ----------
-   Flat: tone steps and ink, no icon squares, tiles, outlines, badges or striped bars. The destructive option
-   sits in its own Danger zone and takes a second press on a separate screen. */
-#syncModal .sync-card { max-width: 620px; }
-#syncModal .theme-modal-header { border: 0; }
-#syncModal .theme-modal-footer, #syncModal .sync-footer { border: 0; display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 8px 16px 16px; }
-#syncModal .sync-title { margin: 0; font-size: 17px; font-weight: 600; color: var(--ink); }
-#syncModal .sync-subtitle { color: var(--ink2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#syncModal .sync-card:focus { outline: none; }
-#syncModal .sync-body { min-height: 0; overflow-y: auto; padding: 4px 16px 12px; color: var(--ink); font-size: 14px; }
-#syncModal .text-white, #syncModal .text-white-50, #syncModal .text-muted { color: var(--ink2) !important; }
-#syncModal .form-label { color: var(--ink2) !important; }
-#syncModal .sync-lead { color: var(--ink2); margin: 0 0 12px; }
-#syncModal .sync-hint { color: var(--ink2); font-size: 13px; margin: 6px 0 0; }
-#syncModal .sync-list { display: flex; flex-direction: column; gap: 2px; }
-#syncModal .sync-option { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 56px; padding: 10px 14px; text-align: left; background: var(--s2); border: 0; border-radius: var(--r-control); color: var(--ink); }
-@media (hover: hover) { #syncModal .sync-option:hover { background: var(--s3); } }
-#syncModal .sync-option:focus-visible, #syncModal .sync-text-action:focus-visible { outline: 2px solid var(--hue); outline-offset: 2px; }
-#syncModal .sync-option-title { font-weight: 600; }
-#syncModal .sync-option-text { color: var(--ink2); font-size: 13px; }
-#syncModal .sync-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-#syncModal .sync-head > .min-w-0, #syncModal .sync-danger-row > .min-w-0 { min-width: 0; }
-#syncModal .sync-head-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; flex-shrink: 0; }
-#syncModal .sync-status { font-weight: 600; }
-#syncModal .sync-location { color: var(--ink2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#syncModal .sync-text-action { min-height: 32px; padding: 4px 10px; background: transparent; border: 0; border-radius: var(--r-control); color: var(--ink2); font-size: 13px; }
-@media (hover: hover) { #syncModal .sync-text-action:hover { background: var(--s2); color: var(--ink); } }
-@media (pointer: coarse) { #syncModal .sync-text-action, #syncModal .btn { min-height: 44px; } }
-#syncModal .sync-counts { margin: 0 0 12px; color: var(--ink2); font-size: 14px; }
-#syncModal .sync-counts strong { color: var(--ink); font-weight: 600; }
-#syncModal .sync-counts .is-zero strong { color: var(--ink2); font-weight: 400; }
-#syncModal .sync-section { margin: 0 0 8px; }
-#syncModal .sync-section summary { display: flex; align-items: center; gap: 8px; min-height: 36px; font-weight: 600; cursor: pointer; user-select: none; }
-#syncModal .sync-meta { margin-left: auto; color: var(--ink2); font-weight: 400; font-size: 13px; }
-#syncModal .sync-rows { list-style: none; margin: 4px 0 0; padding: 0; max-height: 28vh; overflow-y: auto; background: var(--s2); border-radius: var(--r-control); }
-#syncModal .sync-rows li { display: flex; flex-direction: column; padding: 8px 12px; min-width: 0; }
-#syncModal .sync-rows li + li { background: transparent; }
-#syncModal .sync-row-name { color: var(--ink); overflow-wrap: anywhere; }
-#syncModal .sync-rows .sync-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#syncModal .sync-row-note { color: var(--ink2); font-size: 13px; }
-#syncModal .sync-danger { margin-top: 20px; }
-#syncModal .sync-danger h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--danger, #f87171); }
-#syncModal .sync-danger-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 8px 12px; background: var(--s2); border-radius: var(--r-control); }
-#syncModal .sync-danger-row .btn { flex-shrink: 0; }
-
-#syncModal .task-status { margin-top: 0; margin-bottom: 12px; }
-#syncModal pre { border: 0 !important; }
-
 /* ==========================================================================
    Master Search & Live Search Stream (Reimagined Flat Ground Ladder)
    ========================================================================== */
@@ -6381,14 +6333,6 @@ html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active)
 .sf-nested { margin-left: 20px; padding-top: 4px; padding-bottom: 4px; background: var(--s2); }
 @media (hover: hover) { .sf-nested:hover { background: var(--s3); } }
 
-/* Sync report: songs grouped with what happened to each (syncUi.js, syncReportView.js) */
-#syncModal .sync-report-list { list-style: none; margin: 12px 0 0; padding: 0; }
-#syncModal .sync-report-row, #syncModal .sync-report-open { display: block; width: 100%; text-align: left; padding: 8px 12px; border: 0; background: transparent; color: var(--ink); border-radius: var(--r-control, 8px); font: inherit; }
-#syncModal .sync-report-open { min-height: 44px; cursor: pointer; }
-#syncModal .sync-report-open:hover, #syncModal .sync-report-open:focus-visible { background: var(--s2); }
-#syncModal .sync-report-name { display: block; font-size: 14px; overflow-wrap: anywhere; }
-#syncModal .sync-report-row .sync-hint, #syncModal .sync-report-open .sync-hint { display: block; margin-top: 2px; }
-
 /* ---------- Library tasks in Settings (Library folder, Remove the old library): flat rows on the task's tone, no cards, no borders ---------- */
 .conv { display: grid; gap: 12px; padding: 12px 0 4px; }
 .conv-lead { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink); max-width: 64ch; }
@@ -6616,57 +6560,6 @@ body.phone-reader .sound-mixer-card { max-width: none !important; border-radius:
   .settings-page .hud-pill-group.bar-number-pills .hud-sliding-pill { display: none; }
   .settings-page .hud-pill-group.bar-number-pills.has-sliding-pill .btn.active { background: var(--s3) !important; }
 }
-
-/* Sync in the library (librarySyncStatus.js): a button at the end of the Artists | Tunings row, and its panel */
-.lss-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; margin-left: auto; min-width: 36px; height: 36px; padding: 0 8px; background: transparent; border: 0; border-radius: var(--r-control); color: var(--ink2); font-size: 13px; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
-.lss-btn[hidden] { display: none; }
-.lib-groupby-row .lib-ghost-action ~ .lss-btn { margin-left: 0; }
-.empty-welcome-container > .lss-btn { display: flex; margin: 0 0 8px auto; width: max-content; }
-.empty-welcome-container > .lss-btn[hidden] { display: none; }
-@media (hover: hover) { .lss-btn:hover { background: var(--s2); color: var(--ink); } }
-.lss-btn[aria-expanded="true"] { background: var(--s2); color: var(--ink); }
-.lss-btn[data-mode="attention"] { background: var(--s2); color: var(--ink); font-weight: 600; padding: 0 12px; }
-.lss-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-@media (pointer: coarse) { .lss-btn { min-width: 44px; height: 44px; } }
-.lss-icon { display: inline-block; width: 18px; height: 18px; font-size: 18px; line-height: 18px; text-align: center; }
-.lss-icon::before { display: block; vertical-align: 0; line-height: 18px; }
-.lss-btn[data-mode="syncing"] .lss-icon { animation: lss-turn 1s linear infinite; }
-.lss-btn[data-mode="done"] .lss-icon { animation: lss-in var(--dur-base) var(--ease-out); }
-.lss-still { display: none; }
-@keyframes lss-turn { to { transform: rotate(360deg); } }
-@keyframes lss-in { from { opacity: 0; transform: scale(0.8); } }
-@media (prefers-reduced-motion: reduce) {
-  .lss-btn .lss-icon { animation: none !important; }
-  .lss-still { display: inline; }
-}
-
-/* The panel: a popover under the button (placed by script), a bottom sheet on a phone */
-.theme-modal-backdrop.lss-layer { background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; padding: 0; top: 0; height: 100%; }
-.lss-layer .theme-modal-card.lss-panel { position: absolute; width: 300px; max-width: calc(100vw - 16px); max-height: calc(100% - 16px); background: var(--s2) !important; box-shadow: var(--shadow-float) !important; transform-origin: top right; animation: popIn var(--dur-base) var(--ease-out); }
-.lss-panel:focus { outline: none; }
-.lss-panel-body { padding: 16px; overflow-y: auto; color: var(--ink); }
-.lss-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--ink); }
-.lss-sub { margin: 2px 0 12px; font-size: 13px; color: var(--ink2); overflow-wrap: anywhere; }
-.lss-sub:empty { display: none; }
-.lss-recent { list-style: none; margin: 0 -8px 12px; padding: 0; }
-.lss-recent-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; min-height: 36px; padding: 6px 8px; background: transparent; border: 0; border-radius: var(--r-control); color: var(--ink); font-size: 13px; text-align: left; }
-.lss-recent-what { min-width: 0; }
-.lss-recent-when { flex: none; color: var(--ink2); font-variant-numeric: tabular-nums; }
-.lss-main-action { display: block; width: 100%; min-height: 40px; }
-.lss-links { display: flex; flex-direction: column; margin-top: 4px; }
-.lss-link { min-height: 36px; background: transparent; border: 0; border-radius: var(--r-control); color: var(--ink2); font-size: 13px; }
-@media (hover: hover) { .lss-recent-row:hover, .lss-link:hover { background: var(--s3); color: var(--ink); } }
-.lss-recent-row:focus-visible, .lss-link:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
-@media (pointer: coarse) { .lss-recent-row, .lss-link, .lss-main-action { min-height: 44px; } }
-@media (max-width: 576px) {
-  .theme-modal-backdrop.lss-layer { align-items: flex-end; background: rgba(0, 0, 0, 0.6); }
-  .lss-layer .theme-modal-card.lss-panel { position: static; width: 100%; max-width: none; max-height: 85dvh; border-radius: var(--r-card) var(--r-card) 0 0 !important; box-shadow: none !important; animation: lss-sheet var(--dur-slow) var(--ease-out); }
-  .lss-panel-body { padding: 20px max(env(safe-area-inset-right, 0px), 20px) calc(env(safe-area-inset-bottom, 0px) + 12px) max(env(safe-area-inset-left, 0px), 20px); }
-  .lss-layer.is-closing .theme-modal-card.lss-panel { animation: lss-sheet-out var(--dur-fast) ease-in forwards; }
-}
-@keyframes lss-sheet { from { transform: translateY(100%); } }
-@keyframes lss-sheet-out { to { transform: translateY(100%); } }
-@media (prefers-reduced-motion: reduce) { .lss-layer .theme-modal-card.lss-panel { animation: none !important; } }
 
 /* Desktop two-pane: the artist (or tuning) name shares one row with the count, the pin and the menu, so there is no empty line above the name */
 .pane-head-wrap { display: contents; }
