@@ -3695,6 +3695,9 @@ select.form-select[multiple], select.form-select[size]:not([size="1"]) { backgro
 /* The Synth | Recording switch: a tray with the selected sound one step up */
 .dock-src .rbtn { min-height: 32px; height: 32px; padding-inline: 10px !important; border-radius: calc(var(--r) - 3px) !important; font-size: 13px; }
 @media (hover: hover) { .dock-src .rbtn:hover:not(:disabled) { background: var(--s3) !important; } }
+/* Override style.css's scale(0.92) on :active so edge clicks don't shrink the segment away from the pointer before mouseup */
+.dock-src .rbtn:active { transform: none; }
+.dock-src .rbtn > * { pointer-events: none; }
 .dock-src .rbtn.active-audio-mode, .dock-src .rbtn.active { background: var(--s3) !important; color: var(--ink) !important; }
 @media (pointer: coarse) { .dock-src .rbtn { min-height: 44px; height: 44px; } }
 
