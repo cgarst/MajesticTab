@@ -156,7 +156,7 @@ export function tagsFromView(view) {
         hasAudioFile: recs.some((r) => !r.stems && r.sources.some((s) => s.type === 'file')),
         hasYouTube: recs.some((r) => r.sources.some((s) => s.type === 'youtube')),
         hasStems: stems,
-        mapped: recs.some((r) => r.syncs.length > 0),
+        mapped: Boolean(view.defaultTab) && recs.some((r) => r.syncs.some((s) => s.score === view.defaultTab)),
     };
 }
 

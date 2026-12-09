@@ -105,9 +105,15 @@ test('fileForPath reads the score bytes and carries the song identity; a missing
     assert.equal(await fileForPath(T, 'nope', lib), null);
 });
 
-test('tagsFromView reads the four flags from the merged view', async () => {
-    const { lib } = await library();
+test('tagsFromView reads the four flags from the merged view and reflects whether the default tab is mapped', async () => {
+    const { lib, sha } = await library();
+    const bass = lib.getSong(T).scores.find((s) => s.folder === 'Bass').sha256;
+    assert.equal(lib.getSong(T).defaultTab, bass);
+    assert.deepEqual(tagsFromView(lib.getSong(T)), { hasAudioFile: false, hasYouTube: true, hasStems: false, mapped: false });
+    await lib.setDefaultTab(T, sha);
     assert.deepEqual(tagsFromView(lib.getSong(T)), { hasAudioFile: false, hasYouTube: true, hasStems: false, mapped: true });
+    await lib.setDefaultTab(T, bass);
+    assert.deepEqual(tagsFromView(lib.getSong(T)), { hasAudioFile: false, hasYouTube: true, hasStems: false, mapped: false });
 });
 
 test('flag off: pathLibrary, resolveByPath and fileForPath all answer null, so every old branch is taken', () => noLibrary(async () => {
