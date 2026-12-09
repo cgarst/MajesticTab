@@ -70,6 +70,13 @@ async function render(slot) {
     box.append(actions(button('Choose folder', () => choosePhoneFolder(box, place, phone)), icloudNow ? null : button('Use iCloud Drive', () => choosePhoneFolder(box, place, phone, true)), (place?.chosen || choice.kind === 'lost') ? button('Use the default folder', () => useDefault(box, phone)) : null));
 }
 
+const restartInLibrary = () => setTimeout(() => {
+    try { globalThis.history?.replaceState?.(null, '', '#library'); } catch {
+        try { globalThis.location.hash = '#library'; } catch { /* ignore */ }
+    }
+    globalThis.location.reload();
+}, 1500);
+
 // Phones: the system picker, then what is in the folder, then a confirmation; the library restarts in the folder
 async function choosePhoneFolder(box, place, phone, icloud = false) {
     let out;
@@ -89,7 +96,7 @@ async function choosePhoneFolder(box, place, phone, icloud = false) {
             return;
         }
         box.replaceChildren(say('done', `MajesticTab restarts with the library in ${pick.name}.`));
-        setTimeout(() => globalThis.location.reload(), 1500);
+        restartInLibrary();
     };
     box.replaceChildren(
         el('p', 'conv-lead', `Open the library in ${pick.name}?`),
@@ -101,7 +108,7 @@ async function choosePhoneFolder(box, place, phone, icloud = false) {
 async function useDefault(box, phone) {
     await phone.useDefaultPhoneFolder();
     box.replaceChildren(say('done', 'MajesticTab restarts with the library in the default folder. The folder you chose keeps its files.'));
-    setTimeout(() => globalThis.location.reload(), 1500);
+    restartInLibrary();
 }
 
 // Mac: the app's iCloud Drive folder opens as the library folder, the same as a folder chosen with Change folder
@@ -131,7 +138,7 @@ async function openDesktopFolder(box, place, picked) {
     const open = () => {
         loc.useLibraryFolder(picked);
         box.replaceChildren(say('done', `MajesticTab restarts with the library in ${found.root}.`));
-        setTimeout(() => globalThis.location.reload(), 1500);
+        restartInLibrary();
     };
     const what = found.library ? 'MajesticTab opens the library in that folder.'
         : found.empty ? 'That folder is empty, so MajesticTab starts a new library there.'
@@ -182,7 +189,7 @@ async function move(box, toFolder) {
     running = false;
     if (out?.ok) {
         box.replaceChildren(say('done', `Moved ${plural(out.total, 'file')} into ${out.root}.${out.clearFailed ? ' The old copy could not be removed; it is no longer used.' : ''} MajesticTab restarts in the new place.`));
-        setTimeout(() => globalThis.location.reload(), 1500);
+        restartInLibrary();
         return;
     }
     const why = out?.stopped ? 'Stopped. Nothing was removed; the library stays where it was. Moving again picks up where this stopped.'

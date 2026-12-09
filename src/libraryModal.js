@@ -1030,7 +1030,130 @@ function renderMiniBarRulerHtml(currentBar, totalBars) {
 // The first read of a library (folderLibrary.js) says how far it is. The page lists the songs read so far with a line above them, counts up in place,
 // and draws again as songs come in (not while the search box is in use) and once more when the read is complete (pins and the rest are in by then).
 const libraryReadingProgress = () => { const lib = getFolderLibrary(); return lib?.enabled ? lib.readingProgress?.() ?? null : null; };
-const readingText = (p) => (p.total ? `Reading your library · ${p.current.toLocaleString()} of ${p.total.toLocaleString()} songs` : 'Reading your library…');
+const readingPct = (p) => (p.total ? Math.min(100, Math.round((p.current / p.total) * 100)) : 0);
+const readingCountsText = (p) => `${p.current.toLocaleString()} of ${p.total.toLocaleString()} songs`;
+
+function readingTabSystemSvg(x0, y0, width, notes) {
+    const gap = 5.5, x1 = x0 + width, mid = x0 + width / 2, h = 5 * gap;
+    const strings = Array.from({ length: 6 }, (_, i) => `<line class="lib-tab-staff" x1="${x0}" x2="${x1}" y1="${y0 + i * gap}" y2="${y0 + i * gap}"/>`).join('');
+    const bars = [x0, mid, x1].map((x) => `<line class="lib-tab-bar" x1="${x}" x2="${x}" y1="${y0}" y2="${y0 + h}"/>`).join('');
+    const marks = notes.map(([frac, str, accent]) => {
+        const nx = x0 + frac * width, ny = y0 + str * gap;
+        return `<line class="lib-tab-note${accent ? ' is-accent' : ''}" x1="${nx - 2.5}" x2="${nx + 2.5}" y1="${ny}" y2="${ny}"/>`;
+    }).join('');
+    return strings + bars + marks;
+}
+
+function readingBookPageSvg(side, titleWidth, topNotes, botNotes) {
+    const x0 = side === 'left' ? -108 : 0;
+    const tx = side === 'left' ? -94 : 14;
+    return `<rect class="lib-book-page" x="${x0}" y="40" width="108" height="120" rx="2"/>`
+        + `<line class="lib-tab-title" x1="${tx}" x2="${tx + titleWidth}" y1="54" y2="54"/>`
+        + readingTabSystemSvg(tx, 70, 80, topNotes)
+        + readingTabSystemSvg(tx, 114, 80, botNotes);
+}
+
+function readingBookSvg() {
+    const aLeft = readingBookPageSvg('left', 48, [[0.14, 1], [0.28, 2], [0.4, 3, true], [0.64, 0], [0.78, 2], [0.88, 1]], [[0.16, 4], [0.3, 3], [0.42, 2], [0.66, 1], [0.82, 0, true]]);
+    const aRight = readingBookPageSvg('right', 54, [[0.15, 0], [0.3, 1], [0.44, 2], [0.65, 3, true], [0.84, 4]], [[0.18, 2], [0.34, 1], [0.62, 0], [0.76, 1], [0.88, 2]]);
+    const bLeft = readingBookPageSvg('left', 38, [[0.12, 0], [0.26, 0], [0.4, 1, true], [0.62, 2], [0.76, 3], [0.88, 4]], [[0.15, 2, true], [0.32, 3], [0.6, 4], [0.74, 2], [0.86, 1]]);
+    const bRight = readingBookPageSvg('right', 44, [[0.14, 3], [0.3, 4], [0.42, 2], [0.64, 1], [0.8, 0, true]], [[0.16, 1], [0.32, 0], [0.44, 1], [0.66, 2, true], [0.84, 3]]);
+    return `<svg viewBox="0 0 300 190" aria-hidden="true">
+      <rect class="lib-book-cover" x="34" y="34" width="232" height="132" rx="6"/>
+      <g transform="translate(150, 0)">
+        <g class="lib-spread-a-left">${aLeft}</g>
+        <g class="lib-spread-b-left">${bLeft}</g>
+        <g class="lib-spread-a-right">${aRight}</g>
+        <g class="lib-spread-b-right">${bRight}</g>
+        <g class="lib-turn-right-a">${aRight}</g>
+        <g class="lib-turn-left-b">${bLeft}</g>
+        <g class="lib-turn-right-b">${bRight}</g>
+        <g class="lib-turn-left-a">${aLeft}</g>
+      </g>
+      <line class="lib-book-scan" x1="48" x2="48" y1="44" y2="156"/>
+      <line class="lib-book-spine" x1="150" x2="150" y1="36" y2="164"/>
+      <polygon class="lib-book-bookmark" points="145,160 155,160 155,180 150,174 145,180"/>
+    </svg>`;
+}
+
+function readingHeroHtml(p) {
+    const indet = !p.total;
+    const pct = readingPct(p);
+    return `<div class="lib-reading-hero" id="libReadingHero" role="status">
+      <div class="lib-book-stage">${readingBookSvg()}</div>
+      <div class="lib-reading-pct${indet ? ' is-scanning' : ''}" id="libReadingPct">${indet ? 'Scanning library…' : `${pct}%`}</div>
+      <p class="lib-reading-phase" id="libReadingPhase"${indet ? ' hidden' : ''}>Reading your library…</p>
+      <p class="lib-reading-detail" id="libReadingDetail"${indet ? ' hidden' : ''}>${indet ? '' : readingCountsText(p)}</p>
+      <div class="lib-reading-bar">
+        <div class="task-progress-track${indet ? ' is-indeterminate' : ''}" id="libReadingTrack" role="progressbar" aria-valuemin="0" aria-valuemax="100"${indet ? '' : ` aria-valuenow="${pct}"`}>
+          <div class="task-progress-fill" id="libReadingFill" style="${indet ? '' : `transform: scaleX(${pct / 100})`}"></div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function readingBannerHtml(p) {
+    const indet = !p.total;
+    const pct = readingPct(p);
+    return `<div class="lib-reading-banner" id="libReadingBanner" role="status">
+      <div class="lib-reading-banner-top">
+        <svg class="lib-reading-banner-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="var(--ink2)" stroke-width="1.8"/>
+          <line x1="12" y1="4" x2="12" y2="20" stroke="var(--ink2)" stroke-width="1.6"/>
+          <circle cx="12" cy="12" r="2.2" fill="var(--action)"/>
+        </svg>
+        <div class="lib-reading-banner-meta">
+          <div>
+            <div class="lib-reading-banner-title" id="libReadingTitle">${indet ? 'Scanning library…' : 'Reading your library…'}</div>
+            <div class="lib-reading-banner-count" id="libReadingCount"${indet ? ' hidden' : ''}>${indet ? '' : readingCountsText(p)}</div>
+          </div>
+          <div class="lib-reading-banner-pct" id="libReadingBannerPct"${indet ? ' hidden' : ''}>${indet ? '' : `${pct}%`}</div>
+        </div>
+      </div>
+      <div class="task-progress-track${indet ? ' is-indeterminate' : ''}" id="libReadingTrack" role="progressbar" aria-valuemin="0" aria-valuemax="100"${indet ? '' : ` aria-valuenow="${pct}"`}>
+        <div class="task-progress-fill" id="libReadingFill" style="${indet ? '' : `transform: scaleX(${pct / 100})`}"></div>
+      </div>
+    </div>`;
+}
+
+function updateReadingProgressUi(p) {
+    const indet = !p.total;
+    const pct = readingPct(p);
+    const pctEl = document.getElementById('libReadingPct');
+    const phaseEl = document.getElementById('libReadingPhase');
+    const detailEl = document.getElementById('libReadingDetail');
+    const titleEl = document.getElementById('libReadingTitle');
+    const countEl = document.getElementById('libReadingCount');
+    const bannerPctEl = document.getElementById('libReadingBannerPct');
+    const track = document.getElementById('libReadingTrack');
+    const fill = document.getElementById('libReadingFill');
+
+    if (pctEl) {
+        pctEl.classList.toggle('is-scanning', indet);
+        pctEl.textContent = indet ? 'Scanning library…' : `${pct}%`;
+    }
+    if (phaseEl) phaseEl.hidden = indet;
+    if (detailEl) {
+        detailEl.hidden = indet;
+        if (!indet) detailEl.textContent = readingCountsText(p);
+    }
+    if (titleEl) titleEl.textContent = indet ? 'Scanning library…' : 'Reading your library…';
+    if (countEl) {
+        countEl.hidden = indet;
+        if (!indet) countEl.textContent = readingCountsText(p);
+    }
+    if (bannerPctEl) {
+        bannerPctEl.hidden = indet;
+        if (!indet) bannerPctEl.textContent = `${pct}%`;
+    }
+    if (track) {
+        track.classList.toggle('is-indeterminate', indet);
+        if (indet) track.removeAttribute('aria-valuenow');
+        else track.setAttribute('aria-valuenow', String(pct));
+    }
+    if (fill) fill.style.transform = indet ? '' : `scaleX(${pct / 100})`;
+}
+
 let libraryShownPartial = false, readingRedrawTimer = null, readingRedrawnAt = 0;
 function redrawLibraryWhileReading() {
     readingRedrawTimer = null;
@@ -1043,8 +1166,7 @@ const readingProgressNow = () => libraryReadingProgress()?.current ?? 0;
 globalThis.addEventListener?.('folderLibrary:reading', (e) => {
     const p = e.detail;
     if (!p || !libraryShownPartial) return;
-    const note = document.getElementById('libReadingNote');
-    if (note && p.phase !== 'done') note.textContent = readingText(p);
+    if (p.phase !== 'done') updateReadingProgressUi(p);
     if (p.phase === 'progress' && p.current > readingRedrawnAt && !readingRedrawTimer) readingRedrawTimer = setTimeout(redrawLibraryWhileReading, 1500);
     // The songs are all listed when the read is done, whoever started it (the 'read' event below comes only from a read the library page asked for)
     if (p.phase === 'done') { clearTimeout(readingRedrawTimer); readingRedrawTimer = null; redrawLibraryWhileReading(); }
@@ -1076,7 +1198,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
     const reading = libraryReadingProgress();
     const hierarchy = await getLibraryHierarchy({ wait: false });
     if (reading) libraryShownPartial = true;   // cleared only when the read is complete (folderLibrary:read), so that last draw is never missed
-    const readingHtml = reading ? `<div class="lib-reading-note" id="libReadingNote" role="status">${readingText(reading)}</div>` : '';
+    const readingHtml = reading ? readingBannerHtml(reading) : '';
     let artists = hierarchy.artists || [];
     let pinnedSongs = hierarchy.pinnedSongs || [];
 
@@ -1126,13 +1248,17 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
     `;
 
     if (artists.length === 0) {
+        if (reading && container?.querySelector('#libReadingHero')) {
+            updateReadingProgressUi(reading);
+            return;
+        }
         const welcomeTitle = 'Welcome to MajesticTab';
         const welcomeSubtitle = 'Play and practice guitar tabs.';
         const readFailed = !reading && folderLibraryReadError();
 
         container.innerHTML = headerHtml + libraryListToolbarHtml({}) + `
           <div id="libBrowseContent">
-            ${readingHtml || (readFailed ? libraryReadErrorHtml() : libraryEmptyWelcomeHtml({ title: welcomeTitle, subtitle: welcomeSubtitle }))}
+            ${reading ? readingHeroHtml(reading) : (readFailed ? libraryReadErrorHtml() : libraryEmptyWelcomeHtml({ title: welcomeTitle, subtitle: welcomeSubtitle }))}
           </div>
           <div id="libFilteredSearchResults" style="display: none;"></div>
         </div>
