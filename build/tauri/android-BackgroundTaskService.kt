@@ -274,7 +274,7 @@ class BackgroundTaskService : Service() {
   }
 
   private fun smallIconRes(): Int {
-    // The dedicated status-bar glyph (generate-icons.mjs); the launcher's monochrome layer is padded and looks small at 24dp.
+    // The themed-icon art at full size (generate-icons.mjs); the launcher layer itself is padded and looks small at 24dp.
     val stat = resources.getIdentifier("ic_stat_majestictab", "drawable", packageName)
     if (stat != 0) return stat
     val mono = resources.getIdentifier("ic_launcher_monochrome", "mipmap", packageName)
