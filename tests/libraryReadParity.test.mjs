@@ -11,9 +11,12 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createNativeFolderStore } from '../src/storage/folderStore.js';
 import { reconcile } from '../src/storage/songFolderReconcile.js';
+import { gatherSongInputs } from '../src/storage/songFolderMerge.js';
+import { createPackSummaryReader } from '../src/storage/songFolderPackReader.js';
 import { sha256 } from '../src/mpak/core/index.js';
 import { nodeTauriFs } from './storage/fakes.mjs';
 import { baseFixture, writeFixture } from './libraryRead/fixtures.mjs';
+import { packFixture, docFixture } from './libraryRead/packs.mjs';
 
 const crate = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'build', 'tauri', 'library-read');
 const build = spawnSync('cargo', ['build', '--quiet'], { cwd: crate, encoding: 'utf8' });
@@ -119,6 +122,9 @@ test('the listing: versions, times and iCloud placeholders match the JavaScript 
     await fsp.writeFile(path.join(root, 'Band/Album/Tune/.Away.gp5.icloud'), 'stub');
     await fsp.writeFile(path.join(root, 'Band/Album/Tune/.Here.gp5.icloud'), 'stub');
     await fsp.writeFile(path.join(root, 'Band/Album/Tune/Here.gp5'), 'here too');
+    // Fixed times: Node's stat rounds a fractional millisecond and the Tauri fs plugin (and the Rust listing) cuts it off, so a file with a
+    // fractional time would differ between the two for a reason that is not the port
+    for (const name of ['.Away.gp5.icloud', '.Here.gp5.icloud', 'Here.gp5']) await fsp.utimes(path.join(root, 'Band/Album/Tune', name), new Date(1_700_000_500_000), new Date(1_700_000_500_000));
     for (const stubs of [false, true]) {
         const js = (await storeOf(root, stubs ? { icloud: {} } : {}).list('')).map(({ path: p, size, version, modifiedTime }) => ({ path: p, size, version, modifiedTime }));
         const run = spawnSync(cli, ['list', root, ...(stubs ? ['--stubs'] : [])], { encoding: 'utf8', maxBuffer: 1 << 28 });
@@ -127,4 +133,67 @@ test('the listing: versions, times and iCloud placeholders match the JavaScript 
         assert.deepEqual(rust.sort(byPath), js.sort(byPath));
         if (stubs) assert.ok(js.some((e) => e.path === 'Band/Album/Tune/Away.gp5' && e.version === 'evicted') && !js.some((e) => e.path.endsWith('Here.gp5') && e.version === 'evicted'));
     }
+});
+
+// ---- what the merge reads of each folder (stage 2) ----
+
+/** gatherSongInputs for every folder the library would read, the way folderLibrary.js's readTree calls it. */
+async function gatherViaJs(root) {
+    const store = storeOf(root);
+    const hash = async (p) => sha256(await store.read(p));
+    const result = await reconcile(store, { state: null, hashFile: hash });
+    const hashes = { ...result.state.hashes };
+    const byPath = new Map(result.roots.map((r) => [r.path, r]));
+    const booksOfAlbum = new Map();
+    for (const b of result.roots) {
+        if (b.kind !== 'book') continue;
+        const m = /^(.*)\/Books\/[^/]+$/.exec(b.path);
+        if (m) (booksOfAlbum.get(m[1]) || booksOfAlbum.set(m[1], []).get(m[1])).push(b);
+    }
+    const out = {};
+    for (const r of result.roots.filter((x) => !x.hidden && x.kind !== 'both-markers')) {
+        const bookRoot = r.parentBook ? byPath.get(r.parentBook) : null;
+        const albumBookRoots = !r.parentBook && r.kind !== 'book' ? booksOfAlbum.get(r.path.slice(0, r.path.lastIndexOf('/'))) || [] : [];
+        out[r.path] = plain(await gatherSongInputs(store, r, { readPack: createPackSummaryReader(), bookRoot, albumBookRoots, hashFile: hash, hashes }));
+    }
+    return { inputs: out, hashes };
+}
+function gatherViaRust(root) {
+    const run = spawnSync(cli, ['gather', root], { encoding: 'utf8', maxBuffer: 1 << 28 });
+    assert.equal(run.status, 0, run.stderr);
+    return JSON.parse(run.stdout);
+}
+
+/** Folders the Rust read hands to the JavaScript, and why: the wording of these errors comes from the JavaScript engine, or needs the notation library. */
+const LEFT_TO_JS = ['Bundles/BarTimes', 'Bundles/NotJson', 'Docs/NotJson', 'Docs/StemsUgly'];
+
+test('what the merge reads of each folder: song.json, packs, sync files, stems, books, the same in Rust and JavaScript', { skip }, async () => {
+    const { root } = await setup();
+    const files = { ...(await packFixture()), ...docFixture() };
+    for (const name of ['Equinox', 'Prelude']) files[`Bundles/Real ${name}/${name}.mpak`] = await fsp.readFile(path.join(path.dirname(fileURLToPath(import.meta.url)), `${name}.mpak`));
+    files['Docs/StemsUgly/song.json'] = Buffer.from('{"format":"majestictab_song","version":1}');
+    files['Docs/StemsUgly/Ugly/stems.json'] = Buffer.from('{ nope');
+    await writeFixture(root, files);
+    const js = await gatherViaJs(root);
+    const rust = gatherViaRust(root);
+    const handed = rust.roots.filter((r) => r.needsJs).map((r) => r.path).sort();
+    assert.deepEqual(handed, LEFT_TO_JS);
+    const got = Object.fromEntries(rust.roots.filter((r) => r.inputs).map((r) => [r.path, r.inputs]));
+    for (const p of Object.keys(js.inputs)) {
+        if (LEFT_TO_JS.includes(p)) continue;
+        assert.deepEqual(got[p], js.inputs[p], `inputs of ${p}`);
+    }
+    assert.deepEqual(Object.keys(got).sort(), Object.keys(js.inputs).filter((p) => !LEFT_TO_JS.includes(p)).sort());
+    assert.deepEqual(rust.hashes, js.hashes);
+    // the fixture really exercises what it is for
+    const text = JSON.stringify(js.inputs);
+    const missing = [];
+    for (const wanted of ['score sha256 mismatch', 'missing sync file', 'missing audio file', 'size differs from the manifest', 'sha256 differs from the manifest', 'invalid manifest', 'not a zip archive (too small)', 'not a zip archive (no end of central directory)', 'unsupported version 2', 'manifest has a byte order mark', 'missing manifest.json', 'missing entry score.gp5', 'bad entry name', 'embedded source on a midi score', 'times not strictly increasing', 'recording id mismatch', 'unsafe-path', 'newer-version', 'tab-key-not-sha256', 'stem-file-not-in-folder']) {
+        if (!text.includes(wanted)) missing.push(wanted);
+    }
+    assert.deepEqual(missing, [], 'the fixture should produce these');
+    const order = js.inputs['Bundles/KeyOrder'].packs[0].summary.warnings.filter((w) => w.includes('missing sync file')).map((w) => w.slice(w.lastIndexOf('/') + 1));
+    assert.deepEqual(order, ['m2.json', 'm10.json', 'ma.json'], 'JavaScript lists index-like keys first');
+    assert.ok(js.inputs['Bundles/Good'].packs[0].summary.recordings.some((r) => r.role === 'stem') && js.inputs['Bundles/Zip64'].packs[0].summary.scores.length === 1);
+    assert.ok(Object.values(js.hashes).length > 0 && js.inputs['Docs/Albums/A/Books/Book/Slice'].book.pdfs[0].sha256 && js.inputs['Docs/Albums/A/Song'].albumBooks.length === 1);
 });

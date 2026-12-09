@@ -1,4 +1,4 @@
-//! `library-read-cli reconcile|list <root> [--state <file.json>] [--stubs]`: prints the reconcile (or just the listing) of a folder as JSON. Used by
+//! `library-read-cli reconcile|list|gather <root> [--state <file.json>] [--stubs]`: prints the reconcile (or just the listing) of a folder as JSON. Used by
 //! tests/libraryReadParity.test.mjs, which runs the same folder through the JavaScript reconcile and compares.
 
 use library_read::hash::sha256_hex;
@@ -9,8 +9,8 @@ use library_read::source::Source;
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let command = args.get(1).map(String::as_str);
-    if !matches!(command, Some("reconcile" | "list")) || args.len() < 3 {
-        eprintln!("usage: library-read-cli reconcile|list <root> [--state <file.json>] [--stubs]");
+    if !matches!(command, Some("reconcile" | "list" | "gather")) || args.len() < 3 {
+        eprintln!("usage: library-read-cli reconcile|list|gather <root> [--state <file.json>] [--stubs]");
         std::process::exit(2);
     }
     let root = &args[2];
@@ -36,6 +36,22 @@ fn main() {
         sha256_hex(file).map(HashOutcome::Hash).map_err(|e| format!("{path}: {e}"))
     };
     match reconcile(listing, Options { range_read: true, cheap_list: true, state }, &mut hasher) {
+        Ok((result, needs_js)) if command == Some("gather") => {
+            // what the merge needs of every folder it would read: the inputs, or why the JavaScript has to read it
+            let mut hashes = result.state.hashes.clone();
+            let mut out = Vec::new();
+            for (i, r) in result.roots.iter().enumerate() {
+                if r.hidden || r.kind == "both-markers" {
+                    continue;
+                }
+                match library_read::gather::gather_song_inputs(i, &result.roots, &source, &mut hashes, &mut hasher, &|_| false) {
+                    Ok(inputs) => out.push(serde_json::json!({ "path": r.path, "inputs": inputs })),
+                    Err(library_read::fail::Fail::NeedsJs(why)) => out.push(serde_json::json!({ "path": r.path, "needsJs": why })),
+                    Err(library_read::fail::Fail::Message(m)) => out.push(serde_json::json!({ "path": r.path, "needsJs": m })),
+                }
+            }
+            println!("{}", serde_json::json!({ "roots": out, "hashes": hashes, "reconcileNeedsJs": needs_js }));
+        }
         Ok((result, needs_js)) => println!("{}", serde_json::json!({ "result": result, "needsJs": needs_js })),
         Err(e) => {
             eprintln!("{e}");
