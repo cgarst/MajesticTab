@@ -122,7 +122,7 @@ fn submit(class: &AnyClass, id: u32, identifier: &str, subtitle: &str) {
             return;
         }
         let allocated: Allocated<AnyObject> = msg_send![class, alloc];
-        let title = NSString::from_str("Reading your library");
+        let title = NSString::from_str("Indexing your library");
         let subtitle = NSString::from_str(subtitle);
         let request: Retained<AnyObject> =
             msg_send![allocated, initWithIdentifier: &*identifier, title: &*title, subtitle: &*subtitle];

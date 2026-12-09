@@ -1082,7 +1082,7 @@ function readingHeroHtml(p) {
     return `<div class="lib-reading-hero" id="libReadingHero" role="status">
       <div class="lib-book-stage">${readingBookSvg()}</div>
       <div class="lib-reading-pct${indet ? ' is-scanning' : ''}" id="libReadingPct">${indet ? 'Scanning library…' : `${pct}%`}</div>
-      <p class="lib-reading-phase" id="libReadingPhase"${indet ? ' hidden' : ''}>Reading your library…</p>
+      <p class="lib-reading-phase" id="libReadingPhase"${indet ? ' hidden' : ''}>Indexing your library…</p>
       <p class="lib-reading-detail" id="libReadingDetail"${indet ? ' hidden' : ''}>${indet ? '' : readingCountsText(p)}</p>
       <div class="lib-reading-bar">
         <div class="task-progress-track${indet ? ' is-indeterminate' : ''}" id="libReadingTrack" role="progressbar" aria-valuemin="0" aria-valuemax="100"${indet ? '' : ` aria-valuenow="${pct}"`}>
@@ -1104,7 +1104,7 @@ function readingBannerHtml(p) {
         </svg>
         <div class="lib-reading-banner-meta">
           <div>
-            <div class="lib-reading-banner-title" id="libReadingTitle">${indet ? 'Scanning library…' : 'Reading your library…'}</div>
+            <div class="lib-reading-banner-title" id="libReadingTitle">${indet ? 'Scanning library…' : 'Indexing your library…'}</div>
             <div class="lib-reading-banner-count" id="libReadingCount"${indet ? ' hidden' : ''}>${indet ? '' : readingCountsText(p)}</div>
           </div>
           <div class="lib-reading-banner-pct" id="libReadingBannerPct"${indet ? ' hidden' : ''}>${indet ? '' : `${pct}%`}</div>
@@ -1137,7 +1137,7 @@ function updateReadingProgressUi(p) {
         detailEl.hidden = indet;
         if (!indet) detailEl.textContent = readingCountsText(p);
     }
-    if (titleEl) titleEl.textContent = indet ? 'Scanning library…' : 'Reading your library…';
+    if (titleEl) titleEl.textContent = indet ? 'Scanning library…' : 'Indexing your library…';
     if (countEl) {
         countEl.hidden = indet;
         if (!indet) countEl.textContent = readingCountsText(p);

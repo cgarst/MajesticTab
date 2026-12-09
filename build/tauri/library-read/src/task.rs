@@ -2,7 +2,7 @@
 //! service or an iOS continued processing task so the OS does not stop it when the app is left; this module is what the read calls (`Reporter`),
 //! and the platform's side (src-tauri: JNI into the activity on Android, the BGContinuedProcessingTask on iOS) is a `TaskSink`.
 //!
-//! The wording is the page's (src/folderLibrary.js sayReading): "<n> of <total> songs", the title "Reading your library".
+//! The wording is the page's (src/folderLibrary.js sayReading): "<n> of <total> songs", the title "Indexing your library".
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -64,7 +64,7 @@ impl TaskSink for NoTask {
     }
 }
 
-pub const TITLE: &str = "Reading your library";
+pub const TITLE: &str = "Indexing your library";
 /// The notification is not changed more often than this, as the service itself throttles (BackgroundTaskService.THROTTLE_MS).
 pub const MIN_GAP_MS: u64 = 400;
 
@@ -230,7 +230,7 @@ mod tests {
         }
         r.end(Outcome::Done, 1000);
         let lines = log.0.lock().unwrap().clone();
-        assert_eq!(lines[0], "begin Reading your library|");
+        assert_eq!(lines[0], "begin Indexing your library|");
         assert_eq!(lines[1], "update |0|true");
         assert!(lines.len() < 40, "{} lines", lines.len());
         assert_eq!(lines[lines.len() - 2], "update 1,000 of 1,000 songs|100|false");

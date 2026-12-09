@@ -231,7 +231,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
     let taskDue = false, nativeActive = false;
     const startJsTask = () => {
         if (readTask) return;
-        const android = startBackgroundTask({ id: 'library-read', kind: 'library', title: 'Reading your library', indeterminate: true }), ios = startIosBackgroundTask();
+        const android = startBackgroundTask({ id: 'library-read', kind: 'library', title: 'Indexing your library', indeterminate: true }), ios = startIosBackgroundTask();
         readTask = { update: (o) => { android.update(o); ios.update(o); }, end: (...a) => { android.end(...a); ios.end(...a); } };
     };
     const sayReading = (phase) => { if (phase === 'progress' && reading?.total) readTask?.update({ detail: `${reading.current.toLocaleString()} of ${reading.total.toLocaleString()} songs`, percent: (100 * reading.current) / reading.total, indeterminate: false }); try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:reading', { detail: { phase, ...(reading || { current: 0, total: 0 }) } })); } catch { /* no events here (tests) */ } };
