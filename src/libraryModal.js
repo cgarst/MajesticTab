@@ -118,6 +118,7 @@ import { renderToolsPage, releaseEmbeddedTools, forgetResume } from './utils/too
 import { bulkExportReadout } from './bulkExport/bulkExportTool.js';
 import { missingTabsReadout } from './bulkFill/missingTabsTool.js';
 import { bulkStemsReadout, refreshBulkStemsCount } from './bulkStems/bulkStemsTool.js';
+import { bulkMapReadout, refreshBulkMapCount } from './bulkMap/bulkMapTool.js';
 import { splitStatus } from './audioSync/stemSplit.js';
 import { bulkImportReadout } from './bulkImport/bulkImportTool.js';
 import { CLASSTAB_HOME } from './classtab/download.js';
@@ -5265,11 +5266,13 @@ function renderToolsView(container) {
             { id: 'missingtabs', group: 'library', title: 'Bulk tab search', readout: missingTabsReadout },
             // Listed once this build says it can split (stemSplit.js)
             { id: 'bulkstems', group: 'library', title: 'Bulk stem generation', readout: bulkStemsReadout, available: async () => Boolean(await splitStatus()) },
+            { id: 'bulkmap', group: 'library', title: 'Bulk audio mapping', readout: bulkMapReadout },
             { id: 'bulkexport', group: 'library', title: 'Bulk export', readout: bulkExportReadout },
         ] : [])
     );
     if (libraryHere()) import('./bulkFill/missingTabsTool.js').then((m) => m.refreshMissingTabsCount()).catch(() => {});
     if (libraryHere()) splitStatus().then(async (info) => { if (info) await refreshBulkStemsCount(); }).catch(() => {});
+    if (libraryHere()) refreshBulkMapCount().catch(() => {});
     renderToolsPage(container, { tools, escapeHtml });
 }
 

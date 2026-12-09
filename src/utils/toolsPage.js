@@ -42,7 +42,7 @@ export async function releaseEmbeddedTools(keep = false) {
     if (!embedded) return;
     const { id, el, dispose } = embedded;
     embedded = null;
-    if (id === 'openfile' || id === 'classtab' || id === 'bulkexport' || id === 'missingtabs' || id === 'bulkstems' || id === 'bulkimport') {
+    if (id === 'openfile' || id === 'classtab' || id === 'bulkexport' || id === 'missingtabs' || id === 'bulkstems' || id === 'bulkmap' || id === 'bulkimport') {
         dispose?.(keep);
         el.remove();
         return;
@@ -114,6 +114,14 @@ async function openTool(id, pane, onDepth) {
         el.className = 'tool-embedded missingtabs-tool-embedded';
         pane.appendChild(el);
         embedded = { id, el, dispose: renderBulkStemsTool(el) };
+        return;
+    }
+    if (id === 'bulkmap') {
+        const { renderBulkMapTool } = await import('../bulkMap/bulkMapTool.js');
+        const el = document.createElement('div');
+        el.className = 'tool-embedded missingtabs-tool-embedded';
+        pane.appendChild(el);
+        embedded = { id, el, dispose: renderBulkMapTool(el) };
         return;
     }
     if (REFERENCE_TOOLS.includes(id)) (await import('../referenceLibrary.js')).openReferenceModal(id);

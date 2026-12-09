@@ -39,9 +39,19 @@ export function canAutoMap(media) {
         && window.gpApi?.score && getMidiTickLookup(window.gpApi) && window.alphaTab?.midi?.MidiFileGenerator);
 }
 
-function readScore() {
+function readScore(scoreBytes) {
+    const { importer, midi, Settings } = window.alphaTab;
+    if (scoreBytes) {
+        const settings = new Settings();
+        const score = importer.ScoreLoader.loadScoreFromBytes(scoreBytes, settings);
+        const file = new midi.MidiFile();
+        const generator = new midi.MidiFileGenerator(score, settings, new midi.AlphaSynthMidiFileHandler(file));
+        generator.generate();
+        const timeline = buildScoreTimeline(playedBarsFromLookup(generator.tickLookup), score.tempo);
+        const notes = scoreNotes(file.events, timeline, { noteOn: midi.MidiEventType.NoteOn, noteOff: midi.MidiEventType.NoteOff });
+        return { timeline, notes };
+    }
     const api = window.gpApi;
-    const { midi } = window.alphaTab;
     const timeline = buildScoreTimeline(playedBarsFromLookup(getMidiTickLookup(api)), api.score.tempo);
     const file = new midi.MidiFile();
     new midi.MidiFileGenerator(api.score, api.settings, new midi.AlphaSynthMidiFileHandler(file)).generate();
@@ -105,11 +115,11 @@ function align(input, onProgress, signal) {
  * @returns {Promise<{ placed: number, total: number, doubtful: number }>}
  * @throws {AutoMapError} nothing is saved then. An `AbortError` when cancelled.
  */
-export async function autoMap(songKey, media, { onProgress, signal } = {}) {
+export async function autoMap(songKey, media, { scoreBytes, onProgress, signal } = {}) {
     const record = loadRecord(songKey, media);
     // Points shown from another tab or recording are not this recording's own, so they do not hold the run
     const own = record && !record.borrowed && !record.inherited && !record.mappingStale && record.anchorType === 'bar' ? record.points : [];
-    const { timeline, notes } = readScore();
+    const { timeline, notes } = readScore(scoreBytes);
     onProgress?.(0);
     const samples = await readAudio(songKey, media, signal);
     onProgress?.(0.15);
