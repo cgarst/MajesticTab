@@ -132,18 +132,25 @@ test('a new session does not read again the song folders whose files are unchang
     };
     const calls = [];
     const songsRead = [];
-    const counting = (read) => async (place, state, known, onEvent) => read(place, state, known, (e) => { if (e.type === 'song' && e.inputs) songsRead.push(e.path); onEvent(e); });
+    const allSongEvents = [];
+    const counting = (read) => async (place, state, known, onEvent) => read(place, state, known, (e) => {
+        if (e.type === 'song') { allSongEvents.push(e.path); if (e.inputs) songsRead.push(e.path); }
+        onEvent(e);
+    });
     const first = make(counting(cliRead(tmp, root, calls)));
     await first.refresh();
     const total = songsRead.length;
     assert.ok(total > 8);
+    assert.ok(allSongEvents.length > total, 'fixture includes needsJs songs too');
     first.close();
 
     // the app starts again: nothing is in memory, and nothing changed
     songsRead.length = 0;
+    allSongEvents.length = 0;
     const second = make(counting(cliRead(tmp, root, calls)));
     await second.refresh();
-    assert.ok(calls[1].known >= total - 6, 'the saved inputs are handed to the native read (a folder the page has to read has none)');
+    assert.ok(calls[1].known >= allSongEvents.length);
+    assert.equal(allSongEvents.length, 0, 'no song folder (including needsJs) is read again');
     assert.equal(songsRead.length, 0, 'no song folder Rust can read is read again');
     assert.deepEqual(listed(second), listed(first));
     second.close();

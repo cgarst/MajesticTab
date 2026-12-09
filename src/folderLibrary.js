@@ -324,9 +324,11 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             const book = bookPrintOf(ctx.bookRoot, ctx.albumBookRoots);
             const old = keptInputs.get(r.path);
             const saved = !fresh && old && old.fingerprint === r.fingerprint && old.book === book ? old : null;
-            if (fresh) pending.put.push({ path: r.path, fingerprint: r.fingerprint, book, format: NATIVE_INPUTS_FORMAT, inputs: fresh });
+            const res = await loadSongView(store, r, { ...ctx, inputs: fresh || saved?.inputs || null });
+            const inputs = fresh || (!saved && res.inputs ? res.inputs : null);
+            if (inputs) pending.put.push({ path: r.path, fingerprint: r.fingerprint, book, format: NATIVE_INPUTS_FORMAT, inputs });
             else if (saved) pending.keep.add(r.path);
-            return loadSongView(store, r, { ...ctx, inputs: fresh || saved?.inputs || null });
+            return res;
         };
         const before = { kept: keptInputs, stored: storedInputPaths };
         await finishTree(result, load, scoreHasher(), firstRead, false, pending);

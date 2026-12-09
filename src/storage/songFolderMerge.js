@@ -592,5 +592,5 @@ export async function loadSongView(store, root, { readPack, cache = null, bookRo
     const read = inputs || await gatherSongInputs(store, root, { readPack, bookRoot, albumBookRoots, hashFile, hashes });
     const view = buildViewFromInputs(root, read);
     cache?.set(root.path, { fingerprint: root.fingerprint, book: bookPrint, view });
-    return { view, fromCache: false };
+    return { view, fromCache: false, inputs: inputs ? null : read };
 }
