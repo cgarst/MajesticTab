@@ -16,7 +16,7 @@ import { initWebSearchSettings } from './webSearchSettings.js';
 import { isHideNoTabSongsEnabled, setHideNoTabSongsEnabled } from '../libraryModal.js';
 import { formatBytes } from '../backupRestore.js';
 import { createStorageDiagram } from './storageUsage.js';
-import { libraryHere, isApp, isBrowserLibraryOn, setBrowserLibraryOn } from '../libraryHere.js';
+import { libraryHere } from '../libraryHere.js';
 import { androidLibraryFilesAvailable, isAndroidLibraryFilesOn, setAndroidLibraryFilesOn } from '../androidLibraryFiles.js';
 
 const $ = (id) => document.getElementById(id);
@@ -239,18 +239,6 @@ function makeHideNoTabSongsRow() {
             setHideNoTabSongsEnabled(checked);
             window.dispatchEvent(new CustomEvent('library:refresh'));
         },
-    });
-}
-
-// Browsers only: keep a library in this browser (libraryHere.js). Off: files open directly and nothing is saved; a library saved here before stays
-// in the browser's storage, hidden, and comes back when this is turned on. The app reloads so every screen starts with the new answer.
-function makeBrowserLibraryRow() {
-    return makeSwitchRow({
-        id: 'browserLibrarySwitch',
-        title: 'Library in this browser (preview)',
-        help: 'Save songs, setlists and recordings in this browser. When off, files open without being saved, and a library saved here before is kept but hidden. MajesticTab reloads when you change this.',
-        checked: isBrowserLibraryOn(),
-        onChange: (checked) => { setBrowserLibraryOn(checked); setTimeout(() => globalThis.location.reload(), 300); },
     });
 }
 
@@ -489,7 +477,6 @@ export function initSettingsPage() {
         return g;
     };
     if (libraryHere()) panes.appearance.appendChild(group('Library', makeHideNoTabSongsRow()));
-    if (!isApp()) panes.library?.appendChild(group('Library', makeBrowserLibraryRow()));
     if (androidLibraryFilesAvailable() && libraryHere()) panes.library?.appendChild(group('Library files', makeAndroidLibraryFilesRow()));
     // A browser without its library flag (libraryHere.js) has no Data management pane: nothing below is shown (the flag is set in localStorage)
     const libraryRows = libraryHere();

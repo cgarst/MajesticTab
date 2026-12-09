@@ -136,25 +136,7 @@ test('the app keeps its library in its folder; moving it to another folder copie
     });
 });
 
-test('a browser keeps IndexedDB', async () => {
+test('without a native folder place, libraryStoreForThisDevice rejects', async () => {
     const loc = await import('../src/libraryLocation.js');
-    const s = await loc.libraryStoreForThisDevice(createFakeIndexedDb());
-    assert.equal(s.libraryPlace.kind, 'app-storage');
-});
-
-test('a browser is asked to keep its storage; the answer is reported and nothing throws', async () => {
-    const loc = await import('../src/libraryLocation.js');
-    const nav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
-    const set = (v) => Object.defineProperty(globalThis, 'navigator', { value: v, configurable: true });
-    try {
-        let asked = 0;
-        set({ storage: { persisted: async () => false, persist: async () => { asked++; return true; } } });
-        assert.equal(await loc.keepBrowserStorage(), true); assert.equal(asked, 1);
-        set({ storage: { persisted: async () => true, persist: async () => { asked++; return true; } } });
-        assert.equal(await loc.keepBrowserStorage(), true); assert.equal(asked, 1, 'not asked again when already kept');
-        set({ storage: { persist: async () => { throw new Error('no'); } } });
-        assert.equal(await loc.keepBrowserStorage(), null);
-        set({});
-        assert.equal(await loc.keepBrowserStorage(), null);
-    } finally { if (nav) Object.defineProperty(globalThis, 'navigator', nav); else delete globalThis.navigator; }
+    await assert.rejects(() => loc.libraryStoreForThisDevice(), /only available in the MajesticTab app/);
 });

@@ -35,6 +35,7 @@ global.CustomEvent = class CustomEvent {
 };
 
 global.window = {
+    __TAURI__: {},
     addEventListener: () => {},
     removeEventListener: () => {},
     dispatchEvent: () => {},
@@ -55,7 +56,7 @@ global.document = {
     createElement: () => dummyEl
 };
 
-let store = { majestictab_browser_library: '1' };   // a browser that keeps a library (libraryHere.js)
+let store = {};   // app with a library (libraryHere.js)
 global.localStorage = {
     getItem: (k) => store[k] ?? null,
     setItem: (k, v) => { store[k] = String(v); },
@@ -84,7 +85,7 @@ const {
 } = await import('../src/soundPlayer.js');
 
 test('extractSourceWebsite extracts friendly names and clean hostnames', () => {
-    store = { majestictab_browser_library: '1' };   // these tests stand for a browser that keeps a library (libraryHere.js)
+    store = {};
     assert.equal(extractSourceWebsite('https://www.google.com/search?q=tab'), 'Google');
     assert.equal(extractSourceWebsite('https://duckduckgo.com/?q=tab'), 'DuckDuckGo');
     assert.equal(extractSourceWebsite('https://www.example.com/scores/123'), 'example.com');
@@ -94,7 +95,7 @@ test('extractSourceWebsite extracts friendly names and clean hostnames', () => {
 });
 
 test('getSyncedVideos reads the videos of a sibling tab through, marked as not its own, without copying them', async () => {
-    store = { majestictab_browser_library: '1' };   // these tests stand for a browser that keeps a library (libraryHere.js)
+    store = {};
     const songId = 'song_123';
 
     // Simulate Tab A
@@ -149,7 +150,7 @@ test('getSyncedVideos reads the videos of a sibling tab through, marked as not i
 });
 
 test('copySyncedVideoFromSibling copies video and sync points with origin metadata', async () => {
-    store = { majestictab_browser_library: '1' };   // these tests stand for a browser that keeps a library (libraryHere.js)
+    store = {};
     const songId = 'song_test_copy';
 
     // Set up sibling tab A
@@ -201,7 +202,7 @@ test('copySyncedVideoFromSibling copies video and sync points with origin metada
 });
 
 test('deleteSyncedVideos supports multi-select deletion of videos and associated sync points', () => {
-    store = { majestictab_browser_library: '1' };   // these tests stand for a browser that keeps a library (libraryHere.js)
+    store = {};
 
     updateActiveSong({
         filename: 'MultiDelete.gp5',

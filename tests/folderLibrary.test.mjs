@@ -64,7 +64,7 @@ test('the folder library is on wherever there is a library', async () => {
 test('flag on: the hook installs, and an empty store gives an empty library', async () => {
     const { fake } = spyFake();
     const target = {};
-    const lib = installFolderLibraryHook(target, { storage: flag(true), ...fake, readPack: noPack });
+    const lib = installFolderLibraryHook(target, { storage: flag(true), ...fake, createStore: () => createIndexedDbStore(fake), readPack: noPack });
     assert.equal(target.majesticFolderLibrary, lib);
     assert.deepEqual(await fake.indexedDB.databases(), [], 'installing reads nothing');
     assert.equal(await lib.refresh(), true);

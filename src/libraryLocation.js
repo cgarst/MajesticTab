@@ -4,11 +4,9 @@
 //     Music/MajesticTab stays there), which the person can change
 //   - the iOS app: "MajesticTab Library" in the app's Documents folder (On My iPhone in Files), or any folder chosen in the Files app
 //   - the Android app: the app's own folder, or any folder chosen with the system folder picker (a content URI, no path)
-//   - a web browser: IndexedDB
 // The desktop can move the library to another folder: every file is copied and checked, the device switches, and only then is the old copy cleared.
 // The chosen folder is device-local: never backed up, never synced.
 import { createNativeFolderStore } from './storage/folderStore.js';
-import { createIndexedDbStore } from './storage/indexedDbStore.js';
 import { copyStore, clearStore } from './storage/storeCopy.js';
 import { MOVED_HASHES_KEY } from './storage/songFolderReconcile.js';
 import { shareLibraryFolder } from './androidLibraryFiles.js';
@@ -67,21 +65,9 @@ async function tellLost(choice) {
     try { (await import('./utils/toast.js')).showToast(`The library folder${choice.name ? ` ${choice.name}` : ''} is not available. MajesticTab is using the default folder until you choose it again in Settings.`, 'warning'); } catch { /* no toast here */ }
 }
 
-const idbLibraryStore = (deps) => Object.assign(createIndexedDbStore(deps), { libraryPlace: { kind: 'app-storage', root: null } });
-
-/**
- * In a browser: asks the browser to keep this site's storage (so a large library is not cleared when space runs low; Safari may still clear it after
- * weeks without a visit). Answers whether storage is kept: true, false, or null when the browser cannot say. Never throws.
- */
-export async function keepBrowserStorage() {
-    const s = globalThis.navigator?.storage;
-    if (!s?.persist) return null;
-    try { return (await s.persisted?.()) || (await s.persist()); } catch { return null; }
-}
-
-/** The store this device's folder library opens (folderLibrary's createStore): the library folder in the app, IndexedDB in a browser. */
-export async function libraryStoreForThisDevice(deps = {}) {
-    if (!folderPlaceAvailable()) { keepBrowserStorage(); return idbLibraryStore(deps); }
+/** The store this device's folder library opens (folderLibrary's createStore): the library folder in the app. */
+export async function libraryStoreForThisDevice() {
+    if (!folderPlaceAvailable()) throw new Error('Folder library is only available in the MajesticTab app');
     const choice = await phoneFolderChoice();
     if (choice.kind === 'lost') tellLost(choice);
     if (choice.kind === 'saf') {

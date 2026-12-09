@@ -1,6 +1,6 @@
 // folderLibrary.js
 // The one entry point to the folder-tree library (plan: song-folder-library-plan.md): the library wherever this device keeps one
-// (libraryHere.js: the app always, a browser only with its library flag). Where there is none (a browser without the flag) every call returns an empty result at once and touches nothing, and importing this file has no side effect.
+// (libraryHere.js: the app always, never a browser). Where there is none (a browser) every call returns an empty result at once and touches nothing, and importing this file has no side effect.
 //
 // It: opens the library's own IndexedDB store (storage/indexedDbStore.js, database `majestictab_library_files`, never
 // `majestictab_db`), runs reconcile over it, builds a merged view per song and book with the pack reader, and keeps the reconcile
@@ -908,10 +908,8 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
 /** Developer hook: `window.majesticFolderLibrary` is the library, for looking at the result in the console. */
 export function installFolderLibraryHook(target = globalThis, deps = {}) {
     if (!isFolderLibraryEnabled()) return null;
-    // where the library lives on this device (libraryLocation.js): the app's folder, or IndexedDB in a browser and until a library there is moved
-    const createStore = deps.createStore || (async () => (await import('./libraryLocation.js')).libraryStoreForThisDevice({
-        indexedDB: deps.indexedDB || globalThis.indexedDB, IDBKeyRange: deps.IDBKeyRange || globalThis.IDBKeyRange,
-    }));
+    // where the library lives on this device (libraryLocation.js): the app's folder
+    const createStore = deps.createStore || (async () => (await import('./libraryLocation.js')).libraryStoreForThisDevice());
     const lib = createFolderLibrary({ ...deps, createStore });
     target.majesticFolderLibrary = lib;
     return lib;

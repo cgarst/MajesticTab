@@ -1,27 +1,13 @@
 // libraryHere.js
-// Does this device keep a library? The app always does. A web browser does only with the device-local flag `majestictab_browser_library`
-// (decided 2026-11-28): without it a browser opens files directly and keeps nothing. The library screens, Setlists, Save to library, pins, adding
-// recordings or sync points, backup, restore and sync are off. A pack opened from a file still plays what it carries (its recordings, videos and
-// sync points). A library saved in the browser before stays in its storage, untouched and hidden, and comes back when the flag is turned on.
-// The flag is a setting: it never syncs.
-
-export const BROWSER_LIBRARY_FLAG_KEY = 'majestictab_browser_library';
-
-const storage = () => { try { return globalThis.localStorage || null; } catch { return null; } };
+// Does this device keep a library? The app always does. A web browser never keeps a library (decided 2026-12-09):
+// it opens files directly and keeps nothing. The library screens, Setlists, Save to library, pins, adding
+// recordings or sync points, backup and restore are off. A pack opened from a file still plays what it carries
+// (its recordings, videos and sync points).
 
 /** True in the MajesticTab app (Tauri), false in a web browser. */
 export const isApp = () => Boolean(globalThis.window?.__TAURI__);
 
-export function isBrowserLibraryOn(s = storage()) {
-    try { return s?.getItem(BROWSER_LIBRARY_FLAG_KEY) === '1'; } catch { return false; }
-}
-
-export function setBrowserLibraryOn(on, s = storage()) {
-    try { if (on) s?.setItem(BROWSER_LIBRARY_FLAG_KEY, '1'); else s?.removeItem(BROWSER_LIBRARY_FLAG_KEY); } catch { /* storage unavailable */ }
-}
-
 /**
- * True when this device keeps a library: the app, or a browser (the settings switch reloads the app on a change).
- * Outside a browser (no window: node, the tests) there is nothing to gate, so it is true.
+ * True when this device keeps a library: the app, or outside a browser (node, the tests).
  */
-export const libraryHere = () => !globalThis.window || isApp() || isBrowserLibraryOn();
+export const libraryHere = () => !globalThis.window || isApp();

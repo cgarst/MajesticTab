@@ -5,7 +5,6 @@
 //   - On a phone: "Choose folder" picks any folder (the Files app on iOS, the system folder picker on Android) so a sync tool can keep it in step, and
 //     "Use the default folder" goes back. Nothing is copied: the library in the folder left stays there. On iOS "Use iCloud Drive" opens the app's own
 //     iCloud Drive folder (no picker); on a Mac it opens that folder as the desktop's library folder.
-//   - In a browser: that the library is in the browser's own storage.
 // A move copies and checks every file, switches, clears the old place, then reloads the app so the library opens from its new place. It
 // can be cancelled between files (nothing is cleared then), and a second run picks up what was already copied.
 import { getFolderLibrary } from './folderLibraryPath.js';
@@ -46,14 +45,7 @@ async function render(slot) {
     if (!lib?.enabled) { box.appendChild(say('info', 'Restart MajesticTab, then open this again. The folder library starts with the app.')); return; }
     let place = lib.place();   // known since startup: no rescan or file count, so the task shows right away
     if (!place) { try { await lib.refresh(); } catch { /* show the folder controls even when the current folder cannot be read */ } place = lib.place(); }   // the store is not open yet (only right after the app starts)
-    if (!loc.folderPlaceAvailable()) {
-        const kept = await loc.keepBrowserStorage();
-        box.append(
-            el('p', 'conv-lead', `This browser keeps your library in its own storage. In the MajesticTab app it lives in a folder you can open.`),
-            el('p', 'conv-sub', kept === true ? 'The browser keeps it until you clear this site\'s data.' : 'The browser may clear it when space runs low or after weeks without a visit. Back it up, or use the app.'),
-        );
-        return;
-    }
+    if (!loc.folderPlaceAvailable()) return;
     box.append(el('p', 'conv-lead', place ? `Your library is in ${place.name || place.root}.` : 'Your current library folder could not be read.'));
     if (isDesktop()) {
         const icloud = await import('./icloudDrive.js');
