@@ -365,9 +365,6 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         listSongs() { return on() ? [...views.values()].sort((a, b) => (a.path < b.path ? -1 : 1)) : EMPTY; },
         getSong(path) { return on() ? views.get(path) ?? null : null; },
         /** Bytes of one file in the library (read only). Null where this device keeps no library or before the first refresh. */
-        /**
-         * A file's bytes. A file kept in the cloud only (online-only) is brought down first, with `folderLibrary:cloudFetch` events (fetchOne).
-         */
         async readFile(path) { return on() && store ? store.read(path) : null; },
         /** A range-read byte source over one file, `{ name, size, read(start, end) }`, so an archive is opened in place and never read whole. Null where this device keeps no library, before the first refresh or for a missing file. */
         async fileSource(path) {

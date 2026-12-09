@@ -2210,8 +2210,6 @@ body.fretboard-open {
 }
 .settings-beta-badge::before { content: "\00b7"; margin-right: 6px; }
 
-/* A folder library song's cloud state (folderFilesMenu.js): a small grey icon at the start of the meta line, no colour */
-.library-song-row .sub .song-cloud-state { flex: 0 0 auto; display: inline-flex; align-items: center; color: var(--ink2); font-size: 13px; line-height: 1; }
 
 /* Library rows carry their meta as plain text */
 .library-song-row .sub .chip, .library-song-row .sub .chip.hot, .library-song-row .sub .chip.sec {
@@ -2847,7 +2845,7 @@ body.fretboard-open {
 .backup-summary-box { background: var(--s2) !important; border: 0 !important; box-shadow: none !important; }
 .backup-summary-box i { display: none; }
 
-/* ---------- Data tasks live on the Settings page (Cloud sync and Data management) ---------- */
+/* ---------- Data tasks live on the Settings page (Data management) ---------- */
 .data-task-back { display: inline-flex; background: transparent !important; border: 0 !important; color: var(--ink2) !important; padding-left: 0 !important; margin: 4px 0 8px; }
 .data-task-back::before { content: "\2039"; margin-right: 6px; font-size: 18px; line-height: 1; }
 #backupModal.is-embedded,
@@ -6216,7 +6214,7 @@ html:is(.tauri-macos, .tauri-windows):not(.window-fullscreen) #bootSplash .boot-
   #bootSplash .boot-fb-dot { animation: none; opacity: 1; transform: translate(-50%, -50%) scale(1); }
 }
 
-/* Inline & cloud loader: three beat ticks replacing generic .spinner-border */
+/* Inline loader: three beat ticks replacing generic .spinner-border */
 .mt-loader { display: inline-flex; align-items: center; justify-content: center; gap: 3px; width: 20px; height: 16px; vertical-align: middle; }
 .mt-loader i { display: block; width: 2px; height: 14px; border-radius: 1px; background: var(--ink2); animation: mtTickBar 1.1s var(--ease-out) infinite; }
 .mt-loader i:nth-child(2) { animation-delay: 0.18s; background: var(--action); }

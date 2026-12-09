@@ -19,8 +19,7 @@ export const sumSizes = (items) => (items || []).reduce((n, i) => n + (Number(i?
 export const totalOf = (usage) => USAGE_KINDS.reduce((n, k) => n + (usage?.[k.id] || 0), 0);
 
 /**
- * Bar segments for a usage: each kind's share of the bar, as a percent of `scale` (the larger of the two totals, so the
- * device bar and the cloud bar are drawn to the same length). Kinds with no bytes are left out.
+ * Bar segments for a usage: each kind's share of the bar, as a percent of `scale`. Kinds with no bytes are left out.
  */
 export function barSegments(usage, scale) {
     if (!scale) return [];

@@ -369,8 +369,7 @@ function getOrCreateModal() {
 }
 
 
-/** The slot under a data task's row on the Settings page. Opens the library first when its navigation is not on screen.
- *  'sync' has no slot: it only brings up the Cloud sync section. */
+/** The slot under a data task's row on the Settings page. Opens the library first when its navigation is not on screen. */
 export async function getSettingsDataHost(tab) {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     if (!document.getElementById('libraryNavSettingsBtn')) {
@@ -384,8 +383,8 @@ export async function getSettingsDataHost(tab) {
         navBtn.click();
         await wait(450);
     }
-    // Sync is in Cloud sync; every data task is in Data management
-    const sectionId = tab === 'sync' ? 'cloud' : 'library';
+    // Every data task lives in Data management
+    const sectionId = 'library';
     for (let i = 0; i < 30 && !document.querySelector(`.setnav [data-section="${sectionId}"]`); i++) await wait(100);
     const section = document.querySelector(`.setnav [data-section="${sectionId}"]`);
     if (section && section.getAttribute('aria-current') !== 'true') section.click();

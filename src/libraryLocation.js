@@ -130,9 +130,7 @@ export async function carryCacheRecords(from, to, deps = {}, versions = null) {
 }
 
 /**
- * Moves the library from the current folder into `toFolder` (desktop).
- * `from` is the library's local store (folderLibrary.localStore()), never its cloud-only view: only the files on this device move, and the files kept
- * in the cloud only stay there (their marks move with the sync records).
+ * Moves the library from the current folder (`from`) into `toFolder` (desktop).
  * Every file is copied and checked; only after a complete copy does the device switch and the old place get cleared. A stopped or failed copy
  * leaves the old place as it was and in use (the files already copied stay in the new folder, and a second run takes them as copied).
  * @returns { ok, copied, already, total, bytes, root, cleared } | { ok: false, ... }

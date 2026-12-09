@@ -1,7 +1,7 @@
 // syncStore.js
 // Per-song storage for audio sync data (the points that align a score to a recording). One localStorage entry per
 // song and recording, so a song can have several (a studio and a live version). Like the cached YouTube choice
-// (`yt_track_*`), the entries are collected into backups and cloud snapshots as one map (`audioSync`), see
+// (`yt_track_*`), the entries are collected into backups as one map (`audioSync`), see
 // collectAudioSync / mergeAudioSync below.
 //
 // Records live in IndexedDB (syncRecordStore.js): localStorage's ~10 MB quota filled up with them.
@@ -474,7 +474,7 @@ export function songHasSyncPoints(songKey, storage = recordStorage) {
     try { return listRecords(songKey, storage).some(r => r.points.length > 0); } catch { return false; }
 }
 
-// --- Backup and cloud sync plumbing ------------------------------------------------------------------------------
+// --- Backup plumbing ---------------------------------------------------------------------------------------------
 
 /** All entries as `{ storageKey: record }` for a backup or snapshot. Empty when there are none. */
 export function collectAudioSync(storage = recordStorage) {

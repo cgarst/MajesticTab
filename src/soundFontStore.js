@@ -38,7 +38,7 @@ const BUILTIN_PRESETS = () => ({
 
 // ---- where the fonts live ----
 // With the folder library on, the SoundFonts are its files in `_library/soundfonts/` (<id>.sf2|sf3 and <id>.json, storage/librarySettings.js;
-// decided 2026-11-30): listed, read, added and removed there, synced with the library, and a font kept in the cloud only comes down when it is read.
+// decided 2026-11-30): listed, read, added and removed directly in the library folder.
 // This device's old store (the `soundfonts` store of majestictab_db) is then only read by Remove the old library (oldLibraryRemoval.js), which moves
 // into the folder any font the folder does not hold before it deletes that database. Without a folder library the old store is used as before.
 const folderLibrary = () => { const l = globalThis.majesticFolderLibrary; try { return l?.enabled ? l : null; } catch { return null; } };
@@ -65,7 +65,7 @@ export function moveOldFontsOnce(st) {
         if (!(await oldDatabaseExists())) return out;
         const old = await request('readonly', (s) => s.getAll()).catch(() => []);
         for (const rec of old || []) {
-            if (!rec?.id || !rec.data) continue;   // a font listed as in the cloud only is in the folder already
+            if (!rec?.id || !rec.data) continue;   // skip metadata-only entries
             try {
                 if (await st.stat(fontMetaPath(rec.id))) continue;
                 const path = fontFilePath(rec.id, rec.name);
@@ -137,7 +137,7 @@ export async function getSoundFontData(id) {
         let meta = null;
         try { meta = parseFontMeta(new TextDecoder().decode(await st.read(fontMetaPath(id)))); } catch { meta = null; }
         if (!meta) return null;
-        return toArrayBuffer(await st.read(`${SOUNDFONT_DIR}${meta.file}`));   // a font kept in the cloud only comes down here
+        return toArrayBuffer(await st.read(`${SOUNDFONT_DIR}${meta.file}`));
     }
     const rec = await request('readonly', s => s.get(id));
     return rec?.data || null;
@@ -156,7 +156,7 @@ export async function addSoundFont(file) {
         data
     };
     const st = await folderFonts();
-    if (st) {   // into the library folder: the next sync sends it to the cloud
+    if (st) {   // into the library folder
         await st.write(fontFilePath(record.id, record.name), new Uint8Array(data), { ifVersion: null });
         await st.write(fontMetaPath(record.id), new TextEncoder().encode(serializeFontMeta(record)), { ifVersion: null });
         return { id: record.id, name: record.name, size: record.size, addedAt: record.addedAt };
@@ -167,7 +167,7 @@ export async function addSoundFont(file) {
 
 export async function deleteSoundFont(id) {
     const st = await folderFonts();
-    if (st) {   // from the library folder (a font kept in the cloud only too); the next sync removes it in the cloud
+    if (st) {   // from the library folder
         let meta = null;
         try { meta = parseFontMeta(new TextDecoder().decode(await st.read(fontMetaPath(id)))); } catch { meta = null; }
         if (meta) await st.delete(`${SOUNDFONT_DIR}${meta.file}`).catch(() => {});
