@@ -34,6 +34,21 @@ pub trait TaskSink: Send {
     fn cancelled(&mut self) -> bool;
 }
 
+impl TaskSink for Box<dyn TaskSink> {
+    fn begin(&mut self, title: &str, detail: &str) {
+        (**self).begin(title, detail)
+    }
+    fn update(&mut self, detail: &str, percent: u8, indeterminate: bool) {
+        (**self).update(detail, percent, indeterminate)
+    }
+    fn end(&mut self, outcome: Outcome, message: &str) {
+        (**self).end(outcome, message)
+    }
+    fn cancelled(&mut self) -> bool {
+        (**self).cancelled()
+    }
+}
+
 /// A sink that does nothing: desktop, and a platform that has no background task.
 #[derive(Default)]
 pub struct NoTask {
@@ -53,9 +68,14 @@ pub const TITLE: &str = "Reading your library";
 /// The notification is not changed more often than this, as the service itself throttles (BackgroundTaskService.THROTTLE_MS).
 pub const MIN_GAP_MS: u64 = 400;
 
+/// A read that is over sooner than this posts no task (no notification for a small library), as the page's own task starts after two seconds.
+pub const START_AFTER_MS: u64 = 2000;
+
 pub struct Reporter<S: TaskSink> {
     sink: S,
     clock: Box<dyn Fn() -> u64 + Send>,
+    started_at: u64,
+    begun: bool,
     last_at: Option<u64>,
     last_percent: Option<u8>,
     ended: bool,
@@ -79,16 +99,35 @@ fn group(n: usize) -> String {
 }
 
 impl<S: TaskSink> Reporter<S> {
-    pub fn new(mut sink: S, clock: Box<dyn Fn() -> u64 + Send>) -> Self {
-        sink.begin(TITLE, "");
-        Reporter { sink, clock, last_at: None, last_percent: None, ended: false }
+    pub fn new(sink: S, clock: Box<dyn Fn() -> u64 + Send>) -> Self {
+        let started_at = clock();
+        Reporter { sink, clock, started_at, begun: false, last_at: None, last_percent: None, ended: false }
+    }
+
+    /// The task begins with the first update after the read has run for `START_AFTER_MS`.
+    fn begin_if_due(&mut self) -> bool {
+        if !self.begun {
+            if (self.clock)().saturating_sub(self.started_at) < START_AFTER_MS {
+                return false;
+            }
+            self.begun = true;
+            self.sink.begin(TITLE, "");
+        }
+        true
     }
 
     /// Before the number of songs is known.
     pub fn listing(&mut self, found: usize) {
-        if self.due(None) {
+        if self.begin_if_due() && self.due(None) {
             let detail = if found == 0 { String::new() } else { format!("{} files found", group(found)) };
             self.sink.update(&detail, 0, true);
+        }
+    }
+
+    /// While scores are hashed, before the songs are read: the first read of a library spends most of its time here.
+    pub fn hashing(&mut self, count: usize) {
+        if self.begin_if_due() && self.due(None) {
+            self.sink.update(&format!("{} scores read", group(count)), 0, true);
         }
     }
 
@@ -97,6 +136,9 @@ impl<S: TaskSink> Reporter<S> {
             return;
         }
         let percent = ((100 * done) / total).min(100) as u8;
+        if !self.begin_if_due() {
+            return;
+        }
         // the last song always goes through, the rest are thinned out
         if done >= total || self.due(Some(percent)) {
             self.last_at = Some((self.clock)());
@@ -125,6 +167,9 @@ impl<S: TaskSink> Reporter<S> {
             return;
         }
         self.ended = true;
+        if !self.begun {
+            return;
+        }
         let message = match outcome {
             Outcome::Done => format!("{} {} in your library", group(songs), if songs == 1 { "song" } else { "songs" }),
             Outcome::Error => "The library could not be read".to_string(),
@@ -139,7 +184,9 @@ impl<S: TaskSink> Drop for Reporter<S> {
     fn drop(&mut self) {
         if !self.ended {
             self.ended = true;
-            self.sink.end(Outcome::Error, "The library could not be read");
+            if self.begun {
+                self.sink.end(Outcome::Error, "The library could not be read");
+            }
         }
     }
 }
@@ -175,6 +222,7 @@ mod tests {
         let log = Log::default();
         let now = Arc::new(Mutex::new(0u64));
         let mut r = Reporter::new(log.clone(), clock(&now));
+        *now.lock().unwrap() += START_AFTER_MS;
         r.listing(0);
         for done in 1..=1000 {
             *now.lock().unwrap() += 10; // 10 ms a song
@@ -190,16 +238,34 @@ mod tests {
     }
 
     #[test]
-    fn a_read_that_is_dropped_ends_its_task() {
+    fn a_short_read_posts_no_task() {
         let log = Log::default();
-        {
-            let _r = Reporter::new(log.clone(), Box::new(|| 0));
+        let now = Arc::new(Mutex::new(0u64));
+        let mut r = Reporter::new(log.clone(), clock(&now));
+        for done in 1..=10 {
+            *now.lock().unwrap() += 100;
+            r.progress(done, 10);
         }
+        r.end(Outcome::Done, 10);
+        assert!(log.0.lock().unwrap().is_empty(), "{:?}", log.0.lock().unwrap());
+    }
+
+    #[test]
+    fn a_read_that_is_dropped_ends_its_task() {
+        let begun = |log: &Log| {
+            let now = Arc::new(Mutex::new(0u64));
+            let mut r = Reporter::new(log.clone(), clock(&now));
+            *now.lock().unwrap() = START_AFTER_MS;
+            r.progress(1, 10);
+            r
+        };
+        let log = Log::default();
+        drop(begun(&log));
         assert_eq!(log.0.lock().unwrap().last().unwrap(), "end error|The library could not be read");
         // and an ended read does not end twice
         let log = Log::default();
         {
-            let mut r = Reporter::new(log.clone(), Box::new(|| 0));
+            let mut r = begun(&log);
             r.end(Outcome::Cancelled, 0);
         }
         assert_eq!(log.0.lock().unwrap().iter().filter(|l| l.starts_with("end")).count(), 1);

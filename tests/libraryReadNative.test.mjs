@@ -1,0 +1,124 @@
+// Run with: node --test tests/libraryReadNative.test.mjs
+// The app's switch to the native read (src/libraryReadNative.js, folderLibrary.js readTreeNatively): a library read with the Rust crate's events must list
+// exactly what the page's own read lists, on the first read and on one after changes, and any native failure must leave the page's read to do it.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import os from 'node:os';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { createFolderLibrary } from '../src/folderLibrary.js';
+import { createNativeFolderStore } from '../src/storage/folderStore.js';
+import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
+import { baseFixture, writeFixture } from './libraryRead/fixtures.mjs';
+import { packFixture, docFixture } from './libraryRead/packs.mjs';
+import { nodeTauriFs } from './storage/fakes.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const crate = path.join(here, '..', 'build', 'tauri', 'library-read');
+const build = spawnSync('cargo', ['build', '--quiet'], { cwd: crate, encoding: 'utf8' });
+const cli = path.join(crate, 'target', 'debug', 'library-read-cli');
+const skip = build.status !== 0 ? `cargo build failed or is missing: ${build.error?.message || build.stderr}` : false;
+const plain = (x) => JSON.parse(JSON.stringify(x));
+
+async function folder() {
+    const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'mt-native-'));
+    const root = path.join(tmp, 'lib');
+    await fsp.mkdir(root);
+    const files = { ...(await baseFixture()), ...(await packFixture()), ...docFixture() };
+    files['Docs/StemsUgly/song.json'] = Buffer.from('{"format":"majestictab_song","version":1}');
+    files['Docs/StemsUgly/Ugly/stems.json'] = Buffer.from('{ nope');
+    for (const name of ['Equinox', 'Prelude']) files[`Bundles/Real ${name}/${name}.mpak`] = await fsp.readFile(path.join(here, `${name}.mpak`));
+    await writeFixture(root, files);
+    return { tmp, root };
+}
+
+/** The native read's stand-in: the crate's CLI runs the whole read, and its events are replayed to the page as the app's channel would. */
+function cliRead(tmp, root, log) {
+    return async (place, state, known, onEvent) => {
+        log.push({ place, hadState: Boolean(state), known: Object.keys(known).length });
+        const args = ['read', root];
+        if (state) { const f = path.join(tmp, 'state.json'); await fsp.writeFile(f, JSON.stringify(state)); args.push('--state', f); }
+        const k = path.join(tmp, 'known.json'); await fsp.writeFile(k, JSON.stringify(known)); args.push('--known', k);
+        const run = spawnSync(cli, args, { encoding: 'utf8', maxBuffer: 1 << 28 });
+        assert.equal(run.status, 0, run.stderr);
+        const out = JSON.parse(run.stdout);
+        for (const e of out.events) onEvent(e);
+        return out.finish;
+    };
+}
+
+function library(root, nativeRead, name) {
+    const store = Object.assign(createNativeFolderStore(root, { fs: nodeTauriFs, rootName: '' }), { libraryPlace: { kind: 'folder', root }, cacheName: name });
+    return createFolderLibrary({ storage: { getItem: () => null }, ...createFakeIndexedDb(), createStore: async () => store, cacheName: name, nativeRead });
+}
+
+const listed = (lib) => plain(lib.listSongs());
+
+test('a first read with the native events lists what the page\'s own read lists', { skip }, async () => {
+    const { tmp, root } = await folder();
+    const calls = [];
+    const native = library(root, cliRead(tmp, root, calls), 'native');
+    const js = library(root, null, 'js');
+    await native.refresh();
+    await js.refresh();
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].place, { kind: 'path', root, stubs: false });
+    assert.ok(listed(js).length > 8);
+    assert.deepEqual(listed(native), listed(js));
+    assert.deepEqual(plain(native.snapshot().reconciled.roots), plain(js.snapshot().reconciled.roots));
+    assert.deepEqual(plain(native.snapshot().reconciled.state.hashes), plain(js.snapshot().reconciled.state.hashes));
+    // the folders the native side hands back (an error text only the page's engine writes) are in the list all the same
+    assert.ok(listed(native).some((s) => s.path === 'Bundles/NotJson'));
+});
+
+test('a later read after a rename, an edit, a removal and a new song lists the same, and does not read again what the page already holds', { skip }, async () => {
+    const { tmp, root } = await folder();
+    const calls = [];
+    const native = library(root, cliRead(tmp, root, calls), 'native2');
+    const js = library(root, null, 'js2');
+    await native.refresh(); await js.refresh();
+    const when = new Date(1_700_000_900_000);
+    await fsp.rename(path.join(root, 'Band/Album/Tune'), path.join(root, 'Band/Album/Tune Renamed'));
+    await fsp.writeFile(path.join(root, 'Band/Album/Multi/Lead/Lead.gp5'), 'lead, edited');
+    await fsp.rm(path.join(root, 'Band/Album/Packed'), { recursive: true });
+    await fsp.mkdir(path.join(root, 'Band/Album/Fresh'));
+    await fsp.writeFile(path.join(root, 'Band/Album/Fresh/Fresh.gp5'), 'fresh');
+    for (const f of ['Band/Album/Multi/Lead/Lead.gp5', 'Band/Album/Fresh/Fresh.gp5']) await fsp.utimes(path.join(root, f), when, when);
+    await native.refresh(); await js.refresh();
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].hadState, true);
+    assert.ok(calls[1].known > 5, 'the songs the page holds are not read again');
+    assert.deepEqual(listed(native), listed(js));
+    assert.deepEqual(plain(native.snapshot().reconciled.roots), plain(js.snapshot().reconciled.roots));
+});
+
+test('a native read that hands everything back, fails or is stopped leaves the page\'s own read to list the library', { skip }, async () => {
+    const { root } = await folder();
+    const js = library(root, null, 'js3');
+    await js.refresh();
+    for (const [name, native] of [
+        ['needs JS', async () => ({ status: 'needsJs', why: 'x' })],
+        ['cancelled', async () => ({ status: 'cancelled' })],
+        ['throws', async () => { throw new Error('boom'); }],
+        ['no native read here', async () => null],
+    ]) {
+        const lib = library(root, native, `fb-${name}`);
+        const warn = console.warn; console.warn = () => {};
+        try { await lib.refresh(); } finally { console.warn = warn; }
+        assert.deepEqual(listed(lib), listed(js), name);
+    }
+});
+
+test('a library that is not in a folder, or has a file kept in the cloud only, is read by the page', { skip }, async () => {
+    const { tmp, root } = await folder();
+    const calls = [];
+    const lib = library(root, cliRead(tmp, root, calls), 'place');
+    const store = Object.assign(createNativeFolderStore(root, { fs: nodeTauriFs, rootName: '' }), { libraryPlace: { kind: 'app-storage', root: null }, cacheName: 'place2' });
+    const other = createFolderLibrary({ storage: { getItem: () => null }, ...createFakeIndexedDb(), createStore: async () => store, cacheName: 'place2', nativeRead: cliRead(tmp, root, calls) });
+    await other.refresh();
+    assert.equal(calls.length, 0);
+    await lib.refresh();
+    assert.equal(calls.length, 1);
+});

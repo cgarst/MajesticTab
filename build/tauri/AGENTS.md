@@ -16,6 +16,15 @@ Use this only for native-shell issues (window, titlebar, plugins, Rust commands,
 - Compile-only check: `cargo check --manifest-path build/tauri/src-tauri/Cargo.toml`.
 - macOS-only config lives in `src-tauri/tauri.macos.conf.json` (merged over `tauri.conf.json`). Plugins that don't exist on other platforms must stay in macOS-only deps/capabilities.
 
+## Library read in Rust (`library-read/`, `src-tauri/src/library_read.rs`)
+
+The folder library's read (listing, reconcile, score hashes, pack summaries, song.json/book.json/stems.json) runs natively so it goes on when the app is left. `library-read/` is a Tauri-free crate (`cargo test` there; `src/bin/cli.rs` is the tool the Node tests run). `library_read.rs` is the command the page calls (`src/libraryReadNative.js`), `library_task.rs` the platform's background task (Android: four `MainActivity` methods over JNI; iOS: `library_task_ios.rs`), `library_source_saf.rs` the Android picked-folder reader over `tauri-plugin-android-fs`.
+
+- **The merge stays in JS** (`songFolderMerge.js`, `buildViewFromInputs`). Rust returns each folder's inputs; anything whose error text only the JS engine writes, or that needs AlphaTab (bar-times sync files), comes back as `needsJs` and the page reads that folder as before. A library with a cloud-only file, a browser library and any native failure are read by the page whole.
+- **Two implementations must agree.** Change `songFolderReconcile.js`, `songFolderMerge.js` (gather), `songFolderPackReader.js`, `src/mpak/core/*`, `songJson.js`, `bookJson.js` or `stemsJson.js` and the matching Rust in the same change; `tests/libraryReadParity.test.mjs` (Rust vs JS, path store and the Android store over its fake) and `tests/libraryReadNative.test.mjs` (the same views through `createFolderLibrary`) fail when they drift. The crate keeps no cache of its own: the page's cache state goes in and comes back.
+- **Not verifiable without a device:** the Kotlin methods, the iOS task, the content-provider reader on a real provider (seekable descriptors, speed), and whether the Rust thread keeps running while the app is left. Android type-check without the NDK: a scratch crate with `tauri` (feature `wry`), `tauri-plugin-android-fs`, `jni` and the `library-read` path dependency, including the `src-tauri` files by `#[path]`, `cargo check --target aarch64-linux-android`.
+- **Device checks:** (1) Android, a large library in a picked folder or the default folder: first read, press Home, the "Reading your library" notification keeps counting and the list is complete on return. (2) iOS 26: the same, and look in `majestictab-ios.log` for `background task … EXPIRED`; an expired read falls back to the page's read. (3) To compare with the page's own read, set `localStorage['majestictab_native_read'] = '0'` and read again (a device-only switch, not a setting; it is not in the backup or the sync).
+
 ## iOS Simulator
 
 - **Boot Simulator & Run App:**

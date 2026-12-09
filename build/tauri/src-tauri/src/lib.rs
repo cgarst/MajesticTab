@@ -11,10 +11,9 @@ mod debug_bridge;
 mod debug_restore;
 mod jam;
 mod library_folder;
-#[allow(dead_code)]
+mod library_read;
 mod library_task;
 #[cfg(target_os = "android")]
-#[allow(dead_code)]
 mod library_source_saf;
 #[cfg(target_os = "ios")]
 mod library_task_ios;
@@ -528,6 +527,9 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         icloud::icloud_download,
         library_folder::library_folder_root,
         library_folder::library_folder_list,
+        library_read::library_read,
+        library_read::library_read_available,
+        library_read::library_read_cancel,
         self_update::update_install_mode,
         secrets::secret_supported,
         secrets::secret_get,
@@ -598,6 +600,9 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         icloud::icloud_download,
         library_folder::library_folder_root,
         library_folder::library_folder_list,
+        library_read::library_read,
+        library_read::library_read_available,
+        library_read::library_read_cancel,
         self_update::update_install_mode,
         secrets::secret_supported,
         secrets::secret_get,

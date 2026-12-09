@@ -77,7 +77,8 @@ class MainActivity : TauriActivity() {
   fun libraryTaskBegin(id: String, title: String, detail: String) {
     libraryCancelled.remove(id)
     ensureNotificationPermission()
-    BackgroundTaskService.begin(this, id, "library", title, detail, true, true)
+    // not cancellable, as the page's own task of the first read is not: a read stopped half way would leave an empty list
+    BackgroundTaskService.begin(this, id, "library", title, detail, true, false)
   }
 
   @androidx.annotation.Keep

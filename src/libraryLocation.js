@@ -48,7 +48,7 @@ export function folderLibraryStore(root, { picked = null } = {}) {
 /** The store over a folder chosen with Android's folder picker. Its place has no path: `root` is the folder's name, for display. */
 async function safLibraryStore(choice) {
     const store = await safStoreFor(choice);
-    return Object.assign(store, { libraryPlace: { kind: 'saf-folder', root: choice.name || 'the chosen folder', name: choice.name, chosen: true }, cacheName: `majestictab_library_cache:saf:${choice.uri.uri || choice.uri}` });
+    return Object.assign(store, { libraryPlace: { kind: 'saf-folder', root: choice.name || 'the chosen folder', name: choice.name, chosen: true, uri: choice.uri }, cacheName: `majestictab_library_cache:saf:${choice.uri.uri || choice.uri}` });
 }
 
 /** The folder opened on a phone: what the person chose (or the default, and why), found once at start. */
