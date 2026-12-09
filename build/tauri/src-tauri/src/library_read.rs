@@ -72,8 +72,8 @@ fn source_of(app: &AppHandle, place: Place) -> Result<Box<dyn Source>, String> {
             Ok(Box::new(library_read::provider::ProviderSource::new(crate::library_source_saf::SafProvider::new(app.clone()), root, spool)))
         }
         #[cfg(not(target_os = "android"))]
-        Place::Saf { .. } => {
-            let _ = app;
+        Place::Saf { uri } => {
+            let _ = (app, uri);
             Err("A folder chosen with the file picker is read on Android only".into())
         }
     }
