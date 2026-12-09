@@ -72,6 +72,11 @@ fs4 = { version = "1.1", optional = true }
 [target.'cfg(all(target_os = "android", any(target_arch = "aarch64", target_arch = "x86_64")))'.dependencies]
 jni = "0.21.1"
 
+# Folders chosen with Android's folder picker (Storage Access Framework): files are reached by content URI, not path. Pinned exactly: the
+# webview side (build/tauri/package.json, tauri-plugin-android-fs-api) must be the same version. Used by src/storage/safFolderStore.js.
+[target.'cfg(target_os = "android")'.dependencies]
+tauri-plugin-android-fs = "=31.0.1"
+
 # Hands a link or file opened while the app is running to that window, not a second copy
 [target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = "2.5.5"
@@ -90,6 +95,7 @@ block2 = "0.6"
 [target.'cfg(target_os = "ios")'.dependencies]
 tauri-plugin-apple-nav = { path = "../plugins/apple-nav" }
 tauri-plugin-ios-fold = { path = "../plugins/ios-fold" }
+tauri-plugin-ios-folder = { path = "../plugins/ios-folder" }
 objc2-ui-kit = { version = "0.3", features = ["UIColor", "UIView", "UIViewController", "UIScrollView"] }
 objc2-foundation = { version = "0.3", features = ["NSString", "NSURL", "NSFileManager", "NSURLRequest", "NSGeometry", "NSError"] }
 block2 = "0.6"

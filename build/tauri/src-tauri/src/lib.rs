@@ -454,9 +454,17 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
     #[cfg(any(target_os = "ios", target_os = "macos"))]
     let builder = builder.plugin(tauri_plugin_apple_nav::init());
 
+    // Folders chosen with Android's folder picker, reached by content URI (src/storage/safFolderStore.js).
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_android_fs::init());
+
     // Fold and hinge state for the iPhone Duo (tabletop mode); see plugins/ios-fold.
     #[cfg(target_os = "ios")]
     let builder = builder.plugin(tauri_plugin_ios_fold::init());
+
+    // The folder grant for a library folder chosen in the Files app (iOS); see plugins/ios-folder.
+    #[cfg(target_os = "ios")]
+    let builder = builder.plugin(tauri_plugin_ios_folder::init());
 
     #[cfg(all(feature = "self-update", not(any(target_os = "android", target_os = "ios"))))]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());

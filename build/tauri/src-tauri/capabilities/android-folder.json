@@ -1,0 +1,26 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "android-folder",
+  "description": "Files in a library folder chosen with the Android folder picker, reached by content URI (src/storage/safFolderStore.js)",
+  "windows": ["main"],
+  "platforms": ["android"],
+  "permissions": [
+    "android-fs:allow-read-dir",
+    "android-fs:allow-get-metadata",
+    "android-fs:allow-read-file",
+    "android-fs:allow-open-read-file-stream",
+    "android-fs:allow-write-file",
+    "android-fs:allow-open-write-file-stream",
+    "android-fs:allow-create-new-file",
+    "android-fs:allow-create-dir",
+    "android-fs:allow-remove-file",
+    "android-fs:allow-remove-empty-dir",
+    "android-fs:allow-rename-file",
+    "android-fs:allow-copy-file",
+    "android-fs:allow-show-open-dir-picker",
+    "android-fs:allow-persist-picker-uri-permission",
+    "android-fs:allow-check-persisted-picker-uri-permission",
+    "android-fs:allow-release-persisted-picker-uri-permission",
+    "android-fs:allow-check-picker-uri-permission"
+  ]
+}

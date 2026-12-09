@@ -20,7 +20,8 @@
     "jspdf": "4.2.1",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "3.11.174",
-    "qrcode-generator": "2.0.4"
+    "qrcode-generator": "2.0.4",
+    "tauri-plugin-android-fs-api": "31.0.1"
   },
   "devDependencies": {
     "@resvg/resvg-js": "^2.6.2",
