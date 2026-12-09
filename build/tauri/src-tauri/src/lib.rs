@@ -11,6 +11,9 @@ mod debug_bridge;
 mod debug_restore;
 mod jam;
 mod library_folder;
+#[cfg(target_os = "android")]
+#[allow(dead_code)]
+mod library_source_saf;
 #[cfg(target_os = "ios")]
 mod library_task_ios;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

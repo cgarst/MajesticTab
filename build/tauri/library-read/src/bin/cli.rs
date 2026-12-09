@@ -19,7 +19,15 @@ fn main() {
         let text = std::fs::read_to_string(&args[i + 1]).expect("state file");
         serde_json::from_str(&text).expect("state json")
     });
-    let source = PathSource::new(root, stubs);
+    let source: Box<dyn Source> = if args.iter().any(|a| a == "--tree") {
+        // `root` is a JSON file describing a tree behind a content provider (see tree_provider.rs); `--pipes` makes its files unable to seek
+        let node: library_read::tree_provider::Node = serde_json::from_str(&std::fs::read_to_string(root).expect("tree file")).expect("tree json");
+        let dir = std::env::temp_dir().join(format!("library-read-cli-{}", std::process::id()));
+        let (provider, root_id) = library_read::tree_provider::TreeProvider::new(node, &dir, args.iter().any(|a| a == "--pipes")).expect("tree files");
+        Box::new(library_read::provider::ProviderSource::new(provider, root_id, dir.join("spool")))
+    } else {
+        Box::new(PathSource::new(root, stubs))
+    };
     let listing = source.list().unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(1)
@@ -44,7 +52,7 @@ fn main() {
                 if r.hidden || r.kind == "both-markers" {
                     continue;
                 }
-                match library_read::gather::gather_song_inputs(i, &result.roots, &source, &mut hashes, &mut hasher, &|_| false) {
+                match library_read::gather::gather_song_inputs(i, &result.roots, source.as_ref(), &mut hashes, &mut hasher, &|_| false) {
                     Ok(inputs) => out.push(serde_json::json!({ "path": r.path, "inputs": inputs })),
                     Err(library_read::fail::Fail::NeedsJs(why)) => out.push(serde_json::json!({ "path": r.path, "needsJs": why })),
                     Err(library_read::fail::Fail::Message(m)) => out.push(serde_json::json!({ "path": r.path, "needsJs": m })),

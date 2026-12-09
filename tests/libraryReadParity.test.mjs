@@ -33,6 +33,8 @@ function canon(r) {
         root.files.sort(byPath);
         for (const f of root.flags) if (f.code === 'name-problem') f.names.sort(byName);
     }
+    // the state's file lists are in the order the store listed them (the provider's own order on a picked folder); only the set matters
+    for (const song of Object.values(x.state?.songs || {})) if (Array.isArray(song.files)) song.files.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
     x.unfiled.sort(byPath);
     x.issues.sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
     return x;
@@ -92,6 +94,8 @@ test('a second read with the state of the first: moved folder, changed score, re
     await fsp.rm(path.join(root, 'Band/Album/Packed'), { recursive: true });
     await fsp.mkdir(path.join(root, 'Band/Album/Fresh'));
     await fsp.writeFile(path.join(root, 'Band/Album/Fresh/Fresh.gp5'), 'fresh');
+    // Node rounds a fractional-millisecond time and the Rust side truncates it: files written "now" get a whole-millisecond time
+    for (const f of ['Band/Album/Multi/Lead/Lead.gp5', 'Band/Album/Fresh/Fresh.gp5']) await fsp.utimes(path.join(root, f), new Date(1_700_000_900_000), new Date(1_700_000_900_000));
     const js = await viaJs(root, first.state);
     const rust = await viaRust(root, first.state, tmp);
     assert.deepEqual(canon(rust.result), canon(js));
@@ -196,4 +200,104 @@ test('what the merge reads of each folder: song.json, packs, sync files, stems, 
     assert.deepEqual(order, ['m2.json', 'm10.json', 'ma.json'], 'JavaScript lists index-like keys first');
     assert.ok(js.inputs['Bundles/Good'].packs[0].summary.recordings.some((r) => r.role === 'stem') && js.inputs['Bundles/Zip64'].packs[0].summary.scores.length === 1);
     assert.ok(Object.values(js.hashes).length > 0 && js.inputs['Docs/Albums/A/Books/Book/Slice'].book.pdfs[0].sha256 && js.inputs['Docs/Albums/A/Song'].albumBooks.length === 1);
+});
+
+// ---- the Android picked-folder store: the JavaScript store over the plugin's fake, and Rust over a dump of the same tree ----
+import { createSafFolderStore } from '../src/storage/safFolderStore.js';
+import { makeFakeAfs } from './storage/fakeAfs.mjs';
+
+async function fakeLibrary(files) {
+    const fake = makeFakeAfs();
+    for (const [p, bytes] of Object.entries(files)) fake.externalWrite(p, bytes);
+    // dot-names, `.part` files and a duplicate-free tree: what the store hides is in the fixture too
+    fake.externalWrite('Hidden and half/.hidden', Buffer.from('h'));
+    fake.externalWrite('Hidden and half/half.part', Buffer.from('p'));
+    fake.externalWrite('.stfolder/deep.gp5', Buffer.from('d'));
+    return fake;
+}
+const safStore = (fake) => createSafFolderStore(fake.root, { afs: fake.afs });
+function treeFile(fake, tmp) {
+    const f = path.join(tmp, 'tree.json');
+    return fsp.writeFile(f, JSON.stringify(fake.dump())).then(() => f);
+}
+function rustTree(cmd, tree, extra = []) {
+    const run = spawnSync(cli, [cmd, tree, '--tree', ...extra], { encoding: 'utf8', maxBuffer: 1 << 28 });
+    assert.equal(run.status, 0, run.stderr);
+    return JSON.parse(run.stdout);
+}
+
+test('the picked folder: Rust over a tree of content documents equals the JavaScript store over the plugin', { skip }, async () => {
+    const { tmp } = await setup();
+    const fake = await fakeLibrary(await baseFixture());
+    const tree = await treeFile(fake, tmp);
+    const store = safStore(fake);
+    const js = await reconcile(store, { state: null, hashFile: async (p) => sha256(await store.read(p)) });
+    const rust = rustTree('reconcile', tree);
+    assert.deepEqual(canon(rust.result), canon(js));
+    // files that cannot seek (a provider that streams) read the same
+    const piped = rustTree('reconcile', tree, ['--pipes']);
+    assert.deepEqual(canon(piped.result), canon(js));
+    assert.ok(js.roots.length > 3 && Object.keys(js.state.hashes).length > 0);
+    // the version of a file is `<mtime>:<size>` with no inode
+    assert.ok(Object.values(js.state.songs).length > 0);
+});
+
+test('the picked folder: a second read after a rename, a change and a removal', { skip }, async () => {
+    const { tmp } = await setup();
+    const fake = await fakeLibrary(await baseFixture());
+    const store = safStore(fake);
+    const hashFile = async (p) => sha256(await store.read(p));
+    const first = await reconcile(store, { state: null, hashFile });
+    const files = Object.keys(await baseFixture());
+    const scored = files.find((f) => /\.gp5$/.test(f));
+    const bytes = Buffer.from(fake.bytesOf(scored));
+    // a sync tool moves a folder, edits a score and removes another file
+    const dir = scored.slice(0, scored.lastIndexOf('/'));
+    const name = scored.slice(scored.lastIndexOf('/') + 1);
+    fake.externalRemove(scored);
+    fake.externalWrite(`Moved/${dir.split('/').pop()}/${name}`, bytes);
+    const other = files.find((f) => /\.gp5$/.test(f) && f !== scored);
+    if (other) fake.externalWrite(other, Buffer.concat([Buffer.from(fake.bytesOf(other)), Buffer.from('more')]));
+    const stateFile = path.join(tmp, 'state.json');
+    await fsp.writeFile(stateFile, JSON.stringify(first.state));
+    const tree = await treeFile(fake, tmp);
+    const js = await reconcile(store, { state: first.state, hashFile });
+    const rust = rustTree('reconcile', tree, ['--state', stateFile]);
+    assert.deepEqual(canon(rust.result), canon(js));
+    assert.ok(js.changed?.length > 0 || js.roots.some((r) => r.path.startsWith('Moved/')), 'the change is visible');
+});
+
+test('the picked folder: what the merge reads of each folder', { skip }, async () => {
+    const { tmp } = await setup();
+    const files = { ...(await packFixture()), ...docFixture() };
+    files['Docs/StemsUgly/song.json'] = Buffer.from('{"format":"majestictab_song","version":1}');
+    files['Docs/StemsUgly/Ugly/stems.json'] = Buffer.from('{ nope');
+    const fake = await fakeLibrary(files);
+    const store = safStore(fake);
+    const hash = async (p) => sha256(await store.read(p));
+    const result = await reconcile(store, { state: null, hashFile: hash });
+    const hashes = { ...result.state.hashes };
+    const byP = new Map(result.roots.map((r) => [r.path, r]));
+    const albumBooks = new Map();
+    for (const b of result.roots) {
+        if (b.kind !== 'book') continue;
+        const m = /^(.*)\/Books\/[^/]+$/.exec(b.path);
+        if (m) (albumBooks.get(m[1]) || albumBooks.set(m[1], []).get(m[1])).push(b);
+    }
+    const expected = {};
+    for (const r of result.roots.filter((x) => !x.hidden && x.kind !== 'both-markers')) {
+        const bookRoot = r.parentBook ? byP.get(r.parentBook) : null;
+        const albumBookRoots = !r.parentBook && r.kind !== 'book' ? albumBooks.get(r.path.slice(0, r.path.lastIndexOf('/'))) || [] : [];
+        expected[r.path] = plain(await gatherSongInputs(store, r, { readPack: createPackSummaryReader(), bookRoot, albumBookRoots, hashFile: hash, hashes }));
+    }
+    const tree = await treeFile(fake, tmp);
+    for (const extra of [[], ['--pipes']]) {
+        const rust = rustTree('gather', tree, extra);
+        const got = Object.fromEntries(rust.roots.filter((r) => r.inputs).map((r) => [r.path, r.inputs]));
+        for (const p of Object.keys(expected)) {
+            if (LEFT_TO_JS.includes(p)) continue;
+            assert.deepEqual(got[p], expected[p], `inputs of ${p}${extra.length ? ' (pipes)' : ''}`);
+        }
+        assert.deepEqual(rust.hashes, hashes);
+    }
 });
