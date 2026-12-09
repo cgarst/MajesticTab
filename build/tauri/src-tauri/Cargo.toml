@@ -44,6 +44,8 @@ tokio = { version = "1.54.0", features = ["rt-multi-thread", "net", "sync", "tim
 tokio-tungstenite = "0.30.0"
 futures-util = "0.3.34"
 local-ip-address = "0.6.13"
+# The library read in Rust (reconcile, hashing, pack summaries); a Tauri-free crate so tests/libraryReadParity.test.mjs can run it alone
+library-read = { path = "../library-read" }
 
 # Folder chooser for local incremental backups; phones have no usable folder picker
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]

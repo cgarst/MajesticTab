@@ -13,3 +13,5 @@ pub mod jsval;
 pub mod mpak;
 pub mod docs;
 pub mod gather;
+pub mod provider;
+pub mod tree_provider;

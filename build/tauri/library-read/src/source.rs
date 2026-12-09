@@ -20,6 +20,10 @@ pub struct Entry {
 pub trait Source {
     /// Every visible file under the library root, sorted by UTF-16 path order.
     fn list(&self) -> Result<Vec<Entry>, String>;
-    /// The file's bytes, read-only.
+    /// The file's bytes, read-only. A read from start to end is all it promises: a file behind a content provider may be a pipe.
     fn open(&self, path: &str) -> std::io::Result<File>;
+    /// The same, for a reader that jumps around (a pack's directory is at its end). Sources whose files may not be seekable spool them.
+    fn open_seekable(&self, path: &str) -> std::io::Result<File> {
+        self.open(path)
+    }
 }

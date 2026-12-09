@@ -119,6 +119,13 @@ export function makeFakeAfs({ renamePolicy = 'refuse', chunk = 512 * 1024 } = {}
             for (const s of dir ? dir.split('/') : []) n = n.children.get(s);
             return [...n.children.keys()].sort();
         },
+        /** The whole tree as JSON ({name, dir, mtime, hex, children}), what build/tauri/library-read's --tree reads: the same folder seen by the Rust side. */
+        dump() {
+            const walk = (n) => (n.dir
+                ? { name: n.name, dir: true, mtime: n.mtime, children: [...n.children.values()].map(walk) }
+                : { name: n.name, dir: false, mtime: n.mtime, hex: Buffer.from(n.bytes).toString('hex') });
+            return walk(root);
+        },
         bytesOf(path) { let n = root; for (const s of path.split('/')) n = n.children.get(s); return n.bytes; },
     };
     return { afs, ...hooks };

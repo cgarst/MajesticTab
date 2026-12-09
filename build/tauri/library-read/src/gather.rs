@@ -93,7 +93,7 @@ pub fn gather_song_inputs(index: usize, roots: &[RootOut], source: &dyn Source, 
         if remote(&f.path) {
             return needs_js(format!("{} is not on this device", f.path));
         }
-        let opened = match source.open(&f.path) {
+        let opened = match source.open_seekable(&f.path) {
             Ok(file) => FileSource::new(file),
             Err(e) => return needs_js(format!("{}: {e}", f.path)),
         };
