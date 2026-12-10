@@ -8,6 +8,7 @@ import { pathPlayerKey, pathWritesDone, mediaOfRecording } from '../folderLibrar
 import { autoMap } from '../audioSync/autoMap.js';
 import { startBackgroundTask } from '../utils/backgroundTask.js';
 import { unmappedTabsForSong, createMapRun } from './mapQueue.js';
+import { readEmbeddedSyncCache, checkEmbeddedSyncTabs } from '../storage/embeddedAudioCache.js';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
@@ -35,19 +36,19 @@ const canRun = () => typeof Worker !== 'undefined'
 
 const tabLabel = (tab) => tab.label || tab.folder || baseName(tab.sources?.[0]?.path).replace(/\.[^.]+$/, '') || 'Score';
 
-/**
- * Guitar Pro tabs in the library that have full band audio and no mapping yet, in artist, album, track and tab order.
- */
-export async function listUnmappedTabs() {
+async function scanUnmappedTabs() {
     const songs = (await folderLibrarySongs().catch(() => null)) ?? [];
     const lib = getFolderLibrary();
+    const checked = readEmbeddedSyncCache();
     const out = [];
+    const unchecked = [];
     for (const song of songs) {
         const view = lib.getSong(song.id);
-        const { rec, tabs } = unmappedTabsForSong(view);
+        const { rec, tabs } = unmappedTabsForSong(view, checked);
         if (!rec || !tabs.length) continue;
         const gpCount = (view.scores || []).filter((s) => s.format === 'gp' && s.sha256).length;
         for (const tab of tabs) {
+            if (!(tab.sha256 in checked)) unchecked.push({ path: song.id, tab: tab.sha256 });
             out.push({
                 id: `${song.id}|${tab.sha256}`,
                 song,
@@ -63,12 +64,21 @@ export async function listUnmappedTabs() {
         || ((a.song.trackNumber || 1e6) - (b.song.trackNumber || 1e6))
         || byText(a.song.title, b.song.title)
         || byText(a.tabName, b.tabName));
-    return out;
+    return { entries: out, unchecked };
+}
+
+/**
+ * Guitar Pro tabs in the library that have full band audio and no mapping yet, in artist, album, track and tab order.
+ */
+export async function listUnmappedTabs() {
+    return (await scanUnmappedTabs()).entries;
 }
 
 export async function refreshBulkMapCount() {
-    const entries = await listUnmappedTabs();
+    const { entries, unchecked } = await scanUnmappedTabs();
     publishCount(entries.length);
+    if (!unchecked.length) return;
+    if (await checkEmbeddedSyncTabs(unchecked)) publishCount((await scanUnmappedTabs()).entries.length);
 }
 
 async function mapEntry(entry, { signal, onProgress }) {
@@ -199,13 +209,14 @@ export function renderBulkMapTool(container) {
     }
 
     async function load() {
-        const list = await listUnmappedTabs();
+        const { entries: list, unchecked } = await scanUnmappedTabs();
         if (!alive) return;
         // A tab mapped in this session stays listed as Mapped, though the library no longer counts it
         const kept = (entries || []).filter((e) => run?.items.get(e.id)?.state === 'done' && !list.some((x) => x.id === e.id));
         publishCount(list.length);
         entries = [...list, ...kept];
         render();
+        if (unchecked.length) checkEmbeddedSyncTabs(unchecked).then((found) => { if (found && alive) load(); });
     }
 
     root.addEventListener('click', (e) => {

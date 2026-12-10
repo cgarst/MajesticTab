@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fullBandRecording, unmappedTabsForSong, createMapRun } from '../src/bulkMap/mapQueue.js';
+import { hasEmbeddedAudioSync } from '../src/storage/embeddedAudioCache.js';
 
 const rec = (id, role = 'original', syncs = []) => ({
     id, role, sources: [{ type: 'file', path: `${id}.m4a` }], syncs,
@@ -49,6 +50,30 @@ test('unmappedTabsForSong lists unmapped gp tabs with defaultTab first and skips
         recordings: [rec('a', 'original', [{ score: 't1', anchorType: 'bar', data: { points: [{ bar: 0, timeMs: 0 }] } }])],
     };
     assert.deepEqual(unmappedTabsForSong(onlyOtherMapped).tabs.map((t) => t.sha256), ['t2']);
+
+    // Tabs with sync data for embedded audio are skipped
+    assert.deepEqual(unmappedTabsForSong(view, { t2: 1, t1: 0 }).tabs.map((t) => t.sha256), ['t1']);
+    assert.deepEqual(unmappedTabsForSong(view, { t2: 1, t1: 1 }).tabs, []);
+});
+
+test('hasEmbeddedAudioSync requires both an audio asset and SyncPoint in Content/score.gpif', () => {
+    const enc = (s) => new TextEncoder().encode(s);
+    const makeUnzip = (files) => (_bytes, { filter } = {}) => {
+        const out = {};
+        for (const [name, data] of Object.entries(files)) {
+            if (!filter || filter({ name })) out[name] = data;
+        }
+        return out;
+    };
+    const withSync = enc('<GPIF><MasterTrack><Automations><Automation><Type>SyncPoint</Type></Automation></Automations></MasterTrack></GPIF>');
+    const withoutSync = enc('<GPIF><MasterTrack><Automations></Automations></MasterTrack></GPIF>');
+
+    assert.equal(hasEmbeddedAudioSync(new Uint8Array([1]), makeUnzip({ 'Content/Assets/song.mp3': new Uint8Array(0), 'Content/score.gpif': withSync })), true);
+    assert.equal(hasEmbeddedAudioSync(new Uint8Array([1]), makeUnzip({ 'Content/Assets/song.mp3': new Uint8Array(0), 'Content/score.gpif': withoutSync })), false);
+    assert.equal(hasEmbeddedAudioSync(new Uint8Array([1]), makeUnzip({ 'Content/Assets/cover.png': new Uint8Array(0), 'Content/score.gpif': withSync })), false);
+    assert.equal(hasEmbeddedAudioSync(new Uint8Array([1]), makeUnzip({ 'Content/score.gpif': withSync })), false);
+    assert.equal(hasEmbeddedAudioSync(new Uint8Array([1]), () => { throw new Error('bad zip'); }), false);
+    assert.equal(hasEmbeddedAudioSync(null, makeUnzip({})), false);
 });
 
 test('tabs are mapped one after another, and a failure does not stop the run', async () => {

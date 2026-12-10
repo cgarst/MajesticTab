@@ -7,6 +7,7 @@
 import { syncFor as mergeSyncFor } from './storage/songFolderMerge.js';
 import { hasBarTimeSyncs, resolveBarTimeSyncs } from './storage/barTimeSyncs.js';
 import { coverUrlOf } from './folderLibraryMusicBrainz.js';
+import { readEmbeddedSyncCache } from './storage/embeddedAudioCache.js';
 
 /** A path id has a folder separator, is not absolute and carries no URL scheme. Today's ids (song_..., tab_..., pack ids) never do.
  *  Escape: an id that must stay an old record id although it holds a "/" is written with a scheme, for example `id:a/b`; folder names never contain a colon (it becomes `_`), so no path can look like that. */
@@ -149,14 +150,17 @@ async function packScoreFile(lib, ref, unpack) {
 }
 
 /** The library row's media tags from the merged view (same four flags as songLibraryTags.mediaTags). */
-export function tagsFromView(view) {
+export function tagsFromView(view, embeddedSync = readEmbeddedSyncCache()) {
     const recs = view.recordings || [];
     const stems = recs.some((r) => r.stems);
     return {
         hasAudioFile: recs.some((r) => !r.stems && r.sources.some((s) => s.type === 'file')),
         hasYouTube: recs.some((r) => r.sources.some((s) => s.type === 'youtube')),
         hasStems: stems,
-        mapped: Boolean(view.defaultTab) && recs.some((r) => r.syncs.some((s) => s.score === view.defaultTab)),
+        mapped: Boolean(view.defaultTab) && (
+            recs.some((r) => r.syncs.some((s) => s.score === view.defaultTab))
+            || embeddedSync?.[view.defaultTab] === 1
+        ),
     };
 }
 

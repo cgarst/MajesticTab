@@ -114,6 +114,8 @@ test('tagsFromView reads the four flags from the merged view and reflects whethe
     assert.deepEqual(tagsFromView(lib.getSong(T)), { hasAudioFile: false, hasYouTube: true, hasStems: false, mapped: true });
     await lib.setDefaultTab(T, bass);
     assert.deepEqual(tagsFromView(lib.getSong(T)), { hasAudioFile: false, hasYouTube: true, hasStems: false, mapped: false });
+    assert.deepEqual(tagsFromView(lib.getSong(T), { [bass]: 1 }), { hasAudioFile: false, hasYouTube: true, hasStems: false, mapped: true });
+    assert.deepEqual(tagsFromView(lib.getSong(T), { [bass]: 0 }), { hasAudioFile: false, hasYouTube: true, hasStems: false, mapped: false });
 });
 
 test('flag off: pathLibrary, resolveByPath and fileForPath all answer null, so every old branch is taken', () => noLibrary(async () => {

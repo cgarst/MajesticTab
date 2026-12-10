@@ -129,6 +129,7 @@ import { bulkStemsReadout, refreshBulkStemsCount } from './bulkStems/bulkStemsTo
 import { bulkMapReadout, refreshBulkMapCount } from './bulkMap/bulkMapTool.js';
 import { splitStatus } from './audioSync/stemSplit.js';
 import { bulkImportReadout } from './bulkImport/bulkImportTool.js';
+import { readEmbeddedSyncCache, checkEmbeddedSyncTabs } from './storage/embeddedAudioCache.js';
 import { CLASSTAB_HOME } from './classtab/download.js';
 
 // Library covers load lazily, so on a cold start the rows first show empty tone squares and the art then pops in.
@@ -1206,6 +1207,26 @@ globalThis.addEventListener?.('folderLibrary:read', () => {
 // // -----------------------------------------------------------------------------
 // 1. LIBRARY BROWSER VIEW (Artist > Album > Song / Tunings)
 // -----------------------------------------------------------------------------
+function checkLibraryEmbeddedSync() {
+    const lib = getFolderLibrary();
+    if (!lib?.enabled) return;
+    const checked = readEmbeddedSyncCache();
+    const unchecked = [];
+    for (const view of lib.listSongs()) {
+        if (!view || view.kind === 'book' || !view.defaultTab) continue;
+        if ((view.recordings || []).some((r) => r.syncs.some((s) => s.score === view.defaultTab))) continue;
+        const def = (view.scores || []).find((s) => s.sha256 === view.defaultTab);
+        if (def?.format === 'gp' && !(def.sha256 in checked)) {
+            unchecked.push({ path: view.path, tab: def.sha256 });
+        }
+    }
+    if (unchecked.length) {
+        checkEmbeddedSyncTabs(unchecked).then((found) => {
+            if (found) globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:changed'));
+        }).catch(() => {});
+    }
+}
+
 async function renderLibraryBrowseView(container, { keepScroll = false, keepSongsScroll = false } = {}) {
     const savedScroll = container ? container.scrollTop : 0;
     const savedListPaneScroll = (keepScroll && container) ? (container.querySelector('.pane.list')?.scrollTop || 0) : 0;
@@ -1225,6 +1246,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
     const reading = libraryReadingProgress();
     if (readingBefore && !reading) hierarchy = await getLibraryHierarchy({ wait: false });
     if (reading) libraryShownPartial = true;   // cleared only when the read is complete (folderLibrary:read), so that last draw is never missed
+    else checkLibraryEmbeddedSync();
     const readingHtml = reading ? readingBannerHtml(reading) : '';
     let artists = hierarchy.artists || [];
     let pinnedSongs = hierarchy.pinnedSongs || [];

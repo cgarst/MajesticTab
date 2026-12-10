@@ -32,14 +32,15 @@ export function fullBandRecording(view) {
 }
 
 /**
- * Guitar Pro tabs of a song (its merged view) that have full band audio and no mapping yet (neither their own nor
- * borrowed from the default tab). Returns `{ rec, tabs }` with the default tab first.
+ * Guitar Pro tabs of a song (its merged view) that have full band audio and no mapping yet (neither their own,
+ * borrowed from the default tab, nor sync data for embedded audio inside the `.gp` file). Returns `{ rec, tabs }`
+ * with the default tab first.
  */
-export function unmappedTabsForSong(view) {
+export function unmappedTabsForSong(view, embeddedSync = null) {
     const rec = fullBandRecording(view);
     if (!rec) return { rec: null, tabs: [] };
     const tabs = (view.scores || [])
-        .filter((s) => s.format === 'gp' && s.sha256 && !syncFor(view, rec.id, s.sha256))
+        .filter((s) => s.format === 'gp' && s.sha256 && !syncFor(view, rec.id, s.sha256) && embeddedSync?.[s.sha256] !== 1)
         .sort((a, b) => (b.sha256 === view.defaultTab) - (a.sha256 === view.defaultTab));
     return { rec, tabs };
 }
