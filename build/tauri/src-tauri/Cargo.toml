@@ -34,7 +34,7 @@ tauri-plugin-http = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
-reqwest = { version = "0.13", default-features = false, features = ["default-tls"] }
+reqwest = { version = "0.13", default-features = false, features = ["default-tls", "json"] }
 percent-encoding = "2.3"
 tokio = { version = "1.54.0", features = ["rt-multi-thread", "net", "sync", "time", "macros", "io-util"] }
 tokio-tungstenite = "0.30.0"
