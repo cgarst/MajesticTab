@@ -146,25 +146,48 @@ def seed_native(app, kind):
     app.goto("http://x/src/")
     app.evaluate("""async ([d, base]) => {
         const m = await import('/libraryStore.js');
-        const toData = async (u) => { const b = await (await fetch(u)).blob(); return await new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); }); };
-        for (const s of await m.getSongsByCollection()) await m.deleteSongFromLibrary(s.id);
-        await m.clearRecents();
+        const mb = await import('/musicbrainz.js');
+        await m.clearAllLibraryData();
+        const lib = globalThis.majesticFolderLibrary;
+        if (!lib) throw new Error('Folder library is not available');
+        await lib.refresh();
+        const paths = lib.listSongs().map((s) => s.path);
+        if (paths.length) {
+            const plan = await lib.planBulkRemove({ paths, mode: 'all' });
+            if (plan) await lib.applyBulkRemove(plan, { confirmed: true });
+        }
+        await lib.clearRecents();
+        const artCache = typeof caches !== 'undefined' ? await caches.open('majestictab_art_cache_v1') : null;
         let i = 0, k = 0;
         for (const [artist, albums] of Object.entries(d.library)) {
             let year = 2008;
             for (const [album, tracks] of Object.entries(albums)) {
                 year += 2; let tn = 1;
                 const slug = (artist + '_' + album).replace(/[^\\w]/g, '_').toLowerCase();
-                const cover = await toData(base + '/support/store/.cover-cache/' + slug + '.jpg');
+                const albumMbid = 'demo-' + slug;
+                if (artCache) {
+                    const artUrl = mb.getCoverArtUrl(albumMbid, null, 250);
+                    const blob = await (await fetch(base + '/support/store/.cover-cache/' + slug + '.jpg')).blob();
+                    await artCache.put(artUrl, new Response(blob, {
+                        status: 200,
+                        headers: { 'content-type': 'image/jpeg', 'x-majestictab-cached-at': String(Date.now()) },
+                    }));
+                }
                 for (const title of tracks) {
                     const tuning = d.tunings[i++ % d.tunings.length];
-                    const song = await m.saveSongToLibrary({ title, artist, album, year, trackNumber: tn++, coverUrl: cover, tunings: [tuning], stringCount: /^7/.test(tuning) ? 7 : 6 });
-                    k++; if (k % 4 === 0) continue;
-                    const ft = ['gp', 'gp', 'pdf', 'gp', 'txt'][k % 5], ext = { gp: 'gp5', pdf: 'pdf', txt: 'txt' }[ft];
-                    await m.addTabOptionToSong(song.id, { name: title + '.' + ext, fileType: ft, tuning, stringCount: song.stringCount, isDefault: true, fileStoreId: 'demo_' + song.id });
+                    const stringCount = /^7/.test(tuning) ? 7 : 6;
+                    const song = { title, artist, album, year, trackNumber: tn++, albumMbid, tuning, stringCount };
+                    k++;
+                    const scores = [];
+                    if (k % 4 !== 0) {
+                        const ft = ['gp', 'gp', 'pdf', 'gp', 'txt'][k % 5], ext = { gp: 'gp5', pdf: 'pdf', txt: 'txt' }[ft];
+                        scores.push({ name: title + '.' + ext, data: new TextEncoder().encode('demo-' + slug + '-' + tn), tuning, stringCount });
+                    }
+                    await lib.addMusic({ song, scores }, { reread: false });
                 }
             }
         }
+        await lib.refresh();
     }""", [ss._demo, f"http://127.0.0.1:{FIXTURE_PORT}"])
 
 
@@ -244,17 +267,127 @@ def prepare_shot(app, shot, store_zoom=None):
 
 
 # --- Simulator -------------------------------------------------------------------------------------
-def find_udids(model):
+def _ios_runtimes():
+    runtimes = json.loads(run(["xcrun", "simctl", "list", "runtimes", "-j"])).get("runtimes", [])
+    out = []
+    for r in runtimes:
+        if r.get("platform") != "iOS" or not r.get("isAvailable"):
+            continue
+        bp = r.get("bundlePath")
+        if bp and not Path(bp).exists():
+            continue
+        m = re.search(r"(\d+)\.(\d+)", r.get("version", "")) or re.search(r"iOS-(\d+)-(\d+)", r.get("identifier", ""))
+        ver = (int(m[1]), int(m[2])) if m else (0, 0)
+        out.append((ver, r))
+    return [r for _, r in sorted(out, key=lambda x: x[0], reverse=True)]
+
+
+def _find_existing_udids(model):
     devs = json.loads(run(["xcrun", "simctl", "list", "devices", "available", "-j"]))["devices"]
-    found = []
+    exact, prefix = [], []
     for runtime, lst in devs.items():
         m = re.search(r"iOS-(\d+)-(\d+)", runtime)
+        if not m:
+            continue
+        ver = (int(m[1]), int(m[2]))
         for d in lst:
-            if d["name"] == model and m:
-                found.append(((int(m[1]), int(m[2])), d["udid"]))
-    if not found:
-        raise SystemExit(f"No simulator named {model!r}. Install the runtime in Xcode (Settings > Components).")
+            if d["name"] == model:
+                exact.append((ver, d["udid"]))
+            elif d["name"].startswith(model):
+                prefix.append((ver, d["udid"]))
+    found = exact or prefix
     return [u for _, u in sorted(found, reverse=True)]
+
+
+def _find_supported_device_type(model, runtimes):
+    for r in runtimes:
+        dts = r.get("supportedDeviceTypes", [])
+        for dt in dts:
+            if dt.get("name") == model:
+                return r, dt
+        for dt in dts:
+            if dt.get("name", "").startswith(model):
+                return r, dt
+    return None, None
+
+
+def ensure_simulators(device_names, auto_yes=False):
+    """Ensure requested simulator devices exist. Auto-create from already-installed runtimes; if an Xcode download is needed, confirm with the user first."""
+    sim_names = [n for n in device_names if DEVICES[n]["kind"] == "sim"]
+    if not sim_names:
+        return set()
+    runtimes = _ios_runtimes()
+    needs_download = []
+    for name in sim_names:
+        model = DEVICES[name]["model"]
+        if _find_existing_udids(model):
+            continue
+        r, dt = _find_supported_device_type(model, runtimes)
+        if r and dt:
+            try:
+                run(["xcrun", "simctl", "create", model, dt["identifier"], r["identifier"]])
+                print(f"[{name}] created simulator '{model}' ({r['name']})", flush=True)
+                continue
+            except subprocess.CalledProcessError as e:
+                err = (e.stderr or e.stdout or "").strip().splitlines()[-1:] or ["simctl create failed"]
+                needs_download.append((name, model, f"{r['name']} runtime not usable ({err[0]})"))
+                continue
+        else:
+            reason = (
+                "no iOS Simulator runtime is installed"
+                if not runtimes
+                else f"installed runtime ({', '.join(x['name'] for x in runtimes)}) does not support '{model}'"
+            )
+            needs_download.append((name, model, reason))
+    if not needs_download:
+        return set()
+
+    print("\nXcode iOS Simulator download needed for:", flush=True)
+    for name, model, reason in needs_download:
+        print(f"  - {name} ({model}): {reason}", flush=True)
+
+    confirmed = auto_yes
+    if not confirmed:
+        if sys.stdin.isatty():
+            ans = input("Download iOS Simulator runtime via 'xcodebuild -downloadPlatform iOS'? [y/N]: ").strip().lower()
+            confirmed = ans in ("y", "yes")
+        else:
+            print("Non-interactive shell: skipping Xcode download. Run 'xcodebuild -downloadPlatform iOS' (or install in Xcode > Settings > Components).", flush=True)
+
+    if confirmed:
+        print("[xcode] downloading iOS Simulator runtime...", flush=True)
+        dl = subprocess.run(["xcodebuild", "-downloadPlatform", "iOS"])
+        if dl.returncode != 0:
+            print(f"[xcode] download failed (exit {dl.returncode}).", flush=True)
+            return {n for n, _, _ in needs_download}
+        runtimes = _ios_runtimes()
+        still_missing = set()
+        for name, model, _ in needs_download:
+            if _find_existing_udids(model):
+                continue
+            r, dt = _find_supported_device_type(model, runtimes)
+            if r and dt:
+                try:
+                    run(["xcrun", "simctl", "create", model, dt["identifier"], r["identifier"]])
+                    print(f"[{name}] created simulator '{model}' ({r['name']})", flush=True)
+                    continue
+                except subprocess.CalledProcessError as e:
+                    err = (e.stderr or e.stdout or "").strip().splitlines()[-1:] or ["simctl create failed"]
+                    print(f"[{name}] could not create '{model}' after download: {err[0]}", flush=True)
+                    still_missing.add(name)
+            else:
+                print(f"[{name}] '{model}' is still not supported by installed runtimes after download.", flush=True)
+                still_missing.add(name)
+        return still_missing
+
+    return {n for n, _, _ in needs_download}
+
+
+def find_udids(model):
+    found = _find_existing_udids(model)
+    if not found:
+        raise SystemExit(f"No simulator named {model!r}. Install the runtime via 'xcodebuild -downloadPlatform iOS' or Xcode (Settings > Components).")
+    return found
 
 
 def build_sim_app(channel):
@@ -802,23 +935,37 @@ def main():
     ap.add_argument("--no-bezel", action="store_true", help="Show the capture without a device around it")
     ap.add_argument("--raw", action="store_true", help="(raw captures are always kept in raw/)")
     ap.add_argument("--landscape", action="store_true", help="iPad: rotate to landscape (2752x2064). Not the default: in landscape the reader's top bar sits under the iPad status bar")
+    ap.add_argument("-y", "--yes", action="store_true", help="Confirm Xcode simulator runtime downloads without prompting")
     args = ap.parse_args()
     httpd = None if args.recompose else start_fixture_server()  # a recompose needs no fixtures, and must not clash with a capture running
     failures = []
     try:
+        target_devices = ["iphone", "ipad", "duo", "mac"] if args.device == "all" else [args.device]
+        unavailable = set() if args.recompose else ensure_simulators(target_devices, auto_yes=args.yes)
         if args.device != "all":
+            if args.device in unavailable:
+                raise SystemExit(f"Simulator for {args.device!r} is not available (Xcode iOS runtime download required).")
             capture(args.device, args)
         else:
             order = ["iphone", "ipad", "duo", "mac"]
+            for name in order:
+                if name in unavailable:
+                    failures.append(f"{name}: simulator runtime not installed (Xcode download required)")
+            need_sim_build = any(name != "mac" and name not in unavailable for name in order)
             if not args.no_build and not args.recompose:
                 # One simulator app serves iPhone, iPad and Duo, and one Mac app the Mac: build each once, not once per device.
-                for what, build in (("simulator app", lambda: build_sim_app(DEVICES["iphone"]["channel"])), ("Mac app", lambda: build_mac_app(DEVICES["mac"]["channel"]))):
+                builds = [("Mac app", lambda: build_mac_app(DEVICES["mac"]["channel"]))]
+                if need_sim_build:
+                    builds.insert(0, ("simulator app", lambda: build_sim_app(DEVICES["iphone"]["channel"])))
+                for what, build in builds:
                     try:
                         build()
                     except (subprocess.CalledProcessError, SystemExit) as e:
                         failures.append(f"build of the {what}: {e}")
                 args.no_build = True
             for name in order:
+                if name in unavailable:
+                    continue
                 if name == "mac" and any(f.startswith("build of the Mac app") for f in failures):
                     continue
                 if name != "mac" and any(f.startswith("build of the simulator app") for f in failures):
