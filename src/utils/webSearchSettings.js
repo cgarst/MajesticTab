@@ -66,7 +66,7 @@ function makeProvidersGroup() {
     const container = el('div', 'sgroup');
     const heading = el('h3', '', 'Search providers');
     container.appendChild(heading);
-    container.appendChild(note('Choose where web search looks for tabs and audio.'));
+    container.appendChild(note('Search with a website in your browser, or with an API that downloads files into MajesticTab. The API must have an OpenAPI 3 description with <code>x-async-job</code>.'));
 
     const listWrap = el('div', 'mt-2');
     container.appendChild(listWrap);
@@ -334,7 +334,7 @@ function makeProvidersGroup() {
             saveSources(all);
             renderList(newId);
         });
-        const addRow = row('Add custom search provider', 'Add another tab website or search engine using %s for keywords.', addBtn);
+        const addRow = row('Add custom search provider', 'Enter a website or API address. Put %s where the search words go.', addBtn);
         addRow.classList.add('srow-task');
         customRows.appendChild(addRow);
 

@@ -67,8 +67,32 @@
 <p>Shows what each key, foot pedal or controller button does. See <a href="shortcuts.html">Keyboard shortcuts</a> and <a href="pedals-gamepad.html">Foot pedals and game controllers</a>.</p>
 
 <h2>Web search</h2>
-<p>Under <strong>Default search provider</strong>, choose the site or search engine used to search for tabs and audio. The choice syncs to your other devices with the list. Select <strong>Add custom search provider</strong> to add another. Use <code>%s</code> where the song and artist go in its address. If a service needs an access token, type it into the address. Select <strong>Reset search providers</strong> to restore the defaults.</p>
+<p>Under <strong>Default search provider</strong>, choose the website, search engine or <a href="#api-providers">API</a> used to search for tabs and audio. The choice syncs to your other devices with the list. Select <strong>Add custom search provider</strong> to add another. Use <code>%s</code> where the song and artist go in its address. If a service needs an access token, type it into the address. To restore the built-in providers, select <strong>Reset</strong> next to <strong>Reset built-in providers</strong>, and then select <strong>Confirm?</strong>. Your custom providers are kept.</p>
 <p><strong>Words added to tab searches</strong> and <strong>Words added to audio searches</strong> are added when a provider opens a web page, not when it fetches a file. They stay on this device.</p>
+
+<h3 id="api-providers">Use an API as a search provider</h3>
+<p>With an API, MajesticTab downloads the file for you. With a website, you search and download in your browser. You add both the same way, and MajesticTab detects which one you entered.</p>
+<p>To check an API address, select <strong>Edit</strong> next to the provider, and then select <strong>Test</strong>.</p>
+<p>To work with MajesticTab, your API must meet these requirements:</p>
+<ul>
+  <li>The host, or a folder in your address, returns a <code>Link</code> header with <code>rel="service-desc"</code>.</li>
+  <li>That link points to an OpenAPI 3 description. The description is JSON, is on the same host, and is 512 KB or smaller.</li>
+  <li>The description lists your address as a <code>GET</code> operation.</li>
+  <li>The operation has an <code>x-async-job</code> extension with these fields:
+    <ul>
+      <li><code>statusLink</code> and <code>resultLink</code>: the names of links on the response</li>
+      <li><code>state</code>: the location of the job's state</li>
+      <li><code>states</code>: the values that mean <code>pending</code>, <code>running</code>, <code>done</code>, and <code>failed</code></li>
+    </ul>
+  </li>
+  <li>If the API requires an access token, it accepts the token as a query parameter.</li>
+  <li>If you use the web app, the API allows cross-origin requests (CORS) and exposes the <code>Link</code> header.</li>
+</ul>
+<p>To also get audio from your API, meet these requirements:</p>
+<ul>
+  <li>Return a second <code>Link</code> header value with <code>rel="search"</code> that points to an OpenSearch description.</li>
+  <li>In that description, add a <code>Url</code> with an <code>audio/</code> type. Point it to an operation that has <code>x-async-job</code>.</li>
+</ul>
 
 <h2>Sound</h2>
 <dl class="defs">
