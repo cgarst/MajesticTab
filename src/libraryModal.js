@@ -1270,7 +1270,9 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
         searchId: 'libFilterInput',
         clearId: 'libFilterClearBtn',
         placeholder: 'Search your library',
-        searchLabel: 'Search library'
+        searchLabel: 'Search library',
+        // No search while the indexing animation is up: there is nothing to search yet
+        showSearch: !(reading && artists.length === 0)
     })}
     `;
 
@@ -2407,11 +2409,14 @@ export function libraryViewSwitchHtml(activeTab = null) {
 
 // Shared chrome for every library view: centered view switcher, then its own search box, then (below, via
 // libraryListToolbarHtml) a count on the left and the primary action on the right.
-export function libraryHeaderHtml({ activeTab, searchId, clearId, placeholder, searchLabel, searchDisabled = false }) {
+export function libraryHeaderHtml({ activeTab, searchId, clearId, placeholder, searchLabel, searchDisabled = false, showSearch = true }) {
     if (!placeholder || placeholder === 'Search your library') {
         placeholder = 'Search any artist, song, or album';
     }
-    return `<div class="lib-view-switch-row">${libraryViewSwitchHtml(activeTab)}</div>
+    const switchRow = `<div class="lib-view-switch-row">${libraryViewSwitchHtml(activeTab)}</div>`;
+    // Without the field in the page, the native search field (nativeTabBar.js) is hidden too
+    if (!showSearch) return switchRow;
+    return `${switchRow}
       <div class="library-search-box mb-3">
         <div class="library-search-bar">
           <i class="bi-search search-icon"></i>
