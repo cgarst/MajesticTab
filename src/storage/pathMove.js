@@ -58,6 +58,7 @@ export function planFolderMove({ files, known = [], roots = [], from, to, books 
     if (!sourceFiles.length) problems.push('nothing-there');
     if (RESERVED_TOP.has(foldName(fromSegs[0])) || RESERVED_TOP.has(foldName(toSegs[0]))) problems.push('reserved');
     const custom = foldName(fromSegs[0]) === foldName(CUSTOM);
+    if (!custom && level === 'artist' && foldName(toSegs[0]) === foldName(CUSTOM)) problems.push('reserved');
     const depthOk = custom ? toSegs.length >= 2 && foldName(toSegs[0]) === foldName(CUSTOM) : toSegs.length === fromSegs.length;
     if (!depthOk) problems.push('depth');
     for (const s of toSegs) for (const code of layoutNameProblems(s, { kind: 'folder' })) if (!problems.includes(`name:${code}`)) problems.push(`name:${code}`);

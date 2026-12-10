@@ -8,7 +8,8 @@ import { folderLibrarySong, sliceOf } from './folderLibrarySongs.js';
 import { refreshFolderPins } from './folderLibraryPins.js';
 import { followDeviceLocal } from './folderLibraryRename.js';
 import { targetPath } from './storage/pathMove.js';
-import { moveSummary, combineSummary, deleteSummary, deleteBookSummary, resultText, planProblemText, parseFacts, factsChanged, FACTS_NOT_SAVED, NAMES_NOT_SAVED } from './pathMoveModel.js';
+import { foldName } from './storage/layoutNames.js';
+import { moveSummary, combineSummary, mergeSummary, deleteSummary, deleteBookSummary, resultText, planProblemText, parseFacts, factsChanged, FACTS_NOT_SAVED, NAMES_NOT_SAVED } from './pathMoveModel.js';
 import { esc } from './pathFilesModel.js';
 import { showToast } from './utils/toast.js';
 
@@ -72,9 +73,10 @@ export const noteHtml = (s) => `
   </div>`;
 
 /** Plans the move, shows what changes, and applies it when the person confirms. `back` returns to the form. */
-async function confirmMove({ lib, from, to, title, ui, back, onDone, before = null, undo = null, books = false }) {
+async function confirmMove({ lib, from, to, title, ui, back, onDone, before = null, undo = null, books = false, onExistsMerge = null }) {
     let plan = await lib.planMove(from, to, { books });
     if (!plan) { showToast(resultText({}, { what: 'move' }).text, 'danger'); ui.close(); return; }
+    if (!plan.ok && plan.problems?.length === 1 && plan.problems[0] === 'exists' && onExistsMerge && (await onExistsMerge())) return;
     if (!plan.ok) { back(planProblemText(plan.problems)); return; }
     ui.body.innerHTML = noteHtml(moveSummary(plan));
     ui.body.querySelector('[data-back]').addEventListener('click', () => back(''));
@@ -116,6 +118,40 @@ async function confirmCombine({ lib, from, into, title, typed, ui, back, onDone 
         showToast(out?.ok ? `Combined into "${title}".` : r.text, r.kind);
         ui.close();
         if (out?.ok) onDone?.();
+    });
+    return true;
+}
+
+/** The second step of Edit album / Edit artist when another folder has the name: what merging them does, applied on confirm. False when they cannot be merged. */
+async function confirmMerge({ lib, from, to, title, typed, ui, back, onDone, before = null, undo = null }) {
+    let plan = await lib.planMerge?.(from, to);
+    if (!plan) return false;
+    if (!plan.ok) { back(planProblemText(plan.problems)); return true; }
+    ui.body.innerHTML = noteHtml(mergeSummary(plan, title));
+    ui.body.querySelector('[data-back]').addEventListener('click', () => back(''));
+    const go = ui.body.querySelector('[data-confirm]');
+    go.focus({ preventScroll: true });
+    go.addEventListener('click', async () => {
+        go.disabled = true;
+        if (before) {
+            if (!(await before(plan))) { ui.close(); return; }
+            plan = await lib.planMerge(from, to);
+            if (!plan?.ok) { showToast(plan ? planProblemText(plan.problems) : resultText({}, { what: 'move' }).text, 'error'); ui.close(); return; }
+        }
+        let out;
+        try { out = await lib.applyMerge(plan, { confirmed: true, typed }); } catch (err) { console.warn('[Merge]', err); out = { ok: false, reason: 'error' }; }
+        if (out?.ok) {
+            try {
+                for (const m of plan.songMoves || []) followDeviceLocal(m.from, m.to);
+                if (plan.level === 'artist') followDeviceLocal(plan.from, plan.to);
+                await refreshFolderPins(lib);
+            } catch (err) { console.warn('[Merge] device entries', err); }
+        }
+        if (!out?.ok && !out?.moved?.length && !out?.stuck?.length && undo) { try { await undo(); } catch (err) { console.warn('[Merge] undo', err); } }
+        const r = resultText(out, { what: 'move', title });
+        showToast(out?.ok ? `Merged into "${title}".` : r.text, out?.ok ? 'success' : r.kind);
+        ui.close();
+        if (out?.ok) onDone?.(plan);
     });
     return true;
 }
@@ -193,7 +229,26 @@ export async function openPathEditSong(songId, { onSaved = () => {}, lib = getFo
     return true;
 }
 
-/** Edit album for a path album: the album title and the artist, applied by moving the album folder (every song in it moves with it). */
+const needsJsonName = (n) => Boolean(n) && targetPath({ artist: CUSTOM, title: n }) !== `${CUSTOM}/${n.normalize('NFC')}`;
+
+/** Builds `before` and `undo` callbacks that update `song.json` in a batch before a folder move or merge, rolling back on failure. */
+function makeBatchUpdater(lib, targets, makeForward, makeBackward) {
+    if (!targets.length) return { before: null, undo: null };
+    const before = async (mergePlan = null) => {
+        const skip = new Set((mergePlan?.combines || []).map((c) => c.from));
+        const items = makeForward(targets.filter((s) => !skip.has(s.path)));
+        if (!items.length) return true;
+        const r = await lib.setSongNames(items);
+        if (!r || r.ok) return true;
+        if (r.done.length) await lib.setSongNames(makeBackward(targets.filter((s) => r.done.includes(s.path))));
+        showToast(NAMES_NOT_SAVED, 'error');
+        return false;
+    };
+    const undo = () => lib.setSongNames(makeBackward(targets));
+    return { before, undo };
+}
+
+/** Edit album for a path album: the album title and the artist, applied by moving (or merging) the album folder (every song in it moves with it). */
 export async function openPathEditAlbum({ artistName, albumTitle }, { onSaved = () => {}, lib = getFolderLibrary() } = {}) {
     if (!lib?.enabled) return false;
     const custom = artistName === CUSTOM;
@@ -221,35 +276,83 @@ export async function openPathEditAlbum({ artistName, albumTitle }, { onSaved = 
             const year = parsedYear.year === null ? undefined : parsedYear.year;
             const yearChanged = year !== undefined && songs.some((s) => (s.year ?? null) !== year);
             const to = custom ? targetPath({ artist: CUSTOM, title: v.album }) : targetPath({ artist: v.artist, album: v.album, title: 'x' }).split('/').slice(0, 2).join('/');
-            if (to === from) {   // only the year can have changed
-                if (yearChanged) {
-                    const r = await lib.setSongNames(songs.map((s) => ({ path: s.path, year })));
+            const namesChanged = !custom && (v.artist !== artistName || v.album !== albumTitle);
+            if (to === from) {   // only the year or song.json-only characters can have changed
+                if (yearChanged || namesChanged) {
+                    const r = await lib.setSongNames(songs.map((s) => ({ path: s.path, ...(namesChanged ? { names: { artist: v.artist, album: v.album } } : {}), ...(yearChanged ? { year } : {}) })));
                     if (r && !r.ok) { showToast(FACTS_NOT_SAVED, 'error'); ui.close(); return; }
                     showToast(`Saved "${v.album}"`, 'success');
-                    onSaved();
+                    onSaved({ artist: v.artist, album: v.album });
                 }
                 ui.close();
                 return;
             }
-            // an album of a real artist: the album and artist names that its songs' song.json files carry follow the folder, written as one batch before the move and put back when the move fails
-            const named = custom ? [] : songs.filter((s) => lib.getSong?.(s.path)?.hasSongJson === true);
-            const writeAll = async (items) => lib.setSongNames(items);
-            // what is written before the move: the names song.json carries, and the album's year when it changed; put back as it was when the move fails
+            const forceJson = !custom && (needsJsonName(v.artist) || needsJsonName(v.album));
+            const named = custom ? [] : songs.filter((s) => forceJson || lib.getSong?.(s.path)?.hasSongJson === true);
             const targets = custom ? [] : songs.filter((s) => named.includes(s) || yearChanged);
-            const forward = targets.map((s) => ({ path: s.path, ...(named.includes(s) ? { names: { artist: v.artist, album: v.album } } : {}), ...(yearChanged ? { year } : {}) }));
-            const backward = (paths) => targets.filter((s) => !paths || paths.includes(s.path)).map((s) => ({ path: s.path, ...(named.includes(s) ? { names: { artist: s.artist, album: s.album } } : {}), ...(yearChanged ? { year: s.year ?? null } : {}) }));
-            const before = async () => {
-                const r = await writeAll(forward);
-                if (!r || r.ok) return true;
-                if (r.done.length) await writeAll(backward(r.done));
-                showToast(NAMES_NOT_SAVED, 'error');
-                return false;
-            };
-            const undo = () => writeAll(backward());
+            const { before, undo } = makeBatchUpdater(
+                lib,
+                targets,
+                (list) => list.map((s) => ({ path: s.path, ...(named.includes(s) ? { names: { artist: v.artist, album: v.album } } : {}), ...(yearChanged ? { year } : {}) })),
+                (list) => list.map((s) => ({ path: s.path, ...(named.includes(s) ? { names: { artist: s.artist, album: s.album } } : {}), ...(yearChanged ? { year: s.year ?? null } : {}) })),
+            );
+            const done = () => onSaved({ artist: v.artist, album: v.album });
+            const typed = custom ? {} : { names: { artist: v.artist, album: v.album }, ...(yearChanged ? { year } : {}) };
             confirmMove({
-                lib, from, to, title: v.album, ui, back: show, onDone: () => { onSaved(); }, books: true,   // the album's books move with it
-                before: targets.length ? before : null,
-                undo: targets.length ? undo : null,
+                lib, from, to, title: v.album, ui, back: show, onDone: done, books: true, before, undo,
+                onExistsMerge: !custom && foldName(from) !== foldName(to)
+                    ? () => confirmMerge({ lib, from, to, title: v.album, typed, ui, back: show, onDone: done, before, undo })
+                    : null,
+            });
+        });
+    };
+    show();
+    return true;
+}
+
+/** Edit artist for a path artist: the artist name, applied by moving (or merging) the artist folder (every album and song in it moves with it). */
+export async function openPathEditArtist(artistName, { onSaved = () => {}, lib = getFolderLibrary() } = {}) {
+    if (!lib?.enabled || !artistName || artistName === CUSTOM) return false;
+    const songs = lib.listSongs().filter((v) => v.kind !== 'book' && v.path.startsWith(`${artistName}/`));
+    if (!songs.length) { showToast('Nothing to edit in this artist.', 'info'); return false; }
+    const fields = [{ key: 'artist', label: 'Artist', value: artistName, required: true }];
+    const ui = mountDialog({ title: 'Edit artist', subtitle: `${songs.length} ${songs.length === 1 ? 'song' : 'songs'} change with it` });
+    const show = (error = '') => {
+        ui.body.innerHTML = formHtml(fields.map((f) => ({ ...f, value: ui.values?.[f.key] ?? f.value })), error);
+        ui.body.querySelector('[data-close]').addEventListener('click', ui.close);
+        ui.body.querySelector('input')?.focus();
+        ui.body.querySelector('[data-form]').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const v = {};
+            for (const f of fields) v[f.key] = ui.body.querySelector(`#pm_${f.key}`).value.trim();
+            if (!v.artist) { show(''); return; }
+            ui.values = v;
+            const to = targetPath({ artist: v.artist, album: 'x', title: 'x' }).split('/')[0];
+            if (to === artistName) {
+                if (v.artist !== artistName) {
+                    const r = await lib.setSongNames(songs.map((s) => ({ path: s.path, names: { artist: v.artist } })));
+                    if (r && !r.ok) { showToast(NAMES_NOT_SAVED, 'error'); ui.close(); return; }
+                    showToast(`Saved "${v.artist}"`, 'success');
+                    onSaved({ artist: v.artist });
+                }
+                ui.close();
+                return;
+            }
+            const forceJson = needsJsonName(v.artist);
+            const targets = songs.filter((s) => forceJson || lib.getSong?.(s.path)?.hasSongJson === true);
+            const { before, undo } = makeBatchUpdater(
+                lib,
+                targets,
+                (list) => list.map((s) => ({ path: s.path, names: { artist: v.artist } })),
+                (list) => list.map((s) => ({ path: s.path, names: { artist: s.artist } })),
+            );
+            const done = () => onSaved({ artist: v.artist });
+            const typed = { names: { artist: v.artist } };
+            confirmMove({
+                lib, from: artistName, to, title: v.artist, ui, back: show, onDone: done, books: true, before, undo,
+                onExistsMerge: foldName(artistName) !== foldName(to)
+                    ? () => confirmMerge({ lib, from: artistName, to, title: v.artist, typed, ui, back: show, onDone: done, before, undo })
+                    : null,
             });
         });
     };

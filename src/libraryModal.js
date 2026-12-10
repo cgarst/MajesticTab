@@ -2467,6 +2467,8 @@ function artistMenuHtml(hierarchy, artistName) {
           </button>
           <ul class="dropdown-menu dropdown-menu-end theme-dropdown-menu">
             ${songs.some(songNeedsBulkSearch) ? item('artist-bulk-search-btn', 'Bulk search') + '<li><hr class="dropdown-divider"></li>' : ''}
+            ${item('edit-artist-btn', 'Edit artist')}
+            <li><hr class="dropdown-divider"></li>
             ${hasTabs ? item('text-danger delete-artist-tabs-btn', 'Delete all tabs') : ''}
             ${item('text-danger delete-artist-btn', 'Delete artist')}
           </ul>
@@ -4546,16 +4548,38 @@ function setupSongRowActions(container) {
         });
     });
 
+    // Edit an artist's name (moving or merging its folder)
+    container.querySelectorAll('.edit-artist-btn').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const artistName = btn.dataset.artistName;
+            if (!artistName) return;
+            const { openPathEditArtist } = await import('./pathMoveDialog.js');
+            openPathEditArtist(artistName, {
+                onSaved: ({ artist } = {}) => {
+                    if (artist && selectedArtist?.name === artistName) {
+                        selectedArtist = { ...selectedArtist, name: artist, artistMbid: null };
+                        selectedAlbumFilter = 'all';
+                    }
+                    window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+                },
+            });
+        });
+    });
+
     // Edit an album's title, artist and year for all its songs (in Edit Mode)
     container.querySelectorAll('.edit-album-btn').forEach(btn => {
         btn.addEventListener('click', async (e) => {
             e.stopPropagation();
             if (!selectedArtist) return;
+            const oldTitle = btn.dataset.albumTitle;
+            const oldArtist = selectedArtist.name;
             const { openPathEditAlbum } = await import('./pathMoveDialog.js');
             openPathEditAlbum(
-                { artistName: selectedArtist.name, albumTitle: btn.dataset.albumTitle },
-                { onSaved: () => {
-                    if (selectedAlbum?.title === btn.dataset.albumTitle) selectedAlbum = null;
+                { artistName: oldArtist, albumTitle: oldTitle },
+                { onSaved: ({ artist, album } = {}) => {
+                    if (selectedAlbum?.title === oldTitle) selectedAlbum = null;
+                    if (selectedAlbumFilter === oldTitle) selectedAlbumFilter = artist && artist !== oldArtist ? 'all' : (album || 'all');
                     window.dispatchEvent(new CustomEvent('libraryDataChanged'));
                 } }
             );

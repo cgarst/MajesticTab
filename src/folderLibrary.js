@@ -25,6 +25,7 @@ import { replaceScoreFile } from './storage/songFolderReplace.js';
 import { followMove } from './folderLibraryMove.js';
 import { foldName } from './storage/layoutNames.js';
 import { planSongCombine, runSongCombine } from './storage/songCombine.js';
+import { planFolderMerge, runFolderMerge } from './storage/folderMerge.js';
 import { collectTree, restoreTree as restoreTreeFiles } from './storage/treeBackup.js';
 import { exportSongAsMpak, exportTreeAsMpaks, exportTreeFiles } from './storage/folderExport.js';
 import { readIgnored, RECENTS_LIMIT, listRecords, saveSetlist, setlistFileStem, deleteRecord, pin as pinRecord, unpin as unpinRecord, readPins } from './storage/libraryRecords.js';
@@ -851,6 +852,29 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (started) await started.catch(() => {});
             await this.refresh();
             return { ...run, ...followed, from: plan.from, to: plan.to };
+        },
+        /** What merging the album or artist `from` into the existing folder `to` would do (storage/folderMerge.js). Writes nothing. */
+        async planMerge(from, to) {
+            if (!on() || !store || !lastState) return null;
+            return planFolderMerge(store, { files: await store.list(`${from}/`), known: Object.keys(lastState.table || {}), roots, from, to });
+        },
+        /** Applies a plan from planMerge, only with `confirmed: true`; references follow each moved/combined path (and the artist pin), and the tree is read again. */
+        async applyMerge(plan, { confirmed = false, typed } = {}) {
+            if (!on() || !store || !lastState) return null;
+            const run = await runFolderMerge(store, plan, { confirmed, typed });
+            if (!run.ok) { if (run.moved?.length) { if (started) await started.catch(() => {}); await this.refresh(); } return { ...run, from: plan?.from, to: plan?.to }; }
+            const kv = { get: (k) => cache.getKv(k), put: (k, v) => cache.putKv(k, v) };
+            const updated = { setlists: 0, recents: 0, kept: 0, pins: 0 };
+            const warnings = [];
+            const mergeFollow = (f) => {
+                for (const k of Object.keys(updated)) updated[k] += f.updated?.[k] || 0;
+                warnings.push(...(f.warnings || []));
+            };
+            for (const m of plan.songMoves || []) mergeFollow(await followMove(store, { from: m.from, to: m.to, kv }));
+            if (plan.level === 'artist') mergeFollow(await followMove(store, { from: plan.from, to: plan.to, kv }));
+            if (started) await started.catch(() => {});
+            await this.refresh();
+            return { ...run, updated, warnings, from: plan.from, to: plan.to, songMoves: plan.songMoves };
         },
         /**
          * The metadata enrichment move (Unknown Album gets the real album): plans the move of a song to `to` and, when the plan has no problem, applies it without asking (decided 2026-11-24).

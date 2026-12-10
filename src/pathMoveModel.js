@@ -52,6 +52,20 @@ export function combineSummary(plan, title) {
     return { title: `Combine with "${title}"?`, lines, confirm: 'Combine', back: 'Back' };
 }
 
+/** The second step when the name belongs to another album or artist: the two merge into one (storage/folderMerge.js). */
+export function mergeSummary(plan, title) {
+    const songs = plan.songs?.length || 0;
+    const what = `${plural(songs, 'song', 'songs')} (${plural(plan.count, 'file', 'files')})`;
+    const lines = [
+        plan.count
+            ? `${what}, ${formatSize(plan.bytes)}, move from ${where(plan.from)} into ${where(plan.to)}.`
+            : `Everything in ${where(plan.from)} is already in ${where(plan.to)}.`,
+    ];
+    if (plan.combineCount) lines.push(`${plural(plan.combineCount, 'song already there is', 'songs already there are')} combined, keeping files from both.`);
+    lines.push('Setlists, recents and pins that use them follow. Each file is checked after it is copied, and nothing is removed until it is.');
+    return { title: `Merge into "${title}"?`, lines, confirm: 'Merge', back: 'Back' };
+}
+
 /** The confirmation of a delete. */
 export function deleteSummary(plan, title) {
     const packs = plan.packs ? ` It includes ${plural(plan.packs, 'pack', 'packs')}.` : '';

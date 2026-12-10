@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { moveSummary, deleteSummary, resultText, planProblemText, PLAN_PROBLEM_TEXT } from '../src/pathMoveModel.js';
+import { moveSummary, mergeSummary, deleteSummary, resultText, planProblemText, PLAN_PROBLEM_TEXT } from '../src/pathMoveModel.js';
 import { followDeviceLocal } from '../src/folderLibraryRename.js';
 import { setDeviceLocalStorage, deviceLocalSet, deviceLocalGet, DEVICE_LOCAL_KEY } from '../src/folderLibraryPlayer.js';
 import { targetPath } from '../src/storage/pathMove.js';
@@ -24,6 +24,11 @@ test('words: sentence case, no ampersand, the move note says what changes and th
     const all = [m.title, ...m.lines, m.confirm, m.back, d.title, ...d.lines, d.confirm, d.back, ...Object.values(PLAN_PROBLEM_TEXT)].join(' ');
     assert.ok(!all.includes('&'));
     for (const t of [m.confirm, m.back, d.confirm, d.back]) assert.equal(t, t[0].toUpperCase() + t.slice(1).toLowerCase());
+    const mg = mergeSummary({ from: 'Old Band', to: 'New Band', count: 5, bytes: 2048, songs: ['Old Band/A/1', 'Old Band/A/2'], combineCount: 1 }, 'New Band');
+    assert.equal(mg.title, 'Merge into "New Band"?');
+    assert.match(mg.lines.join(' '), /2 songs \(5 files\), 2 KB, move from Old Band into New Band/);
+    assert.match(mg.lines.join(' '), /1 song already there is combined/);
+    assert.ok(![mg.title, ...mg.lines, mg.confirm, mg.back].join(' ').includes('&'));
 });
 
 test('words: every refusal and failure has its own plain sentence', () => {
