@@ -577,7 +577,7 @@ export function renderMissingTabsTool(container) {
                     targets: sources.map((src) => ({
                         sourceId: src.id,
                         sourceName: src.name || '',
-                        url: mode === 'audio' ? src.addressFor(q) : buildSearchUrl(src, q),
+                        url: mode === 'audio' ? src.addressFor(q, { first: true }) : buildSearchUrl(src, q),
                     })),
                 };
             });

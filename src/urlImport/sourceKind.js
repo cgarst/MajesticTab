@@ -117,7 +117,7 @@ export async function findAudioAddress(template, fetchImpl) {
     if (!/^https?:$/.test(url.protocol)) return null;
     const key = foldersOf(url)[0];
     const entry = readAudioCache()[key];
-    if (entry && Date.now() - entry.at < KIND_TTL_MS) return entry.audio;
+    if (entry && Date.now() - entry.at < KIND_TTL_MS && (!entry.audio || 'first' in entry.audio)) return entry.audio;
     if (Date.now() - (failures.get(key) ?? -Infinity) < FAILURE_TTL_MS) return null;
     const impl = fetchImpl || (await import('./openFromUrl.js')).httpFetch();
     let audio = null;

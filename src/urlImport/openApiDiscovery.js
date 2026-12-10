@@ -331,8 +331,9 @@ export function suggestSource(spec, specUrl, searchUrls = []) {
 /**
  * The service's address for a song's audio, from the audio/* Url of its OpenSearch description, when the description
  * says that address starts a job.
- * @returns {{template: string, tokenName: string|null}|null} `template` takes the search text or a video link in
- *   place of `%s`; `tokenName` is the query parameter an access token goes in
+ * @returns {{template: string, tokenName: string|null, first: string|null}|null} `template` takes the search text or a
+ *   video link in place of `%s`; `tokenName` is the query parameter an access token goes in; `first` is the value for
+ *   the optional `first` query parameter when the operation supports picking one result automatically
  */
 export function audioAddress(spec, specUrl, searchUrls = []) {
     const audio = searchUrls.find((u) => u.type.startsWith('audio/'));
@@ -343,7 +344,8 @@ export function audioAddress(spec, specUrl, searchUrls = []) {
     if (!found || !asyncMapping(found.operation).mapping) return null;
     const built = buildTemplate(spec, found, template);
     if (!built) return null;
-    return { template: built.template, tokenName: authOf(spec, found.operation).queryName };
+    const first = built.optional.find((p) => p.name === 'first');
+    return { template: built.template, tokenName: authOf(spec, found.operation).queryName, first: first ? (first.values?.[0] || '1') : null };
 }
 
 /** Loads an OpenSearch description from an address on the service's origin. */

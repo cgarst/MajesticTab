@@ -28,7 +28,7 @@ async function fetchForSong(song, source, options = {}, audio = false) {
     const { signal, onProgress } = options;
     const { probe, follow } = options.probe && options.follow ? options : await defaults(audio);
     const query = formatSearchQuery(song.artist, song.title);
-    const address = options.address || (audio ? source.addressFor(query) : buildSearchUrl(source, query));
+    const address = options.address || (audio ? source.addressFor(query, { first: true }) : buildSearchUrl(source, query));
     let probed;
     try {
         probed = await probe(address);

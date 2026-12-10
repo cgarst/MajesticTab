@@ -220,8 +220,11 @@ test('enqueue with no run going runs just that song, with its own providers', as
     assert.equal(run.items.get('b').state, 'added');
 });
 
-test('fetchAudioForSong: uses audio addressFor, sets audio MIME type, and handles choices and missing', async () => {
-    const audioSource = { id: 'svc', name: 'Svc', addressFor: (q) => `https://svc.test/audio?q=${encodeURIComponent(q)}` };
+test('fetchAudioForSong: uses audio addressFor with first=true, sets audio MIME type, and handles choices and missing', async () => {
+    const audioSource = {
+        id: 'svc', name: 'Svc',
+        addressFor: (q, { first = false } = {}) => `https://svc.test/audio?q=${encodeURIComponent(q)}${first ? '&first=1' : ''}`
+    };
     const probedUrls = [];
     const rawFile = new File(['abc'], 'track.mp3', { type: 'application/octet-stream' });
     const res1 = await fetchAudioForSong(song('a', 'One'), audioSource, {
@@ -230,7 +233,7 @@ test('fetchAudioForSong: uses audio addressFor, sets audio MIME type, and handle
     });
     assert.equal(res1.kind, 'file');
     assert.equal(res1.file.type, 'audio/mpeg');
-    assert.equal(probedUrls[0], 'https://svc.test/audio?q=Band%20One');
+    assert.equal(probedUrls[0], 'https://svc.test/audio?q=Band%20One&first=1');
 
     const res2 = await fetchAudioForSong(song('b', 'Two'), audioSource, {
         probe: async () => { throw Object.assign(new Error('not found'), { status: 404 }); },

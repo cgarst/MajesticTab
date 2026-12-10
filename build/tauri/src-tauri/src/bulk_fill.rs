@@ -486,13 +486,25 @@ async fn probe_and_fetch(
             if let Ok(spec) = load_spec(client, spec_cache, &spec_url).await {
                 if let Some((_item, op)) = find_operation(&spec, &url) {
                     if parse_async_mapping(op).ok().flatten().is_some() {
-                        if let Some(choices_cfg) = op.get("x-choices").and_then(|c| c.get(status.as_u16().to_string())) {
+                        let status_key = status.as_u16().to_string();
+                        let choices_cfg = op
+                            .get("responses")
+                            .and_then(|r| r.get(&status_key))
+                            .map(|r| resolve_ref(&spec, r))
+                            .and_then(|r| r.get("x-choices"))
+                            .or_else(|| op.get("x-choices").and_then(|c| c.get(&status_key)));
+                        if let Some(choices_cfg) = choices_cfg {
                             if let Some(b) = body.as_ref() {
                                 let ptr = choices_cfg.get("items").and_then(|v| v.as_str()).unwrap_or("");
                                 let val_ptr = choices_cfg.get("value").and_then(|v| v.as_str()).unwrap_or("");
                                 let lbl_ptr = choices_cfg.get("label").and_then(|v| v.as_str()).unwrap_or("");
                                 let det_ptr = choices_cfg.get("detail").and_then(|v| v.as_str()).unwrap_or("");
-                                let param_name = choices_cfg.get("param").and_then(|v| v.as_str()).unwrap_or("id");
+                                let param_name = choices_cfg
+                                    .get("parameter")
+                                    .or_else(|| choices_cfg.get("param"))
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("id");
+                                let replaces = choices_cfg.get("replaces").and_then(|v| v.as_str());
                                 if let Some(arr) = read_pointer(b, ptr).and_then(|v| v.as_array()) {
                                     let mut options = Vec::new();
                                     let mut addresses = HashMap::new();
@@ -506,6 +518,15 @@ async fn probe_and_fetch(
                                             let lbl = read_pointer(item, lbl_ptr).and_then(|v| v.as_str()).unwrap_or(&v_str).to_string();
                                             let det = read_pointer(item, det_ptr).and_then(|v| v.as_str()).unwrap_or("").to_string();
                                             let mut next_u = url.clone();
+                                            let kept: Vec<(String, String)> = next_u
+                                                .query_pairs()
+                                                .filter(|(k, _)| k.as_ref() != param_name && replaces.map_or(true, |r| k.as_ref() != r))
+                                                .map(|(k, v)| (k.into_owned(), v.into_owned()))
+                                                .collect();
+                                            next_u.query_pairs_mut().clear();
+                                            for (k, v) in kept {
+                                                next_u.query_pairs_mut().append_pair(&k, &v);
+                                            }
                                             next_u.query_pairs_mut().append_pair(param_name, &v_str);
                                             addresses.insert(v_str.clone(), next_u.to_string());
                                             options.push(json!({ "value": v_str, "label": lbl, "detail": det }));
@@ -515,16 +536,18 @@ async fn probe_and_fetch(
                                         if let Some(pick) = confident_choice(&options, song) {
                                             if let Some(val) = pick.get("value").and_then(|v| v.as_str()) {
                                                 if let Some(next_addr) = addresses.get(val).cloned() {
-                                                    return Box::pin(probe_and_fetch(
-                                                        client,
-                                                        spec_cache,
-                                                        &next_addr,
-                                                        song,
-                                                        audio,
-                                                        sink,
-                                                        on_progress,
-                                                    ))
-                                                    .await;
+                                                    if next_addr != address {
+                                                        return Box::pin(probe_and_fetch(
+                                                            client,
+                                                            spec_cache,
+                                                            &next_addr,
+                                                            song,
+                                                            audio,
+                                                            sink,
+                                                            on_progress,
+                                                        ))
+                                                        .await;
+                                                    }
                                                 }
                                             }
                                         }
@@ -906,4 +929,34 @@ pub async fn bulk_fill_run(
         "stagingDir": staging_dir.to_string_lossy(),
         "results": results,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_song(title: &str, artist: &str) -> FillSong {
+        FillSong {
+            id: "s1".into(),
+            title: title.into(),
+            artist: artist.into(),
+            targets: vec![],
+        }
+    }
+
+    #[test]
+    fn tab_confident_choice_requires_single_exact_match() {
+        let song = test_song("Pull Me Under", "Dream Theater");
+        let single = vec![
+            json!({ "label": "Pull Me Under", "detail": "Dream Theater", "value": "1" }),
+            json!({ "label": "Pull Me Under (Live)", "detail": "Dream Theater", "value": "2" }),
+        ];
+        assert_eq!(confident_choice(&single, &song).and_then(|v| v.get("value")).and_then(|v| v.as_str()), Some("1"));
+
+        let dup = vec![
+            json!({ "label": "Pull Me Under", "detail": "Dream Theater", "value": "1" }),
+            json!({ "label": "Pull Me Under", "detail": "Dream Theater", "value": "3" }),
+        ];
+        assert!(confident_choice(&dup, &song).is_none());
+    }
 }

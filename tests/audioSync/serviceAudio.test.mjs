@@ -71,10 +71,29 @@ test('a provider whose service lists audio is used, with the token from its entr
     const service = await findAudioService([builtIn, mine]);
     assert.equal(service.name, 'Mine');
     assert.equal(service.addressFor('A B'), `${HOST}/api/audio?q=A%20B&token=a%26b`);
+    assert.equal(service.addressFor('A B', { first: true }), `${HOST}/api/audio?q=A%20B&token=a%26b`, 'without a first parameter in OpenAPI');
     assert.deepEqual(calls.map((u) => new URL(u).pathname), ['/api/', '/', '/openapi.json', '/opensearch.xml']);
     calls.length = 0;
     assert.ok(await findAudioService([mine]));
     assert.equal(calls.length, 0, 'remembered for a day');
+});
+
+test('when the service audio operation declares first, addressFor adds first=1 only when asked', async () => {
+    const withFirst = structuredClone(spec);
+    withFirst.paths['/api/audio'].get.parameters.push({ name: 'first', in: 'query', required: false, schema: { type: 'string', enum: ['1'] } });
+    serve();
+    globalThis.fetch = async (url) => {
+        const text = String(url);
+        const { pathname } = new URL(text);
+        if (pathname === '/api/') return respond('', { status: 404, link: '' });
+        if (pathname === '/') return respond('', { status: 401, type: 'text/plain' });
+        if (pathname === '/openapi.json') return respond(withFirst);
+        if (pathname === '/opensearch.xml') return respond(search(true), { type: 'application/xml' });
+        return respond('', { status: 404 });
+    };
+    const service = await findAudioService([mine]);
+    assert.equal(service.addressFor('A B'), `${HOST}/api/audio?q=A%20B&token=a%26b`);
+    assert.equal(service.addressFor('A B', { first: true }), `${HOST}/api/audio?q=A%20B&first=1&token=a%26b`);
 });
 
 test('no audio address, or only built-ins, means no service', async () => {

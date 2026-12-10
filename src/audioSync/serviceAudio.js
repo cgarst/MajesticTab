@@ -31,8 +31,9 @@ export async function findAudioServices(sources = getSources()) {
         found.push({
             id: source.id,
             name: source.name,
-            addressFor(query) {
-                const url = audio.template.replace(/%s/g, () => encodeURIComponent(query));
+            addressFor(query, { first = false } = {}) {
+                let url = audio.template.replace(/%s/g, () => encodeURIComponent(query));
+                if (first && audio.first && !/(?:^|[?&])first=/.test(url)) url += `${url.includes('?') ? '&' : '?'}first=${encodeURIComponent(audio.first)}`;
                 return token ? `${url}&${encodeURIComponent(audio.tokenName)}=${encodeURIComponent(token)}` : url;
             }
         });
