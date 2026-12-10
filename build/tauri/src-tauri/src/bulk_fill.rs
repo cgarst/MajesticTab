@@ -161,7 +161,7 @@ fn match_path_template(template: &str, path: &str) -> bool {
 fn find_operation<'a>(spec: &'a Value, target: &Url) -> Option<(&'a Value, &'a Value)> {
     let paths = spec.get("paths")?.as_object()?;
     let target_path = target.path();
-    // Exact match first, then template match
+    // Exact match first, then template match, then suffix match (reverse-proxy prefix)
     for (tmpl, item) in paths {
         if tmpl == target_path {
             if let Some(op) = item.get("get") {
@@ -176,7 +176,28 @@ fn find_operation<'a>(spec: &'a Value, target: &Url) -> Option<(&'a Value, &'a V
             }
         }
     }
+    for (tmpl, item) in paths {
+        if target_path.ends_with(tmpl.as_str()) {
+            if let Some(op) = item.get("get") {
+                return Some((item, op));
+            }
+        }
+    }
     None
+}
+
+fn operation_prefix<'a>(spec: &Value, target: &'a Url) -> &'a str {
+    let Some(paths) = spec.get("paths").and_then(|v| v.as_object()) else { return ""; };
+    let target_path = target.path();
+    if paths.contains_key(target_path) || paths.keys().any(|t| match_path_template(t, target_path)) {
+        return "";
+    }
+    for tmpl in paths.keys() {
+        if let Some(prefix) = target_path.strip_suffix(tmpl.as_str()) {
+            return prefix.trim_end_matches('/');
+        }
+    }
+    ""
 }
 
 #[derive(Clone, Debug)]
@@ -257,6 +278,7 @@ fn auth_of(spec: &Value, op: &Value) -> (Option<String>, Vec<String>) {
 
 fn link_address(spec: &Value, op: &Value, link_name: &str, body: &Value, origin: &Url) -> Option<String> {
     let responses = op.get("responses")?.as_object()?;
+    let prefix = operation_prefix(spec, origin);
     for (code, resp) in responses {
         if !code.starts_with('2') && code != "default" {
             continue;
@@ -269,7 +291,8 @@ fn link_address(spec: &Value, op: &Value, link_name: &str, body: &Value, origin:
                 for (tmpl, item) in spec.get("paths")?.as_object()? {
                     if let Some(target_op) = item.get("get") {
                         if target_op.get("operationId").and_then(|v| v.as_str()) == Some(op_id) {
-                            let mut path = tmpl.clone();
+                            let mut path = format!("{prefix}{tmpl}");
+                            let mut query_params: Vec<(String, String)> = Vec::new();
                             if let Some(params) = link_obj.get("parameters").and_then(|v| v.as_object()) {
                                 for (k, expr) in params {
                                     let val = if let Some(s) = expr.as_str() {
@@ -286,11 +309,22 @@ fn link_address(spec: &Value, op: &Value, link_name: &str, body: &Value, origin:
                                         None
                                     };
                                     if let Some(v) = val {
-                                        path = path.replace(&format!("{{{k}}}"), &v);
+                                        let placeholder = format!("{{{k}}}");
+                                        if path.contains(&placeholder) {
+                                            path = path.replace(&placeholder, &v);
+                                        } else {
+                                            query_params.push((k.clone(), v));
+                                        }
                                     }
                                 }
                             }
-                            if let Ok(u) = origin.join(&path) {
+                            if let Ok(mut u) = origin.join(&path) {
+                                if !query_params.is_empty() {
+                                    let mut qp = u.query_pairs_mut();
+                                    for (k, v) in query_params {
+                                        qp.append_pair(&k, &v);
+                                    }
+                                }
                                 return Some(u.to_string());
                             }
                         }
@@ -958,5 +992,47 @@ mod tests {
             json!({ "label": "Pull Me Under", "detail": "Dream Theater", "value": "3" }),
         ];
         assert!(confident_choice(&dup, &song).is_none());
+    }
+
+    #[test]
+    fn link_address_adds_query_parameters_and_prefix() {
+        let spec = json!({
+            "paths": {
+                "/api/audio": {
+                    "get": {
+                        "responses": {
+                            "202": {
+                                "links": {
+                                    "status": { "$ref": "#/components/links/JobStatus" }
+                                }
+                            }
+                        }
+                    }
+                },
+                "/api/job": {
+                    "get": { "operationId": "getJob" }
+                }
+            },
+            "components": {
+                "links": {
+                    "JobStatus": {
+                        "operationId": "getJob",
+                        "parameters": {
+                            "id": "$response.body#/id",
+                            "output": "$response.body#/output"
+                        }
+                    }
+                }
+            }
+        });
+        let origin = Url::parse("http://svc.test:8080/proxy/gp/api/audio?q=x").unwrap();
+        let (_, op) = find_operation(&spec, &origin).unwrap();
+        let body = json!({ "id": "vAAAAAAAAAAA", "output": "best" });
+        let url = link_address(&spec, op, "status", &body, &origin).unwrap();
+        let parsed = Url::parse(&url).unwrap();
+        assert_eq!(parsed.path(), "/proxy/gp/api/job");
+        let pairs: HashMap<String, String> = parsed.query_pairs().into_owned().collect();
+        assert_eq!(pairs.get("id").map(String::as_str), Some("vAAAAAAAAAAA"));
+        assert_eq!(pairs.get("output").map(String::as_str), Some("best"));
     }
 }
