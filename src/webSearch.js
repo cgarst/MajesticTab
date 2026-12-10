@@ -1,7 +1,6 @@
 // webSearch.js
 // Web search for tabs: the search provider list and the handoff of a search to the system's default web browser.
 
-import { sourceFetchesCached, sourceFetches } from './urlImport/sourceKind.js';
 import { defaultFirst, SOURCES_SAVED_EVENT } from './recordSync.js';
 import { showToast } from './utils/toast.js';
 
@@ -33,12 +32,14 @@ export const withSearchWords = (query, kind) => [String(query || '').trim(), get
 /** The search text for a provider: adds the default search words unless the provider opts out. */
 export const searchQueryFor = (source, query, kind) => (source?.includeSearchWords === false ? String(query || '').trim() : withSearchWords(query, kind));
 
+/** True when a provider is a custom API that downloads files directly. */
+export const isApiSource = (source) => Boolean(source && !source.isSeed && source.isApi);
+
 /**
- * True when the default search provider fetches a file itself (a service), so a search needs no browser window. It
- * answers from what is already known about the address (its own choice, or what was found earlier); it makes no request.
+ * True when the default search provider is an API that fetches a file itself, so a search needs no browser window.
  */
 export function defaultSourceFetches() {
-    try { return sourceFetchesCached(getSources()[0]); } catch { return false; }
+    try { return isApiSource(getSources()[0]); } catch { return false; }
 }
 
 /** True in the native apps, which hand a search to the system browser. */
@@ -265,9 +266,8 @@ export async function openWebSearch(options = {}) {
 
     const startUrl = /^https?:\/\//i.test(options.startUrl || '') ? options.startUrl : '';
 
-    // A source that fetches a file from a service runs its address as a download, with a progress bar, instead of
-    // opening it in the browser. What the address does is read from the service's own description.
-    if (!startUrl && kind !== 'audio' && await sourceFetches(activeSource)) {
+    // An API provider runs its address as a download, with a progress bar, instead of opening it in the browser.
+    if (!startUrl && kind !== 'audio' && isApiSource(activeSource)) {
         const { openTabFromUrl } = await import('./fileProviders.js');
         const { startUrl: _ignored, ...rest } = options;
         await openTabFromUrl(buildSearchUrl(activeSource, query), { ...rest, fetchOnly: true });
@@ -284,7 +284,7 @@ export async function openWebSearch(options = {}) {
  */
 export async function openAudioSearch(query, { hasAudio = false } = {}) {
     const first = getSources()[0];
-    const fallback = !first || sourceFetchesCached(first);
+    const fallback = !first || isApiSource(first);
     const source = fallback ? DEFAULT_SOURCES[0] : first;
     // A download service with no audio is a fault in the provider (out of date or unreachable), not a normal choice
     if (first && fallback) {

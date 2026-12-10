@@ -1313,7 +1313,8 @@ body.fretboard-open .mobile-playback-dock { bottom: auto !important; }
 .srow #updateCheckBtn[hidden] { display: none; }
 .fin-ctl { display: inline-flex; align-items: center; gap: 8px; }
 .fin-ctl #drawerThemeName { font-weight: 600; }
-.snote { margin: 8px 2px 0; font-size: 13px; color: var(--ink2); max-width: 52ch; }
+.snote { margin: 8px 2px 0; font-size: 13px; color: var(--ink2); }
+.snote a { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
 .sgroup .settings-advanced-details { background: var(--s2); border-radius: var(--r); padding: 6px 14px; margin-top: 10px; }
 .sgroup .settings-advanced-details summary { color: var(--ink2) !important; min-height: 40px; display: flex; align-items: center; }
 @media (max-width: 899px) { .srow { flex-wrap: wrap; } .srow .sc { width: 100%; } }

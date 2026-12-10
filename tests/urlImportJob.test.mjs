@@ -99,8 +99,7 @@ test('a built-in address comes from the code, and only a web page search gets th
 test('the default provider decides whether a search fetches a file or opens a browser tab', async () => {
     const { defaultSourceFetches, SOURCES_STORAGE_KEY, DEFAULT_SOURCES } = await import('../src/webSearch.js');
     const seeds = DEFAULT_SOURCES.map((d) => ({ ...d }));
-    const service = { id: 'source_1', name: 'Service', urlTemplate: `${HOST}/api/get?q=%s`, defaultUrl: '', isSeed: false };
-    (await import('../src/urlImport/sourceKind.js')).rememberKind(service.urlTemplate, 'job');
+    const service = { id: 'source_1', name: 'Service', urlTemplate: `${HOST}/api/get?q=%s`, defaultUrl: '', isSeed: false, isApi: true };
     store.set(SOURCES_STORAGE_KEY, JSON.stringify([...seeds, service]));
     store.set('majestictab_tab_sources_duckduckgo_first', '1');
     assert.equal(defaultSourceFetches(), false, 'a search engine is first');

@@ -8,10 +8,10 @@ import {
     DEFAULT_SOURCES,
     openWebSearch,
     getSearchWords,
-    setSearchWords
+    setSearchWords,
+    isApiSource
 } from '../webSearch.js';
 import { showToast } from './toast.js';
-import { sourceFetchesCached } from '../urlImport/sourceKind.js';
 
 // The search opens over the library, not over Settings: step back out of the Settings view first
 async function hideSettings() {
@@ -66,7 +66,7 @@ function makeProvidersGroup() {
     const container = el('div', 'sgroup');
     const heading = el('h3', '', 'Search providers');
     container.appendChild(heading);
-    container.appendChild(note('Search with a website in your browser, or with an API that downloads files into MajesticTab. The API must have an OpenAPI 3 description with <code>x-async-job</code>.'));
+    container.appendChild(note('Search using a website on your browser or with an API. <a href="https://majestictab.zathu.net/guide/settings.html#api-providers" target="_blank" rel="noopener noreferrer">API requirements</a>'));
 
     const listWrap = el('div', 'mt-2');
     container.appendChild(listWrap);
@@ -124,7 +124,7 @@ function makeProvidersGroup() {
 
         // Individual provider rows
         const renderProvider = (src, rowsEl) => {
-            const helpText = `${src.urlTemplate || 'No URL template'}${sourceFetchesCached(src) ? ' • Fetches a file' : ''}${!src.isSeed && src.includeSearchWords === false ? ' • No default search words' : ''}${src.isSeed ? ' • Built-in' : ''}`;
+            const helpText = `${src.urlTemplate || 'No URL template'}${isApiSource(src) ? ' • API' : ''}${!src.isSeed && !isApiSource(src) && src.includeSearchWords === false ? ' • No default search words' : ''}${src.isSeed ? ' • Built-in' : ''}`;
 
             const editBtn = el('button', 'btn btn-sm srow-ghost', 'Edit');
             editBtn.type = 'button';
@@ -173,8 +173,25 @@ function makeProvidersGroup() {
                 urlWrap.appendChild(urlHint);
                 editorSlot.appendChild(urlWrap);
 
+                let typeSelect = null;
                 let wordsSwitch = null;
                 if (!src.isSeed) {
+                    const typeLabel = el('label', 'small text-white-50 mb-1', 'Provider type');
+                    typeSelect = el('select', 'form-select form-select-sm');
+                    typeSelect.id = `providerType_${src.id}`;
+                    typeLabel.htmlFor = typeSelect.id;
+                    const webOpt = el('option', '', 'Website (opens in browser)');
+                    webOpt.value = 'web';
+                    const apiOpt = el('option', '', 'API (downloads files)');
+                    apiOpt.value = 'api';
+                    typeSelect.appendChild(webOpt);
+                    typeSelect.appendChild(apiOpt);
+                    typeSelect.value = src.isApi ? 'api' : 'web';
+                    const typeWrap = el('div');
+                    typeWrap.appendChild(typeLabel);
+                    typeWrap.appendChild(typeSelect);
+                    editorSlot.appendChild(typeWrap);
+
                     wordsSwitch = el('input', 'form-check-input theme-switch');
                     wordsSwitch.type = 'checkbox';
                     wordsSwitch.role = 'switch';
@@ -196,6 +213,10 @@ function makeProvidersGroup() {
                     const wordsRow = el('div', 'd-flex align-items-center justify-content-between gap-3');
                     wordsRow.appendChild(wordsText);
                     wordsRow.appendChild(switchWrap);
+                    wordsRow.hidden = typeSelect.value === 'api';
+                    typeSelect.addEventListener('change', () => {
+                        wordsRow.hidden = typeSelect.value === 'api';
+                    });
                     editorSlot.appendChild(wordsRow);
                 }
 
@@ -219,17 +240,9 @@ function makeProvidersGroup() {
                 const btnGroup = el('div', 'd-flex align-items-center gap-2');
                 const testProviderBtn = el('button', 'btn btn-theme-outline btn-sm', 'Test');
                 testProviderBtn.type = 'button';
-                testProviderBtn.title = 'Test this provider in your web browser, or check the service for one that fetches a file';
+                testProviderBtn.title = 'Test this provider in your web browser, or check an API service';
                 testProviderBtn.addEventListener('click', async () => {
-                    let fetches = false;
-                    testProviderBtn.disabled = true;
-                    try {
-                        const { classifyAddress } = await import('../urlImport/sourceKind.js');
-                        const { httpFetch } = await import('../urlImport/openFromUrl.js');
-                        fetches = (await classifyAddress(urlInput.value.trim() || src.urlTemplate, httpFetch())).kind === 'job';
-                    } finally {
-                        testProviderBtn.disabled = false;
-                    }
+                    const fetches = !src.isSeed && (typeSelect ? typeSelect.value === 'api' : Boolean(src.isApi));
                     if (fetches) {
                         // Reads the service's description only; it starts no job.
                         testProviderBtn.disabled = true;
@@ -251,7 +264,10 @@ function makeProvidersGroup() {
                         ...src,
                         name: nameInput.value.trim() || src.name,
                         urlTemplate: uVal,
-                        ...(src.isSeed ? {} : { includeSearchWords: wordsSwitch ? wordsSwitch.checked : src.includeSearchWords !== false })
+                        ...(src.isSeed ? {} : {
+                            isApi: false,
+                            includeSearchWords: wordsSwitch ? wordsSwitch.checked : src.includeSearchWords !== false
+                        })
                     };
                     const all = getSources();
                     const idx = all.findIndex((s) => s.id === src.id);
@@ -291,6 +307,9 @@ function makeProvidersGroup() {
                             if (uVal) {
                                 target.urlTemplate = uVal;
                                 if (!target.defaultUrl) target.defaultUrl = uVal;
+                            }
+                            if (typeSelect) {
+                                target.isApi = typeSelect.value === 'api';
                             }
                             if (wordsSwitch) {
                                 target.includeSearchWords = wordsSwitch.checked;
@@ -358,6 +377,7 @@ function makeProvidersGroup() {
                 urlTemplate: '',
                 defaultUrl: '',
                 isSeed: false,
+                isApi: false,
                 includeSearchWords: true
             };
             all.push(newSrc);

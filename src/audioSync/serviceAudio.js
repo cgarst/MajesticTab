@@ -22,7 +22,7 @@ export async function findAudioServices(sources = getSources()) {
     const found = [];
     for (const source of sources) {
         let template = String(source.urlTemplate || '').trim();
-        if (source.isSeed || !template) continue;
+        if (source.isSeed || !source.isApi || !template) continue;
         if (!/^https?:\/\//i.test(template)) template = `https://${template}`;
         const audio = await findAudioAddress(template);
         if (!audio) continue;
