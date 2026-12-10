@@ -133,17 +133,12 @@ end
 
 # TestFlight options shared by both beta lanes. TESTFLIGHT_GROUPS (comma-separated external group names, exactly as in App Store
 # Connect) turns on external distribution: the lane then waits for processing, adds the build to those groups with the release
-# notes as "What to test" and submits it to Beta App Review. Without it the lane only uploads. Export compliance is answered by
+# notes as "What to test" and submits it to Beta App Review. Without it the lane only uploads (and skips waiting for full
+# processing; see set_testflight_changelog below for how TESTFLIGHT_CHANGELOG is applied). Export compliance is answered by
 # ITSAppUsesNonExemptEncryption in Info.plist, so builds are not held for it.
 def testflight_distribution_options(platform = nil)
   groups = (ENV["TESTFLIGHT_GROUPS"] || "").split(",").map(&:strip).reject(&:empty?)
-  if groups.empty?
-    # Internal-only beta (beta.yml): TESTFLIGHT_CHANGELOG is the "What to test" text. The lane waits for processing so the
-    # text can be attached, but never distributes externally; internal groups with automatic distribution receive the build by themselves.
-    changelog = (ENV["TESTFLIGHT_CHANGELOG"] || "").strip
-    return { skip_waiting_for_build_processing: true } if changelog.empty?
-    return { skip_waiting_for_build_processing: false, distribute_external: false, changelog: changelog[0, 4000] }
-  end
+  return { skip_waiting_for_build_processing: true } if groups.empty?
   {
     skip_waiting_for_build_processing: false,
     distribute_external: true,
@@ -153,6 +148,79 @@ def testflight_distribution_options(platform = nil)
   }
 end
 
+# Set TestFlight "What to test" on an internal-only upload without waiting for full App Store Connect processing.
+# Passing changelog alongside skip_waiting_for_build_processing: true makes pilot wait until the build appears and then
+# update existing betaBuildLocalizations — which is usually empty that early, so pilot silently drops the text (fastlane#20503).
+# Instead, upload without changelog and create/patch the en-US betaBuildLocalization directly once the build appears.
+def set_testflight_changelog(key:, deliver_platform:, app_version:, build_number:, changelog:)
+  require "spaceship"
+
+  notes = changelog.strip[0, 4000].strip
+  return if notes.empty?
+
+  Spaceship::ConnectAPI.token = Spaceship::ConnectAPI::Token.from(hash: key)
+  app = Spaceship::ConnectAPI::App.find(APP_IDENTIFIER) or UI.user_error!("App #{APP_IDENTIFIER} not found in App Store Connect")
+  asc_platform = Spaceship::ConnectAPI::Platform.map(deliver_platform)
+
+  UI.message("Waiting for build #{app_version} (#{build_number}) on #{asc_platform} to appear in App Store Connect...")
+  build = nil
+  60.times do
+    build = Spaceship::ConnectAPI::Build.all(
+      app_id: app.id,
+      version: app_version.to_s,
+      build_number: build_number.to_s,
+      platform: asc_platform
+    ).first
+    break if build
+    sleep(30)
+  end
+  UI.user_error!("Build #{app_version} (#{build_number}) on #{asc_platform} did not appear in App Store Connect") if build.nil?
+
+  locs = Spaceship::ConnectAPI.get_beta_build_localizations(filter: { build: build.id }).to_a
+  if (existing = locs.find { |l| l.locale == "en-US" })
+    Spaceship::ConnectAPI.patch_beta_build_localizations(
+      localization_id: existing.id,
+      attributes: { whatsNew: notes }
+    )
+  else
+    Spaceship::ConnectAPI.post_beta_build_localizations(
+      build_id: build.id,
+      attributes: { locale: "en-US", whatsNew: notes }
+    )
+  end
+
+  written = Spaceship::ConnectAPI.get_beta_build_localizations(filter: { build: build.id }).to_a
+  UI.user_error!("Failed to set TestFlight changelog on build #{app_version} (#{build_number})") unless written.any? { |l| l.whats_new.to_s.strip == notes }
+  UI.success("Set TestFlight \"What to test\" on build #{app_version} (#{build_number})")
+end
+
+def upload_beta(deliver_platform:, notes_platform:, options:)
+  is_ios = deliver_platform == "ios"
+  artifact_key = is_ios ? :ipa : :pkg
+  artifact = options[artifact_key] ? File.expand_path(options[artifact_key], repo_root) : newest_build(is_ios ? "dist/*.ipa" : "dist/*.pkg", is_ios ? "iOS .ipa" : "Mac .pkg")
+
+  key = asc_api_key
+  upload_opts = {
+    api_key: key,
+    artifact_key => artifact,
+    **testflight_distribution_options(notes_platform)
+  }
+  upload_opts[:app_platform] = "osx" unless is_ios
+  upload_to_testflight(**upload_opts)
+
+  groups = (ENV["TESTFLIGHT_GROUPS"] || "").split(",").map(&:strip).reject(&:empty?)
+  changelog = (ENV["TESTFLIGHT_CHANGELOG"] || "").strip
+  return unless groups.empty? && !changelog.empty?
+
+  analyser = is_ios ? FastlaneCore::IpaFileAnalyser : FastlaneCore::PkgFileAnalyser
+  set_testflight_changelog(
+    key: key,
+    deliver_platform: deliver_platform,
+    app_version: analyser.fetch_app_version(artifact),
+    build_number: analyser.fetch_app_build(artifact),
+    changelog: changelog
+  )
+end
 # Prepare the App Store version on `deliver_platform` ("ios" or "osx"), update its version-level metadata (description,
 # promotional text, release notes, automatic release after approval) without touching the shared AppInfo record (which locks
 # whenever either iOS or macOS is waiting for review), attach the processed TestFlight build for `version`, and submit for review.
@@ -248,11 +316,7 @@ end
 platform :ios do
   desc "Upload dist/MajesticTab-ios.ipa to TestFlight (App Store Connect processes it, then it can be submitted)"
   lane :beta do |options|
-    upload_to_testflight(
-      api_key: asc_api_key,
-      ipa: options[:ipa] ? File.expand_path(options[:ipa], repo_root) : newest_build("dist/*.ipa", "iOS .ipa"),
-      **testflight_distribution_options("ios")
-    )
+    upload_beta(deliver_platform: "ios", notes_platform: "ios", options: options)
   end
 
   desc "Upload dist/MajesticTab-ios.ipa to TestFlight, create or update the App Store version, attach the build and submit for review"
@@ -280,12 +344,7 @@ end
 platform :mac do
   desc "Upload dist/MajesticTab-appstore.pkg to TestFlight for macOS"
   lane :beta do |options|
-    upload_to_testflight(
-      api_key: asc_api_key,
-      pkg: options[:pkg] ? File.expand_path(options[:pkg], repo_root) : newest_build("dist/*.pkg", "Mac .pkg"),
-      app_platform: "osx",
-      **testflight_distribution_options("macos")
-    )
+    upload_beta(deliver_platform: "osx", notes_platform: "macos", options: options)
   end
 
   desc "Upload dist/MajesticTab-appstore.pkg to TestFlight, create or update the Mac App Store version, attach the build and submit for review"
