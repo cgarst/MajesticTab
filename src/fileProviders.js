@@ -205,10 +205,16 @@ export async function attachAudioToSong(file, song, { quiet = false } = {}) {
 
 /** Attach or open a file the user picked, depending on what the caller asked for (song, album, callback or plain open). */
 async function handlePickedFile(file, options = {}) {
-    if (isMpakFile(file) && !options.onFileSelected && !options.songId && !options.targetSong?.id && !options.isAlbumTab) return openMpakSafely(file);
+    if (isMpakFile(file) && !options.onFileSelected && !options.songId && !options.targetSong?.id && !options.isAlbumTab) {
+        if (!options.quiet) dismissToast('add-tab');
+        return openMpakSafely(file);
+    }
     // Reading, unpacking and saving into the library can take a while: say so before any of it
     const adding = !options.quiet && !options.onFileSelected && Boolean(options.songId || options.targetSong?.id || options.isAlbumTab);
     if (adding) await showBusyToast(`Adding "${file.name}"...`, 'add-tab');
+    else if (!options.quiet && typeof options.onFileSelected === 'function' && !document.querySelector('#themeToastContainer [data-toast-id="add-tab"]')) {
+        await showBusyToast(`Loading "${file.name}"...`, 'add-tab');
+    }
     let mpakBundle = null;
     if (isMpakFile(file)) {
         try {
@@ -231,7 +237,7 @@ async function handlePickedFile(file, options = {}) {
     if (typeof options.onFileSelected === 'function') {
         try {
             const meta = await detectFileMetadata(file, file.name);
-            options.onFileSelected({
+            await options.onFileSelected({
                 file,
                 providerId: 'local',
                 name: file.name,
@@ -243,6 +249,8 @@ async function handlePickedFile(file, options = {}) {
         } catch (err) {
             console.warn('Could not hand the picked file over:', err);
             showToast('Error attaching tab file', 'error');
+        } finally {
+            if (!options.quiet) dismissToast('add-tab');
         }
         return;
     }
@@ -290,6 +298,7 @@ async function handlePickedFile(file, options = {}) {
         return; // Do not auto-open when adding a tab to an album
     }
 
+    if (!options.quiet) dismissToast('add-tab');
     await loadFile(file);
 }
 
@@ -314,12 +323,16 @@ export const LocalFileProvider = {
                 });
                 const path = Array.isArray(picked) ? picked[0] : picked;
                 if (!path) return;
+                const name = path.split(/[\\/]/).pop() || 'file';
+                // A cloud-backed file (iCloud, OneDrive, etc.) may need to sync before readFile resolves
+                if (!options.quiet) await showBusyToast(`Loading "${name}"...`, 'add-tab');
                 try {
                     const bytes = await tauri.fs.readFile(path);
-                    await handlePickedFile(new File([bytes], path.split(/[\\/]/).pop()), options);
+                    await handlePickedFile(new File([bytes], name), options);
                 } catch (err) {
                     console.warn('Could not read the chosen file:', err);
-                    showToast('Could not read that file', 'error');
+                    if (!options.quiet) showToast('Could not read that file', 'error', 3500, 'add-tab');
+                    else showToast('Could not read that file', 'error');
                 }
             })();
         }
