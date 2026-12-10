@@ -27,7 +27,7 @@ import { foldName } from './storage/layoutNames.js';
 import { planSongCombine, runSongCombine } from './storage/songCombine.js';
 import { collectTree, restoreTree as restoreTreeFiles } from './storage/treeBackup.js';
 import { exportSongAsMpak, exportTreeAsMpaks, exportTreeFiles } from './storage/folderExport.js';
-import { readIgnored, readAllRecents, RECENTS_LIMIT, listRecords, saveSetlist, setlistFileStem, deleteRecord, pin as pinRecord, unpin as unpinRecord, readPins } from './storage/libraryRecords.js';
+import { readIgnored, RECENTS_LIMIT, listRecords, saveSetlist, setlistFileStem, deleteRecord, pin as pinRecord, unpin as unpinRecord, readPins } from './storage/libraryRecords.js';
 import { nativePlaceOf, nativeRead as defaultNativeRead, NATIVE_INPUTS_FORMAT } from './libraryReadNative.js';
 
 export const FOLDER_LIBRARY_CACHE_DB = 'majestictab_library_cache';
@@ -246,16 +246,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
 
     async function loadCachedRecents() {
         const cached = await cache.getKv(RECENTS_KV_KEY);
-        if (Array.isArray(cached)) return cached;
-        try {
-            const legacy = await readAllRecents(store, { limit: RECENTS_LIMIT });
-            if (legacy.entries?.length) {
-                const migrated = legacy.entries.map(({ path, sha256 = null, openedAt }) => ({ path, sha256: sha256 || null, openedAt }));
-                await cache.putKv(RECENTS_KV_KEY, migrated);
-                return migrated;
-            }
-        } catch { /* ignore unreadable legacy files */ }
-        return null;
+        return Array.isArray(cached) ? cached : null;
     }
 
     const baseFor = (path) => {

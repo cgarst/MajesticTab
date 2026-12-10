@@ -80,7 +80,7 @@ test('only the last 15 opens are kept', async () => {
     assert.equal((await lib.readRecents()).length, 15);
 });
 
-test('the Recents view reads from cache and migrates legacy _library/recents once without writing back to the library folder', async () => {
+test('the Recents view reads from cache only and ignores _library/recents in the library folder', async () => {
     resetRecentDedupe();
     const { lib, fake } = await library();
     const other = createIndexedDbStore(fake); await other.open({ create: true });
@@ -89,12 +89,12 @@ test('the Recents view reads from cache and migrates legacy _library/recents onc
     markFolderLibraryStale();
     await recordPathOpen({ path: T }, lib, Date.now());
     const list = await folderRecents(15, lib);
-    assert.deepEqual(list.map((r) => r.librarySongId), [T, T2]);
+    assert.deepEqual(list.map((r) => r.librarySongId), [T]);
     const { records } = await listRecords(other, 'recents');
     assert.deepEqual(records.map((r) => r.doc.device), ['laptop'], 'this device wrote nothing to _library/recents');
-    const rec = list[1];   // old record shape the view expects
+    const rec = list[0];   // old record shape the view expects
     for (const k of ['id', 'name', 'fileName', 'tabId', 'songTitle', 'artist', 'album', 'openedAt', 'tunings', 'hiddenTunings', 'librarySongId']) assert.ok(k in rec, k);
-    assert.equal(rec.songTitle, 'Other'); assert.equal(rec.artist, 'Band');
+    assert.equal(rec.songTitle, 'Tune'); assert.equal(rec.artist, 'Band');
 });
 
 test('an entry whose song left the tree is skipped in the list and kept in the file', async () => {
