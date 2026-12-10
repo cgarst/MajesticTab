@@ -184,26 +184,26 @@ export function renderBulkMapTool(container) {
             </div>
             <div class="job-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${run.total}" aria-valuenow="${settled}"><div class="job-progress-fill" style="transform: scaleX(${run.total ? settled / run.total : 0})"></div></div>
           </div>` : '';
-        const summary = !running && settled ? `<div class="be-stats-row" role="status">${esc([done ? `${done.toLocaleString()} mapped` : '', failed ? `${failed.toLocaleString()} failed` : ''].filter(Boolean).join(' · '))}</div>` : '';
+        const summaryText = !running && settled ? [done ? `${done.toLocaleString()} mapped` : '', failed ? `${failed.toLocaleString()} failed` : ''].filter(Boolean).join(' · ') : '';
         const action = running ? '<button type="button" class="btn btn-sm btn-theme-outline" data-act="stop">Stop</button>'
             : remaining.length ? `<button type="button" class="btn btn-sm btn-theme-primary" data-act="map-all" ${left.length ? '' : 'disabled'}>${left.length ? `Map ${plural(left.length, 'tab', 'tabs')}` : 'Map'}</button><button type="button" class="ct-text" data-act="select-all">Select all</button><button type="button" class="ct-text" data-act="select-none">Select none</button>` : '';
         const unmapped = entries.filter((e) => run?.items.get(e.id)?.state !== 'done');
-        const stats = unmapped.length
+        const baseStats = unmapped.length
             ? `${plural(unmapped.length, 'tab', 'tabs')} without a mapping · ${plural(new Set(unmapped.map((e) => e.song.id)).size, 'song', 'songs')}`
             : 'No Guitar Pro tabs with full band audio are missing a mapping.';
+        const stats = [baseStats, summaryText].filter(Boolean).join(' · ');
         const keepOpen = globalThis.window?.AndroidBackgroundTasks ? '' : ' Keep MajesticTab open.';
         root.innerHTML = `
           <p class="ct-sub">Automatically map Guitar Pro tabs that have full band audio and no mapping yet. Runs on this device.${keepOpen}</p>
           <div class="be-stats-row" role="status">${esc(stats)}</div>
           ${artists.length > 1 ? `
-          <label class="be-option be-field">
-            <span class="be-option-title">Artist</span>
+          <div class="be-filters">
             <select class="form-select form-select-sm" data-act="artist" aria-label="Artist" ${running ? 'disabled' : ''}>
               <option value="">All artists</option>
               ${artists.map((a) => `<option value="${esc(a)}" ${a === artist ? 'selected' : ''}>${esc(a)} (${entries.filter((e) => e.song.artist === a).length})</option>`).join('')}
             </select>
-          </label>` : ''}
-          ${progress}${summary}
+          </div>` : ''}
+          ${progress}
           ${action ? `<div class="be-actions">${action}</div>` : ''}
           ${scoped.length ? `<div class="missingtabs-list" role="list" aria-label="Tabs without a mapping">${scoped.map(rowHtml).join('')}</div>` : ''}`;
     }

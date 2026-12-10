@@ -188,30 +188,33 @@ export function renderBulkStemsTool(container) {
             </div>
             <div class="job-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${run.total}" aria-valuenow="${settled}"><div class="job-progress-fill" style="transform: scaleX(${run.total ? settled / run.total : 0})"></div></div>
           </div>` : '';
-        const summary = !running && settled ? `<div class="be-stats-row" role="status">${esc([done ? `${done.toLocaleString()} added` : '', failed ? `${failed.toLocaleString()} failed` : ''].filter(Boolean).join(' · '))}</div>` : '';
+        const summaryText = !running && settled ? [done ? `${done.toLocaleString()} added` : '', failed ? `${failed.toLocaleString()} failed` : ''].filter(Boolean).join(' · ') : '';
         const action = running ? '<button type="button" class="btn btn-sm btn-theme-outline" data-act="stop">Stop</button>'
             : remaining.length ? `<button type="button" class="btn btn-sm btn-theme-primary" data-act="split-all" ${left.length ? '' : 'disabled'}>${left.length ? `Split ${plural(left.length, 'song', 'songs')}` : 'Split'}</button><button type="button" class="ct-text" data-act="select-all">Select all</button><button type="button" class="ct-text" data-act="select-none">Select none</button>` : '';
         const unsplit = songs.filter((s) => run?.items.get(s.id)?.state !== 'done');
-        const stats = unsplit.length ? `${plural(unsplit.length, 'song', 'songs')} with audio and no stems · ${plural(new Set(unsplit.map((s) => s.artist)).size, 'artist', 'artists')}`
+        const baseStats = unsplit.length ? `${plural(unsplit.length, 'song', 'songs')} with audio and no stems · ${plural(new Set(unsplit.map((s) => s.artist)).size, 'artist', 'artists')}`
             : looking ? '' : 'No song has audio that still needs stems.';
+        const stats = [baseStats, summaryText].filter(Boolean).join(' · ');
+        const showArtist = artists.length > 1;
+        const showGpu = card && songs.length;
         root.innerHTML = `
           <p class="ct-sub">Make guitar, bass, drums, keys and vocal stems from each song’s full band audio, from an audio file or from inside its Guitar Pro tab. ${esc(needs)}</p>
           ${stats ? `<div class="be-stats-row" role="status">${esc(stats)}</div>` : ''}
           ${looking ? '<p class="ct-sub" role="status">Checking Guitar Pro files for audio…</p>' : ''}
-          ${artists.length > 1 ? `
-          <label class="be-option be-field">
-            <span class="be-option-title">Artist</span>
+          ${showArtist || showGpu ? `
+          <div class="be-filters">
+            ${showArtist ? `
             <select class="form-select form-select-sm" data-act="artist" aria-label="Artist" ${running ? 'disabled' : ''}>
               <option value="">All artists</option>
               ${artists.map((a) => `<option value="${esc(a)}" ${a === artist ? 'selected' : ''}>${esc(a)} (${songs.filter((s) => s.artist === a).length})</option>`).join('')}
-            </select>
-          </label>` : ''}
-          ${card && songs.length ? `
-          <label class="split-stems-option">
-            <input type="checkbox" class="form-check-input" data-act="gpu" ${useCpuOnly() ? '' : 'checked'} ${running ? 'disabled' : ''}>
-            <span>Use GPU acceleration</span>
-          </label>` : ''}
-          ${progress}${summary}${run?.error ? `<p class="ct-sub fill-error" role="alert">${esc(run.error)}</p>` : ''}
+            </select>` : ''}
+            ${showGpu ? `
+            <label class="be-option">
+              <input type="checkbox" class="form-check-input" data-act="gpu" ${useCpuOnly() ? '' : 'checked'} ${running ? 'disabled' : ''}>
+              <span class="be-option-title">Use GPU acceleration</span>
+            </label>` : ''}
+          </div>` : ''}
+          ${progress}${run?.error ? `<p class="ct-sub fill-error" role="alert">${esc(run.error)}</p>` : ''}
           ${action ? `<div class="be-actions">${action}</div>` : ''}
           ${scoped.length ? `<div class="missingtabs-list" role="list" aria-label="Songs without stems">${scoped.map(rowHtml).join('')}</div>` : ''}`;
     }

@@ -360,12 +360,12 @@ export function renderMissingTabsTool(container) {
         const secondary = running
             ? `<button type="button" class="btn btn-sm btn-theme-outline" data-act="stop" ${fill.run.stopping ? 'disabled' : ''}>${fill.run.stopping ? 'Stopping…' : 'Stop'}</button>`
             : [
-                (picks > 0 && apiQueued > 0) ? '<button type="button" class="btn btn-sm btn-theme-outline" data-act="pick-all">Choose matches</button>' : '',
-                (primary && !running && picks > 0 && apiQueued === 0 && canBrowse) ? '<button type="button" class="btn btn-sm btn-theme-outline" data-act="guide-start">Search in your browser</button>' : '',
-                retryable > 0 && lanes?.api.length ? '<button type="button" class="btn btn-sm btn-theme-outline" data-act="retry-missing">Search not found again</button>' : '',
+                (picks > 0 && apiQueued > 0) ? '<button type="button" class="ct-text" data-act="pick-all">Choose matches</button>' : '',
+                (primary && !running && picks > 0 && apiQueued === 0 && canBrowse) ? '<button type="button" class="ct-text" data-act="guide-start">Search in your browser</button>' : '',
+                retryable > 0 && lanes?.api.length ? '<button type="button" class="ct-text" data-act="retry-missing">Search not found again</button>' : '',
                 anyRemaining ? '<button type="button" class="ct-text" data-act="select-all">Select all</button><button type="button" class="ct-text" data-act="select-none">Select none</button>' : '',
-                '<button type="button" class="btn btn-sm btn-theme-outline" data-act="copy-manifest">Copy list</button>',
-                '<button type="button" class="btn btn-sm btn-theme-outline" data-act="export-manifest">Export list</button>'
+                '<button type="button" class="ct-text" data-act="copy-manifest">Copy list</button>',
+                '<button type="button" class="ct-text" data-act="export-manifest">Export list</button>'
             ].join('');
         const done = counts ? counts.added + counts.pick + counts.missing + counts.failed : 0;
         const total = fill ? fill.songIds.length : 0;
@@ -379,11 +379,10 @@ export function renderMissingTabsTool(container) {
             </div>
             <div class="job-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}"><div class="job-progress-fill" style="transform: scaleX(${total ? done / total : 0})"></div></div>
           </div>` : '';
-        const runSummary = !running && counts && summaryText(counts) ? `<div class="be-stats-row" role="status">${esc(summaryText(counts))}</div>` : '';
         const error = fill?.run.error ? `<p class="ct-sub fill-error" role="alert">${esc(fill.run.error)}</p>` : '';
         const rowDefaults = lanes?.api.length ? lanes.api.map((p) => p.id) : [modeSources()[0]?.id].filter(Boolean);
         return `
-          ${progress}${runSummary}${error}
+          ${progress}${error}
           <div class="be-actions">${primary}${secondary}</div>
           <div class="missingtabs-list" role="list" aria-label="${info.listAria}">
             ${scoped.map((song) => {
@@ -403,7 +402,7 @@ export function renderMissingTabsTool(container) {
                   ${active
                     ? `<span class="missingtabs-state" title="${esc(status)}">${esc(status)}</span>`
                     : state === 'pick' && !running
-                    ? `<button type="button" class="btn btn-sm btn-theme-outline" data-act="pick-song" data-song-id="${esc(song.id)}" aria-label="Choose a match for ${esc(song.artist)} – ${esc(song.title)}">Choose</button>`
+                    ? `<button type="button" class="ct-text" data-act="pick-song" data-song-id="${esc(song.id)}" aria-label="Choose a match for ${esc(song.artist)} – ${esc(song.title)}">Choose</button>`
                     : splitButton({ menu: song.id, songId: song.id, act: 'search-song', label: 'Search', ariaLabel: `Search for ${song.artist} – ${song.title}`, defaults: rowDefaults })}
                 </div>
                 ${fraction != null ? `<span class="missingtabs-bar" style="transform: scaleX(${Math.max(0, Math.min(1, fraction))})"></span>` : ''}
@@ -443,28 +442,32 @@ export function renderMissingTabsTool(container) {
             ? info.describeApi(esc(apiNames))
             : info.describePage;
         const inGuide = Boolean(guide.songs);
+        const runSummary = !fill?.run.running && fill?.run.counts ? summaryText(fill.run.counts()) : '';
+        const statsText = runSummary ? `${stats} · ${runSummary}` : stats;
+        const showCustom = !inGuide && !view.only && (hasCustom || view.includeCustom);
+        const showArtist = !inGuide && !view.only && songs.length && artists.length > 1;
         root.innerHTML = `
           ${modeBar}
           <p class="ct-sub">${descText}</p>
-          <div class="be-stats-row" role="status">${esc(stats)}</div>
+          <div class="be-stats-row" role="status">${esc(statsText)}</div>
           ${!inGuide && view.only ? `
           <div class="be-actions">
             <span class="be-option-title">${esc(view.only.label)} · ${plural(scoped.length, 'song', 'songs')}</span>
-            <button type="button" class="btn btn-sm btn-theme-outline" data-act="show-all" ${fill?.run.running ? 'disabled' : ''}>Show all songs</button>
+            <button type="button" class="ct-text" data-act="show-all" ${fill?.run.running ? 'disabled' : ''}>Show all songs</button>
           </div>` : ''}
-          ${!inGuide && !view.only && (hasCustom || view.includeCustom) ? `
-          <label class="be-option">
-            <input type="checkbox" class="form-check-input" data-act="include-custom" ${view.includeCustom ? 'checked' : ''} ${fill?.run.running ? 'disabled' : ''}>
-            <span class="be-option-title">Include custom music</span>
-          </label>` : ''}
-          ${!inGuide && !view.only && songs.length && artists.length > 1 ? `
-          <label class="be-option be-field">
-            <span class="be-option-title">Artist</span>
+          ${showCustom || showArtist ? `
+          <div class="be-filters">
+            ${showArtist ? `
             <select class="form-select form-select-sm" data-act="artist" aria-label="Artist" ${fill?.run.running ? 'disabled' : ''}>
               <option value="">All artists</option>
               ${artists.map((a) => `<option value="${esc(a)}" ${a === view.artist ? 'selected' : ''}>${esc(a)} (${counts.get(a)})</option>`).join('')}
-            </select>
-          </label>` : ''}
+            </select>` : ''}
+            ${showCustom ? `
+            <label class="be-option">
+              <input type="checkbox" class="form-check-input" data-act="include-custom" ${view.includeCustom ? 'checked' : ''} ${fill?.run.running ? 'disabled' : ''}>
+              <span class="be-option-title">Include custom music</span>
+            </label>` : ''}
+          </div>` : ''}
           ${inGuide ? renderGuide() : (scoped.length > 0 ? renderList(scoped) : (songs.length > 0 ? `<p class="ct-sub">${info.emptyScope}</p>` : ''))}`;
     }
 
