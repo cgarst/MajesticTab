@@ -1190,6 +1190,12 @@ globalThis.addEventListener?.('folderLibrary:reading', (e) => {
     // The songs are all listed when the read is done, whoever started it (the 'read' event below comes only from a read the library page asked for)
     if (p.phase === 'done') { clearTimeout(readingRedrawTimer); readingRedrawTimer = null; redrawLibraryWhileReading(); }
 });
+// The page was drawn from the list in memory and reading the folder again found something different
+globalThis.addEventListener?.('folderLibrary:changed', () => {
+    const input = document.getElementById('libFilterInput');
+    if (!isLibraryOpen() || activeView !== 'library' || (input && (input.value || document.activeElement === input))) return;
+    renderView({ keepScroll: true }).catch((err) => console.warn('[library] redraw failed', err));
+});
 globalThis.addEventListener?.('folderLibrary:read', () => {
     if (!libraryShownPartial) return;
     libraryShownPartial = false;

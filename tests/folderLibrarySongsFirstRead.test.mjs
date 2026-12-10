@@ -58,3 +58,25 @@ test('wait: false waits for the cached read when the library is already indexed'
         assert.equal(songs.length, 2, 'returns the full list at once with no index hero');
     } finally { globalThis.dispatchEvent = had; }
 });
+
+test('wait: false lists what is in memory while the folder is read again, and says so only when it changed', async () => {
+    const had = globalThis.dispatchEvent;
+    const events = [];
+    globalThis.dispatchEvent = (e) => { events.push(e.type); return true; };
+    try {
+        for (const [added, expected] of [[true, true], [false, false]]) {
+            markFolderLibraryStale();
+            events.length = 0;
+            let release; const gate = new Promise((r) => { release = r; });
+            let paths = ['A/B/One'];
+            const { lib } = fakeLibrary();
+            lib.snapshot = () => ({});
+            lib.listSongs = () => paths.map((path) => ({ path }));
+            lib.refresh = () => gate.then(() => { if (added) paths = ['A/B/One', 'A/B/Two']; return true; });
+            assert.equal((await folderLibrarySongs(lib, () => {}, { wait: false })).length, 1, 'does not wait for the read');
+            release();
+            await new Promise((r) => setTimeout(r, 15));
+            assert.equal(events.includes('folderLibrary:changed'), expected);
+        }
+    } finally { globalThis.dispatchEvent = had; }
+});

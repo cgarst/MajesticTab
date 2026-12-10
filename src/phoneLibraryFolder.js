@@ -199,13 +199,6 @@ function canRedrawLibraryInBackground(modal, doc = globalThis.document) {
     return true;
 }
 
-function librarySignature(lib) {
-    return lib.listSongs().map((v) => {
-        const scores = (v.scores || []).map((s) => `${s.id}:${s.name || ''}:${s.tuning || ''}`).join(',');
-        return `${v.path}|${v.title || ''}|${v.artist || ''}|${v.album || ''}|${v.pinned ? 1 : 0}|${v.defaultTab || ''}|${v.tuning || ''}|${scores}|${(v.unmapped?.audio || []).length}`;
-    }).join('\n');
-}
-
 /**
  * Reads the library folder again and redraws the library when what is in it changed (a song, a score, a recording, or metadata added or
  * edited by a sync tool). Nothing is redrawn when the listing is the same, or while a dialog/input/other view is active, and scroll is kept.
@@ -214,10 +207,10 @@ export async function rescanLibrary() {
     const { getFolderLibrary } = await import('./folderLibraryPath.js');
     const lib = getFolderLibrary();
     if (!lib?.enabled || !lib.snapshot?.()) return false;
+    const { librarySignature, markFolderLibraryStale } = await import('./folderLibrarySongs.js');
     const before = librarySignature(lib);
     await lib.refresh();
     if (librarySignature(lib) === before) return false;
-    const { markFolderLibraryStale } = await import('./folderLibrarySongs.js');
     markFolderLibraryStale();
     const modal = await import('./libraryModal.js');
     if (canRedrawLibraryInBackground(modal)) await modal.renderLibraryModal({ keepScroll: true });
