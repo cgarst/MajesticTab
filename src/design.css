@@ -4744,7 +4744,7 @@ body.rec-strip-on .dock-ruler:not(:has(.page-strip.in-dock)):has(.rec-strip) { d
   body:not(.reading-mode):not(.library-view-active):not(.phone-reader) .dock-ruler > #scoreRecStrip.is-synced:not([hidden]) { order: 1; flex: 0 0 auto; width: auto; }
   body:not(.reading-mode):not(.library-view-active):not(.phone-reader) .dock-bpm { order: 2; }
   body:not(.reading-mode):not(.library-view-active):not(.phone-reader) .dock-tools { display: contents; }
-  body:not(.reading-mode):not(.library-view-active):not(.phone-reader) .dock-tools > * { order: 3; }
+  body:not(.reading-mode):not(.library-view-active):not(.phone-reader) :is(.dock-tools, #stemVocalsSlot) > * { order: 3; }
   body:not(.reading-mode):not(.library-view-active):not(.phone-reader) #mobilePlayPauseBtn { width: 44px; min-width: 44px; height: 48px; }
   }
 }
@@ -6569,9 +6569,9 @@ body.phone-reader #soundEditBody .se-primary, body.phone-reader #soundEditBody .
 
 /* Each state shows one layer of text and one row of buttons; the layers share a cell, so nothing below the picture moves.
    Out is faster than in: the run layer waits for the idle one to leave. */
-.split-info, .split-actions { display: grid; }
+.split-info, .split-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
 .split-info { flex: none; min-height: 120px; align-content: start; }
-.split-layer { grid-area: 1 / 1; opacity: 0; visibility: hidden; transition: opacity var(--dur-fast) var(--ease-out), visibility 0s linear var(--dur-fast); }
+.split-layer { grid-area: 1 / 1; min-width: 0; opacity: 0; visibility: hidden; transition: opacity var(--dur-fast) var(--ease-out), visibility 0s linear var(--dur-fast); }
 .split-layer-run { transform: translateY(8px); }
 .split-view[data-state="idle"] .split-layer-idle,
 .split-view:not([data-state="idle"]) .split-layer-run { opacity: 1; visibility: visible; transition: opacity var(--dur-base) var(--ease-out) var(--dur-fast), transform var(--dur-base) var(--ease-out) var(--dur-fast), visibility 0s; }
