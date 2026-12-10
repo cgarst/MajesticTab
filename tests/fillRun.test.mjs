@@ -315,3 +315,41 @@ test('copyLinkedVideoMap: only audio from the song’s video takes its sync poin
     await copyLinkedVideoMap(lib, 'song', `https://svc.test/audio?q=${encodeURIComponent(watchAddress('vid123'))}`);
     assert.deepEqual(written, [{ scoreSha: 'sha', recordingId: 'a-1', anchorType: 'bar', points: [1] }]);
 });
+
+test('resolvePick queues downloads while earlier picks are still in flight', async () => {
+    const choose = { options: [{ label: 'Opt', detail: 'Band', value: '1' }], addressFor: (v) => `addr:${v}` };
+    const gates = new Map();
+    const asked = [];
+    const run = createFillRun({
+        songs: [song('a', 'One'), song('b', 'Two')],
+        sources: [SRC('s1')],
+        fetchOne: async (s, source, o) => {
+            if (!o.address) return { kind: 'choose', choose };
+            asked.push(`${s.id}:${o.address}`);
+            await new Promise((r) => gates.set(s.id, r));
+            return { kind: 'file', file: file(`${s.id}.gp5`) };
+        },
+        attach: async () => true
+    });
+    await run.start();
+    assert.deepEqual([run.items.get('a').state, run.items.get('b').state], ['pick', 'pick']);
+
+    const done = run.resolvePick('a', '1');
+    assert.equal(run.run.running, true);
+    assert.equal(run.items.get('a').state, 'searching');
+
+    await run.resolvePick('b', '1');
+    assert.equal(run.items.get('b').state, 'queued');
+    assert.deepEqual(asked, ['a:addr:1']);
+
+    gates.get('a')();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(asked, ['a:addr:1', 'b:addr:1']);
+    assert.equal(run.items.get('a').state, 'added');
+    assert.equal(run.items.get('b').state, 'searching');
+
+    gates.get('b')();
+    await done;
+    assert.equal(run.run.running, false);
+    assert.equal(run.items.get('b').state, 'added');
+});

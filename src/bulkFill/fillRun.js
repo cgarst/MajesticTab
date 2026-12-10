@@ -35,6 +35,7 @@ export function createFillRun({ songs, sources, fetchOne, attach, remembered = n
     const queue = []; // songs waiting for a turn
     const inflight = new Set(); // the songs being asked for now (at most `concurrency`)
     const only = new Map(); // song id -> the providers to ask for it, when not the run's own (a row's Search)
+    const pickArgs = new Map(); // song id -> { startAt, address } for a parked pick's chosen match
     const notify = () => { try { onChange(); } catch { /* a listener must not break the run */ } };
     const set = (id, patch) => { Object.assign(items.get(id), patch); notify(); };
 
@@ -80,8 +81,10 @@ export function createFillRun({ songs, sources, fetchOne, attach, remembered = n
     function pump() {
         while (run.running && !run.controller.signal.aborted && inflight.size < concurrency && queue.length) {
             const song = queue.shift();
+            const picked = pickArgs.get(song.id);
+            pickArgs.delete(song.id);
             run.current = song.id;
-            const task = settle(song)
+            const task = settle(song, picked?.startAt ?? 0, picked?.address ?? '')
                 .catch((error) => { if (!run.error) run.error = error?.message || 'The run stopped.'; queue.length = 0; run.controller.abort(); })
                 .finally(() => { inflight.delete(task); pump(); });
             inflight.add(task);
@@ -116,6 +119,7 @@ export function createFillRun({ songs, sources, fetchOne, attach, remembered = n
         } finally {
             run.stopped = run.controller.signal.aborted;
             queue.length = 0;
+            pickArgs.clear();
             for (const item of items.values()) if (item.state === 'searching' || item.state === 'queued') Object.assign(item, { state: 'queued', fraction: null, label: '' });
             run.running = false;
             run.stopping = false;
@@ -136,6 +140,7 @@ export function createFillRun({ songs, sources, fetchOne, attach, remembered = n
             return Promise.resolve();
         }
         if (list) only.set(song.id, list); else only.delete(song.id);
+        pickArgs.delete(song.id);
         Object.assign(items.get(song.id), { state: 'queued', message: '', choose: null, fraction: null, label: '' });
         if (!run.running) return start([song.id]);
         queue.push(song);
@@ -144,24 +149,31 @@ export function createFillRun({ songs, sources, fetchOne, attach, remembered = n
         return Promise.resolve();
     }
 
-    /** Asks again for a parked song with the match a person chose. */
-    async function resolvePick(songId, value) {
+    /** Queues a parked song to be asked again with the match a person chose. Resolves when the run finishes (or at once if already running). */
+    function resolvePick(songId, value) {
         const item = items.get(songId);
         const song = songs.find((s) => s.id === songId);
-        if (!item?.choose || !song) return;
+        if (!item?.choose || !song) return Promise.resolve();
         const { addressFor, sourceId } = item.choose;
         const list = only.get(songId) || sources;
         const sourceIndex = Math.max(0, list.findIndex((s) => s.id === sourceId));
-        run.controller = new AbortController();
-        try {
-            await settle(song, sourceIndex, addressFor(value), list);
-        } catch (error) {
+        let address = '';
+        try { address = addressFor(value); } catch (error) {
             set(songId, { state: 'failed', message: error?.message || 'Could not fetch a tab.', choose: null });
+            return Promise.resolve();
         }
+        pickArgs.set(songId, { startAt: sourceIndex, address });
+        Object.assign(item, { state: 'queued', message: '', choose: null, fraction: null, label: '' });
+        if (!run.running) return start([song.id]);
+        if (!queue.includes(song)) queue.push(song);
+        notify();
+        pump();
+        return Promise.resolve();
     }
 
     /** Puts a song back in the queue (for a retry). */
     function requeue(songId) {
+        pickArgs.delete(songId);
         if (items.has(songId)) set(songId, { state: 'queued', message: '', choose: null, fraction: null, label: '' });
     }
 

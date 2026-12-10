@@ -718,13 +718,16 @@ export function renderMissingTabsTool(container) {
         if (!st.fill) return;
         const { chooseMatch } = await import('../urlImport/chooseMatch.js');
         const parked = [...st.fill.run.items].filter(([id, item]) => item.state === 'pick' && (only ? id === only : !st.excluded.has(id)));
+        let pendingRun = null;
         for (const [id, item] of parked) {
             const song = songs.find((s) => s.id === id);
             const value = await chooseMatch({ ...item.choose, query: song ? `${song.artist} ${song.title}` : item.choose.query });
             if (value === null) { if (parked.length > 1) break; continue; }
-            await st.fill.run.resolvePick(id, value);
+            const wasRunning = st.fill.run.run.running;
+            const done = st.fill.run.resolvePick(id, value);
+            if (!wasRunning) pendingRun = done.then(() => afterRun(st.fill.run, false, mode));
         }
-        if (st.fill.run.counts().added) window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+        if (pendingRun) await pendingRun;
     }
 
     // --- The walkthrough ---
