@@ -8,6 +8,7 @@ import { getFolderLibrary, pathLibrary, pathScoreTabs } from './folderLibraryPat
 import { dropStaleResume } from './folderLibraryResume.js';
 import { showToast } from './utils/toast.js';
 import { refreshFolderPins } from './folderLibraryPins.js';
+import { syncFolderProviders } from './folderLibraryProviders.js';
 import { coverUrlOf } from './folderLibraryMusicBrainz.js';
 import { hiddenTuningsOf } from './utils/hiddenTunings.js';
 
@@ -69,7 +70,7 @@ export async function folderLibrarySongs(lib = getFolderLibrary(), toast = showT
     if (!lib?.enabled) return null;
     if (stale || !lib.snapshot?.()) {
         const read = async () => {
-            try { await lib.refresh(); stale = false; firstReadFailed = false; await refreshFolderPins(lib); try { dropStaleResume(lib.listSongs().map((v) => v.path)); } catch { /* optional */ } } catch (err) { firstReadFailed = true; console.warn('Folder library could not be read:', err); toast(LIBRARY_NOT_READ, 'error', 6000, 'folder-library-read'); }
+            try { await lib.refresh(); stale = false; firstReadFailed = false; await refreshFolderPins(lib); syncFolderProviders(lib).catch(() => {}); try { dropStaleResume(lib.listSongs().map((v) => v.path)); } catch { /* optional */ } } catch (err) { firstReadFailed = true; console.warn('Folder library could not be read:', err); toast(LIBRARY_NOT_READ, 'error', 6000, 'folder-library-read'); }
             try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:read')); } catch { /* no events here (tests) */ }
         };
         // The library page does not wait when indexing is required: it lists the songs read so far and draws again as more come (`folderLibrary:reading`).

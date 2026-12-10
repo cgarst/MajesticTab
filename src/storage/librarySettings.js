@@ -3,13 +3,39 @@
 // which older versions of the app read and which tree sync leaves alone.
 //   _library/settings/search-providers.json   the search providers and their deleted markers: the only setting that syncs (AGENTS.md). Merged
 //                                             with the same rule as before (recordSync.mergeSourceLists: newer edit wins, a deletion marker beats
-//                                             older edits), by tree sync on both sides and with each device's own list (folderLibraryDeviceSync.js)
+//                                             older edits) with each device's own list when the library is read and when the list is edited
+//                                             (folderLibraryProviders.js). The folder itself is carried between devices by whatever syncs it.
 //   _library/soundfonts/<id>.<ext>            a SoundFont's bytes, named by its id (the same ids as the device's SoundFont store and the old layout)
 //   _library/soundfonts/<id>.json             what the SoundFont list shows: { id, name, size, addedAt, file }
 // Pure: no store or browser access here.
+import { mergeSourceLists, readSourceList, readTombstones } from '../recordSync.js';
 
+export const PROVIDERS_PATH = '_library/settings/search-providers.json';
 export const SOUNDFONT_DIR = '_library/soundfonts/';
+const PROVIDERS_FORMAT = 'majestictab_search_providers';
 const FONT_FORMAT = 'majestictab_soundfont';
+
+// ---- search providers ----
+/** { doc: { sources, deleted } } from the file's text; an unreadable or foreign file, or a newer version, gives { readOnly: true } and is never written. */
+export function parseProviders(text) {
+    let doc;
+    try { doc = JSON.parse(text); } catch { return { doc: null, readOnly: true, problems: ['unreadable'] }; }
+    if (doc?.format !== PROVIDERS_FORMAT) return { doc: null, readOnly: true, problems: ['not a search provider list'] };
+    if (Number(doc.version) > 1) return { doc, readOnly: true, problems: ['newer-version'] };
+    return { doc: newProviders(doc.sources, doc.deleted), readOnly: false, problems: [] };
+}
+export const newProviders = (sources = [], deleted = {}) => ({ format: PROVIDERS_FORMAT, version: 1, sources: readSourceList(sources), deleted: readTombstones(deleted) });
+/** Stable text: the same list gives the same bytes on every device. */
+export function serializeProviders(doc) {
+    const sources = [...readSourceList(doc.sources)].sort((a, b) => (String(a.id) < String(b.id) ? -1 : 1));
+    const deleted = Object.fromEntries(Object.entries(readTombstones(doc.deleted)).sort(([a], [b]) => (a < b ? -1 : 1)));
+    return `${JSON.stringify({ format: PROVIDERS_FORMAT, version: 1, sources, deleted }, null, 2)}\n`;
+}
+/** Two lists combined: every entry carries its own time, and deletions their markers. */
+export function mergeProviders(a, b) {
+    const { sources, tombs } = mergeSourceLists(readSourceList(a?.sources), readSourceList(b?.sources), readTombstones(a?.deleted), readTombstones(b?.deleted));
+    return newProviders(sources, tombs);
+}
 
 // ---- SoundFonts ----
 const extOf = (name) => (/\.sf3$/i.test(String(name || '')) ? '.sf3' : '.sf2');

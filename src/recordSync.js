@@ -3,6 +3,8 @@
 
 export const TAB_SOURCES_KEY = 'majestictab_tab_sources';
 export const TAB_SOURCES_DELETED_KEY = 'majestictab_tab_sources_deleted';
+/** Sent on `window` when this device's search provider list is saved (webSearch.saveSources), so the library folder's copy follows (folderLibraryProviders.js). */
+export const SOURCES_SAVED_EVENT = 'majestictab:tab-sources-saved';
 
 /**
  * The only settings a sync moves between devices (AGENTS.md, "Settings: persist on the device, do not sync"): pins, the search

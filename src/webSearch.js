@@ -2,7 +2,7 @@
 // Web search for tabs: the search provider list and the handoff of a search to the system's default web browser.
 
 import { sourceFetchesCached, sourceFetches } from './urlImport/sourceKind.js';
-import { defaultFirst } from './recordSync.js';
+import { defaultFirst, SOURCES_SAVED_EVENT } from './recordSync.js';
 import { showToast } from './utils/toast.js';
 
 export const SOURCES_STORAGE_KEY = 'majestictab_tab_sources';
@@ -138,6 +138,7 @@ export function saveSources(sources) {
     try {
         localStorage.setItem(SOURCES_STORAGE_KEY, JSON.stringify(sources));
     } catch {}
+    try { globalThis.dispatchEvent?.(new CustomEvent(SOURCES_SAVED_EVENT)); } catch {}   // the library folder's copy follows (folderLibraryProviders.js)
 }
 
 export function resetToDefaultSources() {
