@@ -5349,7 +5349,7 @@ function renderToolsView(container) {
             { id: 'missingtabs', group: 'library', title: 'Bulk search', readout: missingTabsReadout },
             { id: 'bulkmap', group: 'library', title: 'Bulk audio mapping', readout: bulkMapReadout },
             // Listed once this build says it can split (stemSplit.js)
-            { id: 'bulkstems', group: 'library', title: 'Bulk instrument separation', readout: bulkStemsReadout, available: async () => Boolean(await splitStatus()) },
+            { id: 'bulkstems', group: 'library', title: 'Bulk separation', readout: bulkStemsReadout, available: async () => Boolean(await splitStatus()) },
             { id: 'bulkexport', group: 'library', title: 'Bulk export', readout: bulkExportReadout },
         ] : [])
     );
