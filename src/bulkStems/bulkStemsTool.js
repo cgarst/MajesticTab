@@ -130,7 +130,13 @@ function startRun(songs) {
     let task = null;
     const follow = () => {
         const item = mine.items.get(mine.current);
-        if (item) task?.update({ detail: `${PHASES[item.phase] || 'Working'} · ${mine.count('done') + 1} of ${mine.total}`, percent: item.overall, indeterminate: item.phase === 'prepare' || item.phase === 'save' });
+        if (!item) return;
+        const settled = mine.count('done') + mine.count('failed');
+        const active = item.state === 'splitting';
+        const fraction = active ? (item.overall || 0) / 100 : 0;
+        const percent = mine.total ? Math.round(((settled + fraction) / mine.total) * 100) : 0;
+        const index = Math.min(mine.total, settled + (active ? 1 : 0));
+        task?.update({ detail: `${PHASES[item.phase] || 'Working'} · ${index} of ${mine.total}`, percent, indeterminate: false });
     };
     listeners.add(follow);
     task = startBackgroundTask({ kind: 'split', title: 'Separating instruments', indeterminate: false, onCancel: () => mine.stop() });

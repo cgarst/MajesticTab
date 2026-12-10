@@ -95,7 +95,13 @@ function startRun(entries) {
     let task = null;
     const follow = () => {
         const item = mine.items.get(mine.current);
-        if (item) task?.update({ detail: `Mapping · ${mine.count('done') + 1} of ${mine.total}`, percent: item.progress, indeterminate: false });
+        if (!item) return;
+        const settled = mine.count('done') + mine.count('failed');
+        const active = item.state === 'mapping';
+        const fraction = active ? (item.progress || 0) / 100 : 0;
+        const percent = mine.total ? Math.round(((settled + fraction) / mine.total) * 100) : 0;
+        const index = Math.min(mine.total, settled + (active ? 1 : 0));
+        task?.update({ detail: `Mapping · ${index} of ${mine.total}`, percent, indeterminate: false });
     };
     listeners.add(follow);
     task = startBackgroundTask({ kind: 'sync', title: 'Mapping tabs', indeterminate: false, onCancel: () => mine.stop() });
