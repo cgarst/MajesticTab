@@ -23,6 +23,7 @@ export const isRecordingMetaKey = (key) => typeof key === 'string' && key.starts
 
 const key = (songKey) => `${REC_META_PREFIX}${encodeURIComponent(String(songKey).toLowerCase())}`;
 const MAX_NAMES = 12;
+const MAX_ID = 2000;
 
 const str = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
 
@@ -35,21 +36,21 @@ function cleanMeta(raw) {
     const label = str(raw.label, 200);
     if (label) out.label = label;
     if (Number.isInteger(raw.packIndex) && raw.packIndex >= 0) out.packIndex = raw.packIndex;
-    const stemOf = str(raw.stemOf, 200);
+    const stemOf = str(raw.stemOf, MAX_ID);
     if (stemOf) out.stemOf = stemOf;
-    const formOf = str(raw.formOf, 200);
+    const formOf = str(raw.formOf, MAX_ID);
     if (formOf) out.formOf = formOf;
     const instrument = str(raw.instrument, 40);
     if (instrument) out.instrument = instrument;
     // On the lead of a set of stems: the media key of the mix they were split from, and whether they add up to it
-    const splitFrom = str(raw.splitFrom, 200);
+    const splitFrom = str(raw.splitFrom, MAX_ID);
     if (splitFrom) {
         out.splitFrom = splitFrom;
         if (raw.stemsComplete === true) out.stemsComplete = true;
     }
     if (Array.isArray(raw.stems)) {
         const stems = raw.stems.map((m) => {
-            const audioId = str(m?.audioId, 200);
+            const audioId = str(m?.audioId, MAX_ID);
             if (!audioId) return null;
             const entry = { audioId, label: str(m.label, 200) || 'Stem' };
             const inst = str(m.instrument, 40);

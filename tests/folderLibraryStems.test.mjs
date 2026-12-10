@@ -25,7 +25,7 @@ const set = [
     { name: 'Tune - Bass.flac', label: 'Bass', instrument: 'bass', data: u8('bass bytes'), type: 'audio/flac', durationMs: 1000 },
 ];
 
-async function setup() {
+async function setup(songPath = T) {
     forgetPathContexts();
     const device = mem();
     setDeviceLocalStorage(device);
@@ -34,14 +34,14 @@ async function setup() {
     const s = createIndexedDbStore(fake);
     await s.open({ create: true });
     const score = await sha256(u8('score'));
-    await s.write(`${T}/Tune.gp5`, u8('score'));
-    await saveSongJson(s, T, { base: null, next: { ...newSongJson(), recordings: [] } });
+    await s.write(`${songPath}/Tune.gp5`, u8('score'));
+    await saveSongJson(s, songPath, { base: null, next: { ...newSongJson(), recordings: [] } });
     s.close();
     const lib = createFolderLibrary({ storage: flag(true), ...fake });
     await lib.refresh();
     globalThis.majesticFolderLibrary = lib;
     const dump = async () => { const t = createIndexedDbStore(fake); await t.open({}); const out = {}; for (const e of await t.list('')) out[e.path] = new TextDecoder().decode(await t.read(e.path)); t.close(); return out; };
-    const key = pathPlayerKey({ librarySongId: T, tabId: score, artist: 'Band', title: 'Tune' }, lib);
+    const key = pathPlayerKey({ librarySongId: songPath, tabId: score, artist: 'Band', title: 'Tune' }, lib);
     return { lib, key, dump, device };
 }
 
@@ -190,4 +190,27 @@ test('flag off or an ordinary song key: pathAddStems answers null so the old flo
         assert.ok(guard > 0 && guard < src.indexOf('await saveAudioFile({'), 'the guard comes before the old saving');
         assert.match(src, /if \(inFolder\) \{[\s\S]*?return;\s*\}\n\s*for \(let i = 0; i < rows\.length; i\+\+\) \{/);
     });
+});
+
+test('Stem audioIds longer than 200 characters are preserved in recording meta and readable via pathAudioFile', async () => {
+    const longPath = 'Between the Buried and Me/Colors/Foam Born (A) The Backtrack';
+    const longStem = 'Between the Buried and Me - Foam Born (A) The Backtrack - Guitar';
+    const { key } = await setup(longPath);
+    const added = await pathAddStems(key, {
+        stems: [
+            { name: `${longStem} - Guitar.m4a`, type: 'audio/mp4', data: u8('guitar').buffer, label: 'Guitar', instrument: 'guitar' },
+            { name: `${longStem} - Bass.m4a`, type: 'audio/mp4', data: u8('bass').buffer, label: 'Bass', instrument: 'bass' },
+        ],
+    });
+    assert.ok(added.lead.id.length > 200);
+    const meta = listRecordingMeta(key)[`local_${added.lead.id}`];
+    assert.equal(meta.stems.length, 2);
+    for (const s of meta.stems) {
+        assert.ok(s.audioId.length > 200);
+        const file = await pathAudioFile(s.audioId);
+        assert.ok(file?.data?.byteLength > 0);
+    }
+    const follower = listRecordingMeta(key)[`local_${meta.stems[1].audioId}`];
+    assert.equal(follower.stemOf, `local_${added.lead.id}`);
+    delete globalThis.localStorage; setDeviceLocalStorage(null);
 });
