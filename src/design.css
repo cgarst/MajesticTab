@@ -3950,10 +3950,12 @@ body:not(.library-view-active):not(.dock-off) .mobile-playback-dock.has-audio-so
 .jam-modal-body .form-control::placeholder { color: var(--ink2); }
 .jam-label, .jam-help { color: var(--ink2); }
 .jam-card, .jam-list-row { background: var(--s2); border: 0; border-radius: var(--r-card); }
-.jam-list-row { min-height: 56px; }
+.jam-list-row { min-height: 56px; flex-wrap: wrap; }
+.jam-row-main { flex: 1 1 12rem; }
 .jam-qr { border-radius: var(--r-control); }
 .jam-status { margin: 0; font-weight: 400; color: var(--ink2); }
-.jam-matrix-badge { font-size: 0.75rem; font-weight: 400; color: var(--warn); }
+.jam-matrix-name { background: var(--s1); }
+.jam-matrix-badge { font-size: 0.75rem; font-weight: 400; color: var(--ink2); padding: 0; }
 .jam-matrix-sum { border-bottom: 0; }
 .jam-danger { margin-top: 1.25rem; padding-top: 0.5rem; }
 .jam-danger .jam-label { color: var(--danger); }
@@ -3968,12 +3970,18 @@ body:not(.library-view-active):not(.dock-off) .mobile-playback-dock.has-audio-so
 .jam-modal-body [data-jam-rename-save], .jam-modal-body [data-jam-qr][aria-pressed="true"] { background: var(--s3) !important; color: var(--ink) !important; }
 
 /* Matrix cells: a tone step shows the choice, not a colored button */
-.jam-matrix-cell.btn-theme-outline { background: var(--s3) !important; color: var(--ink) !important; border-radius: var(--r-control); }
-.jam-matrix-cell.btn-theme-primary { background: var(--ink) !important; color: var(--ground) !important; border-radius: var(--r-control) !important; }
-@media (hover: hover) { .jam-matrix-cell.btn-theme-primary:hover:not(:disabled) { background: var(--ink) !important; color: var(--ground) !important; border-radius: var(--r-control) !important; } }
+.jam-matrix-cell.btn-theme-outline { background: color-mix(in srgb, var(--ink) 14%, var(--s2)) !important; color: var(--ink) !important; border-radius: var(--r-control) !important; }
+.jam-matrix-cell[aria-pressed="true"] { background: var(--ink) !important; color: var(--ground) !important; border-radius: var(--r-control) !important; }
+@media (hover: hover) { .jam-matrix-cell[aria-pressed="true"]:hover:not(:disabled) { background: var(--ink) !important; color: var(--ground) !important; border-radius: var(--r-control) !important; } }
 
 /* The control-request card floats: shadow only, no border or glow */
-.jam-request-card { border: 0; box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.5); border-radius: var(--r-card); animation: popIn var(--dur-base) var(--ease-out); }
+.jam-request-card { border: 0; border-radius: var(--r-card); animation: popIn var(--dur-base) var(--ease-out); }
+
+.jam-identify-flash { background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.jam-identify-label { border-radius: var(--r-card); border: 0; color: var(--ink); background: var(--s2); box-shadow: var(--shadow-float); font-weight: 600; }
+.jam-live-dot { background: var(--hue); animation: jamLivePulse 2s ease-out infinite; }
+@keyframes jamLivePulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.85); } }
+#toolsMenu #jamToggleBtn.jam-active { background: var(--s3) !important; color: var(--ink) !important; box-shadow: none !important; }
 
 @media (pointer: coarse) {
   .jam-modal-body .btn, .jam-request-card .btn { min-height: 44px; min-width: 44px; }
@@ -3982,7 +3990,6 @@ body:not(.library-view-active):not(.dock-off) .mobile-playback-dock.has-audio-so
 }
 .jam-modal-body .form-switch .form-check-label { padding-left: 0.5rem; }
 .jam-modal-body .form-switch { min-height: 44px; display: flex; align-items: center; }
-.jam-matrix-cell.btn-theme-outline { background: color-mix(in srgb, var(--ink) 14%, var(--s2)) !important; }
 
 /* Controls reference inside Settings: flat tone steps, no outlines or hairlines */
 #controllerHelpModal .controller-ref-card { background: var(--s1); border: 0; border-radius: var(--r-card); }

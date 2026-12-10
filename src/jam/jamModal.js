@@ -122,7 +122,7 @@ export function createJamModal(manager, { updateSetting }) {
 
     function webGuestPanel(settings) {
         return `
-        <p class="jam-help mb-3">You're joining a Jam hosted at <strong>${esc(location.host)}</strong>. Each device plays the song locally, so keep this tab open and in front.</p>
+        <p class="jam-help mb-3">You're joining a jam hosted at <strong>${esc(location.host)}</strong>. Each device plays the song locally, so keep this tab open and in front.</p>
         <div class="jam-field mb-3">
           <label class="jam-label" for="jamNameInput">Your name</label>
           <input type="text" class="form-control form-control-sm" id="jamNameInput" maxlength="40" value="${esc(settings.name)}">
@@ -209,7 +209,7 @@ export function createJamModal(manager, { updateSetting }) {
         const unsetCount = roster.filter((p) => trackStateFor(session, p.id) === 'unset').length;
         return `
         <div class="jam-label">Track assignments</div>
-        <div class="jam-help mb-2">Give each person tracks, or mark them Listening. New people start as Listening.${unsetCount ? ` ${unsetCount} ${unsetCount === 1 ? 'person is' : 'people are'} Not set.` : ''}</div>
+        <div class="jam-help mb-2">Give each person tracks, or mark them listening. New people start as listening.${unsetCount ? ` ${unsetCount} ${unsetCount === 1 ? 'person is' : 'people are'} not set.` : ''}</div>
         <div class="jam-matrix-wrap mb-3">
           <div class="jam-matrix" style="--jam-cols:${tracks.length + 1}">
             <span></span>
@@ -223,11 +223,10 @@ export function createJamModal(manager, { updateSetting }) {
                 <span class="jam-matrix-person">${esc(person.name)}</span>
                 <span class="jam-matrix-meta">
                   ${state === 'unset' ? '<span class="jam-matrix-badge">Not set</span>' : ''}
-                  ${person.key === 'host' ? '' : `<button type="button" class="btn btn-sm btn-theme-icon p-0 px-1" data-jam-identify="${esc(person.key)}" title="Flash and beep on this device" aria-label="Identify ${esc(person.name)}"><i class="bi-broadcast"></i></button>`}
                 </span>
               </div>
-              ${tracks.map((t) => `<button type="button" class="btn btn-sm p-0 jam-matrix-cell ${mine.includes(t.index) ? 'btn-theme-primary' : 'btn-theme-outline'}" data-jam-assign="${esc(person.key)}" data-jam-track="${t.index}" aria-pressed="${mine.includes(t.index)}" aria-label="${esc(person.name)}: ${esc(t.name)}">${mine.includes(t.index) ? '<i class="bi-check-lg"></i>' : ''}</button>`).join('')}
-              <button type="button" class="btn btn-sm p-0 jam-matrix-cell ${state === 'listening' ? 'btn-theme-primary' : 'btn-theme-outline'}" data-jam-listening="${esc(person.key)}" aria-pressed="${state === 'listening'}" aria-label="${esc(person.name)}: Listening">${state === 'listening' ? '<i class="bi-headphones"></i>' : ''}</button>
+              ${tracks.map((t) => `<button type="button" class="btn btn-sm p-0 jam-matrix-cell btn-theme-outline" data-jam-assign="${esc(person.key)}" data-jam-track="${t.index}" aria-pressed="${mine.includes(t.index)}" aria-label="${esc(person.name)}: ${esc(t.name)}">${mine.includes(t.index) ? '<i class="bi-check-lg"></i>' : ''}</button>`).join('')}
+              <button type="button" class="btn btn-sm p-0 jam-matrix-cell btn-theme-outline" data-jam-listening="${esc(person.key)}" aria-pressed="${state === 'listening'}" aria-label="${esc(person.name)}: Listening">${state === 'listening' ? '<i class="bi-headphones"></i>' : ''}</button>
               <div class="jam-matrix-sum jam-help">${esc(resultText(session, person.key, trackNames))}</div>`;
             }).join('')}
           </div>
@@ -239,7 +238,7 @@ export function createJamModal(manager, { updateSetting }) {
           <div class="jam-label mt-2">Rules for people who are Listening</div>
           ${pillGroup('Hears', 'listeningHears', normListening(settings.listeningHears), [['all', 'Everything'], ['backing', 'Only the backing']])}
         </div>
-        <div class="jam-help mb-3">The backing is every track nobody has.${anyTaken ? '' : ' Listening rules do nothing until a track is assigned.'} Only ${instrument} tracks can be assigned. Assignments reset when the song changes; Listening stays.</div>`;
+        <div class="jam-help mb-3">The backing is every track nobody has.${anyTaken ? '' : ' Listening rules do nothing until a track is assigned.'} Only ${instrument} tracks can be assigned. Assignments reset when the song changes; listening stays.</div>`;
     }
 
     let qrUrl = null;
@@ -250,7 +249,7 @@ export function createJamModal(manager, { updateSetting }) {
             <div class="fw-semibold jam-address">${esc(text)}</div>
             <div class="jam-addr-actions">
               <button type="button" class="btn btn-sm btn-theme-outline" data-jam-copy="${esc(text)}" aria-label="Copy ${esc(text)}">Copy</button>
-              ${withQr ? `<button type="button" class="btn btn-sm ${open ? 'btn-theme-primary' : 'btn-theme-outline'}" data-jam-qr="${esc(text)}" aria-pressed="${open}" aria-label="Show QR code for ${esc(text)}">QR</button>` : ''}
+              ${withQr ? `<button type="button" class="btn btn-sm btn-theme-outline" data-jam-qr="${esc(text)}" aria-pressed="${open}" aria-label="Show QR code for ${esc(text)}">QR</button>` : ''}
             </div>
           </div>
           ${open ? `<div class="jam-qr mt-1 mb-2" id="jamQr" data-url="${esc(text)}" aria-label="QR code for ${esc(text)}"></div>` : ''}`;
@@ -289,7 +288,7 @@ export function createJamModal(manager, { updateSetting }) {
               <div class="jam-row-main">
                 ${renamingId === p.id
                   ? `<div class="d-flex gap-2 align-items-center"><input type="text" class="form-control form-control-sm" id="jamRenameInput" maxlength="24" value="${esc(p.name === p.originalName ? p.name : p.name.replace(/ \(\d+\)$/, ''))}" placeholder="${esc(p.originalName)}" data-jam-rename-for="${esc(p.id)}">
-                      <button type="button" class="btn btn-sm btn-theme-primary" data-jam-rename-save="${esc(p.id)}">Save</button>
+                      <button type="button" class="btn btn-sm btn-theme-outline" data-jam-rename-save="${esc(p.id)}">Save</button>
                       <button type="button" class="btn btn-sm btn-theme-outline" data-jam-rename-cancel>Cancel</button></div>`
                   : `<span class="fw-semibold">${esc(p.name)}${p.name !== p.originalName ? ` <span class="jam-help">(${esc(p.originalName)})</span>` : ''}${isController ? ' <span class="jam-status">· Controller</span>' : ''}</span>`}
                 <span class="jam-help">${p.ready ? 'Ready' : esc(PEER_STATUS_LABELS[p.status] || 'Loading')} · RTT ${Math.round(p.rttMs || 0)} ms${p.driftMs === null || p.driftMs === undefined ? '' : ` · drift ${p.driftMs} ms`}${p.ytDriftMs === null || p.ytDriftMs === undefined ? '' : ` · YouTube drift ${p.ytDriftMs} ms`}</span>

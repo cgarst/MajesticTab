@@ -30,7 +30,7 @@ export function runIdentify() {
         flash.id = 'jamIdentifyFlash';
         flash.className = 'jam-identify-flash';
         flash.setAttribute('aria-hidden', 'true');
-        flash.innerHTML = '<div class="jam-identify-label"><i class="bi-broadcast"></i> The host is finding you</div>';
+        flash.innerHTML = '<div class="jam-identify-label">The host is finding you</div>';
         document.body.appendChild(flash);
     }
     // Restart the animation if Identify is tapped again while it is still running.
