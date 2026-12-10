@@ -82,11 +82,15 @@ test('a service that asks for a token anywhere but the query gets none sent', as
 });
 
 test('a built-in address comes from the code, and only a web page search gets the extra words', async () => {
-    const { getSources, buildSearchUrl, getSearchWords, setSearchWords, withSearchWords, DEFAULT_SOURCES, SOURCES_STORAGE_KEY } = await import('../src/webSearch.js');
+    const { getSources, buildSearchUrl, getSearchWords, setSearchWords, withSearchWords, searchQueryFor, DEFAULT_SOURCES, SOURCES_STORAGE_KEY } = await import('../src/webSearch.js');
     store.set(SOURCES_STORAGE_KEY, JSON.stringify(DEFAULT_SOURCES.map((d) => ({ ...d, urlTemplate: `${d.urlTemplate}+old`, defaultUrl: 'x' }))));
     assert.deepEqual(getSources().map((s) => s.urlTemplate), DEFAULT_SOURCES.map((d) => d.urlTemplate));
     assert.equal(getSearchWords('tab'), 'guitar pro tab');
     assert.equal(withSearchWords('a b', 'audio'), 'a b mp3');
+    assert.equal(searchQueryFor({ id: 'custom' }, 'a b', 'tab'), 'a b guitar pro tab', 'default is to include search words');
+    assert.equal(searchQueryFor({ id: 'custom', includeSearchWords: true }, 'a b', 'tab'), 'a b guitar pro tab');
+    assert.equal(searchQueryFor({ id: 'custom', includeSearchWords: false }, 'a b', 'tab'), 'a b', 'provider opting out omits search words');
+    assert.equal(searchQueryFor({ id: 'custom', includeSearchWords: false }, 'a b', 'audio'), 'a b', 'audio search also omits search words when opted out');
     setSearchWords('audio', '');
     assert.equal(withSearchWords('a b', 'audio'), 'a b', 'an emptied field adds nothing');
     assert.equal(buildSearchUrl({ urlTemplate: `${HOST}/api/get?q=%s&token=abc` }, 'a & b'), `${HOST}/api/get?q=a+%26+b&token=abc`);

@@ -124,7 +124,7 @@ function makeProvidersGroup() {
 
         // Individual provider rows
         const renderProvider = (src, rowsEl) => {
-            const helpText = `${src.urlTemplate || 'No URL template'}${sourceFetchesCached(src) ? ' • Fetches a file' : ''}${src.isSeed ? ' • Built-in' : ''}`;
+            const helpText = `${src.urlTemplate || 'No URL template'}${sourceFetchesCached(src) ? ' • Fetches a file' : ''}${!src.isSeed && src.includeSearchWords === false ? ' • No default search words' : ''}${src.isSeed ? ' • Built-in' : ''}`;
 
             const editBtn = el('button', 'btn btn-sm srow-ghost', 'Edit');
             editBtn.type = 'button';
@@ -172,6 +172,32 @@ function makeProvidersGroup() {
                 urlWrap.appendChild(urlInput);
                 urlWrap.appendChild(urlHint);
                 editorSlot.appendChild(urlWrap);
+
+                let wordsSwitch = null;
+                if (!src.isSeed) {
+                    wordsSwitch = el('input', 'form-check-input theme-switch');
+                    wordsSwitch.type = 'checkbox';
+                    wordsSwitch.role = 'switch';
+                    wordsSwitch.id = `providerIncludeWords_${src.id}`;
+                    wordsSwitch.checked = src.includeSearchWords !== false;
+                    wordsSwitch.setAttribute('aria-label', 'Include default search words');
+
+                    const wordsLabel = el('label', 'small d-block mb-0', 'Include default search words');
+                    wordsLabel.htmlFor = wordsSwitch.id;
+                    wordsLabel.style.cursor = 'pointer';
+                    const wordsHint = el('div', 'form-text small text-white-50 mt-0', 'Adds the default search words when opening a web search.');
+                    const wordsText = el('div');
+                    wordsText.appendChild(wordsLabel);
+                    wordsText.appendChild(wordsHint);
+
+                    const switchWrap = el('div', 'form-check form-switch mb-0 flex-shrink-0');
+                    switchWrap.appendChild(wordsSwitch);
+
+                    const wordsRow = el('div', 'd-flex align-items-center justify-content-between gap-3');
+                    wordsRow.appendChild(wordsText);
+                    wordsRow.appendChild(switchWrap);
+                    editorSlot.appendChild(wordsRow);
+                }
 
                 // Action buttons footer
                 const footer = el('div', 'd-flex align-items-center justify-content-between pt-2 mt-1');
@@ -224,7 +250,8 @@ function makeProvidersGroup() {
                     const draft = {
                         ...src,
                         name: nameInput.value.trim() || src.name,
-                        urlTemplate: uVal
+                        urlTemplate: uVal,
+                        ...(src.isSeed ? {} : { includeSearchWords: wordsSwitch ? wordsSwitch.checked : src.includeSearchWords !== false })
                     };
                     const all = getSources();
                     const idx = all.findIndex((s) => s.id === src.id);
@@ -264,6 +291,9 @@ function makeProvidersGroup() {
                             if (uVal) {
                                 target.urlTemplate = uVal;
                                 if (!target.defaultUrl) target.defaultUrl = uVal;
+                            }
+                            if (wordsSwitch) {
+                                target.includeSearchWords = wordsSwitch.checked;
                             }
                         }
                         stampSourceChanges(all);
@@ -327,7 +357,8 @@ function makeProvidersGroup() {
                 name: 'Custom Source',
                 urlTemplate: '',
                 defaultUrl: '',
-                isSeed: false
+                isSeed: false,
+                includeSearchWords: true
             };
             all.push(newSrc);
             stampSourceChanges(all);

@@ -30,6 +30,9 @@ export function setSearchWords(kind, words) {
 /** The search text with the words for its kind after it. */
 export const withSearchWords = (query, kind) => [String(query || '').trim(), getSearchWords(kind).trim()].filter(Boolean).join(' ');
 
+/** The search text for a provider: adds the default search words unless the provider opts out. */
+export const searchQueryFor = (source, query, kind) => (source?.includeSearchWords === false ? String(query || '').trim() : withSearchWords(query, kind));
+
 /**
  * True when the default search provider fetches a file itself (a service), so a search needs no browser window. It
  * answers from what is already known about the address (its own choice, or what was found earlier); it makes no request.
@@ -270,7 +273,7 @@ export async function openWebSearch(options = {}) {
         await openTabFromUrl(buildSearchUrl(activeSource, query), { ...rest, fetchOnly: true });
         return;
     }
-    await openInBrowser(startUrl || buildSearchUrl(activeSource, withSearchWords(query, kind)));
+    await openInBrowser(startUrl || buildSearchUrl(activeSource, searchQueryFor(activeSource, query, kind)));
 }
 
 /**
@@ -288,7 +291,7 @@ export async function openAudioSearch(query, { hasAudio = false } = {}) {
         const why = hasAudio ? `${first.name} can’t open a web search` : `${first.name} didn’t offer audio`;
         showToast(`${why}, so this search uses ${source.name}.`, hasAudio ? 'info' : 'error', 6000);
     }
-    await openInBrowser(buildSearchUrl(source, withSearchWords(query, 'audio')));
+    await openInBrowser(buildSearchUrl(source, searchQueryFor(source, query, 'audio')));
 }
 
 /** Opens an address in the system browser (a new tab in the web app). */
