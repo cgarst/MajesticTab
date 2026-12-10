@@ -1,16 +1,19 @@
 // urlImport/chooseMatch.js
 // The dialog shown when a service found several matches for the search text and wants one picked: a list of rows
-// (title, then the artist as plain grey text) and Cancel. Resolves with the picked value, or null when cancelled.
+// (title, then the artist as plain grey text) and Cancel (plus Skip when picking through a batch). Resolves with the
+// picked value, SKIP_MATCH when skipped, or null when cancelled.
 // Styles: design.css (.match-row).
 
 const ID = 'chooseMatchModal';
 const CLOSE_MS = 150;
 
+export const SKIP_MATCH = Symbol('skip');
+
 /**
- * @param {{title: string, query: string, options: {label: string, detail: string, value: string}[]}} choose from probeAddress
- * @returns {Promise<string|null>}
+ * @param {{title: string, query: string, options: {label: string, detail: string, value: string}[], canSkip?: boolean}} choose from probeAddress
+ * @returns {Promise<string|typeof SKIP_MATCH|null>}
  */
-export function chooseMatch({ title, query, options }) {
+export function chooseMatch({ title, query, options, canSkip = false }) {
     return new Promise((resolve) => {
         let modal = document.getElementById(ID);
         if (!modal) {
@@ -28,6 +31,7 @@ export function chooseMatch({ title, query, options }) {
       </div>
       <div class="match-list" role="list"></div>
       <div class="d-flex justify-content-end gap-2 p-3">
+        ${canSkip ? '<button type="button" class="btn btn-sm btn-theme-outline px-3" id="chooseMatchSkip">Skip</button>' : ''}
         <button type="button" class="btn btn-sm btn-theme-outline px-3" id="chooseMatchCancel">Cancel</button>
       </div>
     </div>`;
@@ -66,6 +70,9 @@ export function chooseMatch({ title, query, options }) {
             }
             row.addEventListener('click', () => finish(option.value));
             list.appendChild(row);
+        }
+        if (canSkip) {
+            modal.querySelector('#chooseMatchSkip').addEventListener('click', () => finish(SKIP_MATCH));
         }
         modal.querySelector('#chooseMatchCancel').addEventListener('click', () => finish(null));
         document.addEventListener('keydown', onKey);
