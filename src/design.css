@@ -1264,8 +1264,9 @@ body.fretboard-open .mobile-playback-dock { bottom: auto !important; }
     flex-shrink: 0;
     transition: color var(--dur-fast), background-color var(--dur-fast);
   }
-  .setshell[data-pane="page"] .sethead .setback > *,
-  .setshell:has(.setwrap[data-pane="page"]) .sethead .setback > * {
+  /* Not tied to the pane through :has(): a :has() rule that ends in * makes Chromium restyle the whole page on any DOM
+     change, ~260 ms a beat during playback on a long score. A press on the icon or label is the button's either way. */
+  .sethead .setback > * {
     pointer-events: none;
   }
   @media (hover: hover) { .setshell[data-pane="page"] .sethead .setback:hover,
