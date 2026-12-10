@@ -9,7 +9,7 @@ import { getDefaultGpNotationMode, setGpNotationMode } from '../gpProcessor/gpPr
 import { brandMarkSvg } from '../brandMark.js';
 import { getShowTurnCount, setShowTurnCount } from './turnCount.js';
 import { getBarNumbers, setBarNumbers, getBarNumberColor, setBarNumberColor } from './barNumbers.js';
-import { isTabTrackColorsEnabled, setTabTrackColorsEnabled, TAB_COLORS_EVENT } from './trackColors.js';
+import { getDefaultTabTrackColors, setDefaultTabTrackColors } from './trackColors.js';
 import { canQuitApp } from './quitApp.js';
 import { isNative } from '../webSearch.js';
 import { initWebSearchSettings } from './webSearchSettings.js';
@@ -220,12 +220,10 @@ function makeTrackColorsRow() {
     const r = makeSwitchRow({
         id: 'settingsTrackColorSwitch',
         title: 'Color by track',
-        help: 'When a Guitar Pro tab shows more than one track, give each its fretboard color. Also in View.',
-        checked: isTabTrackColorsEnabled(),
-        onChange: setTabTrackColorsEnabled
+        help: 'When a Guitar Pro tab shows more than one track, give each its fretboard color. To change it for one song, use View.',
+        checked: getDefaultTabTrackColors(),
+        onChange: setDefaultTabTrackColors
     });
-    // View has the same switch
-    globalThis.addEventListener?.(TAB_COLORS_EVENT, () => { r.querySelector('input').checked = isTabTrackColorsEnabled(); });
     return r;
 }
 

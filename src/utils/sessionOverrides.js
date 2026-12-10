@@ -1,7 +1,7 @@
 // sessionOverrides.js
-// Temporary choices for the song that is open: the notation, the string count and how the tab is fitted to the guitar
+// Temporary choices for the song that is open: the notation, Color by track, the string count and how the tab is fitted to the guitar
 // in your hands (tuning, capo). Nothing here is saved. The values reset when the song closes, and a different song never
-// sees them. The saved starting values live in Settings, Defaults (notation, strings, usual guitar).
+// sees them. The saved starting values live in Settings (notation, Color by track, strings, usual guitar).
 
 let current = { key: null };
 
@@ -60,5 +60,17 @@ export function getNotationOverride() {
 export function setNotationOverride(mode) {
     if (current.key === null) return;
     current.notation = mode;
+    notify();
+}
+
+/** Color by track, like the notation, belongs to whichever song is open. */
+export function getTrackColorsOverride() {
+    return current.key === null ? undefined : current.trackColors;
+}
+
+/** Pass undefined to go back to the Settings default. */
+export function setTrackColorsOverride(enabled) {
+    if (current.key === null) return;
+    current.trackColors = enabled;
     notify();
 }

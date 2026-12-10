@@ -35,7 +35,7 @@ import {
 import { buildTrackMix, bindTrackMix } from './mixerPanel.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
 import { setOverride, setNotationOverride } from '../utils/sessionOverrides.js';
-import { applyTabTrackColors, isTabTrackColorsEnabled, setTabTrackColorsEnabled, TAB_COLORS_EVENT, TRACK_PALETTE, getTrackColorIndexFor } from '../utils/trackColors.js';
+import { applyTabTrackColors, isTabTrackColorsEnabled, setTabTrackColorsForSong, TAB_COLORS_EVENT, TRACK_PALETTE, getTrackColorIndexFor } from '../utils/trackColors.js';
 import { applyBarNumbers, BAR_NUMBERS_EVENT } from '../utils/barNumbers.js';
 import { fitScoreText } from '../utils/scoreTextFit.js';
 
@@ -893,7 +893,7 @@ export function populateGpTrackSelectionUI(api) {
     const colorSwitch = document.getElementById('tabTrackColorSwitch');
     if (colorSwitch) {
         colorSwitch.checked = isTabTrackColorsEnabled();
-        colorSwitch.onchange = () => setTabTrackColorsEnabled(colorSwitch.checked);
+        colorSwitch.onchange = () => setTabTrackColorsForSong(colorSwitch.checked);
     }
 
     const currentRendered = (api.tracks || []).map(t => t.index);
