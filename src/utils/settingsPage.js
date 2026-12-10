@@ -13,7 +13,6 @@ import { getDefaultTabTrackColors, setDefaultTabTrackColors } from './trackColor
 import { canQuitApp } from './quitApp.js';
 import { isNative } from '../webSearch.js';
 import { initWebSearchSettings } from './webSearchSettings.js';
-import { isHideNoTabSongsEnabled, setHideNoTabSongsEnabled } from '../libraryModal.js';
 import { formatBytes } from '../backupRestore.js';
 import { createStorageDiagram } from './storageUsage.js';
 import { libraryHere } from '../libraryHere.js';
@@ -225,19 +224,6 @@ function makeTrackColorsRow() {
         onChange: setDefaultTabTrackColors
     });
     return r;
-}
-
-function makeHideNoTabSongsRow() {
-    return makeSwitchRow({
-        id: 'hideNoTabSongsSwitch',
-        title: 'Hide songs without tabs',
-        help: 'Only show songs in the library that have at least one tab attached.',
-        checked: isHideNoTabSongsEnabled(),
-        onChange: (checked) => {
-            setHideNoTabSongsEnabled(checked);
-            window.dispatchEvent(new CustomEvent('library:refresh'));
-        },
-    });
 }
 
 // Android only: the library folder in the Files app (androidLibraryFiles.js), read-only.
@@ -474,7 +460,6 @@ export function initSettingsPage() {
         const g = group(title, ...tasks.flat());
         return g;
     };
-    if (libraryHere()) panes.appearance.appendChild(group('Library', makeHideNoTabSongsRow()));
     if (androidLibraryFilesAvailable() && libraryHere()) panes.library?.appendChild(group('Library files', makeAndroidLibraryFilesRow()));
     // A browser without its library flag (libraryHere.js) has no Data management pane: nothing below is shown (the flag is set in localStorage)
     const libraryRows = libraryHere();

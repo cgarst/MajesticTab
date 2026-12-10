@@ -1259,10 +1259,12 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
 
     // Top Library Body Toolbar (Mode Selector + Universal Search/Filter + Add Music)
     const inTunings = libraryBrowseMode === 'tunings';
+    const hideNoTabs = isHideNoTabSongsEnabled();
+    const hideNoTabBtnHtml = `<button type="button" class="btn btn-sm lib-notab-toggle" id="libHideNoTabsBtn" aria-pressed="${hideNoTabs}" aria-label="Hide songs without tabs" title="${hideNoTabs ? 'Showing songs with tabs only' : 'Hide songs without tabs'}"><span class="mt-ico ${hideNoTabs ? 'mt-ico-tab-sheet-on' : 'mt-ico-tab-sheet'}" aria-hidden="true"></span></button>`;
     const groupByRowHtml = (extraHtml = '') => artists.length === 0 ? '' : `<div class="lib-groupby-row"><div class="hud-pill-group lib-groupby" role="group" aria-label="Group by">
         <button type="button" class="btn btn-sm ${inTunings ? '' : 'active'}" data-lib-groupby="artists" aria-pressed="${!inTunings}">Artists</button>
         <button type="button" class="btn btn-sm ${inTunings ? 'active' : ''}" data-lib-groupby="tunings" aria-pressed="${inTunings}">Tunings</button>
-      </div>${extraHtml}</div>`;
+      </div>${hideNoTabBtnHtml}${extraHtml}</div>`;
     const headerHtml = `
     <div class="library-page-container ${inTunings ? 'tunings-view' : ''}">
       ${libraryHeaderHtml({
@@ -1428,6 +1430,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
             });
             bodyHtml = `
             <div class="tunings-body">
+              ${groupByRowHtml(tuningArtistSelectHtml)}
               ${libraryEmptyStateHtml({
                 icon: 'bi-sliders',
                 title: 'No tunings yet',
@@ -2932,6 +2935,10 @@ function bindLibraryToolbarEvents(container) {
         tuningsArtistFilter = e.target.value;
         // Stay where the list is scrolled; resetting to the top made the content jump
         renderLibraryBrowseView(container, { keepScroll: true });
+    });
+
+    container.querySelector('#libHideNoTabsBtn')?.addEventListener('click', () => {
+        setHideNoTabSongsEnabled(!isHideNoTabSongsEnabled());
     });
 }
 
