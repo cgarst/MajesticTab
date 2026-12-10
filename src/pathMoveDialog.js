@@ -231,6 +231,21 @@ export async function openPathEditSong(songId, { onSaved = () => {}, lib = getFo
 
 const needsJsonName = (n) => Boolean(n) && targetPath({ artist: CUSTOM, title: n }) !== `${CUSTOM}/${n.normalize('NFC')}`;
 
+/** Resolves the actual folder path on disk (`from`) and its songs, even when the display name has characters replaced by `targetPath` or differs in `song.json`. */
+function resolveFolderSongs(allSongs, depth, rawPrefix, cleanPrefix, byDisplay) {
+    const list = (allSongs || []).filter((v) => v.kind !== 'book');
+    const folderOf = (p) => p.split('/').slice(0, depth).join('/');
+    const under = (prefix) => list.filter((v) => v.path === prefix || v.path.startsWith(`${prefix}/`));
+    let songs = under(rawPrefix);
+    if (songs.length) return { from: rawPrefix, songs };
+    const want = new Set([foldName(rawPrefix), foldName(cleanPrefix)]);
+    const byFolder = list.filter((v) => want.has(foldName(folderOf(v.path))));
+    const matched = byFolder.length ? byFolder : list.filter(byDisplay);
+    if (!matched.length) return { from: rawPrefix, songs: [] };
+    const from = folderOf(matched[0].path);
+    return { from, songs: under(from) };
+}
+
 /** Builds `before` and `undo` callbacks that update `song.json` in a batch before a folder move or merge, rolling back on failure. */
 function makeBatchUpdater(lib, targets, makeForward, makeBackward) {
     if (!targets.length) return { before: null, undo: null };
@@ -252,8 +267,14 @@ function makeBatchUpdater(lib, targets, makeForward, makeBackward) {
 export async function openPathEditAlbum({ artistName, albumTitle }, { onSaved = () => {}, lib = getFolderLibrary() } = {}) {
     if (!lib?.enabled) return false;
     const custom = artistName === CUSTOM;
-    const from = `${artistName}/${albumTitle}`;
-    const songs = lib.listSongs().filter((v) => v.kind !== 'book' && (v.path === from || v.path.startsWith(`${from}/`)));
+    const cleanFrom = custom ? targetPath({ artist: CUSTOM, title: albumTitle }) : targetPath({ artist: artistName, album: albumTitle, title: 'x' }).split('/').slice(0, 2).join('/');
+    const { from, songs } = resolveFolderSongs(
+        lib.listSongs(),
+        2,
+        `${artistName}/${albumTitle}`,
+        cleanFrom,
+        (v) => !custom && foldName(v.artist) === foldName(artistName) && foldName(v.album) === foldName(albumTitle),
+    );
     if (!songs.length) { showToast('Nothing to edit in this album.', 'info'); return false; }
     const years = [...new Set(songs.map((s) => s.year).filter(Boolean))];
     const fields = custom
@@ -313,7 +334,14 @@ export async function openPathEditAlbum({ artistName, albumTitle }, { onSaved = 
 /** Edit artist for a path artist: the artist name, applied by moving (or merging) the artist folder (every album and song in it moves with it). */
 export async function openPathEditArtist(artistName, { onSaved = () => {}, lib = getFolderLibrary() } = {}) {
     if (!lib?.enabled || !artistName || artistName === CUSTOM) return false;
-    const songs = lib.listSongs().filter((v) => v.kind !== 'book' && v.path.startsWith(`${artistName}/`));
+    const cleanFrom = targetPath({ artist: artistName, album: 'x', title: 'x' }).split('/')[0];
+    const { from, songs } = resolveFolderSongs(
+        lib.listSongs(),
+        1,
+        artistName,
+        cleanFrom,
+        (v) => v.path.split('/')[0] !== CUSTOM && foldName(v.artist) === foldName(artistName),
+    );
     if (!songs.length) { showToast('Nothing to edit in this artist.', 'info'); return false; }
     const fields = [{ key: 'artist', label: 'Artist', value: artistName, required: true }];
     const ui = mountDialog({ title: 'Edit artist', subtitle: `${songs.length} ${songs.length === 1 ? 'song' : 'songs'} change with it` });
@@ -328,7 +356,7 @@ export async function openPathEditArtist(artistName, { onSaved = () => {}, lib =
             if (!v.artist) { show(''); return; }
             ui.values = v;
             const to = targetPath({ artist: v.artist, album: 'x', title: 'x' }).split('/')[0];
-            if (to === artistName) {
+            if (to === from) {
                 if (v.artist !== artistName) {
                     const r = await lib.setSongNames(songs.map((s) => ({ path: s.path, names: { artist: v.artist } })));
                     if (r && !r.ok) { showToast(NAMES_NOT_SAVED, 'error'); ui.close(); return; }
@@ -349,9 +377,9 @@ export async function openPathEditArtist(artistName, { onSaved = () => {}, lib =
             const done = () => onSaved({ artist: v.artist });
             const typed = { names: { artist: v.artist } };
             confirmMove({
-                lib, from: artistName, to, title: v.artist, ui, back: show, onDone: done, books: true, before, undo,
-                onExistsMerge: foldName(artistName) !== foldName(to)
-                    ? () => confirmMerge({ lib, from: artistName, to, title: v.artist, typed, ui, back: show, onDone: done, before, undo })
+                lib, from, to, title: v.artist, ui, back: show, onDone: done, books: true, before, undo,
+                onExistsMerge: foldName(from) !== foldName(to)
+                    ? () => confirmMerge({ lib, from, to, title: v.artist, typed, ui, back: show, onDone: done, before, undo })
                     : null,
             });
         });
