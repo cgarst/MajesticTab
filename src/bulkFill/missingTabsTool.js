@@ -9,8 +9,7 @@
 
 import { folderLibrarySongs } from '../folderLibrarySongs.js';
 import { getFolderLibrary } from '../folderLibraryPath.js';
-import { getSources, openWebSearch, buildSearchUrl, formatSearchQuery, extractSourceWebsite } from '../webSearch.js';
-import { sourceFetches } from '../urlImport/sourceKind.js';
+import { getSources, openWebSearch, buildSearchUrl, formatSearchQuery, extractSourceWebsite, isApiSource } from '../webSearch.js';
 import { attachTabToSong, attachAudioToSong, openTabFromUrl } from '../fileProviders.js';
 import { findAudioServices, requestAudio } from '../audioSync/serviceAudio.js';
 import { showToast } from '../utils/toast.js';
@@ -22,16 +21,29 @@ import { fetchTabForSong, fetchAudioForSong } from './fetchForSong.js';
 import { setGuideTarget } from './guideTarget.js';
 import { linkedVideoId, watchAddress, copyLinkedVideoMap } from './linkedVideo.js';
 import { loadFillState, saveFillState, snapshotOf, reconcileRestoredItems, clearStaleAdded } from './fillStore.js';
+import { readEmbeddedAudioCache, checkEmbeddedTabs } from '../storage/embeddedAudioCache.js';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const hasTab = (s) => Array.isArray(s.tabOptions) && s.tabOptions.length > 0;
-const hasAudio = (s, lib) => {
+const hasAudio = (s, lib, checked = readEmbeddedAudioCache()) => {
     const v = lib?.getSong(s.id);
     return Boolean(
         v?.recordings?.some((r) => r.stems || r.sources?.some((src) => src.type === 'file' || src.type === 'embedded'))
-        || v?.scores?.some((sc) => sc.meta?.hasEmbeddedAudio)
+        || v?.scores?.some((sc) => sc.meta?.hasEmbeddedAudio || (sc.format === 'gp' && sc.sha256 && checked[sc.sha256] === 1))
     );
 };
+function uncheckedGpTabs(songs, lib = getFolderLibrary(), checked = readEmbeddedAudioCache()) {
+    const out = [];
+    for (const s of songs) {
+        const v = lib?.getSong(s.id);
+        for (const sc of v?.scores || []) {
+            if (sc.format === 'gp' && sc.sha256 && !sc.meta?.hasEmbeddedAudio && !(sc.sha256 in checked)) {
+                out.push({ path: s.id, tab: sc.sha256 });
+            }
+        }
+    }
+    return out;
+}
 const songVideo = (song) => linkedVideoId(getFolderLibrary()?.getSong(song.id));
 const fetchAudio = (song, source, options) => fetchAudioForSong(song, source, { ...options, videoId: songVideo(song) });
 /** Adds the audio to the song; audio that came from the song's own video takes the video's sync points. */
@@ -115,27 +127,18 @@ export function serializeMissingSongs(songs) {
     }));
 }
 
-/** Search providers split by what they do: those that fetch a file (asked for by the run) and those that open a web page. */
+/** Search providers split by what they do: those that fetch a file (API) and those that open a web page. */
 export async function splitSources(sources = getSources()) {
     const api = [];
     const page = [];
-    for (const source of sources) {
-        let fetches = false;
-        try { fetches = await sourceFetches(source); } catch { /* unknown: treated as a page */ }
-        (fetches ? api : page).push(source);
-    }
+    for (const source of sources) (isApiSource(source) ? api : page).push(source);
     return { api, page };
 }
 
 /** Search providers split for Audio mode: services with an audio endpoint vs web page providers. */
 export async function splitAudioSources(sources = getSources()) {
     const api = await findAudioServices(sources);
-    const page = [];
-    for (const source of sources) {
-        let fetches = false;
-        try { fetches = await sourceFetches(source); } catch { /* unknown: treated as a page */ }
-        if (!fetches) page.push(source);
-    }
+    const page = sources.filter((s) => !isApiSource(s));
     return { api, page };
 }
 
@@ -170,10 +173,11 @@ export async function listMissingTabSongs() {
 }
 
 /** Songs with a tab, no local audio file/stems, and a title and artist to search for, in the order the walk takes them. */
-export async function listMissingAudioSongs({ songs, lib } = {}) {
+export async function listMissingAudioSongs({ songs, lib, checked } = {}) {
     const list = songs ?? await librarySongs().catch(() => []);
     const folderLib = lib !== undefined ? lib : getFolderLibrary();
-    return sortSongs(list.filter((s) => s && hasTab(s) && !hasAudio(s, folderLib) && s.title && s.artist));
+    const cache = checked ?? readEmbeddedAudioCache();
+    return sortSongs(list.filter((s) => s && hasTab(s) && !hasAudio(s, folderLib, cache) && s.title && s.artist));
 }
 
 const listMissingSongs = (mode) => (mode === 'audio' ? listMissingAudioSongs() : listMissingTabSongs());
@@ -181,7 +185,13 @@ const listMissingSongs = (mode) => (mode === 'audio' ? listMissingAudioSongs() :
 /** Read the count for the Tools row without opening the page. */
 export async function refreshMissingTabsCount() {
     const mode = activeMode;
-    publishCount((await listMissingSongs(mode)).length, mode);
+    const list = await listMissingSongs(mode);
+    publishCount(list.length, mode);
+    if (mode !== 'audio') return;
+    const unchecked = uncheckedGpTabs(list);
+    if (unchecked.length && await checkEmbeddedTabs(unchecked)) {
+        publishCount((await listMissingAudioSongs()).length, mode);
+    }
 }
 
 function publishCount(n, mode = activeMode) {
@@ -463,6 +473,19 @@ export function renderMissingTabsTool(container) {
         if (!cache[mode].lanes) {
             cache[mode].lanes = mode === 'audio' ? await splitAudioSources() : await splitSources();
             if (alive && mode === activeMode) render();
+        }
+        if (mode === 'audio') {
+            const unchecked = uncheckedGpTabs(list);
+            if (unchecked.length && await checkEmbeddedTabs(unchecked) && alive) {
+                const updated = await listMissingAudioSongs();
+                if (!alive) return;
+                cache[mode].songs = updated;
+                publishCount(updated.length, mode);
+                if (st.fill && !st.fill.run.run.running && clearStaleAdded(st.fill.run.items, new Set(updated.map((s) => s.id)))) {
+                    notify(mode);
+                }
+                if (mode === activeMode) render();
+            }
         }
         if (!st.restoreTried) {
             st.restoreTried = true;

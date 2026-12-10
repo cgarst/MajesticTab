@@ -260,18 +260,23 @@ test('listMissingAudioSongs: only includes songs that have tabs and lack local a
         { id: 'tab-has-stems', title: 'Has Stems', artist: 'Band', tabOptions: [{ id: 't4' }] },
         { id: 'tab-has-embedded-rec', title: 'Has Embedded Rec', artist: 'Band', tabOptions: [{ id: 't5' }] },
         { id: 'tab-has-embedded-score', title: 'Has Embedded Score', artist: 'Band', tabOptions: [{ id: 't6' }] },
-        { id: 'tab-no-artist', title: 'No Artist', artist: '', tabOptions: [{ id: 't7' }] }
+        { id: 'tab-has-cached-embedded', title: 'Has Cached Embedded', artist: 'Band', tabOptions: [{ id: 't7' }] },
+        { id: 'tab-cached-no-embedded', title: 'Cached No Embedded', artist: 'Band', tabOptions: [{ id: 't8' }] },
+        { id: 'tab-no-artist', title: 'No Artist', artist: '', tabOptions: [{ id: 't9' }] }
     ];
     const records = {
         'tab-yt-only': { recordings: [{ sources: [{ type: 'youtube', id: 'abc' }] }] },
         'tab-has-file': { recordings: [{ sources: [{ type: 'file', path: 'a.mp3' }] }] },
         'tab-has-stems': { recordings: [{ stems: { vocals: 'v.mp3' } }] },
         'tab-has-embedded-rec': { recordings: [{ sources: [{ type: 'embedded' }] }] },
-        'tab-has-embedded-score': { scores: [{ meta: { hasEmbeddedAudio: true } }] }
+        'tab-has-embedded-score': { scores: [{ meta: { hasEmbeddedAudio: true } }] },
+        'tab-has-cached-embedded': { scores: [{ format: 'gp', sha256: 'hash-with-audio' }] },
+        'tab-cached-no-embedded': { scores: [{ format: 'gp', sha256: 'hash-without-audio' }] }
     };
     const lib = { getSong: (id) => records[id] || null };
-    const missing = await listMissingAudioSongs({ songs, lib });
-    assert.deepEqual(missing.map((s) => s.id), ['tab-no-audio', 'tab-yt-only']);
+    const checked = { 'hash-with-audio': 1, 'hash-without-audio': 0 };
+    const missing = await listMissingAudioSongs({ songs, lib, checked });
+    assert.deepEqual(missing.map((s) => s.id), ['tab-cached-no-embedded', 'tab-no-audio', 'tab-yt-only']);
 });
 
 test('fetchAudioForSong asks for the song’s own video first, and searches when that fails', async () => {

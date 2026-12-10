@@ -4,14 +4,15 @@
 // split show it. What a split saves and chooses is what the reader's own Split into stems does (audioSync/splitSheet.js).
 
 import { folderLibrarySongs } from '../folderLibrarySongs.js';
-import { getFolderLibrary, fileForPath, scoreBytesOnDevice } from '../folderLibraryPath.js';
+import { getFolderLibrary, fileForPath } from '../folderLibraryPath.js';
+import { readEmbeddedAudioCache, checkEmbeddedTabs } from '../storage/embeddedAudioCache.js';
 import { pathPlayerKey, pathAudioId, pathWritesDone, keyStorage } from '../folderLibraryPlayer.js';
 import { splitRecording, splitStatus, useCpuOnly, setCpuOnly } from '../audioSync/stemSplit.js';
 import { slotFileKey, slotSourceKey } from '../audioSync/slotKeys.js';
 import { getEmbeddedSyncPoints } from '../audioSync/realAudioController.js';
 import { saveRecord } from '../audioSync/syncStore.js';
 import { startBackgroundTask } from '../utils/backgroundTask.js';
-import { unsplitRecording, embeddedTabs, hasAudioAsset, createStemRun } from './stemQueue.js';
+import { unsplitRecording, embeddedTabs, createStemRun } from './stemQueue.js';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
@@ -34,31 +35,6 @@ function publishCount(n) {
     if (el && el.textContent !== bulkStemsReadout()) el.textContent = bulkStemsReadout();
 }
 
-// Which tabs hold audio, by the tab's hash (its content never changes): a cache on this device, so each file is read once
-const CHECKED_KEY = 'majestictab_embedded_audio';
-const readChecked = () => { try { return JSON.parse(localStorage.getItem(CHECKED_KEY)) || {}; } catch { return {}; } };
-
-let checking = null;
-
-/** Reads the tabs not looked at yet. One whose file is not on this device is left for later. */
-function checkTabs(unchecked) {
-    checking ||= (async () => {
-        const checked = readChecked();
-        const save = () => { try { localStorage.setItem(CHECKED_KEY, JSON.stringify(checked)); } catch { /* read again next time */ } };
-        let read = 0;
-        for (const { path, tab } of unchecked) {
-            try {
-                const bytes = await scoreBytesOnDevice(path, tab);
-                if (!bytes) continue;
-                checked[tab] = hasAudioAsset(bytes, window.fflate.unzipSync) ? 1 : 0;
-                if (++read % 20 === 0) save();
-            } catch (e) { console.warn('[Bulk stems] could not check a tab:', e); }
-        }
-        save();
-    })().finally(() => { checking = null; });
-    return checking;
-}
-
 /**
  * Songs with full band audio and no stems, each with what a split reads: a recording (`mix`) or a tab holding audio
  * (`embeddedTab`). `unchecked` lists the tabs still to be read before the answer is complete.
@@ -66,7 +42,7 @@ function checkTabs(unchecked) {
 export async function listUnsplitSongs() {
     const songs = (await folderLibrarySongs().catch(() => null)) ?? [];
     const lib = getFolderLibrary();
-    const checked = readChecked();
+    const checked = readEmbeddedAudioCache();
     const out = [];
     const unchecked = [];
     for (const song of songs) {
@@ -87,7 +63,7 @@ export async function refreshBulkStemsCount() {
     const { songs, unchecked } = await listUnsplitSongs();
     publishCount(songs.length);
     if (!unchecked.length) return;
-    await checkTabs(unchecked);
+    await checkEmbeddedTabs(unchecked);
     publishCount((await listUnsplitSongs()).songs.length);
 }
 
@@ -244,7 +220,7 @@ export function renderBulkStemsTool(container) {
         const { songs: list, unchecked } = await listUnsplitSongs();
         if (!alive) return;
         looking = check && unchecked.length > 0;
-        if (looking) checkTabs(unchecked).then(() => { if (alive) load({ check: false }); });
+        if (looking) checkEmbeddedTabs(unchecked).then(() => { if (alive) load({ check: false }); });
         // A song split in this session stays listed as Added, though the library no longer counts it
         const kept = (songs || []).filter((s) => run?.items.get(s.id)?.state === 'done' && !list.some((x) => x.id === s.id));
         publishCount(list.length);
