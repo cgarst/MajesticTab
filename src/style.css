@@ -1918,9 +1918,10 @@ input[type=range]::-webkit-slider-thumb {
   /* no side inset here: #output pads its own content, so the paper and ground reach the screen edge */
 }
 
+/* No will-change on #output: nothing transforms it, and the hint made Chromium (WebView2, Android, Chrome) lay out the
+   whole score's compositor layers again on every cursor frame: ~300 ms a frame, 3-5 fps, on a long score on Windows. */
 #output {
   transform-origin: 0 0;
-  will-change: transform;
   position: relative;
   min-height: 0;
   height: 100%;
