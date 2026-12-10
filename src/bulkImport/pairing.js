@@ -56,7 +56,7 @@ export function cleanSongTitle(title) {
         t = t.replace(/\s+(?:tabs?|chords?|guitar pro|gp\d?|pro)$/i, '')
             .replace(/\s+ver(?:sion)?\.?\s*\d+\w*(?:\s+[A-Za-z]{1,4})?$/i, '')
             .replace(/\s*#[\d-]{6,}$/, '');
-        t = stripTrailingNote(t);
+        t = stripDotTags(stripTrailingNote(t));
         if (t === before) break;
     }
     return t.replace(/\s+/g, ' ').trim();
@@ -144,9 +144,20 @@ export function pairFromPack(song) {
     return { artist, album: cleanAlbumName(song.album), title: stripTrailingNote(title), rawTitle: title, trackNumber: song.trackNumber || null, length: Number(song.length) || null, via: 'pack' };
 }
 
-/** The file's name without its extension. */
+/** Trailing dot-tags like ".converted" or ".v2" go, keeping track numbers ("01.Song"), spaced dots ("Mr. Brightside") and initialisms ("S.O.S"). */
+const stripDotTags = (s) => {
+    let t = String(s ?? '');
+    for (let before = ''; t !== before;) {
+        before = t;
+        const m = t.match(/^(.*[^.\s])\.([^\s.]{2,})$/);
+        if (m && !/^\(?\d{1,3}\)?$/.test(m[1])) t = m[1];
+    }
+    return t;
+};
+
+/** The file's name without its extension or trailing dot-tags (e.g. ".converted" in "tab.converted.gp5"). */
 export function baseNameOf(fileName) {
-    return String(fileName ?? '').replace(/\.[^./\\]+$/, '');
+    return stripDotTags(String(fileName ?? '').replace(/\.[^./\\]+$/, ''));
 }
 
 const JUNK_TITLE = /^(untitled|new song|song|track\s*\d*|no title|score)$/i;

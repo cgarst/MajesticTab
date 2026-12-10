@@ -67,7 +67,7 @@ const MODES = {
 };
 
 const newGuide = () => ({ songs: null, index: 0, waiting: false, sourceId: '', linking: false, skipped: new Set(), added: 0 });
-const newModeState = () => ({ fill: null, notFound: new Set(), restoreTried: false, count: null, saveTimer: null, guide: newGuide() });
+const newModeState = () => ({ fill: null, notFound: new Set(), excluded: new Set(), restoreTried: false, count: null, saveTimer: null, guide: newGuide() });
 
 let activeMode = 'tabs'; // 'tabs' | 'audio'
 const modeStates = { tabs: newModeState(), audio: newModeState() };
@@ -219,6 +219,7 @@ export function renderMissingTabsTool(container) {
         const list = cache[mode].songs || [];
         return view.only ? list.filter((s) => view.only.ids.has(s.id)) : view.artist ? list.filter((s) => s.artist === view.artist) : list;
     };
+    const includedScope = (mode = activeMode) => inScope(mode).filter((s) => !modeStates[mode].excluded.has(s.id));
     const guideSong = (mode = activeMode) => {
         const g = modeStates[mode].guide;
         return g.songs ? g.songs[g.index] || null : null;
@@ -227,7 +228,7 @@ export function renderMissingTabsTool(container) {
     // The songs the walkthrough takes: everything not added yet (including what the providers could not fetch) and not skipped
     const leftovers = (mode = activeMode) => {
         const g = modeStates[mode].guide;
-        return inScope(mode).filter((s) => stateOf(s.id, mode) !== 'added' && !g.skipped.has(s.id));
+        return includedScope(mode).filter((s) => stateOf(s.id, mode) !== 'added' && !g.skipped.has(s.id));
     };
 
     /** Providers available for the active mode, in the user's Settings order. */
@@ -312,30 +313,34 @@ export function renderMissingTabsTool(container) {
 
     function renderList(scoped) {
         const info = modeInfo();
-        const { fill, notFound } = cur();
+        const { fill, notFound, excluded } = cur();
         const { songs, lanes } = curData();
         const counts = fill?.run.counts();
         const running = Boolean(fill?.run.running);
         const known = notFound;
-        const apiQueued = lanes?.api.length ? scoped.filter((s) => (stateOf(s.id) === '' && !known.has(s.id)) || ['queued', 'failed'].includes(stateOf(s.id))).length : 0;
-        const picks = scoped.filter((s) => stateOf(s.id) === 'pick').length;
-        const retryable = scoped.filter((s) => stateOf(s.id) === 'missing' || (stateOf(s.id) === '' && known.has(s.id))).length;
+        const included = includedScope();
+        const apiQueued = lanes?.api.length ? included.filter((s) => (stateOf(s.id) === '' && !known.has(s.id)) || ['queued', 'failed'].includes(stateOf(s.id))).length : 0;
+        const picks = included.filter((s) => stateOf(s.id) === 'pick').length;
+        const retryable = included.filter((s) => stateOf(s.id) === 'missing' || (stateOf(s.id) === '' && known.has(s.id))).length;
         const left = leftovers().length;
         const canBrowse = Boolean(lanes?.page.length) && left > 0;
         // With providers that fetch, Search asks them all; with none, it walks the songs in the browser with the first provider
         const searchCount = !lanes ? 0 : (lanes.api.length ? apiQueued : left);
         const defaultIds = lanes?.api.length ? lanes.api.map((p) => p.id) : (lanes?.page[0] ? [lanes.page[0].id] : []);
+        const anyRemaining = scoped.some((s) => stateOf(s.id) !== 'added');
         let primary = '';
         if (running) primary = '';
         else if (searchCount > 0) primary = splitButton({ menu: 'all', act: 'search-all', style: 'primary', defaults: defaultIds, label: `Search ${plural(searchCount, 'song', 'songs')}` });
         else if (picks > 0) primary = `<button type="button" class="btn btn-sm btn-theme-primary" data-act="pick-all">Choose ${picks === 1 ? 'a match' : `matches for ${picks.toLocaleString()} songs`}</button>`;
         else if (canBrowse) primary = `<button type="button" class="btn btn-sm btn-theme-primary" data-act="guide-start">${fill && counts.added + counts.missing + counts.failed > 0 ? `Continue in your browser (${left.toLocaleString()} left)` : 'Search in your browser'}</button>`;
+        else if (anyRemaining) primary = '<button type="button" class="btn btn-sm btn-theme-primary" disabled>Search</button>';
         const secondary = running
             ? `<button type="button" class="btn btn-sm btn-theme-outline" data-act="stop" ${fill.run.stopping ? 'disabled' : ''}>${fill.run.stopping ? 'Stopping…' : 'Stop'}</button>`
             : [
                 (picks > 0 && apiQueued > 0) ? '<button type="button" class="btn btn-sm btn-theme-outline" data-act="pick-all">Choose matches</button>' : '',
                 (primary && !running && picks > 0 && apiQueued === 0 && canBrowse) ? '<button type="button" class="btn btn-sm btn-theme-outline" data-act="guide-start">Search in your browser</button>' : '',
                 retryable > 0 && lanes?.api.length ? '<button type="button" class="btn btn-sm btn-theme-outline" data-act="retry-missing">Search not found again</button>' : '',
+                anyRemaining ? '<button type="button" class="ct-text" data-act="select-all">Select all</button><button type="button" class="ct-text" data-act="select-none">Select none</button>' : '',
                 '<button type="button" class="btn btn-sm btn-theme-outline" data-act="copy-manifest">Copy list</button>',
                 '<button type="button" class="btn btn-sm btn-theme-outline" data-act="export-manifest">Export list</button>'
             ].join('');
@@ -366,6 +371,7 @@ export function renderMissingTabsTool(container) {
               const fraction = state === 'searching' ? fill.run.items.get(song.id)?.fraction : null;
               return `
               <div class="missingtabs-row" role="listitem">
+                <input type="checkbox" class="form-check-input imp-check" data-act="include" data-song-id="${esc(song.id)}" aria-label="Include ${esc(song.artist)} – ${esc(song.title)}" ${!excluded.has(song.id) ? 'checked' : ''} ${running || active || state === 'added' ? 'disabled' : ''}>
                 <div class="missingtabs-info">
                   <span class="missingtabs-title">${esc(song.title)}</span>
                   <span class="missingtabs-sub">${esc(song.artist)}${song.album ? ` · ${esc(song.album)}` : ''}${status && !active ? ` · ${esc(status)}` : ''}</span>
@@ -541,7 +547,8 @@ export function renderMissingTabsTool(container) {
         const { lanes } = cache[mode];
         if (!lanes?.api.length || st.fill?.run.running) return;
         // `only` is one provider chosen from the menu: every song not added is asked of it, whatever an earlier run found
-        const scope = only ? inScope(mode).filter((s) => stateOf(s.id, mode) !== 'added') : inScope(mode);
+        const base = includedScope(mode);
+        const scope = only ? base.filter((s) => stateOf(s.id, mode) !== 'added') : base;
         const remembered = retry || only ? new Set() : new Set(st.notFound);
         const sources = only ? [only] : lanes.api;
         // A run over this scope; items already added or parked from an earlier run in this session are kept
@@ -685,8 +692,8 @@ export function renderMissingTabsTool(container) {
 
     async function retryNotFound() {
         const st = cur();
-        if (st.fill) for (const [id, item] of st.fill.run.items) if (item.state === 'missing') st.fill.run.requeue(id);
-        for (const s of inScope()) st.notFound.delete(s.id);
+        if (st.fill) for (const [id, item] of st.fill.run.items) if (item.state === 'missing' && !st.excluded.has(id)) st.fill.run.requeue(id);
+        for (const s of includedScope()) st.notFound.delete(s.id);
         await searchAll({ retry: true });
     }
 
@@ -696,7 +703,7 @@ export function renderMissingTabsTool(container) {
         const songs = cache[mode].songs || [];
         if (!st.fill) return;
         const { chooseMatch } = await import('../urlImport/chooseMatch.js');
-        const parked = [...st.fill.run.items].filter(([id, item]) => item.state === 'pick' && (!only || id === only));
+        const parked = [...st.fill.run.items].filter(([id, item]) => item.state === 'pick' && (only ? id === only : !st.excluded.has(id)));
         for (const [id, item] of parked) {
             const song = songs.find((s) => s.id === id);
             const value = await chooseMatch({ ...item.choose, query: song ? `${song.artist} ${song.title}` : item.choose.query });
@@ -867,8 +874,16 @@ export function renderMissingTabsTool(container) {
         else if (act === 'guide-skip') { const song = guideSong(); if (song) st.guide.skipped.add(song.id); advance(); }
         else if (act === 'guide-back') advance(-1);
         else if (act === 'guide-exit') leaveGuide();
-        else if (act === 'copy-manifest' && songs) {
-            const scoped = inScope();
+        else if (act === 'select-all' || act === 'select-none') {
+            const on = act === 'select-all';
+            for (const s of inScope()) {
+                if (stateOf(s.id) === 'added') continue;
+                if (on) st.excluded.delete(s.id);
+                else st.excluded.add(s.id);
+            }
+            render();
+        } else if (act === 'copy-manifest' && songs) {
+            const scoped = includedScope();
             const json = JSON.stringify(serializeMissingSongs(scoped), null, 2);
             try {
                 await navigator.clipboard.writeText(json);
@@ -877,7 +892,7 @@ export function renderMissingTabsTool(container) {
                 showToast('Could not copy to clipboard', 'error');
             }
         } else if (act === 'export-manifest' && songs) {
-            const json = JSON.stringify(serializeMissingSongs(inScope()), null, 2);
+            const json = JSON.stringify(serializeMissingSongs(includedScope()), null, 2);
             const blob = new Blob([json], { type: 'application/json' });
             const { saveOrDownloadBlob } = await import('../bulkExport/bulkExportCore.js');
             await saveOrDownloadBlob(blob, modeInfo().exportFile);
@@ -905,6 +920,12 @@ export function renderMissingTabsTool(container) {
     root.addEventListener('change', (e) => {
         if (e.target.dataset.act === 'artist') { view.artist = e.target.value; render(); }
         if (e.target.dataset.act === 'guide-source') { cur().guide.sourceId = e.target.value; render(); }
+        if (e.target.dataset.act === 'include') {
+            const id = e.target.dataset.songId;
+            if (e.target.checked) cur().excluded.delete(id);
+            else cur().excluded.add(id);
+            render();
+        }
     });
     // A file saved in the browser (or added anywhere else) changes the list; while a run or the walkthrough is going the
     // list is held, so rows do not jump away under it

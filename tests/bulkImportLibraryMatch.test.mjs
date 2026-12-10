@@ -7,6 +7,7 @@ let asked = 0;
 globalThis.fetch = async () => { asked++; return { ok: true, status: 200, json: async () => ({ recordings: [] }) }; };
 
 const { lookup, findReadingInLibrary } = await import('../src/bulkImport/matcher.js');
+const { pairFile, baseNameOf } = await import('../src/bulkImport/pairing.js');
 
 console.log('Testing Bulk import library matching...');
 
@@ -34,5 +35,30 @@ assert.ok(asked > 0);
 // A file that names an artist the library does not have is not given another artist's song
 const other = await lookup({ artist: 'Metallica', title: 'Pull Me Under' }, { songs });
 assert.equal(other.pick, null);
+
+// Trailing dot-tags in filenames (e.g. ".converted" in "tab.converted.gp5") are ignored for matching
+assert.equal(baseNameOf('tab.converted.gp5'), 'tab');
+assert.equal(baseNameOf('tab.gp4.converted.gp5'), 'tab');
+assert.equal(baseNameOf('.hidden.gp5'), '.hidden');
+assert.equal(pairFile({ dirs: ['Music'], name: 'tab.converted.gp5', ext: 'gp5' }, 'auto', null)?.title, 'tab');
+
+const conv = findReadingInLibrary(pairFile({ dirs: ['Music'], name: 'Dream Theater - Pull Me Under.converted.gp5', ext: 'gp5' }, 'auto', null), songs);
+assert.deepEqual([conv.status, conv.pick.songId], ['library', 's1']);
+const convMulti = findReadingInLibrary(pairFile({ dirs: ['Music'], name: 'Dream Theater - Pull Me Under.gp4.converted.gp5', ext: 'gp5' }, 'auto', null), songs);
+assert.deepEqual([convMulti.status, convMulti.pick.songId], ['library', 's1']);
+const convNote = findReadingInLibrary(pairFile({ dirs: ['Music'], name: 'Dream Theater - Pull Me Under.converted (live).gp5', ext: 'gp5' }, 'auto', null), songs);
+assert.deepEqual([convNote.status, convNote.pick.songId], ['library', 's1']);
+
+// Track numbers with dots, spaced dots and initialisms are preserved
+const numberedSpaced = pairFile({ dirs: ['Music', 'Dream Theater', 'Images and Words'], name: '01. Pull Me Under.converted.gp5', ext: 'gp5' }, 'auto', null);
+assert.deepEqual([numberedSpaced.trackNumber, numberedSpaced.title], [1, 'Pull Me Under']);
+const numberedTight = pairFile({ dirs: ['Music', 'Dream Theater', 'Images and Words'], name: '01.Pull Me Under.converted.gp5', ext: 'gp5' }, 'auto', null);
+assert.deepEqual([numberedTight.trackNumber, numberedTight.title], [1, 'Pull Me Under']);
+const numberedPlain = pairFile({ dirs: ['Music', 'Dream Theater', 'Images and Words'], name: '01.Pull Me Under.gp5', ext: 'gp5' }, 'auto', null);
+assert.deepEqual([numberedPlain.trackNumber, numberedPlain.title], [1, 'Pull Me Under']);
+assert.equal(pairFile({ dirs: ['Music'], name: 'Mr. Brightside.gp5', ext: 'gp5' }, 'auto', null)?.title, 'Mr. Brightside');
+const rem = pairFile({ dirs: ['Music'], name: 'R.E.M. - Losing My Religion.gp5', ext: 'gp5' }, 'auto', null);
+assert.deepEqual([rem.artist, rem.title], ['R.E.M.', 'Losing My Religion']);
+assert.equal(pairFile({ dirs: ['Music'], name: 'S.O.S.gp5', ext: 'gp5' }, 'auto', null)?.title, 'S.O.S');
 
 console.log('All Bulk import library matching tests passed.');

@@ -20,6 +20,7 @@ const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
 
 const PHASES = { read: 'Reading', model: 'Downloading the model', prepare: 'Getting ready', split: 'Separating', encode: 'Saving', save: 'Adding' };
 let artist = ''; // '' is every artist
+const excluded = new Set(); // song ids deselected by the user
 let listedCount = null;
 const listeners = new Set();
 let run = null; // outlives the page: leaving Tools does not stop it
@@ -160,19 +161,22 @@ export function renderBulkStemsTool(container) {
     function rowHtml(song) {
         const item = run?.items.get(song.id);
         const active = item?.state === 'splitting' || item?.state === 'queued';
+        const done = item?.state === 'done';
+        const running = Boolean(run?.running);
         const status = item?.state === 'splitting' ? `${PHASES[item.phase] || 'Working'} ${item.overall}%`
             : item?.state === 'queued' ? 'Waiting…'
-            : item?.state === 'done' ? 'Added'
+            : done ? 'Added'
             : item?.state === 'failed' ? item.message : '';
         return `
           <div class="missingtabs-row" role="listitem">
+            <input type="checkbox" class="form-check-input imp-check" data-act="include" data-song-id="${esc(song.id)}" aria-label="Include ${esc(song.artist)} – ${esc(song.title)}" ${!excluded.has(song.id) ? 'checked' : ''} ${running || active || done ? 'disabled' : ''}>
             <div class="missingtabs-info">
               <span class="missingtabs-title">${esc(song.title)}</span>
               <span class="missingtabs-sub" title="${esc(status)}">${esc(song.artist)}${song.album ? ` · ${esc(song.album)}` : ''}${status && !active ? ` · ${esc(status)}` : ''}</span>
             </div>
             <div class="missingtabs-meta">
               ${active ? `<span class="missingtabs-state" title="${esc(status)}">${esc(status)}</span>`
-                : item?.state === 'done' ? ''
+                : done ? ''
                 : `<button type="button" class="btn btn-sm btn-theme-outline" data-act="split-song" data-song-id="${esc(song.id)}" aria-label="Split ${esc(song.artist)} – ${esc(song.title)}">Split</button>`}
             </div>
             ${item?.state === 'splitting' ? `<span class="missingtabs-bar" style="transform: scaleX(${item.overall / 100})"></span>` : ''}
@@ -186,7 +190,8 @@ export function renderBulkStemsTool(container) {
         const artists = [...new Set(songs.map((s) => s.artist))].sort(byText);
         if (artist && !artists.includes(artist)) artist = '';
         const scoped = artist ? songs.filter((s) => s.artist === artist) : songs;
-        const left = scoped.filter((s) => !run?.items.has(s.id) || run.items.get(s.id).state === 'failed');
+        const remaining = scoped.filter((s) => !run?.items.has(s.id) || run.items.get(s.id).state === 'failed');
+        const left = remaining.filter((s) => !excluded.has(s.id));
         const running = Boolean(run?.running);
         const done = run?.count('done') || 0;
         const failed = run?.count('failed') || 0;
@@ -209,7 +214,7 @@ export function renderBulkStemsTool(container) {
           </div>` : '';
         const summary = !running && settled ? `<div class="be-stats-row" role="status">${esc([done ? `${done.toLocaleString()} added` : '', failed ? `${failed.toLocaleString()} failed` : ''].filter(Boolean).join(' · '))}</div>` : '';
         const action = running ? '<button type="button" class="btn btn-sm btn-theme-outline" data-act="stop">Stop</button>'
-            : left.length ? `<button type="button" class="btn btn-sm btn-theme-primary" data-act="split-all">Split ${plural(left.length, 'song', 'songs')}</button>` : '';
+            : remaining.length ? `<button type="button" class="btn btn-sm btn-theme-primary" data-act="split-all" ${left.length ? '' : 'disabled'}>${left.length ? `Split ${plural(left.length, 'song', 'songs')}` : 'Split'}</button><button type="button" class="ct-text" data-act="select-all">Select all</button><button type="button" class="ct-text" data-act="select-none">Select none</button>` : '';
         const unsplit = songs.filter((s) => run?.items.get(s.id)?.state !== 'done');
         const stats = unsplit.length ? `${plural(unsplit.length, 'song', 'songs')} with audio and no stems · ${plural(new Set(unsplit.map((s) => s.artist)).size, 'artist', 'artists')}`
             : looking ? '' : 'No song has audio that still needs stems.';
@@ -251,13 +256,29 @@ export function renderBulkStemsTool(container) {
         const button = e.target.closest('button[data-act]');
         if (!button || !songs) return;
         const { act, songId } = button.dataset;
+        const scoped = artist ? songs.filter((s) => s.artist === artist) : songs;
         if (act === 'stop') run?.stop();
-        else if (act === 'split-all') startRun((artist ? songs.filter((s) => s.artist === artist) : songs).filter((s) => run?.items.get(s.id)?.state !== 'done'));
+        else if (act === 'split-all') startRun(scoped.filter((s) => !excluded.has(s.id) && run?.items.get(s.id)?.state !== 'done'));
         else if (act === 'split-song') startRun(songs.filter((s) => s.id === songId));
+        else if (act === 'select-all' || act === 'select-none') {
+            const on = act === 'select-all';
+            for (const s of scoped) {
+                if (run?.items.get(s.id)?.state === 'done') continue;
+                if (on) excluded.delete(s.id);
+                else excluded.add(s.id);
+            }
+            render();
+        }
     });
     root.addEventListener('change', (e) => {
         if (e.target.dataset.act === 'artist') { artist = e.target.value; render(); }
         if (e.target.dataset.act === 'gpu') setCpuOnly(!e.target.checked);
+        if (e.target.dataset.act === 'include') {
+            const id = e.target.dataset.songId;
+            if (e.target.checked) excluded.delete(id);
+            else excluded.add(id);
+            render();
+        }
     });
     // While a run is going the list is held, so rows do not jump away under it
     const onData = () => { if (!run?.running) load(); };
