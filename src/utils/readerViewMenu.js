@@ -612,11 +612,61 @@ function arrangeSongPanel() {
     };
     document.addEventListener('scoreoptions:open', syncOtherTabs);
     window.addEventListener('majestictab:file-loaded', syncOtherTabs);
+    window.addEventListener('libraryDataChanged', syncOtherTabs);
 
     const altGroup = group('scoreOptionsAltTabGroup', 'Tabs', verRow, otherTabs, altBtn, srcBtn);
 
     const pdf = $('scoreOptionsPdfSection');
     const save = $('scoreOptionsSaveGroup');
+    const manageBtn = $('manageSongFilesBtn');
+    if (manageBtn) {
+        const refreshManageBtn = async () => {
+            const { getCurrentFile } = await import('../main.js');
+            const { getFolderLibrary } = await import('../folderLibraryPath.js');
+            const file = getCurrentFile();
+            const lib = getFolderLibrary();
+            manageBtn.style.display = (file?.librarySongId && lib?.enabled && lib.manage(file.librarySongId)) ? '' : 'none';
+        };
+        document.addEventListener('scoreoptions:open', refreshManageBtn);
+        manageBtn.addEventListener('click', async () => {
+            const { getCurrentFile } = await import('../main.js');
+            const songId = getCurrentFile()?.librarySongId;
+            if (!songId) return;
+            $('scoreOptionsPanelCloseBtn')?.click();
+            const [
+                { openPathFilesDialog },
+                { AUDIO_FILES_CHANGED_EVENT },
+                { SYNC_CHANGED_EVENT },
+                { VIDEO_LIST_CHANGED_EVENT },
+            ] = await Promise.all([
+                import('../pathFilesDialog.js'),
+                import('../audioSync/audioBackup.js'),
+                import('../audioSync/syncStore.js'),
+                import('../soundPlayer.js'),
+            ]);
+            openPathFilesDialog(songId, {
+                onChanged: async () => {
+                    const current = getCurrentFile();
+                    if (current?.librarySongId === songId) {
+                        const tabs = pathScoreTabs(songId);
+                        const stillHere = !current.tabId || tabs.some((t) => t.id === current.tabId);
+                        if (!stillHere) {
+                            if (tabs.length > 0) {
+                                const { openLibraryPath } = await import('../fileProviders.js');
+                                await openLibraryPath(songId, null);
+                            } else {
+                                $('topBarBackToLibraryBtn')?.click();
+                            }
+                        }
+                    }
+                    window.dispatchEvent(new CustomEvent(AUDIO_FILES_CHANGED_EVENT));
+                    window.dispatchEvent(new CustomEvent(VIDEO_LIST_CHANGED_EVENT));
+                    window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
+                    window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+                },
+            });
+        });
+    }
     // Notation and tracks leave this panel for View, strings and tuning for Guitar; each claims its own. Until they do (they initialise after
     // this), park them in the DOM so they stay reachable by id.
     const parking = document.createElement('div');

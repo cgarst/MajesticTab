@@ -1027,6 +1027,18 @@ export function buildVideoRows(slot) {
 function initVideoList() {
     document.getElementById('ytVideoList')?.addEventListener('click', (e) => handleVideoListClick(e));
     window.addEventListener(SYNC_CHANGED_EVENT, () => renderSyncedVideos());
+    window.addEventListener(VIDEO_LIST_CHANGED_EVENT, () => {
+        const songKey = getSongKey();
+        if (songKey && playerState.currentVideoId && pathVideos(songKey)) {
+            const choices = getVideoChoices(playerState.trackMode);
+            if (!choices.some((c) => c.videoId === playerState.currentVideoId)) {
+                const next = choices[0];
+                if (next) bindSyncedVideo(next.videoId);
+                else removeYouTubeVideo();
+            }
+        }
+        renderSyncedVideos();
+    });
 }
 
 export function bindSyncedVideo(videoId) {
