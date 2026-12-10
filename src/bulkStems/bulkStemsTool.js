@@ -10,7 +10,7 @@ import { splitRecording, splitStatus, useCpuOnly, setCpuOnly } from '../audioSyn
 import { slotFileKey, slotSourceKey } from '../audioSync/slotKeys.js';
 import { getEmbeddedSyncPoints } from '../audioSync/realAudioController.js';
 import { saveRecord } from '../audioSync/syncStore.js';
-import { startBackgroundTask } from '../utils/androidBackgroundTask.js';
+import { startBackgroundTask } from '../utils/backgroundTask.js';
 import { unsplitRecording, embeddedTabs, hasAudioAsset, createStemRun } from './stemQueue.js';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -139,7 +139,7 @@ function startRun(songs) {
         task?.update({ detail: `${PHASES[item.phase] || 'Working'} · ${index} of ${mine.total}`, percent, indeterminate: false });
     };
     listeners.add(follow);
-    task = startBackgroundTask({ kind: 'split', title: 'Separating instruments', indeterminate: false, onCancel: () => mine.stop() });
+    task = startBackgroundTask({ kind: 'split', title: 'Separating instruments', detail: plural(songs.length, 'song', 'songs'), indeterminate: false, onCancel: () => mine.stop() });
     mine.add(songs).then(() => {
         listeners.delete(follow);
         const done = mine.count('done');

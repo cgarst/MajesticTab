@@ -74,11 +74,18 @@ pub fn progress(phase: &str, percent: usize) {
     DONE.fetch_max(done.min(1000), Ordering::SeqCst);
 }
 
-pub struct BackgroundTask;
+pub struct BackgroundTask {
+    managed: bool,
+}
 
 impl BackgroundTask {
     /// Asks for the task while the app is in front. Without it the split pauses when the app is left.
+    /// If the page already owns an active `library_task_*` (e.g. a bulk stem run), reuse that task instead of starting a per-song one.
     pub fn start(app: &AppHandle, name: String) -> Self {
+        if crate::library_task_ios::is_active() {
+            log(&format!("split uses active page background task, available memory {} MB", unsafe { os_proc_available_memory() } / 1_048_576));
+            return BackgroundTask { managed: true };
+        }
         let id = NEXT.fetch_add(1, Ordering::SeqCst);
         DONE.store(0, Ordering::SeqCst);
         SUCCEEDED.store(false, Ordering::SeqCst);
@@ -92,11 +99,16 @@ impl BackgroundTask {
         } else {
             log("this iOS has no continued processing tasks");
         }
-        BackgroundTask
+        BackgroundTask { managed: false }
     }
 
     /// Ends the task, and says whether iOS, or the person from its progress display, had stopped the split.
     pub fn end(self, succeeded: bool) -> bool {
+        if self.managed {
+            let stopped = crate::library_task_ios::was_expired() && !succeeded;
+            log(&format!("split (managed) ends, succeeded {succeeded}, stopped by iOS {stopped}"));
+            return stopped;
+        }
         SUCCEEDED.store(succeeded, Ordering::SeqCst);
         let id = CURRENT.swap(0, Ordering::SeqCst);
         let stopped = STOPPED.load(Ordering::SeqCst) && !succeeded;

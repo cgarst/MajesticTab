@@ -6,7 +6,7 @@ import { folderLibrarySongs } from '../folderLibrarySongs.js';
 import { getFolderLibrary, fileForPath } from '../folderLibraryPath.js';
 import { pathPlayerKey, pathWritesDone, mediaOfRecording } from '../folderLibraryPlayer.js';
 import { autoMap } from '../audioSync/autoMap.js';
-import { startBackgroundTask } from '../utils/androidBackgroundTask.js';
+import { startBackgroundTask } from '../utils/backgroundTask.js';
 import { unmappedTabsForSong, createMapRun } from './mapQueue.js';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -104,7 +104,7 @@ function startRun(entries) {
         task?.update({ detail: `Mapping · ${index} of ${mine.total}`, percent, indeterminate: false });
     };
     listeners.add(follow);
-    task = startBackgroundTask({ kind: 'sync', title: 'Mapping tabs', indeterminate: false, onCancel: () => mine.stop() });
+    task = startBackgroundTask({ kind: 'sync', title: 'Mapping tabs', detail: plural(entries.length, 'tab', 'tabs'), indeterminate: false, onCancel: () => mine.stop() });
     mine.add(entries).then(() => {
         listeners.delete(follow);
         const done = mine.count('done');

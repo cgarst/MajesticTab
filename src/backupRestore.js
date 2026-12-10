@@ -10,7 +10,7 @@ import { clearAllStoredFiles } from './fileStore.js';
 import { clearAllLibraryData, reloadAllLibraryMetadata, songsMissingTrackNumber } from './libraryStore.js';
 import { getSaveProviders, saveToProvider } from './fileProviders.js';
 import { showToast } from './utils/toast.js';
-import { startBackgroundTask } from './utils/androidBackgroundTask.js';
+import { startBackgroundTask } from './utils/backgroundTask.js';
 import { clearDeviceLocalEntry } from './folderLibraryPlayer.js';
 import { folderLibrarySongs } from './folderLibrarySongs.js';
 import { backupTreeNote, restoreInspectNote, restoreTreeParts } from './folderLibraryText.js';

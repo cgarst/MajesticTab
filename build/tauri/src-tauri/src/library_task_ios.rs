@@ -18,7 +18,7 @@ use objc2::msg_send;
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyClass, AnyObject, Bool};
 use objc2_foundation::{NSError, NSString};
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 
 #[link(name = "BackgroundTasks", kind = "framework")]
 extern "C" {}
@@ -41,13 +41,39 @@ static SUCCEEDED: AtomicBool = AtomicBool::new(false);
 /// iOS said the time for the task is up (its expiration handler ran while the task was still wanted).
 static EXPIRED: AtomicBool = AtomicBool::new(false);
 
-/// Asks for the task while the app is in front. Returns whether iOS has continued processing tasks (iOS 26 and newer).
-#[tauri::command]
-pub fn library_task_begin(app: AppHandle, subtitle: Option<String>) -> bool {
-    begin_task(&app, &subtitle.unwrap_or_default())
+/// Whether an iOS continued processing task started via `library_task_begin` / `IosTask` is currently active.
+pub fn is_active() -> bool {
+    CURRENT.load(Ordering::SeqCst) != 0
 }
 
-fn begin_task(app: &AppHandle, subtitle: &str) -> bool {
+/// Whether the most recent `library_task_*` task was expired by iOS.
+pub fn was_expired() -> bool {
+    EXPIRED.load(Ordering::SeqCst)
+}
+
+/// Asks for the task while the app is in front. Returns whether iOS has continued processing tasks (iOS 26 and newer).
+#[tauri::command]
+pub fn library_task_begin(
+    app: AppHandle,
+    kind: Option<String>,
+    title: Option<String>,
+    subtitle: Option<String>,
+) -> bool {
+    let kind = match kind.as_deref() {
+        Some("split") => "split",
+        Some("sync") => "sync",
+        Some("backup") => "backup",
+        _ => "library",
+    };
+    let title = title
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Indexing your library");
+    begin_task(&app, kind, title, &subtitle.unwrap_or_default())
+}
+
+fn begin_task(app: &AppHandle, kind: &str, title: &str, subtitle: &str) -> bool {
     let Some(class) = AnyClass::get(c"BGContinuedProcessingTaskRequest") else {
         log("this iOS has no continued processing tasks");
         return false;
@@ -58,8 +84,8 @@ fn begin_task(app: &AppHandle, subtitle: &str) -> bool {
     EXPIRED.store(false, Ordering::SeqCst);
     CURRENT.store(id, Ordering::SeqCst);
     // An identifier is registered once in a run of the app, under the wildcard in Info.plist
-    let identifier = format!("{}.library.{}-{id}", app.config().identifier, std::process::id());
-    submit(class, id, &identifier, subtitle);
+    let identifier = format!("{}.{kind}.{}-{id}", app.config().identifier, std::process::id());
+    submit(app.clone(), class, id, &identifier, title, subtitle);
     true
 }
 
@@ -83,8 +109,9 @@ impl IosTask {
 }
 
 impl library_read::task::TaskSink for IosTask {
-    fn begin(&mut self, _title: &str, detail: &str) {
-        begin_task(&self.app, detail);
+    fn begin(&mut self, title: &str, detail: &str) {
+        let heading = if title.trim().is_empty() { "Indexing your library" } else { title };
+        begin_task(&self.app, "library", heading, detail);
     }
     fn update(&mut self, _detail: &str, percent: u8, indeterminate: bool) {
         if !indeterminate {
@@ -107,10 +134,10 @@ pub fn library_task_end(succeeded: bool) {
     log(&format!("{id} ends, succeeded {succeeded}, at {} of 1000", DONE.load(Ordering::SeqCst)));
 }
 
-fn submit(class: &AnyClass, id: u32, identifier: &str, subtitle: &str) {
+fn submit(app: AppHandle, class: &AnyClass, id: u32, identifier: &str, heading: &str, subtitle: &str) {
     let Some(scheduler_class) = AnyClass::get(c"BGTaskScheduler") else { return };
     let identifier = NSString::from_str(identifier);
-    let handler = RcBlock::new(move |task: NonNull<AnyObject>| keep(id, unsafe { task.as_ref() }));
+    let handler = RcBlock::new(move |task: NonNull<AnyObject>| keep(app.clone(), id, unsafe { task.as_ref() }));
     let handler: &Block<dyn Fn(NonNull<AnyObject>)> = &handler;
     unsafe {
         let scheduler: Retained<AnyObject> = msg_send![scheduler_class, sharedScheduler];
@@ -122,7 +149,7 @@ fn submit(class: &AnyClass, id: u32, identifier: &str, subtitle: &str) {
             return;
         }
         let allocated: Allocated<AnyObject> = msg_send![class, alloc];
-        let title = NSString::from_str("Indexing your library");
+        let title = NSString::from_str(heading);
         let subtitle = NSString::from_str(subtitle);
         let request: Retained<AnyObject> =
             msg_send![allocated, initWithIdentifier: &*identifier, title: &*title, subtitle: &*subtitle];
@@ -137,12 +164,15 @@ fn submit(class: &AnyClass, id: u32, identifier: &str, subtitle: &str) {
 }
 
 /// The task's own thread: passes the progress on until the read is over.
-fn keep(id: u32, task: &AnyObject) {
+fn keep(app: AppHandle, id: u32, task: &AnyObject) {
     log(&format!("background task {id} started"));
     let expired = RcBlock::new(move || {
-        // The native read sees this through `cancelled()` and stops at its next song; the page's own read has nothing to cancel it with
+        // The native read sees this through `cancelled()` and stops at its next song; cancel any active stem split and notify the page too.
         if CURRENT.load(Ordering::SeqCst) == id {
             EXPIRED.store(true, Ordering::SeqCst);
+            #[cfg(stem_split)]
+            crate::stem_split::stem_split_cancel();
+            let _ = app.emit("background-task-expired", ());
         }
         log(&format!("background task {id} EXPIRED at {} of 1000, still wanted {}", DONE.load(Ordering::SeqCst), CURRENT.load(Ordering::SeqCst) == id));
     });

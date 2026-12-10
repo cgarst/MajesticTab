@@ -32,6 +32,8 @@
 	<array>
 		<string>net.zathu.majestictab.split.*</string>
 		<string>net.zathu.majestictab.library.*</string>
+		<string>net.zathu.majestictab.sync.*</string>
+		<string>net.zathu.majestictab.backup.*</string>
 	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>

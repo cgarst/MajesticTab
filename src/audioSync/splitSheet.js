@@ -9,7 +9,7 @@ import { saveRecord } from './syncStore.js';
 import { adoptStemSet } from './audioFilePlayer.js';
 import { splitRecording, splitStatus, splittable, splitUnfinished, useCpuOnly, setCpuOnly, removeModel } from './stemSplit.js';
 import { showToast } from '../utils/toast.js';
-import { startBackgroundTask } from '../utils/androidBackgroundTask.js';
+import { startBackgroundTask } from '../utils/backgroundTask.js';
 
 const PHASES = {
     read: 'Reading the recording', model: 'Downloading the model', prepare: 'Getting ready',

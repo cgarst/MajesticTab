@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { startIosBackgroundTask } from '../src/utils/iosBackgroundTask.js';
+import { startBackgroundTask } from '../src/utils/backgroundTask.js';
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)';
 async function withDevice({ ua, tauri }, run) {
@@ -24,10 +25,44 @@ test('on an iPhone in the app: begins, passes progress as thousandths, and ends 
         task.end('error');
         task.update({ percent: 90 });
         assert.deepEqual(calls, [
-            ['library_task_begin', { subtitle: '' }],
+            ['library_task_begin', { kind: 'library', title: 'Indexing your library', subtitle: '' }],
             ['library_task_progress', { done: 423, total: 1000 }],
             ['library_task_end', { succeeded: true }],
         ]);
+    });
+});
+
+test('startBackgroundTask on iOS passes kind, title, and detail', () => {
+    const calls = [];
+    return withDevice({ ua: IPHONE, tauri: (c, a) => { calls.push([c, a]); return Promise.resolve(); } }, () => {
+        const task = startBackgroundTask({ kind: 'sync', title: 'Mapping tabs', detail: '1 of 4' });
+        task.update({ percent: 25 });
+        task.end('done');
+        assert.deepEqual(calls, [
+            ['library_task_begin', { kind: 'sync', title: 'Mapping tabs', subtitle: '1 of 4' }],
+            ['library_task_progress', { done: 250, total: 1000 }],
+            ['library_task_end', { succeeded: true }],
+        ]);
+    });
+});
+
+test('startBackgroundTask on iOS invokes onCancel on expiration and unlistens on end', async () => {
+    const handlers = new Map();
+    let unlistened = 0;
+    let cancelled = 0;
+    await withDevice({ ua: IPHONE, tauri: () => Promise.resolve() }, async () => {
+        globalThis.window.__TAURI__.event = {
+            listen: (name, fn) => {
+                handlers.set(name, fn);
+                return Promise.resolve(() => { unlistened += 1; handlers.delete(name); });
+            },
+        };
+        const task = startBackgroundTask({ kind: 'split', title: 'Separating instruments', onCancel: () => { cancelled += 1; } });
+        await Promise.resolve();
+        handlers.get('background-task-expired')?.();
+        assert.equal(cancelled, 1);
+        task.end('cancelled');
+        assert.equal(unlistened, 1);
     });
 });
 
