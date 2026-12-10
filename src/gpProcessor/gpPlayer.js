@@ -556,13 +556,21 @@ function formatTime(ms) {
     return `${minutes}:${seconds.toString().padStart(2, '0')}`;
 }
 
+/** The only part of the player's UI that changes as the synth plays. Written once a second, when the text changes. */
+function updateTimeDisplay() {
+    const el = document.getElementById('synthTimeDisplay');
+    if (!el) return;
+    const text = `${formatTime(synthPlayerState.currentTime)} / ${formatTime(synthPlayerState.endTime)}`;
+    if (el.textContent !== text) el.textContent = text;
+}
+
 /**
- * Update the Top Bar and Panel UI elements
+ * Update the Top Bar and Panel UI elements. For changes of state only, not for each position event: it rebuilds the
+ * section chips and searches the whole document, which on a long score takes most of the time between two events.
  */
 export function updateSynthUI() {
     const metronomeQuickBtn = document.getElementById('synthMetronomeQuickBtn');
     const countInSwitch = document.getElementById('synthCountInSwitch');
-    const timeDisplay = document.getElementById('synthTimeDisplay');
     const speedBadge = document.getElementById('synthSpeedBadge');
     const loopSwitch = document.getElementById('synthLoopSwitch');
     const loopStartInput = document.getElementById('synthLoopStartMeasure');
@@ -588,9 +596,7 @@ export function updateSynthUI() {
         countInSwitch.checked = synthPlayerState.countInEnabled;
     }
 
-    if (timeDisplay) {
-        timeDisplay.textContent = `${formatTime(synthPlayerState.currentTime)} / ${formatTime(synthPlayerState.endTime)}`;
-    }
+    updateTimeDisplay();
 
     if (speedBadge) {
         const tempo = currentScore?.tempo || currentScore?.masterBars?.[0]?.tempoAutomation?.value || 120;
@@ -2088,7 +2094,7 @@ export function attachAlphaTabApi(api, opts = {}) {
             }
         }
 
-        updateSynthUI();
+        updateTimeDisplay();
         const posTick = args.currentTick;
         deferVisual(() => updateContinuousPlaybackScroll(posTick));
         emitTransportEvent('position', {

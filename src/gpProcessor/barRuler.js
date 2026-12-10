@@ -274,11 +274,23 @@ export function initBarRuler() {
         tipTimer = setTimeout(() => $('rulerTip')?.classList.remove('is-on'), 600);
     }
 
+    let rulerWidth = 0; // kept by the ResizeObserver below
+
+    // The synth sends hundreds of position events a second. Writing the same text or attribute again still counts as a
+    // change, and any change that repaints makes Chromium composite the whole score again, so write only what differs.
+    function setAttr(el, name, value) {
+        if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+    }
+    function setText(el, text) {
+        if (el.textContent !== text) el.textContent = text;
+    }
+
     function updateHead() {
         if (!model) return;
         const { total, parts } = model;
         const frac = Math.min(1, Math.max(0, (current.bar - 1 + current.pos) / total));
-        const w = ruler.clientWidth || 0;
+        // The observed width: reading clientWidth on each position event forces a layout of the whole score
+        const w = rulerWidth || ruler.clientWidth || 0;
         $('rulerHead').style.transform = `translate3d(${(frac * w).toFixed(1)}px,0,0)`;
         for (const e of segEls) {
             const f = Math.min(1, Math.max(0, (frac - e.seg.start) / e.seg.width));
@@ -304,10 +316,10 @@ export function initBarRuler() {
             currentSeg = at;
             currentPartName = partName;
         }
-        ruler.setAttribute('aria-valuenow', String(current.bar));
+        setAttr(ruler, 'aria-valuenow', String(current.bar));
         const place = placeAt(current.bar);
         const placeText = [place.title, place.sub].filter(Boolean).join(', ');
-        ruler.setAttribute('aria-valuetext', placeText ? `${placeText}, bar ${current.bar} of ${total}` : `Bar ${current.bar} of ${total}`);
+        setAttr(ruler, 'aria-valuetext', placeText ? `${placeText}, bar ${current.bar} of ${total}` : `Bar ${current.bar} of ${total}`);
         if ($('rulerTip')?.classList.contains('is-on')) updateTip();
         const loopBtn = $('dockLoopBtn');
         if (loopBtn) {
@@ -315,8 +327,8 @@ export function initBarRuler() {
             const looping = synthPlayerState.loopEnabled && target
                 && synthPlayerState.loopStartMeasure === target.start && synthPlayerState.loopEndMeasure === target.end;
             loopBtn.classList.toggle('active-audio-mode', Boolean(looping));
-            loopBtn.setAttribute('aria-pressed', String(Boolean(looping)));
-            loopBtn.title = part ? `Loop ${part.name} (bars ${part.startBar} to ${part.endBar})` : 'Loop the song';
+            setAttr(loopBtn, 'aria-pressed', String(Boolean(looping)));
+            setAttr(loopBtn, 'title', part ? `Loop ${part.name} (bars ${part.startBar} to ${part.endBar})` : 'Loop the song');
         }
     }
 
@@ -474,7 +486,7 @@ export function initBarRuler() {
                     // plays the score here, not the one written in the file.
                     const session = getAudioSyncSession();
                     const factor = session ? session.tempoFactorAt(scoreMs) : (synthPlayerState.playbackSpeed || 1);
-                    if (bpm) $('dockBpm').textContent = String(Math.round(bpm * factor));
+                    if (bpm) setText($('dockBpm'), String(Math.round(bpm * factor)));
                 } catch (_) { /* keep the last tempo */ }
             }
         } else if (e.type === 'estimate') {
@@ -496,6 +508,7 @@ export function initBarRuler() {
         let lastW = 0;
         new ResizeObserver(() => {
             const w = ruler.clientWidth;
+            rulerWidth = w;
             if (!w || w === lastW) return;
             lastW = w;
             if (model) render();
