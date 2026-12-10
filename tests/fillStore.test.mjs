@@ -2,7 +2,7 @@
 // The cache file of Bulk tab search: what is saved, and that a restored run carries on from it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadFillState, saveFillState, clearFillState, snapshotOf } from '../src/bulkFill/fillStore.js';
+import { loadFillState, saveFillState, clearFillState, snapshotOf, reconcileRestoredItems, clearStaleAdded } from '../src/bulkFill/fillStore.js';
 import { createFillRun } from '../src/bulkFill/fillRun.js';
 
 // A stand-in for Cache Storage: named caches holding one Response per key
@@ -88,4 +88,38 @@ test('tabs and audio modes keep separate saved states in the cache', async () =>
     await clearFillState(caches);
     assert.equal(await loadFillState(caches, 'tabs'), null);
     assert.equal(await loadFillState(caches, 'audio'), null);
+});
+
+test('reconcileRestoredItems drops stale added items when the song is missing again', () => {
+    const saved = {
+        stillAdded: { state: 'added', label: 'ok.gp5', message: '' },
+        deletedTab: { state: 'added', label: 'gone.gp5', message: '' },
+        stillPick: { state: 'pick', label: '', message: '' },
+        resolvedElsewhere: { state: 'failed', label: '', message: 'err' }
+    };
+    const reconciled = reconcileRestoredItems(saved, new Set(['deletedTab', 'stillPick']));
+    assert.deepEqual(Object.keys(reconciled).sort(), ['stillAdded', 'stillPick']);
+    assert.equal(reconciled.stillAdded.state, 'added');
+    assert.equal(reconciled.stillPick.state, 'pick');
+});
+
+test('clearStaleAdded resets in-memory added items that are back in the missing list', async () => {
+    const run = createFillRun({
+        songs: [song('a', 'One'), song('b', 'Two'), song('c', 'Three')],
+        sources: [SRC],
+        fetchOne: async (s) => (s.id === 'c' ? { kind: 'missing' } : { kind: 'file', file: { name: `${s.id}.gp5` } }),
+        attach: async () => true
+    });
+    await run.start();
+    assert.equal(run.items.get('a').state, 'added');
+    assert.equal(run.items.get('b').state, 'added');
+    assert.equal(run.items.get('c').state, 'missing');
+
+    // Tab for 'b' was deleted from the library, so 'b' is in missingIds again; 'a' still has its tab
+    assert.equal(clearStaleAdded(run.items, new Set(['b', 'c'])), true);
+    assert.equal(run.items.get('a').state, 'added');
+    assert.equal(run.items.get('b').state, 'queued');
+    assert.equal(run.items.get('b').label, '');
+    assert.equal(run.items.get('c').state, 'missing');
+    assert.equal(clearStaleAdded(run.items, new Set(['b', 'c'])), false);
 });

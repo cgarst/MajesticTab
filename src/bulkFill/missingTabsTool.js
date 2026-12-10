@@ -21,7 +21,7 @@ const FETCH_AT_ONCE = 1;
 import { fetchTabForSong, fetchAudioForSong } from './fetchForSong.js';
 import { setGuideTarget } from './guideTarget.js';
 import { linkedVideoId, watchAddress, copyLinkedVideoMap } from './linkedVideo.js';
-import { loadFillState, saveFillState, snapshotOf } from './fillStore.js';
+import { loadFillState, saveFillState, snapshotOf, reconcileRestoredItems, clearStaleAdded } from './fillStore.js';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const hasTab = (s) => Array.isArray(s.tabOptions) && s.tabOptions.length > 0;
@@ -452,12 +452,15 @@ export function renderMissingTabsTool(container) {
         if (!alive) return;
         cache[mode].songs = list;
         publishCount(list.length, mode);
+        const st = modeStates[mode];
+        if (st.fill && !st.fill.run.run.running && clearStaleAdded(st.fill.run.items, new Set(list.map((s) => s.id)))) {
+            notify(mode);
+        }
         if (mode === activeMode) render();
         if (!cache[mode].lanes) {
             cache[mode].lanes = mode === 'audio' ? await splitAudioSources() : await splitSources();
             if (alive && mode === activeMode) render();
         }
-        const st = modeStates[mode];
         if (!st.restoreTried) {
             st.restoreTried = true;
             await restoreRun(mode);
@@ -479,8 +482,7 @@ export function renderMissingTabsTool(container) {
             .map((id) => byId.get(id) || (saved.items[id]?.state === 'added' ? { id, title: '', artist: '' } : null))
             .filter(Boolean);
         if (!runSongs.length) return;
-        const restored = { ...saved.items };
-        for (const [id, item] of Object.entries(restored)) if (!byId.has(id) && item.state !== 'added') delete restored[id];
+        const restored = reconcileRestoredItems(saved.items, new Set(byId.keys()));
         const fetchOne = mode === 'audio' ? fetchAudio : fetchTabForSong;
         const attach = mode === 'audio'
             ? (file, song) => attachAudio(file, song, { quiet: true })

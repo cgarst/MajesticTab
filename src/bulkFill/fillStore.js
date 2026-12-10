@@ -50,3 +50,31 @@ export async function clearFillState(cacheStorage = globalThis.caches) {
     if (!cacheStorage) return;
     try { await cacheStorage.delete(FILL_CACHE_NAME); } catch { /* nothing to clear */ }
 }
+
+/**
+ * Drops saved items that no longer match the current missing-songs set:
+ * non-added items no longer missing, and 'added' items that are missing again (e.g. deleted from the library).
+ */
+export function reconcileRestoredItems(savedItems, missingIds) {
+    const restored = { ...savedItems };
+    for (const [id, item] of Object.entries(restored)) {
+        const isMissing = missingIds.has(id);
+        if ((!isMissing && item.state !== 'added') || (isMissing && item.state === 'added')) delete restored[id];
+    }
+    return restored;
+}
+
+/**
+ * Resets in-memory 'added' items that are back in the current missing-songs set (e.g. tab/audio deleted in this session).
+ * Returns true if any item was reset.
+ */
+export function clearStaleAdded(items, missingIds) {
+    let changed = false;
+    for (const [id, item] of items) {
+        if (item.state === 'added' && missingIds.has(id)) {
+            Object.assign(item, { state: 'queued', label: '', fraction: null, message: '', choose: null, source: null });
+            changed = true;
+        }
+    }
+    return changed;
+}
