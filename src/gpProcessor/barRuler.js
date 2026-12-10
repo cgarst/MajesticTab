@@ -21,10 +21,6 @@ function readMinBars() {
     } catch (_) { return DEFAULT_MIN_BARS; }
 }
 
-function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-
 export function initBarRuler() {
     if (document.getElementById('barRuler')) return;
     const slot = document.getElementById('dockRulerSlot');
@@ -52,7 +48,6 @@ export function initBarRuler() {
     const dock = $('mobilePlaybackDock');
     let model = null; // { total, parts, marks, timeline, score }
     let current = { bar: 1, pos: 0 };
-    let marksPanel = null;
     let segEls = []; // { body, fill, label, seg, filled }
     let currentSeg = -1;
     let currentPartName = null;
@@ -86,7 +81,6 @@ export function initBarRuler() {
         drawLabels();
         updateLoop();
         updateHead();
-        $('barRulerInfoBtn')?.toggleAttribute('hidden', !model.marks.length);
     }
 
     function drawTicks() {
@@ -422,42 +416,6 @@ export function initBarRuler() {
         metroBtn?.setAttribute('aria-pressed', String(on));
     }
     metroBtn?.addEventListener('click', () => { toggleMetronome(); setTimeout(syncMetro, 0); });
-
-    // "What the file contains": the raw marks, so a wrong label can be understood
-    function ensureInfoButton() {
-        if ($('barRulerInfoBtn')) return;
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.id = 'barRulerInfoBtn';
-        btn.className = 'btn mobile-dock-btn dock-icon-btn';
-        btn.hidden = true;
-        btn.title = 'What the file contains (section marks)';
-        btn.setAttribute('aria-label', 'What the file contains');
-        btn.setAttribute('aria-expanded', 'false');
-        btn.innerHTML = '<i class="bi-info-circle"></i>';
-        $('dockLoopBtn')?.insertAdjacentElement('beforebegin', btn);
-        btn.addEventListener('click', () => {
-            if (!marksPanel) {
-                marksPanel = document.createElement('div');
-                marksPanel.className = 'dock-marks';
-                marksPanel.hidden = true;
-                dock.appendChild(marksPanel);
-            }
-            const open = marksPanel.hidden;
-            if (open && model) {
-                marksPanel.innerHTML = `<div class="mhead"><span>What the file contains</span><button type="button" class="dock-marks-close" aria-label="Close"><i class="bi-x-lg"></i></button></div><ul class="bar-ruler-marks">${model.marks.map((m) =>
-                    `<li><span class="bar-ruler-mark-bar">Bar ${m.bar}</span> ${escapeHtml(m.raw || '(blank)')}</li>`).join('')}</ul>`;
-            }
-            marksPanel.hidden = !open;
-            btn.setAttribute('aria-expanded', String(open));
-            marksPanel.querySelector('.dock-marks-close')?.addEventListener('click', () => {
-                marksPanel.hidden = true;
-                btn.setAttribute('aria-expanded', 'false');
-                btn.focus();
-            });
-        });
-    }
-    ensureInfoButton();
 
     // ---- transport events --------------------------------------------------------------------------------
 

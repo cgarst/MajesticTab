@@ -332,26 +332,6 @@ function arrangeSongPanel() {
         soundRow.before(hear);
     }
 
-    // Section marks: what the ruler's labels were read from (only when the file has marks)
-    const marksBtn = document.createElement('button');
-    marksBtn.type = 'button';
-    marksBtn.id = 'songMarksBtn';
-    marksBtn.className = 'btn btn-sm song-row-btn';
-    marksBtn.innerHTML = '<span><b>Section marks in this file</b><small>See what the ruler\'s part labels were read from</small></span>';
-    marksBtn.addEventListener('click', () => {
-        $('scoreOptionsPanelCloseBtn')?.click();
-        $('barRulerInfoBtn')?.click();
-    });
-    const marksGroup = group('scoreOptionsMarksGroup', 'Parts', marksBtn);
-    const syncMarks = () => { marksGroup.style.display = $('barRulerInfoBtn') && !$('barRulerInfoBtn').hidden ? '' : 'none'; };
-    marksGroup.style.display = 'none';
-    const watchMarks = () => {
-        const info = $('barRulerInfoBtn');
-        if (info) { new MutationObserver(syncMarks).observe(info, { attributes: true, attributeFilter: ['hidden'] }); syncMarks(); return true; }
-        return false;
-    };
-    if (!watchMarks()) { const t = setInterval(() => { if (watchMarks()) clearInterval(t); }, 500); setTimeout(() => clearInterval(t), 20000); }
-
     // Find alternate tab: the same search as the library's "find tab" for this song, to try another version
     const altBtn = document.createElement('button');
     altBtn.type = 'button';
@@ -674,7 +654,7 @@ function arrangeSongPanel() {
     parking.hidden = true;
     ['scoreOptionsNotationStyleSection', 'scoreOptionsStringCountSection', 'scoreOptionsAdaptSection', 'synthTrackVisibilitySection'].forEach((id) => { const n = $(id); if (n) parking.appendChild(n); });
     document.body.appendChild(parking);
-    body.replaceChildren(...[save, altGroup, pdf, marksGroup].filter(Boolean));
+    body.replaceChildren(...[save, altGroup, pdf].filter(Boolean));
 }
 
 
