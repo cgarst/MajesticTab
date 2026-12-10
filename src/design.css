@@ -6261,6 +6261,10 @@ body.reader-loading :is(#viewPill, #practicePill, #soundPill, #guitarPill, #tool
 body.reader-loading #topBar { border-bottom-color: transparent; }
 body.reader-loading :is(#topBarSongTitleBtn .song-title-chevron, #setlistNav, #navButtons) { visibility: hidden !important; pointer-events: none !important; }
 body.reader-loading #topBarSongTitleBtn { pointer-events: none !important; }
+/* While a tab loads there is nothing to scroll yet: hide any scrollbars and gutter on the reader area. */
+body.reader-loading #mainContent,
+body.reader-loading #output,
+#output.is-loading { overflow: hidden !important; scrollbar-gutter: auto !important; }
 
 /* Library covers fade in once loaded instead of popping in over their tone square */
 @keyframes coverFadeIn { from { opacity: 0; } to { opacity: 1; } }
