@@ -850,12 +850,12 @@ function splitView(wrap, { file, offer, mapped }) {
     }
     const inner = el('div', 'se-view');
     wrap.append(inner);
-    const title = offer ? 'Separate the instruments?' : 'Separate instruments';
+    const title = 'Separate instruments';
     renderSplit(inner, file, {
         cancelText: offer ? 'Not now' : 'Cancel',
         onCancel: () => (offer ? added('Added to Full band') : back()),
         onDone: () => { useOriginal(); close(); },
-        onRunning: (on) => { chrome(); retitle(on ? 'Separating' : title); }
+        onRunning: (on) => { chrome(); retitle(on ? 'Separating instruments' : title); }
     });
     return title;
 }

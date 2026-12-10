@@ -1,5 +1,5 @@
 // bulkStemsTool.js
-// Bulk stem generation, a page in Tools: lists the library songs that have full band audio (a file, or audio inside a .gp tab)
+// Bulk instrument separation, a page in Tools: lists the library songs that have full band audio (a file, or audio inside a .gp tab)
 // and no stems, in artist, album and track order, and splits them one after another on this device (audioSync/stemSplit.js). Only builds that can
 // split show it. What a split saves and chooses is what the reader's own Split into stems does (audioSync/splitSheet.js).
 

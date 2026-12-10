@@ -139,7 +139,7 @@ const note = (env, text) => { try { Promise.resolve(env.invoke('stem_split_note'
  * @throws nothing is kept then. An `AbortError` when cancelled, else an Error whose message says why.
  */
 export async function splitRecording(songKey, file, options = {}, env = environment()) {
-    // The native side has one work folder: a second split (the reader's, or Bulk stem generation) would clear the first's.
+    // The native side has one work folder: a second split (the reader's, or Bulk instrument separation) would clear the first's.
     // One that was just cancelled is waited for.
     while (current) {
         if (!current.signal?.aborted) throw new Error('Another song is being split');

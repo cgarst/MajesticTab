@@ -5294,9 +5294,9 @@ function renderToolsView(container) {
             { id: 'openfile', group: 'library', title: 'Open file' },
             { id: 'bulkimport', group: 'library', title: 'Bulk import', readout: bulkImportReadout },
             { id: 'missingtabs', group: 'library', title: 'Bulk search', readout: missingTabsReadout },
-            // Listed once this build says it can split (stemSplit.js)
-            { id: 'bulkstems', group: 'library', title: 'Bulk stem generation', readout: bulkStemsReadout, available: async () => Boolean(await splitStatus()) },
             { id: 'bulkmap', group: 'library', title: 'Bulk audio mapping', readout: bulkMapReadout },
+            // Listed once this build says it can split (stemSplit.js)
+            { id: 'bulkstems', group: 'library', title: 'Bulk instrument separation', readout: bulkStemsReadout, available: async () => Boolean(await splitStatus()) },
             { id: 'bulkexport', group: 'library', title: 'Bulk export', readout: bulkExportReadout },
         ] : [])
     );

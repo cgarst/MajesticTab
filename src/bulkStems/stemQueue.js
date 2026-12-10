@@ -1,5 +1,5 @@
 // stemQueue.js
-// What "Bulk stem generation" can split, and its run: one song after another, because the separator takes one at a time.
+// What "Bulk instrument separation" can split, and its run: one song after another, because the separator takes one at a time.
 // No DOM and no imports; the split itself is passed in. Unit tested in tests/bulkStems.test.mjs.
 
 const hasStems = (view) => (view?.recordings || []).some((r) => r.stemGroup || r.stems?.length || r.role === 'stem');
