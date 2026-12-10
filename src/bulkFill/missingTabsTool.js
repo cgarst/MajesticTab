@@ -20,6 +20,7 @@ import { createFillRun } from './fillRun.js';
 const FETCH_AT_ONCE = 1;
 import { fetchTabForSong, fetchAudioForSong } from './fetchForSong.js';
 import { setGuideTarget } from './guideTarget.js';
+import { linkedVideoId, watchAddress, copyLinkedVideoMap } from './linkedVideo.js';
 import { loadFillState, saveFillState, snapshotOf } from './fillStore.js';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -28,6 +29,14 @@ const hasAudio = (s, lib) => {
     const v = lib?.getSong(s.id);
     return Boolean(v?.recordings?.some((r) => r.stems || r.sources?.some((src) => src.type === 'file')));
 };
+const songVideo = (song) => linkedVideoId(getFolderLibrary()?.getSong(song.id));
+const fetchAudio = (song, source, options) => fetchAudioForSong(song, source, { ...options, videoId: songVideo(song) });
+/** Adds the audio to the song; audio that came from the song's own video takes the video's sync points. */
+async function attachAudio(file, song, options) {
+    const added = await attachAudioToSong(file, song, options);
+    if (added) await copyLinkedVideoMap(getFolderLibrary(), song.id, file.sourceUrl).catch((e) => console.warn('Could not copy the video’s sync points:', e));
+    return added;
+}
 const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 const byText = (a, b) => String(a || '').localeCompare(String(b || ''), undefined, { sensitivity: 'base', numeric: true });
 
@@ -472,9 +481,9 @@ export function renderMissingTabsTool(container) {
         if (!runSongs.length) return;
         const restored = { ...saved.items };
         for (const [id, item] of Object.entries(restored)) if (!byId.has(id) && item.state !== 'added') delete restored[id];
-        const fetchOne = mode === 'audio' ? fetchAudioForSong : fetchTabForSong;
+        const fetchOne = mode === 'audio' ? fetchAudio : fetchTabForSong;
         const attach = mode === 'audio'
-            ? (file, song) => attachAudioToSong(file, song, { quiet: true })
+            ? (file, song) => attachAudio(file, song, { quiet: true })
             : (file, song) => attachTabToSong(file, song, { quiet: true });
         const run = createFillRun({
             songs: runSongs,
@@ -492,9 +501,9 @@ export function renderMissingTabsTool(container) {
     // --- The automated lane ---
 
     function makeRun({ songs: runSongs, sources, remembered, restored = {}, mode }) {
-        const fetchOne = mode === 'audio' ? fetchAudioForSong : fetchTabForSong;
+        const fetchOne = mode === 'audio' ? fetchAudio : fetchTabForSong;
         const attach = mode === 'audio'
-            ? (file, song) => attachAudioToSong(file, song, { quiet: true })
+            ? (file, song) => attachAudio(file, song, { quiet: true })
             : (file, song) => attachTabToSong(file, song, { quiet: true });
         return createFillRun({
             songs: runSongs,
@@ -525,7 +534,7 @@ export function renderMissingTabsTool(container) {
                 file.sourceWebsite = extractSourceWebsite(res.sourceUrl);
             }
             const attach = mode === 'audio'
-                ? (f, s) => attachAudioToSong(f, s, { quiet: true })
+                ? (f, s) => attachAudio(f, s, { quiet: true })
                 : (f, s) => attachTabToSong(f, s, { quiet: true });
             const added = await attach(file, song).catch(() => false);
             if (item) {
@@ -570,15 +579,18 @@ export function renderMissingTabsTool(container) {
             }
             const nativeSongs = pending.map((s) => {
                 const q = formatSearchQuery(s.artist, s.title);
+                const video = mode === 'audio' ? songVideo(s) : null;
                 return {
                     id: s.id,
                     title: s.title || '',
                     artist: s.artist || '',
-                    targets: sources.map((src) => ({
-                        sourceId: src.id,
-                        sourceName: src.name || '',
-                        url: mode === 'audio' ? src.addressFor(q, { first: true }) : buildSearchUrl(src, q),
-                    })),
+                    // Each provider is asked for the song's own video first, then searched by artist and title
+                    targets: sources.flatMap((src) => {
+                        const urls = mode === 'audio'
+                            ? [...(video ? [src.addressFor(watchAddress(video))] : []), src.addressFor(q, { first: true })]
+                            : [buildSearchUrl(src, q)];
+                        return urls.map((url) => ({ sourceId: src.id, sourceName: src.name || '', url }));
+                    }),
                 };
             });
             run.run.running = true;
@@ -798,7 +810,8 @@ export function renderMissingTabsTool(container) {
         if (mode === 'audio') {
             try {
                 const out = await requestAudio(text);
-                if (out.file && await attachAudioToSong(out.file, song)) {
+                if (out.file) out.file.sourceUrl ||= text;
+                if (out.file && await attachAudio(out.file, song)) {
                     st.guide.added++;
                     if (st.fill?.run.items.has(song.id)) Object.assign(st.fill.run.items.get(song.id), { state: 'added', label: out.file.name, message: '', choose: null });
                     advance();

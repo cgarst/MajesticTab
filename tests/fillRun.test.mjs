@@ -15,6 +15,7 @@ globalThis.document ??= { readyState: 'loading', addEventListener: () => {}, rem
 const { createFillRun } = await import('../src/bulkFill/fillRun.js');
 const { fetchTabForSong, fetchAudioForSong, confidentChoice } = await import('../src/bulkFill/fetchForSong.js');
 const { listMissingAudioSongs } = await import('../src/bulkFill/missingTabsTool.js');
+const { linkedVideoId, watchAddress, copyLinkedVideoMap } = await import('../src/bulkFill/linkedVideo.js');
 
 const song = (id, title, artist = 'Band') => ({ id, title, artist });
 const file = (name) => ({ name });
@@ -267,4 +268,50 @@ test('listMissingAudioSongs: only includes songs that have tabs and lack local a
     const lib = { getSong: (id) => records[id] || null };
     const missing = await listMissingAudioSongs({ songs, lib });
     assert.deepEqual(missing.map((s) => s.id), ['tab-no-audio', 'tab-yt-only']);
+});
+
+test('fetchAudioForSong asks for the song’s own video first, and searches when that fails', async () => {
+    const source = { id: 's1', addressFor: (q) => `https://svc.test/audio?q=${encodeURIComponent(q)}` };
+    const run = async (videoAnswer) => {
+        const asked = [];
+        const found = await fetchAudioForSong(song('a', 'One'), source, {
+            videoId: 'dQw4w9WgXcQ',
+            probe: async (address) => {
+                asked.push(address);
+                if (address.includes('dQw4w9WgXcQ')) return videoAnswer();
+                return { file: new File(['x'], 'search.m4a') };
+            },
+            follow: async () => null
+        });
+        return { asked: asked.length, name: found.file.name };
+    };
+    assert.deepEqual(await run(() => ({ file: new File(['x'], 'video.m4a') })), { asked: 1, name: 'video.m4a' });
+    assert.deepEqual(await run(() => null), { asked: 2, name: 'search.m4a' });
+    assert.deepEqual(await run(() => { throw new Error('Video unavailable'); }), { asked: 2, name: 'search.m4a' });
+    await assert.rejects(run(() => { throw Object.assign(new Error('Token refused'), { fatal: true }); }), /Token refused/);
+});
+
+test('linkedVideoId: the chosen full band video, never a backing one', () => {
+    const rec = (id, role, videoId) => ({ id, role, sources: [{ type: 'youtube', videoId }] });
+    const recordings = [rec('b', 'backing', 'back'), rec('o1', 'original', 'first'), rec('o2', 'original', 'second')];
+    assert.equal(linkedVideoId({ recordings }), 'first');
+    assert.equal(linkedVideoId({ recordings, selected: { original: 'o2' } }), 'second');
+    assert.equal(linkedVideoId({ recordings: [recordings[0]] }), null);
+    assert.equal(linkedVideoId(null), null);
+});
+
+test('copyLinkedVideoMap: only audio from the song’s video takes its sync points', async () => {
+    const view = {
+        selected: { original: 'a-1' },
+        recordings: [
+            { id: 'yt-vid', sources: [{ type: 'youtube', videoId: 'vid123' }], syncs: [{ score: 'sha', anchorType: 'bar', data: { points: [1] } }, { score: 'old', stale: true, data: { points: [2] } }] },
+            { id: 'a-1', sources: [{ type: 'file', path: 'a.m4a' }], syncs: [] }
+        ]
+    };
+    const written = [];
+    const lib = { getSong: () => view, writeMapping: async (path, req) => written.push(req) };
+    await copyLinkedVideoMap(lib, 'song', 'https://svc.test/audio?q=Band%20One');
+    assert.equal(written.length, 0);
+    await copyLinkedVideoMap(lib, 'song', `https://svc.test/audio?q=${encodeURIComponent(watchAddress('vid123'))}`);
+    assert.deepEqual(written, [{ scoreSha: 'sha', recordingId: 'a-1', anchorType: 'bar', points: [1] }]);
 });

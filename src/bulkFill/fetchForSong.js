@@ -11,6 +11,7 @@ import { buildSearchUrl, formatSearchQuery, extractSourceWebsite } from '../webS
 import { stripParams } from '../urlImport/asyncJob.js';
 import { sameArtist, sameTitle } from '../bulkImport/pairing.js';
 import { asAudio } from '../audioSync/serviceAudio.js';
+import { watchAddress } from './linkedVideo.js';
 
 /** The one option that is plainly this song (same title, same artist), or null when none or several are. */
 export function confidentChoice(options, song) {
@@ -70,7 +71,18 @@ export function fetchTabForSong(song, source, options = {}) {
     return fetchForSong(song, source, options, false);
 }
 
-/** Asks an audio-capable search provider for one song's audio file. */
-export function fetchAudioForSong(song, source, options = {}) {
+/**
+ * Asks an audio-capable search provider for one song's audio file. With `options.videoId` (the song's own video) that
+ * video is asked for first; the search by artist and title follows when the provider cannot get it.
+ */
+export async function fetchAudioForSong(song, source, options = {}) {
+    if (options.videoId && !options.address) {
+        try {
+            const found = await fetchForSong(song, source, { ...options, address: source.addressFor(watchAddress(options.videoId)) }, true);
+            if (found.kind !== 'missing') return found;
+        } catch (error) {
+            if (error?.fatal || error?.message === 'Cancelled.' || options.signal?.aborted) throw error;
+        }
+    }
     return fetchForSong(song, source, options, true);
 }
