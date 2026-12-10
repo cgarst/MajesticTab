@@ -1,5 +1,5 @@
 // missingTabsTool.js
-// Bulk search, a page in Tools: lists every library song that has no tab (or no audio, in Audio mode), in artist, album
+// Bulk search, a page in Tools: lists every library song that has no tab (or has a tab and no audio, in Audio mode), in artist, album
 // and track order, and fills them in two lanes (the search providers in Settings decide which a song can use):
 //   1. Automated: providers that fetch a file themselves (a service that describes itself) are asked for every song, one
 //      after another, with no dialog (fillRun.js). Matches that are not plainly the song wait for a pick afterwards.
@@ -52,7 +52,7 @@ const MODES = {
         label: 'Audio',
         noun: 'audio file',
         nounPlural: 'audio files',
-        allHave: 'Every song in your library has audio.',
+        allHave: 'Every song with a tab has audio.',
         missingOf: 'without audio',
         emptyScope: 'No songs without audio here.',
         listAria: 'Songs without audio',
@@ -62,7 +62,7 @@ const MODES = {
         fileAccept: 'audio/*,.mp3,.m4a,.mp4,.aac,.ogg,.opus,.flac,.wav,.webm',
         exportFile: 'missing-audio.json',
         describeApi: (names) => `Search all asks ${names} for audio of each song, one after another, and adds what it finds. For the rest, MajesticTab walks you through a search in your web browser.`,
-        describePage: 'Search the web for audio of each song that has none. MajesticTab opens a search in your web browser, one song at a time, and adds the audio file you drop or choose here.'
+        describePage: 'Search the web for audio of each song that has a tab and no audio. MajesticTab opens a search in your web browser, one song at a time, and adds the audio file you drop or choose here.'
     }
 };
 
@@ -157,11 +157,11 @@ export async function listMissingTabSongs() {
     return sortSongs(songs.filter((s) => s && !hasTab(s) && s.title && s.artist));
 }
 
-/** Songs with no local audio file/stems and a title and artist to search for, in the order the walk takes them. */
-export async function listMissingAudioSongs() {
-    const songs = await librarySongs().catch(() => []);
-    const lib = getFolderLibrary();
-    return sortSongs(songs.filter((s) => s && !hasAudio(s, lib) && s.title && s.artist));
+/** Songs with a tab, no local audio file/stems, and a title and artist to search for, in the order the walk takes them. */
+export async function listMissingAudioSongs({ songs, lib } = {}) {
+    const list = songs ?? await librarySongs().catch(() => []);
+    const folderLib = lib !== undefined ? lib : getFolderLibrary();
+    return sortSongs(list.filter((s) => s && hasTab(s) && !hasAudio(s, folderLib) && s.title && s.artist));
 }
 
 const listMissingSongs = (mode) => (mode === 'audio' ? listMissingAudioSongs() : listMissingTabSongs());

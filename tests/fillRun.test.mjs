@@ -5,9 +5,16 @@ import assert from 'node:assert/strict';
 
 const store = new Map();
 globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+globalThis.requestAnimationFrame ??= () => 0;
+globalThis.MutationObserver ??= class { observe() {} disconnect() {} };
+globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+globalThis.window ??= { addEventListener: () => {}, removeEventListener: () => {}, location: { search: '', hash: '' } };
+globalThis.location ??= globalThis.window.location;
+globalThis.document ??= { readyState: 'loading', addEventListener: () => {}, removeEventListener: () => {}, getElementById: () => null, querySelector: () => null, createElement: () => ({}), body: { appendChild: () => {} }, documentElement: { addEventListener: () => {}, classList: { contains: () => false, add: () => {}, remove: () => {} } } };
 
 const { createFillRun } = await import('../src/bulkFill/fillRun.js');
 const { fetchTabForSong, fetchAudioForSong, confidentChoice } = await import('../src/bulkFill/fetchForSong.js');
+const { listMissingAudioSongs } = await import('../src/bulkFill/missingTabsTool.js');
 
 const song = (id, title, artist = 'Band') => ({ id, title, artist });
 const file = (name) => ({ name });
@@ -238,4 +245,23 @@ test('fetchAudioForSong: uses audio addressFor, sets audio MIME type, and handle
     });
     assert.equal(res3.kind, 'file');
     assert.equal(res3.file.type, 'audio/mp4');
+});
+
+test('listMissingAudioSongs: only includes songs that have tabs and lack local audio', async () => {
+    const songs = [
+        { id: 'no-tab', title: 'No Tab', artist: 'Band', tabOptions: [] },
+        { id: 'tab-no-audio', title: 'Needs Audio', artist: 'Band', tabOptions: [{ id: 't1' }] },
+        { id: 'tab-yt-only', title: 'YouTube Only', artist: 'Band', tabOptions: [{ id: 't2' }] },
+        { id: 'tab-has-file', title: 'Has File', artist: 'Band', tabOptions: [{ id: 't3' }] },
+        { id: 'tab-has-stems', title: 'Has Stems', artist: 'Band', tabOptions: [{ id: 't4' }] },
+        { id: 'tab-no-artist', title: 'No Artist', artist: '', tabOptions: [{ id: 't5' }] }
+    ];
+    const records = {
+        'tab-yt-only': { recordings: [{ sources: [{ type: 'youtube', id: 'abc' }] }] },
+        'tab-has-file': { recordings: [{ sources: [{ type: 'file', path: 'a.mp3' }] }] },
+        'tab-has-stems': { recordings: [{ stems: { vocals: 'v.mp3' } }] }
+    };
+    const lib = { getSong: (id) => records[id] || null };
+    const missing = await listMissingAudioSongs({ songs, lib });
+    assert.deepEqual(missing.map((s) => s.id), ['tab-no-audio', 'tab-yt-only']);
 });
