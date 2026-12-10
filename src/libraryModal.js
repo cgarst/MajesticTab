@@ -2130,7 +2130,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
         try {
             const meta = await detectFileMetadata(file, file.name).catch(() => null);
             const songTitle = file.name.replace(/\.[^/.]+$/, '').trim();
-            const out = await getFolderLibrary().addMusic({ song: { title: songTitle, isCustom: true, folderPath: target.folderPath || null }, scores: [{ name: file.name, data: new Uint8Array(await file.arrayBuffer()), tuning: meta?.tuning || meta?.primaryTuning || null, stringCount: meta?.stringCount || null }] });
+            const out = await getFolderLibrary().addMusic({ song: { title: songTitle, isCustom: true, folderPath: target.folderPath || null }, scores: [{ name: file.name, data: new Uint8Array(await file.arrayBuffer()), tuning: meta?.tuning || meta?.primaryTuning || null, stringCount: meta?.stringCount || null, hasEmbeddedAudio: Boolean(meta?.hasEmbeddedAudio) }] });
             if (!out?.ok) throw new Error(out?.reason || 'not added');
             showToast(`Added "${songTitle}" to Custom Music${target.folderPath ? ' / ' + target.folderPath : ''}`, 'success');
             window.dispatchEvent(new CustomEvent('libraryDataChanged'));

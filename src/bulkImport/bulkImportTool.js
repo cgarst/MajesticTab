@@ -638,7 +638,7 @@ export async function importToFolder(lib, row, file) {
         req = { ...into, pack: { name: file.name, data, scoreHashes: (header.scores || []).map((x) => x.sha256).filter(Boolean) } };
     } else {
         const meta = await detectFileMetadata(file, file.name).catch(() => null);
-        req = { ...into, scores: [{ name: file.name, data, tuning: meta?.primaryTuning || null, stringCount: meta?.stringCount || null }] };
+        req = { ...into, scores: [{ name: file.name, data, tuning: meta?.primaryTuning || null, stringCount: meta?.stringCount || null, hasEmbeddedAudio: Boolean(meta?.hasEmbeddedAudio) }] };
     }
     const out = await lib.addMusic(req, { reread: false });   // the tree is read once, after the run
     if (!out?.ok) throw new Error(out?.reason || 'not added');

@@ -116,11 +116,12 @@ export function songFacts(meta) {
     return out;
 }
 
-/** The details song.json keeps for a tab, keyed by its sha256: label, tuning, string count, where it came from. Only the ones given. */
+/** The details song.json keeps for a tab, keyed by its sha256: label, tuning, string count, embedded audio, where it came from. Only the ones given. */
 function tabDetails(s) {
     const out = {};
     for (const k of ['label', 'tuning', 'sourceUrl', 'sourceWebsite']) if (text(s[k])) out[k] = text(s[k]);
     if (Number.isInteger(s.stringCount) && s.stringCount > 0) out.stringCount = s.stringCount;
+    if (s.hasEmbeddedAudio === true) out.hasEmbeddedAudio = true;
     return out;
 }
 

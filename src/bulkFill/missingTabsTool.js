@@ -27,7 +27,10 @@ const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 const hasTab = (s) => Array.isArray(s.tabOptions) && s.tabOptions.length > 0;
 const hasAudio = (s, lib) => {
     const v = lib?.getSong(s.id);
-    return Boolean(v?.recordings?.some((r) => r.stems || r.sources?.some((src) => src.type === 'file')));
+    return Boolean(
+        v?.recordings?.some((r) => r.stems || r.sources?.some((src) => src.type === 'file' || src.type === 'embedded'))
+        || v?.scores?.some((sc) => sc.meta?.hasEmbeddedAudio)
+    );
 };
 const songVideo = (song) => linkedVideoId(getFolderLibrary()?.getSong(song.id));
 const fetchAudio = (song, source, options) => fetchAudioForSong(song, source, { ...options, videoId: songVideo(song) });

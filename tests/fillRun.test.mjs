@@ -258,12 +258,16 @@ test('listMissingAudioSongs: only includes songs that have tabs and lack local a
         { id: 'tab-yt-only', title: 'YouTube Only', artist: 'Band', tabOptions: [{ id: 't2' }] },
         { id: 'tab-has-file', title: 'Has File', artist: 'Band', tabOptions: [{ id: 't3' }] },
         { id: 'tab-has-stems', title: 'Has Stems', artist: 'Band', tabOptions: [{ id: 't4' }] },
-        { id: 'tab-no-artist', title: 'No Artist', artist: '', tabOptions: [{ id: 't5' }] }
+        { id: 'tab-has-embedded-rec', title: 'Has Embedded Rec', artist: 'Band', tabOptions: [{ id: 't5' }] },
+        { id: 'tab-has-embedded-score', title: 'Has Embedded Score', artist: 'Band', tabOptions: [{ id: 't6' }] },
+        { id: 'tab-no-artist', title: 'No Artist', artist: '', tabOptions: [{ id: 't7' }] }
     ];
     const records = {
         'tab-yt-only': { recordings: [{ sources: [{ type: 'youtube', id: 'abc' }] }] },
         'tab-has-file': { recordings: [{ sources: [{ type: 'file', path: 'a.mp3' }] }] },
-        'tab-has-stems': { recordings: [{ stems: { vocals: 'v.mp3' } }] }
+        'tab-has-stems': { recordings: [{ stems: { vocals: 'v.mp3' } }] },
+        'tab-has-embedded-rec': { recordings: [{ sources: [{ type: 'embedded' }] }] },
+        'tab-has-embedded-score': { scores: [{ meta: { hasEmbeddedAudio: true } }] }
     };
     const lib = { getSong: (id) => records[id] || null };
     const missing = await listMissingAudioSongs({ songs, lib });

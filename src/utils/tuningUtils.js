@@ -855,7 +855,8 @@ export function extractScoreMetadata(score, instrumentMode = getInstrumentMode()
             bassTunings: [],
             allTunings: [],
             primaryGuitarTuning: null,
-            primaryBassTuning: null
+            primaryBassTuning: null,
+            hasEmbeddedAudio: false
         };
     }
 
@@ -962,7 +963,8 @@ export function extractScoreMetadata(score, instrumentMode = getInstrumentMode()
         primaryBassTuning,
         title: score.title?.trim() || null,
         artist: score.artist?.trim() || null,
-        album: score.album?.trim() || null
+        album: score.album?.trim() || null,
+        hasEmbeddedAudio: Boolean(score?.backingTrack?.rawAudioFile?.byteLength || score?.backingTrack?.rawAudioFile)
     };
 }
 
@@ -1013,7 +1015,8 @@ export async function detectFileMetadata(fileOrData, fileName = '') {
         primaryTuning: inferredTuning,
         title: null,
         artist: null,
-        album: null
+        album: null,
+        hasEmbeddedAudio: false
     };
 
     if (!isGp || !fileOrData) {

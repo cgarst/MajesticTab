@@ -266,7 +266,7 @@ async function handlePickedFile(file, options = {}) {
             const meta = mpakBundle ? null : await detectFileMetadata(file, file.name).catch(() => null);
             const req = mpakBundle?.packFile
                 ? { path: targetId, pack: { name: mpakBundle.packFile.name, data: new Uint8Array(await mpakBundle.packFile.arrayBuffer()), scoreHashes: (mpakBundle.header?.scores || []).map((x) => x.sha256).filter(Boolean) } }
-                : { path: targetId, scores: [{ name: file.name, data: new Uint8Array(await file.arrayBuffer()), label: file.name, tuning: file.tabTuning?.tuning || meta?.primaryTuning || null, stringCount: meta?.stringCount || null, sourceUrl: file.sourceUrl || null, sourceWebsite: file.sourceWebsite || null }] };
+                : { path: targetId, scores: [{ name: file.name, data: new Uint8Array(await file.arrayBuffer()), label: file.name, tuning: file.tabTuning?.tuning || meta?.primaryTuning || null, stringCount: meta?.stringCount || null, hasEmbeddedAudio: Boolean(meta?.hasEmbeddedAudio), sourceUrl: file.sourceUrl || null, sourceWebsite: file.sourceWebsite || null }] };
             const out = pathLibrary(targetId) ? await folderLibraryOn()?.addMusic(req) : null;
             if (!out?.ok) throw new Error(out?.reason || 'not added');
             const added = out.added.length > 0 || Boolean(out.pack?.added);
