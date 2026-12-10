@@ -12,6 +12,8 @@ mod debug_restore;
 mod jam;
 mod library_folder;
 mod library_read;
+mod bulk_export;
+mod bulk_fill;
 mod library_task;
 #[cfg(target_os = "android")]
 mod library_source_saf;
@@ -518,6 +520,13 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         library_read::library_read,
         library_read::library_read_available,
         library_read::library_read_cancel,
+        bulk_export::bulk_export_zip,
+        bulk_export::bulk_export_cancel,
+        bulk_export::bulk_export_save_to,
+        bulk_export::bulk_export_cleanup,
+        bulk_fill::bulk_fill_run,
+        bulk_fill::bulk_fill_cancel,
+        bulk_fill::bulk_fill_cleanup,
         self_update::update_install_mode,
         self_update::update_auth_token,
         self_update::install_update,
@@ -584,6 +593,13 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         library_read::library_read,
         library_read::library_read_available,
         library_read::library_read_cancel,
+        bulk_export::bulk_export_zip,
+        bulk_export::bulk_export_cancel,
+        bulk_export::bulk_export_save_to,
+        bulk_export::bulk_export_cleanup,
+        bulk_fill::bulk_fill_run,
+        bulk_fill::bulk_fill_cancel,
+        bulk_fill::bulk_fill_cleanup,
         self_update::update_install_mode,
         self_update::update_auth_token,
         self_update::install_update,

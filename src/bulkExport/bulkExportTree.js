@@ -6,6 +6,7 @@
 // Words follow agents/ui-copy.md; "mapping" is used for audio or video to score. The warning sentences are the proposed wording in folderLibraryText.js.
 import { packsToBlob } from '../storage/folderExport.js';
 import { exportWarningSentences } from '../folderLibraryText.js';
+import { nativePlaceOf } from '../libraryReadNative.js';
 
 export const TREE_MODES = Object.freeze([
     { id: 'packs', label: 'Song packs' },
@@ -26,6 +27,35 @@ const aborted = () => Object.assign(new Error('Export cancelled'), { name: 'Abor
  */
 export async function runTreeExport({ lib, mode, signal, onProgress = () => {}, today = new Date().toISOString().slice(0, 10) }) {
     if (!lib?.enabled) return { empty: true };
+    const filename = mode === 'files' ? `MajesticTab_Library_Folders_${today}.zip` : `MajesticTab_Song_Packs_${today}.zip`;
+    const core = globalThis.window?.__TAURI__?.core;
+    const place = typeof lib.place === 'function' ? nativePlaceOf(lib.place()) : null;
+    if (core?.invoke && core?.Channel && place) {
+        if (signal?.aborted) return { cancelled: true };
+        const channel = new core.Channel();
+        channel.onmessage = (m) => {
+            if (m?.type === 'progress') onProgress({ phase: 'export', current: m.current, total: m.total, name: m.name || '' });
+        };
+        const onAbort = () => { core.invoke('bulk_export_cancel').catch(() => {}); };
+        signal?.addEventListener('abort', onAbort, { once: true });
+        try {
+            const views = mode === 'files' ? null : (typeof lib.listSongs === 'function' ? lib.listSongs() : []);
+            const res = await core.invoke('bulk_export_zip', { place, mode, filename, views, nowMs: Date.now(), onEvent: channel });
+            if (res?.status === 'cancelled') return { cancelled: true };
+            if (res?.status === 'empty') return { empty: true, failed: res.failed || [], skipped: res.skipped || [] };
+            return {
+                zipPath: res.zipPath,
+                filename,
+                exported: res.exported ?? 0,
+                failed: res.failed || [],
+                skipped: res.skipped || [],
+                warnings: res.warnings || [],
+            };
+        } finally {
+            signal?.removeEventListener('abort', onAbort);
+        }
+    }
+
     const entries = [];
     const progress = (p) => { if (signal?.aborted) throw aborted(); onProgress(p); };
     let out;
@@ -41,7 +71,7 @@ export async function runTreeExport({ lib, mode, signal, onProgress = () => {}, 
     if (signal?.aborted) return { cancelled: true };
     const blob = await packsToBlob(entries);
     return {
-        blob, filename: mode === 'files' ? `MajesticTab_Library_Folders_${today}.zip` : `MajesticTab_Song_Packs_${today}.zip`,
+        blob, filename,
         exported: out.exported ?? entries.length, failed: out.failed || [], skipped: out.skipped || [], warnings: out.warnings || [],
     };
 }

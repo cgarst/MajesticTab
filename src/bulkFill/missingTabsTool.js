@@ -9,7 +9,7 @@
 
 import { folderLibrarySongs } from '../folderLibrarySongs.js';
 import { getFolderLibrary } from '../folderLibraryPath.js';
-import { getSources, openWebSearch } from '../webSearch.js';
+import { getSources, openWebSearch, buildSearchUrl, formatSearchQuery, extractSourceWebsite } from '../webSearch.js';
 import { sourceFetches } from '../urlImport/sourceKind.js';
 import { attachTabToSong, attachAudioToSong, openTabFromUrl } from '../fileProviders.js';
 import { findAudioServices, requestAudio } from '../audioSync/serviceAudio.js';
@@ -502,6 +502,39 @@ export function renderMissingTabsTool(container) {
         });
     }
 
+    async function attachNativeResult(res, song, mode, attachedIds) {
+        if (!res?.stagedPath || attachedIds.has(res.songId)) return;
+        attachedIds.add(res.songId);
+        const st = modeStates[mode];
+        const item = st.fill?.run.items.get(res.songId);
+        try {
+            const bytes = await window.__TAURI__.fs.readFile(res.stagedPath);
+            let file = new File([bytes], res.filename || 'download', { type: res.mime || '' });
+            if (mode === 'audio') {
+                const { asAudio } = await import('../audioSync/serviceAudio.js');
+                file = asAudio(file);
+            }
+            if (res.sourceUrl) {
+                file.sourceUrl = res.sourceUrl;
+                file.sourceWebsite = extractSourceWebsite(res.sourceUrl);
+            }
+            const attach = mode === 'audio'
+                ? (f, s) => attachAudioToSong(f, s, { quiet: true })
+                : (f, s) => attachTabToSong(f, s, { quiet: true });
+            const added = await attach(file, song).catch(() => false);
+            if (item) {
+                if (added) Object.assign(item, { state: 'added', label: file.name, fraction: null, message: '', choose: null });
+                else Object.assign(item, { state: 'failed', fraction: null, message: 'Could not add the file to the library.' });
+                notify(mode);
+            }
+        } catch {
+            if (item) {
+                Object.assign(item, { state: 'failed', fraction: null, message: 'Could not read the downloaded file.' });
+                notify(mode);
+            }
+        }
+    }
+
     async function searchAll({ retry = false, only = null } = {}) {
         const mode = activeMode;
         const st = modeStates[mode];
@@ -510,11 +543,111 @@ export function renderMissingTabsTool(container) {
         // `only` is one provider chosen from the menu: every song not added is asked of it, whatever an earlier run found
         const scope = only ? inScope(mode).filter((s) => stateOf(s.id, mode) !== 'added') : inScope(mode);
         const remembered = retry || only ? new Set() : new Set(st.notFound);
+        const sources = only ? [only] : lanes.api;
         // A run over this scope; items already added or parked from an earlier run in this session are kept
-        const run = makeRun({ songs: scope, sources: only ? [only] : lanes.api, remembered, mode });
+        const run = makeRun({ songs: scope, sources, remembered, mode });
         if (st.fill) for (const [id, item] of st.fill.run.items) if (run.items.has(id) && (only ? item.state === 'added' : ['added', 'pick'].includes(item.state))) Object.assign(run.items.get(id), item);
         st.fill = { run, songIds: scope.map((s) => s.id) };
         menuOpen = '';
+
+        const tauri = globalThis.window?.__TAURI__;
+        if (tauri?.core?.invoke && tauri?.core?.Channel && tauri?.fs?.readFile) {
+            const byId = new Map(scope.map((s) => [s.id, s]));
+            const pending = scope.filter((s) => {
+                const state = run.items.get(s.id)?.state;
+                return state === 'queued';
+            });
+            if (!pending.length) {
+                afterRun(run, Boolean(only), mode);
+                return;
+            }
+            const nativeSongs = pending.map((s) => {
+                const q = formatSearchQuery(s.artist, s.title);
+                return {
+                    id: s.id,
+                    title: s.title || '',
+                    artist: s.artist || '',
+                    targets: sources.map((src) => ({
+                        sourceId: src.id,
+                        sourceName: src.name || '',
+                        url: mode === 'audio' ? src.addressFor(q) : buildSearchUrl(src, q),
+                    })),
+                };
+            });
+            run.run.running = true;
+            run.run.stopped = false;
+            run.run.stopping = false;
+            run.run.error = '';
+            const origStop = run.stop;
+            run.stop = () => {
+                run.run.stopping = true;
+                tauri.core.invoke('bulk_fill_cancel').catch(() => {});
+                origStop();
+            };
+            notify(mode);
+
+            const attachedIds = new Set();
+            const attachQueue = [];
+            const channel = new tauri.core.Channel();
+            channel.onmessage = (m) => {
+                if (m?.type === 'song') {
+                    const item = run.items.get(m.songId);
+                    if (item) {
+                        Object.assign(item, { state: m.state, label: m.label || '', source: m.sourceId || null, fraction: m.fraction ?? null });
+                        notify(mode);
+                    }
+                } else if (m?.type === 'settled' && m.result) {
+                    const r = m.result;
+                    const item = run.items.get(r.songId);
+                    if (r.state === 'downloaded') {
+                        const song = byId.get(r.songId);
+                        if (song) attachQueue.push(attachNativeResult(r, song, mode, attachedIds));
+                    } else if (r.state === 'pick' && item) {
+                        Object.assign(item, {
+                            state: 'pick', label: '', fraction: null, message: '',
+                            choose: r.choose ? { ...r.choose, addressFor: (v) => r.choose.addresses?.[v] || '' } : null,
+                        });
+                        notify(mode);
+                    } else if (item) {
+                        Object.assign(item, { state: r.state, label: r.label || '', fraction: null, message: r.message || '' });
+                        notify(mode);
+                    }
+                }
+            };
+            try {
+                const res = await tauri.core.invoke('bulk_fill_run', { mode, songs: nativeSongs, onEvent: channel });
+                if (res?.status === 'error' && res.error) run.run.error = res.error;
+                if (res?.status === 'cancelled') run.run.stopped = true;
+                for (const r of res?.results || []) {
+                    const item = run.items.get(r.songId);
+                    if (r.state === 'downloaded') {
+                        const song = byId.get(r.songId);
+                        if (song) attachQueue.push(attachNativeResult(r, song, mode, attachedIds));
+                    } else if (r.state === 'pick' && item) {
+                        Object.assign(item, {
+                            state: 'pick', label: '', fraction: null, message: '',
+                            choose: r.choose ? { ...r.choose, addressFor: (v) => r.choose.addresses?.[v] || '' } : null,
+                        });
+                    } else if (item) {
+                        Object.assign(item, { state: r.state, label: r.label || '', fraction: null, message: r.message || '' });
+                    }
+                }
+                await Promise.all(attachQueue);
+                if (res?.stagingDir) tauri.core.invoke('bulk_fill_cleanup', { path: res.stagingDir }).catch(() => {});
+            } catch (err) {
+                run.run.error = err?.message || String(err) || 'The run stopped.';
+            } finally {
+                for (const item of run.items.values()) {
+                    if (item.state === 'searching') Object.assign(item, { state: 'queued', fraction: null, label: '' });
+                }
+                run.run.running = false;
+                run.run.stopping = false;
+                run.stop = origStop;
+                afterRun(run, Boolean(only), mode);
+            }
+            return;
+        }
+
         await run.start();
         afterRun(run, Boolean(only), mode);
     }

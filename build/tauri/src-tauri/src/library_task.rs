@@ -13,17 +13,23 @@ use tauri::AppHandle;
 
 /// The task for a read that starts now.
 pub fn sink(app: &AppHandle) -> Box<dyn TaskSink> {
+    sink_with_id(app, "library-read")
+}
+
+/// A platform background-task sink with a custom notification id (Android) or continued-processing task (iOS).
+pub fn sink_with_id(app: &AppHandle, id: &str) -> Box<dyn TaskSink> {
     #[cfg(target_os = "android")]
     {
-        return Box::new(android::AndroidTask::new(app.clone()));
+        return Box::new(android::AndroidTask::with_id(app.clone(), id));
     }
     #[cfg(target_os = "ios")]
     {
+        let _ = id;
         return Box::new(crate::library_task_ios::IosTask::new(app.clone()));
     }
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        let _ = app;
+        let _ = (app, id);
         Box::new(NoTask::default())
     }
 }
@@ -52,9 +58,8 @@ mod android {
     }
 
     impl AndroidTask {
-        pub fn new(app: AppHandle) -> Self {
-            // One read at a time: the id is the one the page's own task of the first read uses, so the two never show twice
-            AndroidTask { app, id: "library-read".into() }
+        pub fn with_id(app: AppHandle, id: &str) -> Self {
+            AndroidTask { app, id: id.to_string() }
         }
         fn id(&self) -> Arg {
             Arg::Str(self.id.clone())

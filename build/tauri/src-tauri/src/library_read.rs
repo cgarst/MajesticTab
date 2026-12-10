@@ -22,7 +22,7 @@ use tauri::AppHandle;
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-pub enum Place {
+pub(crate) enum Place {
     /// A folder with a path (desktop, iOS, the Android default folder); `stubs`: iCloud placeholders are listed as the files they stand for.
     Path { root: String, #[serde(default)] stubs: bool },
     /// A folder picked with Android's file picker: the plugin's `FsUri` as JSON.
@@ -59,7 +59,7 @@ fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
-fn source_of(app: &AppHandle, place: Place) -> Result<Box<dyn Source + Sync>, String> {
+pub(crate) fn source_of(app: &AppHandle, place: Place) -> Result<Box<dyn Source + Sync>, String> {
     match place {
         Place::Path { root, stubs } => {
             #[cfg(any(target_os = "macos", target_os = "ios"))]

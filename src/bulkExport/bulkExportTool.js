@@ -3,6 +3,7 @@
 
 import { saveOrDownloadBlob } from './bulkExportCore.js';
 import { getFolderLibrary } from '../folderLibraryPath.js';
+import { showToast } from '../utils/toast.js';
 import { TREE_MODES, TREE_MODE_TEXT, TREE_ACTION_LABEL, runTreeExport, treeExportStatus, treeExportDetails } from './bulkExportTree.js';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -63,10 +64,31 @@ export function renderBulkExportTool(container) {
         </div>`;
     }
 
+    async function deliverNativeZip(zipPath, filename) {
+        const tauri = window.__TAURI__;
+        const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+        if (!isMobile && tauri?.dialog?.save && tauri?.core?.invoke) {
+            const dst = await tauri.dialog.save({ defaultPath: filename });
+            if (dst) {
+                await tauri.core.invoke('bulk_export_save_to', { srcPath: zipPath, dstPath: dst });
+                showToast(`Saved to ${dst}`, 'success');
+            }
+            return null;
+        }
+        const bytes = await tauri.fs.readFile(zipPath);
+        const file = new File([bytes], filename, { type: 'application/zip' });
+        await saveOrDownloadBlob(file, filename);
+        return file;
+    }
+
     async function handleExportTree() {
         const lib = treeLibrary();
         if (state.running || !lib) return;
         const mode = state.activeMode;
+        if (state.readyExport?.zipPath) {
+            window.__TAURI__?.core?.invoke?.('bulk_export_cleanup', { path: state.readyExport.zipPath }).catch(() => {});
+        }
+        state.readyExport = null;
         state.running = true;
         state.abortController = new AbortController();
         state.statusText = 'Reading the library…';
@@ -79,7 +101,14 @@ export function renderBulkExportTool(container) {
                 lib, mode, signal: state.abortController.signal,
                 onProgress: ({ current, total, name }) => { state.progressPct = Math.round((current / Math.max(1, total)) * 85); state.statusText = `${current} of ${total}${name ? ` · ${name}` : ''}`; notify(); },
             });
-            if (result.blob) {
+            if (result.zipPath) {
+                state.statusText = 'Saving ZIP…';
+                state.progressPct = 95;
+                notify();
+                const file = await deliverNativeZip(result.zipPath, result.filename);
+                state.readyExport = { file, zipPath: result.zipPath, filename: result.filename, mode };
+                state.progressPct = 100;
+            } else if (result.blob) {
                 state.statusText = 'Saving ZIP…';
                 state.progressPct = 95;
                 notify();
@@ -124,6 +153,10 @@ export function renderBulkExportTool(container) {
         else if (act === 'share-ready') {
             if (state.readyExport?.file) {
                 saveOrDownloadBlob(state.readyExport.file, state.readyExport.filename, { forcePrompt: false });
+            } else if (state.readyExport?.zipPath) {
+                deliverNativeZip(state.readyExport.zipPath, state.readyExport.filename).then((file) => {
+                    if (file && state.readyExport) state.readyExport.file = file;
+                }).catch(() => {});
             }
         } else if (act === 'cancel') {
             if (state.abortController) state.abortController.abort();
