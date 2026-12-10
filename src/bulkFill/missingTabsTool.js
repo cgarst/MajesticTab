@@ -106,7 +106,7 @@ function scheduleSave(mode) {
     }, 600);
 }
 
-const view = { artist: '', only: null }; // artist '' is every artist; only { label, ids } is a Bulk search's songs
+const view = { artist: '', only: null, includeCustom: false }; // artist '' is every artist; only { label, ids } is a Bulk search's songs
 const listeners = new Set();
 const notify = (mode = activeMode) => {
     scheduleSave(mode);
@@ -167,30 +167,30 @@ function sortSongs(list) {
 }
 
 /** Songs with no tab and a title and artist to search for, in the order the walk takes them. */
-export async function listMissingTabSongs() {
-    const songs = await librarySongs().catch(() => []);
-    return sortSongs(songs.filter((s) => s && !hasTab(s) && s.title && s.artist));
+export async function listMissingTabSongs({ songs, includeCustom = true } = {}) {
+    const list = songs ?? await librarySongs().catch(() => []);
+    return sortSongs(list.filter((s) => s && (includeCustom || !s.isCustom) && !hasTab(s) && s.title && s.artist));
 }
 
 /** Songs with a tab, no local audio file/stems, and a title and artist to search for, in the order the walk takes them. */
-export async function listMissingAudioSongs({ songs, lib, checked } = {}) {
+export async function listMissingAudioSongs({ songs, lib, checked, includeCustom = true } = {}) {
     const list = songs ?? await librarySongs().catch(() => []);
     const folderLib = lib !== undefined ? lib : getFolderLibrary();
     const cache = checked ?? readEmbeddedAudioCache();
-    return sortSongs(list.filter((s) => s && hasTab(s) && !hasAudio(s, folderLib, cache) && s.title && s.artist));
+    return sortSongs(list.filter((s) => s && (includeCustom || !s.isCustom) && hasTab(s) && !hasAudio(s, folderLib, cache) && s.title && s.artist));
 }
 
-const listMissingSongs = (mode) => (mode === 'audio' ? listMissingAudioSongs() : listMissingTabSongs());
+const listMissingSongs = (mode, opts) => (mode === 'audio' ? listMissingAudioSongs(opts) : listMissingTabSongs(opts));
 
 /** Read the count for the Tools row without opening the page. */
 export async function refreshMissingTabsCount() {
     const mode = activeMode;
-    const list = await listMissingSongs(mode);
+    const list = await listMissingSongs(mode, { includeCustom: view.includeCustom });
     publishCount(list.length, mode);
     if (mode !== 'audio') return;
     const unchecked = uncheckedGpTabs(list);
     if (unchecked.length && await checkEmbeddedTabs(unchecked)) {
-        publishCount((await listMissingAudioSongs()).length, mode);
+        publishCount((await listMissingAudioSongs({ includeCustom: view.includeCustom })).length, mode);
     }
 }
 
@@ -237,8 +237,9 @@ export function renderMissingTabsTool(container) {
     const cur = () => modeStates[activeMode];
     const curData = () => cache[activeMode];
     const modeInfo = () => MODES[activeMode];
+    const visibleList = (list) => (view.only || view.includeCustom ? list : list.filter((s) => !s.isCustom));
     const inScope = (mode = activeMode) => {
-        const list = cache[mode].songs || [];
+        const list = visibleList(cache[mode].songs || []);
         return view.only ? list.filter((s) => view.only.ids.has(s.id)) : view.artist ? list.filter((s) => s.artist === view.artist) : list;
     };
     const includedScope = (mode = activeMode) => inScope(mode).filter((s) => !modeStates[mode].excluded.has(s.id));
@@ -417,9 +418,9 @@ export function renderMissingTabsTool(container) {
           <div class="imp-kind imp-mode-bar" role="group" aria-label="What to search for">
             ${['tabs', 'audio'].map((m) => `<button type="button" class="ct-text imp-kind-btn" data-mode="${m}" aria-pressed="${activeMode === m}">${MODES[m].label}</button>`).join('')}
           </div>`;
-        const { songs, lanes } = curData();
+        const { songs: allSongs, lanes } = curData();
         const { fill, guide } = cur();
-        if (!songs) {
+        if (!allSongs) {
             setGuideTarget(null);
             root.innerHTML = `${modeBar}<p class="ct-sub" role="status">Reading your library…</p>`;
             return;
@@ -427,6 +428,8 @@ export function renderMissingTabsTool(container) {
         const info = modeInfo();
         // The walkthrough claims files only while it is waiting for one
         setGuideTarget(guide.songs && guide.waiting && guideSong() ? { accept: acceptFile, acceptUrl: addFromLink } : null);
+        const hasCustom = allSongs.some((s) => s.isCustom);
+        const songs = visibleList(allSongs);
         const artists = [...new Set(songs.map((s) => s.artist))].sort(byText);
         if (view.artist && !artists.includes(view.artist)) view.artist = '';
         const scoped = inScope();
@@ -449,6 +452,11 @@ export function renderMissingTabsTool(container) {
             <span class="be-option-title">${esc(view.only.label)} · ${plural(scoped.length, 'song', 'songs')}</span>
             <button type="button" class="btn btn-sm btn-theme-outline" data-act="show-all" ${fill?.run.running ? 'disabled' : ''}>Show all songs</button>
           </div>` : ''}
+          ${!inGuide && !view.only && (hasCustom || view.includeCustom) ? `
+          <label class="be-option">
+            <input type="checkbox" class="form-check-input" data-act="include-custom" ${view.includeCustom ? 'checked' : ''} ${fill?.run.running ? 'disabled' : ''}>
+            <span class="be-option-title">Include custom music</span>
+          </label>` : ''}
           ${!inGuide && !view.only && songs.length && artists.length > 1 ? `
           <label class="be-option be-field">
             <span class="be-option-title">Artist</span>
@@ -464,7 +472,7 @@ export function renderMissingTabsTool(container) {
         const list = await listMissingSongs(mode);
         if (!alive) return;
         cache[mode].songs = list;
-        publishCount(list.length, mode);
+        publishCount(visibleList(list).length, mode);
         const st = modeStates[mode];
         if (st.fill && !st.fill.run.run.running && clearStaleAdded(st.fill.run.items, new Set(list.map((s) => s.id)))) {
             notify(mode);
@@ -480,7 +488,7 @@ export function renderMissingTabsTool(container) {
                 const updated = await listMissingAudioSongs();
                 if (!alive) return;
                 cache[mode].songs = updated;
-                publishCount(updated.length, mode);
+                publishCount(visibleList(updated).length, mode);
                 if (st.fill && !st.fill.run.run.running && clearStaleAdded(st.fill.run.items, new Set(updated.map((s) => s.id)))) {
                     notify(mode);
                 }
@@ -963,6 +971,12 @@ export function renderMissingTabsTool(container) {
     });
     root.addEventListener('change', (e) => {
         if (e.target.dataset.act === 'artist') { view.artist = e.target.value; render(); }
+        if (e.target.dataset.act === 'include-custom') {
+            view.includeCustom = e.target.checked;
+            const list = cache[activeMode].songs;
+            if (list) publishCount(visibleList(list).length, activeMode);
+            render();
+        }
         if (e.target.dataset.act === 'guide-source') { cur().guide.sourceId = e.target.value; render(); }
         if (e.target.dataset.act === 'include') {
             const id = e.target.dataset.songId;

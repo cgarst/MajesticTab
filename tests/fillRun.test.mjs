@@ -14,7 +14,7 @@ globalThis.document ??= { readyState: 'loading', addEventListener: () => {}, rem
 
 const { createFillRun } = await import('../src/bulkFill/fillRun.js');
 const { fetchTabForSong, fetchAudioForSong, confidentChoice } = await import('../src/bulkFill/fetchForSong.js');
-const { listMissingAudioSongs } = await import('../src/bulkFill/missingTabsTool.js');
+const { listMissingTabSongs, listMissingAudioSongs } = await import('../src/bulkFill/missingTabsTool.js');
 const { linkedVideoId, watchAddress, copyLinkedVideoMap } = await import('../src/bulkFill/linkedVideo.js');
 
 const song = (id, title, artist = 'Band') => ({ id, title, artist });
@@ -277,6 +277,20 @@ test('listMissingAudioSongs: only includes songs that have tabs and lack local a
     const checked = { 'hash-with-audio': 1, 'hash-without-audio': 0 };
     const missing = await listMissingAudioSongs({ songs, lib, checked });
     assert.deepEqual(missing.map((s) => s.id), ['tab-cached-no-embedded', 'tab-no-audio', 'tab-yt-only']);
+});
+
+test('listMissingTabSongs and listMissingAudioSongs filter custom music when includeCustom is false', async () => {
+    const songs = [
+        { id: 'reg-no-tab', title: 'Regular', artist: 'Band', tabOptions: [], isCustom: false },
+        { id: 'cus-no-tab', title: 'Custom', artist: 'Custom Music', tabOptions: [], isCustom: true },
+        { id: 'reg-tab', title: 'Regular Tab', artist: 'Band', tabOptions: [{ id: 't1' }], isCustom: false },
+        { id: 'cus-tab', title: 'Custom Tab', artist: 'Custom Music', tabOptions: [{ id: 't2' }], isCustom: true }
+    ];
+    const lib = { getSong: () => null };
+    assert.deepEqual((await listMissingTabSongs({ songs, includeCustom: false })).map((s) => s.id), ['reg-no-tab']);
+    assert.deepEqual((await listMissingTabSongs({ songs, includeCustom: true })).map((s) => s.id), ['reg-no-tab', 'cus-no-tab']);
+    assert.deepEqual((await listMissingAudioSongs({ songs, lib, checked: {}, includeCustom: false })).map((s) => s.id), ['reg-tab']);
+    assert.deepEqual((await listMissingAudioSongs({ songs, lib, checked: {}, includeCustom: true })).map((s) => s.id), ['reg-tab', 'cus-tab']);
 });
 
 test('fetchAudioForSong asks for the song’s own video first, and searches when that fails', async () => {
