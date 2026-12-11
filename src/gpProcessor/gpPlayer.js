@@ -239,6 +239,7 @@ let panReloadTimer = null;
 // While set, the local mixer is locked and this device's own mix is parked in localMixerBackup.
 let jamHostMixer = null;
 let localMixerBackup = null;
+let midiChannels = null; // active MIDI channels [{ channel, name }] when playing a multi-channel MIDI file
 
 function mixerFor(index) {
     if (!mixerState.has(index)) {
@@ -329,6 +330,15 @@ export function onMixerChange(cb) {
 
 /** Tracks with their current mixer settings, or [] when no score is loaded. */
 export function getMixerTracks() {
+    if (midiChannels) {
+        return midiChannels.map((c, i) => ({
+            index: i,
+            channel: c.channel,
+            name: c.name,
+            isTarget: false,
+            ...mixerFor(i)
+        }));
+    }
     return (currentScore?.tracks || []).map((t, i) => ({
         index: i,
         name: t.name || `Track ${i + 1}`,
@@ -344,6 +354,21 @@ function applyMixerVolumes() {
 }
 
 function applyMixerToApi() {
+    if (midiChannels) {
+        const player = currentApi?.player;
+        if (!player) return;
+        midiChannels.forEach((c, i) => {
+            const m = mixerFor(i);
+            try {
+                player.setChannelMute?.(c.channel, m.mute);
+                player.setChannelSolo?.(c.channel, m.solo);
+                player.setChannelVolume?.(c.channel, m.volume);
+            } catch (e) {
+                console.warn('[Synth Player] MIDI mixer apply failed:', e);
+            }
+        });
+        return;
+    }
     if (!currentApi || !currentScore?.tracks) return;
     const api = currentApi;
     currentScore.tracks.forEach((track, i) => {
@@ -356,6 +381,10 @@ function applyMixerToApi() {
             console.warn('[Synth Player] mixer apply failed:', e);
         }
     });
+}
+
+export function reapplySynthMixer() {
+    applyMixerToApi();
 }
 
 function syncTrackModeFromMixer() {
@@ -408,6 +437,16 @@ function applyDefaultPart() {
 
 /** Change one track's mixer settings: any of { volume, pan, mute, solo }. */
 export function setTrackMixer(index, patch) {
+    if (midiChannels) {
+        if (!midiChannels[index] || jamHostMixer) return;
+        const m = mixerFor(index);
+        if (patch.volume !== undefined) m.volume = Math.min(1.5, Math.max(0, patch.volume));
+        if (patch.mute !== undefined) m.mute = Boolean(patch.mute);
+        if (patch.solo !== undefined) m.solo = Boolean(patch.solo);
+        applyMixerToApi();
+        emitMixerChange();
+        return;
+    }
     const track = currentScore?.tracks?.[index];
     if (!track || jamAudioTracks || jamMuteTracks || jamHostMixer) return;
     const m = mixerFor(index);
@@ -426,6 +465,13 @@ export function setTrackMixer(index, patch) {
 /** Clear every track back to full volume, centered, unmuted and unsoloed. */
 export function resetMixer() {
     if (jamHostMixer) return;
+    if (midiChannels) {
+        midiChannels.forEach((_, i) => mixerState.set(i, { ...MIXER_DEFAULT }));
+        try { currentApi?.player?.resetChannelStates?.(); } catch (_) {}
+        applyMixerToApi();
+        emitMixerChange();
+        return;
+    }
     let panChanged = false;
     (currentScore?.tracks || []).forEach((track, i) => {
         const { defaultPan } = mixerFor(i);
@@ -1883,6 +1929,7 @@ export function attachAlphaTabApi(api, opts = {}) {
     clickCache = null;
     currentApi = api;
     currentScore = opts.virtualScore || api.virtualScore || api.score;
+    midiChannels = Array.isArray(opts.channels) && opts.channels.length > 1 ? opts.channels : null;
     clearTimeout(panReloadTimer);
     mixerState = new Map();
     if (jamHostMixer) localMixerBackup = new Map();
@@ -2174,6 +2221,7 @@ export function detachAlphaTabApi() {
     stopClickTimer();
     fileClicks = null;
     silentSynth = false;
+    midiChannels = null;
     clickCache = null;
     warmingUp = false;
     warmUpPaused = false;

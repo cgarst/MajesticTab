@@ -11,7 +11,8 @@ import { alignTxtAndMidi } from './txtMidiAlign.js';
 import { textState } from '../textProcessor/textHandler.js';
 import { applySoundFontsToApi } from '../soundFontStore.js';
 import { setActiveAudioMode } from '../utils/navigationUtils.js';
-import { attachAlphaTabApi, showSynthPlayer, hideSynthPlayer, detachAlphaTabApi, getPlayerContext, isSynthPlaying, synthPlayerState, setSilentSynthMode, updateSynthUI } from '../gpProcessor/gpPlayer.js';
+import { attachAlphaTabApi, showSynthPlayer, hideSynthPlayer, detachAlphaTabApi, getPlayerContext, isSynthPlaying, synthPlayerState, setSilentSynthMode, updateSynthUI, getMixerTracks, reapplySynthMixer } from '../gpProcessor/gpPlayer.js';
+import { buildTrackMix, bindTrackMix } from '../gpProcessor/mixerPanel.js';
 import { getLocalRecording } from '../audioSync/audioFilePlayer.js';
 import { playerState } from '../soundPlayer.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
@@ -92,8 +93,9 @@ export async function attachMidiSynth(bytes, options = {}) {
     ownApi = api;
     midiSynthActive = true;
     applySoundFontsToApi(api).catch((e) => console.error('[SoundFont] Failed to load SoundFonts:', e));
-    attachAlphaTabApi(api, { clicks, silent: isSilent, virtualScore });
+    attachAlphaTabApi(api, { clicks, silent: isSilent, virtualScore, channels: isSilent ? null : parsed.channels });
     setSilentSynthMode(isSilent);
+    syncMidiMixerUi();
     // The fretboard shows Guitar Pro notes only; this placeholder score has none
     const noFretboard = () => { if (ownApi === api) fretboardController.onScoreClosed(); };
     noFretboard();
@@ -110,6 +112,7 @@ export async function attachMidiSynth(bytes, options = {}) {
         try {
             api.player?.loadMidiFile(file);
             setSilentSynthMode(isSilent);
+            reapplySynthMixer();
         } catch (e) { ours = false; console.warn('[MIDI synth]', e); }
     };
     const original = api.loadMidiForScore.bind(api);
@@ -122,9 +125,31 @@ export async function attachMidiSynth(bytes, options = {}) {
     api.playerReady?.on(() => { if (!ours) load(); });
 }
 
+function syncMidiMixerUi() {
+    const mixerSection = document.getElementById('synthMixerSection');
+    const mixerList = document.getElementById('synthMixerList');
+    if (!mixerSection || !mixerList) return;
+    const tracks = getMixerTracks();
+    if (!midiSynthActive || tracks.length <= 1) {
+        mixerSection.style.display = 'none';
+        mixerList.replaceChildren();
+        return;
+    }
+    mixerSection.style.display = 'block';
+    mixerList.replaceChildren(...tracks.map((t) => {
+        const item = document.createElement('div');
+        item.className = 'gp-track-item mixer-item';
+        item.dataset.trackIndex = String(t.index);
+        item.append(buildTrackMix(t));
+        return item;
+    }));
+    bindTrackMix(mixerList, document.getElementById('synthMixResetBtn'));
+}
+
 export function removeMidiSynth() {
     // Only take the player down while it is still ours: opening a Guitar Pro file has already replaced it
-    if (midiSynthActive && ownApi && window.gpApi === ownApi) {
+    const ours = midiSynthActive && ownApi && window.gpApi === ownApi;
+    if (ours) {
         try { detachAlphaTabApi(); } catch { /* already gone */ }
     }
     ownApi = null;
@@ -134,6 +159,7 @@ export function removeMidiSynth() {
     currentMidiBytes = null;
     hostEl?.remove();
     hostEl = null;
+    if (ours) syncMidiMixerUi();
 }
 
 async function bytesFor(file) {

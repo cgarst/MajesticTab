@@ -209,20 +209,19 @@ function initPartToggle() {
         } else {
             const radio = (p) => $(PARTS[p][1]);
             // Backing and Guitars are the synth without, or with only, its guitar tracks: only a Guitar Pro file has them
-            enabled = document.body.classList.contains('gp-file-active') && Boolean(radio('backing')) && !radio('backing').disabled;
-            part = Object.keys(PARTS).find((p) => radio(p)?.checked) || null;
-            if (enabled) {
-                // Offered when the tracks can make the part, or a recording can
-                const synth = canSoloTracks();
-                backing = synth || hasBacking();
-                solo = synth || hasSolo();
-            }
+            const isGp = document.body.classList.contains('gp-file-active');
+            enabled = isGp && Boolean(radio('backing')) && !radio('backing').disabled;
+            part = enabled ? (Object.keys(PARTS).find((p) => radio(p)?.checked) || null) : 'full';
+            // Offered when the tracks can make the part, or a recording can (never with MIDI on text/PDF tabs)
+            const synth = enabled && canSoloTracks();
+            backing = isGp && (synth || hasBacking());
+            solo = isGp && (synth || hasSolo());
         }
         for (const [name, button] of Object.entries(buttons)) {
             // Full band alone is no choice, so then there is no switch
             button.hidden = !any || (name === 'backing' ? !backing : name === 'solo' ? !solo : !backing && !solo);
             button.setAttribute('aria-pressed', String(part === name));
-            button.disabled = isSoundOff() || (!enabled && !originalOn());
+            button.disabled = isSoundOff();
         }
         const label = buttons.solo.querySelector('.audio-src-label');
         if (label) label.textContent = slotName('solo', target);

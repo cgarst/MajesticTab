@@ -116,10 +116,11 @@ export function buildTrackMix(t) {
     });
     head.append(dot, name, toggles);
 
-    // Second line: level and pan, always visible
+    // Second line: level and pan (MIDI channels omit pan, since AlphaTab exposes channel volume/mute/solo only)
     const sliders = document.createElement('div');
     sliders.className = 'track-mix-sliders';
-    sliders.append(slider('Level', 'mixer-volume', 0, 150, t.name), slider('Pan', 'mixer-pan', 0, 16, t.name));
+    sliders.append(slider('Level', 'mixer-volume', 0, 150, t.name));
+    if (t.channel === undefined) sliders.append(slider('Pan', 'mixer-pan', 0, 16, t.name));
 
     box.append(head, sliders);
     return box;
@@ -135,8 +136,9 @@ function updateTrackMix(box, t) {
     if (document.activeElement !== vol) vol.value = Math.round(t.volume * 100);
     box.querySelector('.mixer-volume-badge').textContent = `${Math.round(t.volume * 100)}%`;
     const pan = box.querySelector('.mixer-pan');
-    if (document.activeElement !== pan) pan.value = t.pan;
-    box.querySelector('.mixer-pan-badge').textContent = PAN_LABELS(t.pan);
+    if (pan && document.activeElement !== pan) pan.value = t.pan;
+    const panBadge = box.querySelector('.mixer-pan-badge');
+    if (panBadge) panBadge.textContent = PAN_LABELS(t.pan);
 }
 
 /** Wire the Song panel's track list: delegated mix controls, live refresh, and the Reset levels button. */

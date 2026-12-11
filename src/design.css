@@ -4737,19 +4737,27 @@ body.rec-strip-on .dock-ruler:not(:has(.page-strip.in-dock)):has(.rec-strip) { d
   body:not(.phone-reader) #recordingStrip:not(.is-tapping) .rec-track { flex: 1 1 0; min-width: 60px; }
   body:not(.phone-reader) #recordingStrip:not(.is-tapping) .rec-status { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
-/* Text and PDF tabs on the wide dock, laid out like the unmapped Guitar Pro bar above: the recording bar is the row from the
-   play buttons to the right edge, over the page strip and the sound switch and toggles. */
+/* Text and PDF tabs on the wide dock: one row when the page strip is hidden (1-page tabs, or text tabs with bars/MIDI in
+   scroll or horizontal mode) so the recording bar sits left of the right-side tools; two rows when the page strip is also shown. */
 @media (min-width: 641px) {
   :where(html:not(.duo-tabletop)) {
   body.rec-strip-on:not(.reading-mode):not(.library-view-active) .mobile-playback-dock-inner:has(#recordingStrip:not([hidden])) {
     grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: none; align-items: center;
   }
   body.rec-strip-on:not(.reading-mode):not(.library-view-active) .dock-ruler:has(#recordingStrip:not([hidden])) { display: contents !important; }
-  body.rec-strip-on:not(.reading-mode):not(.library-view-active) .mobile-playback-dock-inner:has(#recordingStrip:not([hidden])) .dock-tr { grid-column: 1; grid-row: 1 / span 2; }
-  body.rec-strip-on:not(.reading-mode):not(.library-view-active) .mobile-playback-dock-inner:has(#recordingStrip:not([hidden])) #recordingStrip { grid-column: 2 / -1; grid-row: 1; min-width: 0; padding-left: 0; padding-right: 0; }
+  body.rec-strip-on:not(.reading-mode):not(.library-view-active) .mobile-playback-dock-inner:has(#recordingStrip:not([hidden])) .dock-tr { grid-column: 1; grid-row: 1; }
+  body.rec-strip-on:not(.reading-mode):not(.library-view-active) .mobile-playback-dock-inner:has(#recordingStrip:not([hidden])) #recordingStrip { grid-column: 2; grid-row: 1; min-width: 0; padding-left: 0; padding-right: 0; }
   body.rec-strip-on:not(.reading-mode):not(.library-view-active) .mobile-playback-dock-inner:has(#recordingStrip:not([hidden])) #recordingStrip :is(.rec-status, .rec-actions):empty { display: none; }
-  body.rec-strip-on:not(.reading-mode):not(.library-view-active) .mobile-playback-dock-inner:has(#recordingStrip:not([hidden])) #pageStrip { grid-column: 2; grid-row: 2; min-width: 0; }
-  body.rec-strip-on:not(.reading-mode):not(.library-view-active) .mobile-playback-dock-inner:has(#recordingStrip:not([hidden])) .dock-tools { grid-column: 3; grid-row: 2; justify-self: end; }
+  body.rec-strip-on:not(.reading-mode):not(.library-view-active) .mobile-playback-dock-inner:has(#recordingStrip:not([hidden])) .dock-tools { grid-column: 3; grid-row: 1; justify-self: end; }
+
+  body.rec-strip-on:not(.reading-mode):not(.library-view-active) .mobile-playback-dock-inner:has(#recordingStrip:not([hidden])):has(#pageStrip:not([hidden])) .dock-tr { grid-column: 1; grid-row: 1 / span 2; }
+  body.rec-strip-on:not(.reading-mode):not(.library-view-active) .mobile-playback-dock-inner:has(#recordingStrip:not([hidden])):has(#pageStrip:not([hidden])) #recordingStrip { grid-column: 2 / -1; grid-row: 1; }
+  body.rec-strip-on:not(.reading-mode):not(.library-view-active) .mobile-playback-dock-inner:has(#recordingStrip:not([hidden])):has(#pageStrip:not([hidden])) #pageStrip { grid-column: 2; grid-row: 2; min-width: 0; }
+  body.rec-strip-on:not(.reading-mode):not(.library-view-active) .mobile-playback-dock-inner:has(#recordingStrip:not([hidden])):has(#pageStrip:not([hidden])) .dock-tools { grid-column: 3; grid-row: 2; justify-self: end; }
+
+  body.rec-strip-on:not(.reading-mode):not(.library-view-active):is(.txt-horizontal-mode, .txt-has-bars:has(#output.continuous-mode)) .mobile-playback-dock-inner:has(#recordingStrip:not([hidden])) .dock-tr { grid-column: 1; grid-row: 1; }
+  body.rec-strip-on:not(.reading-mode):not(.library-view-active):is(.txt-horizontal-mode, .txt-has-bars:has(#output.continuous-mode)) .mobile-playback-dock-inner:has(#recordingStrip:not([hidden])) #recordingStrip { grid-column: 2; grid-row: 1; }
+  body.rec-strip-on:not(.reading-mode):not(.library-view-active):is(.txt-horizontal-mode, .txt-has-bars:has(#output.continuous-mode)) .mobile-playback-dock-inner:has(#recordingStrip:not([hidden])) .dock-tools { grid-column: 3; grid-row: 1; }
   }
 }
 /* Desktop width, mapped recording: one row, as with the Synth. The ruler is the progress, the time sits after it. */

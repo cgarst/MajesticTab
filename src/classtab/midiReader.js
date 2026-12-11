@@ -5,6 +5,8 @@
 // The result is a single-track file with every event on track 0 and the original channels kept: alphaTab 1.8.4's
 // MidiFile.events getter recurses forever on a multi-track file, so a type 1 file is merged, never mapped track for track.
 
+import { GM_PROGRAM_NAMES } from '../soundFontProgramMap.js';
+
 const FALLBACK_AT = {
     midi: {
         MidiFile: class { constructor() { this.events = []; } addEvent(e) { this.events.push(e); } },
@@ -54,6 +56,10 @@ export function readMidiFile(b, at = globalThis.alphaTab || FALLBACK_AT) {
     const tempos = [];
     const sigs = [];
     const rawNotes = [];
+    const channelPrograms = new Map();
+    const trackNames = [];
+    const trackChannels = [];
+    const nameDecoder = typeof TextDecoder === 'function' ? new TextDecoder('utf-8', { fatal: false }) : null;
     let lastTick = 0;
     for (let t = 0; t < tracks && p + 8 <= b.length; t++) {
         if (tag() !== 'MTrk') break;
@@ -61,6 +67,8 @@ export function readMidiFile(b, at = globalThis.alphaTab || FALLBACK_AT) {
         p += 4;
         let tick = 0;
         let running = 0;
+        let trkName = '';
+        const chSet = new Set();
         while (p < end) {
             tick += vlq();
             let status = b[p];
@@ -78,6 +86,8 @@ export function readMidiFile(b, at = globalThis.alphaTab || FALLBACK_AT) {
                     const den = b[p + 1];
                     add(tick, new midi.TimeSignatureEvent(0, tick, num, den, 24, 8));
                     sigs.push({ tick, num, den });
+                } else if (type === 0x03 && len > 0 && !trkName && nameDecoder) {
+                    trkName = nameDecoder.decode(b.subarray(p, Math.min(end, p + len))).replace(/\0/g, '').trim();
                 }
                 p += len;
             } else if (status === 0xf0 || status === 0xf7) {
@@ -90,16 +100,22 @@ export function readMidiFile(b, at = globalThis.alphaTab || FALLBACK_AT) {
                 if (kind === 9 && d2 > 0) {
                     add(tick, new midi.NoteOnEvent(0, tick, ch, d1, d2));
                     rawNotes.push({ tick, ch, pitch: d1 });
+                    chSet.add(ch);
                 }
                 else if (kind === 8 || kind === 9) add(tick, new midi.NoteOffEvent(0, tick, ch, d1, d2));
                 else if (kind === 11) add(tick, new midi.ControlChangeEvent(0, tick, ch, d1, d2));
-                else if (kind === 12) add(tick, new midi.ProgramChangeEvent(0, tick, ch, d1));
+                else if (kind === 12) {
+                    add(tick, new midi.ProgramChangeEvent(0, tick, ch, d1));
+                    if (!channelPrograms.has(ch)) channelPrograms.set(ch, d1);
+                }
                 else if (kind === 14) add(tick, new midi.PitchBendEvent(0, tick, ch, d1 | (d2 << 7)));
                 else continue;
                 events++;
             }
         }
         p = end;
+        trackNames.push(trkName);
+        trackChannels.push(chSet);
         lastTick = Math.max(lastTick, tick);
     }
     const hadExplicitSig = sigs.length > 0;
@@ -120,7 +136,14 @@ export function readMidiFile(b, at = globalThis.alphaTab || FALLBACK_AT) {
     list.sort((x, y) => x.tick - y.tick || x.n - y.n);
     for (const { ev } of list) file.addEvent(ev);
     if (!events) throw new Error('That MIDI file has no notes.');
-    return { file, clicks, notes, bars, primaryBpm, initialTimeSig, division, lastTick, millis };
+    const activeSet = new Set(rawNotes.map((n) => n.ch));
+    const channels = [...activeSet].sort((a, b) => a - b).map((ch) => {
+        const dedicated = trackChannels.findIndex((s, i) => s.size === 1 && s.has(ch) && trackNames[i]);
+        const gm = GM_PROGRAM_NAMES[channelPrograms.get(ch)];
+        const name = dedicated >= 0 ? trackNames[dedicated] : (ch === 9 ? 'Drums' : (gm || `Channel ${ch + 1}`));
+        return { channel: ch, name };
+    });
+    return { file, clicks, notes, bars, primaryBpm, initialTimeSig, division, lastTick, millis, channels };
 }
 
 /**
