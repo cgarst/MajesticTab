@@ -219,8 +219,13 @@ export function mappingRecord(key, media) {
 function buildRecord(ctx, scoreSha, scoreKey, media, key) {
     const found = findMedia(ctx, media);
     if (!found) return null;
-    const over = ctx.overlay.get(`${found.recordingId}|${scoreSha}`);
-    if (over) return over.points.length ? { version: 2, media, anchorType: over.anchorType, points: over.points, updatedAt: over.updatedAt, ...(over.autoMapVersion ? { autoMapVersion: over.autoMapVersion } : {}), restore: over.restore } : null;
+    const overKey = `${found.recordingId}|${scoreSha}`;
+    const over = ctx.overlay.get(overKey);
+    if (over) {
+        if (over.points.length) return { version: 2, media, anchorType: over.anchorType, points: over.points, updatedAt: over.updatedAt, ...(over.autoMapVersion ? { autoMapVersion: over.autoMapVersion } : {}), restore: over.restore };
+        if (!ctx.pendingWrites && !over.keep) ctx.overlay.delete(overKey);
+        else return null;
+    }
     const e = syncFor(viewOf(ctx), found.recordingId, scoreSha);
     if (!e || (e.anchorType === 'bar') === scoreKey) return null;
     const autoMapVersion = Number.isInteger(e.data?.autoMapVersion) && e.data.autoMapVersion >= 1 ? e.data.autoMapVersion : null;
@@ -254,10 +259,20 @@ export function commitMapping(key, media, stored) {
         ctx.created.set(found.recordingId, found);
     }
     if (!found || !scoreSha) return false;
-    ctx.overlay.set(`${found.recordingId}|${scoreSha}`, stored);
+    const overKey = `${found.recordingId}|${scoreSha}`;
+    ctx.overlay.set(overKey, stored);
     const newRecording = found.created && !viewOf(ctx)?.recordings.some((r) => r.id === found.recordingId)
         ? { id: found.recordingId, role: found.role || 'original', sources: [{ type: 'youtube', videoId: media.videoId }] } : null;
-    queueWrite(ctx, () => ctx.lib.writeMapping(ctx.path, { scoreSha, recordingId: found.recordingId, anchorType: stored.anchorType, points: stored.points, autoMapVersion: stored.autoMapVersion ?? null, newRecording }), 'mapping');
+    queueWrite(ctx, async () => {
+        try {
+            const out = await ctx.lib.writeMapping(ctx.path, { scoreSha, recordingId: found.recordingId, anchorType: stored.anchorType, points: stored.points, autoMapVersion: stored.autoMapVersion ?? null, newRecording });
+            if (out?.ok === false && ctx.overlay.get(overKey) === stored) stored.keep = true;
+            return out;
+        } catch (err) {
+            if (ctx.overlay.get(overKey) === stored) stored.keep = true;
+            throw err;
+        }
+    }, 'mapping');
     return true;
 }
 
@@ -461,10 +476,12 @@ const parseMap = (text) => { try { const v = JSON.parse(text || '{}'); return v 
 
 /** Writes for one song run one after the other; a failed one is logged, a failed mapping write shows MAPPING_NOT_SAVED, and the session keeps the change in memory. */
 function queueWrite(ctx, run, what = 'other') {
+    ctx.pendingWrites = (ctx.pendingWrites || 0) + 1;
     ctx.queue = (ctx.queue || Promise.resolve()).then(run).then((out) => {
         if (out && out.ok === false) fail(ctx, out.reason, what);
         return out;
-    }, (err) => { fail(ctx, err?.message || 'error', what); return { ok: false, reason: err?.message || 'error' }; });
+    }, (err) => { fail(ctx, err?.message || 'error', what); return { ok: false, reason: err?.message || 'error' }; })
+        .finally(() => { ctx.pendingWrites = Math.max(0, (ctx.pendingWrites || 1) - 1); });
     return ctx.queue;
 }
 function fail(ctx, reason, what) {

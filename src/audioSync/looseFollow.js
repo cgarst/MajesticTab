@@ -60,6 +60,7 @@ function context() {
     const bars = timeline.bars;
     ctx = { api, lookup, timeline, map, glide: createCursorGlide(api, map), total: bars.length ? bars[bars.length - 1].endMs : 0 };
     shownKey = '';
+    lastEligibleCheckAt = 0;
     barBoundsCache = null;
     barBoundsLookup = null;
     api.renderFinished?.on(() => { shownKey = ''; barBoundsCache = null; barBoundsLookup = null; });
@@ -115,6 +116,7 @@ function stop() {
     scrollPos = null;
     scrollSettling = false;
     shownKey = '';
+    lastEligibleCheckAt = 0;
     if (document.body.classList.contains('loose-follow')) document.body.classList.remove('loose-follow');
     if (active) { active = false; emit(); }
 }
@@ -124,11 +126,13 @@ function tick() {
     const c = rec && context();
     if (!rec || !c || !c.total) return stop();
     curRec = rec;
+    lastEligibleCheckAt = performance.now();
     if (!active) { active = true; document.body.classList.add('loose-follow'); emit(); }
     if (!raf) { ensureMark(); lastAt = 0; raf = requestAnimationFrame(frame); }
 }
 
 let lastAt = 0;
+let lastEligibleCheckAt = 0;
 let scrollPos = null;    // the page's scroll as a fraction: the browser rounds what is written to scrollTop/scrollLeft, which eats a slow glide's small steps
 let scrollSettling = false;
 let wasHoriz = false;
@@ -164,6 +168,17 @@ function playedBarIndexAt(timeline, ms) {
 
 function frame(now) {
     if (getAudioSyncSession()) { stop(); return; }
+    if (now - lastEligibleCheckAt >= 500) {
+        lastEligibleCheckAt = now;
+        if (!eligible()) {
+            stop();
+            // Points may have become readable without SYNC_CHANGED_EVENT; prompt the follower to re-attach.
+            if (loadRecord(getSongKey(), getActiveRecording()?.media)?.points?.length) {
+                window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
+            }
+            return;
+        }
+    }
     raf = requestAnimationFrame(frame);
     const rec = curRec;
     const c = ctx;
@@ -176,6 +191,7 @@ function frame(now) {
     if (isHoriz !== wasHoriz) {
         wasHoriz = isHoriz;
         shownKey = '';
+    lastEligibleCheckAt = 0;
         scrollPos = null;
         scrollSettling = false;
         barBoundsCache = null;
