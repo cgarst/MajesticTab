@@ -14,12 +14,6 @@ import {
 import { SOURCES_SAVED_EVENT } from '../recordSync.js';
 import { showToast } from './toast.js';
 
-// The search opens over the library, not over Settings: step back out of the Settings view first
-async function hideSettings() {
-    const { handleBack, getActiveLibraryView } = await import('../libraryModal.js');
-    if (getActiveLibraryView() === 'settings') await handleBack();
-}
-
 function el(tag, className, html) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -222,7 +216,7 @@ function makeProvidersGroup() {
                 }
 
                 // Action buttons footer
-                const footer = el('div', 'd-flex align-items-center justify-content-between pt-2 mt-1');
+                const footer = el('div', 'd-flex align-items-center justify-content-between flex-wrap gap-2 pt-2 mt-1');
                 if (!src.isSeed) {
                     const delBtn = el('button', 'btn btn-theme-danger btn-sm', '<i class="bi-trash me-1"></i>Delete');
                     delBtn.type = 'button';
@@ -238,46 +232,41 @@ function makeProvidersGroup() {
                     footer.appendChild(el('div'));
                 }
 
-                const btnGroup = el('div', 'd-flex align-items-center gap-2');
-                const testProviderBtn = el('button', 'btn btn-theme-outline btn-sm', 'Test');
-                testProviderBtn.type = 'button';
-                testProviderBtn.title = 'Test this provider in your web browser, or check an API service';
-                testProviderBtn.addEventListener('click', async () => {
-                    const fetches = !src.isSeed && (typeSelect ? typeSelect.value === 'api' : Boolean(src.isApi));
-                    if (fetches) {
-                        // Reads the service's description only; it starts no job.
-                        testProviderBtn.disabled = true;
-                        try {
-                            const { checkApiSource } = await import('../urlImport/sourceCheck.js');
-                            const found = await checkApiSource(urlInput.value.trim() || src.urlTemplate);
-                            showToast(`Found ${found.title}${found.needsToken ? '. It needs an access token' : ''}`, 'success', 4000);
-                        } catch (err) {
-                            showToast(err?.message || 'Could not read that service.', 'error');
-                        } finally {
-                            testProviderBtn.disabled = false;
+                const btnGroup = el('div', 'd-flex align-items-center flex-wrap gap-2');
+                const openTestSearchBtn = el('button', 'btn btn-theme-outline btn-sm', 'Open test search');
+                openTestSearchBtn.type = 'button';
+                openTestSearchBtn.title = 'Run a test search with this provider';
+                openTestSearchBtn.addEventListener('click', async () => {
+                    let targetId = src.id;
+                    if (!src.isSeed) {
+                        let uVal = urlInput.value.trim() || src.urlTemplate;
+                        if (!uVal) {
+                            showToast('Enter a search URL first', 'error');
+                            urlInput.focus();
+                            return;
                         }
-                        return;
-                    }
-                    let uVal = urlInput.value.trim() || src.urlTemplate;
-                    if (!uVal) { showToast('Enter a search URL first', 'error'); return; }
-                    if (uVal && !/^https?:\/\//i.test(uVal)) uVal = 'https://' + uVal;
-                    const draft = {
-                        ...src,
-                        name: nameInput.value.trim() || src.name,
-                        urlTemplate: uVal,
-                        ...(src.isSeed ? {} : {
-                            isApi: false,
+                        if (!/^https?:\/\//i.test(uVal)) uVal = 'https://' + uVal;
+                        const draft = {
+                            ...src,
+                            name: nameInput.value.trim() || src.name,
+                            urlTemplate: uVal,
+                            isApi: typeSelect ? typeSelect.value === 'api' : Boolean(src.isApi),
                             includeSearchWords: wordsSwitch ? wordsSwitch.checked : src.includeSearchWords !== false
-                        })
-                    };
-                    const all = getSources();
-                    const idx = all.findIndex((s) => s.id === src.id);
-                    if (idx !== -1) all[idx] = draft;
-                    else all.push(draft);
-                    stampSourceChanges(all);
-                    saveSources(all);
-                    await hideSettings();
-                    openWebSearch({ targetSourceId: draft.id, query: 'Carulli Duo No 2 In G Major' });
+                        };
+                        const all = getSources();
+                        const idx = all.findIndex((s) => s.id === src.id);
+                        if (idx !== -1) all[idx] = draft;
+                        else all.push(draft);
+                        stampSourceChanges(all);
+                        saveSources(all);
+                        targetId = draft.id;
+                    }
+                    openTestSearchBtn.disabled = true;
+                    try {
+                        await openWebSearch({ targetSourceId: targetId, query: 'Carulli Duo No 2 In G Major' });
+                    } finally {
+                        openTestSearchBtn.disabled = false;
+                    }
                 });
 
                 const cancelBtn = el('button', 'btn btn-theme-outline btn-sm', 'Cancel');
@@ -323,6 +312,7 @@ function makeProvidersGroup() {
                     }
                 });
 
+                btnGroup.appendChild(openTestSearchBtn);
                 btnGroup.appendChild(cancelBtn);
                 // A built-in has nothing to change
                 if (!src.isSeed) btnGroup.appendChild(saveBtn);
