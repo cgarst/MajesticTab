@@ -41,6 +41,82 @@ function Get-InstalledExe {
     if ($location) { Join-Path $location.Trim('"') "majestictab.exe" }
 }
 
+function Get-LockingProcesses([string]$Path) {
+    if (-not $Path -or -not (Test-Path $Path)) { return @() }
+    if (-not ("MajesticTabRestartManager" -as [type])) {
+        Add-Type -TypeDefinition @"
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+public static class MajesticTabRestartManager {
+    [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
+    private static extern int RmStartSession(out uint pSessionHandle, int dwSessionFlags, string strSessionKey);
+    [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
+    private static extern int RmRegisterResources(uint pSessionHandle, uint nFiles, string[] rgsFilenames, uint nApplications, IntPtr rgApplications, uint nServices, string[] rgsServiceNames);
+    [DllImport("rstrtmgr.dll")]
+    private static extern int RmGetList(uint dwSessionHandle, out uint pnProcInfoNeeded, ref uint pnProcInfo, [In, Out] RM_PROCESS_INFO[] rgAffectedApps, out uint lpdwRebootReasons);
+    [DllImport("rstrtmgr.dll")]
+    private static extern int RmEndSession(uint pSessionHandle);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RM_UNIQUE_PROCESS {
+        public int dwProcessId;
+        public System.Runtime.InteropServices.ComTypes.FILETIME ProcessStartTime;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct RM_PROCESS_INFO {
+        public RM_UNIQUE_PROCESS Process;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
+        public string strAppName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)]
+        public string strServiceShortName;
+        public int ApplicationType;
+        public uint AppStatus;
+        public uint TSSessionId;
+        [MarshalAs(UnmanagedType.Bool)]
+        public bool bRestartable;
+    }
+
+    public static string[] GetLockingProcesses(string path) {
+        uint handle;
+        if (RmStartSession(out handle, 0, Guid.NewGuid().ToString()) != 0) return Array.Empty<string>();
+        try {
+            if (RmRegisterResources(handle, 1, new[] { path }, 0, IntPtr.Zero, 0, null) != 0) return Array.Empty<string>();
+            uint needed = 0, count = 0, reasons = 0;
+            int res = RmGetList(handle, out needed, ref count, null, out reasons);
+            if (res != 234 || needed == 0) return Array.Empty<string>();
+            var infos = new RM_PROCESS_INFO[needed];
+            count = needed;
+            if (RmGetList(handle, out needed, ref count, infos, out reasons) != 0) return Array.Empty<string>();
+            var result = new List<string>((int)count);
+            for (int i = 0; i < count; i++) {
+                result.Add(string.Format("{0} (PID {1})", infos[i].strAppName, infos[i].Process.dwProcessId));
+            }
+            return result.ToArray();
+        } finally {
+            RmEndSession(handle);
+        }
+    }
+}
+"@
+    }
+    return @([MajesticTabRestartManager]::GetLockingProcesses($Path))
+}
+
+function Wait-UntilUnlocked([string]$Path, [int]$TimeoutSeconds = 5) {
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    while ($true) {
+        $locks = @(Get-LockingProcesses $Path)
+        if ($locks.Count -eq 0) { return }
+        if ((Get-Date) -ge $deadline) {
+            throw "MajesticTab executable is still in use by: $($locks -join ', ')"
+        }
+        Start-Sleep -Milliseconds 200
+    }
+}
+
 $running = @(Get-Process majestictab -ErrorAction SilentlyContinue)
 if ($running) {
     Write-Host "Closing MajesticTab..."
@@ -56,8 +132,18 @@ if ($running) {
     }
 }
 
+$installedExe = Get-InstalledExe
+if ($installedExe) {
+    Wait-UntilUnlocked $installedExe 5
+}
+
 Write-Host "Installing $($installer.Name)..."
 $setup = Start-Process $installer.FullName -ArgumentList "/S" -Wait -PassThru
+if ($setup.ExitCode -eq 2 -and $installedExe) {
+    Start-Sleep -Seconds 1
+    Wait-UntilUnlocked $installedExe 5
+    $setup = Start-Process $installer.FullName -ArgumentList "/S" -Wait -PassThru
+}
 if ($setup.ExitCode -ne 0) { throw "The installer failed with exit code $($setup.ExitCode)" }
 
 $exe = Get-InstalledExe
