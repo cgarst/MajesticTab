@@ -60,3 +60,37 @@ test('a file this version cannot read is left alone', async () => {
     assert.equal(b.d.sets, 0);
     assert.match(dec.decode(await s.read(PROVIDERS_PATH)), /"version":2/);
 });
+
+test('repairing a stale built-in seed url in getSources settles the folder merge instead of looping', async () => {
+    const lsStore = {};
+    const ls = {
+        getItem: (k) => (Object.prototype.hasOwnProperty.call(lsStore, k) ? lsStore[k] : null),
+        setItem: (k, v) => { lsStore[k] = String(v); },
+        removeItem: (k) => { delete lsStore[k]; },
+    };
+    const prevLs = globalThis.localStorage;
+    globalThis.localStorage = ls;
+    try {
+        const { getSources, DEFAULT_SOURCES } = await import('../src/webSearch.js');
+        const { deviceProviders } = await import('../src/folderLibraryProviders.js');
+        const s = await store();
+        // Seed the folder file with an old built-in URL template and no updatedAt
+        const stale = DEFAULT_SOURCES.map((d) => ({ ...d, urlTemplate: 'https://duckduckgo.com/?q=$s+old', defaultUrl: 'https://duckduckgo.com/?q=$s+old' }));
+        await s.write(PROVIDERS_PATH, enc.encode(JSON.stringify({ format: 'majestictab_search_providers', version: 1, sources: stale, deleted: {} })));
+        getSources();
+        const dev = deviceProviders(ls);
+        // Folder merge pulls the stale file entry into localStorage once
+        const first = await mergeProvidersWithFolder(s, dev);
+        assert.equal(first.changedDevice, true);
+        // getSources repairs the built-in back to code's URL and stamps updatedAt
+        const repaired = getSources();
+        assert.equal(repaired[0].urlTemplate, DEFAULT_SOURCES[0].urlTemplate);
+        assert.ok(repaired[0].updatedAt > 0);
+        // Next folder merge pushes the repaired seed to the file and settles
+        const second = await mergeProvidersWithFolder(s, dev);
+        assert.deepEqual(second, { wroteFile: true, changedDevice: false });
+        assert.deepEqual(await mergeProvidersWithFolder(s, dev), { wroteFile: false, changedDevice: false });
+    } finally {
+        globalThis.localStorage = prevLs;
+    }
+});

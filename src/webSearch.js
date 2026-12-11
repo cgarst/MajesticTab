@@ -92,6 +92,7 @@ export function getSources() {
                         delete s.userscript;
                         delete s.userscriptEnabled;
                         delete s.defaultUserscript;
+                        s.updatedAt = Date.now();
                         changed = true;
                     }
                 }
@@ -100,9 +101,11 @@ export function getSources() {
                     const existing = parsed.find(s => s.id === seed.id);
                     if (existing && existing.isSeed) {
                         // A built-in's address always comes from the code, whatever copy is saved.
+                        // Stamp updatedAt so the folder sync pushes the code's address instead of reverting to an older file copy.
                         if (existing.urlTemplate !== seed.urlTemplate || existing.defaultUrl !== seed.defaultUrl) {
                             existing.urlTemplate = seed.urlTemplate;
                             existing.defaultUrl = seed.defaultUrl;
+                            existing.updatedAt = Date.now();
                             changed = true;
                         }
                     } else if (!existing) {
