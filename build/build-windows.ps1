@@ -2,7 +2,7 @@
 # MajesticTab on this computer and starts it. The installer is also left in dist/.
 #
 #   build\build-windows.ps1         build, install and start the app
-#   build\build-windows.ps1 --dev   (alias --debug) with the web inspector and the debug bridge (port 9555) on.
+#   build\build-windows.ps1 --dev   (alias --debug) with the web inspector, debug bridge (port 9555) and CDP (port 9333) on.
 #                                   Same app identifier, so it installs over the normal one and keeps its data
 #   other options (--arm64, --channel=<id>, ...) go to build-tauri.mjs
 $ErrorActionPreference = "Stop"
@@ -63,4 +63,23 @@ if ($setup.ExitCode -ne 0) { throw "The installer failed with exit code $($setup
 $exe = Get-InstalledExe
 if (-not $exe -or -not (Test-Path $exe)) { throw "MajesticTab was not found after installing" }
 Write-Host "Installed to $(Split-Path $exe -Parent)"
-Start-Process $exe
+$isDev = $buildArgs -contains "--debug-tools"
+if ($isDev) {
+    $prevWebView2Args = $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+    if (-not $prevWebView2Args) {
+        $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9333"
+    } elseif ($prevWebView2Args -notmatch "--remote-debugging-port=") {
+        $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "$prevWebView2Args --remote-debugging-port=9333"
+    }
+    try {
+        Start-Process $exe
+    } finally {
+        if ($null -eq $prevWebView2Args) {
+            Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS -ErrorAction SilentlyContinue
+        } else {
+            $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $prevWebView2Args
+        }
+    }
+} else {
+    Start-Process $exe
+}
