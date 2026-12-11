@@ -203,16 +203,25 @@ function publishCount(n, mode = activeMode) {
 
 const stateOf = (songId, mode = activeMode) => modeStates[mode].fill?.run.items.get(songId)?.state || '';
 
-function rowStatusText(songId, mode = activeMode) {
+function rowStatusText(songId, mode = activeMode, sourceNames = null) {
     const fill = modeStates[mode].fill;
     const item = fill?.run.items.get(songId);
     if (!item) return '';
     if (item.state === 'added') return 'Added';
-    if (item.state === 'searching') return item.fraction !== null && item.fraction !== undefined ? `${item.label || 'Fetching'} ${Math.round(item.fraction * 100)}%` : (item.label || 'Searching…');
+    if (item.state === 'searching') {
+        if (item.fraction !== null && item.fraction !== undefined) return `${item.label || 'Fetching'} ${Math.round(item.fraction * 100)}%`;
+        const isSourceName = item.label && sourceNames?.has(item.label);
+        return isSourceName || !item.label ? 'Searching…' : item.label;
+    }
     if (item.state === 'pick') return 'Needs a pick';
     if (item.state === 'missing') return 'Not found';
     if (item.state === 'failed') return item.message || 'Failed';
-    if (item.state === 'queued' && fill.run.running) return 'Waiting…';
+    if (item.state === 'queued' && fill.run.running) {
+        const pos = fill.run.queuePosition?.(songId) ?? -1;
+        if (pos === 1) return 'Queued · next';
+        if (pos > 1) return `Queued · ${pos} in line`;
+        return 'Queued';
+    }
     return '';
 }
 
@@ -367,10 +376,14 @@ export function renderMissingTabsTool(container) {
                 '<button type="button" class="ct-text" data-act="copy-manifest">Copy list</button>',
                 '<button type="button" class="ct-text" data-act="export-manifest">Export list</button>'
             ].join('');
-        const done = counts ? counts.added + counts.pick + counts.missing + counts.failed : 0;
-        const total = fill ? fill.songIds.length : 0;
+        const batchIds = fill?.batchIds?.size ? fill.batchIds : null;
+        const done = batchIds
+            ? [...batchIds].filter((id) => ['added', 'pick', 'missing', 'failed'].includes(stateOf(id))).length
+            : (counts ? counts.added + counts.pick + counts.missing + counts.failed : 0);
+        const total = batchIds ? batchIds.size : (fill ? fill.songIds.length : 0);
         const current = running && fill.run.current ? scoped.find((s) => s.id === fill.run.current) || songs.find((s) => s.id === fill.run.current) : null;
         const item = current ? fill.run.items.get(current.id) : null;
+        const sourceNames = new Set(modeSources().map((s) => s.name).filter(Boolean));
         const progress = running ? `
           <div class="fill-progress" role="status">
             <div class="fill-progress-head">
@@ -386,7 +399,7 @@ export function renderMissingTabsTool(container) {
           <div class="be-actions">${primary}${secondary}</div>
           <div class="missingtabs-list" role="list" aria-label="${info.listAria}">
             ${scoped.map((song) => {
-              const status = rowStatusText(song.id);
+              const status = rowStatusText(song.id, activeMode, sourceNames);
               const state = stateOf(song.id);
               // A song being asked for, or waiting its turn, shows its status where the Search button is, so the row keeps its height
               const active = state === 'searching' || (state === 'queued' && running);
@@ -534,7 +547,7 @@ export function renderMissingTabsTool(container) {
             attach,
             onChange: () => notify(mode)
         });
-        st.fill = { run, songIds: runSongs.map((s) => s.id) };
+        st.fill = { run, songIds: runSongs.map((s) => s.id), batchIds: new Set(), pendingNative: [] };
     }
 
     // --- The automated lane ---
@@ -602,7 +615,7 @@ export function renderMissingTabsTool(container) {
         // A run over this scope; items already added or parked from an earlier run in this session are kept
         const run = makeRun({ songs: scope, sources, remembered, mode });
         if (st.fill) for (const [id, item] of st.fill.run.items) if (run.items.has(id) && (only ? item.state === 'added' : ['added', 'pick'].includes(item.state))) Object.assign(run.items.get(id), item);
-        st.fill = { run, songIds: scope.map((s) => s.id) };
+        st.fill = { run, songIds: scope.map((s) => s.id), batchIds: new Set(), pendingNative: [] };
         menuOpen = '';
 
         const tauri = globalThis.window?.__TAURI__;
@@ -632,7 +645,9 @@ export function renderMissingTabsTool(container) {
                     }),
                 };
             });
+            st.fill.batchIds = new Set(pending.map((s) => s.id));
             run.run.running = true;
+            run.run.native = true;
             run.run.stopped = false;
             run.run.stopping = false;
             run.run.error = '';
@@ -651,6 +666,7 @@ export function renderMissingTabsTool(container) {
                 if (m?.type === 'song') {
                     const item = run.items.get(m.songId);
                     if (item) {
+                        if (m.state === 'searching') run.run.current = m.songId;
                         Object.assign(item, { state: m.state, label: m.label || '', source: m.sourceId || null, fraction: m.fraction ?? null });
                         notify(mode);
                     }
@@ -695,17 +711,25 @@ export function renderMissingTabsTool(container) {
             } catch (err) {
                 run.run.error = err?.message || String(err) || 'The run stopped.';
             } finally {
+                const queuedAfter = st.fill.pendingNative.splice(0);
                 for (const item of run.items.values()) {
                     if (item.state === 'searching') Object.assign(item, { state: 'queued', fraction: null, label: '' });
                 }
+                run.run.native = false;
                 run.run.running = false;
                 run.run.stopping = false;
+                run.run.current = null;
                 run.stop = origStop;
                 afterRun(run, Boolean(only), mode);
+                if (!run.run.stopped && !run.run.error && queuedAfter.length) {
+                    const nextBatch = queuedAfter.filter(({ song }) => stateOf(song.id, mode) !== 'added');
+                    if (nextBatch.length) await Promise.all(nextBatch.map(({ song, source }) => searchSong(song, source)));
+                }
             }
             return;
         }
 
+        st.fill.batchIds = new Set(scope.filter((s) => run.items.get(s.id)?.state === 'queued').map((s) => s.id));
         await run.start();
         afterRun(run, Boolean(only), mode);
     }
@@ -713,6 +737,7 @@ export function renderMissingTabsTool(container) {
     /** Remembers what no provider had, so the next run skips it until it is asked again, and tells the library about new files. */
     function afterRun(run, onlyOne, mode = activeMode) {
         const st = modeStates[mode];
+        if (!run.run.running) st.fill?.batchIds?.clear();
         for (const [id, item] of run.items) {
             // Only a song asked of every provider says no provider has it
             if (item.state === 'missing' && !onlyOne && !run.only.has(id)) st.notFound.add(id);
@@ -731,12 +756,30 @@ export function renderMissingTabsTool(container) {
         const list = source ? [source] : lanes.api;
         if (!st.fill) {
             const run = makeRun({ songs: [], sources: lanes.api, remembered: st.notFound, mode });
-            st.fill = { run, songIds: [] };
+            st.fill = { run, songIds: [], batchIds: new Set(), pendingNative: [] };
         }
         if (!st.fill.songIds.includes(song.id)) st.fill.songIds.push(song.id);
         menuOpen = '';
         const run = st.fill.run;
+        if (run.run.native) {
+            if (!run.items.has(song.id)) {
+                run.items.set(song.id, { state: 'queued', label: '', fraction: null, message: '', choose: null, source: null });
+            } else {
+                const item = run.items.get(song.id);
+                if (item.state === 'searching' || item.state === 'queued') return;
+                Object.assign(item, { state: 'queued', label: '', fraction: null, message: '', choose: null });
+            }
+            st.fill.batchIds?.add(song.id);
+            st.fill.pendingNative ??= [];
+            if (!st.fill.pendingNative.some((x) => x.song.id === song.id)) {
+                st.fill.pendingNative.push({ song, source });
+            }
+            notify(mode);
+            return;
+        }
         const wasRunning = run.run.running;
+        if (!wasRunning) st.fill.batchIds = new Set([song.id]);
+        else st.fill.batchIds?.add(song.id);
         await run.enqueue(song, source ? list : null);
         if (!wasRunning) afterRun(run, false, mode);
     }
@@ -766,6 +809,7 @@ export function renderMissingTabsTool(container) {
             if (value === SKIP_MATCH) continue;
             if (value === null) break;
             const wasRunning = st.fill.run.run.running;
+            st.fill.batchIds?.add(id);
             const done = st.fill.run.resolvePick(id, value);
             if (!wasRunning) pendingRun = done.then(() => afterRun(st.fill.run, false, mode));
         }

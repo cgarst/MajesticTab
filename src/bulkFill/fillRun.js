@@ -136,7 +136,7 @@ export function createFillRun({ songs, sources, fetchOne, attach, remembered = n
         if (!items.has(song.id)) {
             songs.push(song);
             items.set(song.id, { state: 'queued', label: '', fraction: null, message: '', choose: null, source: null });
-        } else if (items.get(song.id).state === 'searching' || queue.includes(song)) {
+        } else if (items.get(song.id).state === 'searching' || queue.some((s) => s.id === song.id)) {
             return Promise.resolve();
         }
         if (list) only.set(song.id, list); else only.delete(song.id);
@@ -165,7 +165,7 @@ export function createFillRun({ songs, sources, fetchOne, attach, remembered = n
         pickArgs.set(songId, { startAt: sourceIndex, address });
         Object.assign(item, { state: 'queued', message: '', choose: null, fraction: null, label: '' });
         if (!run.running) return start([song.id]);
-        if (!queue.includes(song)) queue.push(song);
+        if (!queue.some((s) => s.id === songId)) queue.push(song);
         notify();
         pump();
         return Promise.resolve();
@@ -190,5 +190,10 @@ export function createFillRun({ songs, sources, fetchOne, attach, remembered = n
         return n;
     }
 
-    return { items, run, only, start, enqueue, stop, resolvePick, requeue, counts };
+    function queuePosition(songId) {
+        const idx = queue.findIndex((s) => s.id === songId);
+        return idx === -1 ? -1 : idx + 1;
+    }
+
+    return { items, run, only, start, enqueue, stop, resolvePick, requeue, counts, queuePosition };
 }

@@ -376,3 +376,43 @@ test('resolvePick queues downloads while earlier picks are still in flight', asy
     assert.equal(run.run.running, false);
     assert.equal(run.items.get('b').state, 'added');
 });
+
+test('queuePosition tracks queued songs while another song is downloading', async () => {
+    const gates = new Map();
+    const run = createFillRun({
+        songs: [song('a', 'One'), song('b', 'Two'), song('c', 'Three')],
+        sources: [SRC('s1')],
+        fetchOne: async (s) => {
+            await new Promise((r) => gates.set(s.id, r));
+            return { kind: 'file', file: file(`${s.id}.gp5`) };
+        },
+        attach: async () => true
+    });
+
+    const done = run.enqueue(song('a', 'One'));
+    assert.equal(run.items.get('a').state, 'searching');
+    assert.equal(run.queuePosition('a'), -1);
+
+    await run.enqueue(song('b', 'Two'));
+    await run.enqueue(song('c', 'Three'));
+    // Enqueueing a fresh object with the same id does not duplicate it in the queue
+    await run.enqueue(song('b', 'Two'));
+
+    assert.equal(run.items.get('b').state, 'queued');
+    assert.equal(run.items.get('c').state, 'queued');
+    assert.equal(run.queuePosition('b'), 1);
+    assert.equal(run.queuePosition('c'), 2);
+
+    gates.get('a')();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(run.items.get('b').state, 'searching');
+    assert.equal(run.queuePosition('b'), -1);
+    assert.equal(run.queuePosition('c'), 1);
+
+    gates.get('b')();
+    await new Promise((r) => setTimeout(r, 0));
+    gates.get('c')();
+    await done;
+    assert.equal(run.run.running, false);
+    assert.deepEqual(['a', 'b', 'c'].map((id) => run.items.get(id).state), ['added', 'added', 'added']);
+});
