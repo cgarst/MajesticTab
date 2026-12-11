@@ -411,14 +411,11 @@ export function initSettingsPage() {
         panes.reading.appendChild(group('Song sections', row('Minimum section size', 'Shorter labeled sections are joined with adjacent parts.', makeMinBarsSelector())));
     }
 
-    // Controls: the key, pedal and gamepad reference lives in the page, not in a popup
+    // Controls: the key and gamepad reference lives in the page, not in a popup
     const controlsRef = take('controllerHelpModal');
     if (controlsRef) {
-        const g = el('div', 'sgroup');
-        g.appendChild(el('h3', '', 'Keys, pedals and gamepad'));
-        g.appendChild(el('p', 'snote', 'What each key, foot pedal or controller button does.'));
-        g.appendChild(controlsRef);
-        panes.controls.appendChild(g);
+        panes.controls.appendChild(el('p', 'snote', 'What each key or controller button does.'));
+        panes.controls.appendChild(controlsRef);
     }
 
     // Web search: the tab search providers (native clients only)

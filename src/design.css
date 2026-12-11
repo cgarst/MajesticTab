@@ -3991,11 +3991,38 @@ body:not(.library-view-active):not(.dock-off) .mobile-playback-dock.has-audio-so
 .jam-modal-body .form-switch .form-check-label { padding-left: 0.5rem; }
 .jam-modal-body .form-switch { min-height: 44px; display: flex; align-items: center; }
 
-/* Controls reference inside Settings: flat tone steps, no outlines or hairlines */
-#controllerHelpModal .controller-ref-card { background: var(--s1); border: 0; border-radius: var(--r-card); }
-#controllerHelpModal .controller-ref-title { border-bottom: 0; }
-#controllerHelpModal .controller-ref-item { border-bottom: 0 !important; }
-#controllerHelpModal .controls-tab-bar { border-bottom: 0; justify-content: flex-start !important; }
+/* Controls reference inside Settings: flat tone steps, rows not cards, theme ink & tokens */
+#controllerHelpModal .controls-tab-bar { border-bottom: 0; justify-content: flex-start !important; padding: 0 0 8px; }
+#controllerHelpModal .controller-modal-body { padding: 0; }
+#controllerHelpModal .srow.controls-ref-row { min-height: 48px; padding: 8px 14px; }
+#controllerHelpModal .controls-ref-keys { flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+@media (max-width: 899px) {
+  #controllerHelpModal .srow.controls-ref-row { flex-wrap: nowrap; }
+  #controllerHelpModal .srow.controls-ref-row .sc { width: auto; }
+}
+#controllerHelpModal .badge-key,
+#controllerHelpModal .badge-controller-btn {
+  border: 0;
+  border-radius: var(--r-control);
+  background: var(--s3);
+  color: var(--ink);
+  box-shadow: none;
+  font-weight: 600;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 8px;
+}
+#controllerHelpModal .controller-diagram-container { margin: 12px auto 4px; }
+#controllerHelpModal .controller-svg-diagram { filter: none; font-family: system-ui, sans-serif; }
+#controllerHelpModal .controller-svg-diagram .ctrl-body { fill: var(--s2); }
+#controllerHelpModal .controller-svg-diagram .ctrl-well { fill: var(--s1); }
+#controllerHelpModal .controller-svg-diagram .ctrl-cap { fill: var(--s3); }
+#controllerHelpModal .controller-svg-diagram .ctrl-cap-inner { fill: var(--s2); }
+#controllerHelpModal .controller-svg-diagram .ctrl-glyph { fill: var(--ink2); }
+#controllerHelpModal .controller-svg-diagram .ctrl-stroke { stroke: var(--ink2); }
+#controllerHelpModal .controller-svg-diagram .ctrl-callout { stroke: var(--ink2); }
+#controllerHelpModal .controller-svg-diagram .ctrl-label { fill: var(--ink); }
+#controllerHelpModal .controller-svg-diagram .ctrl-label-muted { fill: var(--ink2); }
 
 /* ---------- Task status and progress (backup, restore, reload, cleanup) ----------
    One flat component for "this is happening" and "this happened", in the place the task reports on itself.

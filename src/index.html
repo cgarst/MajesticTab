@@ -1625,7 +1625,7 @@
 
 <!-- Controls reference: lives in Settings > Controls (moved there by settingsPage.js) -->
 <div id="controllerHelpModal" class="controls-page" data-controls-tab="keyboard">
-    <div class="controls-tab-bar d-flex justify-content-center py-2">
+    <div class="controls-tab-bar">
       <div class="hud-pill-group" role="group" aria-label="Control scheme">
         <input type="radio" class="btn-check" name="controlsTabRadio" id="controlsTabKeyboard" value="keyboard" autocomplete="off" checked>
         <label class="btn btn-sm" for="controlsTabKeyboard">Keyboard and mouse</label>
@@ -1636,368 +1636,337 @@
 
     <div class="controller-modal-body">
       <div class="controls-panel" data-controls-panel="keyboard">
-        <div class="row g-2 controller-ref-grid">
-        <div class="col-12 col-md-6">
-          <div class="controller-ref-card p-2 rounded-2">
-            <div class="controller-ref-title mb-2 d-flex align-items-center gap-1">
-              <span class="fw-semibold text-white small">Playback and audio</span>
+        <div class="sgroup">
+          <h3>Playback and audio</h3>
+          <div class="srows">
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Play / pause</b></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">Space</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">Space</span> </span>
-              <span class="small text-white fw-semibold text-end">Play / Pause</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Back 10 seconds</b></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">B</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">B</span> </span>
-              <span class="small text-white fw-semibold text-end">Back 10 seconds</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Full band / no guitars</b></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">G</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">G</span> </span>
-              <span class="small text-white fw-semibold text-end">Full band / No guitars</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Toggle metronome</b></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">M</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">M</span> </span>
-              <span class="small text-white fw-semibold text-end">Toggle metronome</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Toggle count-in</b></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">I</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">I</span> </span>
-              <span class="small text-white fw-semibold text-end">Toggle count-in</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Slower / faster (5%)</b></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">,</span> <span class="badge-key">.</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">,</span> <span class="badge-key">.</span> </span>
-              <span class="small text-white fw-semibold text-end">Slower / faster (5%)</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Previous / next tab in setlist</b></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">[</span> <span class="badge-key">]</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">[</span> <span class="badge-key">]</span> </span>
-              <span class="small text-white fw-semibold text-end">Previous / next tab in setlist</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Toggle fretboard dock</b></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">F</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">F</span> </span>
-              <span class="small text-white fw-semibold text-end">Toggle fretboard dock</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Toggle tuner</b></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">T</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">T</span> </span>
-              <span class="small text-white fw-semibold text-end">Toggle tuner</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Toggle chord library</b></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">C</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">C</span> </span>
-              <span class="small text-white fw-semibold text-end">Toggle chord library</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Toggle scales</b></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">S</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">S</span> </span>
-              <span class="small text-white fw-semibold text-end">Toggle scales</span>
-            </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">O</span> </span>
-              <span class="small text-white fw-semibold text-end">Toggle circle of fifths</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Toggle circle of fifths</b></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">O</span></div>
             </div>
           </div>
         </div>
-        <div class="col-12 col-md-6">
-          <div class="controller-ref-card p-2 rounded-2">
-            <div class="controller-ref-title mb-2 d-flex align-items-center gap-1">
-              <span class="fw-semibold text-white small">Page Navigation</span>
+
+        <div class="sgroup">
+          <h3>Page navigation</h3>
+          <div class="srows">
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Next page</b></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">→</span> <span class="badge-key">↓</span> <span class="badge-key">PgDn</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">→</span> <span class="badge-key">↓</span> <span class="badge-key">PgDn</span> </span>
-              <span class="small text-white fw-semibold text-end">Next page</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Previous page</b></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">←</span> <span class="badge-key">↑</span> <span class="badge-key">PgUp</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">←</span> <span class="badge-key">↑</span> <span class="badge-key">PgUp</span> </span>
-              <span class="small text-white fw-semibold text-end">Previous page</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Next page</b><span>Right half of score</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">Click</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">Click</span> right half</span>
-              <span class="small text-white fw-semibold text-end">Next page</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Previous page</b><span>Left half of score</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">Click</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">Click</span> left half</span>
-              <span class="small text-white fw-semibold text-end">Previous page</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Next page</b><span>When no audio is loaded</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">Space</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">Space</span> no audio loaded</span>
-              <span class="small text-white fw-semibold text-end">Next page</span>
-            </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">Arrows</span> + <span class="badge-key">Enter</span> in library</span>
-              <span class="small text-white fw-semibold text-end">Navigate &amp; open</span>
-            </div>
-          </div>
-        </div>
-        <div class="col-12 col-md-6">
-          <div class="controller-ref-card p-2 rounded-2">
-            <div class="controller-ref-title mb-2 d-flex align-items-center gap-1">
-              <span class="fw-semibold text-white small">Back and forward</span>
-            </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">Mouse 4</span> </span>
-              <span class="small text-white fw-semibold text-end">Back</span>
-            </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">Mouse 5</span> </span>
-              <span class="small text-white fw-semibold text-end">Forward</span>
-            </div>
-            <div class="mac-only controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">⌘</span> <span class="badge-key">[</span> </span>
-              <span class="small text-white fw-semibold text-end">Back (macOS)</span>
-            </div>
-            <div class="mac-only controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">⌘</span> <span class="badge-key">]</span> </span>
-              <span class="small text-white fw-semibold text-end">Forward (macOS)</span>
-            </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">Alt</span> <span class="badge-key">←</span> </span>
-              <span class="small text-white fw-semibold text-end">Back</span>
-            </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">Alt</span> <span class="badge-key">→</span> </span>
-              <span class="small text-white fw-semibold text-end">Forward</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Navigate and open</b><span>In library</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">Arrows</span> <span class="badge-key">Enter</span></div>
             </div>
           </div>
         </div>
-        <div class="col-12 col-md-6">
-          <div class="controller-ref-card p-2 rounded-2">
-            <div class="controller-ref-title mb-2 d-flex align-items-center gap-1">
-              <span class="fw-semibold text-white small">Zoom and view</span>
+
+        <div class="sgroup">
+          <h3>Back and forward</h3>
+          <div class="srows">
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Back</b></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">Mouse 4</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">Ctrl</span> <span class="badge-key">Wheel</span> </span>
-              <span class="small text-white fw-semibold text-end">Zoom score 50–150%</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Forward</b></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">Mouse 5</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">Pinch</span> trackpad / touch</span>
-              <span class="small text-white fw-semibold text-end">Zoom score</span>
+            <div class="srow controls-ref-row mac-only">
+              <div class="st"><b>Back (macOS)</b></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">⌘</span> <span class="badge-key">[</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">Wheel</span> Scroll mode</span>
-              <span class="small text-white fw-semibold text-end">Scroll score</span>
+            <div class="srow controls-ref-row mac-only">
+              <div class="st"><b>Forward (macOS)</b></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">⌘</span> <span class="badge-key">]</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">R</span> </span>
-              <span class="small text-white fw-semibold text-end">Toggle reading mode (hide the top and the controls)</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Back</b></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">Alt</span> <span class="badge-key">←</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">Alt</span> <span class="badge-key">Enter</span> </span>
-              <span class="small text-white fw-semibold text-end">Toggle fullscreen (Windows and Linux)</span>
-            </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between gap-3 py-1">
-              <span class="small text-white-50 d-flex align-items-center gap-1 flex-wrap"><span class="badge-key">Esc</span> </span>
-              <span class="small text-white fw-semibold text-end">Close dialog or panel</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Forward</b></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">Alt</span> <span class="badge-key">→</span></div>
             </div>
           </div>
         </div>
+
+        <div class="sgroup">
+          <h3>Zoom and view</h3>
+          <div class="srows">
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Zoom score 50–150%</b></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">Ctrl</span> <span class="badge-key">Wheel</span></div>
+            </div>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Zoom score</b><span>Trackpad or touch</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">Pinch</span></div>
+            </div>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Scroll score</b><span>In scroll mode</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">Wheel</span></div>
+            </div>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Toggle Reading mode</b><span>Hide the top and the controls</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">R</span></div>
+            </div>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Toggle fullscreen</b><span>Windows and Linux</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">Alt</span> <span class="badge-key">Enter</span></div>
+            </div>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Close dialog or panel</b></div>
+              <div class="sc controls-ref-keys"><span class="badge-key">Esc</span></div>
+            </div>
+          </div>
         </div>
       </div>
+
       <div class="controls-panel" data-controls-panel="gamepad">
-      <!-- Vector Controller Diagram -->
-      <div class="controller-diagram-container mb-3 text-center">
-        <svg class="controller-svg-diagram" viewBox="-90 40 790 465" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Game Controller Layout Diagram">
-          <defs>
-            <linearGradient id="ctrlBodyGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%" stop-color="#2a253e" />
-              <stop offset="45%" stop-color="#1a1626" />
-              <stop offset="100%" stop-color="#0e0c16" />
-            </linearGradient>
-            <filter id="ctrlGlow" x="-20%" y="-20%" width="140%" height="140%">
-              <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000" flood-opacity="0.65" />
-            </filter>
-          </defs>
+        <div class="controller-diagram-container">
+          <svg class="controller-svg-diagram" viewBox="-90 40 790 465" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Game controller layout diagram">
+            <!-- Flat Xbox-style body contour -->
+            <path class="ctrl-body" d="M505.765,151.733c-16.255-10.392-4.528-16.329-21.353-29.193c-16.824-12.864-85.104-34.639-96.983-24.743s-25.233,11.873-25.233,11.873h-72.112h-0.122h-72.118c0,0-13.36-1.977-25.233-11.873c-11.873-9.896-80.16,11.873-96.983,24.743c-16.824,12.864-5.098,18.801-21.353,29.193C58.02,162.125,15.467,305.619,15.467,305.619s-55.417,159.824,43.544,179.12c0,0,24.248-15.336,45.025-40.079c20.784-24.743,61.353-59.872,83.128-60.368c21.298-0.483,99.389-0.019,102.792,0l0,0c0,0,0.024,0,0.061,0c0.043,0,0.062,0,0.062,0l0,0c3.403-0.019,81.494-0.483,102.792,0c21.769,0.496,62.345,35.625,83.128,60.368s45.024,40.079,45.024,40.079c98.961-19.296,43.544-179.12,43.544-179.12S522.02,162.125,505.765,151.733z"/>
 
-          <!-- Traced Exact Xbox One Body Contour -->
-          <path d="M505.765,151.733c-16.255-10.392-4.528-16.329-21.353-29.193c-16.824-12.864-85.104-34.639-96.983-24.743s-25.233,11.873-25.233,11.873h-72.112h-0.122h-72.118c0,0-13.36-1.977-25.233-11.873c-11.873-9.896-80.16,11.873-96.983,24.743c-16.824,12.864-5.098,18.801-21.353,29.193C58.02,162.125,15.467,305.619,15.467,305.619s-55.417,159.824,43.544,179.12c0,0,24.248-15.336,45.025-40.079c20.784-24.743,61.353-59.872,83.128-60.368c21.298-0.483,99.389-0.019,102.792,0l0,0c0,0,0.024,0,0.061,0c0.043,0,0.062,0,0.062,0l0,0c3.403-0.019,81.494-0.483,102.792,0c21.769,0.496,62.345,35.625,83.128,60.368s45.024,40.079,45.024,40.079c98.961-19.296,43.544-179.12,43.544-179.12S522.02,162.125,505.765,151.733z"
-                fill="url(#ctrlBodyGrad)" stroke="rgba(255,255,255,0.22)" stroke-width="2.5" filter="url(#ctrlGlow)"/>
+            <!-- Left Shoulder: LT & LB -->
+            <text class="ctrl-label-muted" x="142" y="68" font-size="12" font-weight="600" text-anchor="middle">LT / LB (prev page)</text>
+            <text class="ctrl-label" x="142" y="90" font-size="13" font-weight="600" text-anchor="middle">Prev page / tab</text>
 
-          <!-- Left Shoulder: LT & LB -->
-          <text x="142" y="68" fill="#94a3b8" font-size="12" font-family="system-ui, sans-serif" font-weight="bold" text-anchor="middle">LT / LB (prev page)</text>
-          <text x="142" y="90" fill="#cbd5e1" font-size="13" font-family="system-ui, sans-serif" font-weight="bold" text-anchor="middle">Prev page / tab</text>
+            <!-- Right Shoulder: RT & RB -->
+            <text class="ctrl-label-muted" x="438" y="68" font-size="12" font-weight="600" text-anchor="middle">RT / RB (next page)</text>
+            <text class="ctrl-label" x="438" y="90" font-size="13" font-weight="600" text-anchor="middle">Next page / recents</text>
 
-          <!-- Right Shoulder: RT & RB -->
-          <text x="438" y="68" fill="#94a3b8" font-size="12" font-family="system-ui, sans-serif" font-weight="bold" text-anchor="middle">RT / RB (next page)</text>
-          <text x="438" y="90" fill="#cbd5e1" font-size="13" font-family="system-ui, sans-serif" font-weight="bold" text-anchor="middle">Next page / recents</text>
+            <!-- Left Analog Stick (LS) at (142.1, 211.1) -->
+            <g transform="translate(142.139, 211.103)">
+              <circle class="ctrl-well" cx="0" cy="0" r="49" />
+              <circle class="ctrl-cap" cx="0" cy="0" r="33.2" />
+              <circle class="ctrl-cap-inner" cx="0" cy="0" r="24" />
+              <text class="ctrl-label" x="0" y="5" font-size="13" font-weight="700" text-anchor="middle">LS</text>
+            </g>
+            <text class="ctrl-label-muted" x="142" y="278" font-size="12" text-anchor="middle">Scroll / (L3) mode</text>
 
-          <!-- Left Analog Stick (LS) at (142.1, 211.1) -->
-          <g transform="translate(142.139, 211.103)">
-            <circle cx="0" cy="0" r="49" fill="#151222" stroke="rgba(255,255,255,0.25)" stroke-width="2.5" />
-            <circle cx="0" cy="0" r="33.2" fill="#252035" stroke="#38bdf8" stroke-width="1.8" />
-            <circle cx="0" cy="0" r="27.1" fill="#1b1828" stroke="rgba(255,255,255,0.15)" stroke-width="1.2" />
-            <text x="0" y="5.5" fill="#f8fafc" font-size="13" font-family="system-ui, sans-serif" font-weight="bold" text-anchor="middle">LS</text>
-          </g>
-          <text x="142" y="278" fill="#94a3b8" font-size="12" font-family="system-ui, sans-serif" text-anchor="middle">Scroll / (L3) Mode</text>
+            <!-- D-Pad at (205.8, 305.4) -->
+            <g transform="translate(205.8, 305.4)">
+              <path class="ctrl-cap" d="M-12,-35 L12,-35 L12,-12 L35,-12 L35,12 L12,12 L12,35 L-12,35 L-12,12 L-35,12 L-35,-12 L-12,-12 Z" />
+              <polygon class="ctrl-glyph" points="0,-26 -5,-19 5,-19" />
+              <polygon class="ctrl-glyph" points="0,26 -5,19 5,19" />
+              <polygon class="ctrl-glyph" points="-26,0 -19,-5 -19,5" />
+              <polygon class="ctrl-glyph" points="26,0 19,-5 19,5" />
+            </g>
+            <text class="ctrl-label-muted" x="206" y="362" font-size="12" text-anchor="middle">Measure / fine scroll</text>
 
-          <!-- D-Pad at (205.8, 305.4) -->
-          <g transform="translate(205.8, 305.4)">
-            <path d="M-12,-35 L12,-35 L12,-12 L35,-12 L35,12 L12,12 L12,35 L-12,35 L-12,12 L-35,12 L-35,-12 L-12,-12 Z"
-                  fill="#1c182a" stroke="rgba(255,255,255,0.3)" stroke-width="2" />
-            <polygon points="0,-26 -5,-19 5,-19" fill="#94a3b8" />
-            <polygon points="0,26 -5,19 5,19" fill="#94a3b8" />
-            <polygon points="-26,0 -19,-5 -19,5" fill="#94a3b8" />
-            <polygon points="26,0 19,-5 19,5" fill="#94a3b8" />
-          </g>
-          <text x="206" y="362" fill="#94a3b8" font-size="12" font-family="system-ui, sans-serif" text-anchor="middle">Measure / fine scroll</text>
+            <!-- Right Analog Stick (RS) at (365.3, 300.7) -->
+            <g transform="translate(365.299, 300.662)">
+              <circle class="ctrl-well" cx="0" cy="0" r="49" />
+              <circle class="ctrl-cap" cx="0" cy="0" r="33.2" />
+              <circle class="ctrl-cap-inner" cx="0" cy="0" r="24" />
+              <text class="ctrl-label" x="0" y="5" font-size="13" font-weight="700" text-anchor="middle">RS</text>
+            </g>
+            <text class="ctrl-label-muted" x="365" y="368" font-size="12" text-anchor="middle">Zoom / (R3) reset</text>
 
-          <!-- Right Analog Stick (RS) at (365.3, 300.7) -->
-          <g transform="translate(365.299, 300.662)">
-            <circle cx="0" cy="0" r="49" fill="#151222" stroke="rgba(255,255,255,0.25)" stroke-width="2.5" />
-            <circle cx="0" cy="0" r="33.2" fill="#252035" stroke="#a855f7" stroke-width="1.8" />
-            <circle cx="0" cy="0" r="27.1" fill="#1b1828" stroke="rgba(255,255,255,0.15)" stroke-width="1.2" />
-            <text x="0" y="5.5" fill="#f8fafc" font-size="13" font-family="system-ui, sans-serif" font-weight="bold" text-anchor="middle">RS</text>
-          </g>
-          <text x="365" y="368" fill="#94a3b8" font-size="12" font-family="system-ui, sans-serif" text-anchor="middle">Zoom / (R3) Reset</text>
+            <!-- Center Guide Button Area at (290, 148.2) -->
+            <circle class="ctrl-well" cx="290.022" cy="148.202" r="26" />
+            <circle class="ctrl-cap" cx="290.022" cy="148.202" r="17" />
+            <circle class="ctrl-glyph" cx="290.022" cy="148.202" r="5" />
 
-          <!-- Center Guide Button Area at (290, 148.2) -->
-          <circle cx="290.022" cy="148.202" r="26" fill="#13101f" stroke="rgba(255,255,255,0.25)" stroke-width="2"/>
-          <circle cx="290.022" cy="148.202" r="17" fill="#201b33" stroke="#a855f7" stroke-width="1.8"/>
-          <circle cx="290.022" cy="148.202" r="5" fill="#a855f7"/>
+            <!-- View / Back Button at (249, 212.1) -->
+            <circle class="ctrl-cap" cx="249.019" cy="212.094" r="13" />
+            <rect class="ctrl-stroke" x="244" y="207" width="6" height="6" fill="none" stroke-width="1.2" />
+            <rect class="ctrl-stroke" x="247" y="210" width="6" height="6" fill="none" stroke-width="1.2" />
+            <text class="ctrl-label-muted" x="226" y="190" font-size="11" text-anchor="middle">View (audio / help)</text>
 
-          <!-- View / Back Button at (249, 212.1) -->
-          <circle cx="249.019" cy="212.094" r="13" fill="#242033" stroke="rgba(255,255,255,0.25)" stroke-width="1.2" />
-          <rect x="244" y="207" width="6" height="6" fill="none" stroke="#94a3b8" stroke-width="1.2" />
-          <rect x="247" y="210" width="6" height="6" fill="none" stroke="#94a3b8" stroke-width="1.2" />
-          <text x="226" y="190" fill="#94a3b8" font-size="11" font-family="system-ui, sans-serif" text-anchor="middle">View (audio/help)</text>
+            <!-- Menu / Start Button at (332.1, 212.1) -->
+            <circle class="ctrl-cap" cx="332.146" cy="212.094" r="13" />
+            <line class="ctrl-stroke" x1="327" y1="208" x2="337" y2="208" stroke-width="1.5" />
+            <line class="ctrl-stroke" x1="327" y1="212" x2="337" y2="212" stroke-width="1.5" />
+            <line class="ctrl-stroke" x1="327" y1="216" x2="337" y2="216" stroke-width="1.5" />
+            <text class="ctrl-label-muted" x="354" y="190" font-size="11" text-anchor="middle">Menu (notation)</text>
 
-          <!-- Menu / Start Button at (332.1, 212.1) -->
-          <circle cx="332.146" cy="212.094" r="13" fill="#242033" stroke="rgba(255,255,255,0.25)" stroke-width="1.2" />
-          <line x1="327" y1="208" x2="337" y2="208" stroke="#94a3b8" stroke-width="1.5" />
-          <line x1="327" y1="212" x2="337" y2="212" stroke="#94a3b8" stroke-width="1.5" />
-          <line x1="327" y1="216" x2="337" y2="216" stroke="#94a3b8" stroke-width="1.5" />
-          <text x="354" y="190" fill="#94a3b8" font-size="11" font-family="system-ui, sans-serif" text-anchor="middle">Menu (notation)</text>
+            <!-- ABXY Face Buttons -->
+            <g transform="translate(438.047, 173.997)">
+              <circle class="ctrl-cap" cx="0" cy="0" r="18.77" />
+              <text class="ctrl-label" x="0" y="5.5" font-size="15" font-weight="700" text-anchor="middle">Y</text>
+            </g>
+            <text class="ctrl-label" x="535" y="178" font-size="13" font-weight="600" text-anchor="start">Toggle Reading mode</text>
+            <line class="ctrl-callout" x1="462" y1="174" x2="525" y2="174" stroke-width="1.2" />
 
-          <!-- ABXY Face Buttons -->
-          <!-- Y Button (Amber) at (438, 174) -->
-          <g transform="translate(438.047, 173.997)">
-            <circle cx="0" cy="0" r="18.77" fill="#291e0a" stroke="#f59e0b" stroke-width="2.2" />
-            <text x="0" y="5.5" fill="#f59e0b" font-size="15" font-family="system-ui, sans-serif" font-weight="bold" text-anchor="middle">Y</text>
-          </g>
-          <text x="535" y="174" fill="#f59e0b" font-size="13" font-family="system-ui, sans-serif" font-weight="bold" text-anchor="start">Toggle Reading mode</text>
-          <line x1="462" y1="174" x2="525" y2="174" stroke="#f59e0b" stroke-dasharray="3 3" stroke-width="1.5" />
+            <g transform="translate(399.932, 212.094)">
+              <circle class="ctrl-cap" cx="0" cy="0" r="18.77" />
+              <text class="ctrl-label" x="0" y="5.5" font-size="15" font-weight="700" text-anchor="middle">X</text>
+            </g>
 
-          <!-- X Button (Blue) at (400, 212.1) -->
-          <g transform="translate(399.932, 212.094)">
-            <circle cx="0" cy="0" r="18.77" fill="#0c2340" stroke="#38bdf8" stroke-width="2.2" />
-            <text x="0" y="5.5" fill="#38bdf8" font-size="15" font-family="system-ui, sans-serif" font-weight="bold" text-anchor="middle">X</text>
-          </g>
+            <g transform="translate(479.1, 212.094)">
+              <circle class="ctrl-cap" cx="0" cy="0" r="18.77" />
+              <text class="ctrl-label" x="0" y="5.5" font-size="15" font-weight="700" text-anchor="middle">B</text>
+            </g>
+            <text class="ctrl-label" x="535" y="217" font-size="13" font-weight="600" text-anchor="start">Back / library</text>
+            <line class="ctrl-callout" x1="503" y1="212" x2="525" y2="212" stroke-width="1.2" />
 
-          <!-- B Button (Red) at (479.1, 212.1) -->
-          <g transform="translate(479.1, 212.094)">
-            <circle cx="0" cy="0" r="18.77" fill="#3b1114" stroke="#ef4444" stroke-width="2.2" />
-            <text x="0" y="5.5" fill="#ef4444" font-size="15" font-family="system-ui, sans-serif" font-weight="bold" text-anchor="middle">B</text>
-          </g>
-          <text x="535" y="217" fill="#ef4444" font-size="13" font-family="system-ui, sans-serif" text-anchor="start">Back / library</text>
-          <line x1="503" y1="212" x2="525" y2="212" stroke="#ef4444" stroke-dasharray="3 3" stroke-width="1.5" />
+            <g transform="translate(438.047, 252.192)">
+              <circle class="ctrl-cap" cx="0" cy="0" r="18.77" />
+              <text class="ctrl-label" x="0" y="5.5" font-size="15" font-weight="700" text-anchor="middle">A</text>
+            </g>
+            <text class="ctrl-label" x="535" y="256" font-size="13" font-weight="600" text-anchor="start">Play / pause</text>
+            <line class="ctrl-callout" x1="462" y1="252" x2="525" y2="252" stroke-width="1.2" />
+          </svg>
+        </div>
 
-          <!-- A Button (Green) at (438, 252.2) -->
-          <g transform="translate(438.047, 252.192)">
-            <circle cx="0" cy="0" r="18.77" fill="#092d1f" stroke="#10b981" stroke-width="2.2" />
-            <text x="0" y="5.5" fill="#10b981" font-size="15" font-family="system-ui, sans-serif" font-weight="bold" text-anchor="middle">A</text>
-          </g>
-          <text x="535" y="256" fill="#10b981" font-size="13" font-family="system-ui, sans-serif" font-weight="bold" text-anchor="start">Play / pause</text>
-          <line x1="462" y1="252" x2="525" y2="252" stroke="#10b981" stroke-dasharray="3 3" stroke-width="1.5" />
-        </svg>
-      </div>
-
-      <!-- Dual Mode Detailed Reference Cards -->
-      <div class="row g-2 controller-ref-grid">
-        <div class="col-12 col-md-6">
-          <div class="controller-ref-card p-2 rounded-2">
-            <div class="controller-ref-title mb-2 d-flex align-items-center gap-1">
-              <span class="fw-semibold text-white small">Score and playback mode</span>
+        <div class="sgroup">
+          <h3>Score and playback mode</h3>
+          <div class="srows">
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Toggle Reading mode</b><span>Top bar</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-controller-btn">Y</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between py-1">
-              <span class="small text-white-50"><span class="badge-controller-btn badge-btn-y me-1">Y</span> Top bar</span>
-              <span class="small text-white fw-semibold">Toggle Reading mode</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Reach the top bar</b><span>At the top of the score</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-controller-btn">D-pad up</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between py-1">
-              <span class="small text-white-50">D-pad up at the top</span>
-              <span class="small text-white fw-semibold">Reach the top bar</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Reach the player</b><span>At the bottom of the score</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-controller-btn">D-pad down</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between py-1">
-              <span class="small text-white-50">D-pad down at the bottom</span>
-              <span class="small text-white fw-semibold">Reach the player</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Play / pause audio</b><span>Playback</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-controller-btn">A</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between py-1">
-              <span class="small text-white-50"><span class="badge-controller-btn badge-btn-a me-1">A</span> Playback</span>
-              <span class="small text-white fw-semibold">Play / pause audio</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Back 10s / measure</b><span>Rewind</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-controller-btn">X</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between py-1">
-              <span class="small text-white-50"><span class="badge-controller-btn badge-btn-x me-1">X</span> Rewind</span>
-              <span class="small text-white fw-semibold">Back 10s / measure</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Return to library</b><span>Exit</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-controller-btn">B</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between py-1">
-              <span class="small text-white-50"><span class="badge-controller-btn badge-btn-b me-1">B</span> Exit</span>
-              <span class="small text-white fw-semibold">Return to library</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Previous page</b><span>Page</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-controller-btn">LB</span> <span class="badge-controller-btn">LT</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between py-1">
-              <span class="small text-white-50"><span class="badge-controller-btn me-1">LB</span> / <span class="badge-controller-btn me-1">LT</span> Page</span>
-              <span class="small text-white fw-semibold">Previous page</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Next page</b><span>Page</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-controller-btn">RB</span> <span class="badge-controller-btn">RT</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between py-1">
-              <span class="small text-white-50"><span class="badge-controller-btn me-1">RB</span> / <span class="badge-controller-btn me-1">RT</span> Page</span>
-              <span class="small text-white fw-semibold">Next page</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Smooth analog scroll</b><span>Left stick</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-controller-btn">LS</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between py-1">
-              <span class="small text-white-50"><span class="badge-controller-btn me-1">LS</span> Left stick</span>
-              <span class="small text-white fw-semibold">Smooth analog scroll</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Zoom (in / out)</b><span>Right stick</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-controller-btn">RS</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between py-1">
-              <span class="small text-white-50"><span class="badge-controller-btn me-1">RS</span> Right stick</span>
-              <span class="small text-white fw-semibold">Zoom (in / out)</span>
-            </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between py-1">
-              <span class="small text-white-50"><span class="badge-controller-btn me-1">L3</span> / <span class="badge-controller-btn me-1">R3</span> Clicks</span>
-              <span class="small text-white fw-semibold">View mode / reset 100%</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>View mode / reset 100%</b><span>Stick clicks</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-controller-btn">L3</span> <span class="badge-controller-btn">R3</span></div>
             </div>
           </div>
         </div>
 
-        <div class="col-12 col-md-6">
-          <div class="controller-ref-card p-2 rounded-2">
-            <div class="controller-ref-title mb-2 d-flex align-items-center gap-1">
-              <span class="fw-semibold text-white small">Library and menu mode</span>
+        <div class="sgroup">
+          <h3>Library and menu mode</h3>
+          <div class="srows">
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Open selected tab</b><span>Select</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-controller-btn">A</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between py-1">
-              <span class="small text-white-50"><span class="badge-controller-btn badge-btn-a me-1">A</span> Select</span>
-              <span class="small text-white fw-semibold">Open selected tab</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Close modal / back</b><span>Back</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-controller-btn">B</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between py-1">
-              <span class="small text-white-50"><span class="badge-controller-btn badge-btn-b me-1">B</span> Back</span>
-              <span class="small text-white fw-semibold">Close modal / back</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Focus search / OSK</b><span>Search</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-controller-btn">X</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between py-1">
-              <span class="small text-white-50"><span class="badge-controller-btn badge-btn-x me-1">X</span> Search</span>
-              <span class="small text-white fw-semibold">Focus search / OSK</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Toggle top bar</b><span>HUD</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-controller-btn">Y</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between py-1">
-              <span class="small text-white-50"><span class="badge-controller-btn badge-btn-y me-1">Y</span> HUD</span>
-              <span class="small text-white fw-semibold">Toggle top bar</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Navigate focus</b></div>
+              <div class="sc controls-ref-keys"><span class="badge-controller-btn">Left stick</span> <span class="badge-controller-btn">D-pad</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between py-1">
-              <span class="small text-white-50"><span class="badge-controller-btn me-1">Left Stick</span> / <span class="badge-controller-btn me-1">D-Pad</span></span>
-              <span class="small text-white fw-semibold">Navigate focus</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Scroll list</b><span>Vertical</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-controller-btn">Right stick</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between py-1">
-              <span class="small text-white-50"><span class="badge-controller-btn me-1">Right Stick</span> Vertical</span>
-              <span class="small text-white fw-semibold">Scroll list</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Prev / next library tab</b><span>View</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-controller-btn">LB</span> <span class="badge-controller-btn">RB</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between py-1">
-              <span class="small text-white-50"><span class="badge-controller-btn me-1">LB</span> / <span class="badge-controller-btn me-1">RB</span> View</span>
-              <span class="small text-white fw-semibold">Prev / next library tab</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Cycle audio · hold for guide</b><span>Audio / help</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-controller-btn">View</span></div>
             </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between py-1">
-              <span class="small text-white-50"><span class="badge-controller-btn me-1">View</span> Audio / help</span>
-              <span class="small text-white fw-semibold">Cycle audio • hold for guide</span>
-            </div>
-            <div class="controller-ref-item d-flex align-items-center justify-content-between py-1">
-              <span class="small text-white-50"><span class="badge-controller-btn me-1">Menu</span> Return</span>
-              <span class="small text-white fw-semibold">Resume active score</span>
+            <div class="srow controls-ref-row">
+              <div class="st"><b>Resume active score</b><span>Return</span></div>
+              <div class="sc controls-ref-keys"><span class="badge-controller-btn">Menu</span></div>
             </div>
           </div>
         </div>
-      </div>
       </div>
     </div>
 
-    <div class="controls-gamepad-only controls-tip">
-        Tip: press <span class="badge-controller-btn me-1">View</span> or click the top bar icon to open this page anytime.
-      </div>
+    <p class="snote controls-gamepad-only controls-tip">
+      Tip: hold <span class="badge-controller-btn">View</span> on your controller to open this page anytime.
+    </p>
 </div>
 
 <!-- Instrument Tuner Modal -->
