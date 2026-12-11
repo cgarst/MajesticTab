@@ -6767,10 +6767,50 @@ body.phone-reader .sound-mixer-card { max-width: none !important; border-radius:
 .panes .custom-folder-back-btn { display: inline-flex !important; align-items: center; gap: 4px; order: -1; flex: none; padding-inline: 8px !important; }
 .custom-folder-toolbar { display: flex; align-items: center; gap: 8px; padding: 6px 20px 8px; }
 .custom-folder-filter-wrap { position: relative; flex: 1 1 auto; min-width: 0; display: flex; align-items: center; }
-.custom-folder-filter-input { width: 100%; min-height: 36px; background: var(--s2) !important; color: var(--ink) !important; border: 0 !important; border-radius: var(--r-control) !important; padding-right: 32px !important; }
-.custom-folder-filter-input::placeholder { color: var(--ink2); opacity: 1; }
-.custom-folder-filter-clear { position: absolute; right: 4px; min-width: 28px; min-height: 28px; color: var(--ink2); }
-.custom-folder-sort-select { width: auto; min-width: 120px; flex: 0 0 auto; min-height: 36px; background: var(--s2) !important; color: var(--ink) !important; border: 0 !important; border-radius: var(--r-control) !important; }
+.library-page-view .custom-folder-filter-input {
+  width: 100%; min-height: 36px; background: var(--s2) !important; color: var(--ink) !important;
+  border: 0 !important; border-radius: var(--r-control) !important; box-shadow: none !important;
+  font-size: 14px; padding: 0 12px !important;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.library-page-view .custom-folder-filter-wrap:has(.custom-folder-filter-clear) .custom-folder-filter-input {
+  padding-right: 34px !important;
+}
+.library-page-view .custom-folder-filter-input::placeholder { color: var(--ink2) !important; opacity: 1 !important; }
+.library-page-view .custom-folder-filter-input:focus {
+  background: var(--s3) !important; color: var(--ink) !important; border: 0 !important;
+  box-shadow: none !important; outline: 2px solid var(--hue) !important; outline-offset: -1px;
+}
+.custom-folder-filter-clear { position: absolute; right: 4px; min-width: 28px; min-height: 28px; color: var(--ink2); border-radius: var(--r-control) !important; }
+.custom-folder-filter-clear:focus-visible { outline: 2px solid var(--hue); outline-offset: -1px; }
+@media (hover: hover) and (pointer: fine) { .custom-folder-filter-clear:hover { color: var(--ink); background: var(--s3); } }
+.library-page-view select.custom-folder-sort-select {
+  width: auto; min-width: 120px; flex: 0 0 auto; min-height: 36px;
+  background-color: var(--s2) !important; color: var(--ink) !important;
+  border: 0 !important; border-radius: var(--r-control) !important; box-shadow: none !important;
+  font-size: 14px !important; font-weight: 500; padding: 0 32px 0 12px !important;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .library-page-view select.custom-folder-sort-select:hover {
+    background-color: var(--s3) !important; color: var(--ink) !important; border: 0 !important;
+  }
+}
+.library-page-view select.custom-folder-sort-select:focus {
+  background-color: var(--s3) !important; color: var(--ink) !important; border: 0 !important;
+  box-shadow: none !important; outline: 2px solid var(--hue) !important; outline-offset: -1px;
+}
+.library-page-view select.custom-folder-sort-select option { background-color: var(--s1) !important; color: var(--ink) !important; }
+.library-page-view .pane.list select.custom-folder-sort-select { min-width: 0; }
+@media (pointer: coarse) {
+  .library-page-view .custom-folder-filter-input,
+  .library-page-view select.custom-folder-sort-select { min-height: 44px; }
+  .library-page-view .custom-folder-filter-wrap:has(.custom-folder-filter-clear) .custom-folder-filter-input { padding-right: 44px !important; }
+  .custom-folder-filter-clear { right: 0; min-width: 44px; min-height: 44px; }
+}
+@media (max-width: 576px) {
+  .library-page-view .custom-folder-filter-input { font-size: 16px !important; }
+}
 .custom-select-bar { display: flex; align-items: center; gap: 12px; padding: 8px 20px; background: var(--s1); flex-wrap: wrap; }
 .custom-select-count { font-size: 13px; font-weight: 600; color: var(--ink); }
 .custom-select-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }

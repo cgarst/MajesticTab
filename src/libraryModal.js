@@ -158,10 +158,35 @@ let selectedFolderPath = []; // Array of folder path segments e.g. ['Exercises',
 let customSelectMode = false;
 let customSelectedIds = new Set();
 let customLastCheckedId = null;
+const CUSTOM_FOLDER_SORT_KEY = 'majestictab_custom_folder_sort';
+const ARTIST_DETAIL_SORT_KEY = 'majestictab_artist_detail_sort';
+const ARTISTS_LIST_SORT_KEY = 'majestictab_artists_list_sort';
+
+function readSortPref(key, allowed, fallback) {
+    try {
+        const val = localStorage.getItem(key);
+        return allowed.includes(val) ? val : fallback;
+    } catch {
+        return fallback;
+    }
+}
+
+function writeSortPref(key, value) {
+    try {
+        localStorage.setItem(key, value);
+    } catch { /* ignore */ }
+}
+
 let customFolderFilter = '';
-let customFolderSort = 'title';
+let customFolderSort = readSortPref(CUSTOM_FOLDER_SORT_KEY, ['title', 'length-desc', 'length-asc'], 'title');
 const CUSTOM_PAGE_SIZE = 120;
 let customVisibleLimit = CUSTOM_PAGE_SIZE;
+let artistDetailFilter = '';
+let artistDetailSort = readSortPref(ARTIST_DETAIL_SORT_KEY, ['album', 'title', 'length-desc', 'length-asc'], 'album');
+let artistVisibleLimit = CUSTOM_PAGE_SIZE;
+let lastRenderedArtistKey = '';
+let artistsListFilter = '';
+let artistsListSort = readSortPref(ARTISTS_LIST_SORT_KEY, ['name', 'songs', 'albums'], 'name');
 
 function resetCustomFolderViewState() {
     customSelectMode = false;
@@ -169,6 +194,85 @@ function resetCustomFolderViewState() {
     customLastCheckedId = null;
     customFolderFilter = '';
     customVisibleLimit = CUSTOM_PAGE_SIZE;
+}
+
+/** Shared filter + sort toolbar for Custom Music folders, Artists, and the Artists list. */
+function renderFilterSortToolbarHtml({ inputId, clearId, selectId, filterValue, placeholder, filterAriaLabel, sortValue, sortAriaLabel, options }) {
+    return `
+    <div class="custom-folder-toolbar">
+      <div class="custom-folder-filter-wrap">
+        <input type="search" class="form-control form-control-sm custom-folder-filter-input" id="${inputId}" value="${escapeHtml(filterValue)}" placeholder="${escapeHtml(placeholder)}" aria-label="${escapeHtml(filterAriaLabel)}" autocomplete="off">
+        ${filterValue ? `<button type="button" class="btn btn-sm btn-theme-icon custom-folder-filter-clear" id="${clearId}" aria-label="Clear filter"><i class="bi-x-lg" aria-hidden="true"></i></button>` : ''}
+      </div>
+      <select class="form-select form-select-sm custom-folder-sort-select" id="${selectId}" aria-label="${escapeHtml(sortAriaLabel)}">
+        ${options.map(o => `<option value="${o.value}" ${sortValue === o.value ? 'selected' : ''}>${escapeHtml(o.label)}</option>`).join('')}
+      </select>
+    </div>
+    `;
+}
+
+function songMatchesFilter(song, filterQ) {
+    if (!filterQ) return true;
+    const title = (song.title || '').toLowerCase();
+    const tuning = songTuningSearchText(song);
+    return title.includes(filterQ) || tuning.includes(filterQ);
+}
+
+function songLengthSeconds(song) {
+    const raw = Number(song?.length);
+    if (!Number.isFinite(raw) || raw <= 0) return null;
+    return raw > 10000 ? Math.round(raw / 1000) : raw;
+}
+
+function compareNullableLength(aLen, bLen, aName, bName, desc) {
+    if (aLen === null && bLen === null) return (aName || '').localeCompare(bName || '', undefined, { sensitivity: 'base' });
+    if (aLen === null) return 1;
+    if (bLen === null) return -1;
+    return (desc ? bLen - aLen : aLen - bLen) || (aName || '').localeCompare(bName || '', undefined, { sensitivity: 'base' });
+}
+
+function sortSongsList(songs, sortMode) {
+    const out = [...songs];
+    if (sortMode === 'title') {
+        out.sort((a, b) => (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base' }));
+    } else if (sortMode === 'length-desc' || sortMode === 'length-asc') {
+        const desc = sortMode === 'length-desc';
+        out.sort((a, b) => compareNullableLength(songLengthSeconds(a), songLengthSeconds(b), a.title, b.title, desc));
+    }
+    return out;
+}
+
+function bindFilterSortToolbar(container, { inputId, clearId, selectId, showMoreId, setFilter, setSort, onResetLimit, onShowMore, rerender }) {
+    let timer = null;
+    const inputEl = container.querySelector(`#${inputId}`);
+    inputEl?.addEventListener('input', () => {
+        clearTimeout(timer);
+        timer = setTimeout(async () => {
+            const pos = inputEl.selectionStart;
+            setFilter(inputEl.value);
+            onResetLimit?.();
+            await rerender();
+            const nextInput = container.querySelector(`#${inputId}`);
+            if (nextInput) {
+                nextInput.focus({ preventScroll: true });
+                if (typeof pos === 'number') nextInput.setSelectionRange(pos, pos);
+            }
+        }, 160);
+    });
+    container.querySelector(`#${clearId}`)?.addEventListener('click', async () => {
+        setFilter('');
+        onResetLimit?.();
+        await rerender();
+        container.querySelector(`#${inputId}`)?.focus({ preventScroll: true });
+    });
+    container.querySelector(`#${selectId}`)?.addEventListener('change', (e) => {
+        setSort(e.target.value);
+        onResetLimit?.();
+        rerender();
+    });
+    if (showMoreId && onShowMore) {
+        container.querySelector(`#${showMoreId}`)?.addEventListener('click', onShowMore);
+    }
 }
 let selectedTuning = null;
 let tuningsArtistFilter = ''; // artist name limiting the Tunings view, '' for all
@@ -1591,6 +1695,12 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
             }
 
             const isCustomArtist = Boolean(selectedArtist.isCustom);
+            const currentArtistKey = selectedArtist.artistMbid || selectedArtist.name || '';
+            if (currentArtistKey !== lastRenderedArtistKey) {
+                lastRenderedArtistKey = currentArtistKey;
+                artistDetailFilter = '';
+                artistVisibleLimit = CUSTOM_PAGE_SIZE;
+            }
             const currentPath = selectedFolderPath.join('/');
 
             // Find immediate subfolders at currentPath
@@ -1773,18 +1883,45 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
                     ? selectedArtist.albums
                     : (selectedAlbumFilter === 'other' ? [] : selectedArtist.albums.filter(a => a.title === selectedAlbumFilter));
 
+                const artistFilterQ = artistDetailFilter.trim().toLowerCase();
+                const showArtistToolbar = totalArtistSongs > 20 || Boolean(artistFilterQ);
+                const artistToolbarHtml = showArtistToolbar ? renderFilterSortToolbarHtml({
+                    inputId: 'artistDetailFilterInput',
+                    clearId: 'artistDetailFilterClearBtn',
+                    selectId: 'artistDetailSortSelect',
+                    filterValue: artistDetailFilter,
+                    placeholder: `Filter ${totalArtistSongs} songs…`,
+                    filterAriaLabel: 'Filter songs by artist',
+                    sortValue: artistDetailSort,
+                    sortAriaLabel: 'Sort artist songs',
+                    options: [
+                        { value: 'album', label: 'Album / track' },
+                        { value: 'title', label: 'Title A–Z' },
+                        { value: 'length-desc', label: 'Longest' },
+                        { value: 'length-asc', label: 'Shortest' }
+                    ]
+                }) : '';
+
                 const hasAnyAlbumTab = selectedArtist.albums.some(a => (albumTabsMap.get(a.title) || []).length > 0);
                 const showArtistEmptyState = totalArtistSongs === 0 && isHideNoTabSongsEnabled() && !hasAnyAlbumTab && selectedAlbumFilter === 'all';
 
-                const albumBlocksHtml = showArtistEmptyState ? '' : albumsToRender.map(alb => {
-                    const coverSrc = getSynchronousCachedArtUrl(alb.coverUrl) || alb.coverUrl || getPlaceholderCoverSvg(alb.title);
-                    const totalSecs = (alb.songs || []).reduce((acc, s) => acc + (typeof s.length === 'number' ? s.length : 0), 0);
-                    const albumDurationText = totalSecs > 0 ? formatTrackDuration(totalSecs) : '';
-                    const albTabs = albumTabsMap.get(alb.title) || [];
-                    const hasAlbumTabs = albTabs.length > 0;
-                    const hasSetlistableSongs = getAlbumSetlistItems(alb.songs).length > 0;
+                let albumBlocksHtml = '';
+                let looseSongsBlockHtml = '';
+                let flatArtistSongsHtml = '';
 
-                    return `
+                if (!showArtistEmptyState) {
+                    if (artistDetailSort === 'album') {
+                        albumBlocksHtml = albumsToRender.map(alb => {
+                            const matchingSongs = artistFilterQ ? (alb.songs || []).filter(s => songMatchesFilter(s, artistFilterQ)) : (alb.songs || []);
+                            if (artistFilterQ && matchingSongs.length === 0) return '';
+                            const coverSrc = getSynchronousCachedArtUrl(alb.coverUrl) || alb.coverUrl || getPlaceholderCoverSvg(alb.title);
+                            const totalSecs = matchingSongs.reduce((acc, s) => acc + (typeof s.length === 'number' ? s.length : 0), 0);
+                            const albumDurationText = totalSecs > 0 ? formatTrackDuration(totalSecs) : '';
+                            const albTabs = albumTabsMap.get(alb.title) || [];
+                            const hasAlbumTabs = albTabs.length > 0;
+                            const hasSetlistableSongs = getAlbumSetlistItems(matchingSongs).length > 0;
+
+                            return `
                     <div class="album-block" data-album-name="${escapeHtml(alb.title)}">
                       <div class="album-header d-flex align-items-center justify-content-between gap-3">
                         <div class="d-flex align-items-center gap-3 min-w-0">
@@ -1793,7 +1930,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
                             <h4 class="album-header-title text-truncate" title="${escapeHtml(alb.title)}">${escapeHtml(alb.title)}</h4>
                             <div class="album-header-sub tnum">
                               ${alb.year ? `<span>${alb.year}</span><span class="sep">·</span>` : ''}
-                              <span>${alb.songs.length} ${alb.songs.length === 1 ? 'track' : 'tracks'}</span>
+                              <span>${matchingSongs.length} ${matchingSongs.length === 1 ? 'track' : 'tracks'}</span>
                               ${albumDurationText ? `<span class="sep">·</span><span>${albumDurationText}</span>` : ''}
                               ${albTabs.map(t => `<span class="sep">·</span><button type="button" class="play-album-tab-chip-btn album-book-link" data-album-title="${escapeHtml(alb.title)}" data-tab-id="${t.id}" title="Open book: ${escapeHtml(t.name)}">Open book</button>`).join('')}
                             </div>
@@ -1824,15 +1961,17 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
                       </div>
 
                       <div class="album-block-tracks library-songs-list">
-                        ${renderAlbumSongsList(alb.songs, { albumTabs: albTabs, discMenuAlbum: alb.title })}
+                        ${renderAlbumSongsList(matchingSongs, { albumTabs: albTabs, discMenuAlbum: alb.title })}
                       </div>
                     </div>
                     `;
-                }).join('');
+                        }).join('');
 
-                let looseSongsBlockHtml = '';
-                if ((selectedAlbumFilter === 'all' || selectedAlbumFilter === 'other') && selectedArtist.songs && selectedArtist.songs.length > 0) {
-                    looseSongsBlockHtml = `
+                        const matchingLooseSongs = (selectedAlbumFilter === 'all' || selectedAlbumFilter === 'other') && selectedArtist.songs
+                            ? (artistFilterQ ? selectedArtist.songs.filter(s => songMatchesFilter(s, artistFilterQ)) : selectedArtist.songs)
+                            : [];
+                        if (matchingLooseSongs.length > 0) {
+                            looseSongsBlockHtml = `
                     <div class="album-block" data-album-name="other">
                       <div class="album-header d-flex align-items-center justify-content-between gap-3">
                         <div class="d-flex align-items-center gap-3 min-w-0">
@@ -1842,16 +1981,45 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
                           <div class="min-w-0">
                             <h4 class="album-header-title text-truncate">Other Tracks</h4>
                             <div class="album-header-sub tnum">
-                              <span>${selectedArtist.songs.length} ${selectedArtist.songs.length === 1 ? 'track' : 'tracks'}</span>
+                              <span>${matchingLooseSongs.length} ${matchingLooseSongs.length === 1 ? 'track' : 'tracks'}</span>
                             </div>
                           </div>
                         </div>
                       </div>
                       <div class="album-block-tracks library-songs-list">
-                        ${renderAlbumSongsList(selectedArtist.songs, { showAlbum: true })}
+                        ${renderAlbumSongsList(matchingLooseSongs, { showAlbum: true })}
                       </div>
                     </div>
                     `;
+                        }
+                        if (artistFilterQ && !albumBlocksHtml.trim() && !looseSongsBlockHtml) {
+                            flatArtistSongsHtml = `<div class="text-muted p-4 text-center">No songs match "${escapeHtml(artistDetailFilter)}".</div>`;
+                        }
+                    } else {
+                        const pooledSongs = [
+                            ...albumsToRender.flatMap(a => (a.songs || []).map(s => ({ ...s, album: s.album || a.title }))),
+                            ...((selectedAlbumFilter === 'all' || selectedAlbumFilter === 'other') ? (selectedArtist.songs || []) : [])
+                        ];
+                        const filteredArtistSongs = sortSongsList(
+                            pooledSongs.filter(s => songMatchesFilter(s, artistFilterQ)),
+                            artistDetailSort
+                        );
+                        const windowedArtistSongs = filteredArtistSongs.slice(0, artistVisibleLimit);
+                        const remainingArtistCount = filteredArtistSongs.length - windowedArtistSongs.length;
+                        flatArtistSongsHtml = `
+                        <div class="library-songs-list d-flex flex-column" id="libSongsList">
+                          ${filteredArtistSongs.length > 0
+                            ? renderAlbumSongsList(windowedArtistSongs, { showAlbum: true, showTrackNumber: false })
+                            : `<div class="text-muted p-4 text-center">No songs match "${escapeHtml(artistDetailFilter)}".</div>`
+                          }
+                          ${remainingArtistCount > 0 ? `
+                            <div class="custom-show-more-wrap">
+                              <button type="button" class="btn btn-sm btn-theme-outline" id="artistShowMoreBtn">Show more (${remainingArtistCount} remaining)</button>
+                            </div>
+                          ` : ''}
+                        </div>
+                        `;
+                    }
                 }
 
                 let emptyHtml = '';
@@ -1873,18 +2041,41 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
 
                 detailBodyHtml = `
                 <div class="artist-detail-view">
+                  ${artistToolbarHtml}
                   ${albumBlocksHtml}
                   ${looseSongsBlockHtml}
+                  ${flatArtistSongsHtml}
                   ${emptyHtml}
                 </div>
                 `;
             } else {
-                // Subfolders Grid and/or Songs List (Supports Infinite Layers and Layer 1 Songs)
+                // Filter & sort both subfolders and direct songs for Custom Music (root and nested folders)
+                const filterQ = customFolderFilter.trim().toLowerCase();
+                let customFilteredSubfolders = currentSubfolders.filter((sub) => {
+                    if (!filterQ) return true;
+                    return (sub.name || '').toLowerCase().includes(filterQ) || (sub.songs || []).some(s => songMatchesFilter(s, filterQ));
+                });
+                if (customFolderSort === 'title') {
+                    customFilteredSubfolders.sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
+                } else if (customFolderSort === 'length-desc' || customFolderSort === 'length-asc') {
+                    const folderLength = (sub) => {
+                        let total = 0;
+                        let any = false;
+                        for (const s of (sub.songs || [])) {
+                            const sec = songLengthSeconds(s);
+                            if (sec !== null) { total += sec; any = true; }
+                        }
+                        return any ? total : null;
+                    };
+                    const desc = customFolderSort === 'length-desc';
+                    customFilteredSubfolders.sort((a, b) => compareNullableLength(folderLength(a), folderLength(b), a.name, b.name, desc));
+                }
+
                 let subfoldersHtml = '';
-                if (currentSubfolders.length > 0) {
+                if (customFilteredSubfolders.length > 0) {
                     subfoldersHtml = `
                     <div class="library-albums-grid mb-3" id="libAlbumsGrid">
-                      ${currentSubfolders.map(sub => renderAlbumCard(sub)).join('')}
+                      ${customFilteredSubfolders.map(sub => renderAlbumCard(sub)).join('')}
                     </div>
                     `;
                 }
@@ -1913,35 +2104,28 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
                 }
 
                 // Filter, sort, and window songs for Custom Music folders (keeps enormous folders fast and navigable)
-                const filterQ = customFolderFilter.trim().toLowerCase();
-                customFilteredSongs = currentSongs.filter((s) => {
-                    if (!filterQ) return true;
-                    const title = (s.title || '').toLowerCase();
-                    const tuning = songTuningSearchText(s);
-                    return title.includes(filterQ) || tuning.includes(filterQ);
-                });
-                if (customFolderSort === 'title') {
-                    customFilteredSongs.sort((a, b) => (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base' }));
-                } else if (customFolderSort === 'tuning') {
-                    customFilteredSongs.sort((a, b) => ((a.tunings?.[0] || 'zzz').localeCompare(b.tunings?.[0] || 'zzz') || (a.title || '').localeCompare(b.title || '')));
-                } else if (customFolderSort === 'tabs') {
-                    customFilteredSongs.sort((a, b) => (Number(songHasTabs(b)) - Number(songHasTabs(a))) || (a.title || '').localeCompare(b.title || ''));
-                }
+                customFilteredSongs = sortSongsList(currentSongs.filter(s => songMatchesFilter(s, filterQ)), customFolderSort);
 
-                const showFolderToolbar = currentSongs.length > 20 || Boolean(filterQ);
-                const folderToolbarHtml = showFolderToolbar ? `
-                <div class="custom-folder-toolbar">
-                  <div class="custom-folder-filter-wrap">
-                    <input type="search" class="form-control form-control-sm custom-folder-filter-input" id="customFolderFilterInput" value="${escapeHtml(customFolderFilter)}" placeholder="Filter ${currentSongs.length} songs in ${escapeHtml(currentPath || 'Custom Music')}…" aria-label="Filter songs in folder" autocomplete="off">
-                    ${customFolderFilter ? `<button type="button" class="btn btn-sm btn-theme-icon custom-folder-filter-clear" id="customFolderFilterClearBtn" aria-label="Clear filter"><i class="bi-x-lg" aria-hidden="true"></i></button>` : ''}
-                  </div>
-                  <select class="form-select form-select-sm custom-folder-sort-select" id="customFolderSortSelect" aria-label="Sort songs">
-                    <option value="title" ${customFolderSort === 'title' ? 'selected' : ''}>Title A–Z</option>
-                    <option value="tuning" ${customFolderSort === 'tuning' ? 'selected' : ''}>Tuning</option>
-                    <option value="tabs" ${customFolderSort === 'tabs' ? 'selected' : ''}>Has tabs</option>
-                  </select>
-                </div>
-                ` : '';
+                const totalFolderItems = currentSubfolders.length + currentSongs.length;
+                const showFolderToolbar = totalFolderItems > 20 || Boolean(filterQ);
+                const folderPlaceholder = currentSubfolders.length > 0
+                    ? `Filter ${totalFolderItems} items…`
+                    : `Filter ${currentSongs.length} songs…`;
+                const folderToolbarHtml = showFolderToolbar ? renderFilterSortToolbarHtml({
+                    inputId: 'customFolderFilterInput',
+                    clearId: 'customFolderFilterClearBtn',
+                    selectId: 'customFolderSortSelect',
+                    filterValue: customFolderFilter,
+                    placeholder: folderPlaceholder,
+                    filterAriaLabel: 'Filter items in folder',
+                    sortValue: customFolderSort,
+                    sortAriaLabel: 'Sort items in folder',
+                    options: [
+                        { value: 'title', label: 'Title A–Z' },
+                        { value: 'length-desc', label: 'Longest' },
+                        { value: 'length-asc', label: 'Shortest' }
+                    ]
+                }) : '';
 
                 const visibleIds = new Set(customFilteredSongs.map(s => s.id));
                 const selectedInView = [...customSelectedIds].filter(id => visibleIds.has(id)).length;
@@ -1962,10 +2146,9 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
                 let songsHtml = '';
                 if (currentSongs.length > 0) {
                     songsHtml = `
-                    ${folderToolbarHtml}
                     ${selectBarHtml}
                     <div class="library-songs-list d-flex flex-column" id="libSongsList">
-                      ${currentSubfolders.length > 0 ? `<div class="custom-section-label">Songs</div>` : ''}
+                      ${customFilteredSubfolders.length > 0 ? `<div class="custom-section-label">Songs</div>` : ''}
                       ${customFilteredSongs.length > 0
                         ? renderAlbumSongsList(windowedSongs, {
                             albumTabs: folderAlbumTabs,
@@ -1974,7 +2157,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
                             selectable: customSelectMode,
                             selectedIds: customSelectedIds
                           })
-                        : `<div class="text-muted p-4 text-center">No songs match "${escapeHtml(customFolderFilter)}".</div>`
+                        : (customFilteredSubfolders.length === 0 ? `<div class="text-muted p-4 text-center">No items match "${escapeHtml(customFolderFilter)}".</div>` : '')
                       }
                       ${remainingCount > 0 ? `
                         <div class="custom-show-more-wrap">
@@ -1993,11 +2176,14 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
                       <div>${isHideNoTabSongsEnabled() ? 'No songs with tabs in this folder.' : 'This folder is empty.'}</div>
                     </div>
                     `;
+                } else if (filterQ && customFilteredSubfolders.length === 0 && customFilteredSongs.length === 0 && currentSongs.length === 0) {
+                    emptyHtml = `<div class="text-muted p-4 text-center">No folders match "${escapeHtml(customFolderFilter)}".</div>`;
                 }
 
                 detailBodyHtml = `
                 <div class="artist-detail-view">
                   ${bookPdfHtml}
+                  ${folderToolbarHtml}
                   ${subfoldersHtml}
                   ${songsHtml}
                   ${emptyHtml}
@@ -2040,6 +2226,32 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
             // Custom Music sits with Pinned songs above the artists; it is not one of the artists
             const customGroup = artists.filter(a => a.isCustom);
             const regularArtists = artists.filter(a => !a.isCustom);
+            const artistsFilterQ = artistsListFilter.trim().toLowerCase();
+            const artistTotalSongs = (a) => (a.songs?.length || 0) + (a.albums || []).reduce((acc, al) => acc + (al.songs?.length || 0), 0);
+            const filteredArtists = regularArtists.filter(a => !artistsFilterQ || (a.name || '').toLowerCase().includes(artistsFilterQ));
+            if (artistsListSort === 'songs') {
+                filteredArtists.sort((a, b) => (artistTotalSongs(b) - artistTotalSongs(a)) || (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
+            } else if (artistsListSort === 'albums') {
+                filteredArtists.sort((a, b) => ((b.albums?.length || 0) - (a.albums?.length || 0)) || (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
+            } else {
+                filteredArtists.sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
+            }
+            const showArtistsToolbar = regularArtists.length > 20 || Boolean(artistsFilterQ);
+            const artistsToolbarHtml = showArtistsToolbar ? renderFilterSortToolbarHtml({
+                inputId: 'artistsListFilterInput',
+                clearId: 'artistsListFilterClearBtn',
+                selectId: 'artistsListSortSelect',
+                filterValue: artistsListFilter,
+                placeholder: 'Filter artists…',
+                filterAriaLabel: 'Filter artists',
+                sortValue: artistsListSort,
+                sortAriaLabel: 'Sort artists',
+                options: [
+                    { value: 'name', label: 'Name A–Z' },
+                    { value: 'songs', label: 'Most songs' },
+                    { value: 'albums', label: 'Most albums' }
+                ]
+            }) : '';
             const artistCardHtml = (artist) => ((pinnedActive || recentsActive) ? renderArtistCard(artist).replace(' aria-current="true"', '') : renderArtistCard(artist));
             const listPaneHtml = `
             <section class="pane list" aria-label="Artists">
@@ -2048,9 +2260,12 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
               ${recentsGroupHtml}
               ${customGroup.map(artistCardHtml).join('')}
               <h3 class="pane-head"><span>Artists <span class="tnum">(${regularArtists.length})</span></span></h3>
+              ${artistsToolbarHtml}
               <div class="pane-scroll">
                 <div class="library-artists-grid" id="libArtistsGrid">
-                  ${regularArtists.map(artistCardHtml).join('')}
+                  ${filteredArtists.length > 0
+                    ? filteredArtists.map(artistCardHtml).join('')
+                    : (artistsFilterQ ? `<div class="text-muted p-4 text-center">No artists match "${escapeHtml(artistsListFilter)}".</div>` : '')}
                 </div>
               </div>
             </section>
@@ -2421,36 +2636,50 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
         });
     });
 
-    let customFilterTimer = null;
-    const customFilterEl = container.querySelector('#customFolderFilterInput');
-    customFilterEl?.addEventListener('input', () => {
-        clearTimeout(customFilterTimer);
-        customFilterTimer = setTimeout(async () => {
-            const pos = customFilterEl.selectionStart;
-            customFolderFilter = customFilterEl.value;
-            customVisibleLimit = CUSTOM_PAGE_SIZE;
-            await renderLibraryBrowseView(container, { keepScroll: false });
-            const nextInput = container.querySelector('#customFolderFilterInput');
-            if (nextInput) {
-                nextInput.focus({ preventScroll: true });
-                if (typeof pos === 'number') nextInput.setSelectionRange(pos, pos);
-            }
-        }, 160);
+    bindFilterSortToolbar(container, {
+        inputId: 'customFolderFilterInput',
+        clearId: 'customFolderFilterClearBtn',
+        selectId: 'customFolderSortSelect',
+        showMoreId: 'customShowMoreBtn',
+        setFilter: (v) => { customFolderFilter = v; },
+        setSort: (v) => {
+            customFolderSort = v || 'title';
+            writeSortPref(CUSTOM_FOLDER_SORT_KEY, customFolderSort);
+        },
+        onResetLimit: () => { customVisibleLimit = CUSTOM_PAGE_SIZE; },
+        onShowMore: () => {
+            customVisibleLimit += 200;
+            renderLibraryBrowseView(container, { keepScroll: true });
+        },
+        rerender: () => renderLibraryBrowseView(container, { keepScroll: false })
     });
-    container.querySelector('#customFolderFilterClearBtn')?.addEventListener('click', async () => {
-        customFolderFilter = '';
-        customVisibleLimit = CUSTOM_PAGE_SIZE;
-        await renderLibraryBrowseView(container, { keepScroll: false });
-        container.querySelector('#customFolderFilterInput')?.focus({ preventScroll: true });
+    bindFilterSortToolbar(container, {
+        inputId: 'artistDetailFilterInput',
+        clearId: 'artistDetailFilterClearBtn',
+        selectId: 'artistDetailSortSelect',
+        showMoreId: 'artistShowMoreBtn',
+        setFilter: (v) => { artistDetailFilter = v; },
+        setSort: (v) => {
+            artistDetailSort = v || 'album';
+            writeSortPref(ARTIST_DETAIL_SORT_KEY, artistDetailSort);
+        },
+        onResetLimit: () => { artistVisibleLimit = CUSTOM_PAGE_SIZE; },
+        onShowMore: () => {
+            artistVisibleLimit += 200;
+            renderLibraryBrowseView(container, { keepScroll: true, keepSongsScroll: true });
+        },
+        rerender: () => renderLibraryBrowseView(container, { keepScroll: true, keepSongsScroll: false })
     });
-    container.querySelector('#customFolderSortSelect')?.addEventListener('change', (e) => {
-        customFolderSort = e.target.value || 'title';
-        customVisibleLimit = CUSTOM_PAGE_SIZE;
-        renderLibraryBrowseView(container, { keepScroll: false });
-    });
-    container.querySelector('#customShowMoreBtn')?.addEventListener('click', () => {
-        customVisibleLimit += 200;
-        renderLibraryBrowseView(container, { keepScroll: true });
+    bindFilterSortToolbar(container, {
+        inputId: 'artistsListFilterInput',
+        clearId: 'artistsListFilterClearBtn',
+        selectId: 'artistsListSortSelect',
+        setFilter: (v) => { artistsListFilter = v; },
+        setSort: (v) => {
+            artistsListSort = v || 'name';
+            writeSortPref(ARTISTS_LIST_SORT_KEY, artistsListSort);
+        },
+        rerender: () => renderLibraryBrowseView(container, { keepScroll: true, keepSongsScroll: true })
     });
 
     if (customSelectMode) {
