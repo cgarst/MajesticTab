@@ -11,6 +11,7 @@ import { isSupportedTabFile } from './utils/fileHandlingUtils.js';
 import { isMpakFile, openMpak, unpackMpak } from './mpak.js';
 import { showToast, showBusyToast, dismissToast } from './utils/toast.js';
 import { showLoadingCard, hideLoadingCard } from './utils/loadingCard.js';
+import { coverUrlOf } from './folderLibraryMusicBrainz.js';
 import { fileForPath, pathLibrary, getFolderLibrary } from './folderLibraryPath.js';
 import { libraryHere } from './libraryHere.js';
 
@@ -118,6 +119,37 @@ export async function openLocalFile(file) {
     await loadFile(file);
 }
 
+function showTopBarLoadingTitle(title) {
+    if (typeof document === 'undefined' || !title) return null;
+    const brandText = document.getElementById('brand-text');
+    const songBreadcrumb = document.getElementById('songBreadcrumb');
+    const songTitleEl = document.getElementById('topBarSongTitle');
+    const songTitleBtn = document.getElementById('topBarSongTitleBtn');
+    const prev = {
+        brandDisplay: brandText?.style.display ?? '',
+        breadcrumbDisplay: songBreadcrumb?.style.display ?? '',
+        titleText: songTitleEl?.textContent ?? '',
+        titleAttr: songTitleEl?.title ?? '',
+        btnTitle: songTitleBtn?.title ?? '',
+    };
+    if (brandText) brandText.style.display = 'none';
+    if (songBreadcrumb) songBreadcrumb.style.display = 'inline-flex';
+    if (songTitleEl) {
+        songTitleEl.textContent = title;
+        songTitleEl.title = title;
+    }
+    if (songTitleBtn) songTitleBtn.title = title;
+    return () => {
+        if (brandText) brandText.style.display = prev.brandDisplay;
+        if (songBreadcrumb) songBreadcrumb.style.display = prev.breadcrumbDisplay;
+        if (songTitleEl) {
+            songTitleEl.textContent = prev.titleText;
+            songTitleEl.title = prev.titleAttr;
+        }
+        if (songTitleBtn) songTitleBtn.title = prev.btnTitle;
+    };
+}
+
 /**
  * Opens a folder-library song by path (path id; the caller checks with pathLibrary). Reads only. `beforeLoad` runs once the file is in hand.
  * @returns {Promise<boolean>} false when the score cannot be read here (a pack, a missing file)
@@ -125,23 +157,31 @@ export async function openLocalFile(file) {
 export async function openLibraryPath(path, tabRef = null, context = {}, { beforeLoad, beforeOpen, onFail } = {}) {
     const output = typeof document !== 'undefined' ? document.getElementById('output') : null;
     const view = getFolderLibrary()?.getSong?.(path);
+    const isBook = view?.kind === 'book';
+    const title = (isBook ? (view.bookInfo?.title || view.title) : view?.title) || '';
+    const subtitle = view?.artist || '';
+    const coverUrl = isBook ? '' : (coverUrlOf(view?.ids) || '');
     const loadingToken = output ? showLoadingCard(output, {
-        title: view?.title || '',
-        subtitle: view?.artist || '',
+        title,
+        subtitle,
+        coverUrl,
         stage: 'Opening…',
     }) : null;
     beforeLoad?.();
+    const restoreTopBar = showTopBarLoadingTitle(title);
     let file;
     try {
         file = await fileForPath(path, tabRef);
         if (!file) {
             if (loadingToken !== null) hideLoadingCard(loadingToken, output);
+            restoreTopBar?.();
             onFail?.();
             return false;
         }
         await beforeOpen?.(file);
     } catch (err) {
         if (loadingToken !== null) hideLoadingCard(loadingToken, output);
+        restoreTopBar?.();
         onFail?.();
         throw err;
     }
