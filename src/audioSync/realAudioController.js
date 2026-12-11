@@ -380,13 +380,14 @@ export function getActiveRecording() {
     if (getRealAudioActiveSource() === 'embedded') {
         return embedded.source ? { source: embedded.source, media: { kind: 'embedded' }, kind: 'embedded' } : null;
     }
-    if (!getMediaForSlot(state.slot)) return null;
+    const expected = getMediaForSlot(state.slot);
+    if (!expected) return null;
     if (getRealAudioActiveSource() === 'local') {
         const local = getLocalRecording();
-        return local ? { ...local, kind: 'local' } : null;
+        return local && local.media?.audioId === expected.audioId ? { ...local, kind: 'local' } : null;
     }
     ytSource ||= createYouTubeSource(jamYouTubeControl, onYouTubeEvent);
-    return ytSource.id ? { source: ytSource, media: { kind: 'youtube', videoId: ytSource.id }, kind: 'youtube' } : null;
+    return ytSource.id && ytSource.id === expected.videoId ? { source: ytSource, media: { kind: 'youtube', videoId: ytSource.id }, kind: 'youtube' } : null;
 }
 
 setEmbeddedAudioCheck(hasEmbeddedAudio);

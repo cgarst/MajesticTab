@@ -259,15 +259,15 @@ function loadOwnRecord(songKey, media, storage) {
  * (marked `inherited`) when the song's option is on; saving after an edit stores them under the backing track.
  */
 export function loadRecord(songKey, media, storage = recordStorage) {
-    if (pathCtxOf(songKey)) return followed(songKey, pathRecord(songKey, media));
-    return followed(songKey, findRecord(songKey, media, storage));
+    return followed(songKey, loadStoredRecord(songKey, media, storage));
 }
 
 const followed = (songKey, rec) => (rec && isAside(songKey, rec.points) ? null : rec);
 
 /** The same, a map the person set aside included: for whatever keeps or moves records and does not follow them. */
 export function loadStoredRecord(songKey, media, storage = recordStorage) {
-    return pathCtxOf(songKey) ? pathRecord(songKey, media) : findRecord(songKey, media, storage);
+    if (pathCtxOf(songKey)) return loadRecordOfKey(songKey, media, storage, pathRecord);
+    return findRecord(songKey, media, storage);
 }
 
 /** Folder library: the merged view's mapping. */
@@ -287,15 +287,15 @@ function findRecord(songKey, media, storage) {
 }
 
 /** A record stored for exactly this key (or inherited within it from a stem's parent or the original), never from another tab. */
-function loadRecordOfKey(songKey, media, storage) {
-    const stored = loadOwnRecord(songKey, media, storage);
+function loadRecordOfKey(songKey, media, storage, readDirect = (k, m) => loadOwnRecord(k, m, storage)) {
+    const stored = readDirect(songKey, media);
     // A record with no points (cleared, but holding a restore point) is not a synced recording
     const own = stored?.points.length ? stored : null;
     if (!own && stemParentResolver) {
         let parent = null;
         try { parent = stemParentResolver(songKey, media); } catch { parent = null; }
         if (parent && mediaKey(parent) && mediaKey(parent) !== mediaKey(media)) {
-            const rec = loadOwnRecord(songKey, parent, storage);
+            const rec = readDirect(songKey, parent);
             if (rec?.points.length) return { ...rec, media: normalizeRecord({ ...rec, media }).media, inherited: true };
         }
     }
@@ -305,7 +305,7 @@ function loadRecordOfKey(songKey, media, storage) {
     const follows = (slot) => slots?.[slot] && mediaKey(slots[slot]) === mediaKey(media) && isSyncSharedFromOriginal(songKey, storage, slot);
     if (!slots?.original || !(follows('backing') || follows('solo'))) return own;
     if (mediaKey(slots.original) === mediaKey(media)) return own;
-    const orig = loadOwnRecord(songKey, slots.original, storage);
+    const orig = readDirect(songKey, slots.original);
     if (!orig?.points.length) return own;
     return { ...orig, media: normalizeRecord({ ...orig, media }).media, inherited: true };
 }

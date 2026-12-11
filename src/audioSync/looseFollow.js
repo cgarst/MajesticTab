@@ -7,11 +7,13 @@
 // is off by a few bars. Nothing is stored: a recording that needs to be exact gets map points (Mapping, in the Sound panel).
 
 import { getActiveRecording } from './realAudioController.js';
-import { getSongKey, playerState } from '../soundPlayer.js';
-import { loadRecord } from './syncStore.js';
-import { isJamGuestFollowing } from './jamBridge.js';
+import { getSongKey, playerState, onYouTubeEvent } from '../soundPlayer.js';
+import { loadRecord, SYNC_CHANGED_EVENT } from './syncStore.js';
+import { AUDIO_FILE_SHOWN_EVENT } from './audioFilePlayer.js';
+import { getAudioSyncSession } from './audioSyncController.js';
+import { isJamGuestFollowing, JAM_BRIDGE_EVENT } from './jamBridge.js';
 import { midiSynthActive } from '../classtab/midiSynth.js';
-import { getMidiTickLookup, emitEstimatedPosition, onUserSeekTick } from '../gpProcessor/gpPlayer.js';
+import { getMidiTickLookup, emitEstimatedPosition, onUserSeekTick, onTransportEvent } from '../gpProcessor/gpPlayer.js';
 import { followTarget, glide } from '../textSync/readingLine.js';
 import { buildBeatMap } from './beatMap.js';
 import { createCursorGlide } from './cursorGlide.js';
@@ -94,7 +96,7 @@ const durationOf = (rec) => rec.source.durationMs || (rec.kind === 'youtube' && 
 
 // ---- The loop ----
 function eligible() {
-    if (!window.gpApi?.score || midiSynthActive) return null;
+    if (!window.gpApi?.score || midiSynthActive || getAudioSyncSession()) return null;
     const body = document.body;
     if (!$('mobileYtToggleBtn')?.classList.contains('active-audio-mode')) return null;
     if (body.classList.contains('library-view-active') || body.classList.contains('sync-mode')) return null;
@@ -161,6 +163,7 @@ function playedBarIndexAt(timeline, ms) {
 }
 
 function frame(now) {
+    if (getAudioSyncSession()) { stop(); return; }
     raf = requestAnimationFrame(frame);
     const rec = curRec;
     const c = ctx;
@@ -362,5 +365,14 @@ function seekToEstimate(tick) {
 
 export function initLooseFollow() {
     onUserSeekTick(seekToEstimate);
-    setInterval(tick, 250);
+    [SYNC_CHANGED_EVENT, AUDIO_FILE_SHOWN_EVENT, JAM_BRIDGE_EVENT, 'majestictab:file-loaded'].forEach((type) => {
+        window.addEventListener(type, tick);
+    });
+    onYouTubeEvent(() => tick());
+    onTransportEvent(() => tick());
+    const observer = new MutationObserver(tick);
+    observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    const mobileBtn = $('mobileYtToggleBtn');
+    if (mobileBtn) observer.observe(mobileBtn, { attributes: true, attributeFilter: ['class'] });
+    tick();
 }

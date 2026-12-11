@@ -187,7 +187,7 @@ export function initGuitarMenu() {
         const { resetGuitarFit } = await import('../gpProcessor/gpHandler.js');
         resetGuitarFit();
         const file = window.gpState?.currentFile;
-        if (file) {
+        if (file && getOverride(file, 'instrumentMode') !== undefined) {
             setOverride(file, 'instrumentMode', undefined);
             const { loadFile } = await import('../main.js');
             await loadFile(file, { hideMenu: false, keepMode: true });

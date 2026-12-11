@@ -1486,6 +1486,7 @@ export function recordFileToRecents(file) {
 }
 
 export async function loadFile(file, { hideMenu = true, keepMode = false } = {}) {
+    const sameFile = Boolean(keepMode && currentFile && currentFile === file);
     // The pack that was open is closed when another file replaces it: its temporary storage goes
     const closedPack = currentFile?.mpakPackId && currentFile.mpakPackId !== file.mpakPackId ? currentFile.mpakPackId : null;
     currentFile = file;
@@ -1517,8 +1518,10 @@ export async function loadFile(file, { hideMenu = true, keepMode = false } = {})
         sourceWebsite: file.sourceWebsite || null,
         sourceUrl: file.sourceUrl || null
     });
-    updateSongForAudioFile();
-    updateSongForRealAudio();
+    if (!sameFile) {
+        updateSongForAudioFile();
+        updateSongForRealAudio();
+    }
     if (closedPack) import('./mpakSession.js').then((m) => m.clearPackStorage(closedPack)).catch(() => {});
     
     if (!file.jamTransient) {
