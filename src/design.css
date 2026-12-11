@@ -5357,6 +5357,9 @@ body.library-view-active .yt-sheet { display: none !important; }
 .imp-custom-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; }
 @media (max-width: 576px) { .imp-custom-fields { grid-template-columns: minmax(0, 1fr); } }
 .imp-fallback { min-height: 44px; align-items: flex-start; padding-top: 6px; }
+.imp-custom-folder { padding: 2px 0 6px 28px; max-width: 420px; }
+.imp-custom-folder .be-option-text { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.imp-folder-input { width: 100%; }
 .imp-result:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 .imp-result-main { font-size: 14px; }
 @media (max-width: 576px) {

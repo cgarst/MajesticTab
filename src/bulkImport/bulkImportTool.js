@@ -28,6 +28,7 @@ import { renderAudioImport, audioImportReadout, onAudioImportChange } from './au
 import { packAdds, describeAdds } from './packContribution.js';
 import { libraryHashes, libraryPacks, packFolderOf, songHolds, changedTab, changedPack } from './dedupe.js';
 import { getFolderLibrary } from '../folderLibraryPath.js';
+import { customFoldersList } from '../pathMoveDialog.js';
 import { sha256 } from '../mpak/core/index.js';
 
 const folderLib = async () => { const { getFolderLibrary } = await import('../folderLibraryPath.js'); const lib = getFolderLibrary(); return lib?.enabled ? lib : null; };
@@ -63,7 +64,9 @@ const state = {
     foundCount: 0,
     rows: [],
     filter: 'all', // 'all' | 'attention'
+    customAll: false, // every file is imported as custom music without MusicBrainz lookup
     customFallback: false, // a file nothing matched is imported as custom music
+    customFolder: '', // optional Custom Music subfolder for custom imports
     skipExisting: true, // a tab file whose song already has a tab, and a pack that adds nothing, are left out
     openId: null, // the row whose search panel is open
     lookingUp: false,
@@ -149,8 +152,7 @@ const baseStatusText = (row) => {
 function knownSong(pick) {
     if (!pick) return null;
     if (pick.source === 'custom') {
-        const artist = pick.artist || 'Custom Music';
-        return state.songs.find((s) => s.isCustom && sameTitle(s.title, pick.title) && sameTitle(s.artist, artist) && sameTitle(s.album, pick.album)) || null;
+        return state.songs.find((s) => s.isCustom && sameTitle(s.title, pick.title) && sameTitle(s.album, pick.album)) || null;
     }
     return state.songs.find((s) => (pick.songId && s.id === pick.songId) || (pick.recordingMbid && s.recordingMbid === pick.recordingMbid)
         || (sameTitle(s.title, pick.title) && sameArtist(s.artist, pick.artist) && (!pick.album || sameTitle(s.album, pick.album)))) || null;
@@ -180,9 +182,21 @@ async function computeAdds(row) {
 
 /** A song that is not on MusicBrainz: the names as the file gave them (or the person typed them), saved as custom music. */
 const customPick = (p, kind = 'song') => ({
-    kind, source: 'custom', title: p.title || '', artist: p.artist || '', album: kind === 'album' ? (p.title || '') : (p.album || ''), artistMbid: '', albumMbid: '',
+    kind, source: 'custom', title: p.title || '', artist: p.artist || '', album: kind === 'album' ? (p.album || p.title || '') : (p.album || ''), artistMbid: '', albumMbid: '',
     recordingMbid: '', year: null, length: null, coverUrl: null
 });
+
+/** Custom music pick for a row, using the chosen custom music folder when one is set. */
+function customPickFor(row) {
+    const p = row.parsed || { title: baseNameOf(row.entry.name), artist: '', album: '' };
+    const title = p.title || baseNameOf(row.entry.name);
+    const folder = state.customFolder.trim();
+    if (row.kind === 'album') {
+        const albumTitle = p.album || title;
+        return customPick({ title: albumTitle, artist: p.artist, album: folder || albumTitle }, 'album');
+    }
+    return customPick({ ...p, title, album: folder || p.album || '' }, 'song');
+}
 
 /** Does the song (or album) this row would add to already have a tab? A pack is judged by what it would add (computeAdds). */
 function markHad(row) {
@@ -252,9 +266,10 @@ function markHadTab(row) {
         row.replaces = row.entry.ext === 'mpak' ? changedPack(lib.snapshot()?.reconciled.state.table, song.id, row.entry.name, row.size)
             : changedTab(lib.getSong(song.id), row.entry.name, row.hash);
     }
-    const artist = p.artist || 'Custom Music';
+    const artist = p.source === 'custom' ? 'Custom Music' : (p.artist || 'Custom Music');
     if (row.kind === 'album') {
-        row.hadTab = state.songs.some((s) => s.isAlbumTabContainer && (s.tabOptions || []).length > 0 && sameArtist(s.artist, artist) && sameTitle(s.album || s.title, p.title));
+        const albumTitle = p.source === 'custom' ? (p.album || p.title) : p.title;
+        row.hadTab = state.songs.some((s) => s.isAlbumTabContainer && (s.tabOptions || []).length > 0 && sameArtist(s.artist, artist) && sameTitle(s.album || s.title, albumTitle));
     } else {
         row.hadTab = state.songs.some((s) => !s.isAlbumTabContainer && (s.tabOptions || []).length > 0
             && ((p.songId && s.id === p.songId) || (p.recordingMbid && s.recordingMbid === p.recordingMbid)
@@ -344,6 +359,16 @@ async function resolveRow(row, signal) {
                     via: 'metadata'
                 } : null);
             row.kind = 'song';
+            if (state.customAll && !row.manual) {
+                if (!row.parsed) row.parsed = { title: baseNameOf(row.entry.name), artist: '', album: '', via: 'file name' };
+                row.status = 'custom';
+                row.pick = customPickFor(row);
+                row.candidates = [];
+                row.before = null;
+                markHad(row);
+                row.stage = 'done';
+                return;
+            }
             const libMatch = songHoldingPack(row) || await matchInLibrary(mpakSong).catch(() => null);
             if (libMatch && !row.manual) {
                 row.status = 'match';
@@ -394,7 +419,10 @@ async function resolveRow(row, signal) {
         }
         const meta = row.entry.ext === 'mpak' ? null : (state.strategy === 'artist-song' || state.strategy === 'folders' ? null : await embeddedMeta(row.entry));
         if (!row.parsed) row.parsed = pairFile(row.entry, state.strategy, meta);
-        if (!row.parsed) { row.stage = 'done'; row.status = 'none'; row.pick = null; row.candidates = []; return; }
+        if (!row.parsed) {
+            if (state.customAll && !row.manual) row.parsed = { title: baseNameOf(row.entry.name), artist: '', album: '', via: 'file name' };
+            else { row.stage = 'done'; row.status = 'none'; row.pick = null; row.candidates = []; return; }
+        }
         // A whole album's tab book is paired with an album. A file named only for its album is also how a title track is named,
         // so that one is a song when the library has such a song, and otherwise stays a guess for the person to settle.
         const looks = looksLikeAlbumBook(row.parsed, row.entry);
@@ -402,6 +430,16 @@ async function resolveRow(row, signal) {
         if (!row.manualKind && looks === 'weak' && state.songs.some((s) => !s.isAlbumTabContainer && sameArtist(s.artist, row.parsed.artist)
             && sameTitle(s.album, row.parsed.album) && sameTitle(s.title, row.parsed.title))) kind = 'song';
         row.kind = kind;
+        if (state.customAll) {
+            if (row.manual) return;
+            row.status = 'custom';
+            row.pick = customPickFor(row);
+            row.candidates = [];
+            row.before = null;
+            markHad(row);
+            row.stage = 'done';
+            return;
+        }
         let found = kind === 'album' ? await lookupAlbum(row.parsed, { songs: state.songs, signal }) : await lookup(row.parsed, { songs: state.songs, signal, knownArtists: state.knownArtists });
         if (kind === 'album' && !row.manualKind && looks === 'weak' && found.status === 'match') found = { ...found, status: 'maybe' };
         if (row.manual) return;
@@ -439,12 +477,13 @@ function groupByAlbum(items) {
 }
 
 /** The albums the file and folder names give, with no file read. */
-const nameGroups = () => (state.strategy === 'metadata' ? [] : groupByAlbum( // that pairing needs the files read first
+const nameGroups = () => (state.customAll || state.strategy === 'metadata' ? [] : groupByAlbum( // that pairing needs the files read first
     state.rows.filter((r) => !r.manual && !r.imported && r.stage !== 'done' && r.entry.ext !== 'mpak')
         .map((row) => ({ row, parsed: pairFile(row.entry, state.strategy, null) }))));
 
 /** The albums of the packs, from the manifests already read. A song the library already has is left to the per-file lookup. */
 async function packGroups() {
+    if (state.customAll) return [];
     const items = [];
     for (const row of state.rows) {
         if (row.entry.ext !== 'mpak' || row.manual || row.imported || !row.packSong || songHoldingPack(row)) continue;
@@ -581,8 +620,64 @@ function takeFallback(row) {
     if (!state.customFallback || row.manual || !row.parsed?.title || row.before) return;
     if (row.pick && (row.status !== 'maybe' || row.pick.source === 'library')) return;
     row.before = { pick: row.pick, status: row.status };
-    row.pick = row.kind === 'album' ? customPick({ title: row.parsed.album || row.parsed.title, artist: row.parsed.artist }, 'album') : customPick(row.parsed);
+    row.pick = customPickFor(row);
     row.status = 'custom';
+}
+
+/** The "Import everything as custom music" switch changed. */
+function applyCustomAll() {
+    if (state.customAll) {
+        state.controller?.abort();
+        state.controller = null;
+        state.lookingUp = false;
+        let needLocal = false;
+        for (const row of state.rows) {
+            if (row.manual || row.imported || row.same) continue;
+            if (row.stage === 'done') {
+                if (!row.before) row.before = { pick: row.pick, status: row.status, candidates: row.candidates };
+                row.pick = customPickFor(row);
+                row.status = 'custom';
+                markHad(row);
+            } else {
+                row.stage = 'queued';
+                row.error = '';
+                needLocal = true;
+            }
+        }
+        if (needLocal) runLookups();
+        else markSiblings();
+        return;
+    }
+    let needLookup = false;
+    for (const row of state.rows) {
+        if (row.manual || row.imported || row.same) continue;
+        if (row.before) {
+            row.pick = row.before.pick;
+            row.status = row.before.status;
+            if (row.before.candidates) row.candidates = row.before.candidates;
+            row.before = null;
+            if (state.customFallback) takeFallback(row);
+            markHad(row);
+        } else if (row.stage === 'done') {
+            Object.assign(row, { stage: 'queued', status: 'none', pick: null, candidates: [], before: null, parsed: null, error: '', excluded: false, confirmed: false, forced: false, hadTab: false, same: false, replaces: null, dupSeen: false, adds: null, addsPending: false });
+            needLookup = true;
+        }
+    }
+    if (needLookup) runLookups();
+    else markSiblings();
+}
+
+/** The custom music folder changed: update every non-manual custom row in place without losing focus in the input. */
+function applyCustomFolder() {
+    const updated = [];
+    for (const row of state.rows) {
+        if (row.manual || row.imported || row.same || row.stage !== 'done' || row.pick?.source !== 'custom') continue;
+        row.pick = customPickFor(row);
+        markHad(row);
+        updated.push(row.id);
+    }
+    markSiblings();
+    for (const id of updated) notify(id);
 }
 
 /** Switch a row between a song and an album's tab book, and look it up again as the other. */
@@ -618,7 +713,8 @@ export async function importToFolder(lib, row, file) {
     }
     if (row.kind === 'album') {
         const { addBookFile } = await import('../folderLibraryAdd.js');
-        const out = await addBookFile(file, { artistName: pick.source === 'custom' ? 'Custom Music' : (pick.artist || 'Custom Music'), albumTitle: pick.title });
+        const folder = pick.source === 'custom' ? (pick.album || pick.title) : pick.title;
+        const out = await addBookFile(file, { artistName: pick.source === 'custom' ? 'Custom Music' : (pick.artist || 'Custom Music'), albumTitle: folder });
         if (!out?.ok) throw new Error(out?.reason === 'not-a-pdf' ? 'Only a PDF can be an album\'s tab book' : (out?.reason || 'not added'));
         return out.created ? 'done' : 'skipped';
     }
@@ -760,8 +856,10 @@ function renderTabsImport(container) {
             const read = row.parsed ? [row.parsed.artist, row.parsed.title].filter(Boolean).join(' – ') : row.stage === 'done' ? 'Nothing found in the name or the file' : '';
             return `<span class="imp-sugg is-none">${esc(read || 'Not looked up yet')}</span>`;
         }
-        const sub = [p.kind === 'album' ? '' : p.album, p.year].filter(Boolean).join(' · ');
-        return `<span class="imp-sugg">${esc(p.artist || 'Custom Music')} – ${esc(p.title)}${sub ? `<span class="imp-sub"> · ${esc(sub)}</span>` : ''}</span>`;
+        const artist = p.source === 'custom' ? 'Custom Music' : (p.artist || 'Custom Music');
+        const folder = p.kind === 'album' && p.source !== 'custom' ? '' : (p.kind === 'album' && p.album === p.title ? '' : p.album);
+        const sub = [folder, p.year].filter(Boolean).join(' · ');
+        return `<span class="imp-sugg">${esc(artist)} – ${esc(p.title)}${sub ? `<span class="imp-sub"> · ${esc(sub)}</span>` : ''}</span>`;
     }
 
     function searchHtml(row) {
@@ -770,7 +868,7 @@ function renderTabsImport(container) {
         const album = row.kind === 'album';
         const text = s.text ?? [row.parsed?.artist, album ? (row.parsed?.album || row.parsed?.title) : (row.parsed?.title || baseNameOf(row.entry.name))].filter(Boolean).join(' ');
         const custom = row.pick?.source === 'custom' ? row.pick
-            : { title: (album ? (row.parsed?.album || row.parsed?.title) : row.parsed?.title) || baseNameOf(row.entry.name), artist: row.parsed?.artist || '', album: row.parsed?.album || '' };
+            : { title: (album ? (row.parsed?.album || row.parsed?.title) : row.parsed?.title) || baseNameOf(row.entry.name), artist: row.parsed?.artist || '', album: state.customFolder.trim() || row.parsed?.album || '' };
         const isPdf = row.entry.ext === 'pdf';
         return `
         <div class="imp-search" data-for="${row.id}">
@@ -839,6 +937,19 @@ function renderTabsImport(container) {
         return parts.join(' · ');
     }
 
+    function customFolderFieldHtml() {
+        const lib = getFolderLibrary();
+        const folders = lib?.enabled ? customFoldersList(lib) : [];
+        return `
+        <div class="imp-custom-folder">
+          <label class="be-option-text" for="impCustomFolder">
+            <span class="be-option-title">Custom music folder</span>
+            <input type="text" id="impCustomFolder" class="form-control form-control-sm imp-folder-input" data-act="custom-folder" list="impCustomFolderList" value="${esc(state.customFolder)}" placeholder="Optional (leave blank for file’s folder or top of Custom Music)" autocomplete="off" spellcheck="false">
+            <datalist id="impCustomFolderList">${folders.map((f) => `<option value="${esc(f)}"></option>`).join('')}</datalist>
+          </label>
+        </div>`;
+    }
+
     function setupHtml() {
         const files = pickFilesOnly();
         const can = files || canPickFolder();
@@ -853,6 +964,8 @@ function renderTabsImport(container) {
             </label>`).join('')}
           <p class="ct-sub imp-help">${esc(STRATEGY_HELP[state.strategy])}</p>
         </fieldset>
+        <label class="be-option imp-fallback"><input type="checkbox" class="form-check-input" data-act="custom-all" ${state.customAll ? 'checked' : ''}><span class="be-option-text"><span class="be-option-title">Import everything as custom music</span><span class="be-option-sub">Skip MusicBrainz and save every file under Custom Music.</span></span></label>
+        ${state.customAll ? customFolderFieldHtml() : ''}
         ${can ? '' : '<p class="ct-note">Importing a folder needs the MajesticTab app on a computer, or Chrome or Edge. Phones can add tabs to a song one at a time.</p>'}
         <div class="be-actions">
           <button type="button" class="btn btn-sm btn-theme-primary" data-act="choose" ${can ? '' : 'disabled'}>${files ? 'Choose files' : 'Choose folder'}</button>
@@ -884,7 +997,9 @@ function renderTabsImport(container) {
             <button type="button" class="ct-text" data-act="choose">Choose another folder</button>`}
           </div>
           ${importing ? '' : `<label class="be-option imp-fallback"><input type="checkbox" class="form-check-input" data-act="skip-existing" ${state.skipExisting ? 'checked' : ''}><span class="be-option-text"><span class="be-option-title">Skip files that add nothing new</span><span class="be-option-sub">A tab file is left out when its song, or its album’s tab book, already has a tab. A pack is left out when its song already has its score, stems, audio and sync data. Check its row to import it anyway. A file already imported is never offered again.</span></span></label>`}
-          ${importing ? '' : `<label class="be-option imp-fallback"><input type="checkbox" class="form-check-input" data-act="custom-fallback" ${state.customFallback ? 'checked' : ''}><span class="be-option-text"><span class="be-option-title">Import files with no good match as custom music</span><span class="be-option-sub">MusicBrainz is tried first. Songs it cannot find, or only guesses at, are saved under the names from the file.</span></span></label>`}
+          ${importing ? '' : `<label class="be-option imp-fallback"><input type="checkbox" class="form-check-input" data-act="custom-all" ${state.customAll ? 'checked' : ''}><span class="be-option-text"><span class="be-option-title">Import everything as custom music</span><span class="be-option-sub">Skip MusicBrainz and save every file under Custom Music using the names from the file.</span></span></label>`}
+          ${importing || state.customAll ? '' : `<label class="be-option imp-fallback"><input type="checkbox" class="form-check-input" data-act="custom-fallback" ${state.customFallback ? 'checked' : ''}><span class="be-option-text"><span class="be-option-title">Import files with no good match as custom music</span><span class="be-option-sub">MusicBrainz is tried first. Songs it cannot find, or only guesses at, are saved under the names from the file.</span></span></label>`}
+          ${importing || (!state.customAll && !state.customFallback) ? '' : customFolderFieldHtml()}
           ${state.summary ? `<div class="be-status" role="status">${esc(state.summary)}</div>` : ''}
         </div>
         ${state.rows.length === 0 ? '<p class="ct-empty">No Guitar Pro, PDF, text or Music Pack files were found in that folder.</p>' : ''}
@@ -1054,7 +1169,9 @@ function renderTabsImport(container) {
         if (t.name === 'impStrategy') { state.strategy = t.value; render(); return; }
         if (t.dataset.act === 'strategy') { state.strategy = t.value; if (state.rows.length) { restartLookups(); render(); } return; }
         if (t.dataset.act === 'skip-existing') { state.skipExisting = t.checked; render(); return; }
+        if (t.dataset.act === 'custom-all') { state.customAll = t.checked; applyCustomAll(); render(); return; }
         if (t.dataset.act === 'custom-fallback') { state.customFallback = t.checked; applyCustomFallback(); render(); return; }
+        if (t.dataset.act === 'custom-folder') { state.customFolder = t.value; applyCustomFolder(); return; }
         if (t.dataset.act === 'include') {
             const row = state.rows.find((r) => r.id === t.closest('[data-row]')?.dataset.row);
             if (row) {
@@ -1063,6 +1180,12 @@ function renderTabsImport(container) {
                 markSiblings();
                 render();
             }
+        }
+    });
+    root.addEventListener('input', (e) => {
+        if (e.target.dataset?.act === 'custom-folder') {
+            state.customFolder = e.target.value;
+            applyCustomFolder();
         }
     });
     root.addEventListener('keydown', (e) => {
