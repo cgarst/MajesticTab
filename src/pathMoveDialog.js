@@ -24,7 +24,7 @@ export function mountDialog({ title, subtitle }) {
     <div class="theme-modal-card cm-card" role="dialog" aria-modal="true" aria-labelledby="pmTitle">
       <div class="theme-modal-header">
         <div class="theme-modal-titles">
-          <h5 class="modal-title mb-0 fs-6 fw-bold text-white" id="pmTitle">${esc(title)}</h5>
+          <h5 class="modal-title mb-0 fs-6 fw-bold" id="pmTitle">${esc(title)}</h5>
           ${subtitle ? `<div class="small text-muted">${esc(subtitle)}</div>` : ''}
         </div>
         <div class="theme-modal-actions">
@@ -49,11 +49,12 @@ export function mountDialog({ title, subtitle }) {
     return { modal, body: modal.querySelector('.pm-body'), close };
 }
 
-const formHtml = (fields, error = '') => `
+const formHtml = (fields, error = '', datalists = '') => `
   <form data-form novalidate>
     <div class="theme-modal-body cm-body">
       ${fields.map((f) => `<div class="cm-field"><label class="form-label" for="pm_${f.key}">${esc(f.label)}</label>
-        <input type="text" class="form-control" id="pm_${f.key}" value="${esc(f.value)}" autocomplete="off" ${f.required ? 'required' : ''}></div>`).join('')}
+        <input type="text" class="form-control" id="pm_${f.key}" value="${esc(f.value)}" autocomplete="off" ${f.list ? `list="${esc(f.list)}"` : ''} ${f.placeholder ? `placeholder="${esc(f.placeholder)}"` : ''} ${f.required ? 'required' : ''}></div>`).join('')}
+      ${datalists}
       ${error ? `<p class="small text-danger mb-0" role="alert">${esc(error)}</p>` : ''}
     </div>
     <div class="theme-modal-footer cm-footer">
@@ -61,6 +62,18 @@ const formHtml = (fields, error = '') => `
       <button type="submit" class="btn btn-sm btn-theme-primary px-4">Save</button>
     </div>
   </form>`;
+
+export function customFoldersList(lib) {
+    const out = new Set();
+    for (const v of lib?.listSongs?.() || []) {
+        if (!String(v.path).startsWith(`${CUSTOM}/`)) continue;
+        const segs = v.path.split('/');
+        // Custom Music/<folder...>/<song> or Custom Music/<folder...>/Books/<book>[/<slice>]
+        const stop = v.kind === 'book' ? segs.length - 2 : sliceOf(v.path) ? segs.length - 3 : segs.length - 1;
+        for (let i = 1; i < stop; i++) out.add(segs.slice(1, i + 1).join('/'));
+    }
+    return [...out].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+}
 
 export const noteHtml = (s) => `
   <div class="theme-modal-body cm-body">
@@ -180,14 +193,16 @@ export async function openPathEditSong(songId, { onSaved = () => {}, lib = getFo
     const multiDisc = !custom && Boolean(song.album) && (lib.listSongs?.() || []).some((s) => s.disc > 1 && fold(s.artist) === fold(song.artist) && fold(s.album) === fold(song.album));
     if (multiDisc) facts.unshift({ key: 'disc', label: 'CD number', value: song.mediumNumber ?? 1 });
     const slice = sliceOf(songId);   // a slice stays in its book's folder: only its title can change its place
+    const folders = custom ? customFoldersList(lib) : [];
+    const folderListHtml = folders.length ? `<datalist id="pmFolderList">${folders.map((p) => `<option value="${esc(p)}">`).join('')}</datalist>` : '';
     const fields = [...(slice
         ? [{ key: 'title', label: 'Title', value: song.title, required: true }]
         : custom
-        ? [{ key: 'title', label: 'Title', value: song.title, required: true }, { key: 'folder', label: 'Folder', value: song.album || '' }]
+        ? [{ key: 'title', label: 'Title', value: song.title, required: true }, { key: 'folder', label: 'Folder', value: song.album || '', list: folders.length ? 'pmFolderList' : '', placeholder: 'Custom Music (root)' }]
         : [{ key: 'title', label: 'Title', value: song.title, required: true }, { key: 'artist', label: 'Artist', value: song.artist, required: true }, { key: 'album', label: 'Album', value: song.album }]), ...facts];
     const ui = mountDialog({ title: 'Edit song', subtitle: 'Where the song is filed in your library' });
     const show = (error = '') => {
-        ui.body.innerHTML = formHtml(fields.map((f) => ({ ...f, value: ui.values?.[f.key] ?? f.value })), error);
+        ui.body.innerHTML = formHtml(fields.map((f) => ({ ...f, value: ui.values?.[f.key] ?? f.value })), error, folderListHtml);
         ui.body.querySelector('[data-close]').addEventListener('click', ui.close);
         ui.body.querySelector('input')?.focus();
         ui.body.querySelector('[data-form]').addEventListener('submit', async (e) => {
@@ -261,6 +276,39 @@ function makeBatchUpdater(lib, targets, makeForward, makeBackward) {
     };
     const undo = () => lib.setSongNames(makeBackward(targets));
     return { before, undo };
+}
+
+/** Rename or move a Custom Music folder at any depth (every song and book inside moves with it). */
+export async function openPathEditCustomFolder({ folderPath }, { onSaved = () => {}, lib = getFolderLibrary() } = {}) {
+    if (!lib?.enabled || !folderPath) return false;
+    const from = `${CUSTOM}/${folderPath}`;
+    const under = (p) => p === from || p.startsWith(`${from}/`);
+    const all = lib.listSongs?.() || [];
+    const songs = all.filter((v) => v.kind !== 'book' && under(v.path));
+    const books = all.filter((v) => v.kind === 'book' && under(v.path));
+    if (!songs.length && !books.length) { showToast('Nothing to edit in this folder.', 'info'); return false; }
+    const countParts = [songs.length ? `${songs.length} ${songs.length === 1 ? 'song' : 'songs'}` : '', books.length ? `${books.length} ${books.length === 1 ? 'book' : 'books'}` : ''].filter(Boolean);
+    const folders = customFoldersList(lib).filter((f) => f !== folderPath && !f.startsWith(`${folderPath}/`));
+    const listHtml = folders.length ? `<datalist id="pmFolderList">${folders.map((p) => `<option value="${esc(p)}">`).join('')}</datalist>` : '';
+    const ui = mountDialog({ title: 'Edit folder', subtitle: `${countParts.join(' and ')} move with it` });
+    const show = (error = '') => {
+        const val = ui.values?.folder ?? folderPath;
+        ui.body.innerHTML = formHtml([{ key: 'folder', label: 'Folder path', value: val, required: true, list: folders.length ? 'pmFolderList' : '', placeholder: 'e.g. Chords/UG-Chords' }], error, listHtml);
+        ui.body.querySelector('[data-close]').addEventListener('click', ui.close);
+        ui.body.querySelector('input')?.focus();
+        ui.body.querySelector('[data-form]').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const nextFolder = ui.body.querySelector('#pm_folder').value.trim().replace(/^\/+|\/+$/g, '');
+            ui.values = { folder: nextFolder };
+            if (!nextFolder) { show(''); return; }
+            const to = targetPath({ artist: CUSTOM, title: 'x', folder: nextFolder }).split('/').slice(0, -1).join('/');
+            if (to === from) { ui.close(); return; }
+            const cleanNext = to.slice(CUSTOM.length + 1);
+            confirmMove({ lib, from, to, title: cleanNext, ui, back: show, books: true, onDone: () => onSaved({ folderPath: cleanNext }) });
+        });
+    };
+    show();
+    return true;
 }
 
 /** Edit album for a path album: the album title and the artist, applied by moving (or merging) the album folder (every song in it moves with it). */

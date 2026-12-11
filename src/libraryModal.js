@@ -155,6 +155,21 @@ let selectedAlbum = null;
 let libraryFilterQuery = '';
 let selectedAlbumFilter = 'all';
 let selectedFolderPath = []; // Array of folder path segments e.g. ['Exercises', 'Technique']
+let customSelectMode = false;
+let customSelectedIds = new Set();
+let customLastCheckedId = null;
+let customFolderFilter = '';
+let customFolderSort = 'title';
+const CUSTOM_PAGE_SIZE = 120;
+let customVisibleLimit = CUSTOM_PAGE_SIZE;
+
+function resetCustomFolderViewState() {
+    customSelectMode = false;
+    customSelectedIds = new Set();
+    customLastCheckedId = null;
+    customFolderFilter = '';
+    customVisibleLimit = CUSTOM_PAGE_SIZE;
+}
 let selectedTuning = null;
 let tuningsArtistFilter = ''; // artist name limiting the Tunings view, '' for all
 let isRecentsEditMode = false;
@@ -352,12 +367,13 @@ export async function handleBack() {
             }
             if (selectedFolderPath.length > 0) {
                 const poppedFolder = selectedFolderPath.pop();
+                resetCustomFolderViewState();
                 selectedAlbum = (selectedFolderPath.length > 0 && selectedArtist?.albums)
                     ? (selectedArtist.albums.find(a => (a.folderPath || a.title) === selectedFolderPath.join('/')) || null)
                     : null;
                 await renderView();
                 if (poppedFolder) {
-                    const card = Array.from(document.querySelectorAll('#libraryModalContent .album-card')).find(el => el.dataset.albumTitle === poppedFolder || el.dataset.folderName === poppedFolder);
+                    const card = Array.from(document.querySelectorAll('#libraryModalContent .album-card, #libraryModalContent .custom-folder-row')).find(el => el.dataset.albumTitle === poppedFolder || el.dataset.folderName === poppedFolder);
                     if (card) gamepadManager.restoreNavFocus(card);
                 }
                 return true;
@@ -376,6 +392,7 @@ export async function handleBack() {
                 const prevArtistName = currentState.selectedArtist?.name || '';
                 selectedArtist = null;
                 selectedFolderPath = [];
+                resetCustomFolderViewState();
                 activeLibraryPane = 'list';
                 await renderView();
                 if (prevArtistName) {
@@ -1668,8 +1685,8 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
                 `;
             }
 
-            const customTopLevel = isCustomArtist && selectedFolderPath.length === 0;
-            breadcrumbHtml = customTopLevel ? '' : `
+            const customShowBreadcrumbs = isCustomArtist && selectedFolderPath.length >= 2;
+            breadcrumbHtml = !isCustomArtist ? `
             <div class="library-sticky-breadcrumbs d-flex align-items-center justify-content-between gap-3 small mb-3">
               <div class="d-flex align-items-center gap-3 flex-wrap min-w-0">
                 <button class="btn btn-sm btn-theme-outline in-view-back-btn py-1 px-3 d-inline-flex align-items-center gap-2 flex-shrink-0" id="libBrowseBackBtn" title="Back">
@@ -1681,9 +1698,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
               </div>
               <div class="d-flex align-items-center gap-2 flex-shrink-0">
                 <span class="badge-theme-secondary d-none d-sm-inline-flex">
-                  ${isCustomArtist
-                    ? `${currentSubfolders.length > 0 ? `${formatCount(currentSubfolders.length, 'folder')} · ` : ''}${formatBooksSongsLabel(currentBooks, currentSongs.length + currentSubfolders.reduce((acc, f) => acc + f.songsCount, 0))}`
-                  : currentSubfolders.length > 0 && currentSongs.length > 0
+                  ${currentSubfolders.length > 0 && currentSongs.length > 0
                     ? `${formatCount(currentSubfolders.length, 'folder')} · ${formatCount(currentSongs.length, 'song')}`
                     : currentSubfolders.length > 0
                       ? formatCount(currentSubfolders.length, 'album')
@@ -1692,10 +1707,18 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
                 </span>
               </div>
             </div>
-            `;
+            ` : customShowBreadcrumbs ? `
+            <div class="library-sticky-breadcrumbs d-flex align-items-center gap-2 small mb-2">
+              <div class="library-breadcrumbs-trail d-flex align-items-center min-w-0">
+                ${breadcrumbsTrailHtml}
+              </div>
+            </div>
+            ` : '';
 
             let shelfHtml = '';
             let detailBodyHtml = '';
+            let customFolderBookPdfs = [];
+            let customFilteredSongs = [];
 
             if (!isCustomArtist) {
                 const totalArtistSongs = (selectedArtist.songs?.length || 0) + selectedArtist.albums.reduce((acc, a) => acc + (a.songs?.length || 0), 0);
@@ -1872,32 +1895,92 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
                 if (isCustomArtist) {
                     folderAlbumTabs = await getAlbumTabOptions(selectedArtist.name, matchingAlbum ? matchingAlbum.title : 'Custom Music');
                     const bookPdfs = folderAlbumTabs.filter(t => (t.name || '').toLowerCase().endsWith('.pdf') || t.fileType === 'pdf');
-                    bookPdfHtml = `
-                    <div class="library-book-pdf-bar d-flex flex-wrap align-items-center gap-2 mb-3">
-                      <span class="book-row-label">Books</span>
-                      ${bookPdfs.map(t => `
-                         <span class="book-item d-inline-flex align-items-center">
-                           <button type="button" class="play-album-tab-chip-btn album-book-link text-truncate" data-tab-id="${t.id}" title="Open book: ${escapeHtml(t.name)}">${escapeHtml(String(t.name).replace(/\.pdf$/i, ''))}</button>
-                           <button class="btn btn-link p-0 text-muted remove-album-tab-chip-btn ms-1" data-tab-id="${t.id}" aria-label="Remove ${escapeHtml(t.name)}" title="Remove book"><i class="bi-x"></i></button>
-                         </span>
-                       `).join('')}
-                      <div class="dropdown flex-shrink-0">
-                        <button class="btn btn-sm btn-theme-outline dropdown-toggle" type="button" data-dropdown-toggle aria-expanded="false" title="Attach a whole-book PDF to this folder">Add book</button>
-                        <ul class="dropdown-menu dropdown-menu-end theme-dropdown-menu">
-                          ${addTabProviderItemsHtml('import-album-tab-btn')}
-                        </ul>
-                      </div>
-                      ${bookPdfs.length > 0 ? `<button class="btn btn-sm btn-theme-outline flex-shrink-0" id="addSongsFromBookPdfBtn" title="Create songs from page ranges of a book PDF">Set book pages</button>` : ''}
-                    </div>
-                    `;
+                    customFolderBookPdfs = bookPdfs;
+                    if (bookPdfs.length > 0) {
+                        bookPdfHtml = `
+                        <div class="library-book-pdf-bar d-flex flex-wrap align-items-center gap-2 mb-3">
+                          <span class="book-row-label">Books</span>
+                          ${bookPdfs.map(t => `
+                             <span class="book-item d-inline-flex align-items-center">
+                               <button type="button" class="play-album-tab-chip-btn album-book-link text-truncate" data-tab-id="${t.id}" title="Open book: ${escapeHtml(t.name)}">${escapeHtml(String(t.name).replace(/\.pdf$/i, ''))}</button>
+                               <button class="btn btn-link p-0 text-muted remove-album-tab-chip-btn ms-1" data-tab-id="${t.id}" aria-label="Remove ${escapeHtml(t.name)}" title="Remove book"><i class="bi-x"></i></button>
+                             </span>
+                           `).join('')}
+                          <button class="btn btn-sm btn-theme-outline flex-shrink-0" id="addSongsFromBookPdfBtn" title="Create songs from page ranges of a book PDF">Set book pages</button>
+                        </div>
+                        `;
+                    }
                 }
 
+                // Filter, sort, and window songs for Custom Music folders (keeps enormous folders fast and navigable)
+                const filterQ = customFolderFilter.trim().toLowerCase();
+                customFilteredSongs = currentSongs.filter((s) => {
+                    if (!filterQ) return true;
+                    const title = (s.title || '').toLowerCase();
+                    const tuning = songTuningSearchText(s);
+                    return title.includes(filterQ) || tuning.includes(filterQ);
+                });
+                if (customFolderSort === 'title') {
+                    customFilteredSongs.sort((a, b) => (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base' }));
+                } else if (customFolderSort === 'tuning') {
+                    customFilteredSongs.sort((a, b) => ((a.tunings?.[0] || 'zzz').localeCompare(b.tunings?.[0] || 'zzz') || (a.title || '').localeCompare(b.title || '')));
+                } else if (customFolderSort === 'tabs') {
+                    customFilteredSongs.sort((a, b) => (Number(songHasTabs(b)) - Number(songHasTabs(a))) || (a.title || '').localeCompare(b.title || ''));
+                }
+
+                const showFolderToolbar = currentSongs.length > 20 || Boolean(filterQ);
+                const folderToolbarHtml = showFolderToolbar ? `
+                <div class="custom-folder-toolbar">
+                  <div class="custom-folder-filter-wrap">
+                    <input type="search" class="form-control form-control-sm custom-folder-filter-input" id="customFolderFilterInput" value="${escapeHtml(customFolderFilter)}" placeholder="Filter ${currentSongs.length} songs in ${escapeHtml(currentPath || 'Custom Music')}…" aria-label="Filter songs in folder" autocomplete="off">
+                    ${customFolderFilter ? `<button type="button" class="btn btn-sm btn-theme-icon custom-folder-filter-clear" id="customFolderFilterClearBtn" aria-label="Clear filter"><i class="bi-x-lg" aria-hidden="true"></i></button>` : ''}
+                  </div>
+                  <select class="form-select form-select-sm custom-folder-sort-select" id="customFolderSortSelect" aria-label="Sort songs">
+                    <option value="title" ${customFolderSort === 'title' ? 'selected' : ''}>Title A–Z</option>
+                    <option value="tuning" ${customFolderSort === 'tuning' ? 'selected' : ''}>Tuning</option>
+                    <option value="tabs" ${customFolderSort === 'tabs' ? 'selected' : ''}>Has tabs</option>
+                  </select>
+                </div>
+                ` : '';
+
+                const visibleIds = new Set(customFilteredSongs.map(s => s.id));
+                const selectedInView = [...customSelectedIds].filter(id => visibleIds.has(id)).length;
+                const allSelectedInView = customFilteredSongs.length > 0 && selectedInView === customFilteredSongs.length;
+                const selectBarHtml = customSelectMode ? `
+                <div class="custom-select-bar" role="region" aria-label="Selected songs actions">
+                  <span class="custom-select-count tnum">${customSelectedIds.size} selected</span>
+                  <button type="button" class="ct-text" id="customSelectAllBtn">${allSelectedInView ? 'Deselect all' : `Select all (${customFilteredSongs.length})`}</button>
+                  <div class="custom-select-actions">
+                    <button type="button" class="btn btn-sm btn-theme-outline" id="customBulkMoveBtn" ${customSelectedIds.size === 0 ? 'disabled' : ''}>Move to…</button>
+                    <button type="button" class="btn btn-sm btn-theme-danger" id="customBulkDeleteBtn" ${customSelectedIds.size === 0 ? 'disabled' : ''}>Delete</button>
+                  </div>
+                </div>
+                ` : '';
+
+                const windowedSongs = customFilteredSongs.slice(0, customVisibleLimit);
+                const remainingCount = customFilteredSongs.length - windowedSongs.length;
                 let songsHtml = '';
                 if (currentSongs.length > 0) {
                     songsHtml = `
-                    <div class="library-songs-list d-flex flex-column gap-2" id="libSongsList">
-                      ${currentSubfolders.length > 0 ? `<div class="small text-white-50 fw-semibold mb-1"><i class="bi-music-note me-1 text-info"></i>Songs:</div>` : ''}
-                      ${renderAlbumSongsList(currentSongs, { albumTabs: folderAlbumTabs, showAlbum: !isCustomArtist, showTrackNumber: Boolean(isCustomArtist) })}
+                    ${folderToolbarHtml}
+                    ${selectBarHtml}
+                    <div class="library-songs-list d-flex flex-column" id="libSongsList">
+                      ${currentSubfolders.length > 0 ? `<div class="custom-section-label">Songs</div>` : ''}
+                      ${customFilteredSongs.length > 0
+                        ? renderAlbumSongsList(windowedSongs, {
+                            albumTabs: folderAlbumTabs,
+                            showAlbum: !isCustomArtist,
+                            showTrackNumber: Boolean(isCustomArtist),
+                            selectable: customSelectMode,
+                            selectedIds: customSelectedIds
+                          })
+                        : `<div class="text-muted p-4 text-center">No songs match "${escapeHtml(customFolderFilter)}".</div>`
+                      }
+                      ${remainingCount > 0 ? `
+                        <div class="custom-show-more-wrap">
+                          <button type="button" class="btn btn-sm btn-theme-outline" id="customShowMoreBtn">Show more (${remainingCount} remaining)</button>
+                        </div>
+                      ` : ''}
                     </div>
                     `;
                 }
@@ -2020,16 +2103,25 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
             `;
 
             const isArtistPinnedState = selectedArtist && isArtistPinned(selectedArtist.name);
+            const customFolderName = isCustomArtist && selectedFolderPath.length > 0 ? selectedFolderPath[selectedFolderPath.length - 1] : '';
+            const customBackLabel = isCustomArtist && selectedFolderPath.length > 1
+                ? selectedFolderPath[selectedFolderPath.length - 2]
+                : (isCustomArtist && selectedFolderPath.length === 1 ? 'Custom Music' : 'Library');
+            const customActionsHtml = isCustomArtist ? `
+                ${currentSongs.length > 0 ? `<button type="button" class="btn btn-sm btn-theme-outline me-1" id="toggleCustomSelectBtn">${customSelectMode ? 'Done' : 'Select'}</button>` : ''}
+                <button class="btn btn-sm btn-theme-icon me-1" id="addCustomSongBtn" title="Add custom song" aria-label="Add custom song"><i class="bi-plus-lg" aria-hidden="true"></i></button>
+            ` : '';
             const songsPaneHtml = recentsActive ? recentsPaneHtml : pinnedActive ? pinnedPaneHtml : `
             <section class="pane songs" aria-label="Songs">
               ${libraryPaneHeadHtml({
-                  backLabel: 'Library',
-                  backId: 'paneBackBtn',
-                  backAct: 'paneback',
+                  backLabel: customBackLabel,
+                  backId: isCustomArtist && selectedFolderPath.length > 0 ? 'libBrowseBackBtn' : 'paneBackBtn',
+                  backAct: isCustomArtist && selectedFolderPath.length > 0 ? '' : 'paneback',
+                  backClass: isCustomArtist && selectedFolderPath.length > 0 ? 'custom-folder-back-btn' : '',
                   countText: `${totalSongsForPane} ${totalSongsForPane === 1 ? 'song' : 'songs'}${!isCustomArtist && selectedArtist.albums.length > 0 ? ` · ${selectedArtist.albums.length} ${selectedArtist.albums.length === 1 ? 'album' : 'albums'}` : ''}`,
-                  actionsHtml: `${isCustomArtist ? `<button class="btn btn-sm btn-theme-icon me-1" id="addCustomSongBtn" title="Add custom song" aria-label="Add custom song"><i class="bi-plus-lg" aria-hidden="true"></i></button>` : ''}${!isCustomArtist && selectedArtist ? `<button class="btn btn-sm btn-theme-icon pin-artist-btn me-1 ${isArtistPinnedState ? 'text-warning' : 'text-muted'}" data-artist-name="${escapeHtml(selectedArtist.name)}" title="${isArtistPinnedState ? 'Unpin artist' : 'Pin artist'}"><i class="bi-pin-angle${isArtistPinnedState ? '-fill' : ''}"></i></button>` : ''}`,
-                  title: selectedArtist.name,
-                  titleActionsHtml: isCustomArtist ? '' : artistMenuHtml(await getLibraryHierarchy({ wait: false }), selectedArtist.name)
+                  actionsHtml: `${customActionsHtml}${!isCustomArtist && selectedArtist ? `<button class="btn btn-sm btn-theme-icon pin-artist-btn me-1 ${isArtistPinnedState ? 'text-warning' : 'text-muted'}" data-artist-name="${escapeHtml(selectedArtist.name)}" title="${isArtistPinnedState ? 'Unpin artist' : 'Pin artist'}"><i class="bi-pin-angle${isArtistPinnedState ? '-fill' : ''}"></i></button>` : ''}`,
+                  title: customFolderName || selectedArtist.name,
+                  titleActionsHtml: isCustomArtist ? customFolderMenuHtml(currentPath, currentSongs, customFolderBookPdfs) : artistMenuHtml(await getLibraryHierarchy({ wait: false }), selectedArtist.name)
               })}
               ${isCustomArtist ? breadcrumbHtml : ''}
               ${shelfHtml}
@@ -2192,6 +2284,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
         selectedAlbum = null;
         selectedAlbumFilter = 'all';
         selectedFolderPath = [];
+        resetCustomFolderViewState();
         renderLibraryBrowseView(container);
     });
     container.querySelectorAll('.bc-folder-segment').forEach(btn => {
@@ -2200,12 +2293,174 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
             if (!isNaN(idx)) {
                 pushLibraryNavigationState();
                 selectedFolderPath = selectedFolderPath.slice(0, idx + 1);
+                resetCustomFolderViewState();
                 selectedAlbum = selectedArtist?.albums?.find(a => (a.folderPath || a.title) === selectedFolderPath.join('/')) || null;
                 selectedAlbumFilter = selectedAlbum ? selectedAlbum.title : 'all';
                 renderLibraryBrowseView(container);
             }
         });
     });
+
+    // Custom Music folder actions: rename/move, delete tabs, delete folder
+    container.querySelectorAll('.edit-custom-folder-btn').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const folderPath = btn.dataset.folderPath;
+            if (!folderPath) return;
+            const { openPathEditCustomFolder } = await import('./pathMoveDialog.js');
+            openPathEditCustomFolder({ folderPath }, {
+                onSaved: async ({ folderPath: nextFolder } = {}) => {
+                    const cur = selectedFolderPath.join('/');
+                    if (nextFolder && (cur === folderPath || cur.startsWith(`${folderPath}/`))) {
+                        const updated = nextFolder + cur.slice(folderPath.length);
+                        selectedFolderPath = updated.split('/').filter(Boolean);
+                    }
+                    await renderLibraryBrowseView(container, { keepScroll: false });
+                }
+            });
+        });
+    });
+    container.querySelectorAll('.delete-custom-folder-tabs-btn').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const folderPath = btn.dataset.folderPath;
+            if (!folderPath) return;
+            const { askDeleteCustomFolderTabs } = await import('./bulkRemoveDialog.js');
+            askDeleteCustomFolderTabs(folderPath, { onDone: () => renderLibraryBrowseView(container, { keepScroll: true }) });
+        });
+    });
+    container.querySelectorAll('.delete-custom-folder-btn').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const folderPath = btn.dataset.folderPath;
+            if (!folderPath) return;
+            const { askDeleteCustomFolder } = await import('./bulkRemoveDialog.js');
+            askDeleteCustomFolder(folderPath, {
+                onDone: async () => {
+                    const cur = selectedFolderPath.join('/');
+                    if (cur === folderPath || cur.startsWith(`${folderPath}/`)) {
+                        selectedFolderPath = folderPath.split('/').slice(0, -1);
+                        selectedAlbum = null;
+                        resetCustomFolderViewState();
+                    }
+                    await renderLibraryBrowseView(container, { keepScroll: false });
+                }
+            });
+        });
+    });
+
+    // Custom Music in-folder filter, sort, progressive rendering, and multi-select
+    const toggleCustomSelect = (songId, checked, shiftKey = false) => {
+        const list = Array.from(container.querySelectorAll('#libSongsList .library-song-row')).map(r => r.dataset.songId).filter(Boolean);
+        if (shiftKey && customLastCheckedId && list.includes(customLastCheckedId) && list.includes(songId)) {
+            const a = list.indexOf(customLastCheckedId);
+            const b = list.indexOf(songId);
+            const [lo, hi] = a < b ? [a, b] : [b, a];
+            for (let i = lo; i <= hi; i++) {
+                if (checked) customSelectedIds.add(list[i]); else customSelectedIds.delete(list[i]);
+            }
+        } else if (checked) {
+            customSelectedIds.add(songId);
+        } else {
+            customSelectedIds.delete(songId);
+        }
+        customLastCheckedId = songId;
+        container.querySelectorAll('#libSongsList .library-song-row').forEach(r => {
+            const on = customSelectedIds.has(r.dataset.songId);
+            r.classList.toggle('is-selected', on);
+            const cb = r.querySelector('.custom-song-check');
+            if (cb) cb.checked = on;
+        });
+        const countEl = container.querySelector('.custom-select-count');
+        if (countEl) countEl.textContent = `${customSelectedIds.size} selected`;
+        const moveBtn = container.querySelector('#customBulkMoveBtn');
+        const delBtn = container.querySelector('#customBulkDeleteBtn');
+        if (moveBtn) moveBtn.disabled = customSelectedIds.size === 0;
+        if (delBtn) delBtn.disabled = customSelectedIds.size === 0;
+    };
+
+    container.querySelector('#toggleCustomSelectBtn')?.addEventListener('click', () => {
+        customSelectMode = !customSelectMode;
+        customSelectedIds.clear();
+        customLastCheckedId = null;
+        renderLibraryBrowseView(container, { keepScroll: true });
+    });
+
+    container.querySelector('#customSelectAllBtn')?.addEventListener('click', () => {
+        const allIds = Array.from(container.querySelectorAll('#libSongsList .library-song-row')).map(r => r.dataset.songId).filter(Boolean);
+        const allSelected = allIds.length > 0 && allIds.every(id => customSelectedIds.has(id));
+        if (allSelected) customSelectedIds.clear();
+        else allIds.forEach(id => customSelectedIds.add(id));
+        renderLibraryBrowseView(container, { keepScroll: true });
+    });
+
+    container.querySelector('#customBulkMoveBtn')?.addEventListener('click', async () => {
+        if (customSelectedIds.size === 0) return;
+        const { openPathMoveSongs } = await import('./pathMoveBulk.js');
+        openPathMoveSongs([...customSelectedIds], {
+            currentFolder: selectedFolderPath.join('/'),
+            onMoved: () => {
+                customSelectMode = false;
+                customSelectedIds.clear();
+                customLastCheckedId = null;
+                renderLibraryBrowseView(container, { keepScroll: false });
+            }
+        });
+    });
+
+    container.querySelector('#customBulkDeleteBtn')?.addEventListener('click', async () => {
+        if (customSelectedIds.size === 0) return;
+        const { askDeleteSongs } = await import('./bulkRemoveDialog.js');
+        askDeleteSongs([...customSelectedIds], {
+            onDone: () => {
+                customSelectMode = false;
+                customSelectedIds.clear();
+                customLastCheckedId = null;
+                renderLibraryBrowseView(container, { keepScroll: false });
+            }
+        });
+    });
+
+    let customFilterTimer = null;
+    const customFilterEl = container.querySelector('#customFolderFilterInput');
+    customFilterEl?.addEventListener('input', () => {
+        clearTimeout(customFilterTimer);
+        customFilterTimer = setTimeout(async () => {
+            const pos = customFilterEl.selectionStart;
+            customFolderFilter = customFilterEl.value;
+            customVisibleLimit = CUSTOM_PAGE_SIZE;
+            await renderLibraryBrowseView(container, { keepScroll: false });
+            const nextInput = container.querySelector('#customFolderFilterInput');
+            if (nextInput) {
+                nextInput.focus({ preventScroll: true });
+                if (typeof pos === 'number') nextInput.setSelectionRange(pos, pos);
+            }
+        }, 160);
+    });
+    container.querySelector('#customFolderFilterClearBtn')?.addEventListener('click', async () => {
+        customFolderFilter = '';
+        customVisibleLimit = CUSTOM_PAGE_SIZE;
+        await renderLibraryBrowseView(container, { keepScroll: false });
+        container.querySelector('#customFolderFilterInput')?.focus({ preventScroll: true });
+    });
+    container.querySelector('#customFolderSortSelect')?.addEventListener('change', (e) => {
+        customFolderSort = e.target.value || 'title';
+        customVisibleLimit = CUSTOM_PAGE_SIZE;
+        renderLibraryBrowseView(container, { keepScroll: false });
+    });
+    container.querySelector('#customShowMoreBtn')?.addEventListener('click', () => {
+        customVisibleLimit += 200;
+        renderLibraryBrowseView(container, { keepScroll: true });
+    });
+
+    if (customSelectMode) {
+        container.querySelectorAll('#libSongsList .custom-song-check').forEach(cb => {
+            cb.addEventListener('click', (e) => {
+                e.stopPropagation();
+                toggleCustomSelect(cb.dataset.songId, cb.checked, e.shiftKey);
+            });
+        });
+    }
 
     container.querySelector('#bcTuningRoot')?.addEventListener('click', () => {
         pushLibraryNavigationState();
@@ -2323,13 +2578,15 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
     });
 
     // Album / Subfolder card clicks & drag-and-drop
-    container.querySelectorAll('.album-card').forEach(card => {
+    container.querySelectorAll('.album-card, .custom-folder-row').forEach(card => {
         const folderName = card.dataset.folderName || card.dataset.albumTitle;
 
-        card.addEventListener('click', () => {
+        card.addEventListener('click', (e) => {
+            if (e.target.closest('.dropdown, button')) return;
             clearCardInteractionState(card);
             pushLibraryNavigationState();
             if (selectedArtist?.isCustom) {
+                resetCustomFolderViewState();
                 selectedFolderPath.push(folderName);
                 selectedAlbum = selectedArtist?.albums?.find(a => (a.folderPath || a.title) === selectedFolderPath.join('/')) || null;
             } else {
@@ -2490,6 +2747,29 @@ function bindLibrarySearchShortcut() {
 bindLibrarySearchShortcut();
 
 
+/** The folder menu beside Custom Music or a Custom Music folder's title. */
+function customFolderMenuHtml(folderPath, songs, bookPdfs = []) {
+    const isFolder = Boolean(folderPath);
+    const hasTabs = (songs || []).some(songHasTabContent) || (bookPdfs || []).length > 0;
+    const data = isFolder ? `data-folder-path="${escapeHtml(folderPath)}"` : '';
+    return `
+        <div class="dropdown flex-shrink-0">
+          <button class="btn btn-sm btn-theme-icon text-muted dropdown-toggle" type="button" data-dropdown-toggle aria-expanded="false" title="Folder options" aria-label="Folder options">
+            <i class="bi-three-dots"></i>
+          </button>
+          <ul class="dropdown-menu dropdown-menu-end theme-dropdown-menu">
+            <li><h6 class="dropdown-header">Add book</h6></li>
+            ${addTabProviderItemsHtml('import-album-tab-btn')}
+            ${isFolder ? `
+              <li><hr class="dropdown-divider"></li>
+              <li><button class="dropdown-item small edit-custom-folder-btn" ${data}>Rename or move folder</button></li>
+              ${hasTabs ? `<li><button class="dropdown-item small text-danger delete-custom-folder-tabs-btn" ${data}>Delete all tabs</button></li>` : ''}
+              <li><button class="dropdown-item small text-danger delete-custom-folder-btn" ${data}>Delete folder</button></li>
+            ` : ''}
+          </ul>
+        </div>`;
+}
+
 /** The artist page's menu, beside the name. It looks at the whole artist, songs a view setting hides included. */
 function artistMenuHtml(hierarchy, artistName) {
     const artist = hierarchy.artists.find((a) => a.name === artistName);
@@ -2515,10 +2795,10 @@ function artistMenuHtml(hierarchy, artistName) {
 }
 
 // Two-pane songs detail pane header (Artists, Tunings, Setlists, Pinned, Recents)
-export function libraryPaneHeadHtml({ backLabel = 'Library', backId = 'paneBackBtn', backAct = '', countText = '', actionsHtml = '', title = '', titleActionsHtml = '' }) {
+export function libraryPaneHeadHtml({ backLabel = 'Library', backId = 'paneBackBtn', backAct = '', backClass = '', countText = '', actionsHtml = '', title = '', titleActionsHtml = '' }) {
     const head = `
       <h3 class="pane-head">
-        <button class="btn btn-sm btn-ghost in-view-back-btn p-1 px-2" id="${escapeHtml(backId)}" ${backAct ? `data-act="${escapeHtml(backAct)}"` : ''} type="button"><i class="bi-chevron-left"></i> ${escapeHtml(backLabel)}</button>
+        <button class="btn btn-sm btn-ghost in-view-back-btn p-1 px-2 ${backClass}" id="${escapeHtml(backId)}" ${backAct ? `data-act="${escapeHtml(backAct)}"` : ''} type="button"><i class="bi-chevron-left"></i> ${escapeHtml(backLabel)}</button>
         ${countText ? `<span class="tnum ms-auto">${escapeHtml(countText)}</span>` : ''}
         ${actionsHtml}
       </h3>
@@ -3025,25 +3305,46 @@ function renderArtistCard(artist) {
 function renderAlbumCard(album, artistName = '') {
     const isCustom = Boolean(album.isCustom);
     const title = album.title || album.name || '';
-    const cover = getSynchronousCachedArtUrl(album.coverUrl) || album.coverUrl || (isCustom ? null : getPlaceholderCoverSvg(title));
     const hideNoTabs = isHideNoTabSongsEnabled();
     const songCount = Array.isArray(album.songs)
         ? (hideNoTabs ? album.songs.filter(songHasTabs).length : album.songs.length)
         : (album.songsCount || 0);
+    if (isCustom) {
+        return `
+        <div class="custom-folder-row" data-artist-name="${escapeHtml(artistName)}" data-album-title="${escapeHtml(title)}" data-folder-name="${escapeHtml(title)}" role="button" tabindex="0">
+          <i class="bi-folder2 custom-folder-glyph flex-shrink-0" aria-hidden="true"></i>
+          <div class="custom-folder-meta min-w-0 flex-grow-1">
+            <div class="custom-folder-title text-truncate" title="${escapeHtml(title)}">${escapeHtml(title)}</div>
+            <div class="custom-folder-sub text-truncate">${formatBooksSongsLabel(album.booksCount ?? (album.tabOptions ? album.tabOptions.length : 0), songCount)}</div>
+          </div>
+          ${album.path ? `
+            <div class="dropdown flex-shrink-0">
+              <button class="btn btn-sm btn-theme-icon text-muted dropdown-toggle" type="button" data-dropdown-toggle aria-expanded="false" title="Folder options" aria-label="Folder options for ${escapeHtml(title)}">
+                <i class="bi-three-dots"></i>
+              </button>
+              <ul class="dropdown-menu dropdown-menu-end theme-dropdown-menu">
+                <li><button class="dropdown-item small edit-custom-folder-btn" data-folder-path="${escapeHtml(album.path)}">Rename or move folder</button></li>
+                <li><button class="dropdown-item small text-danger delete-custom-folder-tabs-btn" data-folder-path="${escapeHtml(album.path)}">Delete all tabs</button></li>
+                <li><button class="dropdown-item small text-danger delete-custom-folder-btn" data-folder-path="${escapeHtml(album.path)}">Delete folder</button></li>
+              </ul>
+            </div>
+          ` : ''}
+          <i class="bi-chevron-right custom-folder-chev flex-shrink-0" aria-hidden="true"></i>
+        </div>
+        `;
+    }
+    const cover = getSynchronousCachedArtUrl(album.coverUrl) || album.coverUrl || getPlaceholderCoverSvg(title);
     const year = album.year;
     return `
     <div class="library-card album-card p-3" data-artist-name="${escapeHtml(artistName)}" data-album-title="${escapeHtml(title)}" data-folder-name="${escapeHtml(title)}" role="button" tabindex="0">
       <div class="album-card-body d-flex min-w-0">
         <div class="album-cover-container">
-          ${cover
-              ? `<img loading="lazy" decoding="async" src="${cover}" class="album-cover-img" alt="${escapeHtml(title)}" draggable="false" onerror="this.onerror=null; this.src='${getPlaceholderCoverSvg(title)}'">`
-              : `<i class="bi-folder2 fs-1 text-info opacity-75"></i>`
-          }
+          <img loading="lazy" decoding="async" src="${cover}" class="album-cover-img" alt="${escapeHtml(title)}" draggable="false" onerror="this.onerror=null; this.src='${getPlaceholderCoverSvg(title)}'">
           ${year ? `<span class="badge badge-theme-year position-absolute bottom-0 end-0 m-2 album-year-badge">${year}</span>` : ''}
         </div>
         <div class="album-card-content min-w-0 flex-grow-1">
-          <h6 class="mb-1 fw-bold text-white text-truncate" title="${escapeHtml(title)}">${escapeHtml(title)}</h6>
-          <div class="small text-muted text-truncate">${artistName ? `<span class="fw-semibold text-white-50">${escapeHtml(artistName)}</span> · ` : ''}${year ? `${year} · ` : ''}${album.isCustom ? formatBooksSongsLabel(album.booksCount ?? (album.tabOptions ? album.tabOptions.length : 0), songCount) : formatCount(songCount, 'song')}</div>
+          <h6 class="mb-1 fw-bold text-truncate" title="${escapeHtml(title)}">${escapeHtml(title)}</h6>
+          <div class="small text-muted text-truncate">${artistName ? `<span class="fw-semibold">${escapeHtml(artistName)}</span> · ` : ''}${year ? `${year} · ` : ''}${formatCount(songCount, 'song')}</div>
         </div>
         <i class="bi-chevron-right text-muted flex-shrink-0 album-card-chevron"></i>
       </div>
@@ -4054,8 +4355,11 @@ function renderSongRow(song, options = {}) {
     return `
     <div class="rowwrap library-song-rowwrap ${isPinned ? 'library-song-row-pinned' : ''} ${!hasTabs ? 'no-tab' : ''}">
       <div class="song-row-container">
-        <div class="song-row library-song-row ${!hasTabs ? 'no-tab' : ''}" data-song-id="${song.id}" data-song-title="${escapeHtml(song.title)}" data-song-artist="${escapeHtml(song.artist || '')}" role="button" tabindex="0">
-          ${trackNumStr === '\u2022' ? (showTrackNumber ? '<span class="num tnum" aria-hidden="true"></span>' : '') : `<span class="num tnum">${trackNumStr}</span>`}
+        <div class="song-row library-song-row ${!hasTabs ? 'no-tab' : ''} ${options.selectable && options.selectedIds?.has(song.id) ? 'is-selected' : ''}" data-song-id="${song.id}" data-song-title="${escapeHtml(song.title)}" data-song-artist="${escapeHtml(song.artist || '')}" role="button" tabindex="0">
+          ${options.selectable
+            ? `<input type="checkbox" class="form-check-input custom-song-check flex-shrink-0" data-song-id="${song.id}" ${options.selectedIds?.has(song.id) ? 'checked' : ''} aria-label="Select ${escapeHtml(song.title)}">`
+            : (trackNumStr === '\u2022' ? (showTrackNumber ? '<span class="num tnum" aria-hidden="true"></span>' : '') : `<span class="num tnum">${trackNumStr}</span>`)
+          }
           ${options.showCover ? `<img loading="lazy" decoding="async" class="song-cover" src="${getSynchronousCachedArtUrl(song.coverUrl) || song.coverUrl || getPlaceholderCoverSvg(song.album || song.title || 'Tab')}" alt="" draggable="false" onerror="this.onerror=null; this.src='${getPlaceholderCoverSvg(song.title || 'Tab')}'">` : ''}
           <span class="t">
             <b>${escapeHtml(song.title)}</b>
@@ -4093,6 +4397,7 @@ function renderSongRow(song, options = {}) {
                 return `${hasTabs ? '<li><hr class="dropdown-divider"></li>' : ''}<li><button class="dropdown-item small set-album-pdf-pages-btn" data-song-id="${song.id}"${existingPdfTab ? ` data-tab-id="${existingPdfTab.id}"` : ''}>${existingPdfTab ? 'Edit' : 'Set'} ${pdfPagesNoun} PDF pages</button></li>`;
               })() : ''}
               <li><button class="dropdown-item small ${song.isCustom ? 'edit-custom-song-btn' : 'edit-song-btn'}" data-song-id="${song.id}">Edit song</button></li>
+              ${song.fromFolderLibrary && !song.id.includes('/Books/') ? `<li><button class="dropdown-item small move-song-btn" data-song-id="${song.id}">Move to…</button></li>` : ''}
               <li><button class="dropdown-item small manage-song-files-btn" data-song-id="${song.id}">Manage files</button></li>
               ${song.fromFolderLibrary ? `<li class="folder-files-slot" hidden data-files-path="${escapeHtml(song.id)}"></li>` : ''}
               <li><hr class="dropdown-divider"></li>
@@ -4678,6 +4983,18 @@ function setupSongRowActions(container) {
         });
     });
 
+    // Move a song to a Custom Music folder or an Artist/Album
+    container.querySelectorAll('.move-song-btn').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const { openPathMoveSongs } = await import('./pathMoveBulk.js');
+            await openPathMoveSongs([btn.dataset.songId], {
+                currentFolder: selectedFolderPath.join('/'),
+                onMoved: () => window.dispatchEvent(new CustomEvent('libraryDataChanged'))
+            });
+        });
+    });
+
     // Delete song from library (in Edit Mode)
     container.querySelectorAll('.delete-song-btn').forEach(btn => {
         btn.addEventListener('click', async (e) => {
@@ -4707,9 +5024,17 @@ function setupSongRowActions(container) {
         const songId = row.dataset.songId;
         if (!songId) return;
 
-        // Click row's empty space (outside actions) to play default tab
+        // Click row's empty space (outside actions) to play default tab, or toggle selection in select mode
         const handleRowClick = async (e) => {
             if (e.target.closest('button, .tab-row, .dropdown, a, input')) return;
+            if (customSelectMode && selectedArtist?.isCustom && row.closest('#libSongsList')) {
+                const cb = row.querySelector('.custom-song-check');
+                if (cb) {
+                    cb.checked = !cb.checked;
+                    cb.dispatchEvent(new MouseEvent('click', { bubbles: false, shiftKey: e.shiftKey }));
+                }
+                return;
+            }
             const song = folderLibrarySong(songId);
             if (song && song.tabOptions?.length > 0) {
                 const targetTab = (song.defaultTabId && song.tabOptions.find(t => t.id === song.defaultTabId)) || song.tabOptions[0];

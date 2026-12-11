@@ -9,6 +9,18 @@ import { plural, formatSize } from './pathFilesModel.js';
 
 const fold = (v) => String(v ?? '').normalize('NFC').toLowerCase().trim();
 
+/** All songs and books inside a Custom Music folder (including nested subfolders). */
+async function customFolderScope(folderPath) {
+    const lib = getFolderLibrary();
+    const prefix = `Custom Music/${folderPath}`;
+    const under = (p) => p === prefix || p.startsWith(`${prefix}/`);
+    const list = lib?.listSongs?.() || [];
+    return {
+        songs: list.filter((v) => v.kind !== 'book' && under(v.path)).map((v) => v.path),
+        books: list.filter((v) => v.kind === 'book' && under(v.path)).map((v) => v.path),
+    };
+}
+
 /** The song and book folders of an artist, or of one of its albums, from the whole library (songs a view setting hides included). */
 async function artistScope(artistName, albumTitle = null) {
     const lib = getFolderLibrary();
@@ -67,6 +79,8 @@ async function ask({ mode, heading, name, songs, books = [], onDone }) {
 
 export const askDeleteSongTabs = (song, { onDone } = {}) => ask({ mode: 'tabs', heading: 'Delete all tabs', name: song.title, songs: [song.id], onDone });
 
+export const askDeleteSongs = (songIds, { name, onDone } = {}) => ask({ mode: 'all', heading: 'Delete songs', name: name || `${songIds.length} ${songIds.length === 1 ? 'song' : 'songs'}`, songs: songIds, onDone });
+
 export async function askDeleteAlbumTabs(artistName, albumTitle, { onDone } = {}) {
     return ask({ mode: 'tabs', heading: 'Delete all tabs', name: albumTitle, ...(await artistScope(artistName, albumTitle)), onDone });
 }
@@ -91,6 +105,14 @@ export async function askDeleteArtistTabs(artistName, { onDone } = {}) {
 
 export async function askDeleteAlbum(artistName, albumTitle, { onDone } = {}) {
     return ask({ mode: 'all', heading: 'Delete album', name: albumTitle, ...(await artistScope(artistName, albumTitle)), onDone });
+}
+
+export async function askDeleteCustomFolderTabs(folderPath, { onDone } = {}) {
+    return ask({ mode: 'tabs', heading: 'Delete all tabs', name: folderPath, ...(await customFolderScope(folderPath)), onDone });
+}
+
+export async function askDeleteCustomFolder(folderPath, { onDone } = {}) {
+    return ask({ mode: 'all', heading: 'Delete folder', name: folderPath, ...(await customFolderScope(folderPath)), onDone });
 }
 
 export async function askDeleteArtist(artistName, { onDone } = {}) {
