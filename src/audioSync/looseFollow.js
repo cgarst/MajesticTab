@@ -115,7 +115,7 @@ function stop() {
     scrollPos = null;
     scrollSettling = false;
     shownKey = '';
-    document.body.classList.remove('loose-follow');
+    if (document.body.classList.contains('loose-follow')) document.body.classList.remove('loose-follow');
     if (active) { active = false; emit(); }
 }
 
