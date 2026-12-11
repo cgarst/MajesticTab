@@ -218,11 +218,13 @@ function buildRecord(ctx, scoreSha, scoreKey, media, key) {
     const found = findMedia(ctx, media);
     if (!found) return null;
     const over = ctx.overlay.get(`${found.recordingId}|${scoreSha}`);
-    if (over) return over.points.length ? { version: 2, media, anchorType: over.anchorType, points: over.points, updatedAt: over.updatedAt, restore: over.restore } : null;
+    if (over) return over.points.length ? { version: 2, media, anchorType: over.anchorType, points: over.points, updatedAt: over.updatedAt, ...(over.autoMapVersion ? { autoMapVersion: over.autoMapVersion } : {}), restore: over.restore } : null;
     const e = syncFor(viewOf(ctx), found.recordingId, scoreSha);
     if (!e || (e.anchorType === 'bar') === scoreKey) return null;
+    const autoMapVersion = Number.isInteger(e.data?.autoMapVersion) && e.data.autoMapVersion >= 1 ? e.data.autoMapVersion : null;
     return {
         version: 2, media, anchorType: e.anchorType, points: e.data.points, updatedAt: 0,
+        ...(autoMapVersion !== null ? { autoMapVersion } : {}),
         ...(e.stale === true ? { mappingStale: true } : {}), ...(e.borrowedFrom ? { borrowedFrom: key } : {}),
     };
 }
@@ -253,7 +255,7 @@ export function commitMapping(key, media, stored) {
     ctx.overlay.set(`${found.recordingId}|${scoreSha}`, stored);
     const newRecording = found.created && !viewOf(ctx)?.recordings.some((r) => r.id === found.recordingId)
         ? { id: found.recordingId, role: found.role || 'original', sources: [{ type: 'youtube', videoId: media.videoId }] } : null;
-    queueWrite(ctx, () => ctx.lib.writeMapping(ctx.path, { scoreSha, recordingId: found.recordingId, anchorType: stored.anchorType, points: stored.points, newRecording }), 'mapping');
+    queueWrite(ctx, () => ctx.lib.writeMapping(ctx.path, { scoreSha, recordingId: found.recordingId, anchorType: stored.anchorType, points: stored.points, autoMapVersion: stored.autoMapVersion ?? null, newRecording }), 'mapping');
     return true;
 }
 

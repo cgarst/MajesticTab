@@ -1002,6 +1002,13 @@ async function initAppInner() {
     console.log('[App Init] Query string:', window.location.search);
 
     await initSyncRecordStore(); // sync points live in IndexedDB: load them before anything reads them
+    if (!localStorage.getItem('majestictab_automap_v1_migrated')) {
+        try {
+            const { migrateAutoMapRecords } = await import('./audioSync/syncStore.js');
+            migrateAutoMapRecords();
+            localStorage.setItem('majestictab_automap_v1_migrated', '1');
+        } catch { /* ignore */ }
+    }
     clearLooseStorage(); // what an earlier run kept for files opened outside the library; before any file opens
     initIOSAudioUnlock();
     setupExportPDFButton();

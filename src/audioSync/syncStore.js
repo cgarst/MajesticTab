@@ -37,6 +37,14 @@ export const SYNC_CHANGED_EVENT = 'audiosync:changed';
 
 export const AUDIO_SYNC_PREFIX = 'audio_sync_';
 export const AUDIO_SYNC_VERSION = 2;
+export const AUTO_MAP_VERSION = 1;
+
+/** Whether a sync record was auto-mapped with an older algorithm than `currentVersion`. */
+export function isAutoMapOutdated(record, currentVersion = AUTO_MAP_VERSION) {
+    if (!record || record.borrowed || record.inherited || record.mappingStale) return false;
+    if (!record.points?.some((p) => p.source === 'auto')) return false;
+    return (record.autoMapVersion ?? 0) < currentVersion;
+}
 
 const POINT_SOURCES = new Set(['tap', 'manual', 'auto']);
 const ANCHOR_TYPES = new Set(['bar', 'pdf', 'text']);
@@ -151,7 +159,8 @@ export function normalizeRecord(raw, key = null) {
     const restorePoints = raw.restore?.same === true ? points.map((p) => ({ ...p }))
         : Array.isArray(raw.restore?.points) ? clean(raw.restore.points) : [];
     const restore = restorePoints.length ? { points: restorePoints, savedAt: Number.isFinite(raw.restore.savedAt) ? raw.restore.savedAt : 0 } : null;
-    return { version: AUDIO_SYNC_VERSION, media, anchorType, points, updatedAt: Number.isFinite(raw.updatedAt) ? raw.updatedAt : 0, ...(restore ? { restore } : {}) };
+    const autoMapVersion = Number.isInteger(raw.autoMapVersion) && raw.autoMapVersion >= 1 ? raw.autoMapVersion : null;
+    return { version: AUDIO_SYNC_VERSION, media, anchorType, points, updatedAt: Number.isFinite(raw.updatedAt) ? raw.updatedAt : 0, ...(autoMapVersion !== null ? { autoMapVersion } : {}), ...(restore ? { restore } : {}) };
 }
 
 /** A mapping the folder library gave, as the store's record (flags kept). */
@@ -179,6 +188,7 @@ export function serializeRecord(rec) {
     }
     return {
         version: AUDIO_SYNC_VERSION, media: rec.media, anchorType: rec.anchorType, points: toSyncPoints(rec.points, rec.anchorType), updatedAt: rec.updatedAt,
+        ...(rec.autoMapVersion ? { autoMapVersion: rec.autoMapVersion } : {}),
         // A restore point equal to the points (a pack's, until the person edits) is stored as a marker, not a second copy:
         // the copy doubled every record and the pack's stems each held one
         ...(rec.restore ? { restore: samePoints(rec.restore.points, rec.points)
@@ -335,14 +345,16 @@ export function loadRestorePoint(songKey, media, storage = recordStorage) {
  * importer's, or the current ones the person chose to keep); `holdPrevious` (an edit in the sync editor) makes the
  * points the record had before into its restore point when it has none yet. Returns the record.
  */
-export function saveRecord(songKey, media, points, storage = recordStorage, now = Date.now(), anchorType = anchorTypeOf(points), { restoreTo = null, holdPrevious = false } = {}) {
-    if (pathCtxOf(songKey)) return savePathRecord(songKey, media, points, now, anchorType, { restoreTo, holdPrevious });   // folder library: to the library store, not a per-key record
+export function saveRecord(songKey, media, points, storage = recordStorage, now = Date.now(), anchorType = anchorTypeOf(points), { restoreTo = null, holdPrevious = false, autoMapVersion = null } = {}) {
+    if (pathCtxOf(songKey)) return savePathRecord(songKey, media, points, now, anchorType, { restoreTo, holdPrevious, autoMapVersion });   // folder library: to the library store, not a per-key record
     if (!libraryHere() && !isPackKey(songKey)) return null;   // a browser without its library flag keeps only what an opened pack carries (libraryHere.js)
     const key = storageKey(songKey, media);
     if (!key) return null;
-    const record = normalizeRecord({ version: AUDIO_SYNC_VERSION, media, anchorType, points, updatedAt: now });
-    if (!record) return null;
     const before = loadOwnRecord(songKey, media, storage);
+    const resolvedVersion = Number.isInteger(autoMapVersion) && autoMapVersion >= 1 ? autoMapVersion
+        : (points?.some((p) => p?.source === 'auto') && before?.autoMapVersion ? before.autoMapVersion : null);
+    const record = normalizeRecord({ version: AUDIO_SYNC_VERSION, media, anchorType, points, updatedAt: now, ...(resolvedVersion ? { autoMapVersion: resolvedVersion } : {}) });
+    if (!record) return null;
     // New points over a map set aside keep it as the restore point, where there is none
     const replacesAside = isAside(songKey, before?.points);
     let restore = before?.restore || null;
@@ -368,11 +380,13 @@ export function saveRecord(songKey, media, points, storage = recordStorage, now 
 }
 
 /** saveRecord for a path song: the same record and restore rules, kept in the session and written as a mapping file (an emptied mapping is written with no points, nothing is deleted). */
-function savePathRecord(songKey, media, points, now, anchorType, { restoreTo, holdPrevious }) {
-    const record = normalizeRecord({ version: AUDIO_SYNC_VERSION, media, anchorType, points, updatedAt: now });
-    if (!record) return null;
+function savePathRecord(songKey, media, points, now, anchorType, { restoreTo, holdPrevious, autoMapVersion = null }) {
     const prev = fromPathRecord(mappingRecord(songKey, media));
     const before = prev && !prev.borrowed ? prev : null;
+    const resolvedVersion = Number.isInteger(autoMapVersion) && autoMapVersion >= 1 ? autoMapVersion
+        : (points?.some((p) => p?.source === 'auto') && before?.autoMapVersion ? before.autoMapVersion : null);
+    const record = normalizeRecord({ version: AUDIO_SYNC_VERSION, media, anchorType, points, updatedAt: now, ...(resolvedVersion ? { autoMapVersion: resolvedVersion } : {}) });
+    if (!record) return null;
     if (!record.points.length && !before) return record;   // nothing to clear
     let restore = before?.restore || null;
     if (restoreTo) {
@@ -382,7 +396,7 @@ function savePathRecord(songKey, media, points, now, anchorType, { restoreTo, ho
         restore = { points: before.points, savedAt: before.updatedAt };
     }
     if (restore) record.restore = restore;
-    const stored = { anchorType: record.anchorType, points: toSyncPoints(record.points, record.anchorType), updatedAt: now, ...(restore ? { restore: { points: toSyncPoints(restore.points, record.anchorType), savedAt: restore.savedAt } } : {}) };
+    const stored = { anchorType: record.anchorType, points: toSyncPoints(record.points, record.anchorType), updatedAt: now, ...(record.autoMapVersion ? { autoMapVersion: record.autoMapVersion } : {}), ...(restore ? { restore: { points: toSyncPoints(restore.points, record.anchorType), savedAt: restore.savedAt } } : {}) };
     if (!commitMapping(songKey, media, stored)) return null;
     removeAside(songKey, record.points);
     return record;
@@ -524,4 +538,27 @@ export function clearAudioSync(storage = recordStorage) {
         if (k && k.startsWith(AUDIO_SYNC_PREFIX)) keys.push(k);
     }
     for (const k of keys) storage.removeItem(k);
+}
+
+/**
+ * Marks existing auto-mapped records that have no `autoMapVersion` as version 1.
+ * @returns {number} number of records updated
+ */
+export function migrateAutoMapRecords(storage = recordStorage) {
+    let migrated = 0;
+    const keys = [];
+    for (let i = 0; i < storage.length; i++) {
+        const k = storage.key(i);
+        if (k && k.startsWith(AUDIO_SYNC_PREFIX) && !k.startsWith(SHARE_PREFIX)) keys.push(k);
+    }
+    for (const k of keys) {
+        const rec = parse(storage.getItem(k), k);
+        if (!rec || rec.autoMapVersion || !rec.points.some((p) => p.source === 'auto')) continue;
+        rec.autoMapVersion = 1;
+        try {
+            storage.setItem(k, JSON.stringify(serializeRecord(rec)));
+            migrated++;
+        } catch { /* quota: skip */ }
+    }
+    return migrated;
 }

@@ -10,8 +10,10 @@ import { SAMPLE_RATE } from './alignFeatures.js';
 import { getAudioFile } from './audioFileStore.js';
 import { getRecordingMeta } from './recordingMeta.js';
 import { stemsOfMeta } from './stemSet.js';
-import { loadRecord, saveRecord, SYNC_CHANGED_EVENT } from './syncStore.js';
+import { loadRecord, saveRecord, SYNC_CHANGED_EVENT, AUTO_MAP_VERSION, isAutoMapOutdated } from './syncStore.js';
 import { saveDoubts } from './mapDoubts.js';
+
+export { AUTO_MAP_VERSION, isAutoMapOutdated };
 
 const FAILURES = {
     'no-fit': 'This recording does not fit the score well enough to map. It may be a different version or arrangement.',
@@ -124,7 +126,7 @@ export async function autoMap(songKey, media, { scoreBytes, onProgress, signal }
     const samples = await readAudio(songKey, media, signal);
     onProgress?.(0.15);
     const result = await align({ timeline, notes, samples, sampleRate: SAMPLE_RATE, points: own }, (s) => onProgress?.(0.15 + s * 0.85), signal);
-    if (!saveRecord(songKey, media, result.points, undefined, undefined, 'bar', { holdPrevious: true })) {
+    if (!saveRecord(songKey, media, result.points, undefined, undefined, 'bar', { holdPrevious: true, autoMapVersion: AUTO_MAP_VERSION })) {
         throw new AutoMapError('failed', 'The mapping could not be saved.');
     }
     saveDoubts(songKey, media, result.doubtful);

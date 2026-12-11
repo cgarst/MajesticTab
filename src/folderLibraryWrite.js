@@ -27,12 +27,12 @@ function targetFor(view, score, rec, scoreSha) {
 /**
  * Writes the mapping of one recording for one score.
  * @param view  the merged view of the song (before the edit)
- * @param req   { scoreSha, recordingId, anchorType, points (Music Pack points), newRecording?: song.json recording entry to add }
+ * @param req   { scoreSha, recordingId, anchorType, points (Music Pack points), autoMapVersion?: number|null, newRecording?: song.json recording entry to add }
  * @param versions  Map path -> version last seen by this session (updated here), for ifVersion
  * @param base  { opened, songBaseline }: `opened` says `versions` holds what the song's files were when it opened (a file not in it did not exist then); `songBaseline` is { get(), set(v) } for song.json as it was then ({ doc, version } | null)
  * @returns { ok: true, path } | { ok: false, reason: 'unknown-score' | 'alternate-mapping' | 'unknown-recording' | 'conflict' }
  */
-export async function writeMappingFile(store, view, { scoreSha, recordingId, anchorType, points, newRecording = null }, versions = new Map(), { opened = false, songBaseline } = {}) {
+export async function writeMappingFile(store, view, { scoreSha, recordingId, anchorType, points, newRecording = null, autoMapVersion = null }, versions = new Map(), { opened = false, songBaseline } = {}) {
     const score = (view.scores || []).find((s) => s.sha256 === scoreSha);
     if (!score) return { ok: false, reason: 'unknown-score' };
     const rec = view.recordings.find((r) => r.id === recordingId) || null;
@@ -54,6 +54,8 @@ export async function writeMappingFile(store, view, { scoreSha, recordingId, anc
     const base = { ...(prev && typeof prev === 'object' && !Array.isArray(prev) ? prev : {}) };
     // a text tab's id is its name (`file:<name>`, edited in place): recorded as `score`, never as a sha256
     if (isTextTabId(scoreSha)) delete base.scoreSha256;
+    if (Number.isInteger(autoMapVersion) && autoMapVersion >= 1) base.autoMapVersion = autoMapVersion;
+    else if (!points.some((p) => p?.source === 'auto')) delete base.autoMapVersion;
     const data = { ...base, version: 1, recording: recordingId, anchorType, ...(isTextTabId(scoreSha) ? { score: scoreSha } : { scoreSha256: scoreSha }), points };
     const text = JSON.stringify(data, null, 2) + '\n';
     const ifVersion = versions.has(path) ? versions.get(path) : (opened ? null : (entry ? entry.version : null));   // opened: the version seen when the song opened, not at this write

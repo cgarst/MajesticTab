@@ -14,7 +14,7 @@ import { addToSongFolder, songFolderFor } from './storage/songFolderAdd.js';
 import { addBookToFolder, addSlicesToBook, setSongBookPages } from './storage/bookFolderAdd.js';
 import { MOVED_HASHES_KEY } from './storage/songFolderReconcile.js';
 import { loadSongView, bookPrintOf, isTextTabRel, isTextTabId } from './storage/songFolderMerge.js';
-import { ConflictError } from './storage/contract.js';
+import { ConflictError, readText, writeText } from './storage/contract.js';
 import { storeSource } from './storage/packStore.js';
 import { writeMappingFile, writeSelected, writeAudio, writeStemGroup, writePinned, writeDefaultTab, writeSongFacts, writeSongMusicBrainz, writeTabTuning, writeSynthMidi } from './folderLibraryWrite.js';
 import { readSongJson, updateSongJson, putSongIndex } from './storage/songJson.js';
@@ -226,6 +226,52 @@ export async function backfillSongJsonIndex(store, roots, inputsByPath, { concur
 }
 
 /**
+ * Migration task: marks existing auto-mapped sync files (`sync/*.json` and `<Tab>/sync/*.json`) that have no
+ * `autoMapVersion` as version 1. Leaves `.mpak` files untouched.
+ */
+export async function backfillAutoMapVersion(store, roots, inputsByPath, { concurrency = 6, failedPaths = null } = {}) {
+    if (!store || !Array.isArray(roots) || !inputsByPath) return 0;
+    const tasks = [];
+    for (const r of roots) {
+        if ((r.kind !== 'song' && r.kind !== 'book') || r.hidden) continue;
+        const inputs = inputsByPath.get(r.path)?.inputs;
+        if (!inputs) continue;
+        for (const map of [inputs.syncData, inputs.tabSyncData]) {
+            if (!map || typeof map !== 'object') continue;
+            for (const [rel, data] of Object.entries(map)) {
+                if (!data || data.error || typeof data !== 'object') continue;
+                if (Number.isInteger(data.autoMapVersion) && data.autoMapVersion >= 1) continue;
+                if (!Array.isArray(data.points) || !data.points.some((p) => p?.source === 'auto')) continue;
+                const filePath = `${r.path}/${rel}`;
+                if (failedPaths?.has(filePath)) continue;
+                tasks.push({ filePath, data });
+            }
+        }
+    }
+    if (!tasks.length) return 0;
+    let at = 0, updated = 0;
+    const worker = async () => {
+        while (at < tasks.length) {
+            const t = tasks[at++];
+            try {
+                const entry = await store.stat(t.filePath);
+                if (!entry) continue;
+                const cur = JSON.parse(await readText(store, t.filePath));
+                if (!cur || typeof cur !== 'object' || Number.isInteger(cur.autoMapVersion)) continue;
+                if (!Array.isArray(cur.points) || !cur.points.some((p) => p?.source === 'auto')) continue;
+                await writeText(store, t.filePath, JSON.stringify({ ...cur, autoMapVersion: 1 }, null, 2) + '\n', { ifVersion: entry.version });
+                t.data.autoMapVersion = 1;
+                updated++;
+            } catch (err) {
+                if (!(err instanceof ConflictError)) failedPaths?.add(t.filePath);
+            }
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(concurrency, tasks.length) }, worker));
+    return updated;
+}
+
+/**
  * @param deps.storage    flag storage (getItem); default localStorage
  * @param deps.indexedDB, deps.IDBKeyRange   injected factory for tests; default the globals
  * @param deps.readPack   pack reader for the merge; default the range-read reader
@@ -279,6 +325,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
     // (`folderLibrary:reading` events { phase: 'start' | 'progress' | 'done', scanPhase: 'listing' | 'hashing' | 'songs', listed, current, total }) and lists the
     // songs already read as it goes. A later read keeps the list it has until the new one is complete.
     let reading = null;
+    const failedAutoMapPaths = new Set();
     const SONG_READS_AT_ONCE = 6;
     const sayReading = () => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:reading', { detail: { ...(reading || { scanPhase: 'listing', listed: 0, current: 0, total: 0 }), phase: reading ? 'progress' : 'done' } })); } catch { /* no events here (tests) */ } };
     const sayReadingPhase = (phase) => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:reading', { detail: { ...(reading || { scanPhase: 'listing', listed: 0, current: 0, total: 0 }), phase } })); } catch { /* no events here (tests) */ } };
@@ -372,6 +419,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         for (const row of pending.put) next.set(row.path, row);
         keptInputs = next; storedInputPaths = new Set(next.keys());
         if (isDesktopFolder(store)) void backfillSongJsonIndex(store, result.roots, keptInputs).catch((err) => console.warn('[library] song.json index backfill failed', err));
+        void backfillAutoMapVersion(store, result.roots, keptInputs, { failedPaths: failedAutoMapPaths }).catch((err) => console.warn('[library] autoMapVersion backfill failed', err));
     }
 
     const isDesktopFolder = (s) => {
