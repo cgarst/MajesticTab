@@ -245,17 +245,25 @@ function sortSongsList(songs, sortMode) {
 function bindFilterSortToolbar(container, { inputId, clearId, selectId, showMoreId, setFilter, setSort, onResetLimit, onShowMore, rerender }) {
     let timer = null;
     const inputEl = container.querySelector(`#${inputId}`);
+    inputEl?.addEventListener('keydown', (e) => {
+        if (e.key === 'Backspace') e.stopPropagation();
+    });
     inputEl?.addEventListener('input', () => {
         clearTimeout(timer);
         timer = setTimeout(async () => {
             const pos = inputEl.selectionStart;
             setFilter(inputEl.value);
             onResetLimit?.();
-            await rerender();
-            const nextInput = container.querySelector(`#${inputId}`);
-            if (nextInput) {
-                nextInput.focus({ preventScroll: true });
-                if (typeof pos === 'number') nextInput.setSelectionRange(pos, pos);
+            document.body.dataset.suspendKeynav = '1';
+            try {
+                await rerender();
+                const nextInput = container.querySelector(`#${inputId}`);
+                if (nextInput) {
+                    nextInput.focus({ preventScroll: true });
+                    if (typeof pos === 'number') nextInput.setSelectionRange(pos, pos);
+                }
+            } finally {
+                delete document.body.dataset.suspendKeynav;
             }
         }, 160);
     });
@@ -1368,7 +1376,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
     const savedSongsScroll = (keepSongsScroll && container) ? (container.querySelector('.pane.songs .pane-scroll')?.scrollTop || 0) : 0;
     if (container) {
         if (!keepScroll) container.scrollTop = 0;
-        blurActiveLibraryElement(container);
+        blurActiveLibraryElement(container, Boolean(document.activeElement?.closest?.('.custom-folder-filter-input')));
     }
     syncLibraryBottomNav();
     // The very first read of a library can take a while: draw the songs read so far with a line saying how far it is, and again as more come in.

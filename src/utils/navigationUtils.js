@@ -238,8 +238,11 @@ export function setupKeyboardNavigation(getConfig) {
             || (e.key === 'MediaPlay' && !(isSynthPlaying() || isRealAudioPlaying()))
             || (e.key === 'MediaPause' && (isSynthPlaying() || isRealAudioPlaying()));
 
+        // Suspend global keyboard navigation while a filter input is re-rendering
+        if (document.body?.dataset?.suspendKeynav === '1') return;
+
         // Avoid handling keys when focused on editable text elements
-        const activeEl = document.activeElement;
+        const activeEl = (document.activeElement && document.activeElement !== document.body) ? document.activeElement : e.target;
         const isTextInput = activeEl && (
             (activeEl.tagName === 'INPUT' && !['radio', 'checkbox', 'button', 'submit', 'range'].includes(activeEl.type)) ||
             activeEl.tagName === 'TEXTAREA' ||
