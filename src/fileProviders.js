@@ -10,7 +10,8 @@ import { detectFileMetadata } from './utils/tuningUtils.js';
 import { isSupportedTabFile } from './utils/fileHandlingUtils.js';
 import { isMpakFile, openMpak, unpackMpak } from './mpak.js';
 import { showToast, showBusyToast, dismissToast } from './utils/toast.js';
-import { fileForPath, pathLibrary } from './folderLibraryPath.js';
+import { showLoadingCard, hideLoadingCard } from './utils/loadingCard.js';
+import { fileForPath, pathLibrary, getFolderLibrary } from './folderLibraryPath.js';
 import { libraryHere } from './libraryHere.js';
 
 const providers = new Map();
@@ -121,11 +122,7 @@ export async function openLocalFile(file) {
  * Opens a folder-library song by path (path id; the caller checks with pathLibrary). Reads only. `beforeLoad` runs once the file is in hand.
  * @returns {Promise<boolean>} false when the score cannot be read here (a pack, a missing file)
  */
-export async function openLibraryPath(path, tabRef = null, context = {}, { beforeLoad, beforeOpen } = {}) {
-    const [{ getFolderLibrary }, { showLoadingCard, hideLoadingCard }] = await Promise.all([
-        import('./folderLibraryPath.js'),
-        import('./utils/loadingCard.js'),
-    ]);
+export async function openLibraryPath(path, tabRef = null, context = {}, { beforeLoad, beforeOpen, onFail } = {}) {
     const output = typeof document !== 'undefined' ? document.getElementById('output') : null;
     const view = getFolderLibrary()?.getSong?.(path);
     const loadingToken = output ? showLoadingCard(output, {
@@ -139,11 +136,13 @@ export async function openLibraryPath(path, tabRef = null, context = {}, { befor
         file = await fileForPath(path, tabRef);
         if (!file) {
             if (loadingToken !== null) hideLoadingCard(loadingToken, output);
+            onFail?.();
             return false;
         }
         await beforeOpen?.(file);
     } catch (err) {
         if (loadingToken !== null) hideLoadingCard(loadingToken, output);
+        onFail?.();
         throw err;
     }
     file.setlistId = context.setlistId || null;

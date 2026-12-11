@@ -3915,7 +3915,7 @@ async function manageFolderBooks(btn, artistName, albumTitle) {
         isSynced: () => false,
         tabMeta: (t) => (t.pages ? `${t.pages} pages` : ''),
         on: {
-            openTab: async (tab) => { if (!(await openLibraryPath(tab.folderBookPath, tab.id, {}, { beforeLoad: () => closeLibraryModal() }))) showToast(BOOK_NOT_OPENED, 'error'); },
+            openTab: async (tab) => { if (!(await openLibraryPath(tab.folderBookPath, tab.id, {}, libraryOpenHooks()))) showToast(BOOK_NOT_OPENED, 'error'); },
             makeDefault: () => {},
             removeTab: async (tabId) => { const p = pathOf(tabId); if (p) (await import('./pathMoveDialog.js')).openPathDeleteBook(p, { title: books.find((b) => b.id === tabId).name.replace(/\.pdf$/i, ''), onDeleted: changed }); },
             // the albums of the library, by their folder (a custom folder is its own album), except this one
@@ -3945,7 +3945,7 @@ async function addTextTabToSong(songId) {
         const out = await getFolderLibrary().addMusic({ path: songId, scores: [{ name: `${title} (text).txt`, data: new TextEncoder().encode('\n'), label: `${title} (text)` }], makeDefault: !(view?.scores || []).length });
         if (!out?.ok || !out.added[0]) throw new Error(out?.reason || 'not added');
         window.dispatchEvent(new CustomEvent('libraryDataChanged'));
-        await openLibraryPath(songId, out.added[0].sha256, {}, { beforeLoad: () => closeLibraryModal() });
+        await openLibraryPath(songId, out.added[0].sha256, {}, libraryOpenHooks());
     } catch (err) {
         console.warn('Could not add a text tab:', err);
         showToast('Could not add a text tab', 'error');
@@ -4910,9 +4910,14 @@ function matchSongInAlbum(songs, fileName) {
 }
 
 /** Open a library song's tab by id (null tabId = default tab), optionally as part of a setlist. */
+const libraryOpenHooks = () => ({
+    beforeLoad: () => closeLibraryModal(true),
+    onFail: () => { if (!getCurrentFile()) openLibraryModal(); },
+});
+
 export async function openLibraryTab(songId, tabId = null, setlistContext = {}) {
     if (!pathLibrary(songId)) return false;
-    return openLibraryPath(songId, tabId, setlistContext, { beforeLoad: () => closeLibraryModal() });
+    return openLibraryPath(songId, tabId, setlistContext, libraryOpenHooks());
 }
 
 /** Load a song's tab into the viewer: a song opens from its folder, an album book opens as its PDF, whole. */
@@ -5322,7 +5327,7 @@ function renderAddAlbumTracksList(tracks, existingSongMap = new Map(), artistNam
 // -----------------------------------------------------------------------------
 /** Opens a recent item's tab from its song's folder; opening it from here records nothing. */
 export async function openRecentItem(r) {
-    if (pathLibrary(r.librarySongId) && await openLibraryPath(r.librarySongId, r.tabId || null, {}, { beforeLoad: () => closeLibraryModal() })) return;
+    if (pathLibrary(r.librarySongId) && await openLibraryPath(r.librarySongId, r.tabId || null, {}, libraryOpenHooks())) return;
     showToast(`File "${r.name}" could not be opened.`, 'warning');
 }
 
