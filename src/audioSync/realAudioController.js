@@ -670,7 +670,7 @@ export function playPauseRealAudio() {
     // With sync data and the count-in on, a bar of clicks at the recording's tempo comes before it starts
     if (synthPlayerState.countInEnabled && !isRealAudioPlaying()) {
         const plan = getAudioSyncSession()?.usable?.() ? getAudioSyncSession().countInPlan?.() : null;
-        if (plan && shouldCountInForBar(synthPlayerState.countInMode, plan.isBarOne)) {
+        if (plan && shouldCountInForBar(synthPlayerState.countInMode, plan.isBeatOne)) {
             const gen = ++realCountInGen;
             const source = getRealAudioActiveSource();
             cancelRealCountIn = () => {};

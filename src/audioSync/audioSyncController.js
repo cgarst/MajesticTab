@@ -169,7 +169,7 @@ export function startAudioSync({ source, points: storedPoints, alignToCursor = f
         const mask = drumClickMask({ recording: true });
         const downbeatAtStart = Boolean(clicks[startIdx] && Math.abs(scoreToMedia(resolved, clicks[startIdx].ms) - nowMs) < 40 * rate);
         const downbeatMasked = Boolean(mask && !mask[startIdx]);
-        return { beats, intervalMs, isBarOne: i === 0, downbeatIndex: startIdx, downbeatAtStart, downbeatMasked };
+        return { beats, intervalMs, isBeatOne: startIdx === 0, downbeatIndex: startIdx, downbeatAtStart, downbeatMasked };
     }
 
     const follower = createFollower({

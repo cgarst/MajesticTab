@@ -372,7 +372,7 @@ export function initSettingsPage() {
         if (soundGroup) panes.player.appendChild(soundGroup);
         const practiceGroup = defaultRows('Default practice', 3, [
             'Whether the metronome starts on when a song opens. "Without drums" falls back to "On" when a song has no drum track.',
-            'Whether play counts in a bar first. "Beginning only" counts in only when starting from bar 1.'
+            'Whether play counts in a bar first. "Beginning only" counts in only when starting from beat 1.'
         ]);
         if (practiceGroup) panes.player.appendChild(practiceGroup);
         const resetBtn = $('defaultsResetBtn');

@@ -4820,6 +4820,32 @@ body.reader-loading .reading-line { visibility: hidden; }
 .reading-line-turn.is-up { top: auto; bottom: 12px; }
 /* Guitar Pro: in the margin beside the line being played */
 .gp-turn-count { z-index: 1000; }
+/* Count-in beat indicator: flat floating readout over the top-center of the score, gone on beat 1 */
+.count-in-display {
+  position: fixed; left: 50%; top: calc(var(--topbar-h, 57px) + 16px); transform: translateX(-50%); z-index: 1060;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 72px; padding: 10px 18px 12px;
+  background: var(--s2); border-radius: var(--r-card); box-shadow: var(--shadow-float);
+  pointer-events: none; user-select: none;
+  opacity: 1; transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+.count-in-display[hidden] { display: none; }
+.count-in-display.is-hiding { opacity: 0; transform: translateX(-50%) translateY(-4px) scale(0.96); }
+body.reading-mode .count-in-display { top: calc(env(safe-area-inset-top, 0px) + 16px); }
+.count-in-num { font: 700 44px/1 var(--font-display); color: var(--ink); font-variant-numeric: tabular-nums; }
+@keyframes countInTick { from { transform: scale(1.08); } to { transform: scale(1); } }
+.count-in-num.is-tick { animation: countInTick var(--dur-fast) var(--ease-out); }
+.count-in-dots { display: flex; align-items: center; gap: 6px; }
+.count-in-dot {
+  width: 6px; height: 6px; border-radius: 50%; background: var(--ink2); opacity: 0.35;
+  transition: opacity var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+.count-in-dot.is-done { opacity: 0.7; }
+.count-in-dot.is-active { opacity: 1; background: var(--ink); transform: scale(1.25); }
+.count-in-display.is-beat-one .count-in-dot.is-active { background: var(--action); }
+@media (prefers-reduced-motion: reduce) {
+  .count-in-display, .count-in-dot { transition: none; }
+  .count-in-num.is-tick { animation: none; }
+}
 /* Playhead inside a PDF page: the Guitar Pro reader's cursor (a vertical pill with a pointed bottom, in the playhead colour,
    flat, multiplied onto a light sheet), one row of music tall, centred on the place the recording is at. */
 .pdf-cursor { position: absolute; left: 0; top: 0; z-index: 6; width: 20px; margin-left: -10px; box-sizing: border-box; pointer-events: none; will-change: transform; opacity: 1; transition: opacity var(--dur-base) var(--ease-out); }

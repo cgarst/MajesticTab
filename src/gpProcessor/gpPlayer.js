@@ -16,6 +16,7 @@ import { applySoundFontsToApi } from '../soundFontStore.js';
 import { deriveSections, DEFAULT_MIN_BARS } from './songSections.js';
 import { createGlide } from '../utils/pagedScroll.js';
 import { countFor, createTurnMark, getShowTurnCount, nextLine } from '../utils/turnCount.js';
+import { showCountInBeat, hideCountInDisplay } from '../utils/countInDisplay.js';
 import { buildBeatMap } from '../audioSync/beatMap.js';
 import { buildScoreTimeline, playedBarsFromLookup, buildClickList, playedBeats, tickToScoreMs, scoreMsToTick } from '../audioSync/scorePositions.js';
 import { drumHitTicks, clicksWithoutDrums, isDrumTrack } from '../metronome/drumCoverage.js';
@@ -2711,6 +2712,7 @@ function scheduleClick(accent, delaySec) {
 export function scheduleCountInClicks({ beats, intervalMs, onStart, includeDownbeat = false }) {
     let done = false;
     let timer = 0;
+    const beatTimers = [];
     const nodes = [];
     const ctx = clickContext;
     const stepSec = intervalMs / 1000;
@@ -2720,6 +2722,9 @@ export function scheduleCountInClicks({ beats, intervalMs, onStart, includeDownb
             const delaySec = Math.max(0, t0 + n * stepSec - ctx.currentTime);
             const item = scheduleClick(n === 0, delaySec);
             if (item) nodes.push(item);
+            beatTimers.push(setTimeout(() => {
+                if (!done) showCountInBeat(n + 1, beats);
+            }, delaySec * 1000));
         }
         if (includeDownbeat) {
             const downbeatDelay = Math.max(0, t0 + beats * stepSec - ctx.currentTime);
@@ -2731,6 +2736,7 @@ export function scheduleCountInClicks({ beats, intervalMs, onStart, includeDownb
             if (done) return;
             done = true;
             timer = 0;
+            hideCountInDisplay();
             onStart();
         }, totalMs);
     } else {
@@ -2740,9 +2746,11 @@ export function scheduleCountInClicks({ beats, intervalMs, onStart, includeDownb
             if (n >= beats) {
                 done = true;
                 timer = 0;
+                hideCountInDisplay();
                 onStart();
                 return;
             }
+            showCountInBeat(n + 1, beats);
             playClick(n === 0);
             n++;
             timer = setTimeout(step, intervalMs);
@@ -2753,6 +2761,8 @@ export function scheduleCountInClicks({ beats, intervalMs, onStart, includeDownb
         if (done) return;
         done = true;
         if (timer) { clearTimeout(timer); timer = 0; }
+        for (const t of beatTimers) clearTimeout(t);
+        hideCountInDisplay({ immediate: true });
         for (const item of nodes) {
             pendingClicks.delete(item);
             try { item.osc.onended = null; item.osc.stop(); item.osc.disconnect(); item.gain.disconnect(); } catch (_) {}
@@ -2919,9 +2929,11 @@ function startCountIn() {
     if (!song?.clicks.length) return false;
     const { clicks } = song;
     const speed = currentSpeedFactor();
-    let i = Math.min(clicks.length - 1, firstClickAtOrAfter(clicks, jamPlayerControl.timeMs()));
+    const nowMs = jamPlayerControl.timeMs();
+    let i = Math.min(clicks.length - 1, firstClickAtOrAfter(clicks, nowMs));
     while (i > 0 && !clicks[i].accent) i--;
-    if (!shouldCountInForBar(synthPlayerState.countInMode, i === 0)) return false;
+    const isBeatOne = nowMs <= clicks[0].ms + 40;
+    if (!shouldCountInForBar(synthPlayerState.countInMode, isBeatOne)) return false;
     let beats = 1;
     while (clicks[i + beats] && !clicks[i + beats].accent) beats++;
     const barMs = clicks[i + beats] ? clicks[i + beats].ms - clicks[i].ms : (i > 0 ? clicks[i].ms - clicks[i - 1].ms : 500) * beats;

@@ -168,8 +168,8 @@ export function countInThen(start) {
     if (cancelFreeCountIn) { cancelCountIn(); return true; }
     if (!source || source.isPlaying()) return false;
     const mode = hooks?.getCountInMode ? hooks.getCountInMode() : (hooks?.isCountInOn?.() ? 'on' : 'off');
-    const isBarOne = source.getTimeMs() < beats * beatMs();
-    if (!shouldCountInForBar(mode, isBarOne)) return false;
+    const isBeatOne = source.getTimeMs() < beatMs();
+    if (!shouldCountInForBar(mode, isBeatOne)) return false;
     const countBeats = beats;
     const stepMs = intervalMs();
     if (hooks?.ensureClickContextRunning && hooks?.scheduleCountInClicks) {
