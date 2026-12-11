@@ -546,14 +546,12 @@ export async function openLibraryModal(initialView = 'library') {
     if (mainContent) mainContent.style.display = 'none';
 
     // Update top bar for Library Mode
-    const modeButtons = document.getElementById('modeButtons');
     const globalAudio = document.getElementById('globalAudioControls');
     const audioSourcePill = document.getElementById('audioSourcePill');
     const navButtons = document.getElementById('navButtons');
     const brandText = document.getElementById('brand-text');
     const songBreadcrumb = document.getElementById('songBreadcrumb');
 
-    if (modeButtons) modeButtons.style.display = 'none';
     if (globalAudio) globalAudio.style.display = 'none';
     if (audioSourcePill) audioSourcePill.style.display = 'none';
     if (navButtons) navButtons.style.display = 'none';
@@ -594,13 +592,10 @@ export function closeLibraryModal(force = false) {
         if (mainContent) mainContent.style.display = '';
 
         // Restore top bar for Song Mode
-        const modeButtons = document.getElementById('modeButtons');
         const navButtons = document.getElementById('navButtons');
         const brandText = document.getElementById('brand-text');
         const songBreadcrumb = document.getElementById('songBreadcrumb');
         const songTitleEl = document.getElementById('topBarSongTitle');
-
-        if (modeButtons) modeButtons.style.display = currentOpen ? 'flex' : 'none';
 
         // The library hid the fretboard; coming back to a Guitar Pro song brings it back
         try {

@@ -2222,7 +2222,6 @@ body.fretboard-open {
 @media (max-width: 576px) {
   body:not(.library-view-active) .top-bar-song-btn .breadcrumb-song-title { display: block !important; max-width: none; font-size: 20px; }
   body:not(.library-view-active) .top-bar-song-btn { min-width: 0; max-width: 100%; }
-  body:not(.library-view-active) #centerSection { display: none !important; }
   body:not(.library-view-active) #topBar { grid-template-columns: minmax(0, 1fr) auto !important; }
   body:not(.library-view-active) #pageIndicator { display: none; }
 }
@@ -2986,8 +2985,6 @@ body.fretboard-open {
 .data-task-slot #restoreChangeLocationBtn { min-height: 32px; }
 
 /* ---------- Reader vocabulary: View, Song, Guitar, Tools. Four labelled buttons, then Full screen and the page buttons ---------- */
-/* Page / Scroll lives in View; the centre switch is gone. The radios stay in the DOM for the code that drives them. */
-#modeButtons, #centerSection { display: none !important; }
 #topBar { grid-template-columns: minmax(0, 1fr) auto !important; }
 #topFlexZone { gap: 2px; }
 .bar-btn-label { font-size: 14px; font-weight: 600; letter-spacing: 0; white-space: nowrap; }
@@ -3177,7 +3174,7 @@ body.phone-reader:not(.library-view-active) #topBar {
   transition: transform var(--dur-base) var(--ease-out), visibility 0s;
 }
 body.phone-reader:not(.library-view-active) #rightSection { display: contents; }
-body.phone-reader:not(.library-view-active) #centerSection, body.phone-reader:not(.library-view-active) #globalAudioControls, body.phone-reader:not(.library-view-active) #audioSourcePill, body.phone-reader:not(.library-view-active) #fullscreenPill, body.phone-reader:not(.library-view-active) #jamLivePill { display: none !important; }
+body.phone-reader:not(.library-view-active) #globalAudioControls, body.phone-reader:not(.library-view-active) #audioSourcePill, body.phone-reader:not(.library-view-active) #fullscreenPill, body.phone-reader:not(.library-view-active) #jamLivePill { display: none !important; }
 body.phone-reader:not(.library-view-active) #brandSection { order: 1; flex: 1 1 0; min-width: 0; min-height: 44px; display: flex; align-items: center; }
 body.phone-reader:not(.library-view-active) #navButtons { order: 2; flex: none; }
 body.phone-reader:not(.library-view-active) #navButtons .btn { min-width: 44px; min-height: 44px; }

@@ -192,16 +192,9 @@
     </div>
   </div>
 
-  <div id="centerSection" data-tauri-drag-region>
-    <!-- View Mode Switcher (Song Mode) -->
-    <div id="modeButtons" class="hud-pill-group" role="group" aria-label="Display Mode" style="display:none;">
-      <input type="radio" class="btn-check" name="modeRadio" id="pageModeRadio" autocomplete="off" tabindex="-1" checked>
-      <label class="btn btn-sm" for="pageModeRadio" tabindex="-1" title="Page View Mode"><i class="bi-book me-1"></i><span class="mode-btn-text">Page</span></label>
-      
-      <input type="radio" class="btn-check" name="modeRadio" id="continuousModeRadio" autocomplete="off" tabindex="-1">
-      <label class="btn btn-sm" for="continuousModeRadio" tabindex="-1" title="Continuous Scroll Mode"><i class="bi-arrow-down-up me-1"></i><span class="mode-btn-text">Vertical</span></label>
-    </div>
-  </div>
+  <!-- Hidden view-mode state carriers (toggled via the View menu) -->
+  <input type="radio" class="btn-check" name="modeRadio" id="pageModeRadio" autocomplete="off" tabindex="-1" hidden checked>
+  <input type="radio" class="btn-check" name="modeRadio" id="continuousModeRadio" autocomplete="off" tabindex="-1" hidden>
 
   <div id="rightSection" data-tauri-drag-region>
     <!-- Playback Controls shown in the bar only when the playback dock is switched off (Tools menu) -->

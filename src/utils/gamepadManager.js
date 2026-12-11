@@ -1137,9 +1137,7 @@ class GamepadManager {
             'input:not([type="hidden"]):not([disabled]):not([tabindex="-1"])',
             'select:not([disabled]):not([tabindex="-1"])',
             'textarea:not([disabled]):not([tabindex="-1"])',
-            '[tabindex]:not([tabindex="-1"])',
-            // The Page/Scroll mode radios are kept out of the Tab order but still need a D-pad stop
-            '#centerSection .btn-check'
+            '[tabindex]:not([tabindex="-1"])'
         ].join(', ');
 
         const raw = Array.from(container.querySelectorAll(selector)).filter(el => this.isElementVisible(el));

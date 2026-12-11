@@ -341,7 +341,6 @@ const prevBtn = document.getElementById('prevPage');
 const nextBtn = document.getElementById('nextPage');
 const pageIndicator = document.getElementById('pageIndicator');
 const navButtons = document.getElementById('navButtons');
-const modeButtons = document.getElementById('modeButtons');
 const pageModeRadio = document.getElementById('pageModeRadio');
 const continuousModeRadio = document.getElementById('continuousModeRadio');
 
@@ -1293,7 +1292,6 @@ async function loadPDF(file) {
     try {
     // Show navigation controls
     navButtons.style.display = 'flex';
-    modeButtons.style.display = 'flex';
 
     // Clear previous state
     condensedCanvases.length = 0;
@@ -1529,7 +1527,6 @@ export async function loadFile(file, { hideMenu = true, keepMode = false } = {})
 
     // Show navigation controls for all supported file types
     navButtons.style.display = 'flex';
-    modeButtons.style.display = 'flex';
     updateGlobalAudioControls();
     
     // Make output focusable and focus it for keyboard navigation
@@ -1592,7 +1589,6 @@ export async function loadFile(file, { hideMenu = true, keepMode = false } = {})
         console.warn('Unsupported file type:', file.name.split('.').pop().toLowerCase());
         // Hide navigation controls for unsupported files
         navButtons.style.display = 'none';
-        modeButtons.style.display = 'none';
     }
     syncGpSheetScale(getGpDisplayScalePercent()); // the zoom control's range follows the file just opened
     window.dispatchEvent(new CustomEvent('majestictab:file-loaded', { detail: { file, converted: fileToLoad } }));
@@ -1618,9 +1614,8 @@ function resetView() {
     output.scrollTop = 0;
     pageIndicator.textContent = '';
     
-    // Hide navigation controls and mode buttons by default
+    // Hide navigation controls by default
     navButtons.style.display = 'none';
-    modeButtons.style.display = 'none';
 }
 
 // --- PAGE LAYOUT AND RENDERING ---

@@ -680,17 +680,6 @@ body {
   }
 }
 
-#centerSection {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  flex: 0 0 auto;
-  justify-self: center;
-  position: relative;
-  z-index: 2;
-}
-
 /* Glass Pill Button Groups */
 .hud-pill-group {
   display: inline-flex;
@@ -2487,21 +2476,8 @@ body.theme-sheet-active .chord-lyric-chord {
     max-width: 180px;
   }
 
-  #modeButtons .mode-btn-text {
-    display: none;
-  }
-
-  #modeButtons label i,
-  #modeButtons button i {
-    margin-right: 0 !important;
-  }
-
   #controllerNameBadge {
     display: none !important;
-  }
-
-  #centerSection {
-    gap: 0.35rem;
   }
 
   #rightSection {
@@ -2513,10 +2489,6 @@ body.theme-sheet-active .chord-lyric-chord {
   #topBar {
     padding: 0.35rem 0.5rem;
     gap: 0.3rem;
-  }
-
-  #centerSection {
-    gap: 0.25rem;
   }
 
   #rightSection {
@@ -2540,15 +2512,6 @@ body.theme-sheet-active .chord-lyric-chord {
     margin-right: 0 !important;
   }
   
-  #modeButtons .mode-btn-text {
-    display: none;
-  }
-
-  #modeButtons label i,
-  #modeButtons button i {
-    margin-right: 0 !important;
-  }
-
   .hud-pill-group {
     padding: 1px;
     gap: 1px;
@@ -2839,11 +2802,6 @@ body.theme-sheet-active .chord-lyric-chord {
     font-size: 0.68rem !important;
     min-width: 40px;
     text-align: center;
-  }
-
-  /* Center mode selector */
-  #modeButtons .btn {
-    padding: 0 0.4rem !important;
   }
 
   /* Notation Options Dropdown */
@@ -5740,7 +5698,6 @@ body.library-view-active .tools-btn-chevron { display: inline-block; }
   #pinnedToolPill {
     display: none !important;
   }
-  #modeButtons .mode-btn-text { display: none; }
   #toolsFullscreenRow.is-available { display: flex; }
 }
 
