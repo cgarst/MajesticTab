@@ -31,7 +31,6 @@ class MainActivity : TauriActivity() {
   @Volatile
   var isInForeground: Boolean = false
     private set
-  private var notificationPermissionAsked: Boolean = false
 
   // @stemSplit:begin (removed by build-tauri.mjs on channels that do not split stems)
   private var splitter: android.content.ServiceConnection? = null
@@ -76,7 +75,6 @@ class MainActivity : TauriActivity() {
   @androidx.annotation.Keep
   fun libraryTaskBegin(id: String, title: String, detail: String) {
     libraryCancelled.remove(id)
-    ensureNotificationPermission()
     // not cancellable, as the page's own task of the first read is not: a read stopped half way would leave an empty list
     BackgroundTaskService.begin(this, id, "library", title, detail, true, false)
   }
@@ -548,7 +546,6 @@ class MainActivity : TauriActivity() {
     webView.addJavascriptInterface(object {
       @JavascriptInterface
       fun begin(id: String, kind: String, title: String, detail: String, indeterminate: Boolean, cancellable: Boolean) {
-        ensureNotificationPermission()
         BackgroundTaskService.begin(this@MainActivity, id, kind, title, detail, indeterminate, cancellable)
       }
 
@@ -561,6 +558,27 @@ class MainActivity : TauriActivity() {
       fun end(id: String, outcome: String, message: String) {
         BackgroundTaskService.end(this@MainActivity, id, outcome, message)
       }
+
+      @JavascriptInterface
+      fun canRequestNotificationPermission(): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return false
+        return androidx.core.content.ContextCompat.checkSelfPermission(
+          this@MainActivity,
+          android.Manifest.permission.POST_NOTIFICATIONS
+        ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+      }
+
+      @JavascriptInterface
+      fun requestNotificationPermission() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return
+        val perm = android.Manifest.permission.POST_NOTIFICATIONS
+        if (androidx.core.content.ContextCompat.checkSelfPermission(this@MainActivity, perm) == android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        runOnUiThread {
+          try {
+            requestPermissions(arrayOf(perm)) { _ -> }
+          } catch (_: Exception) {}
+        }
+      }
     }, "AndroidBackgroundTasks")
   }
 
@@ -572,18 +590,6 @@ class MainActivity : TauriActivity() {
   override fun onPause() {
     isInForeground = false
     super.onPause()
-  }
-
-  private fun ensureNotificationPermission() {
-    if (notificationPermissionAsked || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return
-    val perm = android.Manifest.permission.POST_NOTIFICATIONS
-    if (androidx.core.content.ContextCompat.checkSelfPermission(this, perm) == android.content.pm.PackageManager.PERMISSION_GRANTED) return
-    notificationPermissionAsked = true
-    runOnUiThread {
-      try {
-        requestPermissions(arrayOf(perm)) { _ -> }
-      } catch (_: Exception) {}
-    }
   }
 
   fun dispatchBackgroundTaskCancel(id: String) {

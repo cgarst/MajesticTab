@@ -4,6 +4,7 @@
 // On iOS (26+), drives a BGContinuedProcessingTaskRequest via library_task_* commands. No-op elsewhere.
 
 import { isIOSDevice } from './iosAudioUnlock.js';
+import { maybePromptNotificationPermission } from './notificationPermission.js';
 
 const cancelHandlers = new Map();
 let sequence = 0;
@@ -67,6 +68,9 @@ export function startBackgroundTask({
         } catch {
             cancelHandlers.delete(taskId);
             return NOOP_HANDLE;
+        }
+        if (kind !== 'library') {
+            maybePromptNotificationPermission(api);
         }
 
         return {
