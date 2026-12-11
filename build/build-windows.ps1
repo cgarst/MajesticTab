@@ -41,13 +41,19 @@ function Get-InstalledExe {
     if ($location) { Join-Path $location.Trim('"') "majestictab.exe" }
 }
 
-$exe = Get-InstalledExe
-$running = @(Get-Process majestictab -ErrorAction SilentlyContinue | Where-Object { $exe -and $_.Path -eq $exe })
+$running = @(Get-Process majestictab -ErrorAction SilentlyContinue)
 if ($running) {
     Write-Host "Closing MajesticTab..."
-    $running | ForEach-Object { [void]$_.CloseMainWindow() }
-    $running | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
-    $running | Where-Object { -not $_.HasExited } | Stop-Process -Force
+    $running | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { [void]$_.CloseMainWindow() }
+    $running | Wait-Process -Timeout 5 -ErrorAction SilentlyContinue
+    $remaining = @(Get-Process majestictab -ErrorAction SilentlyContinue)
+    if ($remaining) {
+        $remaining | Stop-Process -Force -ErrorAction SilentlyContinue
+        $remaining | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
+    }
+    if (Get-Process majestictab -ErrorAction SilentlyContinue) {
+        throw "MajesticTab is still running after attempting to close it"
+    }
 }
 
 Write-Host "Installing $($installer.Name)..."
