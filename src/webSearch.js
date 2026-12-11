@@ -86,16 +86,6 @@ export function getSources() {
                     saveSources(parsed.length > 0 ? parsed : []);
                 }
                 if (parsed.length === 0) return resetToDefaultSources();
-                for (let j = 0; j < parsed.length; j++) {
-                    const s = parsed[j];
-                    if ('userscript' in s || 'userscriptEnabled' in s || 'defaultUserscript' in s) {
-                        delete s.userscript;
-                        delete s.userscriptEnabled;
-                        delete s.defaultUserscript;
-                        s.updatedAt = Date.now();
-                        changed = true;
-                    }
-                }
                 for (let i = 0; i < DEFAULT_SOURCES.length; i++) {
                     const seed = DEFAULT_SOURCES[i];
                     const existing = parsed.find(s => s.id === seed.id);
