@@ -684,12 +684,15 @@ export function playPauseRealAudio() {
                     if (gen === realCountInGen) cancelRealCountIn = null;
                     return;
                 }
+                const includeDownbeat = Boolean(synthPlayerState.metronomeEnabled && plan.downbeatAtStart && !plan.downbeatMasked);
                 cancelRealCountIn = scheduleCountInClicks({
                     beats: plan.beats,
                     intervalMs: plan.intervalMs,
+                    includeDownbeat,
                     onStart: () => {
                         cancelRealCountIn = null;
                         if (gen !== realCountInGen) return;
+                        if (includeDownbeat) getAudioSyncSession()?.skipCountInDownbeat?.(plan.downbeatIndex);
                         startRealAudio();
                     }
                 });

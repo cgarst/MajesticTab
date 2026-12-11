@@ -2657,6 +2657,7 @@ let clickCache = null; // a score's clicks: { lookup, clicks, timeline }, rebuil
 let clickTimer = 0;
 let clickNext = 0;
 let clickLastNow = null;
+let countInDownbeatIndex = null;
 let activeCountInCancel = null;
 let countInGen = 0;
 
@@ -2702,10 +2703,12 @@ function scheduleClick(accent, delaySec) {
 
 /**
  * Schedules one bar of count-in clicks on `clickContext` and invokes `onStart()` at the end of the bar.
+ * When `includeDownbeat` is true, also schedules the song's downbeat click at `t0 + beats * stepSec` on
+ * `clickContext` so the count-in -> metronome handoff is sample-accurate.
  * Call `ensureClickContextRunning()` first so `clickContext.currentTime` is advancing.
  * Returns a `cancel()` function that stops scheduled clicks and cancels `onStart`.
  */
-export function scheduleCountInClicks({ beats, intervalMs, onStart }) {
+export function scheduleCountInClicks({ beats, intervalMs, onStart, includeDownbeat = false }) {
     let done = false;
     let timer = 0;
     const nodes = [];
@@ -2716,6 +2719,11 @@ export function scheduleCountInClicks({ beats, intervalMs, onStart }) {
         for (let n = 0; n < beats; n++) {
             const delaySec = Math.max(0, t0 + n * stepSec - ctx.currentTime);
             const item = scheduleClick(n === 0, delaySec);
+            if (item) nodes.push(item);
+        }
+        if (includeDownbeat) {
+            const downbeatDelay = Math.max(0, t0 + beats * stepSec - ctx.currentTime);
+            const item = scheduleClick(true, downbeatDelay);
             if (item) nodes.push(item);
         }
         const totalMs = Math.max(0, (t0 + beats * stepSec - ctx.currentTime) * 1000);
@@ -2837,14 +2845,21 @@ function clickTick() {
     const speed = currentSpeedFactor();
     const nowMs = jamPlayerControl.timeMs();
     let grace = 5;
-    if (clickLastNow === null || nowMs < clickLastNow || nowMs - clickLastNow > 400 * speed) {
+    const isReset = clickLastNow === null || nowMs < clickLastNow - 260 * speed || nowMs - clickLastNow > 400 * speed;
+    if (isReset) {
         // A seek, a loop wrap or a first tick: what was scheduled belongs to another position
         // The click of the beat playback starts on is only a few ms behind by the first tick, and is still played
-        cancelPendingClicks();
+        if (clickLastNow !== null) cancelPendingClicks();
         clickNext = firstClickAtOrAfter(clicks, nowMs - CLICK_START_GRACE_MS * speed);
+        if (clickLastNow === null && countInDownbeatIndex !== null) {
+            clickNext = Math.max(clickNext, countInDownbeatIndex + 1);
+            countInDownbeatIndex = null;
+        }
         grace = CLICK_START_GRACE_MS;
+        clickLastNow = nowMs;
+    } else {
+        clickLastNow = Math.max(clickLastNow, nowMs);
     }
-    clickLastNow = nowMs;
     let loopEndMs = Infinity;
     if (synthPlayerState.loopEnabled && currentScore?.masterBars?.length) {
         const lastBar = currentScore.masterBars[synthPlayerState.loopEndMeasure - 1];
@@ -2871,6 +2886,7 @@ function stopClickTimer() {
     clearInterval(clickTimer);
     clickTimer = 0;
     clickLastNow = null;
+    countInDownbeatIndex = null;
     cancelPendingClicks();
 }
 
@@ -2939,12 +2955,22 @@ function startCountIn() {
                 return;
             }
         }
+        const startClickIdx = firstClickAtOrAfter(clicks, jamPlayerControl.timeMs() - 20 * speed);
+        const mask = drumClickMask();
+        const includeDownbeat = Boolean(
+            synthPlayerState.metronomeEnabled &&
+            clicks[startClickIdx] &&
+            Math.abs(clicks[startClickIdx].ms - jamPlayerControl.timeMs()) < 40 * speed &&
+            (!mask || mask[startClickIdx])
+        );
         activeCountInCancel = scheduleCountInClicks({
             beats,
             intervalMs,
+            includeDownbeat,
             onStart: () => {
                 activeCountInCancel = null;
                 if (gen !== countInGen || api !== currentApi) return;
+                countInDownbeatIndex = includeDownbeat ? startClickIdx : null;
                 api.play();
                 verifySynthAudioAfterPlay(api);
             }

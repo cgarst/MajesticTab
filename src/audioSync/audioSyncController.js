@@ -127,14 +127,21 @@ export function startAudioSync({ source, points: storedPoints, alignToCursor = f
     const LOOKAHEAD_MS = 120;
     let nextClick = 0;
     let lastNow = null;
+    let skipClickIndex = null;
     const clickTimer = setInterval(() => {
         if (!synthPlayerState.metronomeEnabled || !source.isPlaying() || source.isBuffering?.()) { lastNow = null; return; }
         const rate = source.getRate?.() || 1;
         const nowMs = source.getTimeMs();
-        if (lastNow === null || nowMs < lastNow || nowMs - lastNow > 400 * rate) {
+        if (lastNow === null || nowMs < lastNow - 260 * rate || nowMs - lastNow > 400 * rate) {
             nextClick = firstClickAtOrAfter(mediaToScore(resolved, nowMs));
+            if (lastNow === null && skipClickIndex !== null) {
+                nextClick = Math.max(nextClick, skipClickIndex + 1);
+                skipClickIndex = null;
+            }
+            lastNow = nowMs;
+        } else {
+            lastNow = Math.max(lastNow, nowMs);
         }
-        lastNow = nowMs;
         const mask = drumClickMask({ recording: true });
         while (nextClick < clicks.length) {
             const at = scoreToMedia(resolved, clicks[nextClick].ms);
@@ -156,8 +163,13 @@ export function startAudioSync({ source, points: storedPoints, alignToCursor = f
         while (clicks[i + beats] && !clicks[i + beats].accent) beats++;
         const startMedia = scoreToMedia(resolved, bar.ms);
         const endMedia = scoreToMedia(resolved, clicks[i + beats] ? clicks[i + beats].ms : bar.ms + beats * 500);
-        const intervalMs = Math.min(3000, Math.max(150, (endMedia - startMedia) / beats / (source.getRate?.() || 1)));
-        return { beats, intervalMs, isBarOne: i === 0 };
+        const rate = source.getRate?.() || 1;
+        const intervalMs = Math.min(3000, Math.max(150, (endMedia - startMedia) / beats / rate));
+        const startIdx = firstClickAtOrAfter(mediaToScore(resolved, nowMs - 20 * rate));
+        const mask = drumClickMask({ recording: true });
+        const downbeatAtStart = Boolean(clicks[startIdx] && Math.abs(scoreToMedia(resolved, clicks[startIdx].ms) - nowMs) < 40 * rate);
+        const downbeatMasked = Boolean(mask && mask[startIdx]);
+        return { beats, intervalMs, isBarOne: i === 0, downbeatIndex: startIdx, downbeatAtStart, downbeatMasked };
     }
 
     const follower = createFollower({
@@ -228,6 +240,9 @@ export function startAudioSync({ source, points: storedPoints, alignToCursor = f
             follower.refresh();
         },
         countInPlan,
+        skipCountInDownbeat(idx) {
+            skipClickIndex = idx;
+        },
         /** Multiplier on the written tempo at score time `scoreMs`: how fast the recording plays it, at the current rate. */
         tempoFactorAt: (scoreMs) => ratioAtScore(resolved, scoreMs) * (source.getRate?.() || 1),
         problems: () => validatePoints(resolved),
