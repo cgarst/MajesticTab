@@ -151,7 +151,7 @@ export function initScoreRecordingStrip() {
     const refresh = () => { readPoints(); draw(true); };
     window.addEventListener(SYNC_CHANGED_EVENT, refresh);
     window.addEventListener(JAM_BRIDGE_EVENT, refresh);
-    window.addEventListener(LOOSE_EVENT, () => draw(true));
+    window.addEventListener(LOOSE_EVENT, refresh);
 
     function tick() {
         // A MIDI file runs on a placeholder score; its tab is text, and the text recording bar covers it
