@@ -148,6 +148,33 @@ function getPitchedStaves(score, instrumentMode) {
     return out;
 }
 
+const DROPPED_NOTE_LINKS = [
+    ['slideTarget', 'slideOrigin', 'slideInType', 0],
+    ['slideOrigin', 'slideTarget', 'slideOutType', 0],
+    ['tieDestination', 'tieOrigin', 'isTieDestination', false],
+    ['tieOrigin', 'tieDestination', null, null],
+    ['hammerPullDestination', 'hammerPullOrigin', null, null],
+    ['hammerPullOrigin', 'hammerPullDestination', null, null],
+    ['slurDestination', 'slurOrigin', null, null],
+    ['slurOrigin', 'slurDestination', null, null],
+];
+
+function unlinkDroppedNotes(droppedNotes) {
+    for (const note of droppedNotes) {
+        for (const [refKey, backKey, flagKey, clearedFlag] of DROPPED_NOTE_LINKS) {
+            const peer = note[refKey];
+            if (!peer || droppedNotes.has(peer) || peer[backKey] !== note) continue;
+            peer._adaptOrigLinks ||= {};
+            if (!(backKey in peer._adaptOrigLinks)) peer._adaptOrigLinks[backKey] = peer[backKey];
+            peer[backKey] = null;
+            if (flagKey) {
+                if (!(flagKey in peer._adaptOrigLinks)) peer._adaptOrigLinks[flagKey] = peer[flagKey];
+                peer[flagKey] = clearedFlag;
+            }
+        }
+    }
+}
+
 /** Puts every adapted staff back to the tuning, capo and note positions it was loaded with. */
 export function restoreScoreAdaptation(score, instrumentMode = getInstrumentMode()) {
     if (!score || !Array.isArray(score.tracks)) return;
@@ -170,6 +197,10 @@ export function restoreScoreAdaptation(score, instrumentMode = getInstrumentMode
         }
         forEachNote(staff, (beat, notes) => {
             for (const note of notes) {
+                if (note._adaptOrigLinks) {
+                    Object.assign(note, note._adaptOrigLinks);
+                    delete note._adaptOrigLinks;
+                }
                 if (!note._adaptOrig) continue;
                 note.string = note._adaptOrig.string;
                 note.fret = note._adaptOrig.fret;
@@ -365,6 +396,7 @@ function adaptStaff(track, staff, pref, tuning) {
         });
     });
     if (droppedNotes.size) {
+        unlinkDroppedNotes(droppedNotes);
         for (const bar of (staff.bars || [])) {
             for (const voice of (bar.voices || [])) {
                 for (const beat of (voice.beats || [])) {

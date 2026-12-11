@@ -193,3 +193,37 @@ test('applyScoreAdaptation drops redundant low bass notes and restoreScoreAdapta
         [[3, 4], [4, 2], [5, 2], [6, 0]]
     );
 });
+
+test('applyScoreAdaptation detaches slide and tie links pointing to dropped notes and restores them', () => {
+    const notes0 = [[4, 2], [5, 2], [6, 0]].map(([i, fret]) => ({ string: 7 - i, fret, isStringed: true }));
+    const nextNote = { string: 7 - 5, fret: 4, isStringed: true, slideOrigin: notes0[2], slideInType: 1, tieOrigin: notes0[2], isTieDestination: true };
+    notes0[2].slideTarget = nextNote;
+    notes0[2].slideOutType = 1;
+    notes0[2].tieDestination = nextNote;
+    const staff = {
+        bars: [{
+            voices: [{
+                beats: [
+                    { playbackStart: 0, notes: notes0 },
+                    { playbackStart: 960, notes: [nextNote] }
+                ]
+            }]
+        }],
+        capo: 0,
+        stringTuning: { tunings: [...TAB7], name: '7-String Standard', finish() {} }
+    };
+    const score = { tracks: [{ name: 'JP 1', staves: [staff], tuning: [...TAB7], playbackInfo: {} }] };
+    applyScoreAdaptation(score, { enabled: true, tuningName: 'E Standard', method: 'shift', capo: 'auto' }, 'guitar');
+    assert.equal(staff.bars[0].voices[0].beats[0].notes.length, 2);
+    assert.equal(nextNote.slideOrigin, null);
+    assert.equal(nextNote.slideInType, 0);
+    assert.equal(nextNote.tieOrigin, null);
+    assert.equal(nextNote.isTieDestination, false);
+
+    restoreScoreAdaptation(score, 'guitar');
+    assert.equal(staff.bars[0].voices[0].beats[0].notes.length, 3);
+    assert.equal(nextNote.slideOrigin, notes0[2]);
+    assert.equal(nextNote.slideInType, 1);
+    assert.equal(nextNote.tieOrigin, notes0[2]);
+    assert.equal(nextNote.isTieDestination, true);
+});
