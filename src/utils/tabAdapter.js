@@ -159,6 +159,15 @@ export function restoreScoreAdaptation(score, instrumentMode = getInstrumentMode
         if (typeof staff.stringTuning.finish === 'function') staff.stringTuning.finish();
         staff.capo = orig.capo;
         if (Array.isArray(track.tuning)) track.tuning = [...orig.tunings];
+        for (const bar of (staff.bars || [])) {
+            for (const voice of (bar.voices || [])) {
+                for (const beat of (voice.beats || [])) {
+                    if (!beat._adaptOrigNotes) continue;
+                    beat.notes = [...beat._adaptOrigNotes];
+                    delete beat._adaptOrigNotes;
+                }
+            }
+        }
         forEachNote(staff, (beat, notes) => {
             for (const note of notes) {
                 if (!note._adaptOrig) continue;
@@ -337,9 +346,14 @@ function adaptStaff(track, staff, pref, tuning) {
         if (unit.length) { units.push({ notes: unit }); refs.push(ref); }
     });
     const plan = planFingering({ units, player, capo, maxFret: MAX_FRET });
+    const droppedNotes = new Set();
     plan.units.forEach((placed, ui) => {
         placed.forEach((p, q) => {
             const { note, staticJ, harmonic } = refs[ui][q];
+            if (p.dropped) {
+                droppedNotes.add(note);
+                return;
+            }
             note.string = m - p.j;
             // AlphaTab stores frets relative to the capo
             note.fret = p.fret;
@@ -350,6 +364,17 @@ function adaptStaff(track, staff, pref, tuning) {
             if (p.shift !== 0 || p.parked) summary.unplayable++;
         });
     });
+    if (droppedNotes.size) {
+        for (const bar of (staff.bars || [])) {
+            for (const voice of (bar.voices || [])) {
+                for (const beat of (voice.beats || [])) {
+                    if (!beat.notes?.some(n => droppedNotes.has(n))) continue;
+                    beat._adaptOrigNotes = [...beat.notes];
+                    beat.notes = beat.notes.filter(n => !droppedNotes.has(n));
+                }
+            }
+        }
+    }
 
     staff.stringTuning.tunings = [...player];
     staff.stringTuning.name = tuning.shortName;

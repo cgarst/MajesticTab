@@ -124,3 +124,72 @@ test('applyScoreAdaptation keeps every sounding pitch, stays inside the fret ran
     const back = score.tracks[0].staves[0].bars.flatMap(b => b.voices[0].beats).map(b => b.notes.map(n => STD[6 - n.string] + n.fret));
     assert.deepEqual(back, original);
 });
+
+const TAB7 = [64, 59, 55, 50, 45, 40, 35];
+
+test('7-string chord drops an out-of-range low note when its octave is already in the chord', () => {
+    // 7-string B5 chord: F#3 (D4), B2 (A2), F#2 (E2), B1 (open B) -> drop B1, keep the 3-note shape
+    const chord = {
+        notes: [[3, 4], [4, 2], [5, 2], [6, 0]].map(([i, fret]) => ({
+            pitch: TAB7[i] + fret, staticJ: i, srcFretted: fret > 0
+        }))
+    };
+    const { units: out, folded } = planFingering({ units: [chord], player: STD });
+    assert.equal(folded, 0);
+    assert.deepEqual(out[0].slice(0, 3).map(p => [p.j, p.fret]), [[3, 4], [4, 2], [5, 2]]);
+    assert.equal(out[0][3].dropped, true);
+});
+
+test('playable fretted lead phrase stays on its written strings instead of jumping to an open string', () => {
+    const phrase = [
+        [2, 8], [2, 6], [2, 14], [2, 13], [2, 12], [2, 11], [3, 15], [3, 14]
+    ].map(([i, fret]) => ({
+        notes: [{ pitch: TAB7[i] + fret, staticJ: i, srcFretted: true }]
+    }));
+    const { units: out } = planFingering({ units: phrase, player: STD });
+    out.forEach((placed, ui) => {
+        assert.equal(placed[0].j, phrase[ui].notes[0].staticJ, `unit ${ui} moved string`);
+        assert.equal(placed[0].fret, phrase[ui].notes[0].pitch - STD[placed[0].j]);
+    });
+});
+
+test('single-note riff avoids skipping strings to hit an open string when an adjacent fretted note fits', () => {
+    // 7th-string riff B1-D2-B1-E2-E2-D2-B1 adapted to 6-string standard: should not bounce E7 -> open D -> E7
+    const riff = [0, 3, 0, 5, 5, 3, 0].map(fret => ({
+        notes: [{ pitch: TAB7[6] + fret, staticJ: 6, srcFretted: fret > 0 }]
+    }));
+    const { units: out } = planFingering({ units: riff, player: STD });
+    for (let i = 1; i < out.length; i++) {
+        assert.ok(Math.abs(out[i][0].j - out[i - 1][0].j) <= 1,
+            `string skip between ${i - 1} (j=${out[i - 1][0].j}) and ${i} (j=${out[i][0].j})`);
+    }
+});
+
+test('applyScoreAdaptation drops redundant low bass notes and restoreScoreAdaptation puts them back', () => {
+    const staff = {
+        bars: [{
+            voices: [{
+                beats: [{
+                    playbackStart: 0,
+                    notes: [[3, 4], [4, 2], [5, 2], [6, 0]].map(([i, fret]) => ({ string: 7 - i, fret, isStringed: true }))
+                }]
+            }]
+        }],
+        capo: 0,
+        stringTuning: { tunings: [...TAB7], name: '7-String Standard', finish() {} }
+    };
+    const score = { tracks: [{ name: 'JP 1', staves: [staff], tuning: [...TAB7], playbackInfo: {} }] };
+    const sum = applyScoreAdaptation(score, { enabled: true, tuningName: 'E Standard', method: 'shift', capo: 'auto' }, 'guitar');
+    assert.ok(sum);
+    assert.equal(staff.bars[0].voices[0].beats[0].notes.length, 3);
+    assert.deepEqual(
+        staff.bars[0].voices[0].beats[0].notes.map(n => [6 - n.string, n.fret]),
+        [[3, 4], [4, 2], [5, 2]]
+    );
+    restoreScoreAdaptation(score, 'guitar');
+    assert.equal(staff.bars[0].voices[0].beats[0].notes.length, 4);
+    assert.deepEqual(
+        staff.bars[0].voices[0].beats[0].notes.map(n => [7 - n.string, n.fret]),
+        [[3, 4], [4, 2], [5, 2], [6, 0]]
+    );
+});
