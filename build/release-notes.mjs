@@ -1,7 +1,7 @@
 // Prints the user-facing release notes for the current app version from support/listing/changelogs/<version>.txt, the
 // single source for every channel: Google Play, F-Droid, Flatpak, Microsoft Store, GitHub releases,
 // and latest.json. Exits non-zero if the file is missing, still the placeholder, or
-// over Play's 500 character limit, so a release cannot go out without real notes.
+// over the Microsoft Store's 1500 character limit, so a release cannot go out without real notes.
 //
 // Play (fastlane) and F-Droid read fastlane/metadata/android/en-US/changelogs/<versionCode>.txt straight
 // from the repo, so that path is a symlink to the canonical file. Without a flag the script also fails if
@@ -81,7 +81,7 @@ const target = path.relative(fastlaneDir, file);
 if (!existsSync(file)) fail(`Missing release notes: ${rel(file)}`);
 const notes = readFileSync(file, 'utf8').trim();
 if (!notes || /^bug fixes and improvements\.?$/i.test(notes)) fail(`Release notes for ${version} are empty or still the placeholder: ${rel(file)}`);
-if (notes.length > 500) fail(`Release notes for ${version} are ${notes.length} characters; Google Play allows 500.`);
+if (notes.length > 1500) fail(`Release notes for ${version} are ${notes.length} characters; the Microsoft Store allows 1500.`);
 
 const linked = () => { try { return lstatSync(fastlaneFile).isSymbolicLink() && readlinkSync(fastlaneFile) === target; } catch { return false; } };
 if (link && !linked()) {

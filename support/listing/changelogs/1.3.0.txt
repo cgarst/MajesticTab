@@ -1,0 +1,11 @@
+- Windows, Mac, iPhone, iPad and Android: split a song into guitar, bass, drums, keys, vocals and other parts on supported devices
+- Recordings now map to Guitar Pro tabs automatically, no tapping needed
+- Built-in cloud sync and cloud file access are gone. To sync, keep your library folder in Dropbox, Syncthing or a similar app
+- Libraries and backups from version 1.2.10 or earlier can no longer be opened
+- New bulk tools find missing tabs and audio and map recordings across your whole library
+- Redesigned Sound panel with a vocals mute button, plus a metronome that can click only when the drums are silent
+- Smoother playback cursor, a countdown before page turns on Guitar Pro tabs, and the screen stays on while playing
+- Faster library loading, and you can now edit artists and merge artists or albums
+- Android, iPhone and iPad: keep your library in any folder you choose
+- iPhone, iPad and Mac: keep your library in iCloud Drive to sync between devices
+- Mac: Apple silicon now needs macOS 13.4 or newer
