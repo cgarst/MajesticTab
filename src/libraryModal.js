@@ -1997,7 +1997,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
                         }
                     } else {
                         const pooledSongs = [
-                            ...albumsToRender.flatMap(a => (a.songs || []).map(s => ({ ...s, album: s.album || a.title }))),
+                            ...albumsToRender.flatMap(a => getCleanAlbumSongs(a.songs || []).map(s => ({ ...s, album: s.album || a.title, coverUrl: s.coverUrl || a.coverUrl || null }))),
                             ...((selectedAlbumFilter === 'all' || selectedAlbumFilter === 'other') ? (selectedArtist.songs || []) : [])
                         ];
                         const filteredArtistSongs = sortSongsList(
@@ -2009,7 +2009,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
                         flatArtistSongsHtml = `
                         <div class="library-songs-list d-flex flex-column" id="libSongsList">
                           ${filteredArtistSongs.length > 0
-                            ? renderAlbumSongsList(windowedArtistSongs, { showAlbum: true, showTrackNumber: false })
+                            ? windowedArtistSongs.map(song => renderSongRow(song, { showAlbum: true, showTrackNumber: false, showCover: true })).join('')
                             : `<div class="text-muted p-4 text-center">No songs match "${escapeHtml(artistDetailFilter)}".</div>`
                           }
                           ${remainingArtistCount > 0 ? `
