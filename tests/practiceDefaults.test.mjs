@@ -9,6 +9,7 @@ import {
     setDefaultMetronome,
     getDefaultCountIn,
     setDefaultCountIn,
+    isMetronomeNonGlobal,
     DEFAULT_METRONOME_KEY,
     DEFAULT_COUNT_IN_KEY
 } from '../src/metronome/practiceDefaults.js';
@@ -59,5 +60,31 @@ assert.equal(store.get(DEFAULT_COUNT_IN_KEY), 'beginning');
 assert.equal(getDefaultCountIn(), 'beginning');
 assert.equal(setDefaultCountIn('bad'), 'off');
 assert.equal(getDefaultCountIn(), 'off');
+
+// isMetronomeNonGlobal: global 'off'
+assert.equal(isMetronomeNonGlobal({ enabled: false, withoutDrums: false, hasDrums: true, defaultMetronome: 'off' }), false);
+assert.equal(isMetronomeNonGlobal({ enabled: true, withoutDrums: false, hasDrums: true, defaultMetronome: 'off' }), true);
+assert.equal(isMetronomeNonGlobal({ enabled: true, withoutDrums: true, hasDrums: true, defaultMetronome: 'off' }), true);
+assert.equal(isMetronomeNonGlobal({ enabled: true, withoutDrums: true, hasDrums: false, defaultMetronome: 'off' }), true);
+
+// isMetronomeNonGlobal: global 'on'
+assert.equal(isMetronomeNonGlobal({ enabled: false, withoutDrums: false, hasDrums: true, defaultMetronome: 'on' }), true);
+assert.equal(isMetronomeNonGlobal({ enabled: true, withoutDrums: false, hasDrums: true, defaultMetronome: 'on' }), false);
+assert.equal(isMetronomeNonGlobal({ enabled: true, withoutDrums: true, hasDrums: true, defaultMetronome: 'on' }), true);
+assert.equal(isMetronomeNonGlobal({ enabled: true, withoutDrums: true, hasDrums: false, defaultMetronome: 'on' }), false);
+
+// isMetronomeNonGlobal: global 'drums' (falls back to 'on' when song has no drums)
+assert.equal(isMetronomeNonGlobal({ enabled: false, withoutDrums: true, hasDrums: true, defaultMetronome: 'drums' }), true);
+assert.equal(isMetronomeNonGlobal({ enabled: true, withoutDrums: false, hasDrums: true, defaultMetronome: 'drums' }), true);
+assert.equal(isMetronomeNonGlobal({ enabled: true, withoutDrums: true, hasDrums: true, defaultMetronome: 'drums' }), false);
+assert.equal(isMetronomeNonGlobal({ enabled: false, withoutDrums: true, hasDrums: false, defaultMetronome: 'drums' }), true);
+assert.equal(isMetronomeNonGlobal({ enabled: true, withoutDrums: false, hasDrums: false, defaultMetronome: 'drums' }), false);
+assert.equal(isMetronomeNonGlobal({ enabled: true, withoutDrums: true, hasDrums: false, defaultMetronome: 'drums' }), false);
+
+// isMetronomeNonGlobal: reads stored default when defaultMetronome is omitted
+setDefaultMetronome('on');
+assert.equal(isMetronomeNonGlobal({ enabled: true, withoutDrums: false, hasDrums: true }), false);
+assert.equal(isMetronomeNonGlobal({ enabled: false, withoutDrums: false, hasDrums: true }), true);
+setDefaultMetronome('off');
 
 console.log('practiceDefaults ok');
