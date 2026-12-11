@@ -6362,6 +6362,11 @@ html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active)
 /* --- Match picker (a service found several matches): flat rows on a tone step, one step more on hover --- */
 .match-card { max-width: 480px; width: 90%; display: flex; flex-direction: column; max-height: min(80vh, 640px); }
 .match-sub { color: var(--ink2); }
+.match-search { display: flex; gap: 8px; padding: 0 16px 10px; }
+.match-search .form-control { flex: 1; min-width: 0; background-color: var(--s3); border: 0; border-radius: var(--r-control); color: var(--ink); min-height: 36px; box-shadow: none; font-size: 14px; }
+.match-search .form-control:focus { background-color: var(--s3); color: var(--ink); box-shadow: 0 0 0 2px var(--ink2); outline: 0; }
+.match-search .form-control::placeholder { color: var(--ink2); opacity: 1; }
+@media (pointer: coarse) { .match-search .form-control, .match-search .btn { min-height: 44px; } }
 .match-list { overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 0 12px; }
 .match-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 56px; padding: 10px 14px; border: 0; border-radius: var(--r-control); background: var(--s2); color: var(--ink); text-align: left; }
 .match-row:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }

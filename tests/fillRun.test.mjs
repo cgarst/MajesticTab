@@ -416,3 +416,15 @@ test('queuePosition tracks queued songs while another song is downloading', asyn
     assert.equal(run.run.running, false);
     assert.deepEqual(['a', 'b', 'c'].map((id) => run.items.get(id).state), ['added', 'added', 'added']);
 });
+
+test('fetchTabForSong and fetchAudioForSong use options.query when provided', async () => {
+    const probed = [];
+    const probe = async (address) => { probed.push(address); return null; };
+    const follow = async () => file('x.gp5');
+    await fetchTabForSong(song('a', 'One (Live)', 'Band'), SRC('s1'), { query: 'Band One', probe, follow });
+    assert.equal(probed[0], 'https://s1.test/api/get?q=Band+One');
+
+    const audioSrc = { id: 'aud', name: 'aud', addressFor: (q) => `https://aud.test/get?q=${encodeURIComponent(q)}` };
+    await fetchAudioForSong(song('a', 'One (Live)', 'Band'), audioSrc, { query: 'Band One', videoId: 'vid123', probe, follow });
+    assert.equal(probed[1], 'https://aud.test/get?q=Band%20One');
+});

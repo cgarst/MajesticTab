@@ -795,18 +795,45 @@ export function renderMissingTabsTool(container) {
         const mode = activeMode;
         const st = modeStates[mode];
         const songs = cache[mode].songs || [];
+        const { lanes } = cache[mode];
         if (!st.fill) return;
-        const { chooseMatch, SKIP_MATCH } = await import('../urlImport/chooseMatch.js');
+        const { chooseMatch, SKIP_MATCH, MATCH_HANDLED } = await import('../urlImport/chooseMatch.js');
         const parked = [...st.fill.run.items].filter(([id, item]) => item.state === 'pick' && (only ? id === only : !st.excluded.has(id)));
         let pendingRun = null;
         for (const [id, item] of parked) {
             const song = songs.find((s) => s.id === id);
+            const songObj = song || { id, title: '', artist: '' };
+            const source = lanes?.api.find((s) => s.id === item.choose?.sourceId) || lanes?.api[0] || null;
+            const onSearch = source ? async (nextQuery) => {
+                const fetchOne = mode === 'audio' ? fetchAudio : fetchTabForSong;
+                const attach = mode === 'audio'
+                    ? (file, s) => attachAudio(file, s, { quiet: true })
+                    : (file, s) => attachTabToSong(file, s, { quiet: true });
+                const found = await fetchOne(songObj, source, { query: nextQuery });
+                if (found.kind === 'choose') {
+                    const addresses = {};
+                    for (const opt of found.choose.options || []) { try { addresses[opt.value] = found.choose.addressFor(opt.value); } catch { /* option cannot be asked again */ } }
+                    item.choose = { ...found.choose, sourceId: source.id, addresses, addressFor: (v) => addresses[v] || '' };
+                    notify(mode);
+                    return { options: found.choose.options || [], title: found.choose.title || source.name, query: nextQuery };
+                }
+                if (found.kind === 'file') {
+                    const added = await attach(found.file, songObj).catch(() => false);
+                    if (!added) throw new Error('Could not add the file to the library.');
+                    Object.assign(item, { state: 'added', label: found.file.name, fraction: null, message: '', choose: null });
+                    window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+                    notify(mode);
+                    return { added: true };
+                }
+                return { options: [], query: nextQuery };
+            } : null;
             const value = await chooseMatch({
                 ...item.choose,
                 query: song ? `${song.artist} ${song.title}` : item.choose.query,
                 canSkip: parked.length > 1,
+                onSearch,
             });
-            if (value === SKIP_MATCH) continue;
+            if (value === SKIP_MATCH || value === MATCH_HANDLED) continue;
             if (value === null) break;
             const wasRunning = st.fill.run.run.running;
             st.fill.batchIds?.add(id);

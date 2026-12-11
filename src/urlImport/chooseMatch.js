@@ -8,12 +8,13 @@ const ID = 'chooseMatchModal';
 const CLOSE_MS = 150;
 
 export const SKIP_MATCH = Symbol('skip');
+export const MATCH_HANDLED = Symbol('handled');
 
 /**
- * @param {{title: string, query: string, options: {label: string, detail: string, value: string}[], canSkip?: boolean}} choose from probeAddress
- * @returns {Promise<string|typeof SKIP_MATCH|null>}
+ * @param {{title: string, query: string, options: {label: string, detail: string, value: string}[], canSkip?: boolean, onSearch?: (query: string) => Promise<{options?: Array, title?: string, query?: string, added?: boolean}>}} choose from probeAddress
+ * @returns {Promise<string|typeof SKIP_MATCH|typeof MATCH_HANDLED|null>}
  */
-export function chooseMatch({ title, query, options, canSkip = false }) {
+export function chooseMatch({ title, query, options, canSkip = false, onSearch = null }) {
     return new Promise((resolve) => {
         let modal = document.getElementById(ID);
         if (!modal) {
@@ -29,17 +30,33 @@ export function chooseMatch({ title, query, options, canSkip = false }) {
         <h5 class="modal-title fs-6 fw-bold mb-1" id="chooseMatchTitle">Pick a song</h5>
         <div class="small match-sub" id="chooseMatchSub"></div>
       </div>
+      ${onSearch ? `
+      <form class="match-search" id="chooseMatchSearchForm">
+        <input type="text" class="form-control form-control-sm" id="chooseMatchQuery" placeholder="Search artist and song" aria-label="Search query" autocomplete="off">
+        <button type="submit" class="btn btn-sm btn-theme-outline" id="chooseMatchSearchBtn">Search</button>
+      </form>` : ''}
       <div class="match-list" role="list"></div>
       <div class="d-flex justify-content-end gap-2 p-3">
         ${canSkip ? '<button type="button" class="btn btn-sm btn-theme-outline px-3" id="chooseMatchSkip">Skip</button>' : ''}
         <button type="button" class="btn btn-sm btn-theme-outline px-3" id="chooseMatchCancel">Cancel</button>
       </div>
     </div>`;
-        modal.querySelector('#chooseMatchSub').textContent = query
-            ? `${title ? title + ' found' : 'Found'} several matches for “${query}”.`
-            : `${title ? title + ' found' : 'Found'} several matches.`;
+        const subEl = modal.querySelector('#chooseMatchSub');
         const list = modal.querySelector('.match-list');
         let done = false;
+        let searchSeq = 0;
+
+        const setSub = (curTitle, curQuery, count, emptyText = '') => {
+            if (emptyText) { subEl.textContent = emptyText; return; }
+            if (count === 0) {
+                subEl.textContent = curQuery ? `No matches found for “${curQuery}”.` : 'No matches found.';
+                return;
+            }
+            subEl.textContent = curQuery
+                ? `${curTitle ? curTitle + ' found' : 'Found'} several matches for “${curQuery}”.`
+                : `${curTitle ? curTitle + ' found' : 'Found'} several matches.`;
+        };
+
         const finish = (value) => {
             if (done) return;
             done = true;
@@ -53,24 +70,67 @@ export function chooseMatch({ title, query, options, canSkip = false }) {
             resolve(value);
         };
         const onKey = (e) => { if (e.key === 'Escape') finish(null); };
-        for (const option of options) {
-            const row = document.createElement('button');
-            row.type = 'button';
-            row.className = 'match-row';
-            row.setAttribute('role', 'listitem');
-            const name = document.createElement('span');
-            name.className = 'match-title';
-            name.textContent = option.label;
-            row.appendChild(name);
-            if (option.detail) {
-                const detail = document.createElement('span');
-                detail.className = 'match-detail';
-                detail.textContent = option.detail;
-                row.appendChild(detail);
+
+        const renderOptions = (opts) => {
+            list.innerHTML = '';
+            for (const option of opts || []) {
+                const row = document.createElement('button');
+                row.type = 'button';
+                row.className = 'match-row';
+                row.setAttribute('role', 'listitem');
+                const name = document.createElement('span');
+                name.className = 'match-title';
+                name.textContent = option.label;
+                row.appendChild(name);
+                if (option.detail) {
+                    const detail = document.createElement('span');
+                    detail.className = 'match-detail';
+                    detail.textContent = option.detail;
+                    row.appendChild(detail);
+                }
+                row.addEventListener('click', () => finish(option.value));
+                list.appendChild(row);
             }
-            row.addEventListener('click', () => finish(option.value));
-            list.appendChild(row);
+        };
+
+        setSub(title, query, options?.length ?? 0);
+        renderOptions(options);
+
+        if (onSearch) {
+            const form = modal.querySelector('#chooseMatchSearchForm');
+            const input = modal.querySelector('#chooseMatchQuery');
+            const searchBtn = modal.querySelector('#chooseMatchSearchBtn');
+            input.value = query || '';
+            form.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const nextQuery = input.value.trim();
+                if (!nextQuery || done) return;
+                const seq = ++searchSeq;
+                input.disabled = true;
+                searchBtn.disabled = true;
+                searchBtn.textContent = 'Searching…';
+                try {
+                    const res = await onSearch(nextQuery);
+                    if (done || seq !== searchSeq) return;
+                    if (res?.added) { finish(MATCH_HANDLED); return; }
+                    const nextOpts = res?.options || [];
+                    setSub(res?.title ?? title, res?.query ?? nextQuery, nextOpts.length);
+                    renderOptions(nextOpts);
+                    if (nextOpts.length) list.querySelector('.match-row')?.focus();
+                    else input.focus();
+                } catch (err) {
+                    if (done || seq !== searchSeq) return;
+                    setSub(title, nextQuery, 0, err?.message || 'Could not search right now.');
+                } finally {
+                    if (!done && seq === searchSeq) {
+                        input.disabled = false;
+                        searchBtn.disabled = false;
+                        searchBtn.textContent = 'Search';
+                    }
+                }
+            });
         }
+
         if (canSkip) {
             modal.querySelector('#chooseMatchSkip').addEventListener('click', () => finish(SKIP_MATCH));
         }
@@ -78,6 +138,6 @@ export function chooseMatch({ title, query, options, canSkip = false }) {
         document.addEventListener('keydown', onKey);
         modal.style.display = 'flex';
         modal.classList.add('show');
-        list.querySelector('.match-row')?.focus();
+        (list.querySelector('.match-row') || modal.querySelector('#chooseMatchQuery'))?.focus();
     });
 }

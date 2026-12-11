@@ -28,7 +28,7 @@ const defaults = async (audio = false) => {
 async function fetchForSong(song, source, options = {}, audio = false) {
     const { signal, onProgress } = options;
     const { probe, follow } = options.probe && options.follow ? options : await defaults(audio);
-    const query = formatSearchQuery(song.artist, song.title);
+    const query = options.query || formatSearchQuery(song.artist, song.title);
     const address = options.address || (audio ? source.addressFor(query, { first: true }) : buildSearchUrl(source, query));
     let probed;
     try {
@@ -76,7 +76,7 @@ export function fetchTabForSong(song, source, options = {}) {
  * video is asked for first; the search by artist and title follows when the provider cannot get it.
  */
 export async function fetchAudioForSong(song, source, options = {}) {
-    if (options.videoId && !options.address) {
+    if (options.videoId && !options.address && !options.query) {
         try {
             const found = await fetchForSong(song, source, { ...options, address: source.addressFor(watchAddress(options.videoId)) }, true);
             if (found.kind !== 'missing') return found;
