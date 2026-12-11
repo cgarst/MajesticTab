@@ -62,3 +62,25 @@ impl<R: Runtime> DocProvider for SafProvider<R> {
         self.app.android_fs().open_file_readable(&uri).map_err(to_io)
     }
 }
+
+/// Reads `len` bytes from `start` of a picked-folder document (`FsUri` JSON) using a seekable file descriptor,
+/// so range reads on large `.mpak` files do not stream from byte 0.
+#[tauri::command]
+pub async fn read_saf_file_range<R: Runtime>(
+    app: AppHandle<R>,
+    uri: String,
+    start: u64,
+    len: u64,
+) -> std::result::Result<tauri::ipc::Response, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use std::io::{Read, Seek, SeekFrom};
+        let parsed = FsUri::from_json_str(&uri).map_err(|e| e.to_string())?;
+        let mut file = app.android_fs().open_file_readable(&parsed).map_err(|e| e.to_string())?;
+        file.seek(SeekFrom::Start(start)).map_err(|e| e.to_string())?;
+        let mut buf = Vec::new();
+        file.take(len).read_to_end(&mut buf).map_err(|e| e.to_string())?;
+        Ok(tauri::ipc::Response::new(buf))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}

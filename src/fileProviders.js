@@ -122,12 +122,32 @@ export async function openLocalFile(file) {
  * @returns {Promise<boolean>} false when the score cannot be read here (a pack, a missing file)
  */
 export async function openLibraryPath(path, tabRef = null, context = {}, { beforeLoad, beforeOpen } = {}) {
-    const file = await fileForPath(path, tabRef);
-    if (!file) return false;
-    await beforeOpen?.(file);
+    const [{ getFolderLibrary }, { showLoadingCard, hideLoadingCard }] = await Promise.all([
+        import('./folderLibraryPath.js'),
+        import('./utils/loadingCard.js'),
+    ]);
+    const output = typeof document !== 'undefined' ? document.getElementById('output') : null;
+    const view = getFolderLibrary()?.getSong?.(path);
+    const loadingToken = output ? showLoadingCard(output, {
+        title: view?.title || '',
+        subtitle: view?.artist || '',
+        stage: 'Opening…',
+    }) : null;
+    beforeLoad?.();
+    let file;
+    try {
+        file = await fileForPath(path, tabRef);
+        if (!file) {
+            if (loadingToken !== null) hideLoadingCard(loadingToken, output);
+            return false;
+        }
+        await beforeOpen?.(file);
+    } catch (err) {
+        if (loadingToken !== null) hideLoadingCard(loadingToken, output);
+        throw err;
+    }
     file.setlistId = context.setlistId || null;
     file.setlistItemId = context.setlistItemId || null;
-    beforeLoad?.();
     await loadFile(file);
     return true;
 }

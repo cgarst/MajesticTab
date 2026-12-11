@@ -511,6 +511,8 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         get_opened_file,
         get_opened_url,
         read_opened_file_range,
+        #[cfg(target_os = "android")]
+        library_source_saf::read_saf_file_range,
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         icloud::icloud_drive_root,
         #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -584,6 +586,8 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         get_opened_file,
         get_opened_url,
         read_opened_file_range,
+        #[cfg(target_os = "android")]
+        library_source_saf::read_saf_file_range,
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         icloud::icloud_drive_root,
         #[cfg(any(target_os = "macos", target_os = "ios"))]

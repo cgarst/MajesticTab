@@ -60,7 +60,7 @@ async function checkVersion(store, path, ifVersion, what) {
  *   `afs`: readDir, getMetadata, readFile, openReadFileStream, openWriteFileStream, writeFile, createNewFile, createDir, removeFile,
  *   removeEmptyDir, renameFile, copyFile (tauri-plugin-android-fs-api).
  */
-export function createSafFolderStore(rootUri, { afs, label = 'your library folder', rootLabel = 'the chosen folder', now = () => Date.now() } = {}) {
+export function createSafFolderStore(rootUri, { afs, readRange = null, label = 'your library folder', rootLabel = 'the chosen folder', now = () => Date.now() } = {}) {
     const dirs = new Map();    // directory path ('' = root) -> { uri, at, entries: Map(name -> { name, isDir, uri, size, mtime }) }
     let whole = null;          // { path, version, bytes, at }: the last file read whole for range reads
 
@@ -274,6 +274,14 @@ export function createSafFolderStore(rootUri, { afs, label = 'your library folde
             if (range && range.end != null && range.end <= start) return new Uint8Array(0);
             const sliceOf = (bytes) => (range ? bytes.slice(start, Math.min(bytes.length, range.end ?? bytes.length)) : bytes);
             if (range && whole && whole.path === path && whole.version === fileInfo(path, found.entry).version && now() - whole.at < WHOLE_CACHE_MS) return sliceOf(whole.bytes);
+            if (range && typeof readRange === 'function') {
+                const len = Math.max(0, Math.min(found.entry.size, range.end ?? found.entry.size) - start);
+                if (len === 0) return new Uint8Array(0);
+                try { return new Uint8Array(await readRange(found.entry.uri, start, len)); } catch (err) {
+                    if (isMissing(err)) { forget(splitPath(path)[0]); throw new NotFoundError(`No such file: ${path}`); }
+                    throw classify(err);
+                }
+            }
             // A range of a large file streams from the start (a read stream cannot seek) and stops at the end of the range
             if (range && found.entry.size > WHOLE_CACHE_MAX) {
                 const parts = [];

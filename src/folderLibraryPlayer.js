@@ -23,6 +23,8 @@ const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
 const lower = (s) => String(s).toLowerCase();
 
 const registry = new Map();   // lower-cased song key -> context { key, path, tabId, lib, overlay, created, selected, session }
+const packOpenCache = new Map(); // pack path -> { at, promise } (avoids re-parsing EOCD/CD for each stem in a pack)
+const PACK_CACHE_MS = 30000;
 
 // ---- keys -------------------------------------------------------------------------------------------------------------------
 
@@ -56,7 +58,7 @@ export function pathCtxOf(key) {
     return { ctx, scoreSha: m ? m[1].toLowerCase() : ctx.tabId, scoreKey: key.startsWith('score:') || key.startsWith('text:') };
 }
 
-export const forgetPathContexts = () => registry.clear();
+export const forgetPathContexts = () => { registry.clear(); packOpenCache.clear(); };
 
 // ---- recordings as media ----------------------------------------------------------------------------------------------------
 
@@ -323,12 +325,23 @@ export async function pathAudioFile(id, { openPack } = {}) {
     if (!bytes) {
         for (const o of rec.origins.filter((x) => x.kind === 'pack')) {
             try {
-                const source = await ctx.lib.fileSource?.(`${ctx.path}/${o.pack}`);
-                if (!source) continue;
-                const open = openPack || (await import('./mpak/core/index.js')).openMpak;
-                bytes = await (await open(source)).file(src.path);
+                const packPath = `${ctx.path}/${o.pack}`;
+                let packPromise = !openPack ? packOpenCache.get(packPath) : null;
+                if (packPromise && Date.now() - packPromise.at < PACK_CACHE_MS) {
+                    packPromise = packPromise.promise;
+                } else {
+                    const source = await ctx.lib.fileSource?.(packPath);
+                    if (!source) continue;
+                    const open = openPack || (await import('./mpak/core/index.js')).openMpak;
+                    packPromise = open(source);
+                    if (!openPack) packOpenCache.set(packPath, { at: Date.now(), promise: packPromise });
+                }
+                bytes = await (await packPromise).file(src.path);
                 if (bytes) break;
-            } catch { bytes = null; }
+            } catch {
+                packOpenCache.delete(`${ctx.path}/${o.pack}`);
+                bytes = null;
+            }
         }
     }
     if (!bytes) return null;

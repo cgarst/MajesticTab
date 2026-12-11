@@ -90,7 +90,11 @@ async function findState() {
 /** The store over an Android folder the person chose (the app's folder library store; libraryLocation.js adds the place and the cache name). */
 export async function safStoreFor(choice) {
     const afs = await loadAndroidFs();
-    return createSafFolderStore(choice.uri, { afs, label: 'your library folder', rootLabel: choice.name || 'the chosen folder' });
+    const invoke = globalThis.window?.__TAURI__?.core?.invoke;
+    const readRange = typeof invoke === 'function'
+        ? (uri, start, len) => invoke('read_saf_file_range', { uri: JSON.stringify(uri), start, len })
+        : null;
+    return createSafFolderStore(choice.uri, { afs, readRange, label: 'your library folder', rootLabel: choice.name || 'the chosen folder' });
 }
 
 /** The coordinated file operations of a folder chosen on iOS (see plugins/ios-folder), for createNativeFolderStore's `coordinate` option. */
