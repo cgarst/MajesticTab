@@ -165,7 +165,7 @@ export function unfoldVisualBars(blocks, { version = 1, tuning = null, capoFret 
                 ending: bar.ending || null,
                 noteOnsets: bar.noteOnsets || [],
                 pitchMask: barPitchMask(bar.noteOnsets, stringPcs),
-                directives: k === bars.length - 1 ? (blk.directives || {}) : {}
+                directives: bar.directives || (k === bars.length - 1 ? (blk.directives || {}) : {})
             });
         }
         sysOrdinal++;
@@ -180,12 +180,13 @@ export function unfoldVisualBars(blocks, { version = 1, tuning = null, capoFret 
         visualBars[i].displayBarNumber = i + 1;
     }
 
-    // Unfold repeats (`||* ... *||`, 1st/2nd endings, and D.C. al Fine)
+    // Unfold repeats (`||* ... *||`, 1st/2nd endings, and D.C. / D.S. / Coda / Fine)
     const unfoldedBars = [];
     const maxUnfolded = Math.max(64, visualBars.length * 4);
     let repeatAnchor = 0;
     let firstEndingIdx = -1;
     const takenRepeatEnds = new Set();
+    const takenJumps = new Set();
     let inRepeatPass = false;
     let i = 0;
 
@@ -230,19 +231,64 @@ export function unfoldVisualBars(blocks, { version = 1, tuning = null, capoFret 
             repeatAnchor = i + 1;
             firstEndingIdx = -1;
         }
+
+        const isDs = Boolean(vb.directives?.ds);
+        const isDc = Boolean(vb.directives?.dc);
+        if ((isDs || isDc) && !takenJumps.has(i)) {
+            takenJumps.add(i);
+            let jumpStart = 0;
+            if (isDs) {
+                for (let s = i - 1; s >= 0; s--) {
+                    if (visualBars[s].directives?.segno) { jumpStart = s; break; }
+                }
+            }
+            let codaIdx = -1;
+            for (let c = i + 1; c < visualBars.length; c++) {
+                if (visualBars[c].directives?.coda && !visualBars[c].directives?.toCoda) {
+                    codaIdx = c;
+                    break;
+                }
+            }
+            if (codaIdx > i) {
+                let toCodaIdx = -1;
+                for (let t = jumpStart; t < i; t++) {
+                    if (visualBars[t].directives?.toCoda) toCodaIdx = t;
+                }
+                // If Fine sits immediately after To Coda (common in 1st-ending bars like Tico-Tico), include through Fine
+                if (toCodaIdx >= jumpStart && toCodaIdx + 1 < i && visualBars[toCodaIdx + 1].directives?.fine) {
+                    toCodaIdx = toCodaIdx + 1;
+                }
+                const stopAt = toCodaIdx >= jumpStart ? toCodaIdx : Math.min(i, Math.floor((jumpStart + i) / 2));
+                for (let k = jumpStart; k <= stopAt && unfoldedBars.length < maxUnfolded; k++) {
+                    unfoldedBars.push({
+                        playIndex: unfoldedBars.length,
+                        visualBar: visualBars[k]
+                    });
+                }
+                i = codaIdx;
+                repeatAnchor = codaIdx;
+                firstEndingIdx = -1;
+                inRepeatPass = false;
+                continue;
+            } else {
+                const fineIdx = visualBars.findIndex((b, idx) => idx >= jumpStart && idx < i && b.directives?.fine);
+                const stopAt = fineIdx >= jumpStart ? fineIdx : Math.min(i, Math.floor((jumpStart + i) / 2));
+                for (let k = jumpStart; k <= stopAt && unfoldedBars.length < maxUnfolded; k++) {
+                    unfoldedBars.push({
+                        playIndex: unfoldedBars.length,
+                        visualBar: visualBars[k]
+                    });
+                }
+                if (i >= visualBars.length - 8) break;
+            }
+        }
+
         i++;
     }
 
-    // Handle D.C. (Da Capo) or D.S. (Dal Segno) at or near the end of the piece
-    let dcIdx = visualBars.length > 0 && (visualBars[visualBars.length - 1].directives?.dc || trailingDc)
-        ? visualBars.length - 1
-        : -1;
-    if (dcIdx < 0 && visualBars.length > 0) {
-        for (let k = visualBars.length - 1; k >= Math.max(0, visualBars.length - 8); k--) {
-            if (visualBars[k].directives?.dc) { dcIdx = k; break; }
-        }
-    }
-    if (dcIdx >= 0) {
+    // Handle trailing D.C. / D.S. from a standalone text line after the last system
+    if (takenJumps.size === 0 && trailingDc && visualBars.length > 0) {
+        const dcIdx = visualBars.length - 1;
         const fineIdx = visualBars.findIndex(b => b.directives?.fine);
         const stopAt = fineIdx >= 0 && fineIdx < dcIdx
             ? fineIdx
@@ -252,22 +298,6 @@ export function unfoldVisualBars(blocks, { version = 1, tuning = null, capoFret 
                 playIndex: unfoldedBars.length,
                 visualBar: visualBars[k]
             });
-        }
-    } else if (visualBars.length > 0) {
-        let dsIdx = -1;
-        for (let k = visualBars.length - 1; k >= Math.max(0, visualBars.length - 8); k--) {
-            if (visualBars[k].directives?.ds) { dsIdx = k; break; }
-        }
-        if (dsIdx > 0) {
-            const segnoIdx = Math.max(0, visualBars.findIndex((b, idx) => idx < dsIdx && b.directives?.segno));
-            const fineIdx = visualBars.findIndex((b, idx) => idx >= segnoIdx && idx < dsIdx && b.directives?.fine);
-            const stopAt = fineIdx >= segnoIdx ? fineIdx : Math.min(dsIdx, Math.floor((segnoIdx + dsIdx) / 2));
-            for (let k = segnoIdx; k <= stopAt && unfoldedBars.length < maxUnfolded; k++) {
-                unfoldedBars.push({
-                    playIndex: unfoldedBars.length,
-                    visualBar: visualBars[k]
-                });
-            }
         }
     }
 
@@ -359,7 +389,7 @@ function alignBarSequences(seqBars, midiBars, midiNotes) {
 
     for (let m = 0; m < Math.min(M, band); m++) {
         const pMask = rotateMask12(seqBars[0].visualBar.pitchMask, bestShift);
-        dp[0][m] = maskSimilarity(pMask, midiMasks[m]) - m * 0.08;
+        dp[0][m] = maskSimilarity(pMask, midiMasks[m]) - (m === 0 ? 0 : 0.25 + m * 0.25);
     }
 
     for (let p = 1; p < P; p++) {
@@ -731,7 +761,8 @@ export function alignTxtAndMidi({
             }
         }
 
-        // Compare whether the MIDI file follows the unfolded repeat sequence or the straight written bars
+        // Compare whether the MIDI file follows the unfolded repeat sequence, a prefix of it (when the MIDI stops
+        // before a D.S./Coda/final repeat), or the straight written bars without repeats.
         const unfoldedNonPickup = unfoldedBars.filter(u => !u.visualBar.isPickup);
         const writtenSeq = visualBars.map((vb, idx) => ({ playIndex: idx, visualBar: vb }));
         const writtenNonPickup = writtenSeq.filter(u => !u.visualBar.isPickup);
@@ -745,8 +776,16 @@ export function alignTxtAndMidi({
             Math.abs(writtenNonPickup.length - fullMidiBars.length)
         );
 
-        const chosenSeq = (hasRepeats && diffUnfolded <= diffWritten + 2) ? unfoldedBars : writtenSeq;
-        hasRepeats = chosenSeq === unfoldedBars && unfoldedBars.length > visualBars.length;
+        let chosenSeq = (hasRepeats && diffUnfolded <= diffWritten + 2) ? unfoldedBars : writtenSeq;
+        if (hasRepeats && unfoldedBars.length > midiBars.length + 2) {
+            const prefixSeq = unfoldedBars.slice(0, midiBars.length);
+            const prefixRes = alignBarSequences(prefixSeq, midiBars, midiNotes);
+            const otherRes = alignBarSequences(chosenSeq, midiBars, midiNotes);
+            if (prefixRes.avgSim >= 0.65 && prefixRes.avgSim > otherRes.avgSim + 0.08) {
+                chosenSeq = prefixSeq;
+            }
+        }
+        hasRepeats = chosenSeq !== writtenSeq && chosenSeq.length > visualBars.length;
 
         const chosenNonPickup = chosenSeq.filter(u => !u.visualBar.isPickup);
         const hasInternalPickups = chosenSeq.some((u, idx) => idx > 0 && u.visualBar.isPickup);

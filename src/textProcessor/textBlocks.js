@@ -373,15 +373,56 @@ export function decomposeSystem(lines, sys) {
         };
     });
 
-    // Check for navigation directives (D.C., D.S., Fine, Coda) in above/below lines
-    const annoText = [...above, ...below].join(' ');
+    // Check for navigation directives (D.C., D.S., Fine, Coda) in above/below lines,
+    // both at the system level and mapped per-bar by column position.
+    const annoLines = [...above, ...below];
+    const annoText = annoLines.join(' ');
+    const isBeatRulerLine = (line) => /\d\s*&\s*\d/.test(line) || (line.match(/&/g) || []).length > 1;
+    const hasCodaSymbol = annoLines.some(l => !isBeatRulerLine(l) && /(?:^|\s)[&Ø⊕](?:\s|$)/.test(l));
     const directives = {
         dc: /\bD\.?\s*C\.?\b|\bDa\s+Capo\b/i.test(annoText),
         ds: /\bD\.?\s*S\.?\b|\bDal\s+Segno\b/i.test(annoText),
-        segno: /\bsegno\b|(?:^|\s)[%§](?:\s|$)/i.test(annoText),
+        segno: /\bsegno\b|(?:^|\s)[$%§](?:\s|$)/i.test(annoText),
         fine: /\bFine\b/i.test(annoText),
-        coda: /\bCoda\b|\bTo\s+Coda\b/i.test(annoText)
+        toCoda: /\bTo\s+Coda\b/i.test(annoText),
+        coda: /\bCoda\b/i.test(annoText) || hasCodaSymbol
     };
+
+    if (bars.length > 0) {
+        for (const b of bars) {
+            b.directives = { dc: false, ds: false, segno: false, fine: false, toCoda: false, coda: false };
+        }
+        const assignColToBar = (col) => {
+            let bestIdx = 0;
+            let bestDist = Infinity;
+            for (let bi = 0; bi < bars.length; bi++) {
+                const b = bars[bi];
+                if (col >= b.colStart && col < b.colEnd) return bi;
+                const dist = col < b.colStart ? b.colStart - col : col - b.colEnd + 1;
+                if (dist < bestDist) { bestDist = dist; bestIdx = bi; }
+            }
+            return bestIdx;
+        };
+        const markMatches = (line, re, key) => {
+            re.lastIndex = 0;
+            let m;
+            while ((m = re.exec(line)) !== null) {
+                const center = m.index + Math.floor(m[0].length / 2);
+                bars[assignColToBar(center)].directives[key] = true;
+            }
+        };
+        for (const line of annoLines) {
+            markMatches(line, /\bD\.?\s*C\.?\b|\bDa\s+Capo\b/gi, 'dc');
+            markMatches(line, /\bD\.?\s*S\.?\b|\bDal\s+Segno\b/gi, 'ds');
+            markMatches(line, /\bsegno\b|(?:^|\s)[$%§](?=\s|$)/gi, 'segno');
+            markMatches(line, /\bFine\b/gi, 'fine');
+            markMatches(line, /\bTo\s+Coda\b/gi, 'toCoda');
+            markMatches(line, /\bCoda\b/gi, 'coda');
+            if (!isBeatRulerLine(line)) {
+                markMatches(line, /(?:^|\s)[&Ø⊕](?=\s|$)/g, 'coda');
+            }
+        }
+    }
 
     return {
         above,

@@ -244,3 +244,70 @@ test('alignTxtAndMidi emits note-level points for rolled chords and shifted MIDI
     assert.equal(alignment.points[3].timeMs, 4536);
     assert.ok(alignment.points[0].colStartFrac > 0.2);
 });
+
+test('unfoldVisualBars handles $ Segno, D.S. al Coda, & Coda, and partial prefix MIDIs', () => {
+    const lines = [
+        'E|--0---|--2---|',
+        'B|------|------|',
+        'G|------|------|',
+        'D|------|------|',
+        'A|--0---|--2---|',
+        'E|------|------|',
+        '',
+        '    $              To Coda  Fine',
+        'E||*--3---|--5---*|--7---|--8---|',
+        'B||*------|------*|------|------|',
+        'G||*------|------*|------|------|',
+        'D||*------|------*|------|------|',
+        'A||*--3---|--5---*|--7---|--8---|',
+        'E||*------|------*|------|------|',
+        '',
+        '         D.S. al Coda   &',
+        'E|--10---|--12---|--1---||',
+        'B|-------|-------|------||',
+        'G|-------|-------|------||',
+        'D|-------|-------|------||',
+        'A|--10---|--12---|--1---||',
+        'E|-------|-------|------||'
+    ];
+    const blocks = groupBlocks(lines);
+    const { visualBars, unfoldedBars } = unfoldVisualBars(blocks);
+
+    // Visual: 0,1 (intro), 2,3 (A repeat), 4,5 (To Coda / Fine), 6,7 (D.S. al Coda), 8 (Coda &)
+    assert.equal(visualBars.length, 9);
+    assert.equal(visualBars[2].directives.segno, true);
+    assert.equal(visualBars[7].directives.ds, true);
+    assert.equal(visualBars[8].directives.coda, true);
+
+    // Unfolded: 0,1, 2,3, 2,3, 4,5,6,7, then D.S. al Coda (2,3,4,5), then Coda (8)
+    assert.deepEqual(
+        unfoldedBars.map(u => u.visualBar.visualIndex),
+        [0, 1, 2, 3, 2, 3, 4, 5, 6, 7, 2, 3, 4, 5, 8]
+    );
+
+    // Partial MIDI that plays only the first 10 bars (0,1, 2,3, 2,3, 4,5,6,7) and stops before D.S./Coda
+    const midiSeq = [0, 1, 2, 3, 2, 3, 4, 5, 6, 7];
+    const openE = [64, 59, 55, 50, 45, 40];
+    const midiNotes = [];
+    const midiBars = [];
+    for (let m = 0; m < midiSeq.length; m++) {
+        const vb = visualBars[midiSeq[m]];
+        const startTick = m * 480;
+        const endTick = (m + 1) * 480;
+        midiBars.push({ index: m, startTick, endTick, startMs: m * 1000, endMs: (m + 1) * 1000, beats: 2, num: 2, den: 4 });
+        for (const f of vb.noteOnsets[0].frets) {
+            midiNotes.push({ tick: startTick, ms: m * 1000, ch: 0, pitch: openE[f.string - 1] + f.fret });
+        }
+    }
+
+    const alignment = alignTxtAndMidi({
+        blocks,
+        midiData: { division: 240, bars: midiBars, notes: midiNotes, initialTimeSig: { num: 2, den: 4 } },
+        mode: 'midi'
+    });
+    assert.equal(alignment.tier, 'A');
+    assert.equal(alignment.hasRepeats, true);
+    assert.equal(alignment.barTimeline.length, 10);
+    assert.deepEqual(alignment.barTimeline.map(b => b.visualBarIndex), midiSeq);
+    assert.equal(alignment.barTimeline[0].startMs, 0);
+});
