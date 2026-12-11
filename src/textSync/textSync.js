@@ -773,14 +773,16 @@ export function initTextSync({ getConfig, getCurrentFile }) {
         }
         if (!el) { hideLine(); if (playing) ensureFrame(); return; }
 
-        // Intra-system bar cursor for vertical and page modes
-        if (isText(getCurrentFile()) && textState.hasSystems) {
+        // Intra-system bar cursor for vertical and page modes (only for synced audio/MIDI, not auto-scroll)
+        let showBarCursor = false;
+        if (!isAuto && isText(getCurrentFile()) && textState.hasSystems) {
             const prog = barProgressAt(points, ids, effTime, dur);
             const activeCursor = el.querySelector?.('.ts-bar-cursor');
             output.querySelectorAll('.ts-bar-cursor:not([hidden])').forEach((c) => {
                 if (c !== activeCursor) c.hidden = true;
             });
             if (activeCursor && prog) {
+                showBarCursor = true;
                 const sysBlock = textState.blocks?.[prog.unitId];
                 const trimCols = sysBlock?.trimCols ?? 2;
                 const maxCols = Number(el.dataset.maxCols) || 0;
@@ -799,6 +801,8 @@ export function initTextSync({ getConfig, getCurrentFile }) {
                     ? `calc(${trimCols}ch + ${maxCols - trimCols}ch * ${colFrac.toFixed(4)} + 0.5ch)`
                     : `calc(${trimCols}ch + (100% - ${trimCols}ch) * ${colFrac.toFixed(4)} + 0.5ch)`;
             }
+        } else {
+            output.querySelectorAll('.ts-bar-cursor:not([hidden])').forEach((c) => { c.hidden = true; });
         }
 
         const r = el.getBoundingClientRect();
@@ -925,7 +929,9 @@ export function initTextSync({ getConfig, getCurrentFile }) {
 
         const hostR = lineHost.getBoundingClientRect();
         const visible = y >= outR.top && y <= outR.bottom;
-        line.hidden = !!box; // the cursor replaces the left-edge marker
+        line.hidden = !!box; // the PDF playhead replaces the left-edge marker
+        // When a cursor is on the notes, hide the side triangle while keeping the host element for the 3-2-1 turn countdown
+        line.classList.toggle('is-cursor-active', showBarCursor);
         if (line._hiding) { clearTimeout(line._hiding); line._hiding = 0; }
         line.classList.toggle('is-off', !visible);
         line.style.transform = `translate3d(${r.left - hostR.left + lineHost.scrollLeft}px, ${y - hostR.top + lineHost.scrollTop}px, 0)`;
