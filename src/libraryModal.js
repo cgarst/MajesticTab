@@ -290,6 +290,20 @@ export async function handleBack() {
 
     const executeBack = async () => {
         if (searchSubView && searchSubView.type === 'artist-albums') {
+            if (searchSubView.fromLibrary && viewHistory.length > 0) {
+                searchSubView = null;
+                const prev = viewHistory.pop();
+                activeView = prev.view || 'library';
+                libraryBrowseMode = prev.libraryBrowseMode || 'artists';
+                selectedArtist = prev.selectedArtist || null;
+                pinnedGroupSelected = prev.selectedArtist ? false : null;
+                selectedAlbum = prev.selectedAlbum || null;
+                selectedAlbumFilter = prev.selectedAlbumFilter || 'all';
+                selectedFolderPath = prev.selectedFolderPath || [];
+                selectedTuning = prev.selectedTuning || null;
+                await renderLibraryModal();
+                return true;
+            }
             searchSubView = null;
             const filterInput = document.querySelector('#libFilterInput');
             if (filterInput) filterInput.dispatchEvent(new Event('input'));
@@ -299,8 +313,11 @@ export async function handleBack() {
         if (searchSubView && searchSubView.type === 'tracks' && searchSubView.parentArtistMbid) {
             const pMbid = searchSubView.parentArtistMbid;
             const pName = searchSubView.parentArtistName;
+            const wasFromLibrary = searchSubView.parentFromLibrary;
             searchSubView = null;
-            const filterResults = document.querySelector('#libFilteredSearchResults') || document.querySelector('#libraryModalContent');
+            const filterResults = wasFromLibrary
+                ? document.querySelector('#libraryModalContent')
+                : (document.querySelector('#libFilteredSearchResults') || document.querySelector('#libraryModalContent'));
             if (filterResults && currentArtistAlbumsViewHandler) {
                 await currentArtistAlbumsViewHandler(pMbid, pName, filterResults, libraryFilterQuery);
                 return true;
@@ -2491,7 +2508,9 @@ function artistMenuHtml(hierarchy, artistName) {
             <i class="bi-three-dots"></i>
           </button>
           <ul class="dropdown-menu dropdown-menu-end theme-dropdown-menu">
-            ${songs.some(songNeedsBulkSearch) ? item('artist-bulk-search-btn', 'Bulk search') + '<li><hr class="dropdown-divider"></li>' : ''}
+            ${songs.some(songNeedsBulkSearch) ? item('artist-bulk-search-btn', 'Bulk search') : ''}
+            ${item('explore-artist-albums-btn', 'Releases')}
+            <li><hr class="dropdown-divider"></li>
             ${item('edit-artist-btn', 'Edit artist')}
             <li><hr class="dropdown-divider"></li>
             ${hasTabs ? item('text-danger delete-artist-tabs-btn', 'Delete all tabs') : ''}
@@ -3057,7 +3076,17 @@ function setupLibraryFilter(container, context = {}) {
     let activeNavIndex = -1;
 
     const viewArtistCatalogAlbums = async (artistMbid, artistName, targetContainer, originalQuery) => {
-        searchSubView = { type: 'artist-albums', artistMbid, artistName, originalQuery, fromView: 'library' };
+        const fromLibrary = targetContainer?.id !== 'libFilteredSearchResults';
+        const backLabel = fromLibrary ? escapeHtml(artistName) : 'Search';
+        const goBackFromArtistAlbums = () => {
+            if (fromLibrary) {
+                handleBack();
+            } else {
+                searchSubView = null;
+                runLocalFilter();
+            }
+        };
+        searchSubView = { type: 'artist-albums', artistMbid, artistName, originalQuery, fromView: fromLibrary ? 'library' : 'search', fromLibrary };
         const thisFetchToken = ++currentExploreArtistToken;
 
         const spinnerTimer = setTimeout(() => {
@@ -3066,7 +3095,7 @@ function setupLibraryFilter(container, context = {}) {
             <div class="search-artist-albums-view">
               <div class="search-subview-head d-flex align-items-center justify-content-between mb-3">
                 <button type="button" class="search-back-btn" id="backToSearchCatalogBtn">
-                  <i class="bi-chevron-left" aria-hidden="true"></i> <span>Search</span>
+                  <i class="bi-chevron-left" aria-hidden="true"></i> <span>${backLabel}</span>
                 </button>
                 <div class="d-flex align-items-center gap-2 min-w-0">
                   <span class="fw-semibold text-truncate" style="color: var(--ink);">${escapeHtml(artistName)}</span>
@@ -3080,10 +3109,7 @@ function setupLibraryFilter(container, context = {}) {
             </div>
             `;
 
-            targetContainer.querySelector('#backToSearchCatalogBtn')?.addEventListener('click', () => {
-                searchSubView = null;
-                runLocalFilter();
-            });
+            targetContainer.querySelector('#backToSearchCatalogBtn')?.addEventListener('click', goBackFromArtistAlbums);
         }, 120);
 
         try {
@@ -3096,15 +3122,12 @@ function setupLibraryFilter(container, context = {}) {
                 <div class="search-artist-albums-view">
                   <div class="search-subview-head d-flex align-items-center justify-content-between mb-3">
                     <button type="button" class="search-back-btn" id="backToSearchCatalogBtn">
-                      <i class="bi-chevron-left" aria-hidden="true"></i> <span>Search</span>
+                      <i class="bi-chevron-left" aria-hidden="true"></i> <span>${backLabel}</span>
                     </button>
                   </div>
                   <div class="text-center py-4 text-muted">No studio albums found for ${escapeHtml(artistName)}.</div>
                 </div>`;
-                targetContainer.querySelector('#backToSearchCatalogBtn')?.addEventListener('click', () => {
-                    searchSubView = null;
-                    runLocalFilter();
-                });
+                targetContainer.querySelector('#backToSearchCatalogBtn')?.addEventListener('click', goBackFromArtistAlbums);
                 return;
             }
 
@@ -3119,7 +3142,7 @@ function setupLibraryFilter(container, context = {}) {
             <div class="search-artist-albums-view">
               <div class="search-subview-head d-flex align-items-center justify-content-between mb-3">
                 <button type="button" class="search-back-btn" id="backToSearchCatalogBtn">
-                  <i class="bi-chevron-left" aria-hidden="true"></i> <span>Search</span>
+                  <i class="bi-chevron-left" aria-hidden="true"></i> <span>${backLabel}</span>
                 </button>
                 <div class="search-subview-title">
                   <span class="search-subview-name">${escapeHtml(artistName)}</span>
@@ -3162,10 +3185,7 @@ function setupLibraryFilter(container, context = {}) {
             targetContainer.innerHTML = html;
             hydrateCachedImages(targetContainer);
 
-            targetContainer.querySelector('#backToSearchCatalogBtn')?.addEventListener('click', () => {
-                searchSubView = null;
-                runLocalFilter();
-            });
+            targetContainer.querySelector('#backToSearchCatalogBtn')?.addEventListener('click', goBackFromArtistAlbums);
 
             targetContainer.querySelectorAll('.catalog-album-batch-btn').forEach(btn => {
                 btn.addEventListener('click', (e) => {
@@ -3184,7 +3204,7 @@ function setupLibraryFilter(container, context = {}) {
                     e.stopPropagation();
                     const albId = btn.dataset.albumId;
                     const alb = albums.find(a => a.id === albId);
-                    await exploreAlbumTracklist(albId, targetContainer, { mbid: artistMbid, name: artistName }, alb ? {
+                    await exploreAlbumTracklist(albId, targetContainer, { mbid: artistMbid, name: artistName, fromLibrary }, alb ? {
                         title: alb.title,
                         artist: artistName,
                         year: alb.year,
@@ -3199,7 +3219,7 @@ function setupLibraryFilter(container, context = {}) {
                     if (e.target.closest('button, a')) return;
                     const albId = row.dataset.albumId;
                     const alb = albums.find(a => a.id === albId);
-                    if (albId) exploreAlbumTracklist(albId, targetContainer, { mbid: artistMbid, name: artistName }, alb ? {
+                    if (albId) exploreAlbumTracklist(albId, targetContainer, { mbid: artistMbid, name: artistName, fromLibrary }, alb ? {
                         title: alb.title,
                         artist: artistName,
                         year: alb.year,
@@ -3215,15 +3235,12 @@ function setupLibraryFilter(container, context = {}) {
             <div class="search-artist-albums-view">
               <div class="search-subview-head d-flex align-items-center justify-content-between mb-3">
                 <button type="button" class="search-back-btn" id="backToSearchCatalogBtn">
-                  <i class="bi-chevron-left" aria-hidden="true"></i> <span>Search</span>
+                  <i class="bi-chevron-left" aria-hidden="true"></i> <span>${backLabel}</span>
                 </button>
               </div>
               <div class="text-danger py-4 text-center">Failed to load studio albums: ${escapeHtml(err.message)}</div>
             </div>`;
-            targetContainer.querySelector('#backToSearchCatalogBtn')?.addEventListener('click', () => {
-                searchSubView = null;
-                runLocalFilter();
-            });
+            targetContainer.querySelector('#backToSearchCatalogBtn')?.addEventListener('click', goBackFromArtistAlbums);
         }
     };
     currentArtistAlbumsViewHandler = viewArtistCatalogAlbums;
@@ -4297,6 +4314,48 @@ function setupSongRowActions(container) {
             await openBulkSearch(name, songs.map((s) => s.id), { mode: hasMissingTabs ? 'tabs' : 'audio' });
         });
     });
+    container.querySelectorAll('.explore-artist-albums-btn').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const name = btn.dataset.artistName;
+            if (!name || !currentArtistAlbumsViewHandler) return;
+            const origHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="mt-loader me-1" aria-hidden="true"><i></i><i></i><i></i></span> Looking up...';
+            try {
+                const artist = (await getLibraryHierarchy()).artists.find((a) => a.name === name) || selectedArtist;
+                let artistMbid = artist?.artistMbid
+                    || artist?.songs?.find(s => s.artistMbid)?.artistMbid
+                    || artist?.albums?.flatMap(a => a.songs || []).find(s => s.artistMbid)?.artistMbid;
+                if (!artistMbid) {
+                    const results = rankCatalogArtists(await searchMusicBrainz(name, 'artist'), name);
+                    artistMbid = results[0]?.id || null;
+                }
+                if (!artistMbid) {
+                    showToast(`Could not find "${name}" on MusicBrainz.`, 'warning');
+                    btn.innerHTML = origHtml;
+                    btn.disabled = false;
+                    return;
+                }
+                viewHistory.push({
+                    view: 'library',
+                    libraryBrowseMode,
+                    selectedArtist,
+                    selectedAlbum,
+                    selectedAlbumFilter,
+                    selectedFolderPath: [...selectedFolderPath],
+                    selectedTuning
+                });
+                const content = document.getElementById('libraryModalContent') || container;
+                await currentArtistAlbumsViewHandler(artistMbid, name, content, '');
+            } catch (err) {
+                console.error('Failed to load artist releases:', err);
+                showToast(`Failed to load releases: ${err.message}`, 'error');
+                btn.innerHTML = origHtml;
+                btn.disabled = false;
+            }
+        });
+    });
 
     // Add song's default tab to a setlist
     container.querySelectorAll('.add-to-setlist-btn').forEach(btn => {
@@ -4873,6 +4932,7 @@ async function exploreAlbumTracklist(releaseGroupMbid, container, parentArtist =
             fromView: 'library',
             parentArtistMbid: parentArtist.mbid,
             parentArtistName: parentArtist.name,
+            parentFromLibrary: Boolean(parentArtist.fromLibrary),
             albumPreload
         };
     } else {
