@@ -58,6 +58,7 @@ import { isTvMode } from './tvMode.js';
 import { initFretboard } from './fretboard/fretboardController.js';
 import { initTuner } from './tuner/tuner.js';
 import { initMetronome, metronome } from './metronome/metronome.js';
+import { getDefaultMetronome, setDefaultMetronome, getDefaultCountIn, setDefaultCountIn } from './metronome/practiceDefaults.js';
 import { initToolsMenu } from './utils/toolsMenu.js';
 import { initReaderViewMenu } from './utils/readerViewMenu.js';
 import { initGuitarMenu } from './utils/guitarMenu.js';
@@ -643,7 +644,9 @@ function setupSettings() {
             txtDefaultViewRadio: getDefaultView('txt'),
             gpDefaultStringsGuitarRadio: 'native',
             gpDefaultStringsBassRadio: 'native',
-            defaultPartRadio: 'original'
+            defaultPartRadio: 'original',
+            defaultMetronomeRadio: 'off',
+            defaultCountInRadio: 'off'
         };
         Object.entries(defaults).forEach(([name, value]) => {
             document.querySelector(`input[name="${name}"][value="${value}"]`)?.click();
@@ -674,6 +677,16 @@ function setupSettings() {
     document.querySelectorAll('input[name="defaultPartRadio"]').forEach((radio) => {
         radio.checked = radio.value === getDefaultPart();
         radio.addEventListener('change', () => { if (radio.checked) setDefaultPart(radio.value); });
+    });
+
+    document.querySelectorAll('input[name="defaultMetronomeRadio"]').forEach((radio) => {
+        radio.checked = radio.value === getDefaultMetronome();
+        radio.addEventListener('change', () => { if (radio.checked) setDefaultMetronome(radio.value); });
+    });
+
+    document.querySelectorAll('input[name="defaultCountInRadio"]').forEach((radio) => {
+        radio.checked = radio.value === getDefaultCountIn();
+        radio.addEventListener('change', () => { if (radio.checked) setDefaultCountIn(radio.value); });
     });
 
     // Setup Default View selectors for GP and PDF
@@ -1057,7 +1070,7 @@ async function initAppInner() {
     initReaderViewMenu();
     initGuitarMenu();
     initSongTuningMenu();
-    initFreeClick({ playClick, isMetronomeOn: () => synthPlayerState.metronomeEnabled, isCountInOn: () => synthPlayerState.countInEnabled });
+    initFreeClick({ playClick, isMetronomeOn: () => synthPlayerState.metronomeEnabled, isCountInOn: () => synthPlayerState.countInEnabled, getCountInMode: () => synthPlayerState.countInMode });
     initPracticeMenu();
     initReaderPanels();
     initBarRuler();

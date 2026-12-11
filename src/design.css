@@ -3049,7 +3049,8 @@ body:not(.library-view-active) .top-bar-song-btn .breadcrumb-song-title { max-wi
 .practice-menu [data-cap-hidden] { display: none !important; }
 .practice-presets.practice-tempo-row { grid-template-columns: repeat(4, 1fr); }
 #practiceMenu .practice-presets.practice-click-row { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; margin-top: 6px; }
-#practiceMenu .practice-click-row:has([data-metronome="drums"]:not([data-cap-hidden])) { grid-auto-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr); }
+#practiceMenu .practice-click-row:has([data-metronome="drums"]:not([data-cap-hidden])),
+#practiceMenu .practice-click-row:has([data-count-in="beginning"]) { grid-auto-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr); }
 .practice-presets:empty { display: none; }
 .practice-menu .form-check.form-switch { display: flex; align-items: center; gap: 12px; flex-direction: row-reverse; justify-content: space-between; min-height: 44px; }
 .practice-menu :has(> .form-check.form-switch + .form-check.form-switch) { flex-direction: column; align-items: stretch !important; }

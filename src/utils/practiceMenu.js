@@ -8,7 +8,7 @@ import { showPanel, hidePanel, isShown, placePanel, outsideTapCloses } from './r
 import { getRealAudioActiveSource, getRealAudioRate, setRealAudioRate, isRealAudioAvailable } from '../audioSync/realAudioController.js';
 import { nextPercentRate } from './practiceSpeed.js';
 import { practiceCaps } from './practiceCaps.js';
-import { hasAttachedScore, canClickWithoutDrums, syncMetronomeChoice } from '../gpProcessor/gpPlayer.js';
+import { hasAttachedScore, canClickWithoutDrums, syncMetronomeChoice, syncCountInChoice } from '../gpProcessor/gpPlayer.js';
 import { isAutoScrollAvailable, stepAutoPace, formatAutoPace, AUTO_EVENT } from './autoScroll.js';
 import { isFreeClick, getFreeTempo, stepBpm, setBeats, tap, BEAT_CHOICES, FREE_EVENT } from './freeClick.js';
 
@@ -108,6 +108,7 @@ export function initPracticeMenu() {
             if (on) el.removeAttribute('data-cap-hidden'); else el.setAttribute('data-cap-hidden', '');
         }
         syncMetronomeChoice();
+        syncCountInChoice();
         return caps;
     }
 

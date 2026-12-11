@@ -157,7 +157,7 @@ export function startAudioSync({ source, points: storedPoints, alignToCursor = f
         const startMedia = scoreToMedia(resolved, bar.ms);
         const endMedia = scoreToMedia(resolved, clicks[i + beats] ? clicks[i + beats].ms : bar.ms + beats * 500);
         const intervalMs = Math.min(3000, Math.max(150, (endMedia - startMedia) / beats / (source.getRate?.() || 1)));
-        return { beats, intervalMs };
+        return { beats, intervalMs, isBarOne: i === 0 };
     }
 
     const follower = createFollower({

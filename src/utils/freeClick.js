@@ -13,6 +13,8 @@
  * are the ones Practice already has (`synthPlayerState`). Pure parts are exported for tests/freeClick.test.mjs.
  */
 
+import { shouldCountInForBar } from '../metronome/practiceDefaults.js';
+
 export const FREE_EVENT = 'majestictab:free-click';
 export const BPM_MIN = 30;
 export const BPM_MAX = 240;
@@ -159,7 +161,10 @@ function cancelCountIn() {
  */
 export function countInThen(start) {
     if (countInTimer) { cancelCountIn(); return true; }
-    if (!source || !hooks?.isCountInOn() || source.isPlaying()) return false;
+    if (!source || source.isPlaying()) return false;
+    const mode = hooks?.getCountInMode ? hooks.getCountInMode() : (hooks?.isCountInOn?.() ? 'on' : 'off');
+    const isBarOne = source.getTimeMs() < beats * beatMs();
+    if (!shouldCountInForBar(mode, isBarOne)) return false;
     let n = 0;
     const step = () => {
         if (n >= beats) { countInTimer = 0; start(); return; }

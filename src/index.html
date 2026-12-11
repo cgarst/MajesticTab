@@ -658,9 +658,11 @@
         <button type="button" class="btn btn-sm practice-preset" data-metronome="on" aria-pressed="false">On</button>
         <button type="button" class="btn btn-sm practice-preset" data-metronome="drums" aria-pressed="false" data-cap-hidden>Without drums</button>
       </div>
-      <div class="form-check form-switch mb-0">
-        <input class="form-check-input theme-switch" type="checkbox" id="synthCountInSwitch">
-        <label class="form-check-label small" for="synthCountInSwitch">Count-in</label>
+      <div class="practice-label mt-3" id="synthCountInLabel">Count-in</div>
+      <div class="practice-presets practice-click-row" id="synthCountInChoice" role="group" aria-labelledby="synthCountInLabel">
+        <button type="button" class="btn btn-sm practice-preset active" data-count-in="off" aria-pressed="true">Off</button>
+        <button type="button" class="btn btn-sm practice-preset" data-count-in="on" aria-pressed="false">On</button>
+        <button type="button" class="btn btn-sm practice-preset" data-count-in="beginning" aria-pressed="false">Beginning only</button>
       </div>
     </div>
   </div>
@@ -1185,6 +1187,31 @@
           <label class="btn btn-sm" for="defaultPartBacking">Backing</label>
           <input type="radio" class="btn-check" name="defaultPartRadio" id="defaultPartSolo" value="solo" autocomplete="off">
           <label class="btn btn-sm" for="defaultPartSolo">Guitars</label>
+        </div>
+      </div>
+      </section>
+      <section class="defaults-section">
+        <h3 class="defaults-section-title">Default practice</h3>
+      <div class="defaults-row">
+        <span class="defaults-row-label">Metronome</span>
+        <div class="hud-pill-group defaults-pills">
+          <input type="radio" class="btn-check" name="defaultMetronomeRadio" id="defaultMetronomeOff" value="off" autocomplete="off" checked>
+          <label class="btn btn-sm" for="defaultMetronomeOff">Off</label>
+          <input type="radio" class="btn-check" name="defaultMetronomeRadio" id="defaultMetronomeOn" value="on" autocomplete="off">
+          <label class="btn btn-sm" for="defaultMetronomeOn">On</label>
+          <input type="radio" class="btn-check" name="defaultMetronomeRadio" id="defaultMetronomeDrums" value="drums" autocomplete="off">
+          <label class="btn btn-sm" for="defaultMetronomeDrums">Without drums</label>
+        </div>
+      </div>
+      <div class="defaults-row">
+        <span class="defaults-row-label">Count-in</span>
+        <div class="hud-pill-group defaults-pills">
+          <input type="radio" class="btn-check" name="defaultCountInRadio" id="defaultCountInOff" value="off" autocomplete="off" checked>
+          <label class="btn btn-sm" for="defaultCountInOff">Off</label>
+          <input type="radio" class="btn-check" name="defaultCountInRadio" id="defaultCountInOn" value="on" autocomplete="off">
+          <label class="btn btn-sm" for="defaultCountInOn">On</label>
+          <input type="radio" class="btn-check" name="defaultCountInRadio" id="defaultCountInBeginning" value="beginning" autocomplete="off">
+          <label class="btn btn-sm" for="defaultCountInBeginning">Beginning only</label>
         </div>
       </div>
       </section>

@@ -370,6 +370,11 @@ export function initSettingsPage() {
             'What a song plays when it opens. Without that part it opens on full band, backing or your instrument alone, the first it has. A recording keeps the part you last chose.'
         ]);
         if (soundGroup) panes.player.appendChild(soundGroup);
+        const practiceGroup = defaultRows('Default practice', 3, [
+            'Whether the metronome starts on when a song opens. "Without drums" falls back to "On" when a song has no drum track.',
+            'Whether play counts in a bar first. "Beginning only" counts in only when starting from bar 1.'
+        ]);
+        if (practiceGroup) panes.player.appendChild(practiceGroup);
         const resetBtn = $('defaultsResetBtn');
         if (resetBtn) {
             resetBtn.className = 'btn btn-sm srow-ghost';

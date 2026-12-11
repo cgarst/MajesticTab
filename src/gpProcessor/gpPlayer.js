@@ -20,6 +20,7 @@ import { buildBeatMap } from '../audioSync/beatMap.js';
 import { buildScoreTimeline, playedBarsFromLookup, buildClickList, playedBeats, tickToScoreMs, scoreMsToTick } from '../audioSync/scorePositions.js';
 import { drumHitTicks, clicksWithoutDrums, isDrumTrack } from '../metronome/drumCoverage.js';
 import { scheduleClickSound } from '../metronome/clickSound.js';
+import { getDefaultMetronome, getDefaultCountIn, normalizeCountInMode, nextCountInMode, shouldCountInForBar } from '../metronome/practiceDefaults.js';
 import { createSynthPath } from '../audioSync/synthPath.js';
 
 const STORAGE_KEY_SYNTH_VOLUME = 'majestic_synth_volume';
@@ -41,6 +42,25 @@ function readWithoutDrums() {
     try { return localStorage.getItem(STORAGE_KEY_WITHOUT_DRUMS) === '1'; } catch (_) { return false; }
 }
 
+function initialMetronomeState() {
+    const defMetro = getDefaultMetronome();
+    return {
+        metronomeEnabled: defMetro !== 'off',
+        metronomeWithoutDrums: defMetro === 'drums' ? true : (defMetro === 'on' ? false : readWithoutDrums())
+    };
+}
+
+function initialCountInState() {
+    const defCountIn = getDefaultCountIn();
+    return {
+        countInMode: defCountIn,
+        countInEnabled: defCountIn !== 'off'
+    };
+}
+
+const initMetro = initialMetronomeState();
+const initCountIn = initialCountInState();
+
 export const synthPlayerState = {
     isOpen: false,
     isPlaying: false,
@@ -50,9 +70,10 @@ export const synthPlayerState = {
     currentTime: 0,
     endTime: 0,
     playbackSpeed: 1.0,
-    metronomeEnabled: false,
-    metronomeWithoutDrums: readWithoutDrums(),
-    countInEnabled: false,
+    metronomeEnabled: initMetro.metronomeEnabled,
+    metronomeWithoutDrums: initMetro.metronomeWithoutDrums,
+    countInMode: initCountIn.countInMode,
+    countInEnabled: initCountIn.countInEnabled,
     masterVolume: initialSavedVolume,
     trackMode: 'fullBand',
     audioSyncAvailable: false,
@@ -616,7 +637,6 @@ function updateTimeDisplay() {
  */
 export function updateSynthUI() {
     const metronomeQuickBtn = document.getElementById('synthMetronomeQuickBtn');
-    const countInSwitch = document.getElementById('synthCountInSwitch');
     const speedBadge = document.getElementById('synthSpeedBadge');
     const loopSwitch = document.getElementById('synthLoopSwitch');
     const loopStartInput = document.getElementById('synthLoopStartMeasure');
@@ -637,10 +657,7 @@ export function updateSynthUI() {
     }
 
     syncMetronomeChoice();
-
-    if (countInSwitch) {
-        countInSwitch.checked = synthPlayerState.countInEnabled;
-    }
+    syncCountInChoice();
 
     updateTimeDisplay();
 
@@ -1917,6 +1934,15 @@ document.addEventListener('visibilitychange', async () => {
  * @param {{ clicks?: Array<{ ms: number, accent: boolean }> }} [opts] `clicks`: the metronome clicks of a MIDI file (song ms
  *   at 1x); a score builds its own from the tick lookup.
  */
+function applyPracticeDefaults() {
+    const metro = initialMetronomeState();
+    synthPlayerState.metronomeEnabled = metro.metronomeEnabled;
+    synthPlayerState.metronomeWithoutDrums = metro.metronomeWithoutDrums;
+    const countIn = initialCountInState();
+    synthPlayerState.countInMode = countIn.countInMode;
+    synthPlayerState.countInEnabled = countIn.countInEnabled;
+}
+
 export function attachAlphaTabApi(api, opts = {}) {
     cancelPendingClicks();
     cancelCountIn();
@@ -1974,8 +2000,7 @@ export function attachAlphaTabApi(api, opts = {}) {
 
     // Practice settings belong to the song being practised: every song opens at the defaults
     synthPlayerState.playbackSpeed = 1.0;
-    synthPlayerState.metronomeEnabled = false;
-    synthPlayerState.countInEnabled = false;
+    applyPracticeDefaults();
     try { api.playbackSpeed = 1.0; } catch (_) {}
     syncClickTimer();
 
@@ -2252,6 +2277,8 @@ export function detachAlphaTabApi() {
     window.dispatchEvent(new CustomEvent('majestictab:embedded-audio'));
     synthPlayerState.currentTime = 0;
     synthPlayerState.endTime = 0;
+    applyPracticeDefaults();
+    updateSynthUI();
 
     clearSynthHighlights();
     fretboardController.onScoreClosed();
@@ -2799,6 +2826,7 @@ function startCountIn() {
     const speed = currentSpeedFactor();
     let i = Math.min(clicks.length - 1, firstClickAtOrAfter(clicks, jamPlayerControl.timeMs()));
     while (i > 0 && !clicks[i].accent) i--;
+    if (!shouldCountInForBar(synthPlayerState.countInMode, i === 0)) return false;
     let beats = 1;
     while (clicks[i + beats] && !clicks[i + beats].accent) beats++;
     const barMs = clicks[i + beats] ? clicks[i + beats].ms - clicks[i].ms : (i > 0 ? clicks[i].ms - clicks[i - 1].ms : 500) * beats;
@@ -2852,6 +2880,11 @@ export function syncMetronomeChoice() {
         b.classList.toggle('active', on);
         b.setAttribute('aria-pressed', String(on));
     });
+    const dockMetro = document.getElementById('dockMetroBtn');
+    if (dockMetro) {
+        dockMetro.classList.toggle('active-audio-mode', Boolean(synthPlayerState.metronomeEnabled));
+        dockMetro.setAttribute('aria-pressed', String(Boolean(synthPlayerState.metronomeEnabled)));
+    }
 }
 
 function chooseMetronome(choice) {
@@ -2862,12 +2895,25 @@ function chooseMetronome(choice) {
     else setMetronomeWithoutDrums(choice === 'drums');
 }
 
+/** Marks the Off | On | Beginning only count-in choice. */
+export function syncCountInChoice() {
+    const group = document.getElementById('synthCountInChoice');
+    if (!group) return;
+    const chosen = synthPlayerState.countInMode || 'off';
+    group.querySelectorAll('[data-count-in]').forEach((b) => {
+        const on = b.dataset.countIn === chosen;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', String(on));
+    });
+}
+
 /**
- * Toggle count-in
+ * Cycle or set count-in mode ('off' | 'on' | 'beginning', or boolean for compatibility).
  */
 export function toggleCountIn(force = null) {
-    const newState = force !== null ? force : !synthPlayerState.countInEnabled;
-    synthPlayerState.countInEnabled = newState;
+    const next = force !== null ? normalizeCountInMode(force) : nextCountInMode(synthPlayerState.countInMode);
+    synthPlayerState.countInMode = next;
+    synthPlayerState.countInEnabled = next !== 'off';
     updateSynthUI();
 }
 
@@ -3138,7 +3184,7 @@ export function initSynthPlayer() {
     const closeBtn = document.getElementById('synthPanelCloseBtn');
     const metronomeQuickBtn = document.getElementById('synthMetronomeQuickBtn');
     const metronomeChoice = document.getElementById('synthMetronomeChoice');
-    const countInSwitch = document.getElementById('synthCountInSwitch');
+    const countInChoice = document.getElementById('synthCountInChoice');
     const speedButtons = document.querySelectorAll('#synthSpeedButtons button');
     const trackModeRadios = document.querySelectorAll('input[name="synthTrackMode"]');
     const loopSwitch = document.getElementById('synthLoopSwitch');
@@ -3169,8 +3215,9 @@ export function initSynthPlayer() {
         if (button) chooseMetronome(button.dataset.metronome);
     });
 
-    countInSwitch?.addEventListener('change', (e) => {
-        toggleCountIn(e.target.checked);
+    countInChoice?.addEventListener('click', (e) => {
+        const button = e.target.closest('[data-count-in]');
+        if (button) toggleCountIn(button.dataset.countIn);
     });
 
     trackModeRadios.forEach(radio => {
@@ -3574,6 +3621,7 @@ export const jamPlayerControl = {
         if (synthPlayerState.metronomeEnabled !== Boolean(enabled)) toggleMetronome(Boolean(enabled));
     },
     setCountIn(enabled) {
-        if (synthPlayerState.countInEnabled !== Boolean(enabled)) toggleCountIn(Boolean(enabled));
+        const target = normalizeCountInMode(enabled);
+        if (synthPlayerState.countInMode !== target) toggleCountIn(target);
     }
 };

@@ -28,6 +28,7 @@ import { SLOTS, isSlot } from './slots.js';
 import { soloStemLead } from './stemSet.js';
 import { pinLeadIn } from './leadIn.js';
 import { getInstrumentMode } from '../utils/tuningUtils.js';
+import { shouldCountInForBar } from '../metronome/practiceDefaults.js';
 import { buildTimelineModel } from './timelineModel.js';
 import { playedBarsFromLookup, buildScoreTimeline } from './scorePositions.js';
 import { syncFit } from './pointCheck.js';
@@ -659,7 +660,7 @@ export function playPauseRealAudio() {
     // With sync data and the count-in on, a bar of clicks at the recording's tempo comes before it starts
     if (synthPlayerState.countInEnabled && !isRealAudioPlaying()) {
         const plan = getAudioSyncSession()?.usable?.() ? getAudioSyncSession().countInPlan?.() : null;
-        if (plan) {
+        if (plan && shouldCountInForBar(synthPlayerState.countInMode, plan.isBarOne)) {
             let n = 0;
             const tick = () => {
                 if (n >= plan.beats) { countingIn = null; startRealAudio(); return; }
