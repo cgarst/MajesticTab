@@ -119,7 +119,7 @@ test('customAll skips MusicBrainz lookups and applies customFolder to scanned ro
         // Wait for async lookups to settle
         await new Promise((r) => setTimeout(r, 50));
         assert.equal(mbCalls, 0, 'MusicBrainz must not be called when customAll is enabled');
-        assert.ok(root._html.includes('Custom Music – Pull Me Under'), 'first file should be paired as custom music');
+        assert.ok(root._html.includes('Custom Music – Dream Theater - Pull Me Under'), 'first file should keep its full file name under custom music');
         assert.ok(root._html.includes('Custom Music – Riff Idea'), 'second file should be paired as custom music');
         assert.ok(root._html.includes('Originals'), 'custom folder should be reflected in row suggestions');
         dispose();

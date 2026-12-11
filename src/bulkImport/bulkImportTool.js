@@ -186,16 +186,16 @@ const customPick = (p, kind = 'song') => ({
     recordingMbid: '', year: null, length: null, coverUrl: null
 });
 
-/** Custom music pick for a row, using the chosen custom music folder when one is set. */
+/** Custom music pick for a row, keeping the file's name intact and using the chosen custom music folder when one is set. */
 function customPickFor(row) {
-    const p = row.parsed || { title: baseNameOf(row.entry.name), artist: '', album: '' };
-    const title = p.title || baseNameOf(row.entry.name);
+    const p = row.parsed || { artist: '', album: '' };
+    const name = baseNameOf(row.entry.name);
     const folder = state.customFolder.trim();
     if (row.kind === 'album') {
-        const albumTitle = p.album || title;
+        const albumTitle = p.album || name;
         return customPick({ title: albumTitle, artist: p.artist, album: folder || albumTitle }, 'album');
     }
-    return customPick({ ...p, title, album: folder || p.album || '' }, 'song');
+    return customPick({ ...p, title: name, album: folder || p.album || '' }, 'song');
 }
 
 /** Does the song (or album) this row would add to already have a tab? A pack is judged by what it would add (computeAdds). */
@@ -868,7 +868,7 @@ function renderTabsImport(container) {
         const album = row.kind === 'album';
         const text = s.text ?? [row.parsed?.artist, album ? (row.parsed?.album || row.parsed?.title) : (row.parsed?.title || baseNameOf(row.entry.name))].filter(Boolean).join(' ');
         const custom = row.pick?.source === 'custom' ? row.pick
-            : { title: (album ? (row.parsed?.album || row.parsed?.title) : row.parsed?.title) || baseNameOf(row.entry.name), artist: row.parsed?.artist || '', album: state.customFolder.trim() || row.parsed?.album || '' };
+            : { title: album ? (row.parsed?.album || row.parsed?.title || baseNameOf(row.entry.name)) : baseNameOf(row.entry.name), artist: row.parsed?.artist || '', album: state.customFolder.trim() || row.parsed?.album || '' };
         const isPdf = row.entry.ext === 'pdf';
         return `
         <div class="imp-search" data-for="${row.id}">
