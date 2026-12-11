@@ -97,6 +97,10 @@ export function createStemRun({ splitOne, onChange = () => {} }) {
     }
 
     const count = (state) => [...items.values()].filter((i) => i.state === state).length;
-    const run = { items, add, stop, count, running: false, current: null, total: 0, error: '' };
+    const queuePosition = (id) => {
+        const idx = queue.findIndex((s) => s.id === id);
+        return idx === -1 ? -1 : idx + 1;
+    };
+    const run = { items, add, stop, count, queuePosition, running: false, current: null, total: 0, error: '' };
     return run;
 }

@@ -102,6 +102,10 @@ export function createMapRun({ mapOne, onChange = () => {} }) {
     }
 
     const count = (state) => [...items.values()].filter((i) => i.state === state).length;
-    const run = { items, add, stop, count, running: false, current: null, total: 0 };
+    const queuePosition = (id) => {
+        const idx = queue.findIndex((e) => e.id === id);
+        return idx === -1 ? -1 : idx + 1;
+    };
+    const run = { items, add, stop, count, queuePosition, running: false, current: null, total: 0 };
     return run;
 }

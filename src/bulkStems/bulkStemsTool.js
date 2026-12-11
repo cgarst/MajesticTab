@@ -139,8 +139,9 @@ export function renderBulkStemsTool(container) {
         const active = item?.state === 'splitting' || item?.state === 'queued';
         const done = item?.state === 'done';
         const running = Boolean(run?.running);
+        const pos = item?.state === 'queued' ? (run.queuePosition?.(song.id) ?? -1) : -1;
         const status = item?.state === 'splitting' ? `${PHASES[item.phase] || 'Working'} ${item.overall}%`
-            : item?.state === 'queued' ? 'Waiting…'
+            : item?.state === 'queued' ? (pos === 1 ? 'Queued · next' : pos > 1 ? `Queued · ${pos} in line` : 'Queued')
             : done ? 'Added'
             : item?.state === 'failed' ? item.message : '';
         return `

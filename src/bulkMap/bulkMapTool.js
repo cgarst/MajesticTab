@@ -136,8 +136,9 @@ export function renderBulkMapTool(container) {
         const active = item?.state === 'mapping' || item?.state === 'queued';
         const done = item?.state === 'done';
         const running = Boolean(run?.running);
+        const pos = item?.state === 'queued' ? (run.queuePosition?.(entry.id) ?? -1) : -1;
         const status = item?.state === 'mapping' ? `Mapping ${item.progress}%`
-            : item?.state === 'queued' ? 'Waiting…'
+            : item?.state === 'queued' ? (pos === 1 ? 'Queued · next' : pos > 1 ? `Queued · ${pos} in line` : 'Queued')
             : done ? 'Mapped'
             : item?.state === 'failed' ? item.message : '';
         const sub = [
