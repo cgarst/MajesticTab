@@ -11,6 +11,7 @@ import {
     setSearchWords,
     isApiSource
 } from '../webSearch.js';
+import { SOURCES_SAVED_EVENT } from '../recordSync.js';
 import { showToast } from './toast.js';
 
 // The search opens over the library, not over Settings: step back out of the Settings view first
@@ -425,6 +426,25 @@ function makeProvidersGroup() {
     }
 
     renderList();
+
+    let renderingFromEvent = false;
+    const onExternalSourcesChange = () => {
+        if (!listWrap.isConnected) {
+            globalThis.removeEventListener?.(SOURCES_SAVED_EVENT, onExternalSourcesChange);
+            globalThis.removeEventListener?.('majestictab:tab-sources-changed', onExternalSourcesChange);
+            return;
+        }
+        if (renderingFromEvent) return;
+        renderingFromEvent = true;
+        try {
+            renderList();
+        } finally {
+            renderingFromEvent = false;
+        }
+    };
+    globalThis.addEventListener?.(SOURCES_SAVED_EVENT, onExternalSourcesChange);
+    globalThis.addEventListener?.('majestictab:tab-sources-changed', onExternalSourcesChange);
+
     return container;
 }
 

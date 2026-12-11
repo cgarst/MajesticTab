@@ -303,3 +303,130 @@ export async function openInBrowser(url) {
         window.open(url, '_blank', 'noopener');
     }
 }
+
+function normalizeProviderUrl(rawUrl) {
+    const trimmed = String(rawUrl || '').trim();
+    if (!trimmed) return null;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) && !/^https?:/i.test(trimmed)) return null;
+    const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    try {
+        const parsed = new URL(withScheme.replace(/%s/g, '__MT_QUERY__'));
+        if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.hostname) return null;
+        return {
+            urlTemplate: withScheme,
+            normalizedKey: parsed.href.replace(/__MT_QUERY__/g, '%s'),
+            hostname: parsed.hostname.replace(/^www\./i, '')
+        };
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Adds a custom search provider if one with the same URL template (or id) does not already exist.
+ * When `makeDefault` is true, the added (or existing) provider is also moved to the front as the default.
+ * @param {{ name?: string, urlTemplate: string, isApi?: boolean, includeSearchWords?: boolean, id?: string, makeDefault?: boolean }} options
+ * @returns {{ added: boolean, reason?: 'exists'|'invalid', madeDefault?: boolean, source?: object, error?: string }}
+ */
+export function addSearchProvider(options = {}) {
+    const normalized = normalizeProviderUrl(options.urlTemplate);
+    if (!normalized) {
+        return { added: false, reason: 'invalid', error: 'Invalid search provider URL' };
+    }
+
+    const makeDefault = Boolean(options.makeDefault);
+    const sources = getSources();
+    const requestedId = String(options.id || '').trim();
+    const existing = sources.find((s) => {
+        if (requestedId && s.id === requestedId) return true;
+        const t = normalizeProviderUrl(s.urlTemplate);
+        if (t && t.normalizedKey === normalized.normalizedKey) return true;
+        const d = normalizeProviderUrl(s.defaultUrl);
+        return Boolean(d && d.normalizedKey === normalized.normalizedKey);
+    });
+    if (existing) {
+        let madeDefault = false;
+        if (makeDefault && sources[0]?.id !== existing.id) {
+            const all = [existing, ...sources.filter((s) => s.id !== existing.id)];
+            stampSourceChanges(all);
+            saveSources(all);
+            madeDefault = true;
+        }
+        return { added: false, reason: 'exists', madeDefault, source: existing };
+    }
+
+    let id = requestedId || `source_${Date.now()}`;
+    if (sources.some((s) => s.id === id)) {
+        let n = 1;
+        while (sources.some((s) => s.id === `${id}_${n}`)) n++;
+        id = `${id}_${n}`;
+    }
+
+    const newSrc = {
+        id,
+        name: String(options.name || '').trim() || normalized.hostname || 'Custom Source',
+        urlTemplate: normalized.urlTemplate,
+        defaultUrl: normalized.urlTemplate,
+        isSeed: false,
+        isApi: Boolean(options.isApi),
+        includeSearchWords: options.includeSearchWords !== false
+    };
+
+    const all = makeDefault ? [newSrc, ...sources] : [...sources, newSrc];
+    stampSourceChanges(all);
+    saveSources(all);
+    return { added: true, madeDefault: makeDefault, source: newSrc };
+}
+
+/**
+ * Handles a majestictab://add-provider?... deep link.
+ * Returns null when the URL is not an add-provider deep link, or the addSearchProvider result otherwise.
+ * @param {string|URL} rawOrParsedUrl
+ */
+export function addSearchProviderFromDeepLink(rawOrParsedUrl) {
+    let parsed;
+    if (rawOrParsedUrl instanceof URL) {
+        parsed = rawOrParsedUrl;
+    } else {
+        try {
+            parsed = new URL(String(rawOrParsedUrl || '').trim());
+        } catch {
+            return null;
+        }
+    }
+    if (parsed.protocol !== 'majestictab:') return null;
+
+    const action = [parsed.hostname, parsed.pathname.replace(/^\/+/, '')].filter(Boolean).join('/').toLowerCase();
+    if (action !== 'add-provider' && action !== 'add-search-provider') return null;
+
+    const urlTemplate = parsed.searchParams.get('url')
+        || parsed.searchParams.get('urlTemplate')
+        || parsed.searchParams.get('template')
+        || '';
+    const name = parsed.searchParams.get('name') || '';
+    const id = parsed.searchParams.get('id') || '';
+    const apiParam = (parsed.searchParams.get('api') || parsed.searchParams.get('type') || '').toLowerCase();
+    const isApi = ['1', 'true', 'yes', 'api'].includes(apiParam);
+    const wordsParam = parsed.searchParams.get('includeSearchWords')
+        ?? parsed.searchParams.get('searchWords')
+        ?? parsed.searchParams.get('words');
+    const includeSearchWords = wordsParam == null ? true : !['0', 'false', 'no'].includes(wordsParam.toLowerCase());
+    const defaultParam = (parsed.searchParams.get('default') ?? parsed.searchParams.get('makeDefault') ?? '').toLowerCase();
+    const makeDefault = ['1', 'true', 'yes'].includes(defaultParam);
+
+    const result = addSearchProvider({ id, name, urlTemplate, isApi, includeSearchWords, makeDefault });
+    if (result.added) {
+        const msg = result.madeDefault
+            ? `Added ${result.source.name} as default search provider`
+            : `Added ${result.source.name} to search providers`;
+        showToast(msg, 'success', 3000);
+    } else if (result.reason === 'exists') {
+        const msg = result.madeDefault
+            ? `${result.source.name} set as default search provider`
+            : `${result.source.name} is already in your search providers`;
+        showToast(msg, 'info', 3000);
+    } else {
+        showToast(result.error || 'Could not add search provider', 'error', 3500);
+    }
+    return result;
+}

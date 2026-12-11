@@ -851,6 +851,11 @@ async function handleAppOpenUrl(rawUrl) {
     }
     if (parsed.protocol !== 'majestictab:') return false;
 
+    const { addSearchProviderFromDeepLink } = await import('./webSearch.js');
+    if (addSearchProviderFromDeepLink(parsed)) {
+        return true;
+    }
+
     const singleUrl = parsed.searchParams.get('url');
     if (singleUrl) {
         // While Bulk tab search waits for a tab, the file a service sends back belongs to that song
