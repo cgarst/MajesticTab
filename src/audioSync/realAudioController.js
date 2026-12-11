@@ -33,7 +33,7 @@ import { buildTimelineModel } from './timelineModel.js';
 import { playedBarsFromLookup, buildScoreTimeline } from './scorePositions.js';
 import { syncFit } from './pointCheck.js';
 import {
-    getMidiTickLookup, synthPlayerState, playClick, pauseSynthPlayer, clearSynthHighlights, isSynthPlaying, onTransportEvent, followSeekToBar
+    getMidiTickLookup, synthPlayerState, ensureClickContextRunning, scheduleCountInClicks, pauseSynthPlayer, clearSynthHighlights, isSynthPlaying, onTransportEvent, followSeekToBar
 } from '../gpProcessor/gpPlayer.js';
 import { startAudioSync, stopAudioSync, getAudioSyncSession } from './audioSyncController.js';
 
@@ -652,23 +652,51 @@ export function isRealAudioPlaying() {
     return isYouTubePlaying() || isAudioFilePlaying() || Boolean(embedded.source?.isPlaying());
 }
 
-let countingIn = null;
+let cancelRealCountIn = null;
+let realCountInGen = 0;
+
+function cancelRealCountInFn() {
+    realCountInGen++;
+    if (!cancelRealCountIn) return;
+    const cancel = cancelRealCountIn;
+    cancelRealCountIn = null;
+    cancel();
+}
 
 export function playPauseRealAudio() {
     handoffGen++; // the person's own press settles what plays: stop carrying a sound over
-    if (countingIn) { clearTimeout(countingIn); countingIn = null; return; }
+    if (cancelRealCountIn) { cancelRealCountInFn(); return; }
     // With sync data and the count-in on, a bar of clicks at the recording's tempo comes before it starts
     if (synthPlayerState.countInEnabled && !isRealAudioPlaying()) {
         const plan = getAudioSyncSession()?.usable?.() ? getAudioSyncSession().countInPlan?.() : null;
         if (plan && shouldCountInForBar(synthPlayerState.countInMode, plan.isBarOne)) {
-            let n = 0;
-            const tick = () => {
-                if (n >= plan.beats) { countingIn = null; startRealAudio(); return; }
-                playClick(n === 0);
-                n++;
-                countingIn = setTimeout(tick, plan.intervalMs);
-            };
-            tick();
+            const gen = ++realCountInGen;
+            const source = getRealAudioActiveSource();
+            cancelRealCountIn = () => {};
+            (async () => {
+                if (source === 'embedded') {
+                    await ensureEmbeddedSource();
+                } else if (source === 'local') {
+                    await prepareAudioFile();
+                }
+                await ensureClickContextRunning();
+                if (gen !== realCountInGen || isRealAudioPlaying()) {
+                    if (gen === realCountInGen) cancelRealCountIn = null;
+                    return;
+                }
+                cancelRealCountIn = scheduleCountInClicks({
+                    beats: plan.beats,
+                    intervalMs: plan.intervalMs,
+                    onStart: () => {
+                        cancelRealCountIn = null;
+                        if (gen !== realCountInGen) return;
+                        startRealAudio();
+                    }
+                });
+            })().catch((e) => {
+                console.warn('[Real Audio] count-in error:', e);
+                if (gen === realCountInGen) cancelRealCountIn = null;
+            });
             return;
         }
     }
@@ -677,7 +705,7 @@ export function playPauseRealAudio() {
 
 export function pauseRealAudio() {
     handoffGen++; // a pause ends a sound that was being carried to the other slot
-    if (countingIn) { clearTimeout(countingIn); countingIn = null; }
+    cancelRealCountInFn();
     pauseYouTube();
     pauseAudioFile();
     embedded.playGen++;

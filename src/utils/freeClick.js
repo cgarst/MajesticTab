@@ -64,7 +64,8 @@ let timer = 0;
 let nextBeat = 0;
 let lastNow = null;
 let wasPlaying = false;
-let countInTimer = 0;
+let cancelFreeCountIn = null;
+let freeCountInGen = 0;
 
 const emit = () => window.dispatchEvent(new Event(FREE_EVENT));
 
@@ -152,7 +153,11 @@ function tick() {
 // ---- The count-in ----
 
 function cancelCountIn() {
-    if (countInTimer) { clearTimeout(countInTimer); countInTimer = 0; }
+    freeCountInGen++;
+    if (!cancelFreeCountIn) return;
+    const cancel = cancelFreeCountIn;
+    cancelFreeCountIn = null;
+    cancel();
 }
 
 /**
@@ -160,18 +165,44 @@ function cancelCountIn() {
  * false when the count-in is off, there is no free click or the transport already runs. A second press cancels it.
  */
 export function countInThen(start) {
-    if (countInTimer) { cancelCountIn(); return true; }
+    if (cancelFreeCountIn) { cancelCountIn(); return true; }
     if (!source || source.isPlaying()) return false;
     const mode = hooks?.getCountInMode ? hooks.getCountInMode() : (hooks?.isCountInOn?.() ? 'on' : 'off');
     const isBarOne = source.getTimeMs() < beats * beatMs();
     if (!shouldCountInForBar(mode, isBarOne)) return false;
+    const countBeats = beats;
+    const stepMs = intervalMs();
+    if (hooks?.ensureClickContextRunning && hooks?.scheduleCountInClicks) {
+        const gen = ++freeCountInGen;
+        cancelFreeCountIn = () => {};
+        hooks.ensureClickContextRunning().then(() => {
+            if (gen !== freeCountInGen || !source || source.isPlaying()) {
+                if (gen === freeCountInGen) cancelFreeCountIn = null;
+                return;
+            }
+            cancelFreeCountIn = hooks.scheduleCountInClicks({
+                beats: countBeats,
+                intervalMs: stepMs,
+                onStart: () => {
+                    cancelFreeCountIn = null;
+                    if (gen !== freeCountInGen) return;
+                    start();
+                }
+            });
+        }).catch(() => {
+            if (gen === freeCountInGen) cancelFreeCountIn = null;
+        });
+        return true;
+    }
     let n = 0;
+    let timer = 0;
     const step = () => {
-        if (n >= beats) { countInTimer = 0; start(); return; }
+        if (n >= countBeats) { cancelFreeCountIn = null; start(); return; }
         hooks.playClick(n === 0);
         n++;
-        countInTimer = setTimeout(step, intervalMs());
+        timer = setTimeout(step, stepMs);
     };
+    cancelFreeCountIn = () => { if (timer) { clearTimeout(timer); timer = 0; } };
     step();
     return true;
 }

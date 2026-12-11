@@ -160,6 +160,7 @@ let jamViewTracks = null; // Jam host assigned this device track indices: only t
 let jamPrevViewTracks = null; // tracks that were visible before the Jam view restriction
 let warmUpPaused = false; // the warm-up has already paused the synth (its brief settle window), so a takeover must really play
 let warmingUp = false; // muted Jam Mode warm-up play in progress; player events are suppressed
+let warmedUp = false; // true once warmUp() has completed for the attached api
 
 // AlphaTab's timePosition is wall-clock time at the current playback speed (it doubles when
 // speed halves). Jam Mode syncs on speed-independent song time instead: raw ms x speed.
@@ -2010,6 +2011,7 @@ export function attachAlphaTabApi(api, opts = {}) {
     synthPlayerState.endTime = 0;
     synthPlayerState.isReady = false;
     synthPlayerState.soundFontLoaded = false;
+    warmedUp = false;
 
     // Update song title in panel
     const titleEl = document.getElementById('synthPanelTitle');
@@ -2250,6 +2252,7 @@ export function detachAlphaTabApi() {
     clickCache = null;
     warmingUp = false;
     warmUpPaused = false;
+    warmedUp = false;
     jamPrevViewTracks = null;
     emitTransportEvent('detached');
     if (currentApi) {
@@ -2272,6 +2275,7 @@ export function detachAlphaTabApi() {
     synthPlayerState.isPlaying = false;
     synthPlayerState.isReady = false;
     synthPlayerState.soundFontLoaded = false;
+    warmedUp = false;
     synthPlayerState.audioSyncAvailable = false;
     synthPlayerState.audioSyncEnabled = false;
     window.dispatchEvent(new CustomEvent('majestictab:embedded-audio'));
@@ -2300,7 +2304,7 @@ export function playPauseSynth() {
 
 function playPauseSynthLocal(forcePlay = false) {
     if (!currentApi) return;
-    if (countInTimer) { cancelCountIn(); return; } // a second press during the count-in cancels it
+    if (activeCountInCancel) { cancelCountIn(); return; } // a second press during the count-in cancels it
     if (warmingUp) {
         // The post-load warm-up is already running the synth muted; make it the real start. If it has already paused
         // the synth, there is nothing running to take over: restore the volume and start normally below.
@@ -2653,7 +2657,26 @@ let clickCache = null; // a score's clicks: { lookup, clicks, timeline }, rebuil
 let clickTimer = 0;
 let clickNext = 0;
 let clickLastNow = null;
-let countInTimer = 0;
+let activeCountInCancel = null;
+let countInGen = 0;
+
+/** Ensures `clickContext` exists and is running so scheduled count-in beats start without cold-start delay. */
+export async function ensureClickContextRunning() {
+    try {
+        if (!clickContext) {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return null;
+            clickContext = new Ctx();
+            registerAudioContext(clickContext);
+        }
+        if (clickContext.state !== 'running') {
+            await clickContext.resume().catch(() => {});
+        }
+        return clickContext;
+    } catch (_) {
+        return null;
+    }
+}
 
 export function playClick(accent, delaySec = 0) {
     try {
@@ -2671,9 +2694,62 @@ export function playClick(accent, delaySec = 0) {
 
 function scheduleClick(accent, delaySec) {
     const nodes = playClick(accent, delaySec);
-    if (!nodes) return;
+    if (!nodes) return null;
     pendingClicks.add(nodes);
     nodes.osc.onended = () => { pendingClicks.delete(nodes); try { nodes.gain.disconnect(); } catch (_) {} };
+    return nodes;
+}
+
+/**
+ * Schedules one bar of count-in clicks on `clickContext` and invokes `onStart()` at the end of the bar.
+ * Call `ensureClickContextRunning()` first so `clickContext.currentTime` is advancing.
+ * Returns a `cancel()` function that stops scheduled clicks and cancels `onStart`.
+ */
+export function scheduleCountInClicks({ beats, intervalMs, onStart }) {
+    let done = false;
+    let timer = 0;
+    const nodes = [];
+    const ctx = clickContext;
+    const stepSec = intervalMs / 1000;
+    if (ctx && ctx.state === 'running') {
+        const t0 = ctx.currentTime + 0.02;
+        for (let n = 0; n < beats; n++) {
+            const delaySec = Math.max(0, t0 + n * stepSec - ctx.currentTime);
+            const item = scheduleClick(n === 0, delaySec);
+            if (item) nodes.push(item);
+        }
+        const totalMs = Math.max(0, (t0 + beats * stepSec - ctx.currentTime) * 1000);
+        timer = setTimeout(() => {
+            if (done) return;
+            done = true;
+            timer = 0;
+            onStart();
+        }, totalMs);
+    } else {
+        let n = 0;
+        const step = () => {
+            if (done) return;
+            if (n >= beats) {
+                done = true;
+                timer = 0;
+                onStart();
+                return;
+            }
+            playClick(n === 0);
+            n++;
+            timer = setTimeout(step, intervalMs);
+        };
+        step();
+    }
+    return () => {
+        if (done) return;
+        done = true;
+        if (timer) { clearTimeout(timer); timer = 0; }
+        for (const item of nodes) {
+            pendingClicks.delete(item);
+            try { item.osc.onended = null; item.osc.stop(); item.osc.disconnect(); item.gain.disconnect(); } catch (_) {}
+        }
+    };
 }
 
 function cancelPendingClicks() {
@@ -2810,14 +2886,17 @@ function syncClickTimer() {
 }
 
 function cancelCountIn() {
-    if (!countInTimer) return;
-    clearTimeout(countInTimer);
-    countInTimer = 0;
+    countInGen++;
+    if (!activeCountInCancel) return;
+    const cancel = activeCountInCancel;
+    activeCountInCancel = null;
+    cancel();
 }
 
 /**
- * Plays one bar of clicks at the tempo and meter of the song here, then starts the synth. Returns false (nothing
- * started) when the song's clicks are not known, so playback starts at once instead.
+ * Waits until the synth is ready, audio contexts are running, and the synth has been warmed up,
+ * then plays one bar of AudioContext-scheduled clicks before starting playback. Returns false when
+ * the song's clicks are not known or count-in is off for this bar, so playback starts at once instead.
  */
 function startCountIn() {
     const song = currentClicks();
@@ -2832,20 +2911,48 @@ function startCountIn() {
     const barMs = clicks[i + beats] ? clicks[i + beats].ms - clicks[i].ms : (i > 0 ? clicks[i].ms - clicks[i - 1].ms : 500) * beats;
     const intervalMs = Math.min(3000, Math.max(100, barMs / beats / speed)) || 500 / speed;
     const api = currentApi;
-    let n = 0;
-    const step = () => {
-        if (n >= beats) {
-            countInTimer = 0;
-            if (api !== currentApi) return;
-            api.play();
-            verifySynthAudioAfterPlay(api);
+    const gen = ++countInGen;
+    activeCountInCancel = () => {};
+    (async () => {
+        if (!jamPlayerControl.isReady()) {
+            const deadline = performance.now() + READY_TIMEOUT_MS;
+            while (gen === countInGen && api === currentApi && !jamPlayerControl.isReady() && performance.now() < deadline) {
+                await new Promise((r) => setTimeout(r, 50));
+            }
+            if (gen !== countInGen || api !== currentApi || !jamPlayerControl.isReady()) {
+                if (gen === countInGen) activeCountInCancel = null;
+                return;
+            }
+        }
+        if (!areTrackedAudioContextsRunning()) {
+            await recoverAudioContexts(600);
+        }
+        await ensureClickContextRunning();
+        if (gen !== countInGen || api !== currentApi || synthPlayerState.isPlaying) {
+            if (gen === countInGen) activeCountInCancel = null;
             return;
         }
-        playClick(n === 0);
-        n++;
-        countInTimer = setTimeout(step, intervalMs);
-    };
-    step();
+        if (!warmedUp && !warmingUp) {
+            await jamPlayerControl.warmUp(WARM_UP_MS);
+            if (gen !== countInGen || api !== currentApi || synthPlayerState.isPlaying) {
+                if (gen === countInGen) activeCountInCancel = null;
+                return;
+            }
+        }
+        activeCountInCancel = scheduleCountInClicks({
+            beats,
+            intervalMs,
+            onStart: () => {
+                activeCountInCancel = null;
+                if (gen !== countInGen || api !== currentApi) return;
+                api.play();
+                verifySynthAudioAfterPlay(api);
+            }
+        });
+    })().catch((e) => {
+        console.error('[Synth Player] Count-in error:', e);
+        if (gen === countInGen) activeCountInCancel = null;
+    });
     return true;
 }
 
@@ -3554,6 +3661,7 @@ export const jamPlayerControl = {
             await new Promise((r) => setTimeout(r, 60));
             if (!warmingUp || currentApi !== api) return true;
             api.timePosition = restoreRaw;
+            warmedUp = true;
         } catch (e) {
             console.warn('[Jam] warm-up failed:', e);
         } finally {

@@ -36,7 +36,7 @@ import { initMixerPanel, wireModal, closeModal } from './gpProcessor/mixerPanel.
 import { initAudioLatencyModal } from './gpProcessor/audioLatencyModal.js';
 import { initMidiSynthUi, midiSynthIsFor } from './classtab/midiSynth.js';
 import { initClasstabSongMenu } from './classtab/songMenu.js';
-import { initSynthPlayer, synthPlayerState, isSynthPlaying, playClick, initScoreOptionsPanel, showScoreOptions, hideScoreOptions, syncSynthTrackModeLabels, setKeepPlayerOnReset } from './gpProcessor/gpPlayer.js';
+import { initSynthPlayer, synthPlayerState, isSynthPlaying, playClick, ensureClickContextRunning, scheduleCountInClicks, initScoreOptionsPanel, showScoreOptions, hideScoreOptions, syncSynthTrackModeLabels, setKeepPlayerOnReset } from './gpProcessor/gpPlayer.js';
 import { setPdfDocument, setBookmarkCurrentPageIndex, clearPdfBookmarks, initPdfBookmarksUI } from './pdfProcessor/pdfBookmarks.js';
 import { initTheming } from './themeEngine.js';
 import { initUpdater } from './updater.js';
@@ -1070,7 +1070,7 @@ async function initAppInner() {
     initReaderViewMenu();
     initGuitarMenu();
     initSongTuningMenu();
-    initFreeClick({ playClick, isMetronomeOn: () => synthPlayerState.metronomeEnabled, isCountInOn: () => synthPlayerState.countInEnabled, getCountInMode: () => synthPlayerState.countInMode });
+    initFreeClick({ playClick, ensureClickContextRunning, scheduleCountInClicks, isMetronomeOn: () => synthPlayerState.metronomeEnabled, isCountInOn: () => synthPlayerState.countInEnabled, getCountInMode: () => synthPlayerState.countInMode });
     initPracticeMenu();
     initReaderPanels();
     initBarRuler();
