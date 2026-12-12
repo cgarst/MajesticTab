@@ -57,6 +57,26 @@ const PLATFORM_TERMS = {
 };
 const APPLE_TERMS = /\b(?:iCloud|App Store|TestFlight)\b/i;
 
+// The names a line may list before its colon ("- Windows, iPhone and Android: ..."), by the platform they mean.
+const PLATFORM_NAMES = {
+  iphone: 'ios', ipad: 'ios', ios: 'ios', ipados: 'ios',
+  mac: 'macos', macos: 'macos',
+  android: 'android', windows: 'windows', linux: 'linux',
+};
+
+// Cuts a leading platform list down to the target's own names, so no store sees another platform's (Apple rejects
+// notes that mention Android). A prefix holding anything else is left alone.
+function trimPlatformPrefix(line, target) {
+  const match = line.match(/^(- )([^:]+):/);
+  if (!match) return line;
+  const names = match[2].split(/,| and /).map((name) => name.trim()).filter(Boolean);
+  if (!names.every((name) => Object.hasOwn(PLATFORM_NAMES, name.toLowerCase()))) return line;
+  const own = names.filter((name) => PLATFORM_NAMES[name.toLowerCase()] === target);
+  if (own.length === 0 || own.length === names.length) return line;
+  const list = own.length === 1 ? own[0] : `${own.slice(0, -1).join(', ')} and ${own.at(-1)}`;
+  return `${match[1]}${list}:${line.slice(match[0].length)}`;
+}
+
 function filterForPlatform(text, targetPlatform) {
   const target = PLATFORM_ALIASES[targetPlatform.toLowerCase()];
   if (!target) fail(`Unknown platform '${targetPlatform}'; expected one of: ${Object.keys(PLATFORM_ALIASES).join(', ')}`);
@@ -68,7 +88,9 @@ function filterForPlatform(text, targetPlatform) {
     if (matched.length > 0) return matched.includes(target);
     if (APPLE_TERMS.test(line)) return target === 'ios' || target === 'macos';
     return true;
-  });
+  }).map((line) => trimPlatformPrefix(line, target))
+    // Android named outside the prefix cannot be trimmed, so Apple's notes lose the whole line.
+    .filter((line) => !((target === 'ios' || target === 'macos') && PLATFORM_TERMS.android.test(line)));
 
   return lines.length > 0 ? lines.join('\n') : '- Bug fixes and stability improvements';
 }
