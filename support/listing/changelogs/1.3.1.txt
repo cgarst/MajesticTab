@@ -1,1 +1,5 @@
-- Bug fixes and stability improvements
+- Default metronome and count-in settings, an on-screen count, and count-in at the start only
+- Custom Music folders, bulk move and remove, and bulk import as custom music
+- Pinned songs and artists stay on top in every sort, and Artists and Custom Music can be filtered
+- Fixes for recording follow-along, count-in timing, tuning changes and the 7-string fretboard
+- Android: music packs open faster from your library folder
