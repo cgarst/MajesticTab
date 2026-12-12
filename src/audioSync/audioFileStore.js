@@ -2,7 +2,7 @@
 // On-device storage for audio files the user syncs a score to. Kept in its own IndexedDB database so these large
 // blobs stay apart from the tab library (fileStore.js) and its backup and wipe code. Records:
 //   { id, name, type, size, durationMs, fingerprint, peaks (Uint8Array|null), songKeys: [string], savedAt,
-//     generatedFrom ({ tool, sourceId } when the app made the file from another one, such as a backing track), data (ArrayBuffer) }
+//     provenance ({ method, tool?, service?, date?, note? }: how the file came to be, src/provenance.js), data (ArrayBuffer) }
 // The audio is kept as an ArrayBuffer, which every platform webview can store (Blob support in IndexedDB is not
 // uniform).
 
@@ -15,6 +15,7 @@ export const MAX_AUDIO_BYTES = 250 * 1024 * 1024;
 
 const FINGERPRINT_BYTES = 1024 * 1024;
 
+import { cleanProvenance } from '../provenance.js';
 import { isPathKey, isPathAudioId, pathAudioList, pathAudioFile, pathSaveAudio } from '../folderLibraryPlayer.js';
 import { libraryHere } from '../libraryHere.js';
 import { isPackKey } from '../mpakSession.js';
@@ -119,10 +120,10 @@ async function loadMetaCache() {
  * the song) instead of saved twice. `info` carries what the caller measured: `{ durationMs, peaks }`.
  * Returns the metadata record (no audio).
  */
-export async function saveAudioFile({ name, type, data, songKey, durationMs = null, peaks = null, id = null, generatedFrom = null, role = null }) {
+export async function saveAudioFile({ name, type, data, songKey, durationMs = null, peaks = null, id = null, provenance = null, role = null }) {
     if (isPathKey(songKey) && !isPathAudioId(id)) {   // folder library: a file in the song folder and a recordings entry, never a record in this store
         if (data.byteLength > MAX_AUDIO_BYTES) throw new Error('That audio file is too large');
-        return pathSaveAudio(songKey, { name, type, data, durationMs, role });
+        return pathSaveAudio(songKey, { name, type, data, durationMs, role, provenance });
     }
     // a browser without its library flag keeps only what an opened pack carries (libraryHere.js)
     if (!libraryHere() && !isPackKey(songKey)) throw new Error('Recordings are kept only in a library');
@@ -138,7 +139,8 @@ export async function saveAudioFile({ name, type, data, songKey, durationMs = nu
         id: id || newAudioId(), name, type: type || 'audio/mpeg', size: data.byteLength, durationMs, fingerprint,
         peaks: peaks || null, songKeys: songKey ? [songKey] : [], savedAt: Date.now(), data
     };
-    if (generatedFrom) record.generatedFrom = generatedFrom;
+    const claim = cleanProvenance(provenance);
+    if (claim) record.provenance = claim;
     await request('readwrite', s => s.put(record));
     cacheSet(record);
     return stripData(record);

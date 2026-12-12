@@ -21,6 +21,7 @@ import { pairFile, cleanAudioTitle, stripTrackNumber, baseNameOf, VIA_LABEL } fr
 import { lookupLibraryAudio, searchLibrarySongs } from './matcher.js';
 import { canPickFolder, pickAndScanFolder } from './scanFolder.js';
 import { getInstrumentMode } from '../utils/tuningUtils.js';
+import { makeProvenance } from '../provenance.js';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
@@ -274,7 +275,7 @@ async function runImport(controller) {
             const data = await file.arrayBuffer();
             if (!(await readAudioDuration(data, file.type || MIME[row.entry.ext]))) { row.note = 'This device cannot play that format'; throw new Error(row.note); }
             // one tree read after the whole run (below), not one per file
-            const out = await lib.addAudio(row.pick.songId, { name: file.name, data, role: slotOf(row) }, { reread: false });
+            const out = await lib.addAudio(row.pick.songId, { name: file.name, data, role: slotOf(row), provenance: makeProvenance({ method: 'supplied' }) }, { reread: false });
             if (!out) throw new Error('The song is no longer in the library');
             if (!out.ok) throw new Error(out.reason);
             const chosen = await lib.setSelected(row.pick.songId, { role: slotOf(row), recordingId: out.recordingId }, { reread: false });

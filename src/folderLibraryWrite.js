@@ -13,6 +13,7 @@ import { cleanLayoutName, uniqueName, foldName } from './storage/layoutNames.js'
 import { sha256 } from './mpak/core/index.js';
 import { saveStemsJson, newStemsJson } from './storage/stemsJson.js';
 import { stemGroupId, isTextTabId } from './storage/songFolderMerge.js';
+import { cleanProvenance } from './provenance.js';
 
 const dec = (b) => new TextDecoder().decode(b);
 
@@ -251,7 +252,7 @@ export async function writeSelected(store, view, { role, recordingId, newRecordi
  * @param req  { name, data (ArrayBuffer | Uint8Array), role?: 'original' | 'backing' | 'solo' | 'alternate' (default 'original'; the player's add flow always passes the person's choice) }
  * @returns { ok: true, recordingId, path, sha256, size, added } | { ok: false, reason }
  */
-export async function writeAudio(store, view, { name, data, role = 'original' }, { songBaseline } = {}) {
+export async function writeAudio(store, view, { name, data, role = 'original', provenance = null }, { songBaseline } = {}) {
     const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
     if (!bytes.byteLength) return { ok: false, reason: 'empty-file' };
     const hash = await sha256(bytes);
@@ -268,7 +269,7 @@ export async function writeAudio(store, view, { name, data, role = 'original' },
     let recordingId = `a-${hash.slice(0, 8)}`;
     for (let i = 2; ids.has(recordingId); i++) recordingId = `a-${hash.slice(0, 8)}-${i}`;
     const saved = await updateSongJson(store, view.path, (doc) => {
-        if (!doc.recordings.some((r) => r?.id === recordingId)) doc.recordings.push({ id: recordingId, role: ['backing', 'solo', 'alternate'].includes(role) ? role : 'original', sources: [{ type: 'file', path: file, size: bytes.byteLength, sha256: hash }] });
+        if (!doc.recordings.some((r) => r?.id === recordingId)) doc.recordings.push({ id: recordingId, role: ['backing', 'solo', 'alternate'].includes(role) ? role : 'original', sources: [{ type: 'file', path: file, size: bytes.byteLength, sha256: hash }], ...(cleanProvenance(provenance) ? { provenance: cleanProvenance(provenance) } : {}) });
     }, songBaseline ? { baseline: songBaseline.get() } : {});
     songBaseline?.set(saved.doc ? { doc: saved.doc, version: saved.version } : null);
     return { ok: true, recordingId, path, sha256: hash, size: bytes.byteLength, added: true };
@@ -308,7 +309,7 @@ export async function writeStemGroup(store, view, { groupName = 'Stems', mix = n
     });
     const written = [];
     try {
-        const doc = { ...newStemsJson(), ...(mix ? { mix } : {}), stems: items.map((i) => ({ file: i.file, name: i.s.label || i.file.replace(/\.[^.]+$/, ''), instrument: i.s.instrument || 'other', sha256: i.hash, size: i.bytes.byteLength })) };
+        const doc = { ...newStemsJson(), ...(mix ? { mix } : {}), stems: items.map((i) => ({ file: i.file, name: i.s.label || i.file.replace(/\.[^.]+$/, ''), instrument: i.s.instrument || 'other', sha256: i.hash, size: i.bytes.byteLength, ...(cleanProvenance(i.s.provenance) ? { provenance: cleanProvenance(i.s.provenance) } : {}) })) };
         await saveStemsJson(store, folder, { base: null, baseVersion: null, next: doc });
     } catch (err) { return fail(err instanceof ConflictError ? 'conflict' : (err?.message || 'error'), written, false); }
     for (const i of items) {

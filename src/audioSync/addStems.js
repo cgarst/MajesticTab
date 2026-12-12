@@ -17,6 +17,7 @@ import { getInstrumentMode } from '../utils/tuningUtils.js';
 import { guessInstrument, labelsFromNames, INSTRUMENTS } from './stemGuess.js';
 import { showToast } from '../utils/toast.js';
 import { pathAddStems } from '../folderLibraryPlayer.js';
+import { makeProvenance } from '../provenance.js';
 
 const PHONE_WARN_AT = 8;
 const LENGTH_WARN_MS = 1000;
@@ -125,7 +126,7 @@ export function renderAddStems(body, files, { preview = [], onRows = null, onCan
         const saved = [];
         try {
             // Folder library (a path song): the set becomes a stem group folder with stems.json; nothing is saved to the audio store and the old grouping is not used
-            const inFolder = await pathAddStems(songKey, { stems: rows.map((r) => ({ name: r.file.name, type: r.file.type || 'audio/mpeg', data: r.data, label: r.label.trim() || 'Stem', instrument: r.instrument, durationMs: r.analysed?.durationMs ?? null })) });
+            const inFolder = await pathAddStems(songKey, { stems: rows.map((r) => ({ name: r.file.name, type: r.file.type || 'audio/mpeg', data: r.data, label: r.label.trim() || 'Stem', instrument: r.instrument, durationMs: r.analysed?.durationMs ?? null, provenance: makeProvenance({ method: 'supplied' }) })) });
             if (inFolder) {
                 setSlotSource('local', 'original');
                 setSlotSource('local', 'backing');
@@ -139,7 +140,7 @@ export function renderAddStems(body, files, { preview = [], onRows = null, onCan
                 const r = rows[i];
                 const meta = await saveAudioFile({
                     name: r.file.name, type: r.file.type || 'audio/mpeg', data: r.data, songKey,
-                    durationMs: r.analysed?.durationMs ?? null
+                    durationMs: r.analysed?.durationMs ?? null, provenance: makeProvenance({ method: 'supplied' })
                 });
                 saved.push({ meta, row: r });
             }

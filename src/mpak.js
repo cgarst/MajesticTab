@@ -26,6 +26,7 @@ import { fitBarPoints } from './audioSync/fitBarPoints.js';
 import { unitsToPoints, scoreSyncKey, legacyScoreSyncKey, textBlocksOf } from './audioSync/anchors.js';
 import { pathLibrary } from './folderLibraryPath.js';
 import { getCoverArtUrl } from './musicbrainz.js';
+import { cleanProvenance } from './provenance.js';
 
 export const MPAK_FORMAT = 'mpak';
 export const MPAK_VERSION = 1;
@@ -337,9 +338,10 @@ export async function buildMpak(file, options = {}) {
     // The open tab's set (src/tabSets.js): from its library tab, else from the pack it was opened from
     const primaryTab = libSong?.tabOptions?.find((t) => t.id === file?.tabId);
     const primaryOrigin = primaryTab?.origin || file?.mpakOrigin || undefined;
+    const primaryProvenance = primaryTab?.provenance || file?.mpakProvenance || undefined;   // SPEC section 6.5
     // The open tab's name, when it is not just its file name, as the other scores carry theirs (options.scores)
     const primaryLabel = (primaryTab?.name && primaryTab.name !== file?.name ? primaryTab.name : file?.mpakLabel) || undefined;
-    const inputs = [{ file, label: primaryLabel, origin: primaryOrigin, tuning: manualTuning(file), startPage: options.startPage ?? file.mpakPageRange?.startPage ?? file.startPage, endPage: options.endPage ?? file.mpakPageRange?.endPage ?? file.endPage, pages: options.pages ?? file.mpakPageRange?.pages }, ...(options.scores ?? [])];
+    const inputs = [{ file, label: primaryLabel, origin: primaryOrigin, provenance: primaryProvenance, tuning: manualTuning(file), startPage: options.startPage ?? file.mpakPageRange?.startPage ?? file.startPage, endPage: options.endPage ?? file.mpakPageRange?.endPage ?? file.endPage, pages: options.pages ?? file.mpakPageRange?.pages }, ...(options.scores ?? [])];
     for (const input of inputs) {
         const sFile = input.file;
         const format = inferTabFormat(sFile);
@@ -366,6 +368,8 @@ export async function buildMpak(file, options = {}) {
         const entry = { id, path, format, sha256: await sha256(bytes), name: sName };
         if (input.label) entry.label = input.label;
         if (typeof input.origin === 'string' && input.origin) entry.origin = input.origin; // SPEC section 6.4
+        const scoreProvenance = cleanProvenance(input.provenance);
+        if (scoreProvenance) entry.provenance = scoreProvenance; // SPEC section 6.5
         const tuningArr = toManifestTuning(input.tuning);
         if (tuningArr) entry.instruments = [{ tuning: tuningArr }];
         if (trimmed) {
@@ -460,6 +464,8 @@ export async function buildMpak(file, options = {}) {
         files.set(audioPath, audioBytes);
         const fileSrc = { type: 'file', path: audioPath, mime: rec.type || 'audio/mpeg', sha256: hash };
         if (Number.isFinite(rec.durationMs) && rec.durationMs >= 0) fileSrc.durationMs = rec.durationMs;
+        const claim = cleanProvenance(rec.provenance);   // how the file came to be (SPEC section 6.5)
+        if (claim) fileSrc.provenance = claim;
         packedAudio.add(rec.id);
         packedHashes.add(hash);
         return fileSrc;
@@ -509,6 +515,7 @@ export async function buildMpak(file, options = {}) {
                                 role: 'stem',
                                 label: s.label || String(rec.name || '').replace(/\.[^.]+$/, '') || `Stem ${i + 1}`,
                                 sources: [fileSrc],
+                                ...(fileSrc.provenance ? { provenance: fileSrc.provenance } : {}),   // a stem split by software says so on the stem (SPEC section 8)
                                 ...(s.instrument ? { stem: { instrument: s.instrument } } : {}),
                             };
                             attachSyncs(recording, mediaKey({ kind: 'local', audioId: rec.id }));
@@ -674,6 +681,7 @@ export async function buildMpak(file, options = {}) {
             files.set(audioPath, audioBytes);
             const fileSrc = { type: 'file', path: audioPath, mime: rec.type || 'audio/mpeg', sha256: hash };
             if (Number.isFinite(rec.durationMs) && rec.durationMs >= 0) fileSrc.durationMs = rec.durationMs;
+            if (cleanProvenance(rec.provenance)) fileSrc.provenance = cleanProvenance(rec.provenance);
             n += 1;
             const said = metaOf({ kind: 'local', audioId: id });
             const recording = {
@@ -874,6 +882,8 @@ function scoreFileOf(entry, bytes) {
     if (entry.sha256) file.contentSha256 = entry.sha256;
     if (entry.label) file.mpakLabel = entry.label;
     if (typeof entry.origin === 'string' && entry.origin) file.mpakOrigin = entry.origin; // SPEC section 6.4: scores of one origin are a set
+    const provenance = cleanProvenance(entry.provenance);
+    if (provenance) file.mpakProvenance = provenance; // SPEC section 6.5: kept so an export says it again
     // `instruments` is informational and only for scores that carry no tuning of their own (SPEC section 6): take the
     // first entry that lists a tuning.
     const instrumentTuning = (entry.instruments || []).find((i) => Array.isArray(i?.tuning) && i.tuning.length)?.tuning;
@@ -1409,6 +1419,7 @@ export async function applyMpakExtras(data, opened, options = {}) {
                         data: audioBuf,
                         songKey: primaryKey,
                         durationMs: src.durationMs ?? (await readAudioDuration(audioBuf, src.mime))?.durationMs ?? null,
+                        provenance: src.provenance || rec.provenance,   // the pack's own claim, SPEC section 6.5
                     });
                     // A song that already has a different recording in this slot keeps it. The new file is stored and linked
                     // to the song, so the player lists it, and its sync points are saved against it below.
@@ -1486,6 +1497,7 @@ export async function applyMpakExtras(data, opened, options = {}) {
                     data: audioBuf,
                     songKey: primaryKey,
                     durationMs: fileSrc.durationMs ?? (await readAudioDuration(audioBuf, fileSrc.mime))?.durationMs ?? null,
+                    provenance: fileSrc.provenance || rec.provenance,
                 });
                 for (const k of allKeys) if (k !== primaryKey) await linkAudioFile(meta.id, k).catch(() => {});
                 const media = { kind: 'local', audioId: meta.id, name: meta.name, durationMs: meta.durationMs ?? null, fingerprint: meta.fingerprint };

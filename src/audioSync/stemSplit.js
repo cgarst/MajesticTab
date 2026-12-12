@@ -13,7 +13,10 @@ import { decodeAudio } from './audioDecode.js';
 import { aacSupported, encodeM4a } from './aacFile.js';
 import { mediaKey } from './syncStore.js';
 import { isPathKey, pathAddStems } from '../folderLibraryPlayer.js';
+import { makeProvenance } from '../provenance.js';
 
+/** The separator, as the stems say it made them (MusicPackSpec 6.5): software made them, not a person. */
+export const SPLIT_TOOL = 'Demucs htdemucs_6s';
 const RATE = 44100;
 const CHUNK_FRAMES = 1 << 18;
 const PROGRESS_EVENT = 'stem-split-progress';
@@ -212,7 +215,7 @@ async function splitNow(songKey, file, { cpu = false, onProgress: listener, sign
             }, outcome.frames, { signal, onProgress: say });
             note(env, `encoded ${part.label}, ${encoded.length} bytes`);
             const buffer = encoded.slice().buffer;
-            const track = { name: `${base} - ${part.label}.m4a`, type: 'audio/mp4', data: buffer, durationMs: Math.round(outcome.frames * 1000 / RATE) };
+            const track = { name: `${base} - ${part.label}.m4a`, type: 'audio/mp4', data: buffer, durationMs: Math.round(outcome.frames * 1000 / RATE), provenance: makeProvenance({ method: 'generated', tool: SPLIT_TOOL }) };
             if (inFolder) pending.push({ ...track, label: part.label, instrument: part.instrument });
             else saved.push({ meta: await env.save({ ...track, songKey }), part });
         }

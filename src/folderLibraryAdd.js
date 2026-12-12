@@ -71,7 +71,7 @@ export async function carryOpenFileData(openKey, out) {
             const file = await files.getAudioFile(part.audioId);
             if (!file) continue;
             inSet.add(part.audioId);
-            stems.push({ name: file.name, label: part.label, instrument: part.instrument, data: file.data });
+            stems.push({ name: file.name, label: part.label, instrument: part.instrument, data: file.data, provenance: file.provenance });
         }
         recordingOf.set(`local_${lead.id}`, must(await lib.addStems(out.path, { groupName: 'Stems', stems })).recordingId);
     }
@@ -80,7 +80,7 @@ export async function carryOpenFileData(openKey, out) {
         const file = await files.getAudioFile(f.id);
         if (!file) continue;
         const role = slotOf(f.id) || 'alternate';
-        recordingOf.set(`local_${f.id}`, must(await lib.addAudio(out.path, { name: file.name, data: file.data, role })).recordingId);
+        recordingOf.set(`local_${f.id}`, must(await lib.addAudio(out.path, { name: file.name, data: file.data, role, provenance: file.provenance })).recordingId);
     }
 
     const video = (videoId, role) => ({ id: `yt-${videoId}`, role, sources: [{ type: 'youtube', videoId }] });

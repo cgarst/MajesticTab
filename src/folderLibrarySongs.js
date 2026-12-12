@@ -46,6 +46,7 @@ export function viewToSong(view, tabs = null, files = null) {
         return {
             id: t.id, name: t.name, fileType: ext || undefined,
             startPage: t.startPage, endPage: t.endPage,
+            ...(meta.provenance ? { provenance: meta.provenance } : {}),   // how it came to be (provenance.js); an export carries it
             tuning: (meta.tuning ?? view.tuning) || null, sha256: t.id, providerId: 'folder',   // '' is "Not set", chosen by the player
         };
     });

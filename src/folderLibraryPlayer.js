@@ -334,6 +334,8 @@ export async function pathAudioFile(id, { openPack } = {}) {
     const src = slash < 0 ? rec?.sources.find((s) => s.type === 'file' && s.path) : rec?.sources.find((s) => s.type === 'file' && s.path === `${rec.stemGroup?.dir}/${ref.recordingId.slice(slash + 1)}`);
     if (!src) return null;
     const meta = { id, name: baseName(src.path), type: mimeOf(src.path), size: 0, durationMs: null, fingerprint: src.sha256 || '', peaks: null, songKeys: [], savedAt: 0 };
+    const claim = (slash < 0 ? rec.provenance : rec.stemGroup?.stems?.find((x) => x.path === src.path)?.provenance) || rec.provenance;   // how it came to be (provenance.js)
+    if (claim) meta.provenance = claim;
     // the file in the song folder first; else the entry of a pack that holds the recording (a source with a hash is keyed by its hash, so the pack comes from the origins)
     let bytes = null;
     try { bytes = await ctx.lib.readFile?.(`${ctx.path}/${src.path}`); } catch { bytes = null; }
@@ -370,12 +372,12 @@ export async function pathAudioFile(id, { openPack } = {}) {
  * written to the flag-gated library store only. The recording is not chosen for a slot here. Resolves the metadata the audio store gives a path audio file
  * (its id is the one `getAudioFile` reads). Throws when the file cannot be added, so the caller's own error message shows.
  */
-export async function pathSaveAudio(key, { name, type, data, durationMs = null, role = null }) {
+export async function pathSaveAudio(key, { name, type, data, durationMs = null, role = null, provenance = null }) {
     const hit = pathCtxOf(key);
     if (!hit) throw new Error('Adding audio is not available for this song');
     if (!AUDIO_ROLES.includes(role)) throw new Error('Choose what this recording is');   // no automatic role: the add flow asks (audioRoleSheet.js)
     const { ctx } = hit;
-    const out = await queueWrite(ctx, () => ctx.lib.addAudio(ctx.path, { name, data, role }), 'audio');
+    const out = await queueWrite(ctx, () => ctx.lib.addAudio(ctx.path, { name, data, role, provenance }), 'audio');
     if (!out?.ok) throw new Error('The audio file was not added');
     const rec = viewOf(ctx)?.recordings.find((r) => r.id === out.recordingId);
     const src = rec?.sources.find((x) => x.type === 'file');
@@ -402,7 +404,7 @@ export async function pathAddStems(key, { stems, groupName = 'Stems', mixAudioId
     const { ctx } = hit;
     const ref = parsePathAudioId(mixAudioId);
     const mix = ref?.path === ctx.path ? ref.recordingId : null;
-    const out = await queueWrite(ctx, () => ctx.lib.addStems(ctx.path, { groupName, mix, stems: stems.map((s) => ({ name: s.name, label: s.label, instrument: s.instrument, data: s.data })) }), 'stems');
+    const out = await queueWrite(ctx, () => ctx.lib.addStems(ctx.path, { groupName, mix, stems: stems.map((s) => ({ name: s.name, label: s.label, instrument: s.instrument, data: s.data, provenance: s.provenance })) }), 'stems');
     if (!out?.ok) throw new Error(stemsNotAdded(out, stems.length));
     if (mix && out.added) await copyMappings(ctx, mix, out.recordingId);
     const view = viewOf(ctx);

@@ -33,6 +33,14 @@ This file holds only what applies to every task. Domain guides hold the rest: **
 
 The mpak format is specified in the [MusicPackSpec repository](https://github.com/cgarst/MusicPackSpec) (`SPEC.md`, `schema/`, `CHANGELOG.md`), which we maintain. Read it before changing how `src/mpak.js` reads or writes a pack. **Never change anything in that repository, or in a local checkout of it, without the user's explicit approval**: not the spec text, the schema, the examples, the conformance files or the changelog. That includes a new optional field. When a feature needs a format change, describe the change and ask first. Until it is approved, keep the data in app-internal storage and do not write it into exported packs.
 
+### Provenance: say where a tab or an audio file came from
+
+Every tab and audio file the app adds carries a `provenance` (`src/provenance.js`, MusicPackSpec section 6.5): `{ method, tool?, service?, date?, note? }`. It lives in song.json (a tab's details, a recording) and stems.json (a stem), and an exported pack carries it on the score, the recording, the stem and the source. Rules:
+
+- **A new way to add a tab or audio sets it:** `supplied` for a person's own file, `downloaded` or `service` when a site or search provider gave it (name it in `service`), `generated` with `tool` for what software made (the stem split), `authored` for typed text. Pass it through `addMusic` or `addAudio`; do not invent a claim for data the app did not add.
+- **Never an address or a token in it.** `cleanProvenance` drops any value with a URL. A tab's `sourceUrl` stays in song.json and is never exported.
+- **It is a claim, not a statement of rights,** and nothing reads it to change behaviour.
+
 ### Settings: persist on the device, do not sync
 
 - **Settings never sync.** A preference (pace, view, size, Reading mode, SoundFont choice, instrument mode and the like) lives on the device only.

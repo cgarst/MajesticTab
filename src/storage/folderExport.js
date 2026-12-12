@@ -10,6 +10,7 @@
 // with the reference validator before it is returned), a sync file is rebuilt from the spec's own fields (version, recording, score, anchorType, updatedAt,
 // points, revisionId, videoId), so the app-side `scoreSha256` and any other extra field of a mapping file is stripped. The app-side `stems.json`, `selected`,
 // `pinned`, `defaultTab` and `removed` are not exported as fields; the default tab only decides which score is first. MusicPakSpec is not touched.
+// `provenance` (src/provenance.js, MusicPackSpec 6.5) is carried on scores, recordings and stems; a tab's web address never is.
 // What the merged view does not hold is not carried: a pack's beat files, instruments and tunings, `scoreTracks`, `origin`, embedded audio and alternate scores
 // (each is reported in `warnings` when the view shows it was there). A book slice carries the whole parent PDF with its page range, because the spec cannot hold only the pages.
 import {
@@ -18,6 +19,7 @@ import {
 import { placeBarTimeSync } from './barTimeSyncs.js';
 import { extractPlayedBarsFromFile } from '../urlImport/attachSync.js';
 import { storeSource } from './packStore.js';
+import { cleanProvenance } from '../provenance.js';
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -97,6 +99,8 @@ export async function exportSongAsMpak(store, view, { now = Date.now(), generato
         files.set(path, bytes);
         const entry = { id, path, format: sc.format, sha256: sha, size: bytes.length };
         if (typeof sc.label === 'string' && sc.label) entry.label = sc.label;
+        const scoreClaim = cleanProvenance(sc.meta?.provenance ?? sc.provenance);
+        if (scoreClaim) entry.provenance = scoreClaim;   // SPEC section 6.5: where the tab came from, as a name; never its address
         if (usedSource.kind === 'book' && sc.bookRange) {
             if (Number.isInteger(sc.bookRange.startPage)) entry.startPage = sc.bookRange.startPage;
             if (Number.isInteger(sc.bookRange.endPage)) entry.endPage = sc.bookRange.endPage;
@@ -199,7 +203,7 @@ export async function exportSongAsMpak(store, view, { now = Date.now(), generato
                 const id = makeId(`${rec.id}-${st.label || st.id}`, recIds, 'stem');
                 const sources = await specSources(st.sources, null, id);
                 if (!sources.length) continue;
-                const out = { id, role: 'stem', label: st.label || id, sources, ...(st.stem?.instrument ? { stem: { instrument: st.stem.instrument } } : {}) };
+                const out = { id, role: 'stem', label: st.label || id, ...(cleanProvenance(st.provenance) ? { provenance: cleanProvenance(st.provenance) } : {}), sources, ...(st.stem?.instrument ? { stem: { instrument: st.stem.instrument } } : {}) };
                 // the set's mapping goes on its first stem, and the others share it
                 if (!lead) {
                     lead = out;
@@ -216,12 +220,13 @@ export async function exportSongAsMpak(store, view, { now = Date.now(), generato
         idMap.set(rec.id, id);
         const out = { id, role: typeof rec.role === 'string' && rec.role ? rec.role : 'alternate' };
         if (typeof rec.label === 'string' && rec.label) out.label = rec.label;
+        if (cleanProvenance(rec.provenance)) out.provenance = cleanProvenance(rec.provenance);
         out.sources = await specSources(rec.sources, packOrigin ? packOrigin.pack : null, id, true);
         if (rec.stems?.length && packOrigin) {
             const stems = [];
             for (const st of rec.stems) {
                 const sources = await specSources(st.sources, packOrigin.pack, id);
-                if (sources.length && ID_RE.test(st.id)) stems.push({ id: st.id, ...(st.label ? { label: st.label } : {}), sources, ...(st.stem ? { stem: st.stem } : {}) });
+                if (sources.length && ID_RE.test(st.id)) stems.push({ id: st.id, ...(st.label ? { label: st.label } : {}), ...(cleanProvenance(st.provenance) ? { provenance: cleanProvenance(st.provenance) } : {}), sources, ...(st.stem ? { stem: st.stem } : {}) });
             }
             if (stems.length) out.stems = stems;
         }

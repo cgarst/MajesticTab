@@ -4,6 +4,7 @@
 import { initNativeTabBar, setNativeTabActive, syncNativeSearch, focusNativeSearch } from './nativeTabBar.js';
 import { mountSettingsPage, parkSettingsPage } from './utils/settingsPage.js';
 import { setDropdownViewportInsets } from './utils/floating.js';
+import { makeProvenance } from './provenance.js';
 import {
     addAlbumToLibrary, togglePinSongChecked, toggleArtistPinnedChecked, isArtistPinned, getAlbumTabOptions,
     getLibraryHierarchy, getLibraryTuningsHierarchy, cleanTitle, updateRecentPosition,
@@ -4480,7 +4481,7 @@ async function addTextTabToSong(songId) {
     try {
         const view = getFolderLibrary().getSong(songId);
         const title = songId.slice(songId.lastIndexOf('/') + 1).replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Song';
-        const out = await getFolderLibrary().addMusic({ path: songId, scores: [{ name: `${title} (text).txt`, data: new TextEncoder().encode('\n'), label: `${title} (text)` }], makeDefault: !(view?.scores || []).length });
+        const out = await getFolderLibrary().addMusic({ path: songId, scores: [{ name: `${title} (text).txt`, data: new TextEncoder().encode('\n'), label: `${title} (text)`, provenance: makeProvenance({ method: 'authored' }) }], makeDefault: !(view?.scores || []).length });
         if (!out?.ok || !out.added[0]) throw new Error(out?.reason || 'not added');
         window.dispatchEvent(new CustomEvent('libraryDataChanged'));
         await openLibraryPath(songId, out.added[0].sha256, {}, libraryOpenHooks());

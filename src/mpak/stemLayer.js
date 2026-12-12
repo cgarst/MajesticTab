@@ -37,8 +37,8 @@ export function nestStemLayer(recordings) {
     const layers = new Map();
     for (const r of recordings) {
         if (!nests(r)) continue;
-        const { role: _role, stemOf, id, label, stem, sources } = r;
-        (layers.get(stemOf) || layers.set(stemOf, []).get(stemOf)).push({ id, ...(label ? { label } : {}), ...(stem ? { stem } : {}), sources: sources || [] });
+        const { role: _role, stemOf, id, label, stem, sources, provenance } = r;
+        (layers.get(stemOf) || layers.set(stemOf, []).get(stemOf)).push({ id, ...(label ? { label } : {}), ...(provenance ? { provenance } : {}), ...(stem ? { stem } : {}), sources: sources || [] });
     }
     return recordings.filter((r) => !nests(r)).map((r) => {
         const { stemOf: _s, ...rest } = r;

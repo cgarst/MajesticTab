@@ -14,6 +14,7 @@ import { showLoadingCard, hideLoadingCard } from './utils/loadingCard.js';
 import { coverUrlOf } from './folderLibraryMusicBrainz.js';
 import { fileForPath, pathLibrary, getFolderLibrary } from './folderLibraryPath.js';
 import { libraryHere } from './libraryHere.js';
+import { audioProvenance } from './provenance.js';
 
 const providers = new Map();
 
@@ -243,7 +244,7 @@ export async function attachAudioToSong(file, song, { quiet = false } = {}) {
             if (!quiet) dismissToast(busyId);
             return false;
         }
-        const out = await lib.addAudio(song.id, { name: audio.name, data, role: 'original' }, { reread: false });
+        const out = await lib.addAudio(song.id, { name: audio.name, data, role: 'original', provenance: audioProvenance(file) }, { reread: false });
         if (!out?.ok) throw new Error(out?.reason || 'not added');
         const chosen = await lib.setSelected(song.id, { role: 'original', recordingId: out.recordingId }, { reread: true });
         if (!chosen?.ok) throw new Error(chosen?.reason || 'not chosen');

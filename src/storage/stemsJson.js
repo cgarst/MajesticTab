@@ -1,6 +1,7 @@
 // storage/stemsJson.js
 // stems.json of a stem group folder (decided 2026-11-24, wiring step 3b): a folder inside a song folder that holds the stem audio files of one
-// split and this file. { format: "majestictab_stems", version: 1, mix: <recording id or absent>, stems: [{ file, name, instrument, sha256, size }] }.
+// split and this file. { format: "majestictab_stems", version: 1, mix: <recording id or absent>, stems: [{ file, name, instrument, sha256, size, provenance? }] }.
+// `provenance` is how the stem came to be (src/provenance.js, MusicPackSpec 6.5): `{ method: 'generated', tool }` for a split made by the app, `{ method: 'supplied' }` for files the person gave.
 // `file` is the audio file's name inside the group folder; `mix` optionally links the group to the song's mix recording (a recording id of song.json).
 // It is an app-side file: NOT part of the mpak spec, never written into an exported pack. Levels and mutes are not in it (device-local, settings
 // never sync). Same reading and writing rules as song.json and book.json (songJson.js): a file the app cannot read is never replaced, unknown fields
@@ -28,6 +29,7 @@ export function checkStemEntry(e) {
     if (e.sha256 !== undefined && !(typeof e.sha256 === 'string' && SHA256.test(e.sha256))) out.push(`stem-sha256-bad:${e.file}`);
     if (e.size !== undefined && !(Number.isInteger(e.size) && e.size >= 0)) out.push(`stem-size-bad:${e.file}`);
     for (const k of ['name', 'instrument']) if (e[k] !== undefined && typeof e[k] !== 'string') out.push(`stem-${k}-bad:${e.file}`);
+    if (e.provenance !== undefined && !isObj(e.provenance)) out.push(`stem-provenance-bad:${e.file}`);
     return out;
 }
 

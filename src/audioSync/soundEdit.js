@@ -35,6 +35,7 @@ import { AUDIO_FILES_CHANGED_EVENT } from './audioBackup.js';
 import { isJamHosting } from './jamBridge.js';
 import { findAudioService, requestAudio, copyVideoMap } from './serviceAudio.js';
 import { openAudioSearch } from '../webSearch.js';
+import { makeProvenance } from '../provenance.js';
 
 export const EDIT_SOUNDS_EVENT = 'majestictab:edit-sounds';
 
@@ -1054,6 +1055,7 @@ function fetchAudio(wrap, params) {
         if (getSongKey() !== songAtOpen) return;
         if (out.matches) { settle({ matches: out.matches }); return; }
         stop.remove();
+        out.file.provenance = makeProvenance({ method: 'service', service: service?.name });   // the search provider that gave it (provenance.js)
         await addAndPrepare(out.file, (text) => { label.textContent = text; }, () => settle({ error: label.textContent }), videoId);
     }).catch((e) => {
         if (fetching !== run) return;

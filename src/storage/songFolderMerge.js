@@ -345,6 +345,7 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
         const view = {
             id: uniqueId(lead.id), key: group.flatMap((c) => c.sources.map((s) => s.key))[0] ?? `rec:${lead.id}`,
             role: pick('role') ?? null, label: pick('label') ?? null, sources,
+            ...(pick('provenance') ? { provenance: pick('provenance') } : {}),   // provenance.js
             origins: group.map((c) => c.origin),
             syncFrom: lead.rec.syncFrom, syncOffsetMs: lead.rec.syncOffsetMs, stems: group.map((c) => c.rec.stems).find(Boolean),
             ...(lead.rec.stemOf ? { stemOf: lead.rec.stemOf } : {}),
@@ -388,7 +389,7 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
             const src = { type: 'file', path: rel, ...(e.size !== undefined ? { size: e.size } : {}), ...(e.sha256 ? { sha256: e.sha256 } : {}) };
             src.key = e.sha256 ? `a:${e.sha256}` : `f:${rel}`;
             gsources.push(src);
-            stems.push({ id: `${g.dir}/${e.file}`, label: e.name ?? e.file.replace(/\.[^.]+$/, ''), sources: [{ ...src }], stem: { ...(e.instrument ? { instrument: e.instrument } : {}) }, file: e.file });
+            stems.push({ id: `${g.dir}/${e.file}`, label: e.name ?? e.file.replace(/\.[^.]+$/, ''), sources: [{ ...src }], stem: { ...(e.instrument ? { instrument: e.instrument } : {}) }, file: e.file, ...(e.provenance ? { provenance: e.provenance } : {}) });
             audioInUse.add(rel);
             const f = fileByRel.get(rel);
             if (!f) missing.push({ recording: null, path: rel, stemGroup: g.dir });
@@ -403,7 +404,7 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
         if (mix && !recordings.some((r) => r.id === mix)) problems.push({ code: 'stems-mix-unknown', dir: g.dir, mix });
         recordings.push({
             id, key: `sg:${g.dir}`, role: 'stem', label: g.dir, sources: gsources, origins: [{ kind: 'stems-folder', dir: g.dir, file: g.stemsJson }],
-            syncFrom: undefined, syncOffsetMs: undefined, stems, stemGroup: { dir: g.dir, mix, stems: stems.map((x) => ({ file: x.file, path: `${g.dir}/${x.file}`, name: x.label, instrument: x.stem.instrument ?? null })) },
+            syncFrom: undefined, syncOffsetMs: undefined, stems, stemGroup: { dir: g.dir, mix, stems: stems.map((x) => ({ file: x.file, path: `${g.dir}/${x.file}`, name: x.label, instrument: x.stem.instrument ?? null, ...(x.provenance ? { provenance: x.provenance } : {}) })) },
             alternateSyncOf: null, syncs: [],
         });
         for (const rel of g.audio) if (!listed.has(rel)) stemUnmappedAudio.push(rel);

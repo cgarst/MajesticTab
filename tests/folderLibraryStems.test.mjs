@@ -162,6 +162,9 @@ test('a split of a path song: the set is a stem group that names its mix, starts
     assert.equal(done.count, PARTS.length);
     const json = JSON.parse((await dump())[`${T}/Stems/stems.json`]);
     assert.equal(`${json.mix}`.startsWith('a-'), true);
+    // software made these stems, and stems.json says so: the claim is the app's own, with the separator named and no address
+    assert.ok(json.stems.length === PARTS.length && json.stems.every((e) => e.provenance?.method === 'generated' && e.provenance.tool === 'Demucs htdemucs_6s' && /^\d{4}-\d{2}-\d{2}$/.test(e.provenance.date)));
+    assert.equal((await pathAudioFile(pathAudioList(key).find((a) => a.id !== mix.id).id)).provenance.method, 'generated');
     assert.equal(listRecordingMeta(key)[`local_${done.lead.id}`].splitFrom, `local_${mix.id}`);
     assert.equal(splittable(key, mix.id), false);
     forgetPathContexts();
@@ -212,5 +215,18 @@ test('Stem audioIds longer than 200 characters are preserved in recording meta a
     }
     const follower = listRecordingMeta(key)[`local_${meta.stems[1].audioId}`];
     assert.equal(follower.stemOf, `local_${added.lead.id}`);
+    delete globalThis.localStorage; setDeviceLocalStorage(null);
+});
+
+test('an audio file keeps how it came to be: in song.json, in the merged view, and on the file the player reads', async () => {
+    const { key, dump } = await setup();
+    const got = await pathSaveAudio(key, { name: 'Take.mp3', type: 'audio/mpeg', data: u8('mix bytes').buffer, role: 'original', provenance: { method: 'service', service: 'My provider', date: '2026-12-11', url: 'https://secret.example/a?token=1' } });
+    await pathWritesDone(key);
+    const rec = JSON.parse((await dump())[`${T}/song.json`]).recordings[0];
+    assert.deepEqual(rec.provenance, { method: 'service', service: 'My provider', date: '2026-12-11' }, 'only the spec\'s fields, never an address');
+    assert.deepEqual((await pathAudioFile(got.id)).provenance, rec.provenance);
+    // a file with no claim has none: nothing is made up for audio the app did not add
+    const bare = await pathSaveAudio(key, { name: 'Other.mp3', type: 'audio/mpeg', data: u8('other bytes').buffer, role: 'alternate' });
+    assert.equal((await pathAudioFile(bare.id)).provenance, undefined);
     delete globalThis.localStorage; setDeviceLocalStorage(null);
 });

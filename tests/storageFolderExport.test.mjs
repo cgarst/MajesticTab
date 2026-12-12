@@ -244,3 +244,22 @@ test('a stem group\'s mapping is exported on its first stem and shared by the ot
     assert.equal(other.syncFrom, lead.id);
     assert.deepEqual(validateManifest(out.manifest), []);
 });
+
+test('provenance goes into the pack on the score, the recording and the stems, and the tab\'s web address never does (MusicPackSpec 6.5)', async () => {
+    const { s, sha } = await looseSong();
+    const doc = JSON.parse(new TextDecoder().decode(await s.read(`${F}/song.json`)));
+    doc.tabs = { [sha]: { sourceUrl: 'https://tabs.example/t/1?key=secret', sourceWebsite: 'Tabs Example', provenance: { method: 'downloaded', service: 'Tabs Example', date: '2026-12-11' } } };
+    doc.recordings[0].provenance = { method: 'supplied', date: '2026-12-11' };
+    await saveSongJson(s, F, { base: null, next: doc });
+    await s.write(`${F}/Stems/drums.flac`, u8('drums')); await s.write(`${F}/Stems/bass.flac`, u8('bass'));
+    const made = { method: 'generated', tool: 'Demucs htdemucs_6s', date: '2026-12-11' };
+    await s.write(`${F}/Stems/stems.json`, u8(JSON.stringify({ format: 'majestictab_stems', version: 1, stems: [{ file: 'drums.flac', name: 'Drums', instrument: 'drums', provenance: made }, { file: 'bass.flac', name: 'Bass', provenance: { ...made, url: 'https://x.test/?t=1' } }] })));
+    const out = await exportSongAsMpak(s, (await viewsOf(s)).find((v) => v.title === 'Tune'));
+    assert.deepEqual(validateManifest(out.manifest), []);
+    assert.deepEqual(out.manifest.scores[0].provenance, { method: 'downloaded', service: 'Tabs Example', date: '2026-12-11' });
+    assert.deepEqual(out.manifest.recordings.find((r) => r.label === 'Studio').provenance, { method: 'supplied', date: '2026-12-11' });
+    const stems = out.manifest.recordings.filter((r) => r.role === 'stem');
+    assert.deepEqual(stems.map((r) => r.provenance), [made, made], 'a stem the app split says so; an address in a claim is dropped');
+    const text = JSON.stringify(out.manifest);
+    assert.ok(!text.includes('secret') && !text.includes('tabs.example') && !text.includes('x.test'));
+});

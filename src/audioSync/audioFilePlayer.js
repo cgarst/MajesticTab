@@ -26,6 +26,7 @@ import { mountSyncRow } from './audioSyncUi.js';
 import { createStemSource, createChunkedStemSource, createStreamingStemSource, applyMutes, applyLevels, getMutedIds, setMutedIds, resetMutedIds, defaultMutedIds, lockedMutedIds, getLevels, setLevel, resetLevels, stemsOfMeta, canSolo, soloStemLead } from './stemSet.js';
 import { getInstrumentMode } from '../utils/tuningUtils.js';
 import { SLOTS, slotName, isSlot, otherSlots, partOfRole } from './slots.js';
+import { audioProvenance } from '../provenance.js';
 
 const LAST_FILE_KEY = (songKey) => `audio_file_last_${encodeURIComponent(String(songKey).toLowerCase())}`;
 const SLOT_FILE_KEY = (songKey, slot) => `audio_file_${encodeURIComponent(String(songKey).toLowerCase())}_${slot}`;
@@ -417,7 +418,7 @@ async function addFile(file, { relink = null, role = null } = {}) {
         setStatus('Saving...');
         const meta = await saveAudioFile({
             name: file.name, type: file.type || 'audio/mpeg', data, songKey,
-            durationMs: length?.durationMs ?? null, ...(role ? { role } : {})
+            durationMs: length?.durationMs ?? null, ...(role ? { role } : {}), provenance: audioProvenance(file)
         });
         // A folder library song keeps the role in song.json; elsewhere the recording's own note lists it under its part only
         if (role && role !== 'original' && !isPathKey(songKey)) {

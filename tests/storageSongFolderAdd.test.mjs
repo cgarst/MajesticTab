@@ -36,7 +36,12 @@ test('a new song: its folder, the score by its name, song.json with facts, the t
     const h = await sha256(score);
     const { doc } = await readSongJson(store, 'Haken/Virus/Carousel');
     assert.deepEqual(doc.song, { year: 2020, trackNumber: 3, ids: { musicbrainz: { recording: 'r1', artist: 'a1', releaseGroup: 'g1' } } });
-    assert.deepEqual(doc.tabs[h], { label: '03 Carousel.gp', tuning: 'Drop A', sourceUrl: 'about:blank', stringCount: 7 });
+    // where it came from (src/provenance.js): a tab with a source is downloaded, and the address stays in sourceUrl, never in the provenance
+    const { provenance, ...details } = doc.tabs[h];
+    assert.deepEqual(details, { label: '03 Carousel.gp', tuning: 'Drop A', sourceUrl: 'about:blank', stringCount: 7 });
+    assert.equal(provenance.method, 'downloaded');
+    assert.match(provenance.date, /^\d{4}-\d{2}-\d{2}$/);
+    assert.ok(!JSON.stringify(provenance).includes('about:blank'));
     assert.equal(doc.defaultTab, h);
     assert.equal(r.defaultTab, h);
     assert.equal(doc.title, undefined, 'the path carries the names');
