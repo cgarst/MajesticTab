@@ -239,6 +239,8 @@ function sortSongsList(songs, sortMode) {
         const desc = sortMode === 'length-desc';
         out.sort((a, b) => compareNullableLength(songLengthSeconds(a), songLengthSeconds(b), a.title, b.title, desc));
     }
+    // Pinned songs stay on top in every sort mode (stable, so the chosen order holds within each group)
+    out.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
     return out;
 }
 
@@ -2244,6 +2246,9 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
             } else {
                 filteredArtists.sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
             }
+            // Pinned artists stay on top in every sort mode (stable, so the chosen order holds within each group)
+            const artistIsPinned = (a) => Number(Boolean(a.pinned ?? isArtistPinned(a.name)));
+            filteredArtists.sort((a, b) => artistIsPinned(b) - artistIsPinned(a));
             const showArtistsToolbar = regularArtists.length > 20 || Boolean(artistsFilterQ);
             const artistsToolbarHtml = showArtistsToolbar ? renderFilterSortToolbarHtml({
                 inputId: 'artistsListFilterInput',
