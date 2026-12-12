@@ -162,7 +162,7 @@ class FretboardController {
         });
         // A tuning hidden or shown in the Song menu changes the badge
         document.addEventListener('tunings:hidden-changed', () => {
-            if (this.visibleTracks?.length) this.updateNeckInstrument(this.visibleTracks[0]);
+            if (this.visibleTracks?.length) this.updateNeckInstrument(this.getPrimaryTrack());
         });
         // Folding into tabletop shows it; unfolding restores the choice the player had
         window.addEventListener('foldchange', () => {
@@ -424,10 +424,36 @@ class FretboardController {
 
         this.trackNotesMap.clear();
 
-        // Primary track determines neck geometry and tunings
-        const primaryTrack = this.visibleTracks[0] || null;
+        // Primary track determines neck geometry and tunings.
+        // The first visible track with notes: an empty placeholder track (a 6-string stub ahead of the real 7-string guitar) must not set the neck.
+        const primaryTrack = this.getPrimaryTrack();
         this.updateNeckInstrument(primaryTrack);
         this.updateTrackLegend();
+    }
+
+    /**
+     * The visible track that sets the neck: the first one with notes, else the first one
+     */
+    getPrimaryTrack() {
+        const tracks = this.visibleTracks || [];
+        return tracks.find(t => this.trackHasNotes(t)) || tracks[0] || null;
+    }
+
+    /**
+     * True when any pitched staff of the track holds at least one note
+     */
+    trackHasNotes(track) {
+        for (const staff of (track?.staves || [])) {
+            if (staff.isPercussion) continue;
+            for (const bar of (staff.bars || [])) {
+                for (const voice of (bar.voices || [])) {
+                    for (const beat of (voice.beats || [])) {
+                        if (beat.notes && beat.notes.length > 0) return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -826,7 +852,7 @@ class FretboardController {
     refreshCursorNotes() {
         if (!this.isScoreAvailable) return;
 
-        const primaryTrack = this.visibleTracks[0] || this.activeScore?.tracks?.[0];
+        const primaryTrack = this.getPrimaryTrack() || this.activeScore?.tracks?.[0];
         if (!primaryTrack) return;
 
         const currentTick = this.currentApi?.tickPosition ?? 0;
