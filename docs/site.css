@@ -146,6 +146,31 @@ html:not(.js) .pfig:not(.is-on) { display: none; }
 .facts-row dt { font: 600 56px/1 var(--font-display); font-variant-numeric: tabular-nums; }
 .facts-row dd { margin-top: 8px; font-size: 15px; color: var(--ink2); max-width: 22ch; }
 
+/* Comparison */
+#compare .sec-head { margin-bottom: 28px; }
+.cmp-tabs { margin-bottom: 20px; }
+.cmp-panel[hidden] { display: none; }
+.js .cmp-panel:not([hidden]) { animation: figin var(--dur-fast) var(--ease-out); }
+html:not(.js) .cmp-panel[hidden] { display: block; }
+html:not(.js) .cmp-panel + .cmp-panel { margin-top: 32px; }
+.cmp-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: var(--r); }
+.cmp { width: 100%; min-width: 640px; border-collapse: collapse; text-align: left; font-size: 16px; line-height: 1.4; }
+.cmp th, .cmp td { padding: 14px 16px; vertical-align: middle; }
+.cmp thead th { font: 600 19px/1.2 var(--font-display); color: var(--ink); background: var(--s2); text-align: center; }
+.cmp thead th:first-child { text-align: left; position: sticky; left: 0; z-index: 2; }
+.cmp thead th.is-mt { color: var(--action); background: var(--s3); }
+.cmp tbody th { font-weight: 500; color: var(--ink); width: 32%; position: sticky; left: 0; z-index: 1; background: var(--s1); }
+.cmp tbody td { text-align: center; width: 13.6%; font-size: 18px; }
+.cmp tbody td.is-mt { background: color-mix(in srgb, var(--s2) 55%, transparent); }
+.cmp tbody tr:nth-child(even) th,
+.cmp tbody tr:nth-child(even) td { background: var(--ground); }
+.cmp tbody tr:nth-child(even) td.is-mt { background: var(--s2); }
+.cmp-yes { color: var(--ink); font-weight: 600; }
+.is-mt .cmp-yes { color: var(--action); }
+.cmp-tag { font-size: 13px; color: var(--ink2); white-space: nowrap; }
+.is-mt .cmp-tag { color: var(--action); font-weight: 600; }
+.cmp-no { color: var(--ink2); opacity: 0.45; }
+
 /* Pricing */
 .price { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 72px; align-items: start; }
 .price h2 { font-size: 48px; line-height: 1.05; }
@@ -231,6 +256,7 @@ html:not(.js) .pfig:not(.is-on) { display: none; }
   .reader { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
   .reader h2 { margin-bottom: 24px; }
   .tabs { flex-wrap: nowrap; margin-left: -8px; }
+  .cmp-tabs { flex-wrap: wrap; gap: 4px 8px; }
   .tab { padding: 0 12px 0 8px; }
   .tab::after { top: 12px; right: 1px; }
   .pfig-wrap { order: 3; margin-top: 28px; }
@@ -272,7 +298,7 @@ html:not(.js) .pfig:not(.is-on) { display: none; }
   html { scroll-behavior: auto; }
   .js .rv { opacity: 1; transform: none; transition: none; }
   .btn, .tab, .nav a { transition: none; }
-  .js .pfig.is-on { animation: none; }
+  .js .pfig.is-on, .js .cmp-panel:not([hidden]) { animation: none; }
 }
 
 /* Privacy policy */
