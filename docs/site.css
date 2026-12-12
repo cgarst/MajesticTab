@@ -160,6 +160,8 @@ html:not(.js) .cmp-panel + .cmp-panel { margin-top: 32px; }
 .cmp thead th:first-child { text-align: left; position: sticky; left: 0; z-index: 2; }
 .cmp thead th.is-mt { color: var(--action); background: var(--s3); }
 .cmp tbody th { font-weight: 500; color: var(--ink); width: 32%; position: sticky; left: 0; z-index: 1; background: var(--s1); }
+.cmp tbody th a { display: inline-block; padding-block: 2px; color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--ink2) 45%, transparent); text-underline-offset: 3px; transition: text-decoration-color var(--dur-fast) var(--ease-out); }
+.cmp tbody th a:hover, .cmp tbody th a:focus-visible { text-decoration-color: var(--ink); }
 .cmp tbody td { text-align: center; width: 13.6%; font-size: 18px; }
 .cmp tbody td.is-mt { background: color-mix(in srgb, var(--s2) 55%, transparent); }
 .cmp tbody tr:nth-child(even) th,
