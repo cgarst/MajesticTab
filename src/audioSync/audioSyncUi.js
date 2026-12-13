@@ -6,7 +6,7 @@
 import { getSongKey, onYouTubeEvent, jamYouTubeControl, toggleYouTubePanel } from '../soundPlayer.js';
 import { onTransportEvent, isSynthPlaying } from '../gpProcessor/gpPlayer.js';
 import { loadRecordingPeaks } from './stemSet.js';
-import { loadRecord } from './syncStore.js';
+import { loadRecord, diagnoseRecordLoss } from './syncStore.js';
 import { borrowRecord, estimateOffsetMs, isConfident } from './borrowSync.js';
 import { showToast } from '../utils/toast.js';
 import { createYouTubeSource } from './mediaSource.js';
@@ -69,7 +69,12 @@ export function mountSyncRow({ prefix, getSource, getMedia, subscribe, prepareSy
         const mine = Boolean(session && source && session.source === source);
         const want = has && Boolean(source) && !isSynthPlaying();
         if (!want) {
-            if (mine) stopAudioSync();
+            if (mine) {
+                if (!has && media && !isSynthPlaying()) {
+                    console.warn('[Audio Sync] active session lost sync points:', diagnoseRecordLoss(getSongKey(), media));
+                }
+                stopAudioSync();
+            }
             return;
         }
         // Re-read the points on every refresh so edits made elsewhere apply

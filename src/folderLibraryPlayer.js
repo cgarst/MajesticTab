@@ -216,6 +216,22 @@ export function mappingRecord(key, media) {
     return hit ? buildRecord(hit.ctx, hit.scoreSha, hit.scoreKey, media, key) : null;
 }
 
+/** Diagnostic snapshot when a mapping unexpectedly reads empty: names which check in buildRecord returned null. */
+export function diagnoseMapping(key, media) {
+    const hit = pathCtxOf(key);
+    if (!hit) return { reason: isPathKey(key) ? 'no-path-ctx' : 'not-path-key' };
+    const { ctx, scoreSha, scoreKey } = hit;
+    const view = viewOf(ctx);
+    const found = findMedia(ctx, media);
+    if (!found) return { reason: 'no-media', mediaId: media?.audioId || media?.videoId || null, hasView: Boolean(view), recordings: view?.recordings?.length ?? 0 };
+    const overKey = `${found.recordingId}|${scoreSha}`;
+    const over = ctx.overlay.get(overKey);
+    if (over && !over.points?.length) return { reason: 'overlay-empty', overKey, pendingWrites: ctx.pendingWrites || 0, keep: Boolean(over.keep) };
+    const e = syncFor(view, found.recordingId, scoreSha);
+    if (!e || (e.anchorType === 'bar') === scoreKey) return { reason: 'no-sync-in-view', recordingId: found.recordingId, scoreSha, scoreKey, anchorType: e?.anchorType ?? null };
+    return { reason: 'ok', count: e.data?.points?.length ?? 0 };
+}
+
 function buildRecord(ctx, scoreSha, scoreKey, media, key) {
     const found = findMedia(ctx, media);
     if (!found) return null;
@@ -223,7 +239,10 @@ function buildRecord(ctx, scoreSha, scoreKey, media, key) {
     const over = ctx.overlay.get(overKey);
     if (over) {
         if (over.points.length) return { version: 2, media, anchorType: over.anchorType, points: over.points, updatedAt: over.updatedAt, ...(over.autoMapVersion ? { autoMapVersion: over.autoMapVersion } : {}), restore: over.restore };
-        if (!ctx.pendingWrites && !over.keep) ctx.overlay.delete(overKey);
+        if (!ctx.pendingWrites && !over.keep) {
+            console.warn('[Folder Library] cleared stale empty overlay:', overKey);
+            ctx.overlay.delete(overKey);
+        }
         else return null;
     }
     const e = syncFor(viewOf(ctx), found.recordingId, scoreSha);

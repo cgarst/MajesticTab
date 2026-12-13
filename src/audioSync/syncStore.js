@@ -30,7 +30,7 @@ import { isAside, addAside, removeAside } from './mapAside.js';
 import { recordStorage } from './syncRecordStore.js';
 import { libraryHere } from '../libraryHere.js';
 import { isPackKey } from '../mpakSession.js';
-import { pathCtxOf, mappingRecord, mappingRecords, pdfMappingRecords, commitMapping } from '../folderLibraryPlayer.js';
+import { pathCtxOf, mappingRecord, mappingRecords, pdfMappingRecords, commitMapping, diagnoseMapping } from '../folderLibraryPlayer.js';
 
 /** Fired on `window` when a recording's sync points change. */
 export const SYNC_CHANGED_EVENT = 'audiosync:changed';
@@ -260,6 +260,14 @@ function loadOwnRecord(songKey, media, storage) {
  */
 export function loadRecord(songKey, media, storage = recordStorage) {
     return followed(songKey, loadStoredRecord(songKey, media, storage));
+}
+
+/** Diagnostic snapshot for why `loadRecord(songKey, media)` returned empty. */
+export function diagnoseRecordLoss(songKey, media, storage = recordStorage) {
+    const stored = loadStoredRecord(songKey, media, storage);
+    if (stored && isAside(songKey, stored.points)) return { reason: 'aside', count: stored.points.length };
+    if (stored?.points?.length) return { reason: 'ok', count: stored.points.length };
+    return { songKey, ...diagnoseMapping(songKey, media) };
 }
 
 const followed = (songKey, rec) => (rec && isAside(songKey, rec.points) ? null : rec);
