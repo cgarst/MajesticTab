@@ -19,7 +19,7 @@ Play along with the original recording
 • A virtual fretboard lights up the notes of the current beat, with a color for each track and a left-handed option.
 
 Fit any tab to your guitar
-• Show a Guitar Pro tab on 7 or 8 strings, or move the frets to match your tuning, with a capo or transposed, and every note keeps its pitch. It applies to the song you have open. Save it for that song, or as your usual guitar, only when you want to.
+• Show a Guitar Pro tab on 7 or 8 strings, or move the frets to suit your tuning or capo. Every note keeps its pitch. You can also transpose the song. It applies to the song you have open. Save it for that song, or as your usual guitar, only when you want to.
 
 Tools and jam sessions
 • A chord library for any tuning and capo, scales, the circle of fifths and a microphone tuner.
