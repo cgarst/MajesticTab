@@ -392,7 +392,8 @@ def find_udids(model):
 
 def build_sim_app(channel):
     print(f"[sim] building the {channel} app for the simulator (debug-tools)...", flush=True)
-    env = {**__import__("os").environ, "MAJESTICTAB_STORE_CHANNEL": channel}
+    # src-tauri/.cargo/config.toml does not reach the Cargo run inside Xcode, which would then write the library where Tauri does not look.
+    env = {**__import__("os").environ, "MAJESTICTAB_STORE_CHANNEL": channel, "CARGO_TARGET_DIR": str(TAURI / "target")}
     subprocess.run(["npm", "run", "prepare:frontend"], cwd=TAURI, env=env, check=True, stdout=subprocess.DEVNULL)
     subprocess.run(["npx", "tauri", "ios", "build", "--target", "aarch64-sim", "--debug", "--no-sign", "--features", "debug-tools"],
                    cwd=TAURI, env=env, check=True, stdout=subprocess.DEVNULL)

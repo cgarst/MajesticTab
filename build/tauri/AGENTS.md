@@ -70,7 +70,7 @@ Store channels build in CI through `.github/workflows/store-build.yml` (manual d
 
 ## Disk usage and pruning
 
-`build/tauri` grows to tens of GB, almost all of it gitignored Cargo output that rebuilds on demand. All Cargo output goes to one dir, `build/tauri/target/`: `src-tauri/.cargo/config.toml` sets `target-dir` for direct `tauri dev`/`tauri ios` runs and `build/build-tauri.mjs` sets `CARGO_TARGET_DIR` to the same place. Do not create a second target dir; dependencies would compile twice. `[profile.dev]` in `Cargo.toml` keeps debug info to line tables to hold the dev dir down. `src-tauri/gen/` (Gradle output, iOS `Externals`) is also regenerable.
+`build/tauri` grows to tens of GB, almost all of it gitignored Cargo output that rebuilds on demand. All Cargo output goes to one dir, `build/tauri/target/`: `src-tauri/.cargo/config.toml` sets `target-dir` for direct `tauri dev` runs and `build/build-tauri.mjs` sets `CARGO_TARGET_DIR` to the same place. A direct `tauri ios build` also needs `CARGO_TARGET_DIR` set to the absolute path of `build/tauri/target`: without it Xcode's Cargo run writes under `src-tauri/target/` and the archive fails with "Library not found". Do not create a second target dir; dependencies would compile twice. `[profile.dev]` in `Cargo.toml` keeps debug info to line tables to hold the dev dir down. `src-tauri/gen/` (Gradle output, iOS `Externals`) is also regenerable.
 
 - Check sizes with `du -sh target src-tauri/gen`, then one level down.
 - Only build Android for `aarch64-linux-android` here. Delete `armv7-linux-androideabi`, `x86_64-linux-android` and other unused ABI dirs when they appear.
