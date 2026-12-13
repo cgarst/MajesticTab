@@ -295,16 +295,100 @@
       "type": "string",
       "oneOf": [
         {
-          "description": "Enables the start command without any pre-configured scope.",
+          "description": "Enables the fetch command without any pre-configured scope.",
           "type": "string",
-          "const": "allow-start",
-          "markdownDescription": "Enables the start command without any pre-configured scope."
+          "const": "allow-fetch",
+          "markdownDescription": "Enables the fetch command without any pre-configured scope."
         },
         {
-          "description": "Denies the start command without any pre-configured scope.",
+          "description": "Denies the fetch command without any pre-configured scope.",
           "type": "string",
-          "const": "deny-start",
-          "markdownDescription": "Denies the start command without any pre-configured scope."
+          "const": "deny-fetch",
+          "markdownDescription": "Denies the fetch command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the forget command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-forget",
+          "markdownDescription": "Enables the forget command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the forget command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-forget",
+          "markdownDescription": "Denies the forget command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the keep command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-keep",
+          "markdownDescription": "Enables the keep command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the keep command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-keep",
+          "markdownDescription": "Denies the keep command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the move command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-move",
+          "markdownDescription": "Enables the move command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the move command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-move",
+          "markdownDescription": "Denies the move command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pick command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pick",
+          "markdownDescription": "Enables the pick command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pick command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pick",
+          "markdownDescription": "Denies the pick command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the remove command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-remove",
+          "markdownDescription": "Enables the remove command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the remove command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-remove",
+          "markdownDescription": "Denies the remove command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the replace command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-replace",
+          "markdownDescription": "Enables the replace command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the replace command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-replace",
+          "markdownDescription": "Denies the replace command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the restore command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-restore",
+          "markdownDescription": "Enables the restore command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the restore command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-restore",
+          "markdownDescription": "Denies the restore command without any pre-configured scope."
         },
         {
           "description": "Enables the stop command without any pre-configured scope.",

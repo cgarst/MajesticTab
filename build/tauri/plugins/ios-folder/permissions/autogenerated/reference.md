@@ -10,12 +10,12 @@
 <tr>
 <td>
 
-`ios-folder:allow-pick`
+`ios-folder:allow-fetch`
 
 </td>
 <td>
 
-Enables the pick command without any pre-configured scope.
+Enables the fetch command without any pre-configured scope.
 
 </td>
 </tr>
@@ -23,12 +23,38 @@ Enables the pick command without any pre-configured scope.
 <tr>
 <td>
 
-`ios-folder:deny-pick`
+`ios-folder:deny-fetch`
 
 </td>
 <td>
 
-Denies the pick command without any pre-configured scope.
+Denies the fetch command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ios-folder:allow-forget`
+
+</td>
+<td>
+
+Enables the forget command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ios-folder:deny-forget`
+
+</td>
+<td>
+
+Denies the forget command without any pre-configured scope.
 
 </td>
 </tr>
@@ -55,6 +81,110 @@ Enables the keep command without any pre-configured scope.
 <td>
 
 Denies the keep command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ios-folder:allow-move`
+
+</td>
+<td>
+
+Enables the move command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ios-folder:deny-move`
+
+</td>
+<td>
+
+Denies the move command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ios-folder:allow-pick`
+
+</td>
+<td>
+
+Enables the pick command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ios-folder:deny-pick`
+
+</td>
+<td>
+
+Denies the pick command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ios-folder:allow-remove`
+
+</td>
+<td>
+
+Enables the remove command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ios-folder:deny-remove`
+
+</td>
+<td>
+
+Denies the remove command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ios-folder:allow-replace`
+
+</td>
+<td>
+
+Enables the replace command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ios-folder:deny-replace`
+
+</td>
+<td>
+
+Denies the replace command without any pre-configured scope.
 
 </td>
 </tr>
@@ -107,136 +237,6 @@ Enables the stop command without any pre-configured scope.
 <td>
 
 Denies the stop command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`ios-folder:allow-forget`
-
-</td>
-<td>
-
-Enables the forget command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`ios-folder:deny-forget`
-
-</td>
-<td>
-
-Denies the forget command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`ios-folder:allow-fetch`
-
-</td>
-<td>
-
-Enables the fetch command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`ios-folder:deny-fetch`
-
-</td>
-<td>
-
-Denies the fetch command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`ios-folder:allow-replace`
-
-</td>
-<td>
-
-Enables the replace command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`ios-folder:deny-replace`
-
-</td>
-<td>
-
-Denies the replace command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`ios-folder:allow-move`
-
-</td>
-<td>
-
-Enables the move command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`ios-folder:deny-move`
-
-</td>
-<td>
-
-Denies the move command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`ios-folder:allow-remove`
-
-</td>
-<td>
-
-Enables the remove command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`ios-folder:deny-remove`
-
-</td>
-<td>
-
-Denies the remove command without any pre-configured scope.
 
 </td>
 </tr>
