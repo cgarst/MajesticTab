@@ -311,8 +311,24 @@ def _find_supported_device_type(model, runtimes):
     return None, None
 
 
-def ensure_simulators(device_names, auto_yes=False):
-    """Ensure requested simulator devices exist. Auto-create from already-installed runtimes; if an Xcode download is needed, confirm with the user first."""
+def _create_simulator(model, device_type, runtime):
+    """simctl create, restarting CoreSimulatorService once if it refuses. A long-running service can report an installed runtime as
+    "not available (runtime path not found)", which no download fixes. Not restarted while a simulator is running."""
+    cmd = ["xcrun", "simctl", "create", model, device_type, runtime]
+    try:
+        return run(cmd)
+    except subprocess.CalledProcessError:
+        booted = json.loads(run(["xcrun", "simctl", "list", "devices", "booted", "-j"]))["devices"]
+        if any(booted.values()):
+            raise
+        print("[xcode] simctl create failed; restarting CoreSimulatorService and trying again...", flush=True)
+        subprocess.run(["killall", "-9", "com.apple.CoreSimulator.CoreSimulatorService"], capture_output=True)
+        time.sleep(3)
+        return run(cmd)
+
+
+def ensure_simulators(device_names):
+    """Ensure requested simulator devices exist. Auto-create from already-installed runtimes; if that needs a newer runtime, download it with xcodebuild."""
     sim_names = [n for n in device_names if DEVICES[n]["kind"] == "sim"]
     if not sim_names:
         return set()
@@ -325,7 +341,7 @@ def ensure_simulators(device_names, auto_yes=False):
         r, dt = _find_supported_device_type(model, runtimes)
         if r and dt:
             try:
-                run(["xcrun", "simctl", "create", model, dt["identifier"], r["identifier"]])
+                _create_simulator(model, dt["identifier"], r["identifier"])
                 print(f"[{name}] created simulator '{model}' ({r['name']})", flush=True)
                 continue
             except subprocess.CalledProcessError as e:
@@ -346,41 +362,30 @@ def ensure_simulators(device_names, auto_yes=False):
     for name, model, reason in needs_download:
         print(f"  - {name} ({model}): {reason}", flush=True)
 
-    confirmed = auto_yes
-    if not confirmed:
-        if sys.stdin.isatty():
-            ans = input("Download iOS Simulator runtime via 'xcodebuild -downloadPlatform iOS'? [y/N]: ").strip().lower()
-            confirmed = ans in ("y", "yes")
-        else:
-            print("Non-interactive shell: skipping Xcode download. Run 'xcodebuild -downloadPlatform iOS' (or install in Xcode > Settings > Components).", flush=True)
-
-    if confirmed:
-        print("[xcode] downloading iOS Simulator runtime...", flush=True)
-        dl = subprocess.run(["xcodebuild", "-downloadPlatform", "iOS"])
-        if dl.returncode != 0:
-            print(f"[xcode] download failed (exit {dl.returncode}).", flush=True)
-            return {n for n, _, _ in needs_download}
-        runtimes = _ios_runtimes()
-        still_missing = set()
-        for name, model, _ in needs_download:
-            if _find_existing_udids(model):
+    print("[xcode] downloading the iOS Simulator runtime (several GB)...", flush=True)
+    dl = subprocess.run(["xcodebuild", "-downloadPlatform", "iOS"])
+    if dl.returncode != 0:
+        print(f"[xcode] download failed (exit {dl.returncode}).", flush=True)
+        return {n for n, _, _ in needs_download}
+    runtimes = _ios_runtimes()
+    still_missing = set()
+    for name, model, _ in needs_download:
+        if _find_existing_udids(model):
+            continue
+        r, dt = _find_supported_device_type(model, runtimes)
+        if r and dt:
+            try:
+                _create_simulator(model, dt["identifier"], r["identifier"])
+                print(f"[{name}] created simulator '{model}' ({r['name']})", flush=True)
                 continue
-            r, dt = _find_supported_device_type(model, runtimes)
-            if r and dt:
-                try:
-                    run(["xcrun", "simctl", "create", model, dt["identifier"], r["identifier"]])
-                    print(f"[{name}] created simulator '{model}' ({r['name']})", flush=True)
-                    continue
-                except subprocess.CalledProcessError as e:
-                    err = (e.stderr or e.stdout or "").strip().splitlines()[-1:] or ["simctl create failed"]
-                    print(f"[{name}] could not create '{model}' after download: {err[0]}", flush=True)
-                    still_missing.add(name)
-            else:
-                print(f"[{name}] '{model}' is still not supported by installed runtimes after download.", flush=True)
+            except subprocess.CalledProcessError as e:
+                err = (e.stderr or e.stdout or "").strip().splitlines()[-1:] or ["simctl create failed"]
+                print(f"[{name}] could not create '{model}' after download: {err[0]}", flush=True)
                 still_missing.add(name)
-        return still_missing
-
-    return {n for n, _, _ in needs_download}
+        else:
+            print(f"[{name}] '{model}' is still not supported by installed runtimes after download.", flush=True)
+            still_missing.add(name)
+    return still_missing
 
 
 def find_udids(model):
@@ -936,13 +941,12 @@ def main():
     ap.add_argument("--no-bezel", action="store_true", help="Show the capture without a device around it")
     ap.add_argument("--raw", action="store_true", help="(raw captures are always kept in raw/)")
     ap.add_argument("--landscape", action="store_true", help="iPad: rotate to landscape (2752x2064). Not the default: in landscape the reader's top bar sits under the iPad status bar")
-    ap.add_argument("-y", "--yes", action="store_true", help="Confirm Xcode simulator runtime downloads without prompting")
     args = ap.parse_args()
     httpd = None if args.recompose else start_fixture_server()  # a recompose needs no fixtures, and must not clash with a capture running
     failures = []
     try:
         target_devices = ["iphone", "ipad", "duo", "mac"] if args.device == "all" else [args.device]
-        unavailable = set() if args.recompose else ensure_simulators(target_devices, auto_yes=args.yes)
+        unavailable = set() if args.recompose else ensure_simulators(target_devices)
         if args.device != "all":
             if args.device in unavailable:
                 raise SystemExit(f"Simulator for {args.device!r} is not available (Xcode iOS runtime download required).")

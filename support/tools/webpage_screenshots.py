@@ -47,6 +47,12 @@ BROWSERS = [
 class _Server(http.server.ThreadingHTTPServer):
     request_queue_size = 256  # default backlog of 5 resets connections during the app's module-load burst
 
+    def handle_error(self, request, client_address):
+        # The browser cancels requests when a page navigates away; that is not an error worth a traceback.
+        if isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError)):
+            return
+        super().handle_error(request, client_address)
+
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
     def end_headers(self):
