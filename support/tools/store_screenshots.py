@@ -324,6 +324,9 @@ JAM_MOCK = ROOT / "tests" / "jam" / "mockTauri.js"
 JAM_PLAYERS = [("p1", "Dave's iPad"), ("p2", "Adrian's phone")]
 
 
+DEMO_PARTS_JS = (Path(__file__).with_name("demo_parts.js")).read_text()
+
+
 def open_reader(page, base):
     """Open the app fresh on the fixture score (the ?test= loader) and wait until it is laid out."""
     page.goto(f"{base}/src/?test={urllib.parse.quote(FIXTURE)}", wait_until="load", timeout=60000)
@@ -332,6 +335,7 @@ def open_reader(page, base):
     page.wait_for_function("!!window.gpState?.canvases?.[0]?.api?.score", timeout=90000)  # the simulator can pass the check above on the page before the reload
     wait_boot_splash(page)
     page.wait_for_timeout(2500)
+    page.evaluate(DEMO_PARTS_JS)
 
 
 def wait_boot_splash(page):

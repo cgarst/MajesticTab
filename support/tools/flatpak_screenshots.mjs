@@ -318,6 +318,7 @@ async function capture(scene) {
     await sleep(2500);
     placeWindow();
     await sleep(1500);
+    await page.evaluate(readFileSync(path.join(root, 'support/tools/demo_parts.js'), 'utf8'));
     await scene.run(page, scene);
     await sleep(3000);
     placeWindow(); // Re-activate: a menu or the shell may have taken focus.

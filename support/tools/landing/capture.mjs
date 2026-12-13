@@ -18,6 +18,7 @@ const PORT = arg('port', '9344');
 const BASE = arg('base', 'http://localhost:8765');
 const ONLY = arg('only', '') ? arg('only').split(',') : null;
 const FIXTURE = 'Duo No 2 In G Major.gp5';
+const DEMO_PARTS = readFileSync(join(here, '../demo_parts.js'), 'utf8');
 const URL_ = `${BASE}/src/?test=${encodeURIComponent(FIXTURE)}`;
 mkdirSync(out, { recursive: true });
 
@@ -51,6 +52,7 @@ async function open({ w, h, theme, dsf = 2, mobile = false, url = URL_, lib = fa
     await sleep(500);
   }
   await sleep(1500);
+  await ev(DEMO_PARTS);
 }
 const click = (sel) => ev(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) return false; el.click(); return true; })()`);
 async function shot(name) {

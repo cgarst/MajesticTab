@@ -251,6 +251,7 @@ def prepare_shot(app, shot, store_zoom=None):
     kind = shot["setup"]
     if kind == "jam":
         setup_jam_native(app)
+        app.evaluate(ss.DEMO_PARTS_JS)
         app.wait_for_timeout(800)
         return
     if kind in ("library", "tunings"):
