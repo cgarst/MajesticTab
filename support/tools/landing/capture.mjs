@@ -100,43 +100,50 @@ for (const [suffix, size] of [['', { w: 1440, h: 900 }], ['-phone', { w: 390, h:
   }
 }
 
-// ---- library: a seeded demo library (invented artists from support/tools/demo_library.json), tunings view
-// and the Recording panel (Original) on the fixture score. Seeding replaces whatever songs the debug profile has.
+// ---- library: the seeded demo library (invented artists from support/tools/demo_library.json), artists and tunings views.
+// A browser keeps no library, so these pages get the mock app shell the store screenshots use.
+const MOCK_SHELL = readFileSync(join(here, '../mock_library_shell.js'), 'utf8');
+const SEED_DEMO = readFileSync(join(here, '../seed_demo_library.js'), 'utf8').replace(/^\/\/.*\n/gm, '');
 async function seedLibrary() {
   const demo = JSON.parse(readFileSync(join(here, '../demo_library.json'), 'utf8'));
-  return ev(`(async () => {
-    const m = await import('./libraryStore.js');
-    for (const s of await m.getSongsByCollection()) await m.deleteSongFromLibrary(s.id);
-    await m.clearRecents();
-    const d = ${JSON.stringify(demo)}; let i = 0, k = 0;
-    for (const [artist, albums] of Object.entries(d.library)) {
-      let year = 2008;
-      for (const [album, tracks] of Object.entries(albums)) {
-        year += 2; let tn = 1;
-        for (const title of tracks) {
-          const tuning = d.tunings[i++ % d.tunings.length];
-          const song = await m.saveSongToLibrary({ title, artist, album, year, trackNumber: tn++, tunings: [tuning], stringCount: /^7/.test(tuning) ? 7 : 6 });
-          k++; if (k % 4 === 0) continue;
-          const ft = ['gp', 'gp', 'pdf', 'gp', 'txt'][k % 5], ext = { gp: 'gp5', pdf: 'pdf', txt: 'txt' }[ft];
-          await m.addTabOptionToSong(song.id, { name: title + '.' + ext, fileType: ft, tuning, stringCount: song.stringCount, isDefault: true, fileStoreId: 'demo_' + song.id });
-        }
-      }
+  const covers = {};
+  for (const [artist, albums] of Object.entries(demo.library)) {
+    for (const album of Object.keys(albums)) {
+      const slug = `${artist}_${album}`.replace(/[^\p{L}\p{N}_]/gu, '_').toLowerCase();
+      covers[`${artist}|${album}`] = 'data:image/jpeg;base64,' + readFileSync(join(here, '../../store/.cover-cache', slug + '.jpg'), 'base64');
     }
-    return k; })()`);
+  }
+  await ev(`(${SEED_DEMO})(${JSON.stringify([demo, covers])}).then(() => window.__seeded = true)`);
+  if (!(await ev('window.__seeded'))) throw new Error('could not seed the demo library');
+}
+// Waits for the library itself, so a picture of the Open screen can never be saved in its place
+async function libraryReady() {
+  for (let i = 0; i < 60; i++) {
+    if (await ev(`!document.getElementById('bootSplash') && /Artists/.test(document.body.innerText)`)) return sleep(1500);
+    await sleep(500);
+  }
+  throw new Error('the library did not appear');
 }
 if (want('library') || want('tunings')) {
+  await cdp('Page.enable');
+  const { identifier } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: MOCK_SHELL });
+  let seeded = false;
   for (const [suffix, size] of [['', { w: 1440, h: 900 }], ['-phone', { w: 390, h: 844, mobile: true }]]) {
     await open({ ...size, theme: 'Slate Blue', url: BASE + '/src/', lib: true });
-    if (suffix === '') { console.log('seeded', await seedLibrary(), 'songs'); await cdp('Page.navigate', { url: BASE + '/src/' }); await sleep(2500); }
-    for (let i = 0; i < 40 && !(await ev(`/Artists/.test(document.body.innerText)`)); i++) await sleep(500);
-    await sleep(1200);
+    if (!seeded) { await seedLibrary(); seeded = true; await cdp('Page.navigate', { url: BASE + '/src/' }); await sleep(1500); }
+    await libraryReady();
+    // the mock shell makes the page think it is the macOS app; drop the window-chrome spacing that goes with it
+    await ev(`document.documentElement.classList.remove('tauri-macos')`);
     if (want('library')) await shot(`library${suffix}`);
     if (want('tunings')) {
       await ev(`(() => { const b = [...document.querySelectorAll('button,a')].find(e => /^\\s*Tunings\\s*$/.test(e.textContent) && e.offsetParent); b?.click(); })()`);
       await sleep(1200); await shot(`tunings${suffix}`);
     }
   }
+  await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+  await ev(`localStorage.removeItem('__mock_tauri_fs_v1')`);
 }
+// ---- the Recording panel (Original) on the fixture score
 if (want('original')) {
   for (const [suffix, size] of [['', { w: 1440, h: 900 }], ['-phone', { w: 390, h: 844, mobile: true }]]) {
     await open({ ...size, theme: 'Slate Blue' });
