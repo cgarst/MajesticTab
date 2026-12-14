@@ -849,6 +849,16 @@ if (target === 'android') {
     'net.zathu.majestictab',
     flatpakBranch,
   ], { cwd: rootDir });
+  // The same /app files as a plain archive, for packagers that download a prebuilt app (the bundle cannot be unpacked
+  // that way). Built against the manifest's GNOME runtime, so it needs that runtime to run.
+  run('tar', [
+    '-czf',
+    path.join(distDir, `MajesticTab-${process.arch === 'arm64' ? 'aarch64' : 'x86_64'}.tar.gz`),
+    '-C',
+    path.join(buildDir, 'files'),
+    'bin',
+    'share',
+  ], { cwd: rootDir });
 } else if (target === 'windows' && channel === 'msstore') {
   // The Store signs MSIX packages itself, so this one is left unsigned. The identity values come from
   // Partner Center (Product identity) and must match it exactly.

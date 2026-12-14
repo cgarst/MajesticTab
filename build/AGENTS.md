@@ -48,7 +48,7 @@ F-Droid's recipe deletes `build/tauri/plugins` before building (its source scan 
 
 ## Flatpak build
 
-The Linux build (`node build/build-tauri.mjs linux`, and CI) compiles the app inside the GNOME SDK from `build/tauri/flatpak/manifest.yml`. The build step has network access (`--share=network`), and npm and Cargo download the versions in `package-lock.json` and `src-tauri/Cargo.lock`.
+The Linux build (`node build/build-tauri.mjs linux`, and CI) compiles the app inside the GNOME SDK from `build/tauri/flatpak/manifest.yml`. The build step has network access (`--share=network`), and npm and Cargo download the versions in `package-lock.json` and `src-tauri/Cargo.lock`. The same build also writes the app's `/app` files (`bin` and `share`) as `dist/MajesticTab-<arch>.tar.gz`, a release asset for packagers that download a prebuilt app; it needs the manifest's GNOME runtime.
 
 ## Stem splitting (Windows x64, macOS arm64, iOS, Android arm64 and x86_64)
 

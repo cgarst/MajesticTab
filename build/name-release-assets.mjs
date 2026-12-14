@@ -23,6 +23,8 @@ const rules = [
   [/^MajesticTab_[\d.]+_aarch64(\.AppImage(?:\.sig)?)$/, 'linux-aarch64'],
   [/^MajesticTab-x86_64(\.flatpak)$/, 'linux-x86_64'],
   [/^MajesticTab-aarch64(\.flatpak)$/, 'linux-aarch64'],
+  [/^MajesticTab-x86_64(\.tar\.gz)$/, 'linux-x86_64'],
+  [/^MajesticTab-aarch64(\.tar\.gz)$/, 'linux-aarch64'],
   [/^MajesticTab-android(\.apk)$/, 'android'],
   // The fdroid channel: no Google Play services, no self-update (build-tauri.mjs names its signed APK this way).
   // One APK per ABI (F-Droid's ABI split); the combined APK is no longer built.
