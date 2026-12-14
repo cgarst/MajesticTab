@@ -12,6 +12,8 @@
 import { SLOTS, partOfRole } from './audioSync/slots.js';
 import { pathLibrary, getFolderLibrary, isLibraryPath } from './folderLibraryPath.js';
 import { syncFor } from './storage/songFolderMerge.js';
+import { isBarTimes } from './mpak/core/index.js';
+import { resolveCachedBarTimeSync } from './storage/barTimeSyncs.js';
 import { showToast } from './utils/toast.js';
 import { getInstrumentMode } from './utils/tuningUtils.js';
 
@@ -229,6 +231,12 @@ export function diagnoseMapping(key, media) {
     if (over && !over.points?.length) return { reason: 'overlay-empty', overKey, pendingWrites: ctx.pendingWrites || 0, keep: Boolean(over.keep) };
     const e = syncFor(view, found.recordingId, scoreSha);
     if (!e || (e.anchorType === 'bar') === scoreKey) return { reason: 'no-sync-in-view', recordingId: found.recordingId, scoreSha, scoreKey, anchorType: e?.anchorType ?? null };
+    if (isBarTimes(e.data)) {
+        const targetSha = e.borrowedFrom || e.score || scoreSha;
+        const placed = resolveCachedBarTimeSync(targetSha, scoreOf(view, targetSha)?.format, e.data);
+        if (!placed) return { reason: 'unplaced-bar-times', recordingId: found.recordingId, targetSha, count: e.data?.points?.length ?? 0 };
+        return { reason: 'ok', count: placed.points?.length ?? 0 };
+    }
     return { reason: 'ok', count: e.data?.points?.length ?? 0 };
 }
 
@@ -245,11 +253,18 @@ function buildRecord(ctx, scoreSha, scoreKey, media, key) {
         }
         else return null;
     }
-    const e = syncFor(viewOf(ctx), found.recordingId, scoreSha);
+    const view = viewOf(ctx);
+    const e = syncFor(view, found.recordingId, scoreSha);
     if (!e || (e.anchorType === 'bar') === scoreKey) return null;
-    const autoMapVersion = Number.isInteger(e.data?.autoMapVersion) && e.data.autoMapVersion >= 1 ? e.data.autoMapVersion : null;
+    let data = e.data;
+    if (isBarTimes(data)) {
+        const targetSha = e.borrowedFrom || e.score || scoreSha;
+        data = resolveCachedBarTimeSync(targetSha, scoreOf(view, targetSha)?.format, data);
+        if (!data) return null;
+    }
+    const autoMapVersion = Number.isInteger(data?.autoMapVersion) && data.autoMapVersion >= 1 ? data.autoMapVersion : null;
     return {
-        version: 2, media, anchorType: e.anchorType, points: e.data.points, updatedAt: 0,
+        version: 2, media, anchorType: e.anchorType, points: data.points, updatedAt: 0,
         ...(autoMapVersion !== null ? { autoMapVersion } : {}),
         ...(e.stale === true ? { mappingStale: true } : {}), ...(e.borrowedFrom ? { borrowedFrom: key } : {}),
     };

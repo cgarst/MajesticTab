@@ -5,6 +5,7 @@ import { isBarTimes, placeBarTimes } from '../mpak/core/index.js';
 import { extractPlayedBarsFromFile } from '../urlImport/attachSync.js';
 
 const GP_FORMATS = new Set(['gp3', 'gp4', 'gp5', 'gp', 'gpx']);
+const playedBarsBySha = new Map();
 
 /** Whether any recording in the merged song view still holds an unplaced bar-times sync file. */
 export const hasBarTimeSyncs = (view) =>
@@ -15,6 +16,13 @@ export function placeBarTimeSync(data, format, played) {
     if (!isBarTimes(data)) return data;
     if (!GP_FORMATS.has(format) && played?.some((bar) => bar.occurrence > 0)) return null;
     return placeBarTimes(data, played);
+}
+
+/** Places a bar-time sync object using the score's previously extracted played bars, or returns null when not yet cached. */
+export function resolveCachedBarTimeSync(scoreSha, format, data) {
+    if (!isBarTimes(data)) return data;
+    const played = scoreSha ? playedBarsBySha.get(scoreSha) : null;
+    return played ? placeBarTimeSync(data, format, played) : null;
 }
 
 /**
@@ -28,7 +36,9 @@ export async function resolveBarTimeSyncs(view, readScoreBytes, { readPlayedBars
         if (!playedBySha.has(scoreSha)) {
             const sc = (view.scores || []).find((x) => x.sha256 === scoreSha);
             const bytes = await readScoreBytes(scoreSha, sc);
-            playedBySha.set(scoreSha, bytes ? await readPlayedBars(bytes) : null);
+            const played = bytes ? await readPlayedBars(bytes) : null;
+            if (played?.length) playedBarsBySha.set(scoreSha, played);
+            playedBySha.set(scoreSha, played);
         }
         return playedBySha.get(scoreSha);
     };

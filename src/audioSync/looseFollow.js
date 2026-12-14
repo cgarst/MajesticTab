@@ -8,7 +8,7 @@
 
 import { getActiveRecording } from './realAudioController.js';
 import { getSongKey, playerState, onYouTubeEvent } from '../soundPlayer.js';
-import { loadRecord, SYNC_CHANGED_EVENT } from './syncStore.js';
+import { loadRecord, diagnoseRecordLoss, SYNC_CHANGED_EVENT } from './syncStore.js';
 import { AUDIO_FILE_SHOWN_EVENT } from './audioFilePlayer.js';
 import { getAudioSyncSession } from './audioSyncController.js';
 import { isJamGuestFollowing, JAM_BRIDGE_EVENT } from './jamBridge.js';
@@ -127,7 +127,12 @@ function tick() {
     if (!rec || !c || !c.total) return stop();
     curRec = rec;
     lastEligibleCheckAt = performance.now();
-    if (!active) { active = true; document.body.classList.add('loose-follow'); emit(); }
+    if (!active) {
+        active = true;
+        console.warn('[Loose Follow] activated:', JSON.stringify({ kind: rec.kind, mediaId: rec.media?.audioId || rec.media?.videoId || null, diag: diagnoseRecordLoss(getSongKey(), rec.media) }));
+        document.body.classList.add('loose-follow');
+        emit();
+    }
     if (!raf) { ensureMark(); lastAt = 0; raf = requestAnimationFrame(frame); }
 }
 

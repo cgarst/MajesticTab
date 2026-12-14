@@ -71,7 +71,7 @@ export function mountSyncRow({ prefix, getSource, getMedia, subscribe, prepareSy
         if (!want) {
             if (mine) {
                 if (!has && media && !isSynthPlaying()) {
-                    console.warn('[Audio Sync] active session lost sync points:', diagnoseRecordLoss(getSongKey(), media));
+                    console.warn('[Audio Sync] active session lost sync points:', JSON.stringify(diagnoseRecordLoss(getSongKey(), media)));
                 }
                 stopAudioSync();
             }
