@@ -533,7 +533,9 @@ export function isTrackGuitar(track) {
         'sax', 'saxophone', 'flute', 'clarinet', 'oboe', 'bassoon',
         'harp', 'accordion', 'harmonica'
     ];
-    const hasNonGuitarTerm = nonGuitarTerms.some(term => name.includes(term));
+    // "(8 Strings)" or "7-string" counts a guitar's strings; only a bare "Strings" is a string section
+    const instrumentName = name.replace(/\b\d+[\s-]*strings?\b/g, ' ');
+    const hasNonGuitarTerm = nonGuitarTerms.some(term => instrumentName.includes(term));
 
     // If the name explicitly mentions a non-guitar instrument (and doesn't explicitly mention guitar), reject
     if (hasNonGuitarTerm && !name.includes('guitar') && !name.includes('gtr')) {
@@ -865,6 +867,7 @@ export function extractScoreMetadata(score, instrumentMode = getInstrumentMode()
     const otherTunings = [];
     let maxGuitarStrings = 0;
     let maxBassStrings = 0;
+    let maxOtherStrings = 0;   // keyboards and such can be written on 12 "strings"; counted only when there is no guitar
 
     for (const track of score.tracks) {
         if (isTrackPercussion(track)) continue;
@@ -903,7 +906,7 @@ export function extractScoreMetadata(score, instrumentMode = getInstrumentMode()
                         bassTunings.push({ tuning: formatted, strings: strCount });
                     }
                 } else {
-                    if (strCount >= 6 && strCount > maxGuitarStrings) maxGuitarStrings = strCount;
+                    if (strCount >= 6 && strCount > maxOtherStrings) maxOtherStrings = strCount;
                     if (formatted && !otherTunings.some(o => o.tuning === formatted)) {
                         otherTunings.push({ tuning: formatted, strings: strCount });
                     }
@@ -942,8 +945,8 @@ export function extractScoreMetadata(score, instrumentMode = getInstrumentMode()
     } else {
         activeTunings = guitarTuningNames.length > 0 ? guitarTuningNames : (otherTuningNames.length > 0 ? otherTuningNames : bassTuningNames);
         primaryTuning = primaryGuitarTuning || primaryBassTuning || (allTunings[0] || null);
-        if (maxGuitarStrings > 0) {
-            defaultStringCount = maxGuitarStrings;
+        if (maxGuitarStrings > 0 || maxOtherStrings > 0) {
+            defaultStringCount = maxGuitarStrings || maxOtherStrings;
         } else if (primaryTuning) {
             if (primaryTuning.includes('8-String')) defaultStringCount = 8;
             else if (primaryTuning.includes('7-String')) defaultStringCount = 7;
