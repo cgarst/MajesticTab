@@ -276,6 +276,9 @@ export function renderMissingTabsTool(container) {
      * A button with a menu of every search provider beside it. The button uses the default; picking a provider in the menu
      * uses that one this time. `defaults` are the ids of the providers the button itself uses, shown in the menu as such.
      */
+    /** Whether Search fetches by itself: the default provider does. A default that opens a web page searches in the browser. */
+    const searchFetches = (lanes) => Boolean(lanes?.api.length) && isApiSource(modeSources()[0]);
+
     function splitButton({ menu, label, act, ariaLabel, style = 'outline', defaults = [], songId = '', disabled = false }) {
         const open = menuOpen === menu && !disabled;
         const klass = `btn btn-sm ${style === 'primary' ? 'btn-theme-primary' : 'btn-theme-outline'}`;
@@ -357,8 +360,9 @@ export function renderMissingTabsTool(container) {
         const left = leftovers().length;
         const canBrowse = Boolean(lanes?.page.length) && left > 0;
         // With providers that fetch, Search asks them all; with none, it walks the songs in the browser with the first provider
-        const searchCount = !lanes ? 0 : (lanes.api.length ? apiQueued : left);
-        const defaultIds = lanes?.api.length ? lanes.api.map((p) => p.id) : (lanes?.page[0] ? [lanes.page[0].id] : []);
+        const fetches = searchFetches(lanes);
+        const searchCount = !lanes ? 0 : (fetches ? apiQueued : (lanes.page.length ? left : 0));
+        const defaultIds = fetches ? lanes.api.map((p) => p.id) : (lanes?.page[0] ? [lanes.page[0].id] : []);
         const anyRemaining = scoped.some((s) => stateOf(s.id) !== 'added');
         let primary = '';
         if (running) primary = '';
@@ -393,7 +397,7 @@ export function renderMissingTabsTool(container) {
             <div class="job-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}"><div class="job-progress-fill" style="transform: scaleX(${total ? done / total : 0})"></div></div>
           </div>` : '';
         const error = fill?.run.error ? `<p class="ct-sub fill-error" role="alert">${esc(fill.run.error)}</p>` : '';
-        const rowDefaults = lanes?.api.length ? lanes.api.map((p) => p.id) : [modeSources()[0]?.id].filter(Boolean);
+        const rowDefaults = searchFetches(lanes) ? lanes.api.map((p) => p.id) : [modeSources()[0]?.id].filter(Boolean);
         return `
           ${progress}${error}
           <div class="be-actions">${primary}${secondary}</div>
@@ -993,7 +997,7 @@ export function renderMissingTabsTool(container) {
             return;
         }
         if (menuOpen) { menuOpen = ''; render(); }
-        if (act === 'search-all' && songs) { if (lanes?.api.length) searchAll(); else startGuide(); }
+        if (act === 'search-all' && songs) { if (searchFetches(lanes)) searchAll(); else startGuide(); }
         else if (act === 'retry-missing' && songs) retryNotFound();
         else if (act === 'stop') st.fill?.run.stop();
         else if (act === 'pick-all' && songs) pickMatches();
@@ -1029,7 +1033,7 @@ export function renderMissingTabsTool(container) {
             await saveOrDownloadBlob(blob, modeInfo().exportFile);
         } else if (act === 'search-song' && songs) {
             const song = songs.find((s) => s.id === e.target.closest('[data-act]').dataset.songId);
-            if (song && lanes?.api.length) searchSong(song);
+            if (song && searchFetches(lanes)) searchSong(song);
             else if (song) {
                 openWebSearch({
                     kind: activeMode === 'audio' ? 'audio' : 'tab',
