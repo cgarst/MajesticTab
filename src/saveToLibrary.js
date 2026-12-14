@@ -255,6 +255,7 @@ export async function openSaveToLibraryModal(file) {
                 : songMetaOf({
                     title, artist: selected.artist, album: selected.album || mpakSong?.album || null,
                     recordingMbid: selected.recordingMbid || mpakSong?.recordingMbid, artistMbid: selected.artistMbid || mpakSong?.artistMbid, albumMbid: selected.albumMbid || mpakSong?.albumMbid,
+                    length: selected.length ?? mpakSong?.length ?? null,
                     year: selected.year ?? mpakSong?.year ?? null, trackNumber: selected.trackNumber ?? mpakSong?.trackNumber ?? null,
                 });
             const { getSongKey } = await import('./soundPlayer.js');
