@@ -12,6 +12,7 @@ Usage:
     python3 tools/store_screenshots.py play                    # all Google Play phone shots (tab zoom 50%)
     python3 tools/store_screenshots.py play-tablet-7           # Play 7-inch tablet shots (also play-tablet-10, play-tv, play-desktop)
     python3 tools/store_screenshots.py msstore                 # all Microsoft Store desktop shots
+    python3 tools/store_screenshots.py flatpak                 # the same set for the Linux listing
     python3 tools/store_screenshots.py play-all                # every Play device type (phone, 7" and 10" tablet, TV, Chromebook), one run
     python3 tools/store_screenshots.py all                     # every non-Play store except appstore-ios (see simulator_screenshots.py)
     python3 tools/store_screenshots.py all -j 1                # the same, one store at a time
@@ -133,6 +134,18 @@ STORES = {
         "final": (1920, 1080),
         # Native Windows shell is undecorated and draws #winControls inside #topBar when .tauri-windows is set.
         "root_classes": ["tauri-windows"],
+    },
+    # Linux listing (AppStream screenshots): the Microsoft Store set without the Windows window controls. The Linux
+    # window's title bar is drawn by the desktop, so no root class is needed.
+    "flatpak": {
+        "device": "laptop",
+        "viewport": {"width": 1440, "height": 810},
+        "scale": 2,
+        "mobile": False,
+        "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+        "final": (1920, 1080),
+        # The app picks its window chrome from navigator.platform, which otherwise names the capturing computer.
+        "platform": "Linux x86_64",
     },
 }
 
@@ -746,6 +759,8 @@ def run_store(args, name):
             mobile = store.get("mobile", True)
             ctx = browser.new_context(viewport=store["viewport"], device_scale_factor=store["scale"],
                                       is_mobile=mobile, has_touch=mobile, user_agent=store["user_agent"])
+            if store.get("platform"):
+                ctx.add_init_script("Object.defineProperty(navigator, 'platform', { get: () => %s });" % json.dumps(store["platform"]))
             ctx.add_init_script(MOCK_SHELL_JS)
             ctx.add_init_script("""
                 try { Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true });
