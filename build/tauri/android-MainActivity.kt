@@ -588,12 +588,24 @@ class MainActivity : TauriActivity() {
   }
 
   // Back from another app or the lock screen, the WebView can stay blank until a touch makes it draw. Focus arrives after
-  // onResume (and only once the device is unlocked), so the view is asked to redraw here.
+  // onResume (and only once the device is unlocked). invalidate() redraws the view; making it one pixel shorter for a
+  // moment also has the page produce a new frame, which a redraw of the view does not ask of it.
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
     if (!hasFocus) return
     val wv = mainWebView ?: return
-    wv.post { wv.invalidate() }
+    wv.post {
+      wv.invalidate()
+      val params = wv.layoutParams as? FrameLayout.LayoutParams ?: return@post
+      // Already short: focus came again before the height was put back.
+      if (params.bottomMargin != 0) return@post
+      params.bottomMargin = 1
+      wv.layoutParams = params
+      wv.postDelayed({
+        params.bottomMargin = 0
+        wv.layoutParams = params
+      }, 100)
+    }
   }
 
   override fun onPause() {
