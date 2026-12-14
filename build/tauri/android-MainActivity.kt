@@ -588,22 +588,12 @@ class MainActivity : TauriActivity() {
   }
 
   // Back from another app or the lock screen, the WebView can stay blank until a touch makes it draw. Focus arrives after
-  // onResume (and only once the device is unlocked), so the redraw is asked for here: of the view, and of the whole page
-  // by laying an all but invisible layer over it for two frames.
+  // onResume (and only once the device is unlocked), so the view is asked to redraw here.
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
     if (!hasFocus) return
     val wv = mainWebView ?: return
-    wv.post {
-      wv.invalidate()
-      wv.evaluateJavascript(
-        "(function(){var d=document.createElement('div');" +
-          "d.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:2147483647;background:rgba(0,0,0,0.004)';" +
-          "document.documentElement.appendChild(d);" +
-          "requestAnimationFrame(function(){requestAnimationFrame(function(){d.remove()})})})()",
-        null
-      )
-    }
+    wv.post { wv.invalidate() }
   }
 
   override fun onPause() {
