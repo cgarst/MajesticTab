@@ -3,7 +3,8 @@
 // goes, and the confirm button. The work is storage/bulkRemove.js through folderLibrary.planBulkRemove / applyBulkRemove.
 import { getFolderLibrary } from './folderLibraryPath.js';
 import { getLibraryHierarchy, isArtistPinned, toggleArtistPinnedChecked } from './libraryStore.js';
-import { mountDialog, noteHtml } from './pathMoveDialog.js';
+import { mountDialog, noteHtml, checkingHtml } from './pathMoveDialog.js';
+import { busyButton } from './utils/busyButton.js';
 import { showToast } from './utils/toast.js';
 import { plural, formatSize } from './pathFilesModel.js';
 
@@ -56,15 +57,17 @@ function noteFor(plan, name) {
 
 async function ask({ mode, heading, name, songs, books = [], onDone }) {
     const lib = getFolderLibrary();
-    const plan = await lib?.planBulkRemove({ mode, songs, books });
-    if (!plan?.ok) { showToast(mode === 'tabs' ? 'There are no tabs to delete.' : 'There is nothing to delete.', 'info'); return; }
     const ui = mountDialog({ title: heading, subtitle: name });
+    ui.body.innerHTML = checkingHtml();
+    const plan = await lib?.planBulkRemove({ mode, songs, books });
+    if (!ui.modal.isConnected || ui.modal.classList.contains('is-closing')) return;
+    if (!plan?.ok) { ui.close(); showToast(mode === 'tabs' ? 'There are no tabs to delete.' : 'There is nothing to delete.', 'info'); return; }
     ui.body.innerHTML = noteHtml({ ...noteFor(plan, name), back: 'Cancel', danger: true });
     ui.body.querySelector('[data-back]').addEventListener('click', ui.close);
     ui.body.querySelector('[data-back]').focus({ preventScroll: true });
     const go = ui.body.querySelector('[data-confirm]');
     go.addEventListener('click', async () => {
-        go.disabled = true;
+        busyButton(go, 'Deleting\u2026');
         let out;
         try { out = await lib.applyBulkRemove(plan, { confirmed: true }); } catch (err) { console.warn('[Bulk delete]', err); out = { ok: false, done: [], failed: [] }; }
         if (out?.ok) showToast(mode === 'tabs' ? `Deleted the tabs of "${name}".` : `Deleted "${name}".`, 'success');
@@ -72,8 +75,7 @@ async function ask({ mode, heading, name, songs, books = [], onDone }) {
             console.warn('[Bulk delete] not deleted', out?.failed);
             showToast(out?.done?.length ? `Some of "${name}" could not be deleted. Try again.` : 'Nothing was deleted.', 'danger');
         }
-        ui.close();
-        if (out?.done?.length) await onDone?.(out);
+        try { if (out?.done?.length) await onDone?.(out); } finally { ui.close(); }
     });
 }
 

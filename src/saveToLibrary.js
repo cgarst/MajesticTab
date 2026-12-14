@@ -9,6 +9,7 @@ import { showToast } from './utils/toast.js';
 import { OPEN_KEY_MARK } from './songKey.js';
 import { getTabStorageId } from './utils/sessionOverrides.js';
 import { moveTabSettings } from './looseStorage.js';
+import { busyButton } from './utils/busyButton.js';
 
 function escapeHtml(str) {
     if (!str) return '';
@@ -24,7 +25,27 @@ function refreshSaveToLibraryBtn() {
     if (btn) btn.style.display = isSavableFile(getCurrentFile()) ? '' : 'none';
 }
 
+function saveModalElement() {
+    let modal = document.getElementById('saveToLibraryModal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'saveToLibraryModal';
+        modal.className = 'theme-modal-backdrop';
+        document.body.appendChild(modal);
+    }
+    return modal;
+}
+
 export async function openSaveToLibraryModal(file) {
+    // Reading a large score takes a moment: the dialog opens at once and says so
+    const modal = saveModalElement();
+    modal.innerHTML = `
+    <div class="theme-modal-card" style="max-width: 460px; width: 90%;">
+      <div class="theme-modal-body p-3 small text-muted" role="status"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Reading the file\u2026</div>
+    </div>`;
+    modal.onclick = null;
+    modal.style.display = 'flex';
+    modal.classList.add('show');
     const [meta, unpacked] = await Promise.all([
         detectFileMetadata(file, file.name).catch(() => null),
         import('./mpak.js').then(m => m.getOpenedMpak(file)).catch(() => null),
@@ -60,14 +81,6 @@ export async function openSaveToLibraryModal(file) {
     const tuningLine = savedTunings.length
         ? `${savedTunings.map((t) => getTuningInfo(t)?.displayName || t).join(', ')}${chosenTuning ? '' : (tuningSourceText ? `, ${tuningSourceText}` : '')}`
         : '';
-
-    let modal = document.getElementById('saveToLibraryModal');
-    if (!modal) {
-        modal = document.createElement('div');
-        modal.id = 'saveToLibraryModal';
-        modal.className = 'theme-modal-backdrop';
-        document.body.appendChild(modal);
-    }
 
     modal.innerHTML = `
     <div class="theme-modal-card" style="max-width: 460px; width: 90%;">
@@ -224,7 +237,7 @@ export async function openSaveToLibraryModal(file) {
         const isCustom = isCustomMode();
         const title = isCustom ? modal.querySelector('#saveToLibraryTitle').value.trim() : selected?.title;
         if (!title) return;
-        confirmBtn.disabled = true;
+        const restoreBtn = busyButton(confirmBtn, 'Saving\u2026');
         // What the file keeps while it is only open (looseStorage.js) moves to the saved song
         const looseTabId = file.librarySongId ? null : getTabStorageId(file);
         const looseFile = file.librarySongId ? null : { name: file.name, size: file.size, startPage: file.startPage, endPage: file.endPage };
@@ -260,7 +273,7 @@ export async function openSaveToLibraryModal(file) {
             else showToast(out.created ? `Saved "${title}" to your library.` : out.added ? `Added ${unpacked ? 'pack' : 'tab'} to "${title}" in your library.` : `"${title}" already has this ${unpacked ? 'pack' : 'tab'}.`, 'success');
         } catch (err) {
             console.error('[SaveToLibrary] Failed:', err);
-            confirmBtn.disabled = false;
+            restoreBtn();
             showToast('Could not save to library.', 'error');
         }
     });

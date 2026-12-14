@@ -3,6 +3,7 @@
 // deletes in the tree). Each is two steps: the form (or the Delete button) and then a note that says exactly what will change, with a confirm button. Only the confirm button sends
 // `confirmed: true` to the library (folderLibrary.planMove / applyMove / planDelete / applyDelete, storage/pathMove.js). The words come from pathMoveModel.js (tested in node).
 // Never reached where this device keeps no library: libraryEditModal.js and libraryModal.js guard with pathLibrary() before calling in.
+import { busyButton } from './utils/busyButton.js';
 import { getFolderLibrary } from './folderLibraryPath.js';
 import { folderLibrarySong, sliceOf } from './folderLibrarySongs.js';
 import { refreshFolderPins } from './folderLibraryPins.js';
@@ -445,25 +446,34 @@ export async function openPathMoveBook(bookPath, toAlbumPath, { title = '', onMo
     return true;
 }
 
+/** Shown at once while a plan is made, which reads the folder and can take a moment. */
+export const checkingHtml = (text = 'Checking files\u2026') => `
+  <div class="theme-modal-body cm-body">
+    <p class="small text-muted mb-0"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>${esc(text)}</p>
+  </div>`;
+
 /** Remove a folder library book: a note that names the songs made from its pages, then the confirm button. */
 export async function openPathDeleteBook(bookPath, { title = '', onDeleted = () => {}, lib = getFolderLibrary() } = {}) {
     if (!lib?.enabled) return false;
     const name = title || bookPath.slice(bookPath.lastIndexOf('/') + 1);
-    const plan = await lib.planDelete(bookPath, { book: true });
-    if (!plan) return false;
-    if (!plan.ok) { showToast(planProblemText(plan.problems), 'danger'); return false; }
     const ui = mountDialog({ title: 'Remove book', subtitle: name });
+    ui.body.innerHTML = checkingHtml();
+    const plan = await lib.planDelete(bookPath, { book: true });
+    if (!ui.modal.isConnected || ui.modal.classList.contains('is-closing')) return false;
+    if (!plan?.ok) { ui.close(); if (plan) showToast(planProblemText(plan.problems), 'danger'); return false; }
     ui.body.innerHTML = noteHtml(deleteBookSummary(plan, name));
     ui.body.querySelector('[data-back]').addEventListener('click', ui.close);
     const go = ui.body.querySelector('[data-confirm]');
     go.addEventListener('click', async () => {
-        go.disabled = true;
+        busyButton(go, 'Removing\u2026');
         let out;
         try { out = await lib.applyDelete(plan, { confirmed: true }); } catch (err) { console.warn('[Remove book]', err); out = { ok: false, reason: 'error' }; }
-        const r = resultText(out, { what: 'delete', title: name });
-        showToast(out?.ok ? `Removed "${name}".` : r.text, r.kind);
-        ui.close();
-        if (out?.ok || out?.deleted?.length) onDeleted();
+        // The list behind is brought up to date before the dialog goes, so the removed book is never seen again
+        try { if (out?.ok || out?.deleted?.length) await onDeleted(); } finally {
+            const r = resultText(out, { what: 'delete', title: name });
+            showToast(out?.ok ? `Removed "${name}".` : r.text, r.kind);
+            ui.close();
+        }
     });
     return true;
 }
@@ -472,21 +482,23 @@ export async function openPathDeleteBook(bookPath, { title = '', onDeleted = () 
 export async function openPathDelete(songId, { onDeleted = () => {}, lib = getFolderLibrary() } = {}) {
     const song = folderLibrarySong(songId, lib);
     if (!lib?.enabled || !song) return false;
-    const plan = await lib.planDelete(songId);
-    if (!plan) return false;
-    if (!plan.ok) { showToast(planProblemText(plan.problems), 'danger'); return false; }
     const ui = mountDialog({ title: 'Delete song', subtitle: song.title });
+    ui.body.innerHTML = checkingHtml();
+    const plan = await lib.planDelete(songId);
+    if (!ui.modal.isConnected || ui.modal.classList.contains('is-closing')) return false;
+    if (!plan?.ok) { ui.close(); if (plan) showToast(planProblemText(plan.problems), 'danger'); return false; }
     ui.body.innerHTML = noteHtml(deleteSummary(plan, song.title));
     ui.body.querySelector('[data-back]').addEventListener('click', ui.close);
     const go = ui.body.querySelector('[data-confirm]');
     go.addEventListener('click', async () => {
-        go.disabled = true;
+        busyButton(go, 'Deleting\u2026');
         let out;
         try { out = await lib.applyDelete(plan, { confirmed: true }); } catch (err) { console.warn('[Delete]', err); out = { ok: false, reason: 'error' }; }
-        const r = resultText(out, { what: 'delete', title: song.title });
-        showToast(r.text, r.kind);
-        ui.close();
-        if (out?.ok || out?.deleted?.length) onDeleted();
+        try { if (out?.ok || out?.deleted?.length) await onDeleted(); } finally {
+            const r = resultText(out, { what: 'delete', title: song.title });
+            showToast(r.text, r.kind);
+            ui.close();
+        }
     });
     return true;
 }
