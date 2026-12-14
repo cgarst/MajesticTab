@@ -40,6 +40,9 @@ const youTubeListeners = new Set();
 let reportedState = -1; // last YouTube player state: -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued
 let reportedPlaying = false;
 let iframePlayed = false; // the current embed has reported playing (autoplay is no longer gated)
+// Where a video that has not played yet is to start. It reports 0 until then, which would pull the cursor back to bar 1,
+// and a seekTo would start it, so the place is held here and applied at the first play.
+let heldStartSec = null;
 // Title and channel of each video, as the player itself reports them (infoDelivery's videoData), for the panel
 const videoInfo = new Map();
 export const getVideoInfo = (videoId) => videoInfo.get(videoId) || null;
@@ -114,6 +117,7 @@ function setVideoId(videoId, source) {
     resetPeek();
     // A new (or no) embed: the old iframe won't report that it stopped.
     iframePlayed = false;
+    heldStartSec = null;
     reportedPlaying = false;
     reportedState = -1;
     emitYouTubeEvent('video', { videoId, source });
@@ -130,6 +134,10 @@ function reportYouTubeState(state) {
     }
     const playing = state === 1;
     if (playing) iframePlayed = true;
+    if (playing && heldStartSec !== null) {
+        const start = heldStartSec;
+        seekVideo(start);
+    }
     if (playing) rememberCurrentVideo();
     // Playing means on the screen. Anything that started the video without opening the sheet (a Jam host, sync) opens
     // it here. A late report right after the person closed it is ignored, since closing paused the video.
@@ -242,6 +250,17 @@ export function pauseYouTube() {
     }
 }
 
+/** Moves the video to `sec`. One that has not played yet only remembers it (see `heldStartSec`). */
+function seekVideo(sec) {
+    playerState.currentTime = sec;
+    timeReportedAt = performance.now();
+    heldStartSec = iframePlayed ? null : sec;
+    const iframe = document.getElementById('ytIframe');
+    if (iframePlayed && iframe?.dataset.loaded === 'true') {
+        sendYouTubeMessage(iframe, { event: 'command', func: 'seekTo', args: [sec, true] });
+    }
+}
+
 /**
  * Rewind YouTube to start (0s)
  */
@@ -249,8 +268,7 @@ export function rewindYouTubeToBeginning() {
     const iframe = document.getElementById('ytIframe');
     if (!iframe || !iframe.contentWindow) return;
 
-    playerState.currentTime = 0;
-    sendYouTubeMessage(iframe, { event: 'command', func: 'seekTo', args: [0, true] });
+    seekVideo(0);
 }
 
 /**
@@ -261,8 +279,7 @@ export function rewindYouTube10Seconds() {
     if (!iframe || !iframe.contentWindow) return;
 
     const targetTime = Math.max(0, (playerState.currentTime || 0) - 10);
-    playerState.currentTime = targetTime;
-    sendYouTubeMessage(iframe, { event: 'command', func: 'seekTo', args: [targetTime, true] });
+    seekVideo(targetTime);
 }
 
 /**
@@ -1332,7 +1349,7 @@ export function initYouTubePlayer() {
                 // The player resets to full volume on each load; push the master level when it differs
                 if (typeof data.info.volume === 'number' && Math.abs(data.info.volume - getMasterVolume() * 100) > 1) applyYouTubeVolume();
                 if (typeof data.info.duration === 'number' && data.info.duration > 0) playerState.duration = data.info.duration;
-                if (typeof data.info.currentTime === 'number') {
+                if (typeof data.info.currentTime === 'number' && heldStartSec === null) {
                     playerState.currentTime = data.info.currentTime;
                     // currentTimeLastUpdated_ is the wall clock (s) at which currentTime was sampled.
                     const sampledAgoMs = Date.now() - Number(data.info.currentTimeLastUpdated_) * 1000;
@@ -1535,13 +1552,7 @@ export const jamYouTubeControl = {
         pauseYouTube();
     },
     seek(timeSec) {
-        const t = Math.max(0, timeSec || 0);
-        playerState.currentTime = t;
-        timeReportedAt = performance.now();
-        const iframe = document.getElementById('ytIframe');
-        if (iframe?.dataset.loaded === 'true') {
-            sendYouTubeMessage(iframe, { event: 'command', func: 'seekTo', args: [t, true] });
-        }
+        seekVideo(Math.max(0, timeSec || 0));
     },
     setRate(rate) {
         setYouTubePlaybackRate(rate);
