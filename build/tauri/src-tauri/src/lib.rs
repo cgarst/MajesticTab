@@ -407,6 +407,18 @@ pub fn run() {
                 if let Some(icon) = _app.default_window_icon() {
                     let _ = window.set_icon(icon.clone());
                 }
+                // The Windows window starts hidden (tauri.windows.conf.json) and the page shows it once the splash has painted, so the
+                // user never sees an empty undecorated window that cannot be moved. If the page never does, show it anyway.
+                #[cfg(target_os = "windows")]
+                {
+                    let late = window.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_secs(4));
+                        if !late.is_visible().unwrap_or(true) {
+                            let _ = late.show();
+                        }
+                    });
+                }
                 #[cfg(target_os = "linux")]
                 if is_gamescope_or_steam_deck() {
                     let _ = window.set_decorations(false);

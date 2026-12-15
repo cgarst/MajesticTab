@@ -27,6 +27,7 @@
 </head>
 <body class="library-view-active">
   <div id="bootSplash" role="status" aria-label="Loading"><div class="boot-drag" data-tauri-drag-region aria-hidden="true"></div><div class="boot-brand" aria-hidden="true"><span class="boot-wordmark">Majestic<b>Tab</b></span></div><div class="boot-chord-wrap" aria-hidden="true"><div class="boot-fretboard" id="bootFretboard"><div class="boot-fret-wires"><i></i><i></i><i></i><i></i><i></i></div></div><div class="boot-chord-reveal" id="bootChordReveal"><span class="boot-chord-name" id="bootChordName"></span><span class="boot-chord-rule"></span></div></div><div class="boot-status" aria-hidden="true"><span class="mt-loader"><i></i><i></i><i></i></span><span>Loading…</span></div></div>
+  <script>/* Windows: the window starts hidden (tauri.windows.conf.json); show it once the splash has painted, so no empty window that cannot be dragged is ever seen. The shell shows it itself after 4 s if this never runs */ (function () { function go() { try { var w = window.__TAURI__ && window.__TAURI__.window && window.__TAURI__.window.getCurrentWindow(); if (w && /Win/i.test(navigator.platform)) w.show(); } catch (e) {} } function ready() { requestAnimationFrame(function () { requestAnimationFrame(go); }); } if (document.getElementById('bootSplash')) ready(); else document.addEventListener('DOMContentLoaded', ready); })();</script>
   <script>
     (() => {
       window.__holdSplash = new URLSearchParams(location.search).has('holdSplash');

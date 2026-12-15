@@ -13,6 +13,7 @@
         "devtools": false,
         "minWidth": 760,
         "minHeight": 560,
+        "visible": false,
         "decorations": false,
         "dragDropEnabled": false
       }
