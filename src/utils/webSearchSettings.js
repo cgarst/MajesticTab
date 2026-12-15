@@ -10,7 +10,9 @@ import {
     buildSearchUrl,
     searchQueryFor,
     isApiSource,
-    listedSources
+    listedSources,
+    supportsKind,
+    defaultSourceFor
 } from '../webSearch.js';
 import { SOURCES_SAVED_EVENT } from '../recordSync.js';
 import { showToast } from './toast.js';
@@ -63,39 +65,43 @@ function makeProvidersGroup() {
         listWrap.innerHTML = '';
         const sources = getSources();
 
-        // Default provider row (dropdown)
-        const defaultSelect = el('select', 'form-select form-select-sm');
-        defaultSelect.setAttribute('aria-label', 'Default search provider');
-        defaultSelect.style.width = 'auto';
-        defaultSelect.style.minWidth = '140px';
-
-        listedSources(sources).forEach((src) => {
-            const opt = el('option');
-            opt.value = src.id;
-            opt.textContent = src.name;
-            if (sources[0]?.id === src.id) {
-                opt.selected = true;
-            }
-            defaultSelect.appendChild(opt);
-        });
-
-        defaultSelect.addEventListener('change', () => {
-            const selectedId = defaultSelect.value;
-            if (sources[0]?.id === selectedId) return;
-            const idx = sources.findIndex((s) => s.id === selectedId);
-            if (idx > 0) {
-                const [item] = sources.splice(idx, 1);
-                sources.unshift(item);
+        // Default providers (dropdowns): tabs and audio are picked apart, each from the providers that take that kind of search
+        const makeDefaultSelect = (kind, label) => {
+            const select = el('select', 'form-select form-select-sm');
+            select.setAttribute('aria-label', label);
+            select.style.width = 'auto';
+            select.style.minWidth = '140px';
+            const current = defaultSourceFor(kind);
+            listedSources(sources).filter((src) => supportsKind(src, kind)).forEach((src) => {
+                const opt = el('option');
+                opt.value = src.id;
+                opt.textContent = src.name;
+                if (current?.id === src.id) opt.selected = true;
+                select.appendChild(opt);
+            });
+            select.addEventListener('change', () => {
+                const selectedId = select.value;
+                if (current?.id === selectedId) return;
+                const idx = sources.findIndex((s) => s.id === selectedId);
+                if (idx < 0) return;
+                if (kind === 'audio') {
+                    // The pick is stamped with its time, so it syncs and the newest pick wins
+                    sources[idx].audioDefaultAt = Math.max(Date.now(), ...sources.map((s) => (s.audioDefaultAt || 0) + 1));
+                } else if (idx > 0) {
+                    const [item] = sources.splice(idx, 1);
+                    sources.unshift(item);
+                }
                 stampSourceChanges(sources);
                 saveSources(sources);
                 renderList();
-            }
-        });
+            });
+            return select;
+        };
 
-        const defaultRow = row('Default search provider', 'Used first to search for tabs and audio, when it takes that kind of search.', defaultSelect);
         const defaultGroup = el('div', 'sgroup');
         const defaultRows = el('div', 'srows');
-        defaultRows.appendChild(defaultRow);
+        defaultRows.appendChild(row('Default tab provider', 'Used first to search for tabs.', makeDefaultSelect('tab', 'Default tab provider')));
+        defaultRows.appendChild(row('Default audio provider', 'Used first to search for audio.', makeDefaultSelect('audio', 'Default audio provider')));
         defaultGroup.appendChild(defaultRows);
         listWrap.appendChild(defaultGroup);
 

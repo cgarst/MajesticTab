@@ -46,8 +46,8 @@ export function defaultFirst(sources) {
 }
 
 /**
- * Merge two tab-source lists by id: newer updatedAt wins, and a deletion tombstone wins over older edits. `defaultAt` is merged on
- * its own, so picking the default on one device and editing that provider on another keeps both.
+ * Merge two tab-source lists by id: newer updatedAt wins, and a deletion tombstone wins over older edits. `defaultAt` and `audioDefaultAt` (the
+ * default for audio searches, picked apart from the default for tabs) are merged on their own, so picking the default on one device and editing that provider on another keeps both.
  */
 export function mergeSourceLists(mine, theirs, mineTombs, theirTombs) {
     const tombs = { ...theirTombs };
@@ -59,9 +59,12 @@ export function mergeSourceLists(mine, theirs, mineTombs, theirTombs) {
         const other = theirById.get(x.id);
         const pick = other && mineIds.has(x.id) && (other.updatedAt || 0) > (x.updatedAt || 0) ? other : x;
         if (!pick.isSeed && (Number(tombs[pick.id]) || 0) > (pick.updatedAt || 0)) continue;
-        const { defaultAt, ...entry } = pick;
+        const { defaultAt, audioDefaultAt, ...entry } = pick;
         const pickedAt = Math.max(Number(defaultAt) || 0, Number(x.defaultAt) || 0, Number(other?.defaultAt) || 0);
-        sources.push(pickedAt ? { ...entry, defaultAt: pickedAt } : entry);
+        const audioPickedAt = Math.max(Number(audioDefaultAt) || 0, Number(x.audioDefaultAt) || 0, Number(other?.audioDefaultAt) || 0);
+        if (pickedAt) entry.defaultAt = pickedAt;
+        if (audioPickedAt) entry.audioDefaultAt = audioPickedAt;
+        sources.push(entry);
     }
     return { sources, tombs };
 }

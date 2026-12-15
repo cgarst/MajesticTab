@@ -39,10 +39,24 @@ export function listedSources(sources = getSources()) {
     return [...seeds, ...sources.filter((s) => !s.isSeed).sort(byName)];
 }
 
-/** The provider a search of this kind uses: the default when it takes that kind, else the first listed one that does. */
+/** The provider picked as the default for audio searches, or null when none was picked or the pick no longer takes audio. */
+export function pickedAudioSource(sources = getSources()) {
+    let best = null;
+    for (const s of sources) if ((Number(s.audioDefaultAt) || 0) > (Number(best?.audioDefaultAt) || 0)) best = s;
+    return best && supportsKind(best, 'audio') ? best : null;
+}
+
+/**
+ * The provider a search of this kind uses. Tabs: the default provider when it takes tabs, else the first listed one that does.
+ * Audio: the default picked for audio; before one is picked, the default provider when it takes audio, else the first listed one that does.
+ */
 export function defaultSourceFor(kind) {
     try {
         const sources = getSources();
+        if (kind === 'audio') {
+            const picked = pickedAudioSource(sources);
+            if (picked) return picked;
+        }
         return supportsKind(sources[0], kind) ? sources[0] : listedSources(sources).find((s) => supportsKind(s, kind)) || null;
     } catch { return null; }
 }
@@ -272,7 +286,7 @@ export function extractSourceWebsite(url) {
 
 export function stampSourceChanges(edited) {
     // A new pick of the default does not count as an edit of the provider: `defaultAt` merges on its own.
-    const content = ({ updatedAt, defaultAt, ...rest }) => JSON.stringify(rest);
+    const content = ({ updatedAt, defaultAt, audioDefaultAt, ...rest }) => JSON.stringify(rest);
     const now = Date.now();
     const current = getSources();
     const before = new Map(current.map(s => [s.id, s]));
@@ -281,6 +295,7 @@ export function stampSourceChanges(edited) {
     for (const s of edited) {
         const old = before.get(s.id);
         if (old?.defaultAt) s.defaultAt = Math.max(old.defaultAt, s.defaultAt || 0);
+        if (old?.audioDefaultAt) s.audioDefaultAt = Math.max(old.audioDefaultAt, s.audioDefaultAt || 0);
         if (!old || content(old) !== content(s)) {
             s.updatedAt = now;
             delete tombs[s.id];
@@ -347,8 +362,9 @@ export async function openWebSearch(options = {}) {
 export async function openAudioSearch(query, { hasAudio = false } = {}) {
     const first = getSources()[0];
     const source = defaultSourceFor('audio') || DEFAULT_SOURCES[0];
-    // A download service with no audio is a fault in the provider (out of date or unreachable), not a normal choice
-    if (first && isApiSource(first)) {
+    // A download service with no audio is a fault in the provider (out of date or unreachable), not a normal choice.
+    // With a default picked for audio, the search never meant to use the service.
+    if (first && isApiSource(first) && !pickedAudioSource()) {
         const why = hasAudio ? `${first.name} can’t open a web search` : `${first.name} didn’t offer audio`;
         showToast(`${why}, so this search uses ${source.name}.`, hasAudio ? 'info' : 'error', 6000);
     }
