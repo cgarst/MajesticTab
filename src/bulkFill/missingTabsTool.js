@@ -9,7 +9,7 @@
 
 import { folderLibrarySongs } from '../folderLibrarySongs.js';
 import { getFolderLibrary } from '../folderLibraryPath.js';
-import { getSources, openWebSearch, buildSearchUrl, formatSearchQuery, extractSourceWebsite, isApiSource } from '../webSearch.js';
+import { getSources, openWebSearch, buildSearchUrl, formatSearchQuery, extractSourceWebsite, isApiSource, supportsKind } from '../webSearch.js';
 import { attachTabToSong, attachAudioToSong, openTabFromUrl } from '../fileProviders.js';
 import { findAudioServices, requestAudio } from '../audioSync/serviceAudio.js';
 import { showToast } from '../utils/toast.js';
@@ -69,7 +69,8 @@ const MODES = {
         guideLinkPlaceholder: 'Address of the tab file',
         fileAccept: '.gp,.gp3,.gp4,.gp5,.gpx,.pdf,.txt,.mpak',
         exportFile: 'missing-tabs.json',
-        describeApi: (names) => `Search all asks ${names} for a tab of each song, one after another, and adds what it finds. For the rest, MajesticTab walks you through a search in your web browser.`,
+        describeApi: (names) => `Search asks ${names} for a tab of each song, one after another, and adds what it finds. Songs it cannot find are left for a search in your web browser.`,
+        describeApiOption: (names) => `Search opens your web browser, one song at a time. To fetch a song's tab without the browser, use the arrow beside its Search button and choose ${names}.`,
         describePage: 'Search the web for a tab of each song that has none. MajesticTab opens a search in your web browser, one song at a time, and adds the tab file you open with it.'
     },
     audio: {
@@ -85,7 +86,8 @@ const MODES = {
         guideLinkPlaceholder: 'Address of the audio file',
         fileAccept: 'audio/*,.mp3,.m4a,.mp4,.aac,.ogg,.opus,.flac,.wav,.webm',
         exportFile: 'missing-audio.json',
-        describeApi: (names) => `Search all asks ${names} for audio of each song, one after another, and adds what it finds. For the rest, MajesticTab walks you through a search in your web browser.`,
+        describeApi: (names) => `Search asks ${names} for audio of each song, one after another, and adds what it finds. Songs it cannot find are left for a search in your web browser.`,
+        describeApiOption: (names) => `Search opens your web browser, one song at a time. To fetch a song's audio without the browser, use the arrow beside its Search button and choose ${names}.`,
         describePage: 'Search the web for audio of each song that has a tab and no audio. MajesticTab opens a search in your web browser, one song at a time, and adds the audio file you drop or choose here.'
     }
 };
@@ -215,7 +217,11 @@ function rowStatusText(songId, mode = activeMode, sourceNames = null) {
     }
     if (item.state === 'pick') return 'Needs a pick';
     if (item.state === 'missing') return 'Not found';
-    if (item.state === 'failed') return item.message || 'Failed';
+    if (item.state === 'failed') {
+        // A service's own error can be a long technical line: the row says Failed and keeps the line as a tooltip
+        const m = String(item.message || '');
+        return m && m.length <= 48 && !/[[\]@]|0x/.test(m) ? m : 'Failed';
+    }
     if (item.state === 'queued' && fill.run.running) {
         const pos = fill.run.queuePosition?.(songId) ?? -1;
         if (pos === 1) return 'Queued · next';
@@ -269,7 +275,7 @@ export function renderMissingTabsTool(container) {
         const lanes = cache[mode].lanes;
         if (!lanes) return getSources();
         const allowed = new Set([...lanes.api, ...lanes.page].map((s) => s.id));
-        return getSources().filter((s) => allowed.has(s.id));
+        return getSources().filter((s) => allowed.has(s.id) && (isApiSource(s) || supportsKind(s, 'audio')));
     }
 
     /**
@@ -310,15 +316,21 @@ export function renderMissingTabsTool(container) {
               </div>`;
         }
         const pages = lanes?.page || [];
-        const source = pages.find((p) => p.id === guide.sourceId) || pages[0];
-        const picker = pages.length > 1 ? `
+        const apis = lanes?.api || [];
+        const choices = [...pages, ...apis];
+        const source = choices.find((p) => p.id === guide.sourceId) || pages[0];
+        const viaApi = apis.some((p) => p.id === source?.id);
+        const apiStatus = viaApi ? rowStatusText(song.id) : '';
+        const picker = choices.length > 1 ? `
           <label class="be-option be-field">
             <span class="be-option-title">Search with</span>
             <select class="form-select form-select-sm" data-act="guide-source" aria-label="Search with">
-              ${pages.map((p) => `<option value="${esc(p.id)}" ${p.id === source?.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
+              ${choices.map((p) => `<option value="${esc(p.id)}" ${p.id === source?.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
             </select>
           </label>` : '';
-        const waiting = guide.waiting ? `
+        const waiting = viaApi ? `
+            ${apiStatus ? `<p class="ct-sub" role="status">${esc(apiStatus)}</p>` : ''}
+            <div class="be-actions"><button type="button" class="btn btn-sm btn-theme-primary" data-act="guide-api" ${apiStatus === 'Searching…' || apiStatus.startsWith('Queued') ? 'disabled' : ''}>Search with ${esc(source.name)}</button></div>` : guide.waiting ? `
             <p class="ct-sub fill-guide-wait" role="status">${info.guideWait}</p>
             <div class="be-actions">
               <button type="button" class="btn btn-sm btn-theme-outline" data-act="guide-choose">Choose file</button>
@@ -413,7 +425,7 @@ export function renderMissingTabsTool(container) {
                 <input type="checkbox" class="form-check-input imp-check" data-act="include" data-song-id="${esc(song.id)}" aria-label="Include ${esc(song.artist)} – ${esc(song.title)}" ${!excluded.has(song.id) ? 'checked' : ''} ${running || active || state === 'added' ? 'disabled' : ''}>
                 <div class="missingtabs-info">
                   <span class="missingtabs-title">${esc(song.title)}</span>
-                  <span class="missingtabs-sub">${esc(song.artist)}${song.album ? ` · ${esc(song.album)}` : ''}${status && !active ? ` · ${esc(status)}` : ''}</span>
+                  <span class="missingtabs-sub"${stateOf(song.id) === 'failed' && fill?.run.items.get(song.id)?.message ? ` title="${esc(fill.run.items.get(song.id).message)}"` : ''}>${esc(song.artist)}${song.album ? ` · ${esc(song.album)}` : ''}${status && !active ? ` · ${esc(status)}` : ''}</span>
                 </div>
                 <div class="missingtabs-meta">
                   ${active
@@ -456,7 +468,7 @@ export function renderMissingTabsTool(container) {
             : `${plural(songs.length, 'song', 'songs')} ${info.missingOf} · ${plural(artists.length, 'artist', 'artists')}`;
         const apiNames = lanes?.api.map((s) => s.name).join(', ');
         const descText = lanes && lanes.api.length
-            ? info.describeApi(esc(apiNames))
+            ? (searchFetches(lanes) ? info.describeApi(esc(apiNames)) : `${info.describePage} ${info.describeApiOption(esc(apiNames))}`)
             : info.describePage;
         const inGuide = Boolean(guide.songs);
         const runSummary = !fill?.run.running && fill?.run.counts ? summaryText(fill.run.counts()) : '';
@@ -882,6 +894,21 @@ export function renderMissingTabsTool(container) {
         render();
     }
 
+    /** The walkthrough's song asked of a provider that fetches. An added file moves on to the next song. */
+    async function guideApiSearch() {
+        const mode = activeMode;
+        const guide = cur().guide;
+        const song = guideSong(mode);
+        const source = curData().lanes?.api.find((x) => x.id === guide.sourceId);
+        if (!song || !source) return;
+        render();
+        await searchSong(song, source);
+        if (guideSong(mode) !== song) return;
+        if (stateOf(song.id, mode) === 'pick') await pickMatches(song.id);
+        if (guideSong(mode) !== song) return;
+        if (stateOf(song.id, mode) === 'added') { guide.added++; advance(); } else render();
+    }
+
     async function guideOpenSearch() {
         const mode = activeMode;
         const guide = cur().guide;
@@ -1004,6 +1031,7 @@ export function renderMissingTabsTool(container) {
         else if (act === 'pick-song') pickMatches(e.target.closest('[data-act]').dataset.songId);
         else if (act === 'guide-start' && songs) startGuide();
         else if (act === 'guide-open' || act === 'guide-reopen') guideOpenSearch();
+        else if (act === 'guide-api') guideApiSearch();
         else if (act === 'guide-choose') chooseFile();
         else if (act === 'guide-link') { st.guide.linking = !st.guide.linking; render(); root.querySelector('[name="address"]')?.focus(); }
         else if (act === 'guide-skip') { const song = guideSong(); if (song) st.guide.skipped.add(song.id); advance(); }
