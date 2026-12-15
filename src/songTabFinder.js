@@ -46,7 +46,7 @@ const shortError = (error) => {
  * @param {function(): Promise<Object|null>} [o.ensureSong]   for a song that is not in the library yet (a catalog result): makes it and
  *        returns it, or null. It runs at the first step that needs the song to exist, so closing the dialog first makes nothing.
  * @param {function(): void} [o.addWithoutTab]   with ensureSong: a row that keeps the song in the library with no tab for now
- * @param {{index: number, total: number, added?: number, onPrevious: function(): void, onSkip: function(): void, onAdded: function(): void}} [o.walk]
+ * @param {{index: number, total: number, added?: number, addAlbum?: function(): void, onPrevious: function(): void, onSkip: function(): void, onAdded: function(): void}} [o.walk]
  *        this song is one of several in a row: shows its place, and Previous and Skip. A new tab calls onAdded; closing the dialog ends the walk.
  */
 export function openSongTabFinder(o) {
@@ -142,6 +142,7 @@ export function openSongTabFinder(o) {
               <button type="submit" class="btn btn-sm btn-theme-outline" ${state.busy ? 'disabled' : ''}>Add</button>
             </form></li>` : ''}
             ${o.addText ? row('text', 'Enter as text', 'Type or paste the tab.') : ''}
+            ${o.walk?.addAlbum ? row('walk-album', 'Add album without tabs', 'Keep the album\'s songs in your library and add tabs later.') : ''}
             ${o.ensureSong && o.addWithoutTab ? row('notab', 'Add without a tab', 'Keep the song in your library and add a tab later.') : ''}
           </ul>
           ${o.walk ? `<div class="be-actions songfinder-nav">
@@ -257,6 +258,7 @@ export function openSongTabFinder(o) {
         if (act === 'close') closeSongTabFinder();
         else if (act === 'search') search();
         else if (act === 'file') chooseFile();   // the dialog stays until the song has a new tab (onData)
+        else if (act === 'walk-album') { closeSongTabFinder({ restoreFocus: false }); o.walk.addAlbum(); }
         else if (act === 'walk-skip' || act === 'walk-back') {
             closeSongTabFinder({ restoreFocus: false });
             if (act === 'walk-skip') o.walk.onSkip(); else o.walk.onPrevious();
