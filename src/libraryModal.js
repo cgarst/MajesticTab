@@ -4106,6 +4106,12 @@ function setupLibraryFilter(container, context = {}) {
         const matchingSongs = [];
         const allOwnedSongs = [];
         const artistsList = context.artists || [];
+        const queryWords = query.split(/\s+/).filter(Boolean);
+        const wordsMatch = (...fields) => {
+            if (queryWords.length < 2) return false;
+            const hay = fields.map(f => String(f || '').toLowerCase()).join(' ');
+            return queryWords.every(w => hay.includes(w));
+        };
 
         for (const art of artistsList) {
             if (Array.isArray(art.songs)) {
@@ -4116,7 +4122,7 @@ function setupLibraryFilter(container, context = {}) {
                     const titleMatch = (s.title || '').toLowerCase().includes(query);
                     const artistMatch = (art.name || '').toLowerCase().includes(query);
                     const tabMatch = (s.tabOptions && s.tabOptions.some(t => (t.name || '').toLowerCase().includes(query))) || songTuningSearchText(s).includes(query);
-                    if (titleMatch || artistMatch || tabMatch) {
+                    if (titleMatch || artistMatch || tabMatch || wordsMatch(songObj.title, art.name, songObj.album)) {
                         matchingSongs.push(songObj);
                     }
                 }
@@ -4132,7 +4138,7 @@ function setupLibraryFilter(container, context = {}) {
                             const titleMatch = (s.title || '').toLowerCase().includes(query);
                             const artistMatch = (art.name || '').toLowerCase().includes(query);
                             const tabMatch = (s.tabOptions && s.tabOptions.some(t => (t.name || '').toLowerCase().includes(query))) || songTuningSearchText(s).includes(query);
-                            if (titleMatch || artistMatch || tabMatch) {
+                            if (titleMatch || artistMatch || tabMatch || wordsMatch(songObj.title, art.name, songObj.album)) {
                                 matchingSongs.push(songObj);
                             }
                         }
