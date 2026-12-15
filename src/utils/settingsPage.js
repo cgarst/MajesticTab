@@ -501,7 +501,7 @@ export function initSettingsPage() {
     // keep the originals referenced so their ids stay unique if anything still looks them up
     void moreData; void clearCache; void deleteAll; void backupBtn; void restoreBtn;
 
-    // Classical tab (in Data management): what the downloaded archive takes up, updating it, who it comes from, and removing it.
+    // Classical tab (in Data management): what the downloaded archive takes up, updating it, and removing it.
     let classtabBusy = false;
     const renderClasstabPane = async () => {
         const { getCatalogRecord, removeArchive } = await import('../classtab/archive.js');
@@ -509,21 +509,8 @@ export function initSettingsPage() {
         const rec = await getCatalogRecord();
         const pane = classtabHost;
         pane.replaceChildren();
-        const credit = async () => {
-            const { CLASSTAB_HOME } = await import('../classtab/download.js');
-            const open = el('button', 'btn btn-sm srow-ghost srow-hit', 'Open');
-            open.type = 'button';
-            open.setAttribute('aria-label', 'Open classtab.org');
-            open.addEventListener('click', () => {
-                const opener = window.__TAURI__?.opener;
-                if (opener?.openUrl) opener.openUrl(CLASSTAB_HOME); else window.open(CLASSTAB_HOME, '_blank', 'noopener');
-            });
-            const r = row('Source', 'Tabs and MIDI files from classtab.org, a free archive of classical guitar tabs.', open);
-            r.classList.add('srow-task');
-            return r;
-        };
         if (!rec) {
-            pane.appendChild(group('Classical tab', row('No archive', 'Download the Classtab archive from the Classical tab browser in Tools.'), await credit()));
+            pane.appendChild(group('Classical tab', row('No archive', 'Download the Classtab archive from the Classical tab browser in Tools.')));
             return;
         }
         const mb = (rec.bytes / 1048576).toFixed(1);
@@ -588,7 +575,6 @@ export function initSettingsPage() {
         pane.appendChild(group('Classical tab',
             row('Size on this device', `${mb} MB \u00b7 ${rec.counts.pieces.toLocaleString()} pieces by ${rec.counts.composers.toLocaleString()} composers`),
             row('Update archive', `Last updated ${formatUpdated(rec.updatedAt)}. Downloads the archive again. Your songs stay.`, upd),
-            await credit(),
             removeRow));
     };
     renderClasstabPane();
