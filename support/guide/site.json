@@ -188,11 +188,6 @@
           "slug": "formats",
           "title": "Supported files",
           "desc": "See which file types MajesticTab opens and creates."
-        },
-        {
-          "slug": "troubleshooting",
-          "title": "Troubleshooting and questions",
-          "desc": "Find answers to common questions and fixes for common problems."
         }
       ]
     }
