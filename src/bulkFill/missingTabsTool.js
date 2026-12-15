@@ -330,7 +330,7 @@ export function renderMissingTabsTool(container) {
           </label>` : '';
         const waiting = viaApi ? `
             ${apiStatus ? `<p class="ct-sub" role="status">${esc(apiStatus)}</p>` : ''}
-            <div class="be-actions"><button type="button" class="btn btn-sm btn-theme-primary" data-act="guide-api" ${apiStatus === 'Searching…' || apiStatus.startsWith('Queued') ? 'disabled' : ''}>Search with ${esc(source.name)}</button></div>` : guide.waiting ? `
+            <div class="be-actions"><button type="button" class="btn btn-sm btn-theme-primary" data-act="guide-api" ${apiStatus === 'Searching…' || apiStatus.startsWith('Queued') ? 'disabled' : ''}>Search</button></div>` : guide.waiting ? `
             <p class="ct-sub fill-guide-wait" role="status">${info.guideWait}</p>
             <div class="be-actions">
               <button type="button" class="btn btn-sm btn-theme-outline" data-act="guide-choose">Choose file</button>
@@ -342,7 +342,7 @@ export function renderMissingTabsTool(container) {
               <input type="text" class="form-control form-control-sm" name="address" placeholder="${info.guideLinkPlaceholder}" aria-label="${info.guideLinkPlaceholder}" autocomplete="off">
               <button type="submit" class="btn btn-sm btn-theme-outline">Add</button>
             </form>` : ''}` : `
-            <div class="be-actions"><button type="button" class="btn btn-sm btn-theme-primary" data-act="guide-open">Open search${source ? ` in ${esc(source.name)}` : ''}</button></div>`;
+            <div class="be-actions"><button type="button" class="btn btn-sm btn-theme-primary" data-act="guide-open">Open search</button></div>`;
         return `
           <div class="fill-guide">
             <div class="missingtabs-sub">Song ${(guide.index + 1).toLocaleString()} of ${guide.songs.length.toLocaleString()}${guide.added ? ` · ${guide.added.toLocaleString()} added` : ''}</div>
