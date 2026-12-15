@@ -5387,7 +5387,7 @@ body.library-view-active .yt-sheet { display: none !important; }
 .fill-progress-head { display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; color: var(--ink2); font-variant-numeric: tabular-nums; }
 .fill-progress-head span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fill-error { color: var(--ink); }
-.fill-guide { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: var(--r-card); background: var(--s1); }
+.fill-guide { display: flex; flex-direction: column; gap: 12px; }
 .fill-guide-title { font-size: 28px; line-height: 1.1; white-space: normal; overflow: visible; }
 .fill-guide-wait { margin: 0; }
 .fill-guide-nav { margin-top: 4px; }
