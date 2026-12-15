@@ -45,7 +45,7 @@ export function openCustomMusicModal({ initialTitle = '', folderPath = '', folde
       <div class="theme-modal-header">
         <div class="theme-modal-titles">
           <h5 class="modal-title mb-0 fs-6 fw-bold" id="cmTitle">Add custom music</h5>
-          <div class="small text-muted">An original, an exercise or a book that is not in the catalog</div>
+          <div class="small text-muted">An original, an exercise or a book that is not in the MusicBrainz Catalog</div>
         </div>
         <div class="theme-modal-actions">
           <button type="button" class="brand-btn theme-modal-close-btn p-1 px-2" id="cmClose" aria-label="Close"><i class="bi-x-lg" aria-hidden="true"></i></button>

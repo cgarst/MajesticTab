@@ -194,7 +194,8 @@ export function fetchMusicBrainz(url, options = {}) {
             }, { once: true });
         }
 
-        requestQueue.push(item);
+        // A request someone is waiting on (a click) goes ahead of searches still queued behind it
+        if (options?.priority) requestQueue.unshift(item); else requestQueue.push(item);
         processQueue();
     });
 
@@ -675,7 +676,8 @@ function scoreAndRankRecordings(recordings, query) {
         }
     }
 
-    return deduped.slice(0, 25);
+    // Wider than what is shown: the library search re-ranks by the title words once it knows which artist the query names
+    return deduped.slice(0, 40);
 }
 
 // --- Answers kept between sessions -----------------------------------------------------------------------------------------
@@ -1044,15 +1046,15 @@ export function filterInstrumentalBonusDiscs(tracks = []) {
  * Get album details and full tracklist from MusicBrainz.
  * Explicitly prefers US CD/Digital releases, filters out DVD/Blu-ray/Vinyl media (when CD is present), and preserves original release dates.
  */
-export function getAlbumTracks(releaseGroupMbid) {
+export function getAlbumTracks(releaseGroupMbid, options = {}) {
     if (!releaseGroupMbid) return Promise.resolve(null);
-    return remembered(`a|${releaseGroupMbid}`, () => getAlbumTracksFresh(releaseGroupMbid), (v) => Boolean(v && v.tracks && v.tracks.length));
+    return remembered(`a|${releaseGroupMbid}`, () => getAlbumTracksFresh(releaseGroupMbid, options), (v) => Boolean(v && v.tracks && v.tracks.length));
 }
 
-async function getAlbumTracksFresh(releaseGroupMbid) {
+async function getAlbumTracksFresh(releaseGroupMbid, options = {}) {
     // 1. Fetch the releases in this release-group with media formats included (one request)
     const releasesUrl = `${MB_BASE}/release?release-group=${releaseGroupMbid}&inc=media&limit=100&fmt=json`;
-    const releasesData = await fetchMusicBrainz(releasesUrl);
+    const releasesData = await fetchMusicBrainz(releasesUrl, options);
     const releases = releasesData.releases || [];
 
     if (releases.length === 0) return null;
@@ -1115,7 +1117,7 @@ async function getAlbumTracksFresh(releaseGroupMbid) {
     const candidatesToTry = scoredReleases.slice(0, 5);
     for (const { rel } of candidatesToTry) {
         const releaseDetailUrl = `${MB_BASE}/release/${rel.id}?inc=recordings+artists+media&fmt=json`;
-        const candidateDetail = await fetchMusicBrainz(releaseDetailUrl);
+        const candidateDetail = await fetchMusicBrainz(releaseDetailUrl, options);
         const candidateMedia = candidateDetail.media || [];
         const candidateTracks = [];
         const candidateExcluded = [];
@@ -1226,7 +1228,7 @@ async function getAlbumTracksFresh(releaseGroupMbid) {
     if (!chosenRelease || !detailData) {
         chosenRelease = scoredReleases[0].rel;
         const releaseDetailUrl = `${MB_BASE}/release/${chosenRelease.id}?inc=recordings+artists+media&fmt=json`;
-        detailData = await fetchMusicBrainz(releaseDetailUrl);
+        detailData = await fetchMusicBrainz(releaseDetailUrl, options);
     }
 
     const artistCredit = detailData['artist-credit']?.map(ac => ac.name || ac.artist?.name).join('') || 'Unknown Artist';

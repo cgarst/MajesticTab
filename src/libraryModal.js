@@ -15,7 +15,7 @@ import {
     filterInstrumentalBonusDiscs, hydrateCachedImages, getSynchronousCachedArtUrl,
     cleanTrackTitleForMatching
 } from './musicbrainz.js';
-import { rankCatalogArtists, rankCatalogAlbums, rankCatalogSongs, splitCatalogArtists } from './catalogRank.js';
+import { rankCatalogArtists, rankCatalogAlbums, rankCatalogSongs, splitCatalogArtists, splitArtistFromQuery, confirmArtistIntent } from './catalogRank.js';
 import { getCurrentFile } from './main.js';
 import { openFromProvider, getFileProviders, openLibraryPath } from './fileProviders.js';
 import { pathLibrary, getFolderLibrary } from './folderLibraryPath.js';
@@ -878,17 +878,96 @@ export async function openAddTabForSong(songItem) {
 }
 
 /**
+ * "Add tabs" on an album whose songs are all in the library: the Add tab dialog for each song without a tab, one after another.
+ * The dialog shows "Song n of N" and has Previous and Skip, like the Bulk search walkthrough. A tab added moves on to the next
+ * song; Skip moves on without one; closing the dialog ends the walk. After the last song the walk is over.
+ */
+export function openAddTabsWalk(songItems, anchor) {
+    const songs = (songItems || []).filter(Boolean);
+    if (!songs.length) return;
+    let added = 0;
+    const show = async (index) => {
+        if (index < 0 || index >= songs.length) return;
+        const existing = await findLibrarySong(songs[index]);
+        if (!existing) return;
+        openSongTabFinder({
+            song: existing,
+            anchor,
+            addText: () => addTextTabToSong(existing.id),
+            walk: {
+                index,
+                total: songs.length,
+                added,
+                onPrevious: () => show(index - 1),
+                onSkip: () => show(index + 1),
+                onAdded: () => { added++; show(index + 1); }
+            }
+        });
+    };
+    return show(0);
+}
+
+/**
  * Adds an album to the library and opens a web search for the first track still without a tab
  */
+// Albums being added, and albums added, from search results. Results repaint as searches answer, which replaces the
+// buttons, so the button's state is kept here and drawn again by albumAddButton.
+const albumsAdding = new Set();
+const albumsAdded = new Set();
+
+const ADDING_LOADER = '<span class="mt-loader" aria-hidden="true"><i></i><i></i><i></i></span>';
+
+function setAlbumButtonBusy(btnEl, label) {
+    // Hold the width so the row does not shift when the label changes
+    if (!btnEl.style.minWidth) btnEl.style.minWidth = `${btnEl.offsetWidth}px`;
+    btnEl.disabled = true;
+    btnEl.setAttribute('aria-busy', 'true');
+    btnEl.innerHTML = label ? `${ADDING_LOADER}<span class="ms-2">${label}</span>` : ADDING_LOADER;
+}
+
+function setAlbumButtonIdle(btnEl, label) {
+    btnEl.disabled = false;
+    btnEl.removeAttribute('aria-busy');
+    btnEl.textContent = label;
+}
+
+/**
+ * Run a button's action with the button showing it is working from the moment of the click (the loader and a label, width held),
+ * and put the button back as it was when the action ends. For actions that wait on the library or the network before anything
+ * else on screen changes. An icon-only button passes no label and shows the loader alone.
+ */
+async function withButtonBusy(btnEl, label, action) {
+    if (!btnEl || btnEl.disabled) return action();
+    const idle = btnEl.innerHTML;
+    setAlbumButtonBusy(btnEl, label);
+    try {
+        return await action();
+    } finally {
+        if (btnEl.isConnected) {
+            btnEl.style.minWidth = '';
+            btnEl.disabled = false;
+            btnEl.removeAttribute('aria-busy');
+            btnEl.innerHTML = idle;
+        }
+    }
+}
+
+/** The Add album control of a search result, in the state this album is in. */
+function albumAddButton(alb, attrs) {
+    if (albumsAdded.has(alb.id)) return '<span class="text-muted small flex-shrink-0 ms-2">In library</span>';
+    const busy = albumsAdding.has(alb.id);
+    return `<button type="button" class="btn btn-sm lib-ghost-action catalog-album-batch-btn flex-shrink-0 ms-2" ${attrs}${busy ? ` disabled aria-busy="true"` : ' aria-label="Add album without tabs"'}>${busy ? `${ADDING_LOADER}<span class="ms-2">Adding…</span>` : 'Add album'}</button>`;
+}
+
 export async function handleAddAlbumBatch(albumItem, btnEl, { addOnly = false, navigate = false } = {}) {
     if (!albumItem) return;
     const albumTitle = albumItem.title || albumItem.name || '';
     const artistName = albumItem.artist || albumItem.artistName || '';
+    const albumKey = albumItem.id || albumItem.releaseGroupMbid || albumItem.albumMbid || '';
 
-    if (btnEl) {
-        btnEl.disabled = true;
-        btnEl.textContent = 'Preparing...';
-    }
+    // Show it is working before anything is awaited
+    if (albumKey) albumsAdding.add(albumKey);
+    if (btnEl) setAlbumButtonBusy(btnEl, addOnly ? 'Adding…' : 'Preparing…');
 
     try {
         const hierarchy = await getLibraryHierarchy();
@@ -901,7 +980,7 @@ export async function handleAddAlbumBatch(albumItem, btnEl, { addOnly = false, n
             const releaseGroupMbid = albumItem.id || albumItem.releaseGroupMbid || albumItem.albumMbid;
             if (releaseGroupMbid) {
                 try {
-                    albumData = await getAlbumTracks(releaseGroupMbid);
+                    albumData = await getAlbumTracks(releaseGroupMbid, { priority: true });
                 } catch (e) {
                     console.warn('[Batch Assistant] Failed to fetch album tracks from MusicBrainz:', e);
                 }
@@ -923,7 +1002,9 @@ export async function handleAddAlbumBatch(albumItem, btnEl, { addOnly = false, n
 
         if (addOnly) {
             showToast(`Added "${albumTitle}" to library`, 'success');
+            if (albumKey) albumsAdded.add(albumKey);
             if (btnEl) {
+                btnEl.removeAttribute('aria-busy');
                 btnEl.textContent = 'In library';
                 btnEl.disabled = true;
             }
@@ -934,10 +1015,7 @@ export async function handleAddAlbumBatch(albumItem, btnEl, { addOnly = false, n
         const albumTracks = albumObj?.songs || [];
         if (albumTracks.length === 0) {
             showToast(`No tracks found for album "${albumTitle}"`, 'warning');
-            if (btnEl) {
-                btnEl.disabled = false;
-                btnEl.textContent = 'Add album';
-            }
+            if (btnEl) setAlbumButtonIdle(btnEl, 'Add album');
             return;
         }
 
@@ -976,10 +1054,9 @@ export async function handleAddAlbumBatch(albumItem, btnEl, { addOnly = false, n
     } catch (err) {
         console.error('[Batch Assistant] Error preparing batch download:', err);
         showToast('Error preparing album batch download', 'error');
-        if (btnEl) {
-            btnEl.disabled = false;
-            btnEl.textContent = 'Add album';
-        }
+        if (btnEl) setAlbumButtonIdle(btnEl, 'Add album');
+    } finally {
+        albumsAdding.delete(albumKey);
     }
 }
 
@@ -3771,14 +3848,18 @@ function setupLibraryFilter(container, context = {}) {
     };
     currentArtistAlbumsViewHandler = viewArtistCatalogAlbums;
 
-    const renderCatalogTier = (catalogSongs, catalogAlbums, catalogArtists, rawQuery, ownedAlbumKeys = new Set()) => {
+    // Sections run songs, albums, artists, each drawn once it has rows, so the results fill in as each search answers.
+    // titleFirst: the query named an artist and a title ("king nothing metallica"): one artist and fewer albums are shown
+    // final: every search has answered; until then an empty result keeps the Searching line
+    const renderCatalogTier = (catalogSongs, catalogAlbums, catalogArtists, rawQuery, ownedAlbumKeys = new Set(), { titleFirst = false, final = true } = {}) => {
         const catalogContainer = filterResults.querySelector('#libSearchCatalogResults');
         const statusSlot = filterResults.querySelector('#libSearchCatalogStatus');
         if (!catalogContainer) return;
 
         if (catalogArtists.length === 0 && catalogSongs.length === 0 && catalogAlbums.length === 0) {
+            if (!final) return;
             if (statusSlot) {
-                statusSlot.innerHTML = `<span class="text-muted">No music catalog matches found for "${escapeHtml(rawQuery)}"</span>`;
+                statusSlot.innerHTML = `<span class="text-muted">No MusicBrainz Catalog matches found for "${escapeHtml(rawQuery)}"</span>`;
                 statusSlot.style.display = 'flex';
             }
             catalogContainer.innerHTML = '';
@@ -3789,13 +3870,6 @@ function setupLibraryFilter(container, context = {}) {
             statusSlot.innerHTML = '';
             statusSlot.style.display = 'none';
         }
-
-        const sectionTitle = isNative() ? 'From the music catalog and web' : 'From the music catalog';
-        let html = `
-        <div class="search-stream-section">
-          <div class="search-stream-section-title">${sectionTitle}</div>
-          <div class="search-stream-list">
-        `;
 
         // Exact-name artists lead; partial-name matches trail the albums and songs
         const { lead: leadArtists, rest: weakArtists } = splitCatalogArtists(catalogArtists, rawQuery);
@@ -3809,12 +3883,12 @@ function setupLibraryFilter(container, context = {}) {
             </div>
             `;
 
-        // Render catalog artists (Bands)
-        for (const art of leadArtists.slice(0, 3)) html += artistRow(art);
+        const artistsHtml = leadArtists.slice(0, titleFirst ? 1 : 3).map(artistRow).join('');
+        let albumsHtml = '';
+        let songsHtml = '';
 
-        // Render catalog albums
-        for (const alb of catalogAlbums.slice(0, 5)) {
-            html += `
+        for (const alb of catalogAlbums.slice(0, titleFirst ? 3 : 5)) {
+            albumsHtml += `
             <div class="search-stream-row is-navigable" data-type="catalog-album" tabindex="0">
               <div class="search-row-meta min-w-0 flex-grow-1">
                 <div class="search-row-title text-truncate">${escapeHtml(alb.title)} (Album)</div>
@@ -3823,38 +3897,45 @@ function setupLibraryFilter(container, context = {}) {
               <button type="button" class="btn btn-sm lib-ghost-action view-album-tracks-btn flex-shrink-0 ms-2" data-album-id="${alb.id}" data-album-title="${escapeHtml(alb.title)}" data-artist-name="${escapeHtml(alb.artist)}" data-year="${alb.year || ''}" title="View tracks">Tracks</button>
               ${ownedAlbumKeys.has(`${cleanTrackTitleForMatching(alb.artist)}___${cleanTrackTitleForMatching(alb.title)}`)
                 ? '<span class="text-muted small flex-shrink-0 ms-2">In library</span>'
-                : `<button type="button" class="btn btn-sm lib-ghost-action catalog-album-batch-btn flex-shrink-0 ms-2" data-album-id="${alb.id}" data-album-title="${escapeHtml(alb.title)}" data-artist-name="${escapeHtml(alb.artist)}" data-year="${alb.year || ''}" aria-label="Add album without tabs">Add album</button>`}
+                : albumAddButton(alb, `data-album-id="${alb.id}" data-album-title="${escapeHtml(alb.title)}" data-artist-name="${escapeHtml(alb.artist)}" data-year="${alb.year || ''}"`)}
             </div>
             `;
         }
 
-        // Render catalog songs
         for (const song of catalogSongs.slice(0, 10)) {
-            html += `
+            songsHtml += `
             <div class="search-stream-row is-navigable" data-type="catalog-song" tabindex="0">
               <div class="search-row-meta min-w-0 flex-grow-1">
                 <div class="search-row-title text-truncate">${escapeHtml(song.title)}</div>
                 <div class="search-row-sub text-truncate">${escapeHtml(song.artist)}${song.album ? ` · ${escapeHtml(song.album)}` : ''}${song.year ? ` · ${song.year}` : ''}</div>
               </div>
+              ${song.albumMbid && song.album ? `<button type="button" class="btn btn-sm lib-ghost-action catalog-song-album-btn flex-shrink-0 ms-2" data-album-id="${song.albumMbid}" data-album-title="${escapeHtml(song.album)}" data-artist-name="${escapeHtml(song.artist)}" data-year="${song.year || ''}" title="View the album's tracks">Album</button>` : ''}
               <button type="button" class="btn btn-sm lib-ghost-action catalog-song-get-tab-btn flex-shrink-0 ms-2" data-song-id="${song.id}" data-title="${escapeHtml(song.title)}" data-artist="${escapeHtml(song.artist)}" data-album="${escapeHtml(song.album || '')}" data-year="${song.year || ''}" data-recording-mbid="${song.recordingMbid || song.id || ''}" aria-label="Add tab">Add tab</button>
             </div>
             `;
         }
 
-        for (const art of weakArtists.slice(0, 2)) html += artistRow(art);
+        const weakHtml = weakArtists.slice(0, 2).map(artistRow).join('');
 
-        html += `
-          </div>
-        </div>
-        `;
+        const section = (title, rows) => rows ? `
+        <div class="search-stream-section">
+          <div class="search-stream-section-title">${title}</div>
+          <div class="search-stream-list">${rows}</div>
+        </div>` : '';
+        const html = section('Songs', songsHtml) + section('Albums', albumsHtml) + section('Artists', artistsHtml + weakHtml);
 
+        // Results arrive in stages: fade in only the first paint, later ones replace it in place
+        const firstPaint = !catalogContainer.dataset.painted;
+        catalogContainer.dataset.painted = '1';
         catalogContainer.innerHTML = html;
         hydrateCachedImages(catalogContainer);
-        catalogContainer.style.opacity = '0';
-        catalogContainer.style.transition = 'opacity var(--dur-fast, 150ms) ease';
-        requestAnimationFrame(() => {
-            catalogContainer.style.opacity = '1';
-        });
+        if (firstPaint) {
+            catalogContainer.style.opacity = '0';
+            catalogContainer.style.transition = 'opacity var(--dur-fast, 150ms) ease';
+            requestAnimationFrame(() => {
+                catalogContainer.style.opacity = '1';
+            });
+        }
 
         // Wire catalog action buttons
         catalogContainer.querySelectorAll('.catalog-artist-albums-btn').forEach(btn => {
@@ -3894,17 +3975,28 @@ function setupLibraryFilter(container, context = {}) {
             });
         });
 
+        catalogContainer.querySelectorAll('.catalog-song-album-btn').forEach(btn => {
+            btn.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                await exploreAlbumTracklist(btn.dataset.albumId, filterResults, null, {
+                    title: btn.dataset.albumTitle,
+                    artist: btn.dataset.artistName,
+                    year: btn.dataset.year
+                });
+            });
+        });
+
         catalogContainer.querySelectorAll('.catalog-song-get-tab-btn').forEach(btn => {
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                openAddTabForSong({
+                withButtonBusy(btn, 'Opening…', () => openAddTabForSong({
                     id: btn.dataset.songId,
                     title: btn.dataset.title,
                     artist: btn.dataset.artist,
                     album: btn.dataset.album,
                     year: btn.dataset.year,
                     recordingMbid: btn.dataset.recordingMbid
-                });
+                }));
             });
         });
 
@@ -3937,7 +4029,7 @@ function setupLibraryFilter(container, context = {}) {
             return;
         }
 
-        statusSlot.innerHTML = `<span class="search-catalog-pulse-dot"></span><span>Searching music catalog…</span>`;
+        statusSlot.innerHTML = `<span class="search-catalog-pulse-dot"></span><span>Searching the MusicBrainz Catalog…</span>`;
         statusSlot.style.display = 'flex';
 
         if (searchAbortController) searchAbortController.abort();
@@ -3945,34 +4037,48 @@ function setupLibraryFilter(container, context = {}) {
         const signal = searchAbortController.signal;
 
         try {
-            const [songsRes, albumsRes, artistsRes] = await Promise.allSettled([
-                searchMusicBrainz(rawQuery, 'song', { signal }),
-                searchMusicBrainz(rawQuery, 'album', { signal }),
-                searchMusicBrainz(rawQuery, 'artist', { signal })
-            ]);
+            // MusicBrainz answers about one request a second, one after another, so the order asked is the order answered:
+            // the artist (a small answer, and it tells the ranking which artist the query names), then songs, then albums.
+            // Each answer is painted as it lands instead of waiting for all three.
+            const settled = (p) => p.then(v => (Array.isArray(v) ? v : []), () => []);
+            const artistsP = settled(searchMusicBrainz(rawQuery, 'artist', { signal }));
+            const songsP = settled(searchMusicBrainz(rawQuery, 'song', { signal }));
+            const albumsP = settled(searchMusicBrainz(rawQuery, 'album', { signal }));
 
-            if (signal.aborted) return;
-
-            const remoteSongs = songsRes.status === 'fulfilled' && Array.isArray(songsRes.value) ? songsRes.value : [];
-            const remoteAlbums = albumsRes.status === 'fulfilled' && Array.isArray(albumsRes.value) ? albumsRes.value : [];
-            const remoteArtists = artistsRes.status === 'fulfilled' && Array.isArray(artistsRes.value) ? artistsRes.value : [];
-
-            // Real artist first (exact name, then popularity); tribute/same-name acts are demoted
-            const catalogArtists = rankCatalogArtists(remoteArtists, rawQuery);
-            const topArtist = catalogArtists[0] || null;
-
-            // Deduplicate against user's owned songs
             const cleanOwnedKeys = new Set(allOwnedSongs.map(s => `${cleanTrackTitleForMatching(s.artist)}___${cleanTrackTitleForMatching(s.title)}`));
-            const catalogSongs = rankCatalogSongs(remoteSongs, rawQuery, topArtist).filter(s => !cleanOwnedKeys.has(`${cleanTrackTitleForMatching(s.artist)}___${cleanTrackTitleForMatching(s.title)}`));
-            const catalogAlbums = rankCatalogAlbums(remoteAlbums, rawQuery, topArtist);
-
             // An album the library already has songs of reads In library; its Tracks list adds what is missing
             const ownedAlbumKeys = new Set(allOwnedSongs.filter(s => s.album).map(s => `${cleanTrackTitleForMatching(s.artist)}___${cleanTrackTitleForMatching(s.album)}`));
-            renderCatalogTier(catalogSongs, catalogAlbums, catalogArtists, rawQuery, ownedAlbumKeys);
+
+            // Real artist first (exact name, then popularity); tribute/same-name acts are demoted
+            const rankedArtists = rankCatalogArtists(await artistsP, rawQuery);
+            // "king nothing metallica": the query may name an artist and a title. That is only a guess (a band called
+            // "Nothing" would split "nothing else matters"), so it waits for the songs to confirm it before it changes anything.
+            const guess = splitArtistFromQuery(rawQuery, rankedArtists);
+            let remoteSongs = [];
+            if (guess) {
+                remoteSongs = await songsP;
+                if (signal.aborted) return;
+            }
+            const intent = confirmArtistIntent(guess, remoteSongs) ? guess : null;
+            const topArtist = intent ? intent.artist : (rankedArtists[0] || null);
+            const rest = intent ? intent.rest : '';
+            const catalogArtists = intent ? [intent.artist] : rankedArtists;
+
+            const paint = (remoteSongs, remoteAlbums, final) => {
+                if (signal.aborted) return;
+                const catalogSongs = rankCatalogSongs(remoteSongs, rawQuery, topArtist, rest).filter(s => !cleanOwnedKeys.has(`${cleanTrackTitleForMatching(s.artist)}___${cleanTrackTitleForMatching(s.title)}`));
+                const catalogAlbums = rankCatalogAlbums(remoteAlbums, rawQuery, topArtist, rest);
+                renderCatalogTier(catalogSongs, catalogAlbums, catalogArtists, rawQuery, ownedAlbumKeys, { titleFirst: !!intent, final });
+            };
+
+            if (!guess) paint([], [], false);
+            remoteSongs = await songsP;
+            paint(remoteSongs, [], false);
+            paint(remoteSongs, await albumsP, true);
         } catch (err) {
             if (err.name === 'AbortError') return;
             console.warn('[Master Search] Catalog query error:', err);
-            statusSlot.innerHTML = `<span class="text-muted">Unable to reach music catalog</span>`;
+            statusSlot.innerHTML = `<span class="text-muted">Unable to reach the MusicBrainz Catalog</span>`;
         }
     };
 
@@ -4079,7 +4185,7 @@ function setupLibraryFilter(container, context = {}) {
         <div class="search-stream-section" id="libClasstabSearch" hidden></div>
 
         <div class="search-catalog-status-slot" id="libSearchCatalogStatus">
-          ${!navigator.onLine ? `Offline · Showing local library results only` : (rawQuery.length >= 3 ? `<span class="search-catalog-pulse-dot"></span><span>Searching music catalog…</span>` : '')}
+          ${!navigator.onLine ? `Offline · Showing local library results only` : (rawQuery.length >= 3 ? `<span class="search-catalog-pulse-dot"></span><span>Searching the MusicBrainz Catalog…</span>` : '')}
         </div>
 
         <div class="search-catalog-results" id="libSearchCatalogResults"></div>
@@ -4089,7 +4195,7 @@ function setupLibraryFilter(container, context = {}) {
             <div class="search-stream-row is-navigable" id="libCustomSongRow" role="button" tabindex="0">
               <div class="search-row-meta min-w-0 flex-grow-1">
                 <div class="search-row-title text-truncate">Add "${escapeHtml(rawQuery)}" as a custom song</div>
-                <div class="search-row-sub text-truncate">Not in the catalog? Add it yourself, then attach a tab</div>
+                <div class="search-row-sub text-truncate">Not in the MusicBrainz Catalog? Add it yourself, then attach a tab</div>
               </div>
               <button type="button" class="btn btn-sm lib-ghost-action flex-shrink-0 ms-2" id="libCustomSongBtn">Add song</button>
             </div>
@@ -4124,7 +4230,7 @@ function setupLibraryFilter(container, context = {}) {
         filterResults.querySelectorAll('.show-in-library-btn').forEach(btn => {
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                showSongInLibrary(btn.dataset.songId);
+                withButtonBusy(btn, 'Opening…', () => showSongInLibrary(btn.dataset.songId));
             });
         });
 
@@ -4132,12 +4238,12 @@ function setupLibraryFilter(container, context = {}) {
         filterResults.querySelectorAll('.local-song-find-tab-btn').forEach(btn => {
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                openAddTabForSong({
+                withButtonBusy(btn, 'Opening…', () => openAddTabForSong({
                     id: btn.dataset.songId,
                     title: btn.dataset.title,
                     artist: btn.dataset.artist,
                     album: btn.dataset.album
-                });
+                }));
             });
         });
 
@@ -4886,7 +4992,7 @@ function setupSongRowActions(container) {
                     artistMbid = results[0]?.id || null;
                 }
                 if (!artistMbid) {
-                    showToast(`Could not find "${name}" on MusicBrainz.`, 'warning');
+                    showToast(`Could not find "${name}" in the MusicBrainz Catalog.`, 'warning');
                     btn.innerHTML = origHtml;
                     btn.disabled = false;
                     return;
@@ -5014,7 +5120,7 @@ function setupSongRowActions(container) {
             const song = folderLibrarySong(songId);
             if (song && song.tabOptions?.length > 0) {
                 const targetTab = (song.defaultTabId && song.tabOptions.find(t => t.id === song.defaultTabId)) || song.tabOptions[0];
-                await loadSongTab(song, targetTab);
+                await withButtonBusy(btn, btn.classList.contains('btn-theme-icon') ? '' : 'Opening…', () => loadSongTab(song, targetTab));
             }
         });
     });
@@ -5082,7 +5188,7 @@ function setupSongRowActions(container) {
                 }
 
                 if (!releaseGroupMbid) {
-                    showToast(`Could not find "${targetAlb.title}" on MusicBrainz.`, 'warning');
+                    showToast(`Could not find "${targetAlb.title}" in the MusicBrainz Catalog.`, 'warning');
                     exploreLibBtn.innerHTML = origHtml;
                     exploreLibBtn.disabled = false;
                     return;
@@ -5606,6 +5712,30 @@ async function exploreAlbumTracklist(releaseGroupMbid, container, parentArtist =
             return !inLib;
         });
 
+        const trackSongItem = (track, songId = null) => ({
+            id: songId,
+            title: track.title,
+            artist: albumData.artist,
+            artistMbid: albumData.artistMbid,
+            album: albumData.title,
+            albumMbid: albumData.releaseGroupId || albumData.releaseId || null,
+            year: albumData.year,
+            length: track.length || null,
+            trackNumber: track.trackNumber,
+            mediumNumber: track.mediumNumber || 1,
+            mediumTitle: track.mediumTitle || null,
+            mediumFormat: track.mediumFormat || null,
+            recordingMbid: track.recordingMbid,
+            coverUrl: albumData.coverUrl || track.coverUrl || null
+        });
+        // Tracks the library has with no tab yet, in track order: what "Add tabs" walks through
+        const tracksWithoutTab = cleanTracks.map(t => {
+            const song = (t.recordingMbid && existingSongMap.get(`rec:${t.recordingMbid}`)) ||
+                         (t.id && existingSongMap.get(`rec:${t.id}`)) ||
+                         existingSongMap.get(`${(albumData.artist || '').toLowerCase().trim()}:::${(t.title || '').toLowerCase().trim()}`);
+            return song && !songHasTabs(song) ? trackSongItem(t, song.id) : null;
+        }).filter(Boolean);
+
         const allInLib = cleanTracks.length > 0 && missingTracks.length === 0;
         const partialInLib = missingTracks.length > 0 && missingTracks.length < cleanTracks.length;
         const hasAlbumInLibrary = (cleanTracks.length > missingTracks.length) || existingSongs.some(s =>
@@ -5617,7 +5747,16 @@ async function exploreAlbumTracklist(releaseGroupMbid, container, parentArtist =
 
         let addAllBtnHtml = '';
         if (allInLib) {
-            addAllBtnHtml = `<span class="text-muted small flex-shrink-0">All tracks in library</span>`;
+            // In the library but some without a tab: the way on is a button, not a label that reads as finished
+            if (tracksWithoutTab.length) {
+                addAllBtnHtml = `
+                <button type="button" class="btn btn-sm btn-theme-primary px-3 flex-shrink-0" id="addTabsWalkBtn">
+                  Add tabs (${tracksWithoutTab.length})
+                </button>
+                `;
+            } else {
+                addAllBtnHtml = `<span class="text-muted small flex-shrink-0">All tracks in library</span>`;
+            }
         } else if (partialInLib) {
             addAllBtnHtml = `
             <button type="button" class="btn btn-sm btn-theme-primary px-3 flex-shrink-0" id="addAllAlbumTracksBtn">
@@ -5717,6 +5856,10 @@ async function exploreAlbumTracklist(releaseGroupMbid, container, parentArtist =
             selectedArtist = { name: albumData.artist, artistMbid: albumData.artistMbid };
             selectedAlbum = { title: albumData.title, albumMbid: albumData.releaseGroupId || albumData.releaseId || null };
             await switchView('library', false);
+        });
+
+        targetContainer.querySelector('#addTabsWalkBtn')?.addEventListener('click', () => {
+            openAddTabsWalk(tracksWithoutTab, document.getElementById('addTabsWalkBtn'));
         });
 
         // Add single track / find tab

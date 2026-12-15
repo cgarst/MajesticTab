@@ -687,9 +687,9 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
             <div class="d-flex align-items-start gap-3">
               <i class="bi-info-circle-fill fs-5 flex-shrink-0 mt-1"></i>
               <div>
-                <div class="fw-bold text-white small mb-1">Refresh metadata from MusicBrainz and your Guitar Pro files</div>
+                <div class="fw-bold text-white small mb-1">Refresh metadata from the MusicBrainz Catalog and your Guitar Pro files</div>
                 <div class="text-white-50 small" style="font-size: 0.78rem; line-height: 1.45;">
-                  Performs a comprehensive refresh of all library metadata: queries MusicBrainz for canonical <strong>track durations</strong>, official track numbers, release years, and cover artwork, while re-analyzing all stored Guitar Pro tab files to extract accurate guitar and bass tunings and string counts.
+                  Performs a comprehensive refresh of all library metadata: queries the MusicBrainz Catalog for canonical <strong>track durations</strong>, official track numbers, release years, and cover artwork, while re-analyzing all stored Guitar Pro tab files to extract accurate guitar and bass tunings and string counts.
                 </div>
                 <div class="text-white-50 small mt-2" style="font-size: 0.78rem; line-height: 1.45;">
                   <strong>Fill in missing only</strong> fills what is blank, such as track numbers, times and covers, and changes nothing that is already set. It removes no songs and does not read your tab files again.
@@ -735,7 +735,7 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
               <div class="col-6 col-md">
                 <div class="p-2 rounded-2 backup-stat-card">
                   <div class="text-white fw-bold fs-6"><i class="bi-disc text-primary"></i></div>
-                  <div class="text-truncate text-white-50" style="font-size:0.72rem;">MusicBrainz</div>
+                  <div class="text-truncate text-white-50" style="font-size:0.72rem;">MusicBrainz Catalog</div>
                 </div>
               </div>
               <div class="col-6 col-md">
@@ -1134,7 +1134,7 @@ function attachModalHandlers(modal, options = {}) {
         const { current = 0, total = 0, percent = 0, phase = '', name = '' } = progress;
         const unit = phase === 'album' ? 'albums' : (phase === 'tuning' ? 'tab files' : 'songs');
         showTaskProgress(reloadStatusAlert, {
-            label: phase === 'start' ? 'Connecting to MusicBrainz and reading tab files…' : 'Refreshing library metadata…',
+            label: phase === 'start' ? 'Connecting to the MusicBrainz Catalog and reading tab files…' : 'Refreshing library metadata…',
             detail: total > 0 ? `${current} of ${total} ${unit}${name ? ` · ${name}` : ''}` : '',
             value: total > 0 ? percent : null
         });

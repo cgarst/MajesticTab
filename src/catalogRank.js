@@ -36,18 +36,65 @@ function isTop(creditName, creditMbid, top) {
     return (creditMbid && creditMbid === top.id) || norm(creditName) === norm(top.name);
 }
 
-export function rankCatalogAlbums(albums, query, top) {
+// Letters and digits only, so "Guns N' Roses" and "guns n roses" compare equal.
+const words = s => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+// "king nothing metallica": an artist's name sits inside the query and the rest is a title.
+// Returns the first (best-ranked) artist whose whole name is in the query with words left over,
+// and those leftover words; null for a bare artist name or when no artist is named.
+export function splitArtistFromQuery(query, rankedArtists) {
+    const q = ` ${words(query)} `;
+    for (const a of rankedArtists) {
+        const name = words(a.name);
+        if (name.length < 3) continue;
+        const at = q.indexOf(` ${name} `);
+        if (at === -1) continue;
+        const rest = `${q.slice(0, at)} ${q.slice(at + name.length + 2)}`.replace(/\s+/g, ' ').trim();
+        if (rest) return { artist: a, rest };
+    }
+    return null;
+}
+
+// splitArtistFromQuery only guesses ("Nothing" is a band, so "nothing else matters" splits wrongly). The guess stands
+// when the songs returned include one by that artist whose title is the leftover words (or starts with them).
+export function confirmArtistIntent(intent, songs) {
+    if (!intent) return false;
+    return songs.some(so => {
+        if (!isTop(so.artist, so.artistMbid, intent.artist)) return false;
+        const t = words(so.title);
+        return t === intent.rest || t.startsWith(`${intent.rest} `);
+    });
+}
+
+// How well a title answers the words left after the artist is taken out of the query.
+function titleBonus(title, rest) {
+    const t = words(title);
+    if (t === rest) return 300;
+    if (t.startsWith(rest)) return 120;
+    if (t.includes(rest)) return 60;
+    return 0;
+}
+
+// rest: the title words when the query named an artist (see splitArtistFromQuery), else ''.
+export function rankCatalogAlbums(albums, query, top, rest = '') {
     const q = norm(query);
     return albums.map((al, i) => {
         let s = al.score || 0;
-        if (isTop(al.artist, al.artistMbid, top)) s += 150;
+        const byTop = isTop(al.artist, al.artistMbid, top);
+        if (byTop) s += 150;
         if (isJunk(al.title, q) || isJunk(al.artist, q)) s -= 150;
         if (al.primaryType === 'Album') s += 10;
+        if (rest) {
+            const bonus = titleBonus(al.title, rest);
+            s += bonus;
+            // An artist's album that has nothing to do with the title words is noise
+            if (byTop && !bonus) s -= 120;
+        }
         return { al, s, i };
     }).sort((x, y) => y.s - x.s || x.i - y.i).map(x => x.al);
 }
 
-export function rankCatalogSongs(songs, query, top) {
+export function rankCatalogSongs(songs, query, top, rest = '') {
     const q = norm(query);
     // A bare artist-name query: songs merely titled with the name by others are noise.
     const queryIsArtist = !!top && norm(top.name) === q;
@@ -57,6 +104,11 @@ export function rankCatalogSongs(songs, query, top) {
         if (byTop) s += queryIsArtist ? 300 : 120;
         if (isJunk(so.title, q) || isJunk(so.artist, q) || isJunk(so.album, q)) s -= 250;
         if (queryIsArtist && !byTop && norm(so.title) === q) s -= 200;
+        if (rest) {
+            s += titleBonus(so.title, rest);
+            // A title that is the whole query is never demoted, whoever sings it
+            if (!byTop && words(so.title) !== words(query)) s -= 200;
+        }
         return { so, s, i };
     }).sort((x, y) => y.s - x.s || x.i - y.i).map(x => x.so);
 }

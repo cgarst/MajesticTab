@@ -878,7 +878,7 @@ function renderTabsImport(container) {
             <button type="button" class="ct-text imp-kind-btn" data-act="kind" data-kind="album" aria-pressed="${album}">A whole album’s tab book</button>
           </div>` : ''}
           <div class="imp-search-bar">
-            <input type="search" class="form-control form-control-sm" data-act="search-text" value="${esc(text)}" aria-label="Search MusicBrainz for this ${album ? 'album' : 'song'}" placeholder="${album ? 'Artist and album' : 'Artist and song'}">
+            <input type="search" class="form-control form-control-sm" data-act="search-text" value="${esc(text)}" aria-label="Search the MusicBrainz Catalog for this ${album ? 'album' : 'song'}" placeholder="${album ? 'Artist and album' : 'Artist and song'}">
             <button type="button" class="ct-text" data-act="search-go">Search</button>
           </div>
           <div class="imp-results" role="listbox" aria-label="${album ? 'Albums' : 'Songs'} found">
@@ -892,7 +892,7 @@ function renderTabsImport(container) {
               </button>`).join('')}
           </div>
           <div class="imp-custom">
-            <p class="be-option-title">${album ? 'Not on MusicBrainz? Import as a custom album tab book' : 'Not on MusicBrainz? Import as custom music'}</p>
+            <p class="be-option-title">${album ? 'Not in the MusicBrainz Catalog? Import as a custom album tab book' : 'Not in the MusicBrainz Catalog? Import as custom music'}</p>
             <div class="imp-custom-fields">
               <input type="text" class="form-control form-control-sm" data-field="title" value="${esc(custom.title)}" aria-label="${album ? 'Album title' : 'Song title'}" placeholder="${album ? 'Album title' : 'Song title'}" autocomplete="off">
               <input type="text" class="form-control form-control-sm" data-field="artist" value="${esc(custom.artist)}" aria-label="Artist" placeholder="Artist (Custom Music)" autocomplete="off">
@@ -954,7 +954,7 @@ function renderTabsImport(container) {
         const files = pickFilesOnly();
         const can = files || canPickFolder();
         return `
-        <p class="ct-sub">Choose ${files ? 'tab files' : 'a folder of tabs'} (Guitar Pro, PDF, text and Music Pack files, subfolders included). Each file is paired with a song, checked against your library and MusicBrainz, and shown here for you to look over before anything is imported.</p>
+        <p class="ct-sub">Choose ${files ? 'tab files' : 'a folder of tabs'} (Guitar Pro, PDF, text and Music Pack files, subfolders included). Each file is paired with a song, checked against your library and the MusicBrainz Catalog, and shown here for you to look over before anything is imported.</p>
         <fieldset class="imp-strategies">
           <legend class="be-option-title">How the files are named</legend>
           ${STRATEGIES.map((s) => `
@@ -964,7 +964,7 @@ function renderTabsImport(container) {
             </label>`).join('')}
           <p class="ct-sub imp-help">${esc(STRATEGY_HELP[state.strategy])}</p>
         </fieldset>
-        <label class="be-option imp-fallback"><input type="checkbox" class="form-check-input" data-act="custom-all" ${state.customAll ? 'checked' : ''}><span class="be-option-text"><span class="be-option-title">Import everything as custom music</span><span class="be-option-sub">Skip MusicBrainz and save every file under Custom Music.</span></span></label>
+        <label class="be-option imp-fallback"><input type="checkbox" class="form-check-input" data-act="custom-all" ${state.customAll ? 'checked' : ''}><span class="be-option-text"><span class="be-option-title">Import everything as custom music</span><span class="be-option-sub">Skip the MusicBrainz Catalog and save every file under Custom Music.</span></span></label>
         ${state.customAll ? customFolderFieldHtml() : ''}
         ${can ? '' : '<p class="ct-note">Importing a folder needs the MajesticTab app on a computer, or Chrome or Edge. Phones can add tabs to a song one at a time.</p>'}
         <div class="be-actions">
@@ -997,8 +997,8 @@ function renderTabsImport(container) {
             <button type="button" class="ct-text" data-act="choose">Choose another folder</button>`}
           </div>
           ${importing ? '' : `<label class="be-option imp-fallback"><input type="checkbox" class="form-check-input" data-act="skip-existing" ${state.skipExisting ? 'checked' : ''}><span class="be-option-text"><span class="be-option-title">Skip files that add nothing new</span><span class="be-option-sub">A tab file is left out when its song, or its album’s tab book, already has a tab. A pack is left out when its song already has its score, stems, audio and sync data. Check its row to import it anyway. A file already imported is never offered again.</span></span></label>`}
-          ${importing ? '' : `<label class="be-option imp-fallback"><input type="checkbox" class="form-check-input" data-act="custom-all" ${state.customAll ? 'checked' : ''}><span class="be-option-text"><span class="be-option-title">Import everything as custom music</span><span class="be-option-sub">Skip MusicBrainz and save every file under Custom Music using the names from the file.</span></span></label>`}
-          ${importing || state.customAll ? '' : `<label class="be-option imp-fallback"><input type="checkbox" class="form-check-input" data-act="custom-fallback" ${state.customFallback ? 'checked' : ''}><span class="be-option-text"><span class="be-option-title">Import files with no good match as custom music</span><span class="be-option-sub">MusicBrainz is tried first. Songs it cannot find, or only guesses at, are saved under the names from the file.</span></span></label>`}
+          ${importing ? '' : `<label class="be-option imp-fallback"><input type="checkbox" class="form-check-input" data-act="custom-all" ${state.customAll ? 'checked' : ''}><span class="be-option-text"><span class="be-option-title">Import everything as custom music</span><span class="be-option-sub">Skip the MusicBrainz Catalog and save every file under Custom Music using the names from the file.</span></span></label>`}
+          ${importing || state.customAll ? '' : `<label class="be-option imp-fallback"><input type="checkbox" class="form-check-input" data-act="custom-fallback" ${state.customFallback ? 'checked' : ''}><span class="be-option-text"><span class="be-option-title">Import files with no good match as custom music</span><span class="be-option-sub">The MusicBrainz Catalog is tried first. Songs it cannot find, or only guesses at, are saved under the names from the file.</span></span></label>`}
           ${importing || (!state.customAll && !state.customFallback) ? '' : customFolderFieldHtml()}
           ${state.summary ? `<div class="be-status" role="status">${esc(state.summary)}</div>` : ''}
         </div>
@@ -1084,7 +1084,7 @@ function renderTabsImport(container) {
             searches.set(rowId, { text, results, busy: false, error: '' });
         } catch (err) {
             if (seq !== searchSeq) return;
-            searches.set(rowId, { text, results: [], busy: false, error: `Search failed: ${err?.message || 'no answer from MusicBrainz'}` });
+            searches.set(rowId, { text, results: [], busy: false, error: `Search failed: ${err?.message || 'no answer from the MusicBrainz Catalog'}` });
         }
         patch(rowId);
     }
