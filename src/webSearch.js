@@ -64,6 +64,22 @@ export const DEFAULT_SOURCES = [
         urlTemplate: 'https://www.google.com/search?q=%s',
         defaultUrl: 'https://www.google.com/search?q=%s',
         isSeed: true
+    },
+    {
+        id: 'ultimate-guitar',
+        name: 'Ultimate Guitar (Free Account Required)',
+        urlTemplate: 'https://www.ultimate-guitar.com/search.php?title=%s&page=1&type=500',
+        defaultUrl: 'https://www.ultimate-guitar.com/search.php?title=%s&page=1&type=500',
+        includeSearchWords: false,
+        isSeed: true
+    },
+    {
+        id: 'songsterr',
+        name: 'Songsterr (Plus Account Required)',
+        urlTemplate: 'https://www.songsterr.com/?pattern=%s',
+        defaultUrl: 'https://www.songsterr.com/?pattern=%s',
+        includeSearchWords: false,
+        isSeed: true
     }
 ];
 

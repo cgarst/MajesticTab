@@ -82,6 +82,8 @@ const allowedRemoteHosts = new Set([
   'www.google.com',
   'duckduckgo.com',
   'www.duckduckgo.com',
+  'www.ultimate-guitar.com', // default search provider, opened in the system browser
+  'www.songsterr.com', // default search provider, opened in the system browser
 ]);
 
 async function copyAsset(source, destination) {
