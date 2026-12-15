@@ -132,8 +132,10 @@ function makeProvidersGroup() {
 
         // Individual provider rows
         const renderProvider = (src, rowsEl, isNew = false) => {
-            const kinds = isApiSource(src) ? 'Tabs' : [src.forTab !== false && 'Tabs', src.forAudio !== false && 'Audio'].filter(Boolean).join(' and ') || 'No searches';
-            const helpText = `${src.urlTemplate || 'No URL template'}${isApiSource(src) ? ' • API' : ''} • ${kinds}${src.isSeed ? ' • Built-in' : ''}`;
+            // Each kind a provider searches, with the extra words it adds after the artist and song
+            const kindText = (on, label, words) => on && `${label}${String(words || '').trim() ? ` + “${String(words).trim()}”` : ''}`;
+            const kinds = isApiSource(src) ? 'Tabs' : [kindText(src.forTab !== false, 'Tabs', src.tabWords), kindText(src.forAudio !== false, 'Audio', src.audioWords)].filter(Boolean).join(' • ') || 'No searches';
+            const helpText = `${src.urlTemplate || 'No URL template'}${isApiSource(src) ? ' • API' : ''} • ${kinds}`;
 
             // A built-in has nothing to change: its row only says what it is
             if (src.isSeed) {
