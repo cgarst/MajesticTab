@@ -23,6 +23,7 @@
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
 <script>try { var t = localStorage.getItem('majestictab_theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}</script>
+<script>/* The undecorated Windows shell: mark it before main.js loads, so the splash's drag strip (design.css) is there from the first paint */ try { if (window.__TAURI__ && /Win/i.test(navigator.platform)) document.documentElement.classList.add('tauri-windows'); } catch (e) {}</script>
 </head>
 <body class="library-view-active">
   <div id="bootSplash" role="status" aria-label="Loading"><div class="boot-drag" data-tauri-drag-region aria-hidden="true"></div><div class="boot-brand" aria-hidden="true"><span class="boot-wordmark">Majestic<b>Tab</b></span></div><div class="boot-chord-wrap" aria-hidden="true"><div class="boot-fretboard" id="bootFretboard"><div class="boot-fret-wires"><i></i><i></i><i></i><i></i><i></i></div></div><div class="boot-chord-reveal" id="bootChordReveal"><span class="boot-chord-name" id="bootChordName"></span><span class="boot-chord-rule"></span></div></div><div class="boot-status" aria-hidden="true"><span class="mt-loader"><i></i><i></i><i></i></span><span>Loading…</span></div></div>
