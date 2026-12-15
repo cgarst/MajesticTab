@@ -16,7 +16,7 @@ import { MOVED_HASHES_KEY } from './storage/songFolderReconcile.js';
 import { loadSongView, bookPrintOf, isTextTabRel, isTextTabId } from './storage/songFolderMerge.js';
 import { ConflictError, readText, writeText } from './storage/contract.js';
 import { storeSource } from './storage/packStore.js';
-import { writeMappingFile, writeSelected, writeAudio, writeStemGroup, writePinned, writeDefaultTab, writeSongFacts, writeSongMusicBrainz, writeTabTuning, writeSynthMidi } from './folderLibraryWrite.js';
+import { writeMappingFile, writeSelected, writeAudio, writeStemGroup, writePinned, writeDefaultTab, writeSongFacts, writeSongMusicBrainz, writeTabTuning, writeTabDetails, fillTabDetails, writeSynthMidi } from './folderLibraryWrite.js';
 import { readSongJson, updateSongJson, putSongIndex } from './storage/songJson.js';
 import * as housekeeping from './folderLibraryHousekeeping.js';
 import { planFolderMove, planFolderDelete, runFolderMove, runFolderDelete, isInside } from './storage/pathMove.js';
@@ -590,6 +590,14 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
         },
+        /** Fills the details of a path song's tab that song.json lacks (see writeTabDetails), then reads the tree again. Null where this device keeps no library or for an unknown song. */
+        async setTabDetails(path, req) {
+            const view = on() && store ? views.get(path) : null;
+            if (!view) return null;
+            const out = await writeTabDetails(store, view, req, baseFor(path));
+            if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
+            return out;
+        },
         /** Links a MIDI file to a path song's text or PDF tab, or removes it with null (see writeSynthMidi), then reads the tree again. Null where this device keeps no library or for an unknown song. */
         async setSynthMidi(path, midi) {
             const view = on() && store ? views.get(path) : null;
@@ -646,6 +654,14 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             // a text tab's id is its name; its bytes' hash is `hash`. A folder not read yet (made since the last read, or new) is hashed by the writer (null)
             const have = target && !pendingPaths.has(target.path) ? (target.scores || []).flatMap((x) => [x.sha256, x.hash]).filter(Boolean) : null;
             const out = await addToSongFolder(await ensureStore(), { ...req, known, have });
+            if (out.ok && out.pack?.added && req.pack?.data) {
+                // a pack's scores carry their tuning, string count and audio only inside the file: read them now so song.json lists them as it does for a loose tab
+                try {
+                    const { packScoreDetails } = await import('./folderLibraryTabMeta.js');
+                    const found = await packScoreDetails(req.pack.data);
+                    if (found.length) await updateSongJson(store, out.path, (doc) => { for (const { sha256, details } of found) doc.tabs[sha256] = fillTabDetails({ ...(doc.tabs[sha256] ?? {}) }, details); });
+                } catch (err) { console.warn('The details of the pack\'s scores were not saved:', err); }
+            }
             if (out.ok && !reread) pendingPaths.add(out.path);   // folders made since the last read, so a second add of the same name finds them (cleared when the tree is read)
             if (reread && out.ok && (out.created || out.added.length || out.pack?.added || !views.has(out.path))) await this.refresh();
             return out;

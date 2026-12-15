@@ -40,6 +40,8 @@ let activeReloadState = {
     completionListeners: new Set()
 };
 
+let activeTabMetaState = { running: false, abortController: null };
+
 const EXCLUDED_SETTINGS_KEYS = [
     'majestictab_theme',
     'majestictab_sheet_mode',
@@ -436,7 +438,7 @@ function leaveEmbeddedBackup() {
 
 /**
  * Open the Data Management modal
- * @param {'backup'|'restore'|'reload'|'cache'|'delete'} initialTab
+ * @param {'backup'|'restore'|'reload'|'tabmeta'|'cache'|'delete'} initialTab
  */
 export async function openBackupModal(initialTab = 'backup', options = {}) {
     // Data management lives in Settings, on the Data management page. There is no popup.
@@ -687,12 +689,12 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
             <div class="d-flex align-items-start gap-3">
               <i class="bi-info-circle-fill fs-5 flex-shrink-0 mt-1"></i>
               <div>
-                <div class="fw-bold text-white small mb-1">Refresh metadata from the MusicBrainz Catalog and your Guitar Pro files</div>
+                <div class="fw-bold text-white small mb-1">Refresh metadata from the MusicBrainz Catalog</div>
                 <div class="text-white-50 small" style="font-size: 0.78rem; line-height: 1.45;">
-                  Performs a comprehensive refresh of all library metadata: queries the MusicBrainz Catalog for canonical <strong>track durations</strong>, official track numbers, release years, and cover artwork, while re-analyzing all stored Guitar Pro tab files to extract accurate guitar and bass tunings and string counts.
+                  Asks the MusicBrainz Catalog for each song's <strong>track time</strong>, official track number, release year and cover art.
                 </div>
                 <div class="text-white-50 small mt-2" style="font-size: 0.78rem; line-height: 1.45;">
-                  <strong>Fill in missing only</strong> fills what is blank, such as track numbers, times and covers, and changes nothing that is already set. It removes no songs and does not read your tab files again.
+                  <strong>Fill in missing only</strong> fills what is blank, such as track numbers, times and covers, and changes nothing that is already set. It removes no songs and does not read your tab files.
                 </div>
                 <div class="text-white-50 small mt-2 pt-2 border-top border-secondary border-opacity-25" style="font-size: 0.74rem;">
                   <i class="bi-shield-check text-success me-1"></i> Your attached tabs, and custom tab assignments will remain completely intact.
@@ -712,6 +714,21 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
             <button type="button" class="btn btn-sm btn-theme-primary px-4 d-flex align-items-center gap-2" id="reloadExecuteBtn" ${(activeReloadState.running || songs.length === 0) ? 'disabled' : ''}>
               ${activeReloadState.running ? 'Reloading…' : 'Reload metadata'}
             </button>
+          </div>
+        </div>
+
+        <!-- TAB: RELOAD TAB METADATA -->
+        <div id="tabMetaTabContent" style="display: ${activeTab === 'tabmeta' ? 'block' : 'none'};">
+          <div class="p-3 rounded-3 mb-3" style="background: var(--bg-card); border: 1px solid var(--border-subtle);">
+            <div class="fw-bold text-white small mb-1">Refresh metadata from your Guitar Pro tabs</div>
+            <div class="text-white-50 small" style="font-size: 0.78rem; line-height: 1.45;">
+              Reads each Guitar Pro tab the library lists without its tuning, string count or embedded audio, such as a tab inside a song pack, and saves what it finds so the song shows under its tuning. A value that is already set is not changed, and nothing is added to your packs. A tab that is not on this device is skipped.
+            </div>
+          </div>
+          <div id="tabMetaStatusAlert" class="small mb-2" style="display:none;" role="status"></div>
+          <div class="d-flex justify-content-end gap-2 pt-1">
+            <button type="button" class="btn btn-sm btn-theme-outline px-3" id="tabMetaCancelBtn">${activeTabMetaState.running ? 'Stop' : 'Cancel'}</button>
+            <button type="button" class="btn btn-sm btn-theme-primary px-4" id="tabMetaExecuteBtn" ${activeTabMetaState.running ? 'disabled' : ''}>${activeTabMetaState.running ? 'Reading…' : 'Reload tab metadata'}</button>
           </div>
         </div>
 
@@ -848,6 +865,50 @@ function attachModalHandlers(modal, options = {}) {
     modal.querySelector('#restoreCancelBtn')?.addEventListener('click', closeBackupModal);
     modal.querySelector('#cacheCancelBtn')?.addEventListener('click', closeBackupModal);
     modal.querySelector('#deleteCancelBtn')?.addEventListener('click', closeBackupModal);
+
+    // --- RELOAD TAB METADATA ---
+    const tabMetaExecuteBtn = modal.querySelector('#tabMetaExecuteBtn');
+    const tabMetaCancelBtn = modal.querySelector('#tabMetaCancelBtn');
+    const tabMetaStatusAlert = modal.querySelector('#tabMetaStatusAlert');
+    tabMetaCancelBtn?.addEventListener('click', () => {
+        if (activeTabMetaState.running) activeTabMetaState.abortController?.abort();
+        else closeBackupModal();
+    });
+    tabMetaExecuteBtn?.addEventListener('click', async () => {
+        if (activeTabMetaState.running) return;
+        activeTabMetaState = { running: true, abortController: new AbortController() };
+        tabMetaExecuteBtn.disabled = true;
+        tabMetaExecuteBtn.textContent = 'Reading…';
+        if (tabMetaCancelBtn) tabMetaCancelBtn.textContent = 'Stop';
+        showTaskProgress(tabMetaStatusAlert, { label: 'Reading tab metadata…' });
+        const signal = activeTabMetaState.abortController.signal;
+        try {
+            const { reloadTabMetadata } = await import('./folderLibraryTabMeta.js');
+            const stats = await reloadTabMetadata({
+                signal,
+                onProgress: ({ step, total, name }) => showTaskProgress(tabMetaStatusAlert, { label: 'Reading tab metadata…', detail: `${step} of ${total} tabs · ${name}`, value: (step / total) * 100 }),
+            });
+            window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+            if (!stats) showTaskResult(tabMetaStatusAlert, 'warn', 'This device keeps no library');
+            else if (!stats.total) showTaskResult(tabMetaStatusAlert, 'done', 'Every Guitar Pro tab already has its details');
+            else {
+                const parts = [`${stats.tabs} ${stats.tabs === 1 ? 'tab' : 'tabs'} updated`];
+                if (stats.tunings) parts.push(`${stats.tunings} ${stats.tunings === 1 ? 'tuning' : 'tunings'}`);
+                if (stats.embeddedAudio) parts.push(`${stats.embeddedAudio} with embedded audio`);
+                if (stats.skipped) parts.push(`${stats.skipped} not on this device`);
+                if (stats.errors.length) parts.push(`${stats.errors.length} could not be saved`);
+                showTaskResult(tabMetaStatusAlert, stats.errors.length ? 'warn' : 'done', `${signal.aborted ? 'Stopped. ' : ''}${parts.join(' · ')}`);
+            }
+        } catch (err) {
+            console.error('Reloading tab metadata failed:', err);
+            showTaskResult(tabMetaStatusAlert, 'error', `Could not reload tab metadata. ${err.message}`);
+        } finally {
+            activeTabMetaState = { running: false, abortController: null };
+            tabMetaExecuteBtn.disabled = false;
+            tabMetaExecuteBtn.textContent = 'Reload tab metadata';
+            if (tabMetaCancelBtn) tabMetaCancelBtn.textContent = 'Cancel';
+        }
+    });
 
     // --- CLEAR CACHE ACTION ---
     const cacheExecuteBtn = modal.querySelector('#cacheExecuteBtn');
@@ -1134,7 +1195,7 @@ function attachModalHandlers(modal, options = {}) {
         const { current = 0, total = 0, percent = 0, phase = '', name = '' } = progress;
         const unit = phase === 'album' ? 'albums' : (phase === 'tuning' ? 'tab files' : 'songs');
         showTaskProgress(reloadStatusAlert, {
-            label: phase === 'start' ? 'Connecting to the MusicBrainz Catalog and reading tab files…' : 'Refreshing library metadata…',
+            label: phase === 'start' ? 'Connecting to the MusicBrainz Catalog…' : 'Refreshing library metadata…',
             detail: total > 0 ? `${current} of ${total} ${unit}${name ? ` · ${name}` : ''}` : '',
             value: total > 0 ? percent : null
         });

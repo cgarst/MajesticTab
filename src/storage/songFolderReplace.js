@@ -9,11 +9,11 @@ import { sha256 } from '../mpak/core/index.js';
 const toBytes = (d) => (d instanceof Uint8Array ? d : new Uint8Array(d));
 
 /**
- * @param req { rel (the file's path inside the song folder), data, tuning?, stringCount?, moved? }
+ * @param req { rel (the file's path inside the song folder), data, tuning?, stringCount?, hasEmbeddedAudio? (true or false, from the new file; left out when not known), moved? }
  *   `moved` is for a pack, [[old score sha256, new score sha256]]: the old pack is not read (it may be in the cloud only)
  * @returns { ok: true, changed, sha256, version } | { ok: false, reason }
  */
-export async function replaceScoreFile(store, songPath, { rel, data, tuning = null, stringCount = null, moved = null }) {
+export async function replaceScoreFile(store, songPath, { rel, data, tuning = null, stringCount = null, hasEmbeddedAudio = null, moved = null }) {
     const full = `${songPath}/${rel}`;
     const bytes = toBytes(data);
     if (!bytes.byteLength) return { ok: false, reason: 'empty-file' };
@@ -33,6 +33,8 @@ export async function replaceScoreFile(store, songPath, { rel, data, tuning = nu
                     const details = { ...doc.tabs[from] };
                     if (tuning) details.tuning = tuning;
                     if (stringCount) details.stringCount = stringCount;
+                    // the audio of the old file is not the new one's: it is set from the new file, or dropped to be read again
+                    if (hasEmbeddedAudio === true) details.hasEmbeddedAudio = true; else delete details.hasEmbeddedAudio;
                     doc.tabs[to] = details;
                     delete doc.tabs[from];
                 }

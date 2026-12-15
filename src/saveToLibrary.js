@@ -260,7 +260,7 @@ export async function openSaveToLibraryModal(file) {
                 });
             const { getSongKey } = await import('./soundPlayer.js');
             const openKey = looseFile && !unpacked ? getSongKey() : null;
-            const out = await saveOpenFileToFolder(file, songMeta, { tuning: savedTunings[0] || null, stringCount: meta?.stringCount || null, label: file.tabName || file.name });
+            const out = await saveOpenFileToFolder(file, songMeta, { tuning: savedTunings[0] || null, stringCount: meta?.stringCount || null, hasEmbeddedAudio: Boolean(meta?.hasEmbeddedAudio), label: file.tabName || file.name });
             if (!out?.ok) throw new Error(out?.reason || 'not saved');
             let carried = true;
             if (openKey?.startsWith(OPEN_KEY_MARK)) await carryOpenFileData(openKey, out).catch((err) => { carried = false; console.warn('[SaveToLibrary] Could not carry the open file\'s audio over:', err); });

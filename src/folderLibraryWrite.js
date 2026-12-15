@@ -189,6 +189,30 @@ export async function writeTabTuning(store, view, { tabId, tuning, stringCount =
     return { ok: true };
 }
 
+/** Fills the details a tab entry lacks (`tuning`, `stringCount`, `hasEmbeddedAudio`) into `entry`; a detail already there, even an empty tuning ("Not set"), is kept. */
+export function fillTabDetails(entry, details = {}) {
+    if (typeof details.tuning === 'string' && details.tuning && entry.tuning == null) entry.tuning = details.tuning;
+    if (Number.isInteger(details.stringCount) && details.stringCount > 0 && !(Number.isInteger(entry.stringCount) && entry.stringCount > 0)) entry.stringCount = details.stringCount;
+    if (details.hasEmbeddedAudio === true) entry.hasEmbeddedAudio = true;
+    return entry;
+}
+
+/**
+ * Fills details of a tab that song.json does not have yet (`tuning`, `stringCount`, `hasEmbeddedAudio`) from reading the score. A detail already there, even an empty
+ * tuning ("Not set"), is kept: this only fills.
+ */
+export async function writeTabDetails(store, view, { tabId, details = {} }, { songBaseline } = {}) {
+    if (!view || view.kind === 'book') return { ok: false, reason: 'not-a-song' };
+    const score = (view.scores || []).find((s) => s.sha256 === tabId);
+    if (!score) return { ok: false, reason: 'unknown-tab' };
+    const saved = await updateSongJson(store, view.path, (doc) => {
+        const entry = { ...(doc.tabs[tabId] ?? score.meta ?? {}) };
+        doc.tabs[tabId] = fillTabDetails(entry, details);
+    }, songBaseline ? { baseline: songBaseline.get() } : {});
+    songBaseline?.set(saved.doc ? { doc: saved.doc, version: saved.version } : null);
+    return { ok: true };
+}
+
 /**
  * Links a MIDI file to a song's text or PDF tab: the file goes into the song folder and song.json `synthMidi` names it; the one it replaces is deleted.
  * `midi` null removes the linked file. A MIDI inside a .mpak is not touched (the pack is never written).

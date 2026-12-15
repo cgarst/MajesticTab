@@ -705,7 +705,7 @@ export async function importToFolder(lib, row, file) {
             req = { rel, data, moved };
         } else {
             const meta = await detectFileMetadata(file, file.name).catch(() => null);
-            req = { rel, data, tuning: meta?.primaryTuning || null, stringCount: meta?.stringCount || null };
+            req = { rel, data, tuning: meta?.primaryTuning || null, stringCount: meta?.stringCount || null, hasEmbeddedAudio: meta ? Boolean(meta.hasEmbeddedAudio) : null };
         }
         const out = await lib.replaceScore(path, req, { reread: false });
         if (!out?.ok) throw new Error(out?.reason || 'not replaced');

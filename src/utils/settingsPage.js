@@ -474,7 +474,8 @@ export function initSettingsPage() {
     // Upkeep for the library in folders. The earlier library's repairs (duplicates, tab sets, missing files, orphaned files and the rest) are not
     // offered: they worked on the library from before the folders
     const upkeep = taskGroup('Upkeep',
-        ...[taskRow('reload', 'Reload library metadata', 'Refresh covers, durations and album details.', 'Reload'),
+        ...[taskRow('reload', 'Reload MusicBrainz metadata', 'Refresh covers, track times, years and album details from the MusicBrainz Catalog.', 'Reload'),
+            taskRow('tabmeta', 'Reload tab metadata', 'Read tunings and embedded audio from Guitar Pro tabs the library lists without them.', 'Reload', false, 'Reload tab metadata'),
             makeNeedsAttentionRow()]);
     if (libraryRows) panes.library?.appendChild(upkeep);
     // Classical tab sits in Data management, above the Danger zone; renderClasstabPane fills it

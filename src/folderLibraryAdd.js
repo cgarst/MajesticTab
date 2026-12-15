@@ -36,7 +36,7 @@ export async function saveOpenFileToFolder(file, song, tab = {}) {
         tabRef = own?.sha256 || scores[0]?.sha256 || null;
         req = { song, pack: { name: unpacked.packFile.name || `${song.title}.mpak`, data: await bytesOf(unpacked.packFile), scoreHashes: scores.map((x) => x.sha256).filter(Boolean) } };
     } else {
-        req = { song, scores: [{ name: file.name, data: await bytesOf(file), label: tab.label || file.tabName || file.name, tuning: tab.tuning || null, stringCount: tab.stringCount || null, sourceUrl: file.sourceUrl || null, sourceWebsite: file.sourceWebsite || null }] };
+        req = { song, scores: [{ name: file.name, data: await bytesOf(file), label: tab.label || file.tabName || file.name, tuning: tab.tuning || null, stringCount: tab.stringCount || null, hasEmbeddedAudio: tab.hasEmbeddedAudio === true, sourceUrl: file.sourceUrl || null, sourceWebsite: file.sourceWebsite || null }] };
     }
     const out = await lib.addMusic(req);
     if (!out?.ok) return out || { ok: false, reason: 'error' };
