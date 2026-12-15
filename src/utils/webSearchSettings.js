@@ -53,7 +53,7 @@ function makeProvidersGroup() {
     const container = el('div', 'sgroup');
     const heading = el('h3', '', 'Search providers');
     container.appendChild(heading);
-    container.appendChild(note('Search using a website on your browser or with an API. <a href="https://majestictab.zathu.net/guide/settings.html#api-providers" target="_blank" rel="noopener noreferrer">API requirements</a>'));
+    container.appendChild(note('Search using a website on your browser or with <a href="https://majestictab.zathu.net/guide/settings.html#api-providers" target="_blank" rel="noopener noreferrer">a compatible API</a>.'));
 
     const listWrap = el('div', 'mt-2');
     container.appendChild(listWrap);
