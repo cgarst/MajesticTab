@@ -6823,3 +6823,8 @@ body.phone-reader .sound-mixer-card { max-width: none !important; border-radius:
 @media (max-width: 576px) {
   .custom-folder-toolbar, .custom-select-bar, .custom-section-label, .custom-show-more-wrap { padding-inline: 16px; }
 }
+
+/* Quiet text button: grey ink, no fill, one tone step on hover; replaces bare link-style buttons */
+.btn-quiet { background: transparent; border: 0; box-shadow: none; color: var(--ink2); font-weight: 500; min-height: 32px; min-width: 32px; padding: 4px 8px; text-decoration: none; }
+@media (hover: hover) { .btn-quiet:hover:not(:disabled) { background: var(--s3); color: var(--ink); } }
+@media (pointer: coarse) { .btn-quiet { min-height: 44px; min-width: 44px; } }

@@ -2105,7 +2105,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
                           ${bookPdfs.map(t => `
                              <span class="book-item d-inline-flex align-items-center">
                                <button type="button" class="play-album-tab-chip-btn album-book-link text-truncate" data-tab-id="${t.id}" title="Open book: ${escapeHtml(t.name)}">${escapeHtml(String(t.name).replace(/\.pdf$/i, ''))}</button>
-                               <button class="btn btn-link p-0 text-muted remove-album-tab-chip-btn ms-1" data-tab-id="${t.id}" aria-label="Remove ${escapeHtml(t.name)}" title="Remove book"><i class="bi-x"></i></button>
+                               <button class="btn btn-quiet remove-album-tab-chip-btn ms-1" data-tab-id="${t.id}" aria-label="Remove ${escapeHtml(t.name)}" title="Remove book"><i class="bi-x"></i></button>
                              </span>
                            `).join('')}
                           <button class="btn btn-sm btn-theme-outline flex-shrink-0" id="addSongsFromBookPdfBtn" title="Create songs from page ranges of a book PDF">Set book pages</button>
@@ -3702,7 +3702,7 @@ function setupLibraryFilter(container, context = {}) {
                   <img loading="lazy" decoding="async" src="${cover}" class="shelf-cover flex-shrink-0" style="width: 44px; height: 44px; border-radius: var(--r); object-fit: cover; background: var(--s3);" alt="" onerror="this.onerror=null; this.src='${getPlaceholderCoverSvg(alb.title)}'">
                   <div class="search-row-meta min-w-0 flex-grow-1">
                     <div class="search-row-title text-truncate">${escapeHtml(alb.title)}</div>
-                    <div class="search-row-sub text-truncate">${alb.year ? `${alb.year} · ` : ''}${escapeHtml(alb.primaryType || 'Album')}${isInLib ? ' · <span class="text-info">In Library</span>' : ''}</div>
+                    <div class="search-row-sub text-truncate">${alb.year ? `${alb.year} · ` : ''}${escapeHtml(alb.primaryType || 'Album')}${isInLib ? ' · <span>In Library</span>' : ''}</div>
                   </div>
                   <div class="search-album-actions d-flex align-items-center gap-2 flex-shrink-0 ms-2">
                     <button type="button" class="btn btn-sm lib-ghost-action view-album-tracks-btn" data-album-id="${alb.id}" data-album-title="${escapeHtml(alb.title)}" title="View tracks">
@@ -4310,7 +4310,7 @@ function renderArtistCollageHtml(artist) {
 
     if (covers.length === 0) {
         if (isCustom) {
-            return `<div class="artist-thumbnail artist-thumbnail-empty flex-shrink-0 d-flex align-items-center justify-content-center" style="background: rgba(255, 255, 255, 0.05); border-radius: 50%;"><i class="bi-music-note-list text-info fs-4"></i></div>`;
+            return `<div class="artist-thumbnail artist-thumbnail-empty flex-shrink-0 d-flex align-items-center justify-content-center" style="background: rgba(255, 255, 255, 0.05); border-radius: 50%;"><i class="bi-music-note-list fs-4"></i></div>`;
         }
         return `<img loading="lazy" decoding="async" src="${getPlaceholderCoverSvg(artist.name)}" class="artist-thumbnail flex-shrink-0" alt="${escapeHtml(artist.name)}" draggable="false">`;
     }
@@ -4380,7 +4380,7 @@ function renderPinnedSongTile(song) {
                   data-artist-name="${escapeHtml(artistName)}" 
                   data-album-title="${escapeHtml(albumName)}" 
                   title="${albumName ? `Go to album: ${escapeHtml(albumName)}` : `Go to artist: ${escapeHtml(artistName)}`}">
-            <i class="bi-folder2-open text-info"></i>
+            <i class="bi-folder2-open"></i>
           </button>
         ` : ''}
 

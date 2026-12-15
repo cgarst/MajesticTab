@@ -274,7 +274,7 @@ export function updateRealAudioDockIcon() {
     }
 
     if (badgeIcon) {
-        badgeIcon.className = `${iconClass} ${isLocal ? 'text-info' : 'text-danger'}`;
+        badgeIcon.className = `${iconClass} ${isLocal ? '' : 'text-danger'}`;
     }
     if (titleEl) {
         titleEl.textContent = 'Original';

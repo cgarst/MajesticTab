@@ -163,7 +163,7 @@ export function updateBookmarkButtonIcon() {
                          bookmarksState.outline.some(o => (o.relativePageIndex !== undefined ? o.relativePageIndex : o.pageIndex) === currentPage);
 
     btn.innerHTML = isBookmarked
-        ? '<i class="bi-bookmark-fill text-info"></i>'
+        ? '<i class="bi-bookmark-fill"></i>'
         : '<i class="bi-bookmark"></i>';
 
     if (isBookmarked) {
@@ -235,7 +235,7 @@ export function renderBookmarksList() {
             targetWrapper.className = 'pdf-bookmark-target';
             targetWrapper.title = `Jump to page ${bm.pageIndex + 1}`;
             targetWrapper.innerHTML = `
-                <i class="bi-bookmark-fill text-info me-2 flex-shrink-0" style="font-size: 0.82rem;"></i>
+                <i class="bi-bookmark-fill me-2 flex-shrink-0" style="font-size: 0.82rem;"></i>
                 <span class="text-truncate small pdf-bookmark-title">${escapeHtml(bm.title)}</span>
             `;
             targetWrapper.addEventListener('click', () => {

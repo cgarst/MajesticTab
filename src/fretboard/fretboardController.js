@@ -564,7 +564,7 @@ class FretboardController {
             legendContainer.style.display = 'inline-flex';
             legendContainer.innerHTML = `
                 <div class="fretboard-track-badge" id="fretboardTrackBadge" title="${name}">
-                    <i class="bi-music-note-beamed text-info"></i>
+                    <i class="bi-music-note-beamed"></i>
                     <span class="fretboard-track-name text-truncate" id="fretboardTrackName">${name}</span>
                 </div>
             `;

@@ -367,7 +367,7 @@
     <div id="synthTrackVisibilitySection" class="mb-3" style="display: none;">
       <div class="d-flex align-items-center justify-content-between mb-1">
         <label class="form-label small mb-0 fw-semibold text-muted">Tracks:</label>
-        <span class="d-flex gap-3"><button type="button" class="btn btn-sm btn-link p-0 text-decoration-none small text-white-50" id="synthShowAllTracksBtn">Show all</button></span>
+        <span class="d-flex gap-3"><button type="button" class="btn btn-sm btn-quiet" id="synthShowAllTracksBtn">Show all</button></span>
       </div>
       <div id="synthTrackList" class="d-flex flex-column gap-1 mb-1"></div>
       <div class="form-check form-switch mb-0 mt-2">
@@ -495,7 +495,7 @@
 <div id="pdfBookmarksPanel" class="synth-panel pdf-bookmarks-panel" style="display: none;">
   <div class="synth-panel-header">
     <div class="d-flex align-items-center text-truncate me-2">
-      <i class="bi-bookmark-star text-info me-2 fs-6"></i>
+      <i class="bi-bookmark-star me-2 fs-6"></i>
       <span class="synth-panel-title text-truncate" id="pdfBookmarksPanelTitle">Bookmarks</span>
     </div>
     <button class="brand-btn p-1 px-2 text-muted" id="pdfBookmarksPanelCloseBtn" title="Close">
@@ -876,7 +876,7 @@
         </div>
         <div class="d-flex justify-content-between align-items-center mt-1">
           <span class="small text-white-50">50%</span>
-          <span class="small fw-semibold text-info" id="gpSheetScaleValue">80%</span>
+          <span class="small fw-semibold" id="gpSheetScaleValue">80%</span>
           <span class="small text-white-50">150%</span>
         </div>
       </div>
@@ -936,7 +936,7 @@
 
       </div>
       <button class="btn theme-control-btn w-100 d-flex align-items-center justify-content-center gap-2 py-2" id="defaultsModalBtn" type="button">
-        <i class="bi-sliders2 text-info"></i> Defaults...
+        <i class="bi-sliders2"></i> Defaults...
       </button>
 
     </div>
@@ -989,7 +989,7 @@
             <i class="bi-file-earmark-zip text-danger"></i> Bulk Export...
           </button>
           <button class="btn btn-theme-outline btn-sm w-100 d-flex align-items-center justify-content-center gap-2" id="reloadLibraryMetadataBtn" type="button">
-            <i class="bi-arrow-repeat text-info"></i> Reload Library Metadata...
+            <i class="bi-arrow-repeat"></i> Reload Library Metadata...
           </button>
           <button class="btn btn-theme-outline btn-sm w-100 d-flex align-items-center justify-content-center gap-2" id="clearCacheBtn" type="button">
             <i class="bi-brush text-warning"></i> Clear Cached Data...
@@ -1347,7 +1347,7 @@
       <div class="d-flex align-items-center justify-content-between mb-1">
         <label class="form-label small mb-0 fw-semibold text-muted">Tracks</label>
         <span class="d-flex align-items-center gap-3">
-          <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none small text-white-50" id="synthMixResetBtn">Reset mix</button>
+          <button type="button" class="btn btn-sm btn-quiet" id="synthMixResetBtn">Reset mix</button>
         </span>
       </div>
       <div id="synthMixerList" class="d-flex flex-column gap-1"></div>
@@ -1355,7 +1355,7 @@
       <div id="afStemSection" hidden>
       <div class="d-flex align-items-center justify-content-between mb-1">
         <label class="form-label small mb-0 fw-semibold text-muted" id="afStemLabel">Stems</label>
-        <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none small text-white-50" id="afStemReset">Reset mix</button>
+        <button type="button" class="btn btn-sm btn-quiet" id="afStemReset">Reset mix</button>
       </div>
       <div id="afStemList" class="d-flex flex-column gap-1" role="group" aria-labelledby="afStemLabel"></div>
     </div>
@@ -2088,7 +2088,7 @@
     <div class="fretboard-dock-left">
       <div class="fretboard-tracks-legend" id="fretboardTracksLegend">
         <div class="fretboard-track-badge" id="fretboardTrackBadge" title="Active Instrument Track">
-          <i class="bi-music-note-beamed text-info"></i>
+          <i class="bi-music-note-beamed"></i>
           <span class="fretboard-track-name text-truncate" id="fretboardTrackName">Guitar</span>
         </div>
       </div>

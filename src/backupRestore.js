@@ -623,7 +623,7 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
               </div>
               <div class="d-flex align-items-center gap-2 flex-wrap">
                 <span class="small text-white-50" id="restoreExportedDate" style="font-size: 0.75rem;"></span>
-                <button type="button" class="btn btn-sm btn-link p-0 text-white-50 text-decoration-none" id="restoreChangeFileBtn" style="font-size: 0.75rem;">Change</button>
+                <button type="button" class="btn btn-sm btn-quiet" id="restoreChangeFileBtn" style="font-size: 0.75rem;">Change</button>
               </div>
             </div>
             <div class="text-white-50 small" id="restoreCounts"></div>
@@ -646,7 +646,7 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
           <!-- Library status Overview -->
           <div class="backup-summary-box p-3 rounded-3 mb-3">
             <div class="small fw-semibold text-white mb-2 d-flex align-items-center gap-2">
-              <i class="bi-music-note-list text-info"></i> Library status
+              <i class="bi-music-note-list"></i> Library status
             </div>
             <div class="row g-2 text-white-50 small">
               <div class="col-6 col-md">
@@ -685,7 +685,7 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
           <!-- Informational Card -->
           <div class="p-3 rounded-3 mb-3" style="background: var(--bg-card); border: 1px solid var(--border-subtle);">
             <div class="d-flex align-items-start gap-3">
-              <i class="bi-info-circle-fill text-info fs-5 flex-shrink-0 mt-1"></i>
+              <i class="bi-info-circle-fill fs-5 flex-shrink-0 mt-1"></i>
               <div>
                 <div class="fw-bold text-white small mb-1">Refresh metadata from MusicBrainz and your Guitar Pro files</div>
                 <div class="text-white-50 small" style="font-size: 0.78rem; line-height: 1.45;">
@@ -728,7 +728,7 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
             <div class="row g-2 text-white-50 small">
               <div class="col-6 col-md">
                 <div class="p-2 rounded-2 backup-stat-card">
-                  <div class="text-white fw-bold fs-6"><i class="bi-image text-info"></i></div>
+                  <div class="text-white fw-bold fs-6"><i class="bi-image"></i></div>
                   <div class="text-truncate text-white-50" style="font-size:0.72rem;">Album art</div>
                 </div>
               </div>
@@ -811,7 +811,7 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
               </div>
             </div>
             <div class="text-white-50 small p-2 rounded-2 mt-2" style="background: rgba(0,0,0,0.25); font-size: 0.74rem;">
-              <i class="bi-info-circle text-info me-1"></i> Tip: If you want to keep a copy of your current files and settings, create a backup using <strong>Create a backup</strong> first.
+              <i class="bi-info-circle me-1"></i> Tip: If you want to keep a copy of your current files and settings, create a backup using <strong>Create a backup</strong> first.
             </div>
           </div>
 
