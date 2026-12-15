@@ -4481,6 +4481,7 @@ body > #controllerHelpModal { display: none; }
 .songfinder-provider { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; color: var(--ink); font-size: 14px; }
 .songfinder-status { margin: 0; }
 .songfinder-list { margin: 4px -8px 0; }
+.songfinder-nav { margin-top: 12px; }
 .songfinder-row { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; padding: 8px; min-height: 56px; }
 .songfinder-sub { color: var(--ink2); font-size: 13px; line-height: 1.35; white-space: normal; }
 .songfinder-link { margin: 0 8px 8px; }

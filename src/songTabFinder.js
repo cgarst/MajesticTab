@@ -1,6 +1,6 @@
 // songTabFinder.js
 // "Add tab" on a library song: the Bulk search walkthrough's panel for one song, as a dialog, without the bulk parts
-// (no "Song n of N", no Previous or Skip). It does everything the older list of sources did (choose a file, enter as text,
+// unless a walk is given (o.walk: "Song n of N", Previous and Skip, for an album's songs without a tab). It does everything the older list of sources did (choose a file, enter as text,
 // paste a link, search the web, drop a file) and what the walkthrough adds: pick which search provider to use, fetch
 // from one that serves files, or open the search in the browser and wait for the file.
 // While it is open, a tab file handed to the app by any route (open with, a drop) is added to the song (bulkFill/guideTarget.js).
@@ -46,6 +46,8 @@ const shortError = (error) => {
  * @param {function(): Promise<Object|null>} [o.ensureSong]   for a song that is not in the library yet (a catalog result): makes it and
  *        returns it, or null. It runs at the first step that needs the song to exist, so closing the dialog first makes nothing.
  * @param {function(): void} [o.addWithoutTab]   with ensureSong: a row that keeps the song in the library with no tab for now
+ * @param {{index: number, total: number, added?: number, onPrevious: function(): void, onSkip: function(): void, onAdded: function(): void}} [o.walk]
+ *        this song is one of several in a row: shows its place, and Previous and Skip. A new tab calls onAdded; closing the dialog ends the walk.
  */
 export function openSongTabFinder(o) {
     closeSongTabFinder({ restoreFocus: false });
@@ -94,6 +96,7 @@ export function openSongTabFinder(o) {
           <div class="theme-modal-title-group">
             <div class="theme-modal-titles">
               <h5 class="modal-title mb-0 fs-6 fw-bold text-white" id="songfinderTitle">${hasTabs ? 'Add another tab' : 'Add a tab'}</h5>
+              ${o.walk ? `<div class="small text-muted songfinder-place">Song ${(o.walk.index + 1).toLocaleString()} of ${o.walk.total.toLocaleString()}${o.walk.added ? ` · ${o.walk.added.toLocaleString()} added` : ''}</div>` : ''}
               <div class="small text-muted songfinder-song">${esc(song.title)}${song.artist ? ` · ${esc(song.artist)}` : ''}${song.album ? ` · ${esc(song.album)}` : ''}</div>
             </div>
           </div>
@@ -140,7 +143,11 @@ export function openSongTabFinder(o) {
             </form></li>` : ''}
             ${o.addText ? row('text', 'Enter as text', 'Type or paste the tab.') : ''}
             ${o.ensureSong && o.addWithoutTab ? row('notab', 'Add without a tab', 'Keep the song in your library and add a tab later.') : ''}
-          </ul>`;
+          </ul>
+          ${o.walk ? `<div class="be-actions songfinder-nav">
+            <button type="button" class="btn btn-sm btn-theme-outline" data-act="walk-back" ${o.walk.index === 0 || state.busy ? 'disabled' : ''}>Previous</button>
+            <button type="button" class="btn btn-sm btn-theme-outline" data-act="walk-skip" ${state.busy ? 'disabled' : ''}>${o.walk.index === o.walk.total - 1 ? 'Skip and finish' : 'Skip'}</button>
+          </div>` : ''}`;
         const target = (focusSel && root.querySelector(focusSel)) || root.querySelector('[data-act="search"]:not([disabled])') || root.querySelector('[data-act="file"]');
         target?.focus({ preventScroll: true });
     }
@@ -149,6 +156,7 @@ export function openSongTabFinder(o) {
     function finish() {
         closeSongTabFinder({ restoreFocus: false });
         window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+        o.walk?.onAdded();
     }
 
     async function addFile(file) {
@@ -249,6 +257,10 @@ export function openSongTabFinder(o) {
         if (act === 'close') closeSongTabFinder();
         else if (act === 'search') search();
         else if (act === 'file') chooseFile();   // the dialog stays until the song has a new tab (onData)
+        else if (act === 'walk-skip' || act === 'walk-back') {
+            closeSongTabFinder({ restoreFocus: false });
+            if (act === 'walk-skip') o.walk.onSkip(); else o.walk.onPrevious();
+        }
         else if (act === 'notab') { closeSongTabFinder({ restoreFocus: false }); o.addWithoutTab(); }
         else if (act === 'text') { closeSongTabFinder({ restoreFocus: false }); o.addText(); }
         else if (act === 'link') { state.linking = !state.linking; render(state.linking ? '[name="address"]' : '[data-act="link"]'); }
