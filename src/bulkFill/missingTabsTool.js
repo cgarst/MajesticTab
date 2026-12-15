@@ -335,14 +335,14 @@ export function renderMissingTabsTool(container) {
             <div class="be-actions">
               <button type="button" class="btn btn-sm btn-theme-outline" data-act="guide-choose">Choose file</button>
               <button type="button" class="btn btn-sm btn-theme-outline" data-act="guide-link">Paste link</button>
-              <button type="button" class="btn btn-sm btn-theme-outline" data-act="guide-reopen">Open search again</button>
+              <button type="button" class="btn btn-sm btn-theme-outline" data-act="guide-reopen">Open in browser again</button>
             </div>
             ${guide.linking ? `
             <form class="fill-guide-link" data-act="guide-link-form">
               <input type="text" class="form-control form-control-sm" name="address" placeholder="${info.guideLinkPlaceholder}" aria-label="${info.guideLinkPlaceholder}" autocomplete="off">
               <button type="submit" class="btn btn-sm btn-theme-outline">Add</button>
             </form>` : ''}` : `
-            <div class="be-actions"><button type="button" class="btn btn-sm btn-theme-primary" data-act="guide-open">Open search</button></div>`;
+            <div class="be-actions"><button type="button" class="btn btn-sm btn-theme-primary" data-act="guide-open">Open in browser</button></div>`;
         return `
           <div class="fill-guide">
             <div class="missingtabs-sub">Song ${(guide.index + 1).toLocaleString()} of ${guide.songs.length.toLocaleString()}${guide.added ? ` · ${guide.added.toLocaleString()} added` : ''}</div>
