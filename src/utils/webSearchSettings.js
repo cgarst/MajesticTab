@@ -7,8 +7,6 @@ import {
     stampSourceChanges,
     DEFAULT_SOURCES,
     openWebSearch,
-    getSearchWords,
-    setSearchWords,
     isApiSource
 } from '../webSearch.js';
 import { SOURCES_SAVED_EVENT } from '../recordSync.js';
@@ -44,17 +42,6 @@ function group(title, ...children) {
 
 function note(text) {
     return el('p', 'snote', text);
-}
-
-/** The words a search that opens a web page carries after the artist and song. */
-function wordsRow(kind, title, help) {
-    const input = el('input', 'form-control form-control-sm');
-    input.type = 'text';
-    input.value = getSearchWords(kind);
-    input.setAttribute('aria-label', title);
-    input.style.width = '180px';
-    input.addEventListener('change', () => setSearchWords(kind, input.value));
-    return row(title, help, input);
 }
 
 function makeProvidersGroup() {
@@ -99,12 +86,10 @@ function makeProvidersGroup() {
             }
         });
 
-        const defaultRow = row('Default search provider', 'Used to search for tabs and audio.', defaultSelect);
+        const defaultRow = row('Default search provider', 'Used first to search for tabs and audio, when it takes that kind of search.', defaultSelect);
         const defaultGroup = el('div', 'sgroup');
         const defaultRows = el('div', 'srows');
         defaultRows.appendChild(defaultRow);
-        defaultRows.appendChild(wordsRow('tab', 'Words added to tab searches', 'Helps a web search find tabs.'));
-        defaultRows.appendChild(wordsRow('audio', 'Words added to audio searches', 'Helps a web search find audio files.'));
         defaultGroup.appendChild(defaultRows);
         listWrap.appendChild(defaultGroup);
 
@@ -119,7 +104,8 @@ function makeProvidersGroup() {
 
         // Individual provider rows
         const renderProvider = (src, rowsEl) => {
-            const helpText = `${src.urlTemplate || 'No URL template'}${isApiSource(src) ? ' • API' : ''}${!src.isSeed && !isApiSource(src) && src.includeSearchWords === false ? ' • No default search words' : ''}${src.isSeed ? ' • Built-in' : ''}`;
+            const kinds = isApiSource(src) ? 'Tabs' : [src.forTab !== false && 'Tabs', src.forAudio !== false && 'Audio'].filter(Boolean).join(' and ') || 'No searches';
+            const helpText = `${src.urlTemplate || 'No URL template'}${isApiSource(src) ? ' • API' : ''} • ${kinds}${src.isSeed ? ' • Built-in' : ''}`;
 
             const editBtn = el('button', 'btn btn-sm srow-ghost', 'Edit');
             editBtn.type = 'button';
@@ -169,7 +155,6 @@ function makeProvidersGroup() {
                 editorSlot.appendChild(urlWrap);
 
                 let typeSelect = null;
-                let wordsSwitch = null;
                 if (!src.isSeed) {
                     const typeLabel = el('label', 'small text-white-50 mb-1', 'Provider type');
                     typeSelect = el('select', 'form-select form-select-sm');
@@ -187,34 +172,68 @@ function makeProvidersGroup() {
                     typeWrap.appendChild(typeSelect);
                     editorSlot.appendChild(typeWrap);
 
-                    wordsSwitch = el('input', 'form-check-input theme-switch');
-                    wordsSwitch.type = 'checkbox';
-                    wordsSwitch.role = 'switch';
-                    wordsSwitch.id = `providerIncludeWords_${src.id}`;
-                    wordsSwitch.checked = src.includeSearchWords !== false;
-                    wordsSwitch.setAttribute('aria-label', 'Include default search words');
-
-                    const wordsLabel = el('label', 'small d-block mb-0', 'Include default search words');
-                    wordsLabel.htmlFor = wordsSwitch.id;
-                    wordsLabel.style.cursor = 'pointer';
-                    const wordsHint = el('div', 'form-text small text-white-50 mt-0', 'Adds the default search words when opening a web search.');
-                    const wordsText = el('div');
-                    wordsText.appendChild(wordsLabel);
-                    wordsText.appendChild(wordsHint);
-
-                    const switchWrap = el('div', 'form-check form-switch mb-0 flex-shrink-0');
-                    switchWrap.appendChild(wordsSwitch);
-
-                    const wordsRow = el('div', 'd-flex align-items-center justify-content-between gap-3');
-                    wordsRow.appendChild(wordsText);
-                    wordsRow.appendChild(switchWrap);
-                    wordsRow.hidden = typeSelect.value === 'api';
-                    typeSelect.addEventListener('change', () => {
-                        wordsRow.hidden = typeSelect.value === 'api';
-                    });
-                    editorSlot.appendChild(wordsRow);
                 }
 
+                // Which searches the provider takes, and the words each adds after the artist and song (a web page only; an API fetches a file)
+                const kindBlocks = [];
+                const makeKind = (kind, label, flagKey, wordsKey, hint) => {
+                    const sw = el('input', 'form-check-input theme-switch');
+                    sw.type = 'checkbox';
+                    sw.role = 'switch';
+                    sw.id = `providerFor${kind}_${src.id}`;
+                    sw.checked = src[flagKey] !== false;
+                    const swLabel = el('label', 'small d-block mb-0', label);
+                    swLabel.htmlFor = sw.id;
+                    swLabel.style.cursor = 'pointer';
+                    const swText = el('div');
+                    swText.appendChild(swLabel);
+                    const swWrap = el('div', 'form-check form-switch mb-0 flex-shrink-0');
+                    swWrap.appendChild(sw);
+                    const head = el('div', 'd-flex align-items-center justify-content-between gap-3');
+                    head.appendChild(swText);
+                    head.appendChild(swWrap);
+
+                    const wordsLabel = el('label', 'small text-white-50 mb-1', `Words added to ${kind} searches`);
+                    const words = el('input', 'form-control form-control-sm');
+                    words.type = 'text';
+                    words.id = `provider${kind}Words_${src.id}`;
+                    wordsLabel.htmlFor = words.id;
+                    words.value = src[wordsKey] || '';
+                    const wordsHint = el('div', 'form-text small text-white-50 mt-1', hint);
+                    const wordsWrap = el('div');
+                    wordsWrap.appendChild(wordsLabel);
+                    wordsWrap.appendChild(words);
+                    wordsWrap.appendChild(wordsHint);
+
+                    const block = el('div', 'd-flex flex-column gap-2');
+                    block.appendChild(head);
+                    block.appendChild(wordsWrap);
+                    block.dataset.kind = kind;
+                    sw.addEventListener('change', syncKinds);
+                    kindBlocks.push({ kind, block, sw, words, wordsWrap, flagKey, wordsKey });
+                    editorSlot.appendChild(block);
+                };
+                const isApiDraft = () => (typeSelect ? typeSelect.value === 'api' : false);
+                function syncKinds() {
+                    for (const k of kindBlocks) {
+                        const api = isApiDraft();
+                        k.block.hidden = api && k.kind === 'audio';
+                        k.wordsWrap.hidden = api || !k.sw.checked;
+                    }
+                }
+                makeKind('tab', 'Use for tab searches', 'forTab', 'tabWords', 'Helps a web search find tabs.');
+                makeKind('audio', 'Use for audio searches', 'forAudio', 'audioWords', 'Helps a web search find audio files.');
+                typeSelect?.addEventListener('change', syncKinds);
+                syncKinds();
+                const readKinds = () => {
+                    const out = {};
+                    for (const k of kindBlocks) {
+                        out[k.flagKey] = k.sw.checked;
+                        out[k.wordsKey] = k.words.value.trim();
+                    }
+                    if (isApiDraft()) out.forAudio = false;
+                    return out;
+                };
                 // Action buttons footer
                 const footer = el('div', 'd-flex align-items-center justify-content-between flex-wrap gap-2 pt-2 mt-1');
                 if (!src.isSeed) {
@@ -251,7 +270,7 @@ function makeProvidersGroup() {
                             name: nameInput.value.trim() || src.name,
                             urlTemplate: uVal,
                             isApi: typeSelect ? typeSelect.value === 'api' : Boolean(src.isApi),
-                            includeSearchWords: wordsSwitch ? wordsSwitch.checked : src.includeSearchWords !== false
+                            ...readKinds()
                         };
                         const all = getSources();
                         const idx = all.findIndex((s) => s.id === src.id);
@@ -301,10 +320,8 @@ function makeProvidersGroup() {
                             if (typeSelect) {
                                 target.isApi = typeSelect.value === 'api';
                             }
-                            if (wordsSwitch) {
-                                target.includeSearchWords = wordsSwitch.checked;
-                            }
                         }
+                        Object.assign(target, readKinds());
                         stampSourceChanges(all);
                         saveSources(all);
                             showToast('Search provider updated', 2500);
@@ -314,8 +331,7 @@ function makeProvidersGroup() {
 
                 btnGroup.appendChild(openTestSearchBtn);
                 btnGroup.appendChild(cancelBtn);
-                // A built-in has nothing to change
-                if (!src.isSeed) btnGroup.appendChild(saveBtn);
+                btnGroup.appendChild(saveBtn);
                 footer.appendChild(btnGroup);
                 editorSlot.appendChild(footer);
             };
@@ -369,7 +385,10 @@ function makeProvidersGroup() {
                 defaultUrl: '',
                 isSeed: false,
                 isApi: false,
-                includeSearchWords: true
+                forTab: true,
+                forAudio: true,
+                tabWords: '',
+                audioWords: ''
             };
             all.push(newSrc);
             stampSourceChanges(all);
@@ -409,7 +428,7 @@ function makeProvidersGroup() {
                 }
             }, 4000);
         });
-        const resetRow = row('Reset built-in providers', 'Restore the built-in DuckDuckGo and Google providers. Custom providers are kept.', resetBtn);
+        const resetRow = row('Reset built-in providers', 'Restore the built-in providers, with their search words. Custom providers are kept.', resetBtn);
         builtInRows.appendChild(resetRow);
         listWrap.appendChild(builtInGroup);
         listWrap.appendChild(customGroup);
@@ -425,6 +444,8 @@ function makeProvidersGroup() {
             return;
         }
         if (renderingFromEvent) return;
+        // A list drawn again would close the editor being used
+        if (listWrap.querySelector('.srow-editor-slot:not([hidden])')) return;
         renderingFromEvent = true;
         try {
             renderList();

@@ -28,7 +28,8 @@ test('adds a new web search provider from a majestictab://add-provider deeplink'
     assert.equal(res.source.name, 'My Tabs');
     assert.equal(res.source.urlTemplate, 'https://tabs.example.org/search?q=%s');
     assert.equal(res.source.isApi, false);
-    assert.equal(res.source.includeSearchWords, true);
+    assert.equal(res.source.tabWords, '');
+    assert.equal(res.source.forTab, true);
     assert.equal(res.source.isSeed, false);
 
     const sources = getSources();
@@ -69,7 +70,8 @@ test('supports API providers, includeSearchWords=0, triple slash, and fallback n
     assert.equal(res.added, true);
     assert.equal(res.source.name, 'api.example.net');
     assert.equal(res.source.isApi, true);
-    assert.equal(res.source.includeSearchWords, false);
+    assert.equal(res.source.tabWords, '');
+    assert.equal(res.source.forAudio, false, 'an API provider only fetches tabs');
 });
 
 test('rejects missing or non-http(s) URLs without modifying stored providers', () => {

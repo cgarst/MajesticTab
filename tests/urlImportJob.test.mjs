@@ -81,18 +81,23 @@ test('a service that asks for a token anywhere but the query gets none sent', as
     assert.ok(calls.every((c) => !c.headers.Authorization), 'no Authorization header is ever sent');
 });
 
-test('a built-in address comes from the code, and only a web page search gets the extra words', async () => {
-    const { getSources, buildSearchUrl, getSearchWords, setSearchWords, withSearchWords, searchQueryFor, DEFAULT_SOURCES, SOURCES_STORAGE_KEY } = await import('../src/webSearch.js');
+test('a built-in address comes from the code, and each provider adds its own words for the kind of search', async () => {
+    const { getSources, buildSearchUrl, searchQueryFor, supportsKind, defaultSourceFor, DEFAULT_SOURCES, SOURCES_STORAGE_KEY } = await import('../src/webSearch.js');
     store.set(SOURCES_STORAGE_KEY, JSON.stringify(DEFAULT_SOURCES.map((d) => ({ ...d, urlTemplate: `${d.urlTemplate}+old`, defaultUrl: 'x' }))));
     assert.deepEqual(getSources().map((s) => s.urlTemplate), DEFAULT_SOURCES.map((d) => d.urlTemplate));
-    assert.equal(getSearchWords('tab'), 'guitar pro tab');
-    assert.equal(withSearchWords('a b', 'audio'), 'a b mp3');
-    assert.equal(searchQueryFor({ id: 'custom' }, 'a b', 'tab'), 'a b guitar pro tab', 'default is to include search words');
-    assert.equal(searchQueryFor({ id: 'custom', includeSearchWords: true }, 'a b', 'tab'), 'a b guitar pro tab');
-    assert.equal(searchQueryFor({ id: 'custom', includeSearchWords: false }, 'a b', 'tab'), 'a b', 'provider opting out omits search words');
-    assert.equal(searchQueryFor({ id: 'custom', includeSearchWords: false }, 'a b', 'audio'), 'a b', 'audio search also omits search words when opted out');
-    setSearchWords('audio', '');
-    assert.equal(withSearchWords('a b', 'audio'), 'a b', 'an emptied field adds nothing');
+    const byId = Object.fromEntries(DEFAULT_SOURCES.map((d) => [d.id, d]));
+    assert.equal(searchQueryFor(byId.duckduckgo, 'a b', 'tab'), 'a b guitar pro tab');
+    assert.equal(searchQueryFor(byId.google, 'a b', 'audio'), 'a b mp3');
+    assert.equal(searchQueryFor(byId['ultimate-guitar'], 'a b', 'tab'), 'a b', 'a tab site adds nothing');
+    assert.equal(searchQueryFor({ id: 'custom' }, 'a b', 'tab'), 'a b', 'a provider with no words adds nothing');
+    assert.equal(searchQueryFor({ id: 'custom', tabWords: ' chords ', audioWords: '' }, 'a b', 'tab'), 'a b chords');
+    assert.equal(searchQueryFor({ id: 'custom', tabWords: 'chords', audioWords: '' }, 'a b', 'audio'), 'a b');
+    assert.equal(supportsKind(byId['ultimate-guitar'], 'audio'), false);
+    assert.equal(supportsKind(byId['ultimate-guitar'], 'tab'), true);
+    assert.equal(supportsKind({ id: 'x', isApi: true }, 'audio'), false);
+    store.set(SOURCES_STORAGE_KEY, JSON.stringify([byId['ultimate-guitar'], byId.google, byId.duckduckgo]));
+    assert.equal(defaultSourceFor('tab').id, 'ultimate-guitar');
+    assert.equal(defaultSourceFor('audio').id, 'google', 'the first provider that takes audio');
     assert.equal(buildSearchUrl({ urlTemplate: `${HOST}/api/get?q=%s&token=abc` }, 'a & b'), `${HOST}/api/get?q=a+%26+b&token=abc`);
 });
 
@@ -131,4 +136,20 @@ test('another refusal of a described job address says what the service said', as
 test('an error from a host with no description is left to the browser', async () => {
     serve(() => respond(ambiguous, { status: 409, link: '' }));
     assert.equal(await probeAddress(`${HOST}/api/get?q=x`), null);
+});
+
+test('a provider saved with the old shared words keeps them as its own', async () => {
+    const { getSources, DEFAULT_SOURCES, SOURCES_STORAGE_KEY } = await import('../src/webSearch.js');
+    store.set('majestictab_search_words_tab', 'tabs only');
+    const old = DEFAULT_SOURCES.map(({ forTab, forAudio, tabWords, audioWords, ...d }) => d);
+    const custom = { id: 'source_9', name: 'Mine', urlTemplate: 'https://tabs.example.org/?q=%s', defaultUrl: '', isSeed: false, includeSearchWords: true };
+    const bare = { id: 'source_8', name: 'Bare', urlTemplate: 'https://bare.example.org/?q=%s', defaultUrl: '', isSeed: false, includeSearchWords: false };
+    store.set(SOURCES_STORAGE_KEY, JSON.stringify([...old, custom, bare]));
+    const got = Object.fromEntries(getSources().map((s) => [s.id, s]));
+    assert.equal(got.duckduckgo.tabWords, 'tabs only');
+    assert.equal(got.source_9.tabWords, 'tabs only');
+    assert.equal(got.source_9.audioWords, 'mp3');
+    assert.equal(got.source_8.tabWords, '');
+    assert.equal('includeSearchWords' in got.source_8, false);
+    store.delete('majestictab_search_words_tab');
 });

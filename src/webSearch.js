@@ -9,28 +9,35 @@ export const SOURCES_DELETED_KEY = 'majestictab_tab_sources_deleted';
 export const DUCKDUCKGO_FIRST_KEY = 'majestictab_tab_sources_duckduckgo_first';
 export const PENDING_BROWSER_TARGET_KEY = 'majestictab_pending_browser_target';
 
-// Words added to a search that opens a web page (never to one that fetches a file). Kept on this device only.
-const SEARCH_WORDS = {
+// The words a search that opens a web page carries after the artist and song are a setting of each provider (`tabWords`, `audioWords`),
+// and `forTab` / `forAudio` say which searches a provider takes. These two keys held the words for all providers before that.
+const LEGACY_SEARCH_WORDS = {
     tab: { key: 'majestictab_search_words_tab', fallback: 'guitar pro tab' },
     audio: { key: 'majestictab_search_words_audio', fallback: 'mp3' }
 };
 
-/** @param {'tab'|'audio'} kind */
-export function getSearchWords(kind) {
-    const { key, fallback } = SEARCH_WORDS[kind];
-    try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; }
+function legacyWords(kind) {
+    const { key, fallback } = LEGACY_SEARCH_WORDS[kind];
+    try { return (localStorage.getItem(key) ?? fallback).trim(); } catch { return fallback; }
 }
 
-/** An empty value is kept: nothing is added then. */
-export function setSearchWords(kind, words) {
-    try { localStorage.setItem(SEARCH_WORDS[kind].key, String(words || '').trim()); } catch {}
+/** True when a provider takes this kind of search. A provider that says nothing takes both; an API provider only fetches tabs. */
+export function supportsKind(source, kind) {
+    if (!source) return false;
+    if (kind === 'audio') return source.forAudio !== false && !isApiSource(source);
+    return source.forTab !== false;
 }
 
-/** The search text with the words for its kind after it. */
-export const withSearchWords = (query, kind) => [String(query || '').trim(), getSearchWords(kind).trim()].filter(Boolean).join(' ');
+/** The provider a search of this kind uses: the first one in the list that takes it. */
+export function defaultSourceFor(kind) {
+    try { return getSources().find((s) => supportsKind(s, kind)) || null; } catch { return null; }
+}
 
-/** The search text for a provider: adds the default search words unless the provider opts out. */
-export const searchQueryFor = (source, query, kind) => (source?.includeSearchWords === false ? String(query || '').trim() : withSearchWords(query, kind));
+/** The search text for a provider: its own words for this kind of search go after the artist and song. */
+export function searchQueryFor(source, query, kind) {
+    const words = String((kind === 'audio' ? source?.audioWords : source?.tabWords) ?? '').trim();
+    return [String(query || '').trim(), words].filter(Boolean).join(' ');
+}
 
 /** True when a provider is a custom API that downloads files directly. */
 export const isApiSource = (source) => Boolean(source && !source.isSeed && source.isApi);
@@ -39,7 +46,7 @@ export const isApiSource = (source) => Boolean(source && !source.isSeed && sourc
  * True when the default search provider is an API that fetches a file itself, so a search needs no browser window.
  */
 export function defaultSourceFetches() {
-    try { return isApiSource(getSources()[0]); } catch { return false; }
+    return isApiSource(defaultSourceFor('tab'));
 }
 
 /** True in the native apps, which hand a search to the system browser. */
@@ -56,6 +63,10 @@ export const DEFAULT_SOURCES = [
         name: 'DuckDuckGo',
         urlTemplate: 'https://duckduckgo.com/?q=%s',
         defaultUrl: 'https://duckduckgo.com/?q=%s',
+        forTab: true,
+        forAudio: true,
+        tabWords: 'guitar pro tab',
+        audioWords: 'mp3',
         isSeed: true
     },
     {
@@ -63,6 +74,10 @@ export const DEFAULT_SOURCES = [
         name: 'Google',
         urlTemplate: 'https://www.google.com/search?q=%s',
         defaultUrl: 'https://www.google.com/search?q=%s',
+        forTab: true,
+        forAudio: true,
+        tabWords: 'guitar pro tab',
+        audioWords: 'mp3',
         isSeed: true
     },
     {
@@ -70,7 +85,10 @@ export const DEFAULT_SOURCES = [
         name: 'Ultimate Guitar (Free Account Required)',
         urlTemplate: 'https://www.ultimate-guitar.com/search.php?title=%s&page=1&type=500',
         defaultUrl: 'https://www.ultimate-guitar.com/search.php?title=%s&page=1&type=500',
-        includeSearchWords: false,
+        forTab: true,
+        forAudio: false,
+        tabWords: '',
+        audioWords: '',
         isSeed: true
     },
     {
@@ -78,7 +96,10 @@ export const DEFAULT_SOURCES = [
         name: 'Songsterr (Plus Account Required)',
         urlTemplate: 'https://www.songsterr.com/?pattern=%s',
         defaultUrl: 'https://www.songsterr.com/?pattern=%s',
-        includeSearchWords: false,
+        forTab: true,
+        forAudio: false,
+        tabWords: '',
+        audioWords: '',
         isSeed: true
     }
 ];
@@ -102,6 +123,23 @@ export function getSources() {
                     saveSources(parsed.length > 0 ? parsed : []);
                 }
                 if (parsed.length === 0) return resetToDefaultSources();
+                // A provider saved before the words and the kinds of search were its own settings gets them from what it said then.
+                // The upgrade is stamped as an edit, so the library folder's older copy cannot win the merge and bring the old shape back.
+                for (const s of parsed) {
+                    const before = changed;
+                    changed = false;
+                    if (s.tabWords === undefined || s.audioWords === undefined) {
+                        const own = s.includeSearchWords !== false;
+                        if (s.tabWords === undefined) s.tabWords = own ? legacyWords('tab') : '';
+                        if (s.audioWords === undefined) s.audioWords = own ? legacyWords('audio') : '';
+                        changed = true;
+                    }
+                    if (s.forTab === undefined) { s.forTab = true; changed = true; }
+                    if (s.forAudio === undefined) { s.forAudio = !s.isApi && !(s.isSeed && DEFAULT_SOURCES.find((d) => d.id === s.id)?.forAudio === false); changed = true; }
+                    if ('includeSearchWords' in s) { delete s.includeSearchWords; changed = true; }
+                    if (changed) s.updatedAt = Date.now();
+                    changed = changed || before;
+                }
                 for (let i = 0; i < DEFAULT_SOURCES.length; i++) {
                     const seed = DEFAULT_SOURCES[i];
                     const existing = parsed.find(s => s.id === seed.id);
@@ -260,6 +298,7 @@ export async function openWebSearch(options = {}) {
     }
     const sources = getSources();
     const activeSource = (options.targetSourceId && sources.find(s => s.id === options.targetSourceId))
+        || sources.find(s => supportsKind(s, kind))
         || sources[0]
         || DEFAULT_SOURCES[0];
 
@@ -286,17 +325,16 @@ export async function openWebSearch(options = {}) {
 }
 
 /**
- * Searches the web for a song's audio file in the system browser: with the default provider when it opens a web page,
+ * Searches the web for a song's audio file in the system browser: with the first provider that takes audio and opens a web page,
  * else with DuckDuckGo. It asks nothing first, so the web app's new tab opens on the press itself.
  * @param {string} query artist and title
  * @param {{hasAudio?: boolean}} [options] `hasAudio`: a provider was found that gets audio
  */
 export async function openAudioSearch(query, { hasAudio = false } = {}) {
     const first = getSources()[0];
-    const fallback = !first || isApiSource(first);
-    const source = fallback ? DEFAULT_SOURCES[0] : first;
+    const source = defaultSourceFor('audio') || DEFAULT_SOURCES[0];
     // A download service with no audio is a fault in the provider (out of date or unreachable), not a normal choice
-    if (first && fallback) {
+    if (first && isApiSource(first)) {
         const why = hasAudio ? `${first.name} can’t open a web search` : `${first.name} didn’t offer audio`;
         showToast(`${why}, so this search uses ${source.name}.`, hasAudio ? 'info' : 'error', 6000);
     }
@@ -334,7 +372,7 @@ function normalizeProviderUrl(rawUrl) {
 /**
  * Adds a custom search provider if one with the same URL template (or id) does not already exist.
  * When `makeDefault` is true, the added (or existing) provider is also moved to the front as the default.
- * @param {{ name?: string, urlTemplate: string, isApi?: boolean, includeSearchWords?: boolean, id?: string, makeDefault?: boolean }} options
+ * @param {{ name?: string, urlTemplate: string, isApi?: boolean, forTab?: boolean, forAudio?: boolean, tabWords?: string, audioWords?: string, id?: string, makeDefault?: boolean }} options
  * @returns {{ added: boolean, reason?: 'exists'|'invalid', madeDefault?: boolean, source?: object, error?: string }}
  */
 export function addSearchProvider(options = {}) {
@@ -378,7 +416,10 @@ export function addSearchProvider(options = {}) {
         defaultUrl: normalized.urlTemplate,
         isSeed: false,
         isApi: Boolean(options.isApi),
-        includeSearchWords: options.includeSearchWords !== false
+        forTab: options.forTab !== false,
+        forAudio: options.forAudio !== false && !options.isApi,
+        tabWords: String(options.tabWords ?? '').trim(),
+        audioWords: String(options.audioWords ?? '').trim()
     };
 
     const all = makeDefault ? [newSrc, ...sources] : [...sources, newSrc];
@@ -416,14 +457,23 @@ export function addSearchProviderFromDeepLink(rawOrParsedUrl) {
     const id = parsed.searchParams.get('id') || '';
     const apiParam = (parsed.searchParams.get('api') || parsed.searchParams.get('type') || '').toLowerCase();
     const isApi = ['1', 'true', 'yes', 'api'].includes(apiParam);
-    const wordsParam = parsed.searchParams.get('includeSearchWords')
-        ?? parsed.searchParams.get('searchWords')
-        ?? parsed.searchParams.get('words');
-    const includeSearchWords = wordsParam == null ? true : !['0', 'false', 'no'].includes(wordsParam.toLowerCase());
+    const flag = (...names) => {
+        for (const n of names) {
+            const v = parsed.searchParams.get(n);
+            if (v != null) return !['0', 'false', 'no'].includes(v.toLowerCase());
+        }
+        return undefined;
+    };
+    // includeSearchWords=1 asks for the words DuckDuckGo and Google carry; tabWords and audioWords give a provider its own
+    const defaults = flag('includeSearchWords', 'searchWords', 'words') === true;
+    const tabWords = parsed.searchParams.get('tabWords') ?? (defaults ? 'guitar pro tab' : '');
+    const audioWords = parsed.searchParams.get('audioWords') ?? (defaults ? 'mp3' : '');
+    const forTab = flag('forTab');
+    const forAudio = flag('forAudio');
     const defaultParam = (parsed.searchParams.get('default') ?? parsed.searchParams.get('makeDefault') ?? '').toLowerCase();
     const makeDefault = ['1', 'true', 'yes'].includes(defaultParam);
 
-    const result = addSearchProvider({ id, name, urlTemplate, isApi, includeSearchWords, makeDefault });
+    const result = addSearchProvider({ id, name, urlTemplate, isApi, forTab, forAudio, tabWords, audioWords, makeDefault });
     if (result.added) {
         const msg = result.madeDefault
             ? `Added ${result.source.name} as default search provider`
