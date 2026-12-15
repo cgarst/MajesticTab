@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build, transform } from 'esbuild';
 import { DEFAULT_CHANNEL, resolveChannel } from '../channels.mjs';
+import { buildScanic } from './build-scanic.mjs';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(scriptDir, '../..');
@@ -226,6 +227,10 @@ try {
   }
   for (const [source, destination] of licenses) {
     await copyAsset(source, destination);
+  }
+  // The libre APK builds the page scanner from source instead of shipping the npm package's prebuilt WASM
+  if (resolveChannel(process.env.MAJESTICTAB_STORE_CHANNEL || DEFAULT_CHANNEL).scanicFromSource) {
+    await buildScanic({ outfile: path.join(frontendDir, 'vendor/scanic/scanic.js'), bundle: build });
   }
   if (androidBuild) await bundleAndroidFs();
   // MajesticTab's own MPL text, shown in the About screen beside the third-party ones.

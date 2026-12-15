@@ -68,6 +68,10 @@ The `stem-split` Cargo feature (channel capability `stemSplit`, on for `direct`,
 
 The model is the asset of this repository's `model-htdemucs-6s-split-1` release, a prerelease that is never marked latest (the updater reads the latest release). `build/tauri/src-tauri/separator/export_model.py` makes it; a new export gets a new release and file name, and its size and SHA-256 go into `separator/src/model.rs`. Its tests run from `src-tauri` with `cargo test -p separator`.
 
+## Scanic from source (F-Droid)
+
+The `fdroid` channel (`scanicFromSource`) compiles Scanic, the page scanner behind Scan pages, its WASM included: `tauri/build-scanic.mjs`, called by `prepare-tauri-frontend.mjs`, writes it over the vendored npm file. The other channels and the web app use the npm package. The script fetches one pinned commit and works, Cargo's home included, under `/tmp/majestictab-scanic` so builds match. It adds the `wasm32-unknown-unknown` target itself, so the recipe and `android-libre.yml` need no step for it. Only the classical detector is built. When moving the Scanic version, change the commit and version there, `package.json`, and the URL in `src/pageScan/scanner.js` and the prepare script together.
+
 ## AppImage
 
 `node build/build-tauri.mjs linux --channel=appimage` builds the self-updating AppImage for the host architecture (CI builds x86_64 and ARM64, the latter on ubuntu-22.04-arm) with Tauri's own bundler (not the Flatpak path), on the host: it needs the webkit2gtk 4.1 and GTK 3 dev packages (see build.yml's `appimage` job, which runs on ubuntu-22.04 for an older glibc). With `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_UPDATER_PUBKEY` set it also writes the `.AppImage.sig`; `name-release-assets.mjs` renames both to `MajesticTab-<version>-linux-<x86_64|aarch64>.AppImage`, and `make-update-manifest.mjs` puts them in `latest.json` as `linux-x86_64` and `linux-aarch64`. `self_update.rs` reports "native" only when `APPIMAGE` is set, so the Flatpak (flatpak channel) never self-updates.

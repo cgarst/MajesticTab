@@ -13,6 +13,7 @@ const FULL = {
   // (built from source and the App Store) and Android arm64 and x86_64 (direct and Play). The targets are in
   // tauri/src-tauri/build.rs. The F-Droid channel (Android arm64 and x86_64) compiles ONNX Runtime itself (`ortFromSource`, build-ort.mjs),
   // because F-Droid does not take the prebuilt library, and downloads the model on first use like the other channels.
+  // It also compiles Scanic, the page scanner, WASM included (`scanicFromSource`, tauri/build-scanic.mjs).
   stemSplit: false,
 };
 
@@ -33,7 +34,7 @@ export const channels = {
   // release key for the GitHub release (and F-Droid's reproducible-build check).
   fdroid: {
     platforms: ['android'],
-    capabilities: { ...FULL, selfUpdate: false, stemSplit: true, ortFromSource: true },
+    capabilities: { ...FULL, selfUpdate: false, stemSplit: true, ortFromSource: true, scanicFromSource: true },
   },
   // What `node build/build-tauri.mjs ios` builds by default: an iOS app compiled from source for the builder's own device.
   // No self-update, because iOS builds are never published as downloads (only the App Store build is).
