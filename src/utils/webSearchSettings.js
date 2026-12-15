@@ -5,7 +5,6 @@ import {
     getSources,
     saveSources,
     stampSourceChanges,
-    DEFAULT_SOURCES,
     openWebSearch,
     isApiSource
 } from '../webSearch.js';
@@ -106,6 +105,14 @@ function makeProvidersGroup() {
         const renderProvider = (src, rowsEl) => {
             const kinds = isApiSource(src) ? 'Tabs' : [src.forTab !== false && 'Tabs', src.forAudio !== false && 'Audio'].filter(Boolean).join(' and ') || 'No searches';
             const helpText = `${src.urlTemplate || 'No URL template'}${isApiSource(src) ? ' • API' : ''} • ${kinds}${src.isSeed ? ' • Built-in' : ''}`;
+
+            // A built-in has nothing to change: its row only says what it is
+            if (src.isSeed) {
+                const plain = row(src.name, helpText);
+                plain.classList.add('srow-task');
+                rowsEl.appendChild(plain);
+                return;
+            }
 
             const editBtn = el('button', 'btn btn-sm srow-ghost', 'Edit');
             editBtn.type = 'button';
@@ -399,37 +406,6 @@ function makeProvidersGroup() {
         addRow.classList.add('srow-task');
         customRows.appendChild(addRow);
 
-        // Reset to defaults row (requires confirmation; no srow-hit overlay)
-        const resetBtn = el('button', 'btn btn-sm srow-ghost', 'Reset');
-        resetBtn.type = 'button';
-        resetBtn.setAttribute('aria-label', 'Reset built-in search providers to defaults');
-        let armTimer = null;
-        resetBtn.addEventListener('click', () => {
-            if (resetBtn.dataset.confirming === 'true') {
-                clearTimeout(armTimer);
-                resetBtn.dataset.confirming = 'false';
-                resetBtn.textContent = 'Reset';
-                const all = getSources().map((s) => {
-                    const seed = DEFAULT_SOURCES.find((d) => d.id === s.id);
-                    return s.isSeed && seed ? JSON.parse(JSON.stringify(seed)) : s;
-                });
-                stampSourceChanges(all);
-                saveSources(all);
-                showToast('Built-in providers restored to defaults', 2500);
-                renderList();
-                return;
-            }
-            resetBtn.dataset.confirming = 'true';
-            resetBtn.textContent = 'Confirm?';
-            armTimer = setTimeout(() => {
-                if (resetBtn.isConnected && resetBtn.dataset.confirming === 'true') {
-                    resetBtn.dataset.confirming = 'false';
-                    resetBtn.textContent = 'Reset';
-                }
-            }, 4000);
-        });
-        const resetRow = row('Reset built-in providers', 'Restore the built-in providers, with their search words. Custom providers are kept.', resetBtn);
-        builtInRows.appendChild(resetRow);
         listWrap.appendChild(builtInGroup);
         listWrap.appendChild(customGroup);
     }
