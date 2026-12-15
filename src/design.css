@@ -4155,6 +4155,8 @@ body:not(.library-view-active):not(.dock-off) .mobile-playback-dock.has-audio-so
   outline-offset: -1px;
   color: var(--ink) !important;
 }
+.srow-editor-slot .srow-ghost { background: transparent; border: 0; box-shadow: none; color: var(--ink2); font-weight: 500; min-height: 32px; }
+@media (hover: hover) { .srow-editor-slot .srow-ghost:hover:not(:disabled) { background: var(--s3); color: var(--ink); } }
 .srow-editor-slot .form-select option {
   background-color: var(--s1) !important;
   color: var(--ink) !important;

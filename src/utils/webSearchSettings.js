@@ -149,7 +149,7 @@ function makeProvidersGroup() {
                 const urlLabelRow = el('div', 'd-flex align-items-center justify-content-between mb-1');
                 urlLabelRow.appendChild(el('label', 'small text-white-50 mb-0', 'Search URL template'));
                 if (!src.isSeed && src.defaultUrl) {
-                    const resetUrlBtn = el('button', 'btn btn-link btn-sm text-info text-decoration-none p-0', 'Reset URL');
+                    const resetUrlBtn = el('button', 'btn btn-sm srow-ghost', 'Reset URL');
                     resetUrlBtn.type = 'button';
                     resetUrlBtn.addEventListener('click', () => {
                         urlInput.value = src.defaultUrl;
