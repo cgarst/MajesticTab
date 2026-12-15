@@ -343,8 +343,8 @@ function arrangeSongPanel() {
         const { artist, title } = playerState;
         if (!title) return;
         $('scoreOptionsPanelCloseBtn')?.click();
-        const { handleGetTabSingleSong } = await import('../libraryModal.js');
-        handleGetTabSingleSong({ artist, title });
+        const { openAddTabForSong } = await import('../libraryModal.js');
+        openAddTabForSong({ artist, title });
     });
 
     // Tab info: web source, file provider used, or unknown; plus tracked added date

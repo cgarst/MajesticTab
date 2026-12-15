@@ -13,6 +13,7 @@ const isEditable = (f) => Boolean(f && f.editableText && isFolderText(f) && !f.j
 
 let modal = null;
 let editing = null;
+let creating = null;   // { onCreate(text): Promise<boolean> } while the editor collects the text of a tab that does not exist yet
 let chordRoot = 'C';
 let openTool = null;
 
@@ -94,6 +95,7 @@ function close() {
     modal.setAttribute('aria-hidden', 'true');
     document.removeEventListener('keydown', onKey, true);
     editing = null;
+    creating = null;
     openTool = null;
     const panel = document.getElementById('editTextPanel');
     if (panel) panel.hidden = true;
@@ -105,6 +107,17 @@ function onKey(e) {
 }
 
 async function save() {
+    if (creating) {
+        const text = document.getElementById('editTextArea').value;
+        if (!text.trim()) { showToast('Type some text first', 'info'); return; }
+        const make = creating.onCreate;
+        const saveBtn = document.getElementById('editTextSaveBtn');
+        saveBtn.disabled = true;
+        try {
+            if (await make(text)) close();
+        } finally { saveBtn.disabled = false; }
+        return;
+    }
     const file = editing;
     if (!file) return;
     const text = document.getElementById('editTextArea').value;
@@ -124,6 +137,29 @@ async function save() {
     }
 }
 
+const setLabels = (title, action) => {
+    document.getElementById('editTextModalTitle').textContent = title;
+    document.getElementById('editTextSaveBtn').textContent = action;
+};
+
+/**
+ * Opens the editor for a tab that is not made yet: nothing exists until Add tab, and Cancel makes nothing.
+ * @param {function(string): Promise<boolean>} onCreate makes the tab from the text; true closes the editor
+ */
+export function openNewTextTab(onCreate) {
+    modal = modal || document.getElementById('editTextModal');
+    if (!modal) return;
+    editing = null;
+    creating = { onCreate };
+    setLabels('Enter tab as text', 'Add tab');
+    document.getElementById('editTextArea').value = '';
+    modal.style.display = 'flex';
+    modal.classList.add('show');
+    modal.setAttribute('aria-hidden', 'false');
+    document.addEventListener('keydown', onKey, true);
+    setTimeout(() => document.getElementById('editTextArea').focus(), 50);
+}
+
 export async function openTextEditor(file) {
     if (!isEditable(file)) return;
     modal = modal || document.getElementById('editTextModal');
@@ -131,6 +167,8 @@ export async function openTextEditor(file) {
     const area = document.getElementById('editTextArea');
     const existing = (await file.text()).replace(/^\n$/, '');
     editing = file;
+    creating = null;
+    setLabels('Edit text', 'Save');
     area.value = existing;
     modal.style.display = 'flex';
     modal.classList.add('show');
@@ -162,7 +200,7 @@ export function setupEditableText() {
     // Until the text is written, opening the tab opens the editor
     window.addEventListener('majestictab:file-loaded', async (e) => {
         const file = e.detail?.file;
-        if (!isEditable(file) || editing) return;
+        if (!isEditable(file) || editing || creating) return;
         try {
             if (!(await file.text()).trim()) openTextEditor(file);
         } catch (_) {}

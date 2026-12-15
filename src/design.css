@@ -4469,6 +4469,35 @@ body > #controllerHelpModal { display: none; }
 .tabpick-song .tabpick-name { flex: 1 1 auto; }
 .tabpick-song .tabpick-meta { overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
 .tabpick-foot .tabpick-row { padding-left: 16px; }
+/* The Add tab dialog (songTabFinder.js): the bulk walkthrough's panel for one song. Find it (a provider and one filled action), then
+   rows for what you already have, each saying what it takes. Space separates the two; nothing is boxed. */
+.songfinder-body { display: flex; flex-direction: column; gap: 12px; padding: 4px 16px 16px; }
+.songfinder-song { overflow-wrap: anywhere; }
+.songfinder-find { display: flex; flex-direction: column; gap: 6px; }
+.songfinder-label { color: var(--ink2); font-size: 13px; }
+.songfinder-search { display: flex; align-items: center; gap: 8px; }
+.songfinder-search .form-select { flex: 1 1 auto; min-width: 0; }
+.songfinder-search .btn { flex: none; }
+.songfinder-provider { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; color: var(--ink); font-size: 14px; }
+.songfinder-status { margin: 0; }
+.songfinder-list { margin: 4px -8px 0; }
+.songfinder-row { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; padding: 8px; min-height: 56px; }
+.songfinder-sub { color: var(--ink2); font-size: 13px; line-height: 1.35; white-space: normal; }
+.songfinder-link { margin: 0 8px 8px; }
+@media (max-width: 576px) { .songfinder-search { flex-wrap: wrap; } .songfinder-search .btn { width: 100%; } }
+/* Its controls take the flat form look (as in Tools): a tone step, no outline, and a plain ring instead of the modal's glow on focus */
+.songfinder .theme-modal-card select.form-select, .songfinder .theme-modal-card .form-control {
+  background-color: var(--s3) !important; border: 0 !important; border-radius: var(--r-control) !important; color: var(--ink) !important;
+  min-height: 36px; box-shadow: none !important; font-size: 14px !important;
+}
+.songfinder .theme-modal-card select.form-select { padding: 0.25rem 2rem 0.25rem 0.75rem !important; }
+.songfinder .theme-modal-card .form-control::placeholder { color: var(--ink2); }
+@media (hover: hover) and (pointer: fine) { .songfinder .theme-modal-card select.form-select:hover { background-color: var(--s2) !important; } }
+.songfinder .theme-modal-card select.form-select:focus-visible, .songfinder .theme-modal-card .form-control:focus-visible,
+.songfinder .theme-modal-card select.form-select:focus, .songfinder .theme-modal-card .form-control:focus {
+  background-color: var(--s3) !important; border: 0 !important; box-shadow: none !important; outline: 2px solid var(--ink) !important; outline-offset: 1px !important;
+}
+@media (pointer: coarse) { .songfinder .theme-modal-card select.form-select, .songfinder .theme-modal-card .form-control, .songfinder .theme-modal-card .btn { min-height: 44px; } }
 @media (hover: hover) { .tabpick-row:hover, .tabpick-act:hover, .tabpick-back:hover { background: var(--s3); } .tabpick-item:hover { background: var(--s3); } .tabpick-item .tabpick-row:hover { background: transparent; } }
 .tabpick-row:active, .tabpick-act:active, .tabpick-back:active { background: var(--s3); }
 /* "Make default" is a set-once action: on desktop it shows on hover or focus, on touch it is always there */

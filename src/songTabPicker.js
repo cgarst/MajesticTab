@@ -55,7 +55,7 @@ function placePanel(p) {
  * @param {function(tab):boolean} o.isSynced
  * @param {boolean} o.canEditRange  show "Edit pages" for album-PDF tabs
  * @param {boolean} o.noDefault     no "Make default" or "Opens first" (a folder library album's books have no default)
- * @param {Object}  o.on            { addText() (optional: "Enter as text"), openTab(tab), makeDefault(tabId), removeTab(tabId, { withSet }), editRange(tab), addFrom(providerId), listSongs(), moveTab(tabId, songId) }
+ * @param {Object}  o.on            { addText() (optional: "Enter as text"), openTab(tab), makeDefault(tabId), removeTab(tabId, { withSet }), editRange(tab), addFrom(providerId), addTab() (optional: opens the song's Add tab dialog instead of the list of sources), listSongs(), moveTab(tabId, songId) }
  *                                  listSongs (optional) returns [{ id, title, artist, album }] to choose from; with it, manage mode offers "Move"
  */
 export function openSongTabPicker(o) {
@@ -179,7 +179,10 @@ export function openSongTabPicker(o) {
             o.on.moveTab(tabId, btn.dataset.songId);
             return;
         }
-        if (act === 'more') { mode = 'add'; paint(); return; }
+        if (act === 'more') {
+            if (o.on.addTab) { closeSongTabPicker({ restoreFocus: false }); o.on.addTab(); return; }
+            mode = 'add'; paint(); return;
+        }
         if (act === 'text') { closeSongTabPicker({ restoreFocus: false }); o.on.addText(); return; }
         if (act === 'add') { closeSongTabPicker({ restoreFocus: false }); o.on.addFrom(btn.dataset.providerId); return; }
         if (act === 'open' && tab) { closeSongTabPicker({ restoreFocus: false }); o.on.openTab(tab); return; }
