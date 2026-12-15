@@ -28,9 +28,23 @@ export function supportsKind(source, kind) {
     return source.forTab !== false;
 }
 
-/** The provider a search of this kind uses: the first one in the list that takes it. */
+/**
+ * The providers in the order a person sees them: the built-in ones as DEFAULT_SOURCES lists them, then the custom ones by name.
+ * Picking the default moves it to the front of the saved list, but never changes this order.
+ */
+export function listedSources(sources = getSources()) {
+    const seedAt = (s) => DEFAULT_SOURCES.findIndex((d) => d.id === s.id);
+    const byName = (a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
+    const seeds = sources.filter((s) => s.isSeed).sort((a, b) => seedAt(a) - seedAt(b));
+    return [...seeds, ...sources.filter((s) => !s.isSeed).sort(byName)];
+}
+
+/** The provider a search of this kind uses: the default when it takes that kind, else the first listed one that does. */
 export function defaultSourceFor(kind) {
-    try { return getSources().find((s) => supportsKind(s, kind)) || null; } catch { return null; }
+    try {
+        const sources = getSources();
+        return supportsKind(sources[0], kind) ? sources[0] : listedSources(sources).find((s) => supportsKind(s, kind)) || null;
+    } catch { return null; }
 }
 
 /** The search text for a provider: its own words for this kind of search go after the artist and song. */
@@ -298,7 +312,7 @@ export async function openWebSearch(options = {}) {
     }
     const sources = getSources();
     const activeSource = (options.targetSourceId && sources.find(s => s.id === options.targetSourceId))
-        || sources.find(s => supportsKind(s, kind))
+        || defaultSourceFor(kind)
         || sources[0]
         || DEFAULT_SOURCES[0];
 

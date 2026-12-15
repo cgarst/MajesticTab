@@ -6,7 +6,11 @@ import {
     saveSources,
     stampSourceChanges,
     openWebSearch,
-    isApiSource
+    openInBrowser,
+    buildSearchUrl,
+    searchQueryFor,
+    isApiSource,
+    listedSources
 } from '../webSearch.js';
 import { SOURCES_SAVED_EVENT } from '../recordSync.js';
 import { showToast } from './toast.js';
@@ -52,6 +56,9 @@ function makeProvidersGroup() {
     const listWrap = el('div', 'mt-2');
     container.appendChild(listWrap);
 
+    // A provider being added is only a draft: it joins the list, and the library folder's copy, when it is saved
+    let pending = null;
+
     function renderList(openEditorForId = null) {
         listWrap.innerHTML = '';
         const sources = getSources();
@@ -62,7 +69,7 @@ function makeProvidersGroup() {
         defaultSelect.style.width = 'auto';
         defaultSelect.style.minWidth = '140px';
 
-        sources.forEach((src) => {
+        listedSources(sources).forEach((src) => {
             const opt = el('option');
             opt.value = src.id;
             opt.textContent = src.name;
@@ -97,12 +104,34 @@ function makeProvidersGroup() {
         const builtInRows = el('div', 'srows');
         builtInGroup.appendChild(builtInRows);
         const customGroup = el('div', 'sgroup');
-        customGroup.appendChild(el('h3', '', 'Custom providers'));
+        const customHead = el('div', 'd-flex align-items-center justify-content-between gap-2');
+        customHead.appendChild(el('h3', '', 'Custom providers'));
+        const addBtn = el('button', 'btn btn-sm srow-ghost', 'Add');
+        addBtn.type = 'button';
+        addBtn.setAttribute('aria-label', 'Add custom search provider');
+        addBtn.addEventListener('click', () => {
+            pending = {
+                id: 'source_' + Date.now(),
+                name: 'Custom Source',
+                urlTemplate: '',
+                defaultUrl: '',
+                isSeed: false,
+                isApi: false,
+                forTab: true,
+                forAudio: true,
+                tabWords: '',
+                audioWords: ''
+            };
+            renderList(pending.id);
+        });
+        customHead.appendChild(addBtn);
+        customGroup.appendChild(customHead);
+        customGroup.appendChild(note('Enter a website or API address. Put %s where the search words go.'));
         const customRows = el('div', 'srows');
         customGroup.appendChild(customRows);
 
         // Individual provider rows
-        const renderProvider = (src, rowsEl) => {
+        const renderProvider = (src, rowsEl, isNew = false) => {
             const kinds = isApiSource(src) ? 'Tabs' : [src.forTab !== false && 'Tabs', src.forAudio !== false && 'Audio'].filter(Boolean).join(' and ') || 'No searches';
             const helpText = `${src.urlTemplate || 'No URL template'}${isApiSource(src) ? ' • API' : ''} • ${kinds}${src.isSeed ? ' • Built-in' : ''}`;
 
@@ -243,7 +272,7 @@ function makeProvidersGroup() {
                 };
                 // Action buttons footer
                 const footer = el('div', 'd-flex align-items-center justify-content-between flex-wrap gap-2 pt-2 mt-1');
-                if (!src.isSeed) {
+                if (!src.isSeed && !isNew) {
                     const delBtn = el('button', 'btn btn-theme-danger btn-sm', '<i class="bi-trash me-1"></i>Delete');
                     delBtn.type = 'button';
                     delBtn.addEventListener('click', () => {
@@ -264,6 +293,22 @@ function makeProvidersGroup() {
                 openTestSearchBtn.title = 'Run a test search with this provider';
                 openTestSearchBtn.addEventListener('click', async () => {
                     let targetId = src.id;
+                    if (isNew) {
+                        let uVal = urlInput.value.trim();
+                        if (!uVal) {
+                            showToast('Enter a search URL first', 'error');
+                            urlInput.focus();
+                            return;
+                        }
+                        if (!/^https?:\/\//i.test(uVal)) uVal = 'https://' + uVal;
+                        if (isApiDraft()) {
+                            showToast('Save the provider first to test an API', 'error');
+                            return;
+                        }
+                        const trial = { ...src, urlTemplate: uVal, ...readKinds() };
+                        await openInBrowser(buildSearchUrl(trial, searchQueryFor(trial, 'Carulli Duo No 2 In G Major', 'tab')));
+                        return;
+                    }
                     if (!src.isSeed) {
                         let uVal = urlInput.value.trim() || src.urlTemplate;
                         if (!uVal) {
@@ -298,6 +343,11 @@ function makeProvidersGroup() {
                 const cancelBtn = el('button', 'btn btn-theme-outline btn-sm', 'Cancel');
                 cancelBtn.type = 'button';
                 cancelBtn.addEventListener('click', () => {
+                    if (isNew) {
+                        pending = null;
+                        renderList();
+                        return;
+                    }
                     editorSlot.hidden = true;
                     editBtn.textContent = 'Edit';
                     editBtn.setAttribute('aria-expanded', 'false');
@@ -307,7 +357,7 @@ function makeProvidersGroup() {
                 saveBtn.type = 'button';
                 saveBtn.addEventListener('click', () => {
                     const all = getSources();
-                    const target = all.find((s) => s.id === src.id);
+                    const target = isNew ? src : all.find((s) => s.id === src.id);
                     if (target) {
                         if (!target.isSeed && !urlInput.value.trim() && !target.urlTemplate) {
                             showToast('Enter a search URL first', 'error');
@@ -329,9 +379,13 @@ function makeProvidersGroup() {
                             }
                         }
                         Object.assign(target, readKinds());
+                        if (isNew) {
+                            all.push(target);
+                            pending = null;
+                        }
                         stampSourceChanges(all);
                         saveSources(all);
-                            showToast('Search provider updated', 2500);
+                        showToast(isNew ? 'Search provider added' : 'Search provider updated', 2500);
                         renderList();
                     }
                 });
@@ -373,38 +427,8 @@ function makeProvidersGroup() {
             rowsEl.appendChild(editorSlot);
         };
 
-        sources.filter((s) => s.isSeed).forEach((src) => renderProvider(src, builtInRows));
-        sources.filter((s) => !s.isSeed)
-            .sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }))
-            .forEach((src) => renderProvider(src, customRows));
-
-        // Add custom provider row
-        const addBtn = el('button', 'btn btn-sm srow-ghost srow-hit', 'Add');
-        addBtn.type = 'button';
-        addBtn.setAttribute('aria-label', 'Add custom search provider');
-        addBtn.addEventListener('click', () => {
-            const all = getSources();
-            const newId = 'source_' + Date.now();
-            const newSrc = {
-                id: newId,
-                name: 'Custom Source',
-                urlTemplate: '',
-                defaultUrl: '',
-                isSeed: false,
-                isApi: false,
-                forTab: true,
-                forAudio: true,
-                tabWords: '',
-                audioWords: ''
-            };
-            all.push(newSrc);
-            stampSourceChanges(all);
-            saveSources(all);
-            renderList(newId);
-        });
-        const addRow = row('Add custom search provider', 'Enter a website or API address. Put %s where the search words go.', addBtn);
-        addRow.classList.add('srow-task');
-        customRows.appendChild(addRow);
+        if (pending) renderProvider(pending, customRows, true);
+        listedSources(sources).forEach((src) => renderProvider(src, src.isSeed ? builtInRows : customRows));
 
         listWrap.appendChild(builtInGroup);
         listWrap.appendChild(customGroup);

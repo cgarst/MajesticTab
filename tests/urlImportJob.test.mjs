@@ -97,7 +97,7 @@ test('a built-in address comes from the code, and each provider adds its own wor
     assert.equal(supportsKind({ id: 'x', isApi: true }, 'audio'), false);
     store.set(SOURCES_STORAGE_KEY, JSON.stringify([byId['ultimate-guitar'], byId.google, byId.duckduckgo]));
     assert.equal(defaultSourceFor('tab').id, 'ultimate-guitar');
-    assert.equal(defaultSourceFor('audio').id, 'google', 'the first provider that takes audio');
+    assert.equal(defaultSourceFor('audio').id, 'duckduckgo', 'the first listed provider that takes audio, not the next in the saved order');
     assert.equal(buildSearchUrl({ urlTemplate: `${HOST}/api/get?q=%s&token=abc` }, 'a & b'), `${HOST}/api/get?q=a+%26+b&token=abc`);
 });
 
