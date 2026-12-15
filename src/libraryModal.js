@@ -3106,8 +3106,8 @@ export function webCtaBannerHtml() {
     return `
     <section class="web-cta-banner${collapsed ? ' is-collapsed' : ''}" id="webCtaBanner" aria-label="Install MajesticTab">
       <div class="web-cta-content">
-        <div class="web-cta-title">Keep a library in the app</div>
-        <div class="web-cta-desc">The web version opens tab files without saving them. Install MajesticTab to keep a library with recordings and mappings, sync it across devices, and host Jam.</div>
+        <div class="web-cta-title">The web version is limited</div>
+        <div class="web-cta-desc">Tabs open here, then they're gone when you close the page. The app keeps a library with your recordings and mappings. It also splits recordings into stems to play along with and hosts jams with friends.</div>
       </div>
       <div class="web-cta-actions">
         <a href="https://majestictab.zathu.net/#download" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-theme-primary web-cta-btn">Get the app</a>
