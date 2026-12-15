@@ -921,6 +921,7 @@ async function openAndroidFile(metaJson) {
         }
         const file = new File(parts, meta.name, { type: 'application/octet-stream' });
         if (await claimForGuide(file)) return true;
+        if (await (await import('./searchHandback.js')).claimForPendingSearch(file)) return true;   // a share sheet or Open with, after Find tab
         await loadFile(file);
         return true;
     } catch (err) {
@@ -1002,6 +1003,7 @@ async function openNativePayload(opened) {
     const blob = new Blob([new Uint8Array(opened.data)]);
     const handed = new File([blob], opened.name, { type: blob.type || 'application/octet-stream' });
     if (await claimForGuide(handed)) return true;
+    if (await (await import('./searchHandback.js')).claimForPendingSearch(handed)) return true;   // Open with or a share sheet, after Find tab
     await loadFile(handed);
     return true;
 }
