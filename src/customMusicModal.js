@@ -57,6 +57,7 @@ export function openCustomMusicModal({ initialTitle = '', folderPath = '', folde
             <label class="form-label" id="cmFileLabel" for="cmPickFile">Tab file</label>
             <div class="cm-file-row">
               <button type="button" class="btn btn-sm btn-theme-outline flex-shrink-0" id="cmPickFile">Choose file</button>
+              <button type="button" class="btn btn-sm btn-theme-outline flex-shrink-0" id="cmScan">Scan pages</button>
               <span class="cm-file-name text-truncate" id="cmFileName">No file chosen</span>
             </div>
             <div class="cm-hint" id="cmFileHint">Guitar Pro, PDF, text tab or .mpak</div>
@@ -136,8 +137,9 @@ export function openCustomMusicModal({ initialTitle = '', folderPath = '', folde
         showError('');
     });
 
-    fileBtn.addEventListener('click', () => {
-        openFromProvider('local', {
+    const pickFrom = (providerId) => {
+        openFromProvider(providerId, {
+            title: nameEl.value.trim(),
             onFileSelected: async (file) => {
                 const picked = file?.file || file;
                 if (!picked) return;
@@ -159,7 +161,9 @@ export function openCustomMusicModal({ initialTitle = '', folderPath = '', folde
                 }
             }
         });
-    });
+    };
+    fileBtn.addEventListener('click', () => pickFrom('local'));
+    $('#cmScan').addEventListener('click', () => pickFrom('scan'));
 
     $('#cmForm').addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -211,7 +215,7 @@ export function openCustomMusicModal({ initialTitle = '', folderPath = '', folde
             const scoreStrings = stringCount ?? meta?.stringCount ?? null;
             const out = await folderLib.addMusic({
                 song: { title, isCustom: true, folderPath: folder || null, tuning: scoreTuning, stringCount: scoreStrings },
-                scores: [{ name: selectedFile.name, data: new Uint8Array(await selectedFile.arrayBuffer()), tuning: scoreTuning, stringCount: scoreStrings, hasEmbeddedAudio: Boolean(meta?.hasEmbeddedAudio) }]
+                scores: [{ name: selectedFile.name, data: new Uint8Array(await selectedFile.arrayBuffer()), tuning: scoreTuning, stringCount: scoreStrings, hasEmbeddedAudio: Boolean(meta?.hasEmbeddedAudio), ...(selectedFile.provenance ? { provenance: selectedFile.provenance } : {}) }]
             });
             if (!out?.ok) throw new Error(out?.reason || 'not added');
             const { folderLibrarySong } = await import('./folderLibrarySongs.js');

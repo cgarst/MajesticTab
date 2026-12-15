@@ -326,7 +326,7 @@ async function handlePickedFile(file, options = {}) {
             const meta = mpakBundle ? null : await detectFileMetadata(file, file.name).catch(() => null);
             const req = mpakBundle?.packFile
                 ? { path: targetId, pack: { name: mpakBundle.packFile.name, data: new Uint8Array(await mpakBundle.packFile.arrayBuffer()), scoreHashes: (mpakBundle.header?.scores || []).map((x) => x.sha256).filter(Boolean) } }
-                : { path: targetId, scores: [{ name: file.name, data: new Uint8Array(await file.arrayBuffer()), label: file.name, tuning: file.tabTuning?.tuning || meta?.primaryTuning || null, stringCount: meta?.stringCount || null, hasEmbeddedAudio: Boolean(meta?.hasEmbeddedAudio), sourceUrl: file.sourceUrl || null, sourceWebsite: file.sourceWebsite || null }] };
+                : { path: targetId, scores: [{ name: file.name, data: new Uint8Array(await file.arrayBuffer()), label: file.name, tuning: file.tabTuning?.tuning || meta?.primaryTuning || null, stringCount: meta?.stringCount || null, hasEmbeddedAudio: Boolean(meta?.hasEmbeddedAudio), sourceUrl: file.sourceUrl || null, sourceWebsite: file.sourceWebsite || null, ...(file.provenance ? { provenance: file.provenance } : {}) }] };
             const out = pathLibrary(targetId) ? await folderLibraryOn()?.addMusic(req) : null;
             if (!out?.ok) throw new Error(out?.reason || 'not added');
             const added = out.added.length > 0 || Boolean(out.pack?.added);
@@ -582,7 +582,28 @@ export const WebSearchProvider = {
 };
 
 // Register built-in providers
+// --- Built-in Provider: Scan pages ---
+// Photographs or pictures of a printed tab, made into a PDF (pageScan/), which then goes the way a chosen file does
+export const ScanFileProvider = {
+    id: 'scan',
+    name: 'Scan pages',
+    icon: 'bi-camera',
+    iconColorClass: '',
+    description: 'Photograph a printed tab, or use pictures of one',
+    async open(options = {}) {
+        const [{ openPageScan }, { makeProvenance }] = await Promise.all([import('./pageScan/pageScanDialog.js'), import('./provenance.js')]);
+        openPageScan({
+            title: options.title || options.targetSong?.title || '',
+            onSave: (file) => {
+                file.provenance = makeProvenance({ method: 'supplied' });
+                return handlePickedFile(file, options);
+            }
+        });
+    }
+};
+
 registerFileProvider(LocalFileProvider);
+registerFileProvider(ScanFileProvider);
 registerFileProvider(UrlFileProvider);
 
 // Native apps hand the search to the system browser; the web build opens a tab, or fetches the file when the default

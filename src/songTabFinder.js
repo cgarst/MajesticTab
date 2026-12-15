@@ -54,6 +54,7 @@ export function openSongTabFinder(o) {
     const providerIds = new Set(getFileProviders().map((p) => p.id));
     const canSearch = providerIds.has('web-search');
     const canLink = providerIds.has('url');
+    const canScan = providerIds.has('scan');
     const sources = canSearch ? getSources().filter((s) => supportsKind(s, 'tab')) : [];
     let song = o.song;
     const scoreCount = () => (song.id ? getFolderLibrary()?.getSong?.(song.id)?.scores?.length || 0 : 0);
@@ -135,6 +136,7 @@ export function openSongTabFinder(o) {
           ${search}${status}
           <ul class="tabpick-list songfinder-list">
             ${row('file', 'Choose a file', `${FILE_KINDS}.${fileDropSupported() ? ' You can also drop one here.' : ''}`, `title="${esc(FILE_EXTENSIONS)}"`)}
+            ${canScan ? row('scan', 'Scan pages', 'Photograph a printed tab, or use pictures of one.') : ''}
             ${canLink ? row('link', 'Paste a link', 'A web address of one of those files.', `aria-expanded="${state.linking}" aria-controls="songfinderLink"`) : ''}
             ${state.linking ? `
             <li><form class="fill-guide-link songfinder-link" id="songfinderLink" data-act="link-form">
@@ -231,6 +233,11 @@ export function openSongTabFinder(o) {
         if (target) openFromProvider('local', { songId: target.id });
     }
 
+    async function scanPages() {
+        const target = await resolveSong();
+        if (target) openFromProvider('scan', { songId: target.id, targetSong: target });
+    }
+
     async function search() {
         const src = source();
         if (!src) return;
@@ -258,6 +265,7 @@ export function openSongTabFinder(o) {
         if (act === 'close') closeSongTabFinder();
         else if (act === 'search') search();
         else if (act === 'file') chooseFile();   // the dialog stays until the song has a new tab (onData)
+        else if (act === 'scan') scanPages();
         else if (act === 'walk-album') { closeSongTabFinder({ restoreFocus: false }); o.walk.addAlbum(); }
         else if (act === 'walk-skip' || act === 'walk-back') {
             closeSongTabFinder({ restoreFocus: false });
@@ -277,6 +285,7 @@ export function openSongTabFinder(o) {
     });
 
     f.onKey = (e) => {
+        if (document.querySelector('.pagescan')) return;   // Scan pages sits above this dialog and handles its own keys
         if (e.key === 'Escape') {
             // The match picker (chooseMatch) sits above this dialog and handles its own Escape
             if (state.busy) return;

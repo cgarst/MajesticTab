@@ -118,6 +118,7 @@ To run the desktop app in development mode, install [Node.js, Rust, and the Taur
 - [PDF.js](https://mozilla.github.io/pdf.js/) for PDF rendering
 - [Bootstrap](https://getbootstrap.com/) for the layout, form and button styles in `src/base.css` (a cut-down adaptation of its stylesheet), and [Bootstrap Icons](https://icons.getbootstrap.com/) for the icons
 - [jsPDF](https://github.com/parallax/jsPDF) for export functionality
+- [Scanic](https://github.com/marquaye/scanic) by marquaye (MIT License, used unmodified) for finding and flattening a photographed page in Scan pages
 - [SoundTouchJS](https://github.com/cutterbl/SoundTouchJS) (`@soundtouchjs/audio-worklet`, MPL-2.0, used unmodified) for slow-down practice that keeps the pitch of a local audio file
 - [Demucs](https://github.com/facebookresearch/demucs) by Meta (MIT License): its htdemucs_6s model splits a recording into stems in the Windows, Apple silicon Mac, iOS and Android apps, and the spectrogram code of the splitter is ported from it. The model runs on [ONNX Runtime](https://github.com/microsoft/onnxruntime) by Microsoft (MIT License).
 
