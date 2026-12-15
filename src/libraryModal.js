@@ -3506,9 +3506,9 @@ function formatCount(n, unit) {
     return `${n} ${n === 1 ? unit : `${unit}s`}`;
 }
 
-// "2 books · 5 songs" for custom music spaces
+// "5 songs · 2 books" for custom music spaces; the books are left out when there are none
 function formatBooksSongsLabel(books, songs) {
-    return `${formatCount(books, 'book')} · ${formatCount(songs, 'song')}`;
+    return books > 0 ? `${formatCount(songs, 'song')} · ${formatCount(books, 'book')}` : formatCount(songs, 'song');
 }
 
 function renderArtistCard(artist) {
@@ -5938,7 +5938,7 @@ function renderToolsView(container) {
     };
     // Pieces in the installed archive: the catalog is read asynchronously, so the row fills in once it arrives
     const classtabReadout = () => (classtabPieceCount > 0 ? `${classtabPieceCount.toLocaleString()} pieces` : '');
-    import('./classtab/archive.js').then(async (m) => {
+    if (libraryHere()) import('./classtab/archive.js').then(async (m) => {   // a browser keeps no archive (libraryHere.js)
         const set = async () => {
             classtabPieceCount = (await m.getCatalogRecord())?.counts?.pieces || 0;
             const el = document.querySelector('[data-read="classtab"]');
@@ -5958,20 +5958,20 @@ function renderToolsView(container) {
         { id: 'metronome', group: 'practice', title: 'Metronome', readout: () => `${metronome.bpm} bpm`, watch: ['metroBpm'] }
     ];
     if ($('jamToggleBtn') && $('jamPill') && $('jamPill').style.display !== 'none') tools.push({ id: 'jam', group: 'practice', title: 'Jam', readout: jamReadout, watch: ['jamStatusLabel'] });
+    // A browser (libraryHere.js) has no Classical tab browser and no library tools: it stores no archive, and Open is its home screen
     tools.push(
-        {
-            id: 'classtab',
-            group: 'classtab',
-            title: 'Classical tab browser',
-            readout: classtabReadout,
-            attribution: {
-                label: 'classtab.org',
-                prefix: 'for ',
-                url: CLASSTAB_HOME
-            }
-        },
-        // a browser without its library flag (libraryHere.js): no library tools; Open is its home screen
         ...(libraryHere() ? [
+            {
+                id: 'classtab',
+                group: 'classtab',
+                title: 'Classical tab browser',
+                readout: classtabReadout,
+                attribution: {
+                    label: 'classtab.org',
+                    prefix: 'for ',
+                    url: CLASSTAB_HOME
+                }
+            },
             { id: 'openfile', group: 'library', title: 'Open file' },
             { id: 'bulkimport', group: 'library', title: 'Bulk import', readout: bulkImportReadout },
             { id: 'missingtabs', group: 'library', title: 'Bulk search', readout: missingTabsReadout },

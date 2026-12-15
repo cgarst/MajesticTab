@@ -278,7 +278,7 @@ export function renderToolsPage(container, { tools, escapeHtml }) {
     if (pendingTool) {
         const id = pendingTool;
         pendingTool = null;
-        requestAnimationFrame(() => setTimeout(() => { if (nav.isConnected && !embedded) select(id); }, 0));
+        requestAnimationFrame(() => setTimeout(() => { if (nav.isConnected && !embedded && tools.some((t) => t.id === id)) select(id); }, 0));   // a link to a tool this build lacks (Classical tab in a browser) lands on the list
     } else if (wide()) {
         const first = tools.find((t) => !t.open && !t.disabled)?.id;
         requestAnimationFrame(() => setTimeout(() => { if (nav.isConnected && !embedded) select(first); }, 0));

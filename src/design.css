@@ -6540,11 +6540,7 @@ html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active)
    adding a recording or a video, removing one, and editing or tapping sync points are not offered. */
 html.no-library .edit-sounds-btn,
 html.no-library .rec-sync-proxy,
-html.no-library .rec-actions,
-/* the Classical tab browser: pins and Add to library are library data */
-html.no-library .ct-pin,
-html.no-library [data-pincomp],
-html.no-library .ct-menu [data-act="add"] {
+html.no-library .rec-actions {
     display: none !important;
 }
 

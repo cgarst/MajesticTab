@@ -1043,7 +1043,7 @@ async function initAppInner() {
     initRealAudioController();
     initSynthPlayer();
     initMidiSynthUi(getCurrentFile);
-    initClasstabSongMenu(getCurrentFile);
+    if (libraryHere()) initClasstabSongMenu(getCurrentFile);   // it reads the stored archive, which a browser does not keep
     // A pack opened from a file keeps its data only while it is open: remove what an earlier session left, and what this one
     // leaves when the page closes
     import('./mpakSession.js').then((m) => {

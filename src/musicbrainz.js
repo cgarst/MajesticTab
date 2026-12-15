@@ -1,6 +1,8 @@
 // musicbrainz.js
 // MusicBrainz API & Cover Art Archive client with rate limiting, US release preference, and client caching.
 
+import { libraryHere } from './libraryHere.js';
+
 const MB_BASE = 'https://musicbrainz.org/ws/2';
 const USER_AGENT = 'MajesticTab/1.0.0 (https://github.com/cgarst/MajesticTab; admin@localhost)';
 const CACHE_PREFIX = 'mb_cache_';
@@ -226,6 +228,11 @@ export function getCoverArtUrl(releaseGroupMbid, releaseMbid, size = 250) {
     return null;
 }
 
+// A browser keeps no library and nothing between visits (libraryHere.js): covers load straight from the network and
+// MusicBrainz is asked each time. The stores below are used only where a library is kept; a browser deletes any an earlier
+// version left (forgetBrowserCaches).
+const keepsCaches = () => libraryHere();
+
 const ART_CACHE_NAME = 'majestictab_art_cache_v1';
 const ART_CACHE_TTL = 30 * 24 * 3600 * 1000; // 30 days
 const ART_CACHE_MAX = 600; // Maximum number of persistent covers to retain
@@ -248,7 +255,7 @@ export function getSynchronousCachedArtUrl(url) {
  * Prune persistent artwork cache: remove entries exceeding ART_CACHE_TTL or when cache count > ART_CACHE_MAX.
  */
 export async function pruneArtCache() {
-    if (typeof caches === 'undefined') return;
+    if (typeof caches === 'undefined' || !keepsCaches()) return;
     try {
         const cache = await caches.open(ART_CACHE_NAME);
         const requests = await cache.keys();
@@ -295,7 +302,7 @@ export async function pruneArtCache() {
  * Warm in-memory art cache from persistent Cache Storage in background.
  */
 export async function warmArtMemoryCache() {
-    if (typeof caches === 'undefined') return;
+    if (typeof caches === 'undefined' || !keepsCaches()) return;
     try {
         const cache = await caches.open(ART_CACHE_NAME);
         const requests = await cache.keys();
@@ -326,6 +333,14 @@ if (typeof caches !== 'undefined' && typeof window !== 'undefined') {
     warmArtMemoryCache();
 }
 
+/** A browser build: remove the artwork cache and the kept answers an earlier version left on this device. */
+function forgetBrowserCaches() {
+    if (keepsCaches() || typeof window === 'undefined') return;
+    try { if (typeof caches !== 'undefined') caches.delete(ART_CACHE_NAME).catch(() => {}); } catch { /* nothing to remove */ }
+    try { if (typeof indexedDB !== 'undefined') indexedDB.deleteDatabase('majestictab_mb_answers'); } catch { /* nothing to remove */ }
+}
+forgetBrowserCaches();
+
 /**
  * Get or fetch cached artwork as a local blob URL.
  * Stored persistently in Cache Storage (separate from database backups).
@@ -333,6 +348,7 @@ if (typeof caches !== 'undefined' && typeof window !== 'undefined') {
 export async function getCachedArtUrl(url) {
     if (!url || typeof url !== 'string') return url;
     if (url.startsWith('data:') || url.startsWith('blob:')) return url;
+    if (!keepsCaches()) return url;   // a browser keeps nothing: the image loads from its address
 
     if (artMemoryCache.has(url)) {
         return artMemoryCache.get(url);
@@ -408,7 +424,7 @@ export async function getCachedArtUrl(url) {
  */
 /** Bytes the persistent album artwork cache takes up (Settings, Data management, storage diagram). */
 export async function artCacheBytes() {
-    if (typeof caches === 'undefined') return 0;
+    if (typeof caches === 'undefined' || !keepsCaches()) return 0;
     try {
         const cache = await caches.open(ART_CACHE_NAME);
         let total = 0;
@@ -677,7 +693,7 @@ let pcDbPromise = null;
 let pcWrites = 0;
 
 function pcOpen() {
-    if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+    if (typeof indexedDB === 'undefined' || !keepsCaches()) return Promise.resolve(null);
     if (!pcDbPromise) {
         pcDbPromise = new Promise((resolve) => {
             try {
