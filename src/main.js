@@ -1437,11 +1437,31 @@ async function loadPDF(file) {
 }
 
 /**
+ * A Guitar Pro tab in a library song that has no tuning stored (one that came in a .mpak, whose score carries it only inside the file) gets the tuning
+ * read from the score, saved in song.json so the library lists it. Quiet: a failure leaves the tab as it was.
+ */
+async function rememberScoreTuning(file, meta) {
+    try {
+        if (!file?.librarySongId || !file.tabId || !meta?.primaryTuning || !/\.(gp[345x]?)$/i.test(file.name || '')) return;
+        const { folderLibrarySong } = await import('./folderLibrarySongs.js');
+        const tab = folderLibrarySong(file.librarySongId)?.tabOptions.find((t) => t.id === file.tabId);
+        if (!tab || tab.tuning) return;
+        const { getFolderLibrary } = await import('./folderLibraryPath.js');
+        const out = await getFolderLibrary()?.setTabTuning(file.librarySongId, { tabId: file.tabId, tuning: meta.primaryTuning, stringCount: meta.stringCount || null });
+        if (out?.ok) window.dispatchEvent(new CustomEvent('libraryDataChanged'));
+    } catch (e) { console.warn('Tuning was not saved for the tab:', e); }
+}
+
+/**
  * Record a file in Recents / the library. Jam Mode songs are transient and skip this
  * until the user chooses "Save to Library".
  */
 export function recordFileToRecents(file) {
-    if (pathLibrary(file.librarySongId)) { recordPathOpen(file); return; }   // folder library: a path open is recorded in this device's `_library/recents` file, never in the old store
+    if (pathLibrary(file.librarySongId)) {   // folder library: a path open is recorded in this device's `_library/recents` file, never in the old store
+        recordPathOpen(file);
+        if (/\.(gp[345x]?)$/i.test(file.name || '')) detectFileMetadata(file, file.name).then((meta) => rememberScoreTuning(file, meta)).catch(() => {});
+        return;
+    }
     if (!libraryHere()) return;   // a browser without its library flag keeps no recents (libraryHere.js)
     const buildRecentPayload = (primaryTuning, stringCount, tunings) => ({
         id: (file.librarySongId && file.tabId) 
