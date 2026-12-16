@@ -125,6 +125,23 @@ test('keeps tapped and hand-set points and maps between them', () => {
     assert.ok(result.points.find((p) => p.barIndex === 3).timeMs > 2000, 'the earlier automatic point is replaced');
 });
 
+test('maps a score that rests for long stretches while the recording plays on', () => {
+    const { timeline, notes } = song(8, 48);
+    const at = (ms) => 1500 + ms;
+    const bar = (ms) => timeline.bars.findIndex((b) => ms < b.endMs);
+    const resting = (i) => (i >= 14 && i < 24) || (i >= 28 && i < 40);
+    const part = notes.filter((n) => !resting(bar(n.startMs)));
+    // The other players: busy all the way through the part's rests
+    const others = song(77, 48).notes.filter((n) => resting(bar(n.startMs)));
+    const samples = render([...part, ...others], timeline.totalMs, at);
+    const result = autoAlign({ timeline, notes: part, samples, sampleRate: SAMPLE_RATE });
+    assert.equal(result.points.length, timeline.bars.length);
+    const off = errors(result, timeline, at);
+    assert.ok(off.at(-1) < 100, `worst ${off.at(-1)}`);
+    const doubtful = new Set(result.doubtful.map((d) => d.id));
+    assert.ok(result.points.filter((p) => resting(p.barIndex)).every((p) => doubtful.has(p.id)), 'bars of rest are worth checking');
+});
+
 test('refuses a recording of something else, silence, and points out of order', () => {
     const { timeline, notes } = song(5);
     const other = song(99, 30, 97);

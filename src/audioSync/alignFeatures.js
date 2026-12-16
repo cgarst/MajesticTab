@@ -18,6 +18,7 @@ const MIN_HZ = 55;
 const MAX_HZ = 2000;
 const SILENT_SHARE = 0.01;      // of the median loudness: quieter than this has no pitch
 const FLAT = 1 / Math.sqrt(12);
+const MIN_REST_MS = 1000;       // a shorter gap between notes is part of the rhythm
 
 /** In-place radix-2 FFT of a real signal held in `re` (with `im` zeroed). */
 function createFft(size) {
@@ -213,10 +214,26 @@ export function audioFeatures(samples, sampleRate, onProgress) {
 /** How loud a note still is `ms` after it started: plucked strings and keys die away. */
 const decay = (ms) => 0.3 + 0.7 * Math.exp(-ms / 600);
 
+/** 1 for every step inside a rest of at least MIN_REST_MS, where the score says nothing about what sounds. */
+function longRests(notes, frames) {
+    const rest = new Uint8Array(frames);
+    const min = Math.round(MIN_REST_MS / HOP_MS);
+    let from = 0;
+    // A start is spread onto the step before it (`strike`), so a rest ends two steps early
+    const close = (to) => { if (to - from >= min) rest.fill(1, from, to); };
+    for (const note of [...notes].sort((a, b) => a.startMs - b.startMs)) {
+        close(Math.min(frames, Math.round(note.startMs / HOP_MS) - 2));
+        from = Math.max(from, Math.round(note.endMs / HOP_MS));
+    }
+    close(frames);
+    return rest;
+}
+
 /**
  * The same features, worked out from the score.
  * @param {Array<{ startMs: number, endMs: number, key: number, velocity: number, drum: boolean }>} notes
  * @param {number} totalMs length of the score
+ * @returns the same as `audioFeatures` (without `tuning`), and `rest`: 1 for every step inside a long rest
  */
 export function scoreFeatures(notes, totalMs) {
     const frames = Math.max(0, Math.ceil(totalMs / HOP_MS));
@@ -246,5 +263,5 @@ export function scoreFeatures(notes, totalMs) {
         }
     }
     for (let f = 0; f < frames; f++) normalizeChroma(chroma, f * 12);
-    return { frames, chroma, onset, low, high };
+    return { frames, chroma, onset, low, high, rest: longRests(notes, frames) };
 }

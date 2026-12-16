@@ -23,6 +23,9 @@ const ONSET_WEIGHT = 0.3;
 const BAND_WEIGHT = 0.25;             // each of the low and high bands' onsets
 // A recording keeps close to a steady tempo: a step that leaves the diagonal costs this share of a chance pairing
 const BEND_SHARE = 1;
+// A long rest costs this share of a chance pairing whatever sounds there: a score of a few parts rests while the rest of
+// the band plays, and comparing that with the audio would make leaving out the remainder of the score look cheaper
+const REST_SHARE = 0.8;
 const UNSHIFTED_ADVANTAGE = 0.97;     // another key must be clearly better than the written one
 
 const FIT_WINDOW_MS = 500;            // the path around a bar start that its time is read from
@@ -66,18 +69,22 @@ function coarsen(features, factor) {
     const onset = new Float32Array(frames);
     const low = new Float32Array(frames);
     const high = new Float32Array(frames);
+    // A coarse step is a rest only when all of it is
+    const rest = features.rest && new Uint8Array(frames).fill(1);
     for (let f = 0; f < features.frames; f++) {
         const to = Math.floor(f / factor);
+        if (rest && !features.rest[f]) rest[to] = 0;
         for (let c = 0; c < 12; c++) chroma[to * 12 + c] += features.chroma[f * 12 + c];
         onset[to] += features.onset[f] / factor;
         low[to] += features.low[f] / factor;
         high[to] += features.high[f] / factor;
     }
     for (let f = 0; f < frames; f++) normalizeChroma(chroma, f * 12);
-    return { frames, chroma, onset, low, high };
+    return { frames, chroma, onset, low, high, rest };
 }
 
 function cellCost(score, audio, i, j) {
+    if (score.restCost !== undefined && score.rest[i]) return score.restCost;
     let dot = 0;
     const s = i * 12;
     const a = j * 12;
@@ -86,12 +93,13 @@ function cellCost(score, audio, i, j) {
         + BAND_WEIGHT * (Math.abs(score.low[i] - audio.low[j]) + Math.abs(score.high[i] - audio.high[j]));
 }
 
-/** What a score step costs against audio steps taken from all over the recording. */
+/** What a score step that is not a rest costs against audio steps taken from all over the recording. */
 function chanceCost(score, audio) {
     let sum = 0;
     let n = 0;
     const stride = Math.max(1, Math.floor(score.frames / 400));
     for (let i = 0; i < score.frames; i += stride) {
+        if (score.rest?.[i]) continue;
         for (let k = 1; k <= 12; k++) {
             sum += cellCost(score, audio, i, Math.floor(((i * 7919 + k * audio.frames / 12.7) % audio.frames)));
             n++;
@@ -225,6 +233,7 @@ export function alignFeatureSets(score, audio, anchors = [], onProgress) {
     for (let shift = 0; shift < 12; shift++) {
         const coarseScore = coarsen(transposed(score, shift), factor);
         const chance = chanceCost(coarseScore, coarseAudio);
+        coarseScore.restCost = chance * REST_SHARE;
         const lo = new Int32Array(coarseScore.frames);
         const hi = new Int32Array(coarseScore.frames).fill(coarseAudio.frames);
         pin(lo, hi, coarseAnchors, 1);
@@ -236,7 +245,7 @@ export function alignFeatureSets(score, audio, anchors = [], onProgress) {
     }
     if (!best) throw new AlignError('no-path', 'No way through the recording passes the points already placed');
 
-    const fineScore = transposed(score, best.shift);
+    const fineScore = { ...transposed(score, best.shift) };
     const lo = new Int32Array(score.frames);
     const hi = new Int32Array(score.frames);
     const radius = Math.max(Math.round(BAND_MS / HOP_MS), factor * 3);
@@ -260,13 +269,20 @@ export function alignFeatureSets(score, audio, anchors = [], onProgress) {
     }
     pin(lo, hi, fineAnchors, 2);
     const chance = chanceCost(fineScore, audio);
+    fineScore.restCost = chance * REST_SHARE;
     const options = { lo, hi, skipCost: chance, bend: chance * BEND_SHARE, ...pathLimits(fineAnchors) };
     const fine = warp(fineScore, audio, options);
     if (!fine) throw new AlignError('no-path', 'No way through the recording passes the points already placed');
     onProgress?.(1);
+    // Rests say nothing about whether this is the recording of the score
     let sum = 0;
-    for (let i = fine.first; i <= fine.last; i++) sum += fine.cost[i];
-    const quality = sum / (fine.last - fine.first + 1) / chance;
+    let compared = 0;
+    for (let i = fine.first; i <= fine.last; i++) {
+        if (fineScore.rest?.[i]) continue;
+        sum += fine.cost[i];
+        compared++;
+    }
+    const quality = compared ? sum / compared / chance : 1;
     // How sure the path is of each place: the cost of the paths that pass somewhere else
     const left = remaining(fineScore, audio, options, fine.offset);
     // How much more the best path costs that passes score step `row` more than `reach` audio steps from this one
@@ -399,9 +415,12 @@ export function autoAlign({ timeline, notes, samples, sampleRate, points = [], i
         const b = Math.min(found.last, Math.ceil(bar.endMs / HOP_MS) - 1);
         let sum = 0;
         for (let i = a; i <= b; i++) sum += found.cost[i];
+        // Nothing in a bar of rest says where it is
+        // (the rest ends two steps before the next bar's first note)
+        const silent = b - 1 > a && score.rest.subarray(a, b - 1).every(Boolean);
         placed.push({
             id: `p_${bar.barIndex}_${bar.occurrence}_0`, barIndex: bar.barIndex, occurrence: bar.occurrence, pos: 0,
-            timeMs: time, source: 'auto', scoreMs: bar.startMs, fit: b >= a ? sum / (b - a + 1) / found.chance : 1, signals,
+            timeMs: time, source: 'auto', scoreMs: bar.startMs, silent, fit: b >= a ? sum / (b - a + 1) / found.chance : 1, signals,
         });
     }
     const needed = anchors.length ? MIN_ANCHORED_SHARE : MIN_PLACED_SHARE;
@@ -424,9 +443,9 @@ export function autoAlign({ timeline, notes, samples, sampleRate, points = [], i
     const signals = placed.map((p, i) => ({ ...p.signals, edge: Math.min(i, placed.length - 1 - i) }));
     const doubt = doubtOf(signals);
     inspect?.(placed.map((p, i) => ({ id: p.id, barIndex: p.barIndex, occurrence: p.occurrence, timeMs: p.timeMs, doubt: doubt[i], signals: signals[i] })));
-    const doubtful = placed.filter((p, i) => doubt[i] >= DOUBT_AT).map((p) => ({ id: p.id, timeMs: p.timeMs }));
+    const doubtful = placed.filter((p, i) => p.silent || doubt[i] >= DOUBT_AT).map((p) => ({ id: p.id, timeMs: p.timeMs }));
 
-    const merged = [...fixed, ...placed.map(({ scoreMs, fit, signals, ...p }) => p)].sort((a, b) => a.timeMs - b.timeMs);
+    const merged = [...fixed, ...placed.map(({ scoreMs, fit, signals, silent, ...p }) => p)].sort((a, b) => a.timeMs - b.timeMs);
     onProgress?.(1);
     return { points: merged, doubtful, shift: found.shift, quality: found.quality };
 }
