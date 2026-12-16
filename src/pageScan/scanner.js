@@ -2,7 +2,7 @@
 // Images in, PDF out, for "Scan pages" (pageScanDialog.js). Finding the page in a photo and flattening it is Scanic
 // (MIT, by marquaye), loaded when first used. Only its classical detector is used: the other one downloads a model.
 
-import { cleanPage, pageSize } from './cleanup.js';
+import { cleanPage, pageSize, pictureType, pictureError } from './cleanup.js';
 
 /** The longest side kept of a picture, and the widest page written into the PDF. */
 const SOURCE_MAX_PX = 3000;
@@ -27,16 +27,35 @@ const jpegOf = (canvas) => new Promise((resolve, reject) => {
 });
 
 /** A picture file or blob as a canvas, upright by its camera orientation and no larger than SOURCE_MAX_PX. */
-export async function canvasFromImage(blob) {
-    const bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
+export async function canvasFromImage(file) {
+    // Read first: a picture picked from a cloud-backed gallery can fail here, which is not a decoding problem
+    let bytes;
+    try { bytes = new Uint8Array(await file.arrayBuffer()); } catch (cause) { throw new Error(pictureError(file.name, 'unread'), { cause }); }
+    const type = pictureType(bytes);
+    const bitmap = await decode(new Blob([bytes], { type })).catch((cause) => { throw new Error(pictureError(file.name, type), { cause }); });
     const scale = Math.min(1, SOURCE_MAX_PX / Math.max(bitmap.width, bitmap.height));
     const canvas = canvasOf(bitmap.width * scale, bitmap.height * scale);
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
+    bitmap.close?.();
     return canvas;
+}
+
+/** createImageBitmap, or an image element where a web view's createImageBitmap refuses what it can still show. */
+async function decode(blob) {
+    try {
+        return await createImageBitmap(blob, { imageOrientation: 'from-image' });
+    } catch {
+        const url = URL.createObjectURL(blob);
+        try {
+            const image = new Image();
+            image.src = url;
+            await image.decode();   // an image element turns itself upright too
+            return image;
+        } finally { URL.revokeObjectURL(url); }
+    }
 }
 
 export const storeCanvas = jpegOf;

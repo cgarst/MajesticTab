@@ -101,3 +101,22 @@ export function scanFileName(title) {
     const clean = String(title ?? '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '');
     return `${clean.slice(0, 120) || 'Scanned tab'}.pdf`;
 }
+
+/** What a picture is by its first bytes, whatever its name says; '' when not one of these. */
+export function pictureType(bytes) {
+    const text = (from, to) => String.fromCharCode(...bytes.subarray(from, to));
+    if (bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF) return 'image/jpeg';
+    if (bytes[0] === 0x89 && text(1, 4) === 'PNG') return 'image/png';
+    if (text(0, 4) === 'GIF8') return 'image/gif';
+    if (text(0, 2) === 'BM') return 'image/bmp';
+    if (text(0, 4) === 'RIFF' && text(8, 12) === 'WEBP') return 'image/webp';
+    if (text(4, 8) === 'ftyp' && /^(heic|heix|hevc|heim|heis|mif1|msf1)$/.test(text(8, 12))) return 'image/heic';
+    return '';
+}
+
+/** @param {string} why  'unread' when the file's bytes could not be read, else its pictureType() */
+export function pictureError(name, why) {
+    if (why === 'unread') return `Could not read "${name}". Save it to this device, then choose it again.`;
+    if (why === 'image/heic') return `"${name}" is a HEIC picture, which this device can't open. Save it as a JPEG or PNG.`;
+    return `Could not open "${name}" as a picture. Use a JPEG or PNG.`;
+}

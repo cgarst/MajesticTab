@@ -173,7 +173,7 @@ export function openPageScan({ title = '', onSave }) {
         while (queue.length && !current && state.alive) {
             const file = queue.shift();
             await during('Finding the page…', async () => {
-                const canvas = await canvasFromImage(file).catch(() => { throw new Error(`Could not read "${file.name}". Use a JPEG or PNG picture.`); });
+                const canvas = await canvasFromImage(file);
                 current = { canvas, ...(await findCorners(canvas)), index: null };
             });
             if (error) failed = error;
@@ -208,7 +208,7 @@ export function openPageScan({ title = '', onSave }) {
         const tauri = window.__TAURI__;
         // Desktop app: the system file dialog, as in the local file provider (fileProviders.js)
         if (!hasCamera && tauri?.dialog?.open && tauri?.fs?.readFile) {
-            const picked = await tauri.dialog.open({ multiple: true, title: 'Choose pictures', filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'heic', 'gif', 'bmp'] }] });
+            const picked = await tauri.dialog.open({ multiple: true, title: 'Choose pictures', filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'gif', 'bmp'] }] });
             const paths = [picked].flat().filter(Boolean);
             const files = [];
             for (const path of paths) files.push(new File([await tauri.fs.readFile(path)], path.split(/[\\/]/).pop() || 'picture'));
