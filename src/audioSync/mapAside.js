@@ -1,5 +1,5 @@
 // mapAside.js
-// A map the person set aside to go back to rough follow. Nothing in the map changes: what is remembered is which points
+// A map the person turned off (set aside), so the recording plays unmapped. Nothing in the map changes: what is remembered is which points
 // they are, per song, so the stems of a file and a part that shares its map go with it, and any other points (a new
 // mapping, taps, an edit) are used again. It stays on this device: not part of the sync record, a backup or a pack.
 

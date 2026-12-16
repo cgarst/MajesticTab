@@ -152,7 +152,7 @@ const canSplitSong = () => splitHere;
 /** Only a Guitar Pro score has the notes a recording is mapped against. */
 const canMapSong = () => document.body.classList.contains('gp-file-active') && canAutoMap({ kind: 'local', audioId: 'any' });
 const mediaOf = (file) => ({ kind: 'local', audioId: file.id, name: file.name, durationMs: file.durationMs ?? null, fingerprint: file.fingerprint });
-// A map set aside counts: rough follow was chosen, so nothing maps the file again unasked
+// A map turned off counts: the person chose that, so nothing maps the file again unasked
 const needsMap = (file) => canMapSong() && !loadStoredRecord(getSongKey(), mediaOf(file))?.points?.length;
 
 /** The Full band recording the first view's offer is about, a set of stems included: the one Full band plays, or null. */
@@ -786,7 +786,7 @@ function mapView(wrap, params) {
     const onward = () => (splits() ? offerSplit(file) : added('Added to Full band'));
     if (params.error) {
         // The same file fails the same way again, so the other way to a map is offered instead
-        mapLayout(wrap, mapStage('failed'), 'Not mapped', `${params.error} Playing in rough follow.`, '',
+        mapLayout(wrap, mapStage('failed'), 'Not mapped', params.error, '',
             [button('btn rec-text-btn', 'Tap along', () => { close(); openMapping(); }), primary('Continue', onward)], true);
         return 'Not mapped';
     }
@@ -809,7 +809,7 @@ function mapView(wrap, params) {
                 placed: done.placed, total: done.total, doubtful: done.doubtful
             };
             if (splits()) offerSplit(file, result);
-            // With bars in doubt the dialog stays, so the way back to rough follow is there when the result is
+            // With bars in doubt the dialog stays, so turning the map off is offered when the result is
             else if (done.doubtful) { stack = [{ view: 'home' }]; show({ view: 'mapped', file, result }); }
             else added(result.text);
         } catch (e) {
@@ -828,18 +828,18 @@ function cancelMapping() {
     mapping = null;
 }
 
-/** How mapping went: the picture settled, the count of bars, and the way back to rough follow while bars are in doubt. */
+/** How mapping went: the picture settled, the count of bars, and a way to turn the map off while bars are in doubt. */
 function mappedView(wrap, { file, result }) {
-    const rough = button('btn rec-text-btn', 'Use rough follow', () => {
+    const off = button('btn rec-text-btn', 'Turn map off', () => {
         setMapAside(getSongKey(), mediaOf(file));
-        result.text = 'Playing in rough follow. The map is kept under Mapping.';
+        result.text = 'Map turned off. It is kept under Mapping.';
         result.doubtful = 0;
-        text.bigEl.textContent = 'Rough follow';
+        text.bigEl.textContent = 'Map turned off';
         text.phaseEl.textContent = 'The map is kept under Mapping.';
-        rough.remove();
+        off.remove();
     });
     const text = mapLayout(wrap, mapStage('done', result.doubtful), `Mapped ${result.placed} of ${result.total} bars`,
-        `${result.doubtful} worth checking`, '', result.doubtful ? [rough, primary('Done', () => close())] : [primary('Done', () => close())], true);
+        `${result.doubtful} worth checking`, '', result.doubtful ? [off, primary('Done', () => close())] : [primary('Done', () => close())], true);
     return 'Mapped';
 }
 

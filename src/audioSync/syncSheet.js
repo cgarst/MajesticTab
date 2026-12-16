@@ -280,10 +280,10 @@ function render() {
             }));
         }
     }
-    // The way out of a map that does not fit, and back. Rough follow is a Guitar Pro tab's (looseFollow.js)
+    // The way out of a map that does not fit, and back. Only Guitar Pro tabs offer it
     if (media && songKey && !fromHost && media.kind !== 'embedded' && document.body.classList.contains('gp-file-active')) {
         const aside = !has && asideRecord(songKey, media);
-        if (has) list.append(row('Use rough follow', 'The map is kept, so you can turn it back on', () => { disarm(); setMapAside(songKey, media); $('syncSheetBody')?.querySelector('.sync-sheet-primary')?.focus(); }));
+        if (has) list.append(row('Turn map off', 'The map is kept, so you can turn it back on', () => { disarm(); setMapAside(songKey, media); $('syncSheetBody')?.querySelector('.sync-sheet-primary')?.focus(); }));
         else if (aside) list.append(row('Use the saved map', plural(aside.points.length, 'point', 'points'), () => { useSavedMap(songKey, media); $('syncSheetBody')?.querySelector('.sync-sheet-primary')?.focus(); }));
     }
     const others = media ? borrowableRecords(songKey, media) : [];

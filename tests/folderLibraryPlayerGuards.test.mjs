@@ -46,7 +46,7 @@ test('the slot choices and song-keyed entries go through keyStorage, never strai
 });
 
 test('the step-3 files that reach the store need no edit: they only call loadRecord, saveRecord, listRecords and the audio store', () => {
-    for (const f of ['audioSync/syncSheet.js', 'audioSync/syncMode.js', 'audioSync/anchors.js', 'audioSync/borrowSync.js', 'audioSync/scoreRecordingStrip.js', 'audioSync/audioSyncUi.js', 'audioSync/audioSyncEditor.js', 'audioSync/looseFollow.js', 'textSync/textSync.js']) {
+    for (const f of ['audioSync/syncSheet.js', 'audioSync/syncMode.js', 'audioSync/anchors.js', 'audioSync/borrowSync.js', 'audioSync/scoreRecordingStrip.js', 'audioSync/audioSyncUi.js', 'audioSync/audioSyncEditor.js', 'textSync/textSync.js']) {
         const s = src(f);
         assert.doesNotMatch(s, /localStorage\.(get|set|remove)Item\([^)]*[Ss]ongKey/, f);
         assert.match(s, /syncStore\.js/, f);

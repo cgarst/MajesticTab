@@ -1,8 +1,8 @@
 // audioSync/scoreRecordingStrip.js
 // The recording bar for Guitar Pro tabs: the same two-bar layout the text and PDF tabs have. While Original is the
-// selected sound, a recording with no map points shows its own progress (time and a track) above the bar ruler, with
-// Earlier | Later during rough follow. A mapped one has no track: the bar ruler is its progress and seeks it, and only
-// the time stays, beside the tempo on wide docks (design.css). The map state and the way into the Map sheet are the Sound panel's
+// selected sound, a recording with no map points shows its own progress (time and a track) above the bar ruler. A
+// mapped one has no track: the bar ruler is its progress and seeks it, and only the time stays, beside the tempo on wide
+// docks (design.css). The map state and the way into the Map sheet are the Sound panel's
 // Mapping row (mapRow.js). The sheet drives the existing sync controls (tap mode, the point editor) rather than copying them.
 
 import { getSongKey, playerState } from '../soundPlayer.js';
@@ -11,7 +11,6 @@ import { loadRecord, asideRecord, SYNC_CHANGED_EVENT } from './syncStore.js';
 import { sessionPointsFor, isJamGuestFollowing, JAM_BRIDGE_EVENT } from './jamBridge.js';
 import { isTvMode } from '../tvMode.js';
 import { midiSynthActive } from '../classtab/midiSynth.js';
-import { isLooseFollowing, nudgeLine, nudgeEnds, LOOSE_EVENT } from './looseFollow.js';
 import { openSyncSheet, syncStateText, describeSync, recordingName } from './syncSheet.js';
 import { reportMapping } from './mapRow.js';
 
@@ -37,15 +36,12 @@ export function initScoreRecordingStrip() {
       <span class="rec-time" aria-hidden="true">0:00</span>
       <div class="rec-track" role="slider" tabindex="0" aria-label="Recording position">
         <i class="rec-fill"></i><i class="rec-head"></i>
-      </div>
-      <span class="rec-end"><span class="rec-status" role="status"></span><span class="rec-actions"></span></span>`;
+      </div>`;
     slot.prepend(strip);
     const timeEl = strip.querySelector('.rec-time');
     const track = strip.querySelector('.rec-track');
     const fill = strip.querySelector('.rec-fill');
     const head = strip.querySelector('.rec-head');
-    const statusEl = strip.querySelector('.rec-status');
-    const actionsEl = strip.querySelector('.rec-actions');
 
     let rec = null;
     let recKey = '';
@@ -54,6 +50,7 @@ export function initScoreRecordingStrip() {
     let summary = { full: false, flaggedBar: null, flagKind: null, gapBars: 0 };
     let origin = null;
     let drawnKey = '';
+    let pointsCheckedAt = 0;
 
     const prefixOf = (r) => (r.kind === 'local' ? 'af' : 'yt');
     const canAuthor = () => Boolean(rec) && rec.kind !== 'embedded' && !isTvMode() && !(rec.kind === 'youtube' && isJamGuestFollowing());
@@ -75,46 +72,16 @@ export function initScoreRecordingStrip() {
 
     function draw(force = false) {
         const dur = rec && durationOf(rec);
-        const loose = !points.length && isLooseFollowing();
-        const key = `${recKey}|${points.length}|${summary.full}|${summary.flaggedBar}|${canAuthor()}|${dur}|${loose}|${loose ? nudgeEnds() : ''}`;
+        const key = `${recKey}|${points.length}|${summary.full}|${summary.flaggedBar}|${canAuthor()}|${dur}`;
         if (!force && key === drawnKey) return;
         drawnKey = key;
-        strip.classList.toggle('is-loose', loose);
         const n = points.length;
-        const label = !n ? (loose ? 'Rough follow' : 'Not mapped') : syncStateText(n, summary, fromHost);
+        const label = n ? syncStateText(n, summary, fromHost) : 'Not mapped';
         const aside = !n && rec && rec.kind !== 'embedded' && Boolean(asideRecord(getSongKey(), rec.media));
-        const hint = aside ? 'The map is set aside. Open Mapping to use it again.' : !n ? (loose ? 'The page keeps up with the recording by its length. Mapping it makes it exact.' : 'Add map points so the cursor follows.') : '';
+        const hint = aside ? 'The map is turned off. Open Mapping to use it again.' : n ? '' : 'Add map points so the cursor follows.';
         // The map state and the way into mapping are the Sound panel's Mapping row (mapRow.js)
         reportMapping('score', rec ? { state: label, hint, unmapped: !n && !aside, check: Boolean(summary.flaggedBar), run: canAuthor() ? openMapping : null } : null);
-        // Rough follow stays on the bar: the status says so, and Earlier | Later adjust the estimate a line at a time
-        statusEl.textContent = loose ? label : '';
-        if (loose) statusEl.title = hint;
-        else statusEl.removeAttribute('title');
-        if (loose && canAuthor()) {
-            const [canEarlier, canLater] = nudgeEnds();
-            const part = (act, text, title, disabled) => {
-                const b = document.createElement('button');
-                b.type = 'button';
-                b.className = 'ct-text';
-                b.dataset.act = act;
-                b.textContent = text;
-                b.title = title;
-                b.disabled = disabled;
-                return b;
-            };
-            const group = document.createElement('div');
-            group.className = 'rec-loose';
-            group.setAttribute('role', 'group');
-            group.setAttribute('aria-label', 'Move the page’s place');
-            group.append(part('earlier', 'Earlier', 'The recording is further back: move the marker up a line', !canEarlier), part('later', 'Later', 'The recording is further on: move the marker down a line', !canLater));
-            actionsEl.replaceChildren(group);
-        } else actionsEl.replaceChildren();
     }
-
-    actionsEl.addEventListener('click', (e) => {
-        const act = e.target.closest('[data-act]')?.dataset.act;
-        if (rec && (act === 'earlier' || act === 'later')) nudgeLine(act === 'later' ? 1 : -1);
-    });
 
     function openMapping() {
         if (!rec) return;
@@ -151,7 +118,6 @@ export function initScoreRecordingStrip() {
     const refresh = () => { readPoints(); draw(true); };
     window.addEventListener(SYNC_CHANGED_EVENT, refresh);
     window.addEventListener(JAM_BRIDGE_EVENT, refresh);
-    window.addEventListener(LOOSE_EVENT, refresh);
 
     function tick() {
         // A MIDI file runs on a placeholder score; its tab is text, and the text recording bar covers it
@@ -171,6 +137,11 @@ export function initScoreRecordingStrip() {
         const reserved = Boolean(rec) || (!hidden && Boolean(getActiveMedia()));
         strip.hidden = !reserved;
         document.body.classList.toggle('score-rec-strip-on', reserved);
+        // Points can become readable with no SYNC_CHANGED_EVENT: look again, and tell the follower to attach
+        if (rec && rec.kind !== 'embedded' && !points.length && Date.now() - pointsCheckedAt >= 500) {
+            pointsCheckedAt = Date.now();
+            if ((sessionPointsFor(rec.media) || loadRecord(getSongKey(), rec.media)?.points)?.length) window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
+        }
         // A recording with no sync points can't be followed, so the score shows no cursor
         // Before its player has loaded the recording is not "active" yet, but it is attached: judge it by its saved points
         let noPoints = Boolean(rec) && points.length === 0;

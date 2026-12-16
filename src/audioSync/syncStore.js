@@ -326,7 +326,7 @@ export function asideRecord(songKey, media, storage = recordStorage) {
     return rec && isAside(songKey, rec.points) ? rec : null;
 }
 
-/** Back to rough follow: the recording's map is kept and no longer followed. */
+/** Turns the map off: the recording's map is kept and no longer followed. */
 export function setMapAside(songKey, media, storage = recordStorage) {
     const rec = loadRecord(songKey, media, storage);
     if (!rec?.points.length) return;

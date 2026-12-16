@@ -68,7 +68,6 @@ import { initFreeClick } from './utils/freeClick.js';
 import { initReaderPanels } from './utils/readerPanels.js';
 import { initBarRuler } from './gpProcessor/barRuler.js';
 import { initScoreRecordingStrip } from './audioSync/scoreRecordingStrip.js';
-import { initLooseFollow } from './audioSync/looseFollow.js';
 import { initSettingsPage } from './utils/settingsPage.js';
 import { initSlidingPills } from './utils/slidingPill.js';
 import { initFloating } from './utils/floating.js';
@@ -1076,7 +1075,6 @@ async function initAppInner() {
     initReaderPanels();
     initBarRuler();
     initScoreRecordingStrip();
-    initLooseFollow();
     initSettingsPage();
     initSlidingPills();
     initFloating();

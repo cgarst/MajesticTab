@@ -4728,12 +4728,8 @@ body > #controllerHelpModal { display: none; }
 /* A mapped recording has no bar of its own: the bar ruler is its progress. Only the wide dock below keeps its time. */
 #scoreRecStrip.is-synced { display: none; }
 body.rec-strip-on .dock-ruler:not(:has(.page-strip.in-dock)):has(.rec-strip) { display: block !important; }
-/* The status and actions share one wrapper; it is invisible to the layouts above and only the wide dock below uses it */
-.rec-end { display: contents; }
-/* A long state ("Check bar 12 · 148 points from the host") shortens with an ellipsis; it never pushes Add points off the bar */
-.rec-end > .rec-status { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Wide dock (tablet, desktop, a foldable's inner display and the short landscape phone), with a recording attached: two rows beside
-   the play buttons. Unmapped, the recording bar (time, track, rough follow) is the row from the play buttons to the right edge,
+   the play buttons. Unmapped, the recording bar (time and track) is the row from the play buttons to the right edge,
    over the bar ruler, the tempo readout and the sound switch and toggles. Mapped, the bar ruler takes that row and the
    recording's time takes the ruler's place under it (the short landscape phone only: the two blocks below lay out the rest). */
 @media (min-width: 641px) {
@@ -4747,13 +4743,11 @@ body.rec-strip-on .dock-ruler:not(:has(.page-strip.in-dock)):has(.rec-strip) { d
   body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .dock-tr:has(~ .dock-ruler #scoreRecStrip:not([hidden])) { grid-column: 1; grid-row: 1 / span 2; }
   body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) #scoreRecStrip:not(.is-tapping) { grid-column: 2 / -1; grid-row: 1; min-width: 0; margin-bottom: 0; }
   body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) #scoreRecStrip .rec-track { min-width: 0; }
-  body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) #scoreRecStrip .rec-end { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex: 0 1 auto; min-width: 0; }
-  body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) #scoreRecStrip .rec-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) #barRuler { grid-column: 2; grid-row: 2; min-width: 0; }
   body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .dock-bpm { grid-column: 3; grid-row: 2; }
   body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .dock-tools { grid-column: 4; grid-row: 2; }
   body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) #scoreRecStrip.is-synced:not([hidden]) { display: flex; grid-column: 2; grid-row: 2; }
-  body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) #scoreRecStrip.is-synced :is(.rec-track, .rec-end) { display: none; }
+  body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) #scoreRecStrip.is-synced .rec-track { display: none; }
   body.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .dock-ruler:has(#scoreRecStrip.is-synced:not([hidden])) #barRuler { grid-column: 2 / -1; grid-row: 1; }
   /* The short landscape phone hides the tempo readout: the cluster takes its column */
   body.phone-reader.score-rec-strip-on:not(.reading-mode):not(.library-view-active) .dock-tools { grid-column: 3 / -1; justify-self: end; }
@@ -4839,7 +4833,6 @@ body.rec-strip-on .dock-ruler:not(:has(.page-strip.in-dock)):has(.rec-strip) { d
 /* The marker's origin is the left edge of the text, so the arrow is drawn in the gutter to its left (the paper pads the text by 20px) */
 .reading-line::before { content: ''; position: absolute; left: -16px; top: -8px; border: 8px solid transparent; border-left: 12px solid var(--hue); border-right: 0; }
 .reading-line.is-cursor-active::before { display: none; }
-body.gp-horizontal-mode .loose-line::before { left: -8px; top: -12px; border: 8px solid transparent; border-top: 12px solid var(--hue); border-bottom: 0; }
 .reading-line[hidden] { display: none; }
 /* While a tab loads, #output is faded out and the loading card is up; the marker lives beside #output, so it would hang over the card */
 body.reader-loading .reading-line { visibility: hidden; }
@@ -6247,24 +6240,6 @@ body.gp-file-active #synthTrackModeContainer { display: none !important; }
 .rec-part-empty { margin: 0 0 8px; padding: 0; font-size: 13px; color: var(--ink2); }
 .rec-part-empty[hidden] { display: none; }
 
-/* ---- Loose follow: a recording with no sync points. The reading marker (shared with the text tabs) glides down the score ---- */
-
-/* Rough follow on the recording bar: a status, an Earlier | Later group that adjusts it, and Sync, which replaces it */
-.rec-loose { display: inline-flex; align-items: stretch; background: var(--s2); border-radius: var(--r-control); overflow: hidden; }
-.rec-loose .ct-text { border-radius: 0; min-height: 28px; padding: 0 12px; font-size: 13px; white-space: nowrap; transition: background-color var(--dur-fast), color var(--dur-fast); }
-.rec-loose .ct-text + .ct-text { box-shadow: inset 1px 0 0 var(--s3); }
-@media (hover: hover) { .rec-loose .ct-text:hover { background: var(--s3); } }
-.rec-loose .ct-text:active { background: var(--s3); color: var(--ink); }
-.rec-loose .ct-text:focus-visible { outline-offset: -2px; }
-.rec-strip.is-loose .rec-actions { align-items: center; gap: 8px; }
-/* Phones: a row of its own under the progress track: the status on the left, the group and Sync on the right, 44px tall */
-body.phone-reader:not(.library-view-active) .rec-strip.is-loose { flex-wrap: wrap; row-gap: 4px; }
-body.phone-reader:not(.library-view-active) .rec-strip.is-loose .rec-end { display: flex; flex: 1 1 100%; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
-body.phone-reader:not(.library-view-active) .rec-strip.is-loose .rec-status { flex: 1 1 auto; font-size: 13px; }
-body.phone-reader:not(.library-view-active) .rec-strip.is-loose .rec-actions { flex: none; }
-body.phone-reader:not(.library-view-active) .rec-strip.is-loose .rec-actions .ct-text { min-height: 44px; padding: 0 14px; font-size: 14px; }
-body.phone-reader:not(.library-view-active) .rec-strip.is-loose .rec-actions .ct-text::after { display: none; }
-@media (prefers-reduced-motion: reduce) { .rec-loose .ct-text { transition: none; } }
 
 /* Stem files and Split into stems (views of Edit sounds) */
 .add-stems-intro, .add-stems-foot { margin: 0 0 12px; font-size: 13px; color: var(--ink2); }
