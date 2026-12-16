@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 pub const SCORE_EXTENSIONS: [&str; 13] = ["gp", "gp3", "gp4", "gp5", "gpx", "musicxml", "mxl", "mscz", "mid", "pdf", "txt", "abc", "atex"];
-pub const AUDIO_EXTENSIONS: [&str; 6] = ["flac", "mp3", "m4a", "ogg", "opus", "wav"];
+pub const AUDIO_EXTENSIONS: [&str; 7] = ["flac", "mp3", "m4a", "aac", "ogg", "opus", "wav"];
 pub const RESERVED_TOP_LEVEL: [&str; 9] = ["_library", "soundfonts", "classtab", "profile.json", "packs", "library.json", "blobs", "manifests", "tombstones.json"];
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
