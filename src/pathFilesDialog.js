@@ -6,7 +6,7 @@
 // Never reached where this device keeps no library: songFilesDialog.js and the Settings row guard before calling in.
 import { getFolderLibrary } from './folderLibraryPath.js';
 import { showToast } from './utils/toast.js';
-import { songSections, attentionSections, sectionsHtml, rowHtml, failText, removeRecordingText, ROLE_LABEL, setInstrument, plural, esc } from './pathFilesModel.js';
+import { songSections, attentionSections, attentionText, sectionsHtml, rowHtml, failText, removeRecordingText, ROLE_LABEL, setInstrument, plural, esc } from './pathFilesModel.js';
 import { getInstrumentMode } from './utils/tuningUtils.js';
 
 function mount({ id, labelId, title, subtitle }) {
@@ -258,7 +258,13 @@ export async function openPathFilesDialog(path, { onChanged = null, lib = getFol
 export async function openNeedsAttentionDialog({ onChanged = null, lib = getFolderLibrary() } = {}) {
     setInstrument(getInstrumentMode());
     if (!lib?.enabled) return false;
-    const { body } = mount({ id: 'needsAttentionModal', labelId: 'naTitle', title: 'Needs attention', subtitle: 'Folder library' });
+    const { modal, body } = mount({ id: 'needsAttentionModal', labelId: 'naTitle', title: 'Needs attention', subtitle: 'Folder library' });
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'tabpick-act';
+    copy.textContent = 'Copy list';
+    copy.disabled = true;   // until there is something to copy
+    modal.querySelector('.theme-modal-actions').prepend(copy);
     const state = { pending: null, selected: new Set() };   // selected: the ticked rows to delete together
     let sections = [], upkeep = null, busy = false;
     const load = async () => {
@@ -267,6 +273,7 @@ export async function openNeedsAttentionDialog({ onChanged = null, lib = getFold
         sections = upkeep ? attentionSections(upkeep) : [];
         const ids = new Set(sections.flatMap((s) => s.rows).filter((r) => r.select).map((r) => r.selectKey));
         for (const k of [...state.selected]) if (!ids.has(k)) state.selected.delete(k);
+        copy.disabled = !sections.some((s) => s.rows.length);
         paint();
     };
     const { paint, setPending } = createDialogRenderer({
@@ -286,6 +293,10 @@ export async function openNeedsAttentionDialog({ onChanged = null, lib = getFold
         state.pending = null; busy = false;
         await load();
     };
+    copy.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(attentionText(sections)); showToast('Copied the list', 'success'); }
+        catch (err) { console.warn('[Needs attention]', err); showToast('Could not copy the list.', 'danger'); }
+    });
     body.addEventListener('change', (e) => {
         if (e.target.dataset?.act !== 'tick') return;
         const r = rowOf(e.target);

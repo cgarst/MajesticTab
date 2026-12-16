@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { createTestFolderLibrary as createFolderLibrary } from './storage/nativeReadHarness.mjs';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
-import { songSections, attentionSections, sectionsHtml, rowHtml, failText, suggestionText, kindText, ASSIGN_CHOICES } from '../src/pathFilesModel.js';
+import { songSections, attentionSections, attentionText, sectionsHtml, rowHtml, failText, suggestionText, kindText, ASSIGN_CHOICES } from '../src/pathFilesModel.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 
 const u8 = (s) => new TextEncoder().encode(s);
@@ -58,6 +58,17 @@ test('Needs attention model: Unfiled files with suggested songs and Make a song,
     assert.ok(live.acts.some((a) => a.act === 'make-song') && live.acts.some((a) => a.act === 'keep-unfiled'));
     assert.ok(by.files.rows.some((r) => r.name === 'cover.jpg' && r.acts.some((a) => a.label === 'Delete')));
     assert.ok(Array.isArray(by.decide.rows));
+});
+
+test('Needs attention as text: each section heading, then every item with its full path and what is wrong', async () => {
+    const lib = await setup();
+    const secs = attentionSections(await lib.upkeep());
+    const text = attentionText(secs);
+    assert.match(text, /^Unfiled files \(\d+\)\n- /);
+    assert.match(text, /\n- Band\/Album\/Tune live\.flac: /);
+    assert.match(text, /\n- Band\/Album\/cover\.jpg: Not part of a song\./);
+    assert.equal(text.split('\n').filter((l) => l.startsWith('- ')).length, all(secs).length);
+    assert.equal(attentionText([{ title: 'Other files', rows: [] }]), '');
 });
 
 test('rows are flat: no pill, chip, badge, filled button or icon in the markup, sentence case, and nothing is preselected in Assign', async () => {

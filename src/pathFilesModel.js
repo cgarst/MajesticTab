@@ -183,7 +183,7 @@ export function attentionSections(data) {
     const unfiled = data.unfiled.map((u) => {
         const songs = (u.suggestedSongs.length ? u.suggestedSongs.map((s) => s.song) : u.songsInFolder).slice(0, 3);
         return {
-            id: `unfiled:${u.path}`, name: u.name, meta: [u.dir, formatSize(u.size)].filter(Boolean),
+            id: `unfiled:${u.path}`, name: u.name, path: u.path, meta: [u.dir, formatSize(u.size)].filter(Boolean),
             notes: [u.suggestedSongs.length ? 'The name matches a song in the same folder.' : 'Not in a song folder.', ...u.suggestions.map(suggestionText).filter(Boolean)],
             acts: [...songs.map((s) => ({ act: 'move-to', label: `Move to ${baseName(s)}`, data: { path: u.path, folder: s } })),
                 { act: 'make-song', label: 'Make a song', data: { path: u.path, title: baseName(u.path).replace(/\.[^.]+$/, '') } },
@@ -193,7 +193,7 @@ export function attentionSections(data) {
     const withActions = data.rows.filter((r) => r.actions.length);
     const noActions = data.rows.filter((r) => !r.actions.length);
     const files = withActions.map((r) => ({
-        id: r.id, name: r.rel || baseName(r.path) || r.path, meta: [r.level === 'above-song' ? r.folder : (r.folder ? baseName(r.folder) : ''), ...rowMeta(r)].filter(Boolean),
+        id: r.id, name: r.rel || baseName(r.path) || r.path, path: r.path, meta: [r.level === 'above-song' ? r.folder : (r.folder ? baseName(r.folder) : ''), ...rowMeta(r)].filter(Boolean),
         // a deletable file can be ticked, so several are deleted with one confirm (decided 2026-11-28)
         ...(r.actions.some((a) => a.action === 'delete') ? { select: true, selectKey: r.id, selectLabel: 'Select for deleting', paths: r.actions.find((a) => a.action === 'delete').paths } : {}),
         notes: [kindText(r.kind)],
@@ -209,6 +209,13 @@ export function attentionSections(data) {
         { key: 'files', title: 'Other files', rows: files, empty: 'No other files.', bulkDelete: files.some((f) => f.select) },
         { key: 'decide', title: 'Needs your decision', rows: decide, empty: 'Nothing to decide.' },
     ];
+}
+
+/** The Needs attention list as plain text for the clipboard: each section's heading, then one line per item with its full path and what is wrong. */
+export function attentionText(sections) {
+    return sections.filter((s) => s.rows.length)
+        .map((s) => [`${s.title} (${s.rows.length})`, ...s.rows.map((r) => `- ${r.path || r.name}: ${r.notes.filter(Boolean).join(' ')}`)].join('\n'))
+        .join('\n\n');
 }
 
 /** What a failed housekeeping call says to the person (the reason codes are folderLibraryHousekeeping.js's). */
