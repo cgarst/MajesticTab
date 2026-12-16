@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import * as fflate from 'fflate';
 import { parseClasstabIndex, catalogCounts, decodeEntities } from '../src/classtab/parse.js';
 import { browse, composerList, pieceFacts, composerEras, catalogEras } from '../src/classtab/catalog.js';
-import { readCatalogFromZip, diffCatalogs } from '../src/classtab/archive.js';
+import { readCatalogFromZip, diffCatalogs, getCatalogRecord, installArchive, readArchiveEntry, removeArchive, ARCHIVE_PATH } from '../src/classtab/archive.js';
+import { createMemoryStore } from '../src/storage/memoryStore.js';
 
 globalThis.fflate = fflate;
 
@@ -75,6 +76,23 @@ assert.equal(rec.prefix, 'classtab/');
 assert.ok(rec.counts.pieces > 3000);
 assert.deepEqual(diffCatalogs(null, rec), { added: 0, changed: 0 });
 assert.equal(diffCatalogs({ composers: [], sizes: {}, prefix: '' }, rec).added, rec.counts.pieces);
+
+// The archive lives in the library folder only: written there, read back from there, deleted there
+globalThis.fflate = fflate;
+const store = createMemoryStore();
+await store.open({ create: true });
+globalThis.majesticFolderLibrary = { classtabStore: async () => store };
+assert.equal(await getCatalogRecord(), null);
+await installArchive(zip);
+assert.ok(await store.stat(ARCHIVE_PATH));
+assert.equal(new TextDecoder().decode(await readArchiveEntry('abreu_tico.txt')), 'tab');
+await store.delete(ARCHIVE_PATH);   // removed by another device
+assert.equal(await getCatalogRecord(), null);
+await store.write(ARCHIVE_PATH, zip);   // added by another device
+assert.equal((await getCatalogRecord()).prefix, 'classtab/');
+await removeArchive();
+assert.equal(await store.stat(ARCHIVE_PATH), null);
+delete globalThis.majesticFolderLibrary;
 
 if (process.env.CLASSTAB_ZIP) {
   const real = readCatalogFromZip(new Uint8Array(fs.readFileSync(process.env.CLASSTAB_ZIP)));

@@ -774,6 +774,8 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             return true;
         },
         /** Every `_library/pins` record: { artists: [name], composers, pieces, unreadable, problems }. Null where this device keeps no library. */
+        /** The library's store for the Classical tab archive (classtab/archive.js); null where this device keeps no library. */
+        async classtabStore() { return on() ? ensureStore() : null; },
         async readPins() {
             if (!on()) return null;
             return readPins(await ensureStore());

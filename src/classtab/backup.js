@@ -1,7 +1,7 @@
 // classtab/backup.js
-// The Classical tab archive (the ZIP kept in its own IndexedDB) as a backup item.
+// The Classical tab archive (the ZIP in the library folder) as a backup item.
 
-import { getArchiveBackupMeta, getArchiveBytes, installArchive, removeArchive, hasArchive } from './archive.js';
+import { getArchiveBackupMeta, getArchiveBytes, installArchive, hasArchive } from './archive.js';
 import { base64ToArrayBuffer } from '../fileStore.js';
 
 export { getArchiveBackupMeta as getClasstabMeta };
@@ -30,8 +30,4 @@ export async function restoreClasstabEntry(item, { wipe = false } = {}) {
         console.warn('[Classtab] Could not restore the archive:', e);
         return false;
     }
-}
-
-export async function deleteClasstab() {
-    await removeArchive();
 }

@@ -230,7 +230,7 @@ export function renderClasstabTool(container, { onDepth } = {}) {
         const native = canDownloadArchive();
         root.innerHTML = `
         <header class="ct-head">
-          <p class="ct-sub">About 3,800 pieces by 600 composers. Downloads once, then works offline.</p>
+          <p class="ct-sub">About 3,800 pieces by 600 composers. Downloads once into your library folder.</p>
         </header>
         ${state.job ? statusHtml() : `
         <div class="ct-start">

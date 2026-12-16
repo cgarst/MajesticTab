@@ -572,10 +572,10 @@ export function initSettingsPage() {
             clearTimeout(armed);
             await removeArchive();
         });
-        const removeRow = row('Remove archive', 'Deletes the downloaded archive. Songs you added to your library stay as they are.', btn);
+        const removeRow = row('Remove archive', 'Deletes the archive from your library folder, for every device that uses it. Songs you added to your library stay.', btn);
         removeRow.classList.add('srow-task');
         pane.appendChild(group('Classical tab',
-            row('Size on this device', `${mb} MB \u00b7 ${rec.counts.pieces.toLocaleString()} pieces by ${rec.counts.composers.toLocaleString()} composers`),
+            row('Size', `${mb} MB \u00b7 ${rec.counts.pieces.toLocaleString()} pieces by ${rec.counts.composers.toLocaleString()} composers`),
             row('Update archive', `Last updated ${formatUpdated(rec.updatedAt)}. Downloads the archive again. Your songs stay.`, upd),
             removeRow));
     };

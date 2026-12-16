@@ -78,7 +78,7 @@ export function libraryFileRows(entries = [], views = [], { fonts = [], classtab
         add('fonts', f.name, '', paths, { font: f.id });
     }
     for (const e of entries) {
-        if (claimed.has(e.path) || e.path.startsWith('_library/') || /\.json$/i.test(e.path)) continue;
+        if (claimed.has(e.path) || e.path.startsWith('_library/') || e.path.startsWith('classtab/') || /\.json$/i.test(e.path)) continue;
         add(AUDIO.test(e.path) ? 'audio' : 'tabs', base(e.path), e.path.slice(0, Math.max(0, e.path.lastIndexOf('/'))), [e.path], null);
     }
     for (const c of classtab) if (c.size) rows.push({ kind: 'classtab', index: KIND_INDEX.classtab, name: c.name || 'Classical tab archive', owner: '', bytes: c.size, remove: null });

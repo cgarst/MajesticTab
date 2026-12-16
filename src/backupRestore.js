@@ -20,7 +20,6 @@ import { fileDropSupported } from './utils/fileHandlingUtils.js';
 import {
     STORAGE_KEY_SOUNDFONT_SELECTION, STORAGE_KEY_SOUNDFONT_ORDER, STORAGE_KEY_SOUNDFONT_STRICT, STORAGE_KEY_SOUNDFONT_FORCED, clearAllSoundFonts
 } from './soundFontStore.js';
-import { deleteClasstab } from './classtab/backup.js';
 
 let modalElement = null;
 let currentBackupFile = null;
@@ -200,7 +199,6 @@ async function deleteAllAppDataHeld() {
     // 1. Wipe IndexedDB stored files and library
     await clearAllStoredFiles();
     await clearAllSoundFonts();
-    await deleteClasstab();
     await clearAllAudioFiles();
     await clearAllLibraryData();
     try { await globalThis.majesticFolderLibrary?.eraseAll?.(); } catch (err) { throw new Error(`The folder library could not be erased. ${err.message || err}`); }   // the folder library's own store and cache database; where this device keeps no library: nothing

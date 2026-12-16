@@ -1,15 +1,18 @@
 // classtab/archive.js
-// The Classtab archive on this device. The ZIP is stored once, as bytes, in its own IndexedDB next to the parsed
-// catalog; tabs and MIDI files are read out of it on demand, so thousands of files are never unpacked into storage.
-// Installing a new ZIP replaces both records in one transaction, so a bad download or file leaves the old library alone.
+// The Classtab archive. The ZIP lives in one place only: `classtab/archive` in the library folder, so every device that
+// shares the folder uses the same file. Nothing is copied into the device's own storage; the bytes and the parsed catalog
+// are held in memory while the app runs, and tabs and MIDI files are read out of them on demand.
 // Songs added to the library are copies and never refer back to the archive.
 
 import { parseClasstabIndex, catalogCounts } from './parse.js';
+import { getFolderLibrary } from '../folderLibraryPath.js';
 
-const DB_NAME = 'majestictab_classtab';
-const STORE = 'archive';
+export const ARCHIVE_PATH = 'classtab/archive';
 const INDEX_FILE = 'index_old.htm';
 const MIN_PIECES = 3000;
+
+// Earlier versions kept their own copy on the device; it is not used any more
+try { globalThis.indexedDB?.deleteDatabase('majestictab_classtab'); } catch { /* storage unavailable */ }
 
 export class ClasstabError extends Error {
     constructor(message, code) {
@@ -25,31 +28,28 @@ const fflate = () => {
     return f;
 };
 
-let dbPromise = null;
-function db() {
-    if (!dbPromise) {
-        dbPromise = new Promise((resolve, reject) => {
-            const req = indexedDB.open(DB_NAME, 1);
-            req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-            req.onsuccess = () => resolve(req.result);
-            req.onerror = () => { dbPromise = null; reject(req.error); };
-        });
-    }
-    return dbPromise;
-}
-
-async function readRecord(key) {
-    const d = await db();
-    return new Promise((resolve, reject) => {
-        const req = d.transaction(STORE, 'readonly').objectStore(STORE).get(key);
-        req.onsuccess = () => resolve(req.result ?? null);
-        req.onerror = () => reject(req.error);
-    });
-}
-
-let catalogCache; // undefined = not read yet, null = no archive
-let zipCache = null;
+let held = null;   // { store, version, zip, record }: the file as last read; record is null when it is not the archive
+let loading = null;
 const listeners = new Set();
+const changed = () => listeners.forEach((fn) => { try { fn(); } catch { /* a listener failing must not stop the others */ } });
+const libraryStore = async () => (await getFolderLibrary()?.classtabStore?.()) || null;
+const updatedAtOf = (info) => Date.parse(info?.modifiedTime) || Date.now();
+
+/** The library folder's archive, read again only when the file changed. Null when there is none. */
+async function load() {
+    const store = await libraryStore();
+    const info = store && await store.stat(ARCHIVE_PATH);
+    if (!info) { held = null; return null; }
+    if (held?.store === store && held.version === info.version) return held;
+    loading ||= (async () => {
+        const zip = await store.read(ARCHIVE_PATH);
+        let record = null;
+        try { record = { ...readCatalogFromZip(zip), updatedAt: updatedAtOf(info), bytes: zip.byteLength }; } catch (e) { console.warn('[Classtab] The archive in the library folder could not be read:', e); }
+        held = { store, version: info.version, zip: record ? zip : null, record };
+        return held;
+    })().finally(() => { loading = null; });
+    return loading;
+}
 
 /** Called with no arguments after the archive is installed or removed. Returns an unsubscribe function. */
 export function onArchiveChange(fn) {
@@ -59,10 +59,7 @@ export function onArchiveChange(fn) {
 
 /** The parsed catalog record: { composers, counts, updatedAt, bytes, prefix, sizes } or null. */
 export async function getCatalogRecord() {
-    if (catalogCache === undefined) {
-        try { catalogCache = await readRecord('catalog'); } catch { catalogCache = null; }
-    }
-    return catalogCache;
+    try { return (await load())?.record || null; } catch (e) { console.warn('[Classtab] The archive could not be read:', e); return null; }
 }
 
 export async function hasArchive() {
@@ -116,62 +113,43 @@ export function diffCatalogs(oldRec, newRec) {
 }
 
 /**
- * Validate a ZIP and make it the Classical tab library, replacing any earlier one atomically.
+ * Validate a ZIP and write it to the library folder as the Classical tab library, replacing any earlier one.
  * @param {Uint8Array} bytes
  * @returns {Promise<{counts: {composers:number, pieces:number}, added:number, changed:number, first:boolean}>}
  */
 export async function installArchive(bytes) {
     const parsed = readCatalogFromZip(bytes);
     const old = await getCatalogRecord();
-    const record = { ...parsed, updatedAt: Date.now(), bytes: bytes.byteLength };
-    const d = await db();
+    const store = await libraryStore();
+    if (!store) throw new ClasstabError("Couldn't store the archive: this device has no library folder.", 'store');
+    let info;
     try {
-        await new Promise((resolve, reject) => {
-            const tx = d.transaction(STORE, 'readwrite');
-            const store = tx.objectStore(STORE);
-            store.put(bytes, 'zip');
-            store.put(record, 'catalog');
-            tx.oncomplete = resolve;
-            tx.onabort = tx.onerror = () => reject(tx.error || new Error('write failed'));
-        });
+        await store.write(ARCHIVE_PATH, bytes);
+        info = await store.stat(ARCHIVE_PATH);
     } catch (e) {
-        const full = e?.name === 'QuotaExceededError';
-        const mb = Math.round(bytes.byteLength / 1048576);
-        throw new ClasstabError(full ? `Not enough space to store the archive (${mb} MB).` : "Couldn't store the archive on this device.", full ? 'quota' : 'store');
+        console.warn('[Classtab] The archive could not be written:', e);
+        throw new ClasstabError("Couldn't store the archive in your library folder.", 'store');
     }
-    // Do not pin the ~50+ MB ZIP in JS heap after install; getZip() reads it from IndexedDB on demand.
-    zipCache = null;
-    catalogCache = record;
+    const record = { ...parsed, updatedAt: updatedAtOf(info), bytes: bytes.byteLength };
+    held = { store, version: info?.version, zip: bytes, record };
     const diff = diffCatalogs(old, record);
-    listeners.forEach((fn) => { try { fn(); } catch { /* a listener failing must not stop the others */ } });
+    changed();
     return { counts: record.counts, ...diff, first: !old };
 }
 
+/** Deletes the archive from the library folder. */
 export async function removeArchive() {
-    const d = await db();
-    await new Promise((resolve, reject) => {
-        const tx = d.transaction(STORE, 'readwrite');
-        tx.objectStore(STORE).clear();
-        tx.oncomplete = resolve;
-        tx.onerror = () => reject(tx.error);
-    });
-    zipCache = null;
-    catalogCache = null;
-    listeners.forEach((fn) => { try { fn(); } catch { /* see above */ } });
-}
-
-async function getZip() {
-    if (!zipCache) zipCache = await readRecord('zip');
-    return zipCache;
+    await (await libraryStore())?.delete(ARCHIVE_PATH);
+    held = null;
+    changed();
 }
 
 /** The bytes of one file in the archive (a tab or a MIDI), or null when the archive does not have it. */
 export async function readArchiveEntry(fileName) {
-    const rec = await getCatalogRecord();
-    const zip = rec && (await getZip());
-    if (!zip) return null;
-    const want = rec.prefix + fileName;
-    const out = fflate().unzipSync(zip, { filter: (f) => f.name === want });
+    const found = await load();
+    if (!found?.record) return null;
+    const want = found.record.prefix + fileName;
+    const out = fflate().unzipSync(found.zip, { filter: (f) => f.name === want });
     return out[want] || null;
 }
 
@@ -188,8 +166,7 @@ export async function getArchiveBackupMeta() {
     return { id: 'archive', name: 'Classical tab archive', size: rec.bytes || 0, addedAt: rec.updatedAt || 0 };
 }
 
-/** The raw ZIP bytes (an ArrayBuffer view's buffer) for a backup, or null. */
+/** The raw ZIP bytes for a backup, or null. */
 export async function getArchiveBytes() {
-    const zip = await getZip();
-    return zip || null;
+    return (await load())?.zip || null;
 }
