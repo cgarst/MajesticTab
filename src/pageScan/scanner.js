@@ -2,7 +2,7 @@
 // Images in, PDF out, for "Scan pages" (pageScanDialog.js). Finding the page in a photo and flattening it is Scanic
 // (MIT, by marquaye), loaded when first used. Only its classical detector is used: the other one downloads a model.
 
-import { cleanPage, pageSize, pictureType, pictureError } from './cleanup.js';
+import { cleanPage, pageSize, pictureType, pictureError, findGutter } from './cleanup.js';
 
 /** The longest side kept of a picture, and the widest page written into the PDF. */
 const SOURCE_MAX_PX = 3000;
@@ -81,16 +81,26 @@ export async function findCorners(canvas) {
     return found?.success && found.corners ? { corners: found.corners, found: true } : { corners: wholeImageCorners(canvas), found: false };
 }
 
-/** The page between the corners, flattened: one JPEG as photographed and one with the light evened out. */
-export async function flattenPage(canvas, corners) {
+/**
+ * The area between the corners, flattened: one page, or two when it is an open book (`split`). Each is a JPEG as
+ * photographed and one with the light evened out.
+ */
+export async function flattenPage(canvas, corners, split = false) {
     const { extractDocument } = await loadScanic();
     const result = await extractDocument(canvas, corners, { output: 'canvas' });
     if (!result?.success || !result.output) throw new Error('Could not flatten that page. Check the corners.');
     const flat = result.output;
-    const scale = Math.min(1, PAGE_MAX_PX / flat.width);
-    const page = canvasOf(flat.width * scale, flat.height * scale);
+    if (!split) return [await finishPage(flat, 0, flat.width)];
+    const all = flat.getContext('2d').getImageData(0, 0, flat.width, flat.height);
+    const gutter = findGutter(all.data, flat.width, flat.height);
+    return [await finishPage(flat, 0, gutter), await finishPage(flat, gutter, flat.width - gutter)];
+}
+
+async function finishPage(flat, left, width) {
+    const scale = Math.min(1, PAGE_MAX_PX / width);
+    const page = canvasOf(width * scale, flat.height * scale);
     const ctx = page.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(flat, 0, 0, page.width, page.height);
+    ctx.drawImage(flat, left, 0, width, flat.height, 0, 0, page.width, page.height);
     const original = await jpegOf(page);
     const image = ctx.getImageData(0, 0, page.width, page.height);
     cleanPage(image.data, page.width, page.height);

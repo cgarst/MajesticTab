@@ -3,7 +3,7 @@
 // check each page's corners (Scanic's corner editor, with our own buttons), then order the pages and save.
 
 import { loadScanic, canvasFromImage, storeCanvas, rotateCanvas, findCorners, flattenPage, buildPdf, wholeImageCorners } from './scanner.js';
-import { scanFileName } from './cleanup.js';
+import { scanFileName, isSpread } from './cleanup.js';
 import { showToast } from '../utils/toast.js';
 import { isIOSDevice } from '../utils/iosAudioUnlock.js';
 
@@ -53,9 +53,9 @@ export function openPageScan({ title = '', onSave }) {
     const hasCamera = isIOSDevice() || /Android/i.test(navigator.userAgent);
 
     const state = { root, alive: true, anchor: document.activeElement, editor: null, urls: new Set(), title };
-    const pages = [];    // { source: Blob, corners, original, cleaned, width, height }
+    const pages = [];    // { shot: { source: Blob, corners, split }, original, cleaned, width, height }; a spread's two share a shot
     const queue = [];    // picked pictures still to be checked
-    let current = null;  // the page on the corner step: { canvas, corners, index } (index null for a new page)
+    let current = null;  // on the corner step: { canvas, corners, split, shot } (shot null for a new picture; split undefined until set by hand)
     let keepColours = false;
     let busy = '';
     let error = '';
@@ -64,6 +64,9 @@ export function openPageScan({ title = '', onSave }) {
 
     const urlOf = (blob) => { const url = URL.createObjectURL(blob); state.urls.add(url); return url; };
     const clearEditor = () => { state.editor?.destroy(); state.editor = null; };
+
+    const splits = (page) => page.split ?? isSpread(page.corners);
+    const showSplit = () => { const box = body.querySelector('#pagescanSplit'); if (box && current) box.checked = splits(current); };
 
     function render(focusSel) {
         if (!state.alive) return;
@@ -84,12 +87,16 @@ export function openPageScan({ title = '', onSave }) {
             body.innerHTML = `
               <p class="pagescan-note">${current.found === false ? 'No page edge found. Drag the corners to the page, or use the whole picture.' : 'Drag the corners to the edges of the page.'}</p>
               <div class="pagescan-editor"></div>
+              <div class="form-check form-switch">
+                <input class="form-check-input theme-switch" type="checkbox" role="switch" id="pagescanSplit" data-act="split" ${splits(current) ? 'checked' : ''}>
+                <label class="form-check-label" for="pagescanSplit">Two pages (open book)</label>
+              </div>
               ${note}
               <div class="pagescan-actions">
                 <button type="button" class="btn btn-sm btn-theme-outline" data-act="rotate">Rotate</button>
                 <button type="button" class="btn btn-sm btn-theme-outline" data-act="whole">Use whole picture</button>
                 <span class="pagescan-space"></span>
-                <button type="button" class="btn btn-sm btn-theme-outline" data-act="drop-page">${current.index === null ? 'Skip picture' : 'Cancel'}</button>
+                <button type="button" class="btn btn-sm btn-theme-outline" data-act="drop-page">${current.shot ? 'Cancel' : 'Skip picture'}</button>
                 <button type="button" class="btn btn-sm btn-theme-primary" data-act="use">Use page</button>
               </div>`;
             mountEditor();
@@ -150,7 +157,7 @@ export function openPageScan({ title = '', onSave }) {
             image: page.canvas,
             corners: page.corners,
             toolbar: { enabled: false },
-            onChange: (corners) => { page.corners = corners; },
+            onChange: (corners) => { page.corners = corners; showSplit(); },
             onConfirm: () => use()
         });
     }
@@ -174,7 +181,7 @@ export function openPageScan({ title = '', onSave }) {
             const file = queue.shift();
             await during('Finding the page…', async () => {
                 const canvas = await canvasFromImage(file);
-                current = { canvas, ...(await findCorners(canvas)), index: null };
+                current = { canvas, ...(await findCorners(canvas)), shot: null };
             });
             if (error) failed = error;
         }
@@ -188,9 +195,14 @@ export function openPageScan({ title = '', onSave }) {
         const corners = state.editor?.getCorners() || page.corners;
         page.corners = corners;
         await during('Flattening the page…', async () => {
-            const flat = await flattenPage(page.canvas, corners);
-            const made = { source: await storeCanvas(page.canvas), corners, ...flat };
-            if (page.index === null) pages.push(made); else pages[page.index] = made;
+            const split = splits(page);
+            const flat = await flattenPage(page.canvas, corners, split);
+            const shot = { source: await storeCanvas(page.canvas), corners, split };
+            // A picture checked again replaces whatever it made before, where that was
+            const at = page.shot ? pages.findIndex((p) => p.shot === page.shot) : -1;
+            const kept = page.shot ? pages.filter((p) => p.shot !== page.shot) : pages;
+            kept.splice(at < 0 ? kept.length : at, 0, ...flat.map((made) => ({ shot, ...made })));
+            pages.splice(0, pages.length, ...kept);
             current = null;
         });
         if (error) { render(); return; }
@@ -257,11 +269,11 @@ export function openPageScan({ title = '', onSave }) {
         else if (act === 'discard') closePageScan();
         else if (act === 'camera' || act === 'pick') choose(act === 'camera');
         else if (act === 'use') use();
-        else if (act === 'whole') { current.corners = wholeImageCorners(current.canvas); state.editor?.setCorners(current.corners); }
+        else if (act === 'whole') { current.corners = wholeImageCorners(current.canvas); state.editor?.setCorners(current.corners); showSplit(); }
         else if (act === 'rotate') {
             const page = current;
             const canvas = rotateCanvas(page.canvas);
-            await during('Finding the page…', async () => { current = { canvas, ...(await findCorners(canvas)), index: page.index }; });
+            await during('Finding the page…', async () => { current = { canvas, ...(await findCorners(canvas)), shot: page.shot }; });
             render('[data-act="rotate"]');
         } else if (act === 'drop-page') { current = null; error = ''; next(); }
         else if (act === 'remove') { pages.splice(index, 1); render(); }
@@ -270,13 +282,14 @@ export function openPageScan({ title = '', onSave }) {
             [pages[index], pages[to]] = [pages[to], pages[index]];
             render(`[data-act="${act}"][data-page="${to}"]:not([disabled])`);
         } else if (act === 'edit') {
-            const page = pages[index];
-            await during('Opening the page…', async () => { current = { canvas: await canvasFromImage(page.source), corners: page.corners, index }; });
+            const { shot } = pages[index];
+            await during('Opening the page…', async () => { current = { canvas: await canvasFromImage(shot.source), corners: shot.corners, split: shot.split, shot }; });
             render();
         } else if (act === 'save') save();
     });
     root.addEventListener('change', (e) => {
-        if (e.target.dataset.act === 'colours') { keepColours = e.target.checked; render('#pagescanColours'); }
+        if (e.target.dataset.act === 'split') current.split = e.target.checked;
+        else if (e.target.dataset.act === 'colours') { keepColours = e.target.checked; render('#pagescanColours'); }
     });
     root.addEventListener('input', (e) => { if (e.target.id === 'pagescanName') state.title = e.target.value; });
 

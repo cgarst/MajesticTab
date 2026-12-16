@@ -120,3 +120,31 @@ export function pictureError(name, why) {
     if (why === 'image/heic') return `"${name}" is a HEIC picture, which this device can't open. Save it as a JPEG or PNG.`;
     return `Could not open "${name}" as a picture. Use a JPEG or PNG.`;
 }
+
+/** An open book: the outlined area is clearly wider than tall. */
+export function isSpread({ topLeft, topRight, bottomRight, bottomLeft }) {
+    const side = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
+    return side(topLeft, topRight) + side(bottomLeft, bottomRight) > 1.15 * (side(topLeft, bottomLeft) + side(topRight, bottomRight));
+}
+
+/**
+ * Where to cut a flattened spread: the column near the middle where the paper is darkest (the shadow at the spine), or the
+ * middle when there is no shadow. A column is judged by its paper, so a bar line does not count as one.
+ */
+export function findGutter(data, width, height) {
+    const middle = Math.floor(width / 2);
+    const paper = (x) => {
+        const values = [];
+        for (let y = Math.floor(height * 0.1); y < height * 0.9; y += 2) {
+            const i = (y * width + x) * 4;
+            values.push(data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114);
+        }
+        values.sort((a, b) => a - b);
+        return values[Math.floor(values.length * 0.9)];
+    };
+    const columns = [];
+    for (let x = Math.floor(width * 0.4); x <= width * 0.6; x++) columns.push({ x, value: paper(x) });
+    const darkest = columns.reduce((a, b) => (b.value < a.value ? b : a));
+    const typical = columns.map((c) => c.value).sort((a, b) => a - b)[Math.floor(columns.length / 2)];
+    return typical - darkest.value > 6 ? darkest.x : middle;
+}
