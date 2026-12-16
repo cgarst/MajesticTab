@@ -460,7 +460,7 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
     // ---- files that are not mapped
     const ignored = new Set(doc?.ignored || []);
     const namedSync = new Set((doc?.sync || []).map((e) => e?.file));
-    const unmapped = { audio: [...parts.audio.filter((rel) => !audioInUse.has(rel) && !ignored.has(rel)), ...stemUnmappedAudio.filter((rel) => !ignored.has(rel))], other: parts.other.filter((rel) => !ignored.has(rel)) };
+    const unmapped = { audio: [...parts.audio.filter((rel) => !audioInUse.has(rel) && !ignored.has(rel)), ...stemUnmappedAudio.filter((rel) => !ignored.has(rel))], other: parts.other.filter((rel) => !audioInUse.has(rel) && !ignored.has(rel)) };   // a listed file is never "other", whatever its name
     const unnamedSync = parts.sync.filter((rel) => !namedSync.has(rel));
     // A song.json that carries song facts (a title, artist or album) describes a song that exists without a file yet (a metadata-only song): usable, not flagged.
     const hasFacts = ['title', 'artist', 'album'].some((k) => typeof over[k] === 'string' && over[k].trim());

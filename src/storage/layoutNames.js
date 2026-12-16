@@ -53,21 +53,32 @@ function truncate(s, maxChars, maxBytes) {
     return out;
 }
 
+// What a file name keeps when it is cut: a short last part such as " - Bass" (a stem's instrument) and the extension.
+const FILE_TAIL = /^(.*?)( - [^-.]{1,20})?(\.[A-Za-z0-9]{1,8})?$/su;
+
+/** `name` with `add` (a " (2)") before any extension, cut to the limits. A file is cut ahead of its last part and extension, never through them. */
+function fitName(name, { kind, maxChars, maxBytes, add = '' }) {
+    const [, head, part = '', ext = ''] = kind === 'file' ? FILE_TAIL.exec(name) : [name, name];
+    const tail = `${part}${add}${ext}`;
+    if (head.length + tail.length <= maxChars && utf8Length(head + tail) <= maxBytes) return head + tail;
+    return truncate(head, maxChars - tail.length, maxBytes - utf8Length(tail)).replace(/[\s.]+$/, '') + tail;
+}
+
 /**
  * The name the app gives a folder or file made from `raw` (a title, an artist, a file name): invalid characters become "_",
  * the result is NFC, trimmed, never ends in a space or dot, never starts with a dot, avoids a Windows reserved name (a "_" is
- * added) and the ".mpak" ending on a folder, and fits the limits. An empty result becomes `fallback`. Cleaning never invents
+ * added) and the ".mpak" ending on a folder, and fits the limits (a long file name keeps its extension, see fitName). An empty result becomes `fallback`. Cleaning never invents
  * words, so "AC/DC" is "AC_DC" and the real value belongs in song.json (layout plan, Principle 2).
  */
 export function cleanLayoutName(raw, { kind = 'folder', fallback = 'Untitled', maxChars = MAX_NAME_CHARS, maxBytes = MAX_NAME_BYTES } = {}) {
     let s = String(raw ?? '').normalize('NFC').replace(INVALID, '_').trim();
     if (/^[.\s]*$/.test(s)) s = '';
     s = s.replace(/^\.+/, (dots) => '_'.repeat(dots.length));
-    s = truncate(s, maxChars, maxBytes).replace(/[\s.]+$/, '');
+    s = fitName(s.replace(/[\s.]+$/, ''), { kind, maxChars, maxBytes });
     if (!s) s = fallback;
     if (isReservedWindowsName(s)) s = `${s}_`;
     if (kind === 'folder' && /\.mpak$/i.test(s)) s = `${s}_`.replace(/[\s.]+$/, '');
-    return truncate(s, maxChars, maxBytes) || fallback;
+    return fitName(s, { kind, maxChars, maxBytes }) || fallback;
 }
 
 /**
@@ -77,10 +88,8 @@ export function cleanLayoutName(raw, { kind = 'folder', fallback = 'Untitled', m
 export function uniqueName(name, taken, { kind = 'folder' } = {}) {
     const has = (n) => taken.has(foldName(n));
     if (!has(name)) return name;
-    const dot = kind === 'file' ? name.lastIndexOf('.') : -1;
-    const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
     for (let i = 2; ; i++) {
-        const candidate = `${stem} (${i})${ext}`;
+        const candidate = fitName(name, { kind, maxChars: MAX_NAME_CHARS, maxBytes: MAX_NAME_BYTES, add: ` (${i})` });
         if (!has(candidate)) return candidate;
     }
 }

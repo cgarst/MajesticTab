@@ -43,6 +43,20 @@ test('length is capped in characters and in bytes, without splitting a character
     assert.ok(layoutNameProblems('a'.repeat(101)).includes('too-long'));
 });
 
+test('a long file name keeps its extension and its last part', () => {
+    const base = 'Illumination Theory_ I. Paradoxe de la lumière noire _ II. Live, Die, Kill _ III. The Embracing Circle';
+    const taken = new Set();
+    for (const part of ['Guitar', 'Bass', 'Drums', 'Keys', 'Vocals', 'Other']) {
+        const name = cleanLayoutName(`${base} - ${part}.m4a`, { kind: 'file' });
+        assert.ok(name.endsWith(` - ${part}.m4a`) && name.length <= MAX_NAME_CHARS, name);
+        assert.equal(uniqueName(name, taken, { kind: 'file' }), name);
+        taken.add(foldName(name));
+        const twin = uniqueName(name, taken, { kind: 'file' });
+        assert.ok(twin.endsWith(` - ${part} (2).m4a`) && twin.length <= MAX_NAME_CHARS, twin);
+    }
+    assert.ok(cleanLayoutName(`${'a'.repeat(300)}.gp5`, { kind: 'file' }).endsWith('a.gp5'));
+});
+
 test('a cleaned name always passes the contract and has no problems', () => {
     for (const raw of ['AC/DC', 'x:y*z', 'a. ', '.git', 'CON', 'Tést́', 'q?"<>|', 'Song.mpak', ' lead ', '\u{1F3B8}'.repeat(90)]) {
         const name = cleanLayoutName(raw);
