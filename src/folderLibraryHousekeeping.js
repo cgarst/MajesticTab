@@ -57,11 +57,12 @@ export function manageData(snap, path, { meta = {} } = {}) {
 /**
  * The library's Needs attention list: upkeep rows over the whole tree, the Unfiled files (audio and scores, with the songs they may belong to), and the
  * collisions and flags the folder library reports that the upkeep scan does not list. `attention` is `folderLibrary.needsAttention()`.
+ * The reader's folder-level `name-problem` flag is left out: the scan has a row for each bad name, and the flag's line would blame the folder.
  */
 export function upkeepData(snap, { attention = [], ignored = [], folders = null } = {}) {
     const upkeep = scanUpkeep(snap.reconciled, { views: snap.views, folders, ignored });
     const have = new Set(upkeep.rows.map((r) => `${r.kind}:${r.path}`));
-    const others = attention.filter((a) => a.kind !== 'unfiled' && !have.has(`${a.code || a.kind}:${a.path}`));
+    const others = attention.filter((a) => a.kind !== 'unfiled' && a.code !== 'name-problem' && !have.has(`${a.code || a.kind}:${a.path}`));
     const unfiled = classifyUnfiled(snap.reconciled);
     const keptIndex = new Set(ignored.map((i) => String(i.path).normalize('NFC').toLowerCase()));
     const items = unfiled.items.filter((i) => !keptIndex.has(i.path.normalize('NFC').toLowerCase()));
