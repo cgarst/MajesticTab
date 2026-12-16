@@ -1,7 +1,7 @@
 // openFileModal.js
 // "Open tab file" library view: drop zone for local files, and a list of file providers.
 
-import { getFileProviders, openFromProvider, openLocalFile } from './fileProviders.js';
+import { getFileProviders, openFromProvider, openLocalFile, openTabFromUrl } from './fileProviders.js';
 import { libraryViewSwitchHtml, libraryPageTitleHtml } from './libraryModal.js';
 import { fileDropSupported } from './utils/fileHandlingUtils.js';
 
@@ -10,16 +10,20 @@ function escapeHtml(str) {
     return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+/** A typed web address rather than words to search for. */
+const isAddress = (text) => /^(https?:\/\/|www\.)\S+$/i.test(text);
+
 /**
  * Renders the Open Tab File view into the library page container.
  * @param {HTMLElement} container
  * @param {{onBack: function(): void}} handlers
  */
 export function renderOpenFileView(container, { onBack }) {
-    // The local device is covered by the drop zone above
+    // The local device is covered by the drop zone above, a web address by the search field. Scan pages makes a tab to
+    // keep, so it is offered where tabs are added, not here
     const allProviders = getFileProviders();
-    const providers = allProviders.filter(p => p.id !== 'local' && p.id !== 'web-search');
-    // The web search provider (native apps only) is a search bar rather than a card
+    const providers = allProviders.filter(p => !['local', 'web-search', 'url', 'scan'].includes(p.id));
+    // The web search provider (where a library is kept) is a search bar rather than a card
     const hasWebSearch = allProviders.some(p => p.id === 'web-search');
     const canDrop = fileDropSupported();
 
@@ -43,7 +47,7 @@ export function renderOpenFileView(container, { onBack }) {
       <form class="library-search-box library-search-form open-file-web-search" id="openFileWebSearchForm">
         <div class="library-search-bar">
           <i class="bi-search search-icon" aria-hidden="true"></i>
-          <input type="text" class="search-input" id="openFileWebSearchInput" placeholder="Search the web for a tab\u2026" autocomplete="off" spellcheck="false" aria-label="Search the web for a tab">
+          <input type="text" class="search-input" id="openFileWebSearchInput" placeholder="Search the web or paste a link\u2026" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Search the web for a tab, or open a web address">
         </div>
         <button type="submit" class="btn btn-sm btn-theme-outline flex-shrink-0">Search</button>
       </form>` : ''}
@@ -96,11 +100,17 @@ export function renderOpenFileView(container, { onBack }) {
         if (file) openLocalFile(file);
     });
 
-    // Web search: opens the system browser on the typed query
-    container.querySelector('#openFileWebSearchForm')?.addEventListener('submit', (e) => {
+    // One field: a web address is opened, anything else is searched for in the system browser
+    const form = container.querySelector('#openFileWebSearchForm');
+    const input = form?.querySelector('#openFileWebSearchInput');
+    input?.addEventListener('input', () => {
+        form.querySelector('button[type="submit"]').textContent = isAddress(input.value.trim()) ? 'Open' : 'Search';
+    });
+    form?.addEventListener('submit', (e) => {
         e.preventDefault();
-        const query = container.querySelector('#openFileWebSearchInput').value.trim();
-        openFromProvider('web-search', query ? { query } : {});
+        const text = input.value.trim();
+        if (isAddress(text)) openTabFromUrl(/^www\./i.test(text) ? `https://${text}` : text);
+        else openFromProvider('web-search', text ? { query: text } : {});
     });
 
     // Providers
