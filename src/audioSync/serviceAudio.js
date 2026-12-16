@@ -7,6 +7,7 @@
 import { getSources } from '../webSearch.js';
 import { findAudioAddress } from '../urlImport/sourceKind.js';
 import { probeAddress } from '../urlImport/openFromUrl.js';
+import { audioApiAddress } from '../urlImport/audioApi.js';
 import { followJob } from '../urlImport/jobImport.js';
 import { loadRecord, SYNC_CHANGED_EVENT } from './syncStore.js';
 import { borrowRecord } from './borrowSync.js';
@@ -20,12 +21,18 @@ const AUDIO_TYPES = { m4a: 'audio/mp4', mp4: 'audio/mp4', aac: 'audio/aac', mp3:
  */
 export async function findAudioServices(sources = getSources()) {
     const found = [];
-    for (const source of sources) {
+    // The provider picked for audio searches is asked first
+    const picked = [...sources].sort((a, b) => (Number(b.audioDefaultAt) || 0) - (Number(a.audioDefaultAt) || 0));
+    for (const source of picked) {
         let template = String(source.urlTemplate || '').trim();
         if (source.isSeed || !source.isApi || !template) continue;
         if (!/^https?:\/\//i.test(template)) template = `https://${template}`;
         const audio = await findAudioAddress(template);
         if (!audio) continue;
+        if (audio.audioApi) {
+            found.push({ id: source.id, name: source.name, audioApi: true, addressFor: (query) => audioApiAddress(audio.audioApi, query) });
+            continue;
+        }
         let token = '';
         try { token = (audio.tokenName && new URL(template.replace(/%s/g, 'x')).searchParams.get(audio.tokenName)) || ''; } catch { /* no token */ }
         found.push({
@@ -66,7 +73,7 @@ export function asAudio(file) {
  */
 export async function requestAudio(address, { signal, onProgress } = {}) {
     const stopIfCancelled = () => { if (signal?.aborted) throw new Error('Cancelled.'); };
-    const found = await probeAddress(address, { strict: true, audio: true });
+    const found = await probeAddress(address, { strict: true, audio: true, signal, onProgress });
     stopIfCancelled();
     if (found?.choose) {
         const { options, addressFor } = found.choose;

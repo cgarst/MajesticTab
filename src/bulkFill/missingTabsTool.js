@@ -9,7 +9,7 @@
 
 import { folderLibrarySongs } from '../folderLibrarySongs.js';
 import { getFolderLibrary } from '../folderLibraryPath.js';
-import { getSources, openWebSearch, buildSearchUrl, formatSearchQuery, extractSourceWebsite, isApiSource, supportsKind } from '../webSearch.js';
+import { getSources, openWebSearch, buildSearchUrl, formatSearchQuery, extractSourceWebsite, isApiSource, supportsKind, newestAudioPick, defaultSourceFor } from '../webSearch.js';
 import { attachTabToSong, attachAudioToSong, openTabFromUrl } from '../fileProviders.js';
 import { findAudioServices, requestAudio } from '../audioSync/serviceAudio.js';
 import { showToast } from '../utils/toast.js';
@@ -133,14 +133,16 @@ export function serializeMissingSongs(songs) {
 export async function splitSources(sources = getSources()) {
     const api = [];
     const page = [];
-    for (const source of sources) (isApiSource(source) ? api : page).push(source);
+    for (const source of sources) if (supportsKind(source, 'tab')) (isApiSource(source) ? api : page).push(source);
     return { api, page };
 }
 
 /** Search providers split for Audio mode: services with an audio endpoint vs web page providers. */
 export async function splitAudioSources(sources = getSources()) {
     const api = await findAudioServices(sources);
-    const page = sources.filter((s) => !isApiSource(s));
+    // Websites that take audio searches, the default one first
+    const first = defaultSourceFor('audio')?.id;
+    const page = sources.filter((s) => !isApiSource(s) && supportsKind(s, 'audio')).sort((a, b) => (b.id === first) - (a.id === first));
     return { api, page };
 }
 
@@ -209,7 +211,7 @@ function rowStatusText(songId, mode = activeMode, sourceNames = null) {
     const fill = modeStates[mode].fill;
     const item = fill?.run.items.get(songId);
     if (!item) return '';
-    if (item.state === 'added') return 'Added';
+    if (item.state === 'added') return 'Complete';
     if (item.state === 'searching') {
         if (item.fraction !== null && item.fraction !== undefined) return `${item.label || 'Fetching'} ${Math.round(item.fraction * 100)}%`;
         const isSourceName = item.label && sourceNames?.has(item.label);
@@ -243,6 +245,17 @@ function summaryText(counts) {
 export function renderMissingTabsTool(container) {
     let alive = true;
     const cache = { tabs: { songs: null, lanes: null }, audio: { songs: null, lanes: null } };
+    // Songs finished while this page is open stay listed as Complete; leaving the page forgets them
+    const completed = { tabs: new Map(), audio: new Map() };
+    const remember = (mode) => {
+        for (const s of cache[mode].songs || []) if (stateOf(s.id, mode) === 'added') completed[mode].set(s.id, s);
+    };
+    const withCompleted = (mode, list) => {
+        remember(mode);
+        const ids = new Set(list.map((s) => s.id));
+        return sortSongs([...list, ...[...completed[mode].values()].filter((s) => !ids.has(s.id))]);
+    };
+    const stillMissing = (mode, list) => list.filter((s) => !completed[mode].has(s.id));
     const root = document.createElement('div');
     root.className = 'be-root';
     container.appendChild(root);
@@ -257,7 +270,7 @@ export function renderMissingTabsTool(container) {
         const list = visibleList(cache[mode].songs || []);
         return view.only ? list.filter((s) => view.only.ids.has(s.id)) : view.artist ? list.filter((s) => s.artist === view.artist) : list;
     };
-    const includedScope = (mode = activeMode) => inScope(mode).filter((s) => !modeStates[mode].excluded.has(s.id));
+    const includedScope = (mode = activeMode) => stillMissing(mode, inScope(mode)).filter((s) => !modeStates[mode].excluded.has(s.id));
     const guideSong = (mode = activeMode) => {
         const g = modeStates[mode].guide;
         return g.songs ? g.songs[g.index] || null : null;
@@ -271,7 +284,7 @@ export function renderMissingTabsTool(container) {
 
     /** Providers available for the active mode, in the user's Settings order. */
     function modeSources(mode = activeMode) {
-        if (mode === 'tabs') return getSources();
+        if (mode === 'tabs') return getSources().filter((s) => supportsKind(s, 'tab'));
         const lanes = cache[mode].lanes;
         if (!lanes) return getSources();
         const allowed = new Set([...lanes.api, ...lanes.page].map((s) => s.id));
@@ -283,7 +296,11 @@ export function renderMissingTabsTool(container) {
      * uses that one this time. `defaults` are the ids of the providers the button itself uses, shown in the menu as such.
      */
     /** Whether Search fetches by itself: the default provider does. A default that opens a web page searches in the browser. */
-    const searchFetches = (lanes) => Boolean(lanes?.api.length) && isApiSource(modeSources()[0]);
+    const searchFetches = (lanes) => {
+        if (!lanes?.api.length) return false;
+        const picked = activeMode === 'audio' ? newestAudioPick() : null;   // the default audio provider decides
+        return isApiSource(picked || modeSources()[0]);
+    };
 
     function splitButton({ menu, label, act, ariaLabel, style = 'outline', defaults = [], songId = '', disabled = false }) {
         const open = menuOpen === menu && !disabled;
@@ -415,20 +432,23 @@ export function renderMissingTabsTool(container) {
           <div class="be-actions">${primary}${secondary}</div>
           <div class="missingtabs-list" role="list" aria-label="${info.listAria}">
             ${scoped.map((song) => {
-              const status = rowStatusText(song.id, activeMode, sourceNames);
               const state = stateOf(song.id);
+              const complete = state === 'added' || completed[activeMode].has(song.id);
+              const status = complete ? '' : rowStatusText(song.id, activeMode, sourceNames);
               // A song being asked for, or waiting its turn, shows its status where the Search button is, so the row keeps its height
               const active = state === 'searching' || (state === 'queued' && running);
               const fraction = state === 'searching' ? fill.run.items.get(song.id)?.fraction : null;
               return `
               <div class="missingtabs-row" role="listitem">
-                <input type="checkbox" class="form-check-input imp-check" data-act="include" data-song-id="${esc(song.id)}" aria-label="Include ${esc(song.artist)} – ${esc(song.title)}" ${!excluded.has(song.id) ? 'checked' : ''} ${running || active || state === 'added' ? 'disabled' : ''}>
+                <input type="checkbox" class="form-check-input imp-check" data-act="include" data-song-id="${esc(song.id)}" aria-label="Include ${esc(song.artist)} – ${esc(song.title)}" ${!excluded.has(song.id) ? 'checked' : ''} ${running || active || complete ? 'disabled' : ''}>
                 <div class="missingtabs-info">
                   <span class="missingtabs-title">${esc(song.title)}</span>
                   <span class="missingtabs-sub"${stateOf(song.id) === 'failed' && fill?.run.items.get(song.id)?.message ? ` title="${esc(fill.run.items.get(song.id).message)}"` : ''}>${esc(song.artist)}${song.album ? ` · ${esc(song.album)}` : ''}${status && !active ? ` · ${esc(status)}` : ''}</span>
                 </div>
                 <div class="missingtabs-meta">
-                  ${active
+                  ${complete
+                    ? '<span class="missingtabs-state">Complete</span>'
+                    : active
                     ? `<span class="missingtabs-state" title="${esc(status)}">${esc(status)}</span>`
                     : state === 'pick' && !running
                     ? `<button type="button" class="ct-text" data-act="pick-song" data-song-id="${esc(song.id)}" aria-label="Choose a match for ${esc(song.artist)} – ${esc(song.title)}">Choose</button>`
@@ -503,8 +523,8 @@ export function renderMissingTabsTool(container) {
     async function load(mode = activeMode) {
         const list = await listMissingSongs(mode);
         if (!alive) return;
-        cache[mode].songs = list;
-        publishCount(visibleList(list).length, mode);
+        cache[mode].songs = withCompleted(mode, list);
+        publishCount(stillMissing(mode, visibleList(list)).length, mode);
         const st = modeStates[mode];
         if (st.fill && !st.fill.run.run.running && clearStaleAdded(st.fill.run.items, new Set(list.map((s) => s.id)))) {
             notify(mode);
@@ -519,8 +539,8 @@ export function renderMissingTabsTool(container) {
             if (unchecked.length && await checkEmbeddedTabs(unchecked) && alive) {
                 const updated = await listMissingAudioSongs();
                 if (!alive) return;
-                cache[mode].songs = updated;
-                publishCount(visibleList(updated).length, mode);
+                cache[mode].songs = withCompleted(mode, updated);
+                publishCount(stillMissing(mode, visibleList(updated)).length, mode);
                 if (st.fill && !st.fill.run.run.running && clearStaleAdded(st.fill.run.items, new Set(updated.map((s) => s.id)))) {
                     notify(mode);
                 }
@@ -635,7 +655,7 @@ export function renderMissingTabsTool(container) {
         menuOpen = '';
 
         const tauri = globalThis.window?.__TAURI__;
-        if (tauri?.core?.invoke && tauri?.core?.Channel && tauri?.fs?.readFile) {
+        if (tauri?.core?.invoke && tauri?.core?.Channel && tauri?.fs?.readFile && !sources.some((s) => s.audioApi)) {
             const byId = new Map(scope.map((s) => [s.id, s]));
             const pending = scope.filter((s) => {
                 const state = run.items.get(s.id)?.state;
@@ -937,6 +957,7 @@ export function renderMissingTabsTool(container) {
         const added = await attach(file, song);
         if (!added) return false;
         st.guide.added++;
+        completed[mode].set(song.id, song);
         if (st.fill?.run.items.has(song.id)) Object.assign(st.fill.run.items.get(song.id), { state: 'added', label: file.name, message: '', choose: null });
         advance();
         return true;
@@ -962,6 +983,7 @@ export function renderMissingTabsTool(container) {
                 if (out.file) out.file.sourceUrl ||= text;
                 if (out.file && await attachAudio(out.file, song)) {
                     st.guide.added++;
+                    completed[mode].set(song.id, song);
                     if (st.fill?.run.items.has(song.id)) Object.assign(st.fill.run.items.get(song.id), { state: 'added', label: out.file.name, message: '', choose: null });
                     advance();
                 } else if (out.matches) {
@@ -977,6 +999,7 @@ export function renderMissingTabsTool(container) {
         const fresh = (await librarySongs().catch(() => [])).find((s) => s.id === song.id);
         if (fresh && hasTab(fresh)) {
             st.guide.added++;
+            completed[mode].set(song.id, song);
             advance();
         }
     }
@@ -1085,7 +1108,7 @@ export function renderMissingTabsTool(container) {
         if (e.target.dataset.act === 'include-custom') {
             view.includeCustom = e.target.checked;
             const list = cache[activeMode].songs;
-            if (list) publishCount(visibleList(list).length, activeMode);
+            if (list) publishCount(stillMissing(activeMode, visibleList(list)).length, activeMode);
             render();
         }
         if (e.target.dataset.act === 'guide-source') { cur().guide.sourceId = e.target.value; render(); }
@@ -1100,13 +1123,13 @@ export function renderMissingTabsTool(container) {
     // list is held, so rows do not jump away under it
     const onData = () => {
         const other = activeMode === 'tabs' ? 'audio' : 'tabs';
-        if (!modeStates[other].fill?.run.running && !modeStates[other].guide.songs) cache[other].songs = null;
+        if (!modeStates[other].fill?.run.running && !modeStates[other].guide.songs) { remember(other); cache[other].songs = null; }
         if (!cur().fill?.run.running && !cur().guide.songs) load(activeMode);
     };
     window.addEventListener('libraryDataChanged', onData);
     // Changes come in bursts (a progress tick, a song settling): one redraw per frame
     let frame = 0;
-    const onRun = (mode) => { if (mode === activeMode && !frame) frame = requestAnimationFrame(() => { frame = 0; render(); }); };
+    const onRun = (mode) => { remember(mode); if (mode === activeMode && !frame) frame = requestAnimationFrame(() => { frame = 0; render(); }); };
     listeners.add(onRun);
     // An open provider menu closes on a click elsewhere or Escape
     const onDocClick = (e) => { if (menuOpen && !e.target.closest?.('.fill-split')) { menuOpen = ''; render(); } };

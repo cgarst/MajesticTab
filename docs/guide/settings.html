@@ -186,12 +186,19 @@
 
 <h2 id="web-search">Web search</h2>
 <p>Under <strong>Default tab provider</strong> and <strong>Default audio provider</strong>, choose the website, search engine or <a href="#api-providers">API</a> used first to search for tabs, and the website or search engine used first to search for audio. The two choices are separate, and they sync to your other devices with the list. Select <strong>Add</strong> next to <strong>Custom providers</strong> to add another, and then select <strong>Save</strong>. Nothing is added until you save. Use <code>%s</code> where the song and artist go in its address. If a service needs an access token, type it into the address.</p>
-<p>The built-in providers cannot be edited. Select <strong>Edit</strong> next to a custom provider and use <strong>Use for tab searches</strong> and <strong>Use for audio searches</strong> to choose which searches it takes. If the default provider does not take a kind of search, MajesticTab uses the next provider that does. For a provider that opens a web page, each switch that is on shows a <strong>Words added to tab searches</strong> or <strong>Words added to audio searches</strong> field, and those words go after the artist and song. An API provider only takes tab searches, and no words are added to it.</p>
+<p>The built-in providers cannot be edited. Select <strong>Edit</strong> next to a custom provider and use <strong>Use for tab searches</strong> and <strong>Use for audio searches</strong> to choose which searches it takes. If the default provider does not take a kind of search, MajesticTab uses the next provider that does. For a provider that opens a web page, each switch that is on shows a <strong>Words added to tab searches</strong> or <strong>Words added to audio searches</strong> field, and those words go after the artist and song. No words are added to an API provider’s searches.</p>
 
 <h3 id="api-providers">Use an API as a search provider</h3>
-<p>With an API, MajesticTab downloads the file for you. With a website, you search and download in your browser. You add both the same way, and MajesticTab detects which one you entered.</p>
+<p>With an API, MajesticTab downloads the file for you. With a website, you search and download in your browser.</p>
+<p>To add an API, select <strong>Add</strong> next to <strong>Custom providers</strong>, enter its address, choose <strong>API (downloads files)</strong>, and then select <strong>Save</strong>. MajesticTab works out which of these two kinds it is and shows it under the provider’s name:</p>
+<ul>
+  <li><strong>Download service:</strong> gets tabs, and audio if it offers it.</li>
+  <li><strong>Audio search server:</strong> gets audio only.</li>
+</ul>
 <p>To check an API address, select <strong>Edit</strong> next to the provider, and then select <strong>Open test search</strong>.</p>
-<p>To work with MajesticTab, your API must meet these requirements:</p>
+
+<h4 id="download-service">Use a download service</h4>
+<p>A download service describes itself and prepares each file as a job. It must meet these requirements:</p>
 <ul>
   <li>The host, or a folder in your address, returns a <code>Link</code> header with <code>rel="service-desc"</code>.</li>
   <li>That link points to an OpenAPI 3 description. The description is JSON, is on the same host, and is 512 KB or smaller.</li>
@@ -211,6 +218,9 @@
   <li>Return a second <code>Link</code> header value with <code>rel="search"</code> that points to an OpenSearch description.</li>
   <li>In that description, add a <code>Url</code> with an <code>audio/</code> type. Point it to an operation that has <code>x-async-job</code>.</li>
 </ul>
+
+<h4 id="audio-search-server">Use an audio search server</h4>
+<p>An audio search server has a video search under <code>/api/v1/search</code> and each video’s streams under <code>/api/v1/videos</code>. Enter its search address with <code>%s</code> for the search words: the server’s address followed by <code>/api/v1/search?q=%s</code>. In the web app, it must allow cross-origin requests.</p>
 
 <h2 id="sound">Sound</h2>
 <dl class="defs">

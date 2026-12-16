@@ -10,10 +10,14 @@ import {
     buildSearchUrl,
     searchQueryFor,
     isApiSource,
+    isAudioApi,
     listedSources,
     supportsKind,
     defaultSourceFor
 } from '../webSearch.js';
+import { describeProvider } from '../urlImport/sourceKind.js';
+import { audioApiBase, detectAudioApi } from '../urlImport/audioApi.js';
+import { httpFetch } from '../urlImport/openFromUrl.js';
 import { SOURCES_SAVED_EVENT } from '../recordSync.js';
 import { showToast } from './toast.js';
 
@@ -49,6 +53,32 @@ function note(text) {
     return el('p', 'snote', text);
 }
 
+const KINDS = {
+    search: { name: 'Audio search server', gets: 'Audio', added: 'This audio search server gets audio.' },
+    'download-audio': { name: 'Download service', gets: 'Tabs and audio', added: 'This download service gets tabs and audio.' },
+    download: { name: 'Download service', gets: 'Tabs', added: 'This download service gets tabs.' },
+    other: { name: 'API', gets: 'Tabs', added: '' }
+};
+const CHECKED_KEY = 'majestictab_source_kind';   // what each address turned out to be, on this device
+
+function recalled() {
+    try { return JSON.parse(localStorage.getItem(CHECKED_KEY)) || {}; } catch { return {}; }
+}
+
+/** Asks what kind of API an address is, once a person saves or tests it. Null when it cannot be reached. */
+async function checkApi(address) {
+    let kind = null;
+    try { kind = await describeProvider(address); } catch { /* unreachable */ }
+    const checked = recalled();
+    if (kind) checked[address] = kind;
+    else delete checked[address];
+    try { localStorage.setItem(CHECKED_KEY, JSON.stringify(checked)); } catch { /* shown as not checked */ }
+    return kind && KINDS[kind];
+}
+
+/** The line under an API provider's name. */
+const apiLine = (src, kind) => `${src.urlTemplate} • ${kind ? `${kind.name} • ${kind.gets}` : 'API • Not checked'}`;
+
 function makeProvidersGroup() {
     const container = el('div', 'sgroup');
     const heading = el('h3', '', 'Search providers');
@@ -71,8 +101,10 @@ function makeProvidersGroup() {
             select.setAttribute('aria-label', label);
             select.style.width = 'auto';
             select.style.minWidth = '140px';
-            const current = defaultSourceFor(kind);
-            listedSources(sources).filter((src) => supportsKind(src, kind)).forEach((src) => {
+            const options = listedSources(sources).filter((src) => supportsKind(src, kind) || (kind === 'audio' && isAudioApi(src)));
+            const picked = kind === 'audio' ? [...options].filter((s) => s.audioDefaultAt).sort((a, b) => b.audioDefaultAt - a.audioDefaultAt)[0] : null;
+            const current = picked || defaultSourceFor(kind);
+            options.forEach((src) => {
                 const opt = el('option');
                 opt.value = src.id;
                 opt.textContent = src.name;
@@ -140,8 +172,10 @@ function makeProvidersGroup() {
         const renderProvider = (src, rowsEl, isNew = false) => {
             // Each kind a provider searches, with the extra words it adds after the artist and song
             const kindText = (on, label, words) => on && `${label}${String(words || '').trim() ? ` + “${String(words).trim()}”` : ''}`;
-            const kinds = isApiSource(src) ? 'Tabs' : [kindText(src.forTab !== false, 'Tabs', src.tabWords), kindText(src.forAudio !== false, 'Audio', src.audioWords)].filter(Boolean).join(' • ') || 'No searches';
-            const helpText = `${src.urlTemplate || 'No URL template'}${isApiSource(src) ? ' • API' : ''} • ${kinds}`;
+            const kinds = isApiSource(src) ? '' : [kindText(src.forTab !== false, 'Tabs', src.tabWords), kindText(src.forAudio !== false, 'Audio', src.audioWords)].filter(Boolean).join(' • ') || 'No searches';
+            const helpText = isApiSource(src) && src.urlTemplate
+                ? apiLine(src, isAudioApi(src) ? KINDS.search : KINDS[recalled()[src.urlTemplate]])
+                : `${src.urlTemplate || 'No URL template'} • ${kinds}`;
 
             // A built-in has nothing to change: its row only says what it is
             if (src.isSeed) {
@@ -197,6 +231,8 @@ function makeProvidersGroup() {
                 urlWrap.appendChild(urlInput);
                 urlWrap.appendChild(urlHint);
                 editorSlot.appendChild(urlWrap);
+                const webHint = urlHint.innerHTML;
+                const syncHint = () => { urlHint.innerHTML = typeSelect?.value === 'api' ? 'A download service or an audio search server.' : webHint; };
 
                 let typeSelect = null;
                 if (!src.isSeed) {
@@ -211,6 +247,8 @@ function makeProvidersGroup() {
                     typeSelect.appendChild(webOpt);
                     typeSelect.appendChild(apiOpt);
                     typeSelect.value = src.isApi ? 'api' : 'web';
+                    typeSelect.addEventListener('change', syncHint);
+                    syncHint();
                     const typeWrap = el('div');
                     typeWrap.appendChild(typeLabel);
                     typeWrap.appendChild(typeSelect);
@@ -261,7 +299,7 @@ function makeProvidersGroup() {
                 function syncKinds() {
                     for (const k of kindBlocks) {
                         const api = isApiDraft();
-                        k.block.hidden = api && k.kind === 'audio';
+                        k.block.hidden = api && (k.kind === 'audio' || audioApiBase(urlInput.value) !== null);
                         k.wordsWrap.hidden = api || !k.sw.checked;
                     }
                 }
@@ -340,6 +378,15 @@ function makeProvidersGroup() {
                         saveSources(all);
                         targetId = draft.id;
                     }
+                    const saved = getSources().find((s) => s.id === targetId);
+                    if (isAudioApi(saved)) {
+                        // It has no tabs to fetch: one real search says whether it works
+                        let answers = false;
+                        try { answers = await detectAudioApi(audioApiBase(saved.urlTemplate), httpFetch()); } catch { /* unreachable */ }
+                        showToast(answers ? 'This audio search server answers. Use it from a song to get audio.' : 'This audio search server didn’t answer a search.', answers ? 'success' : 'error', 4000);
+                        return;
+                    }
+                    if (saved?.isApi) checkApi(saved.urlTemplate);
                     openTestSearchBtn.disabled = true;
                     try {
                         await openWebSearch({ targetSourceId: targetId, query: 'Carulli Duo No 2 In G Major' });
@@ -393,8 +440,16 @@ function makeProvidersGroup() {
                         }
                         stampSourceChanges(all);
                         saveSources(all);
-                        showToast(isNew ? 'Search provider added' : 'Search provider updated', 2500);
+                        const done = isNew ? 'Search provider added' : 'Search provider updated';
+                        showToast(done, 2500);
                         renderList();
+                        if (target.isApi) {
+                            checkApi(target.urlTemplate).then((kind) => {
+                                if (!kind) showToast('Couldn’t check that address. Select Edit, and then select Open test search.', 'error', 5000);
+                                else if (kind.added) showToast(`${done}. ${kind.added}`, 'success', 4000);
+                                renderList();
+                            });
+                        }
                     }
                 });
 

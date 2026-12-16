@@ -22,7 +22,7 @@ export function confidentChoice(options, song) {
 const defaults = async (audio = false) => {
     const { probeAddress } = await import('../urlImport/openFromUrl.js');
     const { followJob } = await import('../urlImport/jobImport.js');
-    return { probe: (address) => probeAddress(address, { strict: true, audio }), follow: followJob };
+    return { probe: (address, options) => probeAddress(address, { ...options, strict: true, audio }), follow: followJob };
 };
 
 async function fetchForSong(song, source, options = {}, audio = false) {
@@ -32,7 +32,7 @@ async function fetchForSong(song, source, options = {}, audio = false) {
     const address = options.address || (audio ? source.addressFor(query, { first: true }) : buildSearchUrl(source, query));
     let probed;
     try {
-        probed = await probe(address);
+        probed = await probe(address, { signal, onProgress });
     } catch (error) {
         if (error?.status === 404) return { kind: 'missing' };
         throw error;

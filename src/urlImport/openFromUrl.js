@@ -6,6 +6,8 @@ import { parseWebAddress, fileNameFor } from './urlImport.js';
 import { decodeText, charsetOf } from '../utils/decodeText.js';
 import { serviceDescLink, loadSpec, findOperation, asyncMapping, authOf, linkAddress, choicesOf, readChoices, choiceAddress } from './openApiDiscovery.js';
 import { withToken } from './asyncJob.js';
+import { isAudioApiAddress, probeAudioApi } from './audioApi.js';
+import { MAX_AUDIO_BYTES } from '../audioSync/audioFileStore.js';
 
 /**
  * Extracts target URL if wrapped in a known search engine or proxy redirect endpoint
@@ -172,7 +174,7 @@ async function refusalFrom(res, address) {
  * @returns {Promise<{file: File}|{job: object}|{choose: object}|null>} `choose` is a list the user picks from (the
  *   service found several matches); picking gives the address to ask again
  */
-export async function probeAddress(urlText, { strict = false, audio = false } = {}) {
+export async function probeAddress(urlText, { strict = false, audio = false, signal, onProgress } = {}) {
     let url;
     let res;
     try {
@@ -181,6 +183,7 @@ export async function probeAddress(urlText, { strict = false, audio = false } = 
         if (strict) throw error;
         return null;
     }
+    if (audio && isAudioApiAddress(url.href)) return probeAudioApi(url.href, { fetchImpl: httpFetch(), maxBytes: MAX_AUDIO_BYTES, signal, onProgress });
     try {
         res = await httpFetch()(url.href, { headers: { Accept: '*/*' } });
     } catch {
