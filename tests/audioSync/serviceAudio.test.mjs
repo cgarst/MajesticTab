@@ -63,7 +63,7 @@ function serve({ audio = true, answer = () => respond('', { status: 404 }) } = {
 
 const { findAudioService, requestAudio, copyVideoMap } = await import('../../src/audioSync/serviceAudio.js');
 const { saveRecord, loadRecord } = await import('../../src/audioSync/syncStore.js');
-const mine = { id: 'm', name: 'Mine', urlTemplate: `${HOST}/api/get?q=%s&first=1&token=a%26b` };
+const mine = { id: 'm', name: 'Mine', isApi: true, urlTemplate: `${HOST}/api/get?q=%s&first=1&token=a%26b` };
 const builtIn = { id: 'duckduckgo', name: 'DuckDuckGo', urlTemplate: 'https://duckduckgo.com/?q=%s', isSeed: true };
 
 test('a provider whose service lists audio is used, with the token from its entry, and no job is started', async () => {
@@ -145,7 +145,7 @@ test('why there is no audio is the service’s own message', async () => {
 
 test('the video’s map is copied as it is, once', () => {
     store.clear();
-    store.set('majestictab_browser_library', '1');   // a browser keeps map points only with its library
+    window.__TAURI__ = {};   // only the app keeps map points (libraryHere.js)
     const points = [{ id: 'a', barIndex: 0, occurrence: 0, pos: 0, timeMs: 1200, source: 'tap' }];
     const file = { kind: 'local', audioId: 'f', name: 'f.m4a', durationMs: 60000, fingerprint: '1' };
     assert.equal(copyVideoMap('song', 'AAAAAAAAAAA', file), false, 'the video has no map');
@@ -153,4 +153,5 @@ test('the video’s map is copied as it is, once', () => {
     assert.equal(copyVideoMap('song', 'AAAAAAAAAAA', file), true);
     assert.deepEqual(loadRecord('song', file).points.map((p) => p.timeMs), [1200]);
     assert.equal(copyVideoMap('song', 'AAAAAAAAAAA', file), false, 'the file keeps its own');
+    delete window.__TAURI__;
 });

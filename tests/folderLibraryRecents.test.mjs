@@ -23,6 +23,6 @@ test('the active path song is known only with the flag on and a path id', () => 
 test('recents writers start with a path guard', () => {
     const ls = src('libraryStore.js');
     assert.match(ls, /export async function addRecentOpened[\s\S]*?libraryHere\(\) && pathLibrary\(fileInfo\?\.librarySongId\)\) await recordPathOpen\(fileInfo\);/);
-    assert.match(src('main.js'), /export function recordFileToRecents\(file\) \{\n\s*if \(pathLibrary\(file\.librarySongId\)\) \{ recordPathOpen\(file\); return; \}/);
+    assert.match(src('main.js'), /export function recordFileToRecents\(file\) \{\n\s*if \(pathLibrary\(file\.librarySongId\)\) \{[^\n]*\n\s*recordPathOpen\(file\);/);
     assert.match(src('soundPlayer.js'), /setActiveLibraryId\(librarySongId\)/);
 });

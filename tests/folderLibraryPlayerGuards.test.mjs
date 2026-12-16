@@ -24,7 +24,7 @@ test('syncStore with an ordinary song key: the old per-key storage answers (flag
 
 test('every guard names the folder library first and the old code follows', () => {
     const ss = src('audioSync/syncStore.js');
-    for (const fn of ['loadRecord', 'loadRestorePoint', 'listRecords', 'listOwnRecords', 'listPdfRecordsForMedia']) assert.match(ss, new RegExp(`export function ${fn}\\([^\\n]*\\) \\{\\n\\s*if \\(pathCtxOf\\(songKey\\)\\)`), fn);
+    for (const fn of ['loadStoredRecord', 'loadRestorePoint', 'listRecords', 'listOwnRecords', 'listPdfRecordsForMedia']) assert.match(ss, new RegExp(`export function ${fn}\\([^\\n]*\\) \\{\\n\\s*if \\(pathCtxOf\\(songKey\\)\\)`), fn);
     assert.match(ss, /export function saveRecord[\s\S]*?\{\n\s*if \(pathCtxOf\(songKey\)\) return savePathRecord/);
     assert.match(ss, /export function deleteRecord\([^\n]*\) \{\n\s*if \(pathCtxOf\(songKey\)\)/);
     assert.match(src('soundPlayer.js'), /export function getSongKey\(\) \{\n\s*const pathKey = pathPlayerKey\(playerState\);[^\n]*\n\s*if \(pathKey\) return pathKey;/);

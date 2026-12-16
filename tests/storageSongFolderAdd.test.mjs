@@ -63,7 +63,7 @@ test('the same song again: another score goes into its folder, the same bytes ar
     const { doc } = await readSongJson(store, 'A/B/C');
     assert.equal(doc.song.year, 1999, 'a fact the folder has is kept');
     assert.deepEqual(doc.song.ids.musicbrainz, { recording: 'r-old', releaseGroup: 'g' }, 'a missing id is filled, a known one is kept');
-    assert.equal(doc.defaultTab, await sha256(one), 'the default tab stays');
+    assert.equal(doc.defaultTab, await sha256(two), 'the newest tab opens first');
     assert.equal(Object.keys(doc.tabs).length, 2);
 });
 

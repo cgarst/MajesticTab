@@ -175,7 +175,7 @@ export function looseStems(view) {
  * is finished the same way. Needs `confirmed: true`.
  * @returns { ok: true, dir, recordingId, moved } | { ok: false, reason, ... }
  */
-export async function groupLooseStems(store, snap, { root, view }, { confirmed = false } = {}) {
+export async function groupLooseStems(store, snap, { root, view }, { confirmed = false } = {}, opts = {}) {
     if (confirmed !== true) return { ok: false, reason: 'not-confirmed' };
     if (root.kind === 'book') return { ok: false, reason: 'book-folder' };
     const prefix = `${root.path}/`;

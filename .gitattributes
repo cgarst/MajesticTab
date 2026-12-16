@@ -1,2 +1,4 @@
+# Source is LF in every checkout: some tests match source text across lines
+* text=auto eol=lf
 # Written by Tauri at build time with LF: keep them LF here too, or Windows shows them as modified
 build/tauri/plugins/*/permissions/** text eol=lf

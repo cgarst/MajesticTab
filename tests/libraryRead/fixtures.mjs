@@ -58,6 +58,7 @@ export function baseFixture() {
 export async function writeFixture(root, files) {
     let i = 0;
     for (const [rel, bytes] of Object.entries(files)) {
+        if (process.platform === 'win32' && rel.includes('?')) continue;   // Windows cannot hold the name
         const full = path.join(root, ...rel.split('/'));
         await fsp.mkdir(path.dirname(full), { recursive: true });
         await fsp.writeFile(full, bytes);

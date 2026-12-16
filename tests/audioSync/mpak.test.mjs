@@ -11,12 +11,12 @@ globalThis.MutationObserver = class { observe() {} disconnect() {} };
 globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 0);
 
 // Minimal DOM / Web APIs for Node test environment
-const lsMap = new Map([['majestictab_browser_library', '1']]);   // a browser that keeps a library (libraryHere.js)
+const lsMap = new Map();
 globalThis.localStorage = {
     getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
     setItem: (k, v) => lsMap.set(k, String(v)),
     removeItem: (k) => lsMap.delete(k),
-    clear: () => { lsMap.clear(); lsMap.set('majestictab_browser_library', '1'); },   // a browser that keeps a library (libraryHere.js)
+    clear: () => lsMap.clear(),
     key: (i) => Array.from(lsMap.keys())[i] ?? null,
     get length() { return lsMap.size; }
 };
@@ -434,6 +434,7 @@ test('buildMpak and readMpak roundtrip MusicBrainz IDs and song metadata', async
 });
 
 test('unpackMpak and applyMpakExtras populate both original and backing local audio slots and sync points', async () => {
+    globalThis.window.__TAURI__ = {};   // only the app keeps a pack's audio for a plain song key (libraryHere.js)
     globalThis.localStorage.clear();
     const tabBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 10, 20, 30]);
     const origBytes = new Uint8Array(64).fill(0x11);
@@ -492,6 +493,7 @@ test('unpackMpak and applyMpakExtras populate both original and backing local au
         assert.equal(backSync?.points?.length, 2);
         assert.equal(backSync.points[0].timeMs, 2100);
     }
+    delete globalThis.window.__TAURI__;
 });
 
 test('openWebSearch records the pending target and missingTabsTool serializes batch payloads', async () => {
