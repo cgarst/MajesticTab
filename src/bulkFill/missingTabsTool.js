@@ -214,6 +214,7 @@ function publishCount(n, mode = activeMode) {
 }
 
 const stateOf = (songId, mode = activeMode) => modeStates[mode].fill?.run.items.get(songId)?.state || '';
+const isWaiting = (fill, songId) => Boolean(fill?.run.run.running && fill.batchIds?.has(songId));
 
 function rowStatusText(songId, mode = activeMode, sourceNames = null) {
     const fill = modeStates[mode].fill;
@@ -232,7 +233,7 @@ function rowStatusText(songId, mode = activeMode, sourceNames = null) {
         const m = String(item.message || '');
         return m && m.length <= 48 && !/[[\]@]|0x/.test(m) ? m : 'Failed';
     }
-    if (item.state === 'queued' && fill.run.running) {
+    if (item.state === 'queued' && isWaiting(fill, songId)) {
         const pos = fill.run.queuePosition?.(songId) ?? -1;
         if (pos === 1) return 'Queued · next';
         if (pos > 1) return `Queued · ${pos} in line`;
@@ -388,7 +389,7 @@ export function renderMissingTabsTool(container) {
         const { fill, notFound, excluded } = cur();
         const { songs, lanes } = curData();
         const counts = fill?.run.counts();
-        const running = Boolean(fill?.run.running);
+        const running = Boolean(fill?.run.run.running);
         const known = notFound;
         const included = includedScope();
         const apiQueued = lanes?.api.length ? included.filter((s) => (stateOf(s.id) === '' && !known.has(s.id)) || ['queued', 'failed'].includes(stateOf(s.id))).length : 0;
@@ -406,9 +407,9 @@ export function renderMissingTabsTool(container) {
         else if (searchCount > 0) primary = splitButton({ menu: 'all', act: 'search-all', style: 'primary', defaults: defaultIds, label: `Search ${plural(searchCount, 'song', 'songs')}` });
         else if (picks > 0) primary = `<button type="button" class="btn btn-sm btn-theme-primary" data-act="pick-all">Choose ${picks === 1 ? 'a match' : `matches for ${picks.toLocaleString()} songs`}</button>`;
         else if (canBrowse) primary = `<button type="button" class="btn btn-sm btn-theme-primary" data-act="guide-start">${fill && counts.added + counts.missing + counts.failed > 0 ? `Continue in your browser (${left.toLocaleString()} left)` : 'Search in your browser'}</button>`;
-        else if (anyRemaining) primary = '<button type="button" class="btn btn-sm btn-theme-primary" disabled>Search</button>';
+        else if (anyRemaining && !fill) primary = '<button type="button" class="btn btn-sm btn-theme-primary" disabled>Search</button>';
         const secondary = running
-            ? `<button type="button" class="btn btn-sm btn-theme-outline" data-act="stop" ${fill.run.stopping ? 'disabled' : ''}>${fill.run.stopping ? 'Stopping…' : 'Stop'}</button>`
+            ? `<button type="button" class="btn btn-sm btn-theme-outline" data-act="stop" ${fill.run.run.stopping ? 'disabled' : ''}>${fill.run.run.stopping ? 'Stopping…' : 'Stop'}</button>`
             : [
                 (picks > 0 && apiQueued > 0) ? '<button type="button" class="ct-text" data-act="pick-all">Choose matches</button>' : '',
                 (primary && !running && picks > 0 && apiQueued === 0 && canBrowse) ? '<button type="button" class="ct-text" data-act="guide-start">Search in your browser</button>' : '',
@@ -422,7 +423,7 @@ export function renderMissingTabsTool(container) {
             ? [...batchIds].filter((id) => ['added', 'pick', 'missing', 'failed'].includes(stateOf(id))).length
             : (counts ? counts.added + counts.pick + counts.missing + counts.failed : 0);
         const total = batchIds ? batchIds.size : (fill ? fill.songIds.length : 0);
-        const current = running && fill.run.current ? scoped.find((s) => s.id === fill.run.current) || songs.find((s) => s.id === fill.run.current) : null;
+        const current = running && fill.run.run.current ? scoped.find((s) => s.id === fill.run.run.current) || songs.find((s) => s.id === fill.run.run.current) : null;
         const item = current ? fill.run.items.get(current.id) : null;
         const sourceNames = new Set(modeSources().map((s) => s.name).filter(Boolean));
         const progress = running ? `
@@ -433,7 +434,7 @@ export function renderMissingTabsTool(container) {
             </div>
             <div class="job-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}"><div class="job-progress-fill" style="transform: scaleX(${total ? done / total : 0})"></div></div>
           </div>` : '';
-        const error = fill?.run.error ? `<p class="ct-sub fill-error" role="alert">${esc(fill.run.error)}</p>` : '';
+        const error = fill?.run.run.error ? `<p class="ct-sub fill-error" role="alert">${esc(fill.run.run.error)}</p>` : '';
         const rowDefaults = searchFetches(lanes) ? lanes.api.map((p) => p.id) : [modeSources()[0]?.id].filter(Boolean);
         return `
           ${progress}${error}
@@ -444,22 +445,22 @@ export function renderMissingTabsTool(container) {
               const complete = state === 'added' || completed[activeMode].has(song.id);
               const status = complete ? '' : rowStatusText(song.id, activeMode, sourceNames);
               // A song being asked for, or waiting its turn, shows its status where the Search button is, so the row keeps its height
-              const active = state === 'searching' || (state === 'queued' && running);
+              const active = state === 'searching' || (state === 'queued' && isWaiting(fill, song.id));
               const fraction = state === 'searching' ? fill.run.items.get(song.id)?.fraction : null;
               return `
               <div class="missingtabs-row" role="listitem">
                 <input type="checkbox" class="form-check-input imp-check" data-act="include" data-song-id="${esc(song.id)}" aria-label="Include ${esc(song.artist)} – ${esc(song.title)}" ${!excluded.has(song.id) ? 'checked' : ''} ${running || active || complete ? 'disabled' : ''}>
                 <div class="missingtabs-info">
                   <span class="missingtabs-title">${esc(song.title)}</span>
-                  <span class="missingtabs-sub"${stateOf(song.id) === 'failed' && fill?.run.items.get(song.id)?.message ? ` title="${esc(fill.run.items.get(song.id).message)}"` : ''}>${esc(song.artist)}${song.album ? ` · ${esc(song.album)}` : ''}${status && !active ? ` · ${esc(status)}` : ''}</span>
+                  <span class="missingtabs-sub"${stateOf(song.id) === 'failed' && fill?.run.items.get(song.id)?.message ? ` title="${esc(fill.run.items.get(song.id).message)}"` : ''}>${esc(song.artist)}${song.album ? ` · ${esc(song.album)}` : ''}${status && !active && !(running && state === 'pick') ? ` · ${esc(status)}` : ''}</span>
                 </div>
                 <div class="missingtabs-meta">
                   ${complete
                     ? '<span class="missingtabs-state">Complete</span>'
                     : active
                     ? `<span class="missingtabs-state" title="${esc(status)}">${esc(status)}</span>`
-                    : state === 'pick' && !running
-                    ? `<button type="button" class="ct-text" data-act="pick-song" data-song-id="${esc(song.id)}" aria-label="Choose a match for ${esc(song.artist)} – ${esc(song.title)}">Choose</button>`
+                    : state === 'pick'
+                    ? running ? '<span class="missingtabs-state">Needs a pick</span>' : `<button type="button" class="ct-text" data-act="pick-song" data-song-id="${esc(song.id)}" aria-label="Choose a match for ${esc(song.artist)} – ${esc(song.title)}">Choose</button>`
                     : splitButton({ menu: song.id, songId: song.id, act: 'search-song', label: 'Search', ariaLabel: `Search for ${song.artist} – ${song.title}`, defaults: rowDefaults })}
                 </div>
                 ${fraction != null ? `<span class="missingtabs-bar" style="transform: scaleX(${Math.max(0, Math.min(1, fraction))})"></span>` : ''}
@@ -499,7 +500,7 @@ export function renderMissingTabsTool(container) {
             ? (searchFetches(lanes) ? info.describeApi(esc(apiNames)) : `${info.describePage} ${info.describeApiOption(esc(apiNames))}`)
             : info.describePage;
         const inGuide = Boolean(guide.songs);
-        const runSummary = !fill?.run.running && fill?.run.counts ? summaryText(fill.run.counts()) : '';
+        const runSummary = !fill?.run.run.running && fill?.run.counts ? summaryText(fill.run.counts()) : '';
         const statsText = runSummary ? `${stats} · ${runSummary}` : stats;
         const showCustom = !inGuide && !view.only && (hasCustom || view.includeCustom);
         const showArtist = !inGuide && !view.only && songs.length && artists.length > 1;
@@ -510,18 +511,18 @@ export function renderMissingTabsTool(container) {
           ${!inGuide && view.only ? `
           <div class="be-actions">
             <span class="be-option-title">${esc(view.only.label)} · ${plural(scoped.length, 'song', 'songs')}</span>
-            <button type="button" class="ct-text" data-act="show-all" ${fill?.run.running ? 'disabled' : ''}>Show all songs</button>
+            <button type="button" class="ct-text" data-act="show-all" ${fill?.run.run.running ? 'disabled' : ''}>Show all songs</button>
           </div>` : ''}
           ${showCustom || showArtist ? `
           <div class="be-filters">
             ${showArtist ? `
-            <select class="form-select form-select-sm" data-act="artist" aria-label="Artist" ${fill?.run.running ? 'disabled' : ''}>
+            <select class="form-select form-select-sm" data-act="artist" aria-label="Artist" ${fill?.run.run.running ? 'disabled' : ''}>
               <option value="">All artists</option>
               ${artists.map((a) => `<option value="${esc(a)}" ${a === view.artist ? 'selected' : ''}>${esc(a)} (${counts.get(a)})</option>`).join('')}
             </select>` : ''}
             ${showCustom ? `
             <label class="be-option">
-              <input type="checkbox" class="form-check-input" data-act="include-custom" ${view.includeCustom ? 'checked' : ''} ${fill?.run.running ? 'disabled' : ''}>
+              <input type="checkbox" class="form-check-input" data-act="include-custom" ${view.includeCustom ? 'checked' : ''} ${fill?.run.run.running ? 'disabled' : ''}>
               <span class="be-option-title">Include custom music</span>
             </label>` : ''}
           </div>` : ''}
@@ -650,7 +651,7 @@ export function renderMissingTabsTool(container) {
         const mode = activeMode;
         const st = modeStates[mode];
         const { lanes } = cache[mode];
-        if (!lanes?.api.length || st.fill?.run.running) return;
+        if (!lanes?.api.length || st.fill?.run.run.running) return;
         // `only` is one provider chosen from the menu: every song not added is asked of it, whatever an earlier run found
         const base = includedScope(mode);
         const scope = only ? base.filter((s) => stateOf(s.id, mode) !== 'added') : base;
@@ -1132,8 +1133,8 @@ export function renderMissingTabsTool(container) {
     // list is held, so rows do not jump away under it
     const onData = () => {
         const other = activeMode === 'tabs' ? 'audio' : 'tabs';
-        if (!modeStates[other].fill?.run.running && !modeStates[other].guide.songs) { remember(other); cache[other].songs = null; }
-        if (!cur().fill?.run.running && !cur().guide.songs) load(activeMode);
+        if (!modeStates[other].fill?.run.run.running && !modeStates[other].guide.songs) { remember(other); cache[other].songs = null; }
+        if (!cur().fill?.run.run.running && !cur().guide.songs) load(activeMode);
     };
     window.addEventListener('libraryDataChanged', onData);
     // Changes come in bursts (a progress tick, a song settling): one redraw per frame
