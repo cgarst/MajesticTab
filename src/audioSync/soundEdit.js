@@ -880,7 +880,7 @@ function midiView(wrap) {
     if (state.linked) wrap.append(fact(state.name || 'Linked MIDI file', 'MIDI file'));
     wrap.append(note(state.staff
         ? "The synth plays the notes in this file and follows the tab's bars."
-        : 'The synth plays the notes in this file. It is not mapped to the tab.'));
+        : 'The synth plays the notes in this file.'));
     if (!state.kept) wrap.append(note('This tab is not in your library, so the link lasts until it is closed.'));
     const again = () => { if (isOpen() && current?.view === 'midi') show(current, 'none'); };
     if (state.linked) {

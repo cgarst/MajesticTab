@@ -224,8 +224,8 @@ function showLinkUi(file) {
             $('synthMidiNote').textContent = 'Silent bar-by-bar auto-scroll is active. Add a MIDI file under Edit sounds if you also want synth audio.';
         } else {
             $('synthMidiNote').textContent = linked
-                ? "Plays the MIDI file. It isn't mapped to the tab."
-                : "Add a MIDI file under Edit sounds to hear this tab. It isn't mapped to the tab.";
+                ? "Plays the MIDI file."
+                : "Add a MIDI file under Edit sounds to hear this tab.";
         }
     }
 }

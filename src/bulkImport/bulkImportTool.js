@@ -954,7 +954,7 @@ function renderTabsImport(container) {
         const files = pickFilesOnly();
         const can = files || canPickFolder();
         return `
-        <p class="ct-sub">Choose ${files ? 'tab files' : 'a folder of tabs'} (Guitar Pro, PDF, text and Music Pack files, subfolders included). Each file is paired with a song, checked against your library and the MusicBrainz Catalog, and shown here for you to look over before anything is imported.</p>
+        <p class="ct-sub">Choose ${files ? 'tab files' : 'a folder of tabs'}. You can review the matches before importing.</p>
         <fieldset class="imp-strategies">
           <legend class="be-option-title">How the files are named</legend>
           ${STRATEGIES.map((s) => `
@@ -996,7 +996,7 @@ function renderTabsImport(container) {
             <button type="button" class="ct-text" data-act="select-none">Select none</button>
             <button type="button" class="ct-text" data-act="choose">Choose another folder</button>`}
           </div>
-          ${importing ? '' : `<label class="be-option imp-fallback"><input type="checkbox" class="form-check-input" data-act="skip-existing" ${state.skipExisting ? 'checked' : ''}><span class="be-option-text"><span class="be-option-title">Skip files that add nothing new</span><span class="be-option-sub">A tab file is left out when its song, or its album’s tab book, already has a tab. A pack is left out when its song already has its score, stems, audio and sync data. Check its row to import it anyway. A file already imported is never offered again.</span></span></label>`}
+          ${importing ? '' : `<label class="be-option imp-fallback"><input type="checkbox" class="form-check-input" data-act="skip-existing" ${state.skipExisting ? 'checked' : ''}><span class="be-option-text"><span class="be-option-title">Skip files that add nothing new</span><span class="be-option-sub">Skips songs that already have these files.</span></span></label>`}
           ${importing ? '' : `<label class="be-option imp-fallback"><input type="checkbox" class="form-check-input" data-act="custom-all" ${state.customAll ? 'checked' : ''}><span class="be-option-text"><span class="be-option-title">Import everything as custom music</span><span class="be-option-sub">Skip the MusicBrainz Catalog and save every file under Custom Music using the names from the file.</span></span></label>`}
           ${importing || state.customAll ? '' : `<label class="be-option imp-fallback"><input type="checkbox" class="form-check-input" data-act="custom-fallback" ${state.customFallback ? 'checked' : ''}><span class="be-option-text"><span class="be-option-title">Import files with no good match as custom music</span><span class="be-option-sub">The MusicBrainz Catalog is tried first. Songs it cannot find, or only guesses at, are saved under the names from the file.</span></span></label>`}
           ${importing || (!state.customAll && !state.customFallback) ? '' : customFolderFieldHtml()}

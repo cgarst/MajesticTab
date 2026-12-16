@@ -77,10 +77,6 @@ function group(title, ...children) {
     return g;
 }
 
-function note(text) {
-    return el('p', 'snote', text);
-}
-
 
 // ---- Defaults for every song: notation, and the usual guitar ----
 function makeNotationDefault() {
@@ -231,7 +227,7 @@ function makeAndroidLibraryFilesRow() {
     return makeSwitchRow({
         id: 'androidLibraryFilesSwitch',
         title: 'Show the library in the Files app',
-        help: 'Lets you and other apps with file access browse and copy your library files. Nothing can be changed or deleted this way.',
+        help: 'Lets other apps with file access copy your library files.',
         checked: isAndroidLibraryFilesOn(),
         onChange: async (checked) => {
             const { libraryFolderRoot } = await import('../libraryLocation.js');
@@ -252,7 +248,7 @@ function makeNeedsAttentionRow() {
         const { openNeedsAttentionDialog } = await import('../pathFilesDialog.js');
         openNeedsAttentionDialog({ lib });
     });
-    const r = row('Needs attention', 'Unfiled files, extra files and folders in the folder library that need a look. Nothing is deleted or moved until you confirm.', btn);
+    const r = row('Needs attention', 'Unfiled and extra files in your library folder.', btn);
     r.classList.add('srow-task');
     return r;
 }
@@ -367,12 +363,12 @@ export function initSettingsPage() {
         }
         if (stringGroup) panes.player.appendChild(stringGroup);
         const soundGroup = defaultRows('Default sound', 2, [
-            'What a song plays when it opens. Without that part it opens on full band, backing or your instrument alone, the first it has. A recording keeps the part you last chose.'
+            'What plays when a song opens.'
         ]);
         if (soundGroup) panes.player.appendChild(soundGroup);
         const practiceGroup = defaultRows('Default practice', 3, [
-            'Whether the metronome starts on when a song opens. "Without drums" falls back to "On" when a song has no drum track.',
-            'Whether play counts in a bar first. "Beginning only" counts in only when starting from beat 1.'
+            '',
+            ''
         ]);
         if (practiceGroup) panes.player.appendChild(practiceGroup);
         const resetBtn = $('defaultsResetBtn');
@@ -385,7 +381,6 @@ export function initSettingsPage() {
         }
         defaultsBtn.remove();
         defaultsModal?.remove();
-        panes.reading.appendChild(note('Size, paper and pages shown are in the reader’s View menu, next to the score.'));
 
         const makeMinBarsSelector = () => {
             let current = 4;
@@ -523,7 +518,7 @@ export function initSettingsPage() {
         upd.addEventListener('click', async () => {
             if (classtabBusy) return;
             if (!updArmed) {
-                upd.textContent = 'Press again to replace the library (your songs stay)';
+                upd.textContent = 'Press again to update';
                 updArmed = setTimeout(() => { updArmed = null; upd.textContent = 'Update'; }, 4000);
                 return;
             }
@@ -572,11 +567,11 @@ export function initSettingsPage() {
             clearTimeout(armed);
             await removeArchive();
         });
-        const removeRow = row('Remove archive', 'Deletes the archive from your library folder, for every device that uses it. Songs you added to your library stay.', btn);
+        const removeRow = row('Remove archive', 'Deletes the archive for every device that uses this library.', btn);
         removeRow.classList.add('srow-task');
         pane.appendChild(group('Classical tab',
             row('Size', `${mb} MB \u00b7 ${rec.counts.pieces.toLocaleString()} pieces by ${rec.counts.composers.toLocaleString()} composers`),
-            row('Update archive', `Last updated ${formatUpdated(rec.updatedAt)}. Downloads the archive again. Your songs stay.`, upd),
+            row('Update archive', `Last updated ${formatUpdated(rec.updatedAt)}.`, upd),
             removeRow));
     };
     renderClasstabPane();
@@ -704,6 +699,7 @@ export function initSettingsPage() {
     // Entering Settings on a narrow screen starts on the section list
     built = {
         shell,
+        show,
         resetToList() {
             if (!wide()) {
                 wrap.dataset.pane = 'list';
@@ -719,6 +715,13 @@ export function initSettingsPage() {
 let built = null;
 let parking = null;
 
+let wantedSection = null;
+
+/** The next time the page is mounted it opens this section: for a link to it from elsewhere. */
+export function openSettingsSectionOnNextMount(id) {
+    wantedSection = id;
+}
+
 /** Show the Settings page inside `container` (the library's content area). */
 export function mountSettingsPage(container) {
     if (!built) return;
@@ -728,6 +731,8 @@ export function mountSettingsPage(container) {
         soundPane.appendChild(sf);
     }
     built.resetToList();
+    if (wantedSection) built.show(wantedSection);
+    wantedSection = null;
     container.replaceChildren(built.shell);
 }
 

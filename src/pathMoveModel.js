@@ -37,7 +37,7 @@ export function moveSummary(plan) {
         title: `Move to ${where(plan.to)}?`,
         lines: [
             `${what}, ${formatSize(plan.bytes)}, move from ${where(plan.from)}.`,
-            'Setlists, recents and pins that use it follow. Each file is checked after it is copied, and nothing is removed until it is.',
+            'Setlists, recents and pins follow.',
         ],
         confirm: 'Move',
         back: 'Back',
@@ -62,7 +62,7 @@ export function mergeSummary(plan, title) {
             : `Everything in ${where(plan.from)} is already in ${where(plan.to)}.`,
     ];
     if (plan.combineCount) lines.push(`${plural(plan.combineCount, 'song already there is', 'songs already there are')} combined, keeping files from both.`);
-    lines.push('Setlists, recents and pins that use them follow. Each file is checked after it is copied, and nothing is removed until it is.');
+    lines.push('Setlists, recents and pins follow.');
     return { title: `Merge into "${title}"?`, lines, confirm: 'Merge', back: 'Back' };
 }
 

@@ -96,14 +96,14 @@ async function choosePhoneFolder(box, place, phone, icloud = false) {
     };
     box.replaceChildren(
         el('p', 'conv-lead', `Open the library in ${pick.name}?`),
-        el('p', 'conv-sub', `${what} Nothing is copied, and ${place ? `the library in ${place.name || place.root}` : 'your previous library'} stays there; choose it again here to go back.${icloud ? ' iCloud keeps it in step on your other Apple devices.' : ''}`),
+        el('p', 'conv-sub', `${what}${icloud ? ' iCloud keeps it in step on your other Apple devices.' : ''}`),
         actions(button('Cancel', back), button(found.library || found.empty ? 'Open' : 'Open anyway', open, { primary: true })),
     );
 }
 
 async function useDefault(box, phone) {
     await phone.useDefaultPhoneFolder();
-    box.replaceChildren(say('done', 'MajesticTab restarts with the library in the default folder. The folder you chose keeps its files.'));
+    box.replaceChildren(say('done', 'MajesticTab restarts with the library in the default folder.'));
     restartInLibrary();
 }
 
@@ -139,7 +139,7 @@ async function openDesktopFolder(box, place, picked) {
     const what = folderSummary(found);
     box.replaceChildren(
         el('p', 'conv-lead', `Open the library in ${found.root}?`),
-        el('p', 'conv-sub', `${what} Nothing is copied, and your library stays in ${place.root}; choose it again here to go back.`),
+        el('p', 'conv-sub', what),
         actions(button('Cancel', () => render(box.parentElement)), button(found.library || found.empty ? 'Open' : 'Open anyway', open, { primary: true })),
     );
 }
@@ -150,7 +150,7 @@ async function moveFolder(box, place) {
     if (!picked || picked === place.root) return;
     box.replaceChildren(
         el('p', 'conv-lead', `Move your library from ${place.root} to ${picked}?`),
-        el('p', 'conv-sub', 'Every file is copied and checked first. The old folder\'s library files are removed only after that, and the app restarts in the new place.'),
+        el('p', 'conv-sub', 'The app restarts when the move finishes.'),
         actions(button('Cancel', () => render(box.parentElement)), button('Move', () => move(box, picked), { primary: true })),
     );
 }
@@ -311,13 +311,10 @@ export async function chooseSyncedLibraryFolder() {
             });
             return;
         }
-        const stayText = place?.root
-            ? `your library stays in ${place.root}`
-            : 'your previous library stays where it was';
         showFolderChoiceModal({
             title: 'Choose a synced library folder',
             lead: `Open the library in ${found.root}?`,
-            detail: `${folderSummary(found)} Nothing is copied, and ${stayText}; choose it again in Settings to go back.`,
+            detail: folderSummary(found),
             confirmLabel: found.library || found.empty ? 'Open' : 'Open anyway',
             onConfirm: async () => {
                 loc.useLibraryFolder(picked);
@@ -341,13 +338,10 @@ export async function chooseSyncedLibraryFolder() {
     }
     if (out.cancelled) return;
     const { pick, found } = out;
-    const stayText = place
-        ? `the library in ${place.name || place.root} stays there`
-        : 'your previous library stays where it was';
     showFolderChoiceModal({
         title: 'Choose a synced library folder',
         lead: `Open the library in ${pick.name}?`,
-        detail: `${folderSummary(found)} Nothing is copied, and ${stayText}; choose it again in Settings to go back.`,
+        detail: folderSummary(found),
         confirmLabel: found.library || found.empty ? 'Open' : 'Open anyway',
         onCancel: () => { phone.abandonPhoneFolder(pick).catch(() => {}); },
         onConfirm: async () => {

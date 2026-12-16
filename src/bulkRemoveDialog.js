@@ -43,7 +43,7 @@ function noteFor(plan, name) {
         const what = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0] || 'the unused files';
         return {
             title: `Delete all tabs of "${name}"?`,
-            lines: [`This deletes ${what}, with their audio, videos, stems and mappings. The songs stay in your library.`, 'It cannot be undone.'],
+            lines: [`This deletes ${what}, with their audio, videos, stems and mappings.`, 'It cannot be undone.'],
             confirm: 'Delete tabs',
         };
     }

@@ -10,3 +10,5 @@ Read when writing UI text, headings, store listing or website copy. This applies
 - **Type:** system font for UI text. Barlow Condensed (`--font-display`) only for song titles, section titles and big numerals.
 
 - **Mapping, not sync, for a score and a recording.** Text the person sees about linking a video or audio file to a score (the points, the editor, a stale or borrowed mapping) says "mapping" (*Check the mapping*, *This score changed. Check the mapping.*). Code, the `sync/` folder and spec fields keep "sync".
+
+- **Descriptions are one short sentence** saying what the control does, or nothing when the label covers it. Never say what does not happen or what is left alone ("your songs stay", "nothing is deleted"). The exception is a warning the person needs to decide, such as "It cannot be undone".

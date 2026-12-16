@@ -13,8 +13,8 @@ export const TREE_MODES = Object.freeze([
     { id: 'files', label: 'Library folders' },
 ]);
 export const TREE_MODE_TEXT = Object.freeze({
-    packs: 'Export every song in your library as a .mpak file, bundled into one ZIP. Each pack holds the score, its audio and its mappings, and opens in any Music Pack app.',
-    files: 'Export your library folders as they are: every song’s files at the same paths, bundled into one ZIP. Setlists, pins and recents are not included.',
+    packs: 'Each song as a .mpak with its audio and mappings, in a ZIP.',
+    files: 'A ZIP of your library folders.',
 });
 export const TREE_ACTION_LABEL = Object.freeze({ packs: 'Export song packs as ZIP', files: 'Export library folders as ZIP' });
 

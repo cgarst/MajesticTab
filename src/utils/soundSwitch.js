@@ -168,7 +168,7 @@ function initSoundPanel() {
         if (originalSelected() && isSoundOff()) applySoundOff(false);
         on.checked = !isSoundOff();
         on.disabled = !isSoundOff() && !synthThere();
-        power.title = isSoundOff() ? 'Turn sound on' : 'Turn sound off. Play still scrolls the tab and moves the cursor, and the click still sounds.';
+        power.title = isSoundOff() ? 'Turn sound on' : 'Turn sound off';
     };
     [synthBtn, originalBtn].forEach((el) => watch(el, ['style', 'class'], sync));
     window.addEventListener(SOUND_OFF_EVENT, sync);

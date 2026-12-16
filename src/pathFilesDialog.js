@@ -243,7 +243,7 @@ export async function openPathFilesDialog(path, { onChanged = null, lib = getFol
             const c = state.pending.cand;
             return run(() => lib.housekeep('removeMissing', path, { recordingId: c.recording, path: c.from, confirmed: true }), () => 'Removed from the song');
         }
-        if (act === 'move-in' && row) { setPending({ rid: row.id, act: 'move', label: `Move ${row.name}`, text: 'Moves this file into the song folder. The copy is checked before the original is removed.', confirm: 'Move', go: 'move-go', files: [d.path] }); return; }
+        if (act === 'move-in' && row) { setPending({ rid: row.id, act: 'move', label: `Move ${row.name}`, text: 'Moves this file into the song folder.', confirm: 'Move', go: 'move-go', files: [d.path] }); return; }
         if (act === 'move-go' && state.pending?.files) {
             const files = state.pending.files;
             return run(() => lib.housekeep('moveUnfiled', null, { files, folder: path, confirmed: true }), () => 'Moved into this song');
@@ -321,8 +321,8 @@ export async function openNeedsAttentionDialog({ onChanged = null, lib = getFold
             return;
         }
         if (act === 'keep-unfiled') return run(() => lib.housekeep('keepRow', null, { row: { path: d.path }, action: { action: 'keep', ignoreRecord: { path: d.path, size: d.size } } }), () => 'Kept. It will not be listed again.');
-        if (act === 'move-to' && row) { setPending({ rid: row.id, label: `Move ${row.name}`, text: `Moves this file into ${d.folder.slice(d.folder.lastIndexOf('/') + 1)}. The copy is checked before the original is removed.`, confirm: 'Move', go: 'move-go', req: { files: [d.path], folder: d.folder } }); return; }
-        if (act === 'make-song' && row) { setPending({ rid: row.id, label: `Make a song from ${row.name}`, text: `Makes a song folder called ${d.title} next to this file and moves the file into it. The copy is checked before the original is removed.`, confirm: 'Make song', go: 'move-go', req: { files: [d.path], create: { title: d.title } } }); return; }
+        if (act === 'move-to' && row) { setPending({ rid: row.id, label: `Move ${row.name}`, text: `Moves this file into ${d.folder.slice(d.folder.lastIndexOf('/') + 1)}.`, confirm: 'Move', go: 'move-go', req: { files: [d.path], folder: d.folder } }); return; }
+        if (act === 'make-song' && row) { setPending({ rid: row.id, label: `Make a song from ${row.name}`, text: `Makes a song folder called ${d.title} next to this file and moves the file into it.`, confirm: 'Make song', go: 'move-go', req: { files: [d.path], create: { title: d.title } } }); return; }
         if (act === 'move-go' && state.pending?.req) { const req = state.pending.req; return run(() => lib.housekeep('moveUnfiled', null, { ...req, confirmed: true }), () => 'Moved'); }
     });
     await load();

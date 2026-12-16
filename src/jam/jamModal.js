@@ -150,7 +150,7 @@ export function createJamModal(manager, { updateSetting }) {
             <label class="jam-label" for="jamPinInput">PIN (optional)</label>
             <input type="text" class="form-control form-control-sm" id="jamPinInput" maxlength="12" inputmode="numeric" value="${esc(settings.pin)}">
           </div>
-          <p class="jam-help mb-3">Other devices on the same Wi-Fi or network can join. Each device plays the song locally (synth or YouTube), so no audio is streamed.</p>
+          <p class="jam-help mb-3">Devices on the same network can join.</p>
           <button type="button" class="btn btn-sm btn-theme-primary" id="jamStartHostBtn">Start hosting</button>
         ` : `
           <div class="jam-field mb-3">
@@ -238,7 +238,7 @@ export function createJamModal(manager, { updateSetting }) {
           <div class="jam-label mt-2">Rules for people who are Listening</div>
           ${pillGroup('Hears', 'listeningHears', normListening(settings.listeningHears), [['all', 'Everything'], ['backing', 'Only the backing']])}
         </div>
-        <div class="jam-help mb-3">The backing is every track nobody has.${anyTaken ? '' : ' Listening rules do nothing until a track is assigned.'} Only ${instrument} tracks can be assigned. Assignments reset when the song changes; listening stays.</div>`;
+        <div class="jam-help mb-3">The backing is every unassigned track. Only ${instrument} tracks can be assigned. Assignments reset when the song changes.</div>`;
     }
 
     let qrUrl = null;
@@ -278,7 +278,6 @@ export function createJamModal(manager, { updateSetting }) {
         const playersHtml = `
         <div class="mb-3">
           ${switchHtml('jamLockSwitch', 'Lock the jam so nobody new can join', session?.locked)}
-          <div class="jam-help mt-1">Players who drop out can still come back.</div>
         </div>
         <div class="jam-label">Players (${roster.length}/${JAM_MAX_CLIENTS})${session?.locked ? ' <span class="jam-status">· Locked</span>' : ''}</div>
         <div class="jam-list mb-3">

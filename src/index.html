@@ -542,7 +542,7 @@
   </div>
   <div class="synth-panel-body">
     <div class="mb-3" id="synthMidiSection" style="display: none;">
-      <p class="small text-muted mb-0" id="synthMidiNote">Plays the MIDI file. It isn't mapped to the tab.</p>
+      <p class="small text-muted mb-0" id="synthMidiNote">Plays the MIDI file.</p>
     </div>
     <div class="mb-3" id="synthTrackModeContainer">
       <label class="form-label small mb-1 fw-semibold text-muted">Audio Tracks:</label>
@@ -1051,7 +1051,7 @@
             <button type="button" class="btn btn-sm srow-ghost" id="soundFontAddBtn" title="Add an .sf2 or .sf3 SoundFont">Add</button>
           </div>
         </div>
-        <p class="snote mt-1 mb-2">Enabled SoundFonts layer top to bottom; lower ones override higher ones.</p>
+        <p class="snote mt-1 mb-2">Lower ones override higher ones.</p>
         <div id="soundFontList" class="srows soundfont-list" role="group" aria-label="Enabled SoundFonts"></div>
       </div>
 
@@ -1595,7 +1595,7 @@
 
       <div class="mt-3 pt-3">
         <div class="fw-semibold small mb-1">Calibrate</div>
-        <div class="small text-white-50 mb-2">Start the clicks, then tap the big button (or press Space) each time you <em>hear</em> a click. The flash is the reference. After a few taps the measured delay appears.</div>
+        <div class="small text-white-50 mb-2">Start the clicks, then tap each time you hear one.</div>
         <div class="d-flex align-items-center gap-3 mb-2">
           <div id="latencyFlash" class="latency-flash" aria-hidden="true"></div>
           <button type="button" class="btn theme-control-btn flex-grow-1 py-3" id="latencyTapBtn" disabled>Tap on click</button>
@@ -1628,7 +1628,7 @@
       </div>
     </header>
     <div class="theme-modal-body">
-      <div class="small text-white-50 mb-3">Everyone taps a little after they hear a sound. Measure yours once, and tap mode takes it off every tap. Start the clicks, then tap the big button (or press Space) each time you hear one. They come at uneven times, so you cannot tap ahead of them.</div>
+      <div class="small text-white-50 mb-3">Start the clicks, then tap each time you hear one.</div>
       <div class="d-flex align-items-center gap-3 mb-2">
         <div id="tapCalFlash" class="latency-flash" aria-hidden="true"></div>
         <button type="button" class="btn theme-control-btn flex-grow-1 py-3" id="tapCalTapBtn" disabled>Tap on click</button>
@@ -2056,7 +2056,7 @@
         <label class="metro-option" for="metroMuteSwitch"><span>Mute the click<small>Keep the display, silence the sound (M)</small></span><input class="form-check-input theme-switch" type="checkbox" role="switch" id="metroMuteSwitch"></label>
         <label class="metro-option" for="metroBlinkSwitch"><span>Blink on the beat<small>Flash the dot above the arm</small></span><input class="form-check-input theme-switch" type="checkbox" role="switch" id="metroBlinkSwitch" checked></label>
       </div>
-      <div class="metro-help">Space starts and stops. T taps the tempo. Type digits or use the arrow keys to change it (Shift for steps of 10).</div>
+      <div class="metro-help">Space starts and stops. T taps the tempo.</div>
       </div>
     </div>
   </section>

@@ -71,7 +71,7 @@ const MODES = {
         exportFile: 'missing-tabs.json',
         describeApi: (names) => `Search asks ${names} for a tab of each song, one after another, and adds what it finds. Songs it cannot find are left for a search in your web browser.`,
         describeApiOption: (names) => `Search opens your web browser, one song at a time. To fetch a song's tab without the browser, use the arrow beside its Search button and choose ${names}.`,
-        describePage: 'Search the web for a tab of each song that has none. MajesticTab opens a search in your web browser, one song at a time, and adds the tab file you open with it.'
+        describePage: 'Searches in your browser, one song at a time.'
     },
     audio: {
         label: 'Audio',
@@ -88,7 +88,7 @@ const MODES = {
         exportFile: 'missing-audio.json',
         describeApi: (names) => `Search asks ${names} for audio of each song, one after another, and adds what it finds. Songs it cannot find are left for a search in your web browser.`,
         describeApiOption: (names) => `Search opens your web browser, one song at a time. To fetch a song's audio without the browser, use the arrow beside its Search button and choose ${names}.`,
-        describePage: 'Search the web for audio of each song that has a tab and no audio. MajesticTab opens a search in your web browser, one song at a time, and adds the audio file you drop or choose here.'
+        describePage: 'Searches in your browser, one song at a time.'
     }
 };
 
@@ -144,6 +144,14 @@ export async function splitAudioSources(sources = getSources()) {
     const first = defaultSourceFor('audio')?.id;
     const page = sources.filter((s) => !isApiSource(s) && supportsKind(s, 'audio')).sort((a, b) => (b.id === first) - (a.id === first));
     return { api, page };
+}
+
+/** Settings, at the list of search providers. Loaded on use: both modules reach back to this one. */
+async function openProviderSettings() {
+    const { openSettingsSectionOnNextMount } = await import('../utils/settingsPage.js');
+    const { goLibraryTab } = await import('../libraryModal.js');
+    openSettingsSectionOnNextMount('websearch');
+    await goLibraryTab('settings');
 }
 
 /** Readout for the Tools row: how many songs have no tab/audio (known once the page, or the list, has been read). */
@@ -497,7 +505,7 @@ export function renderMissingTabsTool(container) {
         const showArtist = !inGuide && !view.only && songs.length && artists.length > 1;
         root.innerHTML = `
           ${modeBar}
-          <p class="ct-sub">${descText}</p>
+          <p class="ct-sub">${descText} <a href="#" data-act="providers">Set up search providers</a></p>
           <div class="be-stats-row" role="status">${esc(statsText)}</div>
           ${!inGuide && view.only ? `
           <div class="be-actions">
@@ -1021,6 +1029,7 @@ export function renderMissingTabsTool(container) {
         const { songs, lanes } = curData();
         const st = cur();
         if (act === 'show-all') { view.only = null; render(); return; }
+        if (act === 'providers') { e.preventDefault(); openProviderSettings(); return; }
         if (act === 'menu') {
             const menu = e.target.closest('[data-act]').dataset.menu;
             menuOpen = menuOpen === menu ? '' : menu;

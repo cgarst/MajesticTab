@@ -412,7 +412,7 @@ export function renderAudioImport(container) {
     function setupHtml() {
         const can = canPickFolder();
         return `
-        <p class="ct-sub">Choose a folder of audio files (MP3, M4A, AAC, OGG, Opus, WAV and FLAC, subfolders included). Each file is matched to a song in your library that has a tab, and shown here for you to look over before anything is imported. Files with no song in the library are left out.</p>
+        <p class="ct-sub">Choose a folder of audio files. You can review the matches before importing.</p>
         <fieldset class="imp-strategies">
           <legend class="be-option-title">How the files are named</legend>
           ${STRATEGIES.map((s) => `
