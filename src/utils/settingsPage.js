@@ -462,15 +462,16 @@ export function initSettingsPage() {
         const g = group(title, ...tasks.flat());
         return g;
     };
-    if (androidLibraryFilesAvailable() && libraryHere()) panes.library?.appendChild(group('Library files', makeAndroidLibraryFilesRow()));
     // A browser without its library flag (libraryHere.js) has no Data management pane: nothing below is shown (the flag is set in localStorage)
     const libraryRows = libraryHere();
-    // Storage first: what is on this device
-    if (libraryRows) panes.library?.appendChild(createStorageDiagram());
+    // Library files first: what is on this device, where it is kept, and (Android) showing it in the Files app
+    if (libraryRows) panes.library?.appendChild(taskGroup('Library files',
+        [createStorageDiagram()],
+        taskRow('libplace', 'Library folder', 'Where this device keeps your library, and moving it to another folder.', 'Open', false, 'Library folder'),
+        [androidLibraryFilesAvailable() ? makeAndroidLibraryFilesRow() : null]));
     if (libraryRows) panes.library?.appendChild(taskGroup('Back up and restore',
         ...[taskRow('backup', 'Create a backup', 'Save your library to one file you keep.', 'Create'),
-            taskRow('restore', 'Restore from a backup', 'Bring a backup file back.', 'Restore'),
-            taskRow('libplace', 'Library folder', 'Where this device keeps your library, and moving it to another folder.', 'Open', false, 'Library folder')]));
+            taskRow('restore', 'Restore from a backup', 'Bring a backup file back.', 'Restore')]));
     // Upkeep for the library in folders. The earlier library's repairs (duplicates, tab sets, missing files, orphaned files and the rest) are not
     // offered: they worked on the library from before the folders
     const upkeep = taskGroup('Upkeep',

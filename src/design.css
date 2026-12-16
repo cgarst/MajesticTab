@@ -6146,6 +6146,7 @@ input[type=range]::-moz-range-thumb,
 /* ---------- Storage diagram (Settings, Data management): two bars to one scale, one hue per kind ----------
    The one place besides the bar ruler's section families where hue is allowed: the kinds must be told apart at a glance. */
 .stor { display: flex; flex-direction: column; gap: 14px; padding: 14px; margin: 0 0 4px; background: var(--s2); border-radius: var(--r); }
+.srows > .stor { margin: 0; border-radius: 0; }   /* a row of its group: the group rounds the corners */
 .stor-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; }
 .stor-head b { font-weight: 500; font-size: 15px; color: var(--ink); flex: 1; min-width: 0; }
 .stor-head span { font-size: 13px; color: var(--ink2); font-variant-numeric: tabular-nums; }
