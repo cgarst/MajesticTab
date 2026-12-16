@@ -65,11 +65,13 @@ jobs:
         run: |
           app_version=$(node -p "require('./build/tauri/src-tauri/tauri.conf.json').version")
           node build/make-update-manifest.mjs artifacts "${app_version}" \
-            "https://github.com/${{ github.repository }}/releases/download/alpha" \
+            "https://github.com/${{ github.repository }}/releases/download/alpha-${{ needs.check.outputs.build_id }}" \
             artifacts/latest.json "Alpha ${{ needs.check.outputs.build_id }}"
       # The updater reads each signature from latest.json, so the .sig files are not release assets.
       - name: Drop updater signature files
         run: rm -f artifacts/*.sig
+      # Each alpha has its own tag: tools such as Obtainium read the tag as the version, so a fixed one never looks new.
+      # The tag must not start with `v`, which release.yml and beta.yml take for a stable release.
       - name: Replace alpha release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -77,12 +79,18 @@ jobs:
           cat > notes.md <<EOF
           Automated alpha build of $GITHUB_SHA.
           EOF
-          gh release delete alpha --cleanup-tag --yes || true
-          gh release create alpha artifacts/* \
+          tag="alpha-${{ needs.check.outputs.build_id }}"
+          gh release delete "$tag" --cleanup-tag --yes || true
+          gh release create "$tag" artifacts/* \
             --target "$GITHUB_SHA" \
             --prerelease \
             --title "Alpha ${{ needs.check.outputs.build_id }}" \
             --notes-file notes.md
+          # Older alphas go only after the new one is up.
+          gh release list --limit 100 --json tagName --jq '.[].tagName' |
+            { grep -E '^alpha(-|$)' || true; } |
+            { grep -Fxv "$tag" || true; } |
+            while read -r old; do gh release delete "$old" --cleanup-tag --yes; done
 
   # Put the alpha Flatpak bundles on the `alpha` branch of the Zathu Flatpak repo (see release.yml for the token).
   publish-flatpak:
@@ -99,4 +107,4 @@ jobs:
           fi
           gh api repos/cgarst/zathu-flatpak/dispatches -f event_type=publish-flatpak \
             -f "client_payload[source_repo]=${{ github.repository }}" \
-            -f "client_payload[tag]=alpha"
+            -f "client_payload[tag]=alpha-${{ needs.check.outputs.build_id }}"

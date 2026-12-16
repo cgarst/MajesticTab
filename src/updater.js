@@ -58,17 +58,22 @@ async function getAuthToken() {
 }
 
 async function fetchRelease(channel) {
-    const path = channel === 'alpha' ? 'releases/tags/alpha' : 'releases/latest';
+    // Every alpha has its own tag, so the alpha channel looks for it in the release list.
+    const path = channel === 'alpha' ? 'releases?per_page=30' : 'releases/latest';
     const headers = { Accept: 'application/vnd.github+json' };
     const token = await getAuthToken();
     if (token) headers.Authorization = `Bearer ${token}`;
     const response = await fetch(`https://api.github.com/repos/${REPO}/${path}`, { headers, cache: 'no-store' });
     if (response.status === 404) return null;
     if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
-    return response.json();
+    const body = await response.json();
+    if (channel !== 'alpha') return body;
+    return body
+        .filter((r) => !r.draft && r.prerelease && /^alpha(-|$)/.test(r.tag_name))
+        .sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at))[0] || null;
 }
 
-// Returns { label, url } when a newer build exists on the selected channel, otherwise null.
+// Returns { label, tag, url, releaseUrl } when a newer build exists on the selected channel, otherwise null.
 export async function checkForUpdate(buildInfo, channel = getUpdateChannel()) {
     if (channel === 'none' || !hasFeature('selfUpdate')) return null;
     const release = await fetchRelease(channel);
@@ -96,7 +101,7 @@ export async function checkForUpdate(buildInfo, channel = getUpdateChannel()) {
     // Intel macOS files are named "intel" (or "x64"), Apple Silicon ones "apple-silicon" (or "aarch64").
     const archPattern = buildInfo.arch === 'x86_64' ? /x64|x86_64|intel/i : buildInfo.arch === 'aarch64' ? /aarch64|arm64|apple-silicon/i : null;
     const asset = (archPattern && matches.find((a) => archPattern.test(a.name))) || matches[0];
-    return { label, url: asset?.browser_download_url || release.html_url, releaseUrl: release.html_url };
+    return { label, tag: release.tag_name, url: asset?.browser_download_url || release.html_url, releaseUrl: release.html_url };
 }
 
 async function openExternal(url) {
@@ -133,7 +138,7 @@ async function installNatively(update, button, status) {
             if (payload.total) setLabel(`Downloading ${Math.min(100, Math.round((payload.downloaded / payload.total) * 100))}%`);
         });
         // Resolves only if the app fails to restart; on success the process is replaced.
-        await window.__TAURI__.core.invoke('install_update', { channel: getUpdateChannel() });
+        await window.__TAURI__.core.invoke('install_update', { channel: getUpdateChannel(), tag: update.tag });
     } catch (error) {
         console.warn('[Updater] In-app install failed:', error);
         button.disabled = false;

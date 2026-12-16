@@ -50,10 +50,10 @@ const REPO_API: &str = "https://api.github.com/repos/cgarst/MajesticTab";
 
 /// Asset name -> API URL for the channel's release. Private repos only serve assets through the API.
 #[cfg(all(feature = "self-update", not(any(target_os = "android", target_os = "ios"))))]
-async fn release_asset_urls(token: &str, channel: &str) -> Result<std::collections::HashMap<String, String>, String> {
+async fn release_asset_urls(token: &str, channel: &str, tag: &str) -> Result<std::collections::HashMap<String, String>, String> {
     let path = match channel {
-        "alpha" => "releases/tags/alpha",
-        "stable" => "releases/latest",
+        "alpha" => format!("releases/tags/{tag}"),
+        "stable" => "releases/latest".to_string(),
         other => return Err(format!("Unknown update channel: {other}")),
     };
     let body = reqwest::Client::new()
@@ -88,15 +88,20 @@ struct UpdateProgress {
 
 #[cfg(all(feature = "self-update", not(any(target_os = "android", target_os = "ios"))))]
 #[tauri::command]
-pub async fn install_update(app: tauri::AppHandle, channel: String) -> Result<(), String> {
+pub async fn install_update(app: tauri::AppHandle, channel: String, tag: String) -> Result<(), String> {
     use tauri::Emitter;
     use tauri_plugin_updater::UpdaterExt;
+
+    // The tag goes into a URL, so take only what an alpha or release tag is made of.
+    if !tag.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.') {
+        return Err(format!("Unexpected release tag: {tag}"));
+    }
 
     let token = update_auth_token();
     let mut asset_urls = None;
     let mut builder = app.updater_builder();
     let endpoint = if let Some(token) = &token {
-        let urls = release_asset_urls(token, &channel).await?;
+        let urls = release_asset_urls(token, &channel, &tag).await?;
         let manifest = urls.get("latest.json").cloned().ok_or("The release has no latest.json")?;
         asset_urls = Some(urls);
         builder = builder
@@ -107,7 +112,7 @@ pub async fn install_update(app: tauri::AppHandle, channel: String) -> Result<()
         manifest
     } else {
         match channel.as_str() {
-            "alpha" => format!("{REPO_DOWNLOADS}/download/alpha/latest.json"),
+            "alpha" => format!("{REPO_DOWNLOADS}/download/{tag}/latest.json"),
             "stable" => format!("{REPO_DOWNLOADS}/latest/download/latest.json"),
             other => return Err(format!("Unknown update channel: {other}")),
         }
@@ -159,6 +164,6 @@ pub async fn install_update(app: tauri::AppHandle, channel: String) -> Result<()
 
 #[cfg(not(all(feature = "self-update", not(any(target_os = "android", target_os = "ios")))))]
 #[tauri::command]
-pub async fn install_update(_channel: String) -> Result<(), String> {
+pub async fn install_update(_channel: String, _tag: String) -> Result<(), String> {
     Err("In-app updates are not supported in this build".to_string())
 }

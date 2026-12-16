@@ -29,7 +29,9 @@ if pgrep -x "$APP_NAME" >/dev/null; then
 fi
 
 echo "Downloading alpha DMG..."
-gh release download alpha --repo "$REPO" --pattern '*_aarch64.dmg' --dir "$WORK/dl"
+TAG="$(gh release list --repo "$REPO" --limit 30 --json tagName --jq '[.[].tagName | select(startswith("alpha"))][0] // ""')"
+[ -n "$TAG" ] || { echo "No alpha release found" >&2; exit 1; }
+gh release download "$TAG" --repo "$REPO" --pattern '*-macos-apple-silicon.dmg' --dir "$WORK/dl"
 DMG="$(find "$WORK/dl" -maxdepth 1 -name '*.dmg' -print -quit)"
 [ -n "$DMG" ] || { echo "No aarch64 DMG in alpha release" >&2; exit 1; }
 
