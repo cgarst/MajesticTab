@@ -152,6 +152,21 @@ test('refuses a recording of something else, silence, and points out of order', 
     assert.throws(() => autoAlign({ timeline, notes, samples, sampleRate: SAMPLE_RATE, points: crossed }), { code: 'anchors' });
 });
 
+test('a refusal names the two lengths when they are far apart', () => {
+    const { timeline, notes } = song(5);
+    const refused = (ms) => {
+        const other = song(99, 30, 97);
+        const samples = new Float32Array(Math.round(ms / 1000 * SAMPLE_RATE));
+        const heard = render(other.notes, other.timeline.totalMs, (t) => t);
+        for (let i = 0; i < samples.length; i++) samples[i] = heard[i % heard.length];
+        try { autoAlign({ timeline, notes, samples, sampleRate: SAMPLE_RATE }); } catch (e) { return e; }
+        return assert.fail('mapped');
+    };
+    assert.match(refused(timeline.totalMs * 1.5).detail, /^The tab is \d+:\d\d and the recording is \d+:\d\d\. The tab may be incomplete/);
+    assert.match(refused(timeline.totalMs * 0.7).detail, /Check the tab’s repeats and tempo/);
+    assert.equal(refused(timeline.totalMs * 1.02).detail, undefined);
+});
+
 test('a doubt flags its point on the timeline until the point moves', () => {
     const held = new Map();
     const storage = { getItem: (k) => held.get(k) ?? null, setItem: (k, v) => held.set(k, v), removeItem: (k) => held.delete(k) };

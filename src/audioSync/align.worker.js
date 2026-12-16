@@ -12,6 +12,6 @@ self.onmessage = ({ data }) => {
         });
         self.postMessage({ result });
     } catch (e) {
-        self.postMessage({ error: { code: e.code || 'failed', message: e.message } });
+        self.postMessage({ error: { code: e.code || 'failed', message: e.message, detail: e.detail } });
     }
 };

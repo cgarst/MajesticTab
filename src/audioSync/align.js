@@ -27,6 +27,8 @@ const BEND_SHARE = 1;
 // the band plays, and comparing that with the audio would make leaving out the remainder of the score look cheaper
 const REST_SHARE = 0.8;
 const UNSHIFTED_ADVANTAGE = 0.97;     // another key must be clearly better than the written one
+// Lengths further apart than this are named when a run is refused: less is an intro, a tail or a slightly other tempo
+const LENGTH_GAP = 0.1;
 
 const FIT_WINDOW_MS = 500;            // the path around a bar start that its time is read from
 const NEAR_MS = 1500;                 // score onsets this close to a bar start say how far its point is off
@@ -46,11 +48,27 @@ const ODD_TEMPO = 0.3;                // or when its tempo jumps this far from t
 const MARGINS = { margin80: 4, margin240: 12, margin600: 30 };
 
 export class AlignError extends Error {
-    constructor(code, message) {
+    constructor(code, message, detail) {
         super(message);
         this.name = 'AlignError';
         this.code = code;
+        /** What is wrong, for the person, when more is known than the code says. */
+        this.detail = detail;
     }
+}
+
+const clock = (ms) => {
+    const s = Math.round(ms / 1000);
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+/** Says how far apart the two lengths are, or nothing when they are close. The lengths come first: lists cut the end off. */
+function lengthDetail(tabMs, recordingMs) {
+    if (Math.abs(tabMs - recordingMs) <= recordingMs * LENGTH_GAP) return undefined;
+    const check = tabMs < recordingMs
+        ? 'The tab may be incomplete or a different version.'
+        : 'Check the tab’s repeats and tempo, and the recording’s version.';
+    return `The tab is ${clock(tabMs)} and the recording is ${clock(recordingMs)}. ${check}`;
 }
 
 /** `score`'s chroma moved up `shift` semitones. */
@@ -386,14 +404,15 @@ export function autoAlign({ timeline, notes, samples, sampleRate, points = [], i
     const audio = audioFeatures(samples, sampleRate, (s) => onProgress?.(s * 0.4));
     const score = scoreFeatures(notes, timeline.totalMs);
     if (!audio.onset.some((v) => v > 0)) throw new AlignError('silent', 'The recording is silent');
-    if (audio.frames < score.frames * 0.3) throw new AlignError('short', 'The recording is much shorter than the score');
+    const durationMs = samples.length * 1000 / sampleRate;
+    const detail = lengthDetail(timeline.totalMs, durationMs);
+    if (audio.frames < score.frames * 0.3) throw new AlignError('short', 'The recording is much shorter than the score', detail);
 
     const found = alignFeatureSets(score, audio, anchors, (s) => onProgress?.(0.4 + s * 0.55));
-    if (!anchors.length && found.quality > REJECT_QUALITY) throw new AlignError('no-fit', 'The recording does not fit the score');
+    if (!anchors.length && found.quality > REJECT_QUALITY) throw new AlignError('no-fit', 'The recording does not fit the score', detail);
 
     const onsets = computeOnsets([samples], sampleRate);
     const noteStarts = notes.map((n) => n.startMs);
-    const durationMs = samples.length * 1000 / sampleRate;
     const taken = new Set(fixed.filter((p) => (p.pos || 0) === 0).map((p) => `${p.barIndex}:${p.occurrence || 0}`));
     const placed = [];
     for (const bar of timeline.bars) {
@@ -424,7 +443,7 @@ export function autoAlign({ timeline, notes, samples, sampleRate, points = [], i
         });
     }
     const needed = anchors.length ? MIN_ANCHORED_SHARE : MIN_PLACED_SHARE;
-    if (placed.length + fixed.length < timeline.bars.length * needed) throw new AlignError('no-fit', 'Too little of the score is in the recording');
+    if (placed.length + fixed.length < timeline.bars.length * needed) throw new AlignError('no-fit', 'Too little of the score is in the recording', detail);
 
     // The share of bars that sit badly says whether this is the recording of this score at all
     const ratios = placed.map((p, i) => {
@@ -437,7 +456,7 @@ export function autoAlign({ timeline, notes, samples, sampleRate, points = [], i
         const around = ratios.slice(Math.max(0, i - 4), i + 5).filter((r) => r !== null);
         return around.length >= 5 && Math.abs(ratios[i] / median(around) - 1) > ODD_TEMPO;
     });
-    if (!anchors.length && odd.length > placed.length * REJECT_ODD_SHARE) throw new AlignError('no-fit', 'The recording does not fit the score');
+    if (!anchors.length && odd.length > placed.length * REJECT_ODD_SHARE) throw new AlignError('no-fit', 'The recording does not fit the score', detail);
 
     // Which bars are worth checking
     const signals = placed.map((p, i) => ({ ...p.signals, edge: Math.min(i, placed.length - 1 - i) }));

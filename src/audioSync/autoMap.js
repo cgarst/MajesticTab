@@ -26,8 +26,8 @@ const FAILURES = {
 };
 
 export class AutoMapError extends Error {
-    constructor(code, message) {
-        super(FAILURES[code] || message || 'Mapping failed.');
+    constructor(code, message, detail) {
+        super(detail || FAILURES[code] || message || 'Mapping failed.');
         this.name = 'AutoMapError';
         this.code = code;
     }
@@ -103,7 +103,7 @@ function align(input, onProgress, signal) {
         signal?.addEventListener('abort', cancel);
         worker.onmessage = ({ data }) => {
             if (data.progress !== undefined) onProgress?.(data.progress);
-            else if (data.error) finish(reject, new AutoMapError(data.error.code, data.error.message));
+            else if (data.error) finish(reject, new AutoMapError(data.error.code, data.error.message, data.error.detail));
             else finish(resolve, data.result);
         };
         worker.onerror = (e) => finish(reject, new AutoMapError('failed', e.message));
