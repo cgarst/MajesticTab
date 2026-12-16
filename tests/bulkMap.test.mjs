@@ -56,6 +56,12 @@ test('unmappedTabsForSong lists unmapped gp tabs with defaultTab first and skips
     assert.deepEqual(unmappedTabsForSong(view, { t2: 1, t1: 1 }).tabs, []);
 });
 
+test('unmappedTabsForSong takes every Guitar Pro version', () => {
+    const scores = ['gp', 'gp3', 'gp4', 'gp5', 'gpx', 'pdf', 'txt'].map((format) => ({ sha256: format, format }));
+    const { tabs } = unmappedTabsForSong({ scores, recordings: [rec('a')] });
+    assert.deepEqual(tabs.map((t) => t.sha256), ['gp', 'gp3', 'gp4', 'gp5', 'gpx']);
+});
+
 test('hasEmbeddedAudioSync requires both an audio asset and SyncPoint in Content/score.gpif', () => {
     const enc = (s) => new TextEncoder().encode(s);
     const makeUnzip = (files) => (_bytes, { filter } = {}) => {

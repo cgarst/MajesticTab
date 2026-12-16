@@ -7,7 +7,7 @@ import { getFolderLibrary, fileForPath } from '../folderLibraryPath.js';
 import { pathPlayerKey, pathWritesDone, mediaOfRecording } from '../folderLibraryPlayer.js';
 import { autoMap } from '../audioSync/autoMap.js';
 import { startBackgroundTask } from '../utils/backgroundTask.js';
-import { unmappedTabsForSong, createMapRun } from './mapQueue.js';
+import { unmappedTabsForSong, createMapRun, isGpScore } from './mapQueue.js';
 import { readEmbeddedSyncCache, checkEmbeddedSyncTabs } from '../storage/embeddedAudioCache.js';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -46,9 +46,10 @@ async function scanUnmappedTabs() {
         const view = lib.getSong(song.id);
         const { rec, tabs } = unmappedTabsForSong(view, checked);
         if (!rec || !tabs.length) continue;
-        const gpCount = (view.scores || []).filter((s) => s.format === 'gp' && s.sha256).length;
+        const gpCount = (view.scores || []).filter(isGpScore).length;
         for (const tab of tabs) {
-            if (!(tab.sha256 in checked)) unchecked.push({ path: song.id, tab: tab.sha256 });
+            // Only a `.gp` file can hold its own audio
+            if (tab.format === 'gp' && !(tab.sha256 in checked)) unchecked.push({ path: song.id, tab: tab.sha256 });
             out.push({
                 id: `${song.id}|${tab.sha256}`,
                 song,

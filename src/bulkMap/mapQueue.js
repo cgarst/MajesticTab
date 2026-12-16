@@ -4,6 +4,10 @@
 
 import { syncFor } from '../storage/songFolderMerge.js';
 
+// A score's format is its file extension, so every Guitar Pro version counts, not only `.gp`
+const GP_FORMATS = new Set(['gp', 'gp3', 'gp4', 'gp5', 'gpx']);
+export const isGpScore = (s) => GP_FORMATS.has(s.format) && Boolean(s.sha256);
+
 const hasFileSource = (r) => (r?.sources || []).some((s) => s.type === 'file' && s.path);
 
 /**
@@ -40,7 +44,7 @@ export function unmappedTabsForSong(view, embeddedSync = null) {
     const rec = fullBandRecording(view);
     if (!rec) return { rec: null, tabs: [] };
     const tabs = (view.scores || [])
-        .filter((s) => s.format === 'gp' && s.sha256 && !syncFor(view, rec.id, s.sha256) && embeddedSync?.[s.sha256] !== 1)
+        .filter((s) => isGpScore(s) && !syncFor(view, rec.id, s.sha256) && embeddedSync?.[s.sha256] !== 1)
         .sort((a, b) => (b.sha256 === view.defaultTab) - (a.sha256 === view.defaultTab));
     return { rec, tabs };
 }
