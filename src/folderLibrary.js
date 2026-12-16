@@ -369,7 +369,9 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             } else if (m.type === 'song') songs.set(m.path, m);
             else if (m.type === 'progress' && firstRead) { reading.scanPhase = 'songs'; reading.current = m.done; sayReading(); }
         };
-        const finish = await nativeRead(place, state, known, onEvent);
+        // only the first read says so on the system (a notification); a later one has a list to show and runs without a task
+        const options = { announce: firstRead };
+        const finish = await nativeRead(place, state, known, onEvent, options);
         if (finish?.status === 'cancelled') return;
         if (finish?.status !== 'done' || !result) throw new Error(finish?.why || 'The library could not be read');
         state = { ...result.state, hashes: finish.hashes };
@@ -396,7 +398,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             missing++;
         }
         if (missing) {
-            const retry = await nativeRead(place, state, known, (m) => { if (m.type === 'song') songs.set(m.path, m); });
+            const retry = await nativeRead(place, state, known, (m) => { if (m.type === 'song') songs.set(m.path, m); }, options);
             if (retry?.status === 'cancelled') return;
             if (retry?.status !== 'done') throw new Error(retry?.why || 'The library could not be read');
             state = { ...result.state, hashes: retry.hashes };
@@ -476,9 +478,11 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         /** The open store (for moving the library: libraryLocation.moveLibrary). Null before it is opened. */
         currentStore() { return store; },
         localStore() { return store; },
-        /** Opens the stores and reads the tree. Does nothing where this device keeps no library. Calls in progress are shared. */
-        refresh() {
+        /** Opens the stores and reads the tree. Does nothing where this device keeps no library. Calls in progress are shared, except with `fresh`
+         *  (after writes made without a reread): that waits for the running read, which may have passed those folders already, and reads again. */
+        refresh({ fresh = false } = {}) {
             if (!on()) return Promise.resolve(false);
+            if (fresh && started) return started.catch(() => {}).then(() => this.refresh());
             if (!started) started = refreshNow().then(() => true).finally(() => { started = null; });
             return started;
         },
@@ -591,11 +595,11 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             return out;
         },
         /** Fills the details of a path song's tab that song.json lacks (see writeTabDetails), then reads the tree again. Null where this device keeps no library or for an unknown song. */
-        async setTabDetails(path, req) {
+        async setTabDetails(path, req, { reread = true } = {}) {   // reread false: the caller changes several and calls refresh({ fresh: true }) once
             const view = on() && store ? views.get(path) : null;
             if (!view) return null;
             const out = await writeTabDetails(store, view, req, baseFor(path));
-            if (out.ok) { if (started) await started.catch(() => {}); await this.refresh(); }
+            if (out.ok && reread) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
         },
         /** Links a MIDI file to a path song's text or PDF tab, or removes it with null (see writeSynthMidi), then reads the tree again. Null where this device keeps no library or for an unknown song. */

@@ -172,7 +172,7 @@ impl<S: TaskSink> Reporter<S> {
         !self.ended && self.sink.cancelled()
     }
 
-    pub fn end(&mut self, outcome: Outcome, songs: usize) {
+    pub fn end(&mut self, outcome: Outcome) {
         if self.ended {
             return;
         }
@@ -181,9 +181,9 @@ impl<S: TaskSink> Reporter<S> {
             return;
         }
         let message = match outcome {
-            Outcome::Done => format!("{} {} in your library", group(songs), if songs == 1 { "song" } else { "songs" }),
             Outcome::Error => "The library could not be read".to_string(),
-            Outcome::Cancelled => String::new(),
+            // a message is posted as a notice of its own when the app is left: a finished read needs none
+            Outcome::Done | Outcome::Cancelled => String::new(),
         };
         self.sink.end(outcome, &message);
     }
@@ -238,13 +238,13 @@ mod tests {
             *now.lock().unwrap() += 10; // 10 ms a song
             r.progress(done, 1000);
         }
-        r.end(Outcome::Done, 1000);
+        r.end(Outcome::Done);
         let lines = log.0.lock().unwrap().clone();
         assert_eq!(lines[0], "begin Indexing your library|");
         assert_eq!(lines[1], "update |0|true");
         assert!(lines.len() < 40, "{} lines", lines.len());
         assert_eq!(lines[lines.len() - 2], "update 1,000 of 1,000 songs|100|false");
-        assert_eq!(lines[lines.len() - 1], "end done|1,000 songs in your library");
+        assert_eq!(lines[lines.len() - 1], "end done|");
     }
 
     #[test]
@@ -256,7 +256,7 @@ mod tests {
             *now.lock().unwrap() += 100;
             r.progress(done, 10);
         }
-        r.end(Outcome::Done, 10);
+        r.end(Outcome::Done);
         assert!(log.0.lock().unwrap().is_empty(), "{:?}", log.0.lock().unwrap());
     }
 
@@ -276,7 +276,7 @@ mod tests {
         let log = Log::default();
         {
             let mut r = begun(&log);
-            r.end(Outcome::Cancelled, 0);
+            r.end(Outcome::Cancelled);
         }
         assert_eq!(log.0.lock().unwrap().iter().filter(|l| l.starts_with("end")).count(), 1);
     }
@@ -288,7 +288,7 @@ mod tests {
         assert!(!r.cancelled());
         log.1.store(true, Ordering::SeqCst);
         assert!(r.cancelled());
-        r.end(Outcome::Cancelled, 0);
+        r.end(Outcome::Cancelled);
         assert!(!r.cancelled());
     }
 

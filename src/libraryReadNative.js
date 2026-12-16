@@ -28,9 +28,10 @@ let availability = null;
  * @param state   the cache's state of the last read, or null
  * @param known   { path: fingerprint } of the song folders whose views the page holds: not read again while their fingerprint is the same
  * @param onEvent called with each message: { type: 'listed', found } | { type: 'reconciled', result } | { type: 'song', path, inputs | needsJs } | { type: 'progress', done, total }
+ * @param options.announce  run under the platform's background task, with its notification (default true)
  * @returns {Promise<{ status: 'done', hashes } | { status: 'needsJs', why } | { status: 'cancelled' } | null>} null: no native read here
  */
-export async function nativeRead(place, state, known, onEvent) {
+export async function nativeRead(place, state, known, onEvent, { announce = true } = {}) {
     const core = globalThis.window?.__TAURI__?.core;
     if (!core?.invoke || !core.Channel) return null;
     if (availability === null) availability = Promise.resolve(core.invoke('library_read_available')).then(Boolean, () => false);
@@ -43,7 +44,7 @@ export async function nativeRead(place, state, known, onEvent) {
         if (m?.type === 'done') { seenDone = true; resolveDone?.(); return; }
         onEvent?.(m);
     };
-    const res = await core.invoke('library_read', { place, state: state || null, known, onEvent: channel });
+    const res = await core.invoke('library_read', { place, state: state || null, known, announce, onEvent: channel });
     if (res?.status === 'done' && res.channelDone && !seenDone) await channelDone;
     return res;
 }

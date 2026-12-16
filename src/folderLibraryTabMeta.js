@@ -59,7 +59,7 @@ export async function reloadTabMetadata({ lib = getFolderLibrary(), onProgress =
                 if (has) details.hasEmbeddedAudio = true;
             }
             if (!Object.keys(details).length) continue;
-            const out = await lib.setTabDetails(t.path, { tabId: t.tabId, details });
+            const out = await lib.setTabDetails(t.path, { tabId: t.tabId, details }, { reread: false });
             if (!out?.ok) { stats.errors.push(`${t.title}: ${out?.reason || 'not saved'}`); continue; }
             stats.tabs++;
             if (details.tuning) stats.tunings++;
@@ -67,6 +67,7 @@ export async function reloadTabMetadata({ lib = getFolderLibrary(), onProgress =
             if (details.hasEmbeddedAudio) stats.embeddedAudio++;
         } catch (err) { stats.errors.push(`${t.title}: ${err?.message || err}`); }
     }
+    if (stats.tabs) await lib.refresh({ fresh: true });   // once, for all of them (also after a stop)
     try { globalThis.localStorage?.setItem(EMBEDDED_AUDIO_CACHE_KEY, JSON.stringify(audioCache)); } catch { /* checked again next time */ }
     return stats;
 }

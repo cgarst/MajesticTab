@@ -881,12 +881,19 @@ function attachModalHandlers(modal, options = {}) {
         tabMetaExecuteBtn.textContent = 'Reading…';
         if (tabMetaCancelBtn) tabMetaCancelBtn.textContent = 'Stop';
         showTaskProgress(tabMetaStatusAlert, { label: 'Reading tab metadata…' });
-        const signal = activeTabMetaState.abortController.signal;
+        const controller = activeTabMetaState.abortController;
+        const signal = controller.signal;
+        let task = null;   // the phone's progress notification, which keeps this going when the app is left
         try {
             const { reloadTabMetadata } = await import('./folderLibraryTabMeta.js');
             const stats = await reloadTabMetadata({
                 signal,
-                onProgress: ({ step, total, name }) => showTaskProgress(tabMetaStatusAlert, { label: 'Reading tab metadata…', detail: `${step} of ${total} tabs · ${name}`, value: (step / total) * 100 }),
+                onProgress: ({ step, total, name }) => {
+                    const detail = `${step} of ${total} tabs · ${name}`, value = (step / total) * 100;
+                    showTaskProgress(tabMetaStatusAlert, { label: 'Reading tab metadata…', detail, value });
+                    task ||= startBackgroundTask({ kind: 'sync', title: 'Reading tab metadata', indeterminate: false, onCancel: () => controller.abort() });
+                    task.update({ detail, percent: value });
+                },
             });
             window.dispatchEvent(new CustomEvent('libraryDataChanged'));
             if (!stats) showTaskResult(tabMetaStatusAlert, 'warn', 'This device keeps no library');
@@ -901,8 +908,10 @@ function attachModalHandlers(modal, options = {}) {
             }
         } catch (err) {
             console.error('Reloading tab metadata failed:', err);
+            task?.end('error', 'Could not reload tab metadata');
             showTaskResult(tabMetaStatusAlert, 'error', `Could not reload tab metadata. ${err.message}`);
         } finally {
+            task?.end(signal.aborted ? 'cancelled' : 'done');   // nothing where it already ended as an error
             activeTabMetaState = { running: false, abortController: null };
             tabMetaExecuteBtn.disabled = false;
             tabMetaExecuteBtn.textContent = 'Reload tab metadata';

@@ -10,7 +10,7 @@ use library_read::path_source::PathSource;
 use library_read::reconcile::State;
 use library_read::run::{run, Event, Finish};
 use library_read::source::Source;
-use library_read::task::{Outcome, Reporter};
+use library_read::task::{NoTask, Outcome, Reporter, TaskSink};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -88,14 +88,15 @@ pub(crate) fn source_of(app: &AppHandle, place: Place) -> Result<Box<dyn Source 
 /// Reads the library. Sends `{ type: 'listed', found }`, `{ type: 'reconciled', result }`, `{ type: 'song', path, inputs | needsJs }` and
 /// `{ type: 'progress', done, total }` as it goes; returns `{ status: 'done', hashes }`, `{ status: 'needsJs', why }` or `{ status: 'cancelled' }`.
 #[tauri::command]
-pub async fn library_read(app: AppHandle, place: Place, state: Option<State>, known: Option<BTreeMap<String, String>>, on_event: Channel<Value>) -> Result<Value, String> {
+pub async fn library_read(app: AppHandle, place: Place, state: Option<State>, known: Option<BTreeMap<String, String>>, announce: Option<bool>, on_event: Channel<Value>) -> Result<Value, String> {
     let guard = Running::take().ok_or_else(|| "A library read is already running".to_string())?;
     CANCEL.store(false, Ordering::SeqCst);
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = guard;
         let source = source_of(&app, place)?;
-        let reporter = Mutex::new(Reporter::new(crate::library_task::sink(&app), Box::new(now_ms)));
-        let mut songs = 0usize;
+        // a reread of a library the page already lists posts no task
+        let sink: Box<dyn TaskSink> = if announce.unwrap_or(true) { crate::library_task::sink(&app) } else { Box::new(NoTask::default()) };
+        let reporter = Mutex::new(Reporter::new(sink, Box::new(now_ms)));
         let mut last_listed_at: Option<std::time::Instant> = None;
         let mut last_hashed_at: Option<std::time::Instant> = None;
         let min_ipc_gap = std::time::Duration::from_millis(150);
@@ -130,7 +131,6 @@ pub async fn library_read(app: AppHandle, place: Place, state: Option<State>, kn
                     });
                 }
                 Event::Progress { done, total } => {
-                    songs = total;
                     reporter.lock().unwrap().progress(done, total);
                     let _ = on_event.send(json!({ "type": "progress", "done": done, "total": total }));
                 }
@@ -140,21 +140,21 @@ pub async fn library_read(app: AppHandle, place: Place, state: Option<State>, kn
         let mut reporter = reporter.into_inner().unwrap();
         match finish {
             Ok(Finish::Done { hashes }) => {
-                reporter.end(Outcome::Done, songs);
+                reporter.end(Outcome::Done);
                 on_event.send(json!({ "type": "done" })).map_err(|e| e.to_string())?;
                 Ok(json!({ "status": "done", "hashes": hashes, "channelDone": true }))
             }
             Ok(Finish::NeedsJs(why)) => {
                 // the page reads it all, with its own task
-                reporter.end(Outcome::Cancelled, 0);
+                reporter.end(Outcome::Cancelled);
                 Ok(json!({ "status": "needsJs", "why": why }))
             }
             Ok(Finish::Cancelled) => {
-                reporter.end(Outcome::Cancelled, 0);
+                reporter.end(Outcome::Cancelled);
                 Ok(json!({ "status": "cancelled" }))
             }
             Err(e) => {
-                reporter.end(Outcome::Error, 0);
+                reporter.end(Outcome::Error);
                 Err(e)
             }
         }
