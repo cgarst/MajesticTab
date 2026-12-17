@@ -1,10 +1,23 @@
 /**
+ * AlphaTab ends every score with its own "rendered by" line and has no setting for it, so add our name to that line.
+ * It draws the line last, so only the score's last text is looked at, and only its opening words are matched.
+ */
+export function creditScore(root) {
+    const texts = root.querySelectorAll('svg text');
+    const last = texts[texts.length - 1];
+    if (!last || last.dataset.credited || !/^rendered by /i.test(last.textContent)) return;
+    last.append(' in MajesticTab');
+    last.dataset.credited = '1';
+}
+
+/**
  * AlphaTab draws the title, subtitle and artist lines at a fixed font size and does not wrap them, so a long title is
  * cut off at the page edge when the page or screen is narrow (a phone, a high sheet zoom). Shrink any text line that runs
  * past its container, keeping its anchor point, so the whole title is always readable. The staves are not touched.
  */
 export function fitScoreText(root) {
     if (!root) return;
+    creditScore(root);   // before fitting, so the longer line is the one measured
     const margin = 8;
     root.querySelectorAll('svg').forEach((svg) => {
         const box = svg.viewBox && svg.viewBox.baseVal;
