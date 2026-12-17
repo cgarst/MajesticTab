@@ -243,6 +243,11 @@ export async function openPathFilesDialog(path, { onChanged = null, lib = getFol
             const c = state.pending.cand;
             return run(() => lib.housekeep('removeMissing', path, { recordingId: c.recording, path: c.from, confirmed: true }), () => 'Removed from the song');
         }
+        if (act === 'remove-missing-sync' && row) { setPending({ rid: row.id, act: 'remove-missing-sync', label: `Remove ${row.name}`, text: 'Removes this mapping from the song. The file is already gone; nothing else changes.', confirm: 'Remove', go: 'remove-missing-sync-go', danger: true, file: d.file }); return; }
+        if (act === 'remove-missing-sync-go' && state.pending?.file) {
+            const { file } = state.pending;
+            return run(() => lib.housekeep('removeMissingSync', path, { file, confirmed: true }), () => 'Removed from the song');
+        }
         if (act === 'move-in' && row) { setPending({ rid: row.id, act: 'move', label: `Move ${row.name}`, text: 'Moves this file into the song folder.', confirm: 'Move', go: 'move-go', files: [d.path] }); return; }
         if (act === 'move-go' && state.pending?.files) {
             const files = state.pending.files;

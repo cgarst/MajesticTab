@@ -584,6 +584,24 @@ export async function removeMissing(store, { root, view }, { recordingId, path, 
     } catch (err) { return failure(err); }
 }
 
+/**
+ * "Remove from the song" for a mapping file song.json names that is not there: its entries leave song.json and nothing else changes.
+ * Refused when the file is there after all. Needs `confirmed: true`.
+ * @param req { file (the path in the song folder, as song.json names it), confirmed }
+ */
+export async function removeMissingSync(store, { root, view }, { file, confirmed = false }, opts = {}) {
+    if (confirmed !== true) return { ok: false, reason: 'not-confirmed' };
+    if (!(view?.problems || []).some((p) => p.code === 'sync-file-unreadable' && p.detail === 'missing' && p.file === file)) return { ok: false, reason: 'not-missing' };
+    try {
+        if (await store.stat(`${root.path}/${file}`)) return { ok: false, reason: 'not-missing' };
+        await songDocUpdate(store, root, (draft) => {
+            draft.sync = (draft.sync || []).filter((e) => e?.file !== file);
+            return draft;
+        }, opts);
+        return { ok: true };
+    } catch (err) { return failure(err); }
+}
+
 const scoreIdOf = (s) => s.sha256 || s.sources?.[0]?.path || s.folder || '';
 
 /**

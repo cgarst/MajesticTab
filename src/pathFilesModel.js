@@ -110,7 +110,8 @@ export function songSections(data, upkeepRows = []) {
             // nothing to relink to: the entry can go (decided 2026-11-28)
             ...(!m.relink.length && m.recording ? [{ act: 'remove-missing', label: 'Remove from the song', danger: true, data: { recording: m.recording, from: m.path } }] : [])],
     }));
-    const missingSync = data.unmapped.missingSync.map((m) => ({ id: `missing-sync:${m.file}`, name: m.file, meta: ['Mapping file listed by the song, not found'], notes: [], acts: [] }));
+    const missingSync = data.unmapped.missingSync.map((m) => ({ id: `missing-sync:${m.file}`, name: m.file, meta: ['Mapping file listed by the song, not found'], notes: [],
+        acts: [{ act: 'remove-missing-sync', label: 'Remove from the song', danger: true, data: { file: m.file } }] }));
     out.push({ key: 'missing', title: 'Missing files', rows: [...missing, ...missingSync], empty: '', hideEmpty: true });
     // recordings the person added (song.json or a stem group folder, never a pack's): each can be removed with its files and mappings (decided 2026-11-28)
     // a recording whose files are all missing is listed under Missing files only

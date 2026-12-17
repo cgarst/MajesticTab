@@ -313,6 +313,26 @@ test('remove a missing entry: the source goes; a recording left with none goes w
     t.close();
 });
 
+test('remove a missing mapping file: only its song.json entry goes, and only while the file is not there', async () => {
+    const { lib, peek } = await setup({
+        doc: {
+            recordings: [{ id: 'a-main', role: 'original', sources: [{ type: 'file', path: 'Tune.flac' }] }],
+            sync: [{ recording: 'a-main', score: 'x', file: 'sync/gone.json' }],
+        },
+    });
+    const sec = (await import('../src/pathFilesModel.js')).songSections(lib.manage(T), []).find((s) => s.key === 'missing');
+    assert.deepEqual(sec.rows[0].acts.map((a) => [a.act, a.data.file]), [['remove-missing-sync', 'sync/gone.json']]);
+    assert.equal((await lib.housekeep('removeMissingSync', T, { file: 'sync/gone.json' })).reason, 'not-confirmed');
+    assert.equal((await lib.housekeep('removeMissingSync', T, { file: 'sync/other.json', confirmed: true })).reason, 'not-missing');
+    assert.equal((await lib.housekeep('removeMissingSync', T, { file: 'sync/gone.json', confirmed: true })).ok, true);
+    const { t } = await peek();
+    const { doc } = await readSongJson(t, T);
+    assert.deepEqual(doc.sync || [], []);
+    assert.deepEqual(doc.recordings.map((r) => r.id), ['a-main']);
+    assert.equal(lib.manage(T).unmapped.missingSync.length, 0);
+    t.close();
+});
+
 test('Needs attention: deletable files can be ticked and deleted together with one confirm', async () => {
     const { lib, peek } = await setup({ files: { 'Band/Album/a.part': 'x', 'Band/Album/b (conflicted copy).txt': 'y' } });
     const model = await import('../src/pathFilesModel.js');
