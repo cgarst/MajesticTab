@@ -245,21 +245,50 @@ function withinScore(api) {
     return (tick) => Math.min(last, Math.max(0, tick));
 }
 
-/** The cursor at a tick, moved smoothly between this beat and the next. */
-function cursorAt(api, place) {
-    const tracks = new Set(api.tracks.map((t) => t.index));
+/**
+ * Where the music is at a tick, moved smoothly between this beat and the next: what `place(beat)` says, its `x` interpolated.
+ * Many beats have no place on the page (often a track resting under another), so each track is asked and the latest beat that
+ * has one is taken; when none has, the beat before it. Null only before the first beat with a place.
+ */
+function followBeats(api, place) {
+    const all = new Set(api.tracks.map((t) => t.index));
+    const each = api.tracks.map((t) => new Set([t.index]));
     const inside = withinScore(api);
     return (at) => {
-        const tick = inside(at);
-        const found = api.tickCache.findBeat(tracks, tick, null);
-        const a = place(found?.beat);
-        if (!a || a.system == null) return { system: 0, x: 0, top: 0, height: 100 };
-        const b = place(api.tickCache.findBeat(tracks, found.end, null)?.beat);
-        if (!b || b.system !== a.system || b.x <= a.x) return { system: a.system, x: a.x, top: a.top, height: a.height };
-        const span = found.end - found.start;
-        const f = span > 0 ? Math.min(1, Math.max(0, (tick - found.start) / span)) : 0;
-        return { system: a.system, x: a.x + (b.x - a.x) * f, top: a.top, height: a.height };
+        let tick = inside(at);
+        for (let back = 0; back < 16; back++) {
+            let best = null;
+            let end = null;
+            let ending = null;
+            for (const only of each) {
+                const found = api.tickCache.findBeat(only, tick, null);
+                if (!found) continue;
+                if (end === null || found.end < end) { end = found.end; ending = only; }
+                const here = place(found.beat);
+                if (here && (!best || found.start > best.start)) best = { start: found.start, here };
+            }
+            if (best) {
+                const { here, start } = best;
+                const next = place(api.tickCache.findBeat(ending, end, null)?.beat);
+                if (!next || next.system !== here.system || next.x <= here.x || end <= start) return here;
+                const f = Math.min(1, Math.max(0, (tick - start) / (end - start)));
+                return { ...here, x: here.x + (next.x - here.x) * f };
+            }
+            const found = api.tickCache.findBeat(all, tick, null);
+            if (!found || found.start <= 0) return null;
+            tick = found.start - 1;
+        }
+        return null;
     };
+}
+
+/** The cursor at a tick in the vertical view. */
+function cursorAt(api, place) {
+    const follow = followBeats(api, (beat) => {
+        const placed = place(beat);
+        return placed && placed.system != null ? placed : null;
+    });
+    return (tick) => follow(tick) || { system: 0, x: 0, top: 0, height: 100 };
 }
 
 const smooth = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
@@ -384,24 +413,13 @@ async function horizontalView(api, fontCss) {
     const bandTop = Math.round((H - bandH) / 2);
     const tile = tileCache(tiles, scale, fontCss, 4);
     const lookup = api.renderer.boundsLookup;
-    const tracks = new Set(api.tracks.map((t) => t.index));
     const xs = new Map();
-    const beatX = (beat) => {
+    const follow = followBeats(api, (beat) => {
         if (!beat) return null;
-        if (!xs.has(beat)) { const b = lookup.findBeat(beat); xs.set(beat, b ? (b.onNotesX ?? b.realBounds.x) : null); }
+        if (!xs.has(beat)) { const b = lookup.findBeat(beat); xs.set(beat, b ? { x: b.onNotesX ?? b.realBounds.x } : null); }
         return xs.get(beat);
-    };
-    const inside = withinScore(api);
-    const cursorX = (at) => {
-        const tick = inside(at);
-        const found = api.tickCache.findBeat(tracks, tick, null);
-        const x0 = beatX(found?.beat);
-        if (x0 == null) return 0;
-        const x1 = beatX(api.tickCache.findBeat(tracks, found.end, null)?.beat);
-        if (x1 == null || x1 <= x0) return x0;
-        const span = found.end - found.start;
-        return x0 + (x1 - x0) * (span > 0 ? Math.min(1, Math.max(0, (tick - found.start) / span)) : 0);
-    };
+    });
+    const cursorX = (tick) => follow(tick)?.x ?? 0;
     const viewW = W / scale;
     const paper = sheetBackground();
     const draw = async (g, tick, _y, _mark, cursorShown = true) => {
