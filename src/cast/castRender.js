@@ -33,6 +33,9 @@ const RATE = 48000;   // castSound.js mixes a recording at the same rate
 const SEGMENT_FRAMES = 192;
 const AAC_PER_SEGMENT = 300;
 const AAC_SAMPLES = 1024;
+// The stream runs on past the song with its last picture and silence: the TV is paused in there, so the picture stays up (a
+// video that finishes gives way to the TV's own idle screen)
+const HOLD_SECONDS = 12;
 
 /** The profile for a receiver's model name (`md` in its advertisement). */
 export function profileFor(model = '') {
@@ -629,13 +632,14 @@ export async function createCastStream({ api, profile = '1080p', onProgress = ()
             }
             const kind = audio ? 'recording' : 'synth';
             audio ||= await renderAudio(api, signal, (f) => report(f * 0.7));
-            const aac = await encodeAudio(audio.chunks, signal, (f) => report(0.7 + 0.3 * f));
+            const silence = Array.from({ length: HOLD_SECONDS }, () => new Float32Array(RATE * 2));
+            const aac = await encodeAudio([...audio.chunks, ...silence], signal, (f) => report(0.7 + 0.3 * f));
             return { kind, notice, audio, aac, source: kind === 'recording' ? choice.recording.source : null };
         };
         /** Everything drawn over that sound's timing. */
         const place = (heard) => {
             const { audio } = heard;
-            const total = Math.floor((audio.endMs / 1000) * FPS);
+            const total = Math.floor((audio.endMs / 1000 + HOLD_SECONDS) * FPS);
             const counting = showCount && audio.mapped !== false;
             // The turn countdown needs to know, for every frame, how long until the cursor changes row
             const rows = new Int16Array(total);
@@ -723,6 +727,8 @@ export async function createCastStream({ api, profile = '1080p', onProgress = ()
 
         return {
             get seconds() { return now.total / FPS; },
+            /** Where the music ends; `seconds` is the whole stream, the held picture after it included. */
+            get songSeconds() { return now.audio.endMs / 1000; },
             segmentSeconds: SEGMENT_FRAMES / FPS,
             get count() { return now.count; },
             /** The score tick the TV is at `seconds` into the stream, and the reverse: the cast's clock is the sound's own */
@@ -757,8 +763,9 @@ export async function createCastStream({ api, profile = '1080p', onProgress = ()
                     kind: next.kind,
                     notice: next.notice,
                     seconds: next.total / FPS,
+                    songSeconds: next.audio.endMs / 1000,
                     count: next.count,
-                    resume: (sec) => Math.min(next.total / FPS - 0.5, Math.max(0, next.audio.msAt(before.audio.tickAt(sec * 1000)) / 1000)),
+                    resume: (sec) => Math.min(next.audio.endMs / 1000 - 0.5, Math.max(0, next.audio.msAt(before.audio.tickAt(sec * 1000)) / 1000)),
                 };
             }),
             /** `keepLayout` when the reader is about to open another file, which lays itself out. */

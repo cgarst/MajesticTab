@@ -86,6 +86,16 @@ const SHARE = { layout: [0, 0.1], audio: [0.1, 0.9] };
 const heardRecording = () => stream?.sound.kind === 'recording';
 
 let seekTimer = null;
+/** The TV is held on the last picture, the music over. */
+const atSongEnd = () => Boolean(stream) && state.tv === 'paused' && state.time >= stream.songSeconds - 0.5;
+
+/** The play button's press: pause or play, and from the start again once the song is over. */
+function togglePlay() {
+    const run = (promise) => promise.catch((error) => showToast(`The TV did not respond: ${error}`, 'error'));
+    if (atSongEnd()) run(controlCast('seek', 0).then(() => controlCast('play')));
+    else run(controlCast(state.tv === 'playing' || state.tv === 'buffering' ? 'pause' : 'play'));
+}
+
 /** Moves the TV. One press can arrive twice (the ruler, then the recording it moves), so the last of a burst is sent. */
 function seekTv(seconds) {
     clearTimeout(seekTimer);
@@ -111,7 +121,7 @@ function hookRecording() {
             own.seek.call(source, ms);
             if (state.phase === 'casting' && !changing) seekTv(ms / 1000);
         },
-        play: () => mine(state.tv === 'playing' || state.tv === 'buffering' ? 'pause' : 'play'),
+        play: () => togglePlay(),
         pause: () => mine('pause'),
     };
     Object.assign(source, wrapped);
@@ -129,7 +139,7 @@ function interceptor(action, payload) {
     const run = (promise) => promise.catch((error) => showToast(`The TV did not respond: ${error}`, 'error'));
     switch (action) {
         case 'playPause':
-            run(controlCast(state.tv === 'playing' || state.tv === 'buffering' ? 'pause' : 'play'));
+            togglePlay();
             return true;
         case 'seekMs':
             if (heardRecording()) {
@@ -173,8 +183,12 @@ function onStatus(status) {
     if (state.phase !== 'casting') return;
     if (status.state === 'lost') { showToast('The TV cannot be reached', 'error'); endCast(true); return; }
     if (status.state === 'ended') { endCast(true); return; }
-    set({ tv: status.state, time: status.time });
-    follow(status);
+    // The music is over: paused inside the held picture, the TV keeps showing where the song ended
+    const over = stream && status.time >= stream.songSeconds;
+    if (over && status.state === 'playing') tvControl('pause');
+    const shown = over ? { ...status, time: stream.songSeconds - 0.05 } : status;   // just inside, for the local player
+    set({ tv: shown.state, time: shown.time });
+    follow(shown);
 }
 
 /** The reader hands its sound and transport to the cast. */
@@ -238,7 +252,7 @@ async function castOpenScore({ tick = null, playing = true } = {}) {
     });
     if (signal.aborted) { made.dispose({ keepLayout: true }); stopped(); }
     stream = made;
-    set({ phase: 'starting', stage: `Starting on ${receiver.name}`, progress: 0.95, seconds: stream.seconds, sound: soundLabel(stream.sound) });
+    set({ phase: 'starting', stage: `Starting on ${receiver.name}`, progress: 0.95, seconds: stream.songSeconds, sound: soundLabel(stream.sound) });
     if (stream.sound.notice) showToast(`${stream.sound.notice}. Casting the Synth instead`, 'info');
     // The TV asks for the pieces it plays; they are drawn as it asks
     feed = feedSegments(stream, {
@@ -356,7 +370,7 @@ async function applyChange() {
         loaded = true;
         // Loading starts the TV playing: it is paused again if the person had paused it, or another change is waiting
         if (held === false || changeAgain) await tvControl('pause');
-        set({ seconds: changed.seconds, sound: soundLabel(changed), tv: 'loading' });
+        set({ seconds: changed.songSeconds, sound: soundLabel(changed), tv: 'loading' });
         if (changed.notice) showToast(`${changed.notice}. Casting the Synth instead`, 'info');
     } catch (error) {
         if (state.phase !== 'idle') hookRecording();
