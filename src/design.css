@@ -6218,7 +6218,7 @@ input[type=range]::-moz-range-thumb,
 .dock-src #mobileSynthToggleBtn, .dock-src #mobileYtToggleBtn { display: none !important; }
 .dock-src .mobile-dock-btn[hidden] { display: none !important; }
 .dock-src .mobile-dock-btn[aria-pressed="true"] { background: var(--s3) !important; color: var(--ink) !important; }
-.dock-src .mobile-dock-btn:disabled { opacity: 0.38; pointer-events: none; }
+.dock-src .mobile-dock-btn:disabled, #readingDockBtn:disabled { opacity: 0.38; pointer-events: none; }
 /* Narrow phones keep "Full band", "Backing" and "Guitars" on one line */
 .dock-src :is(#dockFullBandBtn, #dockBackingBtn, #dockSoloBtn) .audio-src-label { display: inline !important; white-space: nowrap; }
 /* The smallest portrait phones have no room for three parts beside restart: "Full band" shortens and restart steps out */
@@ -6896,6 +6896,8 @@ body.phone-reader .sound-mixer-card { max-width: none !important; border-radius:
 .cast-cover-body .btn { margin-top: 0.5rem; min-height: 44px; }
 /* The tab stays laid out (the TV picture is drawn from it) but cannot be seen or touched */
 body.casting #output { visibility: hidden; pointer-events: none; }
+/* The neck is on the TV; here the fretboard is only its bar of controls (tracks, Trail, Next and the rest) */
+body.casting #fretboardDock .fretboard-neck-wrapper { display: none; }
 @media (prefers-reduced-motion: reduce) { .cast-cover-fill { transition: none; } }
 
 /* Cast to TV: while the TV is loading it takes no seek, so the ruler and the audio bar wait with the play button */

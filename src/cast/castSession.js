@@ -7,6 +7,7 @@
 import { jamPlayerControl, setCastMuted, setTransportInterceptor, synthPlayerState } from '../gpProcessor/gpPlayer.js';
 import { pauseRealAudio } from '../audioSync/realAudioController.js';
 import { setTvTransport } from '../utils/navigationUtils.js';
+import { gamepadManager } from '../utils/gamepadManager.js';
 import { showToast } from '../utils/toast.js';
 import { setScreenAwake } from '../utils/screenAwake.js';
 import { canRenderCast, profileFor, createCastStream, pictureSignature } from './castRender.js';
@@ -39,6 +40,7 @@ let castFile = null;
 let tvStarted = false;   // the TV has a stream of this cast: the next one is loaded in its place
 let changingSong = null;   // { file, tick, playing } while another file is being opened
 let held = null;   // the TV is held for a new mix: true if it was playing, false if the person had paused it
+let wasReading = false;   // Reading mode was on when the cast took over: it comes back afterwards
 
 const emit = () => listeners.forEach((cb) => { try { cb(state); } catch (e) { console.error('[Cast]', e); } });
 const set = (patch) => { state = { ...state, ...patch }; showTransport(); emit(); };
@@ -243,6 +245,13 @@ function takeOver() {
     jamPlayerControl.pause();
     pauseRealAudio();
     setCastMuted(true);   // the TV has the sound from here on
+    // Reading mode hides the controls, which are all this device is for now
+    if (document.body.classList.contains('reading-mode')) {
+        wasReading = true;
+        gamepadManager.toggleTopBar(false);
+    }
+    const reading = document.getElementById('readingDockBtn');
+    if (reading) reading.disabled = true;
     document.body.classList.add('casting');
     // The phone draws the video as the TV plays it, and a page that is asleep stops drawing
     setScreenAwake('cast', true);
@@ -256,6 +265,12 @@ function handBack() {
     setCastMuted(false);
     document.body.classList.remove('casting');
     setScreenAwake('cast', false);
+    const reading = document.getElementById('readingDockBtn');
+    if (reading) reading.disabled = false;
+    if (wasReading) {
+        wasReading = false;
+        gamepadManager.toggleTopBar(true);
+    }
 }
 
 /** Renders the open score and plays it on `receiver`. Rejects with the reason it could not (a person's cancel is not one). */

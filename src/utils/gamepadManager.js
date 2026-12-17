@@ -732,6 +732,8 @@ class GamepadManager {
 
         const phone = isPhoneReader();
         const nextHidden = forceState !== null ? forceState : !this.isHudHidden;
+        // While casting the tab is on the TV and this device is its controller: there is nothing to read here
+        if (nextHidden && document.body.classList.contains('casting')) return;
         this.isHudHidden = nextHidden;
         const mobileDock = document.getElementById('mobilePlaybackDock');
         document.body.classList.toggle('reading-mode', nextHidden);
