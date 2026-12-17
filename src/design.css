@@ -4952,7 +4952,7 @@ body.phone-reader:not(.library-view-active):not(.page-strip-on) #navButtons #pag
 /* The beat cursor is an outline drawn over the score. Where it crosses a bar number or a P.M. mark (the first beat of a
    bar) it hid them. Multiplying it into the paper keeps dark notation fully dark under the outline; it is still the
    playhead color on the paper. Not on a dark sheet, where multiplying would make it vanish. */
-body:not(.sheet-mode-dark) .gp-reader-cursor svg { mix-blend-mode: multiply; }
+body:not(.sheet-mode-dark, .theme-sheet-active) .gp-reader-cursor svg { mix-blend-mode: multiply; }
 
 /* Portrait phone: a panel is tall enough to show its contents without scrolling (it was 40%, which made every sheet scroll),
    up to 72% of the screen, and never under the top row. The tab stays in view above it. Landscape panels are side panels and
@@ -5821,9 +5821,11 @@ body.theme-sheet-active .txt-ribbon-gutter {
 /* One playhead on every file type (Guitar Pro, PDF, text): a pill outline with a pointed bottom, flat, in the playhead colour (--hue, as on the bar ruler) */
 .ts-bar-cursor svg, .txt-ribbon-playhead svg { display: block; overflow: visible; }
 .gp-reader-cursor .gp-reader-path, .ts-bar-cursor path, .txt-ribbon-playhead path { fill: none; stroke: var(--hue); stroke-width: 2px; stroke-linejoin: round; stroke-linecap: round; }
-/* Colored tracks: the cursor is ink on a light sheet and paper-white on a dark one, so it never matches a track's hue */
+/* Colored tracks: the cursor and its page-turn countdown are ink on a light sheet and paper-white on a dark one, so they never match a track's hue */
 body.track-colors-on .gp-reader-cursor .gp-reader-path { stroke: rgba(26, 29, 33, .88); }
+body.track-colors-on .gp-turn-count { color: rgba(26, 29, 33, .88); }
 body.track-colors-on:is(.sheet-mode-dark, .theme-sheet-active) .gp-reader-cursor .gp-reader-path { stroke: rgba(242, 243, 245, .92); }
+body.track-colors-on:is(.sheet-mode-dark, .theme-sheet-active) .gp-turn-count { color: rgba(242, 243, 245, .92); }
 .txt-ribbon-scroll {
   overflow-x: auto;
   overflow-y: hidden;

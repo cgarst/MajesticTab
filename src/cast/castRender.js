@@ -150,7 +150,7 @@ function sheetBackground() {
 }
 
 /** The reader's cursor is multiplied onto a light sheet and drawn plainly on a dark one (design.css). */
-const lightSheet = () => !document.body.classList.contains('sheet-mode-dark');
+const lightSheet = () => !document.body.matches('.sheet-mode-dark, .theme-sheet-active');
 
 const COLOURED = 'path,text,rect,polygon,polyline,line,circle,ellipse';
 
@@ -209,7 +209,10 @@ function themeColours() {
     probe.style.cssText = 'color:var(--hue);font-family:var(--font-display);position:absolute;visibility:hidden';
     document.body.appendChild(probe);
     const style = getComputedStyle(probe);
-    const out = { hue: style.color, display: style.fontFamily };
+    // Colored tracks: the same neutral ink or paper-white as the reader's cursor (design.css)
+    const neutral = lightSheet() ? 'rgba(26, 29, 33, 0.88)' : 'rgba(242, 243, 245, 0.92)';
+    const hue = document.body.classList.contains('track-colors-on') ? neutral : style.color;
+    const out = { hue, display: style.fontFamily };
     probe.remove();
     return out;
 }
