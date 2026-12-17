@@ -462,8 +462,7 @@ export function initSettingsPage() {
         panes.reading.appendChild(group('Bar numbers', ...makeBarNumberRows()));
         panes.reading.appendChild(group('While playing', makeTurnCountRow()));
         panes.reading.appendChild(group('Song sections', row('Minimum section size', 'Shorter labeled sections are joined with adjacent parts.',
-            makeDefault('Minimum section size', [[`1 bar`, 1], ['2 bars', 2], ['4 bars', 4], ['8 bars', 8]], getDefaultMinSectionBars, setDefaultMinSectionBars))));
-        if (resetRow) panes.reading.appendChild(group('', resetRow));
+            makeDefault('Minimum section size', [[`1 bar`, 1], ['2 bars', 2], ['4 bars', 4], ['8 bars', 8]], getDefaultMinSectionBars, setDefaultMinSectionBars)), resetRow));
     }
 
     // Controls: the key and gamepad reference lives in the page, not in a popup
