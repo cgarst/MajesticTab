@@ -29,8 +29,8 @@ import kotlin.math.roundToInt
 // state stays OPENED (Jetpack: FLAT) at any angle past closed, and its hinge sensor reads only 0 (closed), 90 (anywhere
 // in between) or 180 (open). Measured on the device: the half-open device state exists but is not app accessible, so an
 // app cannot ask the system for it. So when the sensor reads 90 while Jetpack still says FLAT, this reports half open
-// itself, with the crease line Jetpack gives (it follows the rotation). It does nothing in every other case (opening up
-// from closed passes 90 for a moment, which the page's settle time absorbs; a tent or stand posture is the system's).
+// itself, with the crease line Jetpack gives (it follows the rotation). Opening up from closed passes 90 for a moment,
+// which the page's settle time absorbs.
 class FoldMonitor(
   private val activity: Activity,
   private val deliver: (String) -> Unit
