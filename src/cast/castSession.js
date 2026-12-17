@@ -30,6 +30,8 @@ let changing = false;
 let changeAgain = false;
 let changeTimer = null;
 let castSignature = null;   // the sound the TV has, so that only a real change mixes again
+let pendingSignature = null;   // the sound waiting out the moment's quiet
+let held = null;   // the TV is held for a new mix: true if it was playing, false if the person had paused it
 
 const emit = () => listeners.forEach((cb) => { try { cb(state); } catch (e) { console.error('[Cast]', e); } });
 const set = (patch) => { state = { ...state, ...patch }; emit(); };
@@ -166,36 +168,75 @@ export async function startCasting(receiver) {
     }
 }
 
-/** The sound, a stem or a mixer strip changed: after a moment's quiet it is mixed again and the TV goes on with it from the same bar. */
+const tvControl = (action) => controlCast(action).catch((error) => console.warn(`[Cast] ${action}:`, error));
+
+/** Pauses the TV while the new sound is mixed, so that the old one does not play on. */
+function hold() {
+    if (held !== null) return;
+    held = state.tv === 'playing' || state.tv === 'buffering';
+    set({ stage: 'Changing the sound' });
+    if (held) tvControl('pause');
+}
+
+/** No new mix after all: the TV goes on as it was. */
+function release() {
+    if (held) tvControl('play');
+    held = null;
+    set({ stage: '' });
+}
+
+/** The sound, a stem or a mixer strip changed: the TV is paused at once, and after a moment's quiet the sound is mixed again. */
 function soundChanged() {
     if (state.phase !== 'casting') return;
-    clearTimeout(changeTimer);
     // Much on the page moves while a cast runs (the player follows the TV); only a different sound is mixed again
-    changeTimer = setTimeout(() => {
-        const signature = soundSignature();
-        if (signature !== null && signature !== castSignature) applySoundChange();
-    }, 600);
+    const signature = soundSignature();
+    if (signature === null) {   // the recording is still loading: look again, as its arrival may move nothing on the page
+        clearTimeout(changeTimer);
+        changeTimer = setTimeout(soundChanged, 600);
+        return;
+    }
+    if (signature === pendingSignature) return;   // already waiting on it: other stirs must not put the mix off
+    clearTimeout(changeTimer);
+    if (signature === castSignature) {
+        pendingSignature = null;
+        if (!changing && held !== null) release();
+        return;
+    }
+    pendingSignature = signature;
+    hold();
+    changeTimer = setTimeout(applySoundChange, 600);
 }
 
 async function applySoundChange() {
     if (state.phase !== 'casting' || !stream) return;
     if (changing) { changeAgain = true; return; }
     changing = true;
+    let loaded = false;
     try {
-        set({ stage: 'Changing the sound' });
         castSignature = soundSignature();
+        pendingSignature = null;
         feed?.reset();
         const changed = await stream.changeSound();
         feed?.reset();
         await reloadCast(changed.seconds, stream.segmentSeconds, changed.resume(state.time));
-        set({ seconds: changed.seconds, sound: soundLabel(changed), stage: '', tv: 'loading' });
+        loaded = true;
+        // Loading starts the TV playing: it is paused again if the person had paused it, or another change is waiting
+        if (held === false || changeAgain) await tvControl('pause');
+        set({ seconds: changed.seconds, sound: soundLabel(changed), tv: 'loading' });
         if (changed.notice) showToast(`${changed.notice}. Casting the Synth instead`, 'info');
     } catch (error) {
         if (state.phase !== 'idle') showToast(`Could not change the sound: ${error?.message || error}`, 'error');
     } finally {
         changing = false;
-        set({ stage: '' });
-        if (changeAgain) { changeAgain = false; soundChanged(); }
+        if (changeAgain && state.phase === 'casting') {
+            changeAgain = false;
+            applySoundChange();
+        } else if (loaded) {
+            held = null;
+            set({ stage: '' });
+        } else if (state.phase === 'casting') {
+            release();
+        }
     }
 }
 
@@ -215,6 +256,8 @@ export async function endCast(stopTv = true) {
     clearTimeout(changeTimer);
     changing = false;
     changeAgain = false;
+    held = null;
+    pendingSignature = null;
     setTransportInterceptor(null);
     jamPlayerControl.pause();
     pauseRealAudio();

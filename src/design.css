@@ -425,7 +425,8 @@ body:not(.library-view-active) .breadcrumb-divider { display: none; }
 /* ---------- The paper: a light card floating on the ground, bright and quiet ---------- */
 /* Side insets: the cutout side (left in landscape) keeps the full inset for content; the far side only keeps
    part of it, since nothing sits behind the rounded corner but ground. Bars and paper run to the edge. */
-:root { --inset-far: calc(env(safe-area-inset-right, 0px) * 0.4); }
+:root { --safe-l: max(env(safe-area-inset-left, 0px), var(--native-safe-l, 0px)); --safe-r: max(env(safe-area-inset-right, 0px), var(--native-safe-r, 0px)); }
+:root { --inset-far: calc(var(--safe-r) * 0.4); }
 #mainContent { background: var(--ground); padding-left: 0 !important; padding-right: 0 !important; }
 #output {
   background: var(--ground);
@@ -3344,9 +3345,9 @@ body.phone-reader #topFlexZone .btn[aria-expanded="true"], body.phone-reader #to
    leaves the slim strip */
 @media (min-width: 641px) {
   :where(html:not(.duo-tabletop)) {
-  body.phone-reader:not(.library-view-active) { --reader-rail-w: calc(92px + env(safe-area-inset-left, 0px)); --strip-inset: 0px; }
-  body.phone-reader.reading-mode:not(.library-view-active) { --reader-rail-w: env(safe-area-inset-left, 0px); --strip-inset: 0px; }
-  body.phone-reader:not(.library-view-active) #topBar { right: auto; bottom: 0; width: var(--reader-rail-w); flex-direction: column; flex-wrap: nowrap; align-items: stretch; padding: 4px 4px 4px max(env(safe-area-inset-left, 0px), 4px) !important; }
+  body.phone-reader:not(.library-view-active) { --reader-rail-w: calc(92px + var(--safe-l)); --strip-inset: 0px; }
+  body.phone-reader.reading-mode:not(.library-view-active) { --reader-rail-w: var(--safe-l); --strip-inset: 0px; }
+  body.phone-reader:not(.library-view-active) #topBar { right: auto; bottom: 0; width: var(--reader-rail-w); flex-direction: column; flex-wrap: nowrap; align-items: stretch; padding: 4px 4px 4px max(var(--safe-l), 4px) !important; }
   /* The rail and the strip are one L of chrome in the same tone, so the corner where they meet has no seam; the strip drops the home inset (the score ends above it) */
   body.phone-reader:not(.library-view-active) #topBar { background: var(--s1) !important; }
   body.phone-reader:not(.library-view-active) .dock-src .audio-sfx { display: none !important; }
@@ -3373,10 +3374,10 @@ body.phone-reader #topFlexZone .btn[aria-expanded="true"], body.phone-reader #to
   body.phone-reader:not(.library-view-active) #navButtons .btn { height: 44px; }
   body.phone-reader:not(.library-view-active) #navButtons #pageIndicator { order: -1; flex: 1 0 100%; text-align: left; padding-left: 8px; }
   /* Right side: keep the score, the strip and the fretboard clear of a camera cutout or the Dynamic Island (the left is the rail's) */
-  body.phone-reader:not(.library-view-active) #mainContent { padding-right: env(safe-area-inset-right, 0px) !important; }
-  body.phone-reader:not(.library-view-active) .mobile-playback-dock-inner { padding-right: max(8px, env(safe-area-inset-right, 0px)); }
+  body.phone-reader:not(.library-view-active) #mainContent { padding-right: var(--safe-r) !important; }
+  body.phone-reader:not(.library-view-active) .mobile-playback-dock-inner { padding-right: max(8px, var(--safe-r)); }
   /* The fretboard runs to the screen's right edge, like the strip below it; its content stays clear of the cutout */
-  body.phone-reader:not(.library-view-active) .fretboard-dock { right: 0 !important; padding-right: env(safe-area-inset-right, 0px); }
+  body.phone-reader:not(.library-view-active) .fretboard-dock { right: 0 !important; padding-right: var(--safe-r); }
   body.phone-reader:not(.library-view-active) #brandSection { flex: none; min-height: 0; flex-direction: column; align-items: stretch; }
   body.phone-reader:not(.library-view-active) #songBreadcrumb { flex-direction: column; align-items: stretch !important; gap: 0; }
   body.phone-reader:not(.library-view-active) .top-bar-song-btn { height: auto; min-height: 44px; text-align: left; padding: 0 8px; }
@@ -3421,7 +3422,7 @@ body.phone-reader #topFlexZone .btn[aria-expanded="true"], body.phone-reader #to
     max-height: none !important; z-index: 1060 !important; border-radius: 0 var(--r-lg) var(--r-lg) 0 !important;
   }
   body.phone-reader #synthDropdownPanel, body.phone-reader #ytDropdownPanel {
-    left: auto !important; right: env(safe-area-inset-right, 0px) !important; top: 0 !important; bottom: var(--dock-h, 0px) !important; width: min(320px, 50vw) !important;
+    left: auto !important; right: var(--safe-r) !important; top: 0 !important; bottom: var(--dock-h, 0px) !important; width: min(320px, 50vw) !important;
     max-height: none !important; z-index: 1060 !important; border-radius: var(--r-lg) 0 0 var(--r-lg) !important;
   }
   }

@@ -134,6 +134,7 @@ class AppleNavPlugin: Plugin, UITabBarDelegate, UISearchBarDelegate {
 
     private var verticalEdge = 0 // 0 none, 1 leading, 2 trailing (UIVerticalBarEdge)
     private var lastInset: CGFloat = -1
+    private var lastSafeSides: [CGFloat] = []
     private var lastTop: CGFloat = -1
     private var lastCorner: CGFloat = -1
     private var sideReserved: (left: CGFloat, right: CGFloat) = (0, 0)
@@ -482,6 +483,12 @@ class AppleNavPlugin: Plugin, UITabBarDelegate, UISearchBarDelegate {
         guard let bar = bar, let window = bar.superview else { return }
         var top = window.bounds.height
         if !bar.isHidden { top = min(top, bar.frame.minY) }
+        // The window's own side insets (the Dynamic Island in landscape), for pages where the web view's env() reads 0
+        let safeSides = [window.safeAreaInsets.left, window.safeAreaInsets.right]
+        if safeSides != lastSafeSides {
+            lastSafeSides = safeSides
+            try? channel?.send(["type": "safe", "left": String(Double(safeSides[0])), "right": String(Double(safeSides[1]))])
+        }
         if sideReserved != lastSide {
             lastSide = sideReserved
             try? channel?.send(["type": "side", "left": String(Double(sideReserved.left)), "right": String(Double(sideReserved.right))])

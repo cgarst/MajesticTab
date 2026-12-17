@@ -1060,7 +1060,10 @@ function measureScoreView(output) {
     // On a phone the top bar overlays the score (the score scrolls under it), so it is part of the unusable strip too.
     // Without it a cursor could sit half hidden under the bar and never be scrolled back into view.
     const topBarEl = document.getElementById('topBar');
-    const topBarBottom = (!tabletop && topBarEl && getComputedStyle(topBarEl).display !== 'none') ? topBarEl.getBoundingClientRect().bottom : 0;
+    // On a short landscape phone the top bar is a side rail that runs the whole height: it covers none of the score's top, and
+    // counting its bottom edge (the screen's bottom) put the whole view "under the top" so no cursor ever counted as in view
+    const topBarRect = (!tabletop && topBarEl && getComputedStyle(topBarEl).display !== 'none') ? topBarEl.getBoundingClientRect() : null;
+    const topBarBottom = (topBarRect && topBarRect.height < window.innerHeight * 0.5) ? topBarRect.bottom : 0;
     const safeTop = Math.max(0, Math.max(safe.top, topBarBottom) - outputRect.top);
     // The page ends above the room the dock takes at the bottom of the score. With the fretboard open the padding is the
     // scroll tail that lifts the last line above it, and the fretboard is already off the height, so only the margin counts

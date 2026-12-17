@@ -52,6 +52,11 @@ function onEvent(msg) {
         const wanted = document.body.classList.contains('native-search') && !document.body.classList.contains('native-search-pane');
         const value = top === 0 && wanted && lastSearchTop > 0 ? lastSearchTop : top;
         document.documentElement.style.setProperty('--native-search-top', `${value}px`);
+    } else if (msg.type === 'safe') {
+        // The window's side safe areas (the Dynamic Island in landscape): the reader floors env() with them
+        const root = document.documentElement.style;
+        root.setProperty('--native-safe-l', `${Math.round(Number(msg.left))}px`);
+        root.setProperty('--native-safe-r', `${Math.round(Number(msg.right))}px`);
     } else if (msg.type === 'side') {
         // Room the vertical rail takes at the screen's left or right edge (0 when the bar is horizontal)
         const root = document.documentElement.style;
