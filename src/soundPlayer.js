@@ -930,24 +930,29 @@ function videoRow({ videoId, count, meta, nested }, current, { active = true } =
 
 /** The list of remembered videos in the Original panel (and the copy picker). Not async work for the caller to wait on. */
 export async function renderSyncedVideos() {
+    if (!drawSyncedVideos()) return;
+    // The Sound panel lists both parts' videos from its own rows: tell it, since this list may be empty (hidden) and then changes nothing it watches
+    window.dispatchEvent(new CustomEvent(VIDEO_LIST_CHANGED_EVENT));
+}
+
+/** Draws the list without announcing it, so a listener of VIDEO_LIST_CHANGED_EVENT can redraw without starting the event again. False when the list is not in the page. */
+function drawSyncedVideos() {
     const wrap = document.getElementById('ytVideoSection');
     const list = document.getElementById('ytVideoList');
-    if (!wrap || !list) return;
+    if (!wrap || !list) return false;
 
     const choices = getVideoChoices();
     wrap.hidden = choices.length === 0;
-    // The Sound panel lists both parts' videos from its own rows: tell it, since this list may be empty (hidden) and then changes nothing it watches
-    const done = () => window.dispatchEvent(new CustomEvent(VIDEO_LIST_CHANGED_EVENT));
-    if (wrap.hidden) { list.textContent = ''; done(); return; }
+    list.textContent = '';
+    if (wrap.hidden) return true;
 
     const current = keyStorage.getItem(getStorageKey()) || playerState.currentVideoId;
     const active = !slotUsesOwnAudio();
-    list.textContent = '';
     choices.forEach((c) => {
         list.appendChild(videoRow(c, current, { active }));
         if (!getVideoInfo(c.videoId)) lookupVideoInfo(c.videoId);
     });
-    done();
+    return true;
 }
 
 /** Removes a video from the list, and its sync points with it; if it was the current one, the next most recent takes over. */
@@ -1054,7 +1059,7 @@ function initVideoList() {
                 else removeYouTubeVideo();
             }
         }
-        renderSyncedVideos();
+        drawSyncedVideos();
     });
 }
 
