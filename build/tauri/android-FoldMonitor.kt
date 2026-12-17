@@ -153,6 +153,4 @@ class FoldMonitor(
     emit()
   }
 
-  // For the debug overlay (FoldSpike)
-  fun status(): String = "feature=${feature?.let { "${it.state}/${it.orientation}" }} hinge=$hingeAngle sensorOn=$sensorOn"
 }

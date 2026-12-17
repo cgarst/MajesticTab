@@ -29,7 +29,6 @@ class MainActivity : TauriActivity() {
   private var pendingFile: java.io.File? = null
   private var pendingFileName: String? = null
   private var foldMonitor: FoldMonitor? = null
-  private var foldSpike: FoldSpike? = null
   @Volatile
   var isInForeground: Boolean = false
     private set
@@ -247,8 +246,6 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onDestroy() {
-    foldSpike?.stop()
-    foldSpike = null
     foldMonitor?.stop()
     foldMonitor = null
     setJamMulticast(false)
@@ -635,14 +632,6 @@ class MainActivity : TauriActivity() {
     super.onResume()
     isInForeground = true
     foldMonitor?.resume()
-    // Debuggable builds only: the fold spike overlay (FoldSpike.kt)
-    if (foldSpike == null && (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
-      container?.let { c ->
-        foldSpike = FoldSpike(this, c, { foldMonitor }) { js, done ->
-          mainWebView?.evaluateJavascript(js) { r -> done(r ?: "null") }
-        }.also { it.start() }
-      }
-    }
   }
 
   // Back from another app or the lock screen, the WebView can stay blank until a touch makes it draw. Focus arrives after
@@ -669,8 +658,6 @@ class MainActivity : TauriActivity() {
   override fun onPause() {
     isInForeground = false
     foldMonitor?.pause()
-    foldSpike?.stop()
-    foldSpike = null
     super.onPause()
   }
 
