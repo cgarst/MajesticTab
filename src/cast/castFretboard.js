@@ -4,7 +4,7 @@
 // coming notes. What moves (the picks, the string shimmer, the struck notes' pop, the fading trail) is drawn over that image frame by
 // frame.
 
-import { FretboardView, PLECTRUM_PATH } from '../fretboard/fretboardView.js';
+import { FretboardView, PLECTRUM_PATH, TRAIL_MS } from '../fretboard/fretboardView.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
 import { TRACK_PALETTE } from '../utils/trackColors.js';
 
@@ -126,23 +126,20 @@ export function castFretboard(api, width) {
             state.notes, { lookup: api.tickCache, loop: null, secondsTo: (t) => (msAt(t) - ms) / 1000 });
     };
 
-    /** The dots left where notes were, each fading over the length of its bar. */
+    /** The dots left where notes were, each fading as the reader's do. */
     const drawTrail = (g, state, ms, msAt, covered, dot) => {
         const taken = new Set(covered);
         let replaced = state.start;
         for (let back = 0; back < 64 && replaced > 0; back++) {
             const past = stateAt(replaced - 1);
             if (!past || past.start >= replaced) break;
-            const bar = api.tickCache.masterBars.find((b) => past.start >= b.start && past.start < b.end);
-            const fade = Math.max(500, Math.min(8000, bar ? msAt(bar.end) - msAt(bar.start) : 2000));
             const age = ms - msAt(replaced);
-            if (age > 8000) break;
+            if (age >= TRAIL_MS) break;
             for (const note of past.notes) {
                 const key = `${note.string}:${note.fret}`;
                 if (note.fret <= 0 || note.fret > 24 || note.string > view.stringCount || taken.has(key)) continue;
                 taken.add(key);   // the newest dot at a place is the one there
-                if (age >= fade) continue;
-                g.globalAlpha = still ? 0.8 : 0.8 * (1 - clamp(age / fade));
+                g.globalAlpha = still ? 0.8 : 0.8 * (1 - clamp(age / TRAIL_MS));
                 dot(view.fretMidsX[note.fret], view.stringYs[view.getVisualString(note.string)], note.trackColorIndices[0]);
             }
             replaced = past.start;

@@ -2,9 +2,12 @@
 // High-DPI Responsive SVG Neck & Fretboard Visualizer for MajesticTab
 import { NOTE_NAMES, midiToNoteName } from '../utils/tuningUtils.js';
 import { TRACK_PALETTE } from '../utils/trackColors.js';
+import { packRows } from './lookAhead.js';
 
 const TOTAL_FRETS = 24;
-const HAND_BAR_STEP = 8;   // one part's hand bar and the gap under it
+export const TRAIL_MS = 750;   // how long a played note's dot takes to fade
+const HAND_BAR_STEP = 8;   // one row of hand bars and the gap under it
+const HAND_BAR_ROWS = 2;   // rows the neck makes room for, however many parts show
 const SVG_WIDTH = 1150;
 const SINGLE_INLAY_FRETS = [3, 5, 7, 9, 15, 17, 19, 21];
 const DOUBLE_INLAY_FRETS = [12, 24];
@@ -145,8 +148,8 @@ export class FretboardView {
         const stringGap = this.stringCount <= 5 ? 20 : (this.stringCount === 6 ? 17 : 14);
         this.neckHeight = (this.stringCount - 1) * stringGap;
         const topMargin = 27; // the pick resting on string 1 reaches about 26px above it (23px body plus the overshoot)
-        this.totalHeight = topMargin + this.neckHeight + 32 + this.partLanes * HAND_BAR_STEP;
-        this.handBarY = topMargin + this.neckHeight + 27; // under the fret numbers
+        this.totalHeight = topMargin + this.neckHeight + 24 + Math.min(this.partLanes, HAND_BAR_ROWS) * HAND_BAR_STEP;
+        this.handBarY = topMargin + this.neckHeight + 23; // under the fret numbers
 
         this.svg.setAttribute('viewBox', `0 0 ${SVG_WIDTH} ${this.totalHeight}`);
 
@@ -517,7 +520,7 @@ export class FretboardView {
     /**
      * Ring the coming notes and mark the frets the hand moves to.
      * @param {Array<Array<Object>>} groups notes per coming onset, nearest first
-     * @param {Array<{lo: number, hi: number, lane: number, trackColorIndex: number}>|null} moves where each part's hand
+     * @param {Array<{lo: number, hi: number, trackColorIndex: number}>|null} moves where each part's hand
      *     goes next: a band over the neck for a lone part, else a bar per part below it
      */
     showAhead(groups = [], moves = null) {
@@ -555,7 +558,10 @@ export class FretboardView {
         const svgNS = 'http://www.w3.org/2000/svg';
         this.handGroup.textContent = '';
         this.handBand.style.display = 'none';
-        for (const move of moves || []) {
+        const packed = packRows(moves || []);
+        // More rows than there is room for share it, thinner
+        const step = HAND_BAR_STEP * Math.min(1, HAND_BAR_ROWS / Math.max(1, packed.rows));
+        for (const move of packed.moves) {
             if (move.lo < 1 || move.hi > TOTAL_FRETS) continue;
             const from = this.fretWiresX[move.lo - 1];
             const to = this.fretWiresX[move.hi];
@@ -564,8 +570,8 @@ export class FretboardView {
             bar.setAttribute('width', `${Math.abs(to - from)}`);
             if (this.partLanes) {
                 bar.setAttribute('class', 'fretboard-hand-bar');
-                bar.setAttribute('y', `${this.handBarY + move.lane * HAND_BAR_STEP}`);
-                bar.setAttribute('height', '5');
+                bar.setAttribute('y', `${this.handBarY + move.row * step}`);
+                bar.setAttribute('height', `${step * 0.625}`);
                 bar.setAttribute('rx', '2');
                 bar.style.setProperty('--track-color', TRACK_PALETTE[move.trackColorIndex % TRACK_PALETTE.length]);
                 this.handGroup.appendChild(bar);
@@ -575,10 +581,9 @@ export class FretboardView {
         }
     }
 
-    /** Turn the trail on or off, and set how long a played note takes to fade (ms). */
-    setTrail(enabled, fadeMs) {
+    /** Turn the trail on or off. */
+    setTrail(enabled) {
         this.trailEnabled = Boolean(enabled);
-        if (fadeMs) this.trailMs = fadeMs;
         if (!this.trailEnabled) this.clearTrail();
     }
 
@@ -590,7 +595,7 @@ export class FretboardView {
     leaveTrail() {
         if (!this.trailEnabled || !this.trailGroup) return;
         const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const ms = this.trailMs || 2000;
+        const ms = TRAIL_MS;
         for (const marker of this.markerPool) {
             const el = marker.element;
             if (el.style.display === 'none') continue;

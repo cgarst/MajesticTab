@@ -5090,7 +5090,9 @@ html.native-vertical body:not(.library-view-active):not(.phone-reader) .mobile-p
 
 /* The fretboard sits above the bottom dock, which already clears the home indicator, so it keeps only a small pad of its own
    (its full inset showed as an empty band between the strings and the controls on tablets and foldables) */
-body:not(.library-view-active):not(.dock-off) .fretboard-dock { padding-bottom: 6px; }
+body:not(.library-view-active):not(.dock-off) .fretboard-dock { padding-bottom: 0; }
+/* The playback bar below has its own space above it: none is added here, so the neck sits evenly between the two */
+body:not(.library-view-active):not(.dock-off) .fretboard-dock .fretboard-neck-wrapper { padding-bottom: 0; }
 
 /* ==========================================================================
    Tabletop: an iPhone Duo folded with the crease across (src/foldState.js sets html.duo-tabletop, --fold-top and --fold-h).

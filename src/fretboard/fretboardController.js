@@ -31,7 +31,7 @@ class FretboardController {
         this.isOpen = false;
         this.isScoreAvailable = false;
         this.displayMode = 'notes'; // 'notes' | 'frets'
-        this.trailEnabled = false; // played notes linger and fade for about a bar
+        this.trailEnabled = false; // played notes linger briefly and fade
         this.aheadEnabled = false; // coming notes are ringed and the next hand position is marked
         this.playbackContext = null; // () => { lookup, loop: { startBar, endBar } | null }, set by the player
         this.position = null; // { barIndex, rel } of the latest struck beat
@@ -125,7 +125,7 @@ class FretboardController {
             });
         });
 
-        // Trail toggle: played notes linger and fade for about a bar
+        // Trail toggle: played notes linger briefly and fade
         document.getElementById('fretboardTrailBtn')?.addEventListener('click', () => {
             this.trailEnabled = !this.trailEnabled;
             try { localStorage.setItem(STORAGE_KEY_TRAIL, String(this.trailEnabled)); } catch (_) {}
@@ -356,26 +356,26 @@ class FretboardController {
         const context = this.aheadEnabled && this.isOpen && this.position ? this.playbackContext?.() : null;
         const ahead = context && this.aheadFor(this.position, this.lastBeatNotes, context);
         this.view.showAhead(ahead?.groups || [], ahead?.position || null);
-        this.shownMoves = JSON.stringify(ahead?.position || null);
-        // A move comes due between notes (a long held one), so the clock is watched too
-        if (context) this.moveTimer ??= setInterval(() => this.checkMoves(), 100);
-        else this.stopMoveTimer();
+        this.shownAhead = JSON.stringify(ahead || null);
+        // Notes and moves come due between beats (during a long held note), so the clock is watched too
+        if (context) this.aheadTimer ??= setInterval(() => this.checkAhead(), 100);
+        else this.stopAheadTimer();
     }
 
-    /** Draw or take away the hand bars as their moves come due, and when playback pauses or starts. */
-    checkMoves() {
+    /** Redraw what is coming as it comes due, and when playback pauses or starts. */
+    checkAhead() {
         const context = this.aheadEnabled && this.isOpen && this.position ? this.playbackContext?.() : null;
-        if (!context) return this.stopMoveTimer();
-        const moves = this.aheadFor(this.position, this.lastBeatNotes, context)?.position || null;
-        const shown = JSON.stringify(moves);
-        if (shown === this.shownMoves) return;
-        this.shownMoves = shown;
-        this.view.showMoves(moves);
+        if (!context) return this.stopAheadTimer();
+        const ahead = this.aheadFor(this.position, this.lastBeatNotes, context);
+        const shown = JSON.stringify(ahead || null);
+        if (shown === this.shownAhead) return;
+        this.shownAhead = shown;
+        this.view.showAhead(ahead?.groups || [], ahead?.position || null);
     }
 
-    stopMoveTimer() {
-        clearInterval(this.moveTimer);
-        this.moveTimer = null;
+    stopAheadTimer() {
+        clearInterval(this.aheadTimer);
+        this.aheadTimer = null;
     }
 
     /**
@@ -384,8 +384,8 @@ class FretboardController {
      */
     aheadFor(position, litNotes, context) {
         const playedBars = context.lookup?.masterBars;
-        const at = playedBars && playedPosition(playedBars, position.barIndex, position.rel, position.nearTick);
-        if (!at) return null;
+        const at = !playedBars ? null : playedPosition(playedBars, position.barIndex, position.rel, position.nearTick);
+        if (at === null) return null;
 
         // Built once per lookup, neck and set of tracks
         const key = `${this.stringCount}|${this.visibleTracks.map(t => t.index).join(',')}`;
@@ -395,27 +395,18 @@ class FretboardController {
         }
 
         const loop = context.loop ? loopTicks(playedBars, context.loop.startBar - 1, context.loop.endBar - 1) : null;
-        const where = { tick: at.tick, barLength: at.barLength, loop, secondsTo: context.secondsTo };
+        const where = { tick: at, loop, secondsTo: context.secondsTo };
         const lit = new Set(litNotes.map(n => `${n.string}:${n.fret}`));
         const groups = upcomingGroups(this.aheadCache.onsets, { ...where, lit }).map(notes => notes.map(n => ({
             ...n,
             trackColorIndex: this.getTrackColorIndex(n.trackIndex)
         })));
         // One hand position per part, never a mix of parts
-        const moves = this.aheadCache.tracks.map((t, lane) => {
-            const move = upcomingPosition(this.aheadCache.positions[lane], where);
-            return move && { ...move, lane, trackColorIndex: this.getTrackColorIndex(t.index) };
+        const moves = this.aheadCache.tracks.map((t, i) => {
+            const move = upcomingPosition(this.aheadCache.positions[i], where);
+            return move && { ...move, trackColorIndex: this.getTrackColorIndex(t.index) };
         }).filter(Boolean);
         return { groups, position: moves };
-    }
-
-    /** Length of the bar the beats sit in, in ms at the current tempo and speed (one bar fades out). */
-    barDurationMs(beat) {
-        const mb = beat?.voice?.bar?.masterBar;
-        const bpm = mb?.tempoAutomation?.value || mb?.score?.tempo || 120;
-        const beats = (mb?.timeSignatureNumerator || 4) * 4 / (mb?.timeSignatureDenominator || 4);
-        const speed = this.currentApi?.playbackSpeed || 1;
-        return Math.max(500, Math.min(8000, beats * 60000 / bpm / speed));
     }
 
     updateModeUI() {
@@ -800,7 +791,7 @@ class FretboardController {
         this.lastBeatNotes = compositeNotes;
 
         if (this.isOpen) {
-            this.view?.setTrail(this.trailEnabled, this.barDurationMs(activeBeats.find(Boolean)));
+            this.view?.setTrail(this.trailEnabled);
             this.view?.updateActiveNotes(compositeNotes, this.displayMode);
             this.drawAhead();
 

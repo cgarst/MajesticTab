@@ -7,8 +7,8 @@
 const HAND_SPAN = 3;
 /** Note groups ringed ahead, at most. */
 const MAX_GROUPS = 3;
-/** How long before a hand move it is shown, in seconds of real time. */
-const MOVE_LEAD_SECONDS = 1.5;
+/** How long before a note or a hand move it is shown, in seconds of real time. */
+const LEAD_SECONDS = 1.5;
 
 /**
  * Every moment a note is struck on the given tracks, in play order.
@@ -68,14 +68,14 @@ export function buildPositions(onsets, trackIndex) {
 
 /**
  * The playback tick of a beat position (`barIndex`, `rel` ticks into the bar). A repeated bar is played more than
- * once: the pass nearest `nearTick` is meant. Returns `{ tick, barLength }`, or null when the bar is not played.
+ * once: the pass nearest `nearTick` is meant. Returns the tick, or null when the bar is not played.
  */
 export function playedPosition(playedBars, barIndex, rel, nearTick = 0) {
     let best = null;
     for (const bar of playedBars || []) {
         if (bar.masterBar.index !== barIndex) continue;
         const tick = bar.start + rel;
-        if (!best || Math.abs(tick - nearTick) < Math.abs(best.tick - nearTick)) best = { tick, barLength: bar.end - bar.start };
+        if (best === null || Math.abs(tick - nearTick) < Math.abs(best - nearTick)) best = tick;
     }
     return best;
 }
@@ -103,16 +103,23 @@ function coming(items, from, loop) {
         .sort((a, b) => a.wait - b.wait);
 }
 
+/** Real seconds until `at` is heard, from the position `tick`. */
+function secondsUntil(at, { tick, loop, secondsTo }) {
+    // A tick behind `tick` is only reached by going round the loop
+    return at > tick ? secondsTo(at) : secondsTo(loop.end) + secondsTo(at) - secondsTo(loop.start);
+}
+
 /**
- * The notes to ring: up to MAX_GROUPS onsets within a bar of `tick`, and always the next one however far off. A
- * fret already lit or already ringed is left out. `lit` holds "string:fret" keys. Returns a list of note lists,
- * nearest first.
+ * The notes to ring: up to MAX_GROUPS onsets, nearest first. A fret already lit or already ringed is left out.
+ * `secondsTo(tick)` is the real time until a tick is heard: with it, only onsets within LEAD_SECONDS show, and always
+ * the next one however far off. Without it (paused) the next ones show. `lit` holds "string:fret" keys.
  */
-export function upcomingGroups(onsets, { tick, barLength, loop = null, lit = new Set() }) {
+export function upcomingGroups(onsets, { tick, loop = null, secondsTo = null, lit = new Set() }) {
     const seen = new Set(lit);
     const groups = [];
     for (const onset of coming(onsets, tick, loop)) {
-        if (groups.length >= MAX_GROUPS || (groups.length && onset.wait > barLength)) break;
+        if (groups.length >= MAX_GROUPS) break;
+        if (groups.length && secondsTo && secondsUntil(onset.tick, { tick, loop, secondsTo }) > LEAD_SECONDS) break;
         const notes = [];
         for (const note of onset.notes) {
             const key = `${note.string}:${note.fret}`;
@@ -126,8 +133,23 @@ export function upcomingGroups(onsets, { tick, barLength, loop = null, lit = new
 }
 
 /**
+ * Stacks the parts' hand moves (`{ lo, hi }`) in as few rows as keep their frets apart, first move on top. Returns
+ * `{ rows, moves }`, each move with its `row`.
+ */
+export function packRows(moves) {
+    const rows = [];
+    const placed = moves.map(move => {
+        let row = rows.findIndex(taken => taken.every(other => move.lo > other.hi || move.hi < other.lo));
+        if (row < 0) row = rows.push([]) - 1;
+        rows[row].push(move);
+        return { ...move, row };
+    });
+    return { rows: rows.length, moves: placed };
+}
+
+/**
  * The hand position to move to next, `{ lo, hi }`, or null. `secondsTo(tick)` is the real time until a tick is heard:
- * with it, a move shows only in its last MOVE_LEAD_SECONDS. Without it (paused) the next move always shows.
+ * with it, a move shows only in its last LEAD_SECONDS. Without it (paused) the next move always shows.
  */
 export function upcomingPosition(positions, { tick, loop = null, secondsTo = null }) {
     // The position the hand is in: the last one begun, or the first before any note
@@ -140,10 +162,6 @@ export function upcomingPosition(positions, { tick, loop = null, secondsTo = nul
     // Before the first note the hand is nowhere yet, so the first position counts as a move; a loop can come back to
     // the frets the hand already covers
     if (here && here.tick <= tick && next.lo >= here.lo && next.hi <= here.hi) return null;
-    if (secondsTo) {
-        // A tick behind `tick` is only reached by going round the loop
-        const seconds = next.tick > tick ? secondsTo(next.tick) : secondsTo(loop.end) + secondsTo(next.tick) - secondsTo(loop.start);
-        if (seconds > MOVE_LEAD_SECONDS) return null;
-    }
+    if (secondsTo && secondsUntil(next.tick, { tick, loop, secondsTo }) > LEAD_SECONDS) return null;
     return { lo: next.lo, hi: next.hi };
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildOnsets, buildPositions, playedPosition, loopTicks, upcomingGroups, upcomingPosition } from '../src/fretboard/lookAhead.js';
+import { buildOnsets, buildPositions, playedPosition, loopTicks, upcomingGroups, upcomingPosition, packRows } from '../src/fretboard/lookAhead.js';
 
 const note = (string, fret, extra = {}) => ({ string, fret, ...extra });
 const beat = (playbackStart, ...notes) => ({ playbackStart, notes });
@@ -21,16 +21,18 @@ test('tracks struck together share an onset', () => {
     assert.deepEqual(onsets[0].notes.map(n => n.trackIndex), [0, 1]);
 });
 
-test('up to three new frets within a bar, leaving out lit and repeated ones', () => {
+test('paused, the next three new frets show, leaving out lit and repeated ones', () => {
     const t = track(0, [beat(0, note(1, 1)), beat(480, note(1, 1)), beat(960, note(1, 2)), beat(1440, note(1, 2)),
         beat(1920, note(1, 0)), beat(2400, note(1, 4)), beat(2880, note(1, 5))]);
-    const groups = upcomingGroups(buildOnsets(played(0), [t], 6), { tick: 0, barLength: 3840, lit: new Set(['1:1']) });
+    const groups = upcomingGroups(buildOnsets(played(0), [t], 6), { tick: 0, lit: new Set(['1:1']) });
     assert.deepEqual(frets(groups), [[2], [0], [4]]);
 });
 
-test('the next note shows however far off, but no later ones beyond a bar', () => {
+test('playing, notes show within a second and a half, and always the next one', () => {
     const onsets = buildOnsets(played(0, 1, 2), [track(0, [beat(0, note(1, 1))], [], [beat(960, note(1, 7)), beat(1920, note(1, 8))])], 6);
-    assert.deepEqual(frets(upcomingGroups(onsets, { tick: 0, barLength: 3840 })), [[7]]);
+    const clock = (now) => (tick) => (tick - now) / 1920; // 1920 ticks a second
+    assert.deepEqual(frets(upcomingGroups(onsets, { tick: 0, secondsTo: clock(0) })), [[7]]);
+    assert.deepEqual(frets(upcomingGroups(onsets, { tick: 0, secondsTo: clock(7000) })), [[7], [8]]);
 });
 
 test('a loop wraps to its start and shows nothing past its end', () => {
@@ -38,13 +40,14 @@ test('a loop wraps to its start and shows nothing past its end', () => {
     const onsets = buildOnsets(bars, [track(0, [beat(0, note(1, 1))], [beat(0, note(1, 2))], [beat(0, note(1, 3))])], 6);
     const loop = loopTicks(bars, 0, 1);
     assert.deepEqual(loop, { start: 0, end: 7680 });
-    assert.deepEqual(frets(upcomingGroups(onsets, { tick: 3840, barLength: 3840, loop })), [[1]]);
+    // Fret 2, sounding now, comes round again a loop later (on the neck it is lit, so left out); fret 3 never does
+    assert.deepEqual(frets(upcomingGroups(onsets, { tick: 3840, loop })), [[1], [2]]);
 });
 
 test('a repeated bar resolves to the pass nearest the given tick', () => {
     const bars = played(0, 0, 1);
-    assert.equal(playedPosition(bars, 0, 960, 0).tick, 960);
-    assert.equal(playedPosition(bars, 0, 960, 5000).tick, 4800);
+    assert.equal(playedPosition(bars, 0, 960, 0), 960);
+    assert.equal(playedPosition(bars, 0, 960, 5000), 4800);
     assert.equal(playedPosition(bars, 5, 0), null);
 });
 
@@ -72,4 +75,10 @@ test('a move reached by going round a loop is timed the long way', () => {
     const clock = (now) => (tick) => (tick - now) / 1920;
     assert.equal(upcomingPosition(positions, { tick: 3840, loop, secondsTo: clock(3840) }), null);
     assert.deepEqual(upcomingPosition(positions, { tick: 3840, loop, secondsTo: clock(5760) }), { lo: 1, hi: 1 });
+});
+
+test('hand bars share a row unless their frets overlap', () => {
+    const packed = packRows([{ lo: 1, hi: 4 }, { lo: 5, hi: 5 }, { lo: 3, hi: 6 }, { lo: 9, hi: 12 }]);
+    assert.equal(packed.rows, 2);
+    assert.deepEqual(packed.moves.map(m => m.row), [0, 0, 1, 0]);
 });
