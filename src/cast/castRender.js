@@ -61,7 +61,7 @@ export const MAX_UNITS = 1600;
 const READAHEAD = 0.75;     // how much of the next system the fit tries to keep on screen under the cursor's
 const CURSOR_AT = 0.3;      // horizontal: where in the frame the cursor is held
 const AUDIO_CODEC = 'mp4a.40.2';
-const MUXER_URL = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.mjs';
+const MUXER_URL = 'https://cdn.jsdelivr.net/npm/mediabunny@1.66.8/dist/bundles/mediabunny.min.mjs';
 
 let muxerModule = null;
 const loadMuxer = () => (muxerModule ||= import(MUXER_URL).catch((error) => { muxerModule = null; throw error; }));
@@ -792,7 +792,7 @@ export async function createCastStream({ api, profile = '1080p', onProgress = ()
         const initOnce = async () => {
             if (init) return init;
             const first = (await frames(0, 1))[0];
-            init = buildInit(muxerModule, {
+            init = await buildInit(muxerModule, {
                 width: W, height: H, rate: RATE,
                 video: { data: first.data, meta: videoMeta },
                 audio: { data: now.sound[0], meta: now.aac.meta },

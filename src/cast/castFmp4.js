@@ -2,7 +2,7 @@
 // The pieces of a fragmented MP4 that a TV streams as HLS: one init segment (the file header: codecs and sizes) and, for each
 // stretch of the song, a media segment (a moof with the position of its samples, then the samples in an mdat).
 //
-// The init segment comes from mp4-muxer, which writes the codec details (avcC, esds) correctly; its fragments are discarded.
+// The init segment comes from Mediabunny, which writes the codec details (avcC, esds) correctly; its fragments are discarded.
 // The media segments are written here, because the muxer starts every file at time zero and a segment drawn on its own, after
 // a seek, has to say where in the song it belongs (the tfdt box).
 
@@ -61,25 +61,24 @@ function readTracks(init) {
 
 /**
  * The init segment, and the timescale and id of each track.
- * @param {{ Muxer: any, StreamTarget: any }} muxerModule mp4-muxer
+ * @param {object} mediabunny the Mediabunny module
  * @param {{ width: number, height: number, rate: number, video: { data: Uint8Array, meta: any }, audio: { data: Uint8Array, meta: any } }} spec
  *   the first video and audio chunk with the metadata the encoders gave with them
  */
-export function buildInit({ Muxer, StreamTarget }, spec) {
-    const writes = [];
-    const target = new StreamTarget({ onData: (data, position) => writes.push({ position, data: data.slice() }) });
-    const muxer = new Muxer({
-        target,
-        video: { codec: 'avc', width: spec.width, height: spec.height },
-        audio: { codec: 'aac', numberOfChannels: 2, sampleRate: spec.rate },
-        fastStart: 'fragmented',
-    });
-    muxer.addVideoChunkRaw(spec.video.data, 'key', 0, 33333, spec.video.meta);
-    muxer.addAudioChunkRaw(spec.audio.data, 'key', 0, Math.round((1024 / spec.rate) * 1e6), spec.audio.meta);
-    muxer.finalize();
-    const size = writes.reduce((n, w) => Math.max(n, w.position + w.data.length), 0);
-    const file = new Uint8Array(size);
-    for (const w of writes) file.set(w.data, w.position);
+export async function buildInit({ Output, Mp4OutputFormat, BufferTarget, EncodedVideoPacketSource, EncodedAudioPacketSource, EncodedPacket }, spec) {
+    const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'fragmented' }), target: new BufferTarget() });
+    const video = new EncodedVideoPacketSource('avc');
+    const audio = new EncodedAudioPacketSource('aac');
+    output.addVideoTrack(video);
+    output.addAudioTrack(audio);
+    await output.start();
+    // Together: the muxer holds one track back until the other has caught up with it
+    await Promise.all([
+        video.add(new EncodedPacket(spec.video.data, 'key', 0, 1 / 30), spec.video.meta),
+        audio.add(new EncodedPacket(spec.audio.data, 'key', 0, 1024 / spec.rate), spec.audio.meta),
+    ]);
+    await output.finalize();
+    const file = new Uint8Array(output.target.buffer);
     const header = boxesIn(file).filter((b) => b.type === 'ftyp' || b.type === 'moov');
     if (header.length !== 2) throw new Error('The video header could not be written');
     const bytes = concat(header.map((b) => file.subarray(b.start, b.end)));
