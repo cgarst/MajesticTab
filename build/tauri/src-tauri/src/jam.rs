@@ -20,12 +20,13 @@ use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, 
 use tokio_tungstenite::tungstenite::http;
 use tokio_tungstenite::tungstenite::Message;
 
+// Cast (`cast.rs`) browses for TVs through the same layer.
 #[cfg(target_vendor = "apple")]
 #[path = "jam_dnssd.rs"]
-mod discovery;
+pub(crate) mod discovery;
 #[cfg(not(target_vendor = "apple"))]
 #[path = "jam_mdns.rs"]
-mod discovery;
+pub(crate) mod discovery;
 
 // A classroom is about 30 people; a connection is one task and a few small messages a second.
 const MAX_CLIENTS: usize = 32;
@@ -92,9 +93,12 @@ pub struct HostInfo {
 
 #[derive(Serialize, Clone)]
 pub struct DiscoveredHost {
-    name: String,
-    addr: String,
-    port: u16,
+    pub(crate) name: String,
+    pub(crate) addr: String,
+    pub(crate) port: u16,
+    /// The service's TXT record. Jam ignores it; Cast reads the friendly name (`fn`) and model (`md`).
+    #[serde(skip_serializing_if = "std::collections::HashMap::is_empty")]
+    pub(crate) txt: std::collections::HashMap<String, String>,
 }
 
 fn local_addresses() -> Vec<String> {

@@ -9,6 +9,7 @@ use tauri::RunEvent;
 mod debug_bridge;
 #[cfg(feature = "debug-tools")]
 mod debug_restore;
+mod cast;
 mod jam;
 mod library_folder;
 mod library_read;
@@ -331,6 +332,7 @@ pub fn run() {
         .manage(OpenedFilesState(Mutex::new(initial_files)))
         .manage(OpenedUrlsState(Mutex::new(initial_urls)))
         .manage(jam::JamState::default())
+        .manage(cast::CastState::default())
         // Launched with a file (open with, CLI argument), the window comes up without the webview holding keyboard
         // focus on macOS and Linux, so Space and the arrows do nothing until the first click. Hand it focus once loaded.
         .on_page_load(|webview, payload| {
@@ -507,6 +509,12 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         stem_split::stem_split_remove_model,
         #[cfg(stem_split)]
         stem_split::stem_split_note,
+        cast::cast_discover,
+        cast::cast_file_begin,
+        cast::cast_file_append,
+        cast::cast_start,
+        cast::cast_control,
+        cast::cast_stop,
         jam::jam_now_ms,
         jam::jam_debug_autostart,
         keep_screen_awake,
@@ -582,6 +590,12 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         stem_split::stem_split_remove_model,
         #[cfg(stem_split)]
         stem_split::stem_split_note,
+        cast::cast_discover,
+        cast::cast_file_begin,
+        cast::cast_file_append,
+        cast::cast_start,
+        cast::cast_control,
+        cast::cast_stop,
         jam::jam_now_ms,
         jam::jam_debug_autostart,
         keep_screen_awake,

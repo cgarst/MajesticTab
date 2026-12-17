@@ -50,6 +50,7 @@ import { initBackupRestore } from './backupRestore.js';
 import { showToast } from './utils/toast.js';
 import { initGamepadManager } from './utils/gamepadManager.js';
 import { initJamMode } from './jam/jamManager.js';
+import { initCast } from './cast/castUi.js';
 import { getDefaultPart, setDefaultPart } from './audioSync/libraryAudio.js';
 import { applyPlatformDefaults, getDefaultView, getDefaultLandscapePageLayout } from './utils/platformUtils.js';
 import { initIOSAudioUnlock, isIOSDevice } from './utils/iosAudioUnlock.js';
@@ -1066,6 +1067,7 @@ async function initAppInner() {
     setupGlobalRewindButton();
     initGamepadManager();
     initJamMode({ loadFile, getCurrentFile, recordFileToRecents });
+    initCast().catch((error) => console.error('[Cast]', error));
     initToolsMenu();
     initReaderViewMenu();
     initGuitarMenu();

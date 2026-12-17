@@ -196,6 +196,23 @@ extern "C" fn on_browse(
 struct Resolved {
     host: Option<String>,
     port: u16,
+    txt: HashMap<String, String>,
+}
+
+/// A TXT record is a run of length-prefixed `key=value` strings.
+fn parse_txt(bytes: &[u8]) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let len = bytes[i] as usize;
+        i += 1;
+        let Some(item) = bytes.get(i..i + len) else { break };
+        i += len;
+        if let Some((k, v)) = String::from_utf8_lossy(item).split_once('=') {
+            out.insert(k.to_string(), v.to_string());
+        }
+    }
+    out
 }
 
 extern "C" fn on_resolve(
@@ -206,14 +223,17 @@ extern "C" fn on_resolve(
     _fullname: *const c_char,
     host: *const c_char,
     port: u16,
-    _txt_len: u16,
-    _txt: *const u8,
+    txt_len: u16,
+    txt: *const u8,
     ctx: *mut c_void,
 ) {
     let out = unsafe { &mut *(ctx as *mut Resolved) };
     if err == 0 {
         out.host = Some(cstr(host));
         out.port = u16::from_be(port);
+        if !txt.is_null() && txt_len > 0 {
+            out.txt = parse_txt(unsafe { std::slice::from_raw_parts(txt, txt_len as usize) });
+        }
     }
 }
 
@@ -287,6 +307,7 @@ fn resolve(found: &Found, deadline: Instant) -> Option<DiscoveredHost> {
         name: found.name.clone(),
         addr: ip?,
         port: resolved.port,
+        txt: resolved.txt,
     })
 }
 

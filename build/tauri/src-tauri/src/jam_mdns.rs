@@ -52,7 +52,12 @@ pub fn discover(service_type: &str, timeout: Duration) -> Result<Vec<DiscoveredH
                         .strip_suffix(&format!(".{service_type}"))
                         .unwrap_or(&fullname)
                         .to_string();
-                    found.insert(fullname, DiscoveredHost { name: label, addr: ip.to_string(), port: info.get_port() });
+                    let txt = info
+                        .get_properties()
+                        .iter()
+                        .map(|p| (p.key().to_string(), p.val_str().to_string()))
+                        .collect();
+                    found.insert(fullname, DiscoveredHost { name: label, addr: ip.to_string(), port: info.get_port(), txt });
                 }
             }
             Ok(_) => {}

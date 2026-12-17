@@ -40,6 +40,11 @@ tokio = { version = "1.54.0", features = ["rt-multi-thread", "net", "sync", "tim
 tokio-tungstenite = "0.30.0"
 futures-util = "0.3.34"
 local-ip-address = "0.6.13"
+# Cast to a TV: CASTV2 to the stock Default Media Receiver (src/cast.rs), and the small HTTP server that hands it the video
+rust_cast = "0.21"
+# rust_cast takes its TLS provider from the process, and this build has more than one, so cast.rs installs ring
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tiny_http = "0.12"
 # The library read in Rust (reconcile, hashing, pack summaries); a Tauri-free crate so tests/libraryReadParity.test.mjs can run it alone
 library-read = { path = "../library-read" }
 

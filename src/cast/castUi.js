@@ -1,0 +1,154 @@
+// castUi.js
+// Cast to TV in the reader: the Tools row, the TV picker, and the cover that replaces the tab while a cast runs (the TV
+// name, what it is doing, and Stop casting). The tab stays laid out underneath, so its bar and the player keep working.
+
+import { showToast } from '../utils/toast.js';
+import { setMulticastEnabled, discoverReceivers } from './castTransport.js';
+import { castSupported, endCast, isCasting, onCastChange, startCasting } from './castSession.js';
+
+const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const clock = (seconds) => {
+    const total = Math.max(0, Math.floor(seconds));
+    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+};
+
+const TV_WORDS = { loading: 'Starting', playing: 'Playing', paused: 'Paused', buffering: 'Buffering' };
+
+function createPicker() {
+    const backdrop = document.createElement('div');
+    backdrop.id = 'castModal';
+    backdrop.className = 'theme-modal-backdrop';
+    backdrop.setAttribute('role', 'dialog');
+    backdrop.setAttribute('aria-modal', 'true');
+    backdrop.setAttribute('aria-labelledby', 'castModalTitle');
+    backdrop.setAttribute('aria-hidden', 'true');
+    backdrop.style.display = 'none';
+    backdrop.innerHTML = `
+      <section class="theme-modal-card cast-modal-card">
+        <header class="theme-modal-header">
+          <div class="theme-modal-title-group"><div class="theme-modal-titles"><h2 class="theme-modal-title mb-0" id="castModalTitle">Cast to TV</h2></div></div>
+          <div class="theme-modal-actions">
+            <button type="button" class="brand-btn theme-modal-close-btn p-1 px-2" id="castModalCloseBtn" aria-label="Close modal"><i class="bi-x-lg"></i></button>
+          </div>
+        </header>
+        <div class="theme-modal-body cast-modal-body" id="castModalBody"></div>
+      </section>`;
+    document.body.appendChild(backdrop);
+    const body = backdrop.querySelector('#castModalBody');
+    let receivers = [];
+    let searching = false;
+    let failed = '';
+
+    const isOpen = () => backdrop.style.display === 'flex' && !backdrop.classList.contains('is-closing');
+
+    function render() {
+        const rows = receivers.map((r, i) => `
+          <button type="button" class="cast-row" data-cast-pick="${i}">
+            <span class="cast-row-name">${esc(r.name)}</span>
+            <span class="cast-row-model">${esc(r.model)}</span>
+          </button>`).join('');
+        const note = searching
+            ? 'Looking for TVs on this network'
+            : failed || (receivers.length ? '' : 'No TV found on this network');
+        body.innerHTML = `
+          <div class="cast-list">${rows}</div>
+          ${note ? `<p class="cast-note" role="status">${esc(note)}</p>` : ''}
+          <div class="cast-actions"><button type="button" class="btn btn-sm btn-theme-outline" data-cast-again ${searching ? 'disabled' : ''}>Search again</button></div>`;
+    }
+
+    async function search() {
+        if (searching) return;
+        searching = true;
+        failed = '';
+        render();
+        try {
+            receivers = await discoverReceivers(3000);
+        } catch (error) {
+            failed = `Could not search: ${error}`;
+        }
+        searching = false;
+        if (isOpen()) render();
+    }
+
+    function open() {
+        backdrop.classList.remove('is-closing');
+        backdrop.classList.add('show');
+        backdrop.style.display = 'flex';
+        backdrop.setAttribute('aria-hidden', 'false');
+        document.body.classList.add('modal-open');
+        setMulticastEnabled(true);
+        receivers = [];
+        search();
+    }
+
+    function close() {
+        if (!isOpen()) return;
+        setMulticastEnabled(false);
+        backdrop.setAttribute('aria-hidden', 'true');
+        document.body.classList.remove('modal-open');
+        backdrop.classList.remove('show', 'is-closing');
+        backdrop.style.display = 'none';
+    }
+
+    backdrop.addEventListener('click', (event) => {
+        if (event.target === backdrop || event.target.closest('#castModalCloseBtn')) { close(); return; }
+        if (event.target.closest('[data-cast-again]')) { search(); return; }
+        const pick = event.target.closest('[data-cast-pick]');
+        if (!pick) return;
+        const receiver = receivers[Number(pick.dataset.castPick)];
+        close();
+        startCasting(receiver).catch((error) => showToast(error.message || String(error), 'error'));
+    });
+    document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && isOpen()) close(); });
+    return { open };
+}
+
+function createCover() {
+    const cover = document.createElement('div');
+    cover.id = 'castCover';
+    cover.hidden = true;
+    cover.setAttribute('aria-live', 'polite');
+    cover.innerHTML = `
+      <div class="cast-cover-body">
+        <div class="cast-cover-title" id="castCoverTitle"></div>
+        <div class="cast-cover-line" id="castCoverLine"></div>
+        <div class="cast-cover-track" id="castCoverTrack" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="cast-cover-fill" id="castCoverFill"></div></div>
+        <button type="button" class="btn btn-theme-primary" id="castStopBtn">Stop casting</button>
+      </div>`;
+    (document.getElementById('mainContent') || document.body).appendChild(cover);
+    const title = cover.querySelector('#castCoverTitle');
+    const line = cover.querySelector('#castCoverLine');
+    const track = cover.querySelector('#castCoverTrack');
+    const fill = cover.querySelector('#castCoverFill');
+    cover.querySelector('#castStopBtn').addEventListener('click', () => endCast(true));
+
+    onCastChange((s) => {
+        cover.hidden = s.phase === 'idle';
+        if (s.phase === 'idle') return;
+        const name = s.receiver?.name || 'the TV';
+        const casting = s.phase === 'casting';
+        title.textContent = casting ? `Casting to ${name}` : 'Getting the TV view ready';
+        line.textContent = casting ? `${TV_WORDS[s.tv] || ''} · ${clock(s.time)} of ${clock(s.seconds)}` : s.stage;
+        track.hidden = casting;
+        fill.style.width = `${Math.round(s.progress * 100)}%`;
+        track.setAttribute('aria-valuenow', String(Math.round(s.progress * 100)));
+    });
+}
+
+/** Wires the Tools row, the picker and the cover; the row stays hidden where this build or webview cannot cast. */
+export async function initCast() {
+    const pill = document.getElementById('castPill');
+    if (!pill) return;
+    if (!(await castSupported())) { pill.remove(); return; }
+    pill.style.display = '';
+    const picker = createPicker();
+    createCover();
+    const label = document.getElementById('castStatusLabel');
+    onCastChange((s) => { if (label) label.textContent = s.phase === 'idle' ? 'Show the tab on a TV' : `Casting to ${s.receiver?.name || 'a TV'}`; });
+    document.getElementById('castToggleBtn')?.addEventListener('click', () => {
+        if (isCasting()) return;
+        if (!window.gpApi?.score) { showToast('Open a Guitar Pro tab to cast it', 'info'); return; }
+        picker.open();
+    });
+}
