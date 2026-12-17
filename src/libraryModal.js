@@ -5244,48 +5244,33 @@ function setupSongRowActions(container) {
             const albumTitle = exploreLibBtn.dataset.albumTitle || selectedAlbum?.title;
             const targetAlb = selectedArtist?.albums?.find(a => a.title === albumTitle) || selectedAlbum;
             if (!selectedArtist || !targetAlb) return;
-            const origHtml = exploreLibBtn.innerHTML;
-            exploreLibBtn.disabled = true;
-            exploreLibBtn.innerHTML = '<span class="mt-loader me-1" aria-hidden="true"><i></i><i></i><i></i></span> Looking up...';
+            const artistName = selectedArtist.name;
+            const releaseGroupMbid = targetAlb.albumMbid || targetAlb.songs?.find(s => s.albumMbid)?.albumMbid || null;
 
-            try {
-                let releaseGroupMbid = targetAlb.albumMbid || targetAlb.songs?.find(s => s.albumMbid)?.albumMbid;
-                if (!releaseGroupMbid) {
-                    const q = `${selectedArtist.name} ${targetAlb.title}`;
-                    const results = await searchMusicBrainz(q, 'album');
+            // Save library view state to viewHistory
+            viewHistory.push({
+                view: 'library',
+                libraryBrowseMode,
+                selectedArtist,
+                selectedAlbum: targetAlb,
+                selectedAlbumFilter,
+                selectedFolderPath: [...selectedFolderPath],
+                selectedTuning
+            });
+
+            // The menu closes on the click, so the loading view is drawn at once; an album with no id is looked up from inside it
+            const content = document.getElementById('libraryModalContent') || container;
+            await exploreAlbumTracklist(releaseGroupMbid, content, null, {
+                title: targetAlb.title,
+                artist: artistName,
+                year: targetAlb.year,
+                coverUrl: targetAlb.coverUrl,
+                resolveMbid: async () => {
+                    const results = await searchMusicBrainz(`${artistName} ${targetAlb.title}`, 'album');
                     const match = results.find(r => (r.title || '').toLowerCase() === targetAlb.title.toLowerCase()) || results[0];
-                    if (match) {
-                        releaseGroupMbid = match.id;
-                    }
+                    return match?.id || null;
                 }
-
-                if (!releaseGroupMbid) {
-                    showToast(`Could not find "${targetAlb.title}" in the MusicBrainz Catalog.`, 'warning');
-                    exploreLibBtn.innerHTML = origHtml;
-                    exploreLibBtn.disabled = false;
-                    return;
-                }
-
-                // Save library view state to viewHistory
-                viewHistory.push({
-                    view: 'library',
-                    libraryBrowseMode,
-                    selectedArtist,
-                    selectedAlbum: targetAlb,
-                    selectedAlbumFilter,
-                    selectedFolderPath: [...selectedFolderPath],
-                    selectedTuning
-                });
-
-                searchSubView = { type: 'tracks', releaseGroupMbid, fromView: 'library' };
-                const content = document.getElementById('libraryModalContent') || container;
-                await exploreAlbumTracklist(releaseGroupMbid, content, false);
-            } catch (err) {
-                console.error('Failed to explore album tracklist:', err);
-                showToast(`Failed to load tracklist: ${err.message}`, 'error');
-                exploreLibBtn.innerHTML = origHtml;
-                exploreLibBtn.disabled = false;
-            }
+            });
         });
     });
 
@@ -5749,6 +5734,17 @@ async function exploreAlbumTracklist(releaseGroupMbid, container, parentArtist =
     targetContainer.querySelector('#cancelFetchTracklistBtn')?.addEventListener('click', goBackToAlbumsOrParent);
 
     try {
+        if (!releaseGroupMbid) {
+            releaseGroupMbid = await albumPreload?.resolveMbid?.();
+            if (thisFetchToken !== currentExploreTracklistToken || !targetContainer.isConnected) return;
+            if (!releaseGroupMbid) {
+                showToast(`Could not find "${preloadTitle}" in the MusicBrainz Catalog.`, 'warning');
+                // Back to the album, with nothing left to go forward to
+                if (await handleBack()) forwardHistory.pop();
+                return;
+            }
+            if (searchSubView) searchSubView.releaseGroupMbid = releaseGroupMbid;
+        }
         const albumData = await getAlbumTracks(releaseGroupMbid);
         if (thisFetchToken !== currentExploreTracklistToken) return;
 
