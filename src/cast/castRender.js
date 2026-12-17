@@ -1,7 +1,8 @@
 // castRender.js
-// Renders the open score as a TV video: 1080p frames with the app's own cursor and page-turn countdown, plus the mixed
-// audio, muxed into one MP4 the TV can play from a file. It runs far faster than real time (a 4 minute song in under a
-// minute), so the device is only a controller afterwards. See castSession.js for what happens to the file.
+// Draws the open score as TV video: frames with the app's own cursor and page-turn countdown, plus the mixed audio, cut into
+// the segments of an HLS stream (castFmp4.js). The audio is mixed and encoded once up front; a video segment is drawn only
+// when the TV asks for it (castFeed.js), so playing starts after the first few seconds are drawn, and a seek on the TV is a
+// request for a different segment. See castSession.js for how it is played.
 //
 // Vertical scroll shows two rows of staff systems scaled to fit; the cursor's row is always the top one. Horizontal scroll
 // shows the one long strip with the cursor held at 30% from the left. The score is laid out by the live AlphaTab
@@ -10,6 +11,7 @@
 import { getMixerTracks, staffGroupBounds } from '../gpProcessor/gpPlayer.js';
 import { buildPillVPath, READER_CURSOR_WIDTH } from '../utils/readerCursorShape.js';
 import { countFor, getShowTurnCount } from '../utils/turnCount.js';
+import { buildInit, buildSegment } from './castFmp4.js';
 
 // The picture's size follows the receiver. Google's supported-media table: a Chromecast (1st to 3rd generation) and Android
 // TV take H.264 High to level 4.1 at 1080p30, but a Nest Hub is limited to 720p (720p60 on the Hub, 720p30 on the Hub Max)
@@ -23,7 +25,11 @@ let H = 1080;
 let VIDEO_CODEC = PROFILES['1080p'].codec;
 let MARGIN = 40;            // frame pixels above the first row (vertical)
 const FPS = 30;
-const RATE = 44100;
+const RATE = 48000;
+// A segment is 6.4 s: a whole number of video frames (192) and of AAC frames (300 of 1024 samples at 48 kHz), so each starts on both
+const SEGMENT_FRAMES = 192;
+const AAC_PER_SEGMENT = 300;
+const AAC_SAMPLES = 1024;
 
 /** The profile for a receiver's model name (`md` in its advertisement). */
 export function profileFor(model = '') {
@@ -155,7 +161,8 @@ function tileCache(tiles, scale, fontCss, keep) {
         image.src = sources.get(i);
         await image.decode();
         const canvas = new OffscreenCanvas(Math.ceil(t.w * scale), Math.ceil(t.h * scale));
-        const g = canvas.getContext('2d');
+        // On the CPU like the frame they are drawn into: a tile held by the graphics card is read back for every frame
+        const g = canvas.getContext('2d', { willReadFrequently: true });
         g.fillStyle = paper;
         g.fillRect(0, 0, canvas.width, canvas.height);
         g.drawImage(image, 0, 0, canvas.width, canvas.height);
@@ -242,14 +249,25 @@ async function verticalView(api, container, fontCss) {
     const cursor = cursorAt(api, place);
     const colours = themeColours();
     const paper = sheetBackground();
-    const state = { target: 0, from: 0, since: -1e9, y: systems[0].realBounds.y };
+    // The scroll position of every frame, worked out up front so that a segment can be drawn without the ones before it
+    const scroll = (rows) => {
+        const ys = new Float32Array(rows.length);
+        let target = 0;
+        let from = systems[0].realBounds.y;
+        let since = -1e9;
+        let y = from;
+        for (let i = 0; i < rows.length; i++) {
+            const seconds = i / FPS;
+            if (rows[i] !== target) { from = y; target = rows[i]; since = seconds; }
+            y = from + (systems[target].realBounds.y - from) * smooth((seconds - since) / EASE_S);
+            ys[i] = y;
+        }
+        return ys;
+    };
 
-    const draw = async (g, tick, seconds, mark) => {
+    const draw = async (g, tick, y, mark) => {
         const c = cursor(tick);
-        if (c.system !== state.target) { state.from = state.y; state.target = c.system; state.since = seconds; }
-        const dest = systems[state.target].realBounds.y;
-        state.y = state.from + (dest - state.from) * smooth((seconds - state.since) / EASE_S);
-        const viewTop = state.y - MARGIN / scale;
+        const viewTop = y - MARGIN / scale;
         const viewH = H / scale;
         g.fillStyle = paper;
         g.fillRect(0, 0, W, H);
@@ -264,7 +282,7 @@ async function verticalView(api, container, fontCss) {
             drawTurnMark(g, colours, scale, -6, Math.max(staff.y - 36, viewTop + 2) - viewTop, mark);
         }
     };
-    return { draw, system: (tick) => cursor(tick).system };
+    return { draw, scroll, system: (tick) => cursor(tick).system };
 }
 
 /** The app's cursor: a pill with a pointed bottom and a 2 px outline in the playhead colour. */
@@ -348,7 +366,7 @@ async function horizontalView(api, fontCss) {
         g.fillRect((x - viewX) * scale - 2, bandTop, 4, bandH);
     };
     void systems;
-    return { draw, system: () => 0 };
+    return { draw, scroll: null, system: () => 0 };
 }
 
 /** The song's audio and, for each moment of it, the tick it is at (a chunk's tick is where it ends, so pair it by samples). */
@@ -390,22 +408,68 @@ async function renderAudio(api, signal, report) {
     return { chunks, endMs, tickAt };
 }
 
+/** The mix as AAC frames, one per 1024 samples, and the codec details the init segment needs. */
+async function encodeAudio(chunks, signal, report) {
+    const frames = [];
+    let meta = null;
+    let failure = null;
+    const sound = new AudioEncoder({
+        output: (chunk, info) => {
+            const data = new Uint8Array(chunk.byteLength);
+            chunk.copyTo(data);
+            frames.push(data);
+            meta ||= info;
+        },
+        error: (e) => { failure = e; },
+    });
+    sound.configure({ codec: AUDIO_CODEC, sampleRate: RATE, numberOfChannels: 2, bitrate: 160000 });
+    let at = 0;
+    for (const interleaved of chunks) {
+        aborted(signal);
+        const n = interleaved.length / 2;
+        const planar = new Float32Array(interleaved.length);
+        for (let i = 0; i < n; i++) { planar[i] = interleaved[2 * i]; planar[n + i] = interleaved[2 * i + 1]; }
+        const data = new AudioData({ format: 'f32-planar', sampleRate: RATE, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round((at * 1e6) / RATE), data: planar });
+        sound.encode(data);
+        data.close();
+        at += n;
+        while (sound.encodeQueueSize > 16) await pause(1);
+        report(at / Math.max(1, chunks.reduce((m, c) => m + c.length / 2, 0)));
+    }
+    await sound.flush();
+    if (failure) throw failure;
+    if (!frames.length || !meta) throw new Error('The sound could not be encoded');
+    return { frames, meta };
+}
+
 /**
+ * The song as a stream: the audio is ready, and `init()` and `segment(n)` draw the pieces the TV asks for. The reader's own
+ * layout is changed (vertical) until `dispose()`.
  * @param {object} options
  * @param {object} options.api the open score's AlphaTab instance
  * @param {boolean} options.horizontal the reader's horizontal scroll setting
  * @param {'1080p'|'720p'} [options.profile] the picture size (see `profileFor`)
- * @param {(phase:'layout'|'audio'|'video'|'finish', fraction:number) => void} [options.onProgress]
+ * @param {(phase:'layout'|'audio', fraction:number) => void} [options.onProgress]
  * @param {AbortSignal} [options.signal]
- * @returns {Promise<{ bytes: Uint8Array, seconds: number }>}
+ * @returns {Promise<{ seconds: number, segmentSeconds: number, count: number, init: () => Promise<Uint8Array>, segment: (n: number) => Promise<Uint8Array>, dispose: () => Promise<void> }>}
  */
-export async function renderCastVideo({ api, horizontal, profile = '1080p', onProgress = () => {}, signal }) {
+export async function createCastStream({ api, horizontal, profile = '1080p', onProgress = () => {}, signal }) {
     const chosen = useProfile(profile);
-    const { Muxer, ArrayBufferTarget } = await loadMuxer();
+    const muxerModule = await loadMuxer();
     const fontCss = await notationFontCss();
     const container = document.querySelector('#output .alphaTabContainer');
     const saved = { width: container.style.width, minWidth: container.style.minWidth };
     let relaid = false;
+    const dispose = async () => {
+        // The reader's own layout comes back
+        if (!relaid) return;
+        relaid = false;
+        container.style.width = saved.width;
+        container.style.minWidth = saved.minWidth;
+        await layoutAgain(api, container, null).catch(() => {});
+        container.style.width = saved.width;
+        container.style.minWidth = saved.minWidth;
+    };
     try {
         onProgress('layout', 0);
         let view;
@@ -418,8 +482,10 @@ export async function renderCastVideo({ api, horizontal, profile = '1080p', onPr
         aborted(signal);
         onProgress('layout', 1);
 
-        const audio = await renderAudio(api, signal, (f) => onProgress('audio', f));
+        const audio = await renderAudio(api, signal, (f) => onProgress('audio', f * 0.7));
+        const aac = await encodeAudio(audio.chunks, signal, (f) => onProgress('audio', 0.7 + 0.3 * f));
         const total = Math.floor((audio.endMs / 1000) * FPS);
+        const count = Math.ceil(total / SEGMENT_FRAMES);
 
         // The turn countdown needs to know, for every frame, how long until the cursor changes row
         const rows = new Int16Array(total);
@@ -433,77 +499,95 @@ export async function renderCastVideo({ api, horizontal, profile = '1080p', onPr
             const n = countFor((j - i) / FPS);
             return n ? { n, up: rows[j] < rows[i] } : null;
         };
+        const scrolls = view.scroll ? view.scroll(rows) : null;
 
-        const target = new ArrayBufferTarget();
-        const muxer = new Muxer({
-            target,
-            video: { codec: 'avc', width: W, height: H },
-            audio: { codec: 'aac', numberOfChannels: 2, sampleRate: RATE },
-            fastStart: 'in-memory',   // the index first, so the TV starts without reading the file to its end
-        });
         let failure = null;
-        // An error inside an encoder's callback is swallowed, leaving a file without its video, so each is kept and thrown below
-        const keep = (fn) => (chunk, meta) => { try { fn(chunk, meta); } catch (e) { failure ||= e; } };
+        let bucket = [];
+        let videoMeta = null;
+        // This webview's encoder reports no usable duration for a chunk, so each is kept with its data and counted by position
         const video = new VideoEncoder({
-            // This webview's encoder reports no usable duration for a chunk, which the muxer refuses: every frame lasts one tick
-            output: keep((chunk, meta) => {
+            output: (chunk, info) => {
                 const data = new Uint8Array(chunk.byteLength);
                 chunk.copyTo(data);
-                muxer.addVideoChunkRaw(data, chunk.type, chunk.timestamp, Math.round(1e6 / FPS), meta);
-            }),
+                bucket.push({ data, key: chunk.type === 'key' });
+                videoMeta ||= info;
+            },
             error: (e) => { failure = e; },
         });
-        video.configure({ codec: VIDEO_CODEC, width: W, height: H, bitrate: horizontal ? chosen.horizontal : chosen.vertical, framerate: FPS, latencyMode: 'quality' });
-        const sound = new AudioEncoder({ output: keep((chunk, meta) => muxer.addAudioChunk(chunk, meta)), error: (e) => { failure = e; } });
-        sound.configure({ codec: AUDIO_CODEC, sampleRate: RATE, numberOfChannels: 2, bitrate: 160000 });
-
+        // Real time rather than quality: no frame is held back to be reordered, so the samples stay in the order they were drawn
+        video.configure({ codec: VIDEO_CODEC, width: W, height: H, bitrate: horizontal ? chosen.horizontal : chosen.vertical, framerate: FPS, latencyMode: 'realtime' });
         const canvas = new OffscreenCanvas(W, H);
         const g = canvas.getContext('2d', { willReadFrequently: true });
-        for (let i = 0; i < total; i++) {
-            aborted(signal);
-            if (failure) throw failure;
-            await view.draw(g, audio.tickAt((i * 1000) / FPS), i / FPS, markAt(i));
-            // Handed over as pixels with the colour declared: a frame taken straight from the canvas is encoded as full-range
-            // sRGB (yuvj420p), which a Nest Hub decodes as black. TVs and the Hub play limited-range BT.709.
-            const frame = new VideoFrame(g.getImageData(0, 0, W, H).data, {
-                format: 'RGBA',
-                codedWidth: W,
-                codedHeight: H,
-                timestamp: Math.round((i * 1e6) / FPS),
-                colorSpace: { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false },
-            });
-            video.encode(frame, { keyFrame: i % (FPS * 2) === 0 });
-            frame.close();
-            while (video.encodeQueueSize > 8) await pause(1);
-            if (i % 15 === 0) { onProgress('video', i / total); await pause(0); }
-        }
-        await video.flush();
-        if (failure) throw failure;
 
-        onProgress('finish', 0);
-        let at = 0;
-        for (const interleaved of audio.chunks) {
-            const n = interleaved.length / 2;
-            const planar = new Float32Array(interleaved.length);
-            for (let i = 0; i < n; i++) { planar[i] = interleaved[2 * i]; planar[n + i] = interleaved[2 * i + 1]; }
-            const data = new AudioData({ format: 'f32-planar', sampleRate: RATE, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round((at * 1e6) / RATE), data: planar });
-            sound.encode(data);
-            data.close();
-            at += n;
-        }
-        await sound.flush();
-        if (failure) throw failure;
-        muxer.finalize();
-        onProgress('finish', 1);
-        return { bytes: new Uint8Array(target.buffer), seconds: audio.endMs / 1000 };
-    } finally {
-        // The reader's own layout comes back
-        if (relaid) {
-            container.style.width = saved.width;
-            container.style.minWidth = saved.minWidth;
-            await layoutAgain(api, container, null).catch(() => {});
-            container.style.width = saved.width;
-            container.style.minWidth = saved.minWidth;
-        }
+        /** Draws frames `first` up to `last` and returns them encoded, the first one a keyframe. */
+        const frames = async (first, last) => {
+            bucket = [];
+            for (let i = first; i < last; i++) {
+                aborted(signal);
+                if (failure) throw failure;
+                await view.draw(g, audio.tickAt((i * 1000) / FPS), scrolls?.[i], markAt(i));
+                // Handed over as pixels with the colour declared: a frame taken straight from the canvas is encoded as full-range
+                // sRGB (yuvj420p), which a Nest Hub decodes as black. TVs and the Hub play limited-range BT.709.
+                const frame = new VideoFrame(g.getImageData(0, 0, W, H).data, {
+                    format: 'RGBA',
+                    codedWidth: W,
+                    codedHeight: H,
+                    timestamp: Math.round((i * 1e6) / FPS),
+                    colorSpace: { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false },
+                });
+                video.encode(frame, { keyFrame: i === first });
+                frame.close();
+                while (video.encodeQueueSize > 8) await pause(1);
+                if (i % 8 === 0) await pause(0);
+            }
+            await video.flush();
+            if (failure) throw failure;
+            if (bucket.length !== last - first) throw new Error('The video encoder gave a different number of frames than it was sent');
+            return bucket;
+        };
+
+        let init = null;
+        const initOnce = async () => {
+            if (init) return init;
+            const first = (await frames(0, 1))[0];
+            init = buildInit(muxerModule, {
+                width: W, height: H, rate: RATE,
+                video: { data: first.data, meta: videoMeta },
+                audio: { data: aac.frames[0], meta: aac.meta },
+            });
+            return init;
+        };
+
+        // One piece is drawn at a time (they share the canvas and the encoder), and the layout is not put back during one
+        let chain = Promise.resolve();
+        const serial = (fn) => {
+            const run = chain.then(fn);
+            chain = run.catch(() => {});
+            return run;
+        };
+
+        return {
+            seconds: total / FPS,
+            segmentSeconds: SEGMENT_FRAMES / FPS,
+            count,
+            init: () => serial(async () => (await initOnce()).bytes),
+            segment: (n) => serial(async () => {
+                const { tracks } = await initOnce();
+                const first = n * SEGMENT_FRAMES;
+                const last = Math.min(total, first + SEGMENT_FRAMES);
+                if (n < 0 || first >= total) throw new Error('There is no such part of the song');
+                const drawn = await frames(first, last);
+                const at = (i) => Math.round((i * tracks.video.timescale) / FPS);
+                const samples = drawn.map((d, k) => ({ data: d.data, key: d.key, duration: at(first + k + 1) - at(first + k) }));
+                const firstSound = n * AAC_PER_SEGMENT;
+                const sound = aac.frames.slice(firstSound, last === total ? undefined : firstSound + AAC_PER_SEGMENT)
+                    .map((data) => ({ data, key: true, duration: AAC_SAMPLES }));
+                return buildSegment(tracks, n, { base: at(first), samples }, { base: firstSound * AAC_SAMPLES, samples: sound });
+            }),
+            dispose: async () => { await chain; try { video.close(); } catch (_) {} await dispose(); },
+        };
+    } catch (error) {
+        await dispose();
+        throw error;
     }
 }

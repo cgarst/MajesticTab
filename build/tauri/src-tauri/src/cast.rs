@@ -1,11 +1,12 @@
-//! Cast to a TV: the page renders a video of the score (cursor, countdown and the mixed audio in one MP4) and this
-//! module hands it to a Google Cast receiver. The device is only a controller afterwards.
+//! Cast to a TV: the page draws the score as video (cursor, countdown, the mixed audio) one segment at a time, and this
+//! module serves them to a Google Cast receiver as an HLS stream. The device is only a controller afterwards.
 //!
 //! No Google Cast SDK (proprietary, needs Play Services): `rust_cast` speaks CASTV2 to the stock Default Media
 //! Receiver. Receivers are found with the same mDNS layer Jam mode uses (`jam::discovery`).
 //!
-//! - `cast_file_*` stage the finished MP4 in the cache folder, in chunks like the stem split does.
-//! - `cast_start` serves that file on the LAN (random path, Range support), connects, launches the receiver and LOADs it.
+//! - `cast_start` serves a playlist and the segments on the LAN (random path), connects, launches the receiver and LOADs it.
+//! - A segment the receiver asks for and the page has not sent yet is requested with the `cast-segment` event; the request
+//!   waits for `cast_segment_put`. A seek on the TV is therefore just a request for another segment.
 //! - One worker thread owns the (blocking) connection: it polls the status once a second, sends the keep-alive, and
 //!   runs `cast_control` requests. A page that waits longer than `REPLY_WAIT` gets an error; the worker is dropped when
 //!   its socket fails.
@@ -16,24 +17,81 @@ use rust_cast::channels::media::{Media, PlayerState, StreamType};
 use rust_cast::channels::receiver::CastDeviceApp;
 use rust_cast::CastDevice;
 use serde::Serialize;
-use std::borrow::Cow;
-use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::collections::HashMap;
 use std::net::UdpSocket;
-use std::path::PathBuf;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State};
 
 const SERVICE_TYPE: &str = "_googlecast._tcp.local.";
 const REPLY_WAIT: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_secs(1);
 const PING: Duration = Duration::from_secs(5);
+/// How long a request for a segment waits for the page to draw it.
+const SEGMENT_WAIT: Duration = Duration::from_secs(120);
+/// Segments kept for a rewind; the farthest from the newest is dropped first.
+const KEEP_SEGMENTS: usize = 24;
 
 #[derive(Default)]
 pub struct CastState {
     session: Mutex<Option<Session>>,
+    store: Arc<Store>,
+}
+
+/// The init segment (`init`) and the media segments (`seg<N>`) the page has drawn, by name.
+#[derive(Default)]
+struct Store {
+    files: Mutex<HashMap<String, Arc<Vec<u8>>>>,
+    arrived: Condvar,
+    closed: AtomicBool,
+}
+
+impl Store {
+    fn open(&self) {
+        if let Ok(mut files) = self.files.lock() {
+            files.clear();
+        }
+        self.closed.store(false, Ordering::SeqCst);
+    }
+
+    fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+        if let Ok(mut files) = self.files.lock() {
+            files.clear();
+        }
+        self.arrived.notify_all();
+    }
+
+    fn put(&self, key: String, bytes: Vec<u8>) {
+        let Ok(mut files) = self.files.lock() else { return };
+        let index = |k: &str| k.strip_prefix("seg").and_then(|n| n.parse::<i64>().ok());
+        files.insert(key.clone(), Arc::new(bytes));
+        if let Some(newest) = index(&key) {
+            while files.keys().filter(|k| index(k).is_some()).count() > KEEP_SEGMENTS {
+                let Some(far) = files.keys().filter_map(|k| index(k).map(|i| (k.clone(), (i - newest).abs()))).max_by_key(|(_, d)| *d) else { break };
+                files.remove(&far.0);
+            }
+        }
+        self.arrived.notify_all();
+    }
+
+    /// The named file, asking the page for it (through `ask`) when it is not there yet.
+    fn wait_for(&self, key: &str, ask: impl Fn()) -> Option<Arc<Vec<u8>>> {
+        let started = Instant::now();
+        let mut files = self.files.lock().ok()?;
+        loop {
+            if let Some(found) = files.get(key) {
+                return Some(found.clone());
+            }
+            if self.closed.load(Ordering::SeqCst) || started.elapsed() >= SEGMENT_WAIT {
+                return None;
+            }
+            ask();
+            files = self.arrived.wait_timeout(files, Duration::from_secs(5)).ok()?.0;
+        }
+    }
 }
 
 struct Session {
@@ -70,14 +128,6 @@ fn text<E: std::fmt::Display>(error: E) -> String {
     error.to_string()
 }
 
-fn dir(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(app.path().app_cache_dir().map_err(text)?.join("cast"))
-}
-
-fn file(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(dir(app)?.join("video.mp4"))
-}
-
 /// Receivers on the network, found by browsing for a few seconds. Blocking, so off the async runtime.
 #[tauri::command]
 pub async fn cast_discover(timeout_ms: Option<u64>) -> Result<Vec<Receiver>, String> {
@@ -106,28 +156,27 @@ fn receivers(hosts: Vec<DiscoveredHost>) -> Vec<Receiver> {
     out
 }
 
-/// Starts an empty video file; `cast_file_append` adds to it.
+/// Hands the page's drawn segment (`init`, `seg0`, `seg1`, ...) to the server. The request body is one length byte, the name and
+/// then the bytes; on Android, whose webview cannot send bytes as they are, they come as base64 text with the name beside it.
 #[tauri::command]
-pub fn cast_file_begin(app: AppHandle) -> Result<(), String> {
-    let dir = dir(&app)?;
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).map_err(text)?;
-    File::create(file(&app)?).map_err(text)?;
-    Ok(())
-}
-
-#[tauri::command]
-pub fn cast_file_append(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
-    // Android's webview cannot send bytes as they are, so there they come as base64 text
-    let bytes = match request.body() {
-        tauri::ipc::InvokeBody::Raw(bytes) => Cow::Borrowed(bytes.as_slice()),
+pub fn cast_segment_put(state: State<'_, CastState>, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let (key, bytes) = match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => {
+            let length = *bytes.first().ok_or("Expected a name")? as usize;
+            let name = bytes.get(1..1 + length).ok_or("Expected a name")?;
+            (String::from_utf8_lossy(name).into_owned(), bytes[1 + length..].to_vec())
+        }
         tauri::ipc::InvokeBody::Json(body) => {
+            let key = body.get("key").and_then(|v| v.as_str()).ok_or("Expected a name")?.to_string();
             let encoded = body.get("base64").and_then(|v| v.as_str()).ok_or("Expected video")?;
-            Cow::Owned(base64::engine::general_purpose::STANDARD.decode(encoded).map_err(text)?)
+            (key, base64::engine::general_purpose::STANDARD.decode(encoded).map_err(text)?)
         }
     };
-    let mut out = OpenOptions::new().append(true).open(file(&app)?).map_err(text)?;
-    out.write_all(&bytes).map_err(text)
+    if key != "init" && !key.strip_prefix("seg").map_or(false, |n| n.parse::<u32>().is_ok()) {
+        return Err("Unknown segment".into());
+    }
+    state.store.put(key, bytes);
+    Ok(())
 }
 
 /// The address of this device that `host` can reach, found by asking the routing table (nothing is sent).
@@ -146,63 +195,81 @@ fn random_token() -> String {
     out
 }
 
-/// Serves `path` at `/<token>.mp4` with Range support (the receiver seeks with ranges), until the server is unblocked. Each
-/// request has its own thread: the receiver keeps one stream open while it asks for the place a seek goes to.
-fn serve(server: Arc<tiny_http::Server>, path: PathBuf, token: String) {
-    let url = format!("/{token}.mp4");
-    for request in server.incoming_requests() {
-        if request.url() != url {
-            let _ = request.respond(tiny_http::Response::empty(404));
-            continue;
+/// What the receiver is told about the stream: its length, and how long each segment lasts.
+#[derive(Clone, Copy)]
+struct Plan {
+    duration: f32,
+    segment: f32,
+}
+
+impl Plan {
+    fn count(&self) -> usize {
+        (self.duration / self.segment).ceil().max(1.0) as usize
+    }
+
+    fn playlist(&self) -> String {
+        let mut out = format!(
+            "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:{}\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MAP:URI=\"init.mp4\"\n",
+            self.segment.ceil() as u32
+        );
+        for n in 0..self.count() {
+            let length = (self.duration - n as f32 * self.segment).min(self.segment);
+            out.push_str(&format!("#EXTINF:{length:.6},\nseg{n}.m4s\n"));
         }
-        let path = path.clone();
-        std::thread::spawn(move || answer(request, &path));
+        out.push_str("#EXT-X-ENDLIST\n");
+        out
     }
 }
 
-fn answer(request: tiny_http::Request, path: &std::path::Path) {
-    let range = request
-        .headers()
-        .iter()
-        .find(|h| h.field.equiv("Range"))
-        .map(|h| h.value.to_string());
-    let Ok(mut f) = File::open(path) else {
+/// Serves `/<token>/index.m3u8`, `init.mp4` and `seg<N>.m4s` until the server is unblocked. Each request has its own thread: the
+/// receiver asks for several at once, and one may wait for the page to draw it.
+fn serve(server: Arc<tiny_http::Server>, app: AppHandle, store: Arc<Store>, plan: Plan, token: String) {
+    let prefix = format!("/{token}/");
+    for request in server.incoming_requests() {
+        let Some(name) = request.url().strip_prefix(prefix.as_str()).map(|n| n.split('?').next().unwrap_or("").to_string()) else {
+            let _ = request.respond(tiny_http::Response::empty(404));
+            continue;
+        };
+        let (app, store) = (app.clone(), store.clone());
+        std::thread::spawn(move || answer(request, &app, &store, plan, &name));
+    }
+}
+
+fn header(name: &str, value: &str) -> tiny_http::Header {
+    tiny_http::Header::from_bytes(name, value).unwrap()
+}
+
+fn answer(request: tiny_http::Request, app: &AppHandle, store: &Store, plan: Plan, name: &str) {
+    if name == "index.m3u8" {
+        let mut response = tiny_http::Response::from_string(plan.playlist());
+        response.add_header(header("Content-Type", "application/x-mpegURL"));
+        response.add_header(header("Access-Control-Allow-Origin", "*"));
+        let _ = request.respond(response);
+        return;
+    }
+    let key = if name == "init.mp4" {
+        "init".to_string()
+    } else if let Some(n) = name.strip_prefix("seg").and_then(|n| n.strip_suffix(".m4s")).filter(|n| n.parse::<usize>().map_or(false, |i| i < plan.count())) {
+        format!("seg{n}")
+    } else {
         let _ = request.respond(tiny_http::Response::empty(404));
         return;
     };
-    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
-    if len == 0 {
-        let _ = request.respond(tiny_http::Response::empty(404));
-        return;
-    }
-    let (start, end, partial) = match range.as_deref().and_then(|r| r.strip_prefix("bytes=")) {
-        Some(r) => {
-            let (a, b) = r.split_once('-').unwrap_or((r, ""));
-            let s: u64 = a.parse().unwrap_or(0);
-            let e: u64 = b.parse().unwrap_or(len - 1).min(len - 1);
-            (s, e, true)
+    let ask = || {
+        let _ = app.emit("cast-segment", &key);
+    };
+    match store.wait_for(&key, ask) {
+        Some(bytes) => {
+            let mut response = tiny_http::Response::from_data(bytes.as_ref().clone());
+            response.add_header(header("Content-Type", "video/mp4"));
+            response.add_header(header("Access-Control-Allow-Origin", "*"));
+            // The receiver closes a connection when it seeks; that is not an error
+            let _ = request.respond(response);
         }
-        None => (0, len - 1, false),
-    };
-    if start > end || f.seek(SeekFrom::Start(start)).is_err() {
-        let mut r = tiny_http::Response::empty(416);
-        r.add_header(tiny_http::Header::from_bytes("Content-Range", format!("bytes */{len}")).unwrap());
-        let _ = request.respond(r);
-        return;
+        None => {
+            let _ = request.respond(tiny_http::Response::empty(404));
+        }
     }
-    let size = end - start + 1;
-    let mut headers = vec![
-        tiny_http::Header::from_bytes("Content-Type", "video/mp4").unwrap(),
-        tiny_http::Header::from_bytes("Accept-Ranges", "bytes").unwrap(),
-        tiny_http::Header::from_bytes("Access-Control-Allow-Origin", "*").unwrap(),
-    ];
-    if partial {
-        headers.push(tiny_http::Header::from_bytes("Content-Range", format!("bytes {start}-{end}/{len}")).unwrap());
-    }
-    let status = if partial { 206 } else { 200 };
-    let response = tiny_http::Response::new(tiny_http::StatusCode(status), headers, f.take(size), Some(size as usize), None);
-    // The receiver closes a connection when it seeks; that is not an error
-    let _ = request.respond(response);
 }
 
 fn state_name(state: &PlayerState) -> &'static str {
@@ -237,9 +304,9 @@ fn open(addr: &str, port: u16, url: String, duration: Option<f32>) -> Result<Lin
     let media = Media {
         content_id: url,
         stream_type: StreamType::Buffered,
-        content_type: "video/mp4".into(),
+        content_type: "application/x-mpegURL".into(),
         metadata: None,
-        // With the length known the receiver can show and seek the bar without reading the whole file
+        // With the length known the receiver can show and seek the bar before it has fetched the segments
         duration,
     };
     let status = device
@@ -321,33 +388,36 @@ fn work(app: AppHandle, link: Link<'static>, commands: mpsc::Receiver<Command>) 
     }
 }
 
-/// Serves the staged video, connects to the receiver and starts it. Returns when the receiver accepted the file.
+/// Serves the stream, connects to the receiver and starts it. Returns when the receiver accepted it. `duration` is the
+/// song's length and `segment` the length of each piece, both in seconds.
 #[tauri::command]
 pub async fn cast_start(
     app: AppHandle,
     state: State<'_, CastState>,
     addr: String,
     port: u16,
-    duration: Option<f32>,
+    duration: f32,
+    segment: f32,
 ) -> Result<(), String> {
     cast_end(&state);
-    let path = file(&app)?;
-    if fs::metadata(&path).map(|m| m.len()).unwrap_or(0) == 0 {
+    if !(duration > 0.0 && segment > 0.0) {
         return Err("There is no video to cast".into());
     }
+    let plan = Plan { duration, segment };
     let mine = address_towards(&addr)?;
     let server = Arc::new(tiny_http::Server::http(("0.0.0.0", 0)).map_err(|e| e.to_string())?);
     let http_port = server.server_addr().to_ip().ok_or("No address")?.port();
     let token = random_token();
-    let url = format!("http://{mine}:{http_port}/{token}.mp4");
+    let url = format!("http://{mine}:{http_port}/{token}/index.m3u8");
+    state.store.open();
     {
-        let (server, path) = (server.clone(), path);
-        std::thread::spawn(move || serve(server, path, token));
+        let (server, store, handle) = (server.clone(), state.store.clone(), app.clone());
+        std::thread::spawn(move || serve(server, handle, store, plan, token));
     }
     let (opened, ready) = mpsc::channel();
     let (commands, inbox) = mpsc::channel();
     let handle = app.clone();
-    std::thread::spawn(move || match open(&addr, port, url, duration) {
+    std::thread::spawn(move || match open(&addr, port, url, Some(duration)) {
         Ok(link) => {
             let _ = opened.send(Ok(()));
             work(handle, link, inbox);
@@ -366,16 +436,19 @@ pub async fn cast_start(
         }
         Ok(Err(error)) => {
             server.unblock();
+            state.store.close();
             Err(error)
         }
         Err(_) => {
             server.unblock();
+            state.store.close();
             Err("The TV did not answer".into())
         }
     }
 }
 
 fn cast_end(state: &State<'_, CastState>) {
+    state.store.close();
     if let Some(session) = state.session.lock().ok().and_then(|mut s| s.take()) {
         let _ = session.commands.send(Command::Stop);
         session.server.unblock();
@@ -405,12 +478,9 @@ pub async fn cast_control(state: State<'_, CastState>, action: String, time: Opt
         .map_err(|_| "The TV did not answer".to_string())?
 }
 
-/// Stops the receiver app, so the TV goes back to its home screen, and removes the staged video.
+/// Stops the receiver app, so the TV goes back to its home screen, and drops the drawn segments.
 #[tauri::command]
-pub fn cast_stop(app: AppHandle, state: State<'_, CastState>) -> Result<(), String> {
+pub fn cast_stop(state: State<'_, CastState>) -> Result<(), String> {
     cast_end(&state);
-    if let Ok(dir) = dir(&app) {
-        let _ = fs::remove_dir_all(dir);
-    }
     Ok(())
 }

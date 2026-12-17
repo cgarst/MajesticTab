@@ -1,0 +1,118 @@
+// castFmp4.js
+// The pieces of a fragmented MP4 that a TV streams as HLS: one init segment (the file header: codecs and sizes) and, for each
+// stretch of the song, a media segment (a moof with the position of its samples, then the samples in an mdat).
+//
+// The init segment comes from mp4-muxer, which writes the codec details (avcC, esds) correctly; its fragments are discarded.
+// The media segments are written here, because the muxer starts every file at time zero and a segment drawn on its own, after
+// a seek, has to say where in the song it belongs (the tfdt box).
+
+const encoder = new TextEncoder();
+
+const u32 = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+
+function concat(parts) {
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) { out.set(p, at); at += p.length; }
+    return out;
+}
+
+function box(type, ...parts) {
+    const body = concat(parts.map((p) => (p instanceof Uint8Array ? p : Uint8Array.from(p))));
+    return concat([Uint8Array.from(u32(body.length + 8)), encoder.encode(type), body]);
+}
+
+/** The top-level boxes of `bytes` (or the children of a container, from `start` to `end`). */
+function boxesIn(bytes, start = 0, end = bytes.length) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const out = [];
+    let at = start;
+    while (at + 8 <= end) {
+        const size = view.getUint32(at);
+        if (size < 8) break;
+        out.push({ type: String.fromCharCode(...bytes.subarray(at + 4, at + 8)), start: at, end: at + size, body: at + 8 });
+        at += size;
+    }
+    return out;
+}
+
+/** What the media segments need to know about each track of an init segment. */
+function readTracks(init) {
+    const view = new DataView(init.buffer, init.byteOffset, init.byteLength);
+    const moov = boxesIn(init).find((b) => b.type === 'moov');
+    const tracks = {};
+    for (const trak of boxesIn(init, moov.body, moov.end).filter((b) => b.type === 'trak')) {
+        const kids = boxesIn(init, trak.body, trak.end);
+        const tkhd = kids.find((b) => b.type === 'tkhd');
+        const mdia = kids.find((b) => b.type === 'mdia');
+        const inner = boxesIn(init, mdia.body, mdia.end);
+        const mdhd = inner.find((b) => b.type === 'mdhd');
+        const hdlr = inner.find((b) => b.type === 'hdlr');
+        const wide = (b) => view.getUint8(b.body) === 1;
+        const kind = String.fromCharCode(...init.subarray(hdlr.body + 8, hdlr.body + 12));
+        tracks[kind === 'vide' ? 'video' : 'audio'] = {
+            id: view.getUint32(tkhd.body + (wide(tkhd) ? 20 : 12)),
+            timescale: view.getUint32(mdhd.body + (wide(mdhd) ? 20 : 12)),
+        };
+    }
+    if (!tracks.video || !tracks.audio) throw new Error('The video header is missing a track');
+    return tracks;
+}
+
+/**
+ * The init segment, and the timescale and id of each track.
+ * @param {{ Muxer: any, StreamTarget: any }} muxerModule mp4-muxer
+ * @param {{ width: number, height: number, rate: number, video: { data: Uint8Array, meta: any }, audio: { data: Uint8Array, meta: any } }} spec
+ *   the first video and audio chunk with the metadata the encoders gave with them
+ */
+export function buildInit({ Muxer, StreamTarget }, spec) {
+    const writes = [];
+    const target = new StreamTarget({ onData: (data, position) => writes.push({ position, data: data.slice() }) });
+    const muxer = new Muxer({
+        target,
+        video: { codec: 'avc', width: spec.width, height: spec.height },
+        audio: { codec: 'aac', numberOfChannels: 2, sampleRate: spec.rate },
+        fastStart: 'fragmented',
+    });
+    muxer.addVideoChunkRaw(spec.video.data, 'key', 0, 33333, spec.video.meta);
+    muxer.addAudioChunkRaw(spec.audio.data, 'key', 0, Math.round((1024 / spec.rate) * 1e6), spec.audio.meta);
+    muxer.finalize();
+    const size = writes.reduce((n, w) => Math.max(n, w.position + w.data.length), 0);
+    const file = new Uint8Array(size);
+    for (const w of writes) file.set(w.data, w.position);
+    const header = boxesIn(file).filter((b) => b.type === 'ftyp' || b.type === 'moov');
+    if (header.length !== 2) throw new Error('The video header could not be written');
+    const bytes = concat(header.map((b) => file.subarray(b.start, b.end)));
+    return { bytes, tracks: readTracks(bytes) };
+}
+
+const SYNC = 0x02000000;
+const NOT_SYNC = 0x01010000;
+
+function trackFragment(id, base, samples, dataOffset) {
+    const fullBox = (type, version, flags, ...parts) => box(type, [version, (flags >> 16) & 255, (flags >> 8) & 255, flags & 255], ...parts);
+    const tfhd = fullBox('tfhd', 0, 0x020000, u32(id));                           // offsets are from the start of the moof
+    const tfdt = fullBox('tfdt', 1, 0, u32(Math.floor(base / 2 ** 32)), u32(base >>> 0));
+    const rows = [];
+    for (const s of samples) rows.push(u32(s.duration), u32(s.data.length), u32(s.key ? SYNC : NOT_SYNC));
+    const trun = fullBox('trun', 0, 0x000701, u32(samples.length), u32(dataOffset), ...rows);
+    return box('traf', tfhd, tfdt, trun);
+}
+
+/**
+ * One media segment: video samples and audio samples, each with its duration (in the track's timescale) and whether it can be
+ * decoded on its own, and where in the song the first of each starts (also in the track's timescale).
+ * @param {{ video: { id: number }, audio: { id: number } }} tracks from `buildInit`
+ * @param {number} sequence the segment's number
+ * @param {{ base: number, samples: Array<{ data: Uint8Array, duration: number, key: boolean }> }} video
+ * @param {{ base: number, samples: Array<{ data: Uint8Array, duration: number, key: boolean }> }} audio
+ */
+export function buildSegment(tracks, sequence, video, audio) {
+    const mfhd = box('mfhd', [0, 0, 0, 0], u32(sequence + 1));
+    const moof = (videoAt, audioAt) => box('moof', mfhd,
+        trackFragment(tracks.video.id, video.base, video.samples, videoAt),
+        trackFragment(tracks.audio.id, audio.base, audio.samples, audioAt));
+    const headerSize = moof(0, 0).length + 8;               // the moof, then the mdat's own 8 bytes
+    const videoBytes = video.samples.reduce((n, s) => n + s.data.length, 0);
+    return concat([moof(headerSize, headerSize + videoBytes), box('mdat', ...video.samples.map((s) => s.data), ...audio.samples.map((s) => s.data))]);
+}

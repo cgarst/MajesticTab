@@ -510,8 +510,7 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         #[cfg(stem_split)]
         stem_split::stem_split_note,
         cast::cast_discover,
-        cast::cast_file_begin,
-        cast::cast_file_append,
+        cast::cast_segment_put,
         cast::cast_start,
         cast::cast_control,
         cast::cast_stop,
@@ -591,8 +590,7 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         #[cfg(stem_split)]
         stem_split::stem_split_note,
         cast::cast_discover,
-        cast::cast_file_begin,
-        cast::cast_file_append,
+        cast::cast_segment_put,
         cast::cast_start,
         cast::cast_control,
         cast::cast_stop,
