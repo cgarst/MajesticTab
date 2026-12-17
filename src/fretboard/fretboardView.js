@@ -4,6 +4,7 @@ import { NOTE_NAMES, midiToNoteName } from '../utils/tuningUtils.js';
 import { TRACK_PALETTE } from '../utils/trackColors.js';
 
 const TOTAL_FRETS = 24;
+const HAND_BAR_STEP = 8;   // one part's hand bar and the gap under it
 const SVG_WIDTH = 1150;
 const SINGLE_INLAY_FRETS = [3, 5, 7, 9, 15, 17, 19, 21];
 const DOUBLE_INLAY_FRETS = [12, 24];
@@ -29,6 +30,7 @@ export class FretboardView {
     constructor(container, options = {}) {
         this.container = container;
         this.onFretClick = options.onFretClick || null;
+        this.onFlashEnd = options.onFlashEnd || null;
         this.still = Boolean(options.still);
 
         this.stringCount = 6;
@@ -126,7 +128,8 @@ export class FretboardView {
     /**
      * Render or re-render the physical fretboard neck
      */
-    renderNeck({ stringCount = 6, tuning = null, capo = 0, isLeftHanded = false, isFlipped = false, displayMode = 'notes' } = {}) {
+    renderNeck({ stringCount = 6, tuning = null, capo = 0, isLeftHanded = false, isFlipped = false, displayMode = 'notes', partLanes = 0 } = {}) {
+        this.partLanes = partLanes;
         this.stringCount = Math.max(4, Math.min(10, stringCount));
         if (Array.isArray(tuning) && tuning.length === this.stringCount) {
             this.tuning = [...tuning];
@@ -142,7 +145,8 @@ export class FretboardView {
         const stringGap = this.stringCount <= 5 ? 20 : (this.stringCount === 6 ? 17 : 14);
         this.neckHeight = (this.stringCount - 1) * stringGap;
         const topMargin = 27; // the pick resting on string 1 reaches about 26px above it (23px body plus the overshoot)
-        this.totalHeight = topMargin + this.neckHeight + 32;
+        this.totalHeight = topMargin + this.neckHeight + 32 + this.partLanes * HAND_BAR_STEP;
+        this.handBarY = topMargin + this.neckHeight + 27; // under the fret numbers
 
         this.svg.setAttribute('viewBox', `0 0 ${SVG_WIDTH} ${this.totalHeight}`);
 
@@ -221,6 +225,15 @@ export class FretboardView {
         neckBg.setAttribute('height', `${this.neckHeight + 12}`);
         neckBg.setAttribute('rx', '4');
         this.svg.appendChild(neckBg);
+
+        // The frets the hand moves to next, under the inlays and strings
+        this.handBand = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        this.handBand.setAttribute('class', 'fretboard-hand-band');
+        this.handBand.setAttribute('y', `${topMargin - 6}`);
+        this.handBand.setAttribute('height', `${this.neckHeight + 12}`);
+        this.handBand.setAttribute('rx', '4');
+        this.handBand.style.display = 'none';
+        this.svg.appendChild(this.handBand);
     }
 
     buildInlays(topMargin) {
@@ -489,7 +502,77 @@ export class FretboardView {
         this.trailGroup.setAttribute('class', 'fretboard-trail');
         this.trailGroup.setAttribute('aria-hidden', 'true');
         this.svg.appendChild(this.trailGroup);
+        // Rings for the coming notes, also under the live markers
+        this.aheadGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        this.aheadGroup.setAttribute('class', 'fretboard-ahead');
+        this.aheadGroup.setAttribute('aria-hidden', 'true');
+        this.svg.appendChild(this.aheadGroup);
+        this.handGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        this.handGroup.setAttribute('class', 'fretboard-hand-bars');
+        this.handGroup.setAttribute('aria-hidden', 'true');
+        this.svg.appendChild(this.handGroup);
         this.svg.appendChild(poolGroup);
+    }
+
+    /**
+     * Ring the coming notes and mark the frets the hand moves to.
+     * @param {Array<Array<Object>>} groups notes per coming onset, nearest first
+     * @param {Array<{lo: number, hi: number, lane: number, trackColorIndex: number}>|null} moves where each part's hand
+     *     goes next: a band over the neck for a lone part, else a bar per part below it
+     */
+    showAhead(groups = [], moves = null) {
+        if (!this.aheadGroup) return;
+        this.aheadGroup.textContent = '';
+        const svgNS = 'http://www.w3.org/2000/svg';
+
+        // Farthest first, so the nearest ring is drawn on top
+        for (let rank = groups.length - 1; rank >= 0; rank--) {
+            for (const note of groups[rank]) {
+                if (note.fret < 0 || note.fret > TOTAL_FRETS) continue;
+                const open = note.fret === 0;
+                const g = document.createElementNS(svgNS, 'g');
+                g.setAttribute('class', `fretboard-ahead-marker rank-${rank + 1}${open ? ' is-open' : ''}`);
+                g.setAttribute('transform', `translate(${this.fretMidsX[note.fret]}, ${this.stringYs[this.getVisualString(note.string)]})`);
+                g.style.setProperty('--track-color', TRACK_PALETTE[note.trackColorIndex % TRACK_PALETTE.length]);
+                const ring = document.createElementNS(svgNS, 'circle');
+                ring.setAttribute('r', open ? '10' : '7.5');
+                g.appendChild(ring);
+                if (note.isDead) {
+                    const cross = document.createElementNS(svgNS, 'path');
+                    cross.setAttribute('d', 'M -3 -3 L 3 3 M 3 -3 L -3 3');
+                    g.appendChild(cross);
+                }
+                this.aheadGroup.appendChild(g);
+            }
+        }
+
+        this.showMoves(moves);
+    }
+
+    /** The hand band or bars alone, for `moves` as showAhead takes them. */
+    showMoves(moves = null) {
+        if (!this.handBand || !this.handGroup) return;
+        const svgNS = 'http://www.w3.org/2000/svg';
+        this.handGroup.textContent = '';
+        this.handBand.style.display = 'none';
+        for (const move of moves || []) {
+            if (move.lo < 1 || move.hi > TOTAL_FRETS) continue;
+            const from = this.fretWiresX[move.lo - 1];
+            const to = this.fretWiresX[move.hi];
+            const bar = this.partLanes ? document.createElementNS(svgNS, 'rect') : this.handBand;
+            bar.setAttribute('x', `${Math.min(from, to)}`);
+            bar.setAttribute('width', `${Math.abs(to - from)}`);
+            if (this.partLanes) {
+                bar.setAttribute('class', 'fretboard-hand-bar');
+                bar.setAttribute('y', `${this.handBarY + move.lane * HAND_BAR_STEP}`);
+                bar.setAttribute('height', '5');
+                bar.setAttribute('rx', '2');
+                bar.style.setProperty('--track-color', TRACK_PALETTE[move.trackColorIndex % TRACK_PALETTE.length]);
+                this.handGroup.appendChild(bar);
+            } else {
+                bar.style.display = '';
+            }
+        }
     }
 
     /** Turn the trail on or off, and set how long a played note takes to fade (ms). */
@@ -503,7 +586,7 @@ export class FretboardView {
         if (this.trailGroup) this.trailGroup.textContent = '';
     }
 
-    /** Leave a copy of each marker now showing, fading out over the trail time, before they are redrawn. */
+    /** Leave a small dot where each marker now showing sits, fading out over the trail time, before they are redrawn. */
     leaveTrail() {
         if (!this.trailEnabled || !this.trailGroup) return;
         const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -515,14 +598,18 @@ export class FretboardView {
             for (const old of [...this.trailGroup.children]) {
                 if (old.getAttribute('transform') === key) old.remove();
             }
-            const copy = el.cloneNode(true);
-            copy.setAttribute('class', 'fretboard-note-marker fretboard-trail-marker');
-            this.trailGroup.appendChild(copy);
-            const fade = reduceMotion || !copy.animate
+            const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+            dot.setAttribute('class', 'fretboard-trail-marker');
+            dot.setAttribute('r', '4.5');
+            dot.setAttribute('transform', key);
+            // A two-part marker keeps the first part's colour
+            dot.style.fill = marker.circle.style.display === 'none' ? marker.splitLeft.style.fill : marker.circle.style.fill;
+            this.trailGroup.appendChild(dot);
+            const fade = reduceMotion || !dot.animate
                 ? null
-                : copy.animate([{ opacity: 0.5 }, { opacity: 0 }], { duration: ms, easing: 'linear', fill: 'forwards' });
-            if (fade) fade.onfinish = () => copy.remove();
-            else setTimeout(() => copy.remove(), ms);
+                : dot.animate([{ opacity: 0.8 }, { opacity: 0 }], { duration: ms, easing: 'linear', fill: 'forwards' });
+            if (fade) fade.onfinish = () => dot.remove();
+            else setTimeout(() => dot.remove(), ms);
         }
         while (this.trailGroup.children.length > 80) this.trailGroup.firstChild.remove();
     }
@@ -775,6 +862,7 @@ export class FretboardView {
     clearActiveNotes() {
         this.clearPickReach();
         this.clearTrail();
+        this.showAhead();
         for (const marker of this.markerPool) {
             marker.element.style.display = 'none';
         }
@@ -867,7 +955,10 @@ export class FretboardView {
             isTieDestination: false,
             trackColorIndex: 0
         }]);
-        setTimeout(() => this.clearActiveNotes(), 450);
+        setTimeout(() => {
+            this.clearActiveNotes();
+            this.onFlashEnd?.();
+        }, 450);
     }
 
     getDefaultTuning(stringCount) {

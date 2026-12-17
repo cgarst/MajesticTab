@@ -2045,6 +2045,21 @@ export function attachAlphaTabApi(api, opts = {}) {
         if (!opts.virtualScore) applyDefaultPart();
     }
 
+    let fretClock = null; // { lookup, timeline }
+    fretboardController.playbackContext = () => {
+        const lookup = getMidiTickLookup(api);
+        if (lookup && fretClock?.lookup !== lookup) {
+            fretClock = { lookup, timeline: buildScoreTimeline(playedBarsFromLookup(lookup), api.score?.tempo) };
+        }
+        const heard = lookup && playbackActive() ? heardPosition(fretClock.timeline) : null;
+        return {
+            lookup,
+            loop: synthPlayerState.loopEnabled
+                ? { startBar: synthPlayerState.loopStartMeasure, endBar: synthPlayerState.loopEndMeasure }
+                : null,
+            secondsTo: heard?.secondsTo || null
+        };
+    };
     fretboardController.attachAlphaTabApi(api);
 
     // SoundFont Loaded Event

@@ -57,7 +57,7 @@ export function shimmerAt(delay, age) {
 export function fretboardSignature() {
     const f = fretboardController;
     if (!f.isOpen || !f.isScoreAvailable) return false;
-    return [f.displayMode, f.isLeftHanded, f.isFlipped, f.trailEnabled, f.aheadEnabled, f.stringCount, f.tuning, f.capo];
+    return [f.displayMode, f.isLeftHanded, f.isFlipped, f.trailEnabled, f.aheadEnabled, f.partLanes(), f.stringCount, f.tuning, f.capo];
 }
 
 /**
@@ -74,7 +74,7 @@ export function castFretboard(api, width) {
     const view = new FretboardView(host, { still: true });
     const setup = {
         stringCount: f.stringCount, tuning: f.tuning, capo: f.capo,
-        isLeftHanded: f.isLeftHanded, isFlipped: f.isFlipped, displayMode: f.displayMode,
+        isLeftHanded: f.isLeftHanded, isFlipped: f.isFlipped, displayMode: f.displayMode, partLanes: f.partLanes(),
     };
     view.renderNeck(setup);
     const scale = width / WIDTH;
@@ -117,13 +117,13 @@ export function castFretboard(api, width) {
     };
 
     /** The rings and hand band for a state, while Next is on. */
-    const aheadOf = (state) => {
+    const aheadOf = (state, ms, msAt) => {
         if (!f.aheadEnabled || !state) return null;
         const bar = state.beat.voice?.bar;
         if (!bar) return null;
         // No loop: the stream plays the song through
         return f.aheadFor({ barIndex: bar.index, rel: state.beat.playbackStart ?? 0, nearTick: state.start },
-            state.notes, { lookup: api.tickCache, loop: null });
+            state.notes, { lookup: api.tickCache, loop: null, secondsTo: (t) => (msAt(t) - ms) / 1000 });
     };
 
     /** The dots left where notes were, each fading over the length of its bar. */
@@ -253,7 +253,7 @@ export function castFretboard(api, width) {
     const draw = async (g, tick, top, ms, msAt) => {
         const state = tick === null ? null : stateAt(tick);
         const notes = state?.notes || [];
-        const ahead = aheadOf(state);
+        const ahead = aheadOf(state, ms, msAt);
         const { canvas, strikes } = await base(notes, ahead);
         g.fillStyle = background;
         g.fillRect(0, top, width, height);

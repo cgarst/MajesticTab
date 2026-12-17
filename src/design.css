@@ -4220,6 +4220,19 @@ body > #controllerHelpModal { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .fretboard-note-marker .marker-circle, .fretboard-note-marker .marker-split-left, .fretboard-note-marker .marker-split-right, .pick-marker-inner { animation: none !important; }
 }
+/* Coming notes are empty rings and played ones small solid dots: hollow is "not yet", solid is "done"; a later one is thinner and fainter. Mixing the part colour
+   with ink keeps the ring visible on a light theme's neck. The hand band is one tone step under the strings. */
+.fretboard-ahead-marker { pointer-events: none; }
+.fretboard-ahead-marker circle { fill: var(--s1); stroke: color-mix(in srgb, var(--track-color) 70%, var(--ink)); stroke-width: 3; }
+.fretboard-ahead-marker.is-open circle { fill: none; }
+.fretboard-ahead-marker path { stroke: var(--ink); stroke-width: 1.6; stroke-linecap: round; }
+.fretboard-ahead-marker.rank-2 { opacity: 0.75; }
+.fretboard-ahead-marker.rank-2 circle { stroke-width: 2; }
+.fretboard-ahead-marker.rank-3 { opacity: 0.55; }
+.fretboard-ahead-marker.rank-3 circle { stroke-width: 1.5; }
+.fretboard-hand-band { fill: var(--ink); fill-opacity: 0.14; pointer-events: none; }
+.fretboard-hand-bar { fill: color-mix(in srgb, var(--track-color) 70%, var(--ink)); pointer-events: none; }
+.fretboard-trail-marker { pointer-events: none; }
 .setnav button svg:first-child { width: 1.5rem; height: 1.15rem; flex-shrink: 0; }
 
 /* ==========================================================================

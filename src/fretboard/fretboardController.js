@@ -6,6 +6,7 @@ import { formatTuningFromMidi, getCurrentHiddenTunings, tuningKeyOf } from '../u
 import { getTrackedAudioContext } from '../utils/iosAudioUnlock.js';
 import { getAudioSyncSession } from '../audioSync/audioSyncController.js';
 import { TRACK_PALETTE, getTrackColorIndexFor } from '../utils/trackColors.js';
+import { buildOnsets, buildPositions, playedPosition, loopTicks, upcomingGroups, upcomingPosition } from './lookAhead.js';
 
 const STORAGE_KEY_OPEN = 'majestictab_fretboard_open';
 // A short landscape phone has no room for the fretboard under the tab: it compacts itself when the phone turns to
@@ -20,6 +21,7 @@ function portraitOpen() {
 }
 const STORAGE_KEY_MODE = 'majestictab_fretboard_display_mode';
 const STORAGE_KEY_TRAIL = 'majestictab_fretboard_trail';
+const STORAGE_KEY_AHEAD = 'majestictab_fretboard_ahead';
 const STORAGE_KEY_LH = 'majestictab_fretboard_left_handed';
 const STORAGE_KEY_FLIP = 'majestictab_fretboard_flip_strings';
 
@@ -30,6 +32,10 @@ class FretboardController {
         this.isScoreAvailable = false;
         this.displayMode = 'notes'; // 'notes' | 'frets'
         this.trailEnabled = false; // played notes linger and fade for about a bar
+        this.aheadEnabled = false; // coming notes are ringed and the next hand position is marked
+        this.playbackContext = null; // () => { lookup, loop: { startBar, endBar } | null }, set by the player
+        this.position = null; // { barIndex, rel } of the latest struck beat
+        this.aheadCache = null;
         this.isLeftHanded = false;
         this.isFlipped = false; // false = Standard (high string on top, as in tab), true = Upside down (low on top)
 
@@ -59,6 +65,7 @@ class FretboardController {
             const savedMode = localStorage.getItem(STORAGE_KEY_MODE);
             this.displayMode = savedMode === 'frets' ? 'frets' : 'notes';
             this.trailEnabled = localStorage.getItem(STORAGE_KEY_TRAIL) === 'true';
+            this.aheadEnabled = localStorage.getItem(STORAGE_KEY_AHEAD) === 'true';
             this.isLeftHanded = localStorage.getItem(STORAGE_KEY_LH) === 'true';
             this.isFlipped = localStorage.getItem(STORAGE_KEY_FLIP) === null ? false : localStorage.getItem(STORAGE_KEY_FLIP) === 'true';
         } catch (_) {
@@ -73,13 +80,15 @@ class FretboardController {
             this.view = new FretboardView(container, {
                 onFretClick: (stringIdx, fret, midiPitch) => {
                     this.playPluckSound(midiPitch);
-                }
+                },
+                onFlashEnd: () => this.drawAhead()
             });
         }
 
         this.bindEvents();
         this.updateModeUI();
         this.updateTrailUI();
+        this.updateAheadUI();
         this.updateLeftHandedUI();
         this.updateFlippedUI();
 
@@ -90,7 +99,8 @@ class FretboardController {
             capo: this.capo,
             isLeftHanded: this.isLeftHanded,
             isFlipped: this.isFlipped,
-            displayMode: this.displayMode
+            displayMode: this.displayMode,
+            partLanes: this.partLanes()
         });
         this.view?.setTrail(this.trailEnabled);
     }
@@ -121,6 +131,14 @@ class FretboardController {
             try { localStorage.setItem(STORAGE_KEY_TRAIL, String(this.trailEnabled)); } catch (_) {}
             this.view?.setTrail(this.trailEnabled);
             this.updateTrailUI();
+        });
+
+        // Next toggle: ring the coming notes and mark the next hand position
+        document.getElementById('fretboardAheadBtn')?.addEventListener('click', () => {
+            this.aheadEnabled = !this.aheadEnabled;
+            try { localStorage.setItem(STORAGE_KEY_AHEAD, String(this.aheadEnabled)); } catch (_) {}
+            this.updateAheadUI();
+            this.redrawNeck(); // several parts need room below the neck for their bars
         });
 
         // Left-handed toggle button
@@ -243,6 +261,7 @@ class FretboardController {
             if (h > 0) document.documentElement.style.setProperty('--fretboard-dock-height', `${h}px`);
             if (this.lastBeatNotes?.length) {
                 this.view?.updateActiveNotes(this.lastBeatNotes, this.displayMode);
+                this.drawAhead();
             } else {
                 this.refreshCursorNotes();
             }
@@ -275,6 +294,7 @@ class FretboardController {
         if (this.lastBeatNotes?.length) {
             this.view?.updateActiveNotes(this.lastBeatNotes, this.displayMode);
         }
+        this.drawAhead();
     }
 
     updateTrailUI() {
@@ -282,6 +302,111 @@ class FretboardController {
         if (!btn) return;
         btn.classList.toggle('active', this.trailEnabled);
         btn.setAttribute('aria-pressed', String(this.trailEnabled));
+    }
+
+    /** The parts that each get their own hand bar below the neck: 0 while Next is off or only one part shows. */
+    handTracks() {
+        return this.visibleTracks.filter(t => this.trackHasNotes(t));
+    }
+
+    partLanes() {
+        const count = this.aheadEnabled ? this.handTracks().length : 0;
+        return count > 1 ? count : 0;
+    }
+
+    redrawNeck() {
+        this.view?.renderNeck({
+            stringCount: this.stringCount,
+            tuning: this.tuning,
+            capo: this.capo,
+            isLeftHanded: this.isLeftHanded,
+            isFlipped: this.isFlipped,
+            displayMode: this.displayMode,
+            partLanes: this.partLanes()
+        });
+        if (this.lastBeatNotes?.length) this.view?.updateActiveNotes(this.lastBeatNotes, this.displayMode);
+        this.drawAhead();
+    }
+
+    updateAheadUI() {
+        const btn = document.getElementById('fretboardAheadBtn');
+        if (!btn) return;
+        btn.classList.toggle('active', this.aheadEnabled);
+        btn.setAttribute('aria-pressed', String(this.aheadEnabled));
+    }
+
+    /** Note where playback is from the sounding beats: `api.tickPosition` runs ahead of what is drawn (audio latency). */
+    notePosition(activeBeats) {
+        let position = null;
+        for (const beat of activeBeats) {
+            const barIndex = beat?.voice?.bar?.index;
+            if (barIndex === undefined || barIndex === null) continue;
+            const rel = beat.playbackStart ?? 0;
+            if (!position || barIndex > position.barIndex || (barIndex === position.barIndex && rel > position.rel)) {
+                position = { barIndex, rel };
+            }
+        }
+        if (position) position.nearTick = this.currentApi?.tickPosition ?? 0;
+        this.position = position;
+    }
+
+    /** Ring the coming notes and mark the next hand position, or clear both when Next is off. */
+    drawAhead() {
+        if (!this.view) return;
+        const context = this.aheadEnabled && this.isOpen && this.position ? this.playbackContext?.() : null;
+        const ahead = context && this.aheadFor(this.position, this.lastBeatNotes, context);
+        this.view.showAhead(ahead?.groups || [], ahead?.position || null);
+        this.shownMoves = JSON.stringify(ahead?.position || null);
+        // A move comes due between notes (a long held one), so the clock is watched too
+        if (context) this.moveTimer ??= setInterval(() => this.checkMoves(), 100);
+        else this.stopMoveTimer();
+    }
+
+    /** Draw or take away the hand bars as their moves come due, and when playback pauses or starts. */
+    checkMoves() {
+        const context = this.aheadEnabled && this.isOpen && this.position ? this.playbackContext?.() : null;
+        if (!context) return this.stopMoveTimer();
+        const moves = this.aheadFor(this.position, this.lastBeatNotes, context)?.position || null;
+        const shown = JSON.stringify(moves);
+        if (shown === this.shownMoves) return;
+        this.shownMoves = shown;
+        this.view.showMoves(moves);
+    }
+
+    stopMoveTimer() {
+        clearInterval(this.moveTimer);
+        this.moveTimer = null;
+    }
+
+    /**
+     * What is coming from `position` ({ barIndex, rel, nearTick }) with `litNotes` sounding: the groups of notes to
+     * ring and each part's next hand position, or null. The cast's fretboard uses it too.
+     */
+    aheadFor(position, litNotes, context) {
+        const playedBars = context.lookup?.masterBars;
+        const at = playedBars && playedPosition(playedBars, position.barIndex, position.rel, position.nearTick);
+        if (!at) return null;
+
+        // Built once per lookup, neck and set of tracks
+        const key = `${this.stringCount}|${this.visibleTracks.map(t => t.index).join(',')}`;
+        if (this.aheadCache?.lookup !== context.lookup || this.aheadCache.key !== key) {
+            const onsets = buildOnsets(playedBars, this.visibleTracks, this.stringCount);
+            this.aheadCache = { lookup: context.lookup, key, onsets, positions: this.handTracks().map(t => buildPositions(onsets, t.index)), tracks: this.handTracks() };
+        }
+
+        const loop = context.loop ? loopTicks(playedBars, context.loop.startBar - 1, context.loop.endBar - 1) : null;
+        const where = { tick: at.tick, barLength: at.barLength, loop, secondsTo: context.secondsTo };
+        const lit = new Set(litNotes.map(n => `${n.string}:${n.fret}`));
+        const groups = upcomingGroups(this.aheadCache.onsets, { ...where, lit }).map(notes => notes.map(n => ({
+            ...n,
+            trackColorIndex: this.getTrackColorIndex(n.trackIndex)
+        })));
+        // One hand position per part, never a mix of parts
+        const moves = this.aheadCache.tracks.map((t, lane) => {
+            const move = upcomingPosition(this.aheadCache.positions[lane], where);
+            return move && { ...move, lane, trackColorIndex: this.getTrackColorIndex(t.index) };
+        }).filter(Boolean);
+        return { groups, position: moves };
     }
 
     /** Length of the bar the beats sit in, in ms at the current tempo and speed (one bar fades out). */
@@ -320,12 +445,14 @@ class FretboardController {
             capo: this.capo,
             isLeftHanded: this.isLeftHanded,
             isFlipped: this.isFlipped,
-            displayMode: this.displayMode
+            displayMode: this.displayMode,
+            partLanes: this.partLanes()
         });
 
         if (this.lastBeatNotes?.length) {
             this.view?.updateActiveNotes(this.lastBeatNotes, this.displayMode);
         }
+        this.drawAhead();
     }
 
     updateLeftHandedUI() {
@@ -352,12 +479,14 @@ class FretboardController {
             capo: this.capo,
             isLeftHanded: this.isLeftHanded,
             isFlipped: this.isFlipped,
-            displayMode: this.displayMode
+            displayMode: this.displayMode,
+            partLanes: this.partLanes()
         });
 
         if (this.lastBeatNotes?.length) {
             this.view?.updateActiveNotes(this.lastBeatNotes, this.displayMode);
         }
+        this.drawAhead();
     }
 
     updateFlippedUI() {
@@ -522,7 +651,8 @@ class FretboardController {
             capo: this.capo,
             isLeftHanded: this.isLeftHanded,
             isFlipped: this.isFlipped,
-            displayMode: this.displayMode
+            displayMode: this.displayMode,
+            partLanes: this.partLanes()
         });
     }
 
@@ -664,6 +794,7 @@ class FretboardController {
             }
         }
         this.activeBeatIds = currentBeatIds;
+        this.notePosition(activeBeats);
 
         const { notes: compositeNotes, fretSum, fretCount } = this.composeNotes(activeBeats, newlyStruckBeatIds);
         this.lastBeatNotes = compositeNotes;
@@ -671,6 +802,7 @@ class FretboardController {
         if (this.isOpen) {
             this.view?.setTrail(this.trailEnabled, this.barDurationMs(activeBeats.find(Boolean)));
             this.view?.updateActiveNotes(compositeNotes, this.displayMode);
+            this.drawAhead();
 
             if (fretCount > 0) {
                 this.autoCenterFret(Math.round(fretSum / fretCount));
@@ -936,6 +1068,8 @@ class FretboardController {
         this.lastBeatNotes = [];
         this.activeBeatIds.clear();
         this.lastTickPosition = null;
+        this.position = null;
+        this.aheadCache = null;
         this.view?.clearActiveNotes();
     }
 
