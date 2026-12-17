@@ -25,15 +25,12 @@ import kotlin.math.roundToInt
 //   tabletop  half open, the crease across the window (content above, controls below)
 //   book      half open, the crease up and down
 //
-// Most foldables report the half-open state through Jetpack WindowManager. Some do not: the Galaxy Z Fold 8 holds the
-// system in "fully open" at any angle past closed, and its hinge sensor reads only 0 (closed), 90 (anywhere between)
-// or 180 (open). For those, when the sensor reads 90 while the system still says open, this asks the system for the
-// half-open device state (an override that lasts while the hinge stays at 90 and the app is in front), which is what
-// makes the system report Flex mode. It does nothing in every other case (opening up from closed, a tent or stand
-// posture) and leaves it to the system, because an app cannot tell those from a fold-down there.
-//
-// The device state manager is not in the public SDK, so the override is reached by reflection and every step can fail
-// quietly: where it does, the page just keeps the normal layout.
+// Most foldables report the half-open state through Jetpack WindowManager. The Galaxy Z Fold 8 does not: its system
+// state stays OPENED (Jetpack: FLAT) at any angle past closed, and its hinge sensor reads only 0 (closed), 90 (anywhere
+// in between) or 180 (open). Measured on the device: the half-open device state exists but is not app accessible, so an
+// app cannot ask the system for it. So when the sensor reads 90 while Jetpack still says FLAT, this reports half open
+// itself, with the crease line Jetpack gives (it follows the rotation). It does nothing in every other case (opening up
+// from closed passes 90 for a moment, which the page's settle time absorbs; a tent or stand posture is the system's).
 class FoldMonitor(
   private val activity: Activity,
   private val deliver: (String) -> Unit
@@ -48,9 +45,6 @@ class FoldMonitor(
   private var lastKey = ""
   private var lastJson = ""
   private var hingeAngle = -1f
-  private var overrideActive = false
-  private var overrideBroken = false
-  private var lastResult = "no attempt yet"
 
   // The page asks for the fold; it hears the current state again if it asks twice (a reload).
   fun start() {
@@ -103,7 +97,7 @@ class FoldMonitor(
       y = (b.top / density).roundToInt()
       w = (b.width() / density).roundToInt()
       h = (b.height() / density).roundToInt()
-      if (f.state == FoldingFeature.State.HALF_OPENED) {
+      if (f.state == FoldingFeature.State.HALF_OPENED || (f.state == FoldingFeature.State.FLAT && atNinety())) {
         hinge = "partial"
         pose = if (f.orientation == FoldingFeature.Orientation.HORIZONTAL) "tabletop" else "book"
       } else {
@@ -141,82 +135,18 @@ class FoldMonitor(
       (activity.getSystemService(Activity.SENSOR_SERVICE) as? SensorManager)?.unregisterListener(this)
       sensorOn = false
     }
-    releaseOverride()
     hingeAngle = -1f
   }
 
   override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
+  private fun atNinety() = abs(hingeAngle - 90f) <= 1f
+
   override fun onSensorChanged(event: SensorEvent) {
     hingeAngle = event.values[0]
-    if (abs(hingeAngle - 90f) <= 1f) {
-      // Just folded down from open: the system still says fully open. Anything else is the system's to decide.
-      if (!overrideActive && feature?.state == FoldingFeature.State.FLAT) requestHalfOpen()
-    } else {
-      releaseOverride()
-    }
+    emit()
   }
-
-  private fun deviceStateManager(): Any? = activity.getSystemService("device_state")
 
   // For the debug overlay (FoldSpike)
-  fun status(): String =
-    "feature=${feature?.let { "${it.state}/${it.orientation}" }} hinge=$hingeAngle sensorOn=$sensorOn active=$overrideActive broken=$overrideBroken last=$lastResult"
-
-  fun debugRequestHalfOpen(): String {
-    overrideBroken = false
-    overrideActive = false
-    requestHalfOpen()
-    return lastResult
-  }
-
-  fun debugRelease() = releaseOverride()
-
-  private fun why(t: Throwable): String {
-    val c = if (t is java.lang.reflect.InvocationTargetException) (t.targetException ?: t) else t
-    return c.javaClass.simpleName + ": " + (c.message ?: "").take(200)
-  }
-
-  private fun requestHalfOpen() {
-    if (overrideBroken) return
-    try {
-      val manager = deviceStateManager() ?: run { overrideBroken = true; lastResult = "no device_state service"; return }
-      val stateClass = Class.forName("android.hardware.devicestate.DeviceState")
-      val halfOpen = stateClass.getField("PROPERTY_FOLDABLE_HARDWARE_CONFIGURATION_FOLD_IN_HALF_OPEN").getInt(null)
-      val supported = manager.javaClass.getMethod("getSupportedDeviceStates").invoke(manager) as List<*>
-      val hasProperty = stateClass.getMethod("hasProperty", Int::class.javaPrimitiveType)
-      val identifier = stateClass.getMethod("getIdentifier")
-      val id = supported.firstOrNull { it != null && hasProperty.invoke(it, halfOpen) as Boolean }
-        ?.let { identifier.invoke(it) as Int }
-        ?: run { overrideBroken = true; lastResult = "no supported state has the half-open property"; return }
-      val requestClass = Class.forName("android.hardware.devicestate.DeviceStateRequest")
-      val callbackClass = Class.forName("android.hardware.devicestate.DeviceStateRequest\$Callback")
-      val builder = requestClass.getMethod("newBuilder", Int::class.javaPrimitiveType).invoke(null, id)
-      // Ends by itself if the app is no longer in front
-      runCatching {
-        val flag = requestClass.getField("FLAG_CANCEL_WHEN_REQUESTER_NOT_ON_TOP").getInt(null)
-        builder.javaClass.getMethod("setFlags", Int::class.javaPrimitiveType).invoke(builder, flag)
-      }
-      val request = builder.javaClass.getMethod("build").invoke(builder)
-      manager.javaClass.getMethod("requestState", requestClass, java.util.concurrent.Executor::class.java, callbackClass)
-        .invoke(manager, request, executor, null)
-      overrideActive = true
-      lastResult = "requested state $id"
-    } catch (t: Throwable) {
-      overrideBroken = true
-      lastResult = "failed: ${why(t)}"
-      Log.w("FoldMonitor", "half-open override unavailable: $t")
-    }
-  }
-
-  private fun releaseOverride() {
-    if (!overrideActive) return
-    overrideActive = false
-    try {
-      val manager = deviceStateManager() ?: return
-      manager.javaClass.getMethod("cancelStateRequest").invoke(manager)
-    } catch (t: Throwable) {
-      Log.w("FoldMonitor", "could not release the half-open override: $t")
-    }
-  }
+  fun status(): String = "feature=${feature?.let { "${it.state}/${it.orientation}" }} hinge=$hingeAngle sensorOn=$sensorOn"
 }

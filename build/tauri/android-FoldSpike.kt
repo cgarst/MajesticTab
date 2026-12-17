@@ -285,14 +285,6 @@ class FoldSpike(
       cm.setPrimaryClip(ClipData.newPlainText("FoldSpike", fullText()))
       Log.i(tag, "---- copied ----\n" + fullText())
     }
-    button("Try override") {
-      val r = monitor()?.debugRequestHalfOpen() ?: "the page has not started the fold monitor"
-      event("override: $r")
-    }
-    button("Release") {
-      monitor()?.debugRelease()
-      event("override released")
-    }
     button("Hide") {
       val show = scroll.visibility != android.view.View.VISIBLE
       scroll.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
