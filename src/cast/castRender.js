@@ -228,7 +228,7 @@ function beatPlacer(api, systems) {
             let top = group.y - 15;
             let height = group.h + 27;
             if (system && top + height > system.y + system.h) height = Math.max(30, system.y + system.h - top);
-            placed = { x: bounds.onNotesX ?? bounds.realBounds.x, system: systemIndex.get(master.staffSystemBounds), top, height };
+            placed = { x: bounds.onNotesX ?? bounds.realBounds.x, right: master.realBounds.x + master.realBounds.w, system: systemIndex.get(master.staffSystemBounds), top, height };
         }
         cache.set(beat, placed);
         return placed;
@@ -246,33 +246,50 @@ function withinScore(api) {
 }
 
 /**
- * Where the music is at a tick, moved smoothly between this beat and the next: what `place(beat)` says, its `x` interpolated.
- * Many beats have no place on the page (often a track resting under another), so each track is asked and the latest beat that
- * has one is taken; when none has, the beat before it. Null only before the first beat with a place.
+ * Where the music is at a tick: what `place(beat)` says, its `x` gliding from one placed beat to the next. Many beats have no
+ * place on the page (often a track resting under another), so each track is asked. The cursor is at the latest beat that has
+ * a place and is on its way to the first later one further along the line that has one, however many lie between; so it
+ * never waits on a beat that cannot be placed. The last one of a line has no other to go to, so it heads for the end of its
+ * bar (`here.right`), as the reader's cursor does. Null only before the first beat with a place.
  */
 function followBeats(api, place) {
     const all = new Set(api.tracks.map((t) => t.index));
     const each = api.tracks.map((t) => new Set([t.index]));
     const inside = withinScore(api);
+    /** The end of the bar at `from`, as something to glide to; null if it is not further along. */
+    const barEnd = (from) => {
+        const bar = api.tickCache.masterBars.find((b) => from.start >= b.start && from.start < b.end);
+        return bar && from.here.right > from.here.x ? { start: bar.end, here: { x: from.here.right } } : null;
+    };
+    /** Every track's beat at `tick`, with its place (or null). */
+    const beatsAt = (tick) => each.map((only) => api.tickCache.findBeat(only, tick, null)).filter(Boolean)
+        .map((found) => ({ start: found.start, end: found.end, here: place(found.beat) }));
+    /** The first placed beat starting after `from` that is further along the same line, or null. */
+    const onward = (from, beats) => {
+        let at = Math.min(...beats.map((b) => b.end));
+        for (let step = 0; step < 32 && Number.isFinite(at); step++) {
+            const next = beatsAt(at);
+            const placed = next.filter((b) => b.here && b.start > from.start);
+            if (placed.some((b) => b.here.system !== from.here.system)) return null;   // the line ends first
+            const further = placed.filter((b) => b.here.x > from.here.x).sort((a, b) => a.start - b.start)[0];
+            if (further) return further;
+            const later = Math.min(...next.map((b) => b.end));
+            if (!(later > at)) return null;
+            at = later;
+        }
+        return null;
+    };
     return (at) => {
         let tick = inside(at);
         for (let back = 0; back < 16; back++) {
-            let best = null;
-            let end = null;
-            let ending = null;
-            for (const only of each) {
-                const found = api.tickCache.findBeat(only, tick, null);
-                if (!found) continue;
-                if (end === null || found.end < end) { end = found.end; ending = only; }
-                const here = place(found.beat);
-                if (here && (!best || found.start > best.start)) best = { start: found.start, here };
-            }
-            if (best) {
-                const { here, start } = best;
-                const next = place(api.tickCache.findBeat(ending, end, null)?.beat);
-                if (!next || next.system !== here.system || next.x <= here.x || end <= start) return here;
-                const f = Math.min(1, Math.max(0, (tick - start) / (end - start)));
-                return { ...here, x: here.x + (next.x - here.x) * f };
+            const beats = beatsAt(tick);
+            const from = beats.filter((b) => b.here).sort((a, b) => b.start - a.start)[0];
+            if (from) {
+                const next = onward(from, beats) || barEnd(from);
+                if (!next) return from.here;
+                const now = back ? inside(at) : tick;   // a held beat still glides with the music
+                const f = Math.min(1, Math.max(0, (now - from.start) / (next.start - from.start)));
+                return { ...from.here, x: from.here.x + (next.here.x - from.here.x) * f };
             }
             const found = api.tickCache.findBeat(all, tick, null);
             if (!found || found.start <= 0) return null;
@@ -416,7 +433,11 @@ async function horizontalView(api, fontCss) {
     const xs = new Map();
     const follow = followBeats(api, (beat) => {
         if (!beat) return null;
-        if (!xs.has(beat)) { const b = lookup.findBeat(beat); xs.set(beat, b ? { x: b.onNotesX ?? b.realBounds.x } : null); }
+        if (!xs.has(beat)) {
+            const b = lookup.findBeat(beat);
+            const bar = b?.barBounds.masterBarBounds.realBounds;
+            xs.set(beat, b ? { x: b.onNotesX ?? b.realBounds.x, right: bar.x + bar.w } : null);
+        }
         return xs.get(beat);
     });
     const cursorX = (tick) => follow(tick)?.x ?? 0;
