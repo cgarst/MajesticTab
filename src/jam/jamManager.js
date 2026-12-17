@@ -2,7 +2,7 @@
 // Jam Mode role state machine (off | host | client), connection lifecycle and glue between
 // the Rust transport, the host / client adapters and the UI.
 
-import { isJamSupported, isJamWebGuest, jam, listenJamEvents, calibrateNow, setMulticastEnabled } from './jamTransport.js';
+import { isJamSupported, isJamWebGuest, jam, listenJamEvents, calibrateNow, setMulticastEnabled, awaitLocalNetwork } from './jamTransport.js';
 import { createHostAdapter } from './jamHostAdapter.js';
 import { createClientAdapter } from './jamClientAdapter.js';
 import { createJamModal } from './jamModal.js';
@@ -165,6 +165,7 @@ export function initJamMode({ loadFile, getCurrentFile, recordFileToRecents }) {
         async discover(ms) {
             setMulticastEnabled(true);
             try {
+                await awaitLocalNetwork();
                 return await jam.discover(ms);
             } finally {
                 if (role === 'off') setMulticastEnabled(false);

@@ -522,6 +522,16 @@ class MainActivity : TauriActivity() {
       fun setMulticast(on: Boolean) {
         setJamMulticast(on)
       }
+
+      // False while Android 17 is still waiting for the user to allow local network access (see setJamMulticast)
+      @JavascriptInterface
+      fun hasLocalNetwork(): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 37) return true
+        return androidx.core.content.ContextCompat.checkSelfPermission(
+          this@MainActivity,
+          "android.permission.ACCESS_LOCAL_NETWORK"
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+      }
     }, "AndroidJam")
 
     // Android TV launches the same APK, so the page asks whether it is running on a television.

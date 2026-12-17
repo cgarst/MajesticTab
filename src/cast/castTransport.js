@@ -3,6 +3,7 @@
 // browser cannot browse the network for TVs or serve a file to one.
 
 import { audioMessage } from '../audioSync/stemSplit.js';
+import { awaitLocalNetwork } from '../jam/jamTransport.js';
 
 const CHUNK = 4 * 1024 * 1024;
 
@@ -17,7 +18,10 @@ export function setMulticastEnabled(on) {
 }
 
 /** The TVs on the network: `[{ id, name, model, addr, port }]`. */
-export const discoverReceivers = (timeoutMs = 3000) => invoke('cast_discover', { timeoutMs });
+export const discoverReceivers = async (timeoutMs = 3000) => {
+    await awaitLocalNetwork();
+    return invoke('cast_discover', { timeoutMs });
+};
 
 /** Hands the finished video to the app, in pieces, so it can be served to the TV. */
 export async function sendVideo(bytes, onProgress = () => {}) {

@@ -61,6 +61,19 @@ export function setMulticastEnabled(on) {
     try { window.AndroidJam?.setMulticast?.(Boolean(on)); } catch (_) {}
 }
 
+/** Android 17 asks the user before an app may reach the local network; resolves once it is allowed (or after a wait, or elsewhere). */
+export async function awaitLocalNetwork(maxMs = 20000) {
+    const bridge = window.AndroidJam;
+    if (typeof bridge?.hasLocalNetwork !== 'function') return;
+    const end = Date.now() + maxMs;
+    while (Date.now() < end) {
+        let allowed = true;
+        try { allowed = bridge.hasLocalNetwork(); } catch (_) {}
+        if (allowed) return;
+        await new Promise((r) => setTimeout(r, 250));
+    }
+}
+
 // ---- Web guest transport ---------------------------------------------------
 
 const web = { socket: null, handlers: null };
