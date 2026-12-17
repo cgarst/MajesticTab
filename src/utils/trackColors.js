@@ -79,7 +79,7 @@ function installTrackTintStyles() {
     const css = TRACK_HUES.map(h => `
 ${scope} [fill="${h.sheet}" i]${BOOST} { fill: ${h.dark} !important; }
 ${scope} [stroke="${h.sheet}" i]${BOOST} { stroke: ${h.dark} !important; }
-${scope} [fill^="rgba(${hexToRgb(h.sheet).r},${hexToRgb(h.sheet).g},${hexToRgb(h.sheet).b}," i]${BOOST} { fill: ${h.dark} !important; fill-opacity: ${STAFF_LINE_ALPHA}; }`).join('');
+${scope} [fill^="rgba(${hexToRgb(h.sheet).r},${hexToRgb(h.sheet).g},${hexToRgb(h.sheet).b}," i]${BOOST} { fill: ${h.dark} !important; fill-opacity: ${DARK_STAFF_LINE_ALPHA}; }`).join('');
     const style = document.createElement('style');
     style.id = TINT_STYLE_ID;
     style.textContent = css;
@@ -88,6 +88,8 @@ ${scope} [fill^="rgba(${hexToRgb(h.sheet).r},${hexToRgb(h.sheet).g},${hexToRgb(h
 
 // Staff lines are tinted softly so the notation, not the grid, carries the color.
 const STAFF_LINE_ALPHA = 0.55;
+// On a dark sheet the hues are bright and saturated, so at that strength the grid looks heavier than the plain gray lines
+const DARK_STAFF_LINE_ALPHA = 0.38;
 
 const NOTE_ELEMENTS = [
     'GuitarTabFretNumber', 'GuitarTabEffects', 'Effects',
