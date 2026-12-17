@@ -10,7 +10,7 @@ const DOUBLE_INLAY_FRETS = [12, 24];
 const FRET_NUMBERS = [1, 3, 5, 7, 9, 12, 15, 17, 19, 21, 24];
 
 // Outline of the brand guitar pick (the logo shape), in its own 303 x 316 coordinate space
-const PLECTRUM_PATH = 'M243.89,410.70C231.98,405.69 222.99,398.82 207.45,382.85C140.70,314.27 93.23,213.94 105.31,167.00C114.73,130.40 146.89,109.16 207.00,99.85C226.60,96.81 281.05,96.50 301.00,99.31C373.92,109.58 407.60,136.53 407.46,184.50C407.32,232.23 371.35,306.44 318.76,367.50C286.51,404.94 262.77,418.64 243.89,410.70Z';
+export const PLECTRUM_PATH = 'M243.89,410.70C231.98,405.69 222.99,398.82 207.45,382.85C140.70,314.27 93.23,213.94 105.31,167.00C114.73,130.40 146.89,109.16 207.00,99.85C226.60,96.81 281.05,96.50 301.00,99.31C373.92,109.58 407.60,136.53 407.46,184.50C407.32,232.23 371.35,306.44 318.76,367.50C286.51,404.94 262.77,418.64 243.89,410.70Z';
 
 // The plectrum anchored by its tip: the group's origin is the point that touches the string. The tip points back
 // the way the pick came from (UP is turned half a circle from the drawn shape, which has its tip down)
@@ -672,6 +672,7 @@ export class FretboardView {
         const reduceMotion = this.still || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
         const yOf = (str) => this.stringYs[this.getVisualString(str)];
         let lane = 0;
+        this.strikes = [];
 
         [...partPicks.entries()].sort((a, b) => a[0] - b[0]).forEach(([, part]) => {
             const strings = [...part.strings].filter(n => n >= 1 && n <= this.stringCount).sort((a, b) => a - b);
@@ -703,6 +704,16 @@ export class FretboardView {
             const endY = yOf(endString);
             const travel = Math.abs(endY - startY);
             const ms = strum ? Math.min(240, 100 + 28 * (strings.length - 1)) : 150;
+            // Each sounded string answers when the pick reaches it: a damped shimmer from the fretted note to the bridge
+            const shimmers = strings.map((str) => {
+                const fret = part.frets.get(str) || 0;
+                const x0 = fret > 0 ? this.fretWiresX[fret] : this.nutX;
+                const x1 = this.bridgeX;
+                const delay = Math.min(1, (Math.abs(yOf(str) - startY)) / travel) * 0.8 * ms;
+                return { cx: (x0 + x1) / 2, cy: yOf(str), rx: Math.abs(x1 - x0) / 2, delay };
+            });
+            // What this stroke is, for a picture drawn frame by frame (the cast)
+            this.strikes.push({ x, startY, endY, throughY: endY + dir * PICK_THROUGH, ms, color: part.trackColor, shimmers });
             if (canAnimate) {
                 // Tip first: approach, push a little way past the string, settle back onto it
                 pick.sweep = pick.group.animate([
@@ -711,17 +722,12 @@ export class FretboardView {
                     { transform: `translate(${x}px, ${endY}px)` }
                 ], { duration: ms });
 
-                // Each sounded string answers when the pick reaches it: a damped shimmer from the fretted note to the bridge
-                strings.forEach((str) => {
-                    const fret = part.frets.get(str) || 0;
-                    const x0 = fret > 0 ? this.fretWiresX[fret] : this.nutX;
-                    const x1 = this.bridgeX;
-                    const hit = Math.min(1, (Math.abs(yOf(str) - startY)) / travel) * 0.8 * ms;
+                shimmers.forEach(({ cx, cy, rx, delay }) => {
                     const env = document.createElementNS(svgNS, 'ellipse');
                     env.setAttribute('class', 'pick-string-shimmer');
-                    env.setAttribute('cx', (x0 + x1) / 2);
-                    env.setAttribute('cy', yOf(str));
-                    env.setAttribute('rx', Math.abs(x1 - x0) / 2);
+                    env.setAttribute('cx', cx);
+                    env.setAttribute('cy', cy);
+                    env.setAttribute('rx', rx);
                     env.setAttribute('ry', 2);
                     env.style.stroke = part.trackColor;
                     env.style.opacity = 0;
@@ -733,7 +739,7 @@ export class FretboardView {
                         { transform: 'scaleY(0.4)', opacity: 0.18, offset: 0.55 },
                         { transform: 'scaleY(-0.15)', opacity: 0.08, offset: 0.8 },
                         { transform: 'scaleY(0)', opacity: 0 }
-                    ], { duration: 220, delay: hit, fill: 'backwards', easing: 'ease-out' }).onfinish = () => env.remove();
+                    ], { duration: 220, delay, fill: 'backwards', easing: 'ease-out' }).onfinish = () => env.remove();
                 });
             }
 

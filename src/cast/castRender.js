@@ -380,7 +380,7 @@ async function verticalView(api, container, fontCss) {
         return ys;
     };
 
-    const draw = async (g, tick, y, mark, cursorShown = true) => {
+    const draw = async (g, tick, y, mark, cursorShown = true, ms = 0, msAt = null) => {
         const c = cursor(tick);
         const viewTop = y - MARGIN / scale;
         const viewH = H / scale;
@@ -396,7 +396,7 @@ async function verticalView(api, container, fontCss) {
             const staff = staffGroupBounds(systems[c.system].bars?.[0]) || systems[c.system].visualBounds;
             drawTurnMark(g, colours, scale, -6, Math.max(staff.y - 36, viewTop + 2) - viewTop, mark);
         }
-        await board?.draw(g, cursorShown ? inside(tick) : null, area);
+        await board?.draw(g, cursorShown ? inside(tick) : null, area, ms, msAt);
     };
     return { draw, scroll, system: (tick) => cursor(tick).system };
 }
@@ -491,7 +491,7 @@ async function horizontalView(api, fontCss) {
     const cursorX = (tick) => follow(tick)?.x ?? 0;
     const viewW = W / scale;
     const paper = sheetBackground();
-    const draw = async (g, tick, _y, _mark, cursorShown = true) => {
+    const draw = async (g, tick, _y, _mark, cursorShown = true, ms = 0, msAt = null) => {
         const x = cursorX(tick);
         const viewX = Math.min(Math.max(0, x - viewW * CURSOR_AT), Math.max(0, width - viewW));
         g.fillStyle = '#1b2230';
@@ -505,7 +505,7 @@ async function horizontalView(api, fontCss) {
         }
         g.fillStyle = 'rgba(40,110,255,.75)';
         if (cursorShown) g.fillRect((x - viewX) * scale - 2, bandTop, 4, bandH);
-        await board?.draw(g, cursorShown ? inside(tick) : null, area);
+        await board?.draw(g, cursorShown ? inside(tick) : null, area, ms, msAt);
     };
     void systems;
     return { draw, scroll: null, system: () => 0 };
@@ -763,7 +763,7 @@ export async function createCastStream({ api, profile = '1080p', onProgress = ()
                 const song = toSong(now.lead, t);
                 const j = Math.max(0, Math.min(now.songFrames - 1, Math.round(song * FPS)));   // the same moment of the song
                 const counting = inCountIn(now.lead, t);
-                await view.draw(g, now.audio.tickAt(song * 1000), now.scrolls?.[j], counting ? null : now.markAt(j), now.audio.mapped !== false);
+                await view.draw(g, now.audio.tickAt(song * 1000), now.scrolls?.[j], counting ? null : now.markAt(j), now.audio.mapped !== false, song * 1000, now.audio.msAt);
                 if (counting) {
                     const beat = Math.min(now.lead.beats, 1 + Math.floor(((t - now.lead.at) * 1000) / now.lead.intervalMs));
                     drawCount(g, colours, beat, now.lead.beats);

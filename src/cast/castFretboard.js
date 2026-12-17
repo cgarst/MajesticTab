@@ -1,9 +1,12 @@
 // castFretboard.js
 // The fretboard along the bottom of the TV picture, while the reader's own is open. It is the reader's fretboard
-// (fretboardView.js) drawn off the page, copied with its page styles into an image, and kept for each set of notes.
+// (fretboardView.js) drawn off the page, copied with its page styles into an image, and kept for each set of notes and
+// coming notes. What moves (the picks, the string shimmer, the struck notes' pop, the fading trail) is drawn over that image frame by
+// frame.
 
-import { FretboardView } from '../fretboard/fretboardView.js';
+import { FretboardView, PLECTRUM_PATH } from '../fretboard/fretboardView.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
+import { TRACK_PALETTE } from '../utils/trackColors.js';
 
 const WIDTH = 1150;     // the neck's own units (the view's viewBox)
 const PAD = 8;          // neck units above and below
@@ -11,16 +14,56 @@ const KEEP = 48;        // images held; a riff comes round again
 const COPIED = ['fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-dasharray', 'stroke-linecap',
     'opacity', 'display', 'font-family', 'font-size', 'font-weight', 'letter-spacing'];
 
+// The motion of the reader's fretboard (fretboardView.js), worked out for a moment instead of animated
+const clamp = (u) => Math.min(1, Math.max(0, u));
+/** A CSS cubic-bezier timing function: the progress at time `t` (0 to 1). */
+function bezier(x1, y1, x2, y2) {
+    const at = (a, b, u) => 3 * a * u * (1 - u) ** 2 + 3 * b * u * u * (1 - u) + u ** 3;
+    return (t) => {
+        let lo = 0;
+        let hi = 1;
+        for (let i = 0; i < 20; i++) { const mid = (lo + hi) / 2; if (at(x1, x2, mid) < t) lo = mid; else hi = mid; }
+        return at(y1, y2, lo);
+    };
+}
+const approach = bezier(0.3, 0.6, 0.4, 1);
+const easeOut = bezier(0, 0, 0.58, 1);
+const popEase = bezier(0.22, 1, 0.36, 1);   // --ease-out
+const POP_MS = 150;                         // --dur-fast
+const POP_SCALE = 1.18;                     // fb-pop (design.css)
+const DOT_R = 11;                           // a note marker's radius
+const SHIMMER_MS = 220;
+const SHIMMER = [[0, 0.3, 0.45], [0.15, 1, 0.45], [0.35, -0.7, 0.3], [0.55, 0.4, 0.18], [0.8, -0.15, 0.08], [1, 0, 0]];   // offset, scaleY, opacity
+
+/** Where the pick is `age` ms into a stroke: in to just past the string, then back onto it. */
+export function pickY({ startY, endY, throughY, ms }, age) {
+    const t = clamp(age / ms);
+    return t < 0.8 ? startY + (throughY - startY) * approach(t / 0.8) : throughY + (endY - throughY) * easeOut((t - 0.8) / 0.2);
+}
+
+/** A shaken string `age` ms after the stroke began: its half height (in scales) and opacity, or null once still. */
+export function shimmerAt(delay, age) {
+    const t = clamp((age - delay) / SHIMMER_MS);
+    if (t >= 1) return null;
+    const p = easeOut(t);
+    const i = Math.max(1, SHIMMER.findIndex(([offset]) => offset >= p));
+    const [o0, s0, a0] = SHIMMER[i - 1];
+    const [o1, s1, a1] = SHIMMER[i];
+    const u = (p - o0) / (o1 - o0);
+    return { scale: s0 + (s1 - s0) * u, opacity: a0 + (a1 - a0) * u };
+}
+
 /** What of the fretboard shows on the TV, as part of the picture's signature: false while it is closed. */
 export function fretboardSignature() {
     const f = fretboardController;
     if (!f.isOpen || !f.isScoreAvailable) return false;
-    return [f.displayMode, f.isLeftHanded, f.isFlipped, f.stringCount, f.tuning, f.capo];
+    return [f.displayMode, f.isLeftHanded, f.isFlipped, f.trailEnabled, f.aheadEnabled, f.stringCount, f.tuning, f.capo];
 }
 
 /**
  * The fretboard for a picture `width` pixels wide, or null while the reader's is closed.
- * @returns {null | { height: number, draw: (g, tick: number, top: number) => Promise<void> }} `tick` null: no notes
+ * @returns {null | { height: number, draw: (g, tick: number, top: number, ms: number, msAt: (tick: number) => number) => Promise<void> }}
+ * `tick` null: no notes. `ms` is the moment of the sound, `msAt` where a tick is heard in it.
  */
 export function castFretboard(api, width) {
     if (!fretboardSignature()) return null;
@@ -44,12 +87,128 @@ export function castFretboard(api, width) {
         ? getComputedStyle(document.body).backgroundColor : ground;
 
     const only = api.tracks.map((t) => new Set([t.index]));
-    /** The notes under the fingers at `tick`. Picked: the ones that began with the latest change, so no history is needed. */
-    const notesAt = (tick) => {
-        if (tick === null) return [];
+    const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // A canvas takes no CSS variables, so the part colours are read from the page
+    const probe = document.createElement('span');
+    document.body.appendChild(probe);
+    const colours = new Map(TRACK_PALETTE.map((c) => { probe.style.color = c; return [c, getComputedStyle(probe).color]; }));
+    probe.style.color = 'var(--ground)';
+    document.body.appendChild(probe);
+    const rim = getComputedStyle(probe).color;   // a marker's outline
+    probe.remove();
+
+    const states = new Map();
+    /**
+     * The fretboard from the latest change at or before `tick`: its tick, the notes under the fingers and the beat that
+     * began it. Picked notes are the ones that began with that change, so a frame needs no history.
+     */
+    const stateAt = (tick) => {
         const found = only.map((set) => api.tickCache.findBeat(set, tick, null)).filter(Boolean);
-        const latest = Math.max(...found.map((b) => b.start));
-        return f.composeNotes(found.map((b) => b.beat), new Set(found.filter((b) => b.start === latest).map((b) => b.beat.id))).notes;
+        if (!found.length) return null;
+        const start = Math.max(...found.map((b) => b.start));
+        let state = states.get(start);
+        if (!state) {
+            const latest = found.filter((b) => b.start === start);
+            const notes = f.composeNotes(found.map((b) => b.beat), new Set(latest.map((b) => b.beat.id))).notes;
+            state = { start, notes, beat: latest[0].beat };
+            states.set(start, state);
+        }
+        return state;
+    };
+
+    /** The rings and hand band for a state, while Next is on. */
+    const aheadOf = (state) => {
+        if (!f.aheadEnabled || !state) return null;
+        const bar = state.beat.voice?.bar;
+        if (!bar) return null;
+        // No loop: the stream plays the song through
+        return f.aheadFor({ barIndex: bar.index, rel: state.beat.playbackStart ?? 0, nearTick: state.start },
+            state.notes, { lookup: api.tickCache, loop: null });
+    };
+
+    /** The dots left where notes were, each fading over the length of its bar. */
+    const drawTrail = (g, state, ms, msAt, covered, dot) => {
+        const taken = new Set(covered);
+        let replaced = state.start;
+        for (let back = 0; back < 64 && replaced > 0; back++) {
+            const past = stateAt(replaced - 1);
+            if (!past || past.start >= replaced) break;
+            const bar = api.tickCache.masterBars.find((b) => past.start >= b.start && past.start < b.end);
+            const fade = Math.max(500, Math.min(8000, bar ? msAt(bar.end) - msAt(bar.start) : 2000));
+            const age = ms - msAt(replaced);
+            if (age > 8000) break;
+            for (const note of past.notes) {
+                const key = `${note.string}:${note.fret}`;
+                if (note.fret <= 0 || note.fret > 24 || note.string > view.stringCount || taken.has(key)) continue;
+                taken.add(key);   // the newest dot at a place is the one there
+                if (age >= fade) continue;
+                g.globalAlpha = still ? 0.8 : 0.8 * (1 - clamp(age / fade));
+                dot(view.fretMidsX[note.fret], view.stringYs[view.getVisualString(note.string)], note.trackColorIndices[0]);
+            }
+            replaced = past.start;
+        }
+        g.globalAlpha = 1;
+    };
+
+    /**
+     * A note just struck starts larger and settles. Only what reaches past the marker in the image is drawn, so its label
+     * stays on top.
+     */
+    const drawPop = (g, notes, age) => {
+        if (still || age >= POP_MS) return;
+        const r = DOT_R * (POP_SCALE - (POP_SCALE - 1) * popEase(clamp(age / POP_MS)));
+        for (const note of notes) {
+            if (note.fret <= 0 || note.fret > 24 || note.string > view.stringCount) continue;
+            const x = view.fretMidsX[note.fret];
+            const y = view.stringYs[view.getVisualString(note.string)];
+            const parts = note.trackColorIndices.slice(0, 2).map((i) => TRACK_PALETTE[i % TRACK_PALETTE.length]);
+            g.globalAlpha = note.isTieDestination ? 0.65 : note.isGhost ? 0.6 : 1;
+            parts.forEach((part, i) => {
+                // Two parts share a dot: left half and right half
+                const from = parts.length > 1 ? Math.PI / 2 + i * Math.PI : 0;
+                const to = from + (parts.length > 1 ? Math.PI : Math.PI * 2);
+                g.fillStyle = colours.get(part) || part;
+                g.beginPath();
+                g.arc(x, y, r, from, to);
+                g.arc(x, y, DOT_R - 0.5, to, from, true);
+                g.fill();
+            });
+            g.strokeStyle = rim;
+            g.lineWidth = 1;
+            g.beginPath();
+            g.arc(x, y, r, 0, Math.PI * 2);
+            g.stroke();
+        }
+        g.globalAlpha = 1;
+    };
+
+    const plectrum = new Path2D(PLECTRUM_PATH);
+    /** The picks and the shaken strings, `age` ms after they struck. */
+    const drawStrikes = (g, strikes, age) => {
+        for (const strike of strikes) {
+            const colour = colours.get(strike.color) || strike.color;
+            if (!still) {
+                g.strokeStyle = colour;
+                g.lineWidth = 1;
+                for (const { cx, cy, rx, delay } of strike.shimmers) {
+                    const now = shimmerAt(delay, age);
+                    if (!now) continue;
+                    g.globalAlpha = now.opacity;
+                    g.beginPath();
+                    g.ellipse(cx, cy, rx, Math.max(0.01, 2 * Math.abs(now.scale)), 0, 0, Math.PI * 2);
+                    g.stroke();
+                }
+                g.globalAlpha = 1;
+            }
+            g.save();
+            g.translate(strike.x, still ? strike.endY : pickY(strike, age));
+            g.translate(0, -8.7);      // the brand pick by its tip, as PICK_TIP_DOWN places it
+            g.scale(0.056, 0.056);
+            g.translate(-256, -255);
+            g.fillStyle = colour;
+            g.fill(plectrum);
+            g.restore();
+        }
     };
 
     /** The view as it stands, as an image: page CSS does not reach an SVG drawn that way, so it is written into a copy. */
@@ -63,6 +222,7 @@ export function castFretboard(api, width) {
             for (const name of COPIED) to[i].style.setProperty(name, style.getPropertyValue(name));
         }
         host.remove();
+        clone.querySelectorAll('.fretboard-pick-marker').forEach((el) => el.remove());   // drawn per frame
         clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
         clone.setAttribute('width', `${width}`);
         clone.setAttribute('height', `${neck}`);
@@ -75,19 +235,47 @@ export function castFretboard(api, width) {
     };
 
     const cache = new Map();
-    const draw = async (g, tick, top) => {
-        const notes = notesAt(tick);
-        const key = JSON.stringify(notes);
-        let canvas = cache.get(key);
-        if (!canvas) {
+    /** The still part for these notes and coming notes, and the strokes that go over it. */
+    const base = async (notes, ahead) => {
+        const key = JSON.stringify([notes, ahead]);
+        let made = cache.get(key);
+        if (!made) {
             view.updateActiveNotes(notes);
-            canvas = await picture();
-            cache.set(key, canvas);
+            view.showAhead?.(ahead?.groups || [], ahead?.position || null);
+            const strikes = view.strikes;
+            made = { canvas: await picture(), strikes };
+            cache.set(key, made);
             if (cache.size > KEEP) cache.delete(cache.keys().next().value);
         }
+        return made;
+    };
+
+    const draw = async (g, tick, top, ms, msAt) => {
+        const state = tick === null ? null : stateAt(tick);
+        const notes = state?.notes || [];
+        const ahead = aheadOf(state);
+        const { canvas, strikes } = await base(notes, ahead);
         g.fillStyle = background;
         g.fillRect(0, top, width, height);
         g.drawImage(canvas, 0, top + pad);
+        if (!state) return;
+        g.save();
+        g.translate(0, top + pad);
+        g.scale(scale, scale);
+        if (f.trailEnabled) {
+            const covered = [...notes, ...(ahead?.groups.flat() || [])].map((n) => `${n.string}:${n.fret}`);   // markers and rings are on top
+            drawTrail(g, state, ms, msAt, covered, (x, y, colour) => {
+                const c = TRACK_PALETTE[colour % TRACK_PALETTE.length];
+                g.fillStyle = colours.get(c) || c;
+                g.beginPath();
+                g.arc(x, y, 4.5, 0, Math.PI * 2);
+                g.fill();
+            });
+        }
+        const age = Math.max(0, ms - msAt(state.start));
+        drawStrikes(g, strikes, age);
+        drawPop(g, notes, age);
+        g.restore();
     };
     return { height, draw };
 }
