@@ -4,7 +4,7 @@
 // it, so the bar, the position and the loop controls keep working; the transport actions the person makes (play, pause,
 // seek) go to the TV instead of the local player.
 
-import { jamPlayerControl, setCastMuted, setTransportInterceptor } from '../gpProcessor/gpPlayer.js';
+import { jamPlayerControl, setCastMuted, setTransportInterceptor, synthPlayerState } from '../gpProcessor/gpPlayer.js';
 import { pauseRealAudio } from '../audioSync/realAudioController.js';
 import { setTvTransport } from '../utils/navigationUtils.js';
 import { showToast } from '../utils/toast.js';
@@ -29,6 +29,7 @@ let stream = null;
 let feed = null;
 let stopWatching = null;
 let changing = false;
+let recounting = false;   // the stream is being loaded again for a count-in
 let changeAgain = false;
 let changeTimer = null;
 let castSignature = null;   // { sound, picture }: what the TV has, so that only a real change is made again
@@ -89,11 +90,51 @@ let seekTimer = null;
 /** The TV is held on the last picture, the music over. */
 const atSongEnd = () => Boolean(stream) && state.tv === 'paused' && state.time >= stream.songSeconds - 0.5;
 
-/** The play button's press: pause or play, and from the start again once the song is over. */
+const reply = (promise) => promise.catch((error) => showToast(`The TV did not respond: ${error}`, 'error'));
+
+/** The play button's press: pause or play (counted in as set), and from the start again once the song is over. */
 function togglePlay() {
-    const run = (promise) => promise.catch((error) => showToast(`The TV did not respond: ${error}`, 'error'));
-    if (atSongEnd()) run(controlCast('seek', 0).then(() => controlCast('play')));
-    else run(controlCast(state.tv === 'playing' || state.tv === 'buffering' ? 'pause' : 'play'));
+    if (changing) return;   // the stream is being loaded again
+    if (state.tv === 'playing' || state.tv === 'buffering') { reply(controlCast('pause')); return; }
+    const over = atSongEnd();
+    const at = over ? 0 : state.time;
+    const lead = stream.countIn;
+    const counted = stream.countInAt(at, synthPlayerState.countInMode);
+    const here = Boolean(lead) && Math.abs(lead.at - at) < 0.05;   // the stream has a count-in at this very place
+    if (counted && !(here && lead.beats === counted.beats)) { recount(counted, at, true); return; }
+    // To the start of the count-in that is there, or past one that is no longer wanted
+    const to = counted ? lead.at : over || here ? stream.streamTime(at) : null;
+    reply(to === null ? controlCast('play') : controlCast('seek', to).then(() => controlCast('play')));
+}
+
+/**
+ * Loads the stream again with `countIn` in it (null: without one), at `at` seconds of the song. A count-in is part of the
+ * video, so it can only be put where Play is pressed, and taken out before a seek would play through it again.
+ */
+async function recount(countIn, at, playing) {
+    const mine = stream;
+    if (!mine || changing) return;
+    changing = true;
+    recounting = true;
+    set({ stage: 'Updating the TV' });
+    try {
+        feed?.reset();
+        await mine.setCountIn(countIn);
+        if (stream !== mine) return;
+        feed?.reset();
+        await reloadCast(mine.seconds, mine.segmentSeconds, countIn ? countIn.at : mine.streamTime(at), songNames());
+        if (!playing) await tvControl('pause');   // loading starts the TV playing
+        set({ tv: 'loading', time: at });
+    } catch (error) {
+        if (stream === mine) showToast(`Could not update the TV: ${error?.message || error}`, 'error');
+    } finally {
+        if (stream === mine) {
+            changing = false;
+            recounting = false;
+            set({ stage: '' });
+            if (changeAgain) { changeAgain = false; applyChange(); }
+        }
+    }
 }
 
 /** Moves the TV. One press can arrive twice (the ruler, then the recording it moves), so the last of a burst is sent. */
@@ -101,7 +142,12 @@ function seekTv(seconds) {
     clearTimeout(seekTimer);
     const at = Math.max(0, seconds);
     set({ time: at });
-    seekTimer = setTimeout(() => controlCast('seek', at).catch((error) => showToast(`The TV did not respond: ${error}`, 'error')), 80);
+    seekTimer = setTimeout(() => {
+        if (!stream) return;
+        // Back past a count-in: it is taken out, or playing on would count in the middle of the song
+        if (stream.countIn && at < stream.countIn.at) recount(null, at, state.tv === 'playing' || state.tv === 'buffering');
+        else reply(controlCast('seek', stream.streamTime(at)));
+    }, 80);
 }
 
 let hooked = null;   // the recording's player, while its controls are the TV's
@@ -136,7 +182,6 @@ function unhookRecording() {
 function interceptor(action, payload) {
     if (state.phase === 'idle' || state.phase === 'waiting') return false;
     if (state.phase !== 'casting' || changing) return action !== 'speed';   // nothing to play yet
-    const run = (promise) => promise.catch((error) => showToast(`The TV did not respond: ${error}`, 'error'));
     switch (action) {
         case 'playPause':
             togglePlay();
@@ -180,15 +225,17 @@ function follow(status) {
 }
 
 function onStatus(status) {
-    if (state.phase !== 'casting') return;
+    if (state.phase !== 'casting' || recounting) return;
     if (status.state === 'lost') { showToast('The TV cannot be reached', 'error'); endCast(true); return; }
     if (status.state === 'ended') { endCast(true); return; }
     // The music is over: paused inside the held picture, the TV keeps showing where the song ended
-    const over = stream && status.time >= stream.songSeconds;
+    const time = stream ? stream.songTime(status.time) : status.time;
+    const over = stream && time >= stream.songSeconds;
     if (over && status.state === 'playing') tvControl('pause');
-    const shown = over ? { ...status, time: stream.songSeconds - 0.05 } : status;   // just inside, for the local player
+    const shown = { ...status, time: over ? stream.songSeconds - 0.05 : time };   // just inside, for the local player
     set({ tv: shown.state, time: shown.time });
-    follow(shown);
+    // During the count-in the TV plays and the song does not yet
+    follow(stream?.countingAt(status.time) ? { ...shown, state: 'paused' } : shown);
 }
 
 /** The reader hands its sound and transport to the cast. */
@@ -264,6 +311,14 @@ async function castOpenScore({ tick = null, playing = true } = {}) {
     stream = made;
     set({ phase: 'starting', stage: `Starting on ${receiver.name}`, progress: 0.95, seconds: stream.songSeconds, sound: soundLabel(stream.sound) });
     if (stream.sound.notice) showToast(`${stream.sound.notice}. Casting the Synth instead`, 'info');
+    // Where the reader is, in the time of the sound the TV has
+    let at = tick !== null ? stream.secondsAt(tick)
+        : heardRecording() ? stream.secondsAt(jamPlayerControl.snapshot().tick) : jamPlayerControl.timeMs() / 1000;
+    if (!(at > 1)) at = 0;
+    const countIn = playing ? stream.countInAt(at, synthPlayerState.countInMode) : null;
+    if (countIn) await made.setCountIn(countIn);
+    stopped();
+    const from = countIn ? countIn.at : stream.streamTime(at);
     // The TV asks for the pieces it plays; they are drawn as it asks
     feed = feedSegments(stream, {
         put: putSegment,
@@ -277,8 +332,7 @@ async function castOpenScore({ tick = null, playing = true } = {}) {
     const statuses = await onCastStatus(onStatus);
     if (signal.aborted) { statuses(); stopped(); }
     unlisten = statuses;
-    const at = tick === null ? jamPlayerControl.timeMs() / 1000 : stream.secondsAt(tick);
-    if (tvStarted) await reloadCast(stream.seconds, stream.segmentSeconds, at, songNames());
+    if (tvStarted) await reloadCast(stream.seconds, stream.segmentSeconds, from, songNames());
     else await startCast(receiver, stream.seconds, stream.segmentSeconds, songNames());
     if (signal.aborted && state.phase === 'idle') await stopCast().catch(() => {});
     stopped();
@@ -291,7 +345,7 @@ async function castOpenScore({ tick = null, playing = true } = {}) {
     stopWatching = watchSound(settingsChanged);
     // Many controls change the picture (View, Practice, Guitar, Settings): they are read, not each listened to
     settingsPoll = setInterval(settingsChanged, 1000);
-    if (first && at > 1) await tvControl('seek', at);
+    if (first && from > 0) await tvControl('seek', from);
     if (!playing) await tvControl('pause');
 }
 
@@ -312,6 +366,7 @@ function dropScore({ keepLayout = false } = {}) {
     clearTimeout(changeTimer);
     unhookRecording();
     changing = false;
+    recounting = false;
     changeAgain = false;
     held = null;
     pendingSignature = null;

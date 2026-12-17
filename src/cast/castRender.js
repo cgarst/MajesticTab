@@ -8,13 +8,15 @@
 // shows the one long strip with the cursor held at 30% from the left. The score is laid out by the live AlphaTab
 // instance (the reader's tab area is covered while casting) and put back as it was afterwards.
 
-import { getMixerTracks, staffGroupBounds } from '../gpProcessor/gpPlayer.js';
+import { getMixerTracks, scoreMetronome, staffGroupBounds } from '../gpProcessor/gpPlayer.js';
+import { shouldCountInForBar } from '../metronome/practiceDefaults.js';
+import { addClicks, countInBar, inCountIn, toSong, toStream } from './castCount.js';
 import { gpState, renderGPPage, waitForGpLayout } from '../gpProcessor/gpHandler.js';
 import { GP_DENSITY_STEPS, GP_STRETCH_FORCE } from '../gpProcessor/gpProcessor.js';
 import { buildPillVPath, READER_CURSOR_WIDTH } from '../utils/readerCursorShape.js';
 import { countFor, getShowTurnCount } from '../utils/turnCount.js';
 import { buildInit, buildSegment } from './castFmp4.js';
-import { chooseSound, mixRecording, readySound } from './castSound.js';
+import { chooseSound, clickSamples, mixRecording, readySound } from './castSound.js';
 
 // The picture's size follows the receiver. Google's supported-media table: a Chromecast (1st to 3rd generation) and Android
 // TV take H.264 High to level 4.1 at 1080p30, but a Nest Hub is limited to 720p (720p60 on the Hub, 720p30 on the Hub Max)
@@ -213,6 +215,11 @@ function themeColours() {
     const neutral = lightSheet() ? 'rgba(26, 29, 33, 0.88)' : 'rgba(242, 243, 245, 0.92)';
     const hue = document.body.classList.contains('track-colors-on') ? neutral : style.color;
     const out = { hue, display: style.fontFamily };
+    // The count-in's card, in the colours of the reader's own (.count-in-display)
+    for (const name of ['s2', 'ink', 'ink2', 'action']) {
+        probe.style.color = `var(--${name})`;
+        out[name] = getComputedStyle(probe).color;
+    }
     probe.remove();
     return out;
 }
@@ -427,6 +434,32 @@ function drawTurnMark(g, colours, scale, x, y, mark) {
     g.restore();
 }
 
+/** The count-in over the top of the picture, as the reader shows it: the beat's number and a dot for each beat. */
+function drawCount(g, colours, beat, beats) {
+    const u = (H / 1080) * 2;   // read from across a room
+    const w = Math.max(72, beats * 12 + 24) * u;
+    const top = 16 * u;
+    g.save();
+    g.fillStyle = colours.s2;
+    g.beginPath();
+    g.roundRect((W - w) / 2, top, w, 82 * u, 10 * u);
+    g.fill();
+    g.fillStyle = colours.ink;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = `700 ${44 * u}px ${colours.display}`;
+    g.fillText(String(beat), W / 2, top + 34 * u);
+    for (let i = 0; i < beats; i++) {
+        const active = i + 1 === beat;
+        g.globalAlpha = active ? 1 : i + 1 < beat ? 0.7 : 0.35;
+        g.fillStyle = !active ? colours.ink2 : beat === 1 ? colours.action : colours.ink;
+        g.beginPath();
+        g.arc(W / 2 + (i - (beats - 1) / 2) * 12 * u, top + 68 * u, (active ? 3.75 : 3) * u, 0, Math.PI * 2);
+        g.fill();
+    }
+    g.restore();
+}
+
 /** Horizontal scroll: the one long strip, the cursor held at a fixed place while the score moves under it. */
 async function horizontalView(api, fontCss) {
     const { width, height, tiles, systems } = readSurface(api);
@@ -574,6 +607,7 @@ export async function createCastStream({ api, profile = '1080p', onProgress = ()
     let view = null;
     let horizontal = false;
     let showCount = false;
+    let colours = null;
 
     /** Lays the score out for the TV as the reader's settings have it now, and copies what there is to draw. */
     const buildView = async () => {
@@ -585,6 +619,7 @@ export async function createCastStream({ api, profile = '1080p', onProgress = ()
         horizontal = api.settings.display.layoutMode === window.alphaTab.LayoutMode.Horizontal;
         showCount = !horizontal && getShowTurnCount();
         touched = true;
+        colours = themeColours();
         // The TV is a large display whatever this device is: it has the spacing a large display gets, not the one chosen here
         api.settings.display.stretchForce = GP_DENSITY_STEPS.normal;
         if (horizontal) {
@@ -635,9 +670,16 @@ export async function createCastStream({ api, profile = '1080p', onProgress = ()
             }
             const kind = audio ? 'recording' : 'synth';
             audio ||= await renderAudio(api, signal, (f) => report(f * 0.7));
+            // A recording without sync points has no beats to click on or count to
+            const metronome = audio.mapped === false ? null : scoreMetronome({ recording: kind === 'recording' });
+            if (metronome?.on) {
+                const clicks = metronome.beats.filter((_, i) => !metronome.mask || metronome.mask[i])
+                    .map((b) => ({ ms: audio.msAt(b.tick), accent: b.accent }));
+                addClicks(audio.chunks, clicks, await clickSamples(), RATE);
+            }
             const silence = Array.from({ length: HOLD_SECONDS }, () => new Float32Array(RATE * 2));
             const aac = await encodeAudio([...audio.chunks, ...silence], signal, (f) => report(0.7 + 0.3 * f));
-            return { kind, notice, audio, aac, source: kind === 'recording' ? choice.recording.source : null };
+            return { kind, notice, audio, aac, beats: metronome?.beats || null, source: kind === 'recording' ? choice.recording.source : null };
         };
         /** Everything drawn over that sound's timing. */
         const place = (heard) => {
@@ -650,7 +692,9 @@ export async function createCastStream({ api, profile = '1080p', onProgress = ()
             const nextChange = new Int32Array(total).fill(-1);
             for (let i = total - 2; i >= 0; i--) nextChange[i] = rows[i + 1] !== rows[i] ? i + 1 : nextChange[i + 1];
             return {
-                ...heard, total,
+                ...heard, total, songFrames: total,
+                lead: null,                 // the count-in in the stream (see setCountIn)
+                sound: heard.aac.frames,    // the stream's AAC frames, the count-in's among them
                 count: Math.ceil(total / SEGMENT_FRAMES),
                 scrolls: view.scroll ? view.scroll(rows) : null,
                 markAt: (i) => {
@@ -662,6 +706,22 @@ export async function createCastStream({ api, profile = '1080p', onProgress = ()
             };
         };
         let now = place(await listen((f) => onProgress('audio', f)));
+
+        /** `now` with the count-in `lead` (from countInAt) in its stream, or with none. */
+        const withCountIn = async (lead) => {
+            let sound = now.aac.frames;
+            if (lead) {
+                const samples = lead.frames * AAC_SAMPLES;
+                const chunk = new Float32Array(samples * 2);
+                const clicks = Array.from({ length: lead.beats }, (_, n) => ({ ms: n * lead.intervalMs, accent: n === 0 }));
+                addClicks([chunk], clicks, await clickSamples(), RATE);
+                const { frames: counted } = await encodeAudio([chunk], signal, () => {});
+                const cut = Math.round((lead.at * RATE) / AAC_SAMPLES);
+                sound = [...sound.slice(0, cut), ...counted.slice(0, lead.frames), ...sound.slice(cut)];
+            }
+            const total = now.songFrames + Math.round((lead?.length || 0) * FPS);
+            return { ...now, lead, sound, total, count: Math.ceil(total / SEGMENT_FRAMES) };
+        };
 
         let failure = null;
         let bucket = [];
@@ -687,7 +747,15 @@ export async function createCastStream({ api, profile = '1080p', onProgress = ()
             for (let i = first; i < last; i++) {
                 aborted(signal);
                 if (failure) throw failure;
-                await view.draw(g, now.audio.tickAt((i * 1000) / FPS), now.scrolls?.[i], now.markAt(i), now.audio.mapped !== false);
+                const t = i / FPS;
+                const song = toSong(now.lead, t);
+                const j = Math.max(0, Math.min(now.songFrames - 1, Math.round(song * FPS)));   // the same moment of the song
+                const counting = inCountIn(now.lead, t);
+                await view.draw(g, now.audio.tickAt(song * 1000), now.scrolls?.[j], counting ? null : now.markAt(j), now.audio.mapped !== false);
+                if (counting) {
+                    const beat = Math.min(now.lead.beats, 1 + Math.floor(((t - now.lead.at) * 1000) / now.lead.intervalMs));
+                    drawCount(g, colours, beat, now.lead.beats);
+                }
                 // Handed over as pixels with the colour declared: a frame taken straight from the canvas is encoded as full-range
                 // sRGB (yuvj420p), which a Nest Hub decodes as black. TVs and the Hub play limited-range BT.709.
                 const frame = new VideoFrame(g.getImageData(0, 0, W, H).data, {
@@ -715,7 +783,7 @@ export async function createCastStream({ api, profile = '1080p', onProgress = ()
             init = buildInit(muxerModule, {
                 width: W, height: H, rate: RATE,
                 video: { data: first.data, meta: videoMeta },
-                audio: { data: now.aac.frames[0], meta: now.aac.meta },
+                audio: { data: now.sound[0], meta: now.aac.meta },
             });
             return init;
         };
@@ -734,9 +802,25 @@ export async function createCastStream({ api, profile = '1080p', onProgress = ()
             get songSeconds() { return now.audio.endMs / 1000; },
             segmentSeconds: SEGMENT_FRAMES / FPS,
             get count() { return now.count; },
-            /** The score tick the TV is at `seconds` into the stream, and the reverse: the cast's clock is the sound's own */
+            /** The score tick at `seconds` of the song's sound, and the reverse: the cast's clock is the sound's own */
             tickAt: (seconds) => now.audio.tickAt(seconds * 1000),
             secondsAt: (tick) => now.audio.msAt(tick) / 1000,
+            /** The TV's clock runs through the count-in too; these go between it and the song's */
+            songTime: (seconds) => toSong(now.lead, seconds),
+            streamTime: (seconds) => toStream(now.lead, seconds),
+            countingAt: (seconds) => inCountIn(now.lead, seconds),
+            get countIn() { return now.lead; },
+            /** The count-in that Play at `seconds` of the song has under `mode` (Off, On, Beginning only), or null. */
+            countInAt: (seconds, mode) => {
+                const bar = countInBar(now.beats, now.audio.msAt, seconds * 1000);
+                if (!bar || !shouldCountInForBar(mode, bar.isBeatOne)) return null;
+                // Whole AAC frames, so that the sound joins and the picture stays with it
+                const frames = Math.round((bar.beats * bar.intervalMs * RATE) / (1000 * AAC_SAMPLES));
+                const at = (Math.floor((Math.max(0, seconds) * RATE) / AAC_SAMPLES) * AAC_SAMPLES) / RATE;
+                return { ...bar, at, frames, length: (frames * AAC_SAMPLES) / RATE };
+            },
+            /** Puts that count-in into the stream (null takes it out). Segments drawn before are out of date. */
+            setCountIn: (lead) => serial(async () => { now = await withCountIn(lead); }),
             /** 'synth' or 'recording': the sound the TV has, and why it is not the one chosen when that is so */
             get sound() { return { kind: now.kind, notice: now.notice, source: now.source }; },
             init: () => serial(async () => (await initOnce()).bytes),
@@ -749,7 +833,7 @@ export async function createCastStream({ api, profile = '1080p', onProgress = ()
                 const at = (i) => Math.round((i * tracks.video.timescale) / FPS);
                 const samples = drawn.map((d, k) => ({ data: d.data, key: d.key, duration: at(first + k + 1) - at(first + k) }));
                 const firstSound = n * AAC_PER_SEGMENT;
-                const sound = now.aac.frames.slice(firstSound, last === now.total ? undefined : firstSound + AAC_PER_SEGMENT)
+                const sound = now.sound.slice(firstSound, last === now.total ? undefined : firstSound + AAC_PER_SEGMENT)
                     .map((data) => ({ data, key: true, duration: AAC_SAMPLES }));
                 return buildSegment(tracks, n, { base: at(first), samples }, { base: firstSound * AAC_SAMPLES, samples: sound });
             }),
@@ -761,7 +845,7 @@ export async function createCastStream({ api, profile = '1080p', onProgress = ()
                 const before = now;
                 if (picture) await buildView();
                 const next = place(sound ? await listen(report) : before);
-                now = next;
+                now = next;   // without a count-in: its timing was the old sound's
                 return {
                     kind: next.kind,
                     notice: next.notice,

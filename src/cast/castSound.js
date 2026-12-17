@@ -15,7 +15,8 @@ import { mediaToScore, scoreToMedia } from '../audioSync/syncMap.js';
 import { scoreMsToTick, tickToScoreMs } from '../audioSync/scorePositions.js';
 import { getSelectedSoundFontIds, getSoundFontStrict } from '../soundFontStore.js';
 import { getSongKey } from '../soundPlayer.js';
-import { getMixerTracks, onMixerChange } from '../gpProcessor/gpPlayer.js';
+import { getMixerTracks, onMixerChange, synthPlayerState } from '../gpProcessor/gpPlayer.js';
+import { scheduleClickSound } from '../metronome/clickSound.js';
 
 export const RATE = 48000;
 
@@ -46,16 +47,30 @@ export async function readySound() {
 export function soundSignature() {
     const choice = chooseSound();
     if (choice.loading) return null;
+    const metronome = synthPlayerState.metronomeEnabled ? [synthPlayerState.metronomeWithoutDrums] : false;   // mixed into the sound
     if (choice.kind === 'recording') {
         const { kind, media, source } = choice.recording;
         const parts = source.parts?.().filter((p) => p.enabled).map((p) => [p.id, p.level]) || [];
         const points = kind === 'embedded' ? getEmbeddedSyncPoints() : loadRecord(getSongKey(), media)?.points;
-        return JSON.stringify(['recording', kind, media?.audioId || '', parts, points || null]);
+        return JSON.stringify(['recording', kind, media?.audioId || '', parts, points || null, metronome]);
     }
     const score = window.gpApi?.score;
     return JSON.stringify(['synth', getMixerTracks().map((t) => [t.index, Boolean(t.mute), Boolean(t.solo), t.volume]),
         (score?.tracks || []).map((t) => (t.staves || []).map((staff) => [staff.stringTuning?.tunings, staff.capo])),   // a retune sounds different
-        getSelectedSoundFontIds(), getSoundFontStrict()]);
+        getSelectedSoundFontIds(), getSoundFontStrict(), metronome]);
+}
+
+let clicks = null;
+/** The app's two metronome clicks as mono samples, the same sound the player makes. */
+export function clickSamples() {
+    const render = async (accent) => {
+        const context = new OfflineAudioContext(1, Math.ceil(RATE * 0.06), RATE);
+        scheduleClickSound(context, 0, accent);
+        return (await context.startRendering()).getChannelData(0);
+    };
+    clicks ||= Promise.all([render(true), render(false)]).then(([accent, normal]) => ({ accent, normal }))
+        .catch((error) => { clicks = null; throw error; });
+    return clicks;
 }
 
 /** A label for the cast's status line. */

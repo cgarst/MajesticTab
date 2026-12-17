@@ -2822,7 +2822,8 @@ export function canClickWithoutDrums() {
 
 /** The drum tracks this device is playing now: not muted, soloed out, turned down to nothing or silenced with the synth. */
 function audibleDrumTracks() {
-    if (effectiveVolume() === 0) return [];
+    // While casting this device is silent, but the TV still plays the drum tracks
+    if (!castMuted && effectiveVolume() === 0) return [];
     const anySolo = (currentScore?.tracks || []).some((_, i) => mixerFor(i).solo);
     return drumTrackIndices().filter((i) => {
         const m = mixerFor(i);
@@ -2851,7 +2852,8 @@ export function drumClickMask({ recording = false } = {}) {
 }
 
 function clickTick() {
-    if (!synthPlayerState.isPlaying || !synthPlayerState.metronomeEnabled || warmingUp || !currentApi) {
+    // While casting the TV has the clicks, mixed into its sound (cast/castRender.js)
+    if (castMuted || !synthPlayerState.isPlaying || !synthPlayerState.metronomeEnabled || warmingUp || !currentApi) {
         clickLastNow = null;
         return;
     }
@@ -2896,6 +2898,16 @@ function clickTick() {
         if (click.ms >= loopEndMs) break;
         if (sounds && click.ms >= nowMs - grace * speed) scheduleClick(click.accent, Math.max(0, (click.ms - nowMs) / speed / 1000));
     }
+}
+
+/**
+ * The score's beats as `{ tick, accent }`, and which of them the metronome sounds (null: all), for a sound made elsewhere
+ * (the cast's). Null when the loaded song has no score.
+ */
+export function scoreMetronome({ recording = false } = {}) {
+    const song = currentClicks();
+    if (!song?.played) return null;
+    return { beats: playedBeats(song.played), mask: drumClickMask({ recording }), on: synthPlayerState.metronomeEnabled };
 }
 
 function stopClickTimer() {
