@@ -597,7 +597,9 @@ async function encodeAudio(chunks, signal, report) {
 export async function createCastStream({ api, profile = '1080p', onProgress = () => {}, signal }) {
     const chosen = useProfile(profile);
     const muxerModule = await loadMuxer();
-    const fontCss = await notationFontCss();
+    // AlphaTab sizes its music symbols (clefs, time signatures, rests) with page CSS, which a tile drawn as an image does not
+    // see; each symbol's own size is a percentage of this one
+    const fontCss = `${await notationFontCss()} .at{font-size:${api.settings.display.resources.engravingSettings.musicFontSize}px;}`;
     const container = gpState.canvases[0]?.container;
     if (!container) throw new Error('The tab is not ready');
     const output = document.getElementById('output');

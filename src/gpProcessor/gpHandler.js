@@ -607,9 +607,9 @@ function renderGPPageMode(output) {
             clone.style.maxWidth = '100%';
             clone.style.overflow = 'visible';
 
-            // SMuFL music glyphs use % font-sizes that resolve against inherited CSS font-size.
-            // Boost it so glyphs appear at a larger visual size in page mode.
-            clone.style.fontSize = `${(16 / GP_DISPLAY_SCALE * 1.5).toFixed(4)}px`;
+            // Music symbols have % font sizes of AlphaTab's music font size, which its own CSS gives only inside the sheet.
+            // The copy is outside it, so it gets the same size here and the symbols follow the sheet scale.
+            clone.style.fontSize = `${gpState.canvases[0].api.settings.display.resources.engravingSettings.musicFontSize}px`;
 
             // Keep SVG at its rendered size, don't scale up
             const svg = clone.querySelector('svg');
