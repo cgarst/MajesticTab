@@ -1,13 +1,10 @@
 // lookAhead.js
-// What the fretboard shows ahead of the cursor: the next notes, and where the fretting hand moves next. Pure: it works
-// on the played bars of AlphaTab's MIDI tick lookup (repeats expanded, in play order) and on the score model, with no
-// DOM or AlphaTab access.
+// What the fretboard shows ahead of the cursor: the next notes. Pure: it works on the played bars of AlphaTab's MIDI
+// tick lookup (repeats expanded, in play order) and on the score model, with no DOM or AlphaTab access.
 
-/** Frets a hand covers without moving: highest minus lowest. */
-const HAND_SPAN = 3;
 /** Note groups ringed ahead, at most. */
 const MAX_GROUPS = 3;
-/** How long before a note or a hand move it is shown, in seconds of real time. */
+/** How long before a note it is shown, in seconds of real time. */
 const LEAD_SECONDS = 1.5;
 
 /**
@@ -40,30 +37,6 @@ export function buildOnsets(playedBars, tracks, stringCount) {
         }
     }
     return [...byTick.entries()].sort((a, b) => a[0] - b[0]).map(([tick, notes]) => ({ tick, notes }));
-}
-
-/**
- * Splits one track's onsets into hand positions: runs of notes that fit within HAND_SPAN frets. Open strings need
- * no hand, so they neither start nor end a position. An estimate: tabs rarely say which finger plays what.
- * Returns `[{ tick, lo, hi }]` in play order.
- */
-export function buildPositions(onsets, trackIndex) {
-    const positions = [];
-    let current = null;
-    for (const onset of onsets) {
-        const frets = onset.notes.filter(n => n.trackIndex === trackIndex && n.fret > 0).map(n => n.fret);
-        if (!frets.length) continue;
-        const lo = Math.min(...frets);
-        const hi = Math.max(...frets);
-        if (current && Math.max(current.hi, hi) - Math.min(current.lo, lo) <= HAND_SPAN) {
-            current.lo = Math.min(current.lo, lo);
-            current.hi = Math.max(current.hi, hi);
-        } else {
-            current = { tick: onset.tick, lo, hi };
-            positions.push(current);
-        }
-    }
-    return positions;
 }
 
 /**
@@ -130,38 +103,4 @@ export function upcomingGroups(onsets, { tick, loop = null, secondsTo = null, li
         if (notes.length) groups.push(notes);
     }
     return groups;
-}
-
-/**
- * Stacks the parts' hand moves (`{ lo, hi }`) in as few rows as keep their frets apart, first move on top. Returns
- * `{ rows, moves }`, each move with its `row`.
- */
-export function packRows(moves) {
-    const rows = [];
-    const placed = moves.map(move => {
-        let row = rows.findIndex(taken => taken.every(other => move.lo > other.hi || move.hi < other.lo));
-        if (row < 0) row = rows.push([]) - 1;
-        rows[row].push(move);
-        return { ...move, row };
-    });
-    return { rows: rows.length, moves: placed };
-}
-
-/**
- * The hand position to move to next, `{ lo, hi }`, or null. `secondsTo(tick)` is the real time until a tick is heard:
- * with it, a move shows only in its last LEAD_SECONDS. Without it (paused) the next move always shows.
- */
-export function upcomingPosition(positions, { tick, loop = null, secondsTo = null }) {
-    // The position the hand is in: the last one begun, or the first before any note
-    let here = positions[0];
-    for (const p of positions) {
-        if (p.tick <= tick) here = p;
-    }
-    const next = coming(positions, tick, loop)[0];
-    if (!next) return null;
-    // Before the first note the hand is nowhere yet, so the first position counts as a move; a loop can come back to
-    // the frets the hand already covers
-    if (here && here.tick <= tick && next.lo >= here.lo && next.hi <= here.hi) return null;
-    if (secondsTo && secondsUntil(next.tick, { tick, loop, secondsTo }) > LEAD_SECONDS) return null;
-    return { lo: next.lo, hi: next.hi };
 }

@@ -33,8 +33,8 @@ export function layoutNecks(heights, width, height) {
         const cell = (width - GAP * (columns - 1)) / columns;
         return { columns, rows, cell, scale: Math.min(1, cell / width, height / (rows * tallest)) };
     });
-    // The most columns that come near the largest size: the hand bar rows make the box a little taller, which must
-    // not move two necks from side by side to stacked
+    // The most columns that come near the largest size: a slightly taller box must not move two necks from side by
+    // side to stacked
     const largest = Math.max(...grids.map(g => g.scale));
     const best = grids.filter(g => g.scale >= largest * 0.85).pop();
     const { columns, rows, cell, scale } = best;

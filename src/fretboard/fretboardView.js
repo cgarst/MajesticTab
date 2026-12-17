@@ -2,19 +2,16 @@
 // High-DPI Responsive SVG Neck & Fretboard Visualizer for MajesticTab
 import { NOTE_NAMES, midiToNoteName } from '../utils/tuningUtils.js';
 import { TRACK_PALETTE } from '../utils/trackColors.js';
-import { packRows } from './lookAhead.js';
 
 const TOTAL_FRETS = 24;
 export const TRAIL_MS = 750;   // how long a played note's dot takes to fade
-const HAND_BAR_STEP = 8;   // one row of hand bars and the gap under it
-const HAND_BAR_ROWS = 2;   // rows the neck makes room for, however many parts show
 export const SVG_WIDTH = 1150;
 const TOP_MARGIN = 27;     // the pick resting on string 1 reaches about 26px above it (23px body plus the overshoot)
 const stringGapFor = (strings) => (strings <= 5 ? 20 : (strings === 6 ? 17 : 14));
-/** The height of a neck in its own units, `lanes` hand bar rows included. */
-export function neckViewHeight(stringCount, lanes = 0) {
+/** The height of a neck in its own units. */
+export function neckViewHeight(stringCount) {
     const strings = Math.max(4, Math.min(10, stringCount));
-    return TOP_MARGIN + (strings - 1) * stringGapFor(strings) + 24 + Math.min(lanes, HAND_BAR_ROWS) * HAND_BAR_STEP;
+    return TOP_MARGIN + (strings - 1) * stringGapFor(strings) + 24;
 }
 const SINGLE_INLAY_FRETS = [3, 5, 7, 9, 15, 17, 19, 21];
 const DOUBLE_INLAY_FRETS = [12, 24];
@@ -138,8 +135,7 @@ export class FretboardView {
     /**
      * Render or re-render the physical fretboard neck
      */
-    renderNeck({ stringCount = 6, tuning = null, capo = 0, isLeftHanded = false, isFlipped = false, displayMode = 'notes', partLanes = 0, label = null } = {}) {
-        this.partLanes = partLanes;
+    renderNeck({ stringCount = 6, tuning = null, capo = 0, isLeftHanded = false, isFlipped = false, displayMode = 'notes', label = null } = {}) {
         this.label = label;   // { text, color }: which track this neck belongs to, when each has its own
         this.stringCount = Math.max(4, Math.min(10, stringCount));
         if (Array.isArray(tuning) && tuning.length === this.stringCount) {
@@ -156,8 +152,7 @@ export class FretboardView {
         const stringGap = stringGapFor(this.stringCount);
         this.neckHeight = (this.stringCount - 1) * stringGap;
         const topMargin = TOP_MARGIN;
-        this.totalHeight = neckViewHeight(this.stringCount, this.partLanes);
-        this.handBarY = topMargin + this.neckHeight + 23; // under the fret numbers
+        this.totalHeight = neckViewHeight(this.stringCount);
 
         this.svg.setAttribute('viewBox', `0 0 ${SVG_WIDTH} ${this.totalHeight}`);
 
@@ -258,15 +253,6 @@ export class FretboardView {
         neckBg.setAttribute('height', `${this.neckHeight + 12}`);
         neckBg.setAttribute('rx', '4');
         this.svg.appendChild(neckBg);
-
-        // The frets the hand moves to next, under the inlays and strings
-        this.handBand = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-        this.handBand.setAttribute('class', 'fretboard-hand-band');
-        this.handBand.setAttribute('y', `${topMargin - 6}`);
-        this.handBand.setAttribute('height', `${this.neckHeight + 12}`);
-        this.handBand.setAttribute('rx', '4');
-        this.handBand.style.display = 'none';
-        this.svg.appendChild(this.handBand);
     }
 
     buildInlays(topMargin) {
@@ -540,20 +526,14 @@ export class FretboardView {
         this.aheadGroup.setAttribute('class', 'fretboard-ahead');
         this.aheadGroup.setAttribute('aria-hidden', 'true');
         this.svg.appendChild(this.aheadGroup);
-        this.handGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-        this.handGroup.setAttribute('class', 'fretboard-hand-bars');
-        this.handGroup.setAttribute('aria-hidden', 'true');
-        this.svg.appendChild(this.handGroup);
         this.svg.appendChild(poolGroup);
     }
 
     /**
-     * Ring the coming notes and mark the frets the hand moves to.
+     * Ring the coming notes.
      * @param {Array<Array<Object>>} groups notes per coming onset, nearest first
-     * @param {Array<{lo: number, hi: number, trackColorIndex: number}>|null} moves where each part's hand
-     *     goes next: a band over the neck for a lone part, else a bar per part below it
      */
-    showAhead(groups = [], moves = null) {
+    showAhead(groups = []) {
         if (!this.aheadGroup) return;
         this.aheadGroup.textContent = '';
         const svgNS = 'http://www.w3.org/2000/svg';
@@ -576,37 +556,6 @@ export class FretboardView {
                     g.appendChild(cross);
                 }
                 this.aheadGroup.appendChild(g);
-            }
-        }
-
-        this.showMoves(moves);
-    }
-
-    /** The hand band or bars alone, for `moves` as showAhead takes them. */
-    showMoves(moves = null) {
-        if (!this.handBand || !this.handGroup) return;
-        const svgNS = 'http://www.w3.org/2000/svg';
-        this.handGroup.textContent = '';
-        this.handBand.style.display = 'none';
-        const packed = packRows(moves || []);
-        // More rows than there is room for share it, thinner
-        const step = HAND_BAR_STEP * Math.min(1, HAND_BAR_ROWS / Math.max(1, packed.rows));
-        for (const move of packed.moves) {
-            if (move.lo < 1 || move.hi > TOTAL_FRETS) continue;
-            const from = this.fretWiresX[move.lo - 1];
-            const to = this.fretWiresX[move.hi];
-            const bar = this.partLanes ? document.createElementNS(svgNS, 'rect') : this.handBand;
-            bar.setAttribute('x', `${Math.min(from, to)}`);
-            bar.setAttribute('width', `${Math.abs(to - from)}`);
-            if (this.partLanes) {
-                bar.setAttribute('class', 'fretboard-hand-bar');
-                bar.setAttribute('y', `${this.handBarY + move.row * step}`);
-                bar.setAttribute('height', `${step * 0.625}`);
-                bar.setAttribute('rx', '2');
-                bar.style.setProperty('--track-color', TRACK_PALETTE[move.trackColorIndex % TRACK_PALETTE.length]);
-                this.handGroup.appendChild(bar);
-            } else {
-                bar.style.display = '';
             }
         }
     }

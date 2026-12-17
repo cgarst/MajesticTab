@@ -14,7 +14,7 @@ test('two necks sit side by side, centred, at about half size', () => {
     assert.ok(Math.abs(cells[0].y - (H - cells[0].height) / 2) < 1e-9);
 });
 
-test('the taller box of the hand bar rows keeps two necks side by side', () => {
+test('a slightly taller box keeps two necks side by side', () => {
     assert.equal(columns(layoutNecks([H, H], W, H + 16).cells), 2);
 });
 

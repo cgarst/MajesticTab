@@ -61,7 +61,7 @@ export function fretboardSignature() {
     const f = fretboardController;
     if (!f.isOpen || !f.isScoreAvailable) return false;
     return [f.displayMode, f.isLeftHanded, f.isFlipped, f.trailEnabled, f.aheadEnabled, f.boxHeight(),
-        f.neckSpecs().map((s) => [s.stringCount, s.tuning, s.capo, s.partLanes, s.label])];
+        f.neckSpecs().map((s) => [s.stringCount, s.tuning, s.capo, s.label])];
 }
 
 /**
@@ -147,7 +147,7 @@ export function castFretboard(api, width) {
         return state;
     };
 
-    /** The rings and hand band for a state on neck `n`, while Next is on. */
+    /** The rings for a state on neck `n`, while Next is on. */
     const aheadOf = (n, state, ms, msAt) => {
         if (!f.aheadEnabled || !state) return null;
         const bar = state.beat.voice?.bar;
@@ -273,7 +273,7 @@ export function castFretboard(api, width) {
         if (!made) {
             const { view } = necks[n];
             view.updateActiveNotes(notes);
-            view.showAhead?.(ahead?.groups || [], ahead?.position || null);
+            view.showAhead?.(ahead || []);
             const strikes = view.strikes;
             made = { canvas: await picture(necks[n], place), strikes };
             cache.set(key, made);
@@ -304,7 +304,7 @@ export function castFretboard(api, width) {
             g.translate(x, top + pad + y);
             g.scale(w / WIDTH, w / WIDTH);
             if (f.trailEnabled) {
-                const covered = [...notes, ...(ahead?.groups.flat() || [])].map((note) => `${note.string}:${note.fret}`);   // markers and rings are on top
+                const covered = [...notes, ...(ahead?.flat() || [])].map((note) => `${note.string}:${note.fret}`);   // markers and rings are on top
                 drawTrail(g, n, state, ms, msAt, covered, (dx, dy, colour) => {
                     const c = TRACK_PALETTE[colour % TRACK_PALETTE.length];
                     g.fillStyle = colours.get(c) || c;
