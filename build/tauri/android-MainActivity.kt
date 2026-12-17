@@ -221,6 +221,17 @@ class MainActivity : TauriActivity() {
   // Jam mode mDNS discovery and advertising need multicast packets, which Android filters by default.
   fun setJamMulticast(on: Boolean) {
     if (on) {
+      // Android 17 blocks local network traffic, multicast included, until the user allows it (asked once, when a search starts)
+      if (android.os.Build.VERSION.SDK_INT >= 37) {
+        val perm = "android.permission.ACCESS_LOCAL_NETWORK"
+        if (androidx.core.content.ContextCompat.checkSelfPermission(this, perm) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+          runOnUiThread {
+            try {
+              requestPermissions(arrayOf(perm)) { _ -> }
+            } catch (_: Exception) {}
+          }
+        }
+      }
       if (multicastLock == null) {
         val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         multicastLock = wifi?.createMulticastLock("majestictab-jam")?.apply {

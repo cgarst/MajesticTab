@@ -492,13 +492,15 @@ if (target === 'android') {
   await cp(path.join(tauriDir, 'android-LibraryDocumentsProvider.kt'), path.join(androidPackageDir, 'LibraryDocumentsProvider.kt'));
   // Foreground service for long-running sync, backup/restore, and stem splitting progress notifications.
   await cp(path.join(tauriDir, 'android-BackgroundTaskService.kt'), path.join(androidPackageDir, 'BackgroundTaskService.kt'));
-  // Jam mode: LAN sockets plus mDNS discovery (multicast) for finding hosts; tuner: microphone.
+  // Jam mode and Cast: LAN sockets plus mDNS discovery (multicast) for finding hosts and TVs (Android 17 asks the user for
+  // ACCESS_LOCAL_NETWORK before an app that targets it may reach the local network); tuner: microphone.
   const manifestPath = path.join(androidProject, 'app', 'src', 'main', 'AndroidManifest.xml');
   let manifest = await readFile(manifestPath, 'utf8');
   for (const permission of [
     'ACCESS_NETWORK_STATE',
     'ACCESS_WIFI_STATE',
     'CHANGE_WIFI_MULTICAST_STATE',
+    'ACCESS_LOCAL_NETWORK',
     'RECORD_AUDIO',
     'MODIFY_AUDIO_SETTINGS',
     'POST_NOTIFICATIONS',
