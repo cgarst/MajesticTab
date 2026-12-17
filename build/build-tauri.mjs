@@ -490,6 +490,15 @@ if (target === 'android') {
   }
   // The library folder in the Files app (read-only): a DocumentsProvider the page configures through the AndroidLibraryFiles bridge.
   await cp(path.join(tauriDir, 'android-LibraryDocumentsProvider.kt'), path.join(androidPackageDir, 'LibraryDocumentsProvider.kt'));
+  // The fold of a foldable phone, for the reader's tabletop and book layouts (src/foldState.js). It uses Jetpack
+  // WindowManager, which the generated app module does not list, so the dependencies are added here (once).
+  await cp(path.join(tauriDir, 'android-FoldMonitor.kt'), path.join(androidPackageDir, 'FoldMonitor.kt'));
+  const appGradlePath = path.join(androidProject, 'app', 'build.gradle.kts');
+  let appGradle = await readFile(appGradlePath, 'utf8');
+  if (!appGradle.includes('androidx.window:window:')) {
+    appGradle = appGradle.replace(/^dependencies \{\r?\n/m, (head) => `${head}    implementation("androidx.window:window:1.4.0")\n    implementation("androidx.window:window-java:1.4.0")\n`);
+    await writeFile(appGradlePath, appGradle);
+  }
   // Foreground service for long-running sync, backup/restore, and stem splitting progress notifications.
   await cp(path.join(tauriDir, 'android-BackgroundTaskService.kt'), path.join(androidPackageDir, 'BackgroundTaskService.kt'));
   // Jam mode and Cast: LAN sockets plus mDNS discovery (multicast) for finding hosts and TVs (Android 17 asks the user for

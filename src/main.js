@@ -114,6 +114,8 @@ if (isIOSDevice()) {
 }
 // Plain browser: ?fold=tabletop or ?fold=book drives the same layouts without the device
 if (!window.__TAURI__ && new URLSearchParams(window.location.search).has('fold')) initFoldState();
+// Android foldables: MainActivity exposes AndroidFold, which reports the fold the same way the iOS plugin does
+if (window.AndroidFold?.start) initFoldState();
 
 // Tabletop (iPhone Duo): the phone reader's narrow-screen rules, switched on by the fold instead of the width
 initNarrowAlias();

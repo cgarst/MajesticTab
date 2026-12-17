@@ -1,9 +1,10 @@
 // foldState.js
-// The fold of a foldable iPhone (the iPhone Duo), as the layout needs it. WKWebView does not expose Device Posture or
-// Viewport Segments, so the native side (build/tauri/plugins/ios-fold) reads the division region and the hinge and
-// sends them here. Nothing else in the app should ask the platform about the fold.
+// The fold of a foldable phone (the iPhone Duo, an Android foldable), as the layout needs it. WKWebView does not expose
+// Device Posture or Viewport Segments, so the native side (build/tauri/plugins/ios-fold; on Android build/tauri/
+// android-FoldMonitor.kt, through window.AndroidFold) reads the fold and the hinge and sends them here. Nothing else in
+// the app should ask the platform about the fold.
 //
-// Poses: 'none' (no fold, or not iOS), 'flat' (a fold that is not folded), 'tabletop' (crease across: content on the
+// Poses: 'none' (no fold, or not a foldable app), 'flat' (a fold that is not folded), 'tabletop' (crease across: content on the
 // top half, controls on the bottom half) and 'book' (crease up and down: one page per half).
 //
 // The pose is applied once the fold has stopped moving (SETTLE_MS), not on every hinge update: re-laying out the score
@@ -110,6 +111,16 @@ export async function initFoldState() {
         if (size > 0 && size < 200) devSize = size;
         window.addEventListener('resize', fromDev);
         fromDev();
+        return;
+    }
+    // Android: the activity calls window.__onAndroidFold with the same message the iOS plugin sends
+    if (window.AndroidFold?.start) {
+        window.__onAndroidFold = fromNative;
+        try {
+            window.AndroidFold.start();
+        } catch (_) {
+            // The bridge is missing: the normal layout stays
+        }
         return;
     }
     try {

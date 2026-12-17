@@ -28,6 +28,7 @@ class MainActivity : TauriActivity() {
   private var pendingOpenUrl: String? = null
   private var pendingFile: java.io.File? = null
   private var pendingFileName: String? = null
+  private var foldMonitor: FoldMonitor? = null
   @Volatile
   var isInForeground: Boolean = false
     private set
@@ -245,6 +246,8 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onDestroy() {
+    foldMonitor?.stop()
+    foldMonitor = null
     setJamMulticast(false)
     if (instance == this) {
       instance = null
@@ -543,6 +546,22 @@ class MainActivity : TauriActivity() {
       }
     }, "AndroidTv")
 
+    // The fold of a foldable phone (FoldMonitor.kt): the page starts it and hears each change as window.__onAndroidFold.
+    webView.addJavascriptInterface(object {
+      @JavascriptInterface
+      fun start() {
+        runOnUiThread {
+          val monitor = foldMonitor ?: FoldMonitor(this@MainActivity) { json ->
+            mainWebView?.evaluateJavascript(
+              "window.__onAndroidFold && window.__onAndroidFold($json);", null
+            )
+          }.also { foldMonitor = it }
+          monitor.resume()
+          monitor.start()
+        }
+      }
+    }, "AndroidFold")
+
     // The library folder in the Files app (LibraryDocumentsProvider.kt): the page says where the folder is and whether the setting is on.
     webView.addJavascriptInterface(object {
       @JavascriptInterface
@@ -606,6 +625,7 @@ class MainActivity : TauriActivity() {
   override fun onResume() {
     super.onResume()
     isInForeground = true
+    foldMonitor?.resume()
   }
 
   // Back from another app or the lock screen, the WebView can stay blank until a touch makes it draw. Focus arrives after
@@ -631,6 +651,7 @@ class MainActivity : TauriActivity() {
 
   override fun onPause() {
     isInForeground = false
+    foldMonitor?.pause()
     super.onPause()
   }
 
