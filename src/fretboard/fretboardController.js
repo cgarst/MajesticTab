@@ -36,7 +36,6 @@ class FretboardController {
         this.currentApi = null;
         this.activeScore = null;
         this.visibleTracks = []; // All currently rendered tracks in score
-        this.trackNotesMap = new Map(); // trackIndex -> Array of active notes
 
         this.tuning = [64, 59, 55, 50, 45, 40];
         this.stringCount = 6;
@@ -422,8 +421,6 @@ class FretboardController {
             ? tracks
             : (this.currentApi?.tracks || this.activeScore?.tracks?.slice(0, 1) || []);
 
-        this.trackNotesMap.clear();
-
         // Primary track determines neck geometry and tunings.
         // The first visible track with notes: an empty placeholder track (a 6-string stub ahead of the real 7-string guitar) must not set the neck.
         const primaryTrack = this.getPrimaryTrack();
@@ -668,7 +665,25 @@ class FretboardController {
         }
         this.activeBeatIds = currentBeatIds;
 
-        this.trackNotesMap.clear();
+        const { notes: compositeNotes, fretSum, fretCount } = this.composeNotes(activeBeats, newlyStruckBeatIds);
+        this.lastBeatNotes = compositeNotes;
+
+        if (this.isOpen) {
+            this.view?.setTrail(this.trailEnabled, this.barDurationMs(activeBeats.find(Boolean)));
+            this.view?.updateActiveNotes(compositeNotes, this.displayMode);
+
+            if (fretCount > 0) {
+                this.autoCenterFret(Math.round(fretSum / fretCount));
+            }
+        }
+    }
+
+    /**
+     * The markers for what the visible tracks sound in `activeBeats`: notes on the same string and fret become one
+     * unison entry. Notes of the beats in `struckIds` are picked. The cast's fretboard uses it too.
+     */
+    composeNotes(activeBeats, struckIds) {
+        const trackNotesMap = new Map(); // trackIndex -> notes
 
         for (const beat of activeBeats) {
             if (!beat) continue;
@@ -678,12 +693,12 @@ class FretboardController {
             const isVisible = this.visibleTracks.some(t => t.index === beatTrack.index);
             if (!isVisible) continue;
 
-            const isBeatNewlyStruck = newlyStruckBeatIds.has(beat.id);
+            const isBeatNewlyStruck = struckIds.has(beat.id);
             const trackColorIdx = this.getTrackColorIndex(beatTrack.index);
-            let trackNotes = this.trackNotesMap.get(beatTrack.index);
+            let trackNotes = trackNotesMap.get(beatTrack.index);
             if (!trackNotes) {
                 trackNotes = [];
-                this.trackNotesMap.set(beatTrack.index, trackNotes);
+                trackNotesMap.set(beatTrack.index, trackNotes);
             }
 
             if (Array.isArray(beat.notes)) {
@@ -720,7 +735,7 @@ class FretboardController {
         let fretSum = 0;
         let fretCount = 0;
 
-        for (const [, tNotes] of this.trackNotesMap.entries()) {
+        for (const [, tNotes] of trackNotesMap.entries()) {
             for (const n of tNotes) {
                 const key = `${n.string}:${n.fret}`;
                 if (!compositeMap.has(key)) {
@@ -753,17 +768,7 @@ class FretboardController {
             }
         }
 
-        const compositeNotes = Array.from(compositeMap.values());
-        this.lastBeatNotes = compositeNotes;
-
-        if (this.isOpen) {
-            this.view?.setTrail(this.trailEnabled, this.barDurationMs(activeBeats.find(Boolean)));
-            this.view?.updateActiveNotes(compositeNotes, this.displayMode);
-
-            if (fretCount > 0) {
-                this.autoCenterFret(Math.round(fretSum / fretCount));
-            }
-        }
+        return { notes: Array.from(compositeMap.values()), fretSum, fretCount };
     }
 
     /**
@@ -928,7 +933,6 @@ class FretboardController {
      * Clear all note markers
      */
     clearActiveNotes() {
-        this.trackNotesMap.clear();
         this.lastBeatNotes = [];
         this.activeBeatIds.clear();
         this.lastTickPosition = null;

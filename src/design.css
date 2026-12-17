@@ -4209,6 +4209,9 @@ body > #controllerHelpModal { display: none; }
 .fretboard-note-marker .marker-text { fill: black; font-weight: 700; }
 .fretboard-note-marker .marker-dead { stroke: black; }
 .pick-strike-shape { stroke: none; }
+/* The TV's copy of the fretboard, on the page only while it is read (castFretboard.js) */
+.cast-fretboard { position: fixed; left: -10000px; top: 0; width: 1150px; }
+.cast-fretboard * { animation: none !important; transition: none !important; }
 @keyframes fb-pop { from { transform: scale(1.18); } to { transform: scale(1); } }
 .fretboard-note-marker.is-struck .marker-circle, .fretboard-note-marker.is-struck .marker-split-left, .fretboard-note-marker.is-struck .marker-split-right,
 .fretboard-note-marker.is-struck-alt .marker-circle, .fretboard-note-marker.is-struck-alt .marker-split-left, .fretboard-note-marker.is-struck-alt .marker-split-right { animation: fb-pop var(--dur-fast) var(--ease-out); }

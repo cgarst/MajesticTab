@@ -1,8 +1,8 @@
 // castRender.js
-// Draws the open score as TV video: frames with the app's own cursor and page-turn countdown, plus the mixed audio, cut into
-// the segments of an HLS stream (castFmp4.js). The audio is mixed and encoded once up front; a video segment is drawn only
-// when the TV asks for it (castFeed.js), so playing starts after the first few seconds are drawn, and a seek on the TV is a
-// request for a different segment. See castSession.js for how it is played.
+// Draws the open score as TV video: frames with the app's own cursor, page-turn countdown and (while open) fretboard, plus
+// the mixed audio, cut into the segments of an HLS stream (castFmp4.js). The audio is mixed and encoded once up front; a video
+// segment is drawn only when the TV asks for it (castFeed.js), so playing starts after the first few seconds are drawn, and a
+// seek on the TV is a request for a different segment. See castSession.js for how it is played.
 //
 // Vertical scroll shows two rows of staff systems scaled to fit; the cursor's row is always the top one. Horizontal scroll
 // shows the one long strip with the cursor held at 30% from the left. The score is laid out by the live AlphaTab
@@ -17,6 +17,7 @@ import { buildPillVPath, READER_CURSOR_WIDTH } from '../utils/readerCursorShape.
 import { countFor, getShowTurnCount } from '../utils/turnCount.js';
 import { buildInit, buildSegment } from './castFmp4.js';
 import { chooseSound, clickSamples, mixRecording, readySound } from './castSound.js';
+import { castFretboard, fretboardSignature } from './castFretboard.js';
 
 // The picture's size follows the receiver. Google's supported-media table: a Chromecast (1st to 3rd generation) and Android
 // TV take H.264 High to level 4.1 at 1080p30, but a Nest Hub is limited to 720p (720p60 on the Hub, 720p30 on the Hub Max)
@@ -91,6 +92,7 @@ export function pictureSignature(api) {
         getComputedStyle(document.body).getPropertyValue('--hue'),
         Boolean(document.getElementById('tabTrackColorSwitch')?.checked),
         getShowTurnCount(),
+        fretboardSignature(),
     ]);
 }
 
@@ -335,7 +337,10 @@ export function unitsAcross({ w, budget, ahead, single }) {
 
 /** The default view: the cursor's staff system on top and the next below it (more when they are short). */
 async function verticalView(api, container, fontCss) {
-    const budget = H - 2 * MARGIN;
+    const board = castFretboard(api, W);
+    const area = H - (board?.height || 0);   // the score's part of the picture
+    const inside = withinScore(api);
+    const budget = area - 2 * MARGIN;
     let widthUnits = MIN_UNITS;
     for (let pass = 0; pass < 3; pass++) {
         await layoutAgain(api, container, widthUnits);
@@ -391,6 +396,7 @@ async function verticalView(api, container, fontCss) {
             const staff = staffGroupBounds(systems[c.system].bars?.[0]) || systems[c.system].visualBounds;
             drawTurnMark(g, colours, scale, -6, Math.max(staff.y - 36, viewTop + 2) - viewTop, mark);
         }
+        await board?.draw(g, cursorShown ? inside(tick) : null, area);
     };
     return { draw, scroll, system: (tick) => cursor(tick).system };
 }
@@ -463,10 +469,13 @@ function drawCount(g, colours, beat, beats) {
 /** Horizontal scroll: the one long strip, the cursor held at a fixed place while the score moves under it. */
 async function horizontalView(api, fontCss) {
     const { width, height, tiles, systems } = readSurface(api);
-    // The one long system, within the same size limits, and never taller than the picture
-    const scale = Math.min((H * 0.92) / height, Math.max(W / MAX_UNITS, Math.min(W / MIN_UNITS, (H * 0.78) / height)));
+    const board = castFretboard(api, W);
+    const area = H - (board?.height || 0);   // the score's part of the picture
+    const inside = withinScore(api);
+    // The one long system, within the same size limits, and never taller than its part of the picture
+    const scale = Math.min((area * 0.92) / height, Math.max(W / MAX_UNITS, Math.min(W / MIN_UNITS, (area * 0.78) / height)));
     const bandH = Math.ceil(height * scale);
-    const bandTop = Math.round((H - bandH) / 2);
+    const bandTop = Math.round((area - bandH) / 2);
     const tile = tileCache(tiles, scale, fontCss, 4);
     const lookup = api.renderer.boundsLookup;
     const xs = new Map();
@@ -496,6 +505,7 @@ async function horizontalView(api, fontCss) {
         }
         g.fillStyle = 'rgba(40,110,255,.75)';
         if (cursorShown) g.fillRect((x - viewX) * scale - 2, bandTop, 4, bandH);
+        await board?.draw(g, cursorShown ? inside(tick) : null, area);
     };
     void systems;
     return { draw, scroll: null, system: () => 0 };

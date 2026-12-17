@@ -24,10 +24,12 @@ export class FretboardView {
      * @param {HTMLElement} container
      * @param {Object} options
      * @param {Function} [options.onFretClick] (stringIndex, fret, midiPitch) => void
+     * @param {boolean} [options.still] no pick or string animation (the cast draws still pictures)
      */
     constructor(container, options = {}) {
         this.container = container;
         this.onFretClick = options.onFretClick || null;
+        this.still = Boolean(options.still);
 
         this.stringCount = 6;
         this.tuning = [64, 59, 55, 50, 45, 40]; // Standard guitar high to low
@@ -667,7 +669,7 @@ export class FretboardView {
     drawPartPicks(partPicks) {
         const svgNS = 'http://www.w3.org/2000/svg';
         const laneStep = 22 * (this.isLeftHanded ? 1 : -1);
-        const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const reduceMotion = this.still || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
         const yOf = (str) => this.stringYs[this.getVisualString(str)];
         let lane = 0;
 
