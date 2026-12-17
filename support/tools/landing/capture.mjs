@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Captures the landing page's pictures from the real app: docs/img/app/*.webp and the hero loop (webm, mp4, poster).
 //
-// Needs: a dev server that sends CORS headers serving the repo root, an Edge/Chrome started with --remote-debugging-port,
+// Needs: a dev server that sends CORS headers serving the repo root, an Edge/Chrome started with --remote-debugging-port (and --force-device-scale-factor=2 for the hero loop),
 // Node 22+ and ffmpeg (hero loop only). See "Local Dev Server and Debug Edge" in AGENTS.md.
 //   node support/tools/landing/capture.mjs [--port 9344] [--base http://localhost:8765] [--only reader,practice] [--no-video]
 // The stills show only the repo's own fixture, `Duo No 2 In G Major.gp5`; the hero loop also shows tests/Prelude.mpak and tests/Equinox.mpak.
@@ -38,8 +38,10 @@ const ev = async (expression) => (await cdp('Runtime.evaluate', { expression, re
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // A window the OS considers hidden throttles the app's timers and loading stalls; keep the page in front and focused
 await cdp('Page.bringToFront'); await cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
+// Windows draws scrollbars over the page; the pictures show none
+await cdp('Emulation.setScrollbarsHidden', { hidden: true });
 
-async function open({ w, h, theme, dsf = 2, mobile = false, url = URL_, lib = false }) {
+async function open({ w, h, theme, dsf = 2, mobile = false, url = URL_, lib = false, ready = 'Artists' }) {
   await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: dsf, mobile });
   await cdp('Page.navigate', { url });
   await sleep(1500);
@@ -47,7 +49,7 @@ async function open({ w, h, theme, dsf = 2, mobile = false, url = URL_, lib = fa
   await cdp('Page.navigate', { url });
   // wait until the score has finished loading and laying out (loading card gone, pages drawn)
   for (let i = 0; i < 240; i++) {
-    if (lib) { if (await ev(`/Artists/.test(document.body.innerText)`)) break; await sleep(500); continue; }
+    if (lib) { if (await ev(`document.body.innerText.includes(${JSON.stringify(ready)})`)) break; await sleep(500); continue; }
     if (await ev(`!/Loading score|Laying out|Rendering|Parsing/i.test(document.body.innerText) && document.querySelectorAll('.at-surface svg').length > 10 && !!document.querySelector('#viewToggleBtn')?.offsetParent`)) break;
     await sleep(500);
   }
@@ -84,6 +86,8 @@ for (const [suffix, size] of [['', { w: 1440, h: 900 }], ['-phone', { w: 390, h:
   for (const theme of ['Slate Blue', 'Snow White']) {
     const tag = theme === 'Slate Blue' ? '' : '-snow';
     if (theme === 'Snow White' && !want('snow')) continue;
+    // nothing wanted from this loop: leave the saved fretboard state alone for the captures below
+    if (!['reader', 'snow', ...Object.keys(PANELS)].some(want)) continue;
     await open({ ...size, theme });
     // every reader picture (the score alone and the five button panels) is shot with the fretboard compacted
     await click('#fretboardDockBtn, #fretboardCloseBtn'); await sleep(700);
@@ -164,6 +168,9 @@ if (want('original')) {
 if (want('hero') && !process.argv.includes('--no-video')) {
   // Rendered at 2x like a real tablet (YouTube's embedded player lays itself out wrongly at 1x: zoomed and cropped); the screencast scales the frames down to W x H
   const W = 820, H = 1100, FADE = 0.6;
+  // The YouTube player is a cross-origin frame and keeps the real screen's scale, so under another one it fills only part of its sheet
+  await cdp('Emulation.clearDeviceMetricsOverride');
+  if ((await ev('devicePixelRatio')) !== 2) throw new Error('start the browser with --force-device-scale-factor=2 to record the hero loop');
   const dir = mkdtempSync(join(tmpdir(), 'mt-hero-'));
   const run = (...a) => { const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', ...a], { stdio: 'inherit' }); if (r.status) throw new Error('ffmpeg failed'); };
   const frames = [];
@@ -175,7 +182,8 @@ if (want('hero') && !process.argv.includes('--no-video')) {
     cdp('Page.screencastFrameAck', { sessionId: m.params.sessionId });
   });
   const openPack = async (name) => {
-    await open({ w: W, h: H, theme: 'Slate Blue', dsf: 2, url: BASE + '/src/', lib: true });
+    // a browser keeps no library, so the start screen here is Open, not the library
+    await open({ w: W, h: H, theme: 'Slate Blue', dsf: 2, url: BASE + '/src/', lib: true, ready: 'Open a tab file' });
     await ev(`window.__r = 'pending'; (async () => { try {
       const b = await (await fetch(${JSON.stringify(`${BASE}/tests/${name}`)})).blob();
       const m = await import('/src/mpak.js');
@@ -193,7 +201,7 @@ if (want('hero') && !process.argv.includes('--no-video')) {
     await sleep(seconds * 1000);
     await cdp('Page.stopScreencast');
     frames.rec = null;
-    const mine = frames.filter(fr => fr.part === part);
+    const mine = frames.filter(fr => fr.part === part).sort((a, b) => a.t - b.t); // frames can arrive out of order
     if (mine.length < 20) throw new Error(`${part}: screencast gave only ${mine.length} frames`);
     const list = mine.map((fr, i) => `file '${fr.f}'\nduration ${((mine[i + 1]?.t ?? fr.t + 0.04) - fr.t).toFixed(4)}`).join('\n');
     writeFileSync(join(dir, part + '.txt'), list + `\nfile '${mine.at(-1).f}'\n`);
@@ -258,9 +266,14 @@ if (want('hero') && !process.argv.includes('--no-video')) {
   const seg = [0, starts[1] + FADE / 2, starts[2] + FADE / 2, total].map(n => +n.toFixed(2)).join(',');
   const idx = join(here, '../../../docs/index.html');
   writeFileSync(idx, readFileSync(idx, 'utf8').replace(/data-segments="[^"]*"/, `data-segments="${seg}"`));
-  // the poster is the framed first frame (ffmpeg here has no webp encoder, so cwebp converts a png)
+  // the poster is the framed first frame (the browser encodes the webp, so no extra tool is needed)
   run('-i', joined, '-frames:v', '1', join(dir, 'poster.png'));
-  if (spawnSync('cwebp', ['-q', '86', '-quiet', join(dir, 'poster.png'), '-o', join(out, 'hero-poster.webp')]).status) throw new Error('cwebp failed');
+  const png = readFileSync(join(dir, 'poster.png')).toString('base64');
+  const webp = await ev(`(async () => { const i = new Image(); i.src = 'data:image/png;base64,${png}'; await i.decode();
+    const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; c.getContext('2d').drawImage(i, 0, 0);
+    return c.toDataURL('image/webp', 0.86); })()`);
+  if (!webp?.startsWith('data:image/webp')) throw new Error('could not encode the poster');
+  writeFileSync(join(out, 'hero-poster.webp'), Buffer.from(webp.split(',')[1], 'base64'));
   console.log(`video is ${SW}x${SH}`);
   rmSync(dir, { recursive: true, force: true });
   console.log('wrote hero.webm, hero.mp4 and data-segments', seg);
