@@ -772,18 +772,6 @@ export function setupFirstPageNavigation(firstBtn, getConfig) {
         const config = getConfig();
         if (!config.currentFile) return;
 
-        // TV remote Menu or Select (Enter) on the score enters the top bar or playback dock
-        if (e.key === 'ContextMenu' || e.key === 'Menu') {
-            e.preventDefault();
-            gamepadManager.enterTopBar();
-            return;
-        }
-        if (e.key === 'Enter' && isTvMode() && !e.ctrlKey && !e.metaKey && !e.altKey) {
-            e.preventDefault();
-            if (!gamepadManager.enterPlaybackDock()) gamepadManager.enterTopBar();
-            return;
-        }
-
         const navigationHandler = new NavigationHandler(config);
         const result = navigationHandler.handleAction(NavigationAction.FIRST);
         
@@ -802,18 +790,6 @@ export function setupPrevNextNavigation(prevBtn, nextBtn, getConfig) {
             const config = getConfig();
             if (!config.currentFile) return;
 
-        // TV remote Menu or Select (Enter) on the score enters the top bar or playback dock
-        if (e.key === 'ContextMenu' || e.key === 'Menu') {
-            e.preventDefault();
-            gamepadManager.enterTopBar();
-            return;
-        }
-        if (e.key === 'Enter' && isTvMode() && !e.ctrlKey && !e.metaKey && !e.altKey) {
-            e.preventDefault();
-            if (!gamepadManager.enterPlaybackDock()) gamepadManager.enterTopBar();
-            return;
-        }
-            
             const navigationHandler = new NavigationHandler(config);
             const result = navigationHandler.handleAction(action);
             
