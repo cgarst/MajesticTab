@@ -6,7 +6,8 @@
 // frame.
 
 import { FretboardView, PLECTRUM_PATH, TRAIL_MS, neckViewHeight } from '../fretboard/fretboardView.js';
-import { layoutNecks } from '../fretboard/neckLayout.js';
+import { placeNecks } from '../fretboard/neckLayout.js';
+import { buildPresence, shownAt } from '../fretboard/neckPresence.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
 import { TRACK_PALETTE } from '../utils/trackColors.js';
 
@@ -80,19 +81,34 @@ export function castFretboard(api, width) {
     const pad = Math.round(PAD * scale);
     const height = neck + 2 * pad;
     const specs = f.neckSpecs();
-    const { cells } = specs.length > 1
-        ? layoutNecks(specs.map((s) => neckViewHeight(s.stringCount)), WIDTH, box)
-        : { cells: [{ x: 0, y: 0, width: WIDTH, height: box }] };
-    // Each neck, with its place in the picture in pixels
-    const necks = specs.map((spec, i) => {
+    // Each neck; its place in the picture depends on which parts are playing
+    const necks = specs.map((spec) => {
         const view = new FretboardView(document.createElement('div'), { still: true });
         view.renderNeck(f.neckSetup(spec));
-        const cell = cells[i];
-        return {
-            spec, view, x: Math.round(cell.x * scale), y: Math.round(cell.y * scale),
-            w: Math.round(cell.width * scale), h: Math.round(cell.height * scale),
-        };
+        return { spec, view };
     });
+    const heights = specs.map((s) => neckViewHeight(s.stringCount));
+    const layouts = new Map();
+    /** Where each neck goes, in pixels, when those `shown` are; null for one that is away. */
+    const placesFor = (shown) => {
+        const key = shown.join();
+        if (!layouts.has(key)) {
+            layouts.set(key, specs.length < 2 ? [{ x: 0, y: 0, w: width, h: neck }]
+                : placeNecks(heights, shown, WIDTH, box).map((p) => p && {
+                    x: Math.round(p.left * width), y: Math.round(p.top * box * scale),
+                    w: Math.round(p.width * width), h: Math.round(p.height * box * scale),
+                }));
+        }
+        return layouts.get(key);
+    };
+    let presence = null;
+    /** The necks' places at `tick`, on the stream's own clock. */
+    const placesAt = (tick, msAt) => {
+        const playedBars = api.tickCache.masterBars;
+        if (specs.length < 2 || !playedBars?.length) return placesFor(specs.map(() => true));
+        presence ??= buildPresence(playedBars, specs.map((s) => s.tracks), (t) => msAt(t) / 1000);
+        return placesFor(shownAt(presence, tick ?? 0));
+    };
     const dock = document.getElementById('fretboardDock');
     const ground = dock ? getComputedStyle(dock).backgroundColor : '';
     const background = !ground || ground === 'rgba(0, 0, 0, 0)' || ground === 'transparent'
@@ -225,7 +241,8 @@ export function castFretboard(api, width) {
     };
 
     /** The view as it stands, as an image: page CSS does not reach an SVG drawn that way, so it is written into a copy. */
-    const picture = async ({ view, w, h }) => {
+    const picture = async ({ view }, { w, h }) => {
+        view.svg.classList.toggle('is-full', specs.length > 1 && w > width * 0.75);
         host.replaceChildren(view.svg);
         document.body.appendChild(host);   // styles are only computed on the page
         const clone = view.svg.cloneNode(true);
@@ -250,15 +267,15 @@ export function castFretboard(api, width) {
 
     const cache = new Map();
     /** A neck's still part for these notes and coming notes, and the strokes that go over it. */
-    const base = async (n, notes, ahead) => {
-        const key = JSON.stringify([n, notes, ahead]);
+    const base = async (n, place, notes, ahead) => {
+        const key = JSON.stringify([n, place.w, notes, ahead]);
         let made = cache.get(key);
         if (!made) {
             const { view } = necks[n];
             view.updateActiveNotes(notes);
             view.showAhead?.(ahead?.groups || [], ahead?.position || null);
             const strikes = view.strikes;
-            made = { canvas: await picture(necks[n]), strikes };
+            made = { canvas: await picture(necks[n], place), strikes };
             cache.set(key, made);
             if (cache.size > KEEP * necks.length) cache.delete(cache.keys().next().value);
         }
@@ -269,15 +286,18 @@ export function castFretboard(api, width) {
         const state = tick === null ? null : stateAt(tick);
         // Every neck's picture first: the frame is painted in one go
         const parts = [];
+        const places = placesAt(tick, msAt);
         for (let n = 0; n < necks.length; n++) {
+            if (!places[n]) continue;
             const notes = state?.notes[n] || [];
             const ahead = aheadOf(n, state, ms, msAt);
-            parts.push({ notes, ahead, ...await base(n, notes, ahead) });
+            parts.push({ n, notes, ahead, ...await base(n, places[n], notes, ahead) });
         }
         g.fillStyle = background;
         g.fillRect(0, top, width, height);
-        parts.forEach(({ notes, ahead, canvas, strikes }, n) => {
-            const { view, x, y, w } = necks[n];
+        parts.forEach(({ n, notes, ahead, canvas, strikes }) => {
+            const { view } = necks[n];
+            const { x, y, w } = places[n];
             g.drawImage(canvas, x, top + pad + y);
             if (!state) return;
             g.save();

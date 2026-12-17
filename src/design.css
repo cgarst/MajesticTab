@@ -4218,6 +4218,10 @@ body > #controllerHelpModal { display: none; }
 .fretboard-svg.is-split .fretboard-string-label, .fretboard-svg.is-split .fretboard-num { font-size: 16px; }
 .fretboard-neck-label { fill: var(--ink2); font: 600 20px system-ui, -apple-system, sans-serif; }
 body:not(.casting) .fretboard-mode-pills.is-narrow { display: none !important; }
+/* A neck alone, the others resting, is full size again */
+.fretboard-svg.is-split.is-full .marker-text { font-size: 10px; }
+.fretboard-svg.is-split.is-full .fretboard-string-label, .fretboard-svg.is-split.is-full .fretboard-num { font-size: 11px; }
+.fretboard-svg.is-full .fretboard-neck-label { font-size: 14px; }
 .pick-strike-shape { stroke: none; }
 /* The TV's copy of the fretboard, on the page only while it is read (castFretboard.js) */
 .cast-fretboard { position: fixed; left: -10000px; top: 0; width: 1150px; }

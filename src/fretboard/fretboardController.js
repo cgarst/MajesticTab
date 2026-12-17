@@ -1,7 +1,8 @@
 // fretboardController.js
 // Controller coordinating AlphaTab events, multi-track note aggregation, layout, and virtual fretboard rendering
 import { FretboardView, SVG_WIDTH, neckViewHeight } from './fretboardView.js';
-import { layoutNecks } from './neckLayout.js';
+import { placeNecks } from './neckLayout.js';
+import { buildPresence, shownAt } from './neckPresence.js';
 import { isTabletop } from '../foldState.js';
 import { formatTuningFromMidi, getCurrentHiddenTunings, tuningKeyOf } from '../utils/tuningUtils.js';
 import { getTrackedAudioContext } from '../utils/iosAudioUnlock.js';
@@ -357,22 +358,17 @@ class FretboardController {
         const specs = this.neckSpecs(this.splitEnabled && !isNarrowPortrait());
         container.textContent = '';
         let box = null;
-        let cells = [];
         if (specs.length > 1) {
-            const height = this.boxHeight();
             box = document.createElement('div');
             box.className = 'fretboard-necks';
-            box.style.aspectRatio = `${SVG_WIDTH} / ${height}`;
+            box.style.aspectRatio = `${SVG_WIDTH} / ${this.boxHeight()}`;
             container.appendChild(box);
-            cells = layoutNecks(specs.map(s => neckViewHeight(s.stringCount)), SVG_WIDTH, height).cells
-                .map(c => ({ left: c.x / SVG_WIDTH, top: c.y / height, width: c.width / SVG_WIDTH, height: c.height / height }));
         }
-        this.necks = specs.map((spec, i) => {
+        this.necks = specs.map((spec) => {
             let host = container;
             if (box) {
                 host = document.createElement('div');
                 host.className = 'fretboard-neck-cell';
-                for (const [side, share] of Object.entries(cells[i])) host.style[side] = `${share * 100}%`;
                 box.appendChild(host);
             }
             const view = new FretboardView(host, {
@@ -382,12 +378,74 @@ class FretboardController {
             // A lone neck keeps its host: the view empties what it is given
             view.renderNeck(this.neckSetup(spec));
             view.setTrail(this.trailEnabled);
-            return { spec, view };
+            return { spec, view, host };
         });
         this.view = this.necks[0].view;
+        this.shownKey = null;
+        this.presence = null;
+        this.presenceTick = null;
+        clearInterval(this.presenceTimer);
+        this.presenceTimer = null;
+        if (box) {
+            this.updatePresence();
+            // Necks come and go between beats (a long rest), so the clock is watched too
+            this.presenceTimer = setInterval(() => { if (this.isOpen) this.updatePresence(); }, 200);
+        }
         this.updateSplitUI();
         if (this.isOpen && this.lastBeatNotes?.length) this.showNotes();
         this.drawAhead();
+    }
+
+    /** With a neck per track, show those whose part is playing or about to (neckPresence.js). */
+    updatePresence() {
+        if (this.necks.length < 2) return;
+        const context = this.playbackContext?.();
+        const playedBars = context?.lookup?.masterBars;
+        let shown = this.necks.map(() => true);
+        let tick = null;
+        if (playedBars?.length && context.seconds) {
+            if (this.presence?.lookup !== context.lookup || this.presence.speed !== context.speed) {
+                this.presence = { lookup: context.lookup, speed: context.speed, parts: buildPresence(playedBars, this.necks.map(n => n.spec.tracks), context.seconds) };
+            }
+            const at = this.position;
+            tick = context.tick ?? (at ? playedPosition(playedBars, at.barIndex, at.rel, at.nearTick) : null) ?? 0;
+            const loop = context.loop ? loopTicks(playedBars, context.loop.startBar - 1, context.loop.endBar - 1) : null;
+            shown = shownAt(this.presence.parts, tick, { loop, seconds: context.seconds });
+        }
+        // Only playing through animates: a seek or a paused move switches at once
+        const step = tick === null || this.presenceTick === null ? null : context.seconds(tick) - context.seconds(this.presenceTick);
+        this.presenceTick = tick;
+        const key = shown.join();
+        if (key === this.shownKey) return;
+        const animate = this.shownKey !== null && Boolean(context?.secondsTo) && step !== null && step > -1 && step < 2;
+        this.shownKey = key;
+        this.placeCells(shown, animate && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+    }
+
+    /** Put the shown necks in their places, sliding and fading there when `animate`. */
+    placeCells(shown, animate) {
+        const places = placeNecks(this.necks.map(n => neckViewHeight(n.spec.stringCount)), shown, SVG_WIDTH, this.boxHeight());
+        const before = this.necks.map(({ host }) => (host.classList.contains('is-away') ? null : host.getBoundingClientRect()));
+        const easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
+        this.necks.forEach(({ host, view }, i) => {
+            const place = places[i];
+            host.getAnimations?.().forEach(a => a.cancel());
+            host.classList.toggle('is-away', !place);
+            if (!place) {
+                if (animate && before[i]) host.animate([{ opacity: 1, visibility: 'visible' }, { opacity: 0, visibility: 'visible' }], { duration: 150, easing });
+                return;
+            }
+            for (const [side, share] of Object.entries(place)) host.style[side] = `${share * 100}%`;
+            view.svg.classList.toggle('is-full', place.width > 0.75);
+            if (!animate) return;
+            if (!before[i]) return host.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 250, easing });
+            const after = host.getBoundingClientRect();
+            if (!after.width) return;
+            host.animate([
+                { transform: `translate(${before[i].left - after.left}px, ${before[i].top - after.top}px) scale(${before[i].width / after.width})` },
+                { transform: 'none' }
+            ], { duration: 350, easing });
+        });
     }
 
     /** Light what is sounding on every neck. */
@@ -843,6 +901,7 @@ class FretboardController {
         }
         this.activeBeatIds = currentBeatIds;
         this.notePosition(activeBeats);
+        if (this.isOpen) this.updatePresence();
 
         const { notes: compositeNotes, fretSum, fretCount } = this.composeNotes(activeBeats, newlyStruckBeatIds);
         this.lastBeatNotes = compositeNotes;
@@ -1128,6 +1187,8 @@ class FretboardController {
      */
     onScoreClosed() {
         this.clearActiveNotes();
+        clearInterval(this.presenceTimer);
+        this.presenceTimer = null;
         this.visibleTracks = [];
         this.setScoreAvailable(false);
     }

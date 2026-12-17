@@ -5,6 +5,19 @@
 const GAP = 16;   // between two columns
 
 /**
+ * The same, as shares of the box, for the necks that are `shown`; a hidden neck's place is null.
+ */
+export function placeNecks(heights, shown, width, height) {
+    const { cells } = layoutNecks(heights.filter((_, i) => shown[i]), width, height);
+    let next = 0;
+    return heights.map((_, i) => {
+        if (!shown[i]) return null;
+        const c = cells[next++];
+        return { left: c.x / width, top: c.y / height, width: c.width / width, height: c.height / height };
+    });
+}
+
+/**
  * @param {number[]} heights each neck's natural height (its width is `width`)
  * @param {number} width the box's width
  * @param {number} height the box's height

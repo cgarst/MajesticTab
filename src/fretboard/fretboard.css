@@ -237,6 +237,12 @@ body.library-view-active .fretboard-dock {
 
 .fretboard-neck-cell {
   position: absolute;
+  transform-origin: 0 0;
+}
+
+/* Its part is resting */
+.fretboard-neck-cell.is-away {
+  visibility: hidden;
 }
 
 .fretboard-neck-cell .fretboard-svg {

@@ -2053,12 +2053,17 @@ export function attachAlphaTabApi(api, opts = {}) {
             fretClock = { lookup, timeline: buildScoreTimeline(playedBarsFromLookup(lookup), api.score?.tempo) };
         }
         const heard = lookup && playbackActive() ? heardPosition(fretClock.timeline) : null;
+        const speed = currentSpeedFactor();
+        const timeline = lookup && fretClock.timeline;
         return {
             lookup,
             loop: synthPlayerState.loopEnabled
                 ? { startBar: synthPlayerState.loopStartMeasure, endBar: synthPlayerState.loopEndMeasure }
                 : null,
-            secondsTo: heard?.secondsTo || null
+            secondsTo: heard?.secondsTo || null,
+            tick: heard?.tick ?? null, // where playback is heard, while it plays
+            speed,
+            seconds: lookup ? (tick) => tickToScoreMs(timeline, tick) / 1000 / speed : null
         };
     };
     fretboardController.attachAlphaTabApi(api);
