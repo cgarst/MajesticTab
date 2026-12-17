@@ -155,3 +155,8 @@ export function setupPageScrubber(indicator, getConfig) {
         else open();
     });
 }
+
+// The units of the open text or PDF tab as elements, in reading order: set by textSync.js, read by pageStrip.js for the scroll ruler's notches
+let unitElementsOf = () => [];
+export const setUnitElements = (fn) => { unitElementsOf = fn; };
+export const getUnitElements = () => unitElementsOf();

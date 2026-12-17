@@ -3,8 +3,8 @@
 //   - Which part, in the dock: Full band | Backing | Guitars (Bass in bass mode; the slot is 'solo'). The same words for
 //     the Synth and for the Original recording. Synth: Backing is the mix without the guitars, Guitars the guitars alone,
 //     both only when the file has guitars and something else. Original: each is its slot; for a set of stems Backing is
-//     the set with the guitars muted and Guitars the set with everything else muted. A part is shown only when there is
-//     something for it, and with Full band alone there is no switch.
+//     the set with the guitars muted and Guitars the set with everything else muted. All three are always shown: a part
+//     nothing can play yet is marked (`is-offer`), and pressing it opens the Sound panel's next step towards one.
 //   - Where it comes from, in the Sound panel: under Full band, Backing and Guitars the Synth is listed beside the recordings
 //     (slotRecordings.js), and pressing one makes it the sound. The switch beside the Sound title turns sound off.
 // There are two Sound panels, one for the Synth's settings and one for the Original's; the sections and the switch are one
@@ -194,55 +194,68 @@ function initPartToggle() {
 
     const originalOn = () => originalBtn.classList.contains('active-audio-mode');
 
+    /** What can play each part now. A part with nothing to play still has its button: pressing it is the way to get one. */
+    const reach = () => {
+        const isGp = document.body.classList.contains('gp-file-active');
+        const radio = (p) => $(PARTS[p][1]);
+        // Backing and Guitars are the synth without, or with only, its guitar tracks: only a Guitar Pro file has them
+        const tracks = isGp && Boolean(radio('backing')) && !radio('backing').disabled && canSoloTracks();
+        return {
+            full: synthThere() || Boolean(slotSelection('original')),
+            backing: tracks || hasBacking(),
+            solo: tracks || hasSolo()
+        };
+    };
+
     const sync = () => {
-        const any = shown(synthBtn) || shown(originalBtn);
         const bass = getInstrumentMode() === 'bass';
         const target = bass ? 'bass' : 'guitar';
-        let part = 'full';
-        let enabled = true;
-        let backing = true;
-        let solo = false;
+        const can = reach();
+        let part;
         if (originalOn()) {
             const slot = getActiveSlot();
             part = slot === 'original' ? 'full' : slot;
-            solo = hasSolo();
         } else {
-            const radio = (p) => $(PARTS[p][1]);
-            // Backing and Guitars are the synth without, or with only, its guitar tracks: only a Guitar Pro file has them
             const isGp = document.body.classList.contains('gp-file-active');
-            enabled = isGp && Boolean(radio('backing')) && !radio('backing').disabled;
-            part = enabled ? (Object.keys(PARTS).find((p) => radio(p)?.checked) || null) : 'full';
-            // Offered when the tracks can make the part, or a recording can (never with MIDI on text/PDF tabs)
-            const synth = enabled && canSoloTracks();
-            backing = isGp && (synth || hasBacking());
-            solo = isGp && (synth || hasSolo());
+            const radio = (p) => $(PARTS[p][1]);
+            part = isGp && !radio('backing')?.disabled ? (Object.keys(PARTS).find((p) => radio(p)?.checked) || null) : 'full';
         }
+        // With nothing to play at all, no part is the one playing
+        if (!can.full && !can.backing && !can.solo) part = null;
         for (const [name, button] of Object.entries(buttons)) {
-            // Full band alone is no choice, so then there is no switch
-            button.hidden = !any || (name === 'backing' ? !backing : name === 'solo' ? !solo : !backing && !solo);
+            button.hidden = false;
             button.setAttribute('aria-pressed', String(part === name));
+            button.classList.toggle('is-offer', !can[name]);
             button.disabled = isSoundOff();
         }
         const label = buttons.solo.querySelector('.audio-src-label');
         if (label) label.textContent = slotName('solo', target);
-        buttons.full.title = 'Play the full band';
-        buttons.backing.title = originalOn() ? 'Play the backing' : `Play the backing, without the ${target}`;
-        buttons.solo.title = `Play the ${target} alone`;
+        buttons.full.title = can.full ? 'Play the full band' : 'Get the song’s audio for the full band';
+        buttons.backing.title = !can.backing ? 'Get a backing track: the song without the guitars' : originalOn() ? 'Play the backing' : `Play the backing, without the ${target}`;
+        buttons.solo.title = can.solo ? `Play the ${target} alone` : `Get the ${target} alone, split from the song’s audio`;
     };
 
     const press = (part) => {
+        // Nothing plays this part yet: the Sound panel's way to get it (add or get the audio, map it, split it into stems)
+        if (!reach()[part]) {
+            window.dispatchEvent(new CustomEvent('majestictab:edit-sounds', { detail: { view: 'step', part: PARTS[part][0] } }));
+            return;
+        }
         if (originalOn()) {
             // Full band with no recording of it: the synth plays it
             if (part === 'full' && !slotSelection('original') && synthThere()) { synthSource.play('original'); return; }
             switchRealAudioSlot(PARTS[part][0]);
-            // A part nothing is attached to: Edit sounds, on adding to it
-            if (part !== 'full' && !slotSelection(PARTS[part][0])) window.dispatchEvent(new CustomEvent('majestictab:edit-sounds', { detail: { view: 'type', part: PARTS[part][0] } }));
             return;
         }
         // A part the tracks cannot make is a recording's
-        if (part !== 'full' && !canSoloTracks()) {
+        if (part !== 'full' && !(document.body.classList.contains('gp-file-active') && canSoloTracks())) {
             useSource('original');
             switchRealAudioSlot(PARTS[part][0]);
+            return;
+        }
+        if (part === 'full' && !synthThere()) {
+            useSource('original');
+            switchRealAudioSlot('original');
             return;
         }
         $(PARTS[part][1])?.click();

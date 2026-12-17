@@ -3146,6 +3146,10 @@ body:not(.library-view-active) .top-bar-song-btn .breadcrumb-song-title { max-wi
 .page-strip-seg.is-current { background: var(--hue); }
 .page-strip-track:has(.page-strip-fill) { display: block; background: var(--s2); overflow: hidden; }
 .page-strip-fill { position: absolute; inset: 0; background: var(--s3); transform-origin: 0 50%; transform: scaleX(0); display: block; }
+.page-strip-ticks { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+.page-strip-ticks path { stroke: var(--ink2); stroke-opacity: .6; stroke-width: 1; fill: none; vector-effect: non-scaling-stroke; }
+.page-strip-nums { position: absolute; inset: 0; pointer-events: none; }
+.page-strip-nums em { position: absolute; top: 22%; transform: translateX(4px); font: 500 10px system-ui, sans-serif; color: var(--ink2); font-style: normal; font-variant-numeric: tabular-nums; }
 .page-strip-head { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: var(--hue); display: block; pointer-events: none; }
 /* With a strip there are no bars: the dock keeps play, the sound switch and volume */
 body.page-strip-on .dock-bpm, body.page-strip-on #barRuler,
@@ -3278,7 +3282,7 @@ body.reading-mode:not(.library-view-active):not(.phone-reader) #mobilePlayPauseB
 body.phone-reader.reading-mode:not(.library-view-active) .dock-ruler { margin-left: 20px; }
 body.reading-mode:not(.library-view-active) #mobileRewindBtn,
 body.reading-mode:not(.library-view-active) .dock-bpm,
-body.reading-mode:not(.library-view-active) .dock-tools > :not(#readingDockBtn):not(.dock-pace),
+body.reading-mode:not(.library-view-active) .dock-tools > :not(#readingDockBtn),
 body.reading-mode:not(.library-view-active) .rec-status,
 body.reading-mode:not(.library-view-active) .rec-actions { display: none !important; }
 /* An open fretboard stays open in Reading mode, without its header (track list, Notes | Frets); the dock's height follows */
@@ -6423,19 +6427,6 @@ html:not(.is-mac) .mac-only { display: none !important; }
 body.sound-off #synthDropdownPanel .synth-panel-body > :not(#soundParts) { display: none !important; }
 body.sound-off #synthVolumeSlider { opacity: 0.38; pointer-events: none; }
 
-/* ==========================================================================
-   Auto-scroll pace (utils/autoScroll.js): Slower | 1.0x | Faster
-   The group is a .dock-src too, so every size (phone strip, short landscape, Duo tabletop) sizes it like the sound switch.
-   ========================================================================== */
-body:not(.auto-scroll-on) .dock-pace, body.auto-scroll-on .dock-src:not(.dock-pace) { display: none !important; }
-.dock-pace-value { align-self: center; min-width: 5ch; padding: 0 4px; text-align: center; font: 600 13px/1 var(--font-display); font-variant-numeric: tabular-nums; color: var(--ink2); }
-.dock-pace .rbtn:disabled { opacity: .35; }
-.dock-pace .rbtn i { font-size: 1.1em; }
-/* Reading mode keeps the two keys and drops the number, so the progress track keeps its room */
-body.reading-mode .dock-pace-value { display: none; }
-html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active) .dock-pace-value { flex: none; min-width: 6ch; font-size: 20px; }
-html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active) .dock-pace .rbtn i { font-size: 1.5em; }
-
 /* --- Match picker (a service found several matches): flat rows on a tone step, one step more on hover --- */
 .match-card { max-width: 480px; width: 90%; display: flex; flex-direction: column; max-height: min(80vh, 640px); }
 .match-sub { color: var(--ink2); }
@@ -6469,7 +6460,8 @@ html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active)
 /* The dock's vocals toggle: a singer, crossed out while the voices are muted. The crossed copy is masked to leave a gap
    beside the X. Swap the two copies; WebKit does not repaint a mask whose own contents change */
 #stemVocalsSlot { display: contents; }
-#afStemVocals[hidden], #stemVocalsSlot[hidden] { display: none !important; }
+/* A part or the vocals with nothing to play yet stays in the dock, quieter: pressing it opens the Sound panel's next step (soundSwitch.js) */
+.dock-src .rbtn.is-offer:not([aria-pressed="true"]), #afStemVocals.is-offer { color: var(--ink2); }
 #afStemVocals:not([aria-pressed="true"]) :is(.vocals-x, .vocals-crossed), #afStemVocals[aria-pressed="true"] .vocals-whole { display: none; }
 body.phone-reader:not(.library-view-active) #afStemVocals { width: 44px !important; min-width: 44px !important; height: 44px; }
 /* A narrow phone with Guitars and the vocals toggle has no room for restart too (Guitar Pro adds the fretboard button) */

@@ -29,7 +29,6 @@ export function initSoundMixer() {
     const sync = () => {
         const kind = mixerKind();
         $('soundMixerBtn').hidden = !kind;
-        $('stemVocalsSlot').hidden = kind !== 'stems';
         if (kind) {
             modal.dataset.kind = kind;
             $('soundMixerTitle').textContent = TITLES[kind];

@@ -8,8 +8,8 @@
 // addStems.js (stem files), splitSheet.js (split) and classtab/midiSynth.js (MIDI). serviceAudio.js gets the song's audio
 // from a search provider that has it.
 //
-// Others ask for it with a `majestictab:edit-sounds` event (`detail` is a view): an empty part, the dock's Backing or Solo
-// with nothing attached, a missing file.
+// Others ask for it with a `majestictab:edit-sounds` event (`detail` is a view): an empty part, a missing file, or `{ view: 'step',
+// part }` from the dock's part buttons and vocals toggle when nothing can play that part (the Sound panel's next step).
 
 import { openModal, closeModal } from '../gpProcessor/mixerPanel.js';
 import { pauseSynthPlayer, clearSynthHighlights } from '../gpProcessor/gpPlayer.js';
@@ -1115,7 +1115,16 @@ export function initSoundEdit() {
         if (file) go({ view: 'adding', file });
     });
     $('editSoundsBtn')?.addEventListener('click', () => openSoundEdit());
-    window.addEventListener(EDIT_SOUNDS_EVENT, (e) => openSoundEdit(e.detail));
+    window.addEventListener(EDIT_SOUNDS_EVENT, (e) => {
+        // `step`: the dock's part buttons and vocals toggle with nothing to play. The next step of the Sound panel's way in
+        // (add or get the audio, map it, split it), or the part's own add view when that has nothing left to offer.
+        if (e.detail?.view === 'step') {
+            const step = panelStep();
+            if (step) step.run(); else openSoundEdit(e.detail.part ? { view: 'type', part: e.detail.part } : undefined);
+            return;
+        }
+        openSoundEdit(e.detail);
+    });
 
     const dismiss = () => {
         if (adding || stemsBusy()) return;

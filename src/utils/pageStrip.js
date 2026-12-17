@@ -2,7 +2,7 @@
 // The bottom strip for PDF and text tabs: one segment per page, the current page marked, drag or tap to jump. In Scroll
 // mode it follows the scroll position. PDF bookmarks and outline entries show as labels on it, like the song parts on the
 // bar ruler. Guitar Pro files keep the bar ruler in the playback dock; this strip is for files with no bars.
-import { getScrubState, applyScrubValue, scrubLabel } from './pageScrubber.js';
+import { getScrubState, applyScrubValue, scrubLabel, getUnitElements } from './pageScrubber.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -12,7 +12,7 @@ export function initPageStrip(getConfig) {
     const track = strip.querySelector('.page-strip-track');
     const marksEl = strip.querySelector('.page-strip-marks');
     let marks = [];
-    let drawn = { total: -1, continuous: null };
+    let drawn = { total: -1, continuous: null, key: '' };
     let dragging = false;
     // Page turns on the strip show at once and the page itself renders once, for the last target, after the taps stop.
     // Rendering a page is slow, so taps made faster than it renders would otherwise each wait for a render.
@@ -32,6 +32,56 @@ export function initPageStrip(getConfig) {
     }
     document.addEventListener('pdfbookmarks:changed', applyMarks);
 
+    // Scroll view: the same ruler as a Guitar Pro tab, notched by the tab's own units (a text line, a PDF page) where they
+    // start along the scroll, numbered at the major notches
+    const notchKey = (state) => (state.continuous ? `${getUnitElements().length}|${$('output')?.scrollHeight}|${track.clientWidth}` : '');
+    function drawNotches(state) {
+        const wrap = document.createElement('span');
+        wrap.className = 'page-strip-notches';
+        const out = $('output');
+        const els = getUnitElements();
+        const range = out ? out.scrollHeight - out.clientHeight : 0;
+        if (!els.length || range <= 0) return wrap;
+        const top = out.getBoundingClientRect().top;
+        const fracs = els.map((el) => Math.max(0, Math.min(1, (el.getBoundingClientRect().top - top + out.scrollTop) / range)));
+        const width = track.clientWidth || 600;
+        const per = width / els.length;
+        const major = [1, 2, 5, 10, 20, 25, 50, 100].find((s) => s * per >= 38) || 100;
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('class', 'page-strip-ticks');
+        svg.setAttribute('viewBox', '0 0 1000 100');
+        svg.setAttribute('preserveAspectRatio', 'none');
+        svg.setAttribute('aria-hidden', 'true');
+        const nums = document.createElement('div');
+        nums.className = 'page-strip-nums';
+        nums.setAttribute('aria-hidden', 'true');
+        let d = '';
+        let lastPx = -Infinity;
+        let lastLabel = -Infinity;
+        fracs.forEach((f, i) => {
+            const n = i + 1;
+            const isMajor = n === 1 || n % major === 0;
+            if (!isMajor && per < 3.5) return;
+            if (f * width - lastPx < 2) return;
+            lastPx = f * width;
+            const h = isMajor ? 33 : (per >= 6 && n % 5 === 0 ? 22 : 14);
+            d += `M${(f * 1000).toFixed(1)} 100v${-h}`;
+            if (isMajor && f * width - lastLabel >= 28) {
+                lastLabel = f * width;
+                const em = document.createElement('em');
+                em.textContent = String(n);
+                em.style.left = `${f * 100}%`;
+                nums.appendChild(em);
+            }
+        });
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', d);
+        svg.appendChild(path);
+        wrap.append(svg, nums);
+        wrap.style.display = 'contents';
+        return wrap;
+    }
+
     function build(state) {
         track.replaceChildren();
         if (!state.continuous) {
@@ -50,7 +100,7 @@ export function initPageStrip(getConfig) {
             fill.className = 'page-strip-fill';
             const head = document.createElement('i');
             head.className = 'page-strip-head';
-            track.append(fill, head);
+            track.append(fill, drawNotches(state), head);
         }
         // labels: bookmarks and outline entries, as many as fit without touching
         marksEl.replaceChildren();
@@ -72,7 +122,7 @@ export function initPageStrip(getConfig) {
                 marksEl.appendChild(b);
             });
         }
-        drawn = { total: state.total ?? 0, continuous: state.continuous };
+        drawn = { total: state.total ?? 0, continuous: state.continuous, key: notchKey(state) };
     }
 
     function render() {
@@ -84,7 +134,7 @@ export function initPageStrip(getConfig) {
         document.body.classList.toggle('doc-tab', Boolean(state));
         document.body.classList.toggle('page-strip-on', show);
         if (!show) return;
-        if (drawn.total !== (state.total ?? 0) || drawn.continuous !== state.continuous) build(state);
+        if (drawn.total !== (state.total ?? 0) || drawn.continuous !== state.continuous || drawn.key !== notchKey(state)) build(state);
         track.setAttribute('aria-valuemin', String(state.min));
         track.setAttribute('aria-valuemax', String(state.max));
         track.setAttribute('aria-valuenow', String(state.value));

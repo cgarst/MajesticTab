@@ -724,7 +724,7 @@ function renderStems() {
     if (section.hidden) {
         list.replaceChildren();
         delete list.dataset.key;
-        if ($('afStemVocals')) $('afStemVocals').hidden = true;
+        resetVocals();
         return;
     }
     const parts = state.source.parts();
@@ -759,11 +759,11 @@ function renderStems() {
     const vocalBtn = $('afStemVocals');
     if (vocalBtn) {
         const ids = vocalPartIds(parts, stems);
-        vocalBtn.hidden = ids.length === 0;
         const allMuted = ids.length > 0 && ids.every((id) => parts.find((p) => p.id === id && !p.enabled));
         // The name stays "Mute vocals" (aria-pressed says whether it is on); the tooltip says what a press does
-        vocalBtn.title = allMuted ? 'Unmute vocals' : 'Mute vocals';
+        vocalBtn.title = !ids.length ? NO_VOCALS_TITLE : allMuted ? 'Unmute vocals' : 'Mute vocals';
         vocalBtn.setAttribute('aria-pressed', String(allMuted));
+        vocalBtn.classList.toggle('is-offer', !ids.length);
     }
     if ($('afStemReset')) $('afStemReset').disabled = muted === standard && !levelled;
     if ($('afStemLabel')) $('afStemLabel').textContent = `Stems for ${slotName(slot, getInstrumentMode())}`;
@@ -777,11 +777,25 @@ function vocalPartIds(parts, stems) {
     }).map((p) => p.id);
 }
 
+const NO_VOCALS_TITLE = 'Mute vocals: needs stems made from the song’s audio';
+
+/** No set with a vocal stem is playing: the toggle is not pressed, and says what a press does */
+function resetVocals() {
+    const vocalBtn = $('afStemVocals');
+    if (!vocalBtn) return;
+    vocalBtn.title = NO_VOCALS_TITLE;
+    vocalBtn.setAttribute('aria-pressed', 'false');
+    vocalBtn.classList.add('is-offer');
+}
+
 function onVocalsClick() {
-    if (!hasParts()) return;
-    const parts = state.source.parts();
-    const ids = vocalPartIds(parts, stemsOfFile(state.currentId) || []);
-    if (!ids.length) return;
+    const parts = hasParts() ? state.source.parts() : [];
+    const ids = parts.length ? vocalPartIds(parts, stemsOfFile(state.currentId) || []) : [];
+    // Nothing to mute yet: the way to stems, the same one the Sound panel offers
+    if (!ids.length) {
+        window.dispatchEvent(new CustomEvent('majestictab:edit-sounds', { detail: { view: 'step', part: 'original' } }));
+        return;
+    }
     const muted = new Set(parts.filter((p) => !p.enabled).map((p) => p.id));
     const allMuted = ids.every((id) => muted.has(id));
     ids.forEach((id) => { if (allMuted) muted.delete(id); else muted.add(id); });

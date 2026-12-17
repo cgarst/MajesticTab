@@ -35,7 +35,8 @@ import { positionAt, barProgressAt, unitProgressAt, rankOf, backJumps, followTar
 import { createGlide, lineNeedsTurn, isLastLine, turnMs, easeSoft } from '../utils/pagedScroll.js';
 import { countFor, createTurnMark } from '../utils/turnCount.js';
 import { textState } from '../textProcessor/textHandler.js';
-import { autoSource, setAutoScrollAvailable, setAutoTotal, resetAutoScroll, buildAutoPoints, initAutoScrollDock, getAutoPace, setAutoUnit, UNIT_MS, PDF_PAGE_MS } from '../utils/autoScroll.js';
+import { setUnitElements } from '../utils/pageScrubber.js';
+import { autoSource, setAutoScrollAvailable, setAutoTotal, resetAutoScroll, buildAutoPoints, getAutoPace, setAutoUnit, UNIT_MS, PDF_PAGE_MS } from '../utils/autoScroll.js';
 import { setFreeClickSource } from '../utils/freeClick.js';
 
 const $ = (id) => document.getElementById(id);
@@ -626,6 +627,12 @@ export function initTextSync({ getConfig, getCurrentFile }) {
         return unitCache.ids;
     }
 
+    // The page strip's scroll ruler puts a notch at each of these
+    setUnitElements(() => {
+        const pdf = isPdf(getCurrentFile());
+        return unitIds().map((id) => (pdf ? getConfig().condensedCanvases?.[id] : blockEl(id))).filter((el) => el && el.isConnected);
+    });
+
     /** The element of a unit when it is on screen now, else null. */
     function unitEl(id) {
         if (id == null) return null;
@@ -1001,7 +1008,9 @@ export function initTextSync({ getConfig, getCurrentFile }) {
             readPoints();
             drawn(true);
         }
-        const showStrip = Boolean(rec) && rec.source !== autoSource;
+        // The recording bar is for audio that is not synced to the tab: once it has map points the ruler (page strip) is its
+        // progress, as the bar ruler is on a Guitar Pro tab. Tapping keeps it, since its controls live there.
+        const showStrip = Boolean(rec) && rec.source !== autoSource && (points.length === 0 || tapping);
         // Under auto-scroll the left-edge marker waits for Play: it is not drawn until the clock has started (it stays through a pause)
         document.body.classList.toggle('auto-follow', Boolean(rec) && rec.source === autoSource && !rec.source.isPlaying() && !(rec.source.getTimeMs() > 0));
         strip.hidden = !showStrip;
@@ -1032,7 +1041,6 @@ export function initTextSync({ getConfig, getCurrentFile }) {
             for (const p of points) blockEl(p.barIndex)?.classList.add('ts-pinned');
         }
     }
-    initAutoScrollDock();
     setInterval(tick, 150);
     window.addEventListener('audiosync:changed', () => { readPoints(); drawn(true); });
     window.addEventListener('majestictab:txt-aligned', () => {

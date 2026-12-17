@@ -152,25 +152,3 @@ export const autoSource = {
     isPlaying: () => since !== null,
     isBuffering: () => false
 };
-
-// ---- The dock's Slower / Faster group ----
-
-export function initAutoScrollDock() {
-    const slower = document.getElementById('dockPaceSlower');
-    const faster = document.getElementById('dockPaceFaster');
-    const value = document.getElementById('dockPaceValue');
-    const group = document.getElementById('dockPace');
-    if (!group || !slower || !faster || !value) return;
-    const paint = () => {
-        document.body.classList.toggle('auto-scroll-on', available);
-        value.textContent = `${secondsPerUnit(speed, unit.ms)} s`;
-        group.setAttribute('aria-label', `Time per ${unit.noun}`);
-        group.title = formatAutoPace();
-        slower.disabled = speed <= PACE_STEPS[0];
-        faster.disabled = speed >= PACE_STEPS[PACE_STEPS.length - 1];
-    };
-    slower.addEventListener('click', (e) => { e.stopPropagation(); stepAutoPace(-1); });
-    faster.addEventListener('click', (e) => { e.stopPropagation(); stepAutoPace(1); });
-    window.addEventListener(AUTO_EVENT, paint);
-    paint();
-}
