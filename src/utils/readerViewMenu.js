@@ -4,6 +4,7 @@
 // (#readerViewOptions) with their original ids so the modules that bind to them keep working;
 // this file moves that block into the menu and handles open, close and placement.
 
+import { markChanged } from './changedDot.js';
 import { gamepadManager, READING_MODE_KEY } from './gamepadManager.js';
 import { PHONE_READER_QUERY } from './viewModeUtils.js';
 import { pathLibrary, pathScoreTabs } from '../folderLibraryPath.js';
@@ -73,7 +74,7 @@ export function initReaderViewMenu() {
 }
 
 
-// ---- The View button shows a dot while this song differs from Settings, Reading in anything View changes ----
+// ---- A dot on the View button, and on each setting in it, where this song differs from Settings, Reading ----
 const SETTINGS_VALUES = {
     layout: () => getDefaultLayout(),
     size: getDefaultGpDisplayScalePercentSetting,
@@ -92,8 +93,11 @@ const SETTINGS_VALUES = {
 
 function initChangedDot(button) {
     // Compared now, not when chosen: Settings may have changed to the song's value since
-    const sync = () => button.classList.toggle('has-state', Object.entries(SETTINGS_VALUES)
-        .some(([name, fromSettings]) => getSongPref(name) !== undefined && getSongPref(name) !== fromSettings()));
+    const differs = (name) => getSongPref(name) !== undefined && getSongPref(name) !== SETTINGS_VALUES[name]();
+    const sync = () => {
+        button.classList.toggle('has-state', Object.keys(SETTINGS_VALUES).some(differs));
+        document.querySelectorAll('[data-view-pref]').forEach((label) => markChanged(label, differs(label.dataset.viewPref)));
+    };
     window.addEventListener(VIEW_PREFS_EVENT, sync);
     // A change in Settings has no event of its own
     document.addEventListener('click', () => setTimeout(sync, 0), true);
@@ -191,6 +195,7 @@ function makeSongOptions() {
         const label = document.createElement('label');
         label.className = 'form-label d-block mb-1 small text-white-50';
         label.textContent = title;
+        label.dataset.viewPref = name;
         const seg = makeChoice(title, choices, () => getSongPref(name) ?? getGlobal(), (value) => {
             setSongPref(name, value, getGlobal());
             apply?.();
@@ -228,7 +233,9 @@ function arrangeTracksModal() {
     if (!tracks || !body) return null;
     const title = tracks.querySelector('label.form-label');
     title?.classList.add('invisible');   // the dialog's title says it; the row keeps Show all
-    tracks.querySelector('label[for="tabTrackColorSwitch"]')?.setAttribute('title', 'Match the tab colors to the fretboard track colors');
+    const colorLabel = tracks.querySelector('label[for="tabTrackColorSwitch"]');
+    colorLabel?.setAttribute('title', 'Match the tab colors to the fretboard track colors');
+    if (colorLabel) colorLabel.dataset.viewPref = 'trackColors';
     // Color by track sits above the list it colors
     const colorRow = tracks.querySelector('.form-check.form-switch');
     const list = $('synthTrackList');
@@ -241,6 +248,7 @@ function arrangeTracksModal() {
     button.id = 'viewTracksBtn';
     button.className = 'btn btn-sm view-window-btn w-100';
     button.textContent = 'Tracks';
+    button.dataset.viewPref = 'trackColors';   // its dot leads to Color by track, in the dialog
     button.setAttribute('aria-haspopup', 'dialog');
     button.addEventListener('click', () => $('viewToggleBtn')?.click());   // View closes so the score shows behind the dialog
     const sync = () => {
@@ -293,9 +301,16 @@ function arrangeViewOptions(root) {
         scaleRow?.remove();
     }
 
+    // Which saved choice each label stands for, so it can show a dot (initChangedDot)
+    const tag = (group, name) => { const label = group?.querySelector('label.form-label'); if (label) label.dataset.viewPref = name; };
+    tag(paper, 'paper');
+    tag(size, 'size');
+    tag(landscape, 'landscape');
+    tag(advance, 'pageTurn');
+
     // Layout proxies the Page / Scroll radios in the top bar (and Horizontal ribbon for staff text tabs)
     const layout = document.createElement('div');
-    layout.innerHTML = '<label class="form-label d-block mb-1 small text-white-50">Layout</label>'
+    layout.innerHTML = '<label class="form-label d-block mb-1 small text-white-50" data-view-pref="layout">Layout</label>'
         + '<div class="hud-pill-group w-100" role="group" aria-label="Layout">'
         + '<button type="button" class="btn btn-sm flex-fill" data-layout="page">Page</button>'
         + '<button type="button" class="btn btn-sm flex-fill" data-layout="scroll">Vertical</button>'
@@ -364,6 +379,9 @@ function arrangeViewOptions(root) {
     note.textContent = 'Changes here are for this song only.';
     const cursor = groups.find((g) => g.querySelector('#scoreCursorShow'));
     const songOptions = makeSongOptions();
+    tag(density, 'density');
+    tag(notation, 'notation');
+    tag(cursor, 'cursor');
     const more = document.createElement('button');
     more.type = 'button';
     more.className = 'btn btn-sm view-more-settings';

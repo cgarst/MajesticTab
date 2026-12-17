@@ -9,7 +9,8 @@ import { getRealAudioActiveSource, getRealAudioRate, setRealAudioRate, isRealAud
 import { nextPercentRate } from './practiceSpeed.js';
 import { practiceCaps } from './practiceCaps.js';
 import { hasAttachedScore, canClickWithoutDrums, syncMetronomeChoice, syncCountInChoice, synthPlayerState } from '../gpProcessor/gpPlayer.js';
-import { isMetronomeNonGlobal } from '../metronome/practiceDefaults.js';
+import { markChanged } from './changedDot.js';
+import { isMetronomeNonGlobal, getDefaultCountIn } from '../metronome/practiceDefaults.js';
 import { isAutoScrollAvailable, stepAutoPace, formatAutoPace, AUTO_EVENT } from './autoScroll.js';
 import { isFreeClick, getFreeTempo, stepBpm, setBeats, tap, BEAT_CHOICES, FREE_EVENT } from './freeClick.js';
 
@@ -187,7 +188,7 @@ export function initPracticeMenu() {
     watch($('realAudioRates'), { attributes: true, subtree: true, attributeFilter: ['class'] });
     watch($('mobileYtToggleBtn'), { attributes: true, attributeFilter: ['class'] });
 
-    // ---- The button shows a dot while a loop is on or the click differs from the global default, so nothing runs unseen ----
+    // ---- A dot on the button, and on the setting, while a loop is on or the click differs from Settings, so nothing runs unseen ----
     const syncState = () => {
         const loopOn = hasAttachedScore() && $('dockLoopBtn')?.getAttribute('aria-pressed') === 'true';
         const metroNonGlobal = isMetronomeNonGlobal({
@@ -195,18 +196,22 @@ export function initPracticeMenu() {
             withoutDrums: Boolean(synthPlayerState.metronomeWithoutDrums),
             hasDrums: readCaps().withoutDrums
         });
-        btn.classList.toggle('has-state', loopOn || metroNonGlobal);
+        const countInNonGlobal = (synthPlayerState.countInMode || 'off') !== getDefaultCountIn();
+        markChanged($('synthMetronomeLabel'), metroNonGlobal);
+        markChanged($('synthCountInLabel'), countInNonGlobal);
+        markChanged(loopBlock?.querySelector('label.form-label[for="synthLoopSwitch"]'), loopOn);
+        btn.classList.toggle('has-state', loopOn || metroNonGlobal || countInNonGlobal);
     };
     ['dockLoopBtn', 'dockMetroBtn'].forEach((id) => {
         if ($(id)) new MutationObserver(syncState).observe($(id), { attributes: true, attributeFilter: ['aria-pressed', 'class'] });
     });
-    if ($('synthMetronomeChoice')) {
-        new MutationObserver(syncState).observe($('synthMetronomeChoice'), { attributes: true, subtree: true, attributeFilter: ['aria-pressed', 'class'] });
-    }
+    ['synthMetronomeChoice', 'synthCountInChoice'].forEach((id) => {
+        if ($(id)) new MutationObserver(syncState).observe($(id), { attributes: true, subtree: true, attributeFilter: ['aria-pressed', 'class'] });
+    });
     window.addEventListener(AUTO_EVENT, syncState);
     window.addEventListener(FREE_EVENT, syncState);
     document.addEventListener('change', (e) => {
-        if (e.target?.name === 'defaultMetronomeRadio') setTimeout(syncState, 0);
+        if (e.target?.name === 'defaultMetronomeRadio' || e.target?.name === 'defaultCountInRadio') setTimeout(syncState, 0);
     });
     syncState();
 

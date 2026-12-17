@@ -6,7 +6,8 @@
 // The controls are the original ones from the Song panel (ids kept), moved here by this file.
 
 import { getScoreMaxStringsForMode, formatTuningFromMidi, getInstrumentMode, getDefaultGpStringCount, getTabStringCountPreference, setTabStringCountPreference, getDefaultInstrumentMode, getTabInstrumentModePreference, setTabInstrumentModePreference } from './tuningUtils.js';
-import { getTabAdaptPref, getSongGuitar, setSongGuitar, hasTemporaryAdapt, findAdaptTuning } from './tabAdapter.js';
+import { markChanged } from './changedDot.js';
+import { getTabAdaptPref, getUsualGuitar, getSongGuitar, setSongGuitar, hasTemporaryAdapt, findAdaptTuning } from './tabAdapter.js';
 import { getOverride, setOverride } from './sessionOverrides.js';
 import { showToast } from './toast.js';
 
@@ -61,6 +62,20 @@ function describeFit(file) {
     const count = strings ? strings.value : savedStrings(file);
     if (count) parts.push(`${count === 'native' ? 'original' : count} strings`);
     return parts.join(', ');
+}
+
+/** Which of the panel's settings differ from Settings (the usual guitar). */
+function changedSettings(file) {
+    const mode = getInstrumentMode();
+    const override = getOverride(file, 'strings');
+    const strings = override ? override.value : savedStrings(file);
+    const fit = getTabAdaptPref(file);
+    const usual = getUsualGuitar();
+    return {
+        instrument: mode !== getDefaultInstrumentMode(),
+        strings: Boolean(strings) && String(strings) !== String(getDefaultGpStringCount(mode)),
+        tuning: ['tuningName', 'method', ...(fit?.method === 'capo' ? ['capo'] : [])].some((key) => fit?.[key] !== usual?.[key])
+    };
 }
 
 /** True when the song has a fit saved on purpose (tuning or strings). */
@@ -169,7 +184,11 @@ export function initGuitarMenu() {
         const state = file ? describeFit(file) : '';
         const temporary = file ? hasTemporaryFit(file) : false;
         const saved = file ? hasSavedFit(file) : false;
-        btn.classList.toggle('is-adapted', Boolean(state));
+        const changed = file ? changedSettings(file) : {};
+        markChanged(modeSection.querySelector('label.form-label'), changed.instrument);
+        markChanged(stringsLabel, changed.strings);
+        markChanged(adaptLabel, changed.tuning);
+        btn.classList.toggle('is-adapted', Object.values(changed).some(Boolean));
         btn.title = !state ? 'Guitar: strings, tuning and capo for the guitar in your hands'
             : temporary ? `Guitar: ${state}. Not saved.` : `Guitar: ${state}. Saved for this song.`;
         // One button for the song: save a temporary choice, or forget what was saved

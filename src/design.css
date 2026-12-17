@@ -3729,6 +3729,11 @@ select.form-select[multiple], select.form-select[size]:not([size="1"]) { backgro
   content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 7px; border-radius: 50%; background: var(--hue); vertical-align: middle;
 }
 .tools-status-dot { display: none !important; }
+/* The same dot inside a menu, beside the setting that set it */
+.setting-changed::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 7px; border-radius: 50%; background: var(--hue); vertical-align: middle; flex: none; align-self: center; }
+/* Flex rows: the dot stays beside the name, the Size value at the far end, and Tracks does not stack it under its word */
+#viewMenu .view-size-label #gpSheetScaleValue { order: 1; margin-left: auto; }
+#viewMenu #viewTracksBtn { flex-direction: row; }
 
 /* Panels: the same entry and a shorter exit. translate and scale are their own properties, so the panels that
    position themselves with transform keep working. */
