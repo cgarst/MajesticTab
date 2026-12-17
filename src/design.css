@@ -6362,6 +6362,9 @@ html:is(.tauri-macos, .tauri-windows):not(.window-fullscreen) #bootSplash .boot-
 .mt-loader i:nth-child(3) { animation-delay: 0.36s; }
 .mt-loader-lg { width: 28px; height: 22px; gap: 4px; }
 .mt-loader-lg i { width: 3px; height: 20px; }
+/* On the play button (the TV is loading) the bars take the button's ink: it can be filled with the action colour */
+#globalPlayPauseBtn .mt-loader i,
+#mobilePlayPauseBtn .mt-loader i { background: currentColor; }
 @keyframes mtTickBar { 0%, 100% { transform: scaleY(0.35); opacity: 0.45; } 45% { transform: scaleY(1); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .mt-loader i { animation: none; transform: scaleY(0.7); opacity: 0.8; } }
 

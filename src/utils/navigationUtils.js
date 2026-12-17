@@ -1197,7 +1197,7 @@ export function setTvTransport(next) {
     updateGlobalAudioControls();
 }
 
-/** The play and back buttons as the TV has them: its play or pause, and a spinner while it is loading. */
+/** The play and back buttons as the TV has them: its play or pause, and the app's loader while it is loading. */
 function showTvTransport() {
     const { playing, busy } = tvTransport;
     for (const id of ['global', 'mobile']) {
@@ -1207,7 +1207,11 @@ function showTvTransport() {
             button.disabled = busy;
             button.title = busy ? 'Waiting for the TV' : playing ? 'Pause' : 'Play';
         }
-        if (icon) icon.className = busy ? 'spinner-border spinner-border-sm' : playing ? 'bi-pause-fill' : 'bi-play-fill';
+        if (icon) {
+            icon.className = busy ? 'mt-loader' : playing ? 'bi-pause-fill' : 'bi-play-fill';
+            if (!busy) icon.replaceChildren();
+            else if (!icon.childElementCount) icon.innerHTML = '<i></i><i></i><i></i>';
+        }
         const back = document.getElementById(`${id}RewindBtn`);
         if (back && busy) back.disabled = true;
     }
@@ -1273,6 +1277,7 @@ export function updateGlobalAudioControls() {
     }
     if (playPauseIcon) {
         playPauseIcon.className = isPlaying ? 'bi-pause-fill' : 'bi-play-fill';
+        if (!tvTransport) playPauseIcon.replaceChildren();
     }
 
     // Mirror to mobile floating playback dock
@@ -1296,6 +1301,7 @@ export function updateGlobalAudioControls() {
     }
     if (mobilePlayPauseIcon) {
         mobilePlayPauseIcon.className = isPlaying ? 'bi-pause-fill' : 'bi-play-fill';
+        if (!tvTransport) mobilePlayPauseIcon.replaceChildren();
     }
     if (mobileSynthBtn) {
         mobileSynthBtn.style.display = isSynthVisible ? 'inline-flex' : 'none';
