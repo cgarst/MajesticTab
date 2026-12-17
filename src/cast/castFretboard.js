@@ -1,10 +1,12 @@
 // castFretboard.js
-// The fretboard along the bottom of the TV picture, while the reader's own is open. It is the reader's fretboard
+// The fretboard along the bottom of the TV picture, while the reader's own is open (one neck per track when the reader
+// is set so, even on a phone too narrow to show it that way). It is the reader's fretboard
 // (fretboardView.js) drawn off the page, copied with its page styles into an image, and kept for each set of notes and
 // coming notes. What moves (the picks, the string shimmer, the struck notes' pop, the fading trail) is drawn over that image frame by
 // frame.
 
-import { FretboardView, PLECTRUM_PATH, TRAIL_MS } from '../fretboard/fretboardView.js';
+import { FretboardView, PLECTRUM_PATH, TRAIL_MS, neckViewHeight } from '../fretboard/fretboardView.js';
+import { layoutNecks } from '../fretboard/neckLayout.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
 import { TRACK_PALETTE } from '../utils/trackColors.js';
 
@@ -57,7 +59,8 @@ export function shimmerAt(delay, age) {
 export function fretboardSignature() {
     const f = fretboardController;
     if (!f.isOpen || !f.isScoreAvailable) return false;
-    return [f.displayMode, f.isLeftHanded, f.isFlipped, f.trailEnabled, f.aheadEnabled, f.partLanes(), f.stringCount, f.tuning, f.capo];
+    return [f.displayMode, f.isLeftHanded, f.isFlipped, f.trailEnabled, f.aheadEnabled, f.boxHeight(),
+        f.neckSpecs().map((s) => [s.stringCount, s.tuning, s.capo, s.partLanes, s.label])];
 }
 
 /**
@@ -71,16 +74,25 @@ export function castFretboard(api, width) {
     const host = document.createElement('div');
     host.className = 'cast-fretboard';
     host.setAttribute('aria-hidden', 'true');
-    const view = new FretboardView(host, { still: true });
-    const setup = {
-        stringCount: f.stringCount, tuning: f.tuning, capo: f.capo,
-        isLeftHanded: f.isLeftHanded, isFlipped: f.isFlipped, displayMode: f.displayMode, partLanes: f.partLanes(),
-    };
-    view.renderNeck(setup);
     const scale = width / WIDTH;
-    const neck = Math.round(view.totalHeight * scale);
+    const box = f.boxHeight();
+    const neck = Math.round(box * scale);
     const pad = Math.round(PAD * scale);
     const height = neck + 2 * pad;
+    const specs = f.neckSpecs();
+    const { cells } = specs.length > 1
+        ? layoutNecks(specs.map((s) => neckViewHeight(s.stringCount)), WIDTH, box)
+        : { cells: [{ x: 0, y: 0, width: WIDTH, height: box }] };
+    // Each neck, with its place in the picture in pixels
+    const necks = specs.map((spec, i) => {
+        const view = new FretboardView(document.createElement('div'), { still: true });
+        view.renderNeck(f.neckSetup(spec));
+        const cell = cells[i];
+        return {
+            spec, view, x: Math.round(cell.x * scale), y: Math.round(cell.y * scale),
+            w: Math.round(cell.width * scale), h: Math.round(cell.height * scale),
+        };
+    });
     const dock = document.getElementById('fretboardDock');
     const ground = dock ? getComputedStyle(dock).backgroundColor : '';
     const background = !ground || ground === 'rgba(0, 0, 0, 0)' || ground === 'transparent'
@@ -109,25 +121,29 @@ export function castFretboard(api, width) {
         let state = states.get(start);
         if (!state) {
             const latest = found.filter((b) => b.start === start);
-            const notes = f.composeNotes(found.map((b) => b.beat), new Set(latest.map((b) => b.beat.id))).notes;
+            const beats = found.map((b) => b.beat);
+            const struck = new Set(latest.map((b) => b.beat.id));
+            // What sounds on each neck, in the necks' order
+            const notes = necks.map(({ spec }) => f.composeNotes(beats, struck, spec).notes);
             state = { start, notes, beat: latest[0].beat };
             states.set(start, state);
         }
         return state;
     };
 
-    /** The rings and hand band for a state, while Next is on. */
-    const aheadOf = (state, ms, msAt) => {
+    /** The rings and hand band for a state on neck `n`, while Next is on. */
+    const aheadOf = (n, state, ms, msAt) => {
         if (!f.aheadEnabled || !state) return null;
         const bar = state.beat.voice?.bar;
         if (!bar) return null;
         // No loop: the stream plays the song through
         return f.aheadFor({ barIndex: bar.index, rel: state.beat.playbackStart ?? 0, nearTick: state.start },
-            state.notes, { lookup: api.tickCache, loop: null, secondsTo: (t) => (msAt(t) - ms) / 1000 });
+            state.notes[n], { lookup: api.tickCache, loop: null, secondsTo: (t) => (msAt(t) - ms) / 1000 }, necks[n].spec);
     };
 
     /** The dots left where notes were, each fading as the reader's do. */
-    const drawTrail = (g, state, ms, msAt, covered, dot) => {
+    const drawTrail = (g, n, state, ms, msAt, covered, dot) => {
+        const { view } = necks[n];
         const taken = new Set(covered);
         let replaced = state.start;
         for (let back = 0; back < 64 && replaced > 0; back++) {
@@ -135,7 +151,7 @@ export function castFretboard(api, width) {
             if (!past || past.start >= replaced) break;
             const age = ms - msAt(replaced);
             if (age >= TRAIL_MS) break;
-            for (const note of past.notes) {
+            for (const note of past.notes[n]) {
                 const key = `${note.string}:${note.fret}`;
                 if (note.fret <= 0 || note.fret > 24 || note.string > view.stringCount || taken.has(key)) continue;
                 taken.add(key);   // the newest dot at a place is the one there
@@ -151,7 +167,7 @@ export function castFretboard(api, width) {
      * A note just struck starts larger and settles. Only what reaches past the marker in the image is drawn, so its label
      * stays on top.
      */
-    const drawPop = (g, notes, age) => {
+    const drawPop = (g, view, notes, age) => {
         if (still || age >= POP_MS) return;
         const r = DOT_R * (POP_SCALE - (POP_SCALE - 1) * popEase(clamp(age / POP_MS)));
         for (const note of notes) {
@@ -209,7 +225,8 @@ export function castFretboard(api, width) {
     };
 
     /** The view as it stands, as an image: page CSS does not reach an SVG drawn that way, so it is written into a copy. */
-    const picture = async () => {
+    const picture = async ({ view, w, h }) => {
+        host.replaceChildren(view.svg);
         document.body.appendChild(host);   // styles are only computed on the page
         const clone = view.svg.cloneNode(true);
         const from = view.svg.querySelectorAll('*');
@@ -221,58 +238,66 @@ export function castFretboard(api, width) {
         host.remove();
         clone.querySelectorAll('.fretboard-pick-marker').forEach((el) => el.remove());   // drawn per frame
         clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-        clone.setAttribute('width', `${width}`);
-        clone.setAttribute('height', `${neck}`);
+        clone.setAttribute('width', `${w}`);
+        clone.setAttribute('height', `${h}`);
         const image = new Image();
         image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(clone));
         await image.decode();
-        const canvas = new OffscreenCanvas(width, neck);
-        canvas.getContext('2d', { willReadFrequently: true }).drawImage(image, 0, 0, width, neck);
+        const canvas = new OffscreenCanvas(w, h);
+        canvas.getContext('2d', { willReadFrequently: true }).drawImage(image, 0, 0, w, h);
         return canvas;
     };
 
     const cache = new Map();
-    /** The still part for these notes and coming notes, and the strokes that go over it. */
-    const base = async (notes, ahead) => {
-        const key = JSON.stringify([notes, ahead]);
+    /** A neck's still part for these notes and coming notes, and the strokes that go over it. */
+    const base = async (n, notes, ahead) => {
+        const key = JSON.stringify([n, notes, ahead]);
         let made = cache.get(key);
         if (!made) {
+            const { view } = necks[n];
             view.updateActiveNotes(notes);
             view.showAhead?.(ahead?.groups || [], ahead?.position || null);
             const strikes = view.strikes;
-            made = { canvas: await picture(), strikes };
+            made = { canvas: await picture(necks[n]), strikes };
             cache.set(key, made);
-            if (cache.size > KEEP) cache.delete(cache.keys().next().value);
+            if (cache.size > KEEP * necks.length) cache.delete(cache.keys().next().value);
         }
         return made;
     };
 
     const draw = async (g, tick, top, ms, msAt) => {
         const state = tick === null ? null : stateAt(tick);
-        const notes = state?.notes || [];
-        const ahead = aheadOf(state, ms, msAt);
-        const { canvas, strikes } = await base(notes, ahead);
+        // Every neck's picture first: the frame is painted in one go
+        const parts = [];
+        for (let n = 0; n < necks.length; n++) {
+            const notes = state?.notes[n] || [];
+            const ahead = aheadOf(n, state, ms, msAt);
+            parts.push({ notes, ahead, ...await base(n, notes, ahead) });
+        }
         g.fillStyle = background;
         g.fillRect(0, top, width, height);
-        g.drawImage(canvas, 0, top + pad);
-        if (!state) return;
-        g.save();
-        g.translate(0, top + pad);
-        g.scale(scale, scale);
-        if (f.trailEnabled) {
-            const covered = [...notes, ...(ahead?.groups.flat() || [])].map((n) => `${n.string}:${n.fret}`);   // markers and rings are on top
-            drawTrail(g, state, ms, msAt, covered, (x, y, colour) => {
-                const c = TRACK_PALETTE[colour % TRACK_PALETTE.length];
-                g.fillStyle = colours.get(c) || c;
-                g.beginPath();
-                g.arc(x, y, 4.5, 0, Math.PI * 2);
-                g.fill();
-            });
-        }
-        const age = Math.max(0, ms - msAt(state.start));
-        drawStrikes(g, strikes, age);
-        drawPop(g, notes, age);
-        g.restore();
+        parts.forEach(({ notes, ahead, canvas, strikes }, n) => {
+            const { view, x, y, w } = necks[n];
+            g.drawImage(canvas, x, top + pad + y);
+            if (!state) return;
+            g.save();
+            g.translate(x, top + pad + y);
+            g.scale(w / WIDTH, w / WIDTH);
+            if (f.trailEnabled) {
+                const covered = [...notes, ...(ahead?.groups.flat() || [])].map((note) => `${note.string}:${note.fret}`);   // markers and rings are on top
+                drawTrail(g, n, state, ms, msAt, covered, (dx, dy, colour) => {
+                    const c = TRACK_PALETTE[colour % TRACK_PALETTE.length];
+                    g.fillStyle = colours.get(c) || c;
+                    g.beginPath();
+                    g.arc(dx, dy, 4.5, 0, Math.PI * 2);
+                    g.fill();
+                });
+            }
+            const age = Math.max(0, ms - msAt(state.start));
+            drawStrikes(g, strikes, age);
+            drawPop(g, view, notes, age);
+            g.restore();
+        });
     };
     return { height, draw };
 }

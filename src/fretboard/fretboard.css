@@ -228,6 +228,22 @@ body.library-view-active .fretboard-dock {
   user-select: none;
 }
 
+/* Per track: the necks share the room of one, placed by neckLayout.js */
+.fretboard-necks {
+  position: relative;
+  width: 100%;
+  max-width: 1260px;
+}
+
+.fretboard-neck-cell {
+  position: absolute;
+}
+
+.fretboard-neck-cell .fretboard-svg {
+  width: 100%;
+  height: 100%;
+}
+
 /* --------------------------------------------------------------------------
    SVG Fretboard Styling & Finish Themes
    -------------------------------------------------------------------------- */

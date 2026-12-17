@@ -8,7 +8,14 @@ const TOTAL_FRETS = 24;
 export const TRAIL_MS = 750;   // how long a played note's dot takes to fade
 const HAND_BAR_STEP = 8;   // one row of hand bars and the gap under it
 const HAND_BAR_ROWS = 2;   // rows the neck makes room for, however many parts show
-const SVG_WIDTH = 1150;
+export const SVG_WIDTH = 1150;
+const TOP_MARGIN = 27;     // the pick resting on string 1 reaches about 26px above it (23px body plus the overshoot)
+const stringGapFor = (strings) => (strings <= 5 ? 20 : (strings === 6 ? 17 : 14));
+/** The height of a neck in its own units, `lanes` hand bar rows included. */
+export function neckViewHeight(stringCount, lanes = 0) {
+    const strings = Math.max(4, Math.min(10, stringCount));
+    return TOP_MARGIN + (strings - 1) * stringGapFor(strings) + 24 + Math.min(lanes, HAND_BAR_ROWS) * HAND_BAR_STEP;
+}
 const SINGLE_INLAY_FRETS = [3, 5, 7, 9, 15, 17, 19, 21];
 const DOUBLE_INLAY_FRETS = [12, 24];
 const FRET_NUMBERS = [1, 3, 5, 7, 9, 12, 15, 17, 19, 21, 24];
@@ -131,8 +138,9 @@ export class FretboardView {
     /**
      * Render or re-render the physical fretboard neck
      */
-    renderNeck({ stringCount = 6, tuning = null, capo = 0, isLeftHanded = false, isFlipped = false, displayMode = 'notes', partLanes = 0 } = {}) {
+    renderNeck({ stringCount = 6, tuning = null, capo = 0, isLeftHanded = false, isFlipped = false, displayMode = 'notes', partLanes = 0, label = null } = {}) {
         this.partLanes = partLanes;
+        this.label = label;   // { text, color }: which track this neck belongs to, when each has its own
         this.stringCount = Math.max(4, Math.min(10, stringCount));
         if (Array.isArray(tuning) && tuning.length === this.stringCount) {
             this.tuning = [...tuning];
@@ -145,10 +153,10 @@ export class FretboardView {
         this.displayMode = displayMode === 'frets' ? 'frets' : 'notes';
 
         // Compute geometry
-        const stringGap = this.stringCount <= 5 ? 20 : (this.stringCount === 6 ? 17 : 14);
+        const stringGap = stringGapFor(this.stringCount);
         this.neckHeight = (this.stringCount - 1) * stringGap;
-        const topMargin = 27; // the pick resting on string 1 reaches about 26px above it (23px body plus the overshoot)
-        this.totalHeight = topMargin + this.neckHeight + 24 + Math.min(this.partLanes, HAND_BAR_ROWS) * HAND_BAR_STEP;
+        const topMargin = TOP_MARGIN;
+        this.totalHeight = neckViewHeight(this.stringCount, this.partLanes);
         this.handBarY = topMargin + this.neckHeight + 23; // under the fret numbers
 
         this.svg.setAttribute('viewBox', `0 0 ${SVG_WIDTH} ${this.totalHeight}`);
@@ -209,6 +217,28 @@ export class FretboardView {
         this.buildPickIndicators();
         this.buildFretNumbers(topMargin);
         this.buildMarkerPool();
+        this.buildLabel();
+    }
+
+    /** The track's name over its neck, on the side away from the pick. */
+    buildLabel() {
+        this.svg.classList.toggle('is-split', Boolean(this.label));
+        if (!this.label) return;
+        const svgNS = 'http://www.w3.org/2000/svg';
+        const end = this.isLeftHanded;
+        const swatch = document.createElementNS(svgNS, 'rect');
+        swatch.setAttribute('x', `${end ? SVG_WIDTH - 14 : 8}`);
+        swatch.setAttribute('y', '1');
+        swatch.setAttribute('width', '6');
+        swatch.setAttribute('height', '16');
+        swatch.style.fill = this.label.color;
+        const text = document.createElementNS(svgNS, 'text');
+        text.setAttribute('class', 'fretboard-neck-label');
+        text.setAttribute('x', `${end ? SVG_WIDTH - 22 : 22}`);
+        text.setAttribute('y', '16');
+        text.setAttribute('text-anchor', end ? 'end' : 'start');
+        text.textContent = this.label.text;
+        this.svg.append(swatch, text);
     }
 
     buildDefs() {
@@ -330,7 +360,7 @@ export class FretboardView {
         label.setAttribute('y', `${topMargin - 12}`);
         label.setAttribute('text-anchor', 'middle');
         label.textContent = `Capo ${this.capo}`;
-        capoGroup.appendChild(label);
+        if (!this.label) capoGroup.appendChild(label);
 
         this.svg.appendChild(capoGroup);
     }

@@ -1,6 +1,7 @@
 // fretboardController.js
 // Controller coordinating AlphaTab events, multi-track note aggregation, layout, and virtual fretboard rendering
-import { FretboardView } from './fretboardView.js';
+import { FretboardView, SVG_WIDTH, neckViewHeight } from './fretboardView.js';
+import { layoutNecks } from './neckLayout.js';
 import { isTabletop } from '../foldState.js';
 import { formatTuningFromMidi, getCurrentHiddenTunings, tuningKeyOf } from '../utils/tuningUtils.js';
 import { getTrackedAudioContext } from '../utils/iosAudioUnlock.js';
@@ -24,10 +25,19 @@ const STORAGE_KEY_TRAIL = 'majestictab_fretboard_trail';
 const STORAGE_KEY_AHEAD = 'majestictab_fretboard_ahead';
 const STORAGE_KEY_LH = 'majestictab_fretboard_left_handed';
 const STORAGE_KEY_FLIP = 'majestictab_fretboard_flip_strings';
+const STORAGE_KEY_SPLIT = 'majestictab_fretboard_per_track';
+// A phone held upright has no room to halve the neck (tabletop's tall band does)
+const NARROW_PORTRAIT_QUERY = '(max-width: 640px) and (orientation: portrait)';
+function isNarrowPortrait() {
+    try { return !isTabletop() && window.matchMedia(NARROW_PORTRAIT_QUERY).matches; } catch (_) { return false; }
+}
 
 class FretboardController {
     constructor() {
-        this.view = null;
+        this.view = null; // the first neck on screen
+        this.necks = []; // [{ spec, view }]: one combined neck, or one per track
+        this.splitEnabled = false; // a neck for every track
+        this.lastBeat = null; // { beats, struckIds } of what is sounding
         this.isOpen = false;
         this.isScoreAvailable = false;
         this.displayMode = 'notes'; // 'notes' | 'frets'
@@ -35,7 +45,6 @@ class FretboardController {
         this.aheadEnabled = false; // coming notes are ringed and the next hand position is marked
         this.playbackContext = null; // () => { lookup, loop: { startBar, endBar } | null }, set by the player
         this.position = null; // { barIndex, rel } of the latest struck beat
-        this.aheadCache = null;
         this.isLeftHanded = false;
         this.isFlipped = false; // false = Standard (high string on top, as in tab), true = Upside down (low on top)
 
@@ -66,6 +75,7 @@ class FretboardController {
             this.displayMode = savedMode === 'frets' ? 'frets' : 'notes';
             this.trailEnabled = localStorage.getItem(STORAGE_KEY_TRAIL) === 'true';
             this.aheadEnabled = localStorage.getItem(STORAGE_KEY_AHEAD) === 'true';
+            this.splitEnabled = localStorage.getItem(STORAGE_KEY_SPLIT) === 'true';
             this.isLeftHanded = localStorage.getItem(STORAGE_KEY_LH) === 'true';
             this.isFlipped = localStorage.getItem(STORAGE_KEY_FLIP) === null ? false : localStorage.getItem(STORAGE_KEY_FLIP) === 'true';
         } catch (_) {
@@ -73,16 +83,6 @@ class FretboardController {
             this.displayMode = 'notes';
             this.isLeftHanded = false;
             this.isFlipped = false;
-        }
-
-        const container = document.getElementById('fretboardSvgContainer');
-        if (container) {
-            this.view = new FretboardView(container, {
-                onFretClick: (stringIdx, fret, midiPitch) => {
-                    this.playPluckSound(midiPitch);
-                },
-                onFlashEnd: () => this.drawAhead()
-            });
         }
 
         this.bindEvents();
@@ -93,15 +93,7 @@ class FretboardController {
         this.updateFlippedUI();
 
         // Render initial view
-        this.view?.renderNeck({
-            stringCount: this.stringCount,
-            tuning: this.tuning,
-            capo: this.capo,
-            isLeftHanded: this.isLeftHanded,
-            isFlipped: this.isFlipped,
-            displayMode: this.displayMode,
-            partLanes: this.partLanes()
-        });
+        this.redrawNeck();
         this.view?.setTrail(this.trailEnabled);
     }
 
@@ -129,7 +121,7 @@ class FretboardController {
         document.getElementById('fretboardTrailBtn')?.addEventListener('click', () => {
             this.trailEnabled = !this.trailEnabled;
             try { localStorage.setItem(STORAGE_KEY_TRAIL, String(this.trailEnabled)); } catch (_) {}
-            this.view?.setTrail(this.trailEnabled);
+            this.necks.forEach(n => n.view.setTrail(this.trailEnabled));
             this.updateTrailUI();
         });
 
@@ -140,6 +132,15 @@ class FretboardController {
             this.updateAheadUI();
             this.redrawNeck(); // several parts need room below the neck for their bars
         });
+
+        // Per track toggle: a neck for every track in the room of one
+        document.getElementById('fretboardSplitBtn')?.addEventListener('click', () => {
+            this.splitEnabled = !this.splitEnabled;
+            try { localStorage.setItem(STORAGE_KEY_SPLIT, String(this.splitEnabled)); } catch (_) {}
+            this.redrawNeck();
+            this.triggerLayoutRefresh();
+        });
+        window.matchMedia?.(NARROW_PORTRAIT_QUERY).addEventListener?.('change', () => this.redrawNeck());
 
         // Left-handed toggle button
         const lhBtn = document.getElementById('fretboardLhBtn');
@@ -183,6 +184,7 @@ class FretboardController {
         });
         // Folding into tabletop shows it; unfolding restores the choice the player had
         window.addEventListener('foldchange', () => {
+            this.redrawNeck(); // tabletop has room for per-track necks
             this.toggle(isLandscapePhone() ? false : portraitOpen());
         });
         // Turning the phone: landscape compacts the fretboard, upright restores the portrait choice
@@ -260,7 +262,7 @@ class FretboardController {
             const h = Math.ceil(dock?.getBoundingClientRect().height || 0);
             if (h > 0) document.documentElement.style.setProperty('--fretboard-dock-height', `${h}px`);
             if (this.lastBeatNotes?.length) {
-                this.view?.updateActiveNotes(this.lastBeatNotes, this.displayMode);
+                this.showNotes();
                 this.drawAhead();
             } else {
                 this.refreshCursorNotes();
@@ -273,7 +275,7 @@ class FretboardController {
                 }
             }, 250);
             document.body.classList.remove('fretboard-open');
-            this.view?.clearActiveNotes();
+            this.necks.forEach(n => n.view.clearActiveNotes());
         }
     }
 
@@ -291,9 +293,7 @@ class FretboardController {
 
         this.updateModeUI();
 
-        if (this.lastBeatNotes?.length) {
-            this.view?.updateActiveNotes(this.lastBeatNotes, this.displayMode);
-        }
+        if (this.lastBeatNotes?.length) this.showNotes();
         this.drawAhead();
     }
 
@@ -314,18 +314,103 @@ class FretboardController {
         return count > 1 ? count : 0;
     }
 
-    redrawNeck() {
-        this.view?.renderNeck({
-            stringCount: this.stringCount,
-            tuning: this.tuning,
-            capo: this.capo,
-            isLeftHanded: this.isLeftHanded,
-            isFlipped: this.isFlipped,
-            displayMode: this.displayMode,
-            partLanes: this.partLanes()
+    /** The fretted tracks on screen, each of which can have a neck of its own. */
+    splitTracks() {
+        return this.handTracks().filter(t => this.getTrackTunings(t)?.length);
+    }
+
+    /**
+     * The necks to draw: one for every visible track together, or with `split` one per track with its own strings,
+     * tuning and capo. The cast's fretboard draws the same ones.
+     */
+    neckSpecs(split = this.splitEnabled) {
+        const tracks = split ? this.splitTracks() : [];
+        if (tracks.length < 2) {
+            return [{ tracks: this.visibleTracks, stringCount: this.stringCount, tuning: this.tuning, capo: this.capo, partLanes: this.partLanes(), label: null }];
+        }
+        const hidden = getCurrentHiddenTunings();
+        return tracks.map((track) => {
+            const tuning = [...this.getTrackTunings(track)];
+            const capo = track.capo || track.staves?.[0]?.capo || 0;
+            const name = track.name || `Track ${track.index + 1}`;
+            let tuningName = formatTuningFromMidi(tuning);
+            if (tuningName && hidden.has(tuningKeyOf(tuningName) || tuningName)) tuningName = '';
+            const text = [name.length > 40 ? `${name.slice(0, 39)}…` : name, tuningName, capo ? `Capo ${capo}` : ''].filter(Boolean).join(' · ');
+            return { tracks: [track], stringCount: tuning.length, tuning, capo, partLanes: 0, label: { text, color: TRACK_PALETTE[this.getTrackColorIndex(track.index)] } };
         });
-        if (this.lastBeatNotes?.length) this.view?.updateActiveNotes(this.lastBeatNotes, this.displayMode);
+    }
+
+    /** The height, in neck units, of the one combined neck: per-track necks share this room, so the dock keeps its size. */
+    boxHeight() {
+        return neckViewHeight(this.stringCount, this.partLanes());
+    }
+
+    /** What `renderNeck` needs to draw `spec`. */
+    neckSetup(spec) {
+        const { stringCount, tuning, capo, partLanes, label } = spec;
+        return { stringCount, tuning, capo, partLanes, label, isLeftHanded: this.isLeftHanded, isFlipped: this.isFlipped, displayMode: this.displayMode };
+    }
+
+    redrawNeck() {
+        const container = document.getElementById('fretboardSvgContainer');
+        if (!container) return;
+        const specs = this.neckSpecs(this.splitEnabled && !isNarrowPortrait());
+        container.textContent = '';
+        let box = null;
+        let cells = [];
+        if (specs.length > 1) {
+            const height = this.boxHeight();
+            box = document.createElement('div');
+            box.className = 'fretboard-necks';
+            box.style.aspectRatio = `${SVG_WIDTH} / ${height}`;
+            container.appendChild(box);
+            cells = layoutNecks(specs.map(s => neckViewHeight(s.stringCount)), SVG_WIDTH, height).cells
+                .map(c => ({ left: c.x / SVG_WIDTH, top: c.y / height, width: c.width / SVG_WIDTH, height: c.height / height }));
+        }
+        this.necks = specs.map((spec, i) => {
+            let host = container;
+            if (box) {
+                host = document.createElement('div');
+                host.className = 'fretboard-neck-cell';
+                for (const [side, share] of Object.entries(cells[i])) host.style[side] = `${share * 100}%`;
+                box.appendChild(host);
+            }
+            const view = new FretboardView(host, {
+                onFretClick: (stringIdx, fret, midiPitch) => this.playPluckSound(midiPitch),
+                onFlashEnd: () => this.drawAhead()
+            });
+            // A lone neck keeps its host: the view empties what it is given
+            view.renderNeck(this.neckSetup(spec));
+            view.setTrail(this.trailEnabled);
+            return { spec, view };
+        });
+        this.view = this.necks[0].view;
+        this.updateSplitUI();
+        if (this.isOpen && this.lastBeatNotes?.length) this.showNotes();
         this.drawAhead();
+    }
+
+    /** Light what is sounding on every neck. */
+    showNotes() {
+        for (const { spec, view } of this.necks) {
+            view.updateActiveNotes(this.notesOn(spec), this.displayMode);
+        }
+    }
+
+    /** The sounding notes that belong on `spec`'s neck. */
+    notesOn(spec) {
+        if (!spec.label || !this.lastBeat) return this.lastBeatNotes;
+        return this.composeNotes(this.lastBeat.beats, this.lastBeat.struckIds, spec).notes;
+    }
+
+    updateSplitUI() {
+        const btn = document.getElementById('fretboardSplitBtn');
+        if (!btn) return;
+        btn.parentElement.style.display = this.splitTracks().length > 1 ? '' : 'none';
+        // Upright phones show it only while casting, for the TV's picture (design.css)
+        btn.parentElement.classList.toggle('is-narrow', isNarrowPortrait());
+        btn.classList.toggle('active', this.splitEnabled);
+        btn.setAttribute('aria-pressed', String(this.splitEnabled));
     }
 
     updateAheadUI() {
@@ -354,9 +439,9 @@ class FretboardController {
     drawAhead() {
         if (!this.view) return;
         const context = this.aheadEnabled && this.isOpen && this.position ? this.playbackContext?.() : null;
-        const ahead = context && this.aheadFor(this.position, this.lastBeatNotes, context);
-        this.view.showAhead(ahead?.groups || [], ahead?.position || null);
-        this.shownAhead = JSON.stringify(ahead || null);
+        const ahead = this.aheadNow(context);
+        this.showAheadOnNecks(ahead);
+        this.shownAhead = JSON.stringify(ahead);
         // Notes and moves come due between beats (during a long held note), so the clock is watched too
         if (context) this.aheadTimer ??= setInterval(() => this.checkAhead(), 100);
         else this.stopAheadTimer();
@@ -366,11 +451,20 @@ class FretboardController {
     checkAhead() {
         const context = this.aheadEnabled && this.isOpen && this.position ? this.playbackContext?.() : null;
         if (!context) return this.stopAheadTimer();
-        const ahead = this.aheadFor(this.position, this.lastBeatNotes, context);
-        const shown = JSON.stringify(ahead || null);
+        const ahead = this.aheadNow(context);
+        const shown = JSON.stringify(ahead);
         if (shown === this.shownAhead) return;
         this.shownAhead = shown;
-        this.view.showAhead(ahead?.groups || [], ahead?.position || null);
+        this.showAheadOnNecks(ahead);
+    }
+
+    /** What is coming on each neck, in the necks' order. */
+    aheadNow(context) {
+        return this.necks.map(({ spec }) => (context ? this.aheadFor(this.position, this.notesOn(spec), context, spec) : null));
+    }
+
+    showAheadOnNecks(ahead) {
+        this.necks.forEach(({ view }, i) => view.showAhead(ahead[i]?.groups || [], ahead[i]?.position || null));
     }
 
     stopAheadTimer() {
@@ -379,31 +473,31 @@ class FretboardController {
     }
 
     /**
-     * What is coming from `position` ({ barIndex, rel, nearTick }) with `litNotes` sounding: the groups of notes to
-     * ring and each part's next hand position, or null. The cast's fretboard uses it too.
+     * What is coming on `spec`'s neck from `position` ({ barIndex, rel, nearTick }) with `litNotes` sounding: the groups
+     * of notes to ring and each part's next hand position, or null. The cast's fretboard uses it too.
      */
-    aheadFor(position, litNotes, context) {
+    aheadFor(position, litNotes, context, spec) {
         const playedBars = context.lookup?.masterBars;
         const at = !playedBars ? null : playedPosition(playedBars, position.barIndex, position.rel, position.nearTick);
         if (at === null) return null;
 
-        // Built once per lookup, neck and set of tracks
-        const key = `${this.stringCount}|${this.visibleTracks.map(t => t.index).join(',')}`;
-        if (this.aheadCache?.lookup !== context.lookup || this.aheadCache.key !== key) {
-            const onsets = buildOnsets(playedBars, this.visibleTracks, this.stringCount);
-            this.aheadCache = { lookup: context.lookup, key, onsets, positions: this.handTracks().map(t => buildPositions(onsets, t.index)), tracks: this.handTracks() };
+        // Built once per lookup and neck
+        if (spec.ahead?.lookup !== context.lookup) {
+            const tracks = spec.tracks.filter(t => this.trackHasNotes(t));
+            const onsets = buildOnsets(playedBars, spec.tracks, spec.stringCount);
+            spec.ahead = { lookup: context.lookup, onsets, positions: tracks.map(t => buildPositions(onsets, t.index)), tracks };
         }
 
         const loop = context.loop ? loopTicks(playedBars, context.loop.startBar - 1, context.loop.endBar - 1) : null;
         const where = { tick: at, loop, secondsTo: context.secondsTo };
         const lit = new Set(litNotes.map(n => `${n.string}:${n.fret}`));
-        const groups = upcomingGroups(this.aheadCache.onsets, { ...where, lit }).map(notes => notes.map(n => ({
+        const groups = upcomingGroups(spec.ahead.onsets, { ...where, lit }).map(notes => notes.map(n => ({
             ...n,
             trackColorIndex: this.getTrackColorIndex(n.trackIndex)
         })));
         // One hand position per part, never a mix of parts
-        const moves = this.aheadCache.tracks.map((t, i) => {
-            const move = upcomingPosition(this.aheadCache.positions[i], where);
+        const moves = spec.ahead.tracks.map((t, i) => {
+            const move = upcomingPosition(spec.ahead.positions[i], where);
             return move && { ...move, trackColorIndex: this.getTrackColorIndex(t.index) };
         }).filter(Boolean);
         return { groups, position: moves };
@@ -429,21 +523,7 @@ class FretboardController {
         } catch (_) {}
 
         this.updateLeftHandedUI();
-
-        this.view?.renderNeck({
-            stringCount: this.stringCount,
-            tuning: this.tuning,
-            capo: this.capo,
-            isLeftHanded: this.isLeftHanded,
-            isFlipped: this.isFlipped,
-            displayMode: this.displayMode,
-            partLanes: this.partLanes()
-        });
-
-        if (this.lastBeatNotes?.length) {
-            this.view?.updateActiveNotes(this.lastBeatNotes, this.displayMode);
-        }
-        this.drawAhead();
+        this.redrawNeck();
     }
 
     updateLeftHandedUI() {
@@ -463,21 +543,7 @@ class FretboardController {
         } catch (_) {}
 
         this.updateFlippedUI();
-
-        this.view?.renderNeck({
-            stringCount: this.stringCount,
-            tuning: this.tuning,
-            capo: this.capo,
-            isLeftHanded: this.isLeftHanded,
-            isFlipped: this.isFlipped,
-            displayMode: this.displayMode,
-            partLanes: this.partLanes()
-        });
-
-        if (this.lastBeatNotes?.length) {
-            this.view?.updateActiveNotes(this.lastBeatNotes, this.displayMode);
-        }
-        this.drawAhead();
+        this.redrawNeck();
     }
 
     updateFlippedUI() {
@@ -635,16 +701,7 @@ class FretboardController {
             }
         }
 
-        // Render Neck
-        this.view?.renderNeck({
-            stringCount: this.stringCount,
-            tuning: this.tuning,
-            capo: this.capo,
-            isLeftHanded: this.isLeftHanded,
-            isFlipped: this.isFlipped,
-            displayMode: this.displayMode,
-            partLanes: this.partLanes()
-        });
+        this.redrawNeck();
     }
 
     /**
@@ -789,10 +846,11 @@ class FretboardController {
 
         const { notes: compositeNotes, fretSum, fretCount } = this.composeNotes(activeBeats, newlyStruckBeatIds);
         this.lastBeatNotes = compositeNotes;
+        this.lastBeat = { beats: activeBeats, struckIds: newlyStruckBeatIds };
 
         if (this.isOpen) {
-            this.view?.setTrail(this.trailEnabled);
-            this.view?.updateActiveNotes(compositeNotes, this.displayMode);
+            this.necks.forEach(n => n.view.setTrail(this.trailEnabled));
+            this.showNotes();
             this.drawAhead();
 
             if (fretCount > 0) {
@@ -803,9 +861,10 @@ class FretboardController {
 
     /**
      * The markers for what the visible tracks sound in `activeBeats`: notes on the same string and fret become one
-     * unison entry. Notes of the beats in `struckIds` are picked. The cast's fretboard uses it too.
+     * unison entry. Notes of the beats in `struckIds` are picked. `neck` (one of neckSpecs) limits them to its tracks
+     * and strings. The cast's fretboard uses it too.
      */
-    composeNotes(activeBeats, struckIds) {
+    composeNotes(activeBeats, struckIds, neck = { tracks: this.visibleTracks, stringCount: this.stringCount, tuning: this.tuning }) {
         const trackNotesMap = new Map(); // trackIndex -> notes
 
         for (const beat of activeBeats) {
@@ -813,7 +872,7 @@ class FretboardController {
             const beatTrack = beat.voice?.bar?.staff?.track;
             if (!beatTrack) continue;
 
-            const isVisible = this.visibleTracks.some(t => t.index === beatTrack.index);
+            const isVisible = neck.tracks.some(t => t.index === beatTrack.index);
             if (!isVisible) continue;
 
             const isBeatNewlyStruck = struckIds.has(beat.id);
@@ -829,8 +888,8 @@ class FretboardController {
                     const s = n.string; // AlphaTab: 1 = lowest string, stringCount = highest string
                     const f = n.fret;
 
-                    if (s >= 1 && s <= this.stringCount) {
-                        const openMidi = this.tuning[this.stringCount - s] ?? 60;
+                    if (s >= 1 && s <= neck.stringCount) {
+                        const openMidi = neck.tuning[neck.stringCount - s] ?? 60;
                         const midiVal = (typeof n.realValue === 'number' && !isNaN(n.realValue))
                             ? n.realValue
                             : (openMidi + f);
@@ -1060,8 +1119,8 @@ class FretboardController {
         this.activeBeatIds.clear();
         this.lastTickPosition = null;
         this.position = null;
-        this.aheadCache = null;
-        this.view?.clearActiveNotes();
+        this.lastBeat = null;
+        this.necks.forEach((n) => { n.spec.ahead = null; n.view.clearActiveNotes(); });
     }
 
     /**
