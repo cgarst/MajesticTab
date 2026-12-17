@@ -14,7 +14,12 @@ import { textState, setTextLayoutMode, setTextVersion, renderTextPage } from '..
 import { gpState, setGpLayoutMode, renderGPPage } from '../gpProcessor/gpHandler.js';
 import { wireModal, closeModal } from '../gpProcessor/mixerPanel.js';
 import { makeChoice } from './settingsPage.js';
-import { getSongPref, setSongPref, setSongLayout, getViewSongType, getDefaultMinSectionBars } from './viewPrefs.js';
+import { getSongPref, setSongPref, setSongLayout, getViewSongType, getDefaultMinSectionBars, getDefaultLayout, getDefaultPageAdvance, VIEW_PREFS_EVENT } from './viewPrefs.js';
+import { getDefaultGpDisplayScalePercentSetting, getDefaultGpDensity, getDefaultGpNotationMode } from '../gpProcessor/gpProcessor.js';
+import { getSavedSheetMode } from '../themeEngine.js';
+import { getDefaultShowScoreCursor } from './scoreCursor.js';
+import { getDefaultTabTrackColors } from './trackColors.js';
+import { getDefaultLandscapeLayoutSetting } from './viewModeUtils.js';
 import { getDefaultBarNumbers, getDefaultBarNumberColor, BAR_NUMBERS_EVENT } from './barNumbers.js';
 import { getDefaultShowTurnCount } from './turnCount.js';
 const $ = (id) => document.getElementById(id);
@@ -32,6 +37,7 @@ export function initReaderViewMenu() {
 
     arrangeViewOptions(options);
     menu.appendChild(options);
+    initChangedDot(toggleBtn);
 
     const isOpen = () => isShown(menu);
 
@@ -64,6 +70,35 @@ export function initReaderViewMenu() {
         if (event.key === 'Escape' && isOpen()) { close(); toggleBtn.focus(); }
     });
     window.addEventListener('resize', () => { if (isOpen()) place(); });
+}
+
+
+// ---- The View button shows a dot while this song differs from Settings, Reading in anything View changes ----
+const SETTINGS_VALUES = {
+    layout: () => getDefaultLayout(),
+    size: getDefaultGpDisplayScalePercentSetting,
+    density: getDefaultGpDensity,
+    paper: getSavedSheetMode,
+    notation: getDefaultGpNotationMode,
+    cursor: getDefaultShowScoreCursor,
+    trackColors: getDefaultTabTrackColors,
+    landscape: getDefaultLandscapeLayoutSetting,
+    pageTurn: getDefaultPageAdvance,
+    barNumbers: getDefaultBarNumbers,
+    barNumberColor: getDefaultBarNumberColor,
+    turnCount: getDefaultShowTurnCount,
+    minBars: getDefaultMinSectionBars,
+};
+
+function initChangedDot(button) {
+    // Compared now, not when chosen: Settings may have changed to the song's value since
+    const sync = () => button.classList.toggle('has-state', Object.entries(SETTINGS_VALUES)
+        .some(([name, fromSettings]) => getSongPref(name) !== undefined && getSongPref(name) !== fromSettings()));
+    window.addEventListener(VIEW_PREFS_EVENT, sync);
+    // A change in Settings has no event of its own
+    document.addEventListener('click', () => setTimeout(sync, 0), true);
+    document.addEventListener('change', () => setTimeout(sync, 0), true);
+    sync();
 }
 
 

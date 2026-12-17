@@ -127,7 +127,7 @@ export function getDefaultSheetMode() {
   return getSavedSheetMode();
 }
 
-function getSavedSheetMode() {
+export function getSavedSheetMode() {
   try {
     let saved = localStorage.getItem(STORAGE_SHEET_MODE_KEY);
     if (!saved) {

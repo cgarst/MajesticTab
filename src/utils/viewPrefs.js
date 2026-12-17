@@ -8,6 +8,11 @@ import { getDefaultView } from './platformUtils.js';
 
 export const VIEW_PREFS_PREFIX = 'majestic_view_prefs_';
 const MIN_BARS_KEY = 'majestictab.sectionMinBars';
+export const VIEW_PREFS_EVENT = 'majestictab:view-prefs-changed';
+
+function notify() {
+    try { window.dispatchEvent(new Event(VIEW_PREFS_EVENT)); } catch { /* no DOM in tests */ }
+}
 
 let songKey = null;
 let songType = null; // 'gp' | 'pdf' | 'txt'
@@ -21,6 +26,7 @@ export function openViewSong(file) {
     songType = ext === 'pdf' || ext === 'txt' ? ext : 'gp';
     values = {};
     try { values = JSON.parse(localStorage.getItem(songKey)) || {}; } catch { /* nothing stored, or storage blocked */ }
+    notify();
 }
 
 export const getViewSongType = () => songType;
@@ -37,6 +43,7 @@ export function setSongPref(name, value, globalValue) {
         if (Object.keys(values).length) localStorage.setItem(songKey, JSON.stringify(values));
         else localStorage.removeItem(songKey);
     } catch { /* preference is optional */ }
+    notify();
 }
 
 export function getDefaultLayout(type = songType) {
