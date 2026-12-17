@@ -46,6 +46,11 @@ function useProfile(name) {
     return p;
 }
 const EASE_S = 0.45;        // the scroll to the next row
+// How big the notation may be on the TV, as how many layout units go across the screen (fewer is bigger), whatever the
+// picture size. Without the limits a one-staff song is drawn huge and a full band's tiny.
+export const MIN_UNITS = 1100;
+export const MAX_UNITS = 1600;
+const READAHEAD = 0.75;     // how much of the next system the fit tries to keep on screen under the cursor's
 const CURSOR_AT = 0.3;      // horizontal: where in the frame the cursor is held
 const AUDIO_CODEC = 'mp4a.40.2';
 const MUXER_URL = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.mjs';
@@ -226,20 +231,32 @@ function cursorAt(api, place) {
 
 const smooth = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
 
-/** The default view: two rows of staff systems, the cursor's the top one, scaled so the tallest pair fits the frame. */
+/**
+ * How many layout units the vertical view puts across a `w` pixel wide picture. It aims to fit a system and most of the next
+ * (`ahead`, their tallest height in units) into `budget` pixels, within the size limits; the tallest single system (`single`)
+ * must fit whole, even if that takes a smaller size than the limit.
+ */
+export function unitsAcross({ w, budget, ahead, single }) {
+    const fit = (height) => (w * height) / budget;
+    return Math.round(Math.max(Math.min(MAX_UNITS, Math.max(MIN_UNITS, fit(ahead))), fit(single)));
+}
+
+/** The default view: the cursor's staff system on top and the next below it (more when they are short). */
 async function verticalView(api, container, fontCss) {
     const budget = H - 2 * MARGIN;
-    let widthUnits = 800;
+    let widthUnits = MIN_UNITS;
     for (let pass = 0; pass < 3; pass++) {
         await layoutAgain(api, container, widthUnits);
         const { systems } = readSurface(api);
-        let tallest = 0;
+        let ahead = 0;
+        let single = 0;
         systems.forEach((s, j) => {
             const a = s.visualBounds;
             const b = systems[j + 1]?.visualBounds;
-            tallest = Math.max(tallest, (b ? b.y + b.h : a.y + a.h) - a.y);
+            ahead = Math.max(ahead, (b ? b.y + b.h * READAHEAD : a.y + a.h) - a.y);
+            single = Math.max(single, a.h);
         });
-        const next = Math.round(W / (budget / tallest));
+        const next = unitsAcross({ w: W, budget, ahead, single });
         if (Math.abs(next - widthUnits) < 6) break;
         widthUnits = next;
     }
@@ -328,7 +345,8 @@ function drawTurnMark(g, colours, scale, x, y, mark) {
 /** Horizontal scroll: the one long strip, the cursor held at a fixed place while the score moves under it. */
 async function horizontalView(api, fontCss) {
     const { width, height, tiles, systems } = readSurface(api);
-    const scale = Math.min(3, (H * 0.78) / height);
+    // The one long system, within the same size limits, and never taller than the picture
+    const scale = Math.min((H * 0.92) / height, Math.max(W / MAX_UNITS, Math.min(W / MIN_UNITS, (H * 0.78) / height)));
     const bandH = Math.ceil(height * scale);
     const bandTop = Math.round((H - bandH) / 2);
     const tile = tileCache(tiles, scale, fontCss, 4);
