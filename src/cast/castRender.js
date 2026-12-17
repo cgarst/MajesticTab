@@ -12,7 +12,7 @@ import { getMixerTracks, staffGroupBounds } from '../gpProcessor/gpPlayer.js';
 import { buildPillVPath, READER_CURSOR_WIDTH } from '../utils/readerCursorShape.js';
 import { countFor, getShowTurnCount } from '../utils/turnCount.js';
 import { buildInit, buildSegment } from './castFmp4.js';
-import { chooseSound, mixRecording } from './castSound.js';
+import { chooseSound, mixRecording, readySound } from './castSound.js';
 
 // The picture's size follows the receiver. Google's supported-media table: a Chromecast (1st to 3rd generation) and Android
 // TV take H.264 High to level 4.1 at 1080p30, but a Nest Hub is limited to 720p (720p60 on the Hub, 720p30 on the Hub Max)
@@ -495,6 +495,7 @@ export async function createCastStream({ api, horizontal, profile = '1080p', onP
         const showCount = !horizontal && getShowTurnCount();
         /** What the TV hears (the Synth, or the Original's mix) and everything drawn from its timing. */
         const derive = async (report) => {
+            await readySound();
             const choice = chooseSound();
             let audio = null;
             let notice = choice.kind === 'unavailable' ? choice.reason : '';

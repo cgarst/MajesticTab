@@ -4,13 +4,14 @@
 // it, so the bar, the position and the loop controls keep working; the transport actions the person makes (play, pause,
 // seek) go to the TV instead of the local player.
 
-import { jamPlayerControl, setSoundOff, isSoundOff, setTransportInterceptor } from '../gpProcessor/gpPlayer.js';
+import { jamPlayerControl, setCastMuted, setTransportInterceptor } from '../gpProcessor/gpPlayer.js';
+import { pauseRealAudio } from '../audioSync/realAudioController.js';
 import { showToast } from '../utils/toast.js';
 import { setScreenAwake } from '../utils/screenAwake.js';
 import { canRenderCast, profileFor, createCastStream } from './castRender.js';
 import { feedSegments } from './castFeed.js';
 import { controlCast, isCastNative, onCastSegment, onCastStatus, putSegment, reloadCast, startCast, stopCast } from './castTransport.js';
-import { soundLabel, watchSound } from './castSound.js';
+import { soundLabel, soundSignature, watchSound } from './castSound.js';
 
 /** @typedef {{ phase: 'idle'|'rendering'|'starting'|'casting', receiver: object|null, progress: number, stage: string, tv: string, time: number, seconds: number, sound: string, speed: number }} CastState */
 
@@ -28,7 +29,7 @@ let stopWatching = null;
 let changing = false;
 let changeAgain = false;
 let changeTimer = null;
-let soundWasOff = false;
+let castSignature = null;   // the sound the TV has, so that only a real change mixes again
 
 const emit = () => listeners.forEach((cb) => { try { cb(state); } catch (e) { console.error('[Cast]', e); } });
 const set = (patch) => { state = { ...state, ...patch }; emit(); };
@@ -90,13 +91,14 @@ function interceptor(action, payload) {
 function follow(status) {
     const snapshot = jamPlayerControl.snapshot();
     const playing = status.state === 'playing';
-    if (playing && !snapshot.playing) jamPlayerControl.play();
-    else if (!playing && snapshot.playing) jamPlayerControl.pause();
     if (heardRecording() && stream) {
-        // A recording's time is not the synth's: the two are compared by where in the score they are
+        // A recording's time is not the synth's: the two are compared by where in the score they are. Neither player runs here
+        // (starting the synth would take the Original's place); the place is moved instead
         if (Math.abs(stream.secondsAt(snapshot.tick) - status.time) > DRIFT_MS / 1000) jamPlayerControl.seekTick(stream.tickAt(status.time));
         return;
     }
+    if (playing && !snapshot.playing) jamPlayerControl.play();
+    else if (!playing && snapshot.playing) jamPlayerControl.pause();
     const ms = status.time * 1000;
     if (Math.abs(jamPlayerControl.timeMs() - ms) > DRIFT_MS) jamPlayerControl.seekMs(ms);
 }
@@ -117,8 +119,9 @@ export async function startCasting(receiver) {
     if (document.getElementById('jamToggleBtn')?.classList.contains('jam-active')) throw new Error('Casting is off during a Jam session');
     abort = new AbortController();
     const { signal } = abort;
-    soundWasOff = isSoundOff();
     jamPlayerControl.pause();
+    pauseRealAudio();
+    setCastMuted(true);   // the TV has the sound from here on
     set({ phase: 'rendering', receiver, progress: 0, stage: STAGES.layout, tv: 'loading', time: 0, seconds: 0 });
     document.body.classList.add('casting');
     // The phone draws the video as the TV plays it, and a page that is asleep stops drawing
@@ -151,9 +154,9 @@ export async function startCasting(receiver) {
         await startCast(receiver, stream.seconds, stream.segmentSeconds);
         if (signal.aborted) { await stopCast().catch(() => {}); return; }
         // The song is silent here (the TV has the sound); the reader's player only keeps the place
-        setSoundOff(true);
         const at = jamPlayerControl.timeMs();
         set({ phase: 'casting', stage: '', progress: 1 });
+        castSignature = soundSignature();
         stopWatching = watchSound(soundChanged);
         if (at > 1000) controlCast('seek', at / 1000).catch(() => {});
     } catch (error) {
@@ -167,7 +170,11 @@ export async function startCasting(receiver) {
 function soundChanged() {
     if (state.phase !== 'casting') return;
     clearTimeout(changeTimer);
-    changeTimer = setTimeout(applySoundChange, 600);
+    // Much on the page moves while a cast runs (the player follows the TV); only a different sound is mixed again
+    changeTimer = setTimeout(() => {
+        const signature = soundSignature();
+        if (signature !== null && signature !== castSignature) applySoundChange();
+    }, 600);
 }
 
 async function applySoundChange() {
@@ -176,6 +183,7 @@ async function applySoundChange() {
     changing = true;
     try {
         set({ stage: 'Changing the sound' });
+        castSignature = soundSignature();
         feed?.reset();
         const changed = await stream.changeSound();
         feed?.reset();
@@ -209,7 +217,8 @@ export async function endCast(stopTv = true) {
     changeAgain = false;
     setTransportInterceptor(null);
     jamPlayerControl.pause();
-    setSoundOff(soundWasOff);
+    pauseRealAudio();
+    setCastMuted(false);
     document.body.classList.remove('casting');
     setScreenAwake('cast', false);
     set({ phase: 'idle', receiver: null, progress: 0, stage: '', tv: 'loading', time: 0, seconds: 0, sound: '', speed: 0 });

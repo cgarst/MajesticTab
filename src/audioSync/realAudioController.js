@@ -33,7 +33,7 @@ import { buildTimelineModel } from './timelineModel.js';
 import { playedBarsFromLookup, buildScoreTimeline } from './scorePositions.js';
 import { syncFit } from './pointCheck.js';
 import {
-    getMidiTickLookup, synthPlayerState, ensureClickContextRunning, scheduleCountInClicks, pauseSynthPlayer, clearSynthHighlights, isSynthPlaying, onTransportEvent, followSeekToBar
+    getMidiTickLookup, synthPlayerState, ensureClickContextRunning, scheduleCountInClicks, pauseSynthPlayer, clearSynthHighlights, isSynthPlaying, onTransportEvent, followSeekToBar, interceptTransport
 } from '../gpProcessor/gpPlayer.js';
 import { startAudioSync, stopAudioSync, getAudioSyncSession } from './audioSyncController.js';
 
@@ -665,6 +665,7 @@ function cancelRealCountInFn() {
 }
 
 export function playPauseRealAudio() {
+    if (interceptTransport('playPause')) return;   // casting: the press is for the TV, and the recording stays silent here
     handoffGen++; // the person's own press settles what plays: stop carrying a sound over
     if (cancelRealCountIn) { cancelRealCountInFn(); return; }
     // With sync data and the count-in on, a bar of clicks at the recording's tempo comes before it starts

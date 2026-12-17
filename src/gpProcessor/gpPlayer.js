@@ -139,7 +139,17 @@ let lastPositionEventAt = 0;
 let jamMuted = false; // Jam host muted guests: synth stays silent regardless of the volume slider
 let silentSynth = false; // Silent (scroll only) mode on text tabs: synth notes muted while clickContext plays metronome/count-in
 let soundOff = false; // Sound Off (Sound panel): the synth stays silent and Play only moves the cursor and the page; the click still sounds
-const effectiveVolume = () => (jamMuted || silentSynth || soundOff ? 0 : synthPlayerState.masterVolume);
+const effectiveVolume = () => (jamMuted || silentSynth || soundOff || castMuted ? 0 : synthPlayerState.masterVolume);
+
+// While casting the TV has the sound and this device only keeps the place. Not Sound off: that is the person's own switch, and the
+// sound buttons are disabled while it is on.
+let castMuted = false;
+export function setCastMuted(muted) {
+    castMuted = Boolean(muted);
+    if (currentApi) {
+        try { currentApi.masterVolume = effectiveVolume(); } catch (_) {}
+    }
+}
 
 export function setSoundOff(off) {
     soundOff = Boolean(off);
@@ -197,7 +207,7 @@ export function setTransportInterceptor(fn) {
     transportInterceptor = typeof fn === 'function' ? fn : null;
 }
 
-function interceptTransport(action, payload) {
+export function interceptTransport(action, payload) {
     if (!transportInterceptor) return false;
     try { return Boolean(transportInterceptor(action, payload)); } catch (e) {
         console.error('[Synth Player] transport interceptor error:', e);

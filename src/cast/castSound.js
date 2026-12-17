@@ -5,7 +5,7 @@
 //
 // A YouTube video has no audio the app can read; it is reported with a reason instead of casting the wrong sound.
 
-import { embeddedMix, getActiveRecording, getEmbeddedSyncPoints, getRealAudioActiveSource } from '../audioSync/realAudioController.js';
+import { embeddedMix, getActiveRecording, getEmbeddedSyncPoints, getRealAudioActiveSource, prepareRealAudio } from '../audioSync/realAudioController.js';
 import { decodeAudio } from '../audioSync/audioDecode.js';
 import { getAudioFile } from '../audioSync/audioFileStore.js';
 import { getScoreContext } from '../audioSync/audioSyncController.js';
@@ -14,8 +14,7 @@ import { loadRecord } from '../audioSync/syncStore.js';
 import { mediaToScore, scoreToMedia } from '../audioSync/syncMap.js';
 import { scoreMsToTick, tickToScoreMs } from '../audioSync/scorePositions.js';
 import { getSongKey } from '../soundPlayer.js';
-import { isSoundOff, onMixerChange } from '../gpProcessor/gpPlayer.js';
-import { SOUND_OFF_EVENT } from '../utils/soundSwitch.js';
+import { getMixerTracks, onMixerChange } from '../gpProcessor/gpPlayer.js';
 
 export const RATE = 48000;
 
@@ -26,12 +25,32 @@ const originalSelected = () => Boolean(document.getElementById('mobileYtToggleBt
  * `{ kind: 'unavailable', reason }` for an Original the phone cannot mix (the cast then plays the Synth, and says so).
  */
 export function chooseSound() {
-    if (isSoundOff() || !originalSelected()) return { kind: 'synth' };
+    if (!originalSelected()) return { kind: 'synth' };
     const source = getRealAudioActiveSource();
     if (source === 'youtube') return { kind: 'unavailable', reason: 'The sound is a YouTube video, which cannot be sent to a TV' };
     const recording = getActiveRecording();
-    if (!recording?.source) return { kind: 'unavailable', reason: 'The recording is not ready' };
+    if (!recording?.source) return { kind: 'unavailable', reason: 'The recording is not ready', loading: true };
     return { kind: 'recording', recording };
+}
+
+/** Loads the Original's recording if that is the chosen sound, so that it is there to be mixed. */
+export async function readySound() {
+    if (originalSelected()) await prepareRealAudio();
+}
+
+/**
+ * What is heard now as a comparable string: the cast is mixed again only when it differs. Null while a recording is still
+ * loading, which is not a change of sound.
+ */
+export function soundSignature() {
+    const choice = chooseSound();
+    if (choice.loading) return null;
+    if (choice.kind === 'recording') {
+        const { kind, media, source } = choice.recording;
+        const parts = source.parts?.().filter((p) => p.enabled).map((p) => [p.id, p.level]) || [];
+        return JSON.stringify(['recording', kind, media?.audioId || '', parts]);
+    }
+    return JSON.stringify(['synth', getMixerTracks().map((t) => [t.index, Boolean(t.mute), Boolean(t.solo), t.volume])]);
 }
 
 /** A label for the cast's status line. */
@@ -52,8 +71,6 @@ export function watchSound(cb) {
     watch('mobileYtToggleBtn', { attributes: true, attributeFilter: ['class'] });
     watch('mobileSynthToggleBtn', { attributes: true, attributeFilter: ['class'] });
     watch('ytDropdownPanel', { attributes: true, attributeFilter: ['data-rec-source'] });
-    window.addEventListener(SOUND_OFF_EVENT, cb);
-    stops.push(() => window.removeEventListener(SOUND_OFF_EVENT, cb));
     stops.push(onMixerChange(cb));
     // The stems: a part switched on or off, or a level moved, is announced by the source itself
     let off = () => {};
