@@ -9,14 +9,15 @@ const AHEAD = 2;   // pieces drawn beyond the newest one asked for
 /**
  * @param {{ count: number, init: () => Promise<Uint8Array>, segment: (n: number) => Promise<Uint8Array> }} stream
  * @param {{ put: (key: string, bytes: Uint8Array) => Promise<void>, onError: (error: Error) => void }} hooks
- * @returns {{ want: (key: string) => void, stop: () => void }}
+ * @returns {{ want: (key: string) => void, reset: () => void, stop: () => void }}
  */
 export function feedSegments(stream, { put, onError }) {
     const asked = [];          // names the TV is waiting for, the newest last
     const sent = new Set();    // names handed to the app (it may have dropped an old one; it asks again if it needs it)
-    let newest = -1;
+    let newest = null;         // the highest piece asked for; nothing is drawn ahead until the TV has asked for one
     let stopped = false;
     let current = null;        // the piece being drawn now
+    let epoch = 0;             // changes when the sound does: a piece drawn for the old one is thrown away
     let running = false;
 
     const index = (key) => (key === 'init' ? -1 : Number(key.slice(3)));
@@ -34,6 +35,7 @@ export function feedSegments(stream, { put, onError }) {
 
     const next = () => {
         if (asked.length) return asked.pop();
+        if (newest === null) return null;
         for (let n = newest + 1; n <= Math.min(stream.count - 1, newest + AHEAD); n++) {
             if (!sent.has(`seg${n}`)) return `seg${n}`;
         }
@@ -48,8 +50,10 @@ export function feedSegments(stream, { put, onError }) {
                 const key = next();
                 if (!key) break;
                 current = key;
+                const mine = epoch;
                 const bytes = key === 'init' ? await stream.init() : await stream.segment(index(key));
                 if (stopped) break;
+                if (mine !== epoch) { current = null; continue; }
                 await put(key, bytes);
                 sent.add(key);
                 current = null;
@@ -62,5 +66,13 @@ export function feedSegments(stream, { put, onError }) {
         }
     }
 
-    return { want, stop: () => { stopped = true; asked.length = 0; } };
+    /** The sound changed: what was asked for and sent is out of date. */
+    function reset() {
+        epoch++;
+        asked.length = 0;
+        sent.clear();
+        newest = null;
+    }
+
+    return { want, reset, stop: () => { stopped = true; asked.length = 0; } };
 }

@@ -8,20 +8,25 @@ import { jamPlayerControl, setSoundOff, isSoundOff, setTransportInterceptor } fr
 import { showToast } from '../utils/toast.js';
 import { canRenderCast, profileFor, createCastStream } from './castRender.js';
 import { feedSegments } from './castFeed.js';
-import { controlCast, isCastNative, onCastSegment, onCastStatus, putSegment, startCast, stopCast } from './castTransport.js';
+import { controlCast, isCastNative, onCastSegment, onCastStatus, putSegment, reloadCast, startCast, stopCast } from './castTransport.js';
+import { soundLabel, watchSound } from './castSound.js';
 
-/** @typedef {{ phase: 'idle'|'rendering'|'starting'|'casting', receiver: object|null, progress: number, stage: string, tv: string, time: number, seconds: number }} CastState */
+/** @typedef {{ phase: 'idle'|'rendering'|'starting'|'casting', receiver: object|null, progress: number, stage: string, tv: string, time: number, seconds: number, sound: string }} CastState */
 
 const DRIFT_MS = 500;   // how far the local player may be from the TV before it is moved
 
 /** @type {CastState} */
-let state = { phase: 'idle', receiver: null, progress: 0, stage: '', tv: 'loading', time: 0, seconds: 0 };
+let state = { phase: 'idle', receiver: null, progress: 0, stage: '', tv: 'loading', time: 0, seconds: 0, sound: '' };
 const listeners = new Set();
 let abort = null;
 let unlisten = null;
 let unlistenSegments = null;
 let stream = null;
 let feed = null;
+let stopWatching = null;
+let changing = false;
+let changeAgain = false;
+let changeTimer = null;
 let soundWasOff = false;
 
 const emit = () => listeners.forEach((cb) => { try { cb(state); } catch (e) { console.error('[Cast]', e); } });
@@ -49,20 +54,28 @@ const STAGES = {
 };
 const SHARE = { layout: [0, 0.1], audio: [0.1, 0.9] };
 
+const heardRecording = () => stream?.sound.kind === 'recording';
+
 function interceptor(action, payload) {
     if (state.phase === 'idle') return false;
-    if (state.phase !== 'casting') return true;   // nothing to play yet
+    if (state.phase !== 'casting' || changing) return true;   // nothing to play yet
     const run = (promise) => promise.catch((error) => showToast(`The TV did not respond: ${error}`, 'error'));
     switch (action) {
         case 'playPause':
             run(controlCast(state.tv === 'playing' || state.tv === 'buffering' ? 'pause' : 'play'));
             return true;
         case 'seekMs':
-            run(controlCast('seek', Math.max(0, payload.timeMs) / 1000));
+            if (heardRecording()) {
+                // The bar speaks in the synth's time; the TV's clock is the recording's, so the place goes by the score
+                jamPlayerControl.seekMs(payload.timeMs);
+                run(controlCast('seek', stream.secondsAt(jamPlayerControl.snapshot().tick)));
+            } else {
+                run(controlCast('seek', Math.max(0, payload.timeMs) / 1000));
+            }
             return true;
         case 'seekTick':
             jamPlayerControl.seekTick(payload.tick);
-            run(controlCast('seek', jamPlayerControl.timeMs() / 1000));
+            run(controlCast('seek', heardRecording() ? stream.secondsAt(payload.tick) : jamPlayerControl.timeMs() / 1000));
             return true;
         case 'speed':
             showToast('The tempo cannot change while casting', 'info');
@@ -78,6 +91,11 @@ function follow(status) {
     const playing = status.state === 'playing';
     if (playing && !snapshot.playing) jamPlayerControl.play();
     else if (!playing && snapshot.playing) jamPlayerControl.pause();
+    if (heardRecording() && stream) {
+        // A recording's time is not the synth's: the two are compared by where in the score they are
+        if (Math.abs(stream.secondsAt(snapshot.tick) - status.time) > DRIFT_MS / 1000) jamPlayerControl.seekTick(stream.tickAt(status.time));
+        return;
+    }
     const ms = status.time * 1000;
     if (Math.abs(jamPlayerControl.timeMs() - ms) > DRIFT_MS) jamPlayerControl.seekMs(ms);
 }
@@ -116,7 +134,8 @@ export async function startCasting(receiver) {
             },
         });
         if (signal.aborted) return;
-        set({ phase: 'starting', stage: `Starting on ${receiver.name}`, progress: 0.95, seconds: stream.seconds });
+        set({ phase: 'starting', stage: `Starting on ${receiver.name}`, progress: 0.95, seconds: stream.seconds, sound: soundLabel(stream.sound) });
+        if (stream.sound.notice) showToast(`${stream.sound.notice}. Casting the Synth instead`, 'info');
         // The TV asks for the pieces it plays; they are drawn as it asks
         feed = feedSegments(stream, {
             put: putSegment,
@@ -130,11 +149,40 @@ export async function startCasting(receiver) {
         setSoundOff(true);
         const at = jamPlayerControl.timeMs();
         set({ phase: 'casting', stage: '', progress: 1 });
+        stopWatching = watchSound(soundChanged);
         if (at > 1000) controlCast('seek', at / 1000).catch(() => {});
     } catch (error) {
         const cancelled = signal.aborted || error?.name === 'AbortError';
         await endCast(true);
         if (!cancelled) throw error instanceof Error ? error : new Error(String(error));
+    }
+}
+
+/** The sound, a stem or a mixer strip changed: after a moment's quiet it is mixed again and the TV goes on with it from the same bar. */
+function soundChanged() {
+    if (state.phase !== 'casting') return;
+    clearTimeout(changeTimer);
+    changeTimer = setTimeout(applySoundChange, 600);
+}
+
+async function applySoundChange() {
+    if (state.phase !== 'casting' || !stream) return;
+    if (changing) { changeAgain = true; return; }
+    changing = true;
+    try {
+        set({ stage: 'Changing the sound' });
+        feed?.reset();
+        const changed = await stream.changeSound();
+        feed?.reset();
+        await reloadCast(changed.seconds, stream.segmentSeconds, changed.resume(state.time));
+        set({ seconds: changed.seconds, sound: soundLabel(changed), stage: '', tv: 'loading' });
+        if (changed.notice) showToast(`${changed.notice}. Casting the Synth instead`, 'info');
+    } catch (error) {
+        if (state.phase !== 'idle') showToast(`Could not change the sound: ${error?.message || error}`, 'error');
+    } finally {
+        changing = false;
+        set({ stage: '' });
+        if (changeAgain) { changeAgain = false; soundChanged(); }
     }
 }
 
@@ -149,11 +197,16 @@ export async function endCast(stopTv = true) {
     unlistenSegments = null;
     feed?.stop();
     feed = null;
+    stopWatching?.();
+    stopWatching = null;
+    clearTimeout(changeTimer);
+    changing = false;
+    changeAgain = false;
     setTransportInterceptor(null);
     jamPlayerControl.pause();
     setSoundOff(soundWasOff);
     document.body.classList.remove('casting');
-    set({ phase: 'idle', receiver: null, progress: 0, stage: '', tv: 'loading', time: 0, seconds: 0 });
+    set({ phase: 'idle', receiver: null, progress: 0, stage: '', tv: 'loading', time: 0, seconds: 0, sound: '' });
     if (stopTv) await stopCast().catch(() => {});
     // The reader's layout comes back once nothing is being drawn
     const done = stream;

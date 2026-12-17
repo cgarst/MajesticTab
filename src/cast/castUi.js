@@ -129,7 +129,9 @@ function createCover() {
         const name = s.receiver?.name || 'the TV';
         const casting = s.phase === 'casting';
         title.textContent = casting ? `Casting to ${name}` : 'Getting the TV view ready';
-        line.textContent = casting ? `${TV_WORDS[s.tv] || ''} · ${clock(s.time)} of ${clock(s.seconds)}` : s.stage;
+        line.textContent = casting
+            ? (s.stage || `${TV_WORDS[s.tv] || ''} · ${clock(s.time)} of ${clock(s.seconds)}${s.sound ? ` · ${s.sound}` : ''}`)
+            : s.stage;
         track.hidden = casting;
         fill.style.width = `${Math.round(s.progress * 100)}%`;
         track.setAttribute('aria-valuenow', String(Math.round(s.progress * 100)));

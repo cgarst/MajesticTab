@@ -97,12 +97,24 @@ impl Store {
 struct Session {
     commands: Sender<Command>,
     server: Arc<tiny_http::Server>,
+    stream: Arc<Stream>,
+    /// `http://<this device>:<port>/<token>`, to which `/index.m3u8` is added
+    base: String,
+}
+
+/// The stream being served. It is replaced (a new length, new pieces) when the sound changes mid-cast; the version rides in each
+/// address so the receiver does not reuse what it fetched before.
+struct Stream {
+    plan: Mutex<Plan>,
+    version: std::sync::atomic::AtomicU32,
 }
 
 enum Command {
     Pause(Sender<Result<(), String>>),
     Play(Sender<Result<(), String>>),
     Seek(f32, Sender<Result<(), String>>),
+    /// Loads the stream again from `url` and goes to `resume` seconds in it.
+    Reload(String, f32, f32, Sender<Result<(), String>>),
     Stop,
 }
 
@@ -207,14 +219,15 @@ impl Plan {
         (self.duration / self.segment).ceil().max(1.0) as usize
     }
 
-    fn playlist(&self) -> String {
+    fn playlist(&self, version: u32) -> String {
         let mut out = format!(
-            "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:{}\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MAP:URI=\"init.mp4\"\n",
-            self.segment.ceil() as u32
+            "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:{}\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MAP:URI=\"init.mp4?v={}\"\n",
+            self.segment.ceil() as u32,
+            version
         );
         for n in 0..self.count() {
             let length = (self.duration - n as f32 * self.segment).min(self.segment);
-            out.push_str(&format!("#EXTINF:{length:.6},\nseg{n}.m4s\n"));
+            out.push_str(&format!("#EXTINF:{length:.6},\nseg{n}.m4s?v={version}\n"));
         }
         out.push_str("#EXT-X-ENDLIST\n");
         out
@@ -223,15 +236,15 @@ impl Plan {
 
 /// Serves `/<token>/index.m3u8`, `init.mp4` and `seg<N>.m4s` until the server is unblocked. Each request has its own thread: the
 /// receiver asks for several at once, and one may wait for the page to draw it.
-fn serve(server: Arc<tiny_http::Server>, app: AppHandle, store: Arc<Store>, plan: Plan, token: String) {
+fn serve(server: Arc<tiny_http::Server>, app: AppHandle, store: Arc<Store>, stream: Arc<Stream>, token: String) {
     let prefix = format!("/{token}/");
     for request in server.incoming_requests() {
         let Some(name) = request.url().strip_prefix(prefix.as_str()).map(|n| n.split('?').next().unwrap_or("").to_string()) else {
             let _ = request.respond(tiny_http::Response::empty(404));
             continue;
         };
-        let (app, store) = (app.clone(), store.clone());
-        std::thread::spawn(move || answer(request, &app, &store, plan, &name));
+        let (app, store, stream) = (app.clone(), store.clone(), stream.clone());
+        std::thread::spawn(move || answer(request, &app, &store, &stream, &name));
     }
 }
 
@@ -239,9 +252,10 @@ fn header(name: &str, value: &str) -> tiny_http::Header {
     tiny_http::Header::from_bytes(name, value).unwrap()
 }
 
-fn answer(request: tiny_http::Request, app: &AppHandle, store: &Store, plan: Plan, name: &str) {
+fn answer(request: tiny_http::Request, app: &AppHandle, store: &Store, stream: &Stream, name: &str) {
+    let plan = stream.plan.lock().map(|p| *p).unwrap_or(Plan { duration: 1.0, segment: 1.0 });
     if name == "index.m3u8" {
-        let mut response = tiny_http::Response::from_string(plan.playlist());
+        let mut response = tiny_http::Response::from_string(plan.playlist(stream.version.load(Ordering::SeqCst)));
         response.add_header(header("Content-Type", "application/x-mpegURL"));
         response.add_header(header("Access-Control-Allow-Origin", "*"));
         let _ = request.respond(response);
@@ -288,6 +302,17 @@ struct Link<'a> {
     media_session: i32,
 }
 
+fn stream_media(url: String, duration: f32) -> Media {
+    Media {
+        content_id: url,
+        stream_type: StreamType::Buffered,
+        content_type: "application/x-mpegURL".into(),
+        metadata: None,
+        // With the length known the receiver can show and seek the bar before it has fetched the segments
+        duration: Some(duration),
+    }
+}
+
 /// Connects, launches the Default Media Receiver and loads `url`.
 fn open(addr: &str, port: u16, url: String, duration: Option<f32>) -> Result<Link<'static>, String> {
     // More than one TLS provider is built in, so rustls cannot choose; an earlier install is not an error
@@ -301,14 +326,7 @@ fn open(addr: &str, port: u16, url: String, duration: Option<f32>) -> Result<Lin
         .launch_app(&CastDeviceApp::DefaultMediaReceiver)
         .map_err(text)?;
     device.connection.connect(app.transport_id.as_str()).map_err(text)?;
-    let media = Media {
-        content_id: url,
-        stream_type: StreamType::Buffered,
-        content_type: "application/x-mpegURL".into(),
-        metadata: None,
-        // With the length known the receiver can show and seek the bar before it has fetched the segments
-        duration,
-    };
+    let media = stream_media(url, duration.unwrap_or(0.0));
     let status = device
         .media
         .load(app.transport_id.as_str(), app.session_id.as_str(), &media)
@@ -339,6 +357,23 @@ fn work(app: AppHandle, link: Link<'static>, commands: mpsc::Receiver<Command>) 
                     media_session = entry.media_session_id;
                 }
                 reply(to, result.map(|_| ()).map_err(text));
+                last_poll = Instant::now() - POLL;
+            }
+            Ok(Command::Reload(url, duration, resume, to)) => {
+                let media = stream_media(url, duration);
+                let result = link.device.media.load(link.transport.as_str(), link.session.as_str(), &media).map_err(text).and_then(|status| {
+                    if let Some(entry) = status.entries.first() {
+                        media_session = entry.media_session_id;
+                    }
+                    if resume > 0.5 {
+                        let seeked = link.device.media.seek(link.transport.as_str(), media_session, Some(resume), None).map_err(text)?;
+                        media_session = seeked.media_session_id;
+                    }
+                    Ok(())
+                });
+                // The old video is replaced, and the receiver says it is idle for a moment: that is not the end of the song
+                started = false;
+                reply(to, result);
                 last_poll = Instant::now() - POLL;
             }
             Ok(Command::Stop) | Err(RecvTimeoutError::Disconnected) => {
@@ -403,16 +438,17 @@ pub async fn cast_start(
     if !(duration > 0.0 && segment > 0.0) {
         return Err("There is no video to cast".into());
     }
-    let plan = Plan { duration, segment };
+    let stream = Arc::new(Stream { plan: Mutex::new(Plan { duration, segment }), version: std::sync::atomic::AtomicU32::new(1) });
     let mine = address_towards(&addr)?;
     let server = Arc::new(tiny_http::Server::http(("0.0.0.0", 0)).map_err(|e| e.to_string())?);
     let http_port = server.server_addr().to_ip().ok_or("No address")?.port();
     let token = random_token();
-    let url = format!("http://{mine}:{http_port}/{token}/index.m3u8");
+    let base = format!("http://{mine}:{http_port}/{token}");
+    let url = format!("{base}/index.m3u8?v=1");
     state.store.open();
     {
-        let (server, store, handle) = (server.clone(), state.store.clone(), app.clone());
-        std::thread::spawn(move || serve(server, handle, store, plan, token));
+        let (server, store, handle, stream) = (server.clone(), state.store.clone(), app.clone(), stream.clone());
+        std::thread::spawn(move || serve(server, handle, store, stream, token));
     }
     let (opened, ready) = mpsc::channel();
     let (commands, inbox) = mpsc::channel();
@@ -431,7 +467,7 @@ pub async fn cast_start(
         .map_err(text)?;
     match started {
         Ok(Ok(())) => {
-            *state.session.lock().map_err(text)? = Some(Session { commands, server });
+            *state.session.lock().map_err(text)? = Some(Session { commands, server, stream, base });
             Ok(())
         }
         Ok(Err(error)) => {
@@ -473,6 +509,29 @@ pub async fn cast_control(state: State<'_, CastState>, action: String, time: Opt
     };
     commands.send(command).map_err(|_| "The TV was lost")?;
     tauri::async_runtime::spawn_blocking(move || from.recv_timeout(REPLY_WAIT))
+        .await
+        .map_err(text)?
+        .map_err(|_| "The TV did not answer".to_string())?
+}
+
+/// The sound changed: the stream has a new length and new pieces. The old pieces are dropped, the receiver loads the stream again
+/// and goes to `resume` seconds (the same place in the song).
+#[tauri::command]
+pub async fn cast_reload(state: State<'_, CastState>, duration: f32, segment: f32, resume: f32) -> Result<(), String> {
+    if !(duration > 0.0 && segment > 0.0) {
+        return Err("There is no video to cast".into());
+    }
+    let (commands, url) = {
+        let session = state.session.lock().map_err(text)?;
+        let session = session.as_ref().ok_or("Not casting")?;
+        let version = session.stream.version.fetch_add(1, Ordering::SeqCst) + 1;
+        *session.stream.plan.lock().map_err(text)? = Plan { duration, segment };
+        (session.commands.clone(), format!("{}/index.m3u8?v={version}", session.base))
+    };
+    state.store.open();
+    let (to, from) = mpsc::channel();
+    commands.send(Command::Reload(url, duration, resume.max(0.0), to)).map_err(|_| "The TV was lost")?;
+    tauri::async_runtime::spawn_blocking(move || from.recv_timeout(Duration::from_secs(30)))
         .await
         .map_err(text)?
         .map_err(|_| "The TV did not answer".to_string())?

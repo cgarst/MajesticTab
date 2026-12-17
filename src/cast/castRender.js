@@ -12,6 +12,7 @@ import { getMixerTracks, staffGroupBounds } from '../gpProcessor/gpPlayer.js';
 import { buildPillVPath, READER_CURSOR_WIDTH } from '../utils/readerCursorShape.js';
 import { countFor, getShowTurnCount } from '../utils/turnCount.js';
 import { buildInit, buildSegment } from './castFmp4.js';
+import { chooseSound, mixRecording } from './castSound.js';
 
 // The picture's size follows the receiver. Google's supported-media table: a Chromecast (1st to 3rd generation) and Android
 // TV take H.264 High to level 4.1 at 1080p30, but a Nest Hub is limited to 720p (720p60 on the Hub, 720p30 on the Hub Max)
@@ -25,7 +26,7 @@ let H = 1080;
 let VIDEO_CODEC = PROFILES['1080p'].codec;
 let MARGIN = 40;            // frame pixels above the first row (vertical)
 const FPS = 30;
-const RATE = 48000;
+const RATE = 48000;   // castSound.js mixes a recording at the same rate
 // A segment is 6.4 s: a whole number of video frames (192) and of AAC frames (300 of 1024 samples at 48 kHz), so each starts on both
 const SEGMENT_FRAMES = 192;
 const AAC_PER_SEGMENT = 300;
@@ -405,7 +406,16 @@ async function renderAudio(api, signal, report) {
         const next = table[lo + 1];
         return next ? k0 + (next[1] - k0) * ((ms - t0) / (next[0] - t0 || 1)) : k0;
     };
-    return { chunks, endMs, tickAt };
+    // Where a tick of the score is heard: the first moment whose tick has reached it
+    const msAt = (tick) => {
+        let lo = 0;
+        let hi = table.length - 1;
+        while (lo < hi) { const mid = (lo + hi) >> 1; if (table[mid][1] >= tick) hi = mid; else lo = mid + 1; }
+        const [t1, k1] = table[lo];
+        const [t0, k0] = table[Math.max(0, lo - 1)];
+        return k1 > k0 ? t0 + (t1 - t0) * ((tick - k0) / (k1 - k0)) : t1;
+    };
+    return { chunks, endMs, tickAt, msAt };
 }
 
 /** The mix as AAC frames, one per 1024 samples, and the codec details the init segment needs. */
@@ -482,24 +492,42 @@ export async function createCastStream({ api, horizontal, profile = '1080p', onP
         aborted(signal);
         onProgress('layout', 1);
 
-        const audio = await renderAudio(api, signal, (f) => onProgress('audio', f * 0.7));
-        const aac = await encodeAudio(audio.chunks, signal, (f) => onProgress('audio', 0.7 + 0.3 * f));
-        const total = Math.floor((audio.endMs / 1000) * FPS);
-        const count = Math.ceil(total / SEGMENT_FRAMES);
-
-        // The turn countdown needs to know, for every frame, how long until the cursor changes row
-        const rows = new Int16Array(total);
-        for (let i = 0; i < total; i++) rows[i] = view.system(audio.tickAt((i * 1000) / FPS));
-        const nextChange = new Int32Array(total).fill(-1);
-        for (let i = total - 2; i >= 0; i--) nextChange[i] = rows[i + 1] !== rows[i] ? i + 1 : nextChange[i + 1];
         const showCount = !horizontal && getShowTurnCount();
-        const markAt = (i) => {
-            const j = nextChange[i];
-            if (!showCount || j < 0) return null;
-            const n = countFor((j - i) / FPS);
-            return n ? { n, up: rows[j] < rows[i] } : null;
+        /** What the TV hears (the Synth, or the Original's mix) and everything drawn from its timing. */
+        const derive = async (report) => {
+            const choice = chooseSound();
+            let audio = null;
+            let notice = choice.kind === 'unavailable' ? choice.reason : '';
+            if (choice.kind === 'recording') {
+                try {
+                    audio = await mixRecording(choice.recording, { signal, report: (f) => report(f * 0.7) });
+                } catch (error) {
+                    if (error?.name === 'AbortError') throw error;
+                    notice = error.message || String(error);
+                }
+            }
+            const kind = audio ? 'recording' : 'synth';
+            audio ||= await renderAudio(api, signal, (f) => report(f * 0.7));
+            const aac = await encodeAudio(audio.chunks, signal, (f) => report(0.7 + 0.3 * f));
+            const total = Math.floor((audio.endMs / 1000) * FPS);
+            // The turn countdown needs to know, for every frame, how long until the cursor changes row
+            const rows = new Int16Array(total);
+            for (let i = 0; i < total; i++) rows[i] = view.system(audio.tickAt((i * 1000) / FPS));
+            const nextChange = new Int32Array(total).fill(-1);
+            for (let i = total - 2; i >= 0; i--) nextChange[i] = rows[i + 1] !== rows[i] ? i + 1 : nextChange[i + 1];
+            return {
+                kind, notice, audio, aac, total,
+                count: Math.ceil(total / SEGMENT_FRAMES),
+                scrolls: view.scroll ? view.scroll(rows) : null,
+                markAt: (i) => {
+                    const j = nextChange[i];
+                    if (!showCount || j < 0) return null;
+                    const n = countFor((j - i) / FPS);
+                    return n ? { n, up: rows[j] < rows[i] } : null;
+                },
+            };
         };
-        const scrolls = view.scroll ? view.scroll(rows) : null;
+        let now = await derive((f) => onProgress('audio', f));
 
         let failure = null;
         let bucket = [];
@@ -525,7 +553,7 @@ export async function createCastStream({ api, horizontal, profile = '1080p', onP
             for (let i = first; i < last; i++) {
                 aborted(signal);
                 if (failure) throw failure;
-                await view.draw(g, audio.tickAt((i * 1000) / FPS), scrolls?.[i], markAt(i));
+                await view.draw(g, now.audio.tickAt((i * 1000) / FPS), now.scrolls?.[i], now.markAt(i));
                 // Handed over as pixels with the colour declared: a frame taken straight from the canvas is encoded as full-range
                 // sRGB (yuvj420p), which a Nest Hub decodes as black. TVs and the Hub play limited-range BT.709.
                 const frame = new VideoFrame(g.getImageData(0, 0, W, H).data, {
@@ -553,7 +581,7 @@ export async function createCastStream({ api, horizontal, profile = '1080p', onP
             init = buildInit(muxerModule, {
                 width: W, height: H, rate: RATE,
                 video: { data: first.data, meta: videoMeta },
-                audio: { data: aac.frames[0], meta: aac.meta },
+                audio: { data: now.aac.frames[0], meta: now.aac.meta },
             });
             return init;
         };
@@ -567,22 +595,43 @@ export async function createCastStream({ api, horizontal, profile = '1080p', onP
         };
 
         return {
-            seconds: total / FPS,
+            get seconds() { return now.total / FPS; },
             segmentSeconds: SEGMENT_FRAMES / FPS,
-            count,
+            get count() { return now.count; },
+            /** The score tick the TV is at `seconds` into the stream, and the reverse: the cast's clock is the sound's own */
+            tickAt: (seconds) => now.audio.tickAt(seconds * 1000),
+            secondsAt: (tick) => now.audio.msAt(tick) / 1000,
+            /** 'synth' or 'recording': the sound the TV has, and why it is not the one chosen when that is so */
+            get sound() { return { kind: now.kind, notice: now.notice }; },
             init: () => serial(async () => (await initOnce()).bytes),
             segment: (n) => serial(async () => {
                 const { tracks } = await initOnce();
                 const first = n * SEGMENT_FRAMES;
-                const last = Math.min(total, first + SEGMENT_FRAMES);
-                if (n < 0 || first >= total) throw new Error('There is no such part of the song');
+                const last = Math.min(now.total, first + SEGMENT_FRAMES);
+                if (n < 0 || first >= now.total) throw new Error('There is no such part of the song');
                 const drawn = await frames(first, last);
                 const at = (i) => Math.round((i * tracks.video.timescale) / FPS);
                 const samples = drawn.map((d, k) => ({ data: d.data, key: d.key, duration: at(first + k + 1) - at(first + k) }));
                 const firstSound = n * AAC_PER_SEGMENT;
-                const sound = aac.frames.slice(firstSound, last === total ? undefined : firstSound + AAC_PER_SEGMENT)
+                const sound = now.aac.frames.slice(firstSound, last === now.total ? undefined : firstSound + AAC_PER_SEGMENT)
                     .map((data) => ({ data, key: true, duration: AAC_SAMPLES }));
                 return buildSegment(tracks, n, { base: at(first), samples }, { base: firstSound * AAC_SAMPLES, samples: sound });
+            }),
+            /**
+             * The sound or the mix changed: mixes again and returns where `seconds` of the old one is in the new (the same bar and
+             * beat). Segments drawn before are out of date, so the caller drops them.
+             */
+            changeSound: (report = () => {}) => serial(async () => {
+                const before = now;
+                const next = await derive(report);
+                now = next;
+                return {
+                    kind: next.kind,
+                    notice: next.notice,
+                    seconds: next.total / FPS,
+                    count: next.count,
+                    resume: (sec) => Math.min(next.total / FPS - 0.5, Math.max(0, next.audio.msAt(before.audio.tickAt(sec * 1000)) / 1000)),
+                };
             }),
             dispose: async () => { await chain; try { video.close(); } catch (_) {} await dispose(); },
         };
