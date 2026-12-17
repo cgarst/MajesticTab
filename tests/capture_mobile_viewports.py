@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Automated Viewport Screenshot Capture Tool for MajesticTab.
-Uses Chrome/Edge DevTools Protocol (CDP) to emulate mobile, tablet,
+Uses Playwright's Chromium (temporary profile, any OS) and the Chrome DevTools Protocol (CDP) to emulate mobile, tablet,
 and desktop devices and capture baseline and comparison screenshots.
 """
 
@@ -9,17 +9,16 @@ import asyncio
 import base64
 import json
 import os
-import shutil
 import socket
 import subprocess
 import sys
 import time
 import urllib.request
 import websockets
+from playwright.async_api import async_playwright
 
 HTTP_PORT = 8000
 CDP_PORT = 9333
-EDGE_BIN = "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"
 OUTPUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "screenshots")
 
 VIEWPORTS = [
@@ -117,20 +116,14 @@ async def run_capture(output_subdir="baseline"):
         )
         time.sleep(1)
 
-    # 2. Start Headless Edge
-    user_data_dir = f"/tmp/edge_cdp_profile_{int(time.time())}"
-    print(f"Starting headless Edge on port {CDP_PORT}...")
-    edge_cmd = [
-        EDGE_BIN,
-        "--headless=new",
-        f"--remote-debugging-port={CDP_PORT}",
-        "--disable-gpu",
-        "--hide-scrollbars",
-        f"--user-data-dir={user_data_dir}",
-        "about:blank"
-    ]
-    edge_proc = subprocess.Popen(edge_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    
+    # 2. Start a headless Chromium with a temporary profile that Playwright deletes on close
+    print(f"Starting headless Chromium on port {CDP_PORT}...")
+    pw = await async_playwright().start()
+    browser = await pw.chromium.launch(
+        headless=True,
+        args=[f"--remote-debugging-port={CDP_PORT}", "--disable-gpu", "--hide-scrollbars"],
+    )
+
     # Wait for DevTools endpoint
     ws_url = None
     for _ in range(25):
@@ -146,12 +139,13 @@ async def run_capture(output_subdir="baseline"):
             pass
 
     if not ws_url:
-        print("Failed to connect to Edge DevTools protocol.")
-        if edge_proc: edge_proc.kill()
+        print("Failed to connect to the browser's DevTools protocol.")
+        await browser.close()
+        await pw.stop()
         if http_proc: http_proc.kill()
         return
 
-    print(f"Connected to Edge browser WS: {ws_url}")
+    print(f"Connected to browser WS: {ws_url}")
 
     try:
         # Create a new page target
@@ -329,13 +323,11 @@ async def run_capture(output_subdir="baseline"):
                 await capture_screenshot(ws, msg_id, theme_lib_path); msg_id += 1
 
     finally:
-        if edge_proc:
-            edge_proc.kill()
-            edge_proc.wait()
+        await browser.close()
+        await pw.stop()
         if http_proc:
             http_proc.kill()
             http_proc.wait()
-        shutil.rmtree(user_data_dir, ignore_errors=True)
         print("Capture completed.")
 
 if __name__ == "__main__":
