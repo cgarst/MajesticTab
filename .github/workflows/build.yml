@@ -56,6 +56,7 @@ jobs:
         with:
           workspaces: build/tauri/src-tauri -> ../target
           key: ${{ matrix.artifact }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Set up macOS Developer ID signing
         if: matrix.target == 'macos'
         env:
@@ -116,6 +117,7 @@ jobs:
 
   linux:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - runner: ubuntu-latest
@@ -132,8 +134,8 @@ jobs:
           cache-dependency-path: build/tauri/package-lock.json
       - name: Install system packages
         run: |
-          sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y flatpak flatpak-builder
       - name: Install Flatpak runtime
         run: |
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
@@ -151,6 +153,7 @@ jobs:
   # oldest runner images so it runs on older glibc.
   appimage:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - runner: ubuntu-22.04
@@ -170,10 +173,11 @@ jobs:
         with:
           workspaces: build/tauri/src-tauri -> ../target
           key: appimage-${{ matrix.arch }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install system packages
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libasound2-dev patchelf xdg-utils file
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libasound2-dev patchelf xdg-utils file
       - run: node build/build-tauri.mjs linux --channel=appimage
       - uses: actions/upload-artifact@v7
         with:
@@ -200,6 +204,16 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: build/tauri/src-tauri -> ../target
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Gradle's downloads, so a build asks Maven Central for little (it answers 429 to busy runners).
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+            !~/.gradle/caches/modules-2/*.lock
+          key: gradle-${{ runner.os }}-${{ hashFiles('build/tauri/src-tauri/Cargo.lock', 'build/build-tauri.mjs') }}
+          restore-keys: gradle-${{ runner.os }}-
       - name: Locate Android NDK
         run: |
           if [ -d "$ANDROID_HOME/ndk" ]; then
@@ -242,7 +256,8 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: build/tauri/src-tauri -> ../target
-          key: ios
+          shared-key: ios
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install iOS build tools
         run: |
           brew install xcodegen

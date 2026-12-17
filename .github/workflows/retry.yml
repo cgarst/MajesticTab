@@ -1,0 +1,26 @@
+name: Retry
+
+# A job cannot retry itself when it never got a runner, so this runs after a failed build workflow and re-runs its failed
+# jobs when the failure was temporary (.github/scripts/retry-transient.mjs). Two retries at most. GitHub only triggers
+# this from the copy on main.
+
+on:
+  workflow_run:
+    workflows: [Alpha, Beta, Release]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: node .github/scripts/retry-transient.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}

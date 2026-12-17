@@ -65,12 +65,25 @@ jobs:
         with:
           workspaces: build/tauri/src-tauri -> ../target
           key: ${{ inputs.channel }}
+          # The iOS build reuses the cache of build.yml's iOS job: the same dependencies on the same runner image.
+          shared-key: ${{ inputs.channel == 'appstore-ios' && 'ios' || '' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && inputs.channel != 'appstore-ios' }}
 
       - uses: actions/setup-java@v5
         if: inputs.channel == 'fdroid'
         with:
           distribution: temurin
           java-version: 17
+      # Gradle's downloads, so a build asks Maven Central for little (it answers 429 to busy runners).
+      - uses: actions/cache@v5
+        if: inputs.channel == 'fdroid'
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+            !~/.gradle/caches/modules-2/*.lock
+          key: gradle-${{ runner.os }}-${{ hashFiles('build/tauri/src-tauri/Cargo.lock', 'build/build-tauri.mjs') }}
+          restore-keys: gradle-${{ runner.os }}-
       - name: Locate Android NDK
         if: inputs.channel == 'fdroid'
         run: |

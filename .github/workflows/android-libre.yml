@@ -41,6 +41,26 @@ jobs:
           apt-get install -y git ca-certificates curl unzip build-essential openjdk-21-jdk-headless nodejs npm rustup cmake ninja-build python3
           update-java-alternatives -s java-1.21.0-openjdk-amd64 || true
       - uses: actions/checkout@v5
+      # Caches are for betas (main). A release tag restores none: its APKs are built from scratch, as F-Droid builds them.
+      # Gradle's downloads, so a build asks Maven Central for little (it answers 429 to busy runners).
+      - uses: actions/cache@v5
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+            !~/.gradle/caches/modules-2/*.lock
+          key: gradle-${{ runner.os }}-${{ hashFiles('build/tauri/src-tauri/Cargo.lock', 'build/build-tauri.mjs') }}
+          restore-keys: gradle-${{ runner.os }}-
+      # ONNX Runtime takes most of an arm64 or x86_64 build. build-ort.mjs reuses these libraries when its stamp matches
+      # the script and the NDK.
+      - uses: actions/cache@v5
+        if: github.ref == 'refs/heads/main' && matrix.abi != 'armeabi-v7a'
+        with:
+          path: |
+            /tmp/majestictab-ort/${{ matrix.abi }}/built
+            /tmp/majestictab-ort/${{ matrix.abi }}/onnxruntime/build/Android/Release/**/*.a
+          key: ort-${{ matrix.abi }}-ndk-27.2.12479018-${{ hashFiles('build/tauri/build-ort.mjs') }}
       - name: Install Rust 1.99.1
         run: |
           rustup toolchain install 1.99.1 --profile minimal --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
