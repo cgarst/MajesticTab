@@ -7,7 +7,7 @@
  *
  * The clock runs in "base time", where one text line or staff system takes UNIT_MS and a PDF page PDF_PAGE_MS at 1.0x.
  * The pace multiplies how fast the clock runs, so a change of pace needs no new points and never moves the marker.
- * The pace is kept per tab. It is shown as time per page (or line), never as a tempo: a PDF has no bar count, bars per page
+ * The pace is not saved: every tab opens at 1.0x. It is shown as time per page (or line), never as a tempo: a PDF has no bar count, bars per page
  * differ, and the free click (`freeClick.js`) is a separate steady pulse that this never changes.
  */
 
@@ -15,7 +15,6 @@ export const AUTO_EVENT = 'majestictab:auto-scroll';
 export const PACE_STEPS = [0.5, 0.6, 0.75, 0.9, 1, 1.15, 1.3, 1.5, 1.75, 2, 2.5, 3];
 export const UNIT_MS = 5000;
 export const PDF_PAGE_MS = 30000;
-const STORE = 'majestic_autoscroll_pace_';
 
 /** The step next to `cur` (dir -1 slower, +1 faster), clamped. A value between steps moves to the one beyond it. */
 export function stepPace(cur, dir) {
@@ -62,21 +61,17 @@ let unit = { ms: UNIT_MS, noun: 'line' };
 const emit = () => window.dispatchEvent(new Event(AUTO_EVENT));
 const clamp = (v) => Math.max(0, Math.min(total || 0, v));
 
-function readSpeed(key) {
-    try {
-        const v = Number(localStorage.getItem(STORE + key));
-        return PACE_STEPS.includes(v) ? v : 1;
-    } catch { return 1; }
-}
-
 export const isAutoScrollAvailable = () => available;
 export const isAutoScrolling = () => since !== null;
 export const getAutoPace = () => speed;
 
-/** textSync says whether the open tab has nothing else to play. `key` names the tab for the remembered pace. */
+/** A song opens: the pace chosen for the last one is dropped, also when it is the same song again. */
+export function forgetAutoPace() { tabKey = ''; speed = 1; }
+
+/** textSync says whether the open tab has nothing else to play. `key` names the tab: another one starts at 1.0x. */
 export function setAutoScrollAvailable(on, key = '') {
     const changed = on !== available || (on && key !== tabKey);
-    if (on && key !== tabKey) { tabKey = key; speed = readSpeed(key); }
+    if (on && key !== tabKey) { tabKey = key; speed = 1; }
     if (!on && since !== null) pause(false);
     available = Boolean(on);
     if (changed) emit();
@@ -136,7 +131,6 @@ export function stepAutoPace(dir) {
     base = clamp(timeMs());
     if (since !== null) since = now();
     speed = next;
-    try { localStorage.setItem(STORE + tabKey, String(speed)); } catch { /* storage full or blocked */ }
     emit();
 }
 

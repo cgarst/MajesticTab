@@ -2,6 +2,7 @@
 // In-app artificial instrument (SoundFont synthesizer) player for Guitar Pro files
 import { showToast } from '../utils/toast.js';
 import { getDefaultPart } from '../audioSync/libraryAudio.js';
+import { getSongPref, setSongPref } from '../utils/viewPrefs.js';
 import { setMasterVolume } from '../utils/masterVolume.js';
 import { clearOverrides } from '../utils/sessionOverrides.js';
 import { showPanel, hidePanel, placePanel } from '../utils/readerPanels.js';
@@ -26,7 +27,6 @@ import { getDefaultMetronome, metronomeDefaultFor, getDefaultCountIn, normalizeC
 import { createSynthPath } from '../audioSync/synthPath.js';
 
 const STORAGE_KEY_SYNTH_VOLUME = 'majestic_synth_volume';
-const STORAGE_KEY_WITHOUT_DRUMS = 'majestic_metronome_without_drums';
 
 let initialSavedVolume = 1.0;
 try {
@@ -39,17 +39,12 @@ try {
 let currentApi = null;
 let currentScore = null;
 
-// "Without drums": a device preference for how the metronome clicks once it is on; it never syncs
-function readWithoutDrums() {
-    try { return localStorage.getItem(STORAGE_KEY_WITHOUT_DRUMS) === '1'; } catch (_) { return false; }
-}
-
 /** @param {object|null} score the score being opened; null for none, or a MIDI file (no "Without drums" there) */
 function initialMetronomeState(score = null) {
     const defMetro = getDefaultMetronome();
     return {
         metronomeEnabled: metronomeDefaultFor(scoreHasDrums(score), defMetro) !== 'off',
-        metronomeWithoutDrums: defMetro === 'drums' ? true : (defMetro === 'on' ? false : readWithoutDrums())
+        metronomeWithoutDrums: defMetro === 'drums'
     };
 }
 
@@ -462,6 +457,39 @@ function applyDefaultPart() {
     if (part !== 'original' && canSoloTracks()) applyTrackModePreset(part === 'solo' ? 'guitarsOnly' : 'noGuitars');
 }
 
+// The synth mix (and so the part heard) is remembered for the song, with its View choices (viewPrefs.js). Only what the
+// person changed is saved: never a Jam restriction or the default part applied on open.
+function rememberSongMix() {
+    if (jamHostMixer || jamAudioTracks || jamMuteTracks) return;
+    const snap = getMixerSnapshot();
+    const asOpened = !Object.keys(snap).length && getDefaultPart() === 'original';
+    setSongPref('synthMix', asOpened ? undefined : snap, undefined);
+}
+
+/** Puts the song's remembered mix on the tracks. False when it has none. */
+function restoreSongMix() {
+    const snap = getSongPref('synthMix');
+    if (!snap || jamHostMixer) return false;
+    const count = midiChannels ? midiChannels.length : (currentScore?.tracks?.length || 0);
+    let panChanged = false;
+    for (let i = 0; i < count; i++) {
+        const m = mixerFor(i);
+        const saved = snap[i];
+        Object.assign(m, saved ? hostMixEntry(saved, m.defaultPan ?? m.pan) : { ...MIXER_DEFAULT, pan: m.defaultPan ?? m.pan });
+        const track = midiChannels ? null : currentScore.tracks[i];
+        if (track && track.playbackInfo.balance !== m.pan) {
+            track.playbackInfo.balance = m.pan;
+            panChanged = true;
+        }
+    }
+    if (panChanged) schedulePanReload();
+    if (midiChannels) applyMixerToApi();
+    else applySynthTrackMode();
+    syncTrackModeFromMixer();
+    emitMixerChange();
+    return true;
+}
+
 /** Change one track's mixer settings: any of { volume, pan, mute, solo }. */
 export function setTrackMixer(index, patch) {
     if (midiChannels) {
@@ -472,6 +500,7 @@ export function setTrackMixer(index, patch) {
         if (patch.solo !== undefined) m.solo = Boolean(patch.solo);
         applyMixerToApi();
         emitMixerChange();
+        rememberSongMix();
         return;
     }
     const track = currentScore?.tracks?.[index];
@@ -487,6 +516,7 @@ export function setTrackMixer(index, patch) {
     }
     applySynthTrackMode();
     emitMixerChange();
+    rememberSongMix();
 }
 
 /** Clear every track back to full volume, centered, unmuted and unsoloed. */
@@ -497,6 +527,7 @@ export function resetMixer() {
         try { currentApi?.player?.resetChannelStates?.(); } catch (_) {}
         applyMixerToApi();
         emitMixerChange();
+        rememberSongMix();
         return;
     }
     let panChanged = false;
@@ -511,6 +542,7 @@ export function resetMixer() {
     if (panChanged) schedulePanReload();
     applySynthTrackMode();
     emitMixerChange();
+    rememberSongMix();
 }
 
 // Pan is baked into the generated MIDI, so a change regenerates it. Keep the playhead and
@@ -543,6 +575,7 @@ export function toggleSynthNoGuitars() {
     if (!currentApi || !currentScore?.tracks || jamAudioTracks || jamMuteTracks || jamHostMixer) return null;
     if (synthPlayerState.trackMode !== 'noGuitars' && !canSoloTracks()) return null;
     applyTrackModePreset(synthPlayerState.trackMode === 'noGuitars' ? 'fullBand' : 'noGuitars');
+    rememberSongMix();
     return synthPlayerState.trackMode;
 }
 
@@ -2043,7 +2076,7 @@ export function attachAlphaTabApi(api, opts = {}) {
 
     if (!synthPlayerState.audioSyncEnabled) {
         applySynthTrackMode();
-        if (!opts.virtualScore) applyDefaultPart();
+        if (!restoreSongMix() && !opts.virtualScore) applyDefaultPart();
     }
 
     let fretClock = null; // { lookup, timeline }
@@ -3039,10 +3072,9 @@ export function toggleMetronome(force = null) {
     updateSynthUI();
 }
 
-/** Turns the metronome on in one of its two ways, and remembers the way on this device. */
+/** Turns the metronome on in one of its two ways, for this song. */
 export function setMetronomeWithoutDrums(withoutDrums) {
     synthPlayerState.metronomeWithoutDrums = Boolean(withoutDrums);
-    try { localStorage.setItem(STORAGE_KEY_WITHOUT_DRUMS, withoutDrums ? '1' : '0'); } catch (_) {}
     cancelPendingClicks();
     clickLastNow = null;
     toggleMetronome(true);
@@ -3404,6 +3436,7 @@ export function initSynthPlayer() {
         radio.addEventListener('change', () => {
             if (!radio.checked) return;
             applyTrackModePreset(radio.value);
+            rememberSongMix();
         });
     });
 

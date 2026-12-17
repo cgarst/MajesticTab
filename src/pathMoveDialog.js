@@ -105,7 +105,7 @@ async function confirmMove({ lib, from, to, title, ui, back, onDone, before = nu
         }
         let out;
         try { out = await lib.applyMove(plan, { confirmed: true }); } catch (err) { console.warn('[Move]', err); out = { ok: false, reason: 'error' }; }
-        if (out?.ok || out?.moved?.length) { try { followDeviceLocal(plan.from, plan.to); await refreshFolderPins(lib); } catch (err) { console.warn('[Move] device entries', err); } }
+        if (out?.ok || out?.moved?.length) { try { followDeviceLocal(plan.from, plan.to, plan.songs); await refreshFolderPins(lib); } catch (err) { console.warn('[Move] device entries', err); } }
         // what `before` wrote is put back when nothing moved (a move that left files behind keeps its writes, the files are where the result says)
         if (!out?.ok && !out?.moved?.length && !out?.stuck?.length && undo) { try { await undo(); } catch (err) { console.warn('[Move] undo', err); } }
         const r = resultText(out, { what: 'move', title });
@@ -127,7 +127,7 @@ async function confirmCombine({ lib, from, into, title, typed, ui, back, onDone 
         go.disabled = true;
         let out;
         try { out = await lib.applyCombine(plan, { confirmed: true, typed }); } catch (err) { console.warn('[Combine]', err); out = { ok: false, reason: 'error' }; }
-        if (out?.ok) { try { followDeviceLocal(plan.from, plan.to); await refreshFolderPins(lib); } catch (err) { console.warn('[Combine] device entries', err); } }
+        if (out?.ok) { try { followDeviceLocal(plan.from, plan.to, plan.songs); await refreshFolderPins(lib); } catch (err) { console.warn('[Combine] device entries', err); } }
         const r = resultText(out, { what: 'move', title });
         showToast(out?.ok ? `Combined into "${title}".` : r.text, r.kind);
         ui.close();

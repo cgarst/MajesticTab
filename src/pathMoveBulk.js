@@ -107,7 +107,7 @@ export async function openPathMoveSongs(songIds, { currentFolder = '', onMoved =
                     const out = await lib.applyMove(plan, { confirmed: true });
                     if (out?.ok) {
                         moved++;
-                        try { followDeviceLocal(plan.from, plan.to); } catch { /* ignore */ }
+                        try { followDeviceLocal(plan.from, plan.to, plan.songs); } catch { /* ignore */ }
                     } else {
                         skipped++;
                     }

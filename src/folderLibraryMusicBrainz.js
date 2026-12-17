@@ -84,11 +84,23 @@ export async function enrichFolderSong(path, { lib = getFolderLibrary(), lookup 
     if (move && segs.length === 3 && isPlaceholderAlbum(view.album) && found.album && !isPlaceholderAlbum(found.album)) {
         const to = `${segs[0]}/${cleanLayoutName(found.album, { kind: 'folder', fallback: 'Unknown Album' })}/${segs[2]}`;
         let moved;
-        try { moved = await lib.enrichMove(path, to); } catch (err) { return { ...out, status: 'error', error: err?.message || String(err) }; }
+        try { moved = await moveAndFollow(lib, path, to); } catch (err) { return { ...out, status: 'error', error: err?.message || String(err) }; }
         if (moved?.ok) return { ...out, path, status: 'moved', to: moved.to || to };
         if (moved) return { ...out, status: 'not-moved', problems: moved.problems || [moved.reason].filter(Boolean) };
     }
     return out;
+}
+
+/** lib.enrichMove, after which what this device remembers for the song moves to its new path. */
+async function moveAndFollow(lib, path, to) {
+    const moved = await lib.enrichMove(path, to);
+    if (moved?.ok) {
+        try {
+            const { followDeviceLocal } = await import('./folderLibraryRename.js');
+            followDeviceLocal(moved.from, moved.to, moved.songs);
+        } catch (err) { console.warn('[MusicBrainz] device entries', err); }
+    }
+    return moved;
 }
 
 /**
@@ -163,7 +175,7 @@ export async function updateFolderAlbumMetadata(albumData = {}, { lib = getFolde
             let changed = w.year || w.ids.length > 0 || w.trackNumber || w.length || w.disc;
             const segs = v.path.split('/');
             if (segs.length === 3 && isPlaceholderAlbum(v.album) && albumData.title && !isPlaceholderAlbum(albumData.title)) {
-                const moved = await lib.enrichMove(v.path, `${segs[0]}/${cleanLayoutName(albumData.title, { kind: 'folder', fallback: 'Unknown Album' })}/${segs[2]}`);
+                const moved = await moveAndFollow(lib, v.path, `${segs[0]}/${cleanLayoutName(albumData.title, { kind: 'folder', fallback: 'Unknown Album' })}/${segs[2]}`);
                 if (moved?.ok) { stats.moved++; changed = true; } else if (moved) stats.problems.push(`${v.title}: not moved to the album`);
             }
             if (changed) stats.updated++;

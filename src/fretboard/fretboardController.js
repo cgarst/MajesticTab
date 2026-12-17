@@ -4,6 +4,7 @@ import { FretboardView, SVG_WIDTH, neckViewHeight } from './fretboardView.js';
 import { placeNecks } from './neckLayout.js';
 import { buildPresence, shownAt } from './neckPresence.js';
 import { isTabletop } from '../foldState.js';
+import { getOverride, setOverride } from '../utils/sessionOverrides.js';
 import { formatTuningFromMidi, getCurrentHiddenTunings, tuningKeyOf } from '../utils/tuningUtils.js';
 import { getTrackedAudioContext } from '../utils/iosAudioUnlock.js';
 import { getAudioSyncSession } from '../audioSync/audioSyncController.js';
@@ -11,15 +12,21 @@ import { TRACK_PALETTE, getTrackColorIndexFor } from '../utils/trackColors.js';
 import { buildOnsets, playedPosition, loopTicks, upcomingGroups } from './lookAhead.js';
 
 const STORAGE_KEY_OPEN = 'majestictab_fretboard_open';
-// A short landscape phone has no room for the fretboard under the tab: it compacts itself when the phone turns to
-// landscape, and what the player chose in portrait is kept apart (the stored value is written only in portrait)
-// and comes back when the phone turns upright.
+// Shown or not: Settings, Reading holds the value every song opens with. The dock button and F change it for the open song
+// only (sessionOverrides.js). A short landscape phone has no room for the fretboard under the tab: it compacts itself
+// when the phone turns to landscape, and the portrait choice comes back when it turns upright.
 const SHORT_LANDSCAPE_PHONE_QUERY = '(pointer: coarse) and (orientation: landscape) and (max-height: 500px)';
 function isLandscapePhone() {
     try { return window.matchMedia(SHORT_LANDSCAPE_PHONE_QUERY).matches; } catch (_) { return false; }
 }
-function portraitOpen() {
+export function getDefaultFretboardOpen() {
     try { return localStorage.getItem(STORAGE_KEY_OPEN) === 'true'; } catch (_) { return false; }
+}
+const openSongFile = () => (typeof window !== 'undefined' ? window.gpState?.currentFile : null);
+/** What the fretboard should be now, tabletop aside. */
+function wantedOpen() {
+    if (isLandscapePhone()) return false;
+    return getOverride(openSongFile(), 'fretboardOpen') ?? getDefaultFretboardOpen();
 }
 const STORAGE_KEY_MODE = 'majestictab_fretboard_display_mode';
 const STORAGE_KEY_TRAIL = 'majestictab_fretboard_trail';
@@ -71,7 +78,7 @@ class FretboardController {
         // Restore saved preferences
         try {
             // Open unless the player compacted it: there is no other switch for it
-            this.isOpen = isLandscapePhone() ? false : portraitOpen();
+            this.isOpen = wantedOpen();
             const savedMode = localStorage.getItem(STORAGE_KEY_MODE);
             this.displayMode = savedMode === 'frets' ? 'frets' : 'notes';
             this.trailEnabled = localStorage.getItem(STORAGE_KEY_TRAIL) === 'true';
@@ -186,11 +193,11 @@ class FretboardController {
         // Folding into tabletop shows it; unfolding restores the choice the player had
         window.addEventListener('foldchange', () => {
             this.redrawNeck(); // tabletop has room for per-track necks
-            this.toggle(isLandscapePhone() ? false : portraitOpen());
+            this.toggle(wantedOpen(), { remember: false });
         });
         // Turning the phone: landscape compacts the fretboard, upright restores the portrait choice
         window.matchMedia?.(SHORT_LANDSCAPE_PHONE_QUERY).addEventListener?.('change', () => {
-            this.toggle(isLandscapePhone() ? false : portraitOpen());
+            this.toggle(wantedOpen(), { remember: false });
         });
     }
 
@@ -209,8 +216,9 @@ class FretboardController {
     /**
      * Open or compact the fretboard dock
      * @param {boolean} [forceState]
+     * @param {{ remember?: boolean }} [opts] false when the app, not the player, is opening or closing it
      */
-    toggle(forceState) {
+    toggle(forceState, { remember = true } = {}) {
         if (!this.isScoreAvailable && (forceState === true || (forceState === undefined && !this.isOpen))) {
             return;
         }
@@ -219,11 +227,24 @@ class FretboardController {
         const pinned = isTabletop();
         this.isOpen = pinned ? true : (forceState !== undefined) ? Boolean(forceState) : !this.isOpen;
 
-        try {
-            // Only a portrait choice is remembered; landscape's compacting and the tabletop pin are automatic
-            if (!pinned && !isLandscapePhone()) localStorage.setItem(STORAGE_KEY_OPEN, String(this.isOpen));
-        } catch (_) {}
+        // Only the player's own portrait choice holds for the song; landscape's compacting and the tabletop pin are automatic
+        if (remember && !pinned && !isLandscapePhone()) setOverride(openSongFile(), 'fretboardOpen', this.isOpen);
 
+        this.syncUIState();
+        this.triggerLayoutRefresh();
+    }
+
+    /** Settings, Reading: the value songs open with. The open song takes it at once. */
+    setDefaultOpen(open) {
+        try { localStorage.setItem(STORAGE_KEY_OPEN, String(Boolean(open))); } catch (_) {}
+        setOverride(openSongFile(), 'fretboardOpen', undefined);
+        this.applyOpenState();
+    }
+
+    applyOpenState() {
+        const next = isTabletop() || wantedOpen();
+        if (next === this.isOpen) return;
+        this.isOpen = next;
         this.syncUIState();
         this.triggerLayoutRefresh();
     }
@@ -633,6 +654,7 @@ class FretboardController {
     attachAlphaTabApi(api) {
         this.currentApi = api;
         this.setScoreAvailable(Boolean(api?.score));
+        this.applyOpenState();   // each song opens on the Settings value
 
         if (api?.score) {
             this.onScoreLoaded(api, api.tracks);

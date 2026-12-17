@@ -20,7 +20,6 @@ export const BPM_MIN = 30;
 export const BPM_MAX = 240;
 export const BPM_DEFAULT = 100;
 export const BEAT_CHOICES = [3, 4, 6];
-const STORE = 'majestic_free_click_';
 const LOOKAHEAD_MS = 120;
 const TAP_RESET_MS = 2000;
 const TAP_KEEP = 6;
@@ -69,24 +68,6 @@ let freeCountInGen = 0;
 
 const emit = () => window.dispatchEvent(new Event(FREE_EVENT));
 
-function load(key) {
-    bpm = BPM_DEFAULT; beats = 4;
-    try {
-        const o = JSON.parse(localStorage.getItem(STORE + key) || 'null');
-        if (o) { bpm = clampBpm(o.bpm); if (BEAT_CHOICES.includes(o.beats)) beats = o.beats; }
-        else {
-            const last = Number(localStorage.getItem(STORE + '_last'));
-            if (last) bpm = clampBpm(last);
-        }
-    } catch { /* storage blocked */ }
-}
-function save() {
-    try {
-        localStorage.setItem(STORE + tabKey, JSON.stringify({ bpm, beats }));
-        localStorage.setItem(STORE + '_last', String(bpm));
-    } catch { /* storage full or blocked */ }
-}
-
 export const isFreeClick = () => Boolean(source);
 export const getFreeTempo = () => ({ bpm, beats });
 const beatMs = () => 60000 / bpm;
@@ -96,13 +77,16 @@ const intervalMs = () => beatMs() / (rateOf() || 1);
 
 export function initFreeClick(h) { hooks = h; }
 
+/** A song opens: the tempo set for the last one is dropped. Nothing from Practice is saved. */
+export function forgetFreeClick() { tabKey = ''; }
+
 /**
  * textSync says which transport the free click rides, or null when the tab has a click of its own.
  * `getRate` gives how fast the transport runs against the clock (1 at normal speed).
  */
 export function setFreeClickSource(src, key = '', getRate = () => 1) {
     const changed = src !== source || (src && key !== tabKey);
-    if (src && key !== tabKey) { tabKey = key; load(key); tapped = false; taps = []; }
+    if (src && key !== tabKey) { tabKey = key; bpm = BPM_DEFAULT; beats = 4; tapped = false; taps = []; }
     if (src !== source) { cancelCountIn(); lastNow = null; wasPlaying = false; }
     source = src || null;
     rateOf = getRate;
@@ -110,16 +94,16 @@ export function setFreeClickSource(src, key = '', getRate = () => 1) {
     if (changed) emit();
 }
 
-export function setBpm(v) { bpm = clampBpm(v); save(); lastNow = null; emit(); }
+export function setBpm(v) { bpm = clampBpm(v); lastNow = null; emit(); }
 export function stepBpm(dir) { setBpm(bpm + dir); }
-export function setBeats(n) { if (!BEAT_CHOICES.includes(n)) return; beats = n; save(); lastNow = null; emit(); }
+export function setBeats(n) { if (!BEAT_CHOICES.includes(n)) return; beats = n; lastNow = null; emit(); }
 
 /** One tap. Sets the BPM once there are two, and the phase when the transport is running. */
 export function tap(nowPerf = performance.now()) {
     if (taps.length && nowPerf - taps[taps.length - 1] > TAP_RESET_MS) taps = [];
     taps.push(nowPerf);
     const next = bpmFromTaps(taps);
-    if (next) { bpm = next; save(); }
+    if (next) bpm = next;
     if (source?.isPlaying?.()) { phase = phaseForTap(source.getTimeMs(), beatMs()); tapped = true; lastNow = null; }
     emit();
 }

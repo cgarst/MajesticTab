@@ -242,6 +242,26 @@ function makeSwitchRow({ id, title, help, checked, read, onChange }) {
     return r;
 }
 
+// The same key as fretboardController.js, which is loaded only when it is needed
+const FRETBOARD_OPEN_KEY = 'majestictab_fretboard_open';
+async function setFretboardOpen(open) {
+    save(FRETBOARD_OPEN_KEY, String(open));
+    try {
+        const { fretboardController } = await import('../fretboard/fretboardController.js');
+        fretboardController.setDefaultOpen(open);
+    } catch (_) { /* not loaded: the stored value is read when it opens */ }
+}
+
+function makeFretboardRow() {
+    return makeSwitchRow({
+        id: 'fretboardDefaultSwitch',
+        title: 'Show the fretboard',
+        help: 'For Guitar Pro tabs. Showing or hiding it in the reader lasts while that song is open.',
+        read: () => readFlag(FRETBOARD_OPEN_KEY),
+        onChange: setFretboardOpen
+    });
+}
+
 function makeTurnCountRow() {
     return makeSwitchRow({
         id: 'turnCountSwitch',
@@ -427,6 +447,7 @@ export function initSettingsPage() {
                 setBarNumbers('line');
                 setBarNumberColor('gray');
                 setShowTurnCount(true);
+                setFretboardOpen(false);
                 setDefaultMinSectionBars(4);
                 ['gpSheetScale', 'gpNoteDensity', 'landscapePageLayout', 'pageAdvancePages'].forEach((key) => localStorage.removeItem(key));
                 refreshReading();
@@ -436,6 +457,7 @@ export function initSettingsPage() {
         defaultsBtn.remove();
         defaultsModal?.remove();
 
+        panes.reading.appendChild(group('Fretboard', makeFretboardRow()));
         panes.reading.appendChild(group('Tracks', makeTrackColorsRow()));
         panes.reading.appendChild(group('Bar numbers', ...makeBarNumberRows()));
         panes.reading.appendChild(group('While playing', makeTurnCountRow()));

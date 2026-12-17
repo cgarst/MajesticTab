@@ -36,8 +36,8 @@ import { createGlide, lineNeedsTurn, isLastLine, turnMs, easeSoft } from '../uti
 import { countFor, createTurnMark } from '../utils/turnCount.js';
 import { textState } from '../textProcessor/textHandler.js';
 import { setUnitElements } from '../utils/pageScrubber.js';
-import { autoSource, setAutoScrollAvailable, setAutoTotal, resetAutoScroll, buildAutoPoints, getAutoPace, setAutoUnit, UNIT_MS, PDF_PAGE_MS } from '../utils/autoScroll.js';
-import { setFreeClickSource } from '../utils/freeClick.js';
+import { forgetAutoPace, autoSource, setAutoScrollAvailable, setAutoTotal, resetAutoScroll, buildAutoPoints, getAutoPace, setAutoUnit, UNIT_MS, PDF_PAGE_MS } from '../utils/autoScroll.js';
+import { setFreeClickSource, forgetFreeClick } from '../utils/freeClick.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -971,6 +971,8 @@ export function initTextSync({ getConfig, getCurrentFile }) {
             lastUnit = null;
             drawnKey = '';
             resetAutoScroll();
+            forgetAutoPace();
+            forgetFreeClick();
             autoSig = '';
             markCurrent(null);
         }

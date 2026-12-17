@@ -529,8 +529,8 @@ function fail(ctx, reason, what) {
 export const pathWritesDone = (key) => pathCtxOf(key)?.ctx.queue || Promise.resolve();
 
 // Device-local per-song entries of a path song: stem mutes and levels, per-song recording meta, the video history and maps set aside. They are keyed by the full key
-// (so by the song's path), kept on this device only, in ONE localStorage entry of their own. That entry is in no backup list and no per-key prefix
-// the backup or the sync sweeps, so it never leaves the device (settings never sync) and nothing is written into song.json or a pack for them.
+// (so by the song's path), kept on this device only, in ONE localStorage entry of their own. The sync sweeps nothing of it (settings never sync),
+// a backup takes only the stem mix (backupRestore.js), and nothing is written into song.json or a pack for them.
 export const DEVICE_LOCAL_KEY = 'majestictab_folderlib_device';
 const DEVICE_LOCAL_RE = /^(stem_mutes_|stem_levels_|rec_meta_|yt_videos_|map_aside_)/;
 let deviceStorageOverride = null;

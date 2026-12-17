@@ -11,11 +11,12 @@ import { clearAllLibraryData, reloadAllLibraryMetadata, songsMissingTrackNumber 
 import { getSaveProviders, saveToProvider } from './fileProviders.js';
 import { showToast } from './utils/toast.js';
 import { startBackgroundTask } from './utils/backgroundTask.js';
-import { clearDeviceLocalEntry } from './folderLibraryPlayer.js';
 import { folderLibrarySongs } from './folderLibrarySongs.js';
 import { backupTreeNote, restoreInspectNote, restoreTreeParts } from './folderLibraryText.js';
 import { refreshAppearance } from './themeEngine.js';
 import { fileDropSupported } from './utils/fileHandlingUtils.js';
+import { collectSongPrefs, restoreSongPrefs } from './songPrefsBackup.js';
+import { clearDeviceLocalEntry } from './folderLibraryPlayer.js';
 import {
     STORAGE_KEY_SOUNDFONT_SELECTION, STORAGE_KEY_SOUNDFONT_ORDER, STORAGE_KEY_SOUNDFONT_STRICT, STORAGE_KEY_SOUNDFONT_FORCED, clearAllSoundFonts
 } from './soundFontStore.js';
@@ -138,6 +139,10 @@ export function collectAllSettings() {
     if (Object.keys(gpTabStrings).length > 0) {
         settings.gpTabStrings = gpTabStrings;
     }
+    const songPrefs = collectSongPrefs();
+    if (Object.keys(songPrefs).length > 0) {
+        settings.songPrefs = songPrefs;
+    }
     const audioSync = collectAudioSync();
     if (Object.keys(audioSync).length > 0) {
         settings.audioSync = audioSync;
@@ -160,6 +165,11 @@ export function applyRestoredSettings(settings, { wipe = false } = {}) {
                         localStorage.setItem(ytKey, String(ytVal));
                     }
                 }
+                continue;
+            }
+
+            if (key === 'songPrefs' && val && typeof val === 'object') {
+                restoreSongPrefs(val, { wipe });
                 continue;
             }
 

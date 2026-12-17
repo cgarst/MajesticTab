@@ -6,6 +6,7 @@ import { clearOutput, updatePageIndicator } from '../utils/renderUtils.js';
 import { getPagesPerView } from '../utils/viewModeUtils.js';
 import { enableContinuousScrollTracking } from '../utils/scrollUtils.js';
 import { updateRecentPosition } from '../libraryStore.js';
+import { getSongPref, setSongPref } from '../utils/viewPrefs.js';
 
 let pendingTextResume = null;
 let lastSavedTextKey = '';
@@ -95,10 +96,8 @@ export function setTextLayoutMode(mode) {
     }
 }
 
-export function setTextVersion(version) {
-    if (!textState.hasSystems || !textState.versions.includes(version) || textState.activeVersion === version) return;
+function showVersion(version) {
     textState.activeVersion = version;
-    textState.currentPageIndex = 0;
     const views = buildVersionedTextViews(textState.lines, textState.blocks, {
         version,
         versions: textState.versions,
@@ -107,6 +106,13 @@ export function setTextVersion(version) {
     textState.fullContent = views.fullContent;
     textState.pages = views.pages;
     textState.ribbonContent = views.ribbonContent;
+}
+
+export function setTextVersion(version) {
+    if (!textState.hasSystems || !textState.versions.includes(version) || textState.activeVersion === version) return;
+    showVersion(version);
+    setSongPref('textVersion', version, textState.defaultVersion);
+    textState.currentPageIndex = 0;
 
     const output = document.getElementById('output');
     const pageModeRadio = document.getElementById('pageModeRadio');
@@ -234,6 +240,9 @@ export async function loadText(file, output, pageModeRadio, continuousModeRadio)
         textState.hasSystems = processed.hasSystems;
         textState.versions = processed.versions;
         textState.activeVersion = processed.activeVersion;
+        textState.defaultVersion = processed.activeVersion;
+        const chosen = getSongPref('textVersion');   // the version picked for this song before
+        if (processed.hasSystems && chosen !== processed.activeVersion && processed.versions.includes(chosen)) showVersion(chosen);
         textState.tuning = processed.tuning;
         textState.tuningSource = processed.tuningSource;
         textState.capoFret = processed.capoFret;
