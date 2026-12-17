@@ -4,7 +4,7 @@ import { NOTE_NAMES, midiToNoteName } from '../utils/tuningUtils.js';
 import { TRACK_PALETTE } from '../utils/trackColors.js';
 
 const TOTAL_FRETS = 24;
-export const TRAIL_MS = 750;   // how long a played note's dot takes to fade
+export const TRAIL_MS = 1500;  // how long a played note's dot takes to fade
 export const SVG_WIDTH = 1150;
 const TOP_MARGIN = 27;     // the pick resting on string 1 reaches about 26px above it (23px body plus the overshoot)
 const stringGapFor = (strings) => (strings <= 5 ? 20 : (strings === 6 ? 17 : 14));
