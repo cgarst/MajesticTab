@@ -18,6 +18,11 @@ export const isDrumTrack = (track) => Boolean(
     track?.isPercussion || track?.playbackInfo?.primaryChannel === 9 || track?.staves?.some((s) => s.isPercussion)
 );
 
+/** Is any note struck on a drum track of this score. */
+export const scoreHasDrums = (score) => Boolean(score?.tracks?.some((t) => isDrumTrack(t) && t.staves?.some(
+    (s) => s.bars?.some((bar) => bar.voices?.some((v) => v.beats?.some((b) => b.notes?.some((n) => !n.isTieDestination))))
+)));
+
 /** The playback ticks of every note struck by the given tracks, in order, repeats expanded. */
 export function drumHitTicks(score, playedBars, trackIndices) {
     const ticks = new Set();

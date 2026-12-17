@@ -61,13 +61,18 @@ export function setDefaultCountIn(value) {
     return normalized;
 }
 
+/** The default a song opens with: "Without drums" means off where there are no drum notes to click around. */
+export function metronomeDefaultFor(hasDrums, value = getDefaultMetronome()) {
+    const def = normalizeMetronomeDefault(value);
+    return def === 'drums' && !hasDrums ? 'off' : def;
+}
+
 /**
  * Whether the current metronome state differs from the device's global default.
- * When "Without drums" is the default but the current song has no drum track, "On" is the aligned fallback.
+ * When "Without drums" is the default but the current song has no drum track, "Off" is the aligned fallback.
  */
 export function isMetronomeNonGlobal({ enabled, withoutDrums, hasDrums, defaultMetronome = getDefaultMetronome() }) {
-    const def = normalizeMetronomeDefault(defaultMetronome);
-    const effectiveDefault = (def === 'drums' && !hasDrums) ? 'on' : def;
+    const effectiveDefault = metronomeDefaultFor(hasDrums, defaultMetronome);
     const current = !enabled ? 'off' : (withoutDrums && hasDrums ? 'drums' : 'on');
     return current !== effectiveDefault;
 }

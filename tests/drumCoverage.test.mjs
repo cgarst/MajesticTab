@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { playedBeats } from '../src/audioSync/scorePositions.js';
-import { clicksWithoutDrums, drumHitTicks } from '../src/metronome/drumCoverage.js';
+import { clicksWithoutDrums, drumHitTicks, scoreHasDrums } from '../src/metronome/drumCoverage.js';
 
 const BAR = 3840;
 const bars = (n, num = 4, den = 4) => Array.from({ length: n }, (_, i) => ({ barIndex: i, start: i * num * (3840 / den), end: (i + 1) * num * (3840 / den), num, den }));
@@ -45,3 +45,10 @@ test('drum hits follow the played bars, and ties and rests are not hits', () => 
     const repeated = [{ barIndex: 0, start: 0 }, { barIndex: 0, start: BAR }];
     assert.deepEqual(drumHitTicks(score, repeated, [0]), [0, BAR]);
 });
+
+// scoreHasDrums: a drum track with a struck note
+const scoreWith = (isPercussion, notes) => ({ tracks: [{ isPercussion, staves: [{ bars: [{ voices: [{ beats: [{ notes }] }] }] }] }] });
+assert.equal(scoreHasDrums(scoreWith(true, [{}])), true);
+assert.equal(scoreHasDrums(scoreWith(true, [])), false);
+assert.equal(scoreHasDrums(scoreWith(false, [{}])), false);
+assert.equal(scoreHasDrums(null), false);

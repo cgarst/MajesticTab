@@ -20,9 +20,9 @@ import { countFor, createTurnMark, getShowTurnCount, nextLine } from '../utils/t
 import { showCountInBeat, hideCountInDisplay } from '../utils/countInDisplay.js';
 import { buildBeatMap } from '../audioSync/beatMap.js';
 import { buildScoreTimeline, playedBarsFromLookup, buildClickList, playedBeats, tickToScoreMs, scoreMsToTick } from '../audioSync/scorePositions.js';
-import { drumHitTicks, clicksWithoutDrums, isDrumTrack } from '../metronome/drumCoverage.js';
+import { drumHitTicks, clicksWithoutDrums, isDrumTrack, scoreHasDrums } from '../metronome/drumCoverage.js';
 import { scheduleClickSound } from '../metronome/clickSound.js';
-import { getDefaultMetronome, getDefaultCountIn, normalizeCountInMode, nextCountInMode, shouldCountInForBar } from '../metronome/practiceDefaults.js';
+import { getDefaultMetronome, metronomeDefaultFor, getDefaultCountIn, normalizeCountInMode, nextCountInMode, shouldCountInForBar } from '../metronome/practiceDefaults.js';
 import { createSynthPath } from '../audioSync/synthPath.js';
 
 const STORAGE_KEY_SYNTH_VOLUME = 'majestic_synth_volume';
@@ -44,10 +44,11 @@ function readWithoutDrums() {
     try { return localStorage.getItem(STORAGE_KEY_WITHOUT_DRUMS) === '1'; } catch (_) { return false; }
 }
 
-function initialMetronomeState() {
+/** @param {object|null} score the score being opened; null for none, or a MIDI file (no "Without drums" there) */
+function initialMetronomeState(score = null) {
     const defMetro = getDefaultMetronome();
     return {
-        metronomeEnabled: defMetro !== 'off',
+        metronomeEnabled: metronomeDefaultFor(scoreHasDrums(score), defMetro) !== 'off',
         metronomeWithoutDrums: defMetro === 'drums' ? true : (defMetro === 'on' ? false : readWithoutDrums())
     };
 }
@@ -1939,7 +1940,7 @@ document.addEventListener('visibilitychange', async () => {
  *   at 1x); a score builds its own from the tick lookup.
  */
 function applyPracticeDefaults() {
-    const metro = initialMetronomeState();
+    const metro = initialMetronomeState(fileClicks ? null : currentScore);
     synthPlayerState.metronomeEnabled = metro.metronomeEnabled;
     synthPlayerState.metronomeWithoutDrums = metro.metronomeWithoutDrums;
     const countIn = initialCountInState();
