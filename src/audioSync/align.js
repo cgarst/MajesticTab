@@ -33,6 +33,7 @@ const LENGTH_GAP = 0.1;
 const FIT_WINDOW_MS = 500;            // the path around a bar start that its time is read from
 const NEAR_MS = 1500;                 // score onsets this close to a bar start say how far its point is off
 const MATCH_MS = 70;
+const TAIL_SPAN = 1500;               // the path this far back (30 s) gives the speed a tail goes on at
 const SNAP_MS = 40;
 
 // A run is refused when its path costs this much of what random pairings cost, when this many of its bars sit badly,
@@ -418,16 +419,36 @@ export function autoAlign({ timeline, notes, samples, sampleRate, points = [], i
     const onsets = computeOnsets([samples], sampleRate);
     const noteStarts = notes.map((n) => n.startMs);
     const taken = new Set(fixed.filter((p) => (p.pos || 0) === 0).map((p) => `${p.barIndex}:${p.occurrence || 0}`));
+    const borderline = !anchors.length && found.quality > REJECT_QUALITY;
+    // A borderline run that gave up before the end (the last part matches no better than chance) goes on at the speed
+    // the path had, so the person can check those bars too
+    const lastRow = found.last;
+    const tailRatio = (() => {
+        const from = Math.max(found.first, lastRow - TAIL_SPAN);
+        const ratio = lastRow > from ? (found.path[lastRow] - found.path[from]) / (lastRow - from) : 1;
+        return Math.min(1.25, Math.max(0.8, ratio));
+    })();
+    let lastFound = null;
     const placed = [];
     for (const bar of timeline.bars) {
         if (taken.has(`${bar.barIndex}:${bar.occurrence}`)) continue;
-        const raw = pathTime(found, bar.startMs);
-        if (raw === null) continue;
+        let raw = pathTime(found, bar.startMs);
         const signals = {};
-        const time = Math.round(snapBar(found, onsets, noteStarts, bar.startMs, raw, signals));
+        let time;
+        let extrapolated = false;
+        if (raw === null) {
+            if (!borderline || !lastFound || bar.startMs <= lastFound.scoreMs) continue;
+            time = Math.round(lastFound.timeMs + (bar.startMs - lastFound.scoreMs) * tailRatio);
+            Object.assign(signals, { onsets: 0, spread: MATCH_MS, snapped: 0, near: 0, margin80: 0, margin240: 0, margin600: 0 });
+            extrapolated = true;
+        } else {
+            time = Math.round(snapBar(found, onsets, noteStarts, bar.startMs, raw, signals));
+        }
         const row = Math.round(bar.startMs / HOP_MS);
-        signals.near = firstAtOrAfter(noteStarts, bar.startMs + NEAR_MS) - firstAtOrAfter(noteStarts, bar.startMs - NEAR_MS);
-        for (const [name, reach] of Object.entries(MARGINS)) signals[name] = found.margin(row, reach);
+        if (!extrapolated) {
+            signals.near = firstAtOrAfter(noteStarts, bar.startMs + NEAR_MS) - firstAtOrAfter(noteStarts, bar.startMs - NEAR_MS);
+            for (const [name, reach] of Object.entries(MARGINS)) signals[name] = found.margin(row, reach);
+        }
         if (time < 0 || time >= durationMs) continue;
         // A point may not cross the ones a person placed, nor the bar before it
         const previous = placed.at(-1);
@@ -436,6 +457,13 @@ export function autoAlign({ timeline, notes, samples, sampleRate, points = [], i
 
         const a = Math.max(found.first, Math.floor(bar.startMs / HOP_MS));
         const b = Math.min(found.last, Math.ceil(bar.endMs / HOP_MS) - 1);
+        if (extrapolated) {
+            placed.push({
+                id: `p_${bar.barIndex}_${bar.occurrence}_0`, barIndex: bar.barIndex, occurrence: bar.occurrence, pos: 0,
+                timeMs: time, source: 'auto', scoreMs: bar.startMs, silent: false, fit: 1, signals, extrapolated: true,
+            });
+            continue;
+        }
         let sum = 0;
         for (let i = a; i <= b; i++) sum += found.cost[i];
         // Nothing in a bar of rest says where it is
@@ -445,33 +473,35 @@ export function autoAlign({ timeline, notes, samples, sampleRate, points = [], i
             id: `p_${bar.barIndex}_${bar.occurrence}_0`, barIndex: bar.barIndex, occurrence: bar.occurrence, pos: 0,
             timeMs: time, source: 'auto', scoreMs: bar.startMs, silent, fit: b >= a ? sum / (b - a + 1) / found.chance : 1, signals,
         });
+        lastFound = placed.at(-1);
     }
     const needed = anchors.length ? MIN_ANCHORED_SHARE : MIN_PLACED_SHARE;
     if (placed.length + fixed.length < timeline.bars.length * needed) throw new AlignError('no-fit', 'Too little of the score is in the recording', detail);
 
-    const unchecked = !anchors.length && found.quality > REJECT_QUALITY;
+    const unchecked = borderline;
     if (unchecked && placed.length < timeline.bars.length) throw new AlignError('no-fit', 'The recording does not fit the score', detail);
 
     // The share of bars that sit badly says whether this is the recording of this score at all
-    const ratios = placed.map((p, i) => {
-        const next = placed[i + 1];
+    const measured = placed.filter((p) => !p.extrapolated);
+    const ratios = measured.map((p, i) => {
+        const next = measured[i + 1];
         return next ? (next.timeMs - p.timeMs) / (next.scoreMs - p.scoreMs) : null;
     });
-    const odd = placed.filter((p, i) => {
+    const odd = measured.filter((p, i) => {
         if (p.fit > ODD_QUALITY) return true;
         if (ratios[i] === null) return false;
         const around = ratios.slice(Math.max(0, i - 4), i + 5).filter((r) => r !== null);
         return around.length >= 5 && Math.abs(ratios[i] / median(around) - 1) > ODD_TEMPO;
     });
-    if (!anchors.length && odd.length > placed.length * REJECT_ODD_SHARE) throw new AlignError('no-fit', 'The recording does not fit the score', detail);
+    if (!anchors.length && odd.length > measured.length * REJECT_ODD_SHARE) throw new AlignError('no-fit', 'The recording does not fit the score', detail);
 
     // Which bars are worth checking
     const signals = placed.map((p, i) => ({ ...p.signals, edge: Math.min(i, placed.length - 1 - i) }));
     const doubt = doubtOf(signals);
     inspect?.(placed.map((p, i) => ({ id: p.id, barIndex: p.barIndex, occurrence: p.occurrence, timeMs: p.timeMs, doubt: doubt[i], signals: signals[i] })));
-    const doubtful = placed.filter((p, i) => p.silent || doubt[i] >= DOUBT_AT).map((p) => ({ id: p.id, timeMs: p.timeMs }));
+    const doubtful = placed.filter((p, i) => p.silent || p.extrapolated || doubt[i] >= DOUBT_AT).map((p) => ({ id: p.id, timeMs: p.timeMs }));
 
-    const merged = [...fixed, ...placed.map(({ scoreMs, fit, signals, silent, ...p }) => p)].sort((a, b) => a.timeMs - b.timeMs);
+    const merged = [...fixed, ...placed.map(({ scoreMs, fit, signals, silent, extrapolated, ...p }) => p)].sort((a, b) => a.timeMs - b.timeMs);
     onProgress?.(1);
     return { points: merged, doubtful, shift: found.shift, quality: found.quality, unchecked };
 }
