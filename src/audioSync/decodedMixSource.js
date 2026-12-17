@@ -228,15 +228,6 @@ export function createDecodedMixSource({ id, base, stems = [], mutableBase = fal
         },
         error: null,
 
-        /**
-         * What is heard now, for rendering it somewhere else (the cast to a TV): the decoded audio of each part that is
-         * switched on, with its level. Decodes any part that is on but not decoded yet.
-         */
-        async mixdown() {
-            await Promise.all(parts.filter((p) => p.enabled).map(decodePart));
-            return parts.filter((p) => p.enabled && p.buffer && p.level > 0).map((p) => ({ buffer: p.buffer, level: p.level }));
-        },
-
         /** The parts, base first: `[{ id, name, base, enabled, level, loading }]`. */
         parts: () => parts.map((p) => ({ id: p.file.id, name: p.file.name, base: p.base, enabled: p.enabled, level: p.level, loading: Boolean(p.loading) })),
 

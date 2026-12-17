@@ -51,7 +51,7 @@ test('the feeder draws what the TV asks for, newest first, then a few ahead', as
     const drawn = [];
     const sent = [];
     const feed = feedSegments(
-        { count: 10, init: async () => 'I', segment: async (n) => { drawn.push(n); return `S${n}`; } },
+        { count: 30, init: async () => 'I', segment: async (n) => { drawn.push(n); return `S${n}`; } },
         { put: async (key) => { sent.push(key); }, onError: (e) => { throw e; } },
     );
     feed.want('init');
@@ -59,11 +59,12 @@ test('the feeder draws what the TV asks for, newest first, then a few ahead', as
     await settle();
     assert.deepEqual(sent.slice(0, 2).sort(), ['init', 'seg0']);
     // The ones ahead of the newest ask follow it
-    assert.ok(sent.includes('seg1') && sent.includes('seg2'));
-    assert.ok(!sent.includes('seg3'));
-    feed.want('seg7');   // a seek
+    assert.ok(sent.includes('seg1') && sent.includes('seg8'));
+    assert.ok(!sent.includes('seg9'));
+    feed.want('seg27');   // a seek, near the end
     await settle();
-    assert.ok(sent.includes('seg7') && sent.includes('seg8') && sent.includes('seg9'));
+    assert.ok(sent.includes('seg27') && sent.includes('seg28') && sent.includes('seg29'));
+    assert.ok(!sent.includes('seg30'));
     feed.stop();
 });
 

@@ -50,6 +50,7 @@ class FoldMonitor(
   private var hingeAngle = -1f
   private var overrideActive = false
   private var overrideBroken = false
+  private var lastResult = "no attempt yet"
 
   // The page asks for the fold; it hears the current state again if it asks twice (a reload).
   fun start() {
@@ -158,10 +159,28 @@ class FoldMonitor(
 
   private fun deviceStateManager(): Any? = activity.getSystemService("device_state")
 
+  // For the debug overlay (FoldSpike)
+  fun status(): String =
+    "feature=${feature?.let { "${it.state}/${it.orientation}" }} hinge=$hingeAngle sensorOn=$sensorOn active=$overrideActive broken=$overrideBroken last=$lastResult"
+
+  fun debugRequestHalfOpen(): String {
+    overrideBroken = false
+    overrideActive = false
+    requestHalfOpen()
+    return lastResult
+  }
+
+  fun debugRelease() = releaseOverride()
+
+  private fun why(t: Throwable): String {
+    val c = if (t is java.lang.reflect.InvocationTargetException) (t.targetException ?: t) else t
+    return c.javaClass.simpleName + ": " + (c.message ?: "").take(200)
+  }
+
   private fun requestHalfOpen() {
     if (overrideBroken) return
     try {
-      val manager = deviceStateManager() ?: run { overrideBroken = true; return }
+      val manager = deviceStateManager() ?: run { overrideBroken = true; lastResult = "no device_state service"; return }
       val stateClass = Class.forName("android.hardware.devicestate.DeviceState")
       val halfOpen = stateClass.getField("PROPERTY_FOLDABLE_HARDWARE_CONFIGURATION_FOLD_IN_HALF_OPEN").getInt(null)
       val supported = manager.javaClass.getMethod("getSupportedDeviceStates").invoke(manager) as List<*>
@@ -169,7 +188,7 @@ class FoldMonitor(
       val identifier = stateClass.getMethod("getIdentifier")
       val id = supported.firstOrNull { it != null && hasProperty.invoke(it, halfOpen) as Boolean }
         ?.let { identifier.invoke(it) as Int }
-        ?: run { overrideBroken = true; return }
+        ?: run { overrideBroken = true; lastResult = "no supported state has the half-open property"; return }
       val requestClass = Class.forName("android.hardware.devicestate.DeviceStateRequest")
       val callbackClass = Class.forName("android.hardware.devicestate.DeviceStateRequest\$Callback")
       val builder = requestClass.getMethod("newBuilder", Int::class.javaPrimitiveType).invoke(null, id)
@@ -182,8 +201,10 @@ class FoldMonitor(
       manager.javaClass.getMethod("requestState", requestClass, java.util.concurrent.Executor::class.java, callbackClass)
         .invoke(manager, request, executor, null)
       overrideActive = true
+      lastResult = "requested state $id"
     } catch (t: Throwable) {
       overrideBroken = true
+      lastResult = "failed: ${why(t)}"
       Log.w("FoldMonitor", "half-open override unavailable: $t")
     }
   }

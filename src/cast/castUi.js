@@ -130,7 +130,7 @@ function createCover() {
         const casting = s.phase === 'casting';
         title.textContent = casting ? `Casting to ${name}` : 'Getting the TV view ready';
         line.textContent = casting
-            ? (s.stage || `${TV_WORDS[s.tv] || ''} · ${clock(s.time)} of ${clock(s.seconds)}${s.sound ? ` · ${s.sound}` : ''}`)
+            ? (s.stage || `${TV_WORDS[s.tv] || ''} · ${clock(s.time)} of ${clock(s.seconds)}${s.sound ? ` · ${s.sound}` : ''}${s.speed ? ` · drawing ${s.speed.toFixed(1)}× real time` : ''}`)
             : s.stage;
         track.hidden = casting;
         fill.style.width = `${Math.round(s.progress * 100)}%`;

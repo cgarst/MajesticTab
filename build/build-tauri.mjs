@@ -493,6 +493,7 @@ if (target === 'android') {
   // The fold of a foldable phone, for the reader's tabletop and book layouts (src/foldState.js). It uses Jetpack
   // WindowManager, which the generated app module does not list, so the dependencies are added here (once).
   await cp(path.join(tauriDir, 'android-FoldMonitor.kt'), path.join(androidPackageDir, 'FoldMonitor.kt'));
+  await cp(path.join(tauriDir, 'android-FoldSpike.kt'), path.join(androidPackageDir, 'FoldSpike.kt'));
   const appGradlePath = path.join(androidProject, 'app', 'build.gradle.kts');
   let appGradle = await readFile(appGradlePath, 'utf8');
   if (!appGradle.includes('androidx.window:window:')) {

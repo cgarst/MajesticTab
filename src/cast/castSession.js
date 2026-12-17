@@ -6,17 +6,18 @@
 
 import { jamPlayerControl, setSoundOff, isSoundOff, setTransportInterceptor } from '../gpProcessor/gpPlayer.js';
 import { showToast } from '../utils/toast.js';
+import { setScreenAwake } from '../utils/screenAwake.js';
 import { canRenderCast, profileFor, createCastStream } from './castRender.js';
 import { feedSegments } from './castFeed.js';
 import { controlCast, isCastNative, onCastSegment, onCastStatus, putSegment, reloadCast, startCast, stopCast } from './castTransport.js';
 import { soundLabel, watchSound } from './castSound.js';
 
-/** @typedef {{ phase: 'idle'|'rendering'|'starting'|'casting', receiver: object|null, progress: number, stage: string, tv: string, time: number, seconds: number, sound: string }} CastState */
+/** @typedef {{ phase: 'idle'|'rendering'|'starting'|'casting', receiver: object|null, progress: number, stage: string, tv: string, time: number, seconds: number, sound: string, speed: number }} CastState */
 
 const DRIFT_MS = 500;   // how far the local player may be from the TV before it is moved
 
 /** @type {CastState} */
-let state = { phase: 'idle', receiver: null, progress: 0, stage: '', tv: 'loading', time: 0, seconds: 0, sound: '' };
+let state = { phase: 'idle', receiver: null, progress: 0, stage: '', tv: 'loading', time: 0, seconds: 0, sound: '', speed: 0 };
 const listeners = new Set();
 let abort = null;
 let unlisten = null;
@@ -120,6 +121,8 @@ export async function startCasting(receiver) {
     jamPlayerControl.pause();
     set({ phase: 'rendering', receiver, progress: 0, stage: STAGES.layout, tv: 'loading', time: 0, seconds: 0 });
     document.body.classList.add('casting');
+    // The phone draws the video as the TV plays it, and a page that is asleep stops drawing
+    setScreenAwake('cast', true);
     setTransportInterceptor(interceptor);
     try {
         const horizontal = api.settings?.display?.layoutMode === window.alphaTab?.LayoutMode?.Horizontal;
@@ -139,6 +142,8 @@ export async function startCasting(receiver) {
         // The TV asks for the pieces it plays; they are drawn as it asks
         feed = feedSegments(stream, {
             put: putSegment,
+            // Seconds of song drawn per second: under 1 the TV has to stop and wait
+            onDrawn: (ms) => set({ speed: (stream?.segmentSeconds || 0) / Math.max(0.001, ms / 1000) }),
             onError: (error) => { showToast(`Could not draw the video: ${error.message || error}`, 'error'); endCast(true); },
         });
         unlistenSegments = await onCastSegment((key) => feed?.want(key));
@@ -206,7 +211,8 @@ export async function endCast(stopTv = true) {
     jamPlayerControl.pause();
     setSoundOff(soundWasOff);
     document.body.classList.remove('casting');
-    set({ phase: 'idle', receiver: null, progress: 0, stage: '', tv: 'loading', time: 0, seconds: 0, sound: '' });
+    setScreenAwake('cast', false);
+    set({ phase: 'idle', receiver: null, progress: 0, stage: '', tv: 'loading', time: 0, seconds: 0, sound: '', speed: 0 });
     if (stopTv) await stopCast().catch(() => {});
     // The reader's layout comes back once nothing is being drawn
     const done = stream;

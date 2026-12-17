@@ -3,11 +3,11 @@
 // set, each part at its level and mute, and the Full band / Backing / Guitars choice that decides which are on). The phone
 // mixes it, so the TV is sent one finished audio track and the cursor follows the recording's own sync points.
 //
-// Only a recording that is held decoded in memory can be mixed here; a YouTube video has no audio the app can read, and a very
-// long file is streamed by the player, not held. Those are reported with a reason instead of casting the wrong sound.
+// A YouTube video has no audio the app can read; it is reported with a reason instead of casting the wrong sound.
 
-import { getActiveRecording, getRealAudioActiveSource } from '../audioSync/realAudioController.js';
-import { getEmbeddedSyncPoints } from '../audioSync/realAudioController.js';
+import { embeddedMix, getActiveRecording, getEmbeddedSyncPoints, getRealAudioActiveSource } from '../audioSync/realAudioController.js';
+import { decodeAudio } from '../audioSync/audioDecode.js';
+import { getAudioFile } from '../audioSync/audioFileStore.js';
 import { getScoreContext } from '../audioSync/audioSyncController.js';
 import { resolvePoints } from '../audioSync/pointCheck.js';
 import { loadRecord } from '../audioSync/syncStore.js';
@@ -31,7 +31,6 @@ export function chooseSound() {
     if (source === 'youtube') return { kind: 'unavailable', reason: 'The sound is a YouTube video, which cannot be sent to a TV' };
     const recording = getActiveRecording();
     if (!recording?.source) return { kind: 'unavailable', reason: 'The recording is not ready' };
-    if (typeof recording.source.mixdown !== 'function') return { kind: 'unavailable', reason: 'This recording is too long to send to a TV' };
     return { kind: 'recording', recording };
 }
 
@@ -73,49 +72,70 @@ export function watchSound(cb) {
 }
 
 /**
+ * The audio files that are heard now, each with its level: the stems that are switched on, or the one recording. They are read
+ * from the app's storage whatever the player uses to play them (a long or many-part set is streamed, not held decoded).
+ */
+async function filesOf(recording) {
+    if (recording.kind === 'embedded') {
+        const mix = embeddedMix();
+        return mix ? [{ level: 1, read: () => mix.data.arrayBuffer() }] : [];
+    }
+    const fromStore = (id, level) => ({ level, read: async () => (await getAudioFile(id))?.data });
+    const parts = recording.source.parts?.();
+    if (parts?.length) return parts.filter((p) => p.enabled && p.level > 0).map((p) => fromStore(p.id, p.level));
+    return [fromStore(recording.media.audioId, 1)];
+}
+
+/** Adds `buffer` at `level` into one-second interleaved stereo chunks, which grow to hold the longest file. */
+function addInto(chunks, buffer, level) {
+    const left = buffer.getChannelData(0);
+    const right = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : left;
+    for (let at = 0, c = 0; at < buffer.length; at += RATE, c++) {
+        const n = Math.min(RATE, buffer.length - at);
+        if (!chunks[c] || chunks[c].length < n * 2) {
+            const grown = new Float32Array(n * 2);
+            if (chunks[c]) grown.set(chunks[c]);
+            chunks[c] = grown;
+        }
+        const out = chunks[c];
+        for (let i = 0; i < n; i++) {
+            out[2 * i] += left[at + i] * level;
+            out[2 * i + 1] += right[at + i] * level;
+        }
+    }
+}
+
+/**
  * The recording as the TV will hear it: its mix at 48 kHz, and how its time and the score's ticks map to one another through
- * the recording's sync points. Rejects when it has none (the cursor would have nowhere to go).
+ * the recording's sync points. One file is decoded at a time, so a set of stems costs a phone no more memory than one of
+ * them and the mix. Rejects when there are no sync points (the cursor would have nowhere to go).
  * @returns {Promise<{ chunks: Float32Array[], endMs: number, tickAt: (ms: number) => number, msAt: (tick: number) => number }>}
  */
 export async function mixRecording(recording, { signal, report = () => {} } = {}) {
     const context = getScoreContext();
     if (!context) throw new Error('The tab is not ready');
-    const media = recording.media;
-    const stored = recording.kind === 'embedded' ? getEmbeddedSyncPoints() : loadRecord(getSongKey(), media)?.points;
+    const stored = recording.kind === 'embedded' ? getEmbeddedSyncPoints() : loadRecord(getSongKey(), recording.media)?.points;
     if (!stored?.length) throw new Error('This recording has no map points, so the cursor cannot follow it');
     const points = resolvePoints(context.timeline, stored);
     if (!points.length) throw new Error('This recording has no map points, so the cursor cannot follow it');
 
-    const parts = await recording.source.mixdown();
-    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-    if (!parts.length) throw new Error('Every part of the recording is switched off');
-    report(0.3);
-    const seconds = Math.max(...parts.map((p) => p.buffer.duration));
-    const frames = Math.ceil(seconds * RATE);
-    const offline = new OfflineAudioContext(2, frames, RATE);
-    for (const part of parts) {
-        const node = offline.createBufferSource();
-        node.buffer = part.buffer;
-        const gain = offline.createGain();
-        gain.gain.value = part.level;
-        node.connect(gain).connect(offline.destination);
-        node.start(0);
-    }
-    const mixed = await offline.startRendering();
-    report(0.9);
-    // The TV's own volume is the volume: only the mix of the parts is sent, kept from clipping
-    const left = mixed.getChannelData(0);
-    const right = mixed.getChannelData(1);
+    const files = await filesOf(recording);
+    if (!files.length) throw new Error('Every part of the recording is switched off');
+    const decoder = new OfflineAudioContext(2, 1, RATE);   // decoding with it gives samples at the TV's rate
     const chunks = [];
-    const STEP = RATE;   // one second at a time, interleaved, as the synth's export comes
-    for (let at = 0; at < frames; at += STEP) {
-        const n = Math.min(STEP, frames - at);
-        const out = new Float32Array(n * 2);
-        for (let i = 0; i < n; i++) {
-            out[2 * i] = Math.max(-1, Math.min(1, left[at + i]));
-            out[2 * i + 1] = Math.max(-1, Math.min(1, right[at + i]));
-        }
-        chunks.push(out);
+    for (let i = 0; i < files.length; i++) {
+        const data = await files[i].read();
+        if (!data) throw new Error('A file of the recording could not be read');
+        const buffer = await decodeAudio(data, { context: decoder, wanted: () => !signal?.aborted });
+        if (signal?.aborted || !buffer) throw new DOMException('Cancelled', 'AbortError');
+        addInto(chunks, buffer, files[i].level);
+        report((i + 1) / files.length);
+    }
+    // The TV's own volume is the volume: only the mix of the parts is sent, kept from clipping
+    let frames = 0;
+    for (const chunk of chunks) {
+        for (let i = 0; i < chunk.length; i++) if (chunk[i] > 1) chunk[i] = 1; else if (chunk[i] < -1) chunk[i] = -1;
+        frames += chunk.length / 2;
     }
     return {
         chunks,
