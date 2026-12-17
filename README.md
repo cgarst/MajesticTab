@@ -114,6 +114,7 @@ To run the desktop app in development mode, install [Node.js, Rust, and the Taur
 - [Chord Options](https://chordoptions.com/shapes/) for the default movable shape of each chord type (the root position fret patterns only; CC BY 4.0, and the common shapes it lists come from chords-db)
 - [PitchCraft](https://github.com/indjoov/pitchcraft) for chromatic tuner and pitch detection implementation
 - [The Minimal Metronome](https://github.com/ZaneH/metronome) by Zane Helton for the metronome's tempo tapper, time signatures, swing-arm display and keyboard controls
+- [rust_cast](https://github.com/azasypkin/rust-cast) by Aleh Zasypkin for Cast to TV, vendored with one change so receivers with an old certificate format connect (MIT License)
 - [Classtab](https://www.classtab.org/) for the classical guitar tabs and MIDI files in the Classical tab browser; the archive is downloaded by the user and never shipped
 - [PDF.js](https://mozilla.github.io/pdf.js/) for PDF rendering
 - [Bootstrap](https://getbootstrap.com/) for the layout, form and button styles in `src/base.css` (a cut-down adaptation of its stylesheet), and [Bootstrap Icons](https://icons.getbootstrap.com/) for the icons

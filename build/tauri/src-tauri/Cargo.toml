@@ -106,3 +106,7 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+# rust_cast with one change, so a receiver with an X.509 v1 certificate connects (see rust-cast/src/lib.rs)
+[patch.crates-io]
+rust_cast = { path = "rust-cast" }

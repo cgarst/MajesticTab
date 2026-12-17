@@ -38,6 +38,7 @@ View > TV > Cast to TV shows the open Guitar Pro tab on a Google Cast TV. The pa
 - **A header on `invoke` does not reach the command here,** so `cast_segment_put` takes the name as the first bytes of the body (one length byte, the name); on Android it is base64 text with a `key` beside it.
 - **Not verifiable here:** Android and iOS builds, Apple's TXT parsing in `jam_dnssd.rs`, other receivers than a Nest Hub, and other webviews' codecs (`canRenderCast()` hides the row where H.264 or AAC encoding is missing).
 - `rust_cast` blocks with no timeout, so one worker thread owns a connection and the commands wait at most ten seconds.
+- **`rust_cast` is vendored in `src-tauri/rust-cast`** (`[patch.crates-io]`): it skips the handshake signature check, because rustls-webpki refuses the X.509 v1 certificate a Samsung Odyssey presents (`UnsupportedCertVersion`). Receiver certificates are not verified either way. Carry the change over when moving the version. To reproduce: `openssl s_server` with a certificate made with `openssl req -x509 -x509v1` and a config that adds no extensions.
 
 ## Library read in Rust (`library-read/`, `src-tauri/src/library_read.rs`)
 
