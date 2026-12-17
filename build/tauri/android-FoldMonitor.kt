@@ -33,6 +33,9 @@ import kotlin.math.roundToInt
 // which the page's settle time absorbs.
 class FoldMonitor(
   private val activity: Activity,
+  // Where the page sits in the window, in pixels: left, top, width, height. The fold's bounds are in window
+  // coordinates and the page starts below the status bar, so the crease is moved by that offset.
+  private val pageBox: () -> IntArray?,
   private val deliver: (String) -> Unit
 ) : SensorEventListener {
   private val executor = ContextCompat.getMainExecutor(activity)
@@ -85,6 +88,9 @@ class FoldMonitor(
     val density = activity.resources.displayMetrics.density
     val window = WindowMetricsCalculator.getOrCreate().computeCurrentWindowMetrics(activity).bounds
     val f = feature
+    val box = pageBox()
+    val offX = box?.get(0) ?: 0
+    val offY = box?.get(1) ?: 0
     var pose = "none"
     var hinge = "unknown"
     var x = 0
@@ -93,8 +99,8 @@ class FoldMonitor(
     var h = 0
     if (f != null) {
       val b = f.bounds
-      x = (b.left / density).roundToInt()
-      y = (b.top / density).roundToInt()
+      x = ((b.left - offX) / density).roundToInt()
+      y = ((b.top - offY) / density).roundToInt()
       w = (b.width() / density).roundToInt()
       h = (b.height() / density).roundToInt()
       if (f.state == FoldingFeature.State.HALF_OPENED || (f.state == FoldingFeature.State.FLAT && atNinety())) {
@@ -105,8 +111,8 @@ class FoldMonitor(
         pose = "flat"
       }
     }
-    val winW = (window.width() / density).roundToInt()
-    val winH = (window.height() / density).roundToInt()
+    val winW = ((box?.get(2) ?: window.width()) / density).roundToInt()
+    val winH = ((box?.get(3) ?: window.height()) / density).roundToInt()
     // A repeat is not sent, and a hinge angle change alone is not worth a message
     val key = listOf(pose, hinge, x, y, w, h, winW, winH).joinToString(",")
     if (key == lastKey) return

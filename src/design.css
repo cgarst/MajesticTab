@@ -5115,7 +5115,7 @@ html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active)
 
 /* One row of large keys (tabletopRows.js moves the page buttons in): restart, play, Synth | Original, previous, next. All 64px tall. */
 html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active) .dock-tools .dock-src { flex: 1 1 0; min-width: 0; margin: 0; transform: none; height: 64px; padding: 2px; align-items: stretch; }
-html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active) .dock-tools .dock-src .rbtn { flex: 1 1 0; min-height: 60px; height: 60px; padding-inline: 8px; font-size: 16px; }
+html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active) .dock-tools .dock-src .rbtn { flex: 1 1 0; min-height: 60px; height: 60px; padding-inline: 8px; font-size: 14px; }
 html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active) .dock-tools .dock-src .rbtn::after { top: -2px; bottom: -2px; }
 html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active) .dock-tools .dock-src .audio-sfx { display: none; }
 /* the transport row: restart, play and the page buttons share it, 64px tall, the page buttons wide */
@@ -5187,7 +5187,7 @@ html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active)
 
 /* Book (iPhone Duo folded with the crease up and down): two pages, one on each half, with the crease between them.
    foldState.js sets html.duo-book and --fold-left / --fold-w. The normal reader chrome stays (the width is a regular one). */
-html.duo-book :is(.gp-page-container, .pageContainer) { gap: var(--fold-w, 10px); padding-inline: 0; }
+html.duo-book :is(.gp-page-container, .pageContainer) { gap: var(--book-gap, 10px); padding-inline: 0; }
 
 /* Reading mode on macOS and Windows: the top bar is gone, so a thin invisible strip along the top keeps the window draggable (double-click maximizes).
    On Windows it sits under the caption buttons; on macOS the traffic lights are native and draw above it. */

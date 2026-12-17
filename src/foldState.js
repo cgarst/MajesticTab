@@ -13,6 +13,7 @@
 //   class  duo-tabletop | duo-book
 //   --fold-top / --fold-h   (tabletop) where the crease starts from the top, and how tall it is
 //   --fold-left / --fold-w  (book)     where the crease starts from the left, and how wide it is
+//   --book-gap              (book)     the gap between the two pages: the crease width, at least BOOK_MIN_GAP
 // and fires 'foldchange' on window with { pose, x, y, w, h }.
 //
 // Developing without the device: add ?fold=tabletop or ?fold=book to the page URL (optional fold_size=<px>, default
@@ -20,6 +21,8 @@
 
 const SETTLE_MS = 300;
 const DEFAULT_DEV_FOLD = 28;
+// The least gap between the two pages of a book, for a hinge with no width of its own (an Android foldable)
+export const BOOK_MIN_GAP = 56;
 const MIN_FOLDED_SIDE = 600; // a crease can only be a tabletop or a book on a display this wide
 
 const tauri = () => (typeof window !== 'undefined' ? window.__TAURI__ : undefined);
@@ -57,13 +60,15 @@ function apply(next) {
         root.style.setProperty('--fold-h', `${next.h}px`);
         root.style.removeProperty('--fold-left');
         root.style.removeProperty('--fold-w');
+        root.style.removeProperty('--book-gap');
     } else if (next.pose === 'book') {
         root.style.setProperty('--fold-left', `${next.x}px`);
         root.style.setProperty('--fold-w', `${next.w}px`);
+        root.style.setProperty('--book-gap', `${Math.max(BOOK_MIN_GAP, next.w)}px`);
         root.style.removeProperty('--fold-top');
         root.style.removeProperty('--fold-h');
     } else {
-        for (const name of ['--fold-top', '--fold-h', '--fold-left', '--fold-w']) root.style.removeProperty(name);
+        for (const name of ['--fold-top', '--fold-h', '--fold-left', '--fold-w', '--book-gap']) root.style.removeProperty(name);
     }
     window.dispatchEvent(new CustomEvent('foldchange', { detail: { ...next } }));
     // One deliberate refit: the score area just changed size, and AlphaTab and the page layout measure on 'resize'

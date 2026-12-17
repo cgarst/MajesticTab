@@ -1,7 +1,7 @@
 import { enableContinuousScrollTracking, disableContinuousScrollTracking } from './scrollUtils.js';
 import { getDefaultLandscapePageLayout } from './platformUtils.js';
 import { canvasSize, getActiveLazy } from '../pdfProcessor/lazyPages.js';
-import { isTabletop, isBook, getFold } from '../foldState.js';
+import { isTabletop, isBook, getFold, BOOK_MIN_GAP } from '../foldState.js';
 
 /**
  * Get current landscape page layout preference ('dual' or 'single')
@@ -26,7 +26,7 @@ export function getPagesPerView(fileType) {
 }
 
 // The gap between two pages: the crease itself in book pose (one page on each half), 10px otherwise
-export function pageGapPx() { return isBook() ? Math.max(10, getFold().w) : 10; }
+export function pageGapPx() { return isBook() ? Math.max(BOOK_MIN_GAP, getFold().w) : 10; }
 
 function layoutPagesPerView() {
     // iPhone Duo folded like a book: one page on each half

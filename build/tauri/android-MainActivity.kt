@@ -554,7 +554,13 @@ class MainActivity : TauriActivity() {
       @JavascriptInterface
       fun start() {
         runOnUiThread {
-          val monitor = foldMonitor ?: FoldMonitor(this@MainActivity) { json ->
+          val monitor = foldMonitor ?: FoldMonitor(this@MainActivity, {
+            mainWebView?.let { wv ->
+              val at = IntArray(2)
+              wv.getLocationInWindow(at)
+              intArrayOf(at[0], at[1], wv.width, wv.height)
+            }
+          }) { json ->
             mainWebView?.evaluateJavascript(
               "window.__onAndroidFold && window.__onAndroidFold($json);", null
             )
