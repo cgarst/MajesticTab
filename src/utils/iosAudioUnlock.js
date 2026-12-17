@@ -251,6 +251,10 @@ export function enableIOSAudioPlayback() {
             resetIOSAudioSession();
             audio = getOrCreateSilentAudio();
         }
+        if (audio && !audio.getAttribute('src')) {
+            audio.src = SILENT_MP3;
+        }
+        setNowPlayingInfo();
         if (audio && audio.paused) {
             const promise = audio.play();
             if (promise && typeof promise.catch === 'function') {
@@ -267,13 +271,33 @@ export function enableIOSAudioPlayback() {
  */
 export function pauseIOSAudioPlayback() {
     isPlaybackActive = false;
-    if (silentAudioEl && !silentAudioEl.paused) {
-        try {
-            silentAudioEl.pause();
-        } catch (e) {
-            // ignore
-        }
+    releaseSilentAudio();
+}
+
+/**
+ * Name the lock-screen / Control Center player so it does not show the page host ("localhost").
+ */
+function setNowPlayingInfo() {
+    try {
+        if (typeof MediaMetadata === 'undefined' || !navigator.mediaSession) return;
+        navigator.mediaSession.metadata = new MediaMetadata({ title: 'MajesticTab' });
+    } catch (e) {}
+}
+
+/**
+ * Pause the silent element and empty it, which removes the Now Playing entry from the lock screen. The element
+ * stays in the page (already unlocked by a gesture); enableIOSAudioPlayback gives it its source back.
+ */
+function releaseSilentAudio() {
+    if (!silentAudioEl) return;
+    try { silentAudioEl.pause(); } catch (e) {}
+    if (silentAudioEl.getAttribute('src')) {
+        silentAudioEl.removeAttribute('src');
+        try { silentAudioEl.load(); } catch (e) {}
     }
+    try {
+        if (navigator.mediaSession) navigator.mediaSession.metadata = null;
+    } catch (e) {}
 }
 
 /**
@@ -292,7 +316,7 @@ function handleFirstUserGesture() {
                 promise.then(() => {
                     // If synth is not actively playing, pause immediately so we don't display playback widgets
                     if (!isPlaybackActive) {
-                        audio.pause();
+                        releaseSilentAudio();
                     }
                 }).catch(() => {});
             }
@@ -346,6 +370,7 @@ export function initIOSAudioUnlock() {
             if (silentAudioEl && !silentAudioEl.paused) {
                 silentAudioEl.pause();
             }
+            if (!isPlaybackActive) releaseSilentAudio();
         } else {
             resetIOSAudioSession();
             resumeTrackedAudioContexts();
