@@ -238,7 +238,7 @@ function songAudioPromise() {
 }
 
 const hasNoAudio = () => !hasEmbeddedAudio() && !fileEntries().length && !missingFiles().length;
-const searchWeb = () => openAudioSearch(getDefaultQuery('original'), { hasAudio: Boolean(service) });
+const searchWeb = (part = 'original') => openAudioSearch(getDefaultQuery(part), { hasAudio: Boolean(service) });
 
 /** Getting the audio from the service: `{ title, text, label, run, view }`, or null when no provider has audio. */
 function serviceStep() {
@@ -262,7 +262,7 @@ function nextStep(error) {
         const get = serviceStep();
         if (get) return { ...get, run: () => go({ ...get.view }), extra: [['Choose audio file', choose]] };
         if (!(canMapSong() || canSplitSong())) return null;
-        const extra = [['Search the web', searchWeb]];
+        const extra = [['Search the web', () => searchWeb()]];
         if (!songVideo()) extra.push(['Paste a video link', () => go({ view: 'video', part: 'original' })]);
         return { title: 'Add the song’s audio', text: songAudioPromise(), label: 'Choose audio file', run: choose, extra };
     }
@@ -429,23 +429,23 @@ export function openSoundEdit(target = { view: 'home' }) {
         if (!isOpen() || current !== target || songAtOpen !== getSongKey()) return;
         show(target);
         askSplit();
-        askService();
+        askService({ always: true });
     }, 0));
 }
 
 /**
- * Looks for a provider that gets audio, and redraws what depends on it if the answer changed. Only while the open song
- * has no audio, and only when the Sound panel or this dialog is opened, so nothing is requested otherwise.
+ * Looks for a provider that gets audio, and redraws what depends on it if the answer changed. Asked when this dialog
+ * opens, and when the Sound panel opens while the song has no audio, so nothing is requested otherwise.
  */
-function askService() {
-    if (looking || !getSongKey() || !hasNoAudio()) return;
+function askService({ always = false } = {}) {
+    if (looking || !getSongKey() || (!always && !hasNoAudio())) return;
     looking = true;
     findAudioService().then((found) => {
         const changed = found?.name !== service?.name;
         service = found;
         if (!changed) return;
         showSongAudioOffer();
-        if (isOpen() && !locked() && current?.view === 'home') show(current, 'none');
+        if (isOpen() && !locked() && ['home', 'type'].includes(current?.view)) show(current, 'none');
     }).catch((e) => console.warn('[Service audio] could not look for a service:', e))
         .finally(() => { looking = false; });
 }
@@ -568,6 +568,9 @@ function typeView(wrap, { part }) {
         wrap.append(row('Split a full band recording', entry ? `Makes Backing and ${nameOf('solo')} from ${sourceName(entry)}` : 'Choose an audio file of the song, then split it',
             () => (entry ? goSplit(entry) : chooseSong(error))), video, file, error);
     } else wrap.append(video, file);
+    // The person's providers, whatever the song already has: one that returns the audio, then a web search
+    if (service) wrap.append(row(`Get from ${service.name}`, 'Search, or paste a video link', () => go({ view: 'get', part })));
+    wrap.append(row('Search the web', 'Download a file in your browser', () => searchWeb(part)));
     return `Add to ${nameOf(part)}`;
 }
 
@@ -950,19 +953,42 @@ function detailView(wrap, params) {
 }
 
 /**
- * The song's audio from the service. With a video (`videoId`) it is fetched at once; else a field takes search text or a
+ * A fetched file for Backing or Solo: added to that part, with the map of the video it came from. Full band goes through
+ * addAndPrepare.
+ */
+async function addFetched(file, part, say, onFail, videoId) {
+    if (adding) return;
+    adding = true;
+    chrome();
+    say(`Adding ${file.name}…`);
+    useOriginal();
+    switchRealAudioSlot(part);
+    const out = await addAudioFile(file, { part });
+    adding = false;
+    chrome();
+    if (!out.meta) { say(out.error); onFail(); return; }
+    if (getSongKey() !== songAtOpen) return;
+    copyVideoMap(songAtOpen, videoId, mediaOf(out.meta));
+    if (isOpen()) added(`Added to ${nameOf(part)}`);
+}
+
+/**
+ * Audio from the service, for `params.part` (Full band when unset). With a video (`videoId`) it is fetched at once; else a field takes search text or a
  * video link, and the matches are rows. `params` keeps the text, the matches, the choice and why it failed.
  */
 function getView(wrap, params) {
-    const title = params.videoId ? 'Get the video’s audio' : 'Get the song’s audio';
+    const part = params.part || 'original';
+    const title = params.videoId ? 'Get the video’s audio'
+        : part === 'original' ? 'Get the song’s audio' : `Get audio for ${nameOf(part)}`;
+    const chooseFile = () => (part === 'original' ? chooseSong(error) : go({ view: 'file', part }));
     if (params.run) { fetchAudio(wrap, params); return title; }
     if (!service) return null;
     const start = (run) => { params.run = run; params.error = ''; show(params, 'none'); };
     const error = errorLine();
     error.textContent = params.error || '';
     if (params.videoId) {
-        const choose = button('se-add', 'Choose audio file', () => chooseSong(error));
-        const web = button('se-add', 'Search the web', searchWeb);
+        const choose = button('se-add', 'Choose audio file', chooseFile);
+        const web = button('se-add', 'Search the web', () => searchWeb(part));
         const watch = `https://www.youtube.com/watch?v=${params.videoId}`;
         const run = { address: service.addressFor(watch), videoId: params.videoId, name: getVideoInfo(params.videoId)?.title || 'The song’s video' };
         // Asked at once the first time; after a failure or Cancel it waits to be asked
@@ -976,8 +1002,8 @@ function getView(wrap, params) {
     input.id = 'soundEditAudioInput';
     input.autocomplete = 'off';
     input.spellcheck = false;
-    input.value = params.draft ?? getDefaultQuery('original');
-    const label = el('label', 'se-heading', 'Search the web, or paste a YouTube link');
+    input.value = params.draft ?? getDefaultQuery(part);
+    const label = el('label', 'se-heading', `Search ${service.name}, or paste a YouTube link`);
     label.htmlFor = input.id;
     const submit = primary('Search', () => {
         const text = input.value.trim();
@@ -993,7 +1019,7 @@ function getView(wrap, params) {
     };
     input.addEventListener('input', sync);
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submit.click(); } });
-    // Two ways in, each a section of its own: the service's button stays with its field, a file of one's own is below
+    // Two sections: the service's button stays with its field, the other ways in are below
     wrap.classList.add('se-list');
     const search = el('div', 'se-submit');
     search.append(submit);
@@ -1002,13 +1028,11 @@ function getView(wrap, params) {
         wrap.append(heading('Matches'), ...params.matches.map((m) => row(m.label, m.detail,
             () => start({ address: m.address, videoId: extractVideoId(m.value), name: m.label }))));
     }
-    wrap.append(heading(params.error ? 'Or add it another way' : 'Or use a file you have'),
-        row('Choose audio file', 'From this device', () => chooseSong(error)));
-    // A service that did not answer leaves the other ways in
-    if (params.error) {
-        wrap.append(row('Search the web', 'Download a file in your browser', searchWeb),
-            row('Paste a video link', 'Add it as a video', () => go({ view: 'video', part: 'original' })));
-    }
+    wrap.append(heading('Or add it another way'),
+        row('Choose audio file', 'From this device', chooseFile),
+        row('Search the web', 'Download a file in your browser', () => searchWeb(part)));
+    // A service that did not answer leaves a video link too
+    if (params.error) wrap.append(row('Paste a video link', 'Add it as a video', () => go({ view: 'video', part })));
     sync();
     return title;
 }
@@ -1016,6 +1040,7 @@ function getView(wrap, params) {
 /** Asks the service and shows how far it is, with Cancel. A file is added; matches or a failure go back to the form. */
 function fetchAudio(wrap, params) {
     const { address, videoId, name } = params.run;
+    const part = params.part || 'original';
     const box = el('div', 'se-progress');
     const label = el('span', 'job-progress-label', 'Asking the service');
     label.setAttribute('aria-live', 'polite');
@@ -1033,7 +1058,7 @@ function fetchAudio(wrap, params) {
     cancelFetch();
     const run = fetching = { controller: new AbortController() };
     const stop = button('btn rec-text-btn', 'Cancel', () => { cancelFetch(); params.run = null; show(params, 'none'); });
-    wrap.append(fact(name, 'Full band'), box, actions(stop));
+    wrap.append(fact(name, nameOf(part)), box, actions(stop));
 
     const onProgress = ({ fraction, label: text, state }) => {
         if (fetching !== run) return;
@@ -1056,7 +1081,10 @@ function fetchAudio(wrap, params) {
         if (out.matches) { settle({ matches: out.matches }); return; }
         stop.remove();
         out.file.provenance = makeProvenance({ method: 'service', service: service?.name });   // the search provider that gave it (provenance.js)
-        await addAndPrepare(out.file, (text) => { label.textContent = text; }, () => settle({ error: label.textContent }), videoId);
+        const say = (text) => { label.textContent = text; };
+        const failed = () => settle({ error: label.textContent });
+        if (part === 'original') await addAndPrepare(out.file, say, failed, videoId);
+        else await addFetched(out.file, part, say, failed, videoId);
     }).catch((e) => {
         if (fetching !== run) return;
         fetching = null;
@@ -1090,14 +1118,14 @@ export function initSoundEdit() {
     if (!modal) return;
     askSplit();
     $('songAudioBtn')?.addEventListener('click', () => panelStep()?.run());
-    $('soundToggleBtn')?.addEventListener('click', askService);
+    $('soundToggleBtn')?.addEventListener('click', () => askService());
     // The panel's lists are redrawn whenever what the song has changes
     const lists = $('recBySlot');
     if (lists) new MutationObserver(showSongAudioOffer).observe(lists, { childList: true, subtree: true });
     [AUDIO_FILES_CHANGED_EVENT, SYNC_CHANGED_EVENT, 'majestictab:file-loaded'].forEach((evt) => window.addEventListener(evt, showSongAudioOffer));
 
     // A file downloaded in the browser can be dropped on the dialog while the song has no audio
-    const takesDrop = () => isOpen() && !locked() && (current?.view === 'get' || current?.view === 'home') && hasNoAudio();
+    const takesDrop = () => isOpen() && !locked() && (current?.view === 'get' || current?.view === 'home') && (current.part || 'original') === 'original' && hasNoAudio();
     const dropMark = (on) => $('soundEditBody').firstElementChild?.classList.toggle('is-drop', on);
     modal.addEventListener('dragover', (e) => {
         if (!takesDrop()) return;
