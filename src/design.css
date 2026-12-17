@@ -6872,3 +6872,10 @@ body.phone-reader .sound-mixer-card { max-width: none !important; border-radius:
 /* The tab stays laid out (the TV picture is drawn from it) but cannot be seen or touched */
 body.casting #output { visibility: hidden; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .cast-cover-fill { transition: none; } }
+
+/* Cast to TV: while the TV is loading it takes no seek, so the ruler and the audio bar wait with the play button */
+body.tv-busy #barRuler,
+body.tv-busy #scoreRecStrip {
+  opacity: 0.45;
+  pointer-events: none;
+}

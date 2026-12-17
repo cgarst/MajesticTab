@@ -13,6 +13,7 @@ import { resolvePoints } from '../audioSync/pointCheck.js';
 import { loadRecord } from '../audioSync/syncStore.js';
 import { mediaToScore, scoreToMedia } from '../audioSync/syncMap.js';
 import { scoreMsToTick, tickToScoreMs } from '../audioSync/scorePositions.js';
+import { getSelectedSoundFontIds, getSoundFontStrict } from '../soundFontStore.js';
 import { getSongKey } from '../soundPlayer.js';
 import { getMixerTracks, onMixerChange } from '../gpProcessor/gpPlayer.js';
 
@@ -48,9 +49,13 @@ export function soundSignature() {
     if (choice.kind === 'recording') {
         const { kind, media, source } = choice.recording;
         const parts = source.parts?.().filter((p) => p.enabled).map((p) => [p.id, p.level]) || [];
-        return JSON.stringify(['recording', kind, media?.audioId || '', parts]);
+        const points = kind === 'embedded' ? getEmbeddedSyncPoints() : loadRecord(getSongKey(), media)?.points;
+        return JSON.stringify(['recording', kind, media?.audioId || '', parts, points || null]);
     }
-    return JSON.stringify(['synth', getMixerTracks().map((t) => [t.index, Boolean(t.mute), Boolean(t.solo), t.volume])]);
+    const score = window.gpApi?.score;
+    return JSON.stringify(['synth', getMixerTracks().map((t) => [t.index, Boolean(t.mute), Boolean(t.solo), t.volume]),
+        (score?.tracks || []).map((t) => (t.staves || []).map((staff) => [staff.stringTuning?.tunings, staff.capo])),   // a retune sounds different
+        getSelectedSoundFontIds(), getSoundFontStrict()]);
 }
 
 /** A label for the cast's status line. */
@@ -124,7 +129,8 @@ function addInto(chunks, buffer, level) {
 
 /**
  * The recording as the TV will hear it: its mix at 48 kHz, and how its time and the score's ticks map to one another through
- * the recording's sync points. One file is decoded at a time, so a set of stems costs a phone no more memory than one of
+ * the recording's sync points (`mapped`; without
+ * them its time is spread evenly over the score). One file is decoded at a time, so a set of stems costs a phone no more memory than one of
  * them and the mix. Rejects when there are no sync points (the cursor would have nowhere to go).
  * @returns {Promise<{ chunks: Float32Array[], endMs: number, tickAt: (ms: number) => number, msAt: (tick: number) => number }>}
  */
@@ -132,9 +138,8 @@ export async function mixRecording(recording, { signal, report = () => {} } = {}
     const context = getScoreContext();
     if (!context) throw new Error('The tab is not ready');
     const stored = recording.kind === 'embedded' ? getEmbeddedSyncPoints() : loadRecord(getSongKey(), recording.media)?.points;
-    if (!stored?.length) throw new Error('This recording has no map points, so the cursor cannot follow it');
-    const points = resolvePoints(context.timeline, stored);
-    if (!points.length) throw new Error('This recording has no map points, so the cursor cannot follow it');
+    const points = stored?.length ? resolvePoints(context.timeline, stored) : [];
+    const mapped = points.length > 0;
 
     const files = await filesOf(recording);
     if (!files.length) throw new Error('Every part of the recording is switched off');
@@ -154,10 +159,15 @@ export async function mixRecording(recording, { signal, report = () => {} } = {}
         for (let i = 0; i < chunk.length; i++) if (chunk[i] > 1) chunk[i] = 1; else if (chunk[i] < -1) chunk[i] = -1;
         frames += chunk.length / 2;
     }
+    const endMs = (frames / RATE) * 1000;
+    // Without map points nothing says where in the score the recording is: the pages move through it evenly, with no cursor
+    const bars = window.gpApi.score.masterBars;
+    const endTick = bars[bars.length - 1].start + bars[bars.length - 1].calculateDuration();
     return {
         chunks,
-        endMs: (frames / RATE) * 1000,
-        tickAt: (ms) => scoreMsToTick(context.timeline, mediaToScore(points, ms)),
-        msAt: (tick) => scoreToMedia(points, tickToScoreMs(context.timeline, tick)),
+        endMs,
+        mapped,
+        tickAt: mapped ? (ms) => scoreMsToTick(context.timeline, mediaToScore(points, ms)) : (ms) => (Math.min(endMs, Math.max(0, ms)) / endMs) * endTick,
+        msAt: mapped ? (tick) => scoreToMedia(points, tickToScoreMs(context.timeline, tick)) : (tick) => (Math.min(endTick, Math.max(0, tick)) / endTick) * endMs,
     };
 }

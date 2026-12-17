@@ -317,6 +317,7 @@ export function applyGpDisplayScale(output, pageModeChecked, continuousModeRadio
  */
 export function renderGPPage(output, pageModeChecked, continuousModeRadio) {
     if (!gpState.canvases[0]?.container) return;
+    if (pageModeChecked && castHoldsSheet()) return;
     
     const renderToken = ++gpRenderToken;
     let settleLayout;
@@ -519,7 +520,12 @@ export function layoutGPPages(container, pageHeight, pageWidth = null) {
 /**
  * Render in page mode
  */
+// Cast to TV draws from the live sheet, which the Page layout would take off the page (it shows copies). The cast covers the
+// reader, so the pages wait, and are laid out again when the cast ends.
+const castHoldsSheet = () => document.body.classList.contains('casting');
+
 function renderGPPageMode(output) {
+    if (castHoldsSheet()) return;
     clearOutput(output);
     const pagesPerView = getPagesPerView(true); // true = Guitar Pro mode
 

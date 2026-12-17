@@ -124,8 +124,8 @@ function createCover() {
     cover.querySelector('#castStopBtn').addEventListener('click', () => endCast(true));
 
     onCastChange((s) => {
-        cover.hidden = s.phase === 'idle';
-        if (s.phase === 'idle') return;
+        cover.hidden = s.phase === 'idle' || s.phase === 'waiting';
+        if (cover.hidden) return;
         const name = s.receiver?.name || 'the TV';
         const casting = s.phase === 'casting';
         title.textContent = casting ? `Casting to ${name}` : 'Getting the TV view ready';
@@ -144,7 +144,7 @@ export async function initCast() {
     if (!pill) return;
     if (!(await castSupported())) { pill.remove(); return; }
     // Only a Guitar Pro tab can be cast, so the row is there only while one is open
-    const showFor = () => { pill.style.display = window.gpApi?.score ? '' : 'none'; };
+    const showFor = () => { pill.style.display = window.gpApi?.score || isCasting() ? '' : 'none'; };
     showFor();
     document.getElementById('viewToggleBtn')?.addEventListener('click', showFor, true);
     const picker = createPicker();

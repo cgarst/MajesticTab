@@ -1189,6 +1189,30 @@ export function handleTapNavigation(e, config) {
     }
 }
 
+// While Cast to TV has the transport: what the TV is doing, not the players here. `busy` while it cannot take a press.
+let tvTransport = null;   // { playing, busy } or null
+export function setTvTransport(next) {
+    if (tvTransport?.playing === next?.playing && tvTransport?.busy === next?.busy && !tvTransport === !next) return;
+    tvTransport = next;
+    updateGlobalAudioControls();
+}
+
+/** The play and back buttons as the TV has them: its play or pause, and a spinner while it is loading. */
+function showTvTransport() {
+    const { playing, busy } = tvTransport;
+    for (const id of ['global', 'mobile']) {
+        const button = document.getElementById(`${id}PlayPauseBtn`);
+        const icon = document.getElementById(`${id}PlayPauseIcon`);
+        if (button) {
+            button.disabled = busy;
+            button.title = busy ? 'Waiting for the TV' : playing ? 'Pause' : 'Play';
+        }
+        if (icon) icon.className = busy ? 'spinner-border spinner-border-sm' : playing ? 'bi-pause-fill' : 'bi-play-fill';
+        const back = document.getElementById(`${id}RewindBtn`);
+        if (back && busy) back.disabled = true;
+    }
+}
+
 /**
  * Update the visibility and disabled state of the consolidated top bar audio playback controls
  */
@@ -1284,6 +1308,8 @@ export function updateGlobalAudioControls() {
     if (mobileDivider) {
         mobileDivider.style.display = anySource ? 'block' : 'none';
     }
+    document.body.classList.toggle('tv-busy', Boolean(tvTransport?.busy));
+    if (tvTransport) showTvTransport();
 }
 
 export const updateGlobalRewindButton = updateGlobalAudioControls;

@@ -1,19 +1,21 @@
 // castSession.js
-// One cast at a time: the open score is drawn as an HLS stream (castRender.js, castFeed.js), served by the app, and played on
+// One cast at a time, lasting until the person stops it: opening another tab puts that one on the TV. The open score is drawn as an HLS stream (castRender.js, castFeed.js), served by the app, and played on
 // a TV. From then on this device is only a controller. The reader's own player keeps running silently beside the TV and follows
 // it, so the bar, the position and the loop controls keep working; the transport actions the person makes (play, pause,
 // seek) go to the TV instead of the local player.
 
 import { jamPlayerControl, setCastMuted, setTransportInterceptor } from '../gpProcessor/gpPlayer.js';
 import { pauseRealAudio } from '../audioSync/realAudioController.js';
+import { setTvTransport } from '../utils/navigationUtils.js';
 import { showToast } from '../utils/toast.js';
 import { setScreenAwake } from '../utils/screenAwake.js';
-import { canRenderCast, profileFor, createCastStream } from './castRender.js';
+import { canRenderCast, profileFor, createCastStream, pictureSignature } from './castRender.js';
+import { gpState } from '../gpProcessor/gpHandler.js';
 import { feedSegments } from './castFeed.js';
 import { controlCast, isCastNative, onCastSegment, onCastStatus, putSegment, reloadCast, startCast, stopCast } from './castTransport.js';
 import { soundLabel, soundSignature, watchSound } from './castSound.js';
 
-/** @typedef {{ phase: 'idle'|'rendering'|'starting'|'casting', receiver: object|null, progress: number, stage: string, tv: string, time: number, seconds: number, sound: string, speed: number }} CastState */
+/** @typedef {{ phase: 'idle'|'rendering'|'starting'|'casting'|'waiting', receiver: object|null, progress: number, stage: string, tv: string, time: number, seconds: number, sound: string, speed: number }} CastState */
 
 const DRIFT_MS = 500;   // how far the local player may be from the TV before it is moved
 
@@ -29,12 +31,35 @@ let stopWatching = null;
 let changing = false;
 let changeAgain = false;
 let changeTimer = null;
-let castSignature = null;   // the sound the TV has, so that only a real change mixes again
-let pendingSignature = null;   // the sound waiting out the moment's quiet
+let castSignature = null;   // { sound, picture }: what the TV has, so that only a real change is made again
+let pendingSignature = null;   // the change waiting out the moment's quiet
+let settingsPoll = null;
+let castFile = null;
+let tvStarted = false;   // the TV has a stream of this cast: the next one is loaded in its place
+let changingSong = null;   // { file, tick, playing } while another file is being opened
 let held = null;   // the TV is held for a new mix: true if it was playing, false if the person had paused it
 
 const emit = () => listeners.forEach((cb) => { try { cb(state); } catch (e) { console.error('[Cast]', e); } });
-const set = (patch) => { state = { ...state, ...patch }; emit(); };
+const set = (patch) => { state = { ...state, ...patch }; showTransport(); emit(); };
+
+const BUFFER_SHOWN_MS = 500;   // a shorter hiccup of the TV's does not flash the spinner
+let bufferTimer = null;
+let longBuffer = false;
+let tvBusy = false;
+/** The reader's play button follows the TV, and waits with it. */
+function showTransport() {
+    if (state.tv !== 'buffering') {
+        clearTimeout(bufferTimer);
+        bufferTimer = null;
+        longBuffer = false;
+    } else if (!bufferTimer) {
+        bufferTimer = setTimeout(() => { longBuffer = true; showTransport(); }, BUFFER_SHOWN_MS);
+    }
+    if (state.phase === 'idle' || state.phase === 'waiting') { tvBusy = false; setTvTransport(null); return; }
+    // The buffering that follows a load is part of the load: the spinner stays until the TV plays or pauses
+    tvBusy = state.phase !== 'casting' || Boolean(state.stage) || state.tv === 'loading' || longBuffer || (tvBusy && state.tv === 'buffering');
+    setTvTransport({ playing: state.tv === 'playing' || state.tv === 'buffering', busy: tvBusy });
+}
 
 export const getCastState = () => state;
 export const isCasting = () => state.phase !== 'idle';
@@ -54,15 +79,53 @@ export async function castSupported() {
 
 const STAGES = {
     layout: 'Laying out the tab',
-    audio: 'Playing the song',
+    audio: 'Preparing the sound',
 };
 const SHARE = { layout: [0, 0.1], audio: [0.1, 0.9] };
 
 const heardRecording = () => stream?.sound.kind === 'recording';
 
+let seekTimer = null;
+/** Moves the TV. One press can arrive twice (the ruler, then the recording it moves), so the last of a burst is sent. */
+function seekTv(seconds) {
+    clearTimeout(seekTimer);
+    const at = Math.max(0, seconds);
+    set({ time: at });
+    seekTimer = setTimeout(() => controlCast('seek', at).catch((error) => showToast(`The TV did not respond: ${error}`, 'error')), 80);
+}
+
+let hooked = null;   // the recording's player, while its controls are the TV's
+/**
+ * The recording's own controls (its audio bar, back 10 seconds, the ruler through the map) act on the player in this
+ * device. While that recording is what the TV plays, they are turned to the TV; the local player only keeps the place.
+ */
+function hookRecording() {
+    const source = stream?.sound.source || null;
+    if (hooked?.source === source) return;
+    unhookRecording();
+    if (!source) return;
+    const own = { seek: source.seek, play: source.play, pause: source.pause };
+    const mine = (action) => controlCast(action).catch((error) => console.warn(`[Cast] ${action}:`, error));
+    const wrapped = {
+        seek: (ms) => {
+            own.seek.call(source, ms);
+            if (state.phase === 'casting' && !changing) seekTv(ms / 1000);
+        },
+        play: () => mine(state.tv === 'playing' || state.tv === 'buffering' ? 'pause' : 'play'),
+        pause: () => mine('pause'),
+    };
+    Object.assign(source, wrapped);
+    hooked = { source, own, keepPlace: (ms) => own.seek.call(source, ms) };
+}
+function unhookRecording() {
+    if (!hooked) return;
+    Object.assign(hooked.source, hooked.own);
+    hooked = null;
+}
+
 function interceptor(action, payload) {
-    if (state.phase === 'idle') return false;
-    if (state.phase !== 'casting' || changing) return true;   // nothing to play yet
+    if (state.phase === 'idle' || state.phase === 'waiting') return false;
+    if (state.phase !== 'casting' || changing) return action !== 'speed';   // nothing to play yet
     const run = (promise) => promise.catch((error) => showToast(`The TV did not respond: ${error}`, 'error'));
     switch (action) {
         case 'playPause':
@@ -72,14 +135,15 @@ function interceptor(action, payload) {
             if (heardRecording()) {
                 // The bar speaks in the synth's time; the TV's clock is the recording's, so the place goes by the score
                 jamPlayerControl.seekMs(payload.timeMs);
-                run(controlCast('seek', stream.secondsAt(jamPlayerControl.snapshot().tick)));
+                seekTv(stream.secondsAt(jamPlayerControl.snapshot().tick));
             } else {
-                run(controlCast('seek', Math.max(0, payload.timeMs) / 1000));
+                jamPlayerControl.seekMs(payload.timeMs);
+                seekTv(payload.timeMs / 1000);
             }
             return true;
         case 'seekTick':
             jamPlayerControl.seekTick(payload.tick);
-            run(controlCast('seek', heardRecording() ? stream.secondsAt(payload.tick) : jamPlayerControl.timeMs() / 1000));
+            seekTv(stream.secondsAt(payload.tick));   // from the tick: the local player's time is updated later
             return true;
         case 'speed':
             showToast('The tempo cannot change while casting', 'info');
@@ -94,9 +158,9 @@ function follow(status) {
     const snapshot = jamPlayerControl.snapshot();
     const playing = status.state === 'playing';
     if (heardRecording() && stream) {
-        // A recording's time is not the synth's: the two are compared by where in the score they are. Neither player runs here
-        // (starting the synth would take the Original's place); the place is moved instead
-        if (Math.abs(stream.secondsAt(snapshot.tick) - status.time) > DRIFT_MS / 1000) jamPlayerControl.seekTick(stream.tickAt(status.time));
+        // Neither player runs here (starting the synth would take the Original's place). The recording's own player is moved
+        // to where the TV is, and the reader draws its cursor and bar from that; a recording's time is not the synth's
+        if (hooked && Math.abs(hooked.source.getTimeMs() - status.time * 1000) > DRIFT_MS) hooked.keepPlace(status.time * 1000);
         return;
     }
     if (playing && !snapshot.playing) jamPlayerControl.play();
@@ -113,110 +177,180 @@ function onStatus(status) {
     follow(status);
 }
 
-/** Renders the open score and plays it on `receiver`. Rejects with the reason it could not (a person's cancel is not one). */
-export async function startCasting(receiver) {
-    if (state.phase !== 'idle') return;
-    const api = window.gpApi;
-    if (!api?.score) throw new Error('Open a Guitar Pro tab to cast it');
-    if (document.getElementById('jamToggleBtn')?.classList.contains('jam-active')) throw new Error('Casting is off during a Jam session');
-    abort = new AbortController();
-    const { signal } = abort;
+/** The reader hands its sound and transport to the cast. */
+function takeOver() {
     jamPlayerControl.pause();
     pauseRealAudio();
     setCastMuted(true);   // the TV has the sound from here on
-    set({ phase: 'rendering', receiver, progress: 0, stage: STAGES.layout, tv: 'loading', time: 0, seconds: 0 });
     document.body.classList.add('casting');
     // The phone draws the video as the TV plays it, and a page that is asleep stops drawing
     setScreenAwake('cast', true);
     setTransportInterceptor(interceptor);
+}
+
+function handBack() {
+    setTransportInterceptor(null);
+    jamPlayerControl.pause();
+    pauseRealAudio();
+    setCastMuted(false);
+    document.body.classList.remove('casting');
+    setScreenAwake('cast', false);
+}
+
+/** Renders the open score and plays it on `receiver`. Rejects with the reason it could not (a person's cancel is not one). */
+export async function startCasting(receiver) {
+    if (state.phase !== 'idle') return;
+    if (!window.gpApi?.score) throw new Error('Open a Guitar Pro tab to cast it');
+    if (document.getElementById('jamToggleBtn')?.classList.contains('jam-active')) throw new Error('Casting is off during a Jam session');
+    tvStarted = false;
+    set({ phase: 'rendering', receiver, progress: 0, stage: STAGES.layout, tv: 'loading', time: 0, seconds: 0 });
     try {
-        const horizontal = api.settings?.display?.layoutMode === window.alphaTab?.LayoutMode?.Horizontal;
-        stream = await createCastStream({
-            api,
-            horizontal,
-            profile: profileFor(receiver.model),
-            signal,
-            onProgress: (phase, fraction) => {
-                const [from, to] = SHARE[phase];
-                set({ progress: from + (to - from) * fraction, stage: STAGES[phase] });
-            },
-        });
-        if (signal.aborted) return;
-        set({ phase: 'starting', stage: `Starting on ${receiver.name}`, progress: 0.95, seconds: stream.seconds, sound: soundLabel(stream.sound) });
-        if (stream.sound.notice) showToast(`${stream.sound.notice}. Casting the Synth instead`, 'info');
-        // The TV asks for the pieces it plays; they are drawn as it asks
-        feed = feedSegments(stream, {
-            put: putSegment,
-            // Seconds of song drawn per second: under 1 the TV has to stop and wait
-            onDrawn: (ms) => set({ speed: (stream?.segmentSeconds || 0) / Math.max(0.001, ms / 1000) }),
-            onError: (error) => { showToast(`Could not draw the video: ${error.message || error}`, 'error'); endCast(true); },
-        });
-        unlistenSegments = await onCastSegment((key) => feed?.want(key));
-        unlisten = await onCastStatus(onStatus);
-        await startCast(receiver, stream.seconds, stream.segmentSeconds);
-        if (signal.aborted) { await stopCast().catch(() => {}); return; }
-        // The song is silent here (the TV has the sound); the reader's player only keeps the place
-        const at = jamPlayerControl.timeMs();
-        set({ phase: 'casting', stage: '', progress: 1 });
-        castSignature = soundSignature();
-        stopWatching = watchSound(soundChanged);
-        if (at > 1000) controlCast('seek', at / 1000).catch(() => {});
+        await castOpenScore();
     } catch (error) {
-        const cancelled = signal.aborted || error?.name === 'AbortError';
+        if (error?.name === 'AbortError') return;   // stopped, or another tab was opened and is being cast instead
         await endCast(true);
-        if (!cancelled) throw error instanceof Error ? error : new Error(String(error));
+        throw error instanceof Error ? error : new Error(String(error));
     }
 }
 
-const tvControl = (action) => controlCast(action).catch((error) => console.warn(`[Cast] ${action}:`, error));
+/**
+ * Draws the open score and puts it on the TV, from `tick` (else where the reader is), playing or paused. Throws an
+ * AbortError when the cast was stopped or another file opened meanwhile.
+ */
+async function castOpenScore({ tick = null, playing = true } = {}) {
+    const receiver = state.receiver;
+    abort = new AbortController();
+    const { signal } = abort;
+    const stopped = () => { if (signal.aborted) throw new DOMException('Cancelled', 'AbortError'); };
+    castFile = gpState.currentFile;
+    takeOver();
+    set({ phase: 'rendering', progress: 0, stage: STAGES.layout, tv: 'loading', time: 0, seconds: 0 });
+    for (let i = 0; i < 200 && !jamPlayerControl.isReady(); i++) await new Promise((r) => setTimeout(r, 100));
+    stopped();
+    const made = await createCastStream({
+        api: window.gpApi,
+        profile: profileFor(receiver.model),
+        signal,
+        onProgress: (phase, fraction) => {
+            const [from, to] = SHARE[phase];
+            if (!signal.aborted) set({ progress: from + (to - from) * fraction, stage: STAGES[phase] });
+        },
+    });
+    if (signal.aborted) { made.dispose({ keepLayout: true }); stopped(); }
+    stream = made;
+    set({ phase: 'starting', stage: `Starting on ${receiver.name}`, progress: 0.95, seconds: stream.seconds, sound: soundLabel(stream.sound) });
+    if (stream.sound.notice) showToast(`${stream.sound.notice}. Casting the Synth instead`, 'info');
+    // The TV asks for the pieces it plays; they are drawn as it asks
+    feed = feedSegments(stream, {
+        put: putSegment,
+        // Seconds of song drawn per second: under 1 the TV has to stop and wait
+        onDrawn: (ms) => set({ speed: (stream?.segmentSeconds || 0) / Math.max(0.001, ms / 1000) }),
+        onError: (error) => { showToast(`Could not draw the video: ${error.message || error}`, 'error'); endCast(true); },
+    });
+    const segments = await onCastSegment((key) => feed?.want(key));
+    if (signal.aborted) { segments(); stopped(); }
+    unlistenSegments = segments;
+    const statuses = await onCastStatus(onStatus);
+    if (signal.aborted) { statuses(); stopped(); }
+    unlisten = statuses;
+    const at = tick === null ? jamPlayerControl.timeMs() / 1000 : stream.secondsAt(tick);
+    if (tvStarted) await reloadCast(stream.seconds, stream.segmentSeconds, at);
+    else await startCast(receiver, stream.seconds, stream.segmentSeconds);
+    if (signal.aborted && state.phase === 'idle') await stopCast().catch(() => {});
+    stopped();
+    const first = !tvStarted;
+    tvStarted = true;
+    // The song is silent here (the TV has the sound); the reader's player only keeps the place
+    set({ phase: 'casting', stage: '', progress: 1 });
+    hookRecording();
+    castSignature = signatures();
+    stopWatching = watchSound(settingsChanged);
+    // Many controls change the picture (View, Practice, Guitar, Settings): they are read, not each listened to
+    settingsPoll = setInterval(settingsChanged, 1000);
+    if (first && at > 1) await tvControl('seek', at);
+    if (!playing) await tvControl('pause');
+}
 
-/** Pauses the TV while the new sound is mixed, so that the old one does not play on. */
+/** Lets go of the score on the TV (not of the TV): nothing more is drawn, watched or heard from it. */
+function dropScore({ keepLayout = false } = {}) {
+    abort?.abort();
+    abort = null;
+    unlisten?.();
+    unlisten = null;
+    unlistenSegments?.();
+    unlistenSegments = null;
+    feed?.stop();
+    feed = null;
+    stopWatching?.();
+    stopWatching = null;
+    clearInterval(settingsPoll);
+    clearTimeout(seekTimer);
+    clearTimeout(changeTimer);
+    unhookRecording();
+    changing = false;
+    changeAgain = false;
+    held = null;
+    pendingSignature = null;
+    // The reader's layout comes back once nothing is being drawn
+    const done = stream;
+    stream = null;
+    return done ? done.dispose({ keepLayout }).catch(() => {}) : Promise.resolve();
+}
+
+const tvControl = (action, seconds) => controlCast(action, seconds).catch((error) => console.warn(`[Cast] ${action}:`, error));
+
+/** What is heard and drawn now; `sound` is null while a recording is loading. */
+const signatures = () => ({ sound: soundSignature(), picture: pictureSignature(window.gpApi) });
+
+/** Pauses the TV while the change is made, so that the old sound and picture do not play on. */
 function hold() {
     if (held !== null) return;
     held = state.tv === 'playing' || state.tv === 'buffering';
-    set({ stage: 'Changing the sound' });
+    set({ stage: 'Updating the TV' });
     if (held) tvControl('pause');
 }
 
-/** No new mix after all: the TV goes on as it was. */
+/** Nothing to change after all: the TV goes on as it was. */
 function release() {
     if (held) tvControl('play');
     held = null;
     set({ stage: '' });
 }
 
-/** The sound, a stem or a mixer strip changed: the TV is paused at once, and after a moment's quiet the sound is mixed again. */
-function soundChanged() {
-    if (state.phase !== 'casting') return;
-    // Much on the page moves while a cast runs (the player follows the TV); only a different sound is mixed again
-    const signature = soundSignature();
-    if (signature === null) {   // the recording is still loading: look again, as its arrival may move nothing on the page
-        clearTimeout(changeTimer);
-        changeTimer = setTimeout(soundChanged, 600);
-        return;
-    }
-    if (signature === pendingSignature) return;   // already waiting on it: other stirs must not put the mix off
+/** A setting may have changed: the TV is paused at once, and after a moment's quiet what differs is made again. */
+function settingsChanged() {
+    if (state.phase !== 'casting' || !window.gpApi?.score) return;
+    // Much on the page moves while a cast runs (the player follows the TV); only a different sound or picture counts
+    const now = signatures();
+    if (now.sound === null) now.sound = castSignature.sound;   // still loading: the poll looks again
+    const key = JSON.stringify(now);
+    if (key === pendingSignature) return;   // already waiting on it: other stirs must not put it off
     clearTimeout(changeTimer);
-    if (signature === castSignature) {
+    if (now.sound === castSignature.sound && now.picture === castSignature.picture) {
         pendingSignature = null;
         if (!changing && held !== null) release();
         return;
     }
-    pendingSignature = signature;
+    pendingSignature = key;
     hold();
-    changeTimer = setTimeout(applySoundChange, 600);
+    changeTimer = setTimeout(applyChange, 600);
 }
 
-async function applySoundChange() {
+async function applyChange() {
     if (state.phase !== 'casting' || !stream) return;
     if (changing) { changeAgain = true; return; }
     changing = true;
     let loaded = false;
     try {
-        castSignature = soundSignature();
+        const next = signatures();
+        next.sound ??= castSignature.sound;
+        const what = { sound: next.sound !== castSignature.sound, picture: next.picture !== castSignature.picture };
+        castSignature = next;
         pendingSignature = null;
         feed?.reset();
-        const changed = await stream.changeSound();
+        unhookRecording();
+        const changed = await stream.change(what);
+        hookRecording();
         feed?.reset();
         await reloadCast(changed.seconds, stream.segmentSeconds, changed.resume(state.time));
         loaded = true;
@@ -225,12 +359,13 @@ async function applySoundChange() {
         set({ seconds: changed.seconds, sound: soundLabel(changed), tv: 'loading' });
         if (changed.notice) showToast(`${changed.notice}. Casting the Synth instead`, 'info');
     } catch (error) {
-        if (state.phase !== 'idle') showToast(`Could not change the sound: ${error?.message || error}`, 'error');
+        if (state.phase !== 'idle') hookRecording();
+        if (state.phase !== 'idle') showToast(`Could not update the TV: ${error?.message || error}`, 'error');
     } finally {
         changing = false;
         if (changeAgain && state.phase === 'casting') {
             changeAgain = false;
-            applySoundChange();
+            applyChange();
         } else if (loaded) {
             held = null;
             set({ stage: '' });
@@ -243,34 +378,48 @@ async function applySoundChange() {
 /** Ends the cast: the TV goes back to its home screen and the reader's own tab and sound return. */
 export async function endCast(stopTv = true) {
     if (state.phase === 'idle') return;
-    abort?.abort();
-    abort = null;
-    unlisten?.();
-    unlisten = null;
-    unlistenSegments?.();
-    unlistenSegments = null;
-    feed?.stop();
-    feed = null;
-    stopWatching?.();
-    stopWatching = null;
-    clearTimeout(changeTimer);
-    changing = false;
-    changeAgain = false;
-    held = null;
-    pendingSignature = null;
-    setTransportInterceptor(null);
-    jamPlayerControl.pause();
-    pauseRealAudio();
-    setCastMuted(false);
-    document.body.classList.remove('casting');
-    setScreenAwake('cast', false);
+    changingSong = null;
+    const waiting = state.phase === 'waiting';   // the reader already has its sound and transport back
+    const done = dropScore();
+    if (!waiting) handBack();
     set({ phase: 'idle', receiver: null, progress: 0, stage: '', tv: 'loading', time: 0, seconds: 0, sound: '', speed: 0 });
     if (stopTv) await stopCast().catch(() => {});
-    // The reader's layout comes back once nothing is being drawn
-    const done = stream;
-    stream = null;
-    await done?.dispose().catch(() => {});
+    await done;
 }
 
-// A different song ends the cast: the video is of the one that was open
-window.addEventListener('majestictab:file-loaded', () => { if (state.phase !== 'idle') endCast(true); });
+// Another file is about to be opened: what is on the TV is let go of while the reader still has it
+window.addEventListener('majestictab:file-loading', () => {
+    if (state.phase === 'idle') return;
+    changingSong ||= {
+        file: castFile,
+        tick: state.phase === 'casting' ? stream?.tickAt(state.time) : null,
+        playing: state.tv === 'playing' || state.tv === 'buffering',
+    };
+    if (tvStarted) tvControl('pause');
+    dropScore({ keepLayout: true });
+    set({ phase: 'waiting', stage: '', sound: '', speed: 0 });
+});
+
+window.addEventListener('majestictab:file-loaded', async (event) => {
+    if (state.phase === 'idle' || !changingSong) return;
+    const file = event.detail?.file;
+    const before = changingSong;
+    changingSong = null;
+    if (!/\.(gp|gp3|gp4|gp5|gpx)$/i.test(file?.name || '')) {
+        // Nothing to draw: the reader is the person's again, and the TV waits for the next tab
+        handBack();
+        set({ phase: 'waiting' });
+        showToast('The TV waits for a Guitar Pro tab. Stop casting in the View menu', 'info');
+        return;
+    }
+    // The same tab loaded again (a change in the Guitar menu) goes on from its bar; another waits at its start to be played
+    const same = file === before.file;
+    set({ phase: 'rendering' });
+    try {
+        await castOpenScore(same ? { tick: before.tick, playing: before.playing } : { tick: 0, playing: false });
+    } catch (error) {
+        if (error?.name === 'AbortError') return;
+        showToast(`Could not cast this tab: ${error?.message || error}`, 'error');
+        endCast(true);
+    }
+});

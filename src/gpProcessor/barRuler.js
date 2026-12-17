@@ -6,7 +6,7 @@
 // Drag to seek; the dock's loop button loops the current part.
 // It never draws notation; AlphaTab owns that.
 
-import { notePlaybackBar, onTransportEvent, getPlayerContext, getMidiTickLookup, synthPlayerState, applyLoopSettings, updateSynthUI, toggleMetronome, followSeekToBar } from './gpPlayer.js';
+import { notePlaybackBar, onTransportEvent, getPlayerContext, getMidiTickLookup, synthPlayerState, applyLoopSettings, updateSynthUI, toggleMetronome, followSeekToBar, interceptTransport } from './gpPlayer.js';
 import { deriveSections, partAtBar, buildSegments, segmentIndexAtBar, movementNumeral, MIN_BLOCK_PX, DEFAULT_MIN_BARS } from './songSections.js';
 import { buildScoreTimeline, playedBarsFromLookup, tickToPosition, tickToScoreMs, tempoAtScoreMs } from '../audioSync/scorePositions.js';
 import { getAudioSyncSession } from '../audioSync/audioSyncController.js';
@@ -347,6 +347,7 @@ export function initBarRuler() {
             const t = getMidiTickLookup(api)?.getMasterBarStart?.(mb);
             if (typeof t === 'number' && !Number.isNaN(t)) tick = t;
         } catch (_) { /* fall back to the notation tick */ }
+        if (interceptTransport('seekTick', { tick })) return;   // casting: the TV is moved
         api.tickPosition = tick;
         current = { bar: barNumber, pos: 0 };
         updateHead();

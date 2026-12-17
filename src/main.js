@@ -1522,6 +1522,8 @@ export async function loadFile(file, { hideMenu = true, keepMode = false } = {})
     }
     refreshSetlistNav(file);
     closeLibraryModal(true);
+    // While the open score can still be used (Cast to TV lets go of it here)
+    window.dispatchEvent(new CustomEvent('majestictab:file-loading'));
     // Re-laying out the same tab (resize, reader mode, rotation) must not stop its MIDI synth
     setKeepPlayerOnReset(midiSynthIsFor(file));
     try { resetView(); } finally { setKeepPlayerOnReset(false); }

@@ -9,6 +9,8 @@
 // instance (the reader's tab area is covered while casting) and put back as it was afterwards.
 
 import { getMixerTracks, staffGroupBounds } from '../gpProcessor/gpPlayer.js';
+import { gpState, renderGPPage, waitForGpLayout } from '../gpProcessor/gpHandler.js';
+import { GP_DENSITY_STEPS, GP_STRETCH_FORCE } from '../gpProcessor/gpProcessor.js';
 import { buildPillVPath, READER_CURSOR_WIDTH } from '../utils/readerCursorShape.js';
 import { countFor, getShowTurnCount } from '../utils/turnCount.js';
 import { buildInit, buildSegment } from './castFmp4.js';
@@ -71,6 +73,22 @@ export async function canRenderCast() {
     }
 }
 
+/** The settings that change what is drawn, as a comparable string: the cast lays the picture out again when they do. */
+export function pictureSignature(api) {
+    const { layoutMode, scale, staveProfile } = api.settings.display;   // not the note spacing: the TV has its own
+    const root = document.documentElement;
+    return JSON.stringify([
+        layoutMode, scale, staveProfile,
+        (api.tracks || []).map((t) => t.index),
+        (api.score?.tracks || []).map((t) => (t.staves || []).map((staff) => [staff.stringTuning?.tunings, staff.capo])),
+        api.score?._adaptSummary || null,
+        root.getAttribute('data-theme'), root.getAttribute('data-sheet-dark'), root.getAttribute('data-theme-sheet'),
+        getComputedStyle(document.body).getPropertyValue('--hue'),
+        Boolean(document.getElementById('tabTrackColorSwitch')?.checked),
+        getShowTurnCount(),
+    ]);
+}
+
 /** The volume of each track as heard now: muted tracks are silent, and with a solo only the soloed ones sound. */
 function trackVolumes() {
     const tracks = getMixerTracks();
@@ -110,9 +128,10 @@ function readSurface(api) {
     return { width: box.width, height: box.height, tiles, systems };
 }
 
-async function layoutAgain(api, container, widthPx) {
-    container.style.width = widthPx == null ? '' : `${widthPx}px`;
-    container.style.minWidth = widthPx == null ? '' : '0';
+/** `width` is a CSS width, or a number of px, or null for the sheet's own. */
+async function layoutAgain(api, container, width) {
+    container.style.width = width == null ? '' : typeof width === 'number' ? `${width}px` : width;
+    container.style.minWidth = typeof width === 'number' ? '0' : '';
     const done = new Promise((resolve) => { const off = api.postRenderFinished.on(() => { off(); resolve(); }); });
     api.updateSettings();
     api.render();
@@ -136,7 +155,7 @@ const COLOURED = 'path,text,rect,polygon,polyline,line,circle,ellipse';
  * The tile as an image source. The reader recolours the notation with page CSS (Paper: Dark, Theme), which an SVG drawn
  * as an image does not see, so the colours as the page computes them are written into the copy.
  */
-function tileMarkup(t, fontCss) {
+function tileMarkup(t) {
     const clone = t.svg.cloneNode(true);
     const from = t.svg.querySelectorAll(COLOURED);
     const to = clone.querySelectorAll(COLOURED);
@@ -148,23 +167,25 @@ function tileMarkup(t, fontCss) {
     clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
     clone.setAttribute('viewBox', `0 0 ${t.w} ${t.h}`);
     const style = document.createElementNS('http://www.w3.org/2000/svg', 'style');
-    style.textContent = fontCss;
+    style.textContent = FONT_PLACE;
     clone.insertBefore(style, clone.firstChild);
-    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(clone));
+    return new XMLSerializer().serializeToString(clone);
 }
+
+const FONT_PLACE = '/*notation-font*/';   // the font is large, so it goes into a copy only when the copy is drawn
 
 /** A tile drawn to a canvas at TV scale; the last few are kept. */
 function tileCache(tiles, scale, fontCss, keep) {
     const cache = new Map();
     const order = [];
-    const sources = new Map();
+    // Every tile's copy is made now, from the page as it is: later the reader may have drawn something else
+    const sources = tiles.map(tileMarkup);
     const paper = sheetBackground();
     return async (i) => {
         if (cache.has(i)) return cache.get(i);
         const t = tiles[i];
-        if (!sources.has(i)) sources.set(i, tileMarkup(t, fontCss));
         const image = new Image();
-        image.src = sources.get(i);
+        image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(sources[i].replace(FONT_PLACE, () => fontCss));
         await image.decode();
         const canvas = new OffscreenCanvas(Math.ceil(t.w * scale), Math.ceil(t.h * scale));
         // On the CPU like the frame they are drawn into: a tile held by the graphics card is read back for every frame
@@ -214,10 +235,22 @@ function beatPlacer(api, systems) {
     };
 }
 
+/**
+ * Keeps a tick inside the score. The sound runs on after the last note (its ring, or the end of a recording), and there the
+ * cursor and the page stay where the song ended.
+ */
+function withinScore(api) {
+    const bars = api.tickCache.masterBars;
+    const last = bars[bars.length - 1].end - 1;
+    return (tick) => Math.min(last, Math.max(0, tick));
+}
+
 /** The cursor at a tick, moved smoothly between this beat and the next. */
 function cursorAt(api, place) {
     const tracks = new Set(api.tracks.map((t) => t.index));
-    return (tick) => {
+    const inside = withinScore(api);
+    return (at) => {
+        const tick = inside(at);
         const found = api.tickCache.findBeat(tracks, tick, null);
         const a = place(found?.beat);
         if (!a || a.system == null) return { system: 0, x: 0, top: 0, height: 100 };
@@ -283,7 +316,7 @@ async function verticalView(api, container, fontCss) {
         return ys;
     };
 
-    const draw = async (g, tick, y, mark) => {
+    const draw = async (g, tick, y, mark, cursorShown = true) => {
         const c = cursor(tick);
         const viewTop = y - MARGIN / scale;
         const viewH = H / scale;
@@ -294,7 +327,7 @@ async function verticalView(api, container, fontCss) {
             if (t.top + t.h < viewTop || t.top > viewTop + viewH) continue;
             g.drawImage(await tile(i), t.left * scale, (t.top - viewTop) * scale);
         }
-        drawCursor(g, colours, scale, (c.x - READER_CURSOR_WIDTH / 2), c.top - viewTop, c.height);
+        if (cursorShown) drawCursor(g, colours, scale, (c.x - READER_CURSOR_WIDTH / 2), c.top - viewTop, c.height);
         if (mark?.n) {
             const staff = staffGroupBounds(systems[c.system].bars?.[0]) || systems[c.system].visualBounds;
             drawTurnMark(g, colours, scale, -6, Math.max(staff.y - 36, viewTop + 2) - viewTop, mark);
@@ -358,7 +391,9 @@ async function horizontalView(api, fontCss) {
         if (!xs.has(beat)) { const b = lookup.findBeat(beat); xs.set(beat, b ? (b.onNotesX ?? b.realBounds.x) : null); }
         return xs.get(beat);
     };
-    const cursorX = (tick) => {
+    const inside = withinScore(api);
+    const cursorX = (at) => {
+        const tick = inside(at);
         const found = api.tickCache.findBeat(tracks, tick, null);
         const x0 = beatX(found?.beat);
         if (x0 == null) return 0;
@@ -369,7 +404,7 @@ async function horizontalView(api, fontCss) {
     };
     const viewW = W / scale;
     const paper = sheetBackground();
-    const draw = async (g, tick) => {
+    const draw = async (g, tick, _y, _mark, cursorShown = true) => {
         const x = cursorX(tick);
         const viewX = Math.min(Math.max(0, x - viewW * CURSOR_AT), Math.max(0, width - viewW));
         g.fillStyle = '#1b2230';
@@ -382,7 +417,7 @@ async function horizontalView(api, fontCss) {
             g.drawImage(await tile(i), (t.left - viewX) * scale, bandTop + t.top * scale);
         }
         g.fillStyle = 'rgba(40,110,255,.75)';
-        g.fillRect((x - viewX) * scale - 2, bandTop, 4, bandH);
+        if (cursorShown) g.fillRect((x - viewX) * scale - 2, bandTop, 4, bandH);
     };
     void systems;
     return { draw, scroll: null, system: () => 0 };
@@ -409,7 +444,8 @@ async function renderAudio(api, signal, report) {
             if (!chunk) break;
             chunks.push(chunk.samples);
             frames += chunk.samples.length / 2;
-            table.push([frames / (RATE / 1000), chunk.currentTick]);
+            // The synth goes back to tick 0 once the last note is played, while its ring is still being exported
+            table.push([frames / (RATE / 1000), Math.max(table[table.length - 1][1], chunk.currentTick)]);
             endMs = chunk.endTime;
             report(Math.min(1, endMs / Math.max(1, api.endTime || endMs)));
         }
@@ -475,44 +511,71 @@ async function encodeAudio(chunks, signal, report) {
  * layout is changed (vertical) until `dispose()`.
  * @param {object} options
  * @param {object} options.api the open score's AlphaTab instance
- * @param {boolean} options.horizontal the reader's horizontal scroll setting
  * @param {'1080p'|'720p'} [options.profile] the picture size (see `profileFor`)
  * @param {(phase:'layout'|'audio', fraction:number) => void} [options.onProgress]
  * @param {AbortSignal} [options.signal]
  * @returns {Promise<{ seconds: number, segmentSeconds: number, count: number, init: () => Promise<Uint8Array>, segment: (n: number) => Promise<Uint8Array>, dispose: () => Promise<void> }>}
  */
-export async function createCastStream({ api, horizontal, profile = '1080p', onProgress = () => {}, signal }) {
+export async function createCastStream({ api, profile = '1080p', onProgress = () => {}, signal }) {
     const chosen = useProfile(profile);
     const muxerModule = await loadMuxer();
     const fontCss = await notationFontCss();
-    const container = document.querySelector('#output .alphaTabContainer');
-    const saved = { width: container.style.width, minWidth: container.style.minWidth };
-    let relaid = false;
+    const container = gpState.canvases[0]?.container;
+    if (!container) throw new Error('The tab is not ready');
+    const output = document.getElementById('output');
+    let saved = { width: container.style.width, minWidth: container.style.minWidth };
+    let ours = null;   // the width the cast last gave the sheet; any other is the reader's own, to be put back later
+    let touched = false;
+    let view = null;
+    let horizontal = false;
+    let showCount = false;
+
+    /** Lays the score out for the TV as the reader's settings have it now, and copies what there is to draw. */
+    const buildView = async () => {
+        await waitForGpLayout();
+        if (gpState.canvases[0]?.container !== container) throw new DOMException('Cancelled', 'AbortError');   // another score
+        if (container.style.width !== ours) saved = { width: container.style.width, minWidth: container.style.minWidth };
+        // The Page layout shows copies of the score and holds the sheet itself off the page; the cast draws from the sheet
+        if (!output.contains(container)) output.appendChild(container);
+        horizontal = api.settings.display.layoutMode === window.alphaTab.LayoutMode.Horizontal;
+        showCount = !horizontal && getShowTurnCount();
+        touched = true;
+        // The TV is a large display whatever this device is: it has the spacing a large display gets, not the one chosen here
+        api.settings.display.stretchForce = GP_DENSITY_STEPS.normal;
+        if (horizontal) {
+            await layoutAgain(api, container, 'max-content');
+            view = await horizontalView(api, fontCss);
+        } else {
+            view = await verticalView(api, container, fontCss);
+        }
+        ours = container.style.width;
+    };
     const dispose = async () => {
-        // The reader's own layout comes back
-        if (!relaid) return;
-        relaid = false;
-        container.style.width = saved.width;
-        container.style.minWidth = saved.minWidth;
-        await layoutAgain(api, container, null).catch(() => {});
-        container.style.width = saved.width;
+        // The reader's own layout comes back; a different score has a sheet of its own and needs nothing
+        if (!touched || gpState.canvases[0]?.container !== container) return;
+        touched = false;
+        api.settings.display.stretchForce = GP_STRETCH_FORCE;   // the reader's own spacing again
+        const pages = document.getElementById('pageModeRadio');
+        if (pages?.checked) {
+            container.remove();
+            container.style.width = '';
+            api.updateSettings();
+            gpState.lastLayoutDimensions = null;
+            renderGPPage(output, true, document.getElementById('continuousModeRadio'));
+            return;
+        }
+        if (container.style.width !== ours) return;   // the reader has laid it out again since
+        await layoutAgain(api, container, saved.width || null).catch(() => {});
         container.style.minWidth = saved.minWidth;
     };
     try {
         onProgress('layout', 0);
-        let view;
-        if (horizontal) {
-            view = await horizontalView(api, fontCss);
-        } else {
-            relaid = true;
-            view = await verticalView(api, container, fontCss);
-        }
+        await buildView();
         aborted(signal);
         onProgress('layout', 1);
 
-        const showCount = !horizontal && getShowTurnCount();
-        /** What the TV hears (the Synth, or the Original's mix) and everything drawn from its timing. */
-        const derive = async (report) => {
+        /** What the TV hears: the Synth, or the Original's mix, already encoded. */
+        const listen = async (report) => {
             await readySound();
             const choice = chooseSound();
             let audio = null;
@@ -528,25 +591,31 @@ export async function createCastStream({ api, horizontal, profile = '1080p', onP
             const kind = audio ? 'recording' : 'synth';
             audio ||= await renderAudio(api, signal, (f) => report(f * 0.7));
             const aac = await encodeAudio(audio.chunks, signal, (f) => report(0.7 + 0.3 * f));
+            return { kind, notice, audio, aac, source: kind === 'recording' ? choice.recording.source : null };
+        };
+        /** Everything drawn over that sound's timing. */
+        const place = (heard) => {
+            const { audio } = heard;
             const total = Math.floor((audio.endMs / 1000) * FPS);
+            const counting = showCount && audio.mapped !== false;
             // The turn countdown needs to know, for every frame, how long until the cursor changes row
             const rows = new Int16Array(total);
             for (let i = 0; i < total; i++) rows[i] = view.system(audio.tickAt((i * 1000) / FPS));
             const nextChange = new Int32Array(total).fill(-1);
             for (let i = total - 2; i >= 0; i--) nextChange[i] = rows[i + 1] !== rows[i] ? i + 1 : nextChange[i + 1];
             return {
-                kind, notice, audio, aac, total,
+                ...heard, total,
                 count: Math.ceil(total / SEGMENT_FRAMES),
                 scrolls: view.scroll ? view.scroll(rows) : null,
                 markAt: (i) => {
                     const j = nextChange[i];
-                    if (!showCount || j < 0) return null;
+                    if (!counting || j < 0) return null;
                     const n = countFor((j - i) / FPS);
                     return n ? { n, up: rows[j] < rows[i] } : null;
                 },
             };
         };
-        let now = await derive((f) => onProgress('audio', f));
+        let now = place(await listen((f) => onProgress('audio', f)));
 
         let failure = null;
         let bucket = [];
@@ -572,7 +641,7 @@ export async function createCastStream({ api, horizontal, profile = '1080p', onP
             for (let i = first; i < last; i++) {
                 aborted(signal);
                 if (failure) throw failure;
-                await view.draw(g, now.audio.tickAt((i * 1000) / FPS), now.scrolls?.[i], now.markAt(i));
+                await view.draw(g, now.audio.tickAt((i * 1000) / FPS), now.scrolls?.[i], now.markAt(i), now.audio.mapped !== false);
                 // Handed over as pixels with the colour declared: a frame taken straight from the canvas is encoded as full-range
                 // sRGB (yuvj420p), which a Nest Hub decodes as black. TVs and the Hub play limited-range BT.709.
                 const frame = new VideoFrame(g.getImageData(0, 0, W, H).data, {
@@ -621,7 +690,7 @@ export async function createCastStream({ api, horizontal, profile = '1080p', onP
             tickAt: (seconds) => now.audio.tickAt(seconds * 1000),
             secondsAt: (tick) => now.audio.msAt(tick) / 1000,
             /** 'synth' or 'recording': the sound the TV has, and why it is not the one chosen when that is so */
-            get sound() { return { kind: now.kind, notice: now.notice }; },
+            get sound() { return { kind: now.kind, notice: now.notice, source: now.source }; },
             init: () => serial(async () => (await initOnce()).bytes),
             segment: (n) => serial(async () => {
                 const { tracks } = await initOnce();
@@ -637,12 +706,13 @@ export async function createCastStream({ api, horizontal, profile = '1080p', onP
                 return buildSegment(tracks, n, { base: at(first), samples }, { base: firstSound * AAC_SAMPLES, samples: sound });
             }),
             /**
-             * The sound or the mix changed: mixes again and returns where `seconds` of the old one is in the new (the same bar and
-             * beat). Segments drawn before are out of date, so the caller drops them.
+             * A setting changed: mixes the sound again, lays the picture out again, or both, and returns where `seconds` of the
+             * old stream is in the new (the same bar and beat). Segments drawn before are out of date, so the caller drops them.
              */
-            changeSound: (report = () => {}) => serial(async () => {
+            change: ({ sound = false, picture = false }, report = () => {}) => serial(async () => {
                 const before = now;
-                const next = await derive(report);
+                if (picture) await buildView();
+                const next = place(sound ? await listen(report) : before);
                 now = next;
                 return {
                     kind: next.kind,
@@ -652,7 +722,8 @@ export async function createCastStream({ api, horizontal, profile = '1080p', onP
                     resume: (sec) => Math.min(next.total / FPS - 0.5, Math.max(0, next.audio.msAt(before.audio.tickAt(sec * 1000)) / 1000)),
                 };
             }),
-            dispose: async () => { await chain; try { video.close(); } catch (_) {} await dispose(); },
+            /** `keepLayout` when the reader is about to open another file, which lays itself out. */
+            dispose: async ({ keepLayout = false } = {}) => { await chain; try { video.close(); } catch (_) {} if (!keepLayout) await dispose(); },
         };
     } catch (error) {
         await dispose();
