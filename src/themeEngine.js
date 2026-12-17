@@ -6,6 +6,8 @@
  */
 
 
+import { getSongPref, setSongPref } from './utils/viewPrefs.js';
+
 export const THEMES = [
   {
     id: 'Slate Blue',
@@ -115,8 +117,13 @@ export function getCurrentTheme() {
   }
 }
 
-/** The saved sheet mode, or the light sheet. */
+/** The open song's paper from View, otherwise the saved default. */
 export function getSheetMode() {
+  return getSongPref('paper') ?? getSavedSheetMode();
+}
+
+/** The saved sheet mode, or the light sheet. */
+export function getDefaultSheetMode() {
   return getSavedSheetMode();
 }
 
@@ -187,7 +194,7 @@ export function applySheetAppearance() {
   });
 }
 
-/** User choice of sheet mode. */
+/** User choice of the default sheet mode. */
 export function setSheetMode(mode) {
   try {
     localStorage.setItem(STORAGE_SHEET_MODE_KEY, mode);
@@ -286,7 +293,8 @@ export function initTheming() {
   sheetRadios.forEach(radio => {
     radio.addEventListener('change', () => {
       if (radio.checked) {
-        setSheetMode(radio.value);
+        setSongPref('paper', radio.value, getSavedSheetMode());
+        applySheetAppearance();
       }
     });
   });

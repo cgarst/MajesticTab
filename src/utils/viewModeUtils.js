@@ -1,4 +1,5 @@
 import { enableContinuousScrollTracking, disableContinuousScrollTracking } from './scrollUtils.js';
+import { getSongPref } from './viewPrefs.js';
 import { getDefaultLandscapePageLayout } from './platformUtils.js';
 import { canvasSize, getActiveLazy } from '../pdfProcessor/lazyPages.js';
 import { isTabletop, isBook, getFold, BOOK_MIN_GAP } from '../foldState.js';
@@ -8,6 +9,11 @@ import { isTabletop, isBook, getFold, BOOK_MIN_GAP } from '../foldState.js';
  * @returns {string} 'dual' for 2 pages side-by-side, 'single' for 1 page fitting both dimensions
  */
 export function getLandscapePageLayout() {
+    return getSongPref('landscape') ?? getDefaultLandscapeLayoutSetting();
+}
+
+/** The saved value (Settings, Reading). */
+export function getDefaultLandscapeLayoutSetting() {
     return localStorage.getItem('landscapePageLayout') || getDefaultLandscapePageLayout();
 }
 

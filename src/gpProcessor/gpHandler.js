@@ -1,4 +1,4 @@
-import { loadGuitarPro, GP_DISPLAY_SCALE, GP_STRETCH_FORCE, getActiveInstrumentTracks, getGpNotationMode, getGpStaveProfile, saveHiddenTracks } from './gpProcessor.js';
+import { loadGuitarPro, getDefaultGpNotationMode, GP_DISPLAY_SCALE, GP_STRETCH_FORCE, getActiveInstrumentTracks, getGpNotationMode, getGpStaveProfile, saveHiddenTracks } from './gpProcessor.js';
 import { hideLoadingBar } from '../main.js';
 import { getPagesPerView, pageGapPx } from '../utils/viewModeUtils.js';
 import { enableContinuousScrollTracking } from '../utils/scrollUtils.js';
@@ -34,8 +34,9 @@ import {
 } from '../utils/tabAdapter.js';
 import { buildTrackMix, bindTrackMix } from './mixerPanel.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
-import { setOverride, setNotationOverride } from '../utils/sessionOverrides.js';
+import { setOverride } from '../utils/sessionOverrides.js';
 import { applyTabTrackColors, isTabTrackColorsEnabled, setTabTrackColorsForSong, TAB_COLORS_EVENT, TRACK_PALETTE, getTrackColorIndexFor } from '../utils/trackColors.js';
+import { setSongPref } from '../utils/viewPrefs.js';
 import { applyBarNumbers, BAR_NUMBERS_EVENT } from '../utils/barNumbers.js';
 import { fitScoreText } from '../utils/scoreTextFit.js';
 
@@ -928,9 +929,9 @@ globalThis.addEventListener?.(TAB_COLORS_EVENT, () => {
  * Switch Guitar Pro notation mode (Tab Only vs Tab + Standard)
  */
 export function applyGpNotationMode(mode) {
-    // Temporary: the Settings default is untouched, and the choice resets when the song closes
+    // For this song only: the Settings default is untouched
     const safeMode = mode === 'scoreTab' ? 'scoreTab' : 'tab';
-    setNotationOverride(safeMode);
+    setSongPref('notation', safeMode, getDefaultGpNotationMode());
     const api = gpState.canvases[0]?.api;
     const container = gpState.canvases[0]?.container;
 

@@ -3,6 +3,8 @@
  * file saved.
  */
 
+import { getSongPref } from './viewPrefs.js';
+
 const SHOW_KEY = 'gpBarNumbers';       // preferences of this device: never synced or backed up
 const COLOR_KEY = 'gpBarNumberColor';
 export const BAR_NUMBERS_EVENT = 'gp:barNumbers';
@@ -22,9 +24,11 @@ function write(key, value) {
     globalThis.dispatchEvent?.(new Event(BAR_NUMBERS_EVENT));
 }
 
-export const getBarNumbers = () => read(SHOW_KEY, ['line', 'all', 'hidden', 'file']);
+export const getDefaultBarNumbers = () => read(SHOW_KEY, ['line', 'all', 'hidden', 'file']);
+export const getBarNumbers = () => getSongPref('barNumbers') ?? getDefaultBarNumbers();
 export const setBarNumbers = (value) => write(SHOW_KEY, value);
-export const getBarNumberColor = () => read(COLOR_KEY, ['gray', 'red']);
+export const getDefaultBarNumberColor = () => read(COLOR_KEY, ['gray', 'red']);
+export const getBarNumberColor = () => getSongPref('barNumberColor') ?? getDefaultBarNumberColor();
 export const setBarNumberColor = (value) => write(COLOR_KEY, value);
 export const barNumberColorValue = () => COLORS[getBarNumberColor()];
 

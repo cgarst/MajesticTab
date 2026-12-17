@@ -13,7 +13,8 @@ import { getInstrumentMode, getDefaultInstrumentMode, isTrackGuitar, isTrackBass
 import { enableIOSAudioPlayback, pauseIOSAudioPlayback, configureAudioSession, registerAudioContext, resumeTrackedAudioContexts, areTrackedAudioContextsRunning, recoverAudioContexts, endSynthContextCapture, forgetSynthContexts, onSynthContextState, isSynthContextDead } from '../utils/iosAudioUnlock.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
 import { applySoundFontsToApi } from '../soundFontStore.js';
-import { deriveSections, DEFAULT_MIN_BARS } from './songSections.js';
+import { getMinSectionBars } from '../utils/viewPrefs.js';
+import { deriveSections } from './songSections.js';
 import { createGlide } from '../utils/pagedScroll.js';
 import { countFor, createTurnMark, getShowTurnCount, nextLine } from '../utils/turnCount.js';
 import { showCountInBeat, hideCountInDisplay } from '../utils/countInDisplay.js';
@@ -693,12 +694,7 @@ export function updateSynthUI() {
     const sectionsContainer = document.getElementById('synthSectionsContainer');
     const sectionChips = document.getElementById('synthSectionChips');
     if (sectionsContainer && sectionChips && currentScore?.masterBars) {
-        let minBars = DEFAULT_MIN_BARS;
-        try {
-            const stored = parseInt(localStorage.getItem('majestictab.sectionMinBars'), 10);
-            if ([1, 2, 4, 8].includes(stored)) minBars = stored;
-        } catch (_) {}
-        const { parts } = deriveSections(currentScore.masterBars, { minBars });
+        const { parts } = deriveSections(currentScore.masterBars, { minBars: getMinSectionBars() });
         if (parts.length > 0) {
             sectionsContainer.style.display = '';
             sectionChips.innerHTML = parts.map((part, idx) => {

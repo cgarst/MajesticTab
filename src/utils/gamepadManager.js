@@ -2,6 +2,7 @@
 // Cross-platform game controller manager for MajesticTab (Web, Tauri Linux / Steam Deck, Windows, macOS).
 // Uses the W3C Gamepad API with standard XInput / Xbox / Steam Deck controller layout.
 
+import { setSongLayout } from './viewPrefs.js';
 import { showToast } from './toast.js';
 import { isTvMode } from '../tvMode.js';
 import { getDefaultGpDisplayScalePercent } from '../gpProcessor/gpProcessor.js';
@@ -1438,6 +1439,7 @@ class GamepadManager {
         const continuousModeRadio = document.getElementById('continuousModeRadio');
         if (!pageModeRadio || !continuousModeRadio) return;
 
+        setSongLayout(pageModeRadio.checked ? 'continuous' : 'page'); // remembered for this song, as from View
         if (pageModeRadio.checked) {
             continuousModeRadio.click();
             showToast('Continuous Scroll Mode', 'info', 1500);

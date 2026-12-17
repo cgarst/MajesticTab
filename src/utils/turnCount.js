@@ -4,10 +4,16 @@
  * The callers decide whether a turn is coming and where the mark sits.
  */
 
+import { getSongPref } from './viewPrefs.js';
+
 const KEY = 'showTurnCount'; // a preference of this device: never synced or backed up
 const TURN_COUNT_FROM = 3;   // seconds
 
 export function getShowTurnCount() {
+    return getSongPref('turnCount') ?? getDefaultShowTurnCount();
+}
+
+export function getDefaultShowTurnCount() {
     try { return localStorage.getItem(KEY) !== 'false'; } catch (_) { return true; }
 }
 

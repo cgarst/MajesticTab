@@ -12,6 +12,11 @@ import { showPanel, hidePanel, isShown, placePanel, outsideTapCloses } from './r
 import { initSoundSwitch } from './soundSwitch.js';
 import { textState, setTextLayoutMode, setTextVersion, renderTextPage } from '../textProcessor/textHandler.js';
 import { gpState, setGpLayoutMode, renderGPPage } from '../gpProcessor/gpHandler.js';
+import { wireModal, closeModal } from '../gpProcessor/mixerPanel.js';
+import { makeChoice } from './settingsPage.js';
+import { getSongPref, setSongPref, setSongLayout, getViewSongType, getDefaultMinSectionBars } from './viewPrefs.js';
+import { getDefaultBarNumbers, getDefaultBarNumberColor, BAR_NUMBERS_EVENT } from './barNumbers.js';
+import { getDefaultShowTurnCount } from './turnCount.js';
 const $ = (id) => document.getElementById(id);
 
 export function initReaderViewMenu() {
@@ -33,6 +38,9 @@ export function initReaderViewMenu() {
     const place = () => placePanel(menu, toggleBtn);
 
     function open() {
+        options.querySelectorAll('.defaults-pills').forEach((seg) => seg.refresh?.());
+        const countdown = options.querySelector('.view-countdown');
+        if (countdown) countdown.hidden = getViewSongType() === 'pdf';
         showPanel(menu);
         place();
         toggleBtn.setAttribute('aria-expanded', 'true');
@@ -115,8 +123,107 @@ function initSoundButton() {
     sync();
 }
 
-// The View menu reads: Size, Note spacing, Paper, Layout, Notation, Tracks (Color by track above the list, only when the file has
-// more than one track to show), pages shown in landscape, page turn.
+/** Draws the open song as 'page', 'continuous' (vertical) or 'horizontal'. */
+export function showViewLayout(mode) {
+    const pageRadio = $('pageModeRadio');
+    const scrollRadio = $('continuousModeRadio');
+    const isGp = document.body.classList.contains('gp-file-active');
+    if (mode === 'page') {
+        if (isGp) setGpLayoutMode('page');
+        else setTextLayoutMode('page');
+        pageRadio?.click();
+        return;
+    }
+    const layoutMode = mode === 'horizontal' ? 'horizontal' : 'vertical';
+    if (isGp) setGpLayoutMode(layoutMode);
+    else setTextLayoutMode(layoutMode);
+    if (!scrollRadio?.checked) {
+        scrollRadio?.click();
+        return;
+    }
+    // Already scrolling: the radio does not change, so draw it here
+    const out = $('output');
+    if (!out) return;
+    if (isGp) renderGPPage(out, false, scrollRadio);
+    else renderTextPage(out, false);
+}
+
+// The options that Settings, Reading also lists below the layout: here they change the open song only
+function makeSongOptions() {
+    const option = (title, className, choices, name, getGlobal, apply) => {
+        const box = document.createElement('div');
+        box.className = className;
+        const label = document.createElement('label');
+        label.className = 'form-label d-block mb-1 small text-white-50';
+        label.textContent = title;
+        const seg = makeChoice(title, choices, () => getSongPref(name) ?? getGlobal(), (value) => {
+            setSongPref(name, value, getGlobal());
+            apply?.();
+        });
+        seg.classList.add('w-100');
+        box.append(label, seg);
+        return box;
+    };
+    const barsChanged = () => window.dispatchEvent(new Event(BAR_NUMBERS_EVENT));
+    const bars = option('Bar numbers', 'view-gp-only', [['First of each line', 'line'], ['Every bar', 'all'], ['Hidden', 'hidden'], ['From file', 'file']],
+        'barNumbers', getDefaultBarNumbers, barsChanged);
+    bars.querySelector('.hud-pill-group').classList.add('bar-number-pills');
+    return [
+        bars,
+        option('Bar number color', 'view-gp-only', [['Gray', 'gray'], ['Red', 'red']], 'barNumberColor', getDefaultBarNumberColor, barsChanged),
+        option('Page turn countdown', 'view-countdown', [['On', true], ['Off', false]], 'turnCount', getDefaultShowTurnCount),
+        option('Minimum section size', 'view-gp-only', [['1 bar', 1], ['2 bars', 2], ['4 bars', 4], ['8 bars', 8]], 'minBars', getDefaultMinSectionBars,
+            () => window.dispatchEvent(new Event('resize'))),
+    ];
+}
+
+async function openReadingSettings() {
+    $('viewToggleBtn')?.click();
+    const { openSettingsSectionOnNextMount } = await import('./settingsPage.js');
+    const { openLibraryModal } = await import('../libraryModal.js');
+    openSettingsSectionOnNextMount('reading');
+    await openLibraryModal('settings');
+}
+
+// Tracks: which tracks are drawn (remembered for the song) and Color by track, in their own dialog like the Mixer.
+// gpHandler shows the section only when the file has more than one; View's button follows it, so it is never a dead control.
+function arrangeTracksModal() {
+    const tracks = $('synthTrackVisibilitySection');
+    const body = $('viewTracksBody');
+    if (!tracks || !body) return null;
+    const title = tracks.querySelector('label.form-label');
+    title?.classList.add('invisible');   // the dialog's title says it; the row keeps Show all
+    tracks.querySelector('label[for="tabTrackColorSwitch"]')?.setAttribute('title', 'Match the tab colors to the fretboard track colors');
+    // Color by track sits above the list it colors
+    const colorRow = tracks.querySelector('.form-check.form-switch');
+    const list = $('synthTrackList');
+    if (colorRow && list) { colorRow.classList.remove('mt-2'); colorRow.classList.add('mb-1'); list.before(colorRow); }
+    tracks.classList.remove('mb-3');
+    body.appendChild(tracks);
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.id = 'viewTracksBtn';
+    button.className = 'btn btn-sm view-window-btn w-100';
+    button.textContent = 'Tracks';
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.addEventListener('click', () => $('viewToggleBtn')?.click());   // View closes so the score shows behind the dialog
+    const sync = () => {
+        button.hidden = tracks.style.display === 'none';
+        if (button.hidden && $('viewTracksModal').classList.contains('show')) closeModal('viewTracksModal');
+    };
+    new MutationObserver(sync).observe(tracks, { attributes: true, attributeFilter: ['style'] });
+    sync();
+    window.addEventListener('majestictab:file-loaded', () => {
+        if ($('viewTracksModal').classList.contains('show')) closeModal('viewTracksModal');
+    });
+    queueMicrotask(() => wireModal('viewTracksModal', 'viewTracksBtn'));   // once the button is in the menu
+    return button;
+}
+
+// The View menu reads: Layout, the screen buttons, Tracks (a dialog, only when the file has more than one track to show),
+// Size, Note spacing, Paper, Notation, Cursor over notes, pages shown in landscape, page turn, bar numbers and their color, the page turn countdown,
+// the minimum section size, then the way to Settings, Reading. All but Tracks start from Settings and change this song only.
 // The four original groups keep their controls and ids; this only reorders and relabels them.
 function arrangeViewOptions(root) {
     const groups = Array.from(root.children).filter((el) => el.tagName === 'DIV');
@@ -178,49 +285,9 @@ function arrangeViewOptions(root) {
     layout.addEventListener('click', (e) => {
         const b = e.target.closest('[data-layout]');
         if (!b) return;
-        const mode = b.dataset.layout;
-        const isGp = document.body.classList.contains('gp-file-active');
-        if (mode === 'page') {
-            if (isGp) setGpLayoutMode('page');
-            else setTextLayoutMode('page');
-            pageRadio?.click();
-        } else if (mode === 'horizontal') {
-            if (isGp) {
-                setGpLayoutMode('horizontal');
-                if (scrollRadio?.checked) {
-                    const out = $('output');
-                    if (out) renderGPPage(out, false, scrollRadio);
-                } else {
-                    scrollRadio?.click();
-                }
-            } else {
-                setTextLayoutMode('horizontal');
-                if (scrollRadio?.checked) {
-                    const out = $('output');
-                    if (out) renderTextPage(out, false);
-                } else {
-                    scrollRadio?.click();
-                }
-            }
-        } else {
-            if (isGp) {
-                setGpLayoutMode('vertical');
-                if (scrollRadio?.checked) {
-                    const out = $('output');
-                    if (out) renderGPPage(out, false, scrollRadio);
-                } else {
-                    scrollRadio?.click();
-                }
-            } else {
-                setTextLayoutMode('vertical');
-                if (scrollRadio?.checked) {
-                    const out = $('output');
-                    if (out) renderTextPage(out, false);
-                } else {
-                    scrollRadio?.click();
-                }
-            }
-        }
+        const mode = b.dataset.layout === 'scroll' ? 'continuous' : b.dataset.layout;
+        setSongLayout(mode);
+        showViewLayout(mode);
         setTimeout(() => {
             syncLayout();
             window.refreshSlidingPills?.(layout, true);
@@ -243,7 +310,10 @@ function arrangeViewOptions(root) {
     }
 
     // Window: fullscreen (hidden by main.js where the platform has its own) and Reading mode
-    const windowRows = [$('screenRow')].filter(Boolean);
+    // Fullscreen, Reading mode and the TV are single buttons: one row, each named by its own label, under no heading
+    const screenRow = $('screenRow');
+    const cast = $('castPill');   // cast/castUi.js shows it only while a Guitar Pro tab is open
+    if (cast) screenRow?.querySelector('.view-screen-pair')?.append(cast);
     $('readingToggleBtn')?.addEventListener('click', () => {
         $('viewToggleBtn')?.click();
         gamepadManager.toggleTopBar();
@@ -251,28 +321,21 @@ function arrangeViewOptions(root) {
     // Phones have the toggle in the bottom strip, so View does not repeat it
     $('readingCell')?.classList.add('desktop-only-control');
 
-    // Tracks: which tracks are drawn (remembered for the song) and Color by track. gpHandler shows the section only
-    // when the file has more than one; until then it stays hidden, so View never carries a dead control.
-    const tracks = $('synthTrackVisibilitySection');
-    if (tracks) {
-        const tl = tracks.querySelector('label.form-label');
-        if (tl) tl.textContent = 'Tracks';
-        if (!tracks.querySelector('.view-tracks-note')) {
-            const note = document.createElement('div');
-            note.className = 'view-tracks-note small text-muted mb-1';
-            note.textContent = 'Remembered for this song';
-            tracks.querySelector('.d-flex')?.after(note);
-        }
-        tracks.querySelector('label[for="tabTrackColorSwitch"]')?.setAttribute('title', 'Match the tab colors to the fretboard track colors');
-        // Color by track sits above the list it colors
-        const colorRow = tracks.querySelector('.form-check.form-switch');
-        const list = $('synthTrackList');
-        if (colorRow && list) { colorRow.classList.remove('mt-2'); colorRow.classList.add('mb-1'); list.before(colorRow); }
-    }
+    const tracksButton = arrangeTracksModal();
 
     const density = $('gpDensitySection');
-    // The TV row (cast/castUi.js) follows Screen; it is shown only while a Guitar Pro tab is open
-    const order = [layout, ...windowRows, $('castPill'), size, density, paper, notation, tracks, landscape, advance].filter(Boolean);
+    const note = document.createElement('div');
+    note.className = 'view-song-note small text-muted';
+    note.textContent = 'Changes here are for this song only.';
+    const cursor = groups.find((g) => g.querySelector('#scoreCursorShow'));
+    const songOptions = makeSongOptions();
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'btn btn-sm view-more-settings';
+    more.textContent = 'Reading settings';
+    more.addEventListener('click', openReadingSettings);
+    // The buttons come before the first heading, so none of them reads as part of the section above it
+    const order = [screenRow, note, tracksButton, layout, size, density, paper, notation, cursor, landscape, advance, ...songOptions, more].filter(Boolean);
     root.innerHTML = '';
     order.forEach((el) => root.appendChild(el));
 }

@@ -15,7 +15,6 @@ import { clearDeviceLocalEntry } from './folderLibraryPlayer.js';
 import { folderLibrarySongs } from './folderLibrarySongs.js';
 import { backupTreeNote, restoreInspectNote, restoreTreeParts } from './folderLibraryText.js';
 import { refreshAppearance } from './themeEngine.js';
-import { setGpDisplayScale } from './gpProcessor/gpProcessor.js';
 import { fileDropSupported } from './utils/fileHandlingUtils.js';
 import {
     STORAGE_KEY_SOUNDFONT_SELECTION, STORAGE_KEY_SOUNDFONT_ORDER, STORAGE_KEY_SOUNDFONT_STRICT, STORAGE_KEY_SOUNDFONT_FORCED, clearAllSoundFonts
@@ -279,17 +278,6 @@ export function applyRestoredPreferences() {
     // The restored values are already saved; this applies whichever the current entitlement allows.
     refreshAppearance();
 
-    // GP Scale
-    const scaleStr = localStorage.getItem('gpSheetScale');
-    if (scaleStr) {
-        const scaleVal = parseInt(scaleStr, 10) || 100;
-        setGpDisplayScale(scaleVal);
-        const scaleInput = document.getElementById('gpSheetScale');
-        const scaleValue = document.getElementById('gpSheetScaleValue');
-        if (scaleInput) scaleInput.value = String(scaleVal);
-        if (scaleValue) scaleValue.textContent = `${scaleVal}%`;
-    }
-
     // View modes
     const gpDefault = localStorage.getItem('gpDefaultView');
     if (gpDefault) {
@@ -309,17 +297,8 @@ export function applyRestoredPreferences() {
         if (radio) radio.checked = true;
     }
 
-    const pageAdvance = localStorage.getItem('pageAdvancePages');
-    if (pageAdvance) {
-        const radio = document.querySelector(`input[name="pageAdvanceRadio"][value="${pageAdvance}"]`);
-        if (radio) radio.checked = true;
-    }
-
-    const landscapeLayout = localStorage.getItem('landscapePageLayout');
-    if (landscapeLayout) {
-        const radio = document.querySelector(`input[name="landscapePageLayoutRadio"][value="${landscapeLayout}"]`);
-        if (radio) radio.checked = true;
-    }
+    // Size, spacing, pages and paper: the reader shows each open song's own choice over the restored values
+    import('./main.js').then((m) => m.applyViewRuntime()).catch(() => {});
 
     const debugMode = document.getElementById('debugMode');
     if (debugMode) {

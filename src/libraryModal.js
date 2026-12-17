@@ -639,6 +639,7 @@ function setupLibraryTouchListeners(page) {
 export async function openLibraryModal(initialView = 'library') {
     // Web Jam guests only follow the host's tab
     if (document.documentElement.classList.contains('jam-web-guest')) return;
+    if (!isLibraryOpen()) window.dispatchEvent(new CustomEvent('majestictab:reader-hidden'));
     // Leaving a tab keeps where you were in it, for Resume
     import('./gpProcessor/gpPlayer.js').then((m) => m.savePlaybackPosition(true)).catch(() => {});
     import('./main.js').then((m) => m.savePdfReadingPosition?.(true)).catch(() => {});
@@ -724,6 +725,8 @@ export function closeLibraryModal(force = false) {
         clearUrl();
         const mainContent = document.getElementById('mainContent');
         if (mainContent) mainContent.style.display = '';
+        // Back to the open tab, not on the way to loading another (force): what Settings changed applies now
+        if (force !== true && currentOpen) window.dispatchEvent(new CustomEvent('majestictab:reader-shown'));
 
         // Restore top bar for Song Mode
         const navButtons = document.getElementById('navButtons');

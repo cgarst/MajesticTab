@@ -1,6 +1,7 @@
 import { showToast } from '../utils/toast.js';
 import { applyScoreAdaptation, getTabAdaptPref } from '../utils/tabAdapter.js';
-import { getNotationOverride, beginSong } from '../utils/sessionOverrides.js';
+import { beginSong } from '../utils/sessionOverrides.js';
+import { getSongPref } from '../utils/viewPrefs.js';
 import { applyTabTrackColors, tintTrackCurves } from '../utils/trackColors.js';
 import { fitTempoLabels } from '../utils/tempoLabelFit.js';
 import { fitScoreText } from '../utils/scoreTextFit.js';
@@ -43,6 +44,11 @@ export function getDefaultGpDisplayScalePercent() {
 }
 
 export function getGpDisplayScalePercent() {
+    return getSongPref('size') ?? getDefaultGpDisplayScalePercentSetting();
+}
+
+/** The saved value (Settings, Reading). */
+export function getDefaultGpDisplayScalePercentSetting() {
     if (typeof localStorage === 'undefined') {
         return getDefaultGpDisplayScalePercent();
     }
@@ -60,6 +66,7 @@ export function getGpDisplayScalePercent() {
     return Math.min(150, Math.max(50, value));
 }
 
+/** Draws at this size from now on; saving it is the caller's choice (the song in View, the default in Settings). */
 export function setGpDisplayScale(percent) {
     const numeric = Number.parseInt(percent, 10);
     const safePercent = Number.isFinite(numeric)
@@ -69,9 +76,6 @@ export function setGpDisplayScale(percent) {
     GP_DISPLAY_SCALE = safePercent / 100;
     if (typeof document !== 'undefined') {
         document.documentElement.style.setProperty('--text-scale', String(GP_DISPLAY_SCALE));
-    }
-    if (typeof localStorage !== 'undefined') {
-        localStorage.setItem('gpSheetScale', String(safePercent));
     }
     return safePercent;
 }
@@ -84,6 +88,10 @@ export function applySavedGpDisplayScale() {
 export const GP_DENSITY_STEPS = { tight: 0.3, compact: 0.6, normal: 1, roomy: 1.5 };
 
 export function getGpDensity() {
+    return getSongPref('density') ?? getDefaultGpDensity();
+}
+
+export function getDefaultGpDensity() {
     let raw = null;
     try { raw = typeof localStorage !== 'undefined' ? localStorage.getItem('gpNoteDensity') : null; } catch { /* storage blocked */ }
     if (raw === 'ultra') return 'tight';
@@ -107,7 +115,6 @@ export function setGpDensity(density) {
     if (density === 'ultra') density = 'tight';
     const safe = (density === 'auto' || Object.hasOwn(GP_DENSITY_STEPS, density)) ? density : 'auto';
     GP_STRETCH_FORCE = getEffectiveGpStretchForce(safe);
-    try { localStorage.setItem('gpNoteDensity', safe); } catch { /* storage blocked */ }
     return safe;
 }
 
@@ -127,10 +134,10 @@ export function updateAutoGpDensity() {
 
 export const DEFAULT_GP_NOTATION_MODE = 'tab';
 
-/** The notation for the open song: the temporary choice from View if there is one, otherwise the Settings default. */
+/** The notation for the open song: its own choice from View if there is one, otherwise the Settings default. */
 export function getGpNotationMode() {
-    const temporary = getNotationOverride();
-    if (temporary === 'scoreTab' || temporary === 'tab') return temporary;
+    const own = getSongPref('notation');
+    if (own === 'scoreTab' || own === 'tab') return own;
     return getDefaultGpNotationMode();
 }
 

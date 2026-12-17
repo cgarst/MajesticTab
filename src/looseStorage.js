@@ -38,7 +38,7 @@ export function clearLooseStorage() {
     return rest().catch(() => { /* a store is not available */ });
 }
 
-const TAB_PREFIXES = ['gp_hidden_tracks_guitar_', 'gp_hidden_tracks_bass_', 'gp_tab_strings_guitar_', 'gp_tab_strings_bass_', 'gp_tab_instrument_mode_', 'gp_tab_adapt_'];
+const TAB_PREFIXES = ['gp_hidden_tracks_guitar_', 'gp_hidden_tracks_bass_', 'gp_tab_strings_guitar_', 'gp_tab_strings_bass_', 'gp_tab_instrument_mode_', 'gp_tab_adapt_', 'majestic_view_prefs_'];
 const safeId = (id) => String(id).toLowerCase().replace(/[^a-z0-9_-]/g, '_');
 
 /** Save to library: the per-tab settings of the loose file (`fromId`) become the saved tab's (`toId`). */

@@ -1,7 +1,7 @@
 // trackColors.js
 // Shared per-track color palette: drives fretboard markers and the opt-in colored tab notation
 
-import { getTrackColorsOverride, setTrackColorsOverride } from './sessionOverrides.js';
+import { getSongPref, setSongPref } from './viewPrefs.js';
 
 const STORAGE_KEY_TAB_COLORS = 'majestictab_tab_track_colors';
 export const TAB_COLORS_EVENT = 'gp:tabColors';
@@ -33,9 +33,9 @@ export function getTrackColorIndexFor(trackIndex) {
     return trackIndex >= 0 ? trackIndex % TRACK_PALETTE.length : 0;
 }
 
-/** Color by track for the open song: the temporary choice from View if there is one, otherwise the Settings default. */
+/** Color by track for the open song: its own choice from View if there is one, otherwise the Settings default. */
 export function isTabTrackColorsEnabled() {
-    return getTrackColorsOverride() ?? getDefaultTabTrackColors();
+    return getSongPref('trackColors') ?? getDefaultTabTrackColors();
 }
 
 /** The saved default (Settings, Reading). */
@@ -49,13 +49,12 @@ export function getDefaultTabTrackColors() {
 
 /** The View switch: the open song only (see sessionOverrides.js). */
 export function setTabTrackColorsForSong(enabled) {
-    setTrackColorsOverride(Boolean(enabled));
+    setSongPref('trackColors', Boolean(enabled), getDefaultTabTrackColors());
     globalThis.dispatchEvent?.(new Event(TAB_COLORS_EVENT));
 }
 
-/** Saves the default, which the open song then follows too. */
+/** Saves the default, which songs without their own choice follow. */
 export function setDefaultTabTrackColors(enabled) {
-    setTrackColorsOverride(undefined);
     try {
         localStorage.setItem(STORAGE_KEY_TAB_COLORS, enabled ? 'true' : 'false');
     } catch { /* preference is optional */ }

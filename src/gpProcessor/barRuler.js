@@ -10,16 +10,9 @@ import { notePlaybackBar, onTransportEvent, getPlayerContext, getMidiTickLookup,
 import { deriveSections, partAtBar, buildSegments, segmentIndexAtBar, movementNumeral, MIN_BLOCK_PX, DEFAULT_MIN_BARS } from './songSections.js';
 import { buildScoreTimeline, playedBarsFromLookup, tickToPosition, tickToScoreMs, tempoAtScoreMs } from '../audioSync/scorePositions.js';
 import { getAudioSyncSession } from '../audioSync/audioSyncController.js';
+import { getMinSectionBars } from '../utils/viewPrefs.js';
 
-const MIN_BARS_KEY = 'majestictab.sectionMinBars';
 const SVG_NS = 'http://www.w3.org/2000/svg';
-
-function readMinBars() {
-    try {
-        const n = parseInt(localStorage.getItem(MIN_BARS_KEY), 10);
-        return [1, 2, 4, 8].includes(n) ? n : DEFAULT_MIN_BARS;
-    } catch (_) { return DEFAULT_MIN_BARS; }
-}
 
 export function initBarRuler() {
     if (document.getElementById('barRuler')) return;
@@ -57,7 +50,7 @@ export function initBarRuler() {
         const { score } = getPlayerContext();
         const masterBars = score?.isVirtual ? null : score?.masterBars;
         if (!masterBars?.length) { model = null; return; }
-        const { parts, marks } = deriveSections(masterBars, { minBars: readMinBars() });
+        const { parts, marks } = deriveSections(masterBars, { minBars: getMinSectionBars() });
         model = { total: masterBars.length, parts, marks, segments: [], timeline: null, score };
     }
 

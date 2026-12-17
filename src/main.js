@@ -1,5 +1,5 @@
 // main.js
-import { initScoreCursor } from './utils/scoreCursor.js';
+import { initScoreCursor, syncScoreCursor } from './utils/scoreCursor.js';
 import './utils/pointerFocus.js';
 import './utils/functionKeyGuard.js';
 import { processPDF } from './pdfProcessor/pdfProcessor.js';
@@ -13,14 +13,15 @@ import { setupAddToSetlistButton } from './setlistUi.js';
 import { setupSetlistNav, refreshSetlistNav } from './setlistPlayer.js';
 import { showLoadingCard, setLoadingProgress, hideLoadingCard } from './utils/loadingCard.js';
 import { loadGP, renderGPPage, applyGpDisplayScale, gpState, nextGPPage, prevGPPage, layoutGPPages, applyGpNotationMode, syncGpNotationRadios, setGpLayoutMode } from './gpProcessor/gpHandler.js';
-import { setGpDisplayScale, applySavedGpDisplayScale, setGpDensity, getGpDensity, applySavedGpDensity, updateAutoGpDensity, getGpNotationMode, getGpDisplayScalePercent, getDefaultGpDisplayScalePercent } from './gpProcessor/gpProcessor.js';
+import { openViewSong, getViewSongType, getDefaultPageAdvance, getLayout, setSongPref, getSongPref, getMinSectionBars } from './utils/viewPrefs.js';
+import { setGpDisplayScale, getDefaultGpDisplayScalePercentSetting, getDefaultGpDensity, applySavedGpDisplayScale, setGpDensity, getGpDensity, applySavedGpDensity, updateAutoGpDensity, getGpNotationMode, getGpDisplayScalePercent, getDefaultGpDisplayScalePercent } from './gpProcessor/gpProcessor.js';
 import { initPageStrip } from './utils/pageStrip.js';
 import { initTextSync } from './textSync/textSync.js';
 import { loadText, renderTextPage, textState, nextTextPage, prevTextPage, setTextLayoutMode, setPendingTextResume } from './textProcessor/textHandler.js';
 import { getTextMaxScalePercent } from './textProcessor/textProcessor.js';
 import { isFileType, showProgress, hideProgress, fileDropBroken } from './utils/fileHandlingUtils.js';
 import { setupFirstPageNavigation, setupPrevNextNavigation, setupKeyboardNavigation, setupMouseNavigation, setupSystemBackNavigation, setupViewModeToggles, setupTapClickNavigation, setupGlobalRewindButton, updateGlobalAudioControls } from './utils/navigationUtils.js';
-import { getPagesPerView, setTextPagesPerView } from './utils/viewModeUtils.js';
+import { getPagesPerView, setTextPagesPerView, getLandscapePageLayout, getDefaultLandscapeLayoutSetting } from './utils/viewModeUtils.js';
 import { clearOutput, updatePageIndicator, layoutPages, renderPage } from './utils/renderUtils.js';
 import { enableContinuousScrollTracking, scrollToPage } from './utils/scrollUtils.js';
 import { initYouTubePlayer, updateActiveSong } from './soundPlayer.js';
@@ -38,7 +39,7 @@ import { initMidiSynthUi, midiSynthIsFor } from './classtab/midiSynth.js';
 import { initClasstabSongMenu } from './classtab/songMenu.js';
 import { initSynthPlayer, synthPlayerState, isSynthPlaying, playClick, ensureClickContextRunning, scheduleCountInClicks, initScoreOptionsPanel, showScoreOptions, hideScoreOptions, syncSynthTrackModeLabels, setKeepPlayerOnReset } from './gpProcessor/gpPlayer.js';
 import { setPdfDocument, setBookmarkCurrentPageIndex, clearPdfBookmarks, initPdfBookmarksUI } from './pdfProcessor/pdfBookmarks.js';
-import { initTheming } from './themeEngine.js';
+import { initTheming, applySheetAppearance } from './themeEngine.js';
 import { initUpdater } from './updater.js';
 import { initSyncRecordStore } from './audioSync/syncRecordStore.js';
 import { openLibraryModal, closeLibraryModal, isLibraryOpen } from './libraryModal.js';
@@ -61,7 +62,7 @@ import { initTuner } from './tuner/tuner.js';
 import { initMetronome, metronome } from './metronome/metronome.js';
 import { getDefaultMetronome, setDefaultMetronome, getDefaultCountIn, setDefaultCountIn } from './metronome/practiceDefaults.js';
 import { initToolsMenu } from './utils/toolsMenu.js';
-import { initReaderViewMenu } from './utils/readerViewMenu.js';
+import { initReaderViewMenu, showViewLayout } from './utils/readerViewMenu.js';
 import { initGuitarMenu } from './utils/guitarMenu.js';
 import { initSongTuningMenu } from './utils/songTuningMenu.js';
 import { initPracticeMenu } from './utils/practiceMenu.js';
@@ -390,6 +391,8 @@ document.addEventListener('change', (e) => {
 
 export async function applyGpSheetScale(nextValue) {
     const scaledValue = syncGpSheetScale(nextValue);
+    // This song only: Settings, Reading holds the default
+    setSongPref('size', scaledValue, getDefaultGpDisplayScalePercentSetting());
     setGpDisplayScale(scaledValue);
 
     if (currentFile && isFileType(currentFile, ['txt'])) {
@@ -403,6 +406,7 @@ export async function applyGpSheetScale(nextValue) {
 }
 
 export async function applyGpDensity(density) {
+    setSongPref('density', density, getDefaultGpDensity());
     const safe = setGpDensity(density);
     const radio = document.getElementById(`gpDensity${safe[0].toUpperCase()}${safe.slice(1)}`);
     if (radio) radio.checked = true;
@@ -412,6 +416,74 @@ export async function applyGpDensity(density) {
         }
     }
     return safe;
+}
+
+// --- VIEW OPTIONS: the open song's own choice, otherwise Settings, Reading ---
+/** Draws nothing: sets what the next render reads and makes the View controls show it. */
+export function applyViewRuntime() {
+    setGpDisplayScale(getGpDisplayScalePercent());
+    setGpDensity(getGpDensity());
+    applySheetAppearance();
+    syncScoreCursor();
+    syncGpNotationRadios(getGpNotationMode());
+    syncGpSheetScale(getGpDisplayScalePercent());
+    const check = (name, value) => document.querySelectorAll(`input[name="${name}"]`).forEach((r) => { r.checked = r.value === value; });
+    check('gpDensityRadio', getGpDensity());
+    check('pageAdvanceRadio', getSongPref('pageTurn') ?? getDefaultPageAdvance());
+    check('landscapePageLayoutRadio', getLandscapePageLayout());
+}
+
+async function relayoutPages() {
+    if (!currentFile || !pageModeRadio?.checked) return;
+    if (isFileType(currentFile, ['gp', 'gp3', 'gp4', 'gp5', 'gpx'])) {
+        const pagesPerView = getPagesPerView('gp');
+        if (gpState.pages?.length) {
+            gpState.currentPageIndex = Math.min(gpState.currentPageIndex, Math.max(0, gpState.pages.length - pagesPerView));
+        }
+        gpState.lastLayoutDimensions = null;
+        renderGPPage(output, true, continuousModeRadio);
+    } else if (isFileType(currentFile, ['txt'])) {
+        await loadFile(currentFile, { hideMenu: false, keepMode: true });
+    } else if (isFileType(currentFile, ['pdf'])) {
+        const pagesPerView = getPagesPerView('pdf');
+        if (pages?.length) {
+            currentPageIndex = Math.min(currentPageIndex, Math.max(0, pages.length - pagesPerView));
+        }
+        doLayoutPages();
+    }
+}
+
+// What a change in Settings would have to redraw, as the open song sees it
+function viewState() {
+    return {
+        layout: getViewSongType() ? getLayout() : null,
+        size: getGpDisplayScalePercent(),
+        density: getGpDensity(),
+        notation: getGpNotationMode(),
+        landscape: getLandscapePageLayout(),
+        minBars: getMinSectionBars(),
+    };
+}
+
+let hiddenViewState = null;
+
+async function applyChangedDefaults() {
+    const before = hiddenViewState;
+    hiddenViewState = null;
+    if (!before || !currentFile) return;
+    applyViewRuntime();
+    const now = viewState();
+    const changed = (key) => before[key] !== now[key];
+    const isGp = isFileType(currentFile, ['gp', 'gp3', 'gp4', 'gp5', 'gpx']);
+    if (changed('layout')) {
+        showViewLayout(now.layout);
+        return;
+    }
+    if (changed('landscape')) await relayoutPages();
+    if (isGp && (changed('size') || changed('density'))) applyGpDisplayScale(output, pageModeRadio?.checked, continuousModeRadio);
+    else if (changed('size') && isFileType(currentFile, ['txt'])) await loadFile(currentFile, { hideMenu: false, keepMode: true });
+    if (isGp && changed('notation')) applyGpNotationMode(now.notation);
+    if (changed('minBars')) window.dispatchEvent(new Event('resize'));
 }
 
 // --- PINCH TO ZOOM TAB SIZE ---
@@ -609,28 +681,10 @@ function setupSettings() {
 
     initScoreCursor();
 
-    // Setup dual-page advance selector
-    let savedPageAdvance = localStorage.getItem('pageAdvancePages');
-    if (!savedPageAdvance) {
-        const legacyAdvanceOne = localStorage.getItem('advanceOnePage');
-        if (legacyAdvanceOne !== null) {
-            savedPageAdvance = legacyAdvanceOne === 'true' ? '1' : '2';
-            localStorage.setItem('pageAdvancePages', savedPageAdvance);
-            localStorage.removeItem('advanceOnePage');
-        } else {
-            savedPageAdvance = '2';
-        }
-    }
-
-    const pageAdvanceRadios = document.querySelectorAll('input[name="pageAdvanceRadio"]');
-    pageAdvanceRadios.forEach(radio => {
-        if (radio.value === savedPageAdvance) {
-            radio.checked = true;
-        }
+    // Page turn (View): this song only. Settings, Reading holds the default.
+    document.querySelectorAll('input[name="pageAdvanceRadio"]').forEach((radio) => {
         radio.addEventListener('change', () => {
-            if (radio.checked) {
-                localStorage.setItem('pageAdvancePages', radio.value);
-            }
+            if (radio.checked) setSongPref('pageTurn', radio.value, getDefaultPageAdvance());
         });
     });
 
@@ -730,37 +784,16 @@ function setupSettings() {
         });
     });
 
-    // Setup Landscape in Page Mode selector (dual vs single page)
-    let savedLandscapeLayout = localStorage.getItem('landscapePageLayout') || getDefaultLandscapePageLayout();
-    const landscapeLayoutRadios = document.querySelectorAll('input[name="landscapePageLayoutRadio"]');
-    landscapeLayoutRadios.forEach(radio => {
-        if (radio.value === savedLandscapeLayout) {
-            radio.checked = true;
-        }
+    // Pages shown in landscape (View): this song only
+    document.querySelectorAll('input[name="landscapePageLayoutRadio"]').forEach((radio) => {
         radio.addEventListener('change', async () => {
-            if (radio.checked) {
-                localStorage.setItem('landscapePageLayout', radio.value);
-                if (currentFile && pageModeRadio && pageModeRadio.checked) {
-                    if (isFileType(currentFile, ['gp', 'gp3', 'gp4', 'gp5', 'gpx'])) {
-                        const pagesPerView = getPagesPerView('gp');
-                        if (gpState.pages?.length) {
-                            gpState.currentPageIndex = Math.min(gpState.currentPageIndex, Math.max(0, gpState.pages.length - pagesPerView));
-                        }
-                        gpState.lastLayoutDimensions = null;
-                        renderGPPage(output, true, continuousModeRadio);
-                    } else if (isFileType(currentFile, ['txt'])) {
-                        await loadFile(currentFile, { hideMenu: false, keepMode: true });
-                    } else if (isFileType(currentFile, ['pdf'])) {
-                        const pagesPerView = getPagesPerView('pdf');
-                        if (pages?.length) {
-                            currentPageIndex = Math.min(currentPageIndex, Math.max(0, pages.length - pagesPerView));
-                        }
-                        doLayoutPages();
-                    }
-                }
-            }
+            if (!radio.checked) return;
+            setSongPref('landscape', radio.value, getDefaultLandscapeLayoutSetting());
+            await relayoutPages();
         });
     });
+    window.addEventListener('majestictab:reader-hidden', () => { hiddenViewState = viewState(); });
+    window.addEventListener('majestictab:reader-shown', applyChangedDefaults);
 
     // Guitar Pro Notation Mode (Tab Only vs Tab + Standard)
     const savedGpNotation = getGpNotationMode();
@@ -1562,6 +1595,10 @@ export async function loadFile(file, { hideMenu = true, keepMode = false } = {})
     output.tabIndex = 0;
     output.focus();
     
+    // This song's own View choices, over Settings, Reading
+    openViewSong(file);
+    applyViewRuntime();
+
     // Apply default view mode based on file type preference
     const modeParam = new URLSearchParams(window.location.search).get('mode');
     if (keepMode && (pageModeRadio.checked || continuousModeRadio.checked)) {
@@ -1573,7 +1610,7 @@ export async function loadFile(file, { hideMenu = true, keepMode = false } = {})
         continuousModeRadio.checked = true;
         pageModeRadio.checked = false;
     } else if (isFileType(file, ['gp', 'gp3', 'gp4', 'gp5', 'gpx'])) {
-        const gpDefault = localStorage.getItem('gpDefaultView') || getDefaultView('gp');
+        const gpDefault = getLayout();
         setGpLayoutMode(gpDefault === 'horizontal' ? 'horizontal' : 'vertical');
         if (gpDefault === 'continuous' || gpDefault === 'horizontal') {
             continuousModeRadio.checked = true;
@@ -1583,13 +1620,13 @@ export async function loadFile(file, { hideMenu = true, keepMode = false } = {})
             continuousModeRadio.checked = false;
         }
     } else if (isFileType(file, ['txt'])) {
-        const txtDefault = localStorage.getItem('txtDefaultView') || getDefaultView('txt');
+        const txtDefault = getLayout();
         const txtScroll = txtDefault === 'continuous' || txtDefault === 'horizontal';
         setTextLayoutMode(txtDefault === 'horizontal' ? 'horizontal' : 'vertical');
         continuousModeRadio.checked = txtScroll;
         pageModeRadio.checked = !txtScroll;
     } else if (isFileType(file, ['pdf'])) {
-        const pdfDefault = localStorage.getItem('pdfDefaultView') || getDefaultView('pdf');
+        const pdfDefault = getLayout();
         if (pdfDefault === 'continuous') {
             continuousModeRadio.checked = true;
             pageModeRadio.checked = false;

@@ -280,7 +280,6 @@
 <div id="viewMenu" class="tools-menu view-menu" role="dialog" aria-label="View" style="display:none;"></div>
 <div id="viewWindowRows" hidden>
   <div id="screenRow">
-    <label class="form-label d-block mb-1 small text-white-50">Screen</label>
     <div class="view-screen-pair">
       <span id="fullscreenCell"><button class="btn btn-sm view-window-btn" id="fullscreenToggleBtn" type="button" title="Toggle fullscreen" aria-pressed="false"><i class="bi-arrows-fullscreen" id="fullscreenIcon" hidden></i><span id="fullscreenLabel">Fullscreen</span><small class="view-window-hint" id="fullscreenHint">Alt+Enter</small></button></span>
       <span id="readingCell"><button class="btn btn-sm view-window-btn" id="readingToggleBtn" type="button" title="Hide the top and bottom bars" aria-pressed="false"><span id="readingLabel">Reading mode</span><small class="view-window-hint">R</small></button></span>
@@ -936,7 +935,6 @@
       </div>
 
       <div id="castPill" style="display:none;">
-        <label class="form-label d-block mb-1 small text-white-50">TV</label>
         <button class="btn btn-sm view-window-btn w-100" id="castToggleBtn" type="button" title="Show the tab on a TV"><span id="castStatusLabel">Cast to TV</span></button>
       </div>
 
@@ -1368,6 +1366,17 @@
       <div id="afStemList" class="d-flex flex-column gap-1" role="group" aria-labelledby="afStemLabel"></div>
     </div>
     </div>
+  </section>
+</div>
+
+<!-- Which tracks are drawn: opened from View's Tracks button. readerViewMenu.js moves #synthTrackVisibilitySection in. -->
+<div id="viewTracksModal" class="theme-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="viewTracksTitle" aria-hidden="true" style="display:none;">
+  <section class="theme-modal-card sound-mixer-card">
+    <header class="theme-modal-header">
+      <h2 class="theme-modal-title mb-0 fs-6 fw-bold" id="viewTracksTitle">Tracks</h2>
+      <button type="button" class="brand-btn theme-modal-close-btn p-1 px-2" id="viewTracksModalCloseBtn" aria-label="Close"><i class="bi-x-lg" aria-hidden="true"></i></button>
+    </header>
+    <div class="theme-modal-body" id="viewTracksBody"></div>
   </section>
 </div>
 

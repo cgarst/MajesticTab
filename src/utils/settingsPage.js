@@ -5,10 +5,14 @@
 // (size, paper, pages) live in the reader's View menu, not here. Notation and the usual guitar are defaults here; the
 // reader's View and Guitar panels override them for the song that is open.
 
-import { getDefaultGpNotationMode, setGpNotationMode } from '../gpProcessor/gpProcessor.js';
+import { getDefaultGpNotationMode, setGpNotationMode, getDefaultGpDisplayScalePercentSetting, getDefaultGpDisplayScalePercent, getDefaultGpDensity } from '../gpProcessor/gpProcessor.js';
+import { getDefaultMinSectionBars, setDefaultMinSectionBars, getDefaultPageAdvance, setDefaultPageAdvance } from './viewPrefs.js';
+import { getDefaultLandscapeLayoutSetting } from './viewModeUtils.js';
+import { getDefaultSheetMode, setSheetMode } from '../themeEngine.js';
+import { setDefaultShowScoreCursor } from './scoreCursor.js';
 import { brandMarkSvg } from '../brandMark.js';
-import { getShowTurnCount, setShowTurnCount } from './turnCount.js';
-import { getBarNumbers, setBarNumbers, getBarNumberColor, setBarNumberColor } from './barNumbers.js';
+import { getDefaultShowTurnCount, setShowTurnCount } from './turnCount.js';
+import { getDefaultBarNumbers, setBarNumbers, getDefaultBarNumberColor, setBarNumberColor } from './barNumbers.js';
 import { getDefaultTabTrackColors, setDefaultTabTrackColors } from './trackColors.js';
 import { canQuitApp } from './quitApp.js';
 import { isNative } from '../webSearch.js';
@@ -19,6 +23,11 @@ import { libraryHere } from '../libraryHere.js';
 import { androidLibraryFilesAvailable, isAndroidLibraryFilesOn, setAndroidLibraryFilesOn } from '../androidLibraryFiles.js';
 
 const $ = (id) => document.getElementById(id);
+
+// Reading's controls show what is saved: each is redrawn when the page is mounted again (a restore, a reset)
+const refreshers = [];
+const refreshReading = () => refreshers.forEach((refresh) => refresh());
+const save = (key, value) => { try { localStorage.setItem(key, value); } catch (_) { /* optional */ } };
 
 // WebKit keeps :hover on the last element under the cursor after it leaves the window, so a row stays highlighted.
 // Mark the document while the pointer is outside so hover styles can step aside.
@@ -78,50 +87,81 @@ function group(title, ...children) {
 }
 
 
-// ---- Defaults for every song: notation, and the usual guitar ----
-function makeNotationDefault() {
-    let current = getDefaultGpNotationMode();
-    const seg = el('div', 'hud-pill-group defaults-pills');
-    seg.setAttribute('role', 'radiogroup');
-    seg.setAttribute('aria-label', 'Notation');
-    [['Tab only', 'tab'], ['Tab and standard', 'scoreTab']].forEach(([label, val]) => {
-        const b = el('button', 'btn btn-sm' + (val === current ? ' active' : ''));
-        b.type = 'button';
-        b.textContent = label;
-        b.addEventListener('click', () => {
-            current = val;
-            setGpNotationMode(val);
-            seg.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
-        });
-        seg.appendChild(b);
-    });
-    return seg;
-}
-
-// ---- Bar numbers on Guitar Pro scores ----
-function makeChoice(label, options, current, onPick) {
+/** A row of choices. `current` reads the value shown; the returned element's refresh() reads it again. */
+export function makeChoice(label, options, current, onPick) {
     const seg = el('div', 'hud-pill-group defaults-pills');
     seg.setAttribute('role', 'radiogroup');
     seg.setAttribute('aria-label', label);
-    options.forEach(([text, val]) => {
-        const b = el('button', 'btn btn-sm' + (val === current ? ' active' : ''));
+    const buttons = options.map(([text, val]) => {
+        const b = el('button', 'btn btn-sm');
         b.type = 'button';
         b.textContent = text;
         b.addEventListener('click', () => {
             onPick(val);
-            seg.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+            seg.refresh();
         });
         seg.appendChild(b);
+        return [b, val];
     });
+    seg.refresh = () => {
+        const value = current();
+        buttons.forEach(([b, val]) => b.classList.toggle('active', val === value));
+    };
+    seg.refresh();
     return seg;
 }
 
+/** makeChoice for a saved default. */
+function makeDefault(label, options, current, onPick) {
+    const seg = makeChoice(label, options, current, onPick);
+    refreshers.push(seg.refresh);
+    return seg;
+}
+
+// ---- Defaults for every song: notation ----
+const makeNotationDefault = () => makeDefault('Notation', [['Tab only', 'tab'], ['Tab and standard', 'scoreTab']], getDefaultGpNotationMode, setGpNotationMode);
+
+// ---- Size, spacing, paper and pages ----
+function makeSizeDefault() {
+    const range = el('input', 'form-range');
+    Object.assign(range, { type: 'range', min: 50, max: 150, step: 5 });
+    range.setAttribute('aria-label', 'Size');
+    const value = el('span', 'small tnum');
+    const refresh = () => {
+        range.value = String(getDefaultGpDisplayScalePercentSetting());
+        value.textContent = `${range.value}%`;
+    };
+    range.addEventListener('input', () => { save('gpSheetScale', range.value); value.textContent = `${range.value}%`; });
+    refresh();
+    refreshers.push(refresh);
+    const wrap = el('div', 'd-flex align-items-center gap-2 settings-size');
+    wrap.append(range, value);
+    return wrap;
+}
+
+function makePageRows() {
+    return [
+        row('Size', 'How large the tab is drawn.', makeSizeDefault()),
+        row('Note spacing', 'How closely a Guitar Pro tab packs its notes.',
+            makeDefault('Note spacing', [['Auto', 'auto'], ['Tight', 'tight'], ['Compact', 'compact'], ['Normal', 'normal'], ['Roomy', 'roomy']],
+                getDefaultGpDensity, (v) => save('gpNoteDensity', v))),
+        row('Paper', 'The color of the page under the notation.',
+            makeDefault('Paper', [['Auto', 'auto'], ['Light', 'light'], ['Dark', 'dark'], ['Theme', 'theme']], getDefaultSheetMode, setSheetMode)),
+        row('Pages shown in landscape', '',
+            makeDefault('Pages shown in landscape', [['As many as fit', 'dual'], ['One page', 'single']],
+                getDefaultLandscapeLayoutSetting, (v) => save('landscapePageLayout', v))),
+        row('Page turn', 'How far a turn moves when more than one page shows.',
+            makeDefault('Page turn', [['One page', '1'], ['Whole view', '2']], getDefaultPageAdvance, setDefaultPageAdvance)),
+    ];
+}
+
+// ---- Bar numbers on Guitar Pro scores ----
 function makeBarNumberRows() {
     const rows = [
         row('Bar numbers', 'Which bars of a Guitar Pro tab are numbered. From file follows what the tab saved.',
-            makeChoice('Bar numbers', [['First of each line', 'line'], ['Every bar', 'all'], ['Hidden', 'hidden'], ['From file', 'file']], getBarNumbers(), setBarNumbers)),
+            makeDefault('Bar numbers', [['First of each line', 'line'], ['Every bar', 'all'], ['Hidden', 'hidden'], ['From file', 'file']], getDefaultBarNumbers, setBarNumbers)),
         row('Bar number color', 'Gray, or a louder red.',
-            makeChoice('Bar number color', [['Gray', 'gray'], ['Red', 'red']], getBarNumberColor(), setBarNumberColor))
+            makeDefault('Bar number color', [['Gray', 'gray'], ['Red', 'red']], getDefaultBarNumberColor, setBarNumberColor))
     ];
     rows[0].querySelector('.defaults-pills').classList.add('bar-number-pills');
     return rows;
@@ -181,11 +221,12 @@ function makeStringingRow() {
     return row('Stringing', 'Standard puts the high string on top, as in tab; upside down puts the low string on top.', seg);
 }
 
-function makeSwitchRow({ id, title, help, checked, onChange }) {
+function makeSwitchRow({ id, title, help, checked, read, onChange }) {
     const sw = el('input', 'form-check-input theme-switch');
     sw.type = 'checkbox';
     sw.id = id;
-    sw.checked = checked;
+    sw.checked = read ? read() : checked;
+    if (read) refreshers.push(() => { sw.checked = read(); });
     sw.setAttribute('aria-label', title);
     sw.addEventListener('change', () => onChange(sw.checked));
     const wrap = el('div', 'form-check form-switch mb-0');
@@ -206,7 +247,7 @@ function makeTurnCountRow() {
         id: 'turnCountSwitch',
         title: 'Page turn countdown',
         help: 'In the vertical layout, count 3, 2, 1 with an arrow before the page turns while a Guitar Pro or text tab plays.',
-        checked: getShowTurnCount(),
+        read: getDefaultShowTurnCount,
         onChange: setShowTurnCount
     });
 }
@@ -216,7 +257,7 @@ function makeTrackColorsRow() {
         id: 'settingsTrackColorSwitch',
         title: 'Color by track',
         help: 'When a Guitar Pro tab shows more than one track, give each its fretboard color. To change it for one song, use View.',
-        checked: getDefaultTabTrackColors(),
+        read: getDefaultTabTrackColors,
         onChange: setDefaultTabTrackColors
     });
     return r;
@@ -337,6 +378,7 @@ export function initSettingsPage() {
 
     // Reading: how a new tab opens. The defaults modal's own rows live here now, so there is no second Settings
     if (defaultsBtn) {
+        let resetRow = null;
         const defaultsModal = $('defaultsModal');
         const defaultRows = (title, sectionIndex, helps) => {
             const sec = defaultsModal?.querySelectorAll('.defaults-section')[sectionIndex];
@@ -354,7 +396,7 @@ export function initSettingsPage() {
             'Always show 6 strings, or 7 or 8 for extended range guitars. "From file" keeps what the tab was saved with.',
             'Always show 4 strings, or 5 or 6 for extended range basses.'
         ]);
-        const notationRow = row('A new tab shows', 'Tab only, or tab with the standard staff above it. Change it for one song in View.', makeNotationDefault());
+        const notationRow = row('A new tab shows', 'Tab only, or tab with the standard staff above it. View changes it for one song.', makeNotationDefault());
         if (viewGroup) {
             viewGroup.querySelector('.srows').appendChild(notationRow);
             panes.reading.appendChild(viewGroup);
@@ -371,44 +413,35 @@ export function initSettingsPage() {
             ''
         ]);
         if (practiceGroup) panes.player.appendChild(practiceGroup);
+        panes.reading.appendChild(group('Page', ...makePageRows()));
         const resetBtn = $('defaultsResetBtn');
         if (resetBtn) {
             resetBtn.className = 'btn btn-sm srow-ghost';
             resetBtn.textContent = 'Reset';
-            const resetRow = row('Reset these defaults', 'Back to Vertical for score and text, Page for PDF, default string counts from the file and full band (in Player).', resetBtn);
-            const host = viewGroup?.querySelector('.srows');
-            if (host) host.appendChild(resetRow); else panes.reading.appendChild(group('', resetRow));
+            // main.js resets the radios (layouts, strings, sound, practice); the rest of Reading is reset here
+            resetBtn.addEventListener('click', () => {
+                setGpNotationMode('tab');
+                setDefaultTabTrackColors(false);
+                setDefaultShowScoreCursor(true);
+                setSheetMode('light');
+                setBarNumbers('line');
+                setBarNumberColor('gray');
+                setShowTurnCount(true);
+                setDefaultMinSectionBars(4);
+                ['gpSheetScale', 'gpNoteDensity', 'landscapePageLayout', 'pageAdvancePages'].forEach((key) => localStorage.removeItem(key));
+                refreshReading();
+            });
+            resetRow = row('Reset these defaults', 'Everything in Reading, and the default strings, sound and practice in Player.', resetBtn);
         }
         defaultsBtn.remove();
         defaultsModal?.remove();
 
-        const makeMinBarsSelector = () => {
-            let current = 4;
-            try {
-                const stored = parseInt(localStorage.getItem('majestictab.sectionMinBars'), 10);
-                if ([1, 2, 4, 8].includes(stored)) current = stored;
-            } catch (_) {}
-            const seg = el('div', 'hud-pill-group defaults-pills');
-            seg.setAttribute('role', 'radiogroup');
-            seg.setAttribute('aria-label', 'Minimum section size');
-            [1, 2, 4, 8].forEach(val => {
-                const b = el('button', 'btn btn-sm' + (val === current ? ' active' : ''));
-                b.type = 'button';
-                b.textContent = `${val} ${val === 1 ? 'bar' : 'bars'}`;
-                b.addEventListener('click', () => {
-                    try { localStorage.setItem('majestictab.sectionMinBars', String(val)); } catch (_) {}
-                    seg.querySelectorAll('button').forEach(btn => btn.classList.remove('active'));
-                    b.classList.add('active');
-                    window.dispatchEvent(new Event('resize'));
-                });
-                seg.appendChild(b);
-            });
-            return seg;
-        };
         panes.reading.appendChild(group('Tracks', makeTrackColorsRow()));
         panes.reading.appendChild(group('Bar numbers', ...makeBarNumberRows()));
         panes.reading.appendChild(group('While playing', makeTurnCountRow()));
-        panes.reading.appendChild(group('Song sections', row('Minimum section size', 'Shorter labeled sections are joined with adjacent parts.', makeMinBarsSelector())));
+        panes.reading.appendChild(group('Song sections', row('Minimum section size', 'Shorter labeled sections are joined with adjacent parts.',
+            makeDefault('Minimum section size', [[`1 bar`, 1], ['2 bars', 2], ['4 bars', 4], ['8 bars', 8]], getDefaultMinSectionBars, setDefaultMinSectionBars))));
+        if (resetRow) panes.reading.appendChild(group('', resetRow));
     }
 
     // Controls: the key and gamepad reference lives in the page, not in a popup
@@ -730,6 +763,7 @@ export function mountSettingsPage(container) {
     if (soundPane && sf && !soundPane.contains(sf)) {
         soundPane.appendChild(sf);
     }
+    refreshReading();
     built.resetToList();
     if (wantedSection) built.show(wantedSection);
     wantedSection = null;

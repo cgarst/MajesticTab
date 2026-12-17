@@ -1,27 +1,40 @@
 // Show or hide the cursor over the notes (Guitar Pro cursor, text reading marker, PDF marker) in every layout.
-// One stored value, set from View and from Settings > Defaults; the two controls follow each other.
+// Settings, Reading holds the default (scoreCursorDefaultRadio); View changes the open song (scoreCursorRadio).
+import { getSongPref, setSongPref } from './viewPrefs.js';
+
 const KEY = 'showScoreCursor';
 
-export function getShowScoreCursor() {
+export function getDefaultShowScoreCursor() {
     return localStorage.getItem(KEY) !== 'false';
 }
 
-function sync() {
+export const getShowScoreCursor = () => getSongPref('cursor') ?? getDefaultShowScoreCursor();
+
+export function syncScoreCursor() {
     const show = getShowScoreCursor();
     document.body.classList.toggle('cursor-off', !show);
-    document.querySelectorAll('input[name="scoreCursorRadio"], input[name="scoreCursorDefaultRadio"]').forEach((r) => {
-        r.checked = r.value === (show ? 'show' : 'hide');
+    const check = (name, on) => document.querySelectorAll(`input[name="${name}"]`).forEach((r) => {
+        r.checked = r.value === (on ? 'show' : 'hide');
     });
+    check('scoreCursorRadio', show);
+    check('scoreCursorDefaultRadio', getDefaultShowScoreCursor());
 }
 
-export function setShowScoreCursor(show) {
+export function setDefaultShowScoreCursor(show) {
     localStorage.setItem(KEY, show ? 'true' : 'false');
-    sync();
+    syncScoreCursor();
 }
 
 export function initScoreCursor() {
-    sync();
-    document.querySelectorAll('input[name="scoreCursorRadio"], input[name="scoreCursorDefaultRadio"]').forEach((r) => {
-        r.addEventListener('change', () => { if (r.checked) setShowScoreCursor(r.value === 'show'); });
+    syncScoreCursor();
+    document.querySelectorAll('input[name="scoreCursorDefaultRadio"]').forEach((r) => {
+        r.addEventListener('change', () => { if (r.checked) setDefaultShowScoreCursor(r.value === 'show'); });
+    });
+    document.querySelectorAll('input[name="scoreCursorRadio"]').forEach((r) => {
+        r.addEventListener('change', () => {
+            if (!r.checked) return;
+            setSongPref('cursor', r.value === 'show', getDefaultShowScoreCursor());
+            syncScoreCursor();
+        });
     });
 }
