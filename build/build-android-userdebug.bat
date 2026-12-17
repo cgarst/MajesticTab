@@ -1,5 +1,5 @@
 @echo off
-rem Builds the debuggable Android APK (the same build as `node build/build-tauri.mjs android --debug`: debug-signed, its
+rem Builds the debuggable Android APK, arm64 only (`node build/build-tauri.mjs android --debug --arm64`: debug-signed, its
 rem WebView attachable over CDP) and installs it on a device over adb, USB or wireless. The APK is also left in dist\.
 rem The same as build-android-userdebug.sh, for cmd and PowerShell.
 rem
@@ -84,7 +84,7 @@ rem is put back here, whether or not the build succeeds
 set "SAVED=%TEMP%\majestictab-cargo-lock-%RANDOM%"
 copy /y "%LOCK%" "%SAVED%" >nul || exit /b 1
 pushd "%ROOT%"
-node build\build-tauri.mjs android --debug
+node build\build-tauri.mjs android --debug --arm64
 set BUILT=%ERRORLEVEL%
 popd
 copy /y "%SAVED%" "%LOCK%" >nul

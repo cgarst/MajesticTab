@@ -24,7 +24,8 @@ const channel = channelOption ? channelOption.slice('--channel='.length) : targe
 const channelCapabilities = isValidChannel(channel) ? channels[channel].capabilities : {};
 const debugTools = buildOptions.includes('--debug-tools') || buildOptions.includes('--debug');
 const macosX64 = buildOptions.includes('--x86_64');
-const windowsArm64 = buildOptions.includes('--arm64');
+const arm64Only = buildOptions.includes('--arm64');
+const windowsArm64 = arm64Only && target === 'windows';
 const macosAppStore = buildOptions.includes('--appstore') || channel === 'appstore-mac';
 // The fdroid channel builds one APK per ABI (F-Droid has no split support of its own: one Builds entry each). The digit
 // is added to the versionCode (10 * versionCode + digit, F-Droid's VercodeOperation) so that on a device that runs
@@ -87,9 +88,11 @@ if (!validTargets.includes(target)
   || (buildOptions.includes('--debug-tools') && buildOptions.includes('--debug'))
   || (debugTools && (target === 'android' || target === 'ios') && buildOptions.includes('--debug-tools'))
   || (macosX64 && target !== 'macos')
-  || (windowsArm64 && target !== 'windows')
+  || (arm64Only && target !== 'windows' && target !== 'android')
+  // Play carries every ABI, and fdroid picks its one with --abi.
+  || (arm64Only && target === 'android' && (channel === 'play' || channel === 'fdroid'))
   || (macosAppStore && (target !== 'macos' || macosX64))) {
-  console.error(`Usage: node build/build-tauri.mjs [${validTargets.join('|')}] [--debug-tools|--debug] [--x86_64 (macos only)] [--arm64 (windows only)] [--appstore (macos only, sandboxed Mac App Store build)] [--channel=<${Object.keys(channels).join('|')}> (default ${DEFAULT_CHANNEL}; must match the target platform)]`);
+  console.error(`Usage: node build/build-tauri.mjs [${validTargets.join('|')}] [--debug-tools|--debug] [--x86_64 (macos only)] [--arm64 (windows, or an arm64-only android APK; not play or fdroid)] [--appstore (macos only, sandboxed Mac App Store build)] [--channel=<${Object.keys(channels).join('|')}> (default ${DEFAULT_CHANNEL}; must match the target platform)]`);
   process.exit(2);
 }
 
@@ -671,7 +674,8 @@ if (target === 'android') {
   // The play channel carries arm64, armv7 and x86_64 (emulators, ChromeOS, x86 tablets) in one APK and AAB. The fdroid
   // channel builds one ABI per run (--abi), with its own versionCode.
   const abiConfig = abi ? fdroidAbis[abi] : null;
-  const androidTargets = abiConfig ? [abiConfig.tauriTarget] : ['aarch64', 'armv7', 'x86_64'];
+  // `--arm64` is the local scripts' shortcut: one ABI, for the phone or tablet being installed to.
+  const androidTargets = abiConfig ? [abiConfig.tauriTarget] : arm64Only ? ['aarch64'] : ['aarch64', 'armv7', 'x86_64'];
   // The play channel has its own versionCode so betas and releases of one version can all be uploaded (build/play-version-code.mjs).
   const androidVersionCode = abiConfig
     ? expectedVersionCode * 10 + abiConfig.versionDigit
@@ -715,13 +719,15 @@ if (target === 'android') {
     const aligned = path.join(distDir, 'MajesticTab-android-aligned.apk');
     // The fdroid channel (no Google Play services, no self-update) is the GitHub release's libre APK.
     const signed = path.join(distDir, channel === 'fdroid' ? `MajesticTab-android-libre-no-update-${abi}.apk` : 'MajesticTab-android.apk');
-    run(path.join(buildTools, 'zipalign' + (process.platform === 'win32' ? '.exe' : '')), ['-f', '-p', '4', apk, aligned]);
-    run(path.join(buildTools, 'apksigner' + ext), [
+    run(path.join(buildTools, 'zipalign' + (process.platform === 'win32' ? '.exe' : '')), ['-f', '-p', '4', apk, aligned], { shell: false });
+    // apksigner is a .bat on Windows, so it needs the shell, which splits an unquoted path at its spaces.
+    const quote = (value) => (process.platform === 'win32' ? `"${value}"` : value);
+    run(quote(path.join(buildTools, 'apksigner' + ext)), [
       // Keep zipalign's layout: apksigner would otherwise realign the entries, and F-Droid's reproducible-build check
       // (apksigcopier) could no longer copy the signature onto its own unsigned build.
-      'sign', '--alignment-preserved', '--ks', keystore, '--ks-key-alias', keyAlias,
+      'sign', '--alignment-preserved', '--ks', quote(keystore), '--ks-key-alias', quote(keyAlias),
       '--ks-pass', 'env:ANDROID_KEYSTORE_PASSWORD', '--key-pass', 'env:ANDROID_KEY_PASSWORD',
-      '--out', signed, aligned,
+      '--out', quote(signed), quote(aligned),
     ], { env: { ...env, ANDROID_KEYSTORE_PASSWORD: keystorePassword, ANDROID_KEY_PASSWORD: keyPassword } });
     await rm(aligned, { force: true });
     await rm(signed + '.idsig', { force: true });
@@ -744,7 +750,7 @@ if (target === 'android') {
       run(path.join(javaHome, 'bin', 'jarsigner' + (process.platform === 'win32' ? '.exe' : '')), [
         '-keystore', keystore, '-storepass:env', 'ANDROID_KEYSTORE_PASSWORD', '-keypass:env', 'ANDROID_KEY_PASSWORD',
         '-sigalg', 'SHA256withRSA', '-digestalg', 'SHA-256', signedAab, keyAlias,
-      ], { env: { ...env, ANDROID_KEYSTORE_PASSWORD: keystorePassword, ANDROID_KEY_PASSWORD: keyPassword } });
+      ], { shell: false, env: { ...env, ANDROID_KEYSTORE_PASSWORD: keystorePassword, ANDROID_KEY_PASSWORD: keyPassword } });
     }
   } else {
     await mkdir(distDir, { recursive: true });

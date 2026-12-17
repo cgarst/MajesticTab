@@ -1,5 +1,5 @@
 @echo off
-rem Builds the release Android APK, signed with the release key named in .env at the repo root (ANDROID_KEYSTORE_FILE,
+rem Builds the release Android APK (arm64 only), signed with the release key named in .env at the repo root (ANDROID_KEYSTORE_FILE,
 rem ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS; build-tauri.mjs loads them), and installs it on a device over adb, USB
 rem or wireless. The APK is also left in dist\. For the debug build use build-android-userdebug.bat.
 rem
@@ -90,7 +90,7 @@ rem is put back here, whether or not the build succeeds
 set "SAVED=%TEMP%\majestictab-cargo-lock-%RANDOM%"
 copy /y "%LOCK%" "%SAVED%" >nul || exit /b 1
 pushd "%ROOT%"
-node build\build-tauri.mjs android
+node build\build-tauri.mjs android --arm64
 set BUILT=%ERRORLEVEL%
 popd
 copy /y "%SAVED%" "%LOCK%" >nul

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the debuggable Android APK (the same build as `node build/build-tauri.mjs android --debug`: debug-signed, its
+# Builds the debuggable Android APK, arm64 only (`node build/build-tauri.mjs android --debug --arm64`: debug-signed, its
 # WebView attachable over CDP) and installs it on a device over adb, USB or wireless. The APK is also left in dist/.
 #
 #   build/build-android-userdebug.sh                    build, install and start the app
@@ -74,7 +74,7 @@ if [ "$BUILD" = 1 ]; then
     saved="$(mktemp)"
     cp "$LOCK" "$saved"
     trap 'cp "$saved" "$LOCK"; rm -f "$saved"' EXIT
-    (cd "$ROOT_DIR" && node build/build-tauri.mjs android --debug)
+    (cd "$ROOT_DIR" && node build/build-tauri.mjs android --debug --arm64)
 fi
 [ -f "$APK" ] || { echo "There is no dist/$(basename "$APK"). Run without --no-build." >&2; exit 1; }
 [ "$INSTALL" = 1 ] || { echo "Built $APK"; exit 0; }
