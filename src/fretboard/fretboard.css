@@ -245,6 +245,11 @@ body.library-view-active .fretboard-dock {
   visibility: hidden;
 }
 
+/* Coming or going: it slides in and out at its own edge */
+.fretboard-neck-cell.is-sliding {
+  overflow: hidden;
+}
+
 .fretboard-neck-cell .fretboard-svg {
   width: 100%;
   height: 100%;

@@ -412,29 +412,49 @@ class FretboardController {
         this.placeCells(shown, animate && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
     }
 
-    /** Put the shown necks in their places, sliding and fading there when `animate`. */
+    /**
+     * Put the shown necks in their places. When `animate`, a returning neck slides in from its nut's
+     * side, a resting one slides back out there, and the others move and resize to match.
+     */
     placeCells(shown, animate) {
         const places = placeNecks(this.necks.map(n => neckViewHeight(n.spec.stringCount)), shown, SVG_WIDTH, this.boxHeight());
         const before = this.necks.map(({ host }) => (host.classList.contains('is-away') ? null : host.getBoundingClientRect()));
         const easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
+        // With none coming in, the leaving neck is gone before the others take its room
+        const makeWay = places.some((place, i) => place && !before[i]) ? 0 : 250;
         this.necks.forEach(({ host, view }, i) => {
             const place = places[i];
             host.getAnimations?.().forEach(a => a.cancel());
+            view.svg.getAnimations?.().forEach(a => a.cancel());
+            host.classList.remove('is-sliding');
             host.classList.toggle('is-away', !place);
+            const offstage = `translateX(${view.isLeftHanded ? 100 : -100}%)`;
+            // The neck slides within its own cell, so it never crosses a neighbour
+            const slide = (frames, timing) => {
+                host.classList.add('is-sliding');
+                view.svg.animate(frames, timing).onfinish = () => host.classList.remove('is-sliding');
+            };
             if (!place) {
-                if (animate && before[i]) host.animate([{ opacity: 1, visibility: 'visible' }, { opacity: 0, visibility: 'visible' }], { duration: 150, easing });
+                if (!animate || !before[i]) return;
+                host.animate([{ visibility: 'visible' }, { visibility: 'visible' }], { duration: 250 });
+                slide([{ transform: 'none' }, { transform: offstage }], { duration: 250, easing: 'ease-in', fill: 'forwards' });
                 return;
             }
             for (const [side, share] of Object.entries(place)) host.style[side] = `${share * 100}%`;
             view.svg.classList.toggle('is-full', place.width > 0.75);
             if (!animate) return;
-            if (!before[i]) return host.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 250, easing });
+            if (!before[i]) {
+                const overshoot = `translateX(${view.isLeftHanded ? -2 : 2}%)`;
+                slide([{ transform: offstage }, { transform: overshoot, offset: 0.75 }, { transform: 'none' }],
+                    { duration: 400, delay: 150, easing: 'ease-out', fill: 'backwards' });
+                return;
+            }
             const after = host.getBoundingClientRect();
             if (!after.width) return;
             host.animate([
                 { transform: `translate(${before[i].left - after.left}px, ${before[i].top - after.top}px) scale(${before[i].width / after.width})` },
                 { transform: 'none' }
-            ], { duration: 350, easing });
+            ], { duration: 350, delay: makeWay, easing, fill: 'backwards' });
         });
     }
 
