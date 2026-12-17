@@ -5,6 +5,7 @@
 // docks (design.css). The map state and the way into the Map sheet are the Sound panel's
 // Mapping row (mapRow.js). The sheet drives the existing sync controls (tap mode, the point editor) rather than copying them.
 
+import { uncheckedMap } from './mapDoubts.js';
 import { getSongKey, playerState } from '../soundPlayer.js';
 import { getActiveRecording, getActiveMedia, getEmbeddedSyncPoints } from './realAudioController.js';
 import { loadRecord, asideRecord, SYNC_CHANGED_EVENT } from './syncStore.js';
@@ -72,15 +73,16 @@ export function initScoreRecordingStrip() {
 
     function draw(force = false) {
         const dur = rec && durationOf(rec);
-        const key = `${recKey}|${points.length}|${summary.full}|${summary.flaggedBar}|${canAuthor()}|${dur}`;
+        const unsure = Boolean(rec?.media) && Boolean(uncheckedMap(getSongKey(), rec.media, points));
+        const key = `${recKey}|${unsure}|${points.length}|${summary.full}|${summary.flaggedBar}|${canAuthor()}|${dur}`;
         if (!force && key === drawnKey) return;
         drawnKey = key;
         const n = points.length;
         const label = n ? syncStateText(n, summary, fromHost) : 'Not mapped';
         const aside = !n && rec && rec.kind !== 'embedded' && Boolean(asideRecord(getSongKey(), rec.media));
-        const hint = aside ? 'The map is turned off. Open Mapping to use it again.' : n ? '' : 'Add map points so the cursor follows.';
+        const hint = aside ? 'The map is turned off. Open Mapping to use it again.' : unsure ? 'Unsure. Play it, then keep or discard it.' : n ? '' : 'Add map points so the cursor follows.';
         // The map state and the way into mapping are the Sound panel's Mapping row (mapRow.js)
-        reportMapping('score', rec ? { state: label, hint, unmapped: !n && !aside, check: Boolean(summary.flaggedBar), run: canAuthor() ? openMapping : null } : null);
+        reportMapping('score', rec ? { state: label, hint, unmapped: !n && !aside, check: unsure || Boolean(summary.flaggedBar), run: canAuthor() ? openMapping : null } : null);
     }
 
     function openMapping() {

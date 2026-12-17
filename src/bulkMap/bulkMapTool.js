@@ -6,6 +6,8 @@ import { folderLibrarySongs } from '../folderLibrarySongs.js';
 import { getFolderLibrary, fileForPath } from '../folderLibraryPath.js';
 import { pathPlayerKey, pathWritesDone, mediaOfRecording } from '../folderLibraryPlayer.js';
 import { autoMap } from '../audioSync/autoMap.js';
+import { loadRecord } from '../audioSync/syncStore.js';
+import { uncheckedMap } from '../audioSync/mapDoubts.js';
 import { startBackgroundTask } from '../utils/backgroundTask.js';
 import { unmappedTabsForSong, createMapRun, isGpScore } from './mapQueue.js';
 import { readEmbeddedSyncCache, checkEmbeddedSyncTabs } from '../storage/embeddedAudioCache.js';
@@ -17,6 +19,7 @@ const baseName = (p) => String(p || '').slice(String(p || '').lastIndexOf('/') +
 
 let artist = ''; // '' is every artist
 const excluded = new Set(); // entry ids deselected by the user
+const toCheck = new Map(); // entry id -> { entry, songKey, media } of a borderline result, listed until kept or discarded
 let listedCount = null;
 const listeners = new Set();
 let run = null; // outlives the page: leaving Tools does not stop it
@@ -96,8 +99,20 @@ async function mapEntry(entry, { signal, onProgress }) {
         title: entry.song.title,
     });
     if (!songKey) throw new Error('This song is not in the library.');
-    await autoMap(songKey, media, { scoreBytes, signal, onProgress });
+    const result = await autoMap(songKey, media, { scoreBytes, signal, onProgress });
     await pathWritesDone(songKey);
+    if (result.unchecked) toCheck.set(entry.id, { entry, songKey, media });
+    else toCheck.delete(entry.id);
+    return result;
+}
+
+const needsCheck = ({ songKey, media }) => Boolean(uncheckedMap(songKey, media, loadRecord(songKey, media)?.points));
+
+/** Opens a tab that would not map, to see what is wrong with it. Back returns here and the run keeps its results. */
+async function openForReview(entry) {
+    if (!entry) return;
+    const { openLibraryTab } = await import('../libraryModal.js');
+    await openLibraryTab(entry.song.id, entry.tab.sha256);
 }
 
 function startRun(entries) {
@@ -135,11 +150,13 @@ export function renderBulkMapTool(container) {
     function rowHtml(entry) {
         const item = run?.items.get(entry.id);
         const active = item?.state === 'mapping' || item?.state === 'queued';
-        const done = item?.state === 'done';
+        const check = toCheck.has(entry.id);
+        const done = item?.state === 'done' || check;
         const running = Boolean(run?.running);
         const pos = item?.state === 'queued' ? (run.queuePosition?.(entry.id) ?? -1) : -1;
         const status = item?.state === 'mapping' ? `Mapping ${item.progress}%`
             : item?.state === 'queued' ? (pos === 1 ? 'Queued · next' : pos > 1 ? `Queued · ${pos} in line` : 'Queued')
+            : check ? 'Mapped, check it'
             : done ? 'Mapped'
             : item?.state === 'failed' ? item.message : '';
         const sub = [
@@ -157,7 +174,8 @@ export function renderBulkMapTool(container) {
             </div>
             <div class="missingtabs-meta">
               ${active ? `<span class="missingtabs-state" title="${esc(status)}">${esc(status)}</span>`
-                : done ? ''
+                : done && !check ? ''
+                : check || item?.state === 'failed' ? `<button type="button" class="btn btn-sm btn-theme-outline" data-act="review" data-entry-id="${esc(entry.id)}" aria-label="Review ${esc(entry.song.artist)} – ${esc(entry.song.title)}">Review</button>`
                 : `<button type="button" class="btn btn-sm btn-theme-outline" data-act="map-one" data-entry-id="${esc(entry.id)}" aria-label="Map ${esc(entry.song.artist)} – ${esc(entry.song.title)}">Map</button>`}
             </div>
             ${item?.state === 'mapping' ? `<span class="missingtabs-bar" style="transform: scaleX(${item.progress / 100})"></span>` : ''}
@@ -171,7 +189,7 @@ export function renderBulkMapTool(container) {
         const artists = [...new Set(entries.map((e) => e.song.artist))].sort(byText);
         if (artist && !artists.includes(artist)) artist = '';
         const scoped = artist ? entries.filter((e) => e.song.artist === artist) : entries;
-        const remaining = scoped.filter((e) => !run?.items.has(e.id) || run.items.get(e.id).state === 'failed');
+        const remaining = scoped.filter((e) => !toCheck.has(e.id) && (!run?.items.has(e.id) || run.items.get(e.id).state === 'failed'));
         const left = remaining.filter((e) => !excluded.has(e.id));
         const running = Boolean(run?.running);
         const done = run?.count('done') || 0;
@@ -189,7 +207,7 @@ export function renderBulkMapTool(container) {
         const summaryText = !running && settled ? [done ? `${done.toLocaleString()} mapped` : '', failed ? `${failed.toLocaleString()} failed` : ''].filter(Boolean).join(' · ') : '';
         const action = running ? '<button type="button" class="btn btn-sm btn-theme-outline" data-act="stop">Stop</button>'
             : remaining.length ? `<button type="button" class="btn btn-sm btn-theme-primary" data-act="map-all" ${left.length ? '' : 'disabled'}>${left.length ? `Map ${plural(left.length, 'tab', 'tabs')}` : 'Map'}</button><button type="button" class="ct-text" data-act="select-all">Select all</button><button type="button" class="ct-text" data-act="select-none">Select none</button>` : '';
-        const unmapped = entries.filter((e) => run?.items.get(e.id)?.state !== 'done');
+        const unmapped = entries.filter((e) => !toCheck.has(e.id) && run?.items.get(e.id)?.state !== 'done');
         const baseStats = unmapped.length
             ? `${plural(unmapped.length, 'tab', 'tabs')} without a mapping · ${plural(new Set(unmapped.map((e) => e.song.id)).size, 'song', 'songs')}`
             : 'No Guitar Pro tabs with full band audio are missing a mapping.';
@@ -214,7 +232,12 @@ export function renderBulkMapTool(container) {
         const { entries: list, unchecked } = await scanUnmappedTabs();
         if (!alive) return;
         // A tab mapped in this session stays listed as Mapped, though the library no longer counts it
-        const kept = (entries || []).filter((e) => run?.items.get(e.id)?.state === 'done' && !list.some((x) => x.id === e.id));
+        const kept = (entries || []).filter((e) => !toCheck.has(e.id) && run?.items.get(e.id)?.state === 'done' && !list.some((x) => x.id === e.id));
+        // One to check stays listed across visits to the reader, until it is kept or discarded there
+        for (const [id, held] of toCheck) {
+            if (!needsCheck(held)) toCheck.delete(id);
+            else if (!list.some((x) => x.id === id)) kept.push(held.entry);
+        }
         publishCount(list.length);
         entries = [...list, ...kept];
         render();
@@ -227,8 +250,9 @@ export function renderBulkMapTool(container) {
         const { act, entryId } = button.dataset;
         const scoped = artist ? entries.filter((x) => x.song.artist === artist) : entries;
         if (act === 'stop') run?.stop();
-        else if (act === 'map-all') startRun(scoped.filter((x) => !excluded.has(x.id) && run?.items.get(x.id)?.state !== 'done'));
+        else if (act === 'map-all') startRun(scoped.filter((x) => !excluded.has(x.id) && !toCheck.has(x.id) && run?.items.get(x.id)?.state !== 'done'));
         else if (act === 'map-one') startRun(entries.filter((x) => x.id === entryId));
+        else if (act === 'review') openForReview(entries.find((x) => x.id === entryId));
         else if (act === 'select-all' || act === 'select-none') {
             const on = act === 'select-all';
             for (const x of scoped) {

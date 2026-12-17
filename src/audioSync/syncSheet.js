@@ -24,7 +24,7 @@ import { decodeOnsets } from './onsets.js';
 import { getRecordingMeta } from './recordingMeta.js';
 import { stemSetName } from './stemSet.js';
 import { autoMap, canAutoMap } from './autoMap.js';
-import { doubtfulIds } from './mapDoubts.js';
+import { doubtfulIds, uncheckedMap, saveUnchecked } from './mapDoubts.js';
 
 const MODAL = 'syncSheetModal';
 const $ = (id) => document.getElementById(id);
@@ -115,7 +115,7 @@ async function runAutoMap(songKey, media) {
         });
         if (mapping !== run) return;
         mapping = null;
-        showToast(`Mapped ${done.placed} of ${done.total} bars${done.doubtful ? `, ${done.doubtful} worth checking` : ''}`, 'success');
+        showToast(done.unchecked ? 'Mapped, but unsure. Play it, then keep or discard it.' : `Mapped ${done.placed} of ${done.total} bars${done.doubtful ? `, ${done.doubtful} worth checking` : ''}`, 'success');
     } catch (e) {
         if (mapping !== run) return;
         mapping = null;
@@ -243,7 +243,30 @@ function render() {
         body.append(el('p', 'sync-sheet-note', `Copied from ${from}.`));
     }
 
-    const tap = el('button', 'btn btn-theme-primary sync-sheet-primary', has ? 'Tap along again' : 'Tap along');
+    const unchecked = media && !fromHost ? uncheckedMap(getSongKey(), media, points) : null;
+    if (unchecked) {
+        body.append(el('p', 'sync-sheet-note', 'This mapping is unsure. Play the song, then keep or discard it.'));
+        const settle = (discard) => {
+            const key = getSongKey();
+            saveUnchecked(key, media, null);
+            if (discard) {
+                saveRecord(key, media, unchecked.previous, undefined, undefined, 'bar');
+                window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
+            }
+            showToast(discard ? 'Mapping discarded' : 'Mapping kept', 'success');
+            render();
+            $('syncSheetBody')?.querySelector('.sync-sheet-primary')?.focus();
+        };
+        const keep = el('button', 'btn btn-theme-primary sync-sheet-primary', 'Keep mapping');
+        keep.type = 'button';
+        keep.addEventListener('click', () => settle(false));
+        const discard = el('button', 'btn btn-theme-outline sync-sheet-primary', 'Discard mapping');
+        discard.type = 'button';
+        discard.addEventListener('click', () => settle(true));
+        body.append(keep, discard);
+    }
+
+    const tap = el('button', `btn ${unchecked ? 'btn-theme-outline' : 'btn-theme-primary'} sync-sheet-primary`, has ? 'Tap along again' : 'Tap along');
     tap.type = 'button';
     tap.addEventListener('click', () => handOff(() => $(`${prefix}SyncTapBtn`)?.click()));
     body.append(tap);

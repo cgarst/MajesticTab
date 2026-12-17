@@ -69,11 +69,11 @@ export function createMapRun({ mapOne, onChange = () => {} }) {
             run.current = entry.id;
             onChange();
             try {
-                await mapOne(entry, {
+                const result = await mapOne(entry, {
                     signal: controller.signal,
                     onProgress: (fraction) => { item.progress = Math.round(Math.max(0, Math.min(1, fraction || 0)) * 100); onChange(); },
                 });
-                item.state = 'done';
+                Object.assign(item, { state: 'done', unchecked: Boolean(result?.unchecked) });
             } catch (e) {
                 if (controller.signal.aborted) items.delete(entry.id);
                 else Object.assign(item, { state: 'failed', message: e?.message || 'The tab could not be mapped.' });

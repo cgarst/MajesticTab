@@ -7,7 +7,7 @@ import { audioFeatures, scoreFeatures, SAMPLE_RATE, HOP_MS } from '../../src/aud
 import { autoAlign } from '../../src/audioSync/align.js';
 import { buildTimelineModel } from '../../src/audioSync/timelineModel.js';
 import { doubtOf, DOUBT_AT } from '../../src/audioSync/mapConfidence.js';
-import { saveDoubts, doubtfulIds } from '../../src/audioSync/mapDoubts.js';
+import { saveUnchecked, uncheckedMap, saveDoubts, doubtfulIds } from '../../src/audioSync/mapDoubts.js';
 
 // Everything here is made up: a random tune and a recording synthesised from it.
 
@@ -189,4 +189,16 @@ test('doubts a passage where another place would do as well and the sounds disag
     const doubt = doubtOf(bars);
     assert.ok(doubt.slice(12, 20).every((d) => d >= DOUBT_AT), `inside ${doubt.slice(12, 20).map((d) => d.toFixed(2))}`);
     assert.ok([...doubt.slice(4, 8), ...doubt.slice(24, 28)].every((d) => d < DOUBT_AT / 2));
+});
+
+test('an unchecked mapping holds until its points change, and keeps what discarding brings back', () => {
+    const held = new Map();
+    const storage = { getItem: (k) => held.get(k) ?? null, setItem: (k, v) => held.set(k, v), removeItem: (k) => held.delete(k) };
+    const media = { kind: 'local', audioId: 'a1' };
+    const points = [{ barIndex: 0, occurrence: 0, timeMs: 100 }, { barIndex: 1, occurrence: 0, timeMs: 2100 }];
+    saveUnchecked('song', media, points, [], storage);
+    assert.deepEqual(uncheckedMap('song', media, [...points].reverse(), storage), { previous: [] });
+    assert.equal(uncheckedMap('song', media, [points[0], { ...points[1], timeMs: 2150 }], storage), null);
+    saveUnchecked('song', media, null, [], storage);
+    assert.equal(held.size, 0);
 });

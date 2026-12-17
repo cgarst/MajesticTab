@@ -805,7 +805,7 @@ function mapView(wrap, params) {
             if (mapping !== run) return;
             mapping = null;
             const result = {
-                text: `Mapped ${done.placed} of ${done.total} bars${done.doubtful ? `, ${done.doubtful} worth checking` : ''}`,
+                text: done.unchecked ? 'Mapped, but unsure. Play it, then keep or discard it under Mapping.' : `Mapped ${done.placed} of ${done.total} bars${done.doubtful ? `, ${done.doubtful} worth checking` : ''}`,
                 placed: done.placed, total: done.total, doubtful: done.doubtful
             };
             if (splits()) offerSplit(file, result);

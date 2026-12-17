@@ -39,6 +39,9 @@ const SNAP_MS = 40;
 // or when it places too few: the recording is not this score. Measured on right and wrong pairings of recordings and
 // scores (support/tools/autosync-eval.mjs measures the right ones).
 export const REJECT_QUALITY = 0.8;
+// Up to here a run that places every bar is kept for the person to check: the score alone cannot tell such a recording
+// from a wrong one (percussive playing matches the written pitches only weakly)
+export const REVIEW_QUALITY = 0.85;
 export const REJECT_ODD_SHARE = 0.35;
 const MIN_PLACED_SHARE = 0.8;
 const MIN_ANCHORED_SHARE = 0.5;       // the person's own points say it is the right recording
@@ -392,7 +395,8 @@ const isFixed = (p) => p.source === 'tap' || p.source === 'manual';
  * @param {Array} [input.points] the recording's stored bar points; tapped and hand-set ones are kept as they are
  * @param {(bars: Array) => void} [input.inspect] told what was measured for each placed bar, for fitting the doubts
  * @param {(share: number) => void} [onProgress]
- * @returns {{ points: Array, doubtful: Array<{ id: string, timeMs: number }>, shift: number, quality: number }}
+ * @returns {{ points: Array, doubtful: Array<{ id: string, timeMs: number }>, shift: number, quality: number, unchecked: boolean }}
+ *   `unchecked` when the fit is borderline and the person should keep or discard the result
  * @throws {AlignError} `silent`, `no-notes`, `short`, `anchors`, `no-path` or `no-fit`; nothing should be saved then
  */
 export function autoAlign({ timeline, notes, samples, sampleRate, points = [], inspect }, onProgress) {
@@ -409,7 +413,7 @@ export function autoAlign({ timeline, notes, samples, sampleRate, points = [], i
     if (audio.frames < score.frames * 0.3) throw new AlignError('short', 'The recording is much shorter than the score', detail);
 
     const found = alignFeatureSets(score, audio, anchors, (s) => onProgress?.(0.4 + s * 0.55));
-    if (!anchors.length && found.quality > REJECT_QUALITY) throw new AlignError('no-fit', 'The recording does not fit the score', detail);
+    if (!anchors.length && found.quality > REVIEW_QUALITY) throw new AlignError('no-fit', 'The recording does not fit the score', detail);
 
     const onsets = computeOnsets([samples], sampleRate);
     const noteStarts = notes.map((n) => n.startMs);
@@ -445,6 +449,9 @@ export function autoAlign({ timeline, notes, samples, sampleRate, points = [], i
     const needed = anchors.length ? MIN_ANCHORED_SHARE : MIN_PLACED_SHARE;
     if (placed.length + fixed.length < timeline.bars.length * needed) throw new AlignError('no-fit', 'Too little of the score is in the recording', detail);
 
+    const unchecked = !anchors.length && found.quality > REJECT_QUALITY;
+    if (unchecked && placed.length < timeline.bars.length) throw new AlignError('no-fit', 'The recording does not fit the score', detail);
+
     // The share of bars that sit badly says whether this is the recording of this score at all
     const ratios = placed.map((p, i) => {
         const next = placed[i + 1];
@@ -466,5 +473,5 @@ export function autoAlign({ timeline, notes, samples, sampleRate, points = [], i
 
     const merged = [...fixed, ...placed.map(({ scoreMs, fit, signals, silent, ...p }) => p)].sort((a, b) => a.timeMs - b.timeMs);
     onProgress?.(1);
-    return { points: merged, doubtful, shift: found.shift, quality: found.quality };
+    return { points: merged, doubtful, shift: found.shift, quality: found.quality, unchecked };
 }

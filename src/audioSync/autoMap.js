@@ -11,7 +11,7 @@ import { getAudioFile } from './audioFileStore.js';
 import { getRecordingMeta } from './recordingMeta.js';
 import { stemsOfMeta } from './stemSet.js';
 import { loadRecord, saveRecord, SYNC_CHANGED_EVENT, AUTO_MAP_VERSION, isAutoMapOutdated } from './syncStore.js';
-import { saveDoubts } from './mapDoubts.js';
+import { saveDoubts, saveUnchecked, uncheckedMap } from './mapDoubts.js';
 
 export { AUTO_MAP_VERSION, isAutoMapOutdated };
 
@@ -114,13 +114,17 @@ function align(input, onProgress, signal) {
 /**
  * Maps the open score to a local recording and saves the points. Points the person tapped or set stay; the points the
  * recording had before become its restore point when it has none.
- * @returns {Promise<{ placed: number, total: number, doubtful: number }>}
+ * A borderline result is saved as unchecked, for the person to keep or discard.
+ * @returns {Promise<{ placed: number, total: number, doubtful: number, unchecked: boolean }>}
  * @throws {AutoMapError} nothing is saved then. An `AbortError` when cancelled.
  */
 export async function autoMap(songKey, media, { scoreBytes, onProgress, signal } = {}) {
     const record = loadRecord(songKey, media);
     // Points shown from another tab or recording are not this recording's own, so they do not hold the run
     const own = record && !record.borrowed && !record.inherited && !record.mappingStale && record.anchorType === 'bar' ? record.points : [];
+    // What discarding an unchecked result brings back: this recording's own points, or those from before the last unchecked run
+    const held = record && !record.borrowed && !record.inherited ? record.points : [];
+    const previous = uncheckedMap(songKey, media, held)?.previous ?? held;
     const { timeline, notes } = readScore(scoreBytes);
     onProgress?.(0);
     const samples = await readAudio(songKey, media, signal);
@@ -130,7 +134,8 @@ export async function autoMap(songKey, media, { scoreBytes, onProgress, signal }
         throw new AutoMapError('failed', 'The mapping could not be saved.');
     }
     saveDoubts(songKey, media, result.doubtful);
+    saveUnchecked(songKey, media, result.unchecked ? loadRecord(songKey, media)?.points : null, previous);
     window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
     const placed = new Set(result.points.map((p) => `${p.barIndex}:${p.occurrence || 0}`)).size;
-    return { placed, total: timeline.bars.length, doubtful: result.doubtful.length };
+    return { placed, total: timeline.bars.length, doubtful: result.doubtful.length, unchecked: result.unchecked };
 }
