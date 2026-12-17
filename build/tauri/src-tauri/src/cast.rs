@@ -13,7 +13,7 @@
 
 use crate::jam::{discovery, DiscoveredHost};
 use base64::Engine as _;
-use rust_cast::channels::media::{Media, PlayerState, StreamType};
+use rust_cast::channels::media::{GenericMediaMetadata, Media, Metadata, PlayerState, StreamType};
 use rust_cast::channels::receiver::CastDeviceApp;
 use rust_cast::CastDevice;
 use serde::Serialize;
@@ -113,8 +113,8 @@ enum Command {
     Pause(Sender<Result<(), String>>),
     Play(Sender<Result<(), String>>),
     Seek(f32, Sender<Result<(), String>>),
-    /// Loads the stream again from `url` and goes to `resume` seconds in it.
-    Reload(String, f32, f32, Sender<Result<(), String>>),
+    /// Loads the stream again and goes to `resume` seconds in it.
+    Reload(Media, f32, Sender<Result<(), String>>),
     Stop,
 }
 
@@ -302,19 +302,24 @@ struct Link<'a> {
     media_session: i32,
 }
 
-fn stream_media(url: String, duration: f32) -> Media {
+/// What the TV and the phone's cast notification name the video: the song, and the artist under it.
+fn stream_media(url: String, duration: f32, title: String, artist: String) -> Media {
     Media {
         content_id: url,
         stream_type: StreamType::Buffered,
         content_type: "application/x-mpegURL".into(),
-        metadata: None,
+        metadata: Some(Metadata::Generic(GenericMediaMetadata {
+            title: Some(title).filter(|t| !t.is_empty()),
+            subtitle: Some(artist).filter(|a| !a.is_empty()),
+            ..Default::default()
+        })),
         // With the length known the receiver can show and seek the bar before it has fetched the segments
         duration: Some(duration),
     }
 }
 
-/// Connects, launches the Default Media Receiver and loads `url`.
-fn open(addr: &str, port: u16, url: String, duration: Option<f32>) -> Result<Link<'static>, String> {
+/// Connects, launches the Default Media Receiver and loads `media`.
+fn open(addr: &str, port: u16, media: Media) -> Result<Link<'static>, String> {
     // More than one TLS provider is built in, so rustls cannot choose; an earlier install is not an error
     let _ = rustls::crypto::ring::default_provider().install_default();
     // A receiver's certificate is self-signed by the device, so it is not verified
@@ -326,7 +331,6 @@ fn open(addr: &str, port: u16, url: String, duration: Option<f32>) -> Result<Lin
         .launch_app(&CastDeviceApp::DefaultMediaReceiver)
         .map_err(text)?;
     device.connection.connect(app.transport_id.as_str()).map_err(text)?;
-    let media = stream_media(url, duration.unwrap_or(0.0));
     let status = device
         .media
         .load(app.transport_id.as_str(), app.session_id.as_str(), &media)
@@ -359,8 +363,7 @@ fn work(app: AppHandle, link: Link<'static>, commands: mpsc::Receiver<Command>) 
                 reply(to, result.map(|_| ()).map_err(text));
                 last_poll = Instant::now() - POLL;
             }
-            Ok(Command::Reload(url, duration, resume, to)) => {
-                let media = stream_media(url, duration);
+            Ok(Command::Reload(media, resume, to)) => {
                 let result = link.device.media.load(link.transport.as_str(), link.session.as_str(), &media).map_err(text).and_then(|status| {
                     if let Some(entry) = status.entries.first() {
                         media_session = entry.media_session_id;
@@ -424,7 +427,7 @@ fn work(app: AppHandle, link: Link<'static>, commands: mpsc::Receiver<Command>) 
 }
 
 /// Serves the stream, connects to the receiver and starts it. Returns when the receiver accepted it. `duration` is the
-/// song's length and `segment` the length of each piece, both in seconds.
+/// song's length and `segment` the length of each piece, both in seconds; `title` and `artist` name the song on the TV.
 #[tauri::command]
 pub async fn cast_start(
     app: AppHandle,
@@ -433,6 +436,8 @@ pub async fn cast_start(
     port: u16,
     duration: f32,
     segment: f32,
+    title: String,
+    artist: String,
 ) -> Result<(), String> {
     cast_end(&state);
     if !(duration > 0.0 && segment > 0.0) {
@@ -452,8 +457,9 @@ pub async fn cast_start(
     }
     let (opened, ready) = mpsc::channel();
     let (commands, inbox) = mpsc::channel();
+    let media = stream_media(url, duration, title, artist);
     let handle = app.clone();
-    std::thread::spawn(move || match open(&addr, port, url, Some(duration)) {
+    std::thread::spawn(move || match open(&addr, port, media) {
         Ok(link) => {
             let _ = opened.send(Ok(()));
             work(handle, link, inbox);
@@ -517,7 +523,14 @@ pub async fn cast_control(state: State<'_, CastState>, action: String, time: Opt
 /// The sound changed: the stream has a new length and new pieces. The old pieces are dropped, the receiver loads the stream again
 /// and goes to `resume` seconds (the same place in the song).
 #[tauri::command]
-pub async fn cast_reload(state: State<'_, CastState>, duration: f32, segment: f32, resume: f32) -> Result<(), String> {
+pub async fn cast_reload(
+    state: State<'_, CastState>,
+    duration: f32,
+    segment: f32,
+    resume: f32,
+    title: String,
+    artist: String,
+) -> Result<(), String> {
     if !(duration > 0.0 && segment > 0.0) {
         return Err("There is no video to cast".into());
     }
@@ -530,7 +543,7 @@ pub async fn cast_reload(state: State<'_, CastState>, duration: f32, segment: f3
     };
     state.store.open();
     let (to, from) = mpsc::channel();
-    commands.send(Command::Reload(url, duration, resume.max(0.0), to)).map_err(|_| "The TV was lost")?;
+    commands.send(Command::Reload(stream_media(url, duration, title, artist), resume.max(0.0), to)).map_err(|_| "The TV was lost")?;
     tauri::async_runtime::spawn_blocking(move || from.recv_timeout(Duration::from_secs(30)))
         .await
         .map_err(text)?

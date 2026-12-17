@@ -227,6 +227,16 @@ export async function startCasting(receiver) {
     }
 }
 
+/** The open song's name and artist, as the reader names them. */
+function songNames() {
+    const file = gpState.currentFile;
+    const score = window.gpApi?.score;
+    return {
+        title: file?.librarySongTitle || file?.songTitle || score?.title || file?.name?.replace(/\.[^/.]+$/, '') || '',
+        artist: file?.artist || score?.artist || '',
+    };
+}
+
 /**
  * Draws the open score and puts it on the TV, from `tick` (else where the reader is), playing or paused. Throws an
  * AbortError when the cast was stopped or another file opened meanwhile.
@@ -268,8 +278,8 @@ async function castOpenScore({ tick = null, playing = true } = {}) {
     if (signal.aborted) { statuses(); stopped(); }
     unlisten = statuses;
     const at = tick === null ? jamPlayerControl.timeMs() / 1000 : stream.secondsAt(tick);
-    if (tvStarted) await reloadCast(stream.seconds, stream.segmentSeconds, at);
-    else await startCast(receiver, stream.seconds, stream.segmentSeconds);
+    if (tvStarted) await reloadCast(stream.seconds, stream.segmentSeconds, at, songNames());
+    else await startCast(receiver, stream.seconds, stream.segmentSeconds, songNames());
     if (signal.aborted && state.phase === 'idle') await stopCast().catch(() => {});
     stopped();
     const first = !tvStarted;
@@ -366,7 +376,7 @@ async function applyChange() {
         const changed = await stream.change(what);
         hookRecording();
         feed?.reset();
-        await reloadCast(changed.seconds, stream.segmentSeconds, changed.resume(state.time));
+        await reloadCast(changed.seconds, stream.segmentSeconds, changed.resume(state.time), songNames());
         loaded = true;
         // Loading starts the TV playing: it is paused again if the person had paused it, or another change is waiting
         if (held === false || changeAgain) await tvControl('pause');

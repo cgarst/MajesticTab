@@ -42,11 +42,14 @@ export async function onCastSegment(handler) {
     return tauri().event.listen('cast-segment', (event) => handler(event.payload));
 }
 
-/** Starts the stream on the TV and returns once the TV has accepted it. `seconds` is the song's length, `segment` each piece's. */
-export const startCast = (receiver, seconds, segment) => invoke('cast_start', { addr: receiver.addr, port: receiver.port, duration: seconds, segment });
+/**
+ * Starts the stream on the TV and returns once the TV has accepted it. `seconds` is the song's length, `segment` each piece's,
+ * `song` the `{ title, artist }` the TV and the phone's notification show.
+ */
+export const startCast = (receiver, seconds, segment, song) => invoke('cast_start', { addr: receiver.addr, port: receiver.port, duration: seconds, segment, ...song });
 
 /** The sound changed: the stream has a new length and new pieces; the TV loads it again and goes to `resume` seconds. */
-export const reloadCast = (seconds, segment, resume) => invoke('cast_reload', { duration: seconds, segment, resume });
+export const reloadCast = (seconds, segment, resume, song) => invoke('cast_reload', { duration: seconds, segment, resume, ...song });
 
 /** `pause`, `play` or `seek` (with `seconds`). */
 export const controlCast = (action, seconds) => invoke('cast_control', { action, time: seconds ?? null });
