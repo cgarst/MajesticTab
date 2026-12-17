@@ -271,7 +271,8 @@ function arrangeViewOptions(root) {
     }
 
     const density = $('gpDensitySection');
-    const order = [layout, ...windowRows, size, density, paper, notation, tracks, landscape, advance].filter(Boolean);
+    // The TV row (cast/castUi.js) follows Screen; it is shown only while a Guitar Pro tab is open
+    const order = [layout, ...windowRows, $('castPill'), size, density, paper, notation, tracks, landscape, advance].filter(Boolean);
     root.innerHTML = '';
     order.forEach((el) => root.appendChild(el));
 }

@@ -1,5 +1,5 @@
 // castUi.js
-// Cast to TV in the reader: the Tools row, the TV picker, and the cover that replaces the tab while a cast runs (the TV
+// Cast to TV in the reader: the TV row in the View menu, the TV picker, and the cover that replaces the tab while a cast runs (the TV
 // name, what it is doing, and Stop casting). The tab stays laid out underneath, so its bar and the player keep working.
 
 import { showToast } from '../utils/toast.js';
@@ -136,18 +136,24 @@ function createCover() {
     });
 }
 
-/** Wires the Tools row, the picker and the cover; the row stays hidden where this build or webview cannot cast. */
+/** Wires the TV row of the View menu, the picker and the cover; the row stays hidden where this build or webview cannot cast. */
 export async function initCast() {
     const pill = document.getElementById('castPill');
     if (!pill) return;
     if (!(await castSupported())) { pill.remove(); return; }
-    pill.style.display = '';
+    // Only a Guitar Pro tab can be cast, so the row is there only while one is open
+    const showFor = () => { pill.style.display = window.gpApi?.score ? '' : 'none'; };
+    showFor();
+    document.getElementById('viewToggleBtn')?.addEventListener('click', showFor, true);
     const picker = createPicker();
     createCover();
     const label = document.getElementById('castStatusLabel');
-    onCastChange((s) => { if (label) label.textContent = s.phase === 'idle' ? 'Show the tab on a TV' : `Casting to ${s.receiver?.name || 'a TV'}`; });
+    onCastChange((s) => { if (label) label.textContent = s.phase === 'idle' ? 'Cast to TV' : 'Stop casting'; });
     document.getElementById('castToggleBtn')?.addEventListener('click', () => {
-        if (isCasting()) return;
+        // The View menu it sits in closes first, so the picker or the cover is what is seen
+        const viewButton = document.getElementById('viewToggleBtn');
+        if (viewButton?.getAttribute('aria-expanded') === 'true') viewButton.click();
+        if (isCasting()) { endCast(true); return; }
         if (!window.gpApi?.score) { showToast('Open a Guitar Pro tab to cast it', 'info'); return; }
         picker.open();
     });

@@ -340,13 +340,6 @@
     </button>
   </div>
 
-  <div class="tools-row" id="castPill" style="display:none;">
-    <button class="tools-item" id="castToggleBtn" type="button" role="menuitem" title="Cast to TV">
-      <i class="bi-cast"></i>
-      <span class="tools-item-text"><span>Cast to TV</span><small id="castStatusLabel">Show the tab on a TV</small></span>
-    </button>
-  </div>
-
 </div>
 
 
@@ -940,6 +933,11 @@
           <input type="radio" class="btn-check" name="scoreCursorRadio" id="scoreCursorHide" value="hide" autocomplete="off">
           <label class="btn btn-sm w-50" for="scoreCursorHide">Hide</label>
         </div>
+      </div>
+
+      <div id="castPill" style="display:none;">
+        <label class="form-label d-block mb-1 small text-white-50">TV</label>
+        <button class="btn btn-sm view-window-btn w-100" id="castToggleBtn" type="button" title="Show the tab on a TV"><span id="castStatusLabel">Cast to TV</span></button>
       </div>
 
       </div>
