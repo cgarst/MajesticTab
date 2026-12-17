@@ -497,6 +497,7 @@ export async function handleBack() {
             if (selectedAlbum) {
                 const prevAlbumTitle = currentState.selectedAlbum?.title || currentState.selectedAlbum?.name || '';
                 selectedAlbum = null;
+                selectedAlbumFilter = 'all';   // else Back leaves the carousel filtered and seems to do nothing
                 await renderView();
                 if (prevAlbumTitle) {
                     const card = Array.from(document.querySelectorAll('#libraryModalContent .album-card')).find(el => el.dataset.albumTitle === prevAlbumTitle);
@@ -766,6 +767,40 @@ export function closeLibraryModal(force = false) {
     }
 }
 
+/**
+ * Shows an artist's pane, on a small screen too, filtered to the album through the album carousel. A custom folder opens
+ * as a folder instead. No artist leaves the artist list.
+ */
+async function showInArtistPane(artist, album) {
+    activeView = 'library';
+    libraryBrowseMode = 'artists';
+    // Leave the global search, any catalog sub-view and the Pinned or Recents group behind
+    libraryFilterQuery = '';
+    searchSubView = null;
+    selectedTuning = null;
+    pinnedGroupSelected = false;
+    selectedArtist = artist;
+    selectedAlbum = album;
+    selectedAlbumFilter = album && !artist.isCustom ? album.title : 'all';
+    // Only custom folders nest: an album title may itself contain "/"
+    selectedFolderPath = album && artist.isCustom ? (album.folderPath || album.title).split('/') : [];
+    activeLibraryPane = artist ? 'songs' : 'list';
+    await renderLibraryModal();
+    // The chosen cover may be off the side of the carousel
+    const shelf = document.querySelector('#libraryModalContent .discography-shelf');
+    const cover = shelf?.querySelector('.shelf-item.active');
+    if (cover) shelf.scrollLeft += cover.getBoundingClientRect().left - shelf.getBoundingClientRect().left - (shelf.clientWidth - cover.offsetWidth) / 2;
+}
+
+/** The library's artist and album for a catalog or reader album, matched by MusicBrainz id or name; either may be null. */
+async function findLibraryAlbum(artistName, albumTitle, { artistMbid = null, albumMbid = null } = {}) {
+    const same = (a, b) => cleanTrackTitleForMatching(a) === cleanTrackTitleForMatching(b);
+    const artists = (await getLibraryHierarchy()).artists || [];
+    const artist = artists.find(a => (artistMbid && a.artistMbid === artistMbid) || same(a.name, artistName)) || null;
+    const album = (artist?.albums || []).find(al => (albumMbid && al.albumMbid === albumMbid) || same(al.title || al.name, albumTitle)) || null;
+    return { artist, album };
+}
+
 /** Search's "Show in library": opens the artist, album or folder that holds the song, scrolls to its row and marks it for a moment. */
 async function showSongInLibrary(songId) {
     const holds = (list) => (list || []).some(s => s.id === songId);
@@ -774,19 +809,8 @@ async function showSongInLibrary(songId) {
     if (!artist) { showToast('Could not find that song in your library.', 'warning'); return; }
     const album = (artist.albums || []).find(al => holds(al.songs)) || null;
     pushLibraryNavigationState();
-    activeView = 'library';
-    libraryBrowseMode = 'artists';
-    libraryFilterQuery = '';
-    searchSubView = null;
-    selectedArtist = artist;
-    pinnedGroupSelected = false;
-    selectedAlbum = album;
-    selectedAlbumFilter = 'all';
-    // Only custom folders nest: an album title may itself contain "/"
-    selectedFolderPath = !album ? [] : artist.isCustom ? (album.folderPath || album.title).split('/') : [album.title];
-    activeLibraryPane = 'songs';
     updateUrl('library');
-    await renderLibraryModal();
+    await showInArtistPane(artist, album);
     const row = document.querySelector(`#libraryPage .library-song-row[data-song-id="${CSS.escape(songId)}"]`);
     if (!row) return;
     const wrap = row.closest('.library-song-rowwrap');
@@ -801,28 +825,8 @@ async function showSongInLibrary(songId) {
  */
 export async function navigateToAlbumInLibrary(artistName, albumTitle) {
     await openLibraryModal('library');
-    libraryBrowseMode = 'artists';
-    activeView = 'library';
-    // Leave the global search and any catalog sub-view behind
-    libraryFilterQuery = '';
-    searchSubView = null;
-    const hierarchy = await getLibraryHierarchy();
-    const targetArtist = (hierarchy.artists || []).find(a => cleanTrackTitleForMatching(a.name) === cleanTrackTitleForMatching(artistName));
-    if (targetArtist) {
-        selectedArtist = targetArtist;
-        const targetAlbum = (targetArtist.albums || []).find(al => cleanTrackTitleForMatching(al.title || al.name) === cleanTrackTitleForMatching(albumTitle));
-        selectedAlbum = targetAlbum || null;
-        selectedFolderPath = selectedAlbum ? (selectedAlbum.folderPath && selectedAlbum.isCustom ? selectedAlbum.folderPath.split('/') : [selectedAlbum.title || selectedAlbum.name]) : [];
-    } else {
-        selectedArtist = null;
-        selectedAlbum = null;
-        selectedFolderPath = [];
-    }
-    activeLibraryPane = 'songs';
-    const container = document.getElementById('libraryModalContent') || document.getElementById('libraryPage');
-    if (container) {
-        await renderLibraryBrowseView(container);
-    }
+    const { artist, album } = await findLibraryAlbum(artistName, albumTitle);
+    await showInArtistPane(artist, album);
 }
 
 /** The library song for a catalog or reader song (matched by artist and title), or null when the library has none. */
@@ -5883,13 +5887,11 @@ async function exploreAlbumTracklist(releaseGroupMbid, container, parentArtist =
 
         targetContainer.querySelector('#viewAlbumInLibraryBtn')?.addEventListener('click', async () => {
             pushLibraryNavigationState();
-            searchSubView = null;
-            libraryBrowseMode = 'artists';
-            selectedTuning = null;
-            selectedFolderPath = [];
-            selectedArtist = { name: albumData.artist, artistMbid: albumData.artistMbid };
-            selectedAlbum = { title: albumData.title, albumMbid: albumData.releaseGroupId || albumData.releaseId || null };
-            await switchView('library', false);
+            const { artist, album } = await findLibraryAlbum(albumData.artist, albumData.title, {
+                artistMbid: albumData.artistMbid,
+                albumMbid: albumData.releaseGroupId || albumData.releaseId || null,
+            });
+            await showInArtistPane(artist, album);
         });
 
         targetContainer.querySelector('#addTabsWalkBtn')?.addEventListener('click', () => {
