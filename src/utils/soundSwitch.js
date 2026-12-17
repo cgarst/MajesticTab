@@ -11,11 +11,11 @@
 // block that moves into whichever is open. All of it only presses the controls that already hold the state (the track-mode
 // radios, the slot rows and the hidden Synth and Original buttons that carry `active-audio-mode`).
 
-import { onMixerChange, setSoundOff, isSoundOff, isSynthAvailable, canSoloTracks } from '../gpProcessor/gpPlayer.js';
-import { switchRealAudioSlot, slotSelection, getActiveSlot, hasSolo, hasBacking } from '../audioSync/realAudioController.js';
-import { SYNC_CHANGED_EVENT } from '../audioSync/syncStore.js';
+import { onMixerChange, setSoundOff, isSoundOff, isSynthAvailable, canSoloTracks, playPauseSynth, isSynthPlaying, followSeekToBar } from '../gpProcessor/gpPlayer.js';
+import { switchRealAudioSlot, slotSelection, getActiveSlot, hasSolo, hasBacking, isRealAudioPlaying, playPauseRealAudio } from '../audioSync/realAudioController.js';
+import { SYNC_CHANGED_EVENT, loadRecord } from '../audioSync/syncStore.js';
 import { AUDIO_FILES_CHANGED_EVENT } from '../audioSync/audioBackup.js';
-import { VIDEO_LIST_CHANGED_EVENT } from '../soundPlayer.js';
+import { VIDEO_LIST_CHANGED_EVENT, getSongKey } from '../soundPlayer.js';
 import { isShown } from './readerPanels.js';
 import { getInstrumentMode } from './tuningUtils.js';
 import { slotName } from '../audioSync/slots.js';
@@ -241,21 +241,28 @@ function initPartToggle() {
             window.dispatchEvent(new CustomEvent('majestictab:edit-sounds', { detail: { view: 'step', part: PARTS[part][0] } }));
             return;
         }
+        const slot = PARTS[part][0];
+        const playing = isRealAudioPlaying() || isSynthPlaying();
+        // Each part plays what is chosen for it: its recording if it has one, else the Synth. Switching parts moves between them.
         if (originalOn()) {
-            // Full band with no recording of it: the synth plays it
-            if (part === 'full' && !slotSelection('original') && synthThere()) { synthSource.play('original'); return; }
-            switchRealAudioSlot(PARTS[part][0]);
+            if (slot === 'original' && !slotSelection('original') && synthThere()) { synthSource.play('original'); return; }
+            switchRealAudioSlot(slot);
+            // Nothing is chosen for this part (and no stem set carried over): the Synth makes it
+            if (!slotSelection(slot) && synthCovers(slot)) {
+                synthSource.play(slot);
+                if (playing && !isSynthPlaying()) playPauseSynth();
+            }
             return;
         }
-        // A part the tracks cannot make is a recording's
-        if (part !== 'full' && !(document.body.classList.contains('gp-file-active') && canSoloTracks())) {
+        if (slotSelection(slot) || (slot === 'original' ? !synthThere() : !(gpTracks() && canSoloTracks()))) {
+            // The cursor is where the Synth was: a mapped recording starts there, paused or playing
+            const tick = window.gpApi?.tickPosition;
             useSource('original');
-            switchRealAudioSlot(PARTS[part][0]);
-            return;
-        }
-        if (part === 'full' && !synthThere()) {
-            useSource('original');
-            switchRealAudioSlot('original');
+            switchRealAudioSlot(slot);
+            const media = slotSelection(slot);
+            const mapped = Boolean(media && media.kind !== 'embedded' && loadRecord(getSongKey(), media)?.points?.length);
+            Promise.resolve(playing && !isRealAudioPlaying() ? playPauseRealAudio() : null)
+                .then(() => { if (mapped && Number.isFinite(tick)) followSeekToBar(tick, null); });
             return;
         }
         $(PARTS[part][1])?.click();
