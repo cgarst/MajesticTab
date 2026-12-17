@@ -29,7 +29,7 @@ function createPicker() {
         <header class="theme-modal-header">
           <div class="theme-modal-title-group"><div class="theme-modal-titles"><h2 class="theme-modal-title mb-0" id="castModalTitle">Cast to TV</h2></div></div>
           <div class="theme-modal-actions">
-            <button type="button" class="brand-btn theme-modal-close-btn p-1 px-2" id="castModalCloseBtn" aria-label="Close modal"><i class="bi-x-lg"></i></button>
+            <button type="button" class="brand-btn theme-modal-close-btn p-1 px-2" id="castModalCloseBtn" aria-label="Close"><i class="bi-x-lg"></i></button>
           </div>
         </header>
         <div class="theme-modal-body cast-modal-body" id="castModalBody"></div>
@@ -39,6 +39,7 @@ function createPicker() {
     let receivers = [];
     let searching = false;
     let failed = '';
+    let closeTimer = null;
 
     const isOpen = () => backdrop.style.display === 'flex' && !backdrop.classList.contains('is-closing');
 
@@ -51,10 +52,13 @@ function createPicker() {
         const note = searching
             ? 'Looking for TVs on this network'
             : failed || (receivers.length ? '' : 'No TV found on this network');
+        // Redrawing the body drops the focus inside it, so it is put back below
+        const hadFocus = body.contains(document.activeElement) || document.activeElement === backdrop.querySelector('#castModalCloseBtn');
         body.innerHTML = `
           <div class="cast-list">${rows}</div>
           ${note ? `<p class="cast-note" role="status">${esc(note)}</p>` : ''}
           <div class="cast-actions"><button type="button" class="btn btn-sm btn-theme-outline" data-cast-again ${searching ? 'disabled' : ''}>Search again</button></div>`;
+        if (hadFocus) (body.querySelector('.cast-row') || body.querySelector('[data-cast-again]:not([disabled])') || backdrop.querySelector('#castModalCloseBtn')).focus();
     }
 
     async function search() {
@@ -65,13 +69,15 @@ function createPicker() {
         try {
             receivers = await discoverReceivers(3000);
         } catch (error) {
-            failed = `Could not search: ${error}`;
+            console.warn('Cast: the search failed', error);
+            failed = 'Could not search this network';
         }
         searching = false;
         if (isOpen()) render();
     }
 
     function open() {
+        clearTimeout(closeTimer);
         backdrop.classList.remove('is-closing');
         backdrop.classList.add('show');
         backdrop.style.display = 'flex';
@@ -79,16 +85,24 @@ function createPicker() {
         document.body.classList.add('modal-open');
         setMulticastEnabled(true);
         receivers = [];
+        backdrop.querySelector('#castModalCloseBtn').focus();
         search();
     }
 
     function close() {
         if (!isOpen()) return;
         setMulticastEnabled(false);
-        backdrop.setAttribute('aria-hidden', 'true');
-        document.body.classList.remove('modal-open');
-        backdrop.classList.remove('show', 'is-closing');
-        backdrop.style.display = 'none';
+        backdrop.classList.add('is-closing');
+        // The View row that opened the picker is in a closed menu, so the focus goes back to the menu's button
+        document.getElementById('viewToggleBtn')?.focus();
+        const finish = () => {
+            backdrop.classList.remove('show', 'is-closing');
+            backdrop.style.display = 'none';
+            backdrop.setAttribute('aria-hidden', 'true');
+            document.body.classList.remove('modal-open');
+        };
+        if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) finish();
+        else closeTimer = setTimeout(finish, 150);
     }
 
     backdrop.addEventListener('click', (event) => {
@@ -100,7 +114,17 @@ function createPicker() {
         close();
         startCasting(receiver).catch((error) => showToast(error.message || String(error), 'error'));
     });
-    document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && isOpen()) close(); });
+    document.addEventListener('keydown', (event) => {
+        if (!isOpen()) return;
+        if (event.key === 'Escape') { close(); return; }
+        if (event.key !== 'Tab') return;
+        // Tab stays inside the dialog
+        const stops = [...backdrop.querySelectorAll('button:not([disabled])')];
+        const at = stops.indexOf(document.activeElement);
+        const next = at < 0 ? 0 : (at + (event.shiftKey ? -1 : 1) + stops.length) % stops.length;
+        event.preventDefault();
+        stops[next].focus();
+    });
     return { open };
 }
 
@@ -130,7 +154,7 @@ function createCover() {
         const casting = s.phase === 'casting';
         title.textContent = casting ? `Casting to ${name}` : 'Getting the TV view ready';
         line.textContent = casting
-            ? (s.stage || `${TV_WORDS[s.tv] || ''} · ${clock(s.time)} of ${clock(s.seconds)}${s.sound ? ` · ${s.sound}` : ''}${s.speed ? ` · drawing ${s.speed.toFixed(1)}× real time` : ''}`)
+            ? (s.stage || `${TV_WORDS[s.tv] || ''} · ${clock(s.time)} of ${clock(s.seconds)}${s.sound ? ` · ${s.sound}` : ''}${s.speed && s.speed < 1 ? ' · The TV may pause while this device catches up' : ''}`)
             : s.stage;
         track.hidden = casting;
         fill.style.width = `${Math.round(s.progress * 100)}%`;
