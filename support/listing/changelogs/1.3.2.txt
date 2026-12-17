@@ -1,1 +1,5 @@
-- Bug fixes and stability improvements
+- New: cast a Guitar Pro tab to a Google Cast TV, with sound, cursor and fretboard
+- New: Scan pages turns photos of a printed tab into a PDF tab
+- The fretboard shows coming notes and a neck per track, and View changes reading settings per song
+- Better search, Add tab for whole albums, and separate search providers for tabs and audio
+- Android: foldables get tabletop and book layouts, and Jam finds devices on Android 17
