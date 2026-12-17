@@ -140,6 +140,8 @@ export function applyTabTrackColors(score, visibleTrackIndices) {
 
     const active = isTabTrackColorsEnabled() && (visibleTrackIndices?.length || 0) > 1;
     if (active) installTrackTintStyles();
+    // The cursor goes neutral while tracks are colored, so it cannot clash with a track's hue (design.css)
+    document.body?.classList.toggle('track-colors-on', active);
 
     for (const track of score.tracks) {
         const visible = active && visibleTrackIndices.includes(track.index);
