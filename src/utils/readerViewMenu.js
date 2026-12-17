@@ -343,8 +343,25 @@ function arrangeSongPanel() {
         const { artist, title } = playerState;
         if (!title) return;
         $('scoreOptionsPanelCloseBtn')?.click();
-        const { openAddTabForSong } = await import('../libraryModal.js');
-        openAddTabForSong({ artist, title });
+        const { getCurrentFile } = await import('../main.js');
+        const songId = getCurrentFile()?.librarySongId;
+        const known = new Set((pathLibrary(songId) ? pathScoreTabs(songId) : []).map((t) => t.id));
+        const { openAddTabForSong, openLibraryTab } = await import('../libraryModal.js');
+        const { isSongTabFinderOpen, closeSongTabFinder } = await import('../songTabFinder.js');
+        await openAddTabForSong({ artist, title });
+        if (!songId || !pathLibrary(songId)) return;
+        // A tab attached to this song opens in the player; closing the dialog without one leaves the current tab
+        const onChanged = () => {
+            const added = pathScoreTabs(songId).find((t) => !known.has(t.id));
+            if (added) {
+                window.removeEventListener('libraryDataChanged', onChanged);
+                if (isSongTabFinderOpen()) closeSongTabFinder({ restoreFocus: false });
+                if (getCurrentFile()?.librarySongId === songId) openLibraryTab(songId, added.id);
+            } else if (!isSongTabFinderOpen()) {
+                window.removeEventListener('libraryDataChanged', onChanged);
+            }
+        };
+        window.addEventListener('libraryDataChanged', onChanged);
     });
 
     // Tab info: web source, file provider used, or unknown; plus tracked added date
