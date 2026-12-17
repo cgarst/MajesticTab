@@ -931,7 +931,6 @@ const USER_SCROLL_IDLE_MS = 150;
 const USER_SCROLL_GRACE_MS = 2000;
 let userScrollingUntil = 0;
 let userScrollHeld = false;
-let autoScrollWrite = false;
 let userScrollOutput = null;
 
 function bumpUserScroll(ms) {
@@ -967,7 +966,8 @@ function watchUserScroll(output) {
     output.addEventListener('touchend', release, { passive: true });
     output.addEventListener('touchcancel', release, { passive: true });
     output.addEventListener('scroll', () => {
-        if (autoScrollWrite || performance.now() < autoScrollWriteUntil) return;
+        // Our own writes are known by where they left the view, not by when: on a busy page the event can come long after
+        if (Math.abs(output.scrollTop - autoScrollAt.top) < 1 && Math.abs(output.scrollLeft - autoScrollAt.left) < 1) return;
         // Momentum scrolls keep firing scroll events after the finger lifts; extend until they stop
         bumpUserScroll(userScrollHeld ? USER_SCROLL_IDLE_MS : USER_SCROLL_GRACE_MS);
     }, { passive: true });
@@ -1032,8 +1032,8 @@ function startScrollGlide(output, to) {
         if (performance.now() < userScrollingUntil) { scrollGlide.cancel(); return; }
         const v = scrollGlide.step(now);
         if (v == null) return;
-        markAutoScrollWrite();
         output.scrollTop = v;
+        noteAutoScroll(output);
         if (scrollGlide.active) scrollGlideRaf = requestAnimationFrame(frame);
     };
     scrollGlideRaf = requestAnimationFrame(frame);
@@ -1324,10 +1324,8 @@ export function updateContinuousPlaybackScroll(currentTick, force = false, targe
                 if (!(scrollGlide.active && Math.abs(scrollGlide.to - targetScrollTop) <= 5)) startScrollGlide(output, targetScrollTop);
             } else {
                 scrollGlide.cancel();
-                autoScrollWrite = true;
                 output.scrollTop = targetScrollTop;
-                // scroll events fire asynchronously; clear the flag after they've been dispatched
-                requestAnimationFrame(() => requestAnimationFrame(() => { autoScrollWrite = false; }));
+                noteAutoScroll(output);
             }
         }
     }
@@ -1339,8 +1337,8 @@ export function updateContinuousPlaybackScroll(currentTick, force = false, targe
             const cursorCenterRel = (cursorRect.left + cursorRect.width / 2) - outputRect.left;
             const targetScrollLeft = Math.max(0, Math.min(maxScrollLeft, output.scrollLeft + cursorCenterRel - (output.clientWidth / 2)));
             if ((playbackActive() || bringIntoView) && Math.abs(output.scrollLeft - targetScrollLeft) >= 1) {
-                markAutoScrollWrite();
                 output.scrollLeft = targetScrollLeft;
+                noteAutoScroll(output);
             }
         } else {
             const minX = Math.max(outputRect.left, safe.left) + 12;
@@ -1349,8 +1347,8 @@ export function updateContinuousPlaybackScroll(currentTick, force = false, targe
             if (cursorRect.left < minX) dx = cursorRect.left - minX;
             else if (cursorRect.right > maxX) dx = cursorRect.right - maxX;
             if (dx) {
-                markAutoScrollWrite();
                 output.scrollLeft += dx;
+                noteAutoScroll(output);
             }
         }
     }
@@ -1438,9 +1436,12 @@ export function applyCursorPositionFromBeat(beat) {
     }
 }
 
-let autoScrollWriteUntil = 0;
-function markAutoScrollWrite() {
-    autoScrollWriteUntil = performance.now() + 60;
+// Where the last scroll of our own left the view
+const autoScrollAt = { top: -1, left: -1 };
+/** Call right after writing a scroll position, so that its scroll event is not taken for the reader's. */
+function noteAutoScroll(output) {
+    autoScrollAt.top = output.scrollTop;
+    autoScrollAt.left = output.scrollLeft;
 }
 
 function isHorizontalMode() {
@@ -1455,8 +1456,8 @@ function syncHorizontalScrollToX(x) {
     const maxScrollLeft = Math.max(0, output.scrollWidth - output.clientWidth);
     const targetScrollLeft = Math.max(0, Math.min(maxScrollLeft, container.offsetLeft + x - (output.clientWidth / 2)));
     if (Math.abs(output.scrollLeft - targetScrollLeft) >= 0.5) {
-        markAutoScrollWrite();
         output.scrollLeft = targetScrollLeft;
+        noteAutoScroll(output);
     }
 }
 
