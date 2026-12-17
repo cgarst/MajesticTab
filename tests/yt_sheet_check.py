@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks the YouTube video sheet against the player rules (see "The video sheet" in AGENTS.md).
 
-Needs the dev server on :8000 and the debug Edge with the Duo fixture open (see AGENTS.md, Local Dev Server and Debug Edge).
+Needs the dev server on :8000 and the debug browser with the Duo fixture open (tests/debug_browser.py, see tests/AGENTS.md).
 Run it as is for the window's own size, or with CDP_VIEWPORT=390x844 for a phone, CDP_VIEWPORT=1440x900 CDP_MOBILE=0 for desktop.
 Each state is asserted: open (the player is at least 200 x 200, on the screen, not covered), the peek (a slice stays on the screen and
 the player keeps its full height), the Original panel (opening it pauses the audio and hides the video; play closes it and brings the video back), and close.

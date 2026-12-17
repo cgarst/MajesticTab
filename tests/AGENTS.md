@@ -2,18 +2,18 @@
 
 Read when running the app, driving it over CDP or debugging.
 
-## Local dev server and debug Edge
+## Local dev server and debug browser
 
 Serve from the project root, then open the app with a fixture via `?test=<filename>` (auto-loads from `tests/`, bypassing the file picker):
 
 ```bash
-python3 -m http.server 8000
-/Applications/Microsoft\ Edge.app/Contents/MacOS/Microsoft\ Edge \
-  --remote-debugging-port=9333 --user-data-dir=/tmp/edge-debug \
-  "http://localhost:8000/src/?test=Duo%20No%202%20In%20G%20Major.gp5" >/dev/null 2>&1 &
+python3 -m http.server 8000 &
+python3 tests/debug_browser.py &        # Playwright Chromium, CDP on 9333, opens the Duo fixture
 ```
 
-Ports 9222/9223 are often held by `adb` forwards (`lsof -i :<port>`), and if a normal Edge is already running the flags are ignored, so quit it first. Stop with `pkill -f /tmp/edge-debug`.
+`tests/debug_browser.py` launches Playwright's own Chromium with a temporary profile that is deleted when it exits, so there is no profile left on disk and none of the user's extensions or sign-ins. **Never test in the user's everyday Edge or Chrome, and never create a `--user-data-dir` by hand.** Pass a URL as the first argument, `--port N`, `--headless`, `--edge` (the installed Edge binary, still with a temporary profile), or any other browser flag, which goes straight to the browser (for example the Jam flags in `src/jam/AGENTS.md`). Stop it with Ctrl+C or by killing the process. It needs `pip3 install playwright websockets` and `playwright install chromium`.
+
+Ports 9222/9223 are often held by `adb` forwards (`lsof -i :<port>`), which is why the default is 9333.
 
 Never put a `.gp*` file or tab PDF in the served repo root to test a download. Serve it from a second directory on another port (see Repository Content Rules).
 

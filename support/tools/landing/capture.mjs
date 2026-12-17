@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Captures the landing page's pictures from the real app: docs/img/app/*.webp and the hero loop (webm, mp4, poster).
 //
-// Needs: a dev server that sends CORS headers serving the repo root, an Edge/Chrome started with --remote-debugging-port (and --force-device-scale-factor=2 for the hero loop),
-// Node 22+ and ffmpeg (hero loop only). See "Local Dev Server and Debug Edge" in AGENTS.md.
+// Needs: a dev server that sends CORS headers serving the repo root, a browser from tests/debug_browser.py --port 9344 (and --force-device-scale-factor=2 for the hero loop),
+// Node 22+ and ffmpeg (hero loop only). See "Local dev server and debug browser" in tests/AGENTS.md.
 //   node support/tools/landing/capture.mjs [--port 9344] [--base http://localhost:8765] [--only reader,practice] [--no-video]
 // The stills show only the repo's own fixture, `Duo No 2 In G Major.gp5`; the hero loop also shows tests/Prelude.mpak and tests/Equinox.mpak.
 import { writeFileSync, mkdirSync, mkdtempSync, rmSync, readFileSync } from 'node:fs';

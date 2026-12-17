@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Phone reader check: page fit in Normal and Reading mode, and that nothing but the Reading mode toggle moves a bar.
 
-Needs the dev server on :8000 and Edge with --remote-debugging-port=9333 (see AGENTS.md), and `pip3 install websockets`.
+Needs the dev server on :8000 and the debug browser on port 9333 (tests/debug_browser.py), and `pip3 install websockets`.
 Emulates a 390x844 phone with a 47px top and 34px bottom safe area, then for each fixture checks that
   - normally the page sits between the top (title row) and the bottom strip,
   - a tap anywhere on the left or right half turns the page, including the old top and bottom bands, and moves no bar,
