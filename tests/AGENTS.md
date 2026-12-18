@@ -11,7 +11,7 @@ python3 -m http.server 8000 &
 python3 tests/debug_browser.py &        # Playwright Chromium, CDP on 9333, opens the Duo fixture
 ```
 
-`tests/debug_browser.py` launches Playwright's own Chromium with a temporary profile that is deleted when it exits, so there is no profile left on disk and none of the user's extensions or sign-ins. **Never test in the user's everyday Edge or Chrome, and never create a `--user-data-dir` by hand.** Pass a URL as the first argument, `--port N`, `--headless`, `--edge` (the installed Edge binary, still with a temporary profile), or any other browser flag, which goes straight to the browser (for example the Jam flags in `src/jam/AGENTS.md`). Stop it with Ctrl+C or by killing the process. It needs `pip3 install playwright websockets` and `playwright install chromium`.
+`tests/debug_browser.py` launches Playwright's own Chromium with a temporary profile that is deleted when it exits, so there is no profile left on disk and none of the user's extensions or sign-ins. **Never test in the user's everyday Edge or Chrome, and never create a `--user-data-dir` by hand.** Pass a URL as the first argument, `--port N`, `--headless`, or any other browser flag, which goes straight to the browser (for example the Jam flags in `src/jam/AGENTS.md`). Stop it with Ctrl+C or by killing the process. It needs `pip3 install playwright websockets` and `playwright install chromium`.
 
 Ports 9222/9223 are often held by `adb` forwards (`lsof -i :<port>`), which is why the default is 9333.
 

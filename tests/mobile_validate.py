@@ -6,9 +6,9 @@ paints) and, for each step, prints the distinct states the screen went through. 
 through its start and end states. Anything else is a flash. It also checks each screen for sideways overflow and
 page errors, and the first frames of a cold load.
 
-  pip3 install playwright && playwright install chromium     (or use the installed Edge: --channel msedge)
+  pip3 install playwright && playwright install chromium
   python3 -m http.server 8000                                 (from the repo root; needs no CORS for this)
-  python3 tests/mobile_validate.py [--url http://localhost:8000/src/] [--width 390] [--height 844] [--channel msedge]
+  python3 tests/mobile_validate.py [--url http://localhost:8000/src/] [--width 390] [--height 844]
 
 For iPhone safe areas, serve the CSS with env(safe-area-inset-*) replaced by fixed pixels (Playwright cannot set
 env()). The library is seeded with sample songs through libraryStore.js, so nothing here needs a real tab.
@@ -154,11 +154,10 @@ async def main():
     ap.add_argument('--url', default='http://localhost:8000/src/')
     ap.add_argument('--width', type=int, default=390)
     ap.add_argument('--height', type=int, default=844)
-    ap.add_argument('--channel', default=None)
     a = ap.parse_args()
     problems = []
     async with async_playwright() as p:
-        b = await p.chromium.launch(channel=a.channel) if a.channel else await p.chromium.launch()
+        b = await p.chromium.launch()
         ctx = await b.new_context(viewport={'width': a.width, 'height': a.height}, device_scale_factor=2, is_mobile=True, has_touch=True)
         await ctx.add_init_script(TAURI_STUB)
         await ctx.add_init_script(SAMPLER)
