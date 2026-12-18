@@ -10,6 +10,7 @@ import { guestNameFromUserAgent } from './jamRoster.js';
 import { loadSetting, saveSetting, primeAudio, createCoalescer } from './jamCommon.js';
 import { setScreenAwake } from '../utils/screenAwake.js';
 import { showToast } from '../utils/toast.js';
+import { isCasting } from '../cast/castSession.js';
 
 const settings = {
     // A browser guest has no app name to show, so the host sees which kind of device it is
@@ -101,6 +102,7 @@ export function initJamMode({ loadFile, getCurrentFile, recordFileToRecents }) {
 
         async startHosting() {
             if (role !== 'off') return;
+            if (isCasting()) { toast('Stop casting to start a Jam', 'error'); return; }
             primeAudio();
             setMulticastEnabled(true);
             try {
@@ -132,6 +134,7 @@ export function initJamMode({ loadFile, getCurrentFile, recordFileToRecents }) {
 
         async join(addr, pin) {
             if (role !== 'off') return;
+            if (isCasting()) { toast('Stop casting to join a Jam', 'error'); return; }
             primeAudio();
             reconnect = { addr, pin, attempt: 0, timer: null, enabled: true };
             role = 'client';

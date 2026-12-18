@@ -278,7 +278,7 @@ function handBack() {
 export async function startCasting(receiver) {
     if (state.phase !== 'idle') return;
     if (!window.gpApi?.score) throw new Error('Open a Guitar Pro tab to cast it');
-    if (document.getElementById('jamToggleBtn')?.classList.contains('jam-active')) throw new Error('Casting is off during a Jam session');
+    if (document.getElementById('jamToggleBtn')?.classList.contains('jam-active')) throw new Error('Leave the Jam to cast');
     tvStarted = false;
     set({ phase: 'rendering', receiver, progress: 0, stage: STAGES.layout, tv: 'loading', time: 0, seconds: 0 });
     try {
