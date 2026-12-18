@@ -82,7 +82,15 @@ jobs:
           test -n "$ANDROID_KEYSTORE_B64" || { echo "::error::Missing ANDROID_KEYSTORE_B64 secret"; exit 1; }
           echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-      - run: node build/build-tauri.mjs android --channel=fdroid --abi=${{ matrix.abi }}
+      # The cargo build output depends on the checkout path (the path remap in build-tauri.mjs does not remove it), so
+      # F-Droid's APK only matches this one when both build at the same path: F-Droid's is below.
+      - name: Move the checkout to F-Droid's build path
+        run: |
+          mkdir -p /home/vagrant/build
+          cp -a "$GITHUB_WORKSPACE" /home/vagrant/build/net.zathu.majestictab
+      - name: Build
+        working-directory: /home/vagrant/build/net.zathu.majestictab
+        run: node build/build-tauri.mjs android --channel=fdroid --abi=${{ matrix.abi }}
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -90,5 +98,5 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: android-libre-${{ matrix.abi }}
-          path: dist/*.apk
+          path: /home/vagrant/build/net.zathu.majestictab/dist/*.apk
           if-no-files-found: error
