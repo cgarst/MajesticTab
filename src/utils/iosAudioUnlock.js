@@ -39,6 +39,20 @@ export function isIOSDevice() {
     );
 }
 
+/**
+ * The desktop app on a Mac. Its WebKit hands navigator.mediaSession to the system Now Playing widget and the media
+ * keys, so it takes the same silent channel and buttons as iOS (no silent switch or lock screen to deal with).
+ */
+export function isMacApp() {
+    if (typeof window === 'undefined' || !window.__TAURI__) return false;
+    return /Mac/i.test(navigator.platform || '') && !isIOSDevice();
+}
+
+/** Where a silent element keeps the system's Now Playing entry alive for the Synth. */
+function usesSilentChannel() {
+    return isIOSDevice() || Boolean(window.navigator?.standalone) || isMacApp();
+}
+
 let captureActive = false;
 
 /**
@@ -254,8 +268,8 @@ export function enableIOSAudioPlayback() {
         return;
     }
 
-    // Start silent audio on iOS (or standalone PWA)
-    if (isIOSDevice() || window.navigator?.standalone) {
+    // Start silent audio on iOS (or standalone PWA, or the Mac app)
+    if (usesSilentChannel()) {
         let audio = getOrCreateSilentAudio();
         if (audio && (audio.error || audio.ended)) {
             resetIOSAudioSession();
@@ -303,7 +317,8 @@ export function pauseIOSAudioPlayback({ linger = false } = {}) {
         bindLockScreenButtons(true, 'paused');
         // In the foreground the entry is not on screen, so it waits for the app to be backgrounded (which releases it).
         // Paused from the lock screen, the app is already in the background: keep it a short while, then let go.
-        if (document.hidden) lingerTimer = setTimeout(releaseIfIdle, LINGER_MS);
+        // A Mac window is never suspended in the background, so it lets go after the same time wherever it is.
+        if (document.hidden || isMacApp()) lingerTimer = setTimeout(releaseIfIdle, LINGER_MS);
         return;
     }
     releaseSilentAudio();
@@ -552,7 +567,7 @@ function handleFirstUserGesture() {
     configureAudioSession();
     resumeTrackedAudioContexts();
 
-    if (!isAudioUnlocked && (isIOSDevice() || window.navigator?.standalone)) {
+    if (!isAudioUnlocked && usesSilentChannel()) {
         isAudioUnlocked = true;
         setNowPlayingInfo();
         const audio = getOrCreateSilentAudio();
