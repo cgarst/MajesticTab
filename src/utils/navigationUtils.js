@@ -1,7 +1,7 @@
 // navigationUtils.js
 import { showToast } from './toast.js';
 import { hideAllDropdowns } from './floating.js';
-import { isIOSDevice } from './iosAudioUnlock.js';
+import { isIOSDevice, setRecordingLockScreenControls } from './iosAudioUnlock.js';
 import { scrollByViewport } from './scrollUtils.js';
 import { switchToContinuous, switchToPageMode, getPagesPerView, isPhoneReader, phoneTapZone } from './viewModeUtils.js';
 import { clearOutput } from './renderUtils.js';
@@ -15,7 +15,7 @@ import { isYouTubeAvailable, rewindYouTubeToBeginning, toggleYouTubePanel, getSo
 import { songHasSyncPoints } from '../audioSync/syncStore.js';
 import { songHasLocalAudio } from '../audioSync/libraryAudio.js';
 import {
-    isRealAudioAvailable, isRealAudioPlaying, playPauseRealAudio, pauseRealAudio, rewindRealAudio10Seconds, getRealAudioActiveSource, applyEmbeddedAudioMode
+    isRealAudioAvailable, isRealAudioPlaying, getSeekableRealSource, playPauseRealAudio, pauseRealAudio, rewindRealAudio10Seconds, getRealAudioActiveSource, applyEmbeddedAudioMode
 } from '../audioSync/realAudioController.js';
 
 // Navigation action constants
@@ -1500,3 +1500,16 @@ export function setActiveAudioMode(mode) {
         slider.title = locked ? 'iOS controls volume for this audio. Use the device volume buttons.' : '';
     }
 }
+
+// The lock screen's buttons for the Original audio and the stems (the Synth's are set in gpPlayer.js). They press the
+// reader's own play button, so the count-in, casting and the one-sound-at-a-time rule behave as they do on screen.
+setRecordingLockScreenControls({
+    isActive: () => !isSynthPlaying() && (isRealAudioPlaying() || (preferRealAudio() && isRealAudioAvailable())),
+    play: () => { if (!isRealAudioPlaying()) handleGlobalPlayPause(); },
+    pause: () => { if (isRealAudioPlaying()) pauseRealAudio(); },
+    seekBy: (sec) => {
+        const source = getSeekableRealSource();
+        if (source) source.seek(Math.min(Math.max(0, source.getTimeMs() + sec * 1000), source.durationMs ?? Infinity));
+    },
+    seekTo: (sec) => getSeekableRealSource()?.seek(sec * 1000),
+});

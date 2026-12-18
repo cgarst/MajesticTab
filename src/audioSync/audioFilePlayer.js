@@ -10,6 +10,7 @@ import { getSongKey, pauseYouTube, onYouTubeEvent, toggleYouTubePanel } from '..
 import { pauseSynthPlayer, clearSynthHighlights, onTransportEvent } from '../gpProcessor/gpPlayer.js';
 import { setActiveAudioMode, updateGlobalAudioControls } from '../utils/navigationUtils.js';
 import { createLocalAudioSource } from './localAudioSource.js';
+import { watchSourceForLockScreen } from './lockScreenSource.js';
 import { createDecodedAudioSource, decodedPlaybackSupported } from './decodedAudioSource.js';
 import { readAudioDuration } from './audioDuration.js';
 import {
@@ -318,6 +319,7 @@ function ensureSource() {
                 return false;
             }
             state.source = source;
+            watchSourceForLockScreen(source);
             state.stemFallback = Boolean(stems && !source.parts);
             state.meta = meta;
             source.setRate(state.rate);

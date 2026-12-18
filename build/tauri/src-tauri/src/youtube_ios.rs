@@ -185,6 +185,25 @@ pub fn youtube_player_update(
     .map_err(|error| error.to_string())
 }
 
+/// Empty the player while the app is in the background and nothing plays, so the lock screen has no entry for it.
+/// The next `youtube_player_update` with a video loads it again (at its `start`).
+#[tauri::command]
+pub fn youtube_player_release(app: AppHandle) -> Result<(), String> {
+    let main = app
+        .get_webview_window("main")
+        .ok_or_else(|| "Main webview is unavailable".to_string())?;
+    let app_inner = app.clone();
+    main.with_webview(move |_| unsafe {
+        let state: State<'_, PlayerState> = app_inner.state();
+        let address = *state.webview.lock().unwrap();
+        if address != 0 {
+            *state.video_id.lock().unwrap() = None;
+            eval(address as *mut AnyObject, "window.ytCommand({event:'command',func:'pauseVideo',args:[]}); window.ytUnload();");
+        }
+    })
+    .map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 pub fn youtube_player_command(app: AppHandle, message: serde_json::Value) -> Result<(), String> {
     let main = app

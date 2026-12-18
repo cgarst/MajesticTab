@@ -27,6 +27,13 @@ pub const PLAYER_HTML: &str = r##"<!doctype html>
 
         // A peek shows the top slice of the player: the view is shorter than the player, which keeps its full
         // height (so its viewport is never smaller than the player needs) and sits at the top of the view.
+        // Empties the player (a paused video holds an entry on the lock screen); ytLoad brings a video back.
+        window.ytUnload = () => {
+            playerReady = false;
+            pendingMessages = [];
+            player.src = 'about:blank';
+        };
+
         window.ytFit = (fullHeight) => {
             if (fullHeight > 0) {
                 player.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:' + fullHeight + 'px';

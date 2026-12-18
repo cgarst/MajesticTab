@@ -13,6 +13,7 @@ import { listHistory, rememberVideo, forgetVideo } from './audioSync/videoHistor
 import { listRecordingMeta, forgetRecordingMeta, getRecordingMeta, setRecordingMeta, roleAfterMove, orderRecordings, roleLabel, tracksNote } from './audioSync/recordingMeta.js';
 import { showToast } from './utils/toast.js';
 import { updateGlobalRewindButton, setActiveAudioMode } from './utils/navigationUtils.js';
+import { isIOSDevice } from './utils/iosAudioUnlock.js';
 import { packSongKey, plainSongKey } from './mpakSession.js';
 import { ownSongKey, looseFileKey, FILE_KEY_MARK, OPEN_KEY_MARK } from './songKey.js';
 import { pathLibrary, setActiveLibraryId } from './folderLibraryPath.js';
@@ -344,6 +345,65 @@ function hasSavedVideo() {
 
 export function isYouTubeAvailable() {
     return Boolean(playerState.currentVideoId || playerState.hasStarted || hasSavedVideo());
+}
+
+// On iOS a paused video keeps an entry on the lock screen, even after the app is closed, and its buttons are the
+// player's own. So while the app is in the background and the video is not playing the player is emptied, and it
+// comes back at the same place when the app does. Paused from the lock screen it waits a short while first.
+const YOUTUBE_IDLE_RELEASE_MS = 30 * 1000;
+let youTubeReleased = false;
+let youTubeReleasedSrc = '';
+let youTubeIdleTimer = null;
+
+function releaseYouTubeIfIdle() {
+    if (youTubeReleased || playerState.isPlaying || reportedState === 1 || reportedState === 3 || !playerState.currentVideoId) return;
+    const iframe = document.getElementById('ytIframe');
+    if (!iframe || iframe.dataset.loaded !== 'true') return;
+    if (isNativeOverlayPlayer()) {
+        window.__TAURI__.core.invoke('youtube_player_release').catch(() => {});
+    } else {
+        const src = iframe.getAttribute('src');
+        if (!src || src === 'about:blank') return;
+        youTubeReleasedSrc = src;
+        iframe.src = 'about:blank';
+    }
+    youTubeReleased = true;
+}
+
+function restoreYouTubeIfReleased() {
+    if (!youTubeReleased) return;
+    youTubeReleased = false;
+    const iframe = document.getElementById('ytIframe');
+    if (isNativeOverlayPlayer()) {
+        syncNativeMacPlayerBounds(); // the native side has no video now, so this loads it at the saved position
+    } else if (iframe && youTubeReleasedSrc) {
+        try {
+            const url = new URL(youTubeReleasedSrc);
+            url.searchParams.set('autoplay', '0');
+            const at = Math.floor(playerState.currentTime || 0);
+            if (at > 0) url.searchParams.set('start', String(at)); else url.searchParams.delete('start');
+            iframe.src = url.toString();
+        } catch { iframe.src = youTubeReleasedSrc; }
+    }
+    // A new player starts at normal speed
+    if (playerState.playbackRate && playerState.playbackRate !== 1) {
+        setTimeout(() => setYouTubePlaybackRate(playerState.playbackRate), 1500);
+    }
+}
+
+function initYouTubeLockScreenRelease() {
+    if (!isIOSDevice()) return;
+    document.addEventListener('visibilitychange', () => {
+        clearTimeout(youTubeIdleTimer);
+        if (document.hidden) releaseYouTubeIfIdle(); else restoreYouTubeIfReleased();
+    });
+    window.addEventListener('pagehide', releaseYouTubeIfIdle);
+    window.addEventListener('pageshow', restoreYouTubeIfReleased);
+    onYouTubeEvent((e) => {
+        if (e.type !== 'state' || e.playing || !document.hidden) return;
+        clearTimeout(youTubeIdleTimer);
+        youTubeIdleTimer = setTimeout(releaseYouTubeIfIdle, YOUTUBE_IDLE_RELEASE_MS);
+    });
 }
 
 export function isYouTubePlaying() {
@@ -1471,6 +1531,8 @@ export function initYouTubePlayer() {
             }
         }
     }, 1000);
+
+    initYouTubeLockScreenRelease();
 
     if (isNativeOverlayPlayer()) {
         const syncBounds = () => syncNativeMacPlayerBounds();

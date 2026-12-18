@@ -19,6 +19,7 @@ import {
     rewindAudioFile10Seconds, setAudioFileRate, setAudioFileSlot, carryStemSetToSlot, renderAudioFile, renderAudioFileList, getLocalRecording, openAudioSource, prepareAudioFile
 } from './audioFilePlayer.js';
 import { createYouTubeSource } from './mediaSource.js';
+import { watchSourceForLockScreen } from './lockScreenSource.js';
 import { closeSheet } from '../ytSheet.js';
 import { preferredSlot, rememberLastSlot, setEmbeddedAudioCheck } from './libraryAudio.js';
 import { setActiveAudioMode, updateGlobalAudioControls } from '../utils/navigationUtils.js';
@@ -147,6 +148,7 @@ function ensureEmbeddedSource() {
             return false;
         }
         embedded.source = source;
+        watchSourceForLockScreen(source);
         source.setRate(state.rate);
         source.on((e) => {
             if (e.type === 'state') {
@@ -647,6 +649,13 @@ export function isRealAudioAvailable() {
     const source = getRealAudioActiveSource();
     if (source === 'embedded') return hasEmbeddedAudio();
     return source === 'local' ? isAudioFileAvailable() : isYouTubeAvailable();
+}
+
+/** The recording the lock screen's seek buttons move: the file's own audio or the local file/stems, null for YouTube. */
+export function getSeekableRealSource() {
+    const kind = getRealAudioActiveSource();
+    if (kind === 'embedded') return embedded.source;
+    return kind === 'local' ? getLocalRecording()?.source || null : null;
 }
 
 export function isRealAudioPlaying() {

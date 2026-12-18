@@ -644,7 +644,9 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         #[cfg(target_os = "ios")]
         youtube_ios::youtube_player_update,
         #[cfg(target_os = "ios")]
-        youtube_ios::youtube_player_command
+        youtube_ios::youtube_player_command,
+        #[cfg(target_os = "ios")]
+        youtube_ios::youtube_player_release
     ]);
 
     let app = builder
