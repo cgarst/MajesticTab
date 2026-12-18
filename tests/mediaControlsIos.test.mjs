@@ -103,3 +103,12 @@ test('nothing is on show once released, and a position is ignored', () => {
     assert.equal(mediaSession.positions.length, n);
     assert.equal(handlers.pause, null);
 });
+
+test('a pause that arrives after the entry was released (leaving the song) does not bring it back', () => {
+    lock.showPlaying('synth');
+    lock.releaseMediaEntry();
+    lock.showPaused('synth');
+    lock.showPaused('recording');
+    assert.equal(mediaSession.playbackState, 'none');
+    assert.equal(silent.getAttribute('src'), null);
+});

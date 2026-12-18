@@ -1,6 +1,7 @@
 // libraryModal.js
 // Artwork-rich MusicBrainz-powered Tab Library Page aligned to themes.
 
+import { releaseMediaEntry } from './utils/mediaControls.js';
 import { initNativeTabBar, setNativeTabActive, syncNativeSearch, focusNativeSearch } from './nativeTabBar.js';
 import { mountSettingsPage, parkSettingsPage } from './utils/settingsPage.js';
 import { setDropdownViewportInsets } from './utils/floating.js';
@@ -649,6 +650,7 @@ export async function openLibraryModal(initialView = 'library') {
     pauseRealAudio();
     pauseYouTube();
     pauseAudioFile();
+    releaseMediaEntry();   // and nothing of it stays in Control Center or on the lock screen (a late pause event finds no entry to hold)
     initLibraryTopBar();
     markFolderLibraryStale();   // folder library: the tree is read again when the library opens
     // 'tunings' is the Tunings tab of the library view
