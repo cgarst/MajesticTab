@@ -7,7 +7,23 @@
 // What the platform's media controls show and do (lock screen, Control Center, Now Playing, the Android notification)
 // is mediaControls.js; this file only offers it the silent channel.
 
-const SILENT_MP3 = 'data:audio/mpeg;base64,//uQxAAAAAAAAAAAAAAAAAAAAAAAWGluZwAAAA8AAAACAAACcQCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA//////////////////////////////////////////////////////////////////8AAABhTEFNRTMuMTAwA8MAAAAAAAAAABQgJAUHQQAB9AAAAnGMHkkIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA//sQxAADgnABGiAAQBCqgCRMAAgEAH/////////////////7+n/9FTuQsQH//////2NG0jWUGlio5gLQTOtIoeR2WX////X4s9Atb/JRVCbBUpeRUq///////////////////9RUi0f2jn/+xDECgPCjAEQAABN4AAANIAAAAQVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVQ==';
+// One second of silence as a WAV, built on first use. An MP3 data URI of the same silence never loads in the Mac app's
+// WebKit (readyState stays 1 and play() never settles), which leaves the platform's Now Playing without a playing media.
+let silentSource = '';
+function getSilentSource() {
+    if (silentSource) return silentSource;
+    const rate = 8000, bytes = new Uint8Array(44 + rate * 2);
+    const view = new DataView(bytes.buffer);
+    const text = (at, str) => { for (let i = 0; i < str.length; i++) view.setUint8(at + i, str.charCodeAt(i)); };
+    text(0, 'RIFF'); view.setUint32(4, 36 + rate * 2, true); text(8, 'WAVEfmt ');
+    view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+    view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+    text(36, 'data'); view.setUint32(40, rate * 2, true);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 0x2000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x2000));
+    silentSource = 'data:audio/wav;base64,' + btoa(binary);
+    return silentSource;
+}
 
 
 let silentAudioEl = null;
@@ -93,7 +109,7 @@ function getOrCreateSilentAudio() {
         audio.disableRemotePlayback = true;
         audio.preload = 'auto';
         audio.loop = true;
-        audio.src = SILENT_MP3;
+        audio.src = getSilentSource();
         audio.volume = 0.01;
         audio.style.position = 'fixed';
         audio.style.width = '1px';
@@ -284,7 +300,7 @@ export function startSilentChannel() {
     }
     if (!audio) return;
     audio.muted = false;
-    if (!audio.getAttribute('src')) audio.src = SILENT_MP3;
+    if (!audio.getAttribute('src')) audio.src = getSilentSource();
     if (audio.paused) audio.play()?.catch?.(() => {}); // an autoplay rejection means no gesture yet
 }
 

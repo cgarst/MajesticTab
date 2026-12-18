@@ -60,14 +60,18 @@ test('a recording that plays through an element is held by it: the silent one st
     lock.showPlaying('recording');
     assert.equal(silent.paused, true, 'a second element would read 0:00');
     assert.equal(mediaSession.playbackState, 'playing');
-    lock.setPosition(200, 30, 1);
+    recordingActive = true;
+    lock.setPosition('synth', 1390, 14, 1);
+    lock.setPosition('recording', 200, 30, 1);
     const at = mediaSession.positions.at(-1);
     assert.ok(at.duration === 200 && at.playbackRate === 1 && Math.abs(at.position - 30) < 0.5, 'the bar and times are set');
     lock.showPaused('recording');
     assert.equal(mediaSession.playbackState, 'paused');
     assert.equal(silent.paused, true);
-    lock.setPosition(200, 31, 1);
+    lock.setPosition('recording', 200, 31, 1);
     assert.equal(mediaSession.positions.at(-1).position, 31, 'the time is still written while paused');
+    assert.ok(mediaSession.positions.filter(Boolean).every((p) => p.duration === 200), 'the synth running along as the clock does not write');
+    recordingActive = false;
     element.pause();
     lock.releaseMediaEntry();
 });
@@ -95,7 +99,7 @@ test('buttons go to the recording while it is the active sound, otherwise to the
 test('nothing is on show once released, and a position is ignored', () => {
     lock.releaseMediaEntry();
     const n = mediaSession.positions.length;
-    lock.setPosition(200, 5, 1);
+    lock.setPosition('synth', 200, 5, 1);
     assert.equal(mediaSession.positions.length, n);
     assert.equal(handlers.pause, null);
 });

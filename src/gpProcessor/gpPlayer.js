@@ -2626,7 +2626,7 @@ function pushLockScreenPosition(force = false) {
     const now = performance.now();
     if (!force && now - lockPosAt < 1000) return;
     lockPosAt = now;
-    setLockScreenPosition(toSongMs(synthPlayerState.endTime) / 1000, toSongMs(synthPlayerState.currentTime) / 1000, currentSpeedFactor());
+    setLockScreenPosition('synth', toSongMs(synthPlayerState.endTime) / 1000, toSongMs(synthPlayerState.currentTime) / 1000, currentSpeedFactor());
 }
 
 function seekSynthToSongMs(songMs) {

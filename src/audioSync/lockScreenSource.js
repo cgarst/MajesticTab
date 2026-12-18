@@ -11,7 +11,7 @@ let ticker = null;
 function pushPosition(source) {
     const durationMs = source.durationMs;
     if (!(durationMs > 0)) return;
-    setLockScreenPosition(durationMs / 1000, source.getTimeMs() / 1000, source.getRate?.() || 1);
+    setLockScreenPosition('recording', durationMs / 1000, source.getTimeMs() / 1000, source.getRate?.() || 1);
 }
 
 export function watchSourceForLockScreen(source) {

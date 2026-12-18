@@ -29,14 +29,14 @@ audio.initIOSAudioUnlock();
 lock.initMediaControls();
 
 test('playing shows the song with its position, and a steady position is not re-sent', () => {
-    lock.setPosition(200, 10, 1);
+    lock.setPosition('synth', 200, 10, 1);
     assert.equal(calls.length, 0, 'nothing is shown before a sound plays');
     lock.showPlaying('synth');
     assert.deepEqual(calls.at(-1), ['update', 'Song', 'Artist', 'Album', 'https://example.invalid/c.jpg', true, 10000, 200000, 1]);
     const n = calls.length;
-    lock.setPosition(200, 10.5, 1);
+    lock.setPosition('synth', 200, 10.5, 1);
     assert.equal(calls.length, n, 'the notification carries on by itself');
-    lock.setPosition(200, 60, 1);
+    lock.setPosition('synth', 200, 60, 1);
     assert.equal(calls.length, n + 1, 'a seek is sent');
     assert.equal(calls.at(-1)[6], 60000);
 });

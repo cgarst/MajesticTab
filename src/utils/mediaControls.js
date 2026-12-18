@@ -47,10 +47,14 @@ export function registerSoundControls(kind, soundControls) {
     controls[kind] = soundControls;
 }
 
+/** The sound the platform's controls belong to: a recording while it is the active one, otherwise the synth. */
+function activeKind() {
+    return controls.recording?.isActive?.() ? 'recording' : 'synth';
+}
+
 /** A press from a platform control: the buttons, the notification, the Mac's native YouTube view. */
 export function pressMediaButton(name, ...args) {
-    const target = controls.recording?.isActive?.() ? controls.recording : controls.synth;
-    return target?.[name]?.(...args);
+    return controls[activeKind()]?.[name]?.(...args);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -121,8 +125,11 @@ function entryOnShow() {
  * Tell the platform where the song is, in seconds, so it draws the bar and both times. The synth is Web Audio, so
  * without this iOS reads the silent element's own clip instead. The platform carries on from this by itself while it plays.
  */
-export function setPosition(durationSec, positionSec, rate = 1) {
+export function setPosition(kind, durationSec, positionSec, rate = 1) {
     try {
+        // With a recording playing the synth runs along as its clock, with a song length of its own: only the sound the
+        // buttons belong to may write the time, or the bar and the times jump between the two.
+        if (kind !== activeKind()) return;
         if (!(durationSec > 0) || !Number.isFinite(durationSec)) return;
         const position = Math.min(Math.max(0, positionSec || 0), durationSec);
         if (isAndroidMediaAvailable()) {
