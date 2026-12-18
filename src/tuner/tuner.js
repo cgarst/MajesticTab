@@ -5,7 +5,7 @@
 import { formatTuningFromMidi, getTuningInfo, getInstrumentMode } from '../utils/tuningUtils.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
 import { updateUrl, clearUrl } from '../utils/urlRouter.js';
-import { setAudioSessionCapture } from '../utils/iosAudioUnlock.js';
+import { setAudioSessionCapture, configureAudioSession } from '../utils/iosAudioUnlock.js';
 
 const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
@@ -611,6 +611,7 @@ class PitchCraftTunerController {
     playTone(freq) {
         this.stopTone();
         try {
+            configureAudioSession(); // heard with the silent switch on
             const ctx = new (window.AudioContext || window.webkitAudioContext)();
             const osc = ctx.createOscillator();
             const gain = ctx.createGain();

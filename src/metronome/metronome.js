@@ -5,7 +5,7 @@
 // click (clickSound.js, the player's too) is scheduled with the Web Audio clock directly.
 
 import { updateUrl, clearUrl } from '../utils/urlRouter.js';
-import { registerAudioContext, resumeTrackedAudioContexts } from '../utils/iosAudioUnlock.js';
+import { registerAudioContext, resumeTrackedAudioContexts, configureAudioSession } from '../utils/iosAudioUnlock.js';
 import { scheduleClickSound } from './clickSound.js';
 
 const MIN_BPM = 30;
@@ -269,6 +269,7 @@ class MetronomeController {
         if (this.playing) return;
         const Ctx = window.AudioContext || window.webkitAudioContext;
         if (!Ctx) return;
+        configureAudioSession(); // heard with the silent switch on
         if (!this.ctx) {
             this.ctx = new Ctx();
             try { registerAudioContext(this.ctx); } catch (_) { /* tracking is optional */ }

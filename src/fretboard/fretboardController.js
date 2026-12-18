@@ -6,7 +6,7 @@ import { buildPresence, shownAt } from './neckPresence.js';
 import { isTabletop } from '../foldState.js';
 import { getOverride, setOverride } from '../utils/sessionOverrides.js';
 import { formatTuningFromMidi, getCurrentHiddenTunings, tuningKeyOf } from '../utils/tuningUtils.js';
-import { getTrackedAudioContext } from '../utils/iosAudioUnlock.js';
+import { getTrackedAudioContext, configureAudioSession } from '../utils/iosAudioUnlock.js';
 import { getAudioSyncSession } from '../audioSync/audioSyncController.js';
 import { TRACK_PALETTE, getTrackColorIndexFor } from '../utils/trackColors.js';
 import { buildOnsets, playedPosition, loopTicks, upcomingGroups } from './lookAhead.js';
@@ -1267,6 +1267,7 @@ class FretboardController {
                 const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
                 this.audioCtx = getTrackedAudioContext() || new AudioCtxClass();
             }
+            configureAudioSession(); // heard with the silent switch on
 
             if (this.audioCtx.state === 'suspended') {
                 this.audioCtx.resume();

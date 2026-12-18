@@ -73,7 +73,8 @@ let captureActive = false;
 
 /**
  * Set navigator.audioSession.type to 'playback' so Web Audio bypasses the iOS silent switch.
- * Must be called within or following user gesture activation. While microphone capture is
+ * Call it only when something is about to sound: in 'playback' a running AudioContext is enough for iOS to show
+ * the app on its media controls. Must be called within or following user gesture activation. While microphone capture is
  * active the session stays 'play-and-record', since WebKit rejects capture under 'playback'.
  */
 export function configureAudioSession() {
@@ -94,7 +95,8 @@ export function configureAudioSession() {
  */
 export function setAudioSessionCapture(active) {
     captureActive = active;
-    configureAudioSession();
+    if (active || playbackActive) configureAudioSession();
+    else releaseAudioSession();
 }
 
 /**
@@ -144,7 +146,7 @@ export function resetIOSAudioSession() {
     if (typeof navigator !== 'undefined' && 'audioSession' in navigator) {
         try {
             navigator.audioSession.type = 'auto';
-            navigator.audioSession.type = captureActive ? 'play-and-record' : 'playback';
+            if (captureActive || playbackActive) configureAudioSession();
         } catch (e) {}
     }
 }
@@ -262,7 +264,6 @@ export function isSynthContextDead() {
  * context stays suspended/interrupted (iOS needs a user gesture) so the caller can rebuild.
  */
 export async function recoverAudioContexts(waitMs = 400) {
-    configureAudioSession();
     await Promise.race([resumeTrackedAudioContexts(), new Promise(r => setTimeout(r, waitMs))]);
     if (areTrackedAudioContextsRunning()) return true;
     await new Promise(r => setTimeout(r, waitMs));
@@ -309,11 +310,6 @@ export function pauseSilentChannel() {
     try { silentAudioEl?.pause(); } catch (e) {}
 }
 
-/** Play it again after a pause, if it still holds its source. */
-export function resumeSilentChannel() {
-    if (hasSilentChannelEntry() && silentAudioEl.paused) silentAudioEl.play().catch(() => {});
-}
-
 /** Pause it and empty it, which takes the entry away. The element stays in the page (a gesture already unlocked it). */
 export function stopSilentChannel() {
     if (!silentAudioEl) return;
@@ -334,7 +330,7 @@ export function isPlaybackActive() { return playbackActive; }
 /**
  * Emptying the elements is not enough: while the page's audio session stays 'playback' (and an AudioContext keeps it
  * active) iOS keeps the app as the Now Playing app. Handing the session back to 'auto' lets the entry go. Every play
- * path calls configureAudioSession again (showPlaying in mediaControls.js, its media element play wrapper, returning to the app).
+ * path calls configureAudioSession again (showPlaying in mediaControls.js, its media element play wrapper, the previews).
  */
 export function releaseAudioSession() {
     if (captureActive || !usesSilentChannel() || isMacApp()) return;
@@ -347,7 +343,6 @@ export function releaseAudioSession() {
  * entry on the platform's controls, an audible one does the moment it plays.
  */
 function handleFirstUserGesture() {
-    configureAudioSession();
     resumeTrackedAudioContexts();
 
     if (!isAudioUnlocked && usesSilentChannel()) {
@@ -381,7 +376,6 @@ export function initIOSAudioUnlock() {
     const NativeAudioContext = window.AudioContext || window.webkitAudioContext;
     if (NativeAudioContext) {
         const WrappedAudioContext = function(...args) {
-            configureAudioSession();
             const ctx = new NativeAudioContext(...args);
             registerAudioContext(ctx);
             if (Date.now() < synthCaptureUntil) tagSynthContext(ctx);
@@ -405,7 +399,7 @@ export function initIOSAudioUnlock() {
     // Returning to the app (including from the back/forward cache) leaves contexts interrupted
     const onReturn = () => {
         if (document.hidden) return;
-        configureAudioSession();
+        if (playbackActive) configureAudioSession();
         resumeTrackedAudioContexts();
     };
     window.addEventListener('pageshow', onReturn);

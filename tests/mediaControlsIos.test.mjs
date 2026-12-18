@@ -49,13 +49,22 @@ lock.registerSoundControls('synth', { play: () => pressed.push('synth play'), pa
 let recordingActive = false;
 lock.registerSoundControls('recording', { isActive: () => recordingActive, play: () => pressed.push('rec play'), pause: () => pressed.push('rec pause') });
 
-test('the synth is held by the silent element, and a pause keeps it playing so the entry stays', () => {
+test('nothing that happens before a sound starts takes the playback session or shows an entry', async () => {
+    await audio.recoverAudioContexts(0);
+    audio.resetIOSAudioSession();
+    lock.showPaused('synth');
+    assert.equal(navigator.audioSession.type, 'auto');
+    assert.equal(mediaSession.playbackState, 'none');
+});
+
+test('the synth is held by the silent element, and a pause pauses it so the controls offer Play', () => {
     lock.showPlaying('synth');
     assert.equal(silent.paused, false);
     assert.equal(mediaSession.playbackState, 'playing');
     lock.showPaused('synth');
     assert.equal(mediaSession.playbackState, 'paused');
-    assert.equal(silent.paused, false, 'inaudible, so iOS keeps the entry and its Play button');
+    assert.equal(silent.paused, true, 'playing, it would make the Play button press Pause');
+    assert.ok(silent.getAttribute('src'), 'the source keeps the entry');
     lock.releaseMediaEntry();
     assert.equal(silent.getAttribute('src'), null);
     assert.equal(mediaSession.playbackState, 'none');

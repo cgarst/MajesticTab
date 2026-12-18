@@ -20,7 +20,7 @@
 
 import {
     isMacApp, usesSilentChannel, configureAudioSession, resumeTrackedAudioContexts, releaseAudioSession,
-    setPlaybackActive, isPlaybackActive, startSilentChannel, pauseSilentChannel, resumeSilentChannel, stopSilentChannel,
+    setPlaybackActive, isPlaybackActive, startSilentChannel, pauseSilentChannel, stopSilentChannel,
     hasSilentChannelEntry, isSilentChannelPlaying, isSilentChannelElement, onSilentChannelEvent,
 } from './iosAudioUnlock.js';
 import { isAndroidMediaAvailable, setAndroidMediaHandler, updateAndroidMedia, releaseAndroidMedia } from './androidMediaSession.js';
@@ -210,13 +210,12 @@ export function showPaused(kind = 'synth') {
         return;
     }
     const own = entry?.kind === kind && entry.holder === 'element';
-    if (!own && !hasSilentChannelEntry()) { release(); return; }
+    // Nothing on show (a pause reported for a sound that never started): there is nothing to hold
+    if (!entry || (!own && !hasSilentChannelEntry())) { release(); return; }
     holding = true;
-    if (!own) {
-        // On a Mac the widget follows the element itself, so a still-playing one keeps showing Pause: pause it (the entry
-        // stays while it holds its source). On iOS it keeps playing, inaudibly, so the entry keeps its Play button.
-        if (isMacApp()) pauseSilentChannel(); else resumeSilentChannel();
-    }
+    // The controls follow the element itself: while the silent one plays they take the app for playing, so their Play
+    // button presses Pause. Paused, it still holds its source, which keeps the entry.
+    if (!own) pauseSilentChannel();
     describe();
     bindButtons(true, 'paused');
     // A Mac window is never suspended in the background, so it lets go after the same time wherever it is
@@ -232,7 +231,10 @@ export function releaseMediaEntry() {
     setPlaybackActive(false);
     clearHold();
     release();
-    if (!anyMediaPlaying()) releaseIdleMedia();
+    if (!anyMediaPlaying()) {
+        releaseIdleMedia();
+        releaseAudioSession();   // or the next song's synth, warming up, would put the app straight back on the controls
+    }
 }
 
 function release() {
@@ -323,7 +325,8 @@ function installMediaTracking() {
     const nativePlay = HTMLMediaElement.prototype.play;
     HTMLMediaElement.prototype.play = function (...args) {
         trackMediaElement(this);
-        configureAudioSession();
+        // Not for the silent element's muted unlock on the first tap: nothing sounds yet
+        if (!this.muted) configureAudioSession();
         if (releasedMedia.has(this)) {
             // Played while its source was away (from the lock screen): give it back, then start once it can
             restoreMediaElement(this);

@@ -3,7 +3,7 @@
 // ready, and until then a built-in plucked-string model (Karplus-Strong through a small body resonance), so a
 // click is never silent.
 
-import { getTrackedAudioContext } from './iosAudioUnlock.js';
+import { getTrackedAudioContext, configureAudioSession } from './iosAudioUnlock.js';
 import { warmChordSynth, strumWithSoundFont } from './chordSynth.js';
 
 /** Begin loading the SoundFont so the first strum already uses it. */
@@ -16,6 +16,7 @@ function getContext() {
     if (typeof window === 'undefined') return null;
     const Ctor = window.AudioContext || window.webkitAudioContext;
     if (!Ctor) return null;
+    configureAudioSession(); // heard with the silent switch on
     if (!ctx || ctx.state === 'closed') ctx = getTrackedAudioContext() || new Ctor();
     if (ctx.state === 'suspended') { try { ctx.resume(); } catch (_) { /* needs a gesture */ } }
     return ctx;
