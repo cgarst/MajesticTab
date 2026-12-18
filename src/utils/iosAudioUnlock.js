@@ -104,6 +104,7 @@ function getOrCreateSilentAudio() {
         audio.style.left = '0';
         (document.body || document.documentElement).appendChild(audio);
         silentAudioEl = audio;
+        watchSilentElementForPosition(audio);
     }
     return silentAudioEl;
 }
@@ -256,8 +257,9 @@ export async function recoverAudioContexts(waitMs = 400) {
  * Start the silent audio channel and configure audio session for active synth playback.
  * Called when synth playback starts.
  */
-export function enableIOSAudioPlayback() {
+export function enableIOSAudioPlayback({ recording = false } = {}) {
     isPlaybackActive = true;
+    recordingEntry = recording;
     clearLinger();
     configureAudioSession();
     resumeTrackedAudioContexts();
@@ -265,6 +267,15 @@ export function enableIOSAudioPlayback() {
         // Android has no silent channel to keep: its own service shows the entry (see androidMediaSession.js)
         if (!androidShown) maybePromptNotificationPermission(globalThis.window?.AndroidBackgroundTasks);
         pushAndroid(true);
+        return;
+    }
+
+    // A recording (Original audio, stems) plays through its own element, which the lock screen describes. A silent element
+    // beside it would be a second candidate, and it reads 0:00, so it stays out.
+    if (recording && usesSilentChannel() && !isMacApp()) {
+        if (silentAudioEl && !silentAudioEl.paused) { try { silentAudioEl.pause(); } catch (e) {} }
+        setNowPlayingInfo();
+        bindLockScreenButtons(true);
         return;
     }
 
@@ -308,6 +319,14 @@ export function pauseIOSAudioPlayback({ linger = false, holdPaused = false } = {
         } else {
             releaseSilentAudio();
         }
+        return;
+    }
+    if (linger && holdPaused && recordingEntry && !isMacApp()) {
+        // The paused recording's own element keeps the entry and its Play button
+        lingering = true;
+        setNowPlayingInfo();
+        bindLockScreenButtons(true, 'paused');
+        if (document.hidden) lingerTimer = setTimeout(releaseIfIdle, LINGER_MS);
         return;
     }
     if (linger && silentAudioEl && silentAudioEl.getAttribute('src')) {
@@ -406,13 +425,30 @@ export function setLockScreenPosition(durationSec, positionSec, rate = 1) {
         }
         const ms = navigator.mediaSession;
         if (!ms || !ms.setPositionState || !(durationSec > 0) || !Number.isFinite(durationSec)) return;
-        if (!silentAudioEl || !silentAudioEl.getAttribute('src')) return; // no entry on the lock screen to describe
-        ms.setPositionState({
-            duration: durationSec,
-            position: Math.min(Math.max(0, positionSec || 0), durationSec),
-            playbackRate: rate > 0 ? rate : 1,
-        });
+        if (!recordingEntry && (!silentAudioEl || !silentAudioEl.getAttribute('src'))) return; // no entry on the lock screen to describe
+        lastLockPos = { duration: durationSec, position: Math.min(Math.max(0, positionSec || 0), durationSec), rate: rate > 0 ? rate : 1, at: performance.now() };
+        applyLockPosition();
     } catch (e) {}
+}
+
+// The silent element has a clip of its own, and iOS goes back to its 0:00 whenever that element plays, pauses, loops or
+// loads, a moment after the page wrote the real position. So the last position is kept and written again after each.
+let lastLockPos = null;
+let recordingEntry = false; // the entry belongs to a recording's own element, not the silent one
+
+function applyLockPosition() {
+    try {
+        const ms = navigator.mediaSession;
+        if (!lastLockPos || !ms?.setPositionState || (!recordingEntry && (!silentAudioEl || !silentAudioEl.getAttribute('src')))) return;
+        const { duration, position, rate, at } = lastLockPos;
+        const now = isPlaybackActive ? position + ((performance.now() - at) / 1000) * rate : position;
+        ms.setPositionState({ duration, position: Math.min(Math.max(0, now), duration), playbackRate: rate });
+    } catch (e) {}
+}
+
+function watchSilentElementForPosition(audio) {
+    const again = () => { setTimeout(applyLockPosition, 0); setTimeout(applyLockPosition, 300); };
+    for (const type of ['play', 'playing', 'pause', 'loadedmetadata', 'seeked', 'ended']) audio.addEventListener(type, again);
 }
 
 let nowPlayingProvider = null;
@@ -572,6 +608,7 @@ function releaseAudioSession() {
  */
 function releaseSilentAudio() {
     clearLinger();
+    recordingEntry = false;
     if (androidShown) {
         androidShown = false;
         releaseAndroidMedia();

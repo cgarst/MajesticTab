@@ -20,7 +20,7 @@ export function watchSourceForLockScreen(source) {
         if (e.type === 'state' || e.type === 'rate') {
             if (e.type === 'rate' && !source.isPlaying()) return;
             if (source.isPlaying()) {
-                enableIOSAudioPlayback();
+                enableIOSAudioPlayback({ recording: true });
                 pushPosition(source);
                 if (!ticker) {
                     ticker = setInterval(() => {
