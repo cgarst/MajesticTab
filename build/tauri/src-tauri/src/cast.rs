@@ -107,6 +107,26 @@ struct Session {
 struct Stream {
     plan: Mutex<Plan>,
     version: std::sync::atomic::AtomicU32,
+    /// What the master playlist (`master.m3u8`) tells an AirPlay receiver about the one picture; unset for a Chromecast, which reads the media playlist.
+    variant: Mutex<Option<Variant>>,
+}
+
+/// The one rendition of the stream, as AVPlayer wants it in a master playlist.
+#[derive(Clone)]
+struct Variant {
+    bandwidth: u32,
+    codecs: String,
+    width: u32,
+    height: u32,
+}
+
+impl Variant {
+    fn master(&self, version: u32) -> String {
+        format!(
+            "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-STREAM-INF:BANDWIDTH={},AVERAGE-BANDWIDTH={},CODECS=\"{}\",RESOLUTION={}x{},FRAME-RATE=30.000\nindex.m3u8?v={}\n",
+            self.bandwidth, self.bandwidth, self.codecs, self.width, self.height, version
+        )
+    }
 }
 
 enum Command {
@@ -254,6 +274,18 @@ fn header(name: &str, value: &str) -> tiny_http::Header {
 
 fn answer(request: tiny_http::Request, app: &AppHandle, store: &Store, stream: &Stream, name: &str) {
     let plan = stream.plan.lock().map(|p| *p).unwrap_or(Plan { duration: 1.0, segment: 1.0 });
+    if name == "master.m3u8" {
+        let variant = stream.variant.lock().ok().and_then(|v| v.clone());
+        let Some(variant) = variant else {
+            let _ = request.respond(tiny_http::Response::empty(404));
+            return;
+        };
+        let mut response = tiny_http::Response::from_string(variant.master(stream.version.load(Ordering::SeqCst)));
+        response.add_header(header("Content-Type", "application/x-mpegURL"));
+        response.add_header(header("Access-Control-Allow-Origin", "*"));
+        let _ = request.respond(response);
+        return;
+    }
     if name == "index.m3u8" {
         let mut response = tiny_http::Response::from_string(plan.playlist(stream.version.load(Ordering::SeqCst)));
         response.add_header(header("Content-Type", "application/x-mpegURL"));
@@ -467,7 +499,7 @@ pub async fn cast_start(
     if !(duration > 0.0 && segment > 0.0) {
         return Err("There is no video to cast".into());
     }
-    let stream = Arc::new(Stream { plan: Mutex::new(Plan { duration, segment }), version: std::sync::atomic::AtomicU32::new(1) });
+    let stream = Arc::new(Stream { plan: Mutex::new(Plan { duration, segment }), version: std::sync::atomic::AtomicU32::new(1), variant: Mutex::new(None) });
     let mine = address_towards(&addr)?;
     let server = Arc::new(tiny_http::Server::http(("0.0.0.0", 0)).map_err(|e| e.to_string())?);
     let http_port = server.server_addr().to_ip().ok_or("No address")?.port();
@@ -581,4 +613,62 @@ pub async fn cast_reload(
 pub fn cast_stop(state: State<'_, CastState>) -> Result<(), String> {
     cast_end(&state);
     Ok(())
+}
+
+/// AirPlay (Apple builds): the system's own player in the webview takes the stream to the receiver the person picked in Apple's
+/// picker, so there is no connection of ours to a TV. This serves the same pieces as `cast_start` and returns the master playlist's
+/// address, which the page gives to a `<video>`; the receiver then fetches it from this device.
+#[tauri::command]
+pub async fn airplay_serve(
+    app: AppHandle,
+    state: State<'_, CastState>,
+    duration: f32,
+    segment: f32,
+    bandwidth: u32,
+    codecs: String,
+    width: u32,
+    height: u32,
+) -> Result<String, String> {
+    cast_end(&state);
+    if !(duration > 0.0 && segment > 0.0) {
+        return Err("There is no video to cast".into());
+    }
+    let stream = Arc::new(Stream {
+        plan: Mutex::new(Plan { duration, segment }),
+        version: std::sync::atomic::AtomicU32::new(1),
+        variant: Mutex::new(Some(Variant { bandwidth, codecs, width, height })),
+    });
+    // The receiver is not known (Apple's picker keeps it to itself): the address is the one on the way out to the network
+    let mine = address_towards("8.8.8.8").map_err(|_| "This device has no network address to serve the video from".to_string())?;
+    let server = Arc::new(tiny_http::Server::http(("0.0.0.0", 0)).map_err(|e| e.to_string())?);
+    let http_port = server.server_addr().to_ip().ok_or("No address")?.port();
+    let token = random_token();
+    let base = format!("http://{mine}:{http_port}/{token}");
+    let url = format!("{base}/master.m3u8?v=1");
+    state.store.open();
+    {
+        let (server, store, handle, stream) = (server.clone(), state.store.clone(), app, stream.clone());
+        std::thread::spawn(move || serve(server, handle, store, stream, token));
+    }
+    // Nothing reads these commands: the player in the page is the controller
+    let (commands, _unused) = mpsc::channel();
+    *state.session.lock().map_err(text)? = Some(Session { commands, server, stream, base });
+    Ok(url)
+}
+
+/// The sound or picture changed: the stream has a new length and new pieces. Returns the master playlist's new address.
+#[tauri::command]
+pub fn airplay_reload(state: State<'_, CastState>, duration: f32, segment: f32) -> Result<String, String> {
+    if !(duration > 0.0 && segment > 0.0) {
+        return Err("There is no video to cast".into());
+    }
+    let url = {
+        let session = state.session.lock().map_err(text)?;
+        let session = session.as_ref().ok_or("Not casting")?;
+        let version = session.stream.version.fetch_add(1, Ordering::SeqCst) + 1;
+        *session.stream.plan.lock().map_err(text)? = Plan { duration, segment };
+        format!("{}/master.m3u8?v={version}", session.base)
+    };
+    state.store.open();
+    Ok(url)
 }
