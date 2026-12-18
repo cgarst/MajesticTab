@@ -21,6 +21,14 @@ globalThis.window = globalThis;
 globalThis.addEventListener = () => {};
 globalThis.document = { hidden: false, addEventListener() {}, body: { appendChild() {} }, createElement: () => silent, getElementById: () => null };
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)', platform: 'iPhone', maxTouchPoints: 5, mediaSession, audioSession: { type: 'auto' } } });
+class FakeMediaElement {
+    paused = true;
+    play() { this.paused = false; return Promise.resolve(); }
+    pause() { this.paused = true; }
+    removeAttribute() {}
+    addEventListener() {}
+}
+globalThis.HTMLMediaElement = FakeMediaElement;
 globalThis.MediaMetadata = class { constructor(o) { Object.assign(this, o); } };
 
 const audio = await import('../src/utils/iosAudioUnlock.js');
@@ -45,8 +53,10 @@ test('the synth is held by the silent element, and a pause keeps it playing so t
     assert.equal(mediaSession.playbackState, 'none');
 });
 
-test('a recording is held by its own element: the silent one stays out', () => {
+test('a recording that plays through an element is held by it: the silent one stays out', () => {
     silent.paused = true;
+    const element = new FakeMediaElement();
+    element.play();
     lock.showPlaying('recording');
     assert.equal(silent.paused, true, 'a second element would read 0:00');
     assert.equal(mediaSession.playbackState, 'playing');
@@ -58,9 +68,23 @@ test('a recording is held by its own element: the silent one stays out', () => {
     assert.equal(silent.paused, true);
     lock.setPosition(200, 31, 1);
     assert.equal(mediaSession.positions.at(-1).position, 31, 'the time is still written while paused');
+    element.pause();
+    lock.releaseMediaEntry();
+});
+
+test('a recording that plays through Web Audio has no element, so the silent one holds it', () => {
+    silent.paused = true;
+    lock.showPlaying('recording');
+    assert.equal(silent.paused, false);
+    assert.equal(mediaSession.playbackState, 'playing');
+    lock.showPaused('recording');
+    assert.equal(mediaSession.playbackState, 'paused');
+    assert.equal(silent.getAttribute('src') !== null, true, 'the entry stays for the Play button');
+    lock.releaseMediaEntry();
 });
 
 test('buttons go to the recording while it is the active sound, otherwise to the synth', () => {
+    lock.showPlaying('synth');
     recordingActive = true;
     handlers.pause();
     recordingActive = false;

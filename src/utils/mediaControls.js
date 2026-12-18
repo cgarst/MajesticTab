@@ -7,9 +7,10 @@
 //                  whenever the app is backgrounded or closed with nothing playing
 //
 // A sound tells this module two things, showPlaying(kind) and showPaused(kind), plus releaseMediaEntry() when it is
-// gone for good. The kinds differ only in what keeps the entry alive:
-//   'synth'      Web Audio has no media element, so a silent element (iosAudioUnlock.js) holds the entry
-//   'recording'  the Original audio and the stems play through their own element, which holds it
+// gone for good. What keeps the entry alive depends on how the sound plays, not on what it is:
+//   a media element is playing (an Original audio file, a stem file)   that element holds it
+//   otherwise (the synth, decoded or mixed recordings: Web Audio)      a silent element (iosAudioUnlock.js) holds it
+// Two candidates would be one too many: the silent element's own clip is a second long, and the platform shows it.
 // YouTube: the iframe's own player holds its entry on iOS (soundPlayer.js empties it when idle); the Mac's native
 // view and the buttons of every platform reach the same controls through pressMediaButton.
 //
@@ -18,7 +19,7 @@
 // Backends: Android has a notification of its own (androidMediaSession.js); iOS and the Mac use navigator.mediaSession.
 
 import {
-    isIOSDevice, isMacApp, usesSilentChannel, configureAudioSession, resumeTrackedAudioContexts, releaseAudioSession,
+    isMacApp, usesSilentChannel, configureAudioSession, resumeTrackedAudioContexts, releaseAudioSession,
     setPlaybackActive, isPlaybackActive, startSilentChannel, pauseSilentChannel, resumeSilentChannel, stopSilentChannel,
     hasSilentChannelEntry, isSilentChannelPlaying, isSilentChannelElement, onSilentChannelEvent,
 } from './iosAudioUnlock.js';
@@ -113,7 +114,7 @@ let androidPos = { duration: 0, position: 0, rate: 1 };
 
 /** The entry exists on the web backends: a recording's own element, or the silent element. */
 function entryOnShow() {
-    return Boolean(entry && (holdsOwnEntry(entry.kind) || hasSilentChannelEntry()));
+    return Boolean(entry && (entry.holder === 'element' || hasSilentChannelEntry()));
 }
 
 /**
@@ -154,10 +155,6 @@ function pushAndroid(playing) {
 // ---------------------------------------------------------------------------------------------------------------------
 // When it shows and goes
 
-function holdsOwnEntry(kind) {
-    return kind === 'recording';
-}
-
 function clearHold() {
     holding = false;
     if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
@@ -169,7 +166,7 @@ export function showPlaying(kind = 'synth') {
     clearHold();
     configureAudioSession();
     resumeTrackedAudioContexts();
-    entry = { kind, playing: true };
+    entry = { kind, playing: true, holder: anyMediaPlaying() ? 'element' : 'silent' };
     if (isAndroidMediaAvailable()) {
         // Android has no silent element to keep: its own service shows the entry
         if (!androidShown) maybePromptNotificationPermission(globalThis.window?.AndroidBackgroundTasks);
@@ -179,8 +176,8 @@ export function showPlaying(kind = 'synth') {
     if (!usesSilentChannel()) return;
     describe();
     bindButtons(true);
-    if (holdsOwnEntry(kind)) {
-        // A silent element beside the recording's own would be a second candidate, and it reads 0:00
+    if (entry.holder === 'element') {
+        // A silent element beside the playing one would be a second candidate, and it reads 0:00
         pauseSilentChannel();
     } else {
         startSilentChannel();
@@ -205,7 +202,7 @@ export function showPaused(kind = 'synth') {
         }
         return;
     }
-    const own = entry && entry.kind === kind && holdsOwnEntry(kind);
+    const own = entry?.kind === kind && entry.holder === 'element';
     if (!own && !hasSilentChannelEntry()) { release(); return; }
     holding = true;
     if (!own) {
@@ -345,7 +342,7 @@ export function initMediaControls() {
     // Name the player before any element (silent channel, Original audio, stems) can start: the platform shows the
     // page host otherwise. Elements created later inherit it.
     describe();
-    if (isIOSDevice() || window.navigator?.standalone) installMediaTracking();
+    if (usesSilentChannel()) installMediaTracking();
     if (isAndroidMediaAvailable()) {
         // The notification's buttons press the same controls as the iOS lock screen's
         setAndroidMediaHandler((action, value) => {
