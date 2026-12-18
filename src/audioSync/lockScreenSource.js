@@ -30,7 +30,7 @@ export function watchSourceForLockScreen(source) {
                 }
             } else if (!isSynthPlaying()) {
                 // Another sound took over (the Synth started) leaves the entry to that sound
-                pauseIOSAudioPlayback({ linger: true });
+                pauseIOSAudioPlayback({ linger: true, holdPaused: true });
                 pushPosition(source);
             }
         } else if (e.type === 'time' && source.isPlaying()) {

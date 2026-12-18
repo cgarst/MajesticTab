@@ -275,6 +275,7 @@ export function enableIOSAudioPlayback() {
             resetIOSAudioSession();
             audio = getOrCreateSilentAudio();
         }
+        if (audio) audio.muted = false;
         if (audio && !audio.getAttribute('src')) {
             audio.src = SILENT_MP3;
         }
@@ -294,7 +295,7 @@ export function enableIOSAudioPlayback() {
 /**
  * Pause the silent audio channel when synth playback stops or pauses.
  */
-export function pauseIOSAudioPlayback({ linger = false } = {}) {
+export function pauseIOSAudioPlayback({ linger = false, holdPaused = false } = {}) {
     isPlaybackActive = false;
     clearLinger();
     if (isAndroidMediaAvailable()) {
@@ -314,7 +315,9 @@ export function pauseIOSAudioPlayback({ linger = false } = {}) {
         lingering = true;
         // On a Mac the widget follows the element itself, so a still-playing element keeps showing Pause: pause it
         // (the entry stays while the element holds its source) and let the Play button start it again.
-        if (isMacApp()) {
+        // The same for a recording (holdPaused): it has its own element, and a silent one still playing next to it
+        // keeps Control Center showing Pause, a button that then does nothing.
+        if (isMacApp() || holdPaused) {
             try { silentAudioEl.pause(); } catch (e) {}
         } else if (silentAudioEl.paused) {
             silentAudioEl.play().catch(() => {});
@@ -519,6 +522,7 @@ function installMediaTracking() {
     const nativePlay = HTMLMediaElement.prototype.play;
     HTMLMediaElement.prototype.play = function (...args) {
         trackMediaElement(this);
+        configureAudioSession();
         if (releasedMedia.has(this)) {
             // Played while its source was away (from the lock screen): give it back, then start once it can
             restoreMediaElement(this);
@@ -548,6 +552,18 @@ function releaseIfIdle() {
     if (isPlaybackActive || anyMediaPlaying()) return;
     releaseSilentAudio();
     releaseIdleMedia();
+    releaseAudioSession();
+}
+
+/**
+ * Emptying the elements is not enough: while the page's audio session stays 'playback' (and an AudioContext keeps it
+ * active) iOS keeps the app as the Now Playing app. Handing the session back to 'auto' lets the entry go. Every play
+ * path calls configureAudioSession again (enableIOSAudioPlayback, the media element play wrapper, returning to the app).
+ */
+function releaseAudioSession() {
+    if (captureActive || !usesSilentChannel() || isMacApp()) return;
+    if (typeof navigator === 'undefined' || !('audioSession' in navigator)) return;
+    try { if (navigator.audioSession.type !== 'auto') navigator.audioSession.type = 'auto'; } catch (e) {}
 }
 
 /**
@@ -583,12 +599,15 @@ function handleFirstUserGesture() {
         setNowPlayingInfo();
         const audio = getOrCreateSilentAudio();
         if (audio && audio.paused) {
+            // Unlock the element muted: a muted element never gets a lock-screen entry, an audible one does the moment it plays
+            if (!isPlaybackActive) audio.muted = true;
             const promise = audio.play();
             if (promise && typeof promise.then === 'function') {
                 promise.then(() => {
                     // If synth is not actively playing, pause immediately so we don't display playback widgets
                     if (!isPlaybackActive) {
                         releaseSilentAudio();
+                        releaseAudioSession();
                     }
                 }).catch(() => {});
             }
