@@ -44,6 +44,7 @@ function createPicker() {
     let searching = false;
     let failed = '';
     let closeTimer = null;
+    let choosingAirPlay = false;
 
     const isOpen = () => backdrop.style.display === 'flex' && !backdrop.classList.contains('is-closing');
 
@@ -101,6 +102,8 @@ function createPicker() {
 
     function close() {
         if (!isOpen()) return;
+        // The list closed with no cast started (and no AirPlay choice under way): the prepared element is let go
+        if (!choosingAirPlay && !isCasting()) stopAirPlay();
         setMulticastEnabled(false);
         backdrop.classList.add('is-closing');
         // The View row that opened the picker is in a closed menu, so the focus goes back to the menu's button
@@ -120,6 +123,7 @@ function createPicker() {
         if (event.target.closest('[data-cast-again]')) { search(); return; }
         if (event.target.closest('[data-cast-airplay]')) {
             if (document.getElementById('jamToggleBtn')?.classList.contains('jam-active')) { showToast('Leave the Jam to cast', 'error'); return; }
+            choosingAirPlay = true;
             close();
             // Apple's picker needs this very tap, so it opens before anything is drawn; the picture is drawn once a receiver is chosen
             chooseAirPlay()
@@ -127,7 +131,8 @@ function createPicker() {
                 .catch((error) => {
                     if (!isCasting()) stopAirPlay();
                     if (error?.name !== 'AbortError') showToast(error.message || String(error), 'error');
-                });
+                })
+                .finally(() => { choosingAirPlay = false; });
             return;
         }
         const pick = event.target.closest('[data-cast-pick]');
@@ -197,7 +202,27 @@ export async function initCast() {
     createCover();
     const label = document.getElementById('castStatusLabel');
     onCastChange((s) => { if (label) label.textContent = s.phase === 'idle' ? 'Cast to TV' : 'Stop casting'; });
-    document.getElementById('castToggleBtn')?.addEventListener('click', () => {
+    // Casting and a Jam exclude each other: the one that cannot start is disabled, with the reason as its title
+    const castBtn = document.getElementById('castToggleBtn');
+    const jamBtn = document.getElementById('jamToggleBtn');
+    const castTitle = castBtn?.title || '';
+    const jamTitle = jamBtn?.title || '';
+    const syncExclusion = () => {
+        const jamOn = Boolean(jamBtn?.classList.contains('jam-active'));
+        const casting = isCasting();
+        if (castBtn) {
+            castBtn.disabled = jamOn && !casting;
+            castBtn.title = castBtn.disabled ? 'Leave the Jam to cast' : castTitle;
+        }
+        if (jamBtn) {
+            jamBtn.disabled = casting && !jamOn;
+            jamBtn.title = jamBtn.disabled ? 'Stop casting to start a Jam' : jamTitle;
+        }
+    };
+    onCastChange(syncExclusion);
+    if (jamBtn) new MutationObserver(syncExclusion).observe(jamBtn, { attributes: true, attributeFilter: ['class'] });
+    syncExclusion();
+    castBtn?.addEventListener('click', () => {
         // The View menu it sits in closes first, so the picker or the cover is what is seen
         const viewButton = document.getElementById('viewToggleBtn');
         if (viewButton?.getAttribute('aria-expanded') === 'true') viewButton.click();

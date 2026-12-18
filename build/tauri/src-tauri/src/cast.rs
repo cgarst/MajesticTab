@@ -672,3 +672,26 @@ pub fn airplay_reload(state: State<'_, CastState>, duration: f32, segment: f32) 
     state.store.open();
     Ok(url)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn master_playlist_names_the_one_picture_and_the_media_playlist_version() {
+        let v = Variant { bandwidth: 4_160_000, codecs: "avc1.640028,mp4a.40.2".into(), width: 1920, height: 1080 };
+        let m = v.master(3);
+        assert!(m.starts_with("#EXTM3U\n"));
+        assert!(m.contains("BANDWIDTH=4160000,"));
+        assert!(m.contains("CODECS=\"avc1.640028,mp4a.40.2\""));
+        assert!(m.contains("RESOLUTION=1920x1080"));
+        assert!(m.trim_end().ends_with("index.m3u8?v=3"));
+    }
+
+    #[test]
+    fn media_playlist_counts_segments() {
+        let p = Plan { duration: 20.0, segment: 6.4 };
+        assert_eq!(p.count(), 4);
+        assert!(p.playlist(2).contains("seg3.m4s?v=2"));
+    }
+}
