@@ -241,6 +241,7 @@ export async function recoverAudioContexts(waitMs = 400) {
  */
 export function enableIOSAudioPlayback() {
     isPlaybackActive = true;
+    clearLinger();
     configureAudioSession();
     resumeTrackedAudioContexts();
 
@@ -255,6 +256,7 @@ export function enableIOSAudioPlayback() {
             audio.src = SILENT_MP3;
         }
         setNowPlayingInfo();
+        bindLockScreenButtons(true);
         if (audio && audio.paused) {
             const promise = audio.play();
             if (promise && typeof promise.catch === 'function') {
@@ -269,18 +271,80 @@ export function enableIOSAudioPlayback() {
 /**
  * Pause the silent audio channel when synth playback stops or pauses.
  */
-export function pauseIOSAudioPlayback() {
+export function pauseIOSAudioPlayback({ linger = false } = {}) {
     isPlaybackActive = false;
+    clearLinger();
+    if (linger && silentAudioEl && silentAudioEl.getAttribute('src')) {
+        // Keep the silent channel running (inaudible) so iOS keeps the entry and its Play button
+        lingering = true;
+        if (silentAudioEl.paused) silentAudioEl.play().catch(() => {});
+        setNowPlayingInfo();
+        bindLockScreenButtons(true, 'paused');
+        lingerTimer = setTimeout(() => { if (!isPlaybackActive) releaseSilentAudio(); }, LINGER_MS);
+        return;
+    }
     releaseSilentAudio();
 }
 
+let lockScreenControls = null;
+
 /**
- * Name the lock-screen / Control Center player so it does not show the page host ("localhost").
+ * Give the lock-screen / Control Center buttons something to call: { play, pause }. The synth is Web Audio, so
+ * those buttons only reach the silent element unless the page handles them.
+ */
+export function setLockScreenControls(controls) {
+    lockScreenControls = controls;
+}
+
+// After a pause the entry stays for a while, still silent and paused, so the lock screen can resume the synth.
+const LINGER_MS = 10 * 60 * 1000;
+let lingering = false;
+let lingerTimer = null;
+
+function clearLinger() {
+    lingering = false;
+    if (lingerTimer) { clearTimeout(lingerTimer); lingerTimer = null; }
+}
+
+function bindLockScreenButtons(on, state = 'playing') {
+    try {
+        const ms = navigator.mediaSession;
+        if (!ms) return;
+        ms.setActionHandler('play', on ? () => lockScreenControls?.play?.() : null);
+        ms.setActionHandler('pause', on ? () => lockScreenControls?.pause?.() : null);
+        ms.playbackState = on ? state : 'none';
+    } catch (e) {}
+}
+
+let nowPlayingProvider = null;
+let nowPlayingKey = '';
+
+/** Where the lock screen gets the song: fn() returns { title, artist, album, coverUrl } for the open song. */
+export function setNowPlayingProvider(fn) {
+    nowPlayingProvider = typeof fn === 'function' ? fn : null;
+}
+
+/**
+ * Describe the open song to the lock screen / Control Center, or name the app when none is open, so it never shows the page host ("localhost").
  */
 function setNowPlayingInfo() {
     try {
         if (typeof MediaMetadata === 'undefined' || !navigator.mediaSession) return;
-        navigator.mediaSession.metadata = new MediaMetadata({ title: 'MajesticTab' });
+        let info = {};
+        try { info = nowPlayingProvider?.() || {}; } catch (e) {}
+        const title = info.title || 'MajesticTab';
+        const artist = info.artist || '';
+        const album = info.album || '';
+        const cover = typeof info.coverUrl === 'string' && /^(https?:|data:)/.test(info.coverUrl) ? info.coverUrl : '';
+        const key = [title, artist, album, cover].join('\n');
+        if (navigator.mediaSession.metadata && key === nowPlayingKey) return;
+        nowPlayingKey = key;
+        navigator.mediaSession.metadata = new MediaMetadata({
+            title,
+            artist,
+            album,
+            artwork: cover ? [{ src: cover, sizes: '250x250' }] : [],
+        });
     } catch (e) {}
 }
 
@@ -289,15 +353,16 @@ function setNowPlayingInfo() {
  * stays in the page (already unlocked by a gesture); enableIOSAudioPlayback gives it its source back.
  */
 function releaseSilentAudio() {
+    clearLinger();
+    bindLockScreenButtons(false);
     if (!silentAudioEl) return;
     try { silentAudioEl.pause(); } catch (e) {}
     if (silentAudioEl.getAttribute('src')) {
         silentAudioEl.removeAttribute('src');
         try { silentAudioEl.load(); } catch (e) {}
     }
-    try {
-        if (navigator.mediaSession) navigator.mediaSession.metadata = null;
-    } catch (e) {}
+    // The name stays set: an entry that outlives the release would fall back to the page host ("localhost").
+    setNowPlayingInfo();
 }
 
 /**
@@ -309,6 +374,7 @@ function handleFirstUserGesture() {
 
     if (!isAudioUnlocked && (isIOSDevice() || window.navigator?.standalone)) {
         isAudioUnlocked = true;
+        setNowPlayingInfo();
         const audio = getOrCreateSilentAudio();
         if (audio && audio.paused) {
             const promise = audio.play();
@@ -329,6 +395,10 @@ function handleFirstUserGesture() {
  */
 export function initIOSAudioUnlock() {
     if (typeof window === 'undefined') return;
+
+    // Name the player before any element (silent channel, Original audio, stems) can start: lock screen and
+    // Control Center show the page host otherwise. Playback elements created later inherit it.
+    setNowPlayingInfo();
 
     // Wrap AudioContext to automatically catch instances created by AlphaTab
     const NativeAudioContext = window.AudioContext || window.webkitAudioContext;
@@ -367,11 +437,14 @@ export function initIOSAudioUnlock() {
     // Handle page visibility changes (pause silent audio in background, resume if playing in foreground)
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) {
+            if (lingering) return;
             if (silentAudioEl && !silentAudioEl.paused) {
                 silentAudioEl.pause();
             }
             if (!isPlaybackActive) releaseSilentAudio();
         } else {
+            // Back in the app the lock-screen entry is not needed
+            if (lingering) releaseSilentAudio();
             resetIOSAudioSession();
             resumeTrackedAudioContexts();
             if (isPlaybackActive) enableIOSAudioPlayback();

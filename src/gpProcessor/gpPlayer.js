@@ -11,7 +11,7 @@ import { gpState, renderGPPage, applyGpTrackSelection } from './gpHandler.js';
 import { getPagesPerView, isPhoneReader } from '../utils/viewModeUtils.js';
 import { updateGlobalRewindButton, setActiveAudioMode } from '../utils/navigationUtils.js';
 import { getInstrumentMode, getDefaultInstrumentMode, isTrackGuitar, isTrackBass } from '../utils/tuningUtils.js';
-import { enableIOSAudioPlayback, pauseIOSAudioPlayback, configureAudioSession, registerAudioContext, resumeTrackedAudioContexts, areTrackedAudioContextsRunning, recoverAudioContexts, endSynthContextCapture, forgetSynthContexts, onSynthContextState, isSynthContextDead } from '../utils/iosAudioUnlock.js';
+import { enableIOSAudioPlayback, pauseIOSAudioPlayback, configureAudioSession, registerAudioContext, resumeTrackedAudioContexts, areTrackedAudioContextsRunning, recoverAudioContexts, endSynthContextCapture, forgetSynthContexts, onSynthContextState, isSynthContextDead, setLockScreenControls, setNowPlayingProvider } from '../utils/iosAudioUnlock.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
 import { applySoundFontsToApi } from '../soundFontStore.js';
 import { getMinSectionBars } from '../utils/viewPrefs.js';
@@ -1922,7 +1922,7 @@ function applyPlayerState(api, state) {
         userScrollHeld = false;
         updateContinuousPlaybackScroll(api.tickPosition, true);
     } else {
-        pauseIOSAudioPlayback();
+        pauseIOSAudioPlayback({ linger: true });
     }
     updateSynthUI();
     emitTransportEvent('state', { playing: state === 1, timeMs: toSongMs(api.timePosition) });
@@ -2596,12 +2596,31 @@ export function isSynthPlaying() {
     return Boolean(synthPlayerState.isPlaying);
 }
 
+// The lock screen shows the open song and its cover
+setNowPlayingProvider(() => {
+    const file = gpState.currentFile;
+    if (!file) return null;
+    return {
+        title: file.librarySongTitle || file.songTitle || file.tabName || (file.name || '').replace(/\.[^/.]+$/, ''),
+        artist: file.artist || '',
+        album: file.album || '',
+        coverUrl: file.coverUrl || '',
+    };
+});
+
+// Lock screen and Control Center buttons press the same play button as the reader, so casting (the TV is the one
+// played or paused, the local synth follows it) and a count-in behave as they do on screen
+setLockScreenControls({
+    play: () => { if (!synthPlayerState.isPlaying) playPauseSynth(); },
+    pause: () => { if (synthPlayerState.isPlaying) playPauseSynth(); },
+});
+
 /**
  * Pause Synth playback
  */
 export function pauseSynthPlayer() {
     cancelCountIn();
-    pauseIOSAudioPlayback();
+    pauseIOSAudioPlayback({ linger: true });
     if (!currentApi) return;
     try {
         currentApi.pause();
