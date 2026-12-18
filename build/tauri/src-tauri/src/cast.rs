@@ -18,7 +18,7 @@ use rust_cast::channels::receiver::CastDeviceApp;
 use rust_cast::CastDevice;
 use serde::Serialize;
 use std::collections::HashMap;
-use std::net::UdpSocket;
+use std::net::{ToSocketAddrs, UdpSocket};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -318,23 +318,40 @@ fn stream_media(url: String, duration: f32, title: String, artist: String) -> Me
     }
 }
 
-/// Connects, launches the Default Media Receiver and loads `media`.
-fn open(addr: &str, port: u16, media: Media) -> Result<Link<'static>, String> {
+/// Connects, launches the Default Media Receiver and loads `media`. `step` says where it is, so that a TV that never answers
+/// is reported with the step it stopped at.
+fn open(addr: &str, port: u16, media: Media, step: &Mutex<&'static str>) -> Result<Link<'static>, String> {
+    let at = |name: &'static str| {
+        if let Ok(mut s) = step.lock() {
+            *s = name;
+        }
+    };
+    let named = |name: &'static str| move |e: String| format!("{name}: {e}");
     // More than one TLS provider is built in, so rustls cannot choose; an earlier install is not an error
     let _ = rustls::crypto::ring::default_provider().install_default();
+    // rust_cast's connect has no timeout, so a TV that cannot be reached is tried first with one
+    at("reaching the TV");
+    let target = (addr, port).to_socket_addrs().map_err(text).map_err(named("Reaching the TV"))?.next().ok_or("The TV has no address")?;
+    std::net::TcpStream::connect_timeout(&target, Duration::from_secs(6)).map_err(text).map_err(named("Reaching the TV"))?;
     // A receiver's certificate is self-signed by the device, so it is not verified
-    let device = CastDevice::connect_without_host_verification(addr.to_string(), port).map_err(text)?;
-    device.connection.connect("receiver-0").map_err(text)?;
-    device.heartbeat.ping().map_err(text)?;
+    at("connecting to the TV");
+    let device = CastDevice::connect_without_host_verification(addr.to_string(), port).map_err(text).map_err(named("Connecting to the TV"))?;
+    device.connection.connect("receiver-0").map_err(text).map_err(named("Connecting to the TV"))?;
+    at("greeting the TV");
+    device.heartbeat.ping().map_err(text).map_err(named("Greeting the TV"))?;
+    at("starting the TV's player");
     let app = device
         .receiver
         .launch_app(&CastDeviceApp::DefaultMediaReceiver)
-        .map_err(text)?;
-    device.connection.connect(app.transport_id.as_str()).map_err(text)?;
+        .map_err(text)
+        .map_err(named("Starting the TV's player"))?;
+    device.connection.connect(app.transport_id.as_str()).map_err(text).map_err(named("Starting the TV's player"))?;
+    at("loading the video on the TV");
     let status = device
         .media
         .load(app.transport_id.as_str(), app.session_id.as_str(), &media)
-        .map_err(text)?;
+        .map_err(text)
+        .map_err(named("Loading the video"))?;
     let media_session = status.entries.first().map(|e| e.media_session_id).unwrap_or(1);
     Ok(Link { device, transport: app.transport_id, session: app.session_id, media_session })
 }
@@ -459,7 +476,9 @@ pub async fn cast_start(
     let (commands, inbox) = mpsc::channel();
     let media = stream_media(url, duration, title, artist);
     let handle = app.clone();
-    std::thread::spawn(move || match open(&addr, port, media) {
+    let step: Arc<Mutex<&'static str>> = Arc::new(Mutex::new("starting"));
+    let seen = step.clone();
+    std::thread::spawn(move || match open(&addr, port, media, &step) {
         Ok(link) => {
             let _ = opened.send(Ok(()));
             work(handle, link, inbox);
@@ -484,7 +503,7 @@ pub async fn cast_start(
         Err(_) => {
             server.unblock();
             state.store.close();
-            Err("The TV did not answer".into())
+            Err(format!("The TV did not answer while {}", seen.lock().map(|s| *s).unwrap_or("starting")))
         }
     }
 }
