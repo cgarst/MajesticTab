@@ -16,9 +16,21 @@ export function setMulticastEnabled(on) {
 }
 
 /** The TVs on the network: `[{ id, name, model, addr, port }]`. */
+let searchedBefore = false;
 export const discoverReceivers = async (timeoutMs = 3000) => {
     await awaitLocalNetwork();
-    return invoke('cast_discover', { timeoutMs });
+    // iOS asks for the local network when the first search starts and holds its answers back until the person has approved, so
+    // that search comes back empty (or refused) even where TVs are plentiful. The first search of a session therefore runs again.
+    const first = !searchedBefore;
+    searchedBefore = true;
+    let found = [];
+    try {
+        found = await invoke('cast_discover', { timeoutMs });
+    } catch (error) {
+        if (!first) throw error;
+    }
+    if (found.length || !first) return found;
+    return invoke('cast_discover', { timeoutMs: Math.max(timeoutMs, 4000) });
 };
 
 /** Hands the app a drawn piece of the stream (`init`, `seg0`, `seg1`, ...) to serve to the TV. */

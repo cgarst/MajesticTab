@@ -6,6 +6,7 @@
 //! code runs on macOS. All functions are in libSystem, so nothing extra is linked.
 
 use super::DiscoveredHost;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr;
@@ -227,7 +228,8 @@ extern "C" fn on_resolve(
     txt: *const u8,
     ctx: *mut c_void,
 ) {
-    let out = unsafe { &mut *(ctx as *mut Resolved) };
+    let out = unsafe { &*(ctx as *const RefCell<Resolved>) };
+    let mut out = out.borrow_mut();
     if err == 0 {
         out.host = Some(cstr(host));
         out.port = u16::from_be(port);
@@ -247,7 +249,8 @@ extern "C" fn on_addr(
     _ttl: u32,
     ctx: *mut c_void,
 ) {
-    let out = unsafe { &mut *(ctx as *mut Option<String>) };
+    let out = unsafe { &*(ctx as *const RefCell<Option<String>>) };
+    let mut out = out.borrow_mut();
     if err != 0 || addr.is_null() || out.is_some() {
         return;
     }
@@ -258,11 +261,16 @@ extern "C" fn on_addr(
     }
 }
 
-fn resolve(found: &Found, deadline: Instant) -> Option<DiscoveredHost> {
+/// `wait` is the time each of the two steps (the service, then its address) may take: the first can use all of it, and the
+/// second must not be left with what remains, or a TV that is slow to answer is never given an address.
+fn resolve(found: &Found, wait: Duration) -> Option<DiscoveredHost> {
+    let deadline = Instant::now() + wait;
     let name = CString::new(found.name.as_str()).ok()?;
     let regtype = CString::new(found.regtype.as_str()).ok()?;
     let domain = CString::new(found.domain.as_str()).ok()?;
-    let mut resolved = Resolved::default();
+    // The callbacks write through a raw pointer while `pump`'s check reads it, so the state sits in a RefCell: a plain
+    // borrow lets the optimizer assume it never changes, and every wait then runs to its deadline.
+    let resolved = RefCell::new(Resolved::default());
     let mut sd: DNSServiceRef = ptr::null_mut();
     let err = unsafe {
         DNSServiceResolve(
@@ -273,18 +281,19 @@ fn resolve(found: &Found, deadline: Instant) -> Option<DiscoveredHost> {
             regtype.as_ptr(),
             domain.as_ptr(),
             on_resolve,
-            &mut resolved as *mut Resolved as *mut c_void,
+            &resolved as *const RefCell<Resolved> as *mut c_void,
         )
     };
     if err != 0 {
         return None;
     }
     let sd = ServiceRef(sd);
-    pump(sd.0, deadline, || resolved.host.is_some());
+    pump(sd.0, deadline, || resolved.borrow().host.is_some());
     drop(sd);
+    let resolved = resolved.into_inner();
     let host = CString::new(resolved.host?).ok()?;
 
-    let mut ip: Option<String> = None;
+    let ip: RefCell<Option<String>> = RefCell::new(None);
     let mut sd: DNSServiceRef = ptr::null_mut();
     let err = unsafe {
         DNSServiceGetAddrInfo(
@@ -294,18 +303,18 @@ fn resolve(found: &Found, deadline: Instant) -> Option<DiscoveredHost> {
             K_DNS_SERVICE_PROTOCOL_IPV4,
             host.as_ptr(),
             on_addr,
-            &mut ip as *mut Option<String> as *mut c_void,
+            &ip as *const RefCell<Option<String>> as *mut c_void,
         )
     };
     if err != 0 {
         return None;
     }
     let sd = ServiceRef(sd);
-    pump(sd.0, deadline, || ip.is_some());
+    pump(sd.0, Instant::now() + wait, || ip.borrow().is_some());
     drop(sd);
     Some(DiscoveredHost {
         name: found.name.clone(),
-        addr: ip?,
+        addr: ip.into_inner()?,
         port: resolved.port,
         txt: resolved.txt,
     })
@@ -342,7 +351,7 @@ pub fn discover(service_type: &str, timeout: Duration) -> Result<Vec<DiscoveredH
         if by_name.contains_key(&f.name) {
             continue;
         }
-        if let Some(host) = resolve(f, Instant::now() + Duration::from_millis(1500)) {
+        if let Some(host) = resolve(f, Duration::from_millis(1500)) {
             by_name.insert(f.name.clone(), host);
         }
     }
