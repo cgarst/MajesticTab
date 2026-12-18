@@ -308,6 +308,8 @@ function restoreReleasedMedia() {
 
 function releaseIdleMedia() {
     for (const el of liveMediaElements()) {
+        // The AirPlay cast video (castAirPlay.js) is the stream the receiver pulls: emptying it would end the cast
+        if (el.id === 'airplayVideo') continue;
         if (releasedMedia.has(el) || !el.paused || !el.getAttribute('src')) continue;
         releasedMedia.set(el, { src: el.getAttribute('src'), time: el.currentTime, rate: el.playbackRate });
         try { Element.prototype.removeAttribute.call(el, 'src'); el.load(); } catch (e) {}

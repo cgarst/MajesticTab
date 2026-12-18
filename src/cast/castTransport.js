@@ -4,6 +4,7 @@
 
 import { audioMessage } from '../audioSync/stemSplit.js';
 import { awaitLocalNetwork } from '../jam/jamTransport.js';
+import { controlAirPlay, isAirPlayActive, onAirPlayStatus, reloadAirPlay, startAirPlay, stopAirPlay } from './castAirPlay.js';
 
 const tauri = () => window.__TAURI__ || null;
 const invoke = (command, args) => tauri().core.invoke(command, args);
@@ -58,18 +59,31 @@ export async function onCastSegment(handler) {
  * Starts the stream on the TV and returns once the TV has accepted it. `seconds` is the song's length, `segment` each piece's,
  * `song` the `{ title, artist }` the TV and the phone's notification show.
  */
-export const startCast = (receiver, seconds, segment, song) => invoke('cast_start', { addr: receiver.addr, port: receiver.port, duration: seconds, segment, ...song });
+export function startCast(receiver, seconds, segment, song, media) {
+    // An AirPlay receiver is chosen in Apple's picker and played by the webview's own player; the stream is the same
+    if (receiver.kind === 'airplay') return startAirPlay(seconds, segment, media);
+    return invoke('cast_start', { addr: receiver.addr, port: receiver.port, duration: seconds, segment, ...song });
+}
 
 /** The sound changed: the stream has a new length and new pieces; the TV loads it again and goes to `resume` seconds. */
-export const reloadCast = (seconds, segment, resume, song) => invoke('cast_reload', { duration: seconds, segment, resume, ...song });
+export const reloadCast = (seconds, segment, resume, song) => isAirPlayActive()
+    ? reloadAirPlay(seconds, segment, resume)
+    : invoke('cast_reload', { duration: seconds, segment, resume, ...song });
 
 /** `pause`, `play` or `seek` (with `seconds`). */
-export const controlCast = (action, seconds) => invoke('cast_control', { action, time: seconds ?? null });
+export const controlCast = (action, seconds) => isAirPlayActive()
+    ? controlAirPlay(action, seconds)
+    : invoke('cast_control', { action, time: seconds ?? null });
 
 /** Stops the TV's app (it goes back to its home screen) and drops the drawn pieces. */
-export const stopCast = () => invoke('cast_stop');
+export async function stopCast() {
+    await stopAirPlay();
+    return invoke('cast_stop');
+}
 
 /** `{ state, time }` about once a second; state is loading, playing, paused, buffering, ended, lost or failed. Returns the unlisten function. */
 export async function onCastStatus(handler) {
-    return tauri().event.listen('cast-status', (event) => handler(event.payload));
+    const off = await tauri().event.listen('cast-status', (event) => handler(event.payload));
+    const offAirPlay = onAirPlayStatus(handler);
+    return () => { off(); offAirPlay(); };
 }

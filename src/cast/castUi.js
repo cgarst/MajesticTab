@@ -5,6 +5,10 @@
 import { showToast } from '../utils/toast.js';
 import { setMulticastEnabled, discoverReceivers } from './castTransport.js';
 import { castSupported, endCast, isCasting, onCastChange, startCasting } from './castSession.js';
+import { airplaySupported, chooseAirPlay, prepareAirPlay, stopAirPlay } from './castAirPlay.js';
+
+/** The AirPlay row stands for Apple's own picker: the system finds the receivers, so there is no list of ours to show. */
+const AIRPLAY_RECEIVER = { kind: 'airplay', id: 'airplay', name: 'AirPlay', model: 'AppleTV', addr: '', port: 0 };
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -44,14 +48,19 @@ function createPicker() {
     const isOpen = () => backdrop.style.display === 'flex' && !backdrop.classList.contains('is-closing');
 
     function render() {
-        const rows = receivers.map((r, i) => `
+        const airplay = airplaySupported() ? `
+          <button type="button" class="cast-row" data-cast-airplay>
+            <span class="cast-row-name">AirPlay</span>
+            <span class="cast-row-model">Apple TV and AirPlay TVs</span>
+          </button>` : '';
+        const rows = airplay + receivers.map((r, i) => `
           <button type="button" class="cast-row" data-cast-pick="${i}">
             <span class="cast-row-name">${esc(r.name)}</span>
             <span class="cast-row-model">${esc(r.model)}</span>
           </button>`).join('');
         const note = searching
             ? 'Looking for TVs on this network'
-            : failed || (receivers.length ? '' : 'No TV found on this network');
+            : failed || (receivers.length || airplay ? '' : 'No TV found on this network');
         // Redrawing the body drops the focus inside it, so it is put back below
         const hadFocus = body.contains(document.activeElement) || document.activeElement === backdrop.querySelector('#castModalCloseBtn');
         body.innerHTML = `
@@ -84,6 +93,7 @@ function createPicker() {
         backdrop.setAttribute('aria-hidden', 'false');
         document.body.classList.add('modal-open');
         setMulticastEnabled(true);
+        prepareAirPlay();   // the picker acts only on an element that already has a source
         receivers = [];
         backdrop.querySelector('#castModalCloseBtn').focus();
         search();
@@ -108,6 +118,18 @@ function createPicker() {
     backdrop.addEventListener('click', (event) => {
         if (event.target === backdrop || event.target.closest('#castModalCloseBtn')) { close(); return; }
         if (event.target.closest('[data-cast-again]')) { search(); return; }
+        if (event.target.closest('[data-cast-airplay]')) {
+            if (document.getElementById('jamToggleBtn')?.classList.contains('jam-active')) { showToast('Leave the Jam to cast', 'error'); return; }
+            close();
+            // Apple's picker needs this very tap, so it opens before anything is drawn; the picture is drawn once a receiver is chosen
+            chooseAirPlay()
+                .then(() => startCasting(AIRPLAY_RECEIVER))
+                .catch((error) => {
+                    if (!isCasting()) stopAirPlay();
+                    if (error?.name !== 'AbortError') showToast(error.message || String(error), 'error');
+                });
+            return;
+        }
         const pick = event.target.closest('[data-cast-pick]');
         if (!pick) return;
         const receiver = receivers[Number(pick.dataset.castPick)];

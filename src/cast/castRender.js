@@ -40,7 +40,7 @@ const AAC_SAMPLES = 1024;
 // video that finishes gives way to the TV's own idle screen)
 const HOLD_SECONDS = 12;
 
-/** The profile for a receiver's model name (`md` in its advertisement). */
+/** The profile for a receiver's model name (`md` in its advertisement). An AirPlay receiver reports `AppleTV`: 1080p, H.264 High (an Apple TV plays level 4.2; unconfirmed on hardware). */
 export function profileFor(model = '') {
     return /hub|display|home/i.test(model) && !/streaming|tv|chromecast/i.test(model) ? '720p' : '1080p';
 }
@@ -809,6 +809,8 @@ export async function createCastStream({ api, profile = '1080p', onProgress = ()
         };
 
         return {
+            /** What an AirPlay receiver is told in the master playlist: the one picture's size, codecs and top bit rate */
+            get media() { return { width: W, height: H, codecs: `${VIDEO_CODEC},${AUDIO_CODEC}`, bandwidth: Math.round(Math.max(chosen.horizontal, chosen.vertical) + 160000) }; },
             get seconds() { return now.total / FPS; },
             /** Where the music ends; `seconds` is the whole stream, the held picture after it included. */
             get songSeconds() { return now.audio.endMs / 1000; },

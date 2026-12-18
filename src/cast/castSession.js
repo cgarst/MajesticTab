@@ -349,7 +349,7 @@ async function castOpenScore({ tick = null, playing = true } = {}) {
     if (signal.aborted) { statuses(); stopped(); }
     unlisten = statuses;
     if (tvStarted) await reloadCast(stream.seconds, stream.segmentSeconds, from, songNames());
-    else await startCast(receiver, stream.seconds, stream.segmentSeconds, songNames());
+    else await startCast(receiver, stream.seconds, stream.segmentSeconds, songNames(), stream.media);
     if (signal.aborted && state.phase === 'idle') await stopCast().catch(() => {});
     stopped();
     const first = !tvStarted;
