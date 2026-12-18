@@ -7,6 +7,9 @@
 
 const SILENT_MP3 = 'data:audio/mpeg;base64,//uQxAAAAAAAAAAAAAAAAAAAAAAAWGluZwAAAA8AAAACAAACcQCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA//////////////////////////////////////////////////////////////////8AAABhTEFNRTMuMTAwA8MAAAAAAAAAABQgJAUHQQAB9AAAAnGMHkkIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA//sQxAADgnABGiAAQBCqgCRMAAgEAH/////////////////7+n/9FTuQsQH//////2NG0jWUGlio5gLQTOtIoeR2WX////X4s9Atb/JRVCbBUpeRUq///////////////////9RUi0f2jn/+xDECgPCjAEQAABN4AAANIAAAAQVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVQ==';
 
+import { isAndroidMediaAvailable, setAndroidMediaHandler, updateAndroidMedia, releaseAndroidMedia } from './androidMediaSession.js';
+import { maybePromptNotificationPermission } from './notificationPermission.js';
+
 let silentAudioEl = null;
 let isAudioUnlocked = false;
 let isPlaybackActive = false;
@@ -244,6 +247,12 @@ export function enableIOSAudioPlayback() {
     clearLinger();
     configureAudioSession();
     resumeTrackedAudioContexts();
+    if (isAndroidMediaAvailable()) {
+        // Android has no silent channel to keep: its own service shows the entry (see androidMediaSession.js)
+        if (!androidShown) maybePromptNotificationPermission(globalThis.window?.AndroidBackgroundTasks);
+        pushAndroid(true);
+        return;
+    }
 
     // Start silent audio on iOS (or standalone PWA)
     if (isIOSDevice() || window.navigator?.standalone) {
@@ -274,6 +283,18 @@ export function enableIOSAudioPlayback() {
 export function pauseIOSAudioPlayback({ linger = false } = {}) {
     isPlaybackActive = false;
     clearLinger();
+    if (isAndroidMediaAvailable()) {
+        // Paused in the app, no entry is needed. Paused from the notification (the app is in the background), it keeps
+        // its Play button for a short while, like the iOS lock screen.
+        if (linger && androidShown && document.hidden) {
+            lingering = true;
+            pushAndroid(false);
+            lingerTimer = setTimeout(releaseIfIdle, LINGER_MS);
+        } else {
+            releaseSilentAudio();
+        }
+        return;
+    }
     if (linger && silentAudioEl && silentAudioEl.getAttribute('src')) {
         // Keep the silent channel running (inaudible) so iOS keeps the entry and its Play button
         lingering = true;
@@ -344,6 +365,16 @@ function bindLockScreenButtons(on, state = 'playing') {
  */
 export function setLockScreenPosition(durationSec, positionSec, rate = 1) {
     try {
+        if (isAndroidMediaAvailable()) {
+            if (!(durationSec > 0) || !Number.isFinite(durationSec)) return;
+            androidPos = {
+                duration: durationSec,
+                position: Math.min(Math.max(0, positionSec || 0), durationSec),
+                rate: rate > 0 ? rate : 1,
+            };
+            if (androidShown) pushAndroid(isPlaybackActive);
+            return;
+        }
         const ms = navigator.mediaSession;
         if (!ms || !ms.setPositionState || !(durationSec > 0) || !Number.isFinite(durationSec)) return;
         if (!silentAudioEl || !silentAudioEl.getAttribute('src')) return; // no entry on the lock screen to describe
@@ -363,18 +394,34 @@ export function setNowPlayingProvider(fn) {
     nowPlayingProvider = typeof fn === 'function' ? fn : null;
 }
 
+/** The open song as the lock screen / notification shows it: { title, artist, album, cover }. */
+function readNowPlaying() {
+    let info = {};
+    try { info = nowPlayingProvider?.() || {}; } catch (e) {}
+    return {
+        title: info.title || 'MajesticTab',
+        artist: info.artist || '',
+        album: info.album || '',
+        cover: typeof info.coverUrl === 'string' && /^(https?:|data:)/.test(info.coverUrl) ? info.coverUrl : '',
+    };
+}
+
+// Android: what the notification was last given, and whether it is showing
+let androidShown = false;
+let androidPos = { duration: 0, position: 0, rate: 1 };
+
+function pushAndroid(playing) {
+    androidShown = true;
+    updateAndroidMedia({ ...readNowPlaying(), playing, positionSec: androidPos.position, durationSec: androidPos.duration, rate: androidPos.rate });
+}
+
 /**
  * Describe the open song to the lock screen / Control Center, or name the app when none is open, so it never shows the page host ("localhost").
  */
 function setNowPlayingInfo() {
     try {
         if (typeof MediaMetadata === 'undefined' || !navigator.mediaSession) return;
-        let info = {};
-        try { info = nowPlayingProvider?.() || {}; } catch (e) {}
-        const title = info.title || 'MajesticTab';
-        const artist = info.artist || '';
-        const album = info.album || '';
-        const cover = typeof info.coverUrl === 'string' && /^(https?:|data:)/.test(info.coverUrl) ? info.coverUrl : '';
+        const { title, artist, album, cover } = readNowPlaying();
         const key = [title, artist, album, cover].join('\n');
         if (navigator.mediaSession.metadata && key === nowPlayingKey) return;
         nowPlayingKey = key;
@@ -483,6 +530,10 @@ function releaseIfIdle() {
  */
 function releaseSilentAudio() {
     clearLinger();
+    if (androidShown) {
+        androidShown = false;
+        releaseAndroidMedia();
+    }
     bindLockScreenButtons(false);
     if (!silentAudioEl) return;
     try { silentAudioEl.pause(); } catch (e) {}
@@ -529,6 +580,13 @@ export function initIOSAudioUnlock() {
     // Control Center show the page host otherwise. Playback elements created later inherit it.
     setNowPlayingInfo();
     if (isIOSDevice() || window.navigator?.standalone) installMediaTracking();
+    if (isAndroidMediaAvailable()) {
+        // The notification's buttons press the same controls as the iOS lock screen's
+        setAndroidMediaHandler((action, value) => {
+            if (action === 'play' || action === 'pause') pressed(action);
+            else if ((action === 'seekBy' || action === 'seekTo') && Number.isFinite(value)) pressed(action, value);
+        });
+    }
 
     // Wrap AudioContext to automatically catch instances created by AlphaTab
     const NativeAudioContext = window.AudioContext || window.webkitAudioContext;

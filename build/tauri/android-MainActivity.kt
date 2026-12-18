@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.util.Base64
 import android.view.View
 import android.webkit.JavascriptInterface
+import android.os.Build
 import android.webkit.WebView
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -246,6 +247,7 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onDestroy() {
+    if (isFinishing && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) MediaPlaybackService.stop(applicationContext)
     foldMonitor?.stop()
     foldMonitor = null
     setJamMulticast(false)
@@ -626,6 +628,38 @@ class MainActivity : TauriActivity() {
         }
       }
     }, "AndroidBackgroundTasks")
+
+    // The media entry (notification, lock screen, headset buttons) for whatever sound the page plays: src/utils/androidMediaSession.js.
+    webView.addJavascriptInterface(object {
+      @JavascriptInterface
+      fun isAvailable(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+
+      @JavascriptInterface
+      fun update(
+        title: String, artist: String, album: String, cover: String,
+        playing: Boolean, positionMs: Double, durationMs: Double, rate: Double
+      ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        MediaPlaybackService.update(
+          applicationContext, title, artist, album, cover, playing,
+          positionMs.toLong(), durationMs.toLong(), rate.toFloat()
+        )
+      }
+
+      @JavascriptInterface
+      fun release() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        MediaPlaybackService.stop(applicationContext)
+      }
+    }, "AndroidMediaSession")
+  }
+
+  // A button on the media entry, sent to the page (it presses the reader's own play button).
+  fun dispatchMediaAction(action: String, value: Double) {
+    val wv = mainWebView ?: return
+    val js = "window.__onAndroidMediaAction && window.__onAndroidMediaAction(" +
+      org.json.JSONObject.quote(action) + "," + value + ");"
+    runOnUiThread { wv.evaluateJavascript(js, null) }
   }
 
   override fun onResume() {
@@ -659,6 +693,12 @@ class MainActivity : TauriActivity() {
     isInForeground = false
     foldMonitor?.pause()
     super.onPause()
+    // The generated activity pauses the WebView with the activity, which can stop a sound that is still playing. While
+    // the media entry shows one, the WebView and its timers keep running (the entry's service holds the app up).
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && MediaPlaybackService.playing) {
+      mainWebView?.onResume()
+      mainWebView?.resumeTimers()
+    }
   }
 
   fun dispatchBackgroundTaskCancel(id: String) {

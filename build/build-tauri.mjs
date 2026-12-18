@@ -504,6 +504,8 @@ if (target === 'android') {
   }
   // Foreground service for long-running sync, backup/restore, and stem splitting progress notifications.
   await cp(path.join(tauriDir, 'android-BackgroundTaskService.kt'), path.join(androidPackageDir, 'BackgroundTaskService.kt'));
+  // Media entry (notification, lock screen and headset buttons) for the sound the page plays.
+  await cp(path.join(tauriDir, 'android-MediaPlaybackService.kt'), path.join(androidPackageDir, 'MediaPlaybackService.kt'));
   // Jam mode and Cast: LAN sockets plus mDNS discovery (multicast) for finding hosts and TVs (Android 17 asks the user for
   // ACCESS_LOCAL_NETWORK before an app that targets it may reach the local network); tuner: microphone.
   const manifestPath = path.join(androidProject, 'app', 'src', 'main', 'AndroidManifest.xml');
@@ -518,6 +520,7 @@ if (target === 'android') {
     'POST_NOTIFICATIONS',
     'FOREGROUND_SERVICE',
     'FOREGROUND_SERVICE_DATA_SYNC',
+    'FOREGROUND_SERVICE_MEDIA_PLAYBACK',
     'WAKE_LOCK',
   ]) {
     const tag = `<uses-permission android:name="android.permission.${permission}" />`;
@@ -597,6 +600,9 @@ if (target === 'android') {
   manifest = manifest.replace(/[ \t]*<service\s+android:name="\.BackgroundTaskService"[^>]*\/>\n?/, '');
   const bgServiceTypes = splitsHere ? 'dataSync|mediaProcessing' : 'dataSync';
   manifest = manifest.replace('</application>', `    <service android:name=".BackgroundTaskService" android:exported="false" android:foregroundServiceType="${bgServiceTypes}" />\n    </application>`);
+  // Media entry service (dropped and re-added like the other services).
+  manifest = manifest.replace(/[ \t]*<service\s+android:name="\.MediaPlaybackService"[^>]*\/>\n?/, '');
+  manifest = manifest.replace('</application>', '    <service android:name=".MediaPlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback" />\n    </application>');
   // The documents provider is dropped and re-added like the update provider, so a manifest from an earlier build is refreshed.
   manifest = manifest.replace(/[ \t]*<provider\s+android:name="\.LibraryDocumentsProvider"[\s\S]*?<\/provider>\s*/, '');
   manifest = manifest.replace('</application>', `<provider

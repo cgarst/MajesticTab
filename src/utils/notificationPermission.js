@@ -63,7 +63,7 @@ export function maybePromptNotificationPermission(api) {
         </div>
       </div>
       <div class="theme-modal-body p-3">
-        <p class="mb-2">MajesticTab can show a notification with progress, a cancel button, and completion status while backups, instrument separation, or tab mapping run in the background.</p>
+        <p class="mb-2">MajesticTab can show a notification with play and pause buttons while a song plays, and with progress, a cancel button, and completion status while backups, instrument separation, or tab mapping run in the background.</p>
         <p class="mb-0 text-muted small">You can change this anytime in your device settings.</p>
       </div>
       <div class="d-flex justify-content-end gap-2 p-3 pt-0 border-0">
