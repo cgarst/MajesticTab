@@ -9,8 +9,7 @@
 // A sound tells this module two things, showPlaying(kind) and showPaused(kind), plus releaseMediaEntry() when it is
 // gone for good. The kinds differ only in what keeps the entry alive:
 //   'synth'      Web Audio has no media element, so a silent element (iosAudioUnlock.js) holds the entry
-//   'recording'  the Original audio and the stems play through their own element, which holds it (the Mac still uses
-//                the silent element: its widget follows the element)
+//   'recording'  the Original audio and the stems play through their own element, which holds it
 // YouTube: the iframe's own player holds its entry on iOS (soundPlayer.js empties it when idle); the Mac's native
 // view and the buttons of every platform reach the same controls through pressMediaButton.
 //
@@ -156,7 +155,7 @@ function pushAndroid(playing) {
 // When it shows and goes
 
 function holdsOwnEntry(kind) {
-    return kind === 'recording' && !isMacApp();
+    return kind === 'recording';
 }
 
 function clearHold() {
@@ -211,7 +210,7 @@ export function showPaused(kind = 'synth') {
     holding = true;
     if (!own) {
         // On a Mac the widget follows the element itself, so a still-playing one keeps showing Pause: pause it (the entry
-        // stays while it holds its source). Elsewhere it keeps playing, inaudibly, so iOS keeps the entry and its Play button.
+        // stays while it holds its source). On iOS it keeps playing, inaudibly, so the entry keeps its Play button.
         if (isMacApp()) pauseSilentChannel(); else resumeSilentChannel();
     }
     describe();
