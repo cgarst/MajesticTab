@@ -23,12 +23,20 @@ globalThis.document = { hidden: false, addEventListener() {}, body: { appendChil
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)', platform: 'iPhone', maxTouchPoints: 5, mediaSession, audioSession: { type: 'auto' } } });
 class FakeMediaElement {
     paused = true;
+    currentTime = 0;
+    playbackRate = 1;
+    readyState = 4;
+    attributes = new Map();
     play() { this.paused = false; return Promise.resolve(); }
     pause() { this.paused = true; }
-    removeAttribute() {}
+    getAttribute(k) { return this.attributes.get(k) ?? null; }
+    setAttribute(k, v) { this.attributes.set(k, v); }
+    removeAttribute(k) { this.attributes.delete(k); }
+    load() {}
     addEventListener() {}
 }
 globalThis.HTMLMediaElement = FakeMediaElement;
+globalThis.Element = { prototype: { removeAttribute(k) { this.attributes.delete(k); } } };
 globalThis.MediaMetadata = class { constructor(o) { Object.assign(this, o); } };
 
 const audio = await import('../src/utils/iosAudioUnlock.js');
@@ -111,4 +119,21 @@ test('a pause that arrives after the entry was released (leaving the song) does 
     lock.showPaused('recording');
     assert.equal(mediaSession.playbackState, 'none');
     assert.equal(silent.getAttribute('src'), null);
+});
+
+test('leaving the song empties a paused media element, and a playing one is left alone', () => {
+    const el = new FakeMediaElement();
+    el.setAttribute('src', 'blob:stem');
+    el.currentTime = 12;
+    el.play();                                  // tracked by the play wrapper
+    lock.showPlaying('recording');
+    lock.releaseMediaEntry();
+    assert.equal(el.getAttribute('src'), 'blob:stem', 'playing: left alone');
+    el.pause();
+    lock.releaseMediaEntry();
+    assert.equal(el.getAttribute('src'), null, 'paused: its source is taken away, which drops its entry');
+    el.play();                                  // played again: the source comes back where it was
+    assert.equal(el.getAttribute('src'), 'blob:stem');
+    assert.equal(el.currentTime, 12);
+    el.pause();
 });

@@ -407,6 +407,24 @@ function initYouTubeLockScreenRelease() {
     });
 }
 
+/**
+ * Leaving the song (for the library): a video that is not playing is taken out of its player, which on iOS and the
+ * Mac would otherwise keep an entry in Control Center. Opening a song resets the player anyway, and the same song's
+ * video loads again when it is played (the path of the first play after opening it).
+ */
+export function unloadYouTubeIfIdle() {
+    if (playerState.isPlaying || reportedState === 1 || reportedState === 3) return;
+    const iframe = document.getElementById('ytIframe');
+    if (!iframe || iframe.dataset.loaded !== 'true') return;
+    clearTimeout(youTubeIdleTimer);
+    if (isNativeOverlayPlayer()) window.__TAURI__.core.invoke('youtube_player_release').catch(() => {});
+    iframe.src = '';
+    delete iframe.dataset.loaded;
+    youTubeReleased = false;
+    iframePlayed = false;
+    heldStartSec = null;
+}
+
 export function isYouTubePlaying() {
     return Boolean(playerState.isPlaying);
 }

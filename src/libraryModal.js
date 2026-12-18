@@ -35,7 +35,7 @@ import { isMpakFile } from './mpak.js';
 import { mediaTags } from './songLibraryTags.js';
 import { showToast } from './utils/toast.js';
 import { scoreOptionsState, pauseSynthPlayer } from './gpProcessor/gpPlayer.js';
-import { pauseYouTube } from './soundPlayer.js';
+import { pauseYouTube, unloadYouTubeIfIdle } from './soundPlayer.js';
 import { pauseAudioFile } from './audioSync/audioFilePlayer.js';
 import { pauseRealAudio } from './audioSync/realAudioController.js';
 import { metronome } from './metronome/metronome.js';
@@ -650,6 +650,7 @@ export async function openLibraryModal(initialView = 'library') {
     pauseRealAudio();
     pauseYouTube();
     pauseAudioFile();
+    unloadYouTubeIfIdle();
     releaseMediaEntry();   // and nothing of it stays in Control Center or on the lock screen (a late pause event finds no entry to hold)
     initLibraryTopBar();
     markFolderLibraryStale();   // folder library: the tree is read again when the library opens

@@ -223,11 +223,16 @@ export function showPaused(kind = 'synth') {
     if (document.hidden || isMacApp()) holdTimer = setTimeout(releaseIfIdle, HOLD_MS);
 }
 
-/** The sound is gone for good (its player was torn down): no entry, no hold. */
+/**
+ * The sound is gone for good (its player was torn down, or the song was left for the library): no entry, no hold, and
+ * every paused media element gives up its source too, since on iOS each keeps an entry of its own. A sound that plays
+ * is left alone; an emptied element gets its source back when it plays again.
+ */
 export function releaseMediaEntry() {
     setPlaybackActive(false);
     clearHold();
     release();
+    if (!anyMediaPlaying()) releaseIdleMedia();
 }
 
 function release() {
