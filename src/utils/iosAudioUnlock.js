@@ -289,7 +289,7 @@ export function pauseIOSAudioPlayback({ linger = false } = {}) {
 let lockScreenControls = null;
 
 /**
- * Give the lock-screen / Control Center buttons something to call: { play, pause }. The synth is Web Audio, so
+ * Give the lock-screen / Control Center buttons something to call: { play, pause, seekBy(seconds), seekTo(seconds) }. The synth is Web Audio, so
  * those buttons only reach the silent element unless the page handles them.
  */
 export function setLockScreenControls(controls) {
@@ -312,7 +312,29 @@ function bindLockScreenButtons(on, state = 'playing') {
         if (!ms) return;
         ms.setActionHandler('play', on ? () => lockScreenControls?.play?.() : null);
         ms.setActionHandler('pause', on ? () => lockScreenControls?.pause?.() : null);
+        // The +/-10 s buttons and the scrubber
+        ms.setActionHandler('seekbackward', on ? (d) => lockScreenControls?.seekBy?.(-(d?.seekOffset || 10)) : null);
+        ms.setActionHandler('seekforward', on ? (d) => lockScreenControls?.seekBy?.(d?.seekOffset || 10) : null);
+        ms.setActionHandler('seekto', on ? (d) => { if (Number.isFinite(d?.seekTime)) lockScreenControls?.seekTo?.(d.seekTime); } : null);
         ms.playbackState = on ? state : 'none';
+        if (!on) ms.setPositionState();
+    } catch (e) {}
+}
+
+/**
+ * Tell the lock screen where the song is, in seconds, so it draws the bar and both times. The synth is Web Audio,
+ * so without this iOS reads the silent element's own clip instead. iOS carries on from this by itself while it plays.
+ */
+export function setLockScreenPosition(durationSec, positionSec, rate = 1) {
+    try {
+        const ms = navigator.mediaSession;
+        if (!ms || !ms.setPositionState || !(durationSec > 0) || !Number.isFinite(durationSec)) return;
+        if (!silentAudioEl || !silentAudioEl.getAttribute('src')) return; // no entry on the lock screen to describe
+        ms.setPositionState({
+            duration: durationSec,
+            position: Math.min(Math.max(0, positionSec || 0), durationSec),
+            playbackRate: rate > 0 ? rate : 1,
+        });
     } catch (e) {}
 }
 

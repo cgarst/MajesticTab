@@ -11,7 +11,7 @@ import { gpState, renderGPPage, applyGpTrackSelection } from './gpHandler.js';
 import { getPagesPerView, isPhoneReader } from '../utils/viewModeUtils.js';
 import { updateGlobalRewindButton, setActiveAudioMode } from '../utils/navigationUtils.js';
 import { getInstrumentMode, getDefaultInstrumentMode, isTrackGuitar, isTrackBass } from '../utils/tuningUtils.js';
-import { enableIOSAudioPlayback, pauseIOSAudioPlayback, configureAudioSession, registerAudioContext, resumeTrackedAudioContexts, areTrackedAudioContextsRunning, recoverAudioContexts, endSynthContextCapture, forgetSynthContexts, onSynthContextState, isSynthContextDead, setLockScreenControls, setNowPlayingProvider } from '../utils/iosAudioUnlock.js';
+import { enableIOSAudioPlayback, pauseIOSAudioPlayback, configureAudioSession, registerAudioContext, resumeTrackedAudioContexts, areTrackedAudioContextsRunning, recoverAudioContexts, endSynthContextCapture, forgetSynthContexts, onSynthContextState, isSynthContextDead, setLockScreenControls, setLockScreenPosition, setNowPlayingProvider } from '../utils/iosAudioUnlock.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
 import { applySoundFontsToApi } from '../soundFontStore.js';
 import { getMinSectionBars } from '../utils/viewPrefs.js';
@@ -1925,6 +1925,7 @@ function applyPlayerState(api, state) {
         pauseIOSAudioPlayback({ linger: true });
     }
     updateSynthUI();
+    pushLockScreenPosition(true);
     emitTransportEvent('state', { playing: state === 1, timeMs: toSongMs(api.timePosition) });
 }
 
@@ -2226,6 +2227,7 @@ export function attachAlphaTabApi(api, opts = {}) {
         }
 
         updateTimeDisplay();
+        pushLockScreenPosition();
         const posTick = args.currentTick;
         deferVisual(() => updateContinuousPlaybackScroll(posTick));
         emitTransportEvent('position', {
@@ -2613,7 +2615,38 @@ setNowPlayingProvider(() => {
 setLockScreenControls({
     play: () => { if (!synthPlayerState.isPlaying) playPauseSynth(); },
     pause: () => { if (synthPlayerState.isPlaying) playPauseSynth(); },
+    seekBy: (sec) => seekSynthBySongMs(sec * 1000),
+    seekTo: (sec) => seekSynthToSongMs(sec * 1000),
 });
+
+// Song position for the lock screen's bar and times (song seconds, not the speed-scaled clock the synth keeps)
+let lockPosAt = 0;
+function pushLockScreenPosition(force = false) {
+    const now = performance.now();
+    if (!force && now - lockPosAt < 1000) return;
+    lockPosAt = now;
+    setLockScreenPosition(toSongMs(synthPlayerState.endTime) / 1000, toSongMs(synthPlayerState.currentTime) / 1000, currentSpeedFactor());
+}
+
+function seekSynthToSongMs(songMs) {
+    if (!currentApi || synthPlayerState.endTime <= 0) return;
+    const rawEnd = synthPlayerState.endTime;
+    const targetMs = Math.min(rawEnd, Math.max(0, songMs / currentSpeedFactor()));
+    cancelCountIn();
+    if (interceptTransport('seekMs', { timeMs: toSongMs(targetMs) })) return;
+    try {
+        currentApi.timePosition = targetMs;
+        synthPlayerState.currentTime = targetMs;
+        updateSynthUI();
+        pushLockScreenPosition(true);
+    } catch (e) {
+        console.error('[Synth Player] Lock screen seek error:', e);
+    }
+}
+
+function seekSynthBySongMs(deltaSongMs) {
+    seekSynthToSongMs(toSongMs(synthPlayerState.currentTime) + deltaSongMs);
+}
 
 /**
  * Pause Synth playback
@@ -2716,6 +2749,7 @@ function setPlaybackSpeedLocal(speed) {
     }
     cancelPendingClicks(); // their delays were worked out at the old speed; the next tick schedules them again
     clickLastNow = null;
+    pushLockScreenPosition(true);
     emitTransportEvent('speed', { speed });
     updateSynthUI();
 }
