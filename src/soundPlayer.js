@@ -13,7 +13,7 @@ import { listHistory, rememberVideo, forgetVideo } from './audioSync/videoHistor
 import { listRecordingMeta, forgetRecordingMeta, getRecordingMeta, setRecordingMeta, roleAfterMove, orderRecordings, roleLabel, tracksNote } from './audioSync/recordingMeta.js';
 import { showToast } from './utils/toast.js';
 import { updateGlobalRewindButton, setActiveAudioMode } from './utils/navigationUtils.js';
-import { isIOSDevice } from './utils/iosAudioUnlock.js';
+import { isIOSDevice, pressMediaButton } from './utils/iosAudioUnlock.js';
 import { packSongKey, plainSongKey } from './mpakSession.js';
 import { ownSongKey, looseFileKey, FILE_KEY_MARK, OPEN_KEY_MARK } from './songKey.js';
 import { pathLibrary, setActiveLibraryId } from './folderLibraryPath.js';
@@ -1469,6 +1469,16 @@ export function initYouTubePlayer() {
         window.__TAURI__.event.listen('youtube-player-state', ({ payload }) => {
             window.dispatchEvent(new MessageEvent('message', { data: payload }));
         });
+        // The system's Now Playing widget and media keys reach the native player's own page: they come back here
+        window.__TAURI__.event.listen('youtube-media-key', ({ payload }) => {
+            if (!payload || !['play', 'pause', 'seekBy', 'seekTo'].includes(payload.action)) return;
+            pressMediaButton(payload.action, ...(Number.isFinite(payload.value) ? [payload.value] : []));
+        });
+        // Name the video the widget shows
+        onYouTubeEvent((e) => {
+            if (e.type !== 'info' || e.videoId !== playerState.currentVideoId || !(e.title || e.author)) return;
+            window.__TAURI__.core.invoke('youtube_player_command', { message: { event: 'mtMeta', title: e.title || '', artist: e.author || '' } }).catch(() => {});
+        });
     }
 
     if (window.__TAURI__) {
@@ -1585,6 +1595,7 @@ export const jamYouTubeControl = {
             playing: reportedPlaying,
             buffering: reportedState === 3,
             timeSec: currentYouTubeTime(),
+            durationSec: playerState.duration || 0,
             rate: playerState.playbackRate || 1
         };
     },

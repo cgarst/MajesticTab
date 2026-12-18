@@ -14,7 +14,7 @@ export function createYouTubeSource(control, subscribe) {
     return {
         kind: 'youtube',
         get id() { return control.snapshot().videoId; },
-        durationMs: null,
+        get durationMs() { const d = control.snapshot().durationSec; return d > 0 ? d * 1000 : null; },
         capabilities: { waveform: false, preciseClock: false, pitchPreservedRate: true },
         getTimeMs: () => control.snapshot().timeSec * 1000,
         seek: (ms) => control.seek(ms / 1000),

@@ -42,7 +42,32 @@ pub const PLAYER_HTML: &str = r##"<!doctype html>
             }
         };
 
+        // The system's Now Playing widget and the media keys talk to this page (the video's own page is a frame
+        // inside it). Pass the presses to the app, which pauses and seeks the way its own buttons do.
+        let mtTime = 0, mtDuration = 0;
+        const ms = navigator.mediaSession;
+        const press = (action, value) => {
+            try { window.__TAURI__?.event.emit('youtube-media-key', { action, value }).catch(() => {}); } catch {}
+        };
+        if (ms) {
+            const on = (name, fn) => { try { ms.setActionHandler(name, fn); } catch {} };
+            on('play', () => press('play'));
+            on('pause', () => press('pause'));
+            on('seekbackward', (d) => press('seekBy', -(d?.seekOffset || 10)));
+            on('seekforward', (d) => press('seekBy', d?.seekOffset || 10));
+            on('seekto', (d) => { if (Number.isFinite(d?.seekTime)) press('seekTo', d.seekTime); });
+        }
+        const mtShow = (state) => {
+            if (!ms) return;
+            ms.playbackState = state;
+            try { if (mtDuration > 0) ms.setPositionState({ duration: mtDuration, position: Math.min(mtTime, mtDuration), playbackRate: 1 }); } catch {}
+        };
+
         window.ytCommand = (message) => {
+            if (message && message.event === 'mtMeta') {
+                try { if (ms) ms.metadata = new MediaMetadata({ title: message.title || 'YouTube', artist: message.artist || '' }); } catch {}
+                return;
+            }
             const serialized = typeof message === 'string' ? message : JSON.stringify(message);
             if (playerReady && player.contentWindow) {
                 player.contentWindow.postMessage(serialized, '*');
@@ -67,6 +92,14 @@ pub const PLAYER_HTML: &str = r##"<!doctype html>
             }
             if (event.source !== player.contentWindow) return;
             if (data?.event === 'infoDelivery' || data?.event === 'initialDelivery' || data?.event === 'onStateChange') {
+                const info = data.info;
+                if (info && typeof info === 'object') {
+                    if (typeof info.currentTime === 'number') mtTime = info.currentTime;
+                    if (typeof info.duration === 'number' && info.duration > 0) mtDuration = info.duration;
+                    if (typeof info.playerState === 'number') mtShow(info.playerState === 1 || info.playerState === 3 ? 'playing' : 'paused');
+                } else if (data.event === 'onStateChange' && typeof info === 'number') {
+                    mtShow(info === 1 || info === 3 ? 'playing' : 'paused');
+                }
                 window.postMessage(data, '*');
             }
         });

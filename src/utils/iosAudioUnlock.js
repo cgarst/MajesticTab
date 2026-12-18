@@ -312,7 +312,13 @@ export function pauseIOSAudioPlayback({ linger = false } = {}) {
     if (linger && silentAudioEl && silentAudioEl.getAttribute('src')) {
         // Keep the silent channel running (inaudible) so iOS keeps the entry and its Play button
         lingering = true;
-        if (silentAudioEl.paused) silentAudioEl.play().catch(() => {});
+        // On a Mac the widget follows the element itself, so a still-playing element keeps showing Pause: pause it
+        // (the entry stays while the element holds its source) and let the Play button start it again.
+        if (isMacApp()) {
+            try { silentAudioEl.pause(); } catch (e) {}
+        } else if (silentAudioEl.paused) {
+            silentAudioEl.play().catch(() => {});
+        }
         setNowPlayingInfo();
         bindLockScreenButtons(true, 'paused');
         // In the foreground the entry is not on screen, so it waits for the app to be backgrounded (which releases it).
@@ -342,6 +348,11 @@ let recordingControls = null;
  */
 export function setRecordingLockScreenControls(controls) {
     recordingControls = controls;
+}
+
+/** A press from a media control the app does not see itself (the Mac's native YouTube view): same targets as the buttons. */
+export function pressMediaButton(name, ...args) {
+    return pressed(name, ...args);
 }
 
 function pressed(name, ...args) {

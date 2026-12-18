@@ -343,6 +343,16 @@ function getMediaForSlot(slot) {
 // Built on first use: soundPlayer.js imports this file, so its exports are not ready while this one loads
 let ytSource = null;
 
+/** The YouTube video as a source, also watched for the platform media controls like every other sound. */
+function ensureYouTubeSource() {
+    if (!ytSource) {
+        ytSource = createYouTubeSource(jamYouTubeControl, onYouTubeEvent);
+        watchSourceForLockScreen(ytSource);
+    }
+    return ytSource;
+}
+queueMicrotask(ensureYouTubeSource); // after the module graph is built (soundPlayer imports back)
+
 /**
  * The recording the Original button plays now, as `{ source, media, kind }`, or null when the slot has nothing loaded.
  * The media descriptor is the one the sync points are stored under.
@@ -388,7 +398,7 @@ export function getActiveRecording() {
         const local = getLocalRecording();
         return local && local.media?.audioId === expected.audioId ? { ...local, kind: 'local' } : null;
     }
-    ytSource ||= createYouTubeSource(jamYouTubeControl, onYouTubeEvent);
+    ensureYouTubeSource();
     return ytSource.id && ytSource.id === expected.videoId ? { source: ytSource, media: { kind: 'youtube', videoId: ytSource.id }, kind: 'youtube' } : null;
 }
 
@@ -655,7 +665,9 @@ export function isRealAudioAvailable() {
 export function getSeekableRealSource() {
     const kind = getRealAudioActiveSource();
     if (kind === 'embedded') return embedded.source;
-    return kind === 'local' ? getLocalRecording()?.source || null : null;
+    if (kind === 'local') return getLocalRecording()?.source || null;
+    // A YouTube video seeks too (the platform media controls' scrubber and +/-10 s buttons)
+    return getActiveRecording()?.source || null;
 }
 
 export function isRealAudioPlaying() {
