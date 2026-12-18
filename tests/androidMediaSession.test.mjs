@@ -12,29 +12,31 @@ globalThis.AndroidMediaSession = {
 };
 globalThis.addEventListener = () => {};
 
-const lock = await import('../src/utils/iosAudioUnlock.js');
+const audio = await import('../src/utils/iosAudioUnlock.js');
+const lock = await import('../src/utils/mediaControls.js');
 const { setAndroidMediaHandler } = await import('../src/utils/androidMediaSession.js');
 
 const song = { title: 'Song', artist: 'Artist', album: 'Album', coverUrl: 'https://example.invalid/c.jpg' };
 lock.setNowPlayingProvider(() => song);
 const pressed = [];
-lock.setLockScreenControls({
+lock.registerSoundControls('synth', {
     play: () => pressed.push(['play']),
     pause: () => pressed.push(['pause']),
     seekBy: (s) => pressed.push(['seekBy', s]),
     seekTo: (s) => pressed.push(['seekTo', s]),
 });
-lock.initIOSAudioUnlock();
+audio.initIOSAudioUnlock();
+lock.initMediaControls();
 
 test('playing shows the song with its position, and a steady position is not re-sent', () => {
-    lock.setLockScreenPosition(200, 10, 1);
+    lock.setPosition(200, 10, 1);
     assert.equal(calls.length, 0, 'nothing is shown before a sound plays');
-    lock.enableIOSAudioPlayback();
+    lock.showPlaying('synth');
     assert.deepEqual(calls.at(-1), ['update', 'Song', 'Artist', 'Album', 'https://example.invalid/c.jpg', true, 10000, 200000, 1]);
     const n = calls.length;
-    lock.setLockScreenPosition(200, 10.5, 1);
+    lock.setPosition(200, 10.5, 1);
     assert.equal(calls.length, n, 'the notification carries on by itself');
-    lock.setLockScreenPosition(200, 60, 1);
+    lock.setPosition(200, 60, 1);
     assert.equal(calls.length, n + 1, 'a seek is sent');
     assert.equal(calls.at(-1)[6], 60000);
 });
@@ -47,14 +49,14 @@ test('the notification buttons press the lock screen controls', () => {
 });
 
 test('paused in the app drops the entry; paused from the background keeps it for a while', () => {
-    lock.pauseIOSAudioPlayback({ linger: true });
+    lock.showPaused('synth');
     assert.deepEqual(calls.at(-1), ['release']);
 
-    lock.enableIOSAudioPlayback();
+    lock.showPlaying('synth');
     globalThis.document.hidden = true;
-    lock.pauseIOSAudioPlayback({ linger: true });
+    lock.showPaused('synth');
     assert.equal(calls.at(-1)[5], false, 'shown as paused');
-    lock.pauseIOSAudioPlayback();
+    lock.releaseMediaEntry();
     assert.deepEqual(calls.at(-1), ['release']);
     globalThis.document.hidden = false;
 });

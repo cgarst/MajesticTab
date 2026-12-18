@@ -55,6 +55,7 @@ import { initCast } from './cast/castUi.js';
 import { getDefaultPart, setDefaultPart } from './audioSync/libraryAudio.js';
 import { applyPlatformDefaults, getDefaultView, getDefaultLandscapePageLayout } from './utils/platformUtils.js';
 import { initIOSAudioUnlock, isIOSDevice } from './utils/iosAudioUnlock.js';
+import { initMediaControls } from './utils/mediaControls.js';
 import { canQuitApp } from './utils/quitApp.js';
 import { isTvMode } from './tvMode.js';
 import { initFretboard } from './fretboard/fretboardController.js';
@@ -93,6 +94,7 @@ document.documentElement?.classList?.toggle?.('no-library', !libraryHere());   /
 
 // Initialize iOS audio unlock and session configuration as early as possible
 initIOSAudioUnlock();
+initMediaControls();
 if (isIOSDevice()) {
     const isNativeIOS = Boolean(window.__TAURI__);
     const isStandaloneIOS = Boolean(window.navigator?.standalone || window.matchMedia?.('(display-mode: standalone)')?.matches);

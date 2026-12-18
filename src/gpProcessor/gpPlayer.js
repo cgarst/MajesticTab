@@ -11,7 +11,8 @@ import { gpState, renderGPPage, applyGpTrackSelection } from './gpHandler.js';
 import { getPagesPerView, isPhoneReader } from '../utils/viewModeUtils.js';
 import { updateGlobalRewindButton, setActiveAudioMode } from '../utils/navigationUtils.js';
 import { getInstrumentMode, getDefaultInstrumentMode, isTrackGuitar, isTrackBass } from '../utils/tuningUtils.js';
-import { enableIOSAudioPlayback, pauseIOSAudioPlayback, configureAudioSession, registerAudioContext, resumeTrackedAudioContexts, areTrackedAudioContextsRunning, recoverAudioContexts, endSynthContextCapture, forgetSynthContexts, onSynthContextState, isSynthContextDead, setLockScreenControls, setLockScreenPosition, setNowPlayingProvider } from '../utils/iosAudioUnlock.js';
+import { configureAudioSession, registerAudioContext, resumeTrackedAudioContexts, areTrackedAudioContextsRunning, recoverAudioContexts, endSynthContextCapture, forgetSynthContexts, onSynthContextState, isSynthContextDead } from '../utils/iosAudioUnlock.js';
+import { showPlaying, showPaused, releaseMediaEntry, registerSoundControls, setPosition as setLockScreenPosition, setNowPlayingProvider } from '../utils/mediaControls.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
 import { applySoundFontsToApi } from '../soundFontStore.js';
 import { getMinSectionBars } from '../utils/viewPrefs.js';
@@ -1916,13 +1917,13 @@ function applyPlayerState(api, state) {
         pauseYouTube();
         // The file's embedded audio is an Original source: playing it leaves Original selected
         setActiveAudioMode(synthPlayerState.audioSyncEnabled ? 'real' : 'synth');
-        enableIOSAudioPlayback();
+        showPlaying('synth');
         // Starting playback re-anchors the view on the cursor, even if the user scrolled away while paused
         userScrollingUntil = 0;
         userScrollHeld = false;
         updateContinuousPlaybackScroll(api.tickPosition, true);
     } else {
-        pauseIOSAudioPlayback({ linger: true });
+        showPaused('synth');
     }
     updateSynthUI();
     pushLockScreenPosition(true);
@@ -2301,7 +2302,7 @@ export function detachAlphaTabApi() {
     savedPositionBar = 0;
     lastPositionSaveAt = 0;
     noted = { bar: 0, total: 0 };
-    pauseIOSAudioPlayback();
+    releaseMediaEntry();
     forgetSynthContexts();
     cancelCountIn();
     stopClickTimer();
@@ -2384,7 +2385,7 @@ function playPauseSynthLocal(forcePlay = false) {
         pauseYouTube();
         applyLoopSettings();
         if (!synthPlayerState.isPlaying) {
-            enableIOSAudioPlayback();
+            showPlaying('synth');
         }
         if (!synthPlayerState.isPlaying && synthPlayerState.loopEnabled) {
             if (!isWithinLoopRange()) {
@@ -2612,7 +2613,7 @@ setNowPlayingProvider(() => {
 
 // Lock screen and Control Center buttons press the same play button as the reader, so casting (the TV is the one
 // played or paused, the local synth follows it) and a count-in behave as they do on screen
-setLockScreenControls({
+registerSoundControls('synth', {
     play: () => { if (!synthPlayerState.isPlaying) playPauseSynth(); },
     pause: () => { if (synthPlayerState.isPlaying) playPauseSynth(); },
     seekBy: (sec) => seekSynthBySongMs(sec * 1000),
@@ -2653,7 +2654,7 @@ function seekSynthBySongMs(deltaSongMs) {
  */
 export function pauseSynthPlayer() {
     cancelCountIn();
-    pauseIOSAudioPlayback({ linger: true });
+    showPaused('synth');
     if (!currentApi) return;
     try {
         currentApi.pause();

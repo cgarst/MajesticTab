@@ -4,15 +4,15 @@
 // Setting navigator.audioSession.type = 'playback' (Safari 16.4+) and playing an HTML5
 // silent audio channel routes Web Audio through the media playback channel (AVAudioSessionCategoryPlayback),
 // allowing soundfont synthesizer playback to be heard when the iPhone is in silent mode.
+// What the platform's media controls show and do (lock screen, Control Center, Now Playing, the Android notification)
+// is mediaControls.js; this file only offers it the silent channel.
 
 const SILENT_MP3 = 'data:audio/mpeg;base64,//uQxAAAAAAAAAAAAAAAAAAAAAAAWGluZwAAAA8AAAACAAACcQCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA//////////////////////////////////////////////////////////////////8AAABhTEFNRTMuMTAwA8MAAAAAAAAAABQgJAUHQQAB9AAAAnGMHkkIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA//sQxAADgnABGiAAQBCqgCRMAAgEAH/////////////////7+n/9FTuQsQH//////2NG0jWUGlio5gLQTOtIoeR2WX////X4s9Atb/JRVCbBUpeRUq///////////////////9RUi0f2jn/+xDECgPCjAEQAABN4AAANIAAAAQVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVQ==';
 
-import { isAndroidMediaAvailable, setAndroidMediaHandler, updateAndroidMedia, releaseAndroidMedia } from './androidMediaSession.js';
-import { maybePromptNotificationPermission } from './notificationPermission.js';
 
 let silentAudioEl = null;
 let isAudioUnlocked = false;
-let isPlaybackActive = false;
+let playbackActive = false;
 const trackedAudioContexts = new Set();
 
 // The synth's own AudioContext(s): the ones AlphaTab opens while the player is being built. The metronome, click
@@ -49,7 +49,7 @@ export function isMacApp() {
 }
 
 /** Where a silent element keeps the system's Now Playing entry alive for the Synth. */
-function usesSilentChannel() {
+export function usesSilentChannel() {
     return isIOSDevice() || Boolean(window.navigator?.standalone) || isMacApp();
 }
 
@@ -104,7 +104,7 @@ function getOrCreateSilentAudio() {
         audio.style.left = '0';
         (document.body || document.documentElement).appendChild(audio);
         silentAudioEl = audio;
-        watchSilentElementForPosition(audio);
+        for (const type of ['play', 'playing', 'pause', 'loadedmetadata', 'seeked', 'ended']) audio.addEventListener(type, (e) => silentListener?.(e));
     }
     return silentAudioEl;
 }
@@ -141,7 +141,7 @@ export function registerAudioContext(ctx) {
     trackedAudioContexts.add(ctx);
 
     ctx.addEventListener('statechange', () => {
-        if ((ctx.state === 'suspended' || ctx.state === 'interrupted') && isPlaybackActive) {
+        if ((ctx.state === 'suspended' || ctx.state === 'interrupted') && playbackActive) {
             ctx.resume().catch(() => {});
         }
     });
@@ -253,379 +253,82 @@ export async function recoverAudioContexts(waitMs = 400) {
     return areTrackedAudioContextsRunning();
 }
 
-/**
- * Start the silent audio channel and configure audio session for active synth playback.
- * Called when synth playback starts.
- */
-export function enableIOSAudioPlayback({ recording = false } = {}) {
-    isPlaybackActive = true;
-    recordingEntry = recording;
-    clearLinger();
-    configureAudioSession();
-    resumeTrackedAudioContexts();
-    if (isAndroidMediaAvailable()) {
-        // Android has no silent channel to keep: its own service shows the entry (see androidMediaSession.js)
-        if (!androidShown) maybePromptNotificationPermission(globalThis.window?.AndroidBackgroundTasks);
-        pushAndroid(true);
-        return;
+// The silent channel: an inaudible looping element. Web Audio has no media element of its own, so this one holds the
+// page's audio session and, for the synth, the platform's Now Playing entry (what that entry shows is mediaControls.js).
+let silentListener = null;
+
+/** The element is created once per session; fn(event) hears its play, pause and load events. */
+export function onSilentChannelEvent(fn) {
+    silentListener = fn;
+}
+
+export function isSilentChannelElement(el) {
+    return Boolean(el) && el === silentAudioEl;
+}
+
+/** The element holds its source, which is what keeps an entry on the platform's controls. */
+export function hasSilentChannelEntry() {
+    return Boolean(silentAudioEl && silentAudioEl.getAttribute('src'));
+}
+
+export function isSilentChannelPlaying() {
+    return Boolean(silentAudioEl && !silentAudioEl.paused);
+}
+
+/** Play it, audibly as far as the session goes (muted only for the first-tap unlock). */
+export function startSilentChannel() {
+    let audio = getOrCreateSilentAudio();
+    if (audio && (audio.error || audio.ended)) {
+        resetIOSAudioSession();
+        audio = getOrCreateSilentAudio();
     }
-
-    // A recording (Original audio, stems) plays through its own element, which the lock screen describes. A silent element
-    // beside it would be a second candidate, and it reads 0:00, so it stays out.
-    if (recording && usesSilentChannel() && !isMacApp()) {
-        if (silentAudioEl && !silentAudioEl.paused) { try { silentAudioEl.pause(); } catch (e) {} }
-        setNowPlayingInfo();
-        bindLockScreenButtons(true);
-        return;
-    }
-
-    // Start silent audio on iOS (or standalone PWA, or the Mac app)
-    if (usesSilentChannel()) {
-        let audio = getOrCreateSilentAudio();
-        if (audio && (audio.error || audio.ended)) {
-            resetIOSAudioSession();
-            audio = getOrCreateSilentAudio();
-        }
-        if (audio) audio.muted = false;
-        if (audio && !audio.getAttribute('src')) {
-            audio.src = SILENT_MP3;
-        }
-        setNowPlayingInfo();
-        bindLockScreenButtons(true);
-        if (audio && audio.paused) {
-            const promise = audio.play();
-            if (promise && typeof promise.catch === 'function') {
-                promise.catch(() => {
-                    // Suppress autoplay policy rejection if user gesture not yet recognized
-                });
-            }
-        }
-    }
+    if (!audio) return;
+    audio.muted = false;
+    if (!audio.getAttribute('src')) audio.src = SILENT_MP3;
+    if (audio.paused) audio.play()?.catch?.(() => {}); // an autoplay rejection means no gesture yet
 }
 
-/**
- * Pause the silent audio channel when synth playback stops or pauses.
- */
-export function pauseIOSAudioPlayback({ linger = false, holdPaused = false } = {}) {
-    isPlaybackActive = false;
-    clearLinger();
-    if (isAndroidMediaAvailable()) {
-        // Paused in the app, no entry is needed. Paused from the notification (the app is in the background), it keeps
-        // its Play button for a short while, like the iOS lock screen.
-        if (linger && androidShown && document.hidden) {
-            lingering = true;
-            pushAndroid(false);
-            lingerTimer = setTimeout(releaseIfIdle, LINGER_MS);
-        } else {
-            releaseSilentAudio();
-        }
-        return;
-    }
-    if (linger && holdPaused && recordingEntry && !isMacApp()) {
-        // The paused recording's own element keeps the entry and its Play button
-        lingering = true;
-        setNowPlayingInfo();
-        bindLockScreenButtons(true, 'paused');
-        if (document.hidden) lingerTimer = setTimeout(releaseIfIdle, LINGER_MS);
-        return;
-    }
-    if (linger && silentAudioEl && silentAudioEl.getAttribute('src')) {
-        // Keep the silent channel running (inaudible) so iOS keeps the entry and its Play button
-        lingering = true;
-        // On a Mac the widget follows the element itself, so a still-playing element keeps showing Pause: pause it
-        // (the entry stays while the element holds its source) and let the Play button start it again.
-        // The same for a recording (holdPaused): it has its own element, and a silent one still playing next to it
-        // keeps Control Center showing Pause, a button that then does nothing.
-        if (isMacApp() || holdPaused) {
-            try { silentAudioEl.pause(); } catch (e) {}
-        } else if (silentAudioEl.paused) {
-            silentAudioEl.play().catch(() => {});
-        }
-        setNowPlayingInfo();
-        bindLockScreenButtons(true, 'paused');
-        // In the foreground the entry is not on screen, so it waits for the app to be backgrounded (which releases it).
-        // Paused from the lock screen, the app is already in the background: keep it a short while, then let go.
-        // A Mac window is never suspended in the background, so it lets go after the same time wherever it is.
-        if (document.hidden || isMacApp()) lingerTimer = setTimeout(releaseIfIdle, LINGER_MS);
-        return;
-    }
-    releaseSilentAudio();
+/** Pause it; it keeps its source, so the entry stays. */
+export function pauseSilentChannel() {
+    try { silentAudioEl?.pause(); } catch (e) {}
 }
 
-let lockScreenControls = null;
-
-/**
- * Give the lock-screen / Control Center buttons something to call: { play, pause, seekBy(seconds), seekTo(seconds) }. The synth is Web Audio, so
- * those buttons only reach the silent element unless the page handles them.
- */
-export function setLockScreenControls(controls) {
-    lockScreenControls = controls;
+/** Play it again after a pause, if it still holds its source. */
+export function resumeSilentChannel() {
+    if (hasSilentChannelEntry() && silentAudioEl.paused) silentAudioEl.play().catch(() => {});
 }
 
-let recordingControls = null;
-
-/**
- * The same buttons for the Original audio and the stems: { isActive(), play, pause, seekBy, seekTo }. While isActive()
- * is true (a recording is playing, or is the sound the open song uses) they get the presses, otherwise the Synth does.
- */
-export function setRecordingLockScreenControls(controls) {
-    recordingControls = controls;
-}
-
-/** A press from a media control the app does not see itself (the Mac's native YouTube view): same targets as the buttons. */
-export function pressMediaButton(name, ...args) {
-    return pressed(name, ...args);
-}
-
-function pressed(name, ...args) {
-    const target = recordingControls?.isActive?.() ? recordingControls : lockScreenControls;
-    return target?.[name]?.(...args);
-}
-
-// Paused from the lock screen, the entry stays this long, still silent and paused, so the lock screen can resume.
-const LINGER_MS = 30 * 1000;
-let lingering = false;
-let lingerTimer = null;
-
-function clearLinger() {
-    lingering = false;
-    if (lingerTimer) { clearTimeout(lingerTimer); lingerTimer = null; }
-}
-
-function bindLockScreenButtons(on, state = 'playing') {
-    try {
-        const ms = navigator.mediaSession;
-        if (!ms) return;
-        ms.setActionHandler('play', on ? () => pressed('play') : null);
-        ms.setActionHandler('pause', on ? () => pressed('pause') : null);
-        // The +/-10 s buttons and the scrubber
-        ms.setActionHandler('seekbackward', on ? (d) => pressed('seekBy', -(d?.seekOffset || 10)) : null);
-        ms.setActionHandler('seekforward', on ? (d) => pressed('seekBy', d?.seekOffset || 10) : null);
-        ms.setActionHandler('seekto', on ? (d) => { if (Number.isFinite(d?.seekTime)) pressed('seekTo', d.seekTime); } : null);
-        ms.playbackState = on ? state : 'none';
-        if (!on) ms.setPositionState();
-    } catch (e) {}
-}
-
-/**
- * Tell the lock screen where the song is, in seconds, so it draws the bar and both times. The synth is Web Audio,
- * so without this iOS reads the silent element's own clip instead. iOS carries on from this by itself while it plays.
- */
-export function setLockScreenPosition(durationSec, positionSec, rate = 1) {
-    try {
-        if (isAndroidMediaAvailable()) {
-            if (!(durationSec > 0) || !Number.isFinite(durationSec)) return;
-            androidPos = {
-                duration: durationSec,
-                position: Math.min(Math.max(0, positionSec || 0), durationSec),
-                rate: rate > 0 ? rate : 1,
-            };
-            if (androidShown) pushAndroid(isPlaybackActive);
-            return;
-        }
-        const ms = navigator.mediaSession;
-        if (!ms || !ms.setPositionState || !(durationSec > 0) || !Number.isFinite(durationSec)) return;
-        if (!recordingEntry && (!silentAudioEl || !silentAudioEl.getAttribute('src'))) return; // no entry on the lock screen to describe
-        lastLockPos = { duration: durationSec, position: Math.min(Math.max(0, positionSec || 0), durationSec), rate: rate > 0 ? rate : 1, at: performance.now() };
-        applyLockPosition();
-    } catch (e) {}
-}
-
-// The silent element has a clip of its own, and iOS goes back to its 0:00 whenever that element plays, pauses, loops or
-// loads, a moment after the page wrote the real position. So the last position is kept and written again after each.
-let lastLockPos = null;
-let recordingEntry = false; // the entry belongs to a recording's own element, not the silent one
-
-function applyLockPosition() {
-    try {
-        const ms = navigator.mediaSession;
-        if (!lastLockPos || !ms?.setPositionState || (!recordingEntry && (!silentAudioEl || !silentAudioEl.getAttribute('src')))) return;
-        const { duration, position, rate, at } = lastLockPos;
-        const now = isPlaybackActive ? position + ((performance.now() - at) / 1000) * rate : position;
-        ms.setPositionState({ duration, position: Math.min(Math.max(0, now), duration), playbackRate: rate });
-    } catch (e) {}
-}
-
-function watchSilentElementForPosition(audio) {
-    const again = () => { setTimeout(applyLockPosition, 0); setTimeout(applyLockPosition, 300); };
-    for (const type of ['play', 'playing', 'pause', 'loadedmetadata', 'seeked', 'ended']) audio.addEventListener(type, again);
-}
-
-let nowPlayingProvider = null;
-let nowPlayingKey = '';
-
-/** Where the lock screen gets the song: fn() returns { title, artist, album, coverUrl } for the open song. */
-export function setNowPlayingProvider(fn) {
-    nowPlayingProvider = typeof fn === 'function' ? fn : null;
-}
-
-/** The open song as the lock screen / notification shows it: { title, artist, album, cover }. */
-function readNowPlaying() {
-    let info = {};
-    try { info = nowPlayingProvider?.() || {}; } catch (e) {}
-    return {
-        title: info.title || 'MajesticTab',
-        artist: info.artist || '',
-        album: info.album || '',
-        cover: typeof info.coverUrl === 'string' && /^(https?:|data:)/.test(info.coverUrl) ? info.coverUrl : '',
-    };
-}
-
-// Android: what the notification was last given, and whether it is showing
-let androidShown = false;
-let androidPos = { duration: 0, position: 0, rate: 1 };
-
-function pushAndroid(playing) {
-    androidShown = true;
-    updateAndroidMedia({ ...readNowPlaying(), playing, positionSec: androidPos.position, durationSec: androidPos.duration, rate: androidPos.rate });
-}
-
-/**
- * Describe the open song to the lock screen / Control Center, or name the app when none is open, so it never shows the page host ("localhost").
- */
-function setNowPlayingInfo() {
-    try {
-        if (typeof MediaMetadata === 'undefined' || !navigator.mediaSession) return;
-        const { title, artist, album, cover } = readNowPlaying();
-        const key = [title, artist, album, cover].join('\n');
-        if (navigator.mediaSession.metadata && key === nowPlayingKey) return;
-        nowPlayingKey = key;
-        navigator.mediaSession.metadata = new MediaMetadata({
-            title,
-            artist,
-            album,
-            artwork: cover ? [{ src: cover, sizes: '250x250' }] : [],
-        });
-    } catch (e) {}
-}
-
-// Every other <audio>/<video> element the app plays (Original audio, stems): iOS gives each its own lock-screen entry
-// and keeps it after a pause, even after the app is closed. While the app is in the background and an element is paused
-// its source is taken away (which drops the entry) and given back when the app returns or the element plays again.
-const mediaRefs = new Set();       // WeakRef<HTMLMediaElement>, every element that has played
-const releasedMedia = new Map();   // element -> { src, time, rate } while its source is taken away
-let mediaTracking = false;
-
-function liveMediaElements() {
-    const out = [];
-    for (const ref of mediaRefs) {
-        const el = ref.deref();
-        if (!el) mediaRefs.delete(ref); else out.push(el);
-    }
-    return out;
-}
-
-function trackMediaElement(el) {
-    if (el === silentAudioEl) return;
-    for (const ref of mediaRefs) if (ref.deref() === el) return;
-    mediaRefs.add(new WeakRef(el));
-    el.addEventListener('pause', () => { if (document.hidden) scheduleIdleRelease(); });
-}
-
-function anyMediaPlaying() {
-    return liveMediaElements().some((el) => !el.paused && !el.ended && !releasedMedia.has(el));
-}
-
-function restoreMediaElement(el) {
-    const saved = releasedMedia.get(el);
-    if (!saved) return false;
-    releasedMedia.delete(el);
-    el.setAttribute('src', saved.src);
-    const apply = () => {
-        try { el.playbackRate = saved.rate; } catch (e) {}
-        try { if (saved.time > 0) el.currentTime = saved.time; } catch (e) {}
-    };
-    apply(); // load() resets the rate, so it is also set once the file is known
-    el.addEventListener('loadedmetadata', apply, { once: true });
-    return true;
-}
-
-function restoreReleasedMedia() {
-    for (const el of [...releasedMedia.keys()]) restoreMediaElement(el);
-}
-
-function releaseIdleMedia() {
-    for (const el of liveMediaElements()) {
-        if (releasedMedia.has(el) || !el.paused || !el.getAttribute('src')) continue;
-        releasedMedia.set(el, { src: el.getAttribute('src'), time: el.currentTime, rate: el.playbackRate });
-        try { Element.prototype.removeAttribute.call(el, 'src'); el.load(); } catch (e) {}
-    }
-}
-
-function installMediaTracking() {
-    if (mediaTracking || typeof HTMLMediaElement === 'undefined') return;
-    mediaTracking = true;
-    const nativePlay = HTMLMediaElement.prototype.play;
-    HTMLMediaElement.prototype.play = function (...args) {
-        trackMediaElement(this);
-        configureAudioSession();
-        if (releasedMedia.has(this)) {
-            // Played while its source was away (from the lock screen): give it back, then start once it can
-            restoreMediaElement(this);
-            return new Promise((resolve, reject) => {
-                const go = () => nativePlay.apply(this, args).then(resolve, reject);
-                if (this.readyState >= 1) go(); else this.addEventListener('loadedmetadata', go, { once: true });
-            });
-        }
-        return nativePlay.apply(this, args);
-    };
-    const nativeRemove = HTMLMediaElement.prototype.removeAttribute;
-    HTMLMediaElement.prototype.removeAttribute = function (name) {
-        // A source being torn down for good: do not bring it back
-        if (String(name).toLowerCase() === 'src') releasedMedia.delete(this);
-        return nativeRemove.call(this, name);
-    };
-}
-
-let idleTimer = null;
-function scheduleIdleRelease() {
-    if (idleTimer) clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => { idleTimer = null; releaseIfIdle(); }, LINGER_MS);
-}
-
-/** Nothing is playing: the lock screen has no reason to show the app, so every entry goes. */
-function releaseIfIdle() {
-    if (isPlaybackActive || anyMediaPlaying()) return;
-    releaseSilentAudio();
-    releaseIdleMedia();
-    releaseAudioSession();
-}
-
-/**
- * Emptying the elements is not enough: while the page's audio session stays 'playback' (and an AudioContext keeps it
- * active) iOS keeps the app as the Now Playing app. Handing the session back to 'auto' lets the entry go. Every play
- * path calls configureAudioSession again (enableIOSAudioPlayback, the media element play wrapper, returning to the app).
- */
-function releaseAudioSession() {
-    if (captureActive || !usesSilentChannel() || isMacApp()) return;
-    if (typeof navigator === 'undefined' || !('audioSession' in navigator)) return;
-    try { if (navigator.audioSession.type !== 'auto') navigator.audioSession.type = 'auto'; } catch (e) {}
-}
-
-/**
- * Pause the silent element and empty it, which removes the Now Playing entry from the lock screen. The element
- * stays in the page (already unlocked by a gesture); enableIOSAudioPlayback gives it its source back.
- */
-function releaseSilentAudio() {
-    clearLinger();
-    recordingEntry = false;
-    if (androidShown) {
-        androidShown = false;
-        releaseAndroidMedia();
-    }
-    bindLockScreenButtons(false);
+/** Pause it and empty it, which takes the entry away. The element stays in the page (a gesture already unlocked it). */
+export function stopSilentChannel() {
     if (!silentAudioEl) return;
     try { silentAudioEl.pause(); } catch (e) {}
     if (silentAudioEl.getAttribute('src')) {
         silentAudioEl.removeAttribute('src');
         try { silentAudioEl.load(); } catch (e) {}
     }
-    // The name stays set: an entry that outlives the release would fall back to the page host ("localhost").
-    setNowPlayingInfo();
+}
+
+/** Whether a sound is playing on the platform's controls (set by mediaControls.js); the contexts are kept running meanwhile. */
+export function setPlaybackActive(active) {
+    playbackActive = Boolean(active);
+}
+
+export function isPlaybackActive() { return playbackActive; }
+
+/**
+ * Emptying the elements is not enough: while the page's audio session stays 'playback' (and an AudioContext keeps it
+ * active) iOS keeps the app as the Now Playing app. Handing the session back to 'auto' lets the entry go. Every play
+ * path calls configureAudioSession again (showPlaying in mediaControls.js, its media element play wrapper, returning to the app).
+ */
+export function releaseAudioSession() {
+    if (captureActive || !usesSilentChannel() || isMacApp()) return;
+    if (typeof navigator === 'undefined' || !('audioSession' in navigator)) return;
+    try { if (navigator.audioSession.type !== 'auto') navigator.audioSession.type = 'auto'; } catch (e) {}
 }
 
 /**
- * Warm up audio session on first user gesture.
+ * Warm up audio session on first user gesture. The silent element is unlocked muted: a muted element never gets an
+ * entry on the platform's controls, an audible one does the moment it plays.
  */
 function handleFirstUserGesture() {
     configureAudioSession();
@@ -633,17 +336,14 @@ function handleFirstUserGesture() {
 
     if (!isAudioUnlocked && usesSilentChannel()) {
         isAudioUnlocked = true;
-        setNowPlayingInfo();
         const audio = getOrCreateSilentAudio();
         if (audio && audio.paused) {
-            // Unlock the element muted: a muted element never gets a lock-screen entry, an audible one does the moment it plays
-            if (!isPlaybackActive) audio.muted = true;
+            if (!playbackActive) audio.muted = true;
             const promise = audio.play();
             if (promise && typeof promise.then === 'function') {
                 promise.then(() => {
-                    // If synth is not actively playing, pause immediately so we don't display playback widgets
-                    if (!isPlaybackActive) {
-                        releaseSilentAudio();
+                    if (!playbackActive) {
+                        stopSilentChannel();
                         releaseAudioSession();
                     }
                 }).catch(() => {});
@@ -655,20 +355,11 @@ function handleFirstUserGesture() {
 /**
  * Global initialization of iOS Audio unlock handling.
  */
-export function initIOSAudioUnlock() {
-    if (typeof window === 'undefined') return;
+let audioUnlockInitialized = false;
 
-    // Name the player before any element (silent channel, Original audio, stems) can start: lock screen and
-    // Control Center show the page host otherwise. Playback elements created later inherit it.
-    setNowPlayingInfo();
-    if (isIOSDevice() || window.navigator?.standalone) installMediaTracking();
-    if (isAndroidMediaAvailable()) {
-        // The notification's buttons press the same controls as the iOS lock screen's
-        setAndroidMediaHandler((action, value) => {
-            if (action === 'play' || action === 'pause') pressed(action);
-            else if ((action === 'seekBy' || action === 'seekTo') && Number.isFinite(value)) pressed(action, value);
-        });
-    }
+export function initIOSAudioUnlock() {
+    if (typeof window === 'undefined' || audioUnlockInitialized) return;
+    audioUnlockInitialized = true;
 
     // Wrap AudioContext to automatically catch instances created by AlphaTab
     const NativeAudioContext = window.AudioContext || window.webkitAudioContext;
@@ -701,24 +392,14 @@ export function initIOSAudioUnlock() {
         configureAudioSession();
         resumeTrackedAudioContexts();
     };
-    window.addEventListener('pageshow', () => { restoreReleasedMedia(); onReturn(); });
-    // The app is closing (or entering the back/forward cache): nothing may be left on the lock screen
-    window.addEventListener('pagehide', () => { releaseIfIdle(); });
+    window.addEventListener('pageshow', onReturn);
     window.addEventListener('focus', onReturn);
 
-    // Handle page visibility changes (pause silent audio in background, resume if playing in foreground)
+    // Back in the app the session is rebuilt (iOS leaves it stale after the background); what the platform's controls
+    // show again is mediaControls.js, whose listener runs after this one.
     document.addEventListener('visibilitychange', () => {
-        if (document.hidden) {
-            // Backgrounded with nothing playing: close every lock-screen entry now
-            if (!isPlaybackActive && silentAudioEl && !silentAudioEl.paused) silentAudioEl.pause();
-            releaseIfIdle();
-        } else {
-            // Back in the app the lock-screen entry is not needed
-            if (lingering) releaseSilentAudio();
-            restoreReleasedMedia();
-            resetIOSAudioSession();
-            resumeTrackedAudioContexts();
-            if (isPlaybackActive) enableIOSAudioPlayback();
-        }
+        if (document.hidden) return;
+        resetIOSAudioSession();
+        resumeTrackedAudioContexts();
     });
 }

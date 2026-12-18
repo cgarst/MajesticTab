@@ -1,9 +1,9 @@
 // lockScreenSource.js
 // Puts the Original audio and the stems on the iOS lock screen the way the Synth is: while a recording plays the
 // entry shows the song, its bar and times and its buttons work; after a pause it waits a short while for Play, then
-// goes (see utils/iosAudioUnlock.js). Called once for every source the app opens (file, stem set, audio in the tab file).
+// goes (see utils/mediaControls.js). Called once for every source the app opens (file, stem set, audio in the tab file).
 
-import { enableIOSAudioPlayback, pauseIOSAudioPlayback, setLockScreenPosition } from '../utils/iosAudioUnlock.js';
+import { showPlaying, showPaused, setPosition as setLockScreenPosition } from '../utils/mediaControls.js';
 import { isSynthPlaying } from '../gpProcessor/gpPlayer.js';
 
 let ticker = null;
@@ -20,7 +20,7 @@ export function watchSourceForLockScreen(source) {
         if (e.type === 'state' || e.type === 'rate') {
             if (e.type === 'rate' && !source.isPlaying()) return;
             if (source.isPlaying()) {
-                enableIOSAudioPlayback({ recording: true });
+                showPlaying('recording');
                 pushPosition(source);
                 if (!ticker) {
                     ticker = setInterval(() => {
@@ -30,7 +30,7 @@ export function watchSourceForLockScreen(source) {
                 }
             } else if (!isSynthPlaying()) {
                 // Another sound took over (the Synth started) leaves the entry to that sound
-                pauseIOSAudioPlayback({ linger: true, holdPaused: true });
+                showPaused('recording');
                 pushPosition(source);
             }
         } else if (e.type === 'time' && source.isPlaying()) {

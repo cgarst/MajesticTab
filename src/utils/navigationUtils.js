@@ -1,7 +1,8 @@
 // navigationUtils.js
 import { showToast } from './toast.js';
 import { hideAllDropdowns } from './floating.js';
-import { isIOSDevice, setRecordingLockScreenControls } from './iosAudioUnlock.js';
+import { isIOSDevice } from './iosAudioUnlock.js';
+import { registerSoundControls } from './mediaControls.js';
 import { scrollByViewport } from './scrollUtils.js';
 import { switchToContinuous, switchToPageMode, getPagesPerView, isPhoneReader, phoneTapZone } from './viewModeUtils.js';
 import { clearOutput } from './renderUtils.js';
@@ -1503,7 +1504,7 @@ export function setActiveAudioMode(mode) {
 
 // The lock screen's buttons for the Original audio and the stems (the Synth's are set in gpPlayer.js). They press the
 // reader's own play button, so the count-in, casting and the one-sound-at-a-time rule behave as they do on screen.
-setRecordingLockScreenControls({
+registerSoundControls('recording', {
     isActive: () => !isSynthPlaying() && (isRealAudioPlaying() || (preferRealAudio() && isRealAudioAvailable())),
     play: () => { if (!isRealAudioPlaying()) handleGlobalPlayPause(); },
     pause: () => { if (isRealAudioPlaying()) pauseRealAudio(); },

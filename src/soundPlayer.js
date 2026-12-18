@@ -13,7 +13,8 @@ import { listHistory, rememberVideo, forgetVideo } from './audioSync/videoHistor
 import { listRecordingMeta, forgetRecordingMeta, getRecordingMeta, setRecordingMeta, roleAfterMove, orderRecordings, roleLabel, tracksNote } from './audioSync/recordingMeta.js';
 import { showToast } from './utils/toast.js';
 import { updateGlobalRewindButton, setActiveAudioMode } from './utils/navigationUtils.js';
-import { isIOSDevice, pressMediaButton } from './utils/iosAudioUnlock.js';
+import { isIOSDevice } from './utils/iosAudioUnlock.js';
+import { pressMediaButton } from './utils/mediaControls.js';
 import { packSongKey, plainSongKey } from './mpakSession.js';
 import { ownSongKey, looseFileKey, FILE_KEY_MARK, OPEN_KEY_MARK } from './songKey.js';
 import { pathLibrary, setActiveLibraryId } from './folderLibraryPath.js';
