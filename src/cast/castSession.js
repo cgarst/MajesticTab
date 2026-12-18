@@ -229,6 +229,7 @@ function follow(status) {
 function onStatus(status) {
     if (state.phase !== 'casting' || recounting) return;
     if (status.state === 'lost') { showToast('The TV cannot be reached', 'error'); endCast(true); return; }
+    if (status.state === 'failed') { showToast('The TV could not play the video', 'error'); endCast(true); return; }
     if (status.state === 'ended') { endCast(true); return; }
     // The music is over: paused inside the held picture, the TV keeps showing where the song ended
     const time = stream ? stream.songTime(status.time) : status.time;

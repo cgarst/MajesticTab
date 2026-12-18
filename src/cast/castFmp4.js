@@ -60,6 +60,36 @@ function readTracks(init) {
 }
 
 /**
+ * The AudioSpecificConfig in an AAC encoder's `description`. Chromium gives just that; WebKit (macOS and iOS) gives the whole
+ * ES descriptor around it, which the muxer would wrap a second time into a header no TV can read.
+ */
+export function aacConfig(description) {
+    const bytes = ArrayBuffer.isView(description)
+        ? new Uint8Array(description.buffer, description.byteOffset, description.byteLength)
+        : new Uint8Array(description);
+    if (bytes[0] !== 0x03) return bytes;   // an AudioSpecificConfig cannot start so: object type 0 does not exist
+    let at = 0;
+    // A descriptor is a tag, its length (7 bits a byte, the top bit says more follow) and the body
+    const open = (tag) => {
+        if (bytes[at++] !== tag) throw new Error('The sound header could not be read');
+        let length = 0;
+        let byte;
+        do { byte = bytes[at++]; length = length * 128 + (byte & 127); } while (byte & 128);
+        return length;
+    };
+    open(0x03);
+    const flags = bytes[at + 2];
+    at += 3;
+    if (flags & 0x80) at += 2;
+    if (flags & 0x40) at += 1 + bytes[at];
+    if (flags & 0x20) at += 2;
+    open(0x04);
+    at += 13;
+    const length = open(0x05);
+    return bytes.slice(at, at + length);
+}
+
+/**
  * The init segment, and the timescale and id of each track.
  * @param {object} mediabunny the Mediabunny module
  * @param {{ width: number, height: number, rate: number, video: { data: Uint8Array, meta: any }, audio: { data: Uint8Array, meta: any } }} spec
@@ -72,10 +102,12 @@ export async function buildInit({ Output, Mp4OutputFormat, BufferTarget, Encoded
     output.addVideoTrack(video);
     output.addAudioTrack(audio);
     await output.start();
+    const { decoderConfig, ...rest } = spec.audio.meta;
+    const audioMeta = { ...rest, decoderConfig: { ...decoderConfig, description: aacConfig(decoderConfig.description) } };
     // Together: the muxer holds one track back until the other has caught up with it
     await Promise.all([
         video.add(new EncodedPacket(spec.video.data, 'key', 0, 1 / 30), spec.video.meta),
-        audio.add(new EncodedPacket(spec.audio.data, 'key', 0, 1024 / spec.rate), spec.audio.meta),
+        audio.add(new EncodedPacket(spec.audio.data, 'key', 0, 1024 / spec.rate), audioMeta),
     ]);
     await output.finalize();
     const file = new Uint8Array(output.target.buffer);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSegment } from '../src/cast/castFmp4.js';
+import { aacConfig, buildSegment } from '../src/cast/castFmp4.js';
 import { feedSegments } from '../src/cast/castFeed.js';
 
 const u32 = (b, at) => new DataView(b.buffer, b.byteOffset).getUint32(at);
@@ -83,4 +83,11 @@ test('a piece drawn for the sound that was replaced is thrown away', async () =>
     await settle();
     assert.ok(!sent.includes('seg1'), 'the old piece was not handed over');
     feed.stop();
+});
+
+test('the AAC config is taken out of the ES descriptor WebKit wraps it in', () => {
+    const webkit = Uint8Array.from(Buffer.from(
+        '03808080220000000480808014401400180000000000000000000580808002119006808080010' + '2', 'hex'));
+    assert.deepEqual([...aacConfig(webkit)], [0x11, 0x90]);
+    assert.deepEqual([...aacConfig(Uint8Array.from([0x11, 0x90]))], [0x11, 0x90]);
 });

@@ -131,7 +131,7 @@ pub struct Receiver {
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct Status {
-    /// `loading`, `playing`, `paused`, `buffering`, `idle` or `ended`; `lost` when the receiver cannot be reached.
+    /// `loading`, `playing`, `paused`, `buffering`, `idle` or `ended`; `lost` when the receiver cannot be reached, `failed` when it dropped the video.
     state: &'static str,
     time: f32,
 }
@@ -360,6 +360,8 @@ fn work(app: AppHandle, link: Link<'static>, commands: mpsc::Receiver<Command>) 
     let mut last_poll = Instant::now() - POLL;
     let mut last_ping = Instant::now();
     let mut started = false;
+    // Polls in a row that found no video on the TV: it gave the video up (it could not play it, or another app took over)
+    let mut missing = 0;
     // The receiver may hand out a new media session after a seek, so this follows what it reports
     let mut media_session = link.media_session;
     let say = |state: &'static str, time: f32| {
@@ -414,6 +416,11 @@ fn work(app: AppHandle, link: Link<'static>, commands: mpsc::Receiver<Command>) 
             last_poll = Instant::now();
             match link.device.media.get_status(link.transport.as_str(), Some(media_session)) {
                 Ok(status) => {
+                    missing = if status.entries.is_empty() { missing + 1 } else { 0 };
+                    if missing >= 5 {
+                        say("failed", 0.0);
+                        return;
+                    }
                     if let Some(entry) = status.entries.first() {
                         media_session = entry.media_session_id;
                         let time = entry.current_time.unwrap_or(0.0);

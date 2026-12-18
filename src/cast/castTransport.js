@@ -69,7 +69,7 @@ export const controlCast = (action, seconds) => invoke('cast_control', { action,
 /** Stops the TV's app (it goes back to its home screen) and drops the drawn pieces. */
 export const stopCast = () => invoke('cast_stop');
 
-/** `{ state, time }` about once a second; state is loading, playing, paused, buffering, ended or lost. Returns the unlisten function. */
+/** `{ state, time }` about once a second; state is loading, playing, paused, buffering, ended, lost or failed. Returns the unlisten function. */
 export async function onCastStatus(handler) {
     return tauri().event.listen('cast-status', (event) => handler(event.payload));
 }
