@@ -35,6 +35,8 @@ let reportedLoading = true;
 let resumeAt = null;
 let lastState = 'loading';
 let ending = false;
+let lostTimer = null;
+const LOST_AFTER_MS = 6000;
 
 /** A silent clip of 0.1 s, so the element has a source for the picker to act on. */
 function placeholder() {
@@ -66,8 +68,11 @@ function ensureVideo() {
     v.addEventListener('webkitplaybacktargetavailabilitychanged', (e) => { available = e.availability === 'available'; note(`target availability: ${e.availability}`); });
     v.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', () => {
         note(`wireless target: ${v.webkitCurrentPlaybackTargetIsWireless}`);
-        // The target is gone mid-cast (the person chose this device again in Control Center, or the receiver went away)
-        if (!ending && streaming && !v.webkitCurrentPlaybackTargetIsWireless) emit('lost');
+        // Loading another source (the start, a reload) makes the target flip off and straight back on, so a target that is gone
+        // counts as lost only if it stays gone: the person chose this device again in Control Center, or the receiver went away
+        clearTimeout(lostTimer);
+        if (ending || !streaming || v.webkitCurrentPlaybackTargetIsWireless) return;
+        lostTimer = setTimeout(() => { if (!ending && streaming && video && !video.webkitCurrentPlaybackTargetIsWireless) { note('target stayed gone'); emit('lost'); } }, LOST_AFTER_MS);
     });
     for (const name of ['loadstart', 'loadedmetadata', 'canplay', 'stalled', 'suspend', 'abort', 'emptied']) v.addEventListener(name, () => note(`video ${name}`));
     v.addEventListener('playing', () => { note('video playing'); emit('playing'); });
@@ -168,6 +173,7 @@ export function onAirPlayStatus(handler) {
 export async function stopAirPlay() {
     ending = true;
     streaming = false;
+    clearTimeout(lostTimer);
     clearInterval(poll);
     poll = null;
     resumeAt = null;

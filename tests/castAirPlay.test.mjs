@@ -57,6 +57,26 @@ test('starting serves the stream, loads the master playlist and reports playing'
     assert.ok(airplayLog().some((l) => l.includes('video playing')));
 });
 
+test('a target that flips off and on during a reload is not lost, one that stays off is', async (t) => {
+    await stopAirPlay();
+    prepareAirPlay();
+    await startAirPlay(20, 6.4, { width: 1920, height: 1080, codecs: 'x', bandwidth: 1 });
+    const v = made.at(-1);
+    const seen = [];
+    onAirPlayStatus((s) => seen.push(s.state));
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const flip = (wireless) => { v.webkitCurrentPlaybackTargetIsWireless = wireless; v.dispatchEvent(new Event('webkitcurrentplaybacktargetiswirelesschanged')); };
+    flip(false);
+    t.mock.timers.tick(2000);
+    flip(true);
+    t.mock.timers.tick(10000);
+    assert.equal(seen.includes('lost'), false);
+    flip(false);
+    t.mock.timers.tick(10000);
+    assert.equal(seen.includes('lost'), true);
+    t.mock.timers.reset();
+});
+
 test('stopping drops the element and its source', async () => {
     const v = made.at(-1);
     await stopAirPlay();
