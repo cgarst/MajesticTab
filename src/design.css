@@ -1906,8 +1906,7 @@ body.fretboard-open {
     display: grid !important;
     grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-rows: auto auto;
-    column-gap: 12px;
-    row-gap: 2px;
+    row-gap: 2px !important; /* over the markup's gap-3, which keeps the column gap */
     align-items: center;
   }
   .album-header > :first-child,
@@ -1928,9 +1927,12 @@ body.fretboard-open {
     margin-top: 0;
     min-width: 0;
   }
+  /* No height of its own, so the 44px tap target does not push the two text lines apart. */
   .album-header .album-header-actions {
     grid-column: 3;
     grid-row: 2;
+    height: 0;
+    align-self: center;
   }
   .album-header .album-header-actions .btn-theme-icon {
     min-width: 32px;
