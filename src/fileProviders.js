@@ -263,6 +263,15 @@ export async function attachAudioToSong(file, song, { quiet = false } = {}) {
     }
 }
 
+/** A tab has landed on the song a web search was started for: that search is done, so the next file is not offered to it. */
+function forgetSearchFor(songId) {
+    try {
+        const key = 'majestictab_pending_browser_target';
+        const pending = JSON.parse(localStorage.getItem(key) || 'null');
+        if (pending?.songId === songId) localStorage.removeItem(key);
+    } catch {}
+}
+
 /** Attach or open a file the user picked, depending on what the caller asked for (song, album, callback or plain open). */
 async function handlePickedFile(file, options = {}) {
     if (isMpakFile(file) && !options.onFileSelected && !options.songId && !options.targetSong?.id && !options.isAlbumTab) {
@@ -330,6 +339,7 @@ async function handlePickedFile(file, options = {}) {
             const out = pathLibrary(targetId) ? await folderLibraryOn()?.addMusic(req) : null;
             if (!out?.ok) throw new Error(out?.reason || 'not added');
             const added = out.added.length > 0 || Boolean(out.pack?.added);
+            if (added) forgetSearchFor(targetId);
             if (!options.quiet) {
                 showToast(added ? `Added "${file.name}" to song` : `The song already has "${file.name}"`, added ? 'success' : 'info', 3500, busyId);
                 window.dispatchEvent(new CustomEvent('libraryDataChanged'));
