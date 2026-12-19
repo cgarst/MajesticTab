@@ -682,8 +682,7 @@ export async function createCastStream({ api, profile = '1080p', onProgress = ()
             }
             const kind = audio ? 'recording' : 'synth';
             audio ||= await renderAudio(api, signal, (f) => report(f * 0.7));
-            // A recording without sync points has no beats to click on or count to
-            const metronome = audio.mapped === false ? null : scoreMetronome({ recording: kind === 'recording' });
+            const metronome = scoreMetronome({ recording: kind === 'recording' });
             if (metronome?.on) {
                 const clicks = metronome.beats.filter((_, i) => !metronome.mask || metronome.mask[i])
                     .map((b) => ({ ms: audio.msAt(b.tick), accent: b.accent }));
@@ -697,7 +696,7 @@ export async function createCastStream({ api, profile = '1080p', onProgress = ()
         const place = (heard) => {
             const { audio } = heard;
             const total = Math.floor((audio.endMs / 1000 + HOLD_SECONDS) * FPS);
-            const counting = showCount && audio.mapped !== false;
+            const counting = showCount;
             // The turn countdown needs to know, for every frame, how long until the cursor changes row
             const rows = new Int16Array(total);
             for (let i = 0; i < total; i++) rows[i] = view.system(audio.tickAt((i * 1000) / FPS));
@@ -763,7 +762,7 @@ export async function createCastStream({ api, profile = '1080p', onProgress = ()
                 const song = toSong(now.lead, t);
                 const j = Math.max(0, Math.min(now.songFrames - 1, Math.round(song * FPS)));   // the same moment of the song
                 const counting = inCountIn(now.lead, t);
-                await view.draw(g, now.audio.tickAt(song * 1000), now.scrolls?.[j], counting ? null : now.markAt(j), now.audio.mapped !== false, song * 1000, now.audio.msAt);
+                await view.draw(g, now.audio.tickAt(song * 1000), now.scrolls?.[j], counting ? null : now.markAt(j), true, song * 1000, now.audio.msAt);
                 if (counting) {
                     const beat = Math.min(now.lead.beats, 1 + Math.floor(((t - now.lead.at) * 1000) / now.lead.intervalMs));
                     drawCount(g, colours, beat, now.lead.beats);

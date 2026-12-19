@@ -144,9 +144,9 @@ function addInto(chunks, buffer, level) {
 
 /**
  * The recording as the TV will hear it: its mix at 48 kHz, and how its time and the score's ticks map to one another through
- * the recording's sync points (`mapped`; without
- * them its time is spread evenly over the score). One file is decoded at a time, so a set of stems costs a phone no more memory than one of
- * them and the mix. Rejects when there are no sync points (the cursor would have nowhere to go).
+ * the recording's sync points. One file is decoded at a time, so a set of stems costs a phone no more memory than one of
+ * them and the mix. Rejects when the recording has no sync points: nothing says where in the score it is, so it cannot be cast
+ * (the cast plays the Synth and says why).
  * @returns {Promise<{ chunks: Float32Array[], endMs: number, tickAt: (ms: number) => number, msAt: (tick: number) => number }>}
  */
 export async function mixRecording(recording, { signal, report = () => {} } = {}) {
@@ -154,7 +154,7 @@ export async function mixRecording(recording, { signal, report = () => {} } = {}
     if (!context) throw new Error('The tab is not ready');
     const stored = recording.kind === 'embedded' ? getEmbeddedSyncPoints() : loadRecord(getSongKey(), recording.media)?.points;
     const points = stored?.length ? resolvePoints(context.timeline, stored) : [];
-    const mapped = points.length > 0;
+    if (!points.length) throw new Error('The recording is not mapped to the tab. Map it, or cast the Synth');
 
     const files = await filesOf(recording);
     if (!files.length) throw new Error('Every part of the recording is switched off');
@@ -175,14 +175,10 @@ export async function mixRecording(recording, { signal, report = () => {} } = {}
         frames += chunk.length / 2;
     }
     const endMs = (frames / RATE) * 1000;
-    // Without map points nothing says where in the score the recording is: the pages move through it evenly, with no cursor
-    const bars = window.gpApi.score.masterBars;
-    const endTick = bars[bars.length - 1].start + bars[bars.length - 1].calculateDuration();
     return {
         chunks,
         endMs,
-        mapped,
-        tickAt: mapped ? (ms) => scoreMsToTick(context.timeline, mediaToScore(points, ms)) : (ms) => (Math.min(endMs, Math.max(0, ms)) / endMs) * endTick,
-        msAt: mapped ? (tick) => scoreToMedia(points, tickToScoreMs(context.timeline, tick)) : (tick) => (Math.min(endTick, Math.max(0, tick)) / endTick) * endMs,
+        tickAt: (ms) => scoreMsToTick(context.timeline, mediaToScore(points, ms)),
+        msAt: (tick) => scoreToMedia(points, tickToScoreMs(context.timeline, tick)),
     };
 }
