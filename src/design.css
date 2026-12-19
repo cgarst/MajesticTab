@@ -1893,17 +1893,51 @@ body.fretboard-open {
   border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.05));
   background: transparent;
 }
+/* One row on every width: the cover and title block shrink (min-width 0), the menu stays at the right. */
+.album-header > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.album-header-actions {
+  margin-left: auto;
+}
+/* Phone: like the song rows, the title takes the full width of its own line and the
+   menu sits at the right of the second line, level with the year and track count. */
 @media (max-width: 575.98px) {
   .album-header {
-    flex-wrap: wrap;
-    row-gap: 10px;
+    display: grid !important;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    column-gap: 12px;
+    row-gap: 2px;
+    align-items: center;
   }
-  .album-header > :first-child {
-    flex: 1 1 100%;
+  .album-header > :first-child,
+  .album-header > :first-child > .min-w-0 {
+    display: contents !important;
+  }
+  .album-header .album-header-cover {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+  .album-header .album-header-title {
+    grid-column: 2 / -1;
+    grid-row: 1;
+  }
+  .album-header .album-header-sub {
+    grid-column: 2;
+    grid-row: 2;
+    margin-top: 0;
     min-width: 0;
   }
-  .album-header-actions {
-    margin-left: auto;
+  .album-header .album-header-actions {
+    grid-column: 3;
+    grid-row: 2;
+  }
+  .album-header .album-header-actions .btn-theme-icon {
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0;
   }
 }
 @media (pointer: coarse) {
