@@ -648,7 +648,33 @@ if (target === 'android') {
                 <data android:pathPattern=".*\\.mpak" />
             </intent-filter>
         `;
-  manifest = manifest.replace('</activity>', `${viewFilters}</activity>`);
+  // Tauri's own file-association filter lists a pathPattern but no host, which Android ignores, so it matches only the type
+  // application/x-guitar-pro, and file managers and Drive give a .gp3 as octet-stream or another type. These match by
+  // name (VIEW, needs a host) and take a shared generic file (SEND); MainActivity refuses what it cannot read.
+  manifest = manifest.replace(/\s*<!-- majestictab-open-generic -->[\s\S]*?<!-- \/majestictab-open-generic -->/g, '');
+  const gpPaths = ['gp', 'gp3', 'gp4', 'gp5', 'gpx'].flatMap((e) => [e, e.toUpperCase()])
+    .map((e) => `                <data android:pathPattern=".*\\.${e}" />`).join('\n');
+  const genericFilters = `
+            <!-- majestictab-open-generic -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+${gpPaths}
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+            <!-- /majestictab-open-generic -->
+        `;
+  manifest = manifest.replace('</activity>', `${viewFilters}${genericFilters}</activity>`);
   await writeFile(manifestPath, manifest);
   // `tauri android build` rewrites these from the plugins compiled in, so ones left by an earlier build are dropped
   // here and the finished project is verified again after the build.
