@@ -627,8 +627,6 @@ body.fretboard-open .mobile-playback-dock { bottom: auto !important; }
 #viewMenu .hud-pill-group i { display: none; }
 #viewMenu .view-size-label { display: flex; justify-content: space-between; align-items: baseline; }
 #viewMenu #gpSheetScaleValue { font: 600 22px/1 system-ui, sans-serif; color: var(--ink) !important; }
-#viewMenu .view-more-settings { width: 100%; margin-top: 4px; color: var(--ink2); background: transparent; border: 0; min-height: 44px; font-weight: 500; }
-@media (hover: hover) { #viewMenu .view-more-settings:hover { color: var(--ink); background: var(--s3); } }
 #viewMenu input[type=range], .form-range { accent-color: var(--hue); }
 #gpSheetScaleMinus, #gpSheetScalePlus { width: 36px; height: 36px; padding: 0 !important; }
 #viewMenu .view-size-label { display: flex !important; }
@@ -3055,10 +3053,11 @@ body.fretboard-open {
 .guitar-menu-written b { font-size: 15px; font-weight: 600; }
 .guitar-menu > div { margin: 0 !important; }
 .guitar-menu .form-label { color: var(--ink2) !important; font-size: 13px; font-weight: 500 !important; }
-.guitar-menu-foot { display: flex; gap: 6px; justify-content: flex-end; }
-.guitar-menu-action { background: transparent !important; border: 0 !important; color: var(--ink2) !important; padding: 8px 10px !important; border-radius: var(--r) !important; min-height: 40px; font-weight: 600; }
-@media (hover: hover) { .guitar-menu-action:hover:not(:disabled) { background: var(--s3) !important; color: var(--ink) !important; } }
-.guitar-menu-action:disabled { opacity: 0.4; }
+/* The last row of View, Practice and Guitar: Defaults (to Settings) and Reset */
+.reader-menu-foot { display: flex; gap: 6px; justify-content: space-between; margin-top: 4px; }
+.reader-menu-foot-btn { background: transparent !important; border: 0 !important; color: var(--ink2) !important; padding: 8px 10px !important; border-radius: var(--r) !important; min-height: 40px; font-weight: 600; }
+@media (hover: hover) { .reader-menu-foot-btn:hover:not(:disabled) { background: var(--s3) !important; color: var(--ink) !important; } }
+.reader-menu-foot-btn:disabled { opacity: 0.4; }
 .guitar-menu .hud-pill-group { width: 100%; display: flex; }
 .guitar-menu .hud-pill-group .btn { flex: 1; text-align: center; justify-content: center; padding-inline: 4px; }
 .guitar-menu .hud-pill-group i { display: none; }
@@ -6961,5 +6960,5 @@ body:not(.gp-file-active) #viewMenu .view-gp-only { display: none; }
 #viewMenu .hud-pill-group.bar-number-pills { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; height: auto; max-height: none; overflow: visible; }
 #viewMenu .hud-pill-group.bar-number-pills .hud-sliding-pill { display: none; }
 #viewMenu .hud-pill-group.bar-number-pills.has-sliding-pill .btn.active { background: var(--s3) !important; }
-html.jam-web-guest #viewMenu .view-more-settings { display: none; }
+html.jam-web-guest .reader-menu-foot [data-defaults] { display: none; }
 .settings-size { min-width: 12rem; }

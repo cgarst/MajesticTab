@@ -8,6 +8,7 @@ import { getScoreMaxStringsForMode, formatTuningFromMidi, getInstrumentMode, get
 import { markChanged } from './changedDot.js';
 import { getTabAdaptPref, getUsualGuitar, getSongGuitar, findAdaptTuning } from './tabAdapter.js';
 
+import { makeMenuFoot } from './menuFoot.js';
 import { showPanel, hidePanel, isShown, placePanel, outsideTapCloses } from './readerPanels.js';
 
 const $ = (id) => document.getElementById(id);
@@ -128,11 +129,10 @@ export function initGuitarMenu() {
         });
     });
 
-    const foot = document.createElement('div');
-    foot.className = 'guitar-menu-foot';
-    foot.innerHTML = '<button type="button" class="btn btn-sm guitar-menu-action" id="guitarResetBtn">Reset</button>';
+    // Defaults: your usual guitar and the default strings, in Settings, Player. Reset forgets what was saved with this song.
+    const foot = makeMenuFoot({ section: 'player', onDefaults: () => close(), onReset: () => resetSong() });
 
-    menu.replaceChildren(head, written, modeSection, strings, adapt, foot);
+    menu.replaceChildren(head, written, modeSection, strings, adapt, foot.el);
 
     // ---- Open, close, placement ----
     const isOpen = () => isShown(menu);
@@ -178,7 +178,7 @@ export function initGuitarMenu() {
         markChanged(adaptLabel, changed.tuning);
         btn.classList.toggle('is-adapted', Object.values(changed).some(Boolean));
         btn.title = !state ? 'Guitar: strings, tuning and capo for the guitar in your hands' : `Guitar: ${state}. Saved for this song.`;
-        $('guitarResetBtn').disabled = !saved;
+        foot.setResetEnabled(saved);
     }
     document.addEventListener('guitar:overrides-changed', refresh);
     new MutationObserver(refresh).observe(strings, { attributes: true, attributeFilter: ['style'] });
@@ -186,7 +186,7 @@ export function initGuitarMenu() {
     refresh();
 
     // Forgets what was saved with this song: it goes back to your usual guitar.
-    $('guitarResetBtn').addEventListener('click', async () => {
+    async function resetSong() {
         const file = window.gpState?.currentFile;
         if (!file) return;
         const hadMode = Boolean(getTabInstrumentModePreference(file));
@@ -198,5 +198,5 @@ export function initGuitarMenu() {
         const { forgetSavedGuitar } = await import('../gpProcessor/gpHandler.js');
         forgetSavedGuitar();
         refresh();
-    });
+    }
 }

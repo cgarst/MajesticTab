@@ -1011,6 +1011,7 @@ export function applyGpStringCount(targetCount, { remember = true } = {}) {
         // Saved with the song; the Settings default is untouched. Choosing the default again is the same as no choice.
         if (safeCount === getDefaultGpStringCount(instrumentMode)) clearTabStringCountPreference(gpState.currentFile, instrumentMode);
         else setTabStringCountPreference(gpState.currentFile, safeCount, instrumentMode);
+        document.dispatchEvent(new CustomEvent('guitar:overrides-changed'));
     }
 
     const api = gpState.canvases[0]?.api;

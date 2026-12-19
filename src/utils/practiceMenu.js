@@ -10,7 +10,8 @@ import { nextPercentRate } from './practiceSpeed.js';
 import { practiceCaps } from './practiceCaps.js';
 import { hasAttachedScore, canClickWithoutDrums, syncMetronomeChoice, syncCountInChoice, synthPlayerState } from '../gpProcessor/gpPlayer.js';
 import { markChanged } from './changedDot.js';
-import { isMetronomeNonGlobal, getDefaultCountIn } from '../metronome/practiceDefaults.js';
+import { makeMenuFoot } from './menuFoot.js';
+import { isMetronomeNonGlobal, getDefaultCountIn, metronomeDefaultFor } from '../metronome/practiceDefaults.js';
 import { isAutoScrollAvailable, stepAutoPace, formatAutoPace, AUTO_EVENT } from './autoScroll.js';
 import { isFreeClick, getFreeTempo, stepBpm, setBeats, tap, BEAT_CHOICES, FREE_EVENT } from './freeClick.js';
 
@@ -99,7 +100,9 @@ export function initPracticeMenu() {
         + '<button type="button" class="btn btn-sm practice-preset" id="practiceTap">Tap</button>'
         + BEAT_CHOICES.map((n) => `<button type="button" class="btn btn-sm practice-preset" data-beats="${n}">${n} beats</button>`).join('')
         + '</div><div class="practice-sub">Steady click. Tap along to line it up.</div>';
-    menu.replaceChildren(...[head, clickBlock, tempo, speed, sections, loopBlock].filter(Boolean));
+    // Defaults: Metronome and Count-in, in Settings, Player. Reset puts those two back on them and turns a loop off.
+    const foot = makeMenuFoot({ section: 'player', onDefaults: () => close(), onReset: () => resetToDefaults() });
+    menu.replaceChildren(...[head, clickBlock, tempo, speed, sections, loopBlock, foot.el].filter(Boolean));
     const blocks = { speed, loopBars: loopBlock, parts: sections, tempo, withoutDrums: clickBlock?.querySelector('[data-metronome="drums"]') };
     /** Hides what does not apply to what is open (data-cap-hidden, see design.css). */
     function applyCaps() {
@@ -201,7 +204,15 @@ export function initPracticeMenu() {
         markChanged($('synthCountInLabel'), countInNonGlobal);
         markChanged(loopBlock?.querySelector('label.form-label[for="synthLoopSwitch"]'), loopOn);
         btn.classList.toggle('has-state', loopOn || metroNonGlobal || countInNonGlobal);
+        foot.setResetEnabled(loopOn || metroNonGlobal || countInNonGlobal);
     };
+    function resetToDefaults() {
+        const metro = metronomeDefaultFor(readCaps().withoutDrums);
+        $('synthMetronomeChoice')?.querySelector(`[data-metronome="${metro}"]`)?.click();
+        $('synthCountInChoice')?.querySelector(`[data-count-in="${getDefaultCountIn()}"]`)?.click();
+        if ($('dockLoopBtn')?.getAttribute('aria-pressed') === 'true') $('dockLoopBtn').click();
+        setTimeout(syncState, 0);
+    }
     ['dockLoopBtn', 'dockMetroBtn'].forEach((id) => {
         if ($(id)) new MutationObserver(syncState).observe($(id), { attributes: true, attributeFilter: ['aria-pressed', 'class'] });
     });

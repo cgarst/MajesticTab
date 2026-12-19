@@ -5,6 +5,7 @@
 // this file moves that block into the menu and handles open, close and placement.
 
 import { markChanged } from './changedDot.js';
+import { makeMenuFoot } from './menuFoot.js';
 import { gamepadManager, READING_MODE_KEY } from './gamepadManager.js';
 import { PHONE_READER_QUERY } from './viewModeUtils.js';
 import { pathLibrary, pathScoreTabs } from '../folderLibraryPath.js';
@@ -19,7 +20,7 @@ import { getSongPref, setSongPref, setSongLayout, getViewSongType, getDefaultMin
 import { getDefaultGpDisplayScalePercentSetting, getDefaultGpDensity, getDefaultGpNotationMode } from '../gpProcessor/gpProcessor.js';
 import { getSavedSheetMode } from '../themeEngine.js';
 import { getDefaultShowScoreCursor } from './scoreCursor.js';
-import { getDefaultTabTrackColors } from './trackColors.js';
+import { getDefaultTabTrackColors, setTabTrackColorsForSong } from './trackColors.js';
 import { getDefaultLandscapeLayoutSetting } from './viewModeUtils.js';
 import { getDefaultBarNumbers, getDefaultBarNumberColor, BAR_NUMBERS_EVENT } from './barNumbers.js';
 import { getDefaultShowTurnCount } from './turnCount.js';
@@ -38,7 +39,10 @@ export function initReaderViewMenu() {
 
     arrangeViewOptions(options);
     menu.appendChild(options);
-    initChangedDot(toggleBtn);
+    // Defaults: Settings, Reading. Reset puts this song's choices back on them.
+    const foot = makeMenuFoot({ section: 'reading', onDefaults: () => close(), onReset: () => resetViewToSettings() });
+    options.appendChild(foot.el);
+    initChangedDot(toggleBtn, foot);
 
     const isOpen = () => isShown(menu);
 
@@ -91,11 +95,43 @@ const SETTINGS_VALUES = {
     minBars: getDefaultMinSectionBars,
 };
 
-function initChangedDot(button) {
-    // Compared now, not when chosen: Settings may have changed to the song's value since
-    const differs = (name) => getSongPref(name) !== undefined && getSongPref(name) !== SETTINGS_VALUES[name]();
+// Compared now, not when chosen: Settings may have changed to the song's value since
+const differs = (name) => getSongPref(name) !== undefined && getSongPref(name) !== SETTINGS_VALUES[name]();
+const anyDiffers = () => Object.keys(SETTINGS_VALUES).some(differs);
+
+/** Puts every option that differs back on its Settings value, through the option's own setter so the song is redrawn. */
+async function resetViewToSettings() {
+    const checkRadio = (name, value) => {
+        const radio = [...document.querySelectorAll(`input[name="${name}"]`)].find((r) => r.value === String(value));
+        if (!radio) return;
+        radio.checked = true;
+        radio.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const main = () => import('../main.js');
+    const handler = () => import('../gpProcessor/gpHandler.js');
+    const apply = {
+        layout: (g) => { setSongLayout(g); showViewLayout(g); },
+        size: async (g) => (await main()).applyGpSheetScale(g),
+        density: async (g) => (await main()).applyGpDensity(g),
+        paper: (g) => checkRadio('sheetModeRadio', g),
+        notation: async (g) => (await handler()).applyGpNotationMode(g),
+        cursor: (g) => checkRadio('scoreCursorRadio', g ? 'show' : 'hide'),
+        trackColors: (g) => setTabTrackColorsForSong(g),
+        landscape: (g) => checkRadio('landscapePageLayoutRadio', g),
+        pageTurn: (g) => checkRadio('pageAdvanceRadio', g),
+        barNumbers: (g) => { setSongPref('barNumbers', g, g); window.dispatchEvent(new Event(BAR_NUMBERS_EVENT)); },
+        barNumberColor: (g) => { setSongPref('barNumberColor', g, g); window.dispatchEvent(new Event(BAR_NUMBERS_EVENT)); },
+        turnCount: (g) => setSongPref('turnCount', g, g),
+        minBars: (g) => { setSongPref('minBars', g, g); window.dispatchEvent(new Event('resize')); },
+    };
+    for (const name of Object.keys(SETTINGS_VALUES).filter(differs)) await apply[name]?.(SETTINGS_VALUES[name]());
+    document.querySelectorAll('#viewMenu .defaults-pills').forEach((seg) => seg.refresh?.());
+}
+
+function initChangedDot(button, foot) {
     const sync = () => {
-        button.classList.toggle('has-state', Object.keys(SETTINGS_VALUES).some(differs));
+        button.classList.toggle('has-state', anyDiffers());
+        foot?.setResetEnabled(anyDiffers());
         document.querySelectorAll('[data-view-pref]').forEach((label) => markChanged(label, differs(label.dataset.viewPref)));
     };
     window.addEventListener(VIEW_PREFS_EVENT, sync);
@@ -217,14 +253,6 @@ function makeSongOptions() {
     ];
 }
 
-async function openReadingSettings() {
-    $('viewToggleBtn')?.click();
-    const { openSettingsSectionOnNextMount } = await import('./settingsPage.js');
-    const { openLibraryModal } = await import('../libraryModal.js');
-    openSettingsSectionOnNextMount('reading');
-    await openLibraryModal('settings');
-}
-
 // Tracks: which tracks are drawn (remembered for the song) and Color by track, in their own dialog like the Mixer.
 // gpHandler shows the section only when the file has more than one; View's button follows it, so it is never a dead control.
 function arrangeTracksModal() {
@@ -266,7 +294,7 @@ function arrangeTracksModal() {
 
 // The View menu reads: Layout, the screen buttons, Tracks (a dialog, only when the file has more than one track to show),
 // Size, Note spacing, Paper, Notation, Cursor over notes, pages shown in landscape, page turn, bar numbers and their color, the page turn countdown,
-// the minimum section size, then the way to Settings, Reading. All but Tracks start from Settings and change this song only.
+// the minimum section size, then Defaults (Settings, Reading) and Reset. All but Tracks start from Settings and change this song only.
 // The four original groups keep their controls and ids; this only reorders and relabels them.
 function arrangeViewOptions(root) {
     const groups = Array.from(root.children).filter((el) => el.tagName === 'DIV');
@@ -374,21 +402,13 @@ function arrangeViewOptions(root) {
     const tracksButton = arrangeTracksModal();
 
     const density = $('gpDensitySection');
-    const note = document.createElement('div');
-    note.className = 'view-song-note small text-muted';
-    note.textContent = 'Changes here are for this song only.';
     const cursor = groups.find((g) => g.querySelector('#scoreCursorShow'));
     const songOptions = makeSongOptions();
     tag(density, 'density');
     tag(notation, 'notation');
     tag(cursor, 'cursor');
-    const more = document.createElement('button');
-    more.type = 'button';
-    more.className = 'btn btn-sm view-more-settings';
-    more.textContent = 'Reading settings';
-    more.addEventListener('click', openReadingSettings);
     // The buttons come before the first heading, so none of them reads as part of the section above it
-    const order = [screenRow, note, tracksButton, layout, size, density, paper, notation, cursor, landscape, advance, ...songOptions, more].filter(Boolean);
+    const order = [screenRow, tracksButton, layout, size, density, paper, notation, cursor, landscape, advance, ...songOptions].filter(Boolean);
     root.innerHTML = '';
     order.forEach((el) => root.appendChild(el));
 }
