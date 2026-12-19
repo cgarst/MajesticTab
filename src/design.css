@@ -3055,7 +3055,7 @@ body.fretboard-open {
 .guitar-menu-written b { font-size: 15px; font-weight: 600; }
 .guitar-menu > div { margin: 0 !important; }
 .guitar-menu .form-label { color: var(--ink2) !important; font-size: 13px; font-weight: 500 !important; }
-.guitar-menu-foot { display: flex; gap: 6px; justify-content: space-between; }
+.guitar-menu-foot { display: flex; gap: 6px; justify-content: flex-end; }
 .guitar-menu-action { background: transparent !important; border: 0 !important; color: var(--ink2) !important; padding: 8px 10px !important; border-radius: var(--r) !important; min-height: 40px; font-weight: 600; }
 @media (hover: hover) { .guitar-menu-action:hover:not(:disabled) { background: var(--s3) !important; color: var(--ink) !important; } }
 .guitar-menu-action:disabled { opacity: 0.4; }

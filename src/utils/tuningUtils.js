@@ -1,6 +1,6 @@
 // tuningUtils.js
 // Helpers for parsing, formatting, and detecting guitar tunings & string counts from score data and binary files.
-import { getTabStorageId, getOverride } from './sessionOverrides.js';
+import { getTabStorageId } from './sessionOverrides.js';
 
 export const KNOWN_TUNINGS = [
     { name: 'Standard (E A D G B E)', shortName: 'E Standard', midi: [64, 59, 55, 50, 45, 40], strings: ['E4', 'B3', 'G3', 'D3', 'A2', 'E2'] },
@@ -78,8 +78,6 @@ export function getInstrumentMode() {
     try {
         const file = typeof window !== 'undefined' ? window.gpState?.currentFile : null;
         if (file) {
-            const override = getOverride(file, 'instrumentMode');
-            if (override === 'bass' || override === 'guitar') return override;
             const saved = getTabInstrumentModePreference(file);
             if (saved === 'bass' || saved === 'guitar') return saved;
         }
@@ -1222,17 +1220,12 @@ export function setDefaultGpStringCount(value, instrumentMode = getInstrumentMod
  */
 export const getGpStringCountPreference = getDefaultGpStringCount;
 
-/**
- * Gets the effective string count for a tab: the temporary choice made in the Guitar panel for the open song,
- * else the count saved for this song ("Save for this song"), else the default from Settings, Defaults.
- */
+/** The string count a tab shows: the count saved for this song in the Guitar panel, else the default from Settings, Defaults. */
 export function getEffectiveGpStringCount(file, instrumentMode = getInstrumentMode()) {
-    const temporary = getOverride(file, 'strings');
-    if (temporary && temporary.mode === instrumentMode) return temporary.value;
     return getBaselineGpStringCount(file, instrumentMode);
 }
 
-/** What the song opens on when nothing temporary is set: the count saved for this song, else the Settings default. */
+/** The count saved for this song, else the Settings default. */
 export function getBaselineGpStringCount(file, instrumentMode = getInstrumentMode()) {
     const saved = getTabStringCountPreference(file, instrumentMode);
     return saved !== null && saved !== undefined ? saved : getDefaultGpStringCount(instrumentMode);

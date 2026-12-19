@@ -4,7 +4,7 @@
 // Three layers, strongest first: a temporary choice for the open song (the Guitar panel; resets when the song closes),
 // a fit you saved for this song on purpose ("Save for this song"), and your usual guitar (Settings, Defaults).
 import { KNOWN_TUNINGS, getActiveInstrumentTracks, isTrackPercussion, getInstrumentMode } from './tuningUtils.js';
-import { getOverride, setOverride, getTabStorageId } from './sessionOverrides.js';
+import { getTabStorageId } from './sessionOverrides.js';
 import { planFingering } from './fingeringPlanner.js';
 
 const MAX_FRET = 24;
@@ -82,25 +82,26 @@ export function setSongGuitar(file, pref) {
 }
 
 /**
- * How this tab is fitted to the guitar in your hands: the temporary choice for the open song (null means "as written"),
- * else the fit saved for this song, else your usual guitar, else null.
+ * How this tab is fitted to the guitar in your hands: the fit saved for this song (null means "as written"),
+ * else your usual guitar, else null.
  */
 export function getTabAdaptPref(file) {
-    const temporary = getOverride(file, 'adapt');
-    if (temporary !== undefined) return temporary && temporary.enabled && findAdaptTuning(temporary.tuningName) ? temporary : null;
     const saved = getSongGuitar(file);
     if (saved !== undefined) return saved;
     return getUsualGuitar();
 }
 
-/** Temporary only: never written to storage. Pass null for "as written". */
+/**
+ * What the player chose in Guitar, saved with the song on this device. Pass null for "as written". Choosing your usual
+ * guitar again is the same as no choice, so the song follows it again.
+ */
 export function setTabAdaptPref(file, pref) {
-    setOverride(file, 'adapt', pref && pref.enabled ? pref : null);
-}
-
-/** True when the open song differs from your usual guitar because of a temporary choice. */
-export function hasTemporaryAdapt(file) {
-    return getOverride(file, 'adapt') !== undefined;
+    const chosen = pref && pref.enabled && findAdaptTuning(pref.tuningName) ? pref : null;
+    const usual = getUsualGuitar();
+    const sameAsUsual = chosen
+        ? Boolean(usual) && ['tuningName', 'method', ...(chosen.method === 'capo' ? ['capo'] : [])].every((key) => chosen[key] === usual[key])
+        : !usual;
+    setSongGuitar(file, sameAsUsual ? undefined : chosen);
 }
 
 function forEachNote(staff, fn) {

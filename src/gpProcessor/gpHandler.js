@@ -13,7 +13,8 @@ import {
     extractScoreMetadata,
     applyScoreStringCount,
     getEffectiveGpStringCount,
-    getBaselineGpStringCount,
+    getDefaultGpStringCount,
+    setTabStringCountPreference,
     clearTabStringCountPreference,
     getScoreMaxStringsForMode,
     getInstrumentMode,
@@ -34,7 +35,6 @@ import {
 } from '../utils/tabAdapter.js';
 import { buildTrackMix, bindTrackMix } from './mixerPanel.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
-import { setOverride } from '../utils/sessionOverrides.js';
 import { applyTabTrackColors, isTabTrackColorsEnabled, setTabTrackColorsForSong, TAB_COLORS_EVENT, TRACK_PALETTE, getTrackColorIndexFor } from '../utils/trackColors.js';
 import { setSongPref } from '../utils/viewPrefs.js';
 import { applyBarNumbers, BAR_NUMBERS_EVENT } from '../utils/barNumbers.js';
@@ -1001,16 +1001,16 @@ export function syncGpNotationRadios(mode = getGpNotationMode()) {
 
 /**
  * Switch Guitar Pro tab string count view (native, 7, 8 for guitar; native, 5, 6 for bass).
- * Temporary: holds for the open song only (see sessionOverrides.js).
+ * Remembered for the song on this device (like View); choosing the Settings default again removes it.
  */
 export function applyGpStringCount(targetCount, { remember = true } = {}) {
     const instrumentMode = getInstrumentMode();
     const safeCount = (targetCount === '7' || targetCount === '8' || targetCount === '5' || targetCount === '6') ? targetCount : 'native';
 
     if (remember && gpState.currentFile) {
-        // Temporary: the Settings default is untouched, and the choice resets when the song closes.
-        // Choosing the default again is the same as no override.
-        setOverride(gpState.currentFile, 'strings', safeCount === getBaselineGpStringCount(gpState.currentFile, instrumentMode) ? undefined : { mode: instrumentMode, value: safeCount });
+        // Saved with the song; the Settings default is untouched. Choosing the default again is the same as no choice.
+        if (safeCount === getDefaultGpStringCount(instrumentMode)) clearTabStringCountPreference(gpState.currentFile, instrumentMode);
+        else setTabStringCountPreference(gpState.currentFile, safeCount, instrumentMode);
     }
 
     const api = gpState.canvases[0]?.api;
@@ -1136,13 +1136,13 @@ export function applyGpTabAdaptation(pref) {
     if (!gpState.canvases[0]?.api?.score) return;
     setTabAdaptPref(gpState.currentFile, pref);
     if (pref?.enabled) {
-        setMyInstrument(pref); // starting point for the picker next time; the song itself is not saved
+        setMyInstrument(pref); // starting point for the picker next time
     }
     refitToGuitar(pref);
 }
 
 /**
- * Re-fits the open tab to the given adaptation (null = as written) and re-renders. Saves nothing.
+ * Re-fits the open tab to the given adaptation (null = as written) and re-renders. Saves nothing itself.
  */
 export function refitToGuitar(pref) {
     const api = gpState.canvases[0]?.api;
@@ -1174,21 +1174,12 @@ export function refitToGuitar(pref) {
     document.dispatchEvent(new CustomEvent('guitar:overrides-changed'));
 }
 
-/** Drops the fit saved for this song, so it opens on your usual guitar again. */
+/** Drops the fit saved for this song (strings and tuning), so it opens on your usual guitar again. */
 export function forgetSavedGuitar() {
     const file = gpState.currentFile;
     if (!file || !gpState.canvases[0]?.api?.score) return;
     setSongGuitar(file, undefined);
     clearTabStringCountPreference(file, getInstrumentMode());
-    resetGuitarFit();
-}
-
-/** Drops the temporary strings and tuning choices for the open song (back to its saved fit or your usual guitar). */
-export function resetGuitarFit() {
-    const file = gpState.currentFile;
-    if (!file || !gpState.canvases[0]?.api?.score) return;
-    setOverride(file, 'strings', undefined);
-    setOverride(file, 'adapt', undefined);
     refitToGuitar(getTabAdaptPref(file));
 }
 

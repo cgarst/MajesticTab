@@ -1,7 +1,6 @@
 // sessionOverrides.js
-// Temporary choices for the song that is open: the string count and how the tab is fitted to the guitar
-// in your hands (tuning, capo). Nothing here is saved. The values reset when the song closes, and a different song never
-// sees them. The saved starting values live in Settings (strings, usual guitar). What View changes for a song is remembered: viewPrefs.js.
+// Temporary choices for the song that is open (the fretboard toggle). Nothing here is saved. The values reset when the
+// song closes, and a different song never sees them. What View and Guitar change for a song is remembered: viewPrefs.js, tabAdapter.js.
 
 let current = { key: null };
 
