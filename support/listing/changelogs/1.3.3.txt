@@ -1,1 +1,5 @@
-- Bug fixes and stability improvements
+- iPhone, iPad and Mac: AirPlay to a TV, and Google Cast now works
+- iPhone, iPad, Mac and Android: play and pause from the lock screen or system media controls
+- Guitar panel choices are now saved with each song
+- Android: Guitar Pro files now open from Google Drive and file managers
+- Linux: Guitar Pro, PDF and text files now offer MajesticTab to open them
