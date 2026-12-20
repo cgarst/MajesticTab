@@ -324,10 +324,10 @@ jobs:
           exit 1
 
   # Kick off the beta workflow on main now that bump-next has opened the next version,
-  # so TestFlight testers get stable's features right away.
+  # so TestFlight testers get stable's features right away. Not after a limited release, which has nothing new for them.
   trigger-betas:
-    needs: bump-next
-    if: ${{ !cancelled() && needs.bump-next.result == 'success' }}
+    needs: [verify, bump-next]
+    if: ${{ !cancelled() && needs.bump-next.result == 'success' && needs.verify.outputs.full == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       actions: write
