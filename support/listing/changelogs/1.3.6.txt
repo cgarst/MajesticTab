@@ -1,1 +1,4 @@
-- Bug fixes and stability improvements
+- Windows, Mac and Linux: share the library with a browser on your network in Settings
+- Export files now saves each song as its own pack and can filter by artist
+- Videos are now reference links that open in your browser, keeping their map points for added audio
+- API search providers can now toggle audio searches, and Library folder shows its location
