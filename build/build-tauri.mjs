@@ -442,10 +442,6 @@ if (target === 'android') {
     path.join(javaHome, 'bin'),
     env.PATH,
   ].join(path.delimiter);
-  env.WRY_RUSTWEBVIEW_CLASS_EXTENSION = await readFile(
-    path.join(tauriDir, 'android-youtube-referer.kotlin'),
-    'utf8',
-  );
   const sdkmanager = path.join(androidSdk, 'cmdline-tools', 'latest', 'bin', process.platform === 'win32' ? 'sdkmanager.bat' : 'sdkmanager');
   // F-Droid's build server provides the SDK and NDK without the command-line tools, and nothing here runs sdkmanager.
   if (channel !== 'fdroid' && !(await stat(sdkmanager).catch(() => null))) {

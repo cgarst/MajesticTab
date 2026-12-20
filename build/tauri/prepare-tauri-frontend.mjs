@@ -75,8 +75,6 @@ const allowedRemoteHosts = new Set([
   'github.com',
   'chordoptions.com', // credit link in the About modal for the default movable chord shapes
   'policies.google.com',
-  'www.youtube-nocookie.com',
-  'youtube-nocookie.com',
   'www.youtube.com',
   'youtube.com',
   'youtu.be',
