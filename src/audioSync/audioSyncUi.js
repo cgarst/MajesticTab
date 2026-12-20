@@ -4,6 +4,7 @@
 // the follower stands down while the synth plays and resumes when the recording does.
 
 import { getSongKey } from '../songState.js';
+import { toggleYouTubePanel } from '../soundPlayer.js';
 import { onTransportEvent, isSynthPlaying } from '../gpProcessor/gpPlayer.js';
 import { loadRecordingPeaks } from './stemSet.js';
 import { loadRecord, diagnoseRecordLoss } from './syncStore.js';
@@ -76,13 +77,13 @@ export function mountSyncRow({ prefix, getSource, getMedia, subscribe, prepareSy
             return;
         }
         if (kind === 'stop' || (session && kind !== 'play')) return;
-        startAudioSync({ source, points: record.points, alignToCursor: !guestOnVideo(media) });
+        startAudioSync({ source, points: record.points, alignToCursor: true });
     }
 
     editBtn?.addEventListener('click', () => {
         const media = getMedia();
         const source = getSource();
-        if (media && source && !isTvMode() && !guestOnVideo(media)) {
+        if (media && source && !isTvMode()) {
             toggleYouTubePanel(false);
             editor.open({ source, media });
         }
@@ -94,7 +95,7 @@ export function mountSyncRow({ prefix, getSource, getMedia, subscribe, prepareSy
      */
     async function borrowFrom(from, { replace = false } = {}) {
         const media = getMedia();
-        if (!media || !from || isTvMode() || guestOnVideo(media)) return null;
+        if (!media || !from || isTvMode()) return null;
         let offsetMs = 0;
         let lined = false;
         try {
