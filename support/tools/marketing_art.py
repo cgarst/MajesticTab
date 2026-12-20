@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""App Store header and search-result artwork, plus the GitHub social preview, made from the real store captures.
+"""App Store header and search-result artwork (a big headline and one close-up iPhone, grouped in the middle so any crop keeps it whole), plus the GitHub social preview (devices, made from the real store captures).
 
 Run support/tools/simulator_screenshots.py iphone ipad first: this reads their raw/ captures (the reader on iPhone, the library on
 iPad), puts them in the same flat devices as the screenshots (store_screenshots.device_html) on the same flat Slate Blue frame, with the
@@ -39,10 +39,20 @@ SIZES = {
     "github": [(1280, 640)],
 }
 NAME, LINE = "MajesticTab", "Every guitar part, together."
+HEADLINE = ("The open source", "guitar tab reader", "for all your devices")  # the art headline, one string per line
 
 
 def data_uri(path):
     return "data:image/png;base64," + base64.b64encode(Path(path).read_bytes()).decode("ascii")
+
+
+def font_faces():
+    """@font-face rules with the Barlow Condensed files embedded: a page set from a string cannot load file:// fonts and would fall back to Arial Narrow."""
+    out = ""
+    for w in (500, 600, 700):
+        b64 = base64.b64encode((ss.FONTS_DIR / f"barlow-condensed-latin-{w}-normal.woff2").read_bytes()).decode("ascii")
+        out += f"@font-face {{ font-family:'Barlow Condensed'; font-weight:{w}; src:url(data:font/woff2;base64,{b64}) format('woff2'); }}\n"
+    return out
 
 
 def pil_uri(im):
@@ -157,7 +167,7 @@ def render_github(page, size):
         ss.device_html("steamdeck", d_deck, 56, 448, pil_uri(deck_im)),
     ])
     html = (f"<!doctype html><meta charset=utf-8><style>{css}</style>"
-            f"<div class=copy><img class=icon src='{data_uri(ICON)}'><div class=name>{NAME}</div>"
+            f"<div class=copy><img class=icon src='{data_uri(ICON)}'><div class=name>Majestic<b>Tab</b></div>"
             f"<div class=head>{head}</div><div class=line>{sub}</div></div>{body}")
     page.set_viewport_size({"width": W, "height": H})
     page.set_content(html, wait_until="load")
@@ -170,9 +180,59 @@ def render_github(page, size):
     print(f"wrote {out}", flush=True)
 
 
+def render_simple(page, kind, size):
+    """Header and search-result art: a big two-line headline on the left and one large iPhone on the right, running off the bottom so the
+    tab and its orange playhead fill the glass. No icon or name: the listing shows both right above this art. The App Store shows this
+    at about a quarter of its size in search, so the headline is large and the phone is a close-up, not a whole device. The group sits
+    inside the middle 84% of the width (and no wider than 1.5 times the height) so a tighter crop does not cut it."""
+    from PIL import Image
+    W, H = size
+    iphone = ss.OUT_ROOT / "appstore-ios" / "raw" / "reader.png"
+    if not iphone.exists():
+        raise SystemExit(f"Missing {iphone}: run support/tools/simulator_screenshots.py iphone first")
+    ia = Image.open(iphone)
+    gw = min(W * 0.84, H * 1.5)
+    gx = (W - gw) / 2
+    di = ss.device_layout("iphone", ia.width / ia.height, gw * 0.5, 1.32 * H)
+    px, py = gx + gw - di["total"][0], 0.09 * H
+    colw = px - gx - gw * 0.04
+    css = font_faces() + ss.FRAME_CSS % dict(fonts=ss.FONTS_DIR.as_uri(), w=W, h=H, m=0, top=0, ptop=0, hs=0, ps=0)
+    if kind == "header":
+        # The wordmark (as the About screen sets it: Barlow Condensed 700, "Tab" in ink2; no icon, the listing shows it) with the headline as its subtitle.
+        name_px = min(colw / 4.15, H * 0.19)
+        sub_px = min(colw / (0.5 * max(map(len, HEADLINE))), name_px * 0.4)
+        css += f"""
+        .logo {{ position:absolute; left:{gx}px; top:0; height:{H}px; width:{colw}px; display:flex; flex-direction:column; justify-content:center; gap:{name_px * 0.22}px; }}
+        .name {{ white-space:nowrap; font:700 {name_px}px/1 'Barlow Condensed','Arial Narrow',sans-serif; letter-spacing:-0.01em; }}
+        .name b {{ font-weight:700; color:var(--ink2); }}  /* the About screen's wordmark (.about-wordmark in src/design.css) */
+        .sub {{ font-size:{sub_px}px; line-height:1.25; color:var(--ink2); }}
+        """
+        text = f"<div class=logo><div class=name>Majestic<b>Tab</b></div><div class=sub>{'<br>'.join(HEADLINE)}</div></div>"
+    else:
+        head_px = min(colw / (0.35 * max(map(len, HEADLINE))), H * 0.16)  # Barlow Condensed averages about 0.35 em a letter
+        css += f"""
+        .head {{ position:absolute; left:{gx}px; top:0; height:{H}px; width:{colw}px; display:flex; align-items:center;
+                 font:600 {head_px}px/0.98 'Barlow Condensed','Arial Narrow',sans-serif; letter-spacing:-0.005em; }}
+        """
+        text = f"<div class=head><div>{'<br>'.join(HEADLINE)}</div></div>"
+    html = (f"<!doctype html><meta charset=utf-8><style>{css}</style>{text}"
+            + ss.device_html("iphone", di, px, py, data_uri(iphone)))
+    page.set_viewport_size({"width": W, "height": H})
+    page.set_content(html, wait_until="load")
+    page.evaluate("document.fonts.ready")
+    page.wait_for_timeout(300)
+    out = OUT / f"{kind}-{W}x{H}.png"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    page.screenshot(path=str(out), full_page=False)
+    Image.open(out).convert("RGB").save(out)  # no alpha channel
+    print(f"wrote {out}", flush=True)
+
+
 def render(page, kind, size):
     from PIL import Image
     W, H = size
+    if kind in ("header", "search"):
+        return render_simple(page, kind, size)
     k = H / 1000  # authored on a 1000 px tall canvas
     iphone = ss.OUT_ROOT / "appstore-ios" / "raw" / "reader.png"
     ipad = ss.OUT_ROOT / "appstore-ipad" / "raw" / "library.png"
@@ -203,7 +263,7 @@ def render(page, kind, size):
     """
     body = (ss.device_html("ipad", dt, tx, ty, data_uri(ipad)) + ss.device_html("iphone", di, ix, iy, data_uri(iphone)))
     html = (f"<!doctype html><meta charset=utf-8><style>{css}</style>"
-            f"<img class=icon src='{data_uri(ICON)}'><div class=name>{NAME}</div><div class=line>{LINE}</div>{body}")
+            f"<img class=icon src='{data_uri(ICON)}'><div class=name>Majestic<b>Tab</b></div><div class=line>{LINE}</div>{body}")
     page.set_viewport_size({"width": W, "height": H})
     page.set_content(html, wait_until="load")
     page.evaluate("document.fonts.ready")
