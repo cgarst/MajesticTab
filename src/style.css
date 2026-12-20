@@ -435,12 +435,11 @@ body {
   }
 }
 
-/* iOS 26 installed PWA only: push content further below the status bar blur (not native Tauri or other platforms) */
+/* Installed PWA: the status bar is solid (index.html), so the page starts below it and the top inset is 0. Not native Tauri or other platforms. */
 @media (orientation: portrait) {
   html.ios-pwa #topBar {
-    padding-top: max(calc(env(safe-area-inset-top) + 0.5rem + 4px), 58px);
+    padding-top: calc(env(safe-area-inset-top, 0px) + 0.5rem);
   }
-  
 }
 
 /* Themed scrollbars; scrollbar-color inherits to all scroll containers. */

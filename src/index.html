@@ -16,7 +16,8 @@
 <link href="fretboard/fretboard.css" rel="stylesheet">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<!-- black, not black-translucent: iOS 26 and later (WebKit bug 313800) makes a home screen app with a see-through status bar one status bar shorter than the screen, which leaves a strip under the tab bar. A solid bar puts the page below it. -->
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="manifest" href="site.webmanifest" />
 <link rel="icon" href="icons/favicon.ico" type="image/x-icon" />
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
