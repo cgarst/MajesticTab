@@ -950,7 +950,13 @@ function detailView(wrap, params) {
     if (kind === 'video') {
         const v = partVideos(part).find((c) => c.videoId === id);
         if (!v) return null;
-        wrap.append(note(v.detail), ...moveTo((from, to) => moveVideoChoice(id, from, to)));
+        // A video is a reference to the recording a map was made on: it opens in the browser, and its audio is added here
+        const status = errorLine();
+        wrap.append(note(v.detail), row('Open the video', 'In your browser, to see which version it is', () => openInBrowser(videoLink(id))));
+        if (service) wrap.append(row('Get the audio', `${service.name} fetches it from this video`, () => go({ view: 'get', videoId: id, part })));
+        wrap.append(row('Choose audio file', v.count ? 'The mapping is copied to the file' : 'Add it to Full band',
+            () => pickFiles(STEM_FILE_TYPES, false, ([file]) => addAndPrepare(file, (text) => { status.textContent = text; }, null, id))), status,
+        ...moveTo((from, to) => moveVideoChoice(id, from, to)));
         const count = pathVideoSharesRecording(getSongKey(), id) ? 0 : (v.count || 0);
         wrap.append(...dangerRemove(`Remove from ${nameOf(part)}`, count, () => removeVideoChoice(id, params.part)));
         return v.title;

@@ -69,7 +69,7 @@ export function initSlotRecordings({ synth }) {
         empty.addEventListener('click', () => window.dispatchEvent(new CustomEvent('majestictab:edit-sounds', { detail: { view: 'type', part: slot } })));
         group.append(summary, list, empty);
         host.append(group);
-        list.addEventListener('click', (e) => handleVideoListClick(e, () => goOriginal(slot)));
+        list.addEventListener('click', (e) => handleVideoListClick(e, slot));
         return { slot, group, title, list, empty, now };
     });
     const sectionOf = (slot) => groups.find((g) => g.slot === slot)?.group;

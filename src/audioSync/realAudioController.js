@@ -9,15 +9,13 @@
 
 import { keyStorage } from '../folderLibraryPlayer.js';
 import { isPathKey } from '../folderLibraryPlayer.js';
-import { applySyncedDefaults, renderSyncedVideos, getVideoInfo, jamYouTubeControl, onYouTubeEvent, isYouTubeAvailable, isYouTubePlaying, playPauseYouTube, pauseYouTube, rewindYouTube10Seconds, setYouTubePlaybackRate, setYouTubeTrackMode, showYouTubeSource, getVideoChoices } from '../soundPlayer.js';
+import { applySyncedDefaults, renderSyncedVideos, getVideoInfo, jamYouTubeControl, onYouTubeEvent, isYouTubeAvailable, isYouTubePlaying, playPauseYouTube, pauseYouTube, rewindYouTube10Seconds, setYouTubePlaybackRate, setYouTubeTrackMode } from '../soundPlayer.js';
 import { getSongKey, playerState } from '../songState.js';
 import {
     isAudioFileAvailable, isAudioFilePlaying, playPauseAudioFile, pauseAudioFile,
     rewindAudioFile10Seconds, setAudioFileRate, setAudioFileSlot, carryStemSetToSlot, renderAudioFile, renderAudioFileList, getLocalRecording, openAudioSource, prepareAudioFile
 } from './audioFilePlayer.js';
-import { createYouTubeSource } from './mediaSource.js';
 import { watchSourceForLockScreen } from './lockScreenSource.js';
-import { closeSheet } from '../ytSheet.js';
 import { preferredSlot, rememberLastSlot, setEmbeddedAudioCheck } from './libraryAudio.js';
 import { setActiveAudioMode, updateGlobalAudioControls } from '../utils/navigationUtils.js';
 import { loadRecord, SYNC_CHANGED_EVENT, setSlotMediaResolver, setStemParentResolver } from './syncStore.js';
@@ -179,26 +177,25 @@ export async function prepareRealAudio(onWait) {
 
 export function getSlotSource(slot = state.slot) {
     const songKey = getSongKey();
-    if (!songKey) return 'youtube';
+    if (!songKey) return 'local';
     const embedded = slot === 'original' && hasEmbeddedAudio();
     try {
         const val = keyStorage.getItem(SLOT_SOURCE_KEY(songKey, slot));
-        if (val === 'local' || val === 'youtube') return val;
+        if (val === 'local') return val;   // a stored 'youtube' is from when videos played: it is read as nothing chosen
         if (val === 'embedded' && embedded) return val;
         // Nothing chosen yet: a local audio file attached to the slot wins over a YouTube video
         const key = encodeURIComponent(String(songKey).toLowerCase());
         const localFile = keyStorage.getItem(`audio_file_${key}_${slot}`)
             || (slot === 'original' && keyStorage.getItem(`audio_file_last_${key}`));
-        const video = keyStorage.getItem(`yt_track_${key}_${slot}`);
-        // The file's own audio is the recording unless a video is attached. It also comes before a file pointer left under the
-        // song's name with no source chosen (the file itself may be gone). A folder library song's pointer is the recording
-        // song.json selects, so that one stays ahead.
-        if (embedded && !video && !(localFile && isPathKey(songKey))) return 'embedded';
+        // The file's own audio is the recording. It also comes before a file pointer left under the song's name with no
+        // source chosen (the file itself may be gone). A folder library song's pointer is the recording song.json
+        // selects, so that one stays ahead.
+        if (embedded && !(localFile && isPathKey(songKey))) return 'embedded';
         if (localFile) return 'local';
         // Backing and Solo with nothing of their own play the song's stem set, when that has the guitar as a part
-        if (slot !== 'original' && !video && soloStemLead(songKey, getInstrumentMode())) return 'local';
+        if (slot !== 'original' && soloStemLead(songKey, getInstrumentMode())) return 'local';
     } catch { /* optional */ }
-    return 'youtube';
+    return 'local';
 }
 
 /**
@@ -328,25 +325,8 @@ function getMediaForSlot(slot) {
         if (!fileId && slot !== 'original') fileId = soloStemLead(songKey, getInstrumentMode());
         if (fileId) return { kind: 'local', audioId: fileId };
         return null;
-    } else {
-        const ytKey = `yt_track_${encodeURIComponent(songKey.toLowerCase())}_${slot}`;
-        let videoId = null;
-        try { videoId = keyStorage.getItem(ytKey); } catch {}
-        if (videoId) return { kind: 'youtube', videoId };
-        return null;
     }
-}
-
-// Built on first use: soundPlayer.js imports this file, so its exports are not ready while this one loads
-let ytSource = null;
-
-/** The YouTube video as a source, also watched for the platform media controls like every other sound. */
-function ensureYouTubeSource() {
-    if (!ytSource) {
-        ytSource = createYouTubeSource(jamYouTubeControl, onYouTubeEvent);
-        watchSourceForLockScreen(ytSource);
-    }
-    return ytSource;
+    return null;   // a song's videos are references: nothing plays from them
 }
 
 /**
@@ -360,20 +340,21 @@ export function slotSelection(slot) {
     return getMediaForSlot(slot);
 }
 
+/** Whether the pack described a recording with this role that is audio on this device (a video is a reference and plays nothing). */
+const hasPlayableRole = (songKey, role) => Object.entries(listRecordingMeta(songKey)).some(([key, m]) => m?.role === role && key.startsWith('local_'));
+
 /** Is there a recording the Backing part could play: its own file or video, a listed video, a backing-role file, or a stem set. */
 export function hasBacking() {
     const songKey = getSongKey();
     if (!songKey) return false;
-    return Boolean(getMediaForSlot('backing')) || getVideoChoices('backing').length > 0
-        || Object.values(listRecordingMeta(songKey)).some((m) => m?.role === 'backing');
+    return Boolean(getMediaForSlot('backing')) || hasPlayableRole(songKey, 'backing');
 }
 
 /** Is there anything the Guitars (Bass) part could play: a recording of its own, a recording with the solo role, or a stem set with the instrument as a part. */
 export function hasSolo() {
     const songKey = getSongKey();
     if (!songKey) return false;
-    return state.slot === 'solo' || Boolean(getMediaForSlot('solo')) || getVideoChoices('solo').length > 0
-        || Object.values(listRecordingMeta(songKey)).some((m) => m?.role === 'solo');
+    return state.slot === 'solo' || Boolean(getMediaForSlot('solo')) || hasPlayableRole(songKey, 'solo');
 }
 
 /** 'original', 'backing' or 'solo': the slot the Sound panel and the dock follow. */
@@ -394,8 +375,7 @@ export function getActiveRecording() {
         const local = getLocalRecording();
         return local && local.media?.audioId === expected.audioId ? { ...local, kind: 'local' } : null;
     }
-    ensureYouTubeSource();
-    return ytSource.id && ytSource.id === expected.videoId ? { source: ytSource, media: { kind: 'youtube', videoId: ytSource.id }, kind: 'youtube' } : null;
+    return null;
 }
 
 setEmbeddedAudioCheck(hasEmbeddedAudio);
@@ -522,7 +502,6 @@ export function updateRealAudioPanelView() {
 
     // Render local file view if local section is visible
     if (isLocal) {
-        closeSheet(); // the video sheet belongs to YouTube playback: a local file has no video (closing pauses)
         renderAudioFile();
     }
 
@@ -639,9 +618,6 @@ export function switchRealAudioSource(source, { load = true } = {}) {
     embedded.source?.pause();
 
     setSlotSource(source, state.slot);
-    if (source !== 'youtube') {
-        closeSheet(); // a local or embedded file has no video (closing pauses)
-    } else if (load) showYouTubeSource(); // a video that is being added loads itself
     applyEmbeddedAudioMode();
     if (source !== 'embedded') window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
     updateRealAudioPanelView();
@@ -798,7 +774,6 @@ export function updateSongForRealAudio() {
  * Initialize event listeners for the consolidated Real Audio panel.
  */
 export function initRealAudioController() {
-    ensureYouTubeSource(); // so the media controls hear the video from the start
     if (state.initialized) return;
     state.initialized = true;
 

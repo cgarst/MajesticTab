@@ -1,11 +1,13 @@
 // soundPlayer.js
-// Collapsible YouTube / Backing Track player integrated into top bar
+// The Original sound panel and a song's videos. The app does not play videos: a video is a reference to the recording a
+// song's map was made on, kept with its map points. It is listed with the song, opens in the system browser, and its audio
+// is added from a service or a file (audioSync/soundEdit.js), which carries the map over (audioSync/serviceAudio.js).
+// What is left of the player's old surface (the "YouTube" functions below, `jamYouTubeControl`) answers as an
+// unavailable player, so the callers that are still to be cleaned up keep working.
 import { SLOTS, slotName, isSlot, partOfRole } from './audioSync/slots.js';
 import { pauseSynthPlayer, clearSynthHighlights, toggleSynthPanel, toggleScoreOptionsPanel, isSynthPlaying } from './gpProcessor/gpPlayer.js';
 import { showPanel, hidePanel, placePanel } from './utils/readerPanels.js';
-import { getMasterVolume, onMasterVolume } from './utils/masterVolume.js';
-import { isReaderLoading } from './utils/loadingCard.js';
-import { songHasSyncPoints, listRecords, listOwnRecords, saveRecord, deleteRecord, mediaKey, setSiblingKeysResolver, SYNC_CHANGED_EVENT } from './audioSync/syncStore.js';
+import { listRecords, listOwnRecords, saveRecord, deleteRecord, mediaKey, setSiblingKeysResolver, SYNC_CHANGED_EVENT } from './audioSync/syncStore.js';
 import { songHasLocalAudio, songHasLocalSlot, preferredSlot } from './audioSync/libraryAudio.js';
 import { getInstrumentMode } from './utils/tuningUtils.js';
 import { slotSourceKey } from './audioSync/slotKeys.js';
@@ -13,410 +15,45 @@ import { listHistory, rememberVideo, forgetVideo } from './audioSync/videoHistor
 import { listRecordingMeta, forgetRecordingMeta, getRecordingMeta, setRecordingMeta, roleAfterMove, orderRecordings, roleLabel, tracksNote } from './audioSync/recordingMeta.js';
 import { showToast } from './utils/toast.js';
 import { updateGlobalRewindButton, setActiveAudioMode } from './utils/navigationUtils.js';
-import { isIOSDevice } from './utils/iosAudioUnlock.js';
-import { pressMediaButton } from './utils/mediaControls.js';
-import { packSongKey, plainSongKey } from './mpakSession.js';
-import { ownSongKey, looseFileKey, FILE_KEY_MARK, OPEN_KEY_MARK } from './songKey.js';
-import { pathLibrary, setActiveLibraryId } from './folderLibraryPath.js';
-import { pathPlayerKey, keyStorage, pathVideos, pathMoveVideo, pathRemoveVideo } from './folderLibraryPlayer.js';
-import { playerState, getSongKey, getDefaultQuery, parseSongInfo, rememberSongKey, siblingSongKeys } from './songState.js';
-import { showSheet, closeSheet, resetPeek, isVideoShown, visibleVideoRect, onSheetChange, onSheetMove, onSheetTransition, initYtSheet } from './ytSheet.js';
+import { setActiveLibraryId } from './folderLibraryPath.js';
+import { keyStorage, pathVideos, pathMoveVideo, pathRemoveVideo } from './folderLibraryPlayer.js';
+import { playerState, getSongKey, parseSongInfo, rememberSongKey, siblingSongKeys } from './songState.js';
 
+// --- The player is gone: these answer as one that has nothing to play -----------------------------------------------
 
-// --- Jam Mode hooks ---------------------------------------------------------
-// Jam code follows what the iframe actually reports (playerState.isPlaying is set
-// optimistically before the video starts) and drives the player via jamYouTubeControl.
-const youTubeListeners = new Set();
-let reportedState = -1; // last YouTube player state: -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued
-let reportedPlaying = false;
-let iframePlayed = false; // the current embed has reported playing (autoplay is no longer gated)
-// Where a video that has not played yet is to start. It reports 0 until then, which would pull the cursor back to bar 1,
-// and a seekTo would start it, so the place is held here and applied at the first play.
-let heldStartSec = null;
-// Title and channel of each video, as the player itself reports them (infoDelivery's videoData), for the panel
-const videoInfo = new Map();
-export const getVideoInfo = (videoId) => videoInfo.get(videoId) || null;
-function captureVideoData(info) {
-    const vd = info?.videoData;
-    if (!vd || !(vd.title || vd.author)) return;
-    const id = vd.video_id || playerState.currentVideoId;
-    const prev = id ? videoInfo.get(id) : null;
-    const next = { title: vd.title || prev?.title || '', author: vd.author || prev?.author || '' };
-    if (!id || (prev && prev.title === next.title && prev.author === next.author)) return;
-    videoInfo.set(id, next);
-    updateFoundVideo();
-    emitYouTubeEvent('info', { videoId: id, ...next });
-}
-// The title and channel come from YouTube's oEmbed page (works before the player has loaded, and on every platform; the
-// player's own report, above, fills in or corrects it). Remembered, so the panel can name the video offline.
-const infoLookups = new Set();
-export async function lookupVideoInfo(videoId) {
-    if (!videoId || videoInfo.has(videoId) || infoLookups.has(videoId)) return;
-    try {
-        const cached = JSON.parse(localStorage.getItem(`yt_info_${videoId}`) || 'null');
-        if (cached && (cached.title || cached.author)) { videoInfo.set(videoId, cached); updateFoundVideo(); emitYouTubeEvent('info', { videoId, ...cached }); return; }
-    } catch { /* optional */ }
-    infoLookups.add(videoId);
-    try {
-        const res = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`);
-        if (!res.ok) return;
-        const j = await res.json();
-        const info = { title: j.title || '', author: j.author_name || '' };
-        if (!info.title && !info.author) return;
-        videoInfo.set(videoId, info);
-        try { localStorage.setItem(`yt_info_${videoId}`, JSON.stringify(info)); } catch { /* optional */ }
-        updateFoundVideo();
-        emitYouTubeEvent('info', { videoId, ...info });
-    } catch { /* offline or blocked: the player's own report may still fill it in */ } finally {
-        infoLookups.delete(videoId);
-    }
+export const getVideoInfo = () => null;   // no title lookup: a row says what the pack called the recording
+export const onYouTubeEvent = () => () => {};
+export const pauseYouTube = () => {};
+export const playPauseYouTube = () => {};
+export const rewindYouTubeToBeginning = () => {};
+export const rewindYouTube10Seconds = () => {};
+export const scheduleOriginalVideo = () => {};
+export const isYouTubeAvailable = () => false;
+export const isYouTubePlaying = () => false;
+export const unloadYouTubeIfIdle = () => {};
+export const showYouTubeSource = () => {};
+export const setYouTubePlaybackRate = () => {};
+export const removeYouTubeVideo = () => {};
+export const jamYouTubeControl = {
+    setMuted() {},
+    snapshot: () => ({ videoId: null, playing: false, buffering: false, timeSec: 0, durationSec: 0, rate: 1 }),
+    hasPlayed: () => false,
+    load() {},
+    play() {},
+    pause() {},
+    seek() {},
+    setRate() {}
+};
+
+/** The part a press on a recording row or a part's radio makes the active one. */
+export function setYouTubeTrackMode(mode) {
+    if (!isSlot(mode)) return;
+    if (playerState.trackMode !== mode) { playerState.trackMode = mode; playerState.currentVideoId = null; }
+    applySyncedDefaults();
+    renderSyncedVideos();
 }
 
-// The list of remembered videos names each one by its title and channel as they arrive (it also shows the current video)
-function updateFoundVideo() {
-    const section = document.getElementById('ytVideoSection');
-    if (section && !section.hidden) renderSyncedVideos();
-}
-
-let sheetClosedAt = 0; // when the person last closed the video sheet
-let timeReportedAt = 0; // performance.now() at which playerState.currentTime was sampled
-
-/** Subscribe to 'video' | 'state' | 'time' | 'rate' events. Returns an unsubscribe function. */
-export function onYouTubeEvent(cb) {
-    youTubeListeners.add(cb);
-    return () => youTubeListeners.delete(cb);
-}
-
-function emitYouTubeEvent(type, detail = {}) {
-    youTubeListeners.forEach((cb) => {
-        try { cb({ type, ...detail }); } catch (e) { console.error('[YouTube] listener error:', e); }
-    });
-}
-
-/** `source`: 'user' (picked in the panel), 'auto' (saved or synced), 'song' (reset on file load) or 'jam'. */
-function setVideoId(videoId, source) {
-    if (playerState.currentVideoId === videoId) return;
-    playerState.currentVideoId = videoId;
-    playerState.videoSource = source;
-    playerState.duration = 0;
-    updateFoundVideo();
-    lookupVideoInfo(videoId);
-    // A video the person picked or pasted is remembered at once; any other, when it plays
-    if (videoId && source === 'user') rememberCurrentVideo();
-    // A new video opens the sheet fully again; lowering it was a choice about the one before.
-    resetPeek();
-    // A new (or no) embed: the old iframe won't report that it stopped.
-    iframePlayed = false;
-    heldStartSec = null;
-    reportedPlaying = false;
-    reportedState = -1;
-    emitYouTubeEvent('video', { videoId, source });
-}
-
-function reportYouTubeState(state) {
-    const wasBuffering = reportedState === 3;
-    reportedState = state;
-    if (state === 3) {
-        // buffering: keep the previous playing / paused state, but tell audio sync, which holds the cursor until
-        // the clock is real again (a seek buffers)
-        emitYouTubeEvent('state', { playing: reportedPlaying, buffering: true, timeSec: currentYouTubeTime() });
-        return;
-    }
-    const playing = state === 1;
-    if (playing) iframePlayed = true;
-    if (playing && heldStartSec !== null) {
-        const start = heldStartSec;
-        seekVideo(start);
-    }
-    if (playing) rememberCurrentVideo();
-    // Playing means on the screen. Anything that started the video without opening the sheet (a Jam host, sync) opens
-    // it here. A late report right after the person closed it is ignored, since closing paused the video.
-    if (playing && !isVideoShown() && performance.now() - sheetClosedAt > 2500) {
-        showSheet();
-    }
-    if (playing !== reportedPlaying) {
-        reportedPlaying = playing;
-        emitYouTubeEvent('state', { playing, timeSec: playerState.currentTime });
-    } else if (wasBuffering) {
-        // Buffering ended with no change of state: the cursor was held while it lasted, so let it go on
-        emitYouTubeEvent('state', { playing, timeSec: playerState.currentTime });
-    }
-}
-
-function currentYouTubeTime() {
-    if (reportedState !== 1 || !timeReportedAt) return playerState.currentTime || 0;
-    const elapsed = Math.min(2000, Math.max(0, performance.now() - timeReportedAt));
-    return (playerState.currentTime || 0) + elapsed / 1000 * (playerState.playbackRate || 1);
-}
-
-// macOS and iOS native shells play YouTube in a native webview overlaid on the iframe slot,
-// because the shell origin (tauri://localhost) is rejected by embeds (error 153).
-function isNativeOverlayPlayer() {
-    return Boolean(window.__TAURI__) && /Macintosh|iPhone|iPad|iPod/.test(navigator.userAgent);
-}
-
-// The Linux and other desktop shells run the app at tauri://localhost, which YouTube also rejects with error 153 (it
-// needs an http(s) referrer). They embed the player through a relay page on the website, which frames YouTube under
-// its own https origin and passes the player's messages both ways (docs/youtube-player.html).
-const YOUTUBE_RELAY_URL = 'https://majestictab.zathu.net/youtube-player.html';
-function needsYouTubeRelay() {
-    return window.location.protocol === 'tauri:' && !isNativeOverlayPlayer();
-}
-
-function sendYouTubeMessage(iframe, message) {
-    if (isNativeOverlayPlayer()) {
-        window.__TAURI__.core.invoke('youtube_player_command', { message }).catch(() => {});
-        return;
-    }
-    iframe?.contentWindow?.postMessage(JSON.stringify(message), '*');
-}
-
-function applyYouTubeVolume() {
-    const iframe = document.getElementById('ytIframe');
-    if (iframe?.dataset.loaded !== 'true') return;
-    sendYouTubeMessage(iframe, { event: 'command', func: 'setVolume', args: [Math.round(getMasterVolume() * 100)] });
-}
-onMasterVolume(applyYouTubeVolume);
-
-// The native player ignores an update while its slot is hidden or still zero-sized (the panel is opening), so a
-// request to autoplay is kept until an update that is actually shown has carried it.
-let nativeAutoplayPending = false;
-
-function syncNativeMacPlayerBounds(autoplay = false) {
-    if (!isNativeOverlayPlayer()) return;
-    if (autoplay) nativeAutoplayPending = true;
-
-    const iframe = document.getElementById('ytIframe');
-    // The native view covers the visible part of the video sheet: all of it, or the slice that is left when the
-    // person has lowered the sheet (the player keeps its full height inside that view). Never off-screen or tiny.
-    const rect = visibleVideoRect();
-    const visible = Boolean(
-        isVideoShown() &&
-        playerState.currentVideoId &&
-        iframe?.dataset.loaded === 'true' &&
-        rect?.width &&
-        rect?.height
-    );
-
-    window.__TAURI__.core.invoke('youtube_player_update', {
-        videoId: playerState.currentVideoId || '',
-        autoplay: nativeAutoplayPending && visible,
-        start: Math.floor(playerState.currentTime || 0),
-        left: rect?.left || 0,
-        top: rect?.top || 0,
-        width: rect?.width || 0,
-        height: rect?.height || 0,
-        visible,
-        fullHeight: rect?.fullHeight || 0
-    }).catch(() => {});
-    if (visible) nativeAutoplayPending = false;
-}
-
-function animateNativeMacPlayerBounds() {
-    const stopAt = performance.now() + 320;
-    let lastUpdate = 0;
-    const update = (time) => {
-        if (time - lastUpdate >= 16 || time >= stopAt) {
-            syncNativeMacPlayerBounds();
-            lastUpdate = time;
-        }
-        if (time < stopAt) {
-            requestAnimationFrame(update);
-        }
-    };
-    requestAnimationFrame(update);
-}
-
-/**
- * Pause YouTube player if active
- */
-export function pauseYouTube() {
-    const iframe = document.getElementById('ytIframe');
-    sendYouTubeMessage(iframe, { event: 'command', func: 'pauseVideo', args: [] });
-    if (playerState.isPlaying) {
-        playerState.isPlaying = false;
-        nativeAutoplayPending = false;
-        updatePlaybackControls();
-    }
-}
-
-/** Moves the video to `sec`. One that has not played yet only remembers it (see `heldStartSec`). */
-function seekVideo(sec) {
-    playerState.currentTime = sec;
-    timeReportedAt = performance.now();
-    heldStartSec = iframePlayed ? null : sec;
-    const iframe = document.getElementById('ytIframe');
-    if (iframePlayed && iframe?.dataset.loaded === 'true') {
-        sendYouTubeMessage(iframe, { event: 'command', func: 'seekTo', args: [sec, true] });
-    }
-}
-
-/**
- * Rewind YouTube to start (0s)
- */
-export function rewindYouTubeToBeginning() {
-    const iframe = document.getElementById('ytIframe');
-    if (!iframe || !iframe.contentWindow) return;
-
-    seekVideo(0);
-}
-
-/**
- * Rewind YouTube by 10 seconds
- */
-export function rewindYouTube10Seconds() {
-    const iframe = document.getElementById('ytIframe');
-    if (!iframe || !iframe.contentWindow) return;
-
-    const targetTime = Math.max(0, (playerState.currentTime || 0) - 10);
-    seekVideo(targetTime);
-}
-
-/**
- * Toggle YouTube play / pause
- */
-export function playPauseYouTube() {
-    const iframe = document.getElementById('ytIframe');
-    if (!iframe || !iframe.contentWindow) return false;
-
-    // The saved video has not been loaded yet (first play after opening the song, or on a fresh install):
-    // load it now, and show the panel until it plays, since YouTube only allows an embed that is visible
-    if (iframe.dataset.loaded !== 'true' && !playerState.isPlaying && hasSavedVideo()) {
-        loadCurrentTrack(true, { source: 'user' });
-        updatePlaybackControls();
-        return true;
-    }
-
-    if (playerState.isPlaying) {
-        sendYouTubeMessage(iframe, { event: 'command', func: 'pauseVideo', args: [] });
-        playerState.isPlaying = false;
-        nativeAutoplayPending = false;
-    } else {
-        pauseSynthPlayer();
-        clearSynthHighlights();
-        showSheet(); // the video is on the screen before it plays
-        sendYouTubeMessage(iframe, { event: 'command', func: 'playVideo', args: [] });
-        playerState.isPlaying = true;
-        playerState.hasStarted = true;
-        setActiveAudioMode('youtube');
-    }
-    updatePlaybackControls();
-    return true;
-}
-
-/**
- * Original is selected (for example when a song with a recording opens): its video is on the screen without waiting
- * for play. Only when a video is already known; the video already shown leaves it.
- */
-export function showOriginalVideo() {
-    if (isReaderLoading() || isVideoShown() || slotUsesOwnAudio() || !hasSavedVideo()) return;
-    loadCurrentTrack(false);
-    showSheet();
-}
-
-/**
- * Whether the video should be on the screen because of the selected sound (not because of playback). Opening a tab
- * changes the sound several times in a row (the reader, the player's reset, the synth's load), so the changes settle
- * first and the sheet follows the last one: it pops in once instead of in, out and in again.
- */
-let settleTimer = 0;
-export function scheduleOriginalVideo(want) {
-    clearTimeout(settleTimer);
-    if (want && isReaderLoading()) return; // the tab that is opening decides once it has loaded (see `majestictab:reader-loaded`)
-    if (!want && isYouTubePlaying()) { closeSheet(); return; } // a playing video that is no longer the sound leaves at once
-    settleTimer = setTimeout(() => (want ? showOriginalVideo() : closeSheet()), 250);
-}
-
-/** Whether a video is saved for the current song and track mode, even if its player has not been loaded yet. */
-function hasSavedVideo() {
-    try { return Boolean(getSongKey() && keyStorage.getItem(getStorageKey())); } catch { return false; }
-}
-
-export function isYouTubeAvailable() {
-    return Boolean(playerState.currentVideoId || playerState.hasStarted || hasSavedVideo());
-}
-
-// On iOS a paused video keeps an entry on the lock screen, even after the app is closed, and its buttons are the
-// player's own. So while the app is in the background and the video is not playing the player is emptied, and it
-// comes back at the same place when the app does. Paused from the lock screen it waits a short while first.
-const YOUTUBE_IDLE_RELEASE_MS = 30 * 1000;
-let youTubeReleased = false;
-let youTubeReleasedSrc = '';
-let youTubeIdleTimer = null;
-
-function releaseYouTubeIfIdle() {
-    if (youTubeReleased || playerState.isPlaying || reportedState === 1 || reportedState === 3 || !playerState.currentVideoId) return;
-    const iframe = document.getElementById('ytIframe');
-    if (!iframe || iframe.dataset.loaded !== 'true') return;
-    if (isNativeOverlayPlayer()) {
-        window.__TAURI__.core.invoke('youtube_player_release').catch(() => {});
-    } else {
-        const src = iframe.getAttribute('src');
-        if (!src || src === 'about:blank') return;
-        youTubeReleasedSrc = src;
-        iframe.src = 'about:blank';
-    }
-    youTubeReleased = true;
-}
-
-function restoreYouTubeIfReleased() {
-    if (!youTubeReleased) return;
-    youTubeReleased = false;
-    const iframe = document.getElementById('ytIframe');
-    if (isNativeOverlayPlayer()) {
-        syncNativeMacPlayerBounds(); // the native side has no video now, so this loads it at the saved position
-    } else if (iframe && youTubeReleasedSrc) {
-        try {
-            const url = new URL(youTubeReleasedSrc);
-            url.searchParams.set('autoplay', '0');
-            const at = Math.floor(playerState.currentTime || 0);
-            if (at > 0) url.searchParams.set('start', String(at)); else url.searchParams.delete('start');
-            iframe.src = url.toString();
-        } catch { iframe.src = youTubeReleasedSrc; }
-    }
-    // A new player starts at normal speed
-    if (playerState.playbackRate && playerState.playbackRate !== 1) {
-        setTimeout(() => setYouTubePlaybackRate(playerState.playbackRate), 1500);
-    }
-}
-
-function initYouTubeLockScreenRelease() {
-    if (!isIOSDevice()) return;
-    document.addEventListener('visibilitychange', () => {
-        clearTimeout(youTubeIdleTimer);
-        if (document.hidden) releaseYouTubeIfIdle(); else restoreYouTubeIfReleased();
-    });
-    window.addEventListener('pagehide', releaseYouTubeIfIdle);
-    window.addEventListener('pageshow', restoreYouTubeIfReleased);
-    onYouTubeEvent((e) => {
-        if (e.type !== 'state' || e.playing || !document.hidden) return;
-        clearTimeout(youTubeIdleTimer);
-        youTubeIdleTimer = setTimeout(releaseYouTubeIfIdle, YOUTUBE_IDLE_RELEASE_MS);
-    });
-}
-
-/**
- * Leaving the song (for the library): a video that is not playing is taken out of its player, which on iOS and the
- * Mac would otherwise keep an entry in Control Center. Opening a song resets the player anyway, and the same song's
- * video loads again when it is played (the path of the first play after opening it).
- */
-export function unloadYouTubeIfIdle() {
-    if (playerState.isPlaying || reportedState === 1 || reportedState === 3) return;
-    const iframe = document.getElementById('ytIframe');
-    if (!iframe || iframe.dataset.loaded !== 'true') return;
-    clearTimeout(youTubeIdleTimer);
-    if (isNativeOverlayPlayer()) window.__TAURI__.core.invoke('youtube_player_release').catch(() => {});
-    iframe.src = '';
-    delete iframe.dataset.loaded;
-    youTubeReleased = false;
-    iframePlayed = false;
-    heldStartSec = null;
-}
-
-export function isYouTubePlaying() {
-    return Boolean(playerState.isPlaying);
-}
-
+// --- A song's videos ---------------------------------------------------------------------------------------------------
 
 /**
  * Extract YouTube Video ID from various URL formats
@@ -446,184 +83,21 @@ function getStorageKey(mode = playerState.trackMode) {
     return `yt_track_${encodeURIComponent(getSongKey().toLowerCase())}_${mode}`;
 }
 
-/** Identity of the loaded song (artist and title, or the file name); also keys the song's audio sync data. */
-
-
 /**
- * Adds a video, by its YouTube link or ID, to the part that is open (Edit sounds switches to it first). It goes onto the
- * list of videos for this recording.
+ * Adds a video, by its link or ID, to the part that is open (Edit sounds switches to it first): it goes onto that part's
+ * list of videos. It is a reference only; its audio is added separately.
  */
 export function addVideo(typed) {
     const videoId = extractVideoId(String(typed || ''));
-    if (!videoId) return;
-    useYouTubeSource();
-    setVideoId(videoId, 'user');
+    const songKey = getSongKey();
+    if (!videoId || !songKey) return;
     keyStorage.setItem(getStorageKey(), videoId);
-    clearVideoRemoved();
     markUserPick();
-    loadCurrentTrack(true, { source: 'user' });
-    emitYouTubeEvent('info', { videoId }); // the Original recording row names the new video
+    const synced = new Set(getSyncedVideos().map((v) => v.videoId));
+    rememberVideo(songKey, playerState.trackMode, videoId, (vid) => synced.has(vid));
+    showToast('Added to the list of videos');
+    window.dispatchEvent(new CustomEvent(VIDEO_LIST_CHANGED_EVENT));
 }
-
-/**
- * Switch between the original recording and the backing track, loading the video saved for that mode.
- * The recording panel's slot rows and the track radios both come through here.
- */
-export function setYouTubeTrackMode(mode) {
-    if (!isSlot(mode)) return;
-    if (playerState.trackMode === mode) { applySyncedDefaults(); renderSyncedVideos(); return; }
-    playerState.trackMode = mode;
-    setVideoId(null, 'user');
-    loadCurrentTrack(true, { source: 'user' });
-}
-
-/** Panel state for a recording slot with no video: no embed, the prompt to add one. */
-function showNoVideoPrompt() {
-    const iframe = document.getElementById('ytIframe');
-    const prompt = document.getElementById('ytPlaceholderPrompt');
-    const title = document.getElementById('ytPromptTitle');
-    if (iframe) {
-        iframe.src = '';
-        iframe.style.display = 'none';
-        delete iframe.dataset.loaded;
-    }
-    updatePanelTitle();
-    if (title) title.textContent = 'No video attached.';
-    if (prompt) prompt.style.setProperty('display', 'flex', 'important');
-}
-
-const removedKey = (mode = playerState.trackMode) => `yt_none_${encodeURIComponent(getSongKey().toLowerCase())}_${mode}`;
-function clearVideoRemoved(mode = playerState.trackMode) {
-    try { keyStorage.removeItem(removedKey(mode)); } catch { /* optional */ }
-}
-
-/** Detach the video from this song's recording slot and go back to having none (its sync points are kept). */
-export function removeYouTubeVideo() {
-    if (!getSongKey()) return;
-    pauseYouTube();
-    try {
-        keyStorage.removeItem(getStorageKey());
-        keyStorage.setItem(removedKey(), '1');
-    } catch { /* optional */ }
-    markUserPick(); // do not fall back to a synced video by itself
-    setVideoId(null, 'user');
-    playerState.isPlaying = false;
-    playerState.hasStarted = false;
-    showNoVideoPrompt();
-    updatePlaybackControls();
-    window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
-}
-
-/**
- * Update the YouTube iframe or prompt UI based on current video ID.
- * `videoId` forces a video without saving it for this song (Jam Mode).
- */
-/**
- * Is the slot's recording a local file (or the file's own audio) rather than a video? Then the player leaves YouTube alone:
- * no loading, no sheet, until the person adds or picks a video in the Original audio panel.
- */
-function slotUsesOwnAudio(mode = playerState.trackMode) {
-    const key = getSongKey();
-    if (!key) return false;
-    let source = null;
-    try { source = keyStorage.getItem(slotSourceKey(key, mode)); } catch { /* optional */ }
-    if (source === 'local' || source === 'embedded') return true;
-    return source !== 'youtube' && songHasLocalSlot(key, mode);
-}
-
-/** A video is being added or picked: make YouTube the slot's sound (the video loads itself, so the source does not). */
-function useYouTubeSource() {
-    if (slotUsesOwnAudio()) window.dispatchEvent(new CustomEvent('majestictab:use-source', { detail: { source: 'youtube', load: false } }));
-}
-
-/** The person chose YouTube as the slot's source: show its saved video, or ask for a link. */
-export function showYouTubeSource() {
-    loadCurrentTrack(false);
-}
-
-function loadCurrentTrack(autoplay = false, { videoId: forcedVideoId = null, source = 'auto' } = {}) {
-    const iframe = document.getElementById('ytIframe');
-    const prompt = document.getElementById('ytPlaceholderPrompt');
-
-    // A slot that plays a local file never touches YouTube on its own (Jam and a pasted link still do)
-    if (source !== 'jam' && !forcedVideoId && slotUsesOwnAudio()) return;
-
-    // 1. Check if user already saved a video ID for this song & mode
-    const storedId = keyStorage.getItem(getStorageKey());
-    let videoId = forcedVideoId || storedId || playerState.currentVideoId;
-    // A recording defaults to a video the song already has sync points for
-    if (!videoId && !keyStorage.getItem(pickMarkerKey(playerState.trackMode))) {
-        videoId = pickSyncedVideo(playerState.trackMode)?.videoId || null;
-        if (videoId) keyStorage.setItem(getStorageKey(), videoId);
-    }
-
-    // Opening a song or the panel, or switching parts, never attaches a video by itself: the panel asks for a link.
-    if (!videoId) {
-        showNoVideoPrompt();
-        return;
-    }
-
-    // The video has to be on the screen while it plays, so playing opens the video sheet first. Loading without playing
-    // leaves it closed.
-    if (autoplay) showSheet();
-
-    setVideoId(videoId, source);
-    updatePanelTitle();
-
-    if (prompt) prompt.style.setProperty('display', 'none', 'important');
-    if (iframe) {
-        iframe.style.display = 'block';
-        const autoplayParam = autoplay ? '1' : '0';
-        const relay = needsYouTubeRelay();
-        const embedUrl = relay ? new URL(YOUTUBE_RELAY_URL) : new URL(`https://www.youtube-nocookie.com/embed/${videoId}`);
-        if (relay) {
-            embedUrl.searchParams.set('v', videoId);
-        } else {
-            embedUrl.searchParams.set('enablejsapi', '1');
-            embedUrl.searchParams.set('playsinline', '1');
-        }
-        embedUrl.searchParams.set('autoplay', autoplayParam);
-
-        const origin = (typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null') ? window.location.origin : '';
-        const hostname = (typeof window !== 'undefined' && window.location?.hostname) ? window.location.hostname : '';
-        const isLocalOrInternalHost = !hostname || hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '127.0.0.1' || hostname === '[::1]';
-        const isValidHttpOrigin = origin && origin.startsWith('http') && !isLocalOrInternalHost && !origin.includes('tauri');
-        if (isValidHttpOrigin && !relay) {
-            embedUrl.searchParams.set('origin', origin);
-            embedUrl.searchParams.set('widget_referrer', origin);
-        }
-
-        if (playerState.currentTime > 0) {
-            embedUrl.searchParams.set('start', String(Math.floor(playerState.currentTime)));
-        }
-        if (autoplay) {
-            pauseSynthPlayer();
-            clearSynthHighlights();
-            playerState.isPlaying = true;
-            playerState.hasStarted = true;
-            setActiveAudioMode('youtube');
-            updatePlaybackControls();
-        }
-        const targetSrc = embedUrl.toString();
-        if (isNativeOverlayPlayer()) {
-            iframe.src = '';
-            iframe.style.visibility = 'hidden';
-        } else if (iframe.src !== targetSrc) {
-            iframe.style.visibility = 'visible';
-            iframe.src = targetSrc;
-        } else if (autoplay && iframe.contentWindow) {
-            iframe.style.visibility = 'visible';
-            sendYouTubeMessage(iframe, { event: 'command', func: 'playVideo', args: [] });
-        }
-        iframe.dataset.loaded = 'true';
-        syncNativeMacPlayerBounds(autoplay);
-    }
-}
-
-/**
- * Update titles, labels, and external links
- */
-
 
 /**
  * YouTube videos this specific tab has sync points for (newest first).
@@ -719,28 +193,23 @@ export function copySyncedVideoFromSibling(siblingVideo) {
         fromSourceWebsite: siblingVideo.originSourceWebsite || null,
         copiedAt: Date.now()
     };
-    const media = {
-        ...siblingVideo.media,
-        origin
-    };
+    const media = { ...siblingVideo.media, origin };
     const record = saveRecord(getSongKey(), media, siblingVideo.points);
-    if (record) {
-        if (siblingVideo.isLocal) {
-            // The file itself is shared: link it to this song so it plays here when it is on this device
-            import('./audioSync/audioFileStore.js')
-                .then(({ linkAudioFile }) => linkAudioFile(media.audioId, getSongKey()))
-                .catch(() => { /* not on this device: it shows as a file to relink */ })
-                .finally(() => {
-                    window.dispatchEvent(new CustomEvent('audiofiles:changed'));
-                    window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
-                });
-        } else {
-            window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
-            bindSyncedVideo(siblingVideo.videoId);
-        }
-        return true;
+    if (!record) return false;
+    if (siblingVideo.isLocal) {
+        // The file itself is shared: link it to this song so it plays here when it is on this device
+        import('./audioSync/audioFileStore.js')
+            .then(({ linkAudioFile }) => linkAudioFile(media.audioId, getSongKey()))
+            .catch(() => { /* not on this device: it shows as a file to relink */ })
+            .finally(() => {
+                window.dispatchEvent(new CustomEvent('audiofiles:changed'));
+                window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
+            });
+    } else {
+        rememberVideo(getSongKey(), partOfRole(siblingVideo.kind), siblingVideo.videoId);
+        window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
     }
-    return false;
+    return true;
 }
 
 /**
@@ -750,32 +219,19 @@ export function deleteSyncedVideos(videoIds) {
     if (!Array.isArray(videoIds) || !videoIds.length || !getSongKey()) return 0;
     const records = listOwnRecords(getSongKey());
     let deletedCount = 0;
-    let deletedActive = false;
-
     for (const r of records) {
         if (r.media?.kind === 'youtube' && videoIds.includes(r.media.videoId)) {
             deleteRecord(getSongKey(), r.media);
             deletedCount++;
-            if (playerState.currentVideoId === r.media.videoId) {
-                deletedActive = true;
-            }
             for (const mode of SLOTS) {
-                if (keyStorage.getItem(getStorageKey(mode)) === r.media.videoId) {
-                    keyStorage.removeItem(getStorageKey(mode));
-                }
+                if (keyStorage.getItem(getStorageKey(mode)) === r.media.videoId) keyStorage.removeItem(getStorageKey(mode));
             }
         }
     }
-
     if (deletedCount > 0) {
-        if (deletedActive) {
-            playerState.currentVideoId = null;
-            applySyncedDefaults({ reload: true });
-        }
         window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
         renderSyncedVideos();
     }
-
     return deletedCount;
 }
 
@@ -791,54 +247,25 @@ function markUserPick(mode = playerState.trackMode) {
 }
 
 /**
- * When a song gets sync points (a tab download), a video the user did not choose is replaced by the matching synced
- * one. A video the user chose is kept.
+ * When a song gets sync points (a tab download), a video the user did not choose becomes the saved video of its part. A
+ * video the user chose is kept.
  */
-export function applySyncedDefaults({ reload = true } = {}) {
+export function applySyncedDefaults() {
     if (!getSongKey()) return;
     const synced = new Set(getSyncedVideos().map(v => v.videoId));
-    let changedCurrent = false;
     for (const mode of SLOTS) {
         const pick = pickSyncedVideo(mode);
         if (!pick) continue;
         const saved = keyStorage.getItem(getStorageKey(mode));
         const userPicked = !!keyStorage.getItem(pickMarkerKey(mode));
-        if (saved && (synced.has(saved) || userPicked)) {
-            // Another listener may have stored the synced pick already (reload: false) while the panel is still
-            // showing something else, so the pick still has to reach the screen.
-            const pending = !userPicked && saved === pick.videoId && mode === playerState.trackMode
-                && playerState.currentVideoId !== pick.videoId;
-            if (!pending) continue;
-        } else {
-            keyStorage.setItem(getStorageKey(mode), pick.videoId);
-        }
-        if (mode === playerState.trackMode) changedCurrent = true;
-    }
-    if (changedCurrent && reload && playerState.isOpen && !playerState.isPlaying) {
-        if (playerState.currentVideoId !== keyStorage.getItem(getStorageKey())) setVideoId(null, 'auto');
-        loadCurrentTrack(false);
+        if (!(saved && (synced.has(saved) || userPicked))) keyStorage.setItem(getStorageKey(mode), pick.videoId);
     }
 }
 
-// --- The videos remembered for this recording -------------------------------------------------------------------
+/** Whether the song has sync points on something that plays (a file or the file's own audio): points on a video alone do not. */
+const hasPlayableSync = (songKey) => listRecords(songKey).some((r) => r.points.length && r.media.kind !== 'youtube');
 
-let lastRememberedId = null;
 export const VIDEO_LIST_CHANGED_EVENT = 'majestictab:video-list-changed';
-
-/** Remembers the video that is loaded as a choice for the current slot (not a Jam video, which belongs to the host). */
-function rememberCurrentVideo() {
-    const id = playerState.currentVideoId;
-    const songKey = getSongKey();
-    if (!id || !songKey || playerState.videoSource === 'jam') return;
-    if (lastRememberedId === `${songKey}|${playerState.trackMode}|${id}`) return;
-    lastRememberedId = `${songKey}|${playerState.trackMode}|${id}`;
-    const synced = new Set(getSyncedVideos().map((v) => v.videoId));
-    // Added by the person: say so, since the list below is where it now is
-    const isNew = playerState.videoSource === 'user' && !getVideoChoices().some((c) => c.videoId === id && c.lastUsedAt > 1);
-    rememberVideo(songKey, playerState.trackMode, id, (vid) => synced.has(vid));
-    if (isNew) showToast('Added to the list of videos');
-    if (document.getElementById('ytVideoSection') && !document.getElementById('ytVideoSection').hidden) renderSyncedVideos();
-}
 
 /**
  * The videos to offer for a slot: the ones remembered, the saved one, and the ones with sync points for this tab. Each
@@ -880,32 +307,31 @@ export function getVideoChoices(slot = playerState.trackMode) {
         .map(({ item, meta, nested }) => ({ ...item, ...(meta ? { meta } : {}), ...(nested ? { nested: true } : {}) }));
 }
 
-const videoTitle = (id) => getVideoInfo(id)?.title || 'Loading…';
-const videoSubline = (id, count, meta) => [roleLabel(meta), 'YouTube', getVideoInfo(id)?.author, tracksNote(meta), count ? `Mapped · ${count} ${count === 1 ? 'point' : 'points'}` : 'Not mapped'].filter(Boolean).join(' · ');
+const videoTitle = (id, meta) => meta?.label || `Video ${id}`;
+const videoSubline = (count, meta) => [roleLabel(meta), tracksNote(meta), count ? `Mapped · ${count} ${count === 1 ? 'point' : 'points'}` : 'Not mapped'].filter(Boolean).join(' · ');
 
-function videoRow({ videoId, count, meta, nested }, current, { active = true } = {}) {
+/** A row for a video: it opens the video's page in Edit sounds, where it can be opened in the browser or given its audio. */
+function videoRow({ videoId, count, meta, nested }) {
     const row = document.createElement('div');
     row.className = nested ? 'vrow vrow-nested' : 'vrow';
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'slot';
-    btn.setAttribute('role', 'radio');
-    btn.setAttribute('aria-checked', active && videoId === current ? 'true' : 'false');
     btn.dataset.videoId = videoId;
-    const rd = document.createElement('span'); rd.className = 'rd'; rd.setAttribute('aria-hidden', 'true');
     const t = document.createElement('span'); t.className = 't';
-    const b = document.createElement('b'); b.textContent = meta?.label || videoTitle(videoId);
-    const sub = document.createElement('span'); sub.textContent = videoSubline(videoId, count, meta);
-    t.append(b, sub);
-    btn.append(rd, t);
-    row.append(btn);
+    const b = document.createElement('b'); b.textContent = videoTitle(videoId, meta);
+    const sub = document.createElement('span'); sub.textContent = videoSubline(count, meta);
+    t.appendChild(b);
+    t.appendChild(sub);
+    btn.appendChild(t);
+    row.appendChild(btn);
     return row;
 }
 
-/** The list of remembered videos in the Original panel (and the copy picker). Not async work for the caller to wait on. */
-export async function renderSyncedVideos() {
+/** The list of videos in the Original panel (and the copy picker). Not async work for the caller to wait on. */
+export function renderSyncedVideos() {
     if (!drawSyncedVideos()) return;
-    // The Sound panel lists both parts' videos from its own rows: tell it, since this list may be empty (hidden) and then changes nothing it watches
+    // The Sound panel lists every part's videos from its own rows: tell it, since this list may be empty (hidden) and then changes nothing it watches
     window.dispatchEvent(new CustomEvent(VIDEO_LIST_CHANGED_EVENT));
 }
 
@@ -914,18 +340,10 @@ function drawSyncedVideos() {
     const wrap = document.getElementById('ytVideoSection');
     const list = document.getElementById('ytVideoList');
     if (!wrap || !list) return false;
-
     const choices = getVideoChoices();
     wrap.hidden = choices.length === 0;
     list.textContent = '';
-    if (wrap.hidden) return true;
-
-    const current = keyStorage.getItem(getStorageKey()) || playerState.currentVideoId;
-    const active = !slotUsesOwnAudio();
-    choices.forEach((c) => {
-        list.appendChild(videoRow(c, current, { active }));
-        if (!getVideoInfo(c.videoId)) lookupVideoInfo(c.videoId);
-    });
+    choices.forEach((c) => list.appendChild(videoRow(c)));
     return true;
 }
 
@@ -943,14 +361,13 @@ function listedIn(songKey, slot, videoId) {
 export async function removeVideoChoice(videoId, slot = playerState.trackMode) {
     const songKey = getSongKey();
     if (!songKey || !videoId) return;
-    const wasCurrent = slot === playerState.trackMode && (playerState.currentVideoId === videoId || keyStorage.getItem(getStorageKey(slot)) === videoId);
-    if (pathVideos(songKey)) {   // folder library: the song itself is written first, then the list and the player follow it
+    if (pathVideos(songKey)) {   // folder library: the song itself is written first, then the list follows it
         const out = await pathRemoveVideo(songKey, videoId, slot);
         if (!out.ok) { if (out.reason === 'in-pack') showToast('This video is part of a music pack and cannot be removed', 'error'); renderSyncedVideos(); return; }
         if (getSongKey() !== songKey) return;
         forgetVideo(songKey, slot, videoId);
         if (!SLOTS.some((other) => getVideoChoices(other).some((c) => c.videoId === videoId))) forgetRecordingMeta(songKey, { kind: 'youtube', videoId });
-        afterListingGone(videoId, slot, wasCurrent);
+        afterListingGone();
         return;
     }
     forgetVideo(songKey, slot, videoId);
@@ -958,16 +375,12 @@ export async function removeVideoChoice(videoId, slot = playerState.trackMode) {
     const shownWithPoints = getVideoChoices(slot).find((c) => c.videoId === videoId)?.count > 0;
     if (shownWithPoints) deleteRecord(songKey, { kind: 'youtube', videoId });
     if (!SLOTS.some((other) => listedIn(songKey, other, videoId))) forgetRecordingMeta(songKey, { kind: 'youtube', videoId });
-    afterListingGone(videoId, slot, wasCurrent);
+    afterListingGone();
 }
 
-/** A part lost a video: tell the views, and if it was playing there the next one takes over. */
-function afterListingGone(videoId, slot, wasCurrent) {
+/** A part lost a video: tell the views. */
+function afterListingGone() {
     window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
-    if (wasCurrent) {
-        const next = getVideoChoices(slot).find((c) => c.videoId !== videoId);
-        if (next) bindSyncedVideo(next.videoId); else removeYouTubeVideo();
-    }
     renderSyncedVideos();
 }
 
@@ -978,7 +391,6 @@ function afterListingGone(videoId, slot, wasCurrent) {
 export async function moveVideoChoice(videoId, from, to) {
     const songKey = getSongKey();
     if (!songKey || !videoId || !isSlot(to) || to === from) return;
-    const wasCurrent = from === playerState.trackMode && (playerState.currentVideoId === videoId || keyStorage.getItem(getStorageKey(from)) === videoId);
     if (pathVideos(songKey)?.some((v) => v.videoId === videoId)) {
         const out = await pathMoveVideo(songKey, videoId, from, to);
         if (!out.ok || getSongKey() !== songKey) { renderSyncedVideos(); return; }
@@ -993,13 +405,13 @@ export async function moveVideoChoice(videoId, from, to) {
     const media = { kind: 'youtube', videoId };
     const prev = getRecordingMeta(songKey, media);
     if (prev) setRecordingMeta(songKey, media, { ...prev, role: roleAfterMove(prev.role, to) });
-    afterListingGone(videoId, from, wasCurrent);
+    afterListingGone();
 }
 
-/** A press inside a list of remembered videos picks the video. `beforePick` runs first, so a list that belongs to the other slot can make that slot the active one. */
-export function handleVideoListClick(e, beforePick = null) {
+/** A press on a video row opens the video's page in Edit sounds. `slot` is the part whose list the row is in. */
+export function handleVideoListClick(e, slot = playerState.trackMode) {
     const row = e.target.closest('[data-video-id]');
-    if (row) { beforePick?.(); bindSyncedVideo(row.dataset.videoId); }
+    if (row) window.dispatchEvent(new CustomEvent('majestictab:edit-sounds', { detail: { view: 'detail', kind: 'video', id: row.dataset.videoId, part: slot } }));
 }
 
 /** The remembered videos a part lists, whichever part is active. */
@@ -1008,70 +420,53 @@ export function partVideos(slot) {
     const current = keyStorage.getItem(getStorageKey(slot)) || (slot === playerState.trackMode ? playerState.currentVideoId : null);
     // A video a pack gave a role belongs to the part that role is for, even when it was also played in the other slot
     return choices.filter((c) => !c.meta?.role || partOfRole(c.meta.role) === slot || c.videoId === current)
-        .map((c) => {
-            if (!getVideoInfo(c.videoId)) lookupVideoInfo(c.videoId);
-            return { ...c, title: c.meta?.label || videoTitle(c.videoId), detail: videoSubline(c.videoId, c.count, c.meta), current };
-        });
+        .map((c) => ({ ...c, title: videoTitle(c.videoId, c.meta), detail: videoSubline(c.count, c.meta), current }));
 }
 
-/** The rows for one slot's remembered videos, whichever slot is active; the Sound panel lists every slot at once. */
+/** The rows for one part's videos; the Sound panel lists every part at once. */
 export function buildVideoRows(slot) {
-    const active = !slotUsesOwnAudio(slot);
-    return partVideos(slot).map((c) => videoRow(c, c.current, { active }));
+    return partVideos(slot).map((c) => videoRow(c));
 }
 
 function initVideoList() {
     document.getElementById('ytVideoList')?.addEventListener('click', (e) => handleVideoListClick(e));
     window.addEventListener(SYNC_CHANGED_EVENT, () => renderSyncedVideos());
-    window.addEventListener(VIDEO_LIST_CHANGED_EVENT, () => {
-        const songKey = getSongKey();
-        if (songKey && playerState.currentVideoId && pathVideos(songKey)) {
-            const choices = getVideoChoices(playerState.trackMode);
-            if (!choices.some((c) => c.videoId === playerState.currentVideoId)) {
-                const next = choices[0];
-                if (next) bindSyncedVideo(next.videoId);
-                else removeYouTubeVideo();
-            }
-        }
-        drawSyncedVideos();
-    });
+    window.addEventListener(VIDEO_LIST_CHANGED_EVENT, () => drawSyncedVideos());
 }
 
-export function bindSyncedVideo(videoId) {
-    if (!videoId) return;
-    useYouTubeSource();
-    keyStorage.setItem(getStorageKey(), videoId);
-    clearVideoRemoved();
-    markUserPick();
-    loadCurrentTrack(playerState.isPlaying || playerState.hasStarted, { videoId, source: 'user' });
-    renderSyncedVideos();
-    emitYouTubeEvent('info', { videoId });
+// --- The Original sound panel -------------------------------------------------------------------------------------------
+
+/**
+ * Update the YouTube iframe or prompt UI based on current video ID.
+ * `videoId` forces a video without saving it for this song (Jam Mode).
+ */
+/**
+ * Is the slot's recording a local file (or the file's own audio) rather than a video? Then the player leaves YouTube alone:
+ * no loading, no sheet, until the person adds or picks a video in the Original audio panel.
+ */
+function slotUsesOwnAudio(mode = playerState.trackMode) {
+    const key = getSongKey();
+    if (!key) return false;
+    let source = null;
+    try { source = keyStorage.getItem(slotSourceKey(key, mode)); } catch { /* optional */ }
+    if (source === 'local' || source === 'embedded') return true;
+    return source !== 'youtube' && songHasLocalSlot(key, mode);
 }
 
 function updatePanelTitle() {
     renderSyncedVideos();
     const titleEl = document.getElementById('ytPanelTitle');
     const promptTitle = document.getElementById('ytPromptTitle');
-    const searchExternalBtn = document.getElementById('ytSearchExternalBtn');
 
     const songLabel = [playerState.artist, playerState.title].filter(Boolean).join(' - ') + ' song';
     const third = slotName('solo', getInstrumentMode());
     const modeLabel = { original: 'Original', backing: 'Backing Track', solo: third }[playerState.trackMode];
-    const sheetName = document.getElementById('ytSheetName');
-    if (sheetName) sheetName.textContent = `${{ original: 'Original recording', backing: 'Backing track', solo: third }[playerState.trackMode]} · ${plainSongKey(getSongKey()) || 'No song'}`;
-    const query = getDefaultQuery();
-    const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
-
     if (titleEl) {
         titleEl.textContent = `${songLabel} (${modeLabel})`;
     }
 
     if (promptTitle) {
         promptTitle.textContent = `${songLabel} (${modeLabel})`;
-    }
-
-    if (searchExternalBtn) {
-        searchExternalBtn.href = searchUrl;
     }
 }
 
@@ -1091,7 +486,6 @@ export function toggleYouTubePanel(forceState = null) {
     const toggleBtn = document.getElementById('ytToggleBtn');
     const mobileBtn = document.getElementById('mobileYtToggleBtn');
     const chevron = document.getElementById('ytPillChevron');
-
     if (!panel) return;
 
     const newState = forceState !== null ? forceState : !playerState.isOpen;
@@ -1099,46 +493,33 @@ export function toggleYouTubePanel(forceState = null) {
 
     if (newState) {
         setActiveAudioMode('youtube');
-        // Ensure Synth / SoundFont panel and Score Options panel are closed and synth playback paused when opening YouTube panel
+        // Ensure Synth / SoundFont panel and Score Options panel are closed and synth playback paused when opening the panel
         toggleSynthPanel(false);
         toggleScoreOptionsPanel(false);
         document.getElementById('pdfBookmarksPanelCloseBtn')?.click();
         pauseSynthPlayer();
         clearSynthHighlights();
-        // The panel draws over the video sheet and both stay, on every platform
         updateYouTubePanelPosition();
         showPanel(panel, 'block');
-        if (chevron) {
-            chevron.className = 'bi-chevron-up ms-1';
-        }
+        if (chevron) chevron.className = 'bi-chevron-up ms-1';
         toggleBtn?.classList.add('active');
         mobileBtn?.classList.add('active');
-
-        // Load the saved video in the background so the panel can say what it has (the source line
-        // and its sync state). It is not shown and does not play: the video sheet opens when playback starts.
-        const iframe = document.getElementById('ytIframe');
-        if (!iframe?.dataset.loaded && !playerState.currentVideoId) {
-            loadCurrentTrack(false);
-        }
     } else {
         hidePanel(panel);
         panel.classList.remove('popup-from-bottom');
-        if (chevron) {
-            chevron.className = 'bi-chevron-down ms-1';
-        }
+        if (chevron) chevron.className = 'bi-chevron-down ms-1';
         toggleBtn?.classList.remove('active');
         mobileBtn?.classList.remove('active');
     }
-    syncNativeMacPlayerBounds();
 }
 
-/**
- * Update visibility and state of playback buttons in top bar
- */
 function updatePlaybackControls() {
     updateGlobalRewindButton();
 }
 
+/**
+ * Called when a new file or score metadata is loaded in the app
+ */
 /**
  * Called when a new file or score metadata is loaded in the app
  */
@@ -1175,14 +556,9 @@ export function updateActiveSong({
         sourceWebsite: playerState.sourceWebsite,
         sourceUrl: playerState.sourceUrl
     });
-    setVideoId(null, 'song');
-    playerState.currentTime = 0;
-    playerState.isPlaying = false;
-    playerState.hasStarted = false;
+    playerState.currentVideoId = null;
 
-    // A new song closes the video sheet and ensures the sound menu is closed
-    closeSheet();
-    resetPeek();
+    // A new song ensures the sound menu is closed
     toggleYouTubePanel(false);
 
     // Show YouTube toggle button in audio source pill
@@ -1198,7 +574,7 @@ export function updateActiveSong({
     playerState.trackMode = preferredSlot(getSongKey());
 
     // A song with sync points or a local audio file opens on its recording; otherwise the synth is selected
-    setActiveAudioMode(songHasSyncPoints(getSongKey()) || songHasLocalAudio(getSongKey()) ? 'real' : 'synth');
+    setActiveAudioMode(hasPlayableSync(getSongKey()) || songHasLocalAudio(getSongKey()) ? 'real' : 'synth');
 
     updatePlaybackControls();
 
@@ -1208,80 +584,21 @@ export function updateActiveSong({
         slotRadio.checked = true;
     }
 
-    // Reset iframe dataset.loaded
-    const iframe = document.getElementById('ytIframe');
-    if (iframe) {
-        iframe.src = '';
-        iframe.style.display = 'none';
-        iframe.style.visibility = 'visible';
-        delete iframe.dataset.loaded;
-    }
-    syncNativeMacPlayerBounds();
-
     updatePanelTitle();
-
-    // If panel is already open, reload with new song
-    if (playerState.isOpen) {
-        loadCurrentTrack(false);
-    }
 }
 
-/**
- * Initialize YouTube Player controls and event listeners
- */
+/** Wires the Sound panel: its buttons, the part radios and the video list. */
 export function initYouTubePlayer() {
     const toggleBtn = document.getElementById('ytToggleBtn');
     const closeBtn = document.getElementById('ytPanelCloseBtn');
-    const originalRadio = document.getElementById('ytTrackOriginal');
-    const backingRadio = document.getElementById('ytTrackBacking');
 
-    // Toggle button in top bar
     toggleBtn?.addEventListener('click', (e) => {
         e.stopPropagation();
         pauseSynthPlayer();
         clearSynthHighlights();
         toggleYouTubePanel();
     });
-
-    window.addEventListener('resize', () => {
-        if (playerState.isOpen) updateYouTubePanelPosition();
-        syncNativeMacPlayerBounds();
-    });
-
-    // The video sheet: closing it pauses (a player that is not shown must not play), and the native player follows it.
-    initYtSheet({
-        onClose: () => { clearTimeout(settleTimer); settleTimer = 0; sheetClosedAt = performance.now(); pauseYouTube(); },
-        // Back in the reader with Original (YouTube) selected: its video is on the screen again
-        onReaderShown: () => {
-            if (isReaderLoading()) return;
-            const original = document.getElementById('mobileYtToggleBtn')?.classList.contains('active-audio-mode');
-            const youtube = !slotUsesOwnAudio();
-            if (original && youtube) scheduleOriginalVideo(true);
-        }
-    });
-    // The tab has finished loading: its Original video (if that is the sound) comes up now, never the previous tab's before
-    window.addEventListener('majestictab:reader-loaded', () => {
-        if (document.body.classList.contains('library-view-active')) return;
-        const original = document.getElementById('mobileYtToggleBtn')?.classList.contains('active-audio-mode');
-        if (original && !slotUsesOwnAudio()) scheduleOriginalVideo(true);
-    });
-    onSheetChange(() => { if (isNativeOverlayPlayer()) animateNativeMacPlayerBounds(); else syncNativeMacPlayerBounds(); });
-    // The fretboard (and the panels' space) moving the sheet: the native player, which draws above the page, moves with it
-    if (isNativeOverlayPlayer()) {
-        new MutationObserver(() => { if (isVideoShown()) animateNativeMacPlayerBounds(); })
-            .observe(document.body, { attributes: true, attributeFilter: ['class'] });
-    }
-    // A tap on the grabber, or the sheet fading in or out: the native player follows from the first frame of the CSS transition
-    onSheetTransition(() => { if (isNativeOverlayPlayer()) animateNativeMacPlayerBounds(); });
-    // While the sheet is dragged the native player follows every frame, not just when the drag ends
-    let moveQueued = false;
-    onSheetMove(() => {
-        if (!isNativeOverlayPlayer() || moveQueued) return;
-        moveQueued = true;
-        requestAnimationFrame(() => { moveQueued = false; syncNativeMacPlayerBounds(); });
-    });
-
-    // Close button in panel
+    window.addEventListener('resize', () => { if (playerState.isOpen) updateYouTubePanelPosition(); });
     closeBtn?.addEventListener('click', (e) => {
         e.stopPropagation();
         toggleYouTubePanel(false);
@@ -1294,268 +611,18 @@ export function initYouTubePlayer() {
         initSyncedVideosModals();
     }).catch(() => {});
 
-    // Track Mode Selector (Original vs Backing)
-    originalRadio?.addEventListener('change', () => {
-        if (originalRadio.checked) setYouTubeTrackMode('original');
-    });
-
-    backingRadio?.addEventListener('change', () => {
-        if (backingRadio.checked) setYouTubeTrackMode('backing');
-    });
-
-    document.getElementById('ytTrackSolo')?.addEventListener('change', (e) => {
-        if (e.target.checked) setYouTubeTrackMode('solo');
-    });
-
-    // Listen for YouTube iframe postMessage events (currentTime and player state)
-    window.addEventListener('message', (event) => {
-        try {
-            let data = event.data;
-            if (typeof data === 'string') {
-                data = JSON.parse(data);
-            }
-            if (!data || typeof data !== 'object') return;
-
-            let stateChanged = false;
-            let timeChanged = false;
-
-            // The first message after the handshake (initialDelivery) carries the video's title and channel
-            if (data.event === 'initialDelivery' && data.info) captureVideoData(data.info);
-
-            // YouTube iframe API sends infoDelivery messages with currentTime & playerState
-            if (data.event === 'infoDelivery' && data.info) {
-                captureVideoData(data.info);
-                // The player resets to full volume on each load; push the master level when it differs
-                if (typeof data.info.volume === 'number' && Math.abs(data.info.volume - getMasterVolume() * 100) > 1) applyYouTubeVolume();
-                if (typeof data.info.duration === 'number' && data.info.duration > 0) playerState.duration = data.info.duration;
-                if (typeof data.info.currentTime === 'number' && heldStartSec === null) {
-                    playerState.currentTime = data.info.currentTime;
-                    // currentTimeLastUpdated_ is the wall clock (s) at which currentTime was sampled.
-                    const sampledAgoMs = Date.now() - Number(data.info.currentTimeLastUpdated_) * 1000;
-                    timeReportedAt = performance.now() - (sampledAgoMs >= 0 && sampledAgoMs < 5000 ? sampledAgoMs : 0);
-                    timeChanged = true;
-                }
-                if (typeof data.info.playbackRate === 'number' && data.info.playbackRate !== playerState.playbackRate) {
-                    playerState.playbackRate = data.info.playbackRate;
-                    emitYouTubeEvent('rate', { rate: data.info.playbackRate });
-                }
-                if (typeof data.info.playerState === 'number') {
-                    reportYouTubeState(data.info.playerState);
-                    const playing = (data.info.playerState === 1);
-                    if (playing) {
-                        playerState.hasStarted = true;
-                        pauseSynthPlayer();
-                        clearSynthHighlights();
-                        setActiveAudioMode('youtube');
-                    }
-                    if (playerState.isPlaying !== playing) {
-                        playerState.isPlaying = playing;
-                        stateChanged = true;
-                    }
-                }
-            } else if (data.event === 'onStateChange' && typeof data.info === 'number') {
-                reportYouTubeState(data.info);
-                const playing = (data.info === 1);
-                if (playing) {
-                    playerState.hasStarted = true;
-                    pauseSynthPlayer();
-                    clearSynthHighlights();
-                    setActiveAudioMode('youtube');
-                }
-                if (playerState.isPlaying !== playing) {
-                    playerState.isPlaying = playing;
-                    stateChanged = true;
-                }
-            }
-
-            if (stateChanged) {
-                updatePlaybackControls();
-            }
-            if (timeChanged) {
-                emitYouTubeEvent('time', { timeSec: playerState.currentTime, playing: reportedPlaying });
-            }
-        } catch (e) {
-            // Ignore non-JSON messages from other sources
-        }
-    });
-
-    if (isNativeOverlayPlayer()) {
-        window.__TAURI__.event.listen('youtube-player-state', ({ payload }) => {
-            window.dispatchEvent(new MessageEvent('message', { data: payload }));
-        });
-        // The system's Now Playing widget and media keys reach the native player's own page: they come back here
-        window.__TAURI__.event.listen('youtube-media-key', ({ payload }) => {
-            if (!payload || !['play', 'pause', 'seekBy', 'seekTo'].includes(payload.action)) return;
-            pressMediaButton(payload.action, ...(Number.isFinite(payload.value) ? [payload.value] : []));
-        });
-        // Name the video the widget shows
-        onYouTubeEvent((e) => {
-            if (e.type !== 'info' || e.videoId !== playerState.currentVideoId || !(e.title || e.author)) return;
-            window.__TAURI__.core.invoke('youtube_player_command', { message: { event: 'mtMeta', title: e.title || '', artist: e.author || '' } }).catch(() => {});
-        });
+    for (const [id, mode] of [['ytTrackOriginal', 'original'], ['ytTrackBacking', 'backing'], ['ytTrackSolo', 'solo']]) {
+        document.getElementById(id)?.addEventListener('change', (e) => { if (e.target.checked) setYouTubeTrackMode(mode); });
     }
-
-    if (window.__TAURI__) {
-        window.__TAURI__.event.listen('youtube-auth-completed', () => {
-            const iframe = document.getElementById('ytIframe');
-            if (iframe && iframe.src) {
-                iframe.src = iframe.src;
-            }
-            if (playerState.currentVideoId) {
-                loadCurrentTrack(playerState.isPlaying || playerState.hasStarted);
-            }
-        });
-    }
-
-    const iframe = document.getElementById('ytIframe');
-    if (iframe) {
-        iframe.addEventListener('load', () => {
-            if (isNativeOverlayPlayer()) return;
-            try {
-                sendYouTubeMessage(iframe, { event: 'listening', id: 1 });
-                sendYouTubeMessage(iframe, {
-                    event: 'command',
-                    func: 'addEventListener',
-                    args: ['onStateChange']
-                });
-                if (playerState.isPlaying || playerState.hasStarted) {
-                    sendYouTubeMessage(iframe, { event: 'command', func: 'playVideo', args: [] });
-                }
-            } catch (e) {
-                // Ignore cross-origin error if any
-            }
-        });
-    }
-
-    // Guard: a playing video is always on the screen, at least 200 x 200, and not covered. Anything that left it
-    // hidden (a bug, a path that did not open the sheet) is put right here instead of playing out of sight.
-    setInterval(() => {
-        if (!(reportedPlaying || playerState.isPlaying)) return;
-        if (performance.now() - sheetClosedAt < 2500) return;
-        if (!isVideoShown()) { showSheet(); return; }
-        const wrap = document.getElementById('ytPlayerWrapper');
-        const r = wrap?.getBoundingClientRect();
-        if (r && (r.width < 200 || r.height < 200)) console.warn('[YouTube] the player is smaller than 200 x 200:', Math.round(r.width), 'x', Math.round(r.height));
-        if (r && r.width && r.height) {
-            const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-            if (top && !wrap.contains(top) && !top.closest('.rpanel')) console.warn('[YouTube] something covers the player:', top.id || top.className);
-        }
-    }, 1000);
-
-    // Periodically send listening event to iframe to ensure continuous time & state updates
-    setInterval(() => {
-        if (playerState.isOpen || playerState.hasStarted) {
-            const currentIframe = document.getElementById('ytIframe');
-            if (currentIframe && currentIframe.contentWindow) {
-                try {
-                    sendYouTubeMessage(currentIframe, { event: 'listening', id: 1 });
-                } catch (e) {
-                    // Ignore cross-origin error if any
-                }
-            }
-        }
-    }, 1000);
-
-    initYouTubeLockScreenRelease();
-
-    if (isNativeOverlayPlayer()) {
-        const syncBounds = () => syncNativeMacPlayerBounds();
-        if (typeof ResizeObserver !== 'undefined' && iframe) {
-            new ResizeObserver(syncBounds).observe(iframe);
-        }
-        window.addEventListener('resize', syncBounds);
-        window.addEventListener('scroll', syncBounds, true);
-    }
-
-    // The panel stays open until the Synth or Original button (or its close control) is pressed; clicks on the score do not close it.
 
     // Sync points can arrive after the song opened (a tab fetched with its sync data attaches them once the score is
     // ready). Until something has played, the sound the transport will use follows them: the Original recording.
     window.addEventListener(SYNC_CHANGED_EVENT, () => {
-        if (!getSongKey() || playerState.hasStarted || playerState.isPlaying || isSynthPlaying()) return;
-        applySyncedDefaults({ reload: false });
-        if (songHasSyncPoints(getSongKey()) || songHasLocalAudio(getSongKey())) setActiveAudioMode('real');
+        if (!getSongKey() || isSynthPlaying()) return;
+        applySyncedDefaults();
+        if (hasPlayableSync(getSongKey()) || songHasLocalAudio(getSongKey())) setActiveAudioMode('real');
         updatePlaybackControls();
     });
 
     updatePlaybackControls();
-}
-
-
-// --- Jam Mode remote control -----------------------------------------------
-
-/** A new embed needs to be on the screen to play, so a Jam load or play opens the video sheet. */
-function revealUntilPlaying() {
-    showSheet();
-}
-
-let jamYouTubeMuted = false;
-function applyJamYouTubeMute() {
-    const iframe = document.getElementById('ytIframe');
-    if (iframe?.dataset.loaded === 'true') {
-        sendYouTubeMessage(iframe, { event: 'command', func: jamYouTubeMuted ? 'mute' : 'unMute', args: [] });
-    }
-}
-
-export const jamYouTubeControl = {
-    /** Jam host's "mute guests" option; re-applied on play since a reloaded embed resets it. */
-    setMuted(on) {
-        jamYouTubeMuted = Boolean(on);
-        applyJamYouTubeMute();
-    },
-    snapshot() {
-        return {
-            videoId: playerState.currentVideoId,
-            playing: reportedPlaying,
-            buffering: reportedState === 3,
-            timeSec: currentYouTubeTime(),
-            durationSec: playerState.duration || 0,
-            rate: playerState.playbackRate || 1
-        };
-    },
-    /** Whether this embed has started playing at least once (later starts aren't autoplay-gated). */
-    hasPlayed: () => iframePlayed,
-    /** Load `videoId` at `timeSec` without saving it as this song's choice. */
-    load(videoId, { playing = false, timeSec = 0 } = {}) {
-        playerState.currentTime = Math.max(0, timeSec || 0);
-        timeReportedAt = performance.now();
-        loadCurrentTrack(playing, { videoId, source: 'jam' });
-        if (videoId && playing) revealUntilPlaying();
-    },
-    play() {
-        if (!playerState.currentVideoId) return;
-        const iframe = document.getElementById('ytIframe');
-        pauseSynthPlayer();
-        clearSynthHighlights();
-        setActiveAudioMode('youtube');
-        if (iframe?.dataset.loaded === 'true') {
-            if (jamYouTubeMuted) applyJamYouTubeMute();
-            sendYouTubeMessage(iframe, { event: 'command', func: 'playVideo', args: [] });
-            playerState.isPlaying = true;
-            playerState.hasStarted = true;
-            updatePlaybackControls();
-        } else {
-            loadCurrentTrack(true, { videoId: playerState.currentVideoId, source: 'jam' });
-            if (jamYouTubeMuted) setTimeout(applyJamYouTubeMute, 800);
-        }
-        revealUntilPlaying();
-    },
-    pause() {
-        pauseYouTube();
-    },
-    seek(timeSec) {
-        seekVideo(Math.max(0, timeSec || 0));
-    },
-    setRate(rate) {
-        setYouTubePlaybackRate(rate);
-    }
-};
-
-export function setYouTubePlaybackRate(rate) {
-    if (!Number.isFinite(rate)) return;
-    playerState.playbackRate = rate;
-    const iframe = document.getElementById('ytIframe');
-    if (iframe?.dataset.loaded === 'true') {
-        sendYouTubeMessage(iframe, { event: 'command', func: 'setPlaybackRate', args: [rate] });
-    }
 }

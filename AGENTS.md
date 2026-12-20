@@ -10,7 +10,6 @@ This file holds only what applies to every task. Domain guides hold the rest: **
 | A theme, its colours, a themed button, modal or form control | `agents/ui-themes.md` |
 | UI text, headings, website or store copy | `agents/ui-copy.md` |
 | Reader chrome: the five words, dock, bar ruler, phone layout, Reading mode | `agents/reader.md` |
-| The YouTube video sheet, the Original sound, the player | `agents/reader-video-sheet.md` |
 | Folding iPhone: tabletop, book, `foldState.js` | `agents/reader-duo-fold.md` |
 | Playback ticks, cursors, AlphaTab bounds (`src/gpProcessor/`) | `src/gpProcessor/AGENTS.md` |
 | Chord library data (`referenceLibrary.js`, `extendedRangeChords.js`) | `support/tools/chord-voicings/AGENTS.md` |
