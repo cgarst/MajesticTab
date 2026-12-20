@@ -6,6 +6,7 @@
 export const WEB_HOST_KEY = 'majestictab_web_host';
 export const WEB_HOST_CHANGES_KEY = 'majestictab_web_host_changes';   // off unless switched on
 export const WEB_HOST_NO_HTTP_KEY = 'majestictab_web_host_no_http';      // plain http is served unless switched off
+export const WEB_HOST_NO_CODE_KEY = 'majestictab_web_host_no_code';      // a pairing code is asked for unless switched off
 const RESCAN_AFTER_MS = 3000;
 
 const tauri = () => globalThis.window?.__TAURI__ || null;
@@ -22,10 +23,11 @@ const flag = (key) => { try { return localStorage.getItem(key) === '1'; } catch 
 export const webHostOn = () => flag(WEB_HOST_KEY);
 export const webHostAllowsChanges = () => flag(WEB_HOST_CHANGES_KEY);
 export const webHostAllowsHttp = () => !flag(WEB_HOST_NO_HTTP_KEY);
+export const webHostRequiresCode = () => !flag(WEB_HOST_NO_CODE_KEY);
 
 async function start() {
     const { libraryFolderRoot } = await import('./libraryLocation.js');
-    return invoke('web_host_start', { root: await libraryFolderRoot(), allowChanges: webHostAllowsChanges(), allowHttp: webHostAllowsHttp() });
+    return invoke('web_host_start', { root: await libraryFolderRoot(), allowChanges: webHostAllowsChanges(), allowHttp: webHostAllowsHttp(), requireCode: webHostRequiresCode() });
 }
 
 let listening = false;
@@ -49,7 +51,7 @@ function listen() {
 /** Runs `fn` whenever web access reports a change. */
 export function onWebHostChange(fn) { listeners.add(fn); }
 
-/** { port, addresses, code, allowChanges, allowHttp, devices: [{ id, name, lastSeen, secure }] } while serving, else null. */
+/** { port, addresses, code, allowChanges, allowHttp, requireCode, devices: [{ id, name, lastSeen, secure }] } while serving, else null. */
 export const webHostStatus = () => invoke('web_host_status');
 
 /** Switches web access on or off and remembers it. Resolves the status; throws when it cannot start. */
@@ -77,6 +79,13 @@ export async function setWebHostHttp(allow) {
     if (allow) localStorage.removeItem(WEB_HOST_NO_HTTP_KEY);
     else localStorage.setItem(WEB_HOST_NO_HTTP_KEY, '1');
     await invoke('web_host_allow_http', { allow });
+}
+
+/** Whether a browser needs the pairing code; remembered, and in force at once. */
+export async function setWebHostCode(require) {
+    if (require) localStorage.removeItem(WEB_HOST_NO_CODE_KEY);
+    else localStorage.setItem(WEB_HOST_NO_CODE_KEY, '1');
+    await invoke('web_host_require_code', { require });
 }
 
 /** Unpairs one browser. */

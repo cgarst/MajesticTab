@@ -20,7 +20,7 @@ import { initWebSearchSettings } from './webSearchSettings.js';
 import { formatBytes } from '../backupRestore.js';
 import { createStorageDiagram } from './storageUsage.js';
 import { libraryHere, isWebRemote } from '../libraryHere.js';
-import { webHostAvailable, webHostOn, setWebHost, webHostStatus, webHostAllowsChanges, setWebHostChanges, webHostAllowsHttp, setWebHostHttp, removeWebDevice, onWebHostChange } from '../webHost.js';
+import { webHostAvailable, webHostOn, setWebHost, webHostStatus, webHostAllowsChanges, setWebHostChanges, webHostAllowsHttp, setWebHostHttp, webHostRequiresCode, setWebHostCode, removeWebDevice, onWebHostChange } from '../webHost.js';
 import { androidLibraryFilesAvailable, isAndroidLibraryFilesOn, setAndroidLibraryFilesOn } from '../androidLibraryFiles.js';
 
 const $ = (id) => document.getElementById(id);
@@ -334,7 +334,7 @@ function buildWebAccessPane(pane) {
         return b;
     };
     const open = button('Open', async () => {
-        try { await window.__TAURI__.opener.openUrl(`${url}/#code=${code}`); } catch (err) {
+        try { await window.__TAURI__.opener.openUrl(code ? `${url}/#code=${code}` : url); } catch (err) {
             (await import('./toast.js')).showToast(`The address did not open. ${err.message || err}`, 'warning');
         }
     });
@@ -364,17 +364,17 @@ function buildWebAccessPane(pane) {
     };
     const show = (info) => {
         connect.hidden = !info;
-        paired.hidden = !info;
+        paired.hidden = !info?.requireCode;   // with no code every browser gets in: there is nothing to remove
         if (!info) return;
         const addresses = info.addresses.map((a) => `https://${a}:${info.port}`);
+        code = info.requireCode ? info.code : '';
         address.querySelector('.st b').textContent = addresses.join(' or ') || 'No network';
-        address.querySelector('.st span').textContent = `Pairing code ${info.code}. The browser warns about the certificate the first time.`
+        address.querySelector('.st span').textContent = `${code ? `Pairing code ${code}. ` : ''}The browser warns about the certificate the first time.`
             + (info.allowHttp && addresses.length ? ` Without encryption: ${addresses[0].replace('https:', 'http:')}` : '');
         qr.hidden = actions.hidden = !addresses.length;
         url = addresses[0] || '';
-        code = info.code;
         // The code rides in the fragment, which is never sent to the server: scanning fills it in
-        if (addresses.length) drawQr(`${addresses[0]}/#code=${info.code}`);
+        if (addresses.length) drawQr(code ? `${addresses[0]}/#code=${code}` : addresses[0]);
         list.replaceChildren(...info.devices.map((device) => {
             const remove = el('button', 'btn btn-sm btn-theme-outline', 'Remove');
             remove.type = 'button';
@@ -400,9 +400,16 @@ function buildWebAccessPane(pane) {
     const changes = makeSwitchRow({
         id: 'webAccessChangesSwitch',
         title: 'Allow changes',
-        help: 'Paired browsers can add, edit and delete in your library.',
+        help: 'Browsers can add, edit and delete in your library.',
         read: webHostAllowsChanges,
         onChange: setWebHostChanges,
+    });
+    const pairing = makeSwitchRow({
+        id: 'webAccessCodeSwitch',
+        title: 'Require a pairing code',
+        help: 'Without it, anyone on your network can open your library.',
+        read: webHostRequiresCode,
+        onChange: async (require) => { await setWebHostCode(require); await refresh(); },
     });
     const plain = makeSwitchRow({
         id: 'webAccessHttpSwitch',
@@ -411,7 +418,7 @@ function buildWebAccessPane(pane) {
         read: webHostAllowsHttp,
         onChange: async (allow) => { await setWebHostHttp(allow); await refresh(); },
     });
-    pane.append(group(null, toggle, changes, plain), connect, paired);
+    pane.append(group(null, toggle, pairing, changes, plain), connect, paired);
     onWebHostChange(refresh);
     refreshers.push(refresh);
     refresh();

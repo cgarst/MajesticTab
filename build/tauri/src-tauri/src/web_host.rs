@@ -3,7 +3,7 @@
 //! page is the same frontend; `src/webRemote.js`, injected into index.html, sends its file calls here.
 //!
 //!   - A browser pairs once with the code Settings shows, and gets a random token in an HttpOnly cookie. Without it only the pairing
-//!     page is served.
+//!     page is served. With "Require a pairing code" off, every browser is let in and none is recorded.
 //!   - Every path a browser names is under "/library", which maps to the library folder. Nothing outside it can be named or reached
 //!     (`resolve`), and no Tauri command is forwarded.
 //!   - Browsers can only read unless "Allow changes" is on; `call` refuses every write itself.
@@ -97,6 +97,7 @@ struct Context {
     devices_file: PathBuf,
     allow_changes: AtomicBool,
     allow_http: AtomicBool,
+    require_code: AtomicBool,
     pairing: Mutex<Pairing>,
     assets: Box<dyn Fn(&str) -> Option<Asset> + Send + Sync>,
     changed: Box<dyn Fn() + Send + Sync>,
@@ -119,6 +120,7 @@ pub struct WebHostInfo {
     code: String,
     allow_changes: bool,
     allow_http: bool,
+    require_code: bool,
     devices: Vec<DeviceInfo>,
 }
 
@@ -173,6 +175,7 @@ fn device_name(agent: &str) -> String {
 struct Allow {
     changes: bool,
     http: bool,
+    code: bool,
 }
 
 fn start(root: PathBuf, devices_file: PathBuf, port: u16, allow: Allow, assets: Box<dyn Fn(&str) -> Option<Asset> + Send + Sync>, changed: Box<dyn Fn() + Send + Sync>) -> Result<Running, String> {
@@ -192,6 +195,7 @@ fn start(root: PathBuf, devices_file: PathBuf, port: u16, allow: Allow, assets: 
         devices_file,
         allow_changes: AtomicBool::new(allow.changes),
         allow_http: AtomicBool::new(allow.http),
+        require_code: AtomicBool::new(allow.code),
         pairing: Mutex::new(Pairing { code: new_code(), tries: 0, paused_until: None, devices }),
         assets,
         changed,
@@ -232,7 +236,7 @@ fn info(running: &Running) -> WebHostInfo {
     addresses.sort_by_key(|a| !a.starts_with("192.168."));   // the QR code takes the first
     let mut devices: Vec<DeviceInfo> = pairing.devices.iter().map(|d| DeviceInfo { id: d.id.clone(), name: d.name.clone(), last_seen: d.last_seen, secure: d.secure }).collect();
     devices.sort_by_key(|d| std::cmp::Reverse(d.last_seen));
-    WebHostInfo { port: running.front.port, addresses, code: pairing.code.clone(), allow_changes: context.allow_changes.load(Ordering::SeqCst), allow_http: context.allow_http.load(Ordering::SeqCst), devices }
+    WebHostInfo { port: running.front.port, addresses, code: pairing.code.clone(), allow_changes: context.allow_changes.load(Ordering::SeqCst), allow_http: context.allow_http.load(Ordering::SeqCst), require_code: context.require_code.load(Ordering::SeqCst), devices }
 }
 
 // --- requests ---
@@ -400,7 +404,7 @@ fn handle(context: &Context, request: Request, secure: bool) {
     if method == Method::Get && INSTALL_FILES.contains(&path.as_str()) {
         return asset(context, request, &path);
     }
-    if !paired(context, &request, secure) {
+    if context.require_code.load(Ordering::SeqCst) && !paired(context, &request, secure) {
         return if api.is_none() && method == Method::Get && (path == "/" || path == "/index.html") {
             send(request, 200, "text/html; charset=utf-8", PAIR_PAGE.as_bytes().to_vec(), Vec::new())
         } else {
@@ -601,7 +605,7 @@ fn devices_file<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
 
 /// Starts serving `root` (the library folder the page opened; it must be one the app may already read). Already running: its details.
 #[tauri::command]
-pub async fn web_host_start(app: AppHandle, root: String, allow_changes: bool, allow_http: bool) -> Result<WebHostInfo, String> {
+pub async fn web_host_start(app: AppHandle, root: String, allow_changes: bool, allow_http: bool, require_code: bool) -> Result<WebHostInfo, String> {
     let mut slot = RUNNING.lock().map_err(|e| e.to_string())?;
     if let Some(running) = slot.as_ref() {
         return Ok(info(running));
@@ -620,7 +624,7 @@ pub async fn web_host_start(app: AppHandle, root: String, allow_changes: bool, a
             let _ = app.emit("web-host-changed", ());
         }
     };
-    let running = start(root, devices_file(&app)?, DEFAULT_PORT, Allow { changes: allow_changes, http: allow_http }, Box::new(assets), Box::new(changed))?;
+    let running = start(root, devices_file(&app)?, DEFAULT_PORT, Allow { changes: allow_changes, http: allow_http, code: require_code }, Box::new(assets), Box::new(changed))?;
     let out = info(&running);
     *slot = Some(running);
     Ok(out)
@@ -654,6 +658,15 @@ pub fn web_host_allow_http(allow: bool) {
     if let Ok(slot) = RUNNING.lock() {
         if let Some(running) = slot.as_ref() {
             running.context.allow_http.store(allow, Ordering::SeqCst);
+        }
+    }
+}
+
+#[tauri::command]
+pub fn web_host_require_code(require: bool) {
+    if let Ok(slot) = RUNNING.lock() {
+        if let Some(running) = slot.as_ref() {
+            running.context.require_code.store(require, Ordering::SeqCst);
         }
     }
 }
@@ -741,7 +754,7 @@ mod tests {
             };
             fs::read(assets.join(path.trim_start_matches('/'))).ok().map(|b| (b, mime.to_string()))
         };
-        let running = start(root, temp("devices").join("web-access.json"), DEFAULT_PORT, Allow { changes: std::env::var_os("MAJESTICTAB_WEB_READ_ONLY").is_none(), http: std::env::var_os("MAJESTICTAB_WEB_NO_HTTP").is_none() }, Box::new(load), Box::new(|| {})).unwrap();
+        let running = start(root, temp("devices").join("web-access.json"), DEFAULT_PORT, Allow { changes: std::env::var_os("MAJESTICTAB_WEB_READ_ONLY").is_none(), http: std::env::var_os("MAJESTICTAB_WEB_NO_HTTP").is_none(), code: std::env::var_os("MAJESTICTAB_WEB_NO_CODE").is_none() }, Box::new(load), Box::new(|| {})).unwrap();
         loop {
             println!("port {} code {}", running.front.port, info(&running).code);
             std::thread::sleep(Duration::from_secs(5));

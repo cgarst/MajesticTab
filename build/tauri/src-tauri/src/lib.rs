@@ -557,6 +557,8 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         web_host::web_host_remove,
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         web_host::web_host_allow_http,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        web_host::web_host_require_code,
         library_read::library_read,
         library_read::library_read_available,
         library_read::library_read_cancel,
@@ -650,6 +652,8 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         web_host::web_host_remove,
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         web_host::web_host_allow_http,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        web_host::web_host_require_code,
         library_read::library_read,
         library_read::library_read_available,
         library_read::library_read_cancel,
