@@ -1,0 +1,1 @@
+- F-Droid: build fix so F-Droid can build the app, with no changes to features
