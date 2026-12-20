@@ -24,6 +24,7 @@ use std::time::{Duration, Instant, SystemTime};
 use library_read::path_source::PathSource;
 use library_read::reconcile::State;
 use library_read::run::{run, Event, Finish};
+use base64::Engine;
 use percent_encoding::percent_decode_str;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
@@ -379,6 +380,16 @@ fn pair(context: &Context, mut request: Request, secure: bool) {
     }
 }
 
+const TOUCH_ICON: &str = "/icons/apple-touch-icon.png";
+
+/// The page with its home screen icon written into it. iOS appears not to fetch that file from a site whose certificate is our
+/// own, even once the person has accepted it.
+fn with_touch_icon(context: &Context, page: String) -> String {
+    let Some((png, _)) = (context.assets)(TOUCH_ICON) else { return page };
+    let data = format!("href=\"data:image/png;base64,{}\"", base64::engine::general_purpose::STANDARD.encode(png));
+    page.replace("href=\"icons/apple-touch-icon.png\"", &data).replace(&format!("href=\"{TOUCH_ICON}\""), &data)
+}
+
 fn asset(context: &Context, request: Request, path: &str) {
     let path = if path == "/" { "/index.html" } else { path };
     if path.split('/').any(|p| p == "..") || path.contains('\\') {
@@ -389,7 +400,8 @@ fn asset(context: &Context, request: Request, path: &str) {
     };
     if path == "/index.html" {
         // A classic script at the top of <head>: it is in place before any module runs
-        bytes = String::from_utf8_lossy(&bytes).replacen("<head>", "<head><script src=\"webRemote.js\"></script>", 1).into_bytes();
+        let page = String::from_utf8_lossy(&bytes).replacen("<head>", "<head><script src=\"webRemote.js\"></script>", 1);
+        bytes = with_touch_icon(context, page).into_bytes();
     }
     send(request, 200, &mime, bytes, Vec::new());
 }
@@ -424,7 +436,7 @@ fn handle(context: &Context, request: Request, secure: bool) {
     if context.require_code.load(Ordering::SeqCst) && !paired(context, &request, secure) {
         return if api.is_none() && method == Method::Get && (path == "/" || path == "/index.html") {
             let page = PAIR_PAGE.replace("{name}", &device_name(header(&request, "User-Agent").unwrap_or("")));
-            send(request, 200, "text/html; charset=utf-8", page.into_bytes(), Vec::new())
+            send(request, 200, "text/html; charset=utf-8", with_touch_icon(context, page).into_bytes(), Vec::new())
         } else {
             send_json(request, 401, json!({ "error": "This browser is not paired" }))
         };
