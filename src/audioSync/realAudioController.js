@@ -351,7 +351,6 @@ function ensureYouTubeSource() {
     }
     return ytSource;
 }
-queueMicrotask(ensureYouTubeSource); // after the module graph is built (soundPlayer imports back)
 
 /**
  * The recording the Original button plays now, as `{ source, media, kind }`, or null when the slot has nothing loaded.
@@ -802,6 +801,7 @@ export function updateSongForRealAudio() {
  * Initialize event listeners for the consolidated Real Audio panel.
  */
 export function initRealAudioController() {
+    ensureYouTubeSource(); // so the media controls hear the video from the start
     if (state.initialized) return;
     state.initialized = true;
 
