@@ -315,11 +315,12 @@ function loadQrLib() {
     return qrLoading;
 }
 
-const seenText = (ms) => {
-    const minutes = (Date.now() - ms) / 60000;
-    if (minutes < 15) return 'Used just now';
-    return `Last used ${new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`;
-};
+const shortDate = (ms) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+const deviceText = ({ pairedAt, lastSeen, secure }) => [
+    pairedAt ? `Paired ${shortDate(pairedAt)}.` : '',
+    Date.now() - lastSeen < 15 * 60000 ? 'Used just now.' : `Last used ${shortDate(lastSeen)}.`,
+    secure ? '' : 'Not encrypted.',
+].filter(Boolean).join(' ');
 
 function buildWebAccessPane(pane) {
     const qr = el('div', 'web-qr');
@@ -380,7 +381,9 @@ function buildWebAccessPane(pane) {
             remove.type = 'button';
             remove.setAttribute('aria-label', `Remove ${device.name}`);
             remove.addEventListener('click', async () => { await removeWebDevice(device.id); await refresh(); });
-            return row(device.name, device.secure ? seenText(device.lastSeen) : `${seenText(device.lastSeen)}. Not encrypted.`, remove);
+            const entry = row('Browser', deviceText(device), remove);
+            entry.querySelector('.st b').textContent = device.name;   // typed in that browser: never markup (row() takes HTML)
+            return entry;
         }));
         if (!info.devices.length) list.appendChild(row('None yet', 'Scan the code with a phone, or open the address.'));
     };

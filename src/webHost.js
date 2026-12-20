@@ -51,7 +51,7 @@ function listen() {
 /** Runs `fn` whenever web access reports a change. */
 export function onWebHostChange(fn) { listeners.add(fn); }
 
-/** { port, addresses, code, allowChanges, allowHttp, requireCode, devices: [{ id, name, lastSeen, secure }] } while serving, else null. */
+/** { port, addresses, code, allowChanges, allowHttp, requireCode, devices: [{ id, name, pairedAt, lastSeen, secure }] } while serving, else null. */
 export const webHostStatus = () => invoke('web_host_status');
 
 /** Switches web access on or off and remembers it. Resolves the status; throws when it cannot start. */

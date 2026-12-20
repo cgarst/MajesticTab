@@ -69,6 +69,8 @@ struct Device {
     id: String,
     token: String,
     name: String,
+    #[serde(default)]
+    paired_at: u64,
     last_seen: u64,
     /// Paired over HTTPS: its token is accepted there only.
     #[serde(default)]
@@ -81,6 +83,7 @@ struct Device {
 pub struct DeviceInfo {
     id: String,
     name: String,
+    paired_at: u64,
     last_seen: u64,
     secure: bool,
 }
@@ -160,6 +163,13 @@ fn save_devices(file: &Path, devices: &[Device]) -> std::io::Result<()> {
     options.open(file)?.write_all(&serde_json::to_vec(devices)?)
 }
 
+/// The name typed on the pairing page, on one line and short; empty: what the browser says of itself. It is a stranger's
+/// text: Settings shows it as text, never as markup.
+fn chosen_name(typed: &str, agent: &str) -> String {
+    let name: String = typed.chars().filter(|c| !c.is_control()).collect::<String>().trim().chars().take(40).collect();
+    if name.is_empty() { device_name(agent) } else { name }
+}
+
 /// "Safari on iPhone", from what the browser says of itself.
 fn device_name(agent: &str) -> String {
     let find = |names: &[(&str, &'static str)]| names.iter().find(|(mark, _)| agent.contains(mark)).map(|(_, name)| *name);
@@ -234,7 +244,7 @@ fn info(running: &Running) -> WebHostInfo {
     let pairing = context.pairing.lock().unwrap_or_else(|e| e.into_inner());
     let mut addresses = crate::jam::local_addresses();
     addresses.sort_by_key(|a| !a.starts_with("192.168."));   // the QR code takes the first
-    let mut devices: Vec<DeviceInfo> = pairing.devices.iter().map(|d| DeviceInfo { id: d.id.clone(), name: d.name.clone(), last_seen: d.last_seen, secure: d.secure }).collect();
+    let mut devices: Vec<DeviceInfo> = pairing.devices.iter().map(|d| DeviceInfo { id: d.id.clone(), name: d.name.clone(), paired_at: d.paired_at, last_seen: d.last_seen, secure: d.secure }).collect();
     devices.sort_by_key(|d| std::cmp::Reverse(d.last_seen));
     WebHostInfo { port: running.front.port, addresses, code: pairing.code.clone(), allow_changes: context.allow_changes.load(Ordering::SeqCst), allow_http: context.allow_http.load(Ordering::SeqCst), require_code: context.require_code.load(Ordering::SeqCst), devices }
 }
@@ -310,21 +320,28 @@ fn read_body(request: &mut Request) -> Result<Vec<u8>, String> {
 const PAIR_PAGE: &str = r##"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MajesticTab</title>
 <meta name="theme-color" content="#06050a"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <link rel="manifest" href="/site.webmanifest"><link rel="icon" href="/icons/favicon.ico"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-<style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center}form{width:min(20rem,calc(100vw - 3rem))}h1{font-size:1.25rem}input,button{font:inherit;width:100%;box-sizing:border-box;padding:.6rem;margin-top:.75rem}input{font-size:1.5rem;letter-spacing:.3em;text-align:center}</style></head>
+<style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center}form{width:min(20rem,calc(100vw - 3rem))}h1{font-size:1.25rem}input,button{font:inherit;width:100%;box-sizing:border-box;padding:.6rem;margin-top:.75rem}#c{font-size:1.5rem;letter-spacing:.3em;text-align:center}label{display:block;margin-top:.75rem}label+input{margin-top:.25rem}</style></head>
 <body><form><h1>Pair this browser</h1><label for="c">Enter the code shown in MajesticTab on your computer, under Settings.</label>
-<input id="c" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required><button>Pair</button><p id="m" role="alert"></p></form>
+<input id="c" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required><label for="n">Name this browser</label><input id="n" maxlength="40" value="{name}"><button>Pair</button><p id="m" role="alert"></p></form>
 <script>const c = document.getElementById('c'); c.value = new URLSearchParams(location.hash.slice(1)).get('code') || '';
 history.replaceState(null, '', location.pathname);
 document.querySelector('form').addEventListener('submit', async (e) => { e.preventDefault(); const m = document.getElementById('m'); m.textContent = '';
-try { const r = await fetch('/__web/pair', { method: 'POST', headers: { 'x-mt': '1' }, body: c.value.trim() });
+try { const r = await fetch('/__web/pair', { method: 'POST', headers: { 'x-mt': '1' }, body: JSON.stringify({ code: c.value.trim(), name: document.getElementById('n').value }) });
 if (r.ok) location.replace('/'); else m.textContent = (await r.json()).error; } catch { m.textContent = 'The computer did not answer.'; } });</script></body></html>"##;
 
 fn pair(context: &Context, mut request: Request, secure: bool) {
-    let code = match read_body(&mut request) {
-        Ok(b) => String::from_utf8_lossy(&b).trim().to_string(),
+    #[derive(serde::Deserialize)]
+    struct PairRequest {
+        code: String,
+        #[serde(default)]
+        name: String,
+    }
+    let body = match read_body(&mut request).and_then(|b| serde_json::from_slice::<PairRequest>(&b).map_err(|e| e.to_string())) {
+        Ok(b) => b,
         Err(e) => return send_json(request, 400, json!({ "error": e })),
     };
-    let name = device_name(header(&request, "User-Agent").unwrap_or(""));
+    let code = body.code;
+    let name = chosen_name(&body.name, header(&request, "User-Agent").unwrap_or(""));
     let outcome = {
         let mut pairing = context.pairing.lock().unwrap_or_else(|e| e.into_inner());
         if pairing.paused_until.is_some_and(|t| Instant::now() < t) {
@@ -339,7 +356,7 @@ fn pair(context: &Context, mut request: Request, secure: bool) {
             Err((403, "That code is not right."))
         } else {
             let token = new_token();
-            pairing.devices.push(Device { id: new_token()[..16].to_string(), token: token.clone(), name, last_seen: now_ms(), secure });
+            pairing.devices.push(Device { id: new_token()[..16].to_string(), token: token.clone(), name, paired_at: now_ms(), last_seen: now_ms(), secure });
             let extra = pairing.devices.len().saturating_sub(MAX_DEVICES);
             pairing.devices.drain(..extra);
             pairing.code = new_code();
@@ -406,7 +423,8 @@ fn handle(context: &Context, request: Request, secure: bool) {
     }
     if context.require_code.load(Ordering::SeqCst) && !paired(context, &request, secure) {
         return if api.is_none() && method == Method::Get && (path == "/" || path == "/index.html") {
-            send(request, 200, "text/html; charset=utf-8", PAIR_PAGE.as_bytes().to_vec(), Vec::new())
+            let page = PAIR_PAGE.replace("{name}", &device_name(header(&request, "User-Agent").unwrap_or("")));
+            send(request, 200, "text/html; charset=utf-8", page.into_bytes(), Vec::new())
         } else {
             send_json(request, 401, json!({ "error": "This browser is not paired" }))
         };
@@ -734,6 +752,9 @@ mod tests {
         assert_eq!(device_name("Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) Version/26.0 Mobile Safari/604.1"), "Safari on iPhone");
         assert_eq!(device_name("Mozilla/5.0 (Windows NT 10.0) Chrome/140.0 Safari/537.36 Edg/140.0"), "Edge on Windows");
         assert_eq!(device_name(""), "Browser");
+        assert_eq!(chosen_name("  Corey's\niPad ", ""), "Corey'siPad");
+        assert_eq!(chosen_name("   ", ""), "Browser");
+        assert_eq!(chosen_name(&"é".repeat(60), "").chars().count(), 40);
     }
 
     /// Serves a folder until killed, for driving the real page in a browser:
