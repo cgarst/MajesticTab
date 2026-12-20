@@ -10,7 +10,7 @@ import { canDownloadArchive, downloadArchive, readLocalZip, CLASSTAB_HOME, CLASS
 import { composerList, browse, pieceFacts, composerHeading, passesFilters, composerHasEra, catalogEras, nameParts, pieceMatcher, FILTERS, MORE_FILTERS } from './catalog.js';
 import { resolvePins, isPiecePinned, isComposerPinned, togglePiecePinChecked, toggleComposerPinChecked } from './pins.js';
 import { showToast } from '../utils/toast.js';
-import { isPathKey } from '../folderLibraryPlayer.js';
+import { cleanVideoLinks } from '../videoLinks.js';
 
 export const CLASSTAB_SOURCE = 'Classtab';
 const MAX_ROWS = 400;
@@ -38,21 +38,6 @@ async function openExternal(url) {
     else window.open(url, '_blank', 'noopener');
 }
 
-/** Save the piece's first video as the song's Original source (the same saved choice the video panel reads). */
-export async function linkOriginalVideo(songKey, piece) {
-    const url = piece.video_links?.[0]?.url;
-    if (!songKey || !url) return;
-    if (isPathKey(songKey)) return;   // folder library: a path song's video choice is its recordings, never a per-key entry
-    const { extractVideoId } = await import('../soundPlayer.js');
-    const id = extractVideoId(url);
-    if (!id) return; // Vimeo links are not played in the app; the row menu still opens them
-    const k = encodeURIComponent(String(songKey).toLowerCase());
-    try {
-        localStorage.setItem(`yt_track_${k}_original`, id);
-        localStorage.setItem(`yt_pick_${k}_original`, '1');
-    } catch { /* storage unavailable */ }
-}
-
 /** A File for a piece, read out of the stored archive. null when the archive no longer has it. */
 export async function pieceFile(piece, composer) {
     const bytes = await readArchiveEntry(piece.tab_url);
@@ -64,6 +49,8 @@ export async function pieceFile(piece, composer) {
     if (piece.tuning) file.classtabTuning = piece.tuning;
     // The reader shows the catalog's names, not the archive's file name
     if (piece.midi_urls?.length) file.synthMidiLoader = () => readArchiveEntry(piece.midi_urls[0]);
+    // the piece's videos are links the reader's song menu opens in the browser; they are not recordings
+    if (piece.video_links?.length) file.videoLinks = cleanVideoLinks(piece.video_links);
     file.songTitle = piece.title;
     file.tabName = piece.title;
     if (composer) file.artist = composer.name;
@@ -78,8 +65,6 @@ export async function openPiece(piece, composer) {
     }
     const { openLocalFile } = await import('../fileProviders.js');
     await openLocalFile(file);
-    const { getSongKey } = await import('../songState.js');
-    await linkOriginalVideo(getSongKey(), piece);
 }
 
 /** Copy a piece into the library as a normal song. Nothing refers back to the archive afterwards. */
@@ -95,13 +80,10 @@ export async function addPieceToLibrary(piece, composer) {
     // Custom Music/Classical tab/<piece> with the tab file
     const { detectFileMetadata } = await import('../utils/tuningUtils.js');
     const meta = await detectFileMetadata(file, file.name).catch(() => null);
-    // the archive's first YouTube video is the Original recording; its MIDI goes beside the tab as the tab's synth (decided 2026-11-28)
-    const { extractVideoId } = await import('../soundPlayer.js');
-    const videoId = piece.video_links?.[0]?.url ? extractVideoId(piece.video_links[0].url) : null;
-    const recordings = videoId ? [{ id: `yt-${videoId}`, role: 'original', sources: [{ type: 'youtube', videoId }] }] : [];
+    // the archive's videos stay with the tab as links (they are not recordings); its MIDI goes beside the tab as the tab's synth (decided 2026-11-28)
     const midi = piece.midi_urls?.length ? await readArchiveEntry(piece.midi_urls[0]) : null;
     const extras = midi ? [{ name: piece.midi_urls[0].split('/').pop() || 'score.mid', data: midi }] : [];
-    const out = await folderLib.addMusic({ song: { title: piece.title, isCustom: true, folderPath: 'Classical tab' }, scores: [{ name: file.name, data: new Uint8Array(await file.arrayBuffer()), label: piece.title, tuning: meta?.primaryTuning || null, stringCount: meta?.stringCount || 6, sourceWebsite: CLASSTAB_SOURCE, sourceUrl: piece.tab_url }], recordings, select: videoId ? { original: `yt-${videoId}` } : null, extras });
+    const out = await folderLib.addMusic({ song: { title: piece.title, isCustom: true, folderPath: 'Classical tab' }, scores: [{ name: file.name, data: new Uint8Array(await file.arrayBuffer()), label: piece.title, tuning: meta?.primaryTuning || null, stringCount: meta?.stringCount || 6, sourceWebsite: CLASSTAB_SOURCE, sourceUrl: piece.tab_url, videoLinks: piece.video_links }], extras });
     if (!out?.ok) { showToast('Could not add that to your library', 'error'); return false; }
     window.dispatchEvent(new CustomEvent('libraryDataChanged'));
     showToast(`Added "${piece.title}" to your library.`, 'success');

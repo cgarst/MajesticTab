@@ -123,6 +123,7 @@ export async function fileForPath(path, tabRef = null, lib = getFolderLibrary(),
         songTitle: isBook ? (v.bookInfo?.title || v.title) : v.title, librarySongTitle: isBook ? (v.bookInfo?.title || v.title) : v.title, artist: v.artist || '', album: v.album || '',
         coverUrl: isBook ? null : (coverUrlOf(v.ids) || null),
         tabId: r.score?.sha256 ?? null, tabName: file.name, librarySongId: isBook ? null : path, libraryBook: isBook,
+        videoLinks: isBook ? null : (r.score?.meta?.videoLinks || null),
         editableText: !isBook && typeof r.score?.sha256 === 'string' && r.score.sha256.startsWith('file:'),   // a loose text tab is edited in place (lib.saveTextTab)
         startPage: ref.startPage ?? file.startPage ?? null, endPage: ref.endPage ?? file.endPage ?? null,
     });

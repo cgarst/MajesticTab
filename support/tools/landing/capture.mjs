@@ -163,12 +163,11 @@ if (want('original')) {
 }
 
 // ---- hero loop: tablet portrait, Slate Blue, three parts in turn: Guitar Pro (the fixture), a text tab (tests/Prelude.mpak)
-// and a PDF chart with its YouTube recording (tests/Equinox.mpak). The parts are joined with a slide, and the page's Guitar Pro / Text / PDF row follows them through data-segments on the video (written below).
+// and a PDF chart (tests/Equinox.mpak). The parts are joined with a slide, and the page's Guitar Pro / Text / PDF row follows them through data-segments on the video (written below).
 // The two packs are the repo's own test files; they are opened from BASE/tests/ and never copied anywhere.
 if (want('hero') && !process.argv.includes('--no-video')) {
-  // Rendered at 2x like a real tablet (YouTube's embedded player lays itself out wrongly at 1x: zoomed and cropped); the screencast scales the frames down to W x H
+  // Rendered at 2x like a real tablet (a real tablet's screen); the screencast scales the frames down to W x H
   const W = 820, H = 1100, FADE = 0.6;
-  // The YouTube player is a cross-origin frame and keeps the real screen's scale, so under another one it fills only part of its sheet
   await cdp('Emulation.clearDeviceMetricsOverride');
   if ((await ev('devicePixelRatio')) !== 2) throw new Error('start the browser with --force-device-scale-factor=2 to record the hero loop');
   const dir = mkdtempSync(join(tmpdir(), 'mt-hero-'));
@@ -224,11 +223,10 @@ if (want('hero') && !process.argv.includes('--no-video')) {
   await sleep(500);
   await record('txt', 6, async () => { await play(); setTimeout(play, 5800); });
 
-  // 3. PDF: Equinox with its recording open in the video sheet, then the Tools menu and the Chord library
+  // 3. PDF: Equinox (its pack lists a video, which is only a link now), then the Tools menu and the Chord library
   await openPack('Equinox.mpak');
-  await sleep(6000); // the video sheet opens by itself with Original selected; the embedded player needs the network
-  await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`); await sleep(800);
-  // halfway through, the Tools menu opens and the Chord library is chosen from it; the sheet stays open until the push
+  await sleep(1500);
+  // halfway through, the Tools menu opens and the Chord library is chosen from it
   await record('pdf', 9, async () => {
     await play();
     setTimeout(() => click('#toolsToggleBtn'), 3500);

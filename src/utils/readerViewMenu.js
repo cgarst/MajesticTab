@@ -508,6 +508,11 @@ function arrangeSongPanel() {
     srcBtn.target = '_blank';
     srcBtn.rel = 'noopener noreferrer';
 
+    // Videos that came with the tab (a Classtab piece lists some): links that open in the browser
+    const vidBox = document.createElement('div');
+    vidBox.id = 'songVideoLinks';
+    vidBox.hidden = true;
+
     const providerNames = {
         'local': 'This Device',
         'web-search': 'Web Search',
@@ -538,10 +543,24 @@ function arrangeSongPanel() {
     const updateSrcBtn = async () => {
         const { getCurrentFile } = await import('../main.js');
         const file = getCurrentFile();
+        vidBox.replaceChildren();
+        vidBox.hidden = true;
         if (!file) {
             srcBtn.hidden = true;
             return;
         }
+        const { cleanVideoLinks } = await import('../videoLinks.js');
+        const videos = cleanVideoLinks(file.videoLinks);
+        for (const v of videos) {
+            const a = document.createElement('a');
+            a.className = 'btn btn-sm song-row-btn';
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            a.href = v.url;
+            a.innerHTML = `<span><b>${videos.length > 1 && v.performer ? `Open video · ${escapeText(v.performer)}` : 'Open video'}</b><small>${escapeText(new URL(v.url).hostname.replace(/^www\./, ''))}</small></span>`;
+            vidBox.appendChild(a);
+        }
+        vidBox.hidden = !videos.length;
         srcBtn.hidden = false;
         const addedStr = formatAddedDate(file.addedAt || file.lastModified);
         const addedMeta = addedStr ? ` · Added ${addedStr}` : '';
@@ -748,7 +767,7 @@ function arrangeSongPanel() {
     window.addEventListener('majestictab:file-loaded', syncOtherTabs);
     window.addEventListener('libraryDataChanged', syncOtherTabs);
 
-    const altGroup = group('scoreOptionsAltTabGroup', 'Tabs', verRow, otherTabs, altBtn, srcBtn);
+    const altGroup = group('scoreOptionsAltTabGroup', 'Tabs', verRow, otherTabs, altBtn, srcBtn, vidBox);
 
     const pdf = $('scoreOptionsPdfSection');
     const save = $('scoreOptionsSaveGroup');

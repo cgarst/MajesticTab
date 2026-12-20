@@ -13,6 +13,7 @@ import { updateSongJson, putSongIndex } from './songJson.js';
 import { bytesSource, openMpak, sha256 } from '../mpak/core/index.js';
 import { isTextTabRel, textTabId } from './songFolderMerge.js';
 import { tabProvenance } from '../provenance.js';
+import { cleanVideoLinks } from '../videoLinks.js';
 
 export const CUSTOM_MUSIC = 'Custom Music';
 const text = (v) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim());
@@ -123,6 +124,8 @@ function tabDetails(s) {
     for (const k of ['label', 'tuning', 'sourceUrl', 'sourceWebsite']) if (text(s[k])) out[k] = text(s[k]);
     if (Number.isInteger(s.stringCount) && s.stringCount > 0) out.stringCount = s.stringCount;
     if (s.hasEmbeddedAudio === true) out.hasEmbeddedAudio = true;
+    const videoLinks = cleanVideoLinks(s.videoLinks);   // links that came with the tab; they open in the browser and are not recordings
+    if (videoLinks.length) out.videoLinks = videoLinks;
     // where it came from (MusicPackSpec 6.5): the caller's own, else downloaded when it carries a source and supplied when not
     const provenance = tabProvenance(s);
     if (provenance) out.provenance = provenance;
@@ -134,7 +137,7 @@ function tabDetails(s) {
  * @param store   the library's store (contract.js)
  * @param req.path    the song folder to add to (a song already in the library), instead of finding it from `song`
  * @param req.song    { title, artist, album, isCustom?, folderPath?, year?, trackNumber?, recordingMbid?, artistMbid?, albumMbid? }
- * @param req.scores  [{ name, data, label?, tuning?, stringCount?, sourceUrl?, sourceWebsite?, provenance? }]  score files (any SCORE_EXTENSIONS)
+ * @param req.scores  [{ name, data, label?, tuning?, stringCount?, sourceUrl?, sourceWebsite?, videoLinks?, provenance? }]  score files (any SCORE_EXTENSIONS)
  * @param req.pack    { name, data, scoreHashes?: [sha256] } a .mpak, kept as it is; `scoreHashes` (its scores) make a second add of the same pack, or of a score it holds, a no-op
  * @param req.known   the song folder paths the library has (to reuse a folder's spelling and find the song)
  * @param req.have    sha256 values of the scores the song already has (loose or in a pack), when the caller knows them; otherwise the folder's loose files are hashed
