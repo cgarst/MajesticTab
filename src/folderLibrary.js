@@ -27,7 +27,7 @@ import { foldName } from './storage/layoutNames.js';
 import { planSongCombine, runSongCombine } from './storage/songCombine.js';
 import { planFolderMerge, runFolderMerge } from './storage/folderMerge.js';
 import { collectTree, restoreTree as restoreTreeFiles } from './storage/treeBackup.js';
-import { exportSongAsMpak, exportTreeAsMpaks, exportTreeFiles } from './storage/folderExport.js';
+import { exportSongAsMpak, exportTreeAsMpaks } from './storage/folderExport.js';
 import { readIgnored, RECENTS_LIMIT, listRecords, saveSetlist, setlistFileStem, deleteRecord, pin as pinRecord, unpin as unpinRecord, readPins } from './storage/libraryRecords.js';
 import { nativePlaceOf, nativeRead as defaultNativeRead, NATIVE_INPUTS_FORMAT } from './libraryReadNative.js';
 
@@ -828,10 +828,10 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             const view = on() && store ? views.get(path) : null;
             return view ? exportSongAsMpak(store, view) : null;
         },
-        /** Bulk export of every song as a pack, each handed to `sink({ name, blob, path })` as it is made (see exportTreeAsMpaks); `mode: 'files'` hands over the tree's files as they are instead. */
-        async exportAll({ sink, onProgress, mode = 'mpak' } = {}) {
+        /** Bulk export of songs (all, or the `views` given) as packs, each handed to `sink({ name, filename, blob, path })` as it is made (see exportTreeAsMpaks). */
+        async exportAll({ sink, onProgress, views: chosen } = {}) {
             if (!on() || !store) return null;
-            return mode === 'files' ? exportTreeFiles(store, { sink, onProgress }) : exportTreeAsMpaks(store, this.listSongs(), { sink, onProgress });
+            return exportTreeAsMpaks(store, chosen ?? this.listSongs(), { sink, onProgress });
         },
         // ---- housekeeping (wiring step 5): Manage files and Needs attention; every call is null where this device keeps no library or before the first refresh ----
         /** What reconcile and the merge last computed, for the housekeeping functions: { reconciled: { roots, unfiled, issues, state }, views }. */

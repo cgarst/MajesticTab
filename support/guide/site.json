@@ -151,13 +151,13 @@
         },
         {
           "slug": "bulk-import",
-          "title": "Bulk import",
+          "title": "Import files",
           "desc": "Import a folder of tabs or audio files and pair each file with a song."
         },
         {
           "slug": "bulk-export",
-          "title": "Bulk export",
-          "desc": "Export your library as song packs or as its folders."
+          "title": "Export files",
+          "desc": "Export your songs as song packs, all or one artist’s."
         }
       ]
     },

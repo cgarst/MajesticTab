@@ -3347,12 +3347,12 @@ export function libraryEmptyWelcomeHtml({ title, subtitle }) {
             <i class="bi-chevron-right empty-action-chevron flex-shrink-0" aria-hidden="true"></i>
           </div>
 
-          <div class="empty-action-row" id="emptyStateBulkImportBtn" role="button" tabindex="0" aria-label="Bulk import a folder of tabs: Scan and auto-match an entire directory of .gp*, PDF, text, or .mpak files">
+          <div class="empty-action-row" id="emptyStateBulkImportBtn" role="button" tabindex="0" aria-label="Import a folder of tabs: Scan and auto-match an entire directory of .gp*, PDF, text, or .mpak files">
             <div class="empty-action-icon flex-shrink-0" aria-hidden="true">
               <i class="bi-folder-symlink"></i>
             </div>
             <div class="empty-action-content">
-              <div class="empty-action-title">Bulk import a folder of tabs</div>
+              <div class="empty-action-title">Import a folder of tabs</div>
               <div class="empty-action-desc">Scan and auto-match an entire directory of .gp*, PDF, text, or .mpak files</div>
             </div>
             <i class="bi-chevron-right empty-action-chevron flex-shrink-0" aria-hidden="true"></i>
@@ -6173,12 +6173,12 @@ function renderToolsView(container) {
                 }
             },
             { id: 'openfile', group: 'library', title: 'Open file' },
-            { id: 'bulkimport', group: 'library', title: 'Bulk import', readout: bulkImportReadout },
-            { id: 'missingtabs', group: 'library', title: 'Bulk search', readout: missingTabsReadout },
-            { id: 'bulkmap', group: 'library', title: 'Bulk audio mapping', readout: bulkMapReadout },
+            { id: 'bulkimport', group: 'library', title: 'Import files', readout: bulkImportReadout },
+            { id: 'bulkexport', group: 'library', title: 'Export files', readout: bulkExportReadout },
+            { id: 'missingtabs', group: 'bulk', title: 'Bulk search', readout: missingTabsReadout },
+            { id: 'bulkmap', group: 'bulk', title: 'Bulk audio mapping', readout: bulkMapReadout },
             // Listed once this build says it can split (stemSplit.js)
-            { id: 'bulkstems', group: 'library', title: 'Bulk separation', readout: bulkStemsReadout, available: async () => Boolean(await splitStatus()) },
-            { id: 'bulkexport', group: 'library', title: 'Bulk export', readout: bulkExportReadout },
+            { id: 'bulkstems', group: 'bulk', title: 'Bulk separation', readout: bulkStemsReadout, available: async () => Boolean(await splitStatus()) },
         ] : [])
     );
     if (libraryHere()) import('./bulkFill/missingTabsTool.js').then((m) => m.refreshMissingTabsCount()).catch(() => {});

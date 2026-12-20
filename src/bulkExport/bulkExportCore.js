@@ -35,7 +35,7 @@ const safeName = (str) => String(str || '').replace(/[/\\?%*:|"<>]/g, '_').repla
  * Shows a user-gesture prompt modal for iOS to trigger navigator.share().
  * On iOS, WebKit rejects navigator.share() if not invoked synchronously within a direct user tap.
  */
-export async function showIOSSharePrompt(file, filename) {
+export async function showIOSSharePrompt(file, filename, files = [file]) {
     if (typeof document === 'undefined') return false;
 
     return new Promise((resolve) => {
@@ -48,7 +48,7 @@ export async function showIOSSharePrompt(file, filename) {
         backdrop.style.display = 'flex';
         backdrop.style.zIndex = '10050';
 
-        const sizeStr = formatBytes(file.size);
+        const sizeStr = formatBytes(files.reduce((sum, f) => sum + f.size, 0));
 
         backdrop.innerHTML = `
           <div class="theme-modal-card p-4" style="max-width: 420px; width: 90%;">
@@ -96,12 +96,12 @@ export async function showIOSSharePrompt(file, filename) {
             // This click handler is a direct synchronous user interaction on iOS
             if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
                 try {
-                    let shareFile = file;
-                    if (typeof navigator.canShare === 'function' && !navigator.canShare({ files: [shareFile] })) {
-                        shareFile = new File([file], filename, { type: 'application/octet-stream' });
+                    let shared = files;
+                    if (typeof navigator.canShare === 'function' && !navigator.canShare({ files: shared })) {
+                        shared = files.map((f) => new File([f], f.name, { type: 'application/octet-stream' }));
                     }
                     await navigator.share({
-                        files: [shareFile],
+                        files: shared,
                         title: filename
                     });
                     cleanup();
@@ -119,6 +119,12 @@ export async function showIOSSharePrompt(file, filename) {
             }
 
             // Fallback for environments where share is not supported
+            if (files.length > 1) {
+                cleanup();
+                showToast('These files could not be shared. Choose an artist and export again.', 'error');
+                resolve(false);
+                return;
+            }
             try {
                 const url = URL.createObjectURL(file);
                 window.open(url, '_blank');
@@ -136,12 +142,12 @@ export async function showIOSSharePrompt(file, filename) {
 /**
  * Handles exporting on iOS via the native system Share Sheet (Save to Files, AirDrop, etc.).
  */
-export async function exportIOSFile(file, filename, { forcePrompt = false } = {}) {
+export async function exportIOSFile(file, filename, { forcePrompt = false, files = [file] } = {}) {
     if (!forcePrompt && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-        const canShare = typeof navigator.canShare === 'function' ? navigator.canShare({ files: [file] }) : true;
+        const canShare = typeof navigator.canShare === 'function' ? navigator.canShare({ files }) : true;
         if (canShare) {
             try {
-                await navigator.share({ files: [file], title: filename });
+                await navigator.share({ files, title: filename });
                 showToast(`Saved ${filename}`, 'success');
                 return true;
             } catch (err) {
@@ -151,7 +157,19 @@ export async function exportIOSFile(file, filename, { forcePrompt = false } = {}
         }
     }
 
-    return await showIOSSharePrompt(file, filename);
+    return await showIOSSharePrompt(file, filename, files);
+}
+
+/** Hands several files over at once: the Android share sheet, or the share sheet on iPhone and iPad. */
+export async function saveFilesTogether(files) {
+    if (files.length === 1) return saveOrDownloadBlob(files[0], files[0].name);
+    const label = `${files.length} files`;
+    if (hasAndroidShare()) {
+        const ok = await shareViaAndroid(files);
+        if (!ok) showToast('These files could not be shared. Choose an artist and export again.', 'error');
+        return ok;
+    }
+    return exportIOSFile(files[0], label, { files });
 }
 
 /**

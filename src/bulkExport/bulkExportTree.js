@@ -1,37 +1,47 @@
 // bulkExport/bulkExportTree.js
-// Bulk export of the folder library (wiring step 6 UI): the Tools page shows these two modes instead of the old ones. No DOM here, so it runs under
-// node; bulkExportTool.js draws the page and calls runTreeExport. The library is only read.
-//   packs  one .mpak per song, bundled into one ZIP (folderLibrary.exportAll)
-//   files  the library folders as they are: every song's files at the same paths, in one ZIP (setlists, pins and recents are not files of a song and are not included)
+// The work behind Tools → Export files: the folder library's songs, all or one artist's, each as its own .mpak. No DOM here, so it runs under
+// node; bulkExportTool.js draws the page and saves what this returns. The library is only read.
 // Words follow agents/ui-copy.md; "mapping" is used for audio or video to score. The warning sentences are the proposed wording in folderLibraryText.js.
-import { packsToBlob } from '../storage/folderExport.js';
 import { exportWarningSentences } from '../folderLibraryText.js';
 import { nativePlaceOf } from '../libraryReadNative.js';
-
-export const TREE_MODES = Object.freeze([
-    { id: 'packs', label: 'Song packs' },
-    { id: 'files', label: 'Library folders' },
-]);
-export const TREE_MODE_TEXT = Object.freeze({
-    packs: 'Each song as a .mpak with its audio and mappings, in a ZIP.',
-    files: 'A ZIP of your library folders.',
-});
-export const TREE_ACTION_LABEL = Object.freeze({ packs: 'Export song packs as ZIP', files: 'Export library folders as ZIP' });
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const aborted = () => Object.assign(new Error('Export cancelled'), { name: 'AbortError' });
 
+/** The songs an export covers: every song (books are not songs), or one artist's when `artist` is given. */
+export function exportSongs(lib, artist = '') {
+    const songs = lib?.enabled ? lib.listSongs().filter((s) => s.kind !== 'book') : [];
+    return artist ? songs.filter((s) => s.artist === artist) : songs;
+}
+
+/** The artists that can be chosen, in name order, with how many songs each has. */
+export function exportArtists(lib) {
+    const counts = new Map();
+    for (const s of exportSongs(lib)) if (s.artist) counts.set(s.artist, (counts.get(s.artist) || 0) + 1);
+    return [...counts].map(([name, songs]) => ({ name, songs })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** `name`, or `name (2)` and so on, so that two songs never get the same file name. */
+function uniqueName(name, used) {
+    const stem = name.replace(/\.mpak$/, '');
+    let out = name;
+    for (let n = 2; used.has(out.toLowerCase()); n++) out = `${stem} (${n}).mpak`;
+    used.add(out.toLowerCase());
+    return out;
+}
+
 /**
- * Runs one bulk export. Resolves { blob, filename, exported, failed: [{ path, reason }], skipped: [{ path, reason }], warnings } or { empty: true } when there was nothing to export,
- * or { cancelled: true }. `lib` is the folder library (exportAll), `onProgress({ phase, current, total, name })`, `signal` an AbortSignal.
+ * Exports one .mpak per song. Resolves { files, exported, failed: [{ path, reason }], skipped, warnings }, { empty: true } when there was nothing to
+ * export, or { cancelled: true, exported }. In the app the native side writes the packs, into `dir` when one is given and else into the app's cache, and
+ * `files` holds their paths. Otherwise `files` holds { name, blob }. `lib` is the folder library, `signal` an AbortSignal.
  */
-export async function runTreeExport({ lib, mode, signal, onProgress = () => {}, today = new Date().toISOString().slice(0, 10) }) {
-    if (!lib?.enabled) return { empty: true };
-    const filename = mode === 'files' ? `MajesticTab_Library_Folders_${today}.zip` : `MajesticTab_Song_Packs_${today}.zip`;
+export async function runPackExport({ lib, artist = '', dir = null, signal, onProgress = () => {} }) {
+    const views = exportSongs(lib, artist);
+    if (!views.length) return { empty: true, failed: [] };
     const core = globalThis.window?.__TAURI__?.core;
     const place = typeof lib.place === 'function' ? nativePlaceOf(lib.place()) : null;
     if (core?.invoke && core?.Channel && place) {
-        if (signal?.aborted) return { cancelled: true };
+        if (signal?.aborted) return { cancelled: true, exported: 0 };
         const channel = new core.Channel();
         channel.onmessage = (m) => {
             if (m?.type === 'progress') onProgress({ phase: 'export', current: m.current, total: m.total, name: m.name || '' });
@@ -39,58 +49,47 @@ export async function runTreeExport({ lib, mode, signal, onProgress = () => {}, 
         const onAbort = () => { core.invoke('bulk_export_cancel').catch(() => {}); };
         signal?.addEventListener('abort', onAbort, { once: true });
         try {
-            const views = mode === 'files' ? null : (typeof lib.listSongs === 'function' ? lib.listSongs() : []);
-            const res = await core.invoke('bulk_export_zip', { place, mode, filename, views, nowMs: Date.now(), onEvent: channel });
-            if (res?.status === 'cancelled') return { cancelled: true };
-            if (res?.status === 'empty') return { empty: true, failed: res.failed || [], skipped: res.skipped || [] };
-            return {
-                zipPath: res.zipPath,
-                filename,
-                exported: res.exported ?? 0,
-                failed: res.failed || [],
-                skipped: res.skipped || [],
-                warnings: res.warnings || [],
-            };
+            const res = await core.invoke('bulk_export_packs', { place, views, dir, nowMs: Date.now(), onEvent: channel });
+            if (res?.status === 'cancelled') return { cancelled: true, exported: res.exported ?? 0 };
+            if (res?.status === 'empty') return { empty: true, failed: res.failed || [] };
+            return { files: res.files || [], exported: res.exported ?? 0, failed: res.failed || [], skipped: res.skipped || [], warnings: res.warnings || [] };
         } finally {
             signal?.removeEventListener('abort', onAbort);
         }
     }
 
-    const entries = [];
-    const progress = (p) => { if (signal?.aborted) throw aborted(); onProgress(p); };
+    const files = [];
+    const used = new Set();
     let out;
     try {
-        out = mode === 'files'
-            ? await lib.exportAll({ mode: 'files', onProgress: progress, sink: async ({ name, data }) => { entries.push({ name, data }); } })
-            : await lib.exportAll({ onProgress: progress, sink: async ({ name, blob }) => { entries.push({ name, data: blob }); } });
+        out = await lib.exportAll({
+            views,
+            onProgress: (p) => { if (signal?.aborted) throw aborted(); onProgress(p); },
+            sink: async ({ filename, blob }) => { files.push({ name: uniqueName(filename, used), blob }); },
+        });
     } catch (err) {
-        if (err?.name === 'AbortError') return { cancelled: true };
+        if (err?.name === 'AbortError') return { cancelled: true, exported: 0 };
         throw err;
     }
-    if (!out || !entries.length) return { empty: true, failed: out?.failed || [], skipped: out?.skipped || [] };
-    if (signal?.aborted) return { cancelled: true };
-    const blob = await packsToBlob(entries);
-    return {
-        blob, filename,
-        exported: out.exported ?? entries.length, failed: out.failed || [], skipped: out.skipped || [], warnings: out.warnings || [],
-    };
+    if (signal?.aborted) return { cancelled: true, exported: 0 };
+    if (!out || (!files.length && !out.failed.length)) return { empty: true, failed: [] };
+    return { files, exported: out.exported, failed: out.failed, skipped: out.skipped, warnings: out.warnings };
 }
 
-/** The status line after a run. */
-export function treeExportStatus(result, mode) {
-    if (result.cancelled) return 'Export cancelled';
-    if (result.empty) return mode === 'files' ? 'No library files found' : 'No songs to export';
-    const what = mode === 'files' ? plural(result.exported, 'file') : plural(result.exported, 'song');
+/** The status line after a run. `inFolder` says the packs went straight into a chosen folder, so those made before a cancel are still there. */
+export function packExportStatus(result, { inFolder = false } = {}) {
+    if (result.cancelled) return inFolder && result.exported ? `Export cancelled. ${plural(result.exported, 'song pack')} saved` : 'Export cancelled';
+    if (result.empty) return 'No songs to export';
     const failed = result.failed.length ? `, ${result.failed.length} could not be exported` : '';
-    return `Exported ${what}${failed}`;
+    return `Exported ${plural(result.exported, 'song')}${failed}`;
 }
 
 /** Lines to list under the status: what failed (path and reason) and the warning sentences. Empty when all went well. */
-export function treeExportDetails(result) {
-    if (!result || result.cancelled || result.empty) return [];
+export function packExportDetails(result) {
+    if (!result || result.cancelled) return [];
     return [
-        ...result.failed.slice(0, 20).map((f) => `${f.path}: ${f.reason}`),
-        ...(result.failed.length > 20 ? [`${result.failed.length - 20} more could not be exported`] : []),
+        ...(result.failed || []).slice(0, 20).map((f) => `${f.path}: ${f.reason}`),
+        ...((result.failed?.length || 0) > 20 ? [`${result.failed.length - 20} more could not be exported`] : []),
         ...exportWarningSentences(result.warnings || []),
     ];
 }

@@ -11,16 +11,20 @@ export function isAndroidDevice() {
     return typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '');
 }
 
-/** Sends a File to the Android native share sheet in chunks. Returns true on success. */
-export async function shareViaAndroid(file) {
+/** Sends a File, or several, to the Android native share sheet in chunks. Returns true on success. */
+export async function shareViaAndroid(files) {
+    const list = Array.isArray(files) ? files : [files];
     const bridge = window.AndroidShare;
-    if (!bridge?.begin?.(file.name)) return false;
+    if (!bridge) return false;
     const chunk = 384 * 1024; // a multiple of 3, so each piece is valid base64 on its own
-    for (let at = 0; at < file.size; at += chunk) {
-        const bytes = new Uint8Array(await file.slice(at, at + chunk).arrayBuffer());
-        let bin = '';
-        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-        if (!bridge.append(btoa(bin))) return false;
+    for (const [i, file] of list.entries()) {
+        if (!(i ? bridge.add?.(file.name) : bridge.begin?.(file.name))) return false;
+        for (let at = 0; at < file.size; at += chunk) {
+            const bytes = new Uint8Array(await file.slice(at, at + chunk).arrayBuffer());
+            let bin = '';
+            for (let j = 0; j < bytes.length; j += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(j, j + 0x8000));
+            if (!bridge.append(btoa(bin))) return false;
+        }
     }
-    return Boolean(bridge.finish(file.type || 'application/octet-stream', file.name));
+    return Boolean(bridge.finish(list[0].type || 'application/octet-stream', list.length > 1 ? `${list.length} files` : list[0].name));
 }

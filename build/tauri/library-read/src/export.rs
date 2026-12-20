@@ -1,10 +1,7 @@
 //! Native bulk export (port of `src/storage/folderExport.js`):
-//!   - `export_files`: every visible file in the library tree, as a Stored ZIP.
-//!   - `export_packs`: one spec-valid `.mpak` per song view, bundled into one Stored ZIP.
-//! Streams directly into a `ZipWriter` on disk so large libraries never sit in memory.
+//! `export_packs` writes one spec-valid `.mpak` per song view into a folder, streaming each to disk so large libraries never sit in memory.
 
 use crate::hash::sha256_hex;
-use crate::names::is_invisible_file;
 use crate::source::Source;
 use crate::task::{Outcome, TaskSink};
 use crate::zip::{read_directory, read_entry, FileSource, ZipEntry};
@@ -14,12 +11,11 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::Read;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const EXCLUDED_TOP: &[&str] = &["packs", "blobs", "manifests", "soundfonts", "classtab", "library.json", "tombstones.json"];
 const PACK_ID_NAMESPACE: [u8; 16] = [0x03, 0x92, 0x49, 0x35, 0x95, 0x20, 0x4f, 0x8c, 0x91, 0xcd, 0xeb, 0xd5, 0xf6, 0xcf, 0x57, 0xc5];
 const ANCHOR_FORMATS: &[(&str, &str)] = &[
     ("gp3", "bar"), ("gp4", "bar"), ("gp5", "bar"), ("gp", "bar"), ("gpx", "bar"),
@@ -42,26 +38,8 @@ pub struct ExportSummary {
     pub skipped: Vec<FailedItem>,
     pub warnings: Vec<Value>,
     pub cancelled: bool,
-}
-
-fn top_segment(path: &str) -> &str {
-    match path.find('/') {
-        Some(i) => &path[..i],
-        None => path,
-    }
-}
-
-fn tree_skip_reason(path: &str) -> Option<&'static str> {
-    if is_invisible_file(path) {
-        return Some("a system file");
-    }
-    if EXCLUDED_TOP.contains(&top_segment(path)) {
-        return Some("not part of the song tree");
-    }
-    if path.starts_with("_library/recents/") {
-        return Some("recents are kept in cache");
-    }
-    None
+    /// The packs written, as full paths.
+    pub files: Vec<String>,
 }
 
 fn anchor_for_format(fmt: &str) -> Option<&'static str> {
@@ -211,76 +189,6 @@ fn should_cancel(cancel: &AtomicBool, sink: &mut dyn TaskSink) -> bool {
         return true;
     }
     false
-}
-
-/// Exports every visible file in the library tree into a Stored ZIP at `out_path`.
-pub fn export_files<F>(
-    source: &dyn Source,
-    out_path: &Path,
-    sink: &mut dyn TaskSink,
-    cancel: &AtomicBool,
-    mut on_progress: F,
-) -> Result<ExportSummary, String>
-where
-    F: FnMut(usize, usize, &str),
-{
-    sink.begin("Exporting library", "Listing files…");
-    let listed = source.list().map_err(|e| {
-        sink.end(Outcome::Error, &e);
-        e
-    })?;
-    let mut files: Vec<_> = listed
-        .into_iter()
-        .filter(|e| !e.path.starts_with("_library/") && tree_skip_reason(&e.path).is_none())
-        .collect();
-    files.sort_by(|a, b| a.path.cmp(&b.path));
-
-    let total = files.len();
-    if total == 0 {
-        sink.end(Outcome::Done, "No library files found");
-        return Ok(ExportSummary { exported: 0, failed: vec![], skipped: vec![], warnings: vec![], cancelled: false });
-    }
-
-    let out_file = File::create(out_path).map_err(|e| {
-        let msg = format!("Could not create export file: {e}");
-        sink.end(Outcome::Error, &msg);
-        msg
-    })?;
-    let mut zip = ZipWriter::new(out_file).map_err(|e| {
-        let msg = format!("Could not start ZIP: {e}");
-        sink.end(Outcome::Error, &msg);
-        msg
-    })?;
-
-    let mut exported = 0usize;
-    let mut failed = Vec::new();
-    for (idx, entry) in files.iter().enumerate() {
-        if should_cancel(cancel, sink) {
-            drop(zip);
-            let _ = fs::remove_file(out_path);
-            sink.end(Outcome::Cancelled, "Export cancelled");
-            return Ok(ExportSummary { exported, failed, skipped: vec![], warnings: vec![], cancelled: true });
-        }
-        let n = idx + 1;
-        let pct = ((n * 100) / total).min(100) as u8;
-        sink.update(&format!("{n} of {total} files"), pct, false);
-        on_progress(n, total, &entry.path);
-        match source.open(&entry.path) {
-            Ok(mut f) => match zip.add_reader(&entry.path, &mut f) {
-                Ok(()) => exported += 1,
-                Err(e) => failed.push(FailedItem { path: entry.path.clone(), reason: e.to_string() }),
-            },
-            Err(e) => failed.push(FailedItem { path: entry.path.clone(), reason: e.to_string() }),
-        }
-    }
-
-    zip.finish().map_err(|e| {
-        let msg = format!("Could not finish ZIP: {e}");
-        sink.end(Outcome::Error, &msg);
-        msg
-    })?;
-    sink.end(Outcome::Done, &format!("Exported {exported} {}", if exported == 1 { "file" } else { "files" }));
-    Ok(ExportSummary { exported, failed, skipped: vec![], warnings: vec![], cancelled: false })
 }
 
 struct OpenedPack {
@@ -962,11 +870,26 @@ fn build_song_mpak(
     Ok(())
 }
 
-/// Exports song views as `.mpak` files bundled into one Stored ZIP at `out_path`.
+/// `Artist - Title.mpak`, with ` (2)` and so on where the folder or this run already has that name.
+fn pack_file_name(view: &Value, out_dir: &Path, used: &mut HashSet<String>) -> String {
+    let text = |k: &str| view.get(k).and_then(|v| v.as_str()).filter(|s| !s.is_empty());
+    let joined = [text("artist"), text("title")].into_iter().flatten().collect::<Vec<_>>().join(" - ");
+    let stem = safe_entry_name(if joined.is_empty() { base_name(text("path").unwrap_or("")) } else { &joined });
+    let mut name = format!("{stem}.mpak");
+    let mut n = 2usize;
+    while used.contains(&name.to_lowercase()) || out_dir.join(&name).exists() {
+        name = format!("{stem} ({n}).mpak");
+        n += 1;
+    }
+    used.insert(name.to_lowercase());
+    name
+}
+
+/// Exports song views as one `.mpak` file each in `out_dir`. A file already there is never replaced; on cancel the finished packs stay.
 pub fn export_packs<F>(
     source: &dyn Source,
     views: &[Value],
-    out_path: &Path,
+    out_dir: &Path,
     now_ms: Option<u64>,
     sink: &mut dyn TaskSink,
     cancel: &AtomicBool,
@@ -975,37 +898,20 @@ pub fn export_packs<F>(
 where
     F: FnMut(usize, usize, &str),
 {
+    let mut out = ExportSummary { exported: 0, failed: vec![], skipped: vec![], warnings: vec![], cancelled: false, files: vec![] };
     let total = views.len();
     if total == 0 {
-        return Ok(ExportSummary { exported: 0, failed: vec![], skipped: vec![], warnings: vec![], cancelled: false });
+        return Ok(out);
     }
     sink.begin("Exporting song packs", &format!("0 of {total}"));
     let now = now_ms.unwrap_or_else(now_ms_fallback);
-
-    let out_file = File::create(out_path).map_err(|e| {
-        let msg = format!("Could not create export file: {e}");
-        sink.end(Outcome::Error, &msg);
-        msg
-    })?;
-    let mut zip = ZipWriter::new(out_file).map_err(|e| {
-        let msg = format!("Could not start ZIP: {e}");
-        sink.end(Outcome::Error, &msg);
-        msg
-    })?;
-
-    let tmp_mpak = out_path.with_extension("mpak.tmp");
-    let mut exported = 0usize;
-    let mut failed = Vec::new();
-    let mut skipped = Vec::new();
-    let mut warnings = Vec::new();
+    let mut used = HashSet::new();
 
     for (idx, view) in views.iter().enumerate() {
         if should_cancel(cancel, sink) {
-            drop(zip);
-            let _ = fs::remove_file(&tmp_mpak);
-            let _ = fs::remove_file(out_path);
             sink.end(Outcome::Cancelled, "Export cancelled");
-            return Ok(ExportSummary { exported, failed, skipped, warnings, cancelled: true });
+            out.cancelled = true;
+            return Ok(out);
         }
         let path = view.get("path").and_then(|v| v.as_str()).unwrap_or("");
         let n = idx + 1;
@@ -1014,29 +920,26 @@ where
         on_progress(n, total, path);
 
         if view.get("kind").and_then(|v| v.as_str()) == Some("book") {
-            skipped.push(FailedItem { path: path.to_string(), reason: "a book is not a song".into() });
+            out.skipped.push(FailedItem { path: path.to_string(), reason: "a book is not a song".into() });
             continue;
         }
-        match build_song_mpak(source, view, &tmp_mpak, now, &mut warnings) {
+        let dest = out_dir.join(pack_file_name(view, out_dir, &mut used));
+        let part = dest.with_extension("mpak.part");
+        let made = build_song_mpak(source, view, &part, now, &mut out.warnings)
+            .and_then(|()| fs::rename(&part, &dest).map_err(|e| e.to_string()));
+        match made {
             Ok(()) => {
-                let mut f = File::open(&tmp_mpak).map_err(|e| e.to_string())?;
-                f.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
-                match zip.add_reader(&format!("{path}.mpak"), &mut f) {
-                    Ok(()) => exported += 1,
-                    Err(e) => failed.push(FailedItem { path: path.to_string(), reason: e.to_string() }),
-                }
+                out.exported += 1;
+                out.files.push(dest.to_string_lossy().into_owned());
             }
-            Err(reason) => failed.push(FailedItem { path: path.to_string(), reason }),
+            Err(reason) => {
+                let _ = fs::remove_file(&part);
+                out.failed.push(FailedItem { path: path.to_string(), reason });
+            }
         }
     }
-    let _ = fs::remove_file(&tmp_mpak);
-    zip.finish().map_err(|e| {
-        let msg = format!("Could not finish ZIP: {e}");
-        sink.end(Outcome::Error, &msg);
-        msg
-    })?;
-    sink.end(Outcome::Done, &format!("Exported {exported} {}", if exported == 1 { "song" } else { "songs" }));
-    Ok(ExportSummary { exported, failed, skipped, warnings, cancelled: false })
+    sink.end(Outcome::Done, &format!("Exported {} {}", out.exported, if out.exported == 1 { "song" } else { "songs" }));
+    Ok(out)
 }
 
 #[cfg(test)]

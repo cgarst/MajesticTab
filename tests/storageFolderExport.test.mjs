@@ -7,7 +7,7 @@ import { readStoreViews } from './storage/nativeReadHarness.mjs';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
 import { newBookJson, saveBookJson } from '../src/storage/bookJson.js';
 import { openMpak, buildMpak, concatParts, sha256, validateManifest, validateSync, bytesSource } from '../src/mpak/core/index.js';
-import { exportSongAsMpak, exportTreeAsMpaks, exportTreeFiles, packsToBlob, specSyncFile } from '../src/storage/folderExport.js';
+import { exportSongAsMpak, exportTreeAsMpaks, specSyncFile } from '../src/storage/folderExport.js';
 
 const enc = new TextEncoder();
 const u8 = (s) => (typeof s === 'string' ? enc.encode(s) : s);
@@ -170,20 +170,6 @@ test('bulk export: one pack per song handed to the sink one at a time; a failing
     assert.equal(out.failed.length, 1); assert.match(out.failed[0].reason, /no score/); assert.equal(out.failed[0].path, 'B2/Alb/Audio Only');
 });
 
-test('bulk export of the tree as it is: every song file at its path, no _library, no system files; and a zip of entries', async () => {
-    const { s } = await looseSong();
-    await s.write('_library/pins/x.json', u8('{}')); await s.write('Band/.DS_Store', u8('x')); await s.write('soundfonts/a.sf2', u8('f'));
-    const got = [];
-    const r = await exportTreeFiles(s, { sink: async (e) => got.push(e) });
-    assert.equal(r.failed.length, 0);
-    assert.ok(got.some((e) => e.name === `${F}/song.json`) && got.some((e) => e.name === `${F}/take.flac`));
-    assert.ok(!got.some((e) => e.name.startsWith('_library') || e.name.includes('DS_Store') || e.name.startsWith('soundfonts')));
-    const zip = await packsToBlob(got.map((e) => ({ name: e.name, data: e.data })));
-    const { readDirectory } = await import('../src/mpak/core/index.js');
-    const entries = await readDirectory(bytesSource(new Uint8Array(await zip.arrayBuffer())));
-    assert.equal(entries.length, got.length);
-});
-
 test('flag off and the old bulk export are untouched (source pattern): nothing in the old files imports the folder export', async () => {
     const { readFileSync } = await import('node:fs');
     for (const f of ['bulkExport/bulkExportCore.js', 'bulkExport/bulkExportTool.js', 'backupRestore.js']) {
@@ -216,9 +202,6 @@ test('folderLibrary.exportMpak and exportAll: null with the flag off; with it on
     const names = [];
     const all = await seed.exportAll({ sink: async ({ name }) => names.push(name) });
     assert.deepEqual(names, [`${F}.mpak`]); assert.equal(all.exported, 1);
-    const files = [];
-    await seed.exportAll({ mode: 'files', sink: async ({ name }) => files.push(name) });
-    assert.ok(files.includes(`${F}/take.flac`));
 });
 
 test('the Export as .mpak and Share hooks are guards with the old code after them (source pattern)', () => {

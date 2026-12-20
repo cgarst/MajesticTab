@@ -460,28 +460,49 @@ class MainActivity : TauriActivity() {
     }, "AndroidUpdater")
     // @selfUpdate:end
 
-    // Android's share sheet: the page streams a file in pieces, then finish() hands it to the system chooser.
-    // The file sits in the cache folder, which Tauri's own FileProvider already serves.
+    // Android's share sheet: the page streams a file in pieces (add() starts each further one), then finish() hands
+    // them to the system chooser.
+    // The files sit in the cache folder, which Tauri's own FileProvider already serves.
     webView.addJavascriptInterface(object {
       private var out: java.io.OutputStream? = null
       private var file: java.io.File? = null
+      private val earlier = ArrayList<java.io.File>()
 
       @JavascriptInterface
       @Synchronized
       fun begin(name: String): Boolean {
         return try {
           out?.close()
-          val dir = java.io.File(cacheDir, "shared")
-          dir.deleteRecursively()
-          dir.mkdirs()
-          val f = java.io.File(dir, name.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "song" })
-          file = f
-          out = java.io.FileOutputStream(f)
+          java.io.File(cacheDir, "shared").deleteRecursively()
+          earlier.clear()
+          open(name)
           true
         } catch (e: Exception) {
           android.util.Log.w("MajesticTab", "Share could not start", e)
           false
         }
+      }
+
+      @JavascriptInterface
+      @Synchronized
+      fun add(name: String): Boolean {
+        return try {
+          out?.close()
+          file?.let { earlier.add(it) }
+          open(name)
+          true
+        } catch (e: Exception) {
+          android.util.Log.w("MajesticTab", "Share could not add a file", e)
+          false
+        }
+      }
+
+      private fun open(name: String) {
+        val dir = java.io.File(cacheDir, "shared")
+        dir.mkdirs()
+        val f = java.io.File(dir, name.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "song" })
+        file = f
+        out = java.io.FileOutputStream(f)
       }
 
       @JavascriptInterface
@@ -503,10 +524,21 @@ class MainActivity : TauriActivity() {
         try { out?.close() } catch (_: Exception) {}
         out = null
         return try {
-          val uri = androidx.core.content.FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", f)
-          val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+          val uris = ArrayList((earlier + f).map {
+            androidx.core.content.FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", it)
+          })
+          val many = uris.size > 1
+          val send = android.content.Intent(if (many) android.content.Intent.ACTION_SEND_MULTIPLE else android.content.Intent.ACTION_SEND).apply {
             type = mimeType.ifBlank { "application/octet-stream" }
-            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            if (many) {
+              putParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM, uris)
+              // The read grant reaches every file only through the clip data
+              clipData = android.content.ClipData.newRawUri(title, uris[0]).also { clip ->
+                uris.drop(1).forEach { clip.addItem(android.content.ClipData.Item(it)) }
+              }
+            } else {
+              putExtra(android.content.Intent.EXTRA_STREAM, uris[0])
+            }
             putExtra(android.content.Intent.EXTRA_TITLE, title)
             addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
           }

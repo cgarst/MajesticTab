@@ -3,8 +3,6 @@
 //
 //   exportSongAsMpak(store, view)      "Export as .mpak": a spec-valid single pack built from the merged song view (the one place the merge is written out)
 //   exportTreeAsMpaks(store, views, o) bulk export: one pack per song, handed to `sink` one at a time so the caller never holds them all
-//   exportTreeFiles(store, o)          bulk export of the tree as it is: every file at its path (no pack is built)
-//   packsToBlob(entries)               a .zip (Stored) of { name, data } entries
 //
 // Nothing is written into the library, and nothing is added to a pack that the spec does not have: the manifest is made of spec fields only (it is checked
 // with the reference validator before it is returned), a sync file is rebuilt from the spec's own fields (version, recording, score, anchorType, updatedAt,
@@ -299,7 +297,7 @@ async function partsToBlob(parts, type) {
 }
 
 /**
- * Bulk export: one pack per song view. Each finished pack goes to `sink({ name, blob, path })` at once and is not kept, so a large library is never all in memory.
+ * Bulk export: one pack per song view. Each finished pack goes to `sink({ name, filename, blob, path })` at once and is not kept, so a large library is never all in memory.
  * A song that cannot be exported is listed in `failed` with its reason and the rest carry on. Books are not songs and are listed in `skipped`.
  * Resolves { exported, failed: [{ path, reason }], skipped: [{ path, reason }], warnings: [{ path, code, ... }] }.
  */
@@ -311,32 +309,10 @@ export async function exportTreeAsMpaks(store, views, { sink, onProgress = () =>
         if (view.kind === 'book') { out.skipped.push({ path: view.path, reason: 'a book is not a song' }); continue; }
         try {
             const r = await exportSongAsMpak(store, view, { now });
-            await sink({ name: `${view.path}.mpak`, blob: r.blob, path: view.path });
+            await sink({ name: `${view.path}.mpak`, filename: r.filename, blob: r.blob, path: view.path });
             out.exported++;
             for (const w of r.warnings) out.warnings.push({ path: view.path, ...w });
         } catch (err) { out.failed.push({ path: view.path, reason: err.message }); }
     }
     return out;
 }
-
-/** The tree as it is, for a zip: every visible file at its path with its bytes (`_library` and the old sync layout left out). Files are handed to `sink({ name, data })` one at a time. */
-export async function exportTreeFiles(store, { sink, onProgress = () => {} } = {}) {
-    const { treeSkipReason } = await import('./treeBackup.js');
-    const listed = (await store.list('')).sort((a, b) => (a.path < b.path ? -1 : 1)).filter((e) => !e.path.startsWith('_library/') && !treeSkipReason(e.path));
-    const failed = [];
-    let n = 0, exported = 0;
-    for (const e of listed) {
-        onProgress({ phase: 'export', current: ++n, total: listed.length, name: e.path });
-        try { await sink({ name: e.path, data: await store.read(e.path) }); exported++; } catch (err) { failed.push({ path: e.path, reason: err.message }); }
-    }
-    return { exported, failed };
-}
-
-/** A Stored .zip of [{ name, data }] (data: Uint8Array or Blob), for a bulk export of packs or files. */
-export async function packsToBlob(entries) {
-    const list = [];
-    for (const e of entries) list.push({ name: e.name, store: true, data: e.data instanceof Uint8Array ? e.data : new Uint8Array(await e.data.arrayBuffer()) });
-    const { parts } = await zipParts(list);
-    return partsToBlob(parts, 'application/zip');
-}
-

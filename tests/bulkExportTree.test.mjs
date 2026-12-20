@@ -6,8 +6,7 @@ import { readFileSync } from 'node:fs';
 import { createTestFolderLibrary as createFolderLibrary } from './storage/nativeReadHarness.mjs';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
-import { readDirectory, bytesSource } from '../src/mpak/core/index.js';
-import { runTreeExport, treeExportStatus, treeExportDetails, TREE_MODES, TREE_MODE_TEXT } from '../src/bulkExport/bulkExportTree.js';
+import { runPackExport, packExportStatus, packExportDetails, exportArtists } from '../src/bulkExport/bulkExportTree.js';
 import { backupTreeNote, restoreInspectNote, restoreTreeParts, exportWarningSentences, exportWarningLine } from '../src/folderLibraryText.js';
 
 const enc = new TextEncoder();
@@ -26,43 +25,32 @@ async function library() {
     await lib.recordOpen('Band/Album/One', null);
     return lib;
 }
-const entriesOf = async (blob) => (await readDirectory(bytesSource(new Uint8Array(await blob.arrayBuffer())))).map((e) => e.name).sort();
+const namesOf = (r) => r.files.map((f) => f.name).sort();
 
-test('song packs: one .mpak per song in one ZIP; a song with no score is listed as failed, the rest are exported', async () => {
+test('song packs: one .mpak per song; a song with no score is listed as failed, the rest are exported', async () => {
     const lib = await library();
-    const r = await runTreeExport({ lib, mode: 'packs', today: '2026-11-24' });
-    assert.equal(r.filename, 'MajesticTab_Song_Packs_2026-11-24.zip');
-    assert.deepEqual(await entriesOf(r.blob), ['Band/Album/One.mpak', 'Band/Album/Two.mpak']);
+    const r = await runPackExport({ lib });
+    assert.deepEqual(namesOf(r), ['Band - One.mpak', 'Band - Two.mpak']);
     assert.equal(r.exported, 2); assert.equal(r.failed.length, 1);
-    assert.equal(treeExportStatus(r, 'packs'), 'Exported 2 songs, 1 could not be exported');
-    assert.match(treeExportDetails(r)[0], /^Band\/Album\/Audio only: nothing to export/);
+    assert.equal(packExportStatus(r), 'Exported 2 songs, 1 could not be exported');
+    assert.match(packExportDetails(r)[0], /^Band\/Album\/Audio only: nothing to export/);
 });
 
-test('library folders: every song file at its path, no _library records', async () => {
+test('artist filter: only that artist is exported', async () => {
     const lib = await library();
-    const r = await runTreeExport({ lib, mode: 'files', today: '2026-11-24' });
-    assert.equal(r.filename, 'MajesticTab_Library_Folders_2026-11-24.zip');
-    const names = await entriesOf(r.blob);
-    assert.ok(names.includes('Band/Album/One/take.flac') && names.includes('Band/Album/Two/two.gp5'));
-    assert.ok(!names.some((n) => n.startsWith('_library')));
-    assert.equal(treeExportStatus(r, 'files'), `Exported ${r.exported} files`);
+    assert.deepEqual(exportArtists(lib), [{ name: 'Band', songs: 3 }]);
+    assert.equal((await runPackExport({ lib, artist: 'Band' })).exported, 2);
+    assert.equal((await runPackExport({ lib, artist: 'Nobody' })).empty, true);
 });
 
-test('cancelling stops the export without a file; an empty library says so; flag off exports nothing', async () => {
+test('cancelling stops the export without files; an empty library says so; flag off exports nothing', async () => {
     const lib = await library();
     const ctl = new AbortController();
-    const r = await runTreeExport({ lib, mode: 'packs', signal: ctl.signal, onProgress: () => ctl.abort() });
-    assert.equal(r.cancelled, true); assert.equal(treeExportStatus(r, 'packs'), 'Export cancelled');
+    const r = await runPackExport({ lib, signal: ctl.signal, onProgress: () => ctl.abort() });
+    assert.equal(r.cancelled, true); assert.equal(packExportStatus(r), 'Export cancelled');
     const off = createFolderLibrary({ storage: flag(false), ...createFakeIndexedDb() });
-    const none = await runTreeExport({ lib: off, mode: 'packs' });
-    assert.equal(none.empty, true); assert.equal(treeExportStatus(none, 'files'), 'No library files found');
-});
-
-test('mode wording: sentence case, mapping for audio to score, no tab site, no URL', () => {
-    assert.deepEqual(TREE_MODES.map((m) => m.label), ['Song packs', 'Library folders']);
-    for (const t of Object.values(TREE_MODE_TEXT)) { assert.ok(!/https?:\/\//.test(t)); }
-    assert.match(TREE_MODE_TEXT.packs, /mappings/);
-    assert.ok(!/\bsync\b/i.test(TREE_MODE_TEXT.packs));
+    const none = await runPackExport({ lib: off });
+    assert.equal(none.empty, true); assert.equal(packExportStatus(none), 'No songs to export');
 });
 
 test('backup, inspection and restore words: empty with no library files, so the old text is unchanged', () => {
