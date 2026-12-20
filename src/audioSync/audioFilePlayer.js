@@ -200,13 +200,13 @@ function opensOnFile(songKey, slot) {
     return source === 'local' || (slot !== 'original' && !source);
 }
 
-/** The file a part plays: its own, and for Backing and Solo with neither a file nor a video, the song's stem set. */
+/** The file a part plays: its own, and for Backing and Solo with no file, the song's stem set. */
 function fileIdOfSlot(songKey, slot) {
     try {
         const own = keyStorage.getItem(SLOT_FILE_KEY(songKey, slot));
         if (own) return own;
         if (slot === 'original') return keyStorage.getItem(LAST_FILE_KEY(songKey));
-        return keyStorage.getItem(`yt_track_${encodeURIComponent(String(songKey).toLowerCase())}_${slot}`) ? null : soloStemLead(songKey, getInstrumentMode());
+        return soloStemLead(songKey, getInstrumentMode());
     } catch { return null; }
 }
 

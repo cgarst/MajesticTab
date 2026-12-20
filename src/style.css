@@ -275,8 +275,7 @@
 [data-theme="Snow White"] .text-white,
 [data-theme="Snow White"] .theme-card-title,
 [data-theme="Snow White"] .theme-modal-title,
-[data-theme="Snow White"] .theme-modal-titles :is(h1, h2, h3, h4, h5, h6),
-[data-theme="Snow White"] .yt-mode-btn {
+[data-theme="Snow White"] .theme-modal-titles :is(h1, h2, h3, h4, h5, h6) {
   color: var(--text-primary) !important;
 }
 
@@ -291,7 +290,6 @@
 }
 
 /* ...but stay white on filled accent surfaces */
-[data-theme="Snow White"] .btn-check:checked + .yt-mode-btn,
 [data-theme="Snow White"] .btn-theme-primary .text-white,
 [data-theme="Snow White"] .theme-control-btn.active,
 [data-theme="Snow White"] .theme-control-btn.active .text-white,
@@ -1135,147 +1133,6 @@ input[type=range]::-webkit-slider-thumb {
   justify-content: center;
   font-size: 0.9rem;
   flex-shrink: 0;
-}
-
-.yt-mode-selector {
-  display: flex;
-  background: var(--bg-card-solid);
-  border: 1px solid var(--border-subtle);
-  border-radius: 0.65rem;
-  padding: 3px;
-  gap: 3px;
-}
-
-.yt-mode-btn {
-  flex: 1;
-  text-align: center;
-  padding: 0.35rem 0.5rem;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--text-muted);
-  border-radius: 0.5rem;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  margin-bottom: 0;
-  user-select: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-@media (hover: hover) { .yt-mode-btn:hover {
-  color: #ffffff;
-  background: var(--bg-card-hover);
-} }
-
-.btn-check:checked + .yt-mode-btn {
-  background: var(--accent-gradient) !important;
-  color: #ffffff !important;
-  box-shadow: 0 2px 8px var(--accent-glow);
-  font-weight: 700;
-}
-
-.yt-iframe-wrapper {
-  background: #000000;
-  border-radius: 0.75rem;
-  overflow: hidden;
-  border: 1px solid var(--border-subtle);
-  position: relative;
-}
-
-.yt-state-card {
-  position: absolute;
-  inset: 0;
-  background: var(--bg-card-solid);
-  z-index: 2;
-}
-
-.yt-prompt-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: rgba(239, 68, 68, 0.16);
-  border: 1px solid rgba(239, 68, 68, 0.35);
-  color: #ef4444;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.35rem;
-}
-
-.yt-search-group .form-control {
-  background: var(--bg-card-solid);
-  border: 1px solid var(--border-subtle);
-  color: var(--text-primary);
-  font-size: 0.78rem;
-}
-
-.yt-search-group .form-control:focus {
-  background: var(--bg-card-hover);
-  border-color: var(--accent-primary);
-  color: #ffffff;
-  box-shadow: 0 0 0 0.15rem var(--accent-primary-alpha);
-}
-
-.yt-search-group .form-control::placeholder {
-  color: var(--text-dim);
-  opacity: 0.75;
-}
-
-.yt-search-group .yt-ext-btn {
-  background: var(--bg-card-solid);
-  border: 1px solid var(--border-subtle);
-  color: var(--text-muted);
-  font-size: 0.78rem;
-  padding: 0.35rem 0.65rem;
-  transition: all 0.2s ease;
-}
-
-@media (hover: hover) { .yt-search-group .yt-ext-btn:hover {
-  background: var(--bg-card-hover);
-  border-color: var(--accent-primary);
-  color: #ffffff;
-} }
-
-.yt-query-group .yt-query-addon {
-  background: var(--bg-card-solid);
-  border: 1px solid var(--border-subtle);
-  border-right: none;
-  color: var(--text-muted);
-  font-size: 0.75rem;
-  padding: 0.35rem 0.55rem;
-}
-
-.yt-query-group .form-control {
-  background: var(--bg-card-solid);
-  border: 1px solid var(--border-subtle);
-  border-left: none;
-  color: var(--text-primary);
-  font-size: 0.78rem;
-}
-
-.yt-query-group .form-control:focus {
-  background: var(--bg-card-hover);
-  border-color: var(--accent-primary);
-  color: #ffffff;
-  box-shadow: 0 0 0 0.15rem var(--accent-primary-alpha);
-}
-
-.yt-query-group .form-control::placeholder {
-  color: var(--text-dim);
-  opacity: 0.75;
-}
-
-.yt-query-group .yt-query-btn {
-  font-size: 0.78rem;
-  padding: 0.35rem 0.75rem;
-  white-space: nowrap;
-}
-
-.yt-query-group .yt-query-reset-btn {
-  font-size: 0.75rem;
-  padding: 0.35rem 0.6rem;
-  color: var(--text-muted);
 }
 
 /* --------------------------------------------------------------------------
@@ -2935,18 +2792,6 @@ body.theme-sheet-active .chord-lyric-chord {
 
   .synth-panel .form-check-label {
     font-size: 0.85rem !important;
-  }
-
-  /* YouTube Mode Selector & Search Controls */
-  .yt-mode-selector {
-    padding: 4px !important;
-    gap: 4px !important;
-  }
-
-  .yt-mode-btn {
-    padding: 0.5rem 0.65rem !important;
-    font-size: 0.84rem !important;
-    min-height: 38px !important;
   }
 
 }

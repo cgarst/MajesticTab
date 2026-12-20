@@ -32,7 +32,7 @@ function activePresets() {
 
 /**
  * A local audio file (or audio stored inside the Guitar Pro file) can play at any speed, so its plus and minus move one
- * percent. YouTube only plays the speeds it offers (it snaps to the nearest), so a video keeps stepping through the presets.
+ * percent.
  */
 function onLocalRecording() {
     if (!onRecording()) return false;
@@ -50,9 +50,8 @@ function readCaps() {
         auto: isAutoScrollAvailable(),
         freeClick: isFreeClick(),
         onRecording: rec,
-        originalKind: kind === 'local' || kind === 'embedded' || kind === 'youtube' ? kind : null,
-        originalAttached: rec && isRealAudioAvailable(),
-        hasPresets: document.querySelectorAll('#realAudioRates button[data-rate]').length > 0
+        originalKind: kind === 'local' || kind === 'embedded' ? kind : null,
+        originalAttached: rec && isRealAudioAvailable()
     });
 }
 

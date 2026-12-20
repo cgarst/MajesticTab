@@ -1,6 +1,6 @@
 /**
  * What the Practice panel can offer for what is open. Pure, so tests/practiceCaps.test.mjs can walk every case
- * (Guitar Pro, text, PDF; Synth, Original or Off; local, embedded or YouTube sound; auto-scroll).
+ * (Guitar Pro, text, PDF; Synth, Original or Off; local or embedded sound; auto-scroll).
  *
  * `beatSource` says where the click gets its beats, and the Tempo row appears only for 'free':
  *   'score'  a score (Guitar Pro, or a MIDI file's virtual score) with its own tempo map and the synth or a synced recording
@@ -14,19 +14,18 @@
  * @param {boolean} s.auto           auto-scroll is the transport (no sound and no map points)
  * @param {boolean} s.freeClick      the free click is the click source
  * @param {boolean} s.onRecording    Original is the selected sound
- * @param {'local'|'embedded'|'youtube'|null} s.originalKind
+ * @param {'local'|'embedded'|null} s.originalKind
  * @param {boolean} s.originalAttached  the Original slot has a recording to play
- * @param {boolean} s.hasPresets     the Original panel offers speed presets (a video)
  */
 export function practiceCaps(s) {
     const recording = s.onRecording && s.originalAttached
-        && (s.originalKind === 'local' || s.originalKind === 'embedded' || (s.originalKind === 'youtube' && s.hasPresets));
+        && (s.originalKind === 'local' || s.originalKind === 'embedded');
     let speed = null;
     if (s.auto) speed = 'pace';
     else if (s.hasScore && !s.onRecording) speed = 'synth';
-    else if (recording) speed = s.originalKind === 'youtube' ? 'presets' : 'percent';
+    else if (recording) speed = 'percent';
     return {
-        speed,                        // null | 'pace' | 'synth' | 'presets' | 'percent'
+        speed,                        // null | 'pace' | 'synth' | 'percent'
         loopBars: Boolean(s.hasScore),
         parts: Boolean(s.hasScore),   // still hidden by gpPlayer until the score has sections
         tempo: Boolean(s.freeClick),
