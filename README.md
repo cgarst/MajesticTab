@@ -40,7 +40,7 @@ Direct installers and packages are published on [GitHub Releases](https://github
 
 MajesticTab organizes your tabs by artist, album, and song.
 
-- Link several Guitar Pro, PDF, text tabs, audio tracks, stems, and/or YouTube videos to one song.
+- Link several Guitar Pro, PDF, text tabs, audio tracks, stems, and/or YouTube links to one song.
 - Group your library by tuning (Standard, Drop D, D Standard, DADGAD, 7-string, 8-string, or custom).
 - Build setlists for rehearsals and gigs.
 - Keep files on your device, or connect Google Drive, S3, WebDAV, or iCloud to sync devices and save archives of your library.
@@ -51,11 +51,11 @@ MajesticTab organizes your tabs by artist, album, and song.
 
 Add a song's audio file to its Guitar Pro tab and the cursor follows the recording bar by bar, with nothing to line up by hand. MajesticTab listens to the file, compares it with the notes of the tab and places every bar, and tells you which ones are worth checking.
 
-A YouTube video follows a Guitar Pro tab roughly as soon as you link it. To map one precisely, or to correct a local audio file, select **Not mapped** or **Mapped** and then **Tap along**, and tap each bar as you hear it. The cursor, metronome, and count-in follow the recording through tempo changes and drift. Staff-based text tabs with a linked MIDI file are aligned to it automatically, and scroll along as it plays. Other PDF and text tabs aren't mapped to a recording automatically, but you can tap along to a recording to map their pages or lines.
+To map a recording precisely, or to correct one, select **Not mapped** or **Mapped** and then **Tap along**, and tap each bar as you hear it. The cursor, metronome, and count-in follow the recording through tempo changes and drift. Staff-based text tabs with a linked MIDI file are aligned to it automatically, and scroll along as it plays. Other PDF and text tabs aren't mapped to a recording automatically, but you can tap along to a recording to map their pages or lines.
 
 Without a recording, the built-in SoundFont synth plays Guitar Pro tabs offline. It allows per-track mixing, custom `.sf2` and `.sf3` SoundFonts, speed adjustment, and looping.
 
-![The Recording panel with the original recording and a backing track, and a YouTube or local audio source](docs/img/app/original.webp)
+![The Recording panel with the original recording and a backing track](docs/img/app/original.webp)
 
 ### Play the guitar part yourself
 

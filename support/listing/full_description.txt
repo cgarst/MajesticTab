@@ -2,7 +2,7 @@ Mute the guitar on your favorite recording and play it yourself. MajesticTab sho
 
 Play along with the real song
 • Take over the guitar part. Give MajesticTab an audio file of a song and it splits it into guitar, bass, drums, keys and vocals on your device. Mute the guitar and play it yourself, or play the guitar alone to hear what to play.
-• Add a song's audio file to its Guitar Pro tab and the cursor lines up with every bar automatically. Link a YouTube video, or tap along to map a recording yourself, and the cursor follows it through tempo changes.
+• Add a song's audio file to its Guitar Pro tab and the cursor lines up with every bar automatically. Tap along to map a recording yourself, and the cursor follows it through tempo changes.
 • Add a backing track to the same tab and switch between it and the original.
 
 Learn it at your pace
