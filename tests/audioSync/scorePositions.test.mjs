@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import {
     buildScoreTimeline, positionToScoreMs, scoreMsToPosition, scoreMsToTick, playedBarsFromLookup, tempoAtScoreMs, tickToPosition, tickToScoreMs
 } from '../../src/audioSync/scorePositions.js';
-import { createYouTubeSource } from '../../src/audioSync/mediaSource.js';
 
 // 4/4 bars of 3840 ticks at 120 bpm are 2000 ms each. Play order 0 1 2 1 2 3 (bars 1 and 2 repeat once).
 const bar = (barIndex, i, tempoChanges = []) => ({ barIndex, start: i * 3840, end: (i + 1) * 3840, tempoChanges });
@@ -87,28 +86,4 @@ test('playedBarsFromLookup reads AlphaTab lookup entries', () => {
     const lookup = { masterBars: [{ masterBar: { index: 4, timeSignatureNumerator: 4, timeSignatureDenominator: 4 }, start: 0, end: 10, tempoChanges: [{ tick: 0, tempo: 90, extra: 1 }] }] };
     assert.deepEqual(playedBarsFromLookup(lookup), [{ barIndex: 4, start: 0, end: 10, num: 4, den: 4, tempoChanges: [{ tick: 0, tempo: 90 }] }]);
     assert.deepEqual(playedBarsFromLookup(null), []);
-});
-
-test('YouTube source adapts the panel control to the MediaSource interface', () => {
-    const calls = [];
-    let snap = { videoId: 'abc', playing: true, buffering: false, timeSec: 12.5, rate: 1 };
-    let listener;
-    const src = createYouTubeSource(
-        { snapshot: () => snap, seek: t => calls.push(['seek', t]), play: () => calls.push(['play']), pause: () => calls.push(['pause']), setRate: r => calls.push(['rate', r]) },
-        cb => { listener = cb; return () => calls.push(['off']); }
-    );
-    assert.equal(src.kind, 'youtube');
-    assert.equal(src.id, 'abc');
-    assert.equal(src.getTimeMs(), 12500);
-    src.seek(2000); src.setRate(0.75); src.play(); src.pause();
-    assert.deepEqual(calls, [['seek', 2], ['rate', 0.75], ['play'], ['pause']]);
-    const events = [];
-    const off = src.on(e => events.push(e.type));
-    listener({ type: 'time' });
-    listener({ type: 'rate' });
-    off();
-    assert.deepEqual(events, ['time', 'rate']);
-    snap = { ...snap, buffering: true, playing: false };
-    assert.ok(src.isBuffering() && !src.isPlaying());
-    assert.equal(src.capabilities.preciseClock, false);
 });

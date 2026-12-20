@@ -1,18 +1,15 @@
 // jamClientAdapter.js
 // Client side of Jam Mode: applies host messages to the local player while leaving all
 // notation preferences (tracks, zoom, layout, theme, mix) untouched. Synth transport applies
-// to GP songs only; YouTube follow-along (jamYouTubeSync.js) applies to every song type.
+// to GP songs only.
 
 import { MSG, makeMessage, isGpSong, chunkBase64 } from './jamProtocol.js';
 import { nowMs, jam } from './jamTransport.js';
 import { ClockSync, DriftFilter, NudgeMonitor, decideDriftAction, DRIFT_IGNORE_MS, DRIFT_SEEK_NO_NUDGE_MS } from './jamClock.js';
 import { estimateOutputLatencyMs, createCoalescer, jamSongId, startLag, measureStartLag, waitForPlayerReady, loadSetting, saveSetting, trackPolicyFor } from './jamCommon.js';
-import { createYouTubeClient } from './jamYouTubeSync.js';
-import { readSyncPayload, setSessionSync, setJamGuest, setJamFollowing } from '../audioSync/jamBridge.js';
 import { runIdentify } from './jamIdentify.js';
 import { jamPlayerControl, onTransportEvent, setTransportInterceptor, reloadSynthSoundFonts } from '../gpProcessor/gpPlayer.js';
 import { setSessionSoundFonts } from '../soundFontStore.js';
-import { jamYouTubeControl } from '../soundPlayer.js';
 import { base64ToArrayBuffer, arrayBufferToBase64Async } from '../fileStore.js';
 
 const PING_BURST = 10;
@@ -40,7 +37,6 @@ export function createClientAdapter({ loadFile, getCurrentFile, recordFileToRece
     const applyMute = (on) => {
         muted = Boolean(on);
         jamPlayerControl.setMuted(muted);
-        jamYouTubeControl.setMuted(muted);
     };
     let trackState = null;
     const applyTracks = () => jamPlayerControl.setTrackPolicy(clientId && trackState ? trackPolicyFor(trackState, clientId) : {});
@@ -76,21 +72,11 @@ export function createClientAdapter({ loadFile, getCurrentFile, recordFileToRece
     const hostNowEstimate = () => clock.hostFromLocal(nowMs());
     const canControl = () => clientId && (controllerId === clientId || policy === 'anyone');
     const hostSongIsGp = () => isGpSong(hostSong);
-    const youtube = createYouTubeClient({
-        send,
-        hostNowEstimate,
-        isClockSynced: () => clock.synced,
-        latencyMs,
-        canControl: () => Boolean(canControl()),
-        isFollowing: () => active && following && Boolean(clientId),
-        toast: (...args) => ui.toast?.(...args)
-    });
     const status = () => ({
         connected: active && Boolean(clientId),
         hostName,
         rttMs: clock.rtt,
         driftMs: lastDriftMs,
-        ytDriftMs: youtube.driftMs(),
         following,
         controllerId,
         policy,
@@ -130,7 +116,6 @@ export function createClientAdapter({ loadFile, getCurrentFile, recordFileToRece
                 nudgeWorks,
                 speedFactor: Math.round(jamPlayerControl.actualSpeed() / (hostSpeed || 1) * 1000) / 1000,
                 startLagMs: Math.round(startLag.get()),
-                ytDriftMs: youtube.driftMs(),
                 state: loadingSong ? 'loading' : (!following ? 'detached' : (hostSong && loadedSongId === hostSong.id ? 'synced' : 'idle'))
             });
             emitStatus();
@@ -439,11 +424,6 @@ export function createClientAdapter({ loadFile, getCurrentFile, recordFileToRece
         emitStatus();
     }
 
-    /** The host's sync points for its video: kept for this session only, and used while following. */
-    function applySessionSync(raw) {
-        setSessionSync(raw ? readSyncPayload(raw) : null);
-    }
-
     async function applySessionState(state, hostTs) {
         controllerId = state.controllerId ?? null;
         policy = state.policy || 'ask';
@@ -453,8 +433,6 @@ export function createClientAdapter({ loadFile, getCurrentFile, recordFileToRece
         hostSong = state.song || null;
         jamPlayerControl.setHostMixer(state.mixer || {});
         syncSoundFonts(state.soundFonts);
-        youtube.apply(state.youtube, hostTs);
-        applySessionSync(state.ytSync);
         emitStatus();
         if (!hostSong) return;
         pendingTransport = { transport: state.transport, hostTs };
@@ -551,8 +529,6 @@ export function createClientAdapter({ loadFile, getCurrentFile, recordFileToRece
     function onFileLoaded(e) {
         const file = e.detail?.file;
         loadedSongId = file?.jamSongId || null;
-        // Loading a file resets the YouTube player; put the host's video back.
-        youtube.reconcile();
         emitStatus();
     }
 
@@ -623,12 +599,6 @@ export function createClientAdapter({ loadFile, getCurrentFile, recordFileToRece
                 break;
             case MSG.MIXER:
                 if (following && (msg.songId ?? null) === (hostSong?.id ?? null)) jamPlayerControl.setHostMixer(msg.mixer || {});
-                break;
-            case MSG.YT_STATE:
-                youtube.apply(msg.yt, msg.hostTs);
-                break;
-            case MSG.YT_SYNC:
-                applySessionSync(msg.ytSync);
                 break;
             case MSG.PLAY:
                 if (!following || !hostSongIsGp()) break;
@@ -701,7 +671,6 @@ export function createClientAdapter({ loadFile, getCurrentFile, recordFileToRece
     function setFollowing(on) {
         if (following === on) return;
         following = on;
-        setJamFollowing(on);
         if (!on) {
             cancelScheduledPlay();
             resetNudge();
@@ -718,23 +687,18 @@ export function createClientAdapter({ loadFile, getCurrentFile, recordFileToRece
         start() {
             active = true;
             following = true;
-            setJamGuest(true);
-            setJamFollowing(true);
             clientId = null;
             unsubscribe = onTransportEvent(onPlayerEvent);
             setTransportInterceptor(interceptor);
             window.addEventListener('majestictab:file-loaded', onFileLoaded);
-            youtube.start();
         },
         stop() {
             active = false;
-            setJamGuest(false);
             applyMute(false);
             releaseHostAudioSettings();
             fontCache.clear();
             trackState = null;
             applyTracks();
-            youtube.stop();
             stopClockSync();
             cancelScheduledPlay();
             resetNudge();

@@ -17,11 +17,8 @@
 // recording plays is how one is made; the strip marks those points and the Edit list names them.
 
 import { reportMapping } from '../audioSync/mapRow.js';
-import { jamYouTubeControl, onYouTubeEvent } from '../soundPlayer.js';
-import { playerState, getSongKey } from '../songState.js';
-import { createYouTubeSource } from '../audioSync/mediaSource.js';
+import { getSongKey } from '../songState.js';
 import { getLocalRecording } from '../audioSync/audioFilePlayer.js';
-import { getRealAudioActiveSource } from '../audioSync/realAudioController.js';
 import { synthPlayerState, isSynthPlaying, playPauseSynth, pauseSynthPlayer, seekSynthPercent, getAudioLatencyMs } from '../gpProcessor/gpPlayer.js';
 import { midiSynthActive } from '../classtab/midiSynth.js';
 import { loadRecord, saveRecord, isSyncSharedFromOriginal, setSyncSharedFromOriginal } from '../audioSync/syncStore.js';
@@ -44,8 +41,6 @@ const $ = (id) => document.getElementById(id);
 
 // --- Recordings -------------------------------------------------------------------------------------------------------
 
-let _ytSource = null;
-const getYtSource = () => (_ytSource || (_ytSource = createYouTubeSource(jamYouTubeControl, onYouTubeEvent)));
 const midiSource = {
     kind: 'midi',
     id: 'midi',
@@ -60,7 +55,7 @@ const midiSource = {
 
 const autoRec = { source: autoSource, label: 'Auto-scroll', media: { kind: 'auto' } };
 
-const durationOf = (rec) => rec.source.durationMs || (rec.source.kind === 'youtube' && playerState.duration ? playerState.duration * 1000 : null);
+const durationOf = (rec) => rec.source.durationMs || null;
 
 let stickyKind = null; // the recording last played, kept while nothing is playing
 
@@ -78,21 +73,18 @@ function activeRecording(file) {
     const midi = midiSynthActive
         ? { source: midiSource, label: 'MIDI', media: { kind: 'local', audioId: `midi_${file.librarySongId || file.name}`, name: 'MIDI', durationMs: null, fingerprint: '' } }
         : null;
-    const ytSrc = getYtSource();
-    const yt = ytSrc.id ? { source: ytSrc, label: 'Video', media: { kind: 'youtube', videoId: ytSrc.id } } : null;
     const l = getLocalRecording();
     const local = l ? { source: l.source, label: 'Audio file', media: l.media } : null;
     // The dock's choice leads: with Synth selected the MIDI file is the recording, and with Original selected it is not,
     // however recently it played (a sticky MIDI pick would keep its progress bar up after the switch).
     const synthMode = synthSelected();
     if (synthMode && midi) return midi;
-    const all = { midi: synthMode || !(yt || local) ? midi : null, yt, local };
+    const all = { midi: synthMode || !local ? midi : null, local };
     const playing = Object.keys(all).find((k) => all[k] && all[k].source.isPlaying());
     if (playing) stickyKind = playing;
     if (stickyKind && all[stickyKind]) return all[stickyKind];
-    const preferLocal = getRealAudioActiveSource() === 'local';
     const originalMode = $('mobileYtToggleBtn')?.classList.contains('active-audio-mode');
-    return (preferLocal ? local : yt) || (preferLocal ? yt : local) || (originalMode ? null : midi);
+    return local || (originalMode ? null : midi);
 }
 
 // --- Tab units: what a point names ------------------------------------------------------------------------------------

@@ -701,7 +701,7 @@ function fileView(wrap, params) {
         else added(`Added to ${nameOf(part)}`);
     });
     wrap.append(heading('Use as'), pick, keepRow, offer, lines.node);
-    if (isJamHosting()) wrap.append(note("In a Jam session, guests do not hear an audio file. They follow the host's video or the synth."));
+    if (isJamHosting()) wrap.append(note("In a Jam session, guests do not hear an audio file. They follow the synth."));
     wrap.append(error, actions(submit));
     offerShown();
     return 'Audio file';

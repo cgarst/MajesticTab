@@ -3,19 +3,16 @@
 // and, when the song has sync points for that recording, the follower runs on its own. Only one recording drives the cursor at a time. The synth and a recording are never the clock together:
 // the follower stands down while the synth plays and resumes when the recording does.
 
-import { onYouTubeEvent, jamYouTubeControl, toggleYouTubePanel } from '../soundPlayer.js';
 import { getSongKey } from '../songState.js';
 import { onTransportEvent, isSynthPlaying } from '../gpProcessor/gpPlayer.js';
 import { loadRecordingPeaks } from './stemSet.js';
 import { loadRecord, diagnoseRecordLoss } from './syncStore.js';
 import { borrowRecord, estimateOffsetMs, isConfident } from './borrowSync.js';
 import { showToast } from '../utils/toast.js';
-import { createYouTubeSource } from './mediaSource.js';
 import { startAudioSync, stopAudioSync, getAudioSyncSession } from './audioSyncController.js';
 import { initAudioSyncEditor, SYNC_CHANGED_EVENT } from './audioSyncEditor.js';
 import { enterSyncMode } from './syncMode.js';
 import { isTvMode } from '../tvMode.js';
-import { sessionPointsFor, isJamGuestFollowing, JAM_BRIDGE_EVENT } from './jamBridge.js';
 
 let editor = null;
 const syncRows = {};
@@ -44,12 +41,7 @@ export function mountSyncRow({ prefix, getSource, getMedia, subscribe, prepareSy
     if (!row) return { refresh() {} };
     editor ||= initAudioSyncEditor();
 
-    // A Jam guest follows the host's video with the host's points (kept for the session), and cannot author them
-    const guestOnVideo = (media) => media?.kind === 'youtube' && isJamGuestFollowing();
-    const recordFor = (media) => {
-        const fromHost = sessionPointsFor(media);
-        return fromHost ? { points: fromHost, fromHost: true } : loadRecord(getSongKey(), media);
-    };
+    const recordFor = (media) => loadRecord(getSongKey(), media);
 
     /**
      * `kind` says what may happen: 'idle' starts following only when nothing else is, 'play' also takes the cursor
@@ -60,10 +52,10 @@ export function mountSyncRow({ prefix, getSource, getMedia, subscribe, prepareSy
         const source = getSource();
         const record = media ? recordFor(media) : null;
         const has = Boolean(record?.points.length);
-        // A TV, or a guest following the host, only follows existing points, so with none the row has nothing to offer
-        row.hidden = !media || ((isTvMode() || guestOnVideo(media)) && !has);
+        // A TV only follows existing points, so with none the row has nothing to offer
+        row.hidden = !media || (isTvMode() && !has);
         info.textContent = has
-            ? `${record.points.length} map point${record.points.length === 1 ? '' : 's'}${record.fromHost ? ' from the host' : ''}`
+            ? `${record.points.length} map point${record.points.length === 1 ? '' : 's'}`
             : 'No map points';
 
         const session = getAudioSyncSession();
@@ -135,12 +127,11 @@ export function mountSyncRow({ prefix, getSource, getMedia, subscribe, prepareSy
     $tap(prefix)?.addEventListener('click', () => {
         const media = getMedia();
         const source = getSource();
-        if (!media || !source || isTvMode() || guestOnVideo(media)) return;
+        if (!media || !source || isTvMode()) return;
         prepareSync?.();
         enterSyncMode({ source, media, getAudioData });
     });
     window.addEventListener(SYNC_CHANGED_EVENT, () => refresh('idle'));
-    window.addEventListener(JAM_BRIDGE_EVENT, () => refresh('idle'));
     subscribe(refresh);
     onTransportEvent((e) => {
         if (e.type === 'state') refresh('stop');
@@ -151,22 +142,4 @@ export function mountSyncRow({ prefix, getSource, getMedia, subscribe, prepareSy
         }
     });
     return { refresh };
-}
-
-/** The YouTube panel's row. */
-export function initAudioSyncUi() {
-    const source = createYouTubeSource(jamYouTubeControl, onYouTubeEvent);
-    mountSyncRow({
-        prefix: 'yt',
-        getSource: () => (source.id ? source : null),
-        getMedia: () => (source.id ? { kind: 'youtube', videoId: source.id } : null),
-        // The video must have played once to be allowed to keep playing with its panel closed
-        prepareSync: () => { if (jamYouTubeControl.hasPlayed()) toggleYouTubePanel(false); },
-        subscribe(cb) {
-            onYouTubeEvent((e) => {
-                if (e.type === 'video') cb('idle');
-                else if (e.type === 'state') cb(e.playing ? 'play' : 'stop');
-            });
-        }
-    });
 }

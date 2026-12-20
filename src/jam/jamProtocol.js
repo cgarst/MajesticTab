@@ -3,7 +3,6 @@
 // Every message is JSON: { v, type, seq, ...payload }. Host messages may carry `hostTs`
 // (host monotonic ms at send). Positions are always MIDI-timeline times (`timeMs`), never
 // pixels, pages or notation-timeline ticks, because those depend on each client's layout.
-// YouTube positions are video seconds (`timeSec`).
 
 export const JAM_PROTOCOL_VERSION = 1;
 export const JAM_MAX_CLIENTS = 32; // keep in step with MAX_CLIENTS in jam.rs
@@ -28,10 +27,6 @@ export const MSG = Object.freeze({
     SONG_REQUEST: 'song.request',
     SONG_DATA: 'song.data',
     SONG_READY: 'song.ready',
-    // YouTube (host -> clients), any song type
-    YT_STATE: 'yt.state',
-    // The host's sync points for its video, so guests' cursors follow it too (host -> clients)
-    YT_SYNC: 'yt.sync',
     // transport (host -> clients)
     SEEK: 'transport.seek',
     PLAY: 'transport.play',
@@ -66,8 +61,7 @@ export const MSG = Object.freeze({
     CMD_PAUSE: 'cmd.transport.pause',
     CMD_SEEK: 'cmd.transport.seek',
     CMD_SPEED: 'cmd.transport.speed',
-    CMD_LOOP: 'cmd.transport.loop',
-    CMD_YT: 'cmd.yt'
+    CMD_LOOP: 'cmd.transport.loop'
 });
 
 let seqCounter = 0;

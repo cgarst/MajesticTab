@@ -1,8 +1,7 @@
 // jamHostAdapter.js
 // Host side of Jam Mode: observes the local player and file loads, and broadcasts the
 // authoritative session state. Also validates and applies client control commands.
-// Any song type is shared (GP, PDF, text); synth transport sync applies to GP songs only,
-// YouTube sync (jamYouTubeSync.js) to all of them.
+// Any song type is shared (GP, PDF, text); synth transport sync applies to GP songs only.
 
 import { MSG, makeMessage, songTypeForName, isGpSong, chunkBase64, JAM_MAX_UPLOAD_BYTES, JAM_SONG_EXTENSIONS } from './jamProtocol.js';
 import { nowMs, jam } from './jamTransport.js';
@@ -10,7 +9,6 @@ import { computeLeadMs } from './jamClock.js';
 import { jamSongId, songTitleFromName, startLag, measureStartLag, waitForPlayerReady, estimateOutputLatencyMs, trackPolicyFor } from './jamCommon.js';
 import { normAudioMode, normListening } from './jamTrackPolicy.js';
 import { resolveNames, cleanAlias } from './jamRoster.js';
-import { createYouTubeHost } from './jamYouTubeSync.js';
 import { setJamHosting } from '../audioSync/jamBridge.js';
 import { jamPlayerControl, onTransportEvent, setTransportInterceptor, getMixerSnapshot, onMixerChange } from '../gpProcessor/gpPlayer.js';
 import { describeActiveSoundFonts, getSoundFontData, onSoundFontSelectionChange } from '../soundFontStore.js';
@@ -72,7 +70,6 @@ export function createHostAdapter({ loadFile, ui, getSettings }) {
     const stamp = (payload) => ({ hostTs: nowMs(), outLatencyMs: hostOutputLatency(), ...payload });
     const broadcast = (type, payload = {}) => jam.hostSend(makeMessage(type, stamp(payload))).catch(() => {});
     const sendTo = (id, type, payload = {}) => jam.hostSend(makeMessage(type, stamp(payload)), id).catch(() => {});
-    const youtube = createYouTubeHost({ broadcast });
 
     const currentLead = () => computeLeadMs(
         Array.from(roster.values()).map((p) => p.rttMs || 0),
@@ -92,8 +89,6 @@ export function createHostAdapter({ loadFile, ui, getSettings }) {
     const sessionState = () => ({
         song: session.song,
         transport: transportSnapshot(),
-        youtube: youtube.state(),
-        ytSync: youtube.syncPayload(),
         controllerId: session.controllerId,
         policy: session.policy,
         muteGuests: session.muteGuests,
@@ -513,10 +508,6 @@ export function createHostAdapter({ loadFile, ui, getSettings }) {
             return;
         }
         if (!canCommand(id)) return;
-        if (msg.type === MSG.CMD_YT) {
-            youtube.handleCommand(msg);
-            return;
-        }
         if (!isGpSong(session.song)) return;
         switch (msg.type) {
             case MSG.CMD_PLAY:
@@ -554,7 +545,6 @@ export function createHostAdapter({ loadFile, ui, getSettings }) {
                 if (peer) {
                     peer.rttMs = msg.rttMs ?? peer.rttMs;
                     peer.driftMs = msg.driftMs ?? peer.driftMs;
-                    peer.ytDriftMs = msg.ytDriftMs ?? null;
                     peer.status = msg.state || peer.status;
                     emitRoster();
                 }
@@ -620,7 +610,6 @@ export function createHostAdapter({ loadFile, ui, getSettings }) {
             setTransportInterceptor(interceptor);
             window.addEventListener('majestictab:file-loaded', onFileLoaded);
             heartbeatTimer = setInterval(sendHeartbeat, HEARTBEAT_MS);
-            youtube.start();
             setJamHosting(true);
             if (initialFile) publishFile(initialFile);
         },
@@ -641,7 +630,6 @@ export function createHostAdapter({ loadFile, ui, getSettings }) {
             clearTimeout(lagTimer);
             clearTimeout(controllerGraceTimer);
             clearTimeout(seekDebounce);
-            youtube.stop();
             setJamHosting(false);
             setStartingUI(false);
             roster.clear();

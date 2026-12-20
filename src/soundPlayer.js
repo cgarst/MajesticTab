@@ -2,8 +2,6 @@
 // The Original sound panel and a song's videos. The app does not play videos: a video is a reference to the recording a
 // song's map was made on, kept with its map points. It is listed with the song, opens in the system browser, and its audio
 // is added from a service or a file (audioSync/soundEdit.js), which carries the map over (audioSync/serviceAudio.js).
-// What is left of the player's old surface (the "YouTube" functions below, `jamYouTubeControl`) answers as an
-// unavailable player, so the callers that are still to be cleaned up keep working.
 import { SLOTS, slotName, isSlot, partOfRole } from './audioSync/slots.js';
 import { pauseSynthPlayer, clearSynthHighlights, toggleSynthPanel, toggleScoreOptionsPanel, isSynthPlaying } from './gpProcessor/gpPlayer.js';
 import { showPanel, hidePanel, placePanel } from './utils/readerPanels.js';
@@ -18,31 +16,6 @@ import { updateGlobalRewindButton, setActiveAudioMode } from './utils/navigation
 import { setActiveLibraryId } from './folderLibraryPath.js';
 import { keyStorage, pathVideos, pathMoveVideo, pathRemoveVideo } from './folderLibraryPlayer.js';
 import { playerState, getSongKey, parseSongInfo, rememberSongKey, siblingSongKeys } from './songState.js';
-
-// --- The player is gone: these answer as one that has nothing to play -----------------------------------------------
-
-export const onYouTubeEvent = () => () => {};
-export const pauseYouTube = () => {};
-export const playPauseYouTube = () => {};
-export const rewindYouTubeToBeginning = () => {};
-export const rewindYouTube10Seconds = () => {};
-export const scheduleOriginalVideo = () => {};
-export const isYouTubeAvailable = () => false;
-export const isYouTubePlaying = () => false;
-export const unloadYouTubeIfIdle = () => {};
-export const showYouTubeSource = () => {};
-export const setYouTubePlaybackRate = () => {};
-export const removeYouTubeVideo = () => {};
-export const jamYouTubeControl = {
-    setMuted() {},
-    snapshot: () => ({ videoId: null, playing: false, buffering: false, timeSec: 0, durationSec: 0, rate: 1 }),
-    hasPlayed: () => false,
-    load() {},
-    play() {},
-    pause() {},
-    seek() {},
-    setRate() {}
-};
 
 /** The part a press on a recording row or a part's radio makes the active one. */
 export function setYouTubeTrackMode(mode) {

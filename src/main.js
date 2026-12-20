@@ -25,7 +25,6 @@ import { getPagesPerView, setTextPagesPerView, getLandscapePageLayout, getDefaul
 import { clearOutput, updatePageIndicator, layoutPages, renderPage } from './utils/renderUtils.js';
 import { enableContinuousScrollTracking, scrollToPage } from './utils/scrollUtils.js';
 import { initYouTubePlayer, updateActiveSong } from './soundPlayer.js';
-import { initAudioSyncUi } from './audioSync/audioSyncUi.js';
 import { initAudioFilePlayer, updateSongForAudioFile } from './audioSync/audioFilePlayer.js';
 import { initSoundEdit } from './audioSync/soundEdit.js';
 import { initSoundMixer } from './audioSync/soundMixer.js';
@@ -1074,7 +1073,6 @@ async function initAppInner() {
     setupPinchToZoom();
     initUpdater();
     initYouTubePlayer();
-    initAudioSyncUi();
     initAudioFilePlayer();
     initSoundEdit();
     initSoundMixer();

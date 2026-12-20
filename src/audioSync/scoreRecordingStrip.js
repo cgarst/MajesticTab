@@ -9,7 +9,6 @@ import { uncheckedMap } from './mapDoubts.js';
 import { getSongKey, playerState } from '../songState.js';
 import { getActiveRecording, getActiveMedia, getEmbeddedSyncPoints } from './realAudioController.js';
 import { loadRecord, asideRecord, SYNC_CHANGED_EVENT } from './syncStore.js';
-import { sessionPointsFor, isJamGuestFollowing, JAM_BRIDGE_EVENT } from './jamBridge.js';
 import { isTvMode } from '../tvMode.js';
 import { midiSynthActive } from '../classtab/midiSynth.js';
 import { openSyncSheet, syncStateText, describeSync, recordingName } from './syncSheet.js';
@@ -54,7 +53,7 @@ export function initScoreRecordingStrip() {
     let pointsCheckedAt = 0;
 
     const prefixOf = (r) => (r.kind === 'local' ? 'af' : 'yt');
-    const canAuthor = () => Boolean(rec) && rec.kind !== 'embedded' && !isTvMode() && !(rec.kind === 'youtube' && isJamGuestFollowing());
+    const canAuthor = () => Boolean(rec) && rec.kind !== 'embedded' && !isTvMode();
 
     function readPoints() {
         points = [];
@@ -62,11 +61,9 @@ export function initScoreRecordingStrip() {
         summary = { full: false, flaggedBar: null, flagKind: null, gapBars: 0 };
         origin = null;
         if (!rec) return;
-        const host = rec.kind === 'embedded' ? null : sessionPointsFor(rec.media);
-        const record = rec.kind === 'embedded' ? { points: getEmbeddedSyncPoints() } : host ? { points: host } : loadRecord(getSongKey(), rec.media);
+        const record = rec.kind === 'embedded' ? { points: getEmbeddedSyncPoints() } : loadRecord(getSongKey(), rec.media);
         points = record?.points || [];
         origin = record?.media?.origin || null;
-        fromHost = Boolean(host);
         if (!points.length) return;
         summary = describeSync(points);
     }
@@ -119,7 +116,6 @@ export function initScoreRecordingStrip() {
 
     const refresh = () => { readPoints(); draw(true); };
     window.addEventListener(SYNC_CHANGED_EVENT, refresh);
-    window.addEventListener(JAM_BRIDGE_EVENT, refresh);
 
     function tick() {
         // A MIDI file runs on a placeholder score; its tab is text, and the text recording bar covers it
@@ -142,7 +138,7 @@ export function initScoreRecordingStrip() {
         // Points can become readable with no SYNC_CHANGED_EVENT: look again, and tell the follower to attach
         if (rec && rec.kind !== 'embedded' && !points.length && Date.now() - pointsCheckedAt >= 500) {
             pointsCheckedAt = Date.now();
-            if ((sessionPointsFor(rec.media) || loadRecord(getSongKey(), rec.media)?.points)?.length) window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
+            if (loadRecord(getSongKey(), rec.media)?.points?.length) window.dispatchEvent(new CustomEvent(SYNC_CHANGED_EVENT));
         }
         // A recording with no sync points can't be followed, so the score shows no cursor
         // Before its player has loaded the recording is not "active" yet, but it is attached: judge it by its saved points
@@ -151,7 +147,7 @@ export function initScoreRecordingStrip() {
             const media = getActiveMedia();
             if (media) {
                 noPoints = media.kind !== 'embedded'
-                    && !(sessionPointsFor(media) || loadRecord(getSongKey(), media)?.points)?.length;
+                    && !loadRecord(getSongKey(), media)?.points?.length;
             }
         }
         // Set from the saved points before the player loads, so a mapped song never shows the track and then drops it

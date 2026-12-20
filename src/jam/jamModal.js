@@ -290,7 +290,7 @@ export function createJamModal(manager, { updateSetting }) {
                       <button type="button" class="btn btn-sm btn-theme-outline" data-jam-rename-save="${esc(p.id)}">Save</button>
                       <button type="button" class="btn btn-sm btn-theme-outline" data-jam-rename-cancel>Cancel</button></div>`
                   : `<span class="fw-semibold">${esc(p.name)}${p.name !== p.originalName ? ` <span class="jam-help">(${esc(p.originalName)})</span>` : ''}${isController ? ' <span class="jam-status">· Controller</span>' : ''}</span>`}
-                <span class="jam-help">${p.ready ? 'Ready' : esc(PEER_STATUS_LABELS[p.status] || 'Loading')} · RTT ${Math.round(p.rttMs || 0)} ms${p.driftMs === null || p.driftMs === undefined ? '' : ` · drift ${p.driftMs} ms`}${p.ytDriftMs === null || p.ytDriftMs === undefined ? '' : ` · YouTube drift ${p.ytDriftMs} ms`}</span>
+                <span class="jam-help">${p.ready ? 'Ready' : esc(PEER_STATUS_LABELS[p.status] || 'Loading')} · RTT ${Math.round(p.rttMs || 0)} ms${p.driftMs === null || p.driftMs === undefined ? '' : ` · drift ${p.driftMs} ms`}</span>
               </div>
               <div class="d-flex flex-wrap gap-2 flex-shrink-0 ms-2">
                 <button type="button" class="btn btn-sm btn-theme-outline" data-jam-identify="${esc(p.id)}" title="Flash and beep on this device">Identify</button>
@@ -354,7 +354,7 @@ export function createJamModal(manager, { updateSetting }) {
         <div class="jam-card mb-3">
           <div class="fw-semibold">${connected ? `Connected to ${esc(st.hostName)}` : 'Connection lost'}</div>
           <div class="jam-help mt-1">You're ${esc(settings.name)}</div>
-          <div class="jam-help mt-1">${esc(stateText)}${connected ? ` · RTT ${Math.round(st.rttMs || 0)} ms` : ''}${st.driftMs === null || st.driftMs === undefined ? '' : ` · drift ${Math.round(st.driftMs)} ms`}${st.ytDriftMs === null || st.ytDriftMs === undefined ? '' : ` · YouTube drift ${st.ytDriftMs} ms`}</div>
+          <div class="jam-help mt-1">${esc(stateText)}${connected ? ` · RTT ${Math.round(st.rttMs || 0)} ms` : ''}${st.driftMs === null || st.driftMs === undefined ? '' : ` · drift ${Math.round(st.driftMs)} ms`}</div>
           ${st.song ? `<div class="jam-help mt-1">Song: ${esc(st.song.title)}</div>` : ''}
         </div>
         <div class="d-flex flex-wrap gap-2 mb-3">
