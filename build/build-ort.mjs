@@ -97,6 +97,8 @@ export async function buildOrt({ abi, sdk, ndk }) {
     '--parallel', jobs(),
     ...(process.getuid?.() === 0 ? ['--allow_running_as_root'] : []),
   ], { cwd: source, env });
+  // ort-sys links re2, which ONNX Runtime only builds when something it builds links it: with the tests off, nothing does
+  run('ninja', ['-C', libraries, '-j', jobs(), 're2'], { env });
 
   await writeFile(stamp, recipe);
   return libraries;
