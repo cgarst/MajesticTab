@@ -42,6 +42,15 @@ View > TV > Cast to TV shows the open Guitar Pro tab on a Google Cast TV. The pa
 - `rust_cast` blocks with no timeout, so one worker thread owns a connection and the commands wait at most ten seconds.
 - **`rust_cast` is vendored in `src-tauri/rust-cast`** (`[patch.crates-io]`): it skips the handshake signature check, because rustls-webpki refuses the X.509 v1 certificate a Samsung Odyssey presents (`UnsupportedCertVersion`). Receiver certificates are not verified either way. Carry the change over when moving the version. To reproduce: `openssl s_server` with a certificate made with `openssl req -x509 -x509v1` and a config that adds no extensions.
 
+## Web access (`src-tauri/src/web_host.rs`, `src/webRemote.js`, `src/webHost.js`)
+
+Desktop only, off until switched on in Settings (a device setting). The app serves its own frontend and the library folder to browsers on the LAN on port 47814, over HTTPS (its own certificate, `web_tls.rs`) and, unless switched off, plain HTTP. The server puts `webRemote.js` at the top of `index.html`; the page has **no `window.__TAURI__`**, so native-only code stays off by itself. It has `window.__MT_REMOTE__` (`invoke`, `fs`, `libraryRead`), `isWebRemote()` and `libraryHere()`: check `isWebRemote()` for a feature that keeps a library but needs the desktop.
+
+- **Security:** pairing code, then a token cookie, one per browser and removable in Settings; writes refused unless Allow changes is on (a new writing endpoint joins `writing` in `call`); every path is under the virtual `/library` and resolved in `resolve`; no Tauri command is forwarded. A new endpoint keeps all three.
+- **HTTP is not a secure context:** no `crypto.subtle` or `randomUUID` (`webRemote.js` fills both), no AudioWorklet (the audio fallbacks apply).
+- **Not in a browser yet:** stem splitting, Bulk search, the Classical tab archive, Jam, Cast, SoundFonts and settings kept on the desktop.
+- **Test without the app:** `npm run prepare:frontend`, then `MAJESTICTAB_WEB_ROOT=<scratch folder> MAJESTICTAB_WEB_ASSETS=$PWD/frontend-dist cargo test --manifest-path src-tauri/Cargo.toml --lib web_host::tests::serve -- --ignored --nocapture` prints the port and pairing code. Open it by LAN address: `https://` for the encrypted side, `http://` for the insecure context. `MAJESTICTAB_WEB_NO_HTTP=1` and `MAJESTICTAB_WEB_READ_ONLY=1` flip the switches.
+
 ## Library read in Rust (`library-read/`, `src-tauri/src/library_read.rs`)
 
 The folder library's read (listing, reconcile, score hashes, pack summaries, song.json/book.json/stems.json) runs natively so it goes on when the app is left. `library-read/` is a Tauri-free crate (`cargo test` there; `src/bin/cli.rs` is the tool the Node tests run). `library_read.rs` is the command the page calls (`src/libraryReadNative.js`), `library_task.rs` the platform's background task (Android: four `MainActivity` methods over JNI; iOS: `library_task_ios.rs`), `library_source_saf.rs` the Android picked-folder reader over `tauri-plugin-android-fs`.

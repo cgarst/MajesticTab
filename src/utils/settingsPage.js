@@ -19,7 +19,8 @@ import { isNative } from '../webSearch.js';
 import { initWebSearchSettings } from './webSearchSettings.js';
 import { formatBytes } from '../backupRestore.js';
 import { createStorageDiagram } from './storageUsage.js';
-import { libraryHere } from '../libraryHere.js';
+import { libraryHere, isWebRemote } from '../libraryHere.js';
+import { webHostAvailable, webHostOn, setWebHost, webHostStatus, webHostAllowsChanges, setWebHostChanges, webHostAllowsHttp, setWebHostHttp, removeWebDevice, onWebHostChange } from '../webHost.js';
 import { androidLibraryFilesAvailable, isAndroidLibraryFilesOn, setAndroidLibraryFilesOn } from '../androidLibraryFiles.js';
 
 const $ = (id) => document.getElementById(id);
@@ -53,6 +54,7 @@ const SECTIONS = [
     { id: 'reading', label: 'Reading', icon: 'bi-book' },
     { id: 'controls', label: 'Controls', icon: 'bi-controller' },
     { id: 'websearch', label: 'Web search', icon: 'bi-globe2', needsLibrary: true },
+    { id: 'webaccess', label: 'Web access', icon: 'bi-phone', desktopOnly: true },
     { id: 'sound', label: 'Sound', icon: 'bi-soundwave', needsLibrary: true },
     { id: 'updates', label: 'Updates', icon: 'bi-arrow-repeat' },
     { id: 'about', label: 'About', icon: 'bi-info-circle' }
@@ -297,6 +299,124 @@ function makeAndroidLibraryFilesRow() {
     });
 }
 
+// Desktop only: serving the library to browsers on the network (webHost.js). Everything under the two switches is there
+// while it is on.
+const QR_SCRIPT_URL = 'https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js';
+let qrLoading = null;
+function loadQrLib() {
+    if (globalThis.qrcode) return Promise.resolve();
+    qrLoading ??= new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = QR_SCRIPT_URL;
+        script.onload = resolve;
+        script.onerror = () => { qrLoading = null; reject(new Error('QR library unavailable')); };
+        document.head.appendChild(script);
+    });
+    return qrLoading;
+}
+
+const seenText = (ms) => {
+    const minutes = (Date.now() - ms) / 60000;
+    if (minutes < 15) return 'Used just now';
+    return `Last used ${new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`;
+};
+
+function buildWebAccessPane(pane) {
+    const qr = el('div', 'web-qr');
+    qr.setAttribute('role', 'img');
+    qr.setAttribute('aria-label', 'QR code for the address');
+    let url = '';
+    let code = '';
+    const button = (label, onClick) => {
+        const b = el('button', 'btn btn-sm btn-theme-outline', label);
+        b.type = 'button';
+        b.addEventListener('click', onClick);
+        return b;
+    };
+    const open = button('Open', async () => {
+        try { await window.__TAURI__.opener.openUrl(`${url}/#code=${code}`); } catch (err) {
+            (await import('./toast.js')).showToast(`The address did not open. ${err.message || err}`, 'warning');
+        }
+    });
+    const copy = button('Copy', async () => {
+        const { showToast } = await import('./toast.js');
+        try { await navigator.clipboard.writeText(url); showToast('Copied the address', 'success'); } catch { showToast('The address could not be copied.', 'warning'); }
+    });
+    const actions = el('div', 'web-actions');
+    actions.append(open, copy);
+    const address = row('Address', 'Starting', actions, qr);
+    const connect = group('Connect a browser', address);
+    const paired = group('Paired browsers');
+    const list = paired.querySelector('.srows');
+    connect.hidden = paired.hidden = true;
+
+    let drawn = '';
+    const drawQr = async (url) => {
+        if (url === drawn) return;
+        drawn = url;
+        try {
+            await loadQrLib();
+            const code = globalThis.qrcode(0, 'M');
+            code.addData(url);
+            code.make();
+            qr.innerHTML = code.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+        } catch { qr.replaceChildren(); drawn = ''; }
+    };
+    const show = (info) => {
+        connect.hidden = !info;
+        paired.hidden = !info;
+        if (!info) return;
+        const addresses = info.addresses.map((a) => `https://${a}:${info.port}`);
+        address.querySelector('.st b').textContent = addresses.join(' or ') || 'No network';
+        address.querySelector('.st span').textContent = `Pairing code ${info.code}. The browser warns about the certificate the first time.`
+            + (info.allowHttp && addresses.length ? ` Without encryption: ${addresses[0].replace('https:', 'http:')}` : '');
+        qr.hidden = actions.hidden = !addresses.length;
+        url = addresses[0] || '';
+        code = info.code;
+        // The code rides in the fragment, which is never sent to the server: scanning fills it in
+        if (addresses.length) drawQr(`${addresses[0]}/#code=${info.code}`);
+        list.replaceChildren(...info.devices.map((device) => {
+            const remove = el('button', 'btn btn-sm btn-theme-outline', 'Remove');
+            remove.type = 'button';
+            remove.setAttribute('aria-label', `Remove ${device.name}`);
+            remove.addEventListener('click', async () => { await removeWebDevice(device.id); await refresh(); });
+            return row(device.name, device.secure ? seenText(device.lastSeen) : `${seenText(device.lastSeen)}. Not encrypted.`, remove);
+        }));
+        if (!info.devices.length) list.appendChild(row('None yet', 'Scan the code with a phone, or open the address.'));
+    };
+    const refresh = () => webHostStatus().then(show).catch(() => show(null));
+    const toggle = makeSwitchRow({
+        id: 'webAccessSwitch',
+        title: 'Web access',
+        help: 'Use your library from a browser on your network.',
+        read: webHostOn,
+        onChange: async (on) => {
+            try { show(await setWebHost(on)); } catch (err) {
+                toggle.querySelector('input').checked = false;
+                (await import('./toast.js')).showToast(`Web access did not start. ${err.message || err}`, 'warning');
+            }
+        },
+    });
+    const changes = makeSwitchRow({
+        id: 'webAccessChangesSwitch',
+        title: 'Allow changes',
+        help: 'Paired browsers can add, edit and delete in your library.',
+        read: webHostAllowsChanges,
+        onChange: setWebHostChanges,
+    });
+    const plain = makeSwitchRow({
+        id: 'webAccessHttpSwitch',
+        title: 'Allow unencrypted connections',
+        help: 'For browsers that will not accept the certificate. Others on your network can read this traffic.',
+        read: webHostAllowsHttp,
+        onChange: async (allow) => { await setWebHostHttp(allow); await refresh(); },
+    });
+    pane.append(group(null, toggle, changes, plain), connect, paired);
+    onWebHostChange(refresh);
+    refreshers.push(refresh);
+    refresh();
+}
+
 // The list of files and folders in the library that need a look.
 function makeNeedsAttentionRow() {
     const btn = el('button', 'btn btn-sm srow-ghost srow-hit', 'Review');
@@ -363,6 +483,7 @@ export function initSettingsPage() {
     const panes = {};
     SECTIONS.forEach((s) => {
         if (s.nativeOnly && !isNative()) return;
+        if (s.desktopOnly && !webHostAvailable()) return;
         if (s.needsLibrary && !libraryHere()) return;   // a browser without its library flag (libraryHere.js): no sync, data management, web search or SoundFonts
         const b = el('button', '', `<i class="${s.icon}" aria-hidden="true"></i><span>${s.label}</span><i class="bi-chevron-right chev" aria-hidden="true"></i>`);
         b.type = 'button';
@@ -516,10 +637,13 @@ export function initSettingsPage() {
     // Library files first: what is on this device, where it is kept, and (Android) showing it in the Files app
     const placeTask = taskRow('libplace', 'Library folder', 'Where this device keeps your library, and moving it to another folder.', 'Open', false, 'Library folder');
     libraryPlaceHelp = placeTask[0].querySelector('.st span');
-    if (libraryRows) panes.library?.appendChild(taskGroup('Library files',
+    // Web access has no folder of its own to choose, and deleting everything from a browser would empty the computer's library
+    const remote = isWebRemote();
+    if (libraryRows && !remote) panes.library?.appendChild(taskGroup('Library files',
         [createStorageDiagram()],
         placeTask,
         [androidLibraryFilesAvailable() ? makeAndroidLibraryFilesRow() : null]));
+    if (panes.webaccess) buildWebAccessPane(panes.webaccess);
     if (libraryRows) panes.library?.appendChild(taskGroup('Back up and restore',
         ...[taskRow('backup', 'Create a backup', 'Save your library to one file you keep.', 'Create'),
             taskRow('restore', 'Restore from a backup', 'Bring a backup file back.', 'Restore')]));
@@ -532,11 +656,11 @@ export function initSettingsPage() {
     if (libraryRows) panes.library?.appendChild(upkeep);
     // Classical tab sits in Data management, above the Danger zone; renderClasstabPane fills it
     const classtabHost = el('div', 'classtab-host');
-    panes.library?.appendChild(classtabHost);
+    if (!remote) panes.library?.appendChild(classtabHost);
     // Remove the old library (oldLibraryRemoval.js): shown only on a device that converted it
     const oldLibTask = taskRow('oldlib', 'Remove the old library', 'Frees the space your library took before it was converted.', 'Remove', true, 'Remove the old library');
     oldLibTask[0].hidden = true;
-    if (libraryRows) {
+    if (libraryRows && !remote) {
         import('../oldLibraryRemoval.js').then(async (m) => {
             const { getFolderLibrary } = await import('../folderLibraryPath.js');
             if (!(await m.oldLibraryRemovable(getFolderLibrary()))) return;
@@ -548,7 +672,7 @@ export function initSettingsPage() {
     }
     const danger = taskGroup('Danger zone',
         ...[...oldLibTask, taskRow('cache', 'Clear cached data', 'Covers, downloads and library index, kept only to load faster.', 'Clear', true),
-            taskRow('delete', 'Delete all data', 'Removes your library, setlists and settings from this device.', 'Delete', true)]);
+            remote ? [] : taskRow('delete', 'Delete all data', 'Removes your library, setlists and settings from this device.', 'Delete', true)]);
     danger.classList.add('danger');
     panes.library?.appendChild(danger);
     // keep the originals referenced so their ids stay unique if anything still looks them up
@@ -655,7 +779,7 @@ export function initSettingsPage() {
 
     // About
     const abt = [];
-    if (typeof window !== 'undefined' && !window.__TAURI__) {
+    if (typeof window !== 'undefined' && !window.__TAURI__ && !isWebRemote()) {
         const dlBtn = el('a', 'btn btn-sm btn-theme-primary', 'Download');
         dlBtn.href = 'https://majestictab.zathu.net/#download';
         dlBtn.target = '_blank';

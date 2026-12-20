@@ -25,7 +25,7 @@ import { updateFolderAlbumMetadata } from './folderLibraryMusicBrainz.js';
 import { folderLibrarySong, markFolderLibraryStale, folderLibraryReadError, BOOK_NOT_OPENED, BOOKS_NOT_CHANGED, folderLibrarySongs } from './folderLibrarySongs.js';
 import { isIcloudDriveSupported } from './icloudDrive.js';
 import { renderOpenFileView } from './openFileModal.js';
-import { libraryHere } from './libraryHere.js';
+import { libraryHere, isWebRemote } from './libraryHere.js';
 import { renderSetlistsView, openAddToSetlistModal } from './setlistUi.js';
 import { detectFileMetadata, getTuningInfo, tuningMatchesQuery, setCustomTuningName, isTuningMatchingInstrument, visibleTuningsForSong, visibleTuningLabel } from './utils/tuningUtils.js';
 import { renderTuningBarsSvg } from './utils/tuningVisual.js';
@@ -3236,7 +3236,7 @@ function bindWebCtaEvents(banner) {
 }
 
 export function webCtaBannerHtml() {
-    if (typeof window !== 'undefined' && window.__TAURI__) return '';
+    if (typeof window !== 'undefined' && (window.__TAURI__ || isWebRemote())) return '';
     const collapsed = isWebCtaCollapsed();
     return `
     <section class="web-cta-banner${collapsed ? ' is-collapsed' : ''}" id="webCtaBanner" aria-label="Install MajesticTab">
@@ -3253,7 +3253,7 @@ export function webCtaBannerHtml() {
 
 export function syncWebCtaBanner(page = document.getElementById('libraryPage')) {
     if (!page) return;
-    if (typeof window !== 'undefined' && window.__TAURI__) {
+    if (typeof window !== 'undefined' && (window.__TAURI__ || isWebRemote())) {
         document.getElementById('webCtaBanner')?.remove();
         return;
     }
@@ -6161,7 +6161,8 @@ function renderToolsView(container) {
     // A browser (libraryHere.js) has no Classical tab browser and no library tools: it stores no archive, and Open is its home screen
     tools.push(
         ...(libraryHere() ? [
-            {
+            // Web access: the archive download and Bulk search run in the desktop app
+            ...(isWebRemote() ? [] : [{
                 id: 'classtab',
                 group: 'classtab',
                 title: 'Classical tab browser',
@@ -6171,11 +6172,11 @@ function renderToolsView(container) {
                     prefix: 'for ',
                     url: CLASSTAB_HOME
                 }
-            },
+            }]),
             { id: 'openfile', group: 'library', title: 'Open file' },
             { id: 'bulkimport', group: 'library', title: 'Import files', readout: bulkImportReadout },
             { id: 'bulkexport', group: 'library', title: 'Export files', readout: bulkExportReadout },
-            { id: 'missingtabs', group: 'bulk', title: 'Bulk search', readout: missingTabsReadout },
+            ...(isWebRemote() ? [] : [{ id: 'missingtabs', group: 'bulk', title: 'Bulk search', readout: missingTabsReadout }]),
             { id: 'bulkmap', group: 'bulk', title: 'Bulk audio mapping', readout: bulkMapReadout },
             // Listed once this build says it can split (stemSplit.js)
             { id: 'bulkstems', group: 'bulk', title: 'Bulk separation', readout: bulkStemsReadout, available: async () => Boolean(await splitStatus()) },

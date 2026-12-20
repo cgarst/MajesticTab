@@ -32,6 +32,8 @@ let availability = null;
  * @returns {Promise<{ status: 'done', hashes } | { status: 'needsJs', why } | { status: 'cancelled' } | null>} null: no native read here
  */
 export async function nativeRead(place, state, known, onEvent, { announce = true } = {}) {
+    const remote = globalThis.window?.__MT_REMOTE__;   // web access: the computer reads it
+    if (remote) return remote.libraryRead(state || null, known, onEvent);
     const core = globalThis.window?.__TAURI__?.core;
     if (!core?.invoke || !core.Channel) return null;
     if (availability === null) availability = Promise.resolve(core.invoke('library_read_available')).then(Boolean, () => false);

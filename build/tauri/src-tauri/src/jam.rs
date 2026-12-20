@@ -101,7 +101,7 @@ pub struct DiscoveredHost {
     pub(crate) txt: std::collections::HashMap<String, String>,
 }
 
-fn local_addresses() -> Vec<String> {
+pub(crate) fn local_addresses() -> Vec<String> {
     let mut out = Vec::new();
     if let Ok(list) = local_ip_address::list_afinet_netifas() {
         for (_, ip) in list {

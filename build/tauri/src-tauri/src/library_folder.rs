@@ -65,7 +65,7 @@ pub async fn library_folder_root(app: AppHandle, chosen: Option<String>) -> Resu
 /// One file of the library folder, as the fs plugin's `stat` reports it (src/storage/folderStore.js builds the same version from these:
 /// `<mtime ms>:<size>[:<inode>]`), so a listing from here and one from readDir + stat give each file the same version.
 #[derive(serde::Serialize)]
-pub struct ListedFile {
+pub(crate) struct ListedFile {
     path: String,
     size: u64,
     mtime: Option<u64>,
@@ -151,6 +151,13 @@ pub async fn library_folder_list(app: AppHandle, root: String, prefix: Option<St
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// The same listing for web access (web_host.rs), which has resolved `dir` inside the library itself.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub(crate) fn list_files(dir: &std::path::Path, prefix: &str) -> Result<Vec<ListedFile>, String> {
+    let mut out = Vec::new();
+    walk(dir, prefix, false, &mut out).map(|_| out)
 }
 
 #[cfg(test)]

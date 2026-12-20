@@ -36,6 +36,12 @@ serde_json = "1"
 base64 = "0.22"
 reqwest = { version = "0.13", default-features = false, features = ["default-tls", "json"] }
 percent-encoding = "2.3"
+# Pairing codes and tokens of web access (src/web_host.rs)
+getrandom = "0.3"
+# Its HTTPS (src/web_tls.rs): a certificate of our own, on the ring backend the build already has
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+time = "0.3"
 tokio = { version = "1.54.0", features = ["rt-multi-thread", "net", "sync", "time", "macros", "io-util"] }
 tokio-tungstenite = "0.30.0"
 futures-util = "0.3.34"

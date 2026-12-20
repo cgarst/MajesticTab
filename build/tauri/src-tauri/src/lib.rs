@@ -25,6 +25,10 @@ mod icloud;
 #[cfg(stem_split)]
 mod stem_split;
 mod self_update;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod web_host;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod web_tls;
 #[cfg(target_os = "ios")]
 mod ios_webview;
 
@@ -541,6 +545,18 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         icloud::icloud_download,
         library_folder::library_folder_root,
         library_folder::library_folder_list,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        web_host::web_host_start,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        web_host::web_host_status,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        web_host::web_host_stop,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        web_host::web_host_allow_changes,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        web_host::web_host_remove,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        web_host::web_host_allow_http,
         library_read::library_read,
         library_read::library_read_available,
         library_read::library_read_cancel,
@@ -622,6 +638,18 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         icloud::icloud_download,
         library_folder::library_folder_root,
         library_folder::library_folder_list,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        web_host::web_host_start,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        web_host::web_host_status,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        web_host::web_host_stop,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        web_host::web_host_allow_changes,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        web_host::web_host_remove,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        web_host::web_host_allow_http,
         library_read::library_read,
         library_read::library_read_available,
         library_read::library_read_cancel,

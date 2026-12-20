@@ -11,6 +11,7 @@ import { copyStore, clearStore } from './storage/storeCopy.js';
 import { MOVED_HASHES_KEY } from './storage/songFolderReconcile.js';
 import { shareLibraryFolder } from './androidLibraryFiles.js';
 import { phoneFolderState, safStoreFor, iosCoordination, bindRescanOnResume, rescanLibrary } from './phoneLibraryFolder.js';
+import { isWebRemote } from './libraryHere.js';
 
 export const LIBRARY_FOLDER_KEY = 'majestictab_library_folder';   // the folder chosen on the desktop (empty: the default)
 
@@ -18,9 +19,9 @@ const ls = () => { try { return globalThis.localStorage || null; } catch { retur
 const get = (k) => { try { return ls()?.getItem(k) || null; } catch { return null; } };
 const set = (k, v) => { try { if (v == null) ls()?.removeItem(k); else ls()?.setItem(k, v); } catch { /* storage unavailable */ } };
 
-/** True in the app (Tauri with its fs plugin), where the library can live in a real folder. */
-export const folderPlaceAvailable = () => Boolean(globalThis.window?.__TAURI__?.core?.invoke && globalThis.window?.__TAURI__?.fs);
-const invoke = (cmd, args) => globalThis.window.__TAURI__.core.invoke(cmd, args);
+/** True where the library can live in a real folder: the app (Tauri with its fs plugin), or web access to it (webRemote.js). */
+export const folderPlaceAvailable = () => isWebRemote() || Boolean(globalThis.window?.__TAURI__?.core?.invoke && globalThis.window?.__TAURI__?.fs);
+const invoke = (cmd, args) => (isWebRemote() ? globalThis.window.__MT_REMOTE__.invoke(cmd, args) : globalThis.window.__TAURI__.core.invoke(cmd, args));
 
 /** The library folder's absolute path (made when missing and allowed for the app's file access). `chosen`: a folder the person picked (desktop). */
 export async function libraryFolderRoot(chosen = get(LIBRARY_FOLDER_KEY)) {
@@ -41,7 +42,8 @@ export function folderLibraryStore(root, { picked = null, container = false } = 
     const icloud = container ? { download: (path) => invoke('icloud_download', { path }), listsEvicted: true }
         : coordinate ? { download: coordinate.fetch, listsEvicted: true } : undefined;
     const store = createNativeFolderStore(root, {
-        rootName: null, label: 'your library folder', rootLabel: picked?.name || root, listTree, coordinate, icloud,
+        rootName: null, label: 'your library folder', rootLabel: picked?.name || (isWebRemote() ? 'your computer' : root), listTree, coordinate, icloud,
+        ...(isWebRemote() ? { fs: globalThis.window.__MT_REMOTE__.fs } : {}),
     });
     return Object.assign(store, { libraryPlace: { kind: 'folder', root, ...(picked ? { name: picked.name, chosen: true } : {}) }, cacheName: `majestictab_library_cache:${root}` });
 }
@@ -68,6 +70,10 @@ async function tellLost(choice) {
 /** The store this device's folder library opens (folderLibrary's createStore): the library folder in the app. */
 export async function libraryStoreForThisDevice() {
     if (!folderPlaceAvailable()) throw new Error('Folder library is only available in the MajesticTab app');
+    if (isWebRemote()) {
+        watchForChanges();
+        return folderLibraryStore(await libraryFolderRoot());
+    }
     const choice = await phoneFolderChoice();
     if (choice.kind === 'lost') tellLost(choice);
     if (choice.kind === 'saf') {
@@ -83,6 +89,14 @@ export async function libraryStoreForThisDevice() {
     const store = folderLibraryStore(await libraryFolderRoot());
     bindRescanOnResume(rescanLibrary, choice);
     return store;
+}
+
+// Web access: what the computer or another browser changed shows when this page comes back to the front
+let watching = false;
+function watchForChanges() {
+    if (watching) return;
+    watching = true;
+    globalThis.document?.addEventListener('visibilitychange', () => { if (!document.hidden) rescanLibrary().catch(() => {}); });
 }
 
 // The reconcile state of a place's own files: rebuilt from the new place's files, never carried

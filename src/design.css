@@ -6957,3 +6957,10 @@ body:not(.gp-file-active) #viewMenu .view-gp-only { display: none; }
 #viewMenu .hud-pill-group.bar-number-pills.has-sliding-pill .btn.active { background: var(--s3) !important; }
 html.jam-web-guest .reader-menu-foot [data-defaults] { display: none; }
 .settings-size { min-width: 12rem; }
+
+/* Web access (Settings): the address as a QR code, dark on white in every theme so a camera reads it */
+.web-qr { width: 9rem; height: 9rem; background: #fff; border-radius: var(--r-control); overflow: hidden; }
+.web-qr[hidden] { display: none; }
+.web-qr svg { display: block; width: 100%; height: 100%; }
+.web-actions { display: flex; gap: .5rem; margin-right: .75rem; }
+.web-actions[hidden] { display: none; }
