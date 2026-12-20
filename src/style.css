@@ -918,7 +918,7 @@ body {
 /* --------------------------------------------------------------------------
    Floating Dropdown Panels (Score Options, Synth, YouTube & PDF Bookmarks)
    -------------------------------------------------------------------------- */
-.synth-panel, .yt-panel, .score-options-panel, .pdf-bookmarks-panel {
+.synth-panel, .sound-panel, .score-options-panel, .pdf-bookmarks-panel {
   position: absolute;
   top: calc(100% + 10px);
   right: 1.5rem;
@@ -958,12 +958,12 @@ body {
   }
 }
 
-.yt-panel, .score-options-panel, .pdf-bookmarks-panel {
+.sound-panel, .score-options-panel, .pdf-bookmarks-panel {
   animation-name: panelSlideDown;
 }
 
 .synth-panel.popup-from-bottom,
-.yt-panel.popup-from-bottom,
+.sound-panel.popup-from-bottom,
 .pdf-bookmarks-panel.popup-from-bottom {
   animation: panelSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1) !important;
 }
@@ -979,7 +979,7 @@ body {
   }
 }
 
-.synth-panel-header, .yt-panel-header {
+.synth-panel-header, .sound-panel-header {
   background: var(--bg-card-solid);
   border-bottom: 1px solid var(--border-subtle);
   padding: 0.65rem 1rem;
@@ -988,13 +988,13 @@ body {
   align-items: center;
 }
 
-.synth-panel-title, .yt-panel-title {
+.synth-panel-title, .sound-panel-title {
   font-size: 0.85rem;
   font-weight: 700;
   color: var(--text-primary);
 }
 
-.synth-panel-body, .yt-panel-body {
+.synth-panel-body, .sound-panel-body {
   padding: 1rem;
   /* Panels only scroll vertically; stops the iOS sideways drag even when content fits */
   overflow-x: hidden;
@@ -1003,22 +1003,22 @@ body {
 
 /* Short viewports (phones in landscape): keep the SoundFont / YouTube panels on screen and scrollable */
 @media (max-height: 520px) and (orientation: landscape) {
-  .synth-panel, .yt-panel {
+  .synth-panel, .sound-panel {
     max-height: calc(100dvh - 64px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
     max-width: min(440px, calc(100vw - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
     flex-direction: column;
   }
 
   .synth-panel:not([style*="display: none"]):not([style*="display:none"]),
-  .yt-panel:not([style*="display: none"]):not([style*="display:none"]) {
+  .sound-panel:not([style*="display: none"]):not([style*="display:none"]) {
     display: flex;
   }
 
-  .synth-panel-header, .yt-panel-header {
+  .synth-panel-header, .sound-panel-header {
     flex-shrink: 0;
   }
 
-  .synth-panel-body, .yt-panel-body {
+  .synth-panel-body, .sound-panel-body {
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
@@ -1121,7 +1121,7 @@ input[type=range]::-webkit-slider-thumb {
 }
 
 /* YouTube Wrapper and Themed Elements */
-.yt-header-badge {
+.sound-header-badge {
   width: 26px;
   height: 26px;
   border-radius: 0.5rem;
@@ -2424,7 +2424,7 @@ body.theme-sheet-active .chord-lyric-chord {
     padding: 0.3rem 0.45rem;
   }
 
-  .synth-panel, .yt-panel, .score-options-panel, .pdf-bookmarks-panel {
+  .synth-panel, .sound-panel, .score-options-panel, .pdf-bookmarks-panel {
     right: 0.5rem;
     left: 0.5rem;
     width: auto;
@@ -2675,7 +2675,7 @@ body.theme-sheet-active .chord-lyric-chord {
   }
 
   /* SoundFont, YouTube, and PDF Bookmarks Popup Panels: Comfortable mobile sizing & touch targets */
-  .synth-panel, .yt-panel, .pdf-bookmarks-panel {
+  .synth-panel, .sound-panel, .pdf-bookmarks-panel {
     width: calc(100vw - 16px) !important;
     max-width: 440px !important;
     max-height: calc(100vh - 120px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important;
@@ -2684,15 +2684,15 @@ body.theme-sheet-active .chord-lyric-chord {
   }
 
   .synth-panel:not([style*="display: none"]):not([style*="display:none"]),
-  .yt-panel:not([style*="display: none"]):not([style*="display:none"]),
+  .sound-panel:not([style*="display: none"]):not([style*="display:none"]),
   .pdf-bookmarks-panel:not([style*="display: none"]):not([style*="display:none"]) {
     display: flex !important;
   }
 
   .synth-panel[style*="display: none"],
   .synth-panel[style*="display:none"],
-  .yt-panel[style*="display: none"],
-  .yt-panel[style*="display:none"],
+  .sound-panel[style*="display: none"],
+  .sound-panel[style*="display:none"],
   .score-options-panel[style*="display: none"],
   .score-options-panel[style*="display:none"],
   .pdf-bookmarks-panel[style*="display: none"],
@@ -2700,17 +2700,17 @@ body.theme-sheet-active .chord-lyric-chord {
     display: none !important;
   }
 
-  .synth-panel-header, .yt-panel-header {
+  .synth-panel-header, .sound-panel-header {
     flex-shrink: 0 !important;
     padding: 0.75rem 1rem !important;
     min-height: 48px;
   }
 
-  .synth-panel-title, .yt-panel-title {
+  .synth-panel-title, .sound-panel-title {
     font-size: 0.92rem !important;
   }
 
-  .synth-panel-body, .yt-panel-body {
+  .synth-panel-body, .sound-panel-body {
     flex: 1 1 auto !important;
     overflow-y: auto !important;
     -webkit-overflow-scrolling: touch;

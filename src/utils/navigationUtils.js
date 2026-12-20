@@ -1468,17 +1468,17 @@ export function selectSound(kind) {
         return;
     }
     if (panelOpen || !isRealAudioAvailable()) { toggleYouTubePanel(true); return; }
-    setActiveAudioMode('youtube');
+    setActiveAudioMode('original');
     pauseSynthPlayer();
     clearSynthHighlights();
 }
 
 /**
  * Highlight the active audio mode toggle button (Synth or Real Audio)
- * @param {'synth'|'youtube'|'audio'|'real'|null} mode
+ * @param {'synth'|'original'|'audio'|'real'|null} mode
  */
 export function setActiveAudioMode(mode) {
-    const isReal = mode === 'youtube' || mode === 'audio' || mode === 'real';
+    const isReal = mode === 'original' || mode === 'audio' || mode === 'real';
     document.getElementById('synthToggleBtn')?.classList.toggle('active-audio-mode', mode === 'synth');
     document.getElementById('mobileSynthToggleBtn')?.classList.toggle('active-audio-mode', mode === 'synth');
     document.getElementById('ytToggleBtn')?.classList.toggle('active-audio-mode', isReal);

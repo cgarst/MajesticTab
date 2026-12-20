@@ -128,7 +128,7 @@ function initSoundPanel() {
     if (!synthBtn || !originalBtn || !parts || !power || !on || panels.some((p) => !p)) return;
 
     panels.forEach((panel) => {
-        const header = panel.querySelector('.synth-panel-header, .yt-panel-header');
+        const header = panel.querySelector('.synth-panel-header, .sound-panel-header');
         const title = document.createElement('span');
         title.className = 'sound-source';
         title.textContent = 'Sound';
@@ -138,7 +138,7 @@ function initSoundPanel() {
     // The shared block sits first in the open panel, and the switch in its header, right of the title
     const place = () => {
         const panel = panels.find((p) => isShown(p));
-        const body = panel?.querySelector('.synth-panel-body, .yt-panel-body');
+        const body = panel?.querySelector('.synth-panel-body, .sound-panel-body');
         const title = panel?.querySelector('.sound-source');
         if (!body || !title) return;
         if (parts.parentNode === body && power.previousElementSibling === title) return;

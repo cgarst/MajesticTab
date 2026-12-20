@@ -464,7 +464,7 @@ export function toggleYouTubePanel(forceState = null) {
     playerState.isOpen = newState;
 
     if (newState) {
-        setActiveAudioMode('youtube');
+        setActiveAudioMode('original');
         // Ensure Synth / SoundFont panel and Score Options panel are closed and synth playback paused when opening the panel
         toggleSynthPanel(false);
         toggleScoreOptionsPanel(false);

@@ -483,7 +483,7 @@ function useOriginal() {
     if ($('ytToggleBtn')?.classList.contains('active-audio-mode')) return;
     pauseSynthPlayer();
     clearSynthHighlights();
-    setActiveAudioMode('youtube');
+    setActiveAudioMode('original');
 }
 
 // --- Views. Each draws into `wrap` and returns its title, or null when what it shows is gone ----------------------------

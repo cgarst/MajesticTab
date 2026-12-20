@@ -240,7 +240,7 @@ function initPanelVolume() {
     const placeVolume = () => {
         const yt = $('ytDropdownPanel');
         const ytOpen = yt && yt.style.display !== 'none' && getComputedStyle(yt).display !== 'none';
-        const host = ytOpen ? panelBody('ytDropdownPanel', '.yt-panel-body') : panelBody('synthDropdownPanel', '.synth-panel-body');
+        const host = ytOpen ? panelBody('ytDropdownPanel', '.sound-panel-body') : panelBody('synthDropdownPanel', '.synth-panel-body');
         // Output sits last in the panel: the volume, then the audio latency
         const latency = host?.querySelector('#synthLatencySection, #ytLatencySection');
         if (host && (section.parentNode !== host || section.nextElementSibling !== (latency || null))) host.insertBefore(section, latency || null);

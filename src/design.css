@@ -558,7 +558,7 @@ body.fretboard-open .mobile-playback-dock { bottom: auto !important; }
 .ruler .head::after { content: ''; position: absolute; left: -7px; top: -1px; width: 15px; height: 14px; background: var(--hue); clip-path: polygon(0 0, 100% 0, 50% 100%); }
 
 /* ---------- More menu and popovers share the mockup's popover look ---------- */
-.tools-menu, .view-menu, .guitar-menu, .more-menu, .score-options-panel, .synth-panel, .yt-panel, .pdf-bookmarks-panel {
+.tools-menu, .view-menu, .guitar-menu, .more-menu, .score-options-panel, .synth-panel, .sound-panel, .pdf-bookmarks-panel {
   background: var(--s2) !important; border: 0 !important; border-radius: var(--r-lg) !important; box-shadow: none !important;
 }
 .more-menu { width: 280px; padding: 6px; }
@@ -706,14 +706,14 @@ body.fretboard-open .mobile-playback-dock { bottom: auto !important; }
 #synthDropdownPanel, #ytDropdownPanel {
   z-index: 1085; overflow-y: auto; overflow-x: hidden; background: var(--s2) !important; border-radius: var(--r-lg) !important;
 }
-#synthDropdownPanel .synth-panel-header, #ytDropdownPanel .yt-panel-header {
+#synthDropdownPanel .synth-panel-header, #ytDropdownPanel .sound-panel-header {
   background: var(--s2) !important; border: 0 !important; padding: 14px 16px 6px; position: sticky; top: 0; z-index: 2;
 }
-#synthDropdownPanel .synth-panel-header > div:first-child > i, #ytDropdownPanel .yt-header-badge { display: none !important; }
+#synthDropdownPanel .synth-panel-header > div:first-child > i, #ytDropdownPanel .sound-header-badge { display: none !important; }
 #synthPanelTitle, #realAudioPanelTitle { font-size: 0 !important; }
 #realAudioPanelTitle::before { content: 'Original audio'; font: 600 17px system-ui, sans-serif; color: var(--ink); }
 #synthPanelTitle::before { content: 'Synth audio'; font: 600 17px system-ui, sans-serif; color: var(--ink); }
-#synthDropdownPanel .synth-panel-body, #ytDropdownPanel .yt-panel-body { padding: 4px 16px 18px; }
+#synthDropdownPanel .synth-panel-body, #ytDropdownPanel .sound-panel-body { padding: 4px 16px 18px; }
 .practice-seg { width: 100%; display: flex; margin-bottom: 16px; }
 .practice-seg .btn { flex: 1; justify-content: center; }
 #synthDropdownPanel .form-label, #ytDropdownPanel .form-label { color: var(--ink2) !important; font-weight: 400 !important; font-size: 13px; }
@@ -727,11 +727,6 @@ body.fretboard-open .mobile-playback-dock { bottom: auto !important; }
 #synthDropdownPanel .form-control, #ytDropdownPanel .form-control, #synthDropdownPanel .form-select, #ytDropdownPanel .form-select {
   background: var(--s3) !important; border: 0 !important; border-radius: var(--r) !important; color: var(--ink) !important; min-height: 36px;
 }
-#ytDropdownPanel .yt-mode-selector { background: transparent; }
-#ytDropdownPanel .yt-mode-btn, .yt-mode-btn {
-  background: var(--s1) !important; border: 0 !important; border-radius: var(--r) !important; color: var(--ink) !important; min-height: 52px;
-}
-.btn-check:checked + .yt-mode-btn { background: var(--s3) !important; }
 #synthDropdownPanel .btn-group > .btn.active, #ytDropdownPanel .btn-group > .btn.active, #realAudioRates .btn.active { background: var(--s3) !important; color: var(--ink) !important; }
 
 /* Practice panel recording slots & sync follow card */
@@ -3452,8 +3447,8 @@ body.phone-reader #topFlexZone .btn[aria-expanded="true"], body.phone-reader #to
 /* Sound panels: the header stays, only the body scrolls (the panel itself scrolling as well made two nested scrollers) */
 body.phone-reader #synthDropdownPanel:not([style*="display: none"]):not([style*="display:none"]),
 body.phone-reader #ytDropdownPanel:not([style*="display: none"]):not([style*="display:none"]) { display: flex !important; flex-direction: column; overflow: hidden !important; }
-body.phone-reader #synthDropdownPanel .synth-panel-header, body.phone-reader #ytDropdownPanel .yt-panel-header { flex: none; }
-body.phone-reader #synthDropdownPanel .synth-panel-body, body.phone-reader #ytDropdownPanel .yt-panel-body {
+body.phone-reader #synthDropdownPanel .synth-panel-header, body.phone-reader #ytDropdownPanel .sound-panel-header { flex: none; }
+body.phone-reader #synthDropdownPanel .synth-panel-body, body.phone-reader #ytDropdownPanel .sound-panel-body {
   flex: 1 1 auto !important; min-height: 0; overflow-y: auto !important; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y;
 }
 /* Phone panels are denser (portrait sheets and landscape side panels): the screen is small, so type, rows and controls are about 20% smaller */
@@ -5292,7 +5287,7 @@ html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active)
 
 /* Both panels are headed Sound; the older titles and source glyphs are not shown */
 #synthDropdownPanel .synth-panel-header > div:not(.sound-source):not(:last-child),
-#ytDropdownPanel .yt-panel-header > div:not(.sound-source):not(:last-child) { display: none !important; }
+#ytDropdownPanel .sound-panel-header > div:not(.sound-source):not(:last-child) { display: none !important; }
 #synthDropdownPanel .sound-source, #ytDropdownPanel .sound-source { flex: 1; min-width: 0; margin-right: 8px; font-size: 15px; font-weight: 600; color: var(--ink); text-align: left; }
 
 /* Synth: the track-mode radios stay as state (the dock presses them); only the text-tab Hear choice shows */
