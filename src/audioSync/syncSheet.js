@@ -7,7 +7,7 @@
 
 import { getInstrumentMode } from '../utils/tuningUtils.js';
 import { openModal, closeModal } from '../gpProcessor/mixerPanel.js';
-import { getVideoInfo, getSiblingSyncedVideos } from '../soundPlayer.js';
+import { getSiblingSyncedVideos } from '../soundPlayer.js';
 import { getSongKey } from '../songState.js';
 import { borrowableRecords } from './borrowSync.js';
 import { SYNC_CHANGED_EVENT, isSyncSharedFromOriginal, setSyncSharedFromOriginal, loadRecord, saveRecord, listPdfRecordsForMedia, asideRecord, setMapAside, useSavedMap } from './syncStore.js';
@@ -64,7 +64,7 @@ export function describeSync(points) {
 }
 
 /** A recording's name for the sheet's title line. */
-export const recordingName = (media) => (media.kind === 'local' ? (stemSetName(getRecordingMeta(getSongKey(), media)) || media.name || 'Audio file') : (getVideoInfo(media.videoId)?.title || 'YouTube video'));
+export const recordingName = (media) => (media.kind === 'local' ? (stemSetName(getRecordingMeta(getSongKey(), media)) || media.name || 'Audio file') : (media.label || 'YouTube video'));
 
 /** What is wrong, as sentences, when something is: a point to check, or bars with no point. */
 function problemLines(summary) {
@@ -239,7 +239,7 @@ function render() {
     if (unsure) body.append(el('p', 'sync-sheet-note', unsure));
     if (origin) {
         const from = origin.fromAudioId ? (origin.fromAudioName || 'an audio file')
-            : origin.fromVideoId ? (getVideoInfo(origin.fromVideoId)?.title || 'a video')
+            : origin.fromVideoId ? 'a video'
                 : (origin.fromTabName || 'another tab');
         body.append(el('p', 'sync-sheet-note', `Copied from ${from}.`));
     }

@@ -8,7 +8,6 @@
 // While active, the score switches to scroll view, the follower is active, and score clicks are taps instead of cursor moves.
 
 import { getAudioLatencyMs, setScoreClickOverride, pauseSynthPlayer, clearSynthHighlights, getMidiTickLookup, onTransportEvent } from '../gpProcessor/gpPlayer.js';
-import { pauseYouTube } from '../soundPlayer.js';
 import { getSongKey } from '../songState.js';
 import { showToast } from '../utils/toast.js';
 import { getScoreContext, setAudioSyncSuspended, startAudioSync, stopAudioSync, getAudioSyncSession } from './audioSyncController.js';
@@ -160,7 +159,6 @@ export async function enterSyncMode({ source, media, getAudioData = null }) {
     // One audio source at a time, and the cursor follows the sync points being edited
     pauseSynthPlayer();
     clearSynthHighlights();
-    if (source.kind !== 'youtube') pauseYouTube();
     setAudioSyncSuspended(false);
     startAudioSync({ source: s.source, points: s.points });
     setScoreClickOverride(onBeatClick);
@@ -464,7 +462,6 @@ function audition() {
     endAudition();
     pauseSynthPlayer();
     clearSynthHighlights();
-    if (s.source.kind !== 'youtube') pauseYouTube();
     s.retap = null;
     setAudioSyncSuspended(false);
     startAudioSync({ source: s.source, points: s.points });
@@ -721,7 +718,6 @@ async function playSource() {
     if (!s) return;
     pauseSynthPlayer();
     clearSynthHighlights();
-    if (s.source.kind !== 'youtube') pauseYouTube();
     try {
         await s.source.play();
     } catch (e) {

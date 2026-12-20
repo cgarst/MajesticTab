@@ -3,9 +3,8 @@
 // set, each part at its level and mute, and the Full band / Backing / Guitars choice that decides which are on). The phone
 // mixes it, so the TV is sent one finished audio track and the cursor follows the recording's own sync points.
 //
-// A YouTube video has no audio the app can read; it is reported with a reason instead of casting the wrong sound.
 
-import { embeddedMix, getActiveRecording, getEmbeddedSyncPoints, getRealAudioActiveSource, prepareRealAudio } from '../audioSync/realAudioController.js';
+import { embeddedMix, getActiveRecording, getEmbeddedSyncPoints, prepareRealAudio } from '../audioSync/realAudioController.js';
 import { decodeAudio } from '../audioSync/audioDecode.js';
 import { getAudioFile } from '../audioSync/audioFileStore.js';
 import { getScoreContext } from '../audioSync/audioSyncController.js';
@@ -28,8 +27,6 @@ const originalSelected = () => Boolean(document.getElementById('mobileYtToggleBt
  */
 export function chooseSound() {
     if (!originalSelected()) return { kind: 'synth' };
-    const source = getRealAudioActiveSource();
-    if (source === 'youtube') return { kind: 'unavailable', reason: 'The sound is a YouTube video, which cannot be sent to a TV' };
     const recording = getActiveRecording();
     if (!recording?.source) return { kind: 'unavailable', reason: 'The recording is not ready', loading: true };
     return { kind: 'recording', recording };

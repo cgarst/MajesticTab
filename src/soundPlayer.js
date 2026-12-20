@@ -21,7 +21,6 @@ import { playerState, getSongKey, parseSongInfo, rememberSongKey, siblingSongKey
 
 // --- The player is gone: these answer as one that has nothing to play -----------------------------------------------
 
-export const getVideoInfo = () => null;   // no title lookup: a row says what the pack called the recording
 export const onYouTubeEvent = () => () => {};
 export const pauseYouTube = () => {};
 export const playPauseYouTube = () => {};

@@ -6,7 +6,7 @@ import { getSongPref, setSongPref } from '../utils/viewPrefs.js';
 import { setMasterVolume } from '../utils/masterVolume.js';
 import { clearOverrides } from '../utils/sessionOverrides.js';
 import { showPanel, hidePanel, placePanel } from '../utils/readerPanels.js';
-import { pauseYouTube, toggleYouTubePanel } from '../soundPlayer.js';
+import { toggleYouTubePanel } from '../soundPlayer.js';
 import { gpState, renderGPPage, applyGpTrackSelection } from './gpHandler.js';
 import { getPagesPerView, isPhoneReader } from '../utils/viewModeUtils.js';
 import { updateGlobalRewindButton, setActiveAudioMode } from '../utils/navigationUtils.js';
@@ -1914,7 +1914,6 @@ function applyPlayerState(api, state) {
     if (state === 1) {
         startTurnCount();
         synthPlayerState.hasPlayed = true;
-        pauseYouTube();
         // The file's embedded audio is an Original source: playing it leaves Original selected
         setActiveAudioMode(synthPlayerState.audioSyncEnabled ? 'real' : 'synth');
         showPlaying('synth');
@@ -2382,7 +2381,6 @@ function playPauseSynthLocal(forcePlay = false) {
         }
     }
     try {
-        pauseYouTube();
         applyLoopSettings();
         if (!synthPlayerState.isPlaying) {
             showPlaying('synth');
@@ -3426,7 +3424,6 @@ export function toggleSynthPanel(forceState = null) {
         toggleYouTubePanel(false);
         toggleScoreOptionsPanel(false);
         document.getElementById('pdfBookmarksPanelCloseBtn')?.click();
-        pauseYouTube();
 
         updateSynthPanelPosition();
         showPanel(panel, 'block');
@@ -3459,7 +3456,6 @@ export function initSynthPlayer() {
 
     toggleBtn?.addEventListener('click', (e) => {
         e.stopPropagation();
-        pauseYouTube();
         toggleSynthPanel();
     });
 

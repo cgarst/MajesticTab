@@ -3,7 +3,6 @@
 // delete, shift, jump, and import and export (AlphaTab sync points text and JSON). Every edit is saved at once
 // (syncStore) and announced with an `audiosync:changed` window event, so the follower picks it up.
 
-import { getVideoInfo } from '../soundPlayer.js';
 import { getSongKey } from '../songState.js';
 import { openModal, closeModal } from '../gpProcessor/mixerPanel.js';
 import { loadRecord, listRecords, mediaKey, saveRecord, loadRestorePoint, samePoints, SYNC_CHANGED_EVENT } from './syncStore.js';
@@ -410,7 +409,7 @@ export function initAudioSyncEditor() {
     });
 
     const describeMove = (ms) => (ms ? `moved ${Math.abs(ms)} ms ${ms > 0 ? 'later' : 'earlier'}` : 'not moved');
-    const recordingName = (m) => (m.kind === 'local' && stemSetName(getRecordingMeta(songKey(), m))) || m.name || (m.kind === 'youtube' ? getVideoInfo(m.videoId)?.title || m.label || 'YouTube video' : 'another recording');
+    const recordingName = (m) => (m.kind === 'local' && stemSetName(getRecordingMeta(songKey(), m))) || m.name || (m.kind === 'youtube' ? m.label || 'YouTube video' : 'another recording');
 
     /** Replaces this recording's points with `other`'s, `laterMs` later (negative: earlier). One undo step. */
     function takeSyncFrom(other, laterMs, note = '') {

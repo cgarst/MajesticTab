@@ -12,7 +12,7 @@ import { isAutoScrollAvailable, isAutoScrolling, toggleAutoScroll, rewindAutoScr
 import { gamepadManager } from './gamepadManager.js';
 import { isTvMode } from '../tvMode.js';
 import { stepSetlist } from '../setlistPlayer.js';
-import { isYouTubeAvailable, rewindYouTubeToBeginning, toggleYouTubePanel, scheduleOriginalVideo } from '../soundPlayer.js';
+import { toggleYouTubePanel } from '../soundPlayer.js';
 import { getSongKey, playerState } from '../songState.js';
 import { songHasSyncPoints } from '../audioSync/syncStore.js';
 import { songHasLocalAudio } from '../audioSync/libraryAudio.js';
@@ -186,9 +186,6 @@ export class NavigationHandler {
         // Trigger rewind to beginning action for active/available audio players
         if (isSynthAvailable()) {
             rewindSynth();
-        }
-        if (isYouTubeAvailable()) {
-            rewindYouTubeToBeginning();
         }
 
         if (isGP) {
@@ -1482,15 +1479,10 @@ export function selectSound(kind) {
  */
 export function setActiveAudioMode(mode) {
     const isReal = mode === 'youtube' || mode === 'audio' || mode === 'real';
-    // The video sheet belongs to Original playing from YouTube: Synth, local, or embedded audio closes it, which pauses
-    if (mode === 'synth' || mode === 'audio' || (isReal && getRealAudioActiveSource() !== 'youtube')) scheduleOriginalVideo(false);
     document.getElementById('synthToggleBtn')?.classList.toggle('active-audio-mode', mode === 'synth');
     document.getElementById('mobileSynthToggleBtn')?.classList.toggle('active-audio-mode', mode === 'synth');
     document.getElementById('ytToggleBtn')?.classList.toggle('active-audio-mode', isReal);
     document.getElementById('mobileYtToggleBtn')?.classList.toggle('active-audio-mode', isReal);
-    // Selecting Original shows its video (YouTube source, a video already known) without waiting for play. Deferred so a
-    // song that is still being set up (the player resets itself after this call) has finished.
-    if (isReal && mode !== 'audio' && getRealAudioActiveSource() === 'youtube') scheduleOriginalVideo(true);
     // The file's embedded audio is on only while Original is selected and its source is "In the file"
     applyEmbeddedAudioMode(isReal);
     // iOS ignores volume on media elements and the YouTube embed, so the master slider only reaches the synth there

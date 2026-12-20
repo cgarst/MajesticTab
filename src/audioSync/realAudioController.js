@@ -1,7 +1,7 @@
 // realAudioController.js
-// Coordinates the consolidated "Real Audio" mode, unifying YouTube and Local Audio under a single dock button.
+// Coordinates the consolidated "Real Audio" mode, a song's recording (a local file or the audio in the file) under a single dock button.
 // Manages:
-//   - Track slot: 'original', 'backing' or 'solo' (both YouTube and Local Audio have slots)
+//   - Track slot: 'original', 'backing' or 'solo' (local audio has slots)
 //   - Audio source: 'youtube' vs 'local' (selectable per slot, defaulting to 'youtube')
 //   - Dynamic dock icon: bi-youtube vs bi-file-earmark-music
 //   - Shared speed control: 0.5x, 0.75x, 1x, 1.25x across both engines
@@ -9,7 +9,7 @@
 
 import { keyStorage } from '../folderLibraryPlayer.js';
 import { isPathKey } from '../folderLibraryPlayer.js';
-import { applySyncedDefaults, renderSyncedVideos, getVideoInfo, jamYouTubeControl, onYouTubeEvent, isYouTubeAvailable, isYouTubePlaying, playPauseYouTube, pauseYouTube, rewindYouTube10Seconds, setYouTubePlaybackRate, setYouTubeTrackMode } from '../soundPlayer.js';
+import { applySyncedDefaults, renderSyncedVideos, setYouTubeTrackMode } from '../soundPlayer.js';
 import { getSongKey, playerState } from '../songState.js';
 import {
     isAudioFileAvailable, isAudioFilePlaying, playPauseAudioFile, pauseAudioFile,
@@ -252,9 +252,9 @@ export function updateRealAudioDockIcon() {
     const badgeIcon = $('realAudioBadgeIcon');
     const titleEl = $('realAudioPanelTitle');
 
-    const iconClass = (isLocal || isEmbedded) ? 'bi-file-earmark-music' : 'bi-youtube';
+    const iconClass = 'bi-file-earmark-music';
     const titleText = attached
-        ? `Original audio: ${isEmbedded ? 'in the file' : isLocal ? 'local file' : 'YouTube'} (${slotLabel})`
+        ? `Original audio: ${isEmbedded ? 'in the file' : 'local file'} (${slotLabel})`
         : 'Original audio, not set up';
 
     for (const btn of [desktopBtn, mobileBtn]) {
@@ -262,7 +262,6 @@ export function updateRealAudioDockIcon() {
         btn.title = titleText;
         btn.setAttribute('aria-label', titleText);
         btn.classList.toggle('btn-source-local', isLocal || isEmbedded);
-        btn.classList.toggle('btn-source-youtube', !isLocal && !isEmbedded);
         const icon = btn.querySelector('i');
         if (icon) {
             icon.className = iconClass;
@@ -270,7 +269,7 @@ export function updateRealAudioDockIcon() {
     }
 
     if (badgeIcon) {
-        badgeIcon.className = `${iconClass} ${isLocal ? '' : 'text-danger'}`;
+        badgeIcon.className = iconClass;
     }
     if (titleEl) {
         titleEl.textContent = 'Original';
@@ -278,7 +277,7 @@ export function updateRealAudioDockIcon() {
 }
 
 /**
- * Apply playback speed to both YouTube and Local Audio engines, and update UI pills.
+ * Apply playback speed to the audio engines, and update UI pills.
  */
 /** The speed of the recording that is playing, as a multiplier (1 = normal). */
 export function getRealAudioRate() {
@@ -287,7 +286,6 @@ export function getRealAudioRate() {
 
 export function setRealAudioRate(rate) {
     state.rate = rate;
-    setYouTubePlaybackRate(rate);
     setAudioFileRate(rate);
     embedded.source?.setRate(rate);
 
@@ -297,7 +295,7 @@ export function setRealAudioRate(rate) {
 }
 
 /**
- * Switch the visible content inside the consolidated panel between YouTube and Local Audio views.
+ * Switch the visible content inside the consolidated panel between the local audio views.
  */
 function getScoreTimeline() {
     try {
@@ -425,10 +423,7 @@ export function updateRecordingSlots() {
         }
 
         const rec = songKey ? loadRecord(songKey, media) : null;
-        const srcType = media.kind === 'youtube' ? 'YouTube' : 'This device';
-        const found = media.kind === 'youtube' ? getVideoInfo(media.videoId) : null;
-        const title = found?.title || playerState.title || (media.kind === 'youtube' ? 'YouTube Video' : 'Audio File');
-        srcLine.textContent = found?.author ? `${srcType} · ${title} · ${found.author}` : `${srcType} · ${title}`;
+        srcLine.textContent = `This device · ${playerState.title || 'Audio File'}`;
 
         if (!rec || !rec.points?.length) {
             chip.className = 'chip';
@@ -523,7 +518,7 @@ export function switchRealAudioSlot(slot) {
     state.slot = slot;
     rememberLastSlot(getSongKey(), slot);
 
-    // Notify YouTube of track mode change: updates the search string and searches again
+    // Tell the Sound panel which part is active
     setYouTubeTrackMode(slot);
 
     // Notify Local Audio of slot change
@@ -548,7 +543,6 @@ function snapshotPlayback() {
     try {
         if (source === 'embedded') timeMs = embedded.source?.getTimeMs() || 0;
         else if (source === 'local') timeMs = getLocalRecording()?.source.getTimeMs() || 0;
-        else timeMs = (jamYouTubeControl.snapshot().timeSec || 0) * 1000;
     } catch { /* start from the cursor */ }
     // A recording with sync points is the clock for the cursor, so the cursor's tick is the note it is on
     const tick = getAudioSyncSession() ? window.gpApi?.tickPosition : null;
@@ -570,34 +564,16 @@ async function carryPlaybackOver(from, slot) {
     const mapped = Boolean(media && loadRecord(getSongKey(), media)?.points.length);
     try {
         if (target === 'embedded') {
-            pauseYouTube();
             pauseAudioFile();
             if (!embedded.source?.isPlaying()) await playPauseEmbeddedAudio();
             if (!stale() && from.tick != null && getAudioSyncSession()) followSeekToBar(from.tick, null);
         } else if (target === 'local') {
-            pauseYouTube();
             if (isAudioFilePlaying()) return;
             await playPauseAudioFile();
             if (stale()) { pauseAudioFile(); return; }
             const local = getLocalRecording()?.source;
             if (mapped && from.tick != null) followSeekToBar(from.tick, null);
             else if (!mapped && local) local.seek(from.timeMs);
-        } else {
-            pauseAudioFile();
-            embedded.playGen++;
-            embedded.source?.pause();
-            // The video loads and plays by itself (the track mode change started it); if the player does not take it up, start it
-            for (let waited = 0; waited < 8000; waited += 250) {
-                if (stale()) return;
-                const snap = jamYouTubeControl.snapshot();
-                if (snap.playing && snap.videoId === media.videoId) break;
-                if (waited >= 2500 && snap.videoId === media.videoId && !snap.buffering) jamYouTubeControl.play();
-                await new Promise((r) => setTimeout(r, 250));
-            }
-            if (!stale() && mapped && from.tick != null) followSeekToBar(from.tick, null);
-            else if (!stale() && !mapped && Math.abs(jamYouTubeControl.snapshot().timeSec * 1000 - from.timeMs) > 1500) {
-                jamYouTubeControl.seek(from.timeMs / 1000);
-            }
         }
     } catch (e) {
         console.warn('[Real Audio] could not carry the sound to the other part:', e);
@@ -605,14 +581,13 @@ async function carryPlaybackOver(from, slot) {
 }
 
 /**
- * Handle user switching between YouTube and Local Audio sources.
+ * Handle user switching between the local file and the file's own audio.
  */
 export function switchRealAudioSource(source, { load = true } = {}) {
-    if (source !== 'youtube' && source !== 'local' && source !== 'embedded') return;
+    if (source !== 'local' && source !== 'embedded') return;
     if (source === 'embedded' && !hasEmbeddedAudio()) return;
 
     // Pause whichever was currently playing before swapping
-    pauseYouTube();
     pauseAudioFile();
     embedded.playGen++;
     embedded.source?.pause();
@@ -630,20 +605,19 @@ export function switchRealAudioSource(source, { load = true } = {}) {
 export function isRealAudioAvailable() {
     const source = getRealAudioActiveSource();
     if (source === 'embedded') return hasEmbeddedAudio();
-    return source === 'local' ? isAudioFileAvailable() : isYouTubeAvailable();
+    return isAudioFileAvailable();
 }
 
-/** The recording the lock screen's seek buttons move: the file's own audio or the local file/stems, null for YouTube. */
+/** The recording the lock screen's seek buttons move: the file's own audio or the local file/stems, null when nothing plays. */
 export function getSeekableRealSource() {
     const kind = getRealAudioActiveSource();
     if (kind === 'embedded') return embedded.source;
     if (kind === 'local') return getLocalRecording()?.source || null;
-    // A YouTube video seeks too (the platform media controls' scrubber and +/-10 s buttons)
-    return getActiveRecording()?.source || null;
+    return null;
 }
 
 export function isRealAudioPlaying() {
-    return isYouTubePlaying() || isAudioFilePlaying() || Boolean(embedded.source?.isPlaying());
+    return isAudioFilePlaying() || Boolean(embedded.source?.isPlaying());
 }
 
 let cancelRealCountIn = null;
@@ -704,7 +678,6 @@ export function playPauseRealAudio() {
 export function pauseRealAudio() {
     handoffGen++; // a pause ends a sound that was being carried to the other slot
     cancelRealCountInFn();
-    pauseYouTube();
     pauseAudioFile();
     embedded.playGen++;
     embedded.source?.pause();
@@ -721,7 +694,6 @@ async function playPauseEmbeddedAudio() {
     if (token !== embedded.playGen) return;
     pauseSynthPlayer();
     clearSynthHighlights();
-    pauseYouTube();
     pauseAudioFile();
     setActiveAudioMode('real');
     syncEmbeddedFollower('play', true);
@@ -737,8 +709,6 @@ function startRealAudio() {
         playPauseEmbeddedAudio();
     } else if (getRealAudioActiveSource() === 'local') {
         playPauseAudioFile();
-    } else {
-        playPauseYouTube();
     }
 }
 
@@ -747,8 +717,6 @@ export function rewindRealAudio10Seconds() {
         if (embedded.source) embedded.source.seek(Math.max(0, embedded.source.getTimeMs() - 10000));
     } else if (getRealAudioActiveSource() === 'local') {
         rewindAudioFile10Seconds();
-    } else {
-        rewindYouTube10Seconds();
     }
 }
 
@@ -793,11 +761,6 @@ export function initRealAudioController() {
         updateGlobalAudioControls();
     });
 
-    // The player reports a video's title and channel once it has loaded: the slot rows name the video
-    onYouTubeEvent((e) => {
-        if (e.type === 'info') updateRecordingSlots();
-        else if (e.type === 'state' && e.playing) { embedded.playGen++; embedded.source?.pause(); }
-    });
     onTransportEvent((e) => {
         if (e.type === 'state') {
             if (e.playing) { embedded.playGen++; embedded.source?.pause(); }

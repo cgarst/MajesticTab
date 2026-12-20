@@ -6,7 +6,7 @@
 
 import { keyStorage } from '../folderLibraryPlayer.js';
 import { isPathKey, isPathAudioId, pathRemoveAudio } from '../folderLibraryPlayer.js';
-import { pauseYouTube, onYouTubeEvent, toggleYouTubePanel } from '../soundPlayer.js';
+import { toggleYouTubePanel } from '../soundPlayer.js';
 import { getSongKey } from '../songState.js';
 import { pauseSynthPlayer, clearSynthHighlights, onTransportEvent } from '../gpProcessor/gpPlayer.js';
 import { setActiveAudioMode, updateGlobalAudioControls } from '../utils/navigationUtils.js';
@@ -115,7 +115,6 @@ export async function playPauseAudioFile() {
     // One audio mode at a time
     pauseSynthPlayer();
     clearSynthHighlights();
-    pauseYouTube();
     setActiveAudioMode('audio');
     try {
         await state.source.play();
@@ -995,7 +994,6 @@ export function initAudioFilePlayer() {
     window.addEventListener(SYNC_CHANGED_EVENT, () => render());
 
     // Another audio mode starting stops this one; another panel opening closes this one
-    onYouTubeEvent((e) => { if (e.type === 'state' && e.playing) pauseAudioFile(); else if (e.type === 'info') render(); });
     onTransportEvent((e) => { if (e.type === 'state' && e.playing) pauseAudioFile(); });
     // A restore or sync can bring files in
     window.addEventListener(AUDIO_FILES_CHANGED_EVENT, () => refreshFiles());

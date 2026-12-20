@@ -18,7 +18,7 @@ import { showToast } from '../utils/toast.js';
 import { offerMapping, openMapping } from './mapRow.js';
 import { isShown } from '../utils/readerPanels.js';
 import { getInstrumentMode } from '../utils/tuningUtils.js';
-import { addVideo, extractVideoId, partVideos, moveVideoChoice, removeVideoChoice, getVideoInfo, VIDEO_LIST_CHANGED_EVENT } from '../soundPlayer.js';
+import { addVideo, extractVideoId, partVideos, moveVideoChoice, removeVideoChoice, VIDEO_LIST_CHANGED_EVENT } from '../soundPlayer.js';
 import { getSongKey, getDefaultQuery } from '../songState.js';
 import { pathVideoSharesRecording } from '../folderLibraryPlayer.js';
 import { switchRealAudioSlot, slotSelection, hasEmbeddedAudio, embeddedMix } from './realAudioController.js';
@@ -353,7 +353,6 @@ function currentTexts() {
         const sel = slotSelection(part);
         if (!sel) continue;
         if (sel.kind === 'embedded') texts[part] = EMBEDDED_TITLE;
-        else if (sel.kind === 'youtube') texts[part] = getVideoInfo(sel.videoId)?.title || 'A video';
         else {
             const set = sets.find((e) => e.file.id === sel.audioId);
             if (set) texts[part] = stemPartTexts(set.stems, getInstrumentMode())[part];
@@ -1015,7 +1014,7 @@ function getView(wrap, params) {
         const choose = button('se-add', 'Choose audio file', chooseFile);
         const web = button('se-add', 'Search the web', () => searchWeb(part));
         const watch = `https://www.youtube.com/watch?v=${params.videoId}`;
-        const run = { address: service.addressFor(watch), videoId: params.videoId, name: getVideoInfo(params.videoId)?.title || 'The song’s video' };
+        const run = { address: service.addressFor(watch), videoId: params.videoId, name: 'The song’s video' };
         // Asked at once the first time; after a failure or Cancel it waits to be asked
         if (!params.asked) { params.asked = true; params.run = run; fetchAudio(wrap, params); return title; }
         wrap.append(fact(run.name, 'The song’s video'), error, choose, web, actions(primary('Try again', () => start(run))));
