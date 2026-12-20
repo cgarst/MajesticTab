@@ -11,6 +11,11 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    # A version listed in build/release-scope.json goes only to the channels named there; see build/RELEASING.md.
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+      fdroid: ${{ steps.scope.outputs.fdroid }}
+      stores: ${{ steps.scope.outputs.stores }}
     steps:
       - uses: actions/checkout@v5
       - name: Tag must match app version
@@ -22,9 +27,13 @@ jobs:
           fi
       - name: Release notes must be written
         run: node build/release-notes.mjs > /dev/null
+      - name: Read the release's channels
+        id: scope
+        run: node build/release-scope.mjs | tee -a "$GITHUB_OUTPUT"
 
   build:
     needs: verify
+    if: needs.verify.outputs.full == 'true'
     uses: ./.github/workflows/build.yml
     secrets: inherit
     with:
@@ -33,6 +42,7 @@ jobs:
 
   libre:
     needs: verify
+    if: needs.verify.outputs.fdroid == 'true'
     uses: ./.github/workflows/android-libre.yml
     secrets: inherit
     with:
@@ -42,12 +52,13 @@ jobs:
   # reach the GitHub release or latest.json.
   store:
     needs: verify
+    if: needs.verify.outputs.stores != '[]'
     strategy:
       fail-fast: false
       matrix:
         # fdroid is built (signed) by the libre job for the release; F-Droid builds its own unsigned
         # copy from source. The appstore channels get a timestamp build number that stays above the TestFlight betas of the same version.
-        channel: [msstore, appstore-ios, appstore-mac]
+        channel: ${{ fromJSON(needs.verify.outputs.stores) }}
     uses: ./.github/workflows/store-build.yml
     secrets: inherit
     with:
@@ -57,7 +68,10 @@ jobs:
   # Submit the store binaries built above. These need the secrets listed in each job; a missing secret
   # fails only that job, never the GitHub release.
   publish-msstore:
-    needs: [build, store]
+    needs: [verify, build, store]
+    if: >-
+      ${{ !cancelled() && needs.store.result == 'success' && needs.build.result != 'failure' &&
+      contains(fromJSON(needs.verify.outputs.stores), 'msstore') }}
     runs-on: windows-latest
     steps:
       # Checkout first: it cleans untracked files, which would delete the downloaded artifact.
@@ -108,7 +122,10 @@ jobs:
   # External TestFlight distribution also happens in the lane when the TESTFLIGHT_GROUPS repo variable names the
   # external group(s). Skipped when the ASC_* secrets are missing.
   publish-appstore-ios:
-    needs: [build, store]
+    needs: [verify, build, store]
+    if: >-
+      ${{ !cancelled() && needs.store.result == 'success' && needs.build.result != 'failure' &&
+      contains(fromJSON(needs.verify.outputs.stores), 'appstore-ios') }}
     runs-on: xcode-27
     steps:
       # Checkout first: it cleans untracked files, which would delete the downloaded artifact.
@@ -137,7 +154,10 @@ jobs:
           bundle exec fastlane ios release ipa:"$(ls store-appstore-ios/*.ipa)"
 
   publish-appstore-mac:
-    needs: [build, store]
+    needs: [verify, build, store]
+    if: >-
+      ${{ !cancelled() && needs.store.result == 'success' && needs.build.result != 'failure' &&
+      contains(fromJSON(needs.verify.outputs.stores), 'appstore-mac') }}
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v5
@@ -164,8 +184,13 @@ jobs:
           fi
           bundle exec fastlane mac release pkg:"$(ls store-appstore-mac/*.pkg)"
 
+  # The GitHub release: every full release, and a limited one for fdroid (its libre APKs only).
   publish:
-    needs: [build, libre, store]
+    needs: [verify, build, libre, store]
+    if: >-
+      ${{ !cancelled() && needs.libre.result == 'success' &&
+      (needs.build.result == 'success' || needs.verify.outputs.full == 'false') &&
+      (needs.store.result == 'success' || needs.store.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -179,6 +204,7 @@ jobs:
       - name: Name assets MajesticTab-<version>-<platform>
         run: node build/name-release-assets.mjs artifacts "${GITHUB_REF_NAME#v}"
       - name: Build updater manifest
+        if: needs.verify.outputs.full == 'true'
         run: |
           node build/make-update-manifest.mjs artifacts "${GITHUB_REF_NAME#v}" \
             "https://github.com/${{ github.repository }}/releases/download/${GITHUB_REF_NAME}" \
@@ -190,13 +216,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          FULL: ${{ needs.verify.outputs.full }}
         run: |
           node build/release-notes.mjs > notes.md
-          gh release create "$GITHUB_REF_NAME" artifacts/* --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md
+          # A limited release has no latest.json and no desktop downloads: updaters and download links must stay on
+          # the last full release.
+          latest=()
+          if [ "$FULL" != "true" ]; then latest=(--latest=false); fi
+          gh release create "$GITHUB_REF_NAME" artifacts/* --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md "${latest[@]}"
 
   # Update the F-Droid recipe after the GitHub release has uploaded the three signed libre APKs.
   publish-fdroid:
     needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -239,7 +271,8 @@ jobs:
   # downloads the *.flatpak assets from this release). Needs the FLATPAK_REPO_TOKEN secret: a fine-grained token with
   # Contents read/write on cgarst/zathu-flatpak. Skipped when it is missing.
   publish-flatpak:
-    needs: publish
+    needs: [verify, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.verify.outputs.full == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - name: Publish to the Zathu Flatpak repo
@@ -294,6 +327,7 @@ jobs:
   # so TestFlight testers get stable's features right away.
   trigger-betas:
     needs: bump-next
+    if: ${{ !cancelled() && needs.bump-next.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       actions: write

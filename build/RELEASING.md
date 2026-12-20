@@ -6,12 +6,20 @@ Read when cutting a release, writing release notes or maintaining the F-Droid re
 
 "Cut a release" (optionally with a version; default is the next patch) means the steps below, on `main` with a clean tree. Pushing a `v*` tag is what triggers `.github/workflows/release.yml` (GitHub release, updater manifest, Microsoft Store and App Store publishing), so it is the one outward-facing step.
 
-1. Pick the version: next patch unless told otherwise, and confirm the previous tag is an ancestor of HEAD.
+1. Pick the version: next patch unless told otherwise, and confirm the previous tag is an ancestor of HEAD. Check `build/release-scope.json`: a listed version does not go to every channel.
 2. Draft the notes from `git log <previous tag>..HEAD` per Release Notes below and **wait for the user's approval of the text**.
 3. The version is already bumped: `bump-next` in `release.yml` bumps main to the next patch after every release, so main carries the version being released, with `support/listing/changelogs/<version>.txt` holding the default line "- Bug fixes and stability improvements" and its fastlane symlink. For a minor or major release (or the very first bump), run `node build/bump-version.mjs <version>` first; it updates `version`, `bundle.android.versionCode`, the versionCode example in `build/AGENTS.md`, and creates the changelog file and symlink. The F-Droid recipe lives in F-Droid's `fdroiddata` repo (`metadata/net.zathu.majestictab.yml`), not here, and F-Droid's auto-update adds each new tag.
 4. Overwrite `support/listing/changelogs/<version>.txt` with the approved notes and commit as `Release notes for <version>` (or `Bump to <version>` when step 3 ran the script).
 5. Once the user has approved the notes, tag and push without asking again: asking to cut a release is the authorization. `git tag v<version>` on that commit, then `git push origin main v<version>`. Do not tag or push if the notes were never approved, and never move or delete a pushed tag.
 6. The `publish-fdroid` job in `.github/workflows/release.yml` automatically updates and pushes `metadata/net.zathu.majestictab.yml` on branch `net.zathu.majestictab` of `corey.garst/fdroiddata` (via `build/update-fdroid-recipe.py` and `FDROID_GITLAB_PAT`) after `publish` uploads the signed `libre` APKs. (If `FDROID_GITLAB_PAT` is missing or a manual catch-up is needed, update `~/code/fdroiddata` per Maintaining the F-Droid recipe below.)
+
+## Limited releases (hotfixes for some channels)
+
+To ship a fix to some channels only, give it the next patch number and list it in `build/release-scope.json`, for example `{ "1.3.4": ["fdroid"] }`, committed before the tag. The channels are `fdroid`, `msstore`, `appstore-ios` and `appstore-mac`; the desktop, Linux, Play and Flatpak builds only ship in a full release. A version that is not listed goes everywhere. Tag and push as usual.
+
+- With `fdroid`, the GitHub release holds only the libre APKs, is not marked latest and has no `latest.json`, so updaters and download links stay on the last full release. Without it there is no GitHub release.
+- `main` is bumped afterwards as usual, and other channels skip the number.
+- The next full release's notes cover everything since the last **full** release, not since the limited one.
 
 ## After a release, and betas
 
