@@ -19,6 +19,39 @@ const shortReason = (r) => String(r || 'it could not finish').split(/\.\s/)[0].r
 
 let running = false;
 
+/**
+ * Where the library is, in the words the device's file manager uses; '' when it is not known. A chosen phone folder goes by its name (an Android
+ * one by its path, when its URI says it), iCloud Drive and the phone's own folders by where Finder or Files shows them, any other by its path.
+ */
+export function describeLibraryPlace(place, { userAgent = globalThis.navigator?.userAgent || '', touchPoints = globalThis.navigator?.maxTouchPoints || 0 } = {}) {
+    if (!place?.root) return '';
+    if (place.kind === 'saf-folder') {
+        // the system's storage provider names a folder `<volume>:<path>` in its tree URI; other providers' ids are opaque
+        const uri = String(place.uri?.uri || place.uri || '');
+        const id = /\/\/com\.android\.externalstorage\.documents\/tree\/([^/]+)/.exec(uri)?.[1];
+        let at = '';
+        try { at = id ? decodeURIComponent(id) : ''; } catch { /* the name will do */ }
+        const [volume, ...rest] = at.split(':');
+        const path = rest.join(':').split('/').filter(Boolean);
+        return path.length ? [volume === 'primary' ? 'Internal storage' : 'SD card', ...path].join(' > ') : place.name || place.root;
+    }
+    const cloud = /\/Mobile Documents\/iCloud~[^/]+\/Documents(?:\/(.*))?$/.exec(place.root);
+    if (cloud) return ['iCloud Drive', 'MajesticTab', ...(cloud[1] || '').split('/').filter(Boolean)].join(' > ');
+    if (place.name) return place.name;
+    if (/android/i.test(userAgent) && place.root.startsWith('/data/')) return "MajesticTab's own storage on this device";
+    const own = /\/Containers\/Data\/Application\/[^/]+\/Documents\/(.+)$/.exec(place.root);
+    if (own && (/iphone|ipad|ipod/i.test(userAgent) || (touchPoints > 1 && /macintosh/i.test(userAgent)))) {
+        return [/iphone|ipod/i.test(userAgent) ? 'On My iPhone' : 'On My iPad', 'MajesticTab', ...own[1].split('/')].join(' > ');
+    }
+    return place.root;
+}
+
+/** The "Library folder" row's help text says where the library is; it keeps its general text while that is not known. */
+export function showLibraryPlace(help) {
+    const where = describeLibraryPlace(getFolderLibrary()?.place?.());
+    if (help && where) help.textContent = where;
+}
+
 function button(label, onClick, { primary = false } = {}) {
     const b = el('button', primary ? 'btn btn-sm btn-theme-primary px-4' : 'btn btn-sm btn-theme-outline px-3', label);
     b.type = 'button';
@@ -51,7 +84,7 @@ async function render(slot) {
     let place = lib.place();   // known since startup: no rescan or file count, so the task shows right away
     if (!place) { try { await lib.refresh(); } catch { /* show the folder controls even when the current folder cannot be read */ } place = lib.place(); }   // the store is not open yet (only right after the app starts)
     if (!loc.folderPlaceAvailable()) return;
-    box.append(el('p', 'conv-lead', place ? `Your library is in ${place.name || place.root}.` : 'Your current library folder could not be read.'));
+    box.append(el('p', 'conv-lead', place ? `Your library is in ${describeLibraryPlace(place) || 'the app'}.` : 'Your current library folder could not be read.'));
     if (isDesktop()) {
         const icloud = await import('./icloudDrive.js');
         box.append(actions(button('Change folder', () => changeFolder(box, place)), place ? button('Move folder', () => moveFolder(box, place)) : null,
@@ -149,7 +182,7 @@ async function moveFolder(box, place) {
     const picked = await pickFolder('Choose where to move the library');
     if (!picked || picked === place.root) return;
     box.replaceChildren(
-        el('p', 'conv-lead', `Move your library from ${place.root} to ${picked}?`),
+        el('p', 'conv-lead', `Move your library from ${describeLibraryPlace(place)} to ${picked}?`),
         el('p', 'conv-sub', 'The app restarts when the move finishes.'),
         actions(button('Cancel', () => render(box.parentElement)), button('Move', () => move(box, picked), { primary: true })),
     );

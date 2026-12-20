@@ -514,9 +514,11 @@ export function initSettingsPage() {
     // A browser without its library flag (libraryHere.js) has no Data management pane: nothing below is shown (the flag is set in localStorage)
     const libraryRows = libraryHere();
     // Library files first: what is on this device, where it is kept, and (Android) showing it in the Files app
+    const placeTask = taskRow('libplace', 'Library folder', 'Where this device keeps your library, and moving it to another folder.', 'Open', false, 'Library folder');
+    libraryPlaceHelp = placeTask[0].querySelector('.st span');
     if (libraryRows) panes.library?.appendChild(taskGroup('Library files',
         [createStorageDiagram()],
-        taskRow('libplace', 'Library folder', 'Where this device keeps your library, and moving it to another folder.', 'Open', false, 'Library folder'),
+        placeTask,
         [androidLibraryFilesAvailable() ? makeAndroidLibraryFilesRow() : null]));
     if (libraryRows) panes.library?.appendChild(taskGroup('Back up and restore',
         ...[taskRow('backup', 'Create a backup', 'Save your library to one file you keep.', 'Create'),
@@ -770,6 +772,7 @@ let built = null;
 let parking = null;
 
 let wantedSection = null;
+let libraryPlaceHelp = null;   // the Library folder row's text: where the library is
 
 /** The next time the page is mounted it opens this section: for a link to it from elsewhere. */
 export function openSettingsSectionOnNextMount(id) {
@@ -785,6 +788,7 @@ export function mountSettingsPage(container) {
         soundPane.appendChild(sf);
     }
     refreshReading();
+    import('../libraryPlaceUi.js').then((m) => m.showLibraryPlace(libraryPlaceHelp)).catch(() => { /* the general text stays */ });
     built.resetToList();
     if (wantedSection) built.show(wantedSection);
     wantedSection = null;
