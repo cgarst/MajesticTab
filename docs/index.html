@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>MajesticTab - Guitar Tab Reader and Practice App</title>
-  <meta name="description" content="MajesticTab is a guitar tab reader and practice app with no subscriptions and no ads. Open Guitar Pro, PDF, and text tabs, hear every track, follow a virtual fretboard, tune your guitar, and jam with friends. Works offline.">
+  <meta name="description" content="Mute the guitar on your favorite recording and play it yourself. MajesticTab is an open source guitar tab reader and practice app for Guitar Pro, PDF and text tabs. No subscriptions, no ads, works offline.">
   <meta name="theme-color" content="#1e2636">
   <meta name="google-site-verification" content="5sKJsl94afyTk8Pkce6pO-hymkdKBY6NWj-wfZMaCDA" />
   <link rel="canonical" href="https://majestictab.zathu.net/">
@@ -14,7 +14,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="MajesticTab">
   <meta property="og:title" content="MajesticTab - Guitar Tab Reader and Practice App">
-  <meta property="og:description" content="Open Guitar Pro, PDF, and text tabs. Hear every track, follow a virtual fretboard, tune your guitar, and jam with friends. No subscriptions, no ads, works offline.">
+  <meta property="og:description" content="Mute the guitar on your favorite recording and play it yourself. Slow it down, loop the hard parts, fit any tab to your tuning. No subscriptions, no ads, works offline.">
   <meta property="og:url" content="https://majestictab.zathu.net/">
   <meta property="og:image" content="https://majestictab.zathu.net/img/app/og.jpg">
   <meta property="og:image:width" content="1200">
@@ -23,7 +23,7 @@
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="MajesticTab - Guitar Tab Reader and Practice App">
-  <meta name="twitter:description" content="Open Guitar Pro, PDF, and text tabs. Hear every track, follow a virtual fretboard, tune your guitar, and jam with friends.">
+  <meta name="twitter:description" content="Mute the guitar on your favorite recording and play it yourself. Slow it down, loop the hard parts, fit any tab to your tuning.">
   <meta name="twitter:image" content="https://majestictab.zathu.net/img/app/og.jpg">
   <script type="application/ld+json">
   {
@@ -40,7 +40,7 @@
         "@id": "https://majestictab.zathu.net/#app",
         "name": "MajesticTab",
         "url": "https://majestictab.zathu.net/",
-        "description": "Guitar tab reader and practice app for Guitar Pro, PDF, and text tabs with multi-track playback, a virtual fretboard, a tuner, and local-network jam mode. No subscriptions, no ads, no account.",
+        "description": "Guitar tab reader and practice app for Guitar Pro, PDF, and text tabs. Mute the guitar on the original recording and play it yourself, with a virtual fretboard, a tuner, and local-network jam mode. No subscriptions, no ads, no account.",
         "applicationCategory": "MusicApplication",
         "operatingSystem": "Windows, macOS, Linux, Android, iOS, iPadOS",
         "image": "https://majestictab.zathu.net/img/app/og.jpg",
@@ -60,17 +60,17 @@
   <script>document.documentElement.classList.add('js');</script>
 </head>
 <body>
-<a class="skip" href="#compare">Skip to content</a>
+<a class="skip" href="#stems">Skip to content</a>
 
 <header class="top">
   <div class="wrap">
     <a class="brand" href="#top" aria-label="MajesticTab home"><span class="tile"><img src="icons/mark.svg" width="28" height="29" alt=""></span><span>Majestic<b>Tab</b></span></a>
     <nav class="nav" aria-label="Main">
-      <a href="#compare">Compare</a>
-      <a href="#original">Original audio</a>
+      <a href="#stems">Play along</a>
       <a href="#library">Library</a>
       <a href="#sources">Sources</a>
       <a href="#jam">Jam</a>
+      <a href="#compare">Compare</a>
       <a href="#pricing">Pricing</a>
       <a href="guide/">Guide</a>
       <a class="btn" href="#download">Download</a>
@@ -82,12 +82,12 @@
 <section class="hero" aria-labelledby="hero-h">
   <div class="wrap">
     <div>
-      <h1 id="hero-h">The open source guitar tab reader for all your devices</h1>
-      <p class="lead">See every guitar part together, mute the guitar on the original recording and take over, and rework any tab to your tuning.</p>
-      <p class="sub muted">MajesticTab opens Guitar Pro files, PDFs and text tabs, and works offline.</p>
+      <h1 id="hero-h">Mute the guitar on your favorite song and play it yourself</h1>
+      <p class="lead">MajesticTab shows you the tab and follows the recording. Slow it down, loop the hard parts and fit any tab to your tuning.</p>
+      <p class="sub muted">The open source guitar tab reader for Guitar Pro files, PDFs and text tabs, on all your devices.</p>
       <div class="hero-act">
         <a class="btn" href="#download">Get MajesticTab</a>
-        <a class="text-link" href="#compare">See how it compares</a>
+        <a class="text-link" href="#original">See how it works</a>
       </div>
       <p class="hero-meta">No subscriptions<span class="dot">·</span>no account<span class="dot">·</span>works offline<br>For iPhone, iPad, Mac, Windows, Android, Linux, Steam Deck and the web.</p>
     </div>
@@ -107,7 +107,294 @@
   </div>
 </section>
 
-<section class="sec band" id="compare" aria-labelledby="cmp-h">
+<section class="sec" id="stems" aria-labelledby="stems-h">
+  <div class="wrap">
+    <div class="sec-head rv">
+      <h2 id="stems-h">Take over the guitar part</h2>
+      <p class="muted">No backing track to hunt for. MajesticTab makes one from your audio file of the song, by splitting it into stems: a separate track for each instrument.</p>
+    </div>
+    <div class="feat-grid">
+      <div class="fgroup rv">
+        <h3>Be the guitarist in the band</h3>
+        <p>Play along with the real drums, bass and vocals, with the recorded guitar out of the way. In bass mode, the bass drops out instead.</p>
+      </div>
+      <div class="fgroup rv" style="--d:1">
+        <h3>Hear exactly what to play</h3>
+        <p>Play the guitar on its own, slow it down, and pick out the part that was buried in the mix. Or set the volume of each instrument yourself.</p>
+      </div>
+      <div class="fgroup rv" style="--d:2">
+        <h3>On your device</h3>
+        <p>Nothing is uploaded. Works in the Windows app, on Macs with Apple silicon, on iPhones and iPads with enough memory and on Android devices with at least 8 GB of RAM. The first split downloads a model of about 75 MB.</p>
+      </div>
+    </div>
+    <p class="muted rv" style="margin-top:32px">The parts are estimates, so you can often hear a little of one instrument in another.</p>
+  </div>
+</section>
+
+<section class="sec band" id="original" aria-labelledby="orig-h">
+  <div class="wrap">
+    <div class="sec-head rv">
+      <h2 id="orig-h">Play along with the original recording</h2>
+      <p class="muted">Link your tab to an audio file or a YouTube video, and the cursor follows along.</p>
+    </div>
+    <div class="steps">
+      <div class="step rv">
+        <div class="step-text">
+          <h3>Add the audio and it lines itself up</h3>
+          <p>Add a song's audio file to its Guitar Pro tab and MajesticTab places every bar for you, then tells you which ones are worth checking. Link a YouTube video and a marker moves down the page as it plays, paced to the video's length. To get a cursor on the exact beat, use Tap along and click each bar as you hear it. You can use Tap along to correct a file, too. Once a recording is mapped, the cursor follows it through tempo changes and live drift, and so do the metronome and count-in.</p>
+          <p>Staff-based text tabs with a linked MIDI file are aligned to it automatically. Other PDF and text tabs are not mapped on their own, but you can tap along to map their pages or lines.</p>
+          <p class="names">Automatic mapping<span class="dot">·</span>YouTube<span class="dot">·</span>audio files</p>
+        </div>
+        <figure class="shot"><picture><source media="(max-width: 767px)" srcset="img/app/original-phone.webp" width="780" height="1688"><img src="img/app/original.webp" width="2880" height="1800" alt="The Recording panel with the original recording and a backing track, and a YouTube or local audio source" loading="lazy"></picture></figure>
+      </div>
+    </div>
+    <div class="feat-grid" style="margin-top:64px">
+      <div class="fgroup rv">
+        <h3>Fix a stretch of bars</h3>
+        <p>Re-tap a range of bars, nudge a point and audition the moment around it, or snap a tap to the nearest sound in your audio file.</p>
+      </div>
+      <div class="fgroup rv" style="--d:1">
+        <h3>A backing track too</h3>
+        <p>Attach a separate backing track to the same tab and map it the same way, then switch between the original and the backing track.</p>
+      </div>
+      <div class="fgroup rv" style="--d:2">
+        <h3>Your audio stays yours</h3>
+        <p>Audio files live on your device and travel with your backups. Export a song as an <a href="https://cgarst.github.io/MusicPackSpec/">open Music Pack (.mpak)</a> file, and its score, recordings and map points stay together.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="guitar" aria-labelledby="gt-h">
+  <div class="wrap">
+    <div class="step rv">
+      <div class="step-text">
+        <h2 id="gt-h">Make any tab fit your guitar</h2>
+        <p style="margin-top:16px">Show a Guitar Pro tab on 7 or 8 strings, or move the frets to suit your tuning or capo. Every note keeps its pitch. You can also transpose the song. It resets when you close the song unless you save it, either for that song or as your usual guitar.</p>
+        <p class="names">Shift frets<span class="dot">·</span>capo<span class="dot">·</span>transpose<span class="dot">·</span>7 and 8 string</p>
+      </div>
+      <figure class="shot"><picture><source media="(max-width: 767px)" srcset="img/app/guitar-phone.webp" width="780" height="1688"><img src="img/app/guitar.webp" width="2880" height="1800" alt="The Guitar panel showing the strings a tab is written for, 7 and 8 string options, and a rewrite for your own tuning" loading="lazy"></picture></figure>
+    </div>
+  </div>
+</section>
+
+<section class="sec band" id="reader" aria-labelledby="reader-h">
+  <div class="wrap">
+    <div class="reader">
+      <h2 id="reader-h" class="rv">One reader, five buttons</h2>
+      <div>
+        <div class="tabs" role="tablist" aria-label="Reader buttons">
+          <button class="tab" role="tab" id="t-view" aria-controls="p-view" aria-selected="true" data-p="view">View</button>
+          <button class="tab" role="tab" id="t-practice" aria-controls="p-practice" aria-selected="false" tabindex="-1" data-p="practice">Practice</button>
+          <button class="tab" role="tab" id="t-tracks" aria-controls="p-tracks" aria-selected="false" tabindex="-1" data-p="tracks">Tracks</button>
+          <button class="tab" role="tab" id="t-guitar" aria-controls="p-guitar" aria-selected="false" tabindex="-1" data-p="guitar">Guitar</button>
+          <button class="tab" role="tab" id="t-tools" aria-controls="p-tools" aria-selected="false" tabindex="-1" data-p="tools">Tools</button>
+        </div>
+        <div class="panel" role="tabpanel" id="p-view" aria-labelledby="t-view" data-p="view">
+          <h3>View</h3>
+          <p>Layout, notation, size, paper and the pages shown. Scroll or page mode, tab only or tab with standard notation, a light or dark sheet.</p>
+        </div>
+        <div class="panel" role="tabpanel" id="p-practice" aria-labelledby="t-practice" data-p="practice" hidden>
+          <h3>Practice</h3>
+          <p>Speed from 50% to 125%, the loop range, the metronome and a count-in. Learn a solo slowly, then bring it up to tempo.</p>
+        </div>
+        <div class="panel" role="tabpanel" id="p-tracks" aria-labelledby="t-tracks" data-p="tracks" hidden>
+          <h3>Tracks</h3>
+          <p>Which tracks to show and hear, their levels and their color. Switch to one guitar, or to everything but the guitars.</p>
+        </div>
+        <div class="panel" role="tabpanel" id="p-guitar" aria-labelledby="t-guitar" data-p="guitar" hidden>
+          <h3>Guitar</h3>
+          <p>Strings, tuning and capo for the guitar in your hands. It resets when you close the song unless you save it, either for that song or as your usual guitar.</p>
+        </div>
+        <div class="panel" role="tabpanel" id="p-tools" aria-labelledby="t-tools" data-p="tools" hidden>
+          <h3>Tools</h3>
+          <p>A chord library, scales, the circle of fifths, a fretboard, a tuner and a metronome are one tap from the score.</p>
+        </div>
+      </div>
+      <div class="pfig-wrap">
+        <figure class="pfig is-on" data-p="view">
+          <picture><source media="(max-width: 767px)" srcset="img/app/view-phone.webp" width="780" height="1688"><img src="img/app/view.webp" width="2880" height="1800" alt="The View panel in the MajesticTab reader, with layout, notation, size and paper options over a Guitar Pro tab" loading="lazy"></picture>
+        </figure>
+        <figure class="pfig" data-p="practice">
+          <picture><source media="(max-width: 767px)" srcset="img/app/practice-phone.webp" width="780" height="1688"><img src="img/app/practice.webp" width="2880" height="1800" alt="The Practice panel with speed presets, loop bars, a metronome and a count-in" loading="lazy"></picture>
+        </figure>
+        <figure class="pfig" data-p="tracks">
+          <picture><source media="(max-width: 767px)" srcset="img/app/tracks-phone.webp" width="780" height="1688"><img src="img/app/tracks.webp" width="2880" height="1800" alt="The Tracks panel with a toggle for each guitar and a color-by-track switch" loading="lazy"></picture>
+        </figure>
+        <figure class="pfig" data-p="guitar">
+          <picture><source media="(max-width: 767px)" srcset="img/app/guitar-phone.webp" width="780" height="1688"><img src="img/app/guitar.webp" width="2880" height="1800" alt="The Guitar panel with strings, tuning and capo for the guitar in your hands" loading="lazy"></picture>
+        </figure>
+        <figure class="pfig" data-p="tools">
+          <picture><source media="(max-width: 767px)" srcset="img/app/tools-phone.webp" width="780" height="1688"><img src="img/app/tools.webp" width="2880" height="1800" alt="The Tools menu listing the chord library, scales, circle of fifths, fretboard, tuner and metronome" loading="lazy"></picture>
+        </figure>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="library" aria-labelledby="lib-h">
+  <div class="wrap">
+    <div class="sec-head rv">
+      <h2 id="lib-h">A library built around your songs</h2>
+      <p class="muted">MajesticTab builds a real library around the songs you play, so every tab has a home.</p>
+    </div>
+    <div class="steps">
+      <div class="step rv">
+        <div class="step-text">
+          <h3>Artists, albums and tracklists</h3>
+          <p>Add the songs or albums you play, then link your Guitar Pro, PDF and text tabs, audio tracks, stems and YouTube videos to them. MajesticTab fetches artist discographies, album covers, release years and track orders, so what you add matches the real releases.</p>
+          <p class="names">Several tabs per song<span class="dot">·</span>pin songs<span class="dot">·</span>search as you type<span class="dot">·</span>reopen the last tab you used</p>
+        </div>
+        <figure class="shot"><picture><source media="(max-width: 767px)" srcset="img/app/library-phone.webp" width="780" height="1688"><img src="img/app/library.webp" width="2880" height="1800" alt="The MajesticTab library with an artist selected, showing albums, tracklists and the tabs linked to each song" loading="lazy"></picture></figure>
+      </div>
+      <div class="step rv">
+        <div class="step-text">
+          <h3>Browse by tuning</h3>
+          <p>Every song knows its tuning. Group your library by Standard, Drop D, D Standard, DADGAD, 7-string or a tuning of your own, and build a set that needs no retuning between songs.</p>
+        </div>
+        <figure class="shot"><picture><source media="(max-width: 767px)" srcset="img/app/tunings-phone.webp" width="780" height="1688"><img src="img/app/tunings.webp" width="2880" height="1800" alt="The Tunings view listing each tuning with its strings and the number of songs in it" loading="lazy"></picture></figure>
+      </div>
+    </div>
+    <div class="feat-grid" style="margin-top:64px">
+      <div class="fgroup rv">
+        <h3>Custom music and folders</h3>
+        <p>Add originals, exercises or jams outside artist discographies and organize them in nested folders.</p>
+      </div>
+      <div class="fgroup rv" id="setlists" style="--d:1">
+        <h3>Setlists and collections</h3>
+        <p>Build your gig or rehearsal order, or group tabs into playlists, exercises and tuning categories.</p>
+      </div>
+      <div class="fgroup rv" style="--d:2">
+        <h3>Classical tab browser</h3>
+        <p>Search and open classical guitar tabs and MIDI files from the built-in archive.</p>
+      </div>
+      <div class="fgroup rv" id="bulk">
+        <h3>Bulk import, search and stems</h3>
+        <p>Import folders of tabs or audio, search for missing tabs across your library, or split stems in a queue.</p>
+      </div>
+      <div class="fgroup rv" style="--d:1">
+        <h3>Song packs and PDFs</h3>
+        <p>Export your songs as open .mpak song packs, or one tab as a printable PDF.</p>
+      </div>
+      <div class="fgroup rv" style="--d:2">
+        <h3>One-file backup</h3>
+        <p>Export or restore your library, settings and SoundFonts in one .mtbackup file.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec band" id="sources" aria-labelledby="src-h">
+  <div class="wrap">
+    <div class="sec-head rv">
+      <h2 id="src-h">Your tabs, wherever they live</h2>
+      <p class="muted">You choose where tabs come from, and where your backups and synced library go.</p>
+    </div>
+    <div class="feat-grid">
+      <div class="fgroup rv">
+        <h3>On your device</h3>
+        <p>Open Guitar Pro, PDF, text, MIDI and Music Pack (.mpak) files from your device. You can open a single file without adding it to your library.</p>
+        <p class="names">Offline-first</p>
+      </div>
+      <div class="fgroup rv" style="--d:1">
+        <h3>Your own sync folder</h3>
+        <p>Your library is stored as ordinary folders and files on your device. Point it at iCloud Drive, Google Drive, Syncthing, Dropbox, Nextcloud or any synced folder to keep devices in step, or back up to one .mtbackup file.</p>
+        <p class="names">Plain folders<span class="dot">·</span>iCloud Drive<span class="dot">·</span>Syncthing</p>
+      </div>
+      <div class="fgroup rv" style="--d:2">
+        <h3>Search the web for tabs</h3>
+        <p>Start a search from any song with your chosen search provider. Every tab you add lands in your library with its album metadata, tuning and track details filled in.</p>
+        <p class="names">Search providers<span class="dot">·</span>Album metadata</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec band2" id="jam" aria-labelledby="jam-h">
+  <div class="wrap">
+    <div class="sec-head rv">
+      <h2 id="jam-h">Jam on the same page, in the same room</h2>
+      <p class="lead muted">One player hosts a session on the local network and everyone else joins from their own device. Playback position and YouTube stay in sync, so the whole band is on the same bar at the same time.</p>
+    </div>
+    <div class="feat-grid four">
+      <div class="fgroup rv">
+        <h3>Join with a QR code</h3>
+        <p>Each host address has a copy button and a QR code, so players can join from a phone in seconds.</p>
+      </div>
+      <div class="fgroup rv" style="--d:1">
+        <h3>Share any song type</h3>
+        <p>Guitar Pro, PDF and text tabs all open for every player.</p>
+      </div>
+      <div class="fgroup rv" style="--d:2">
+        <h3>Give everyone a track</h3>
+        <p>Assign each guitarist a part. Play only the assigned tracks, or only the backing tracks.</p>
+      </div>
+      <div class="fgroup rv" style="--d:3">
+        <h3>Control the audio</h3>
+        <p>Mute guests' audio, or let people without a track hear only the backing.</p>
+      </div>
+    </div>
+    <p class="small muted rv" style="margin-top:40px">Every MajesticTab app can host a Jam, and everyone else joins from their own app on the same network.</p>
+  </div>
+</section>
+
+<section class="sec" id="features" aria-labelledby="feat-h">
+  <div class="wrap">
+    <div class="sec-head rv">
+      <h2 id="feat-h">And the basics, done properly</h2>
+      <p class="muted">Everything else you expect from a tab reader is here.</p>
+    </div>
+    <div class="feat-grid">
+      <div class="fgroup rv">
+        <h3>Read</h3>
+        <p>See every guitar part together, scrolling or in pages. A color-coded bar ruler marks song sections, and Reading mode hides the controls.</p>
+      </div>
+      <div class="fgroup rv" style="--d:1">
+        <h3>PDF and text</h3>
+        <p>Condense multi-track PDFs by removing empty staves and margins, bookmark pages, split a PDF book into individual songs, or export any tab to PDF.</p>
+      </div>
+      <div class="fgroup rv" id="f-hear" style="--d:2">
+        <h3>Hear</h3>
+        <p>The built-in synth plays the tab offline with a mixer for every track or MIDI channel, room for your own sound libraries (SoundFonts), and audio latency compensation for Bluetooth.</p>
+      </div>
+      <div class="fgroup rv">
+        <h3>See</h3>
+        <p>The virtual fretboard lights up the current beat's notes in each track's color. It has a left-handed option. Folding phones also get tabletop and book layouts.</p>
+      </div>
+      <div class="fgroup rv" style="--d:1">
+        <h3>Practice</h3>
+        <p>Speed from 50% to 125%, loop the bars you are learning, use the visual count-in and metronome, and rewind ten seconds with one press.</p>
+      </div>
+      <div class="fgroup rv" id="f-tools" style="--d:2">
+        <h3>Tools and look</h3>
+        <p>A chord library for any tuning and capo, scales, the circle of fifths and a tuner. Nine app themes. Page turns by foot pedal or gamepad.</p>
+      </div>
+      <div class="fgroup rv">
+        <h3>Cast to a TV</h3>
+        <p>Show a Guitar Pro tab on a TV with sound, cursor and fretboard, through Google Cast, and AirPlay on Apple devices.</p>
+      </div>
+      <div class="fgroup rv" style="--d:1">
+        <h3>Scan pages</h3>
+        <p>Photograph a printed tab and MajesticTab turns the pictures into a PDF tab in your library.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec band" style="padding-block: 56px" aria-labelledby="facts-h">
+  <div class="wrap">
+    <h2 id="facts-h" class="sr">The short version</h2>
+    <dl class="facts-row rv">
+      <div><dt>5</dt><dd>platforms: iOS, macOS, Windows, Android and Linux, with iPad and Steam Deck included</dd></div>
+      <div><dt>3</dt><dd>kinds of tab file: Guitar Pro, PDF and text</dd></div>
+      <div><dt>6·7·8</dt><dd>strings: show any Guitar Pro tab on a 6, 7 or 8 string guitar, in your tuning</dd></div>
+      <div><dt>9</dt><dd>app themes, each with a light or dark sheet</dd></div>
+      <div><dt>0</dt><dd>ads, accounts or subscriptions</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="sec" id="compare" aria-labelledby="cmp-h">
   <div class="wrap">
     <div class="sec-head rv">
       <h2 id="cmp-h">How MajesticTab compares</h2>
@@ -383,285 +670,6 @@
         </table>
       </div>
     </div>
-  </div>
-</section>
-
-<section class="sec" id="original" aria-labelledby="orig-h">
-  <div class="wrap">
-    <div class="sec-head rv">
-      <h2 id="orig-h">Play along with the original recording</h2>
-      <p class="muted">Sync your tab to an audio file or a YouTube video, and the cursor follows along.</p>
-    </div>
-    <div class="steps">
-      <div class="step rv">
-        <div class="step-text">
-          <h3>Add the audio and it lines itself up</h3>
-          <p>Add a song's audio file to its Guitar Pro tab and MajesticTab places every bar for you, then tells you which ones are worth checking. Link a YouTube video and a marker moves down the page as it plays, paced to the video's length. To get a cursor on the exact beat, use Tap along and click each bar as you hear it. You can use Tap along to correct a file, too. Once a recording is mapped, the cursor follows it through tempo changes and live drift, and so do the metronome and count-in.</p>
-          <p>Staff-based text tabs with a linked MIDI file are aligned to it automatically. Other PDF and text tabs are not mapped on their own, but you can tap along to map their pages or lines.</p>
-          <p class="names">Automatic mapping<span class="dot">·</span>YouTube<span class="dot">·</span>audio files</p>
-        </div>
-        <figure class="shot"><picture><source media="(max-width: 767px)" srcset="img/app/original-phone.webp" width="780" height="1688"><img src="img/app/original.webp" width="2880" height="1800" alt="The Recording panel with the original recording and a backing track, and a YouTube or local audio source" loading="lazy"></picture></figure>
-      </div>
-    </div>
-    <div class="feat-grid" style="margin-top:64px">
-      <div class="fgroup rv">
-        <h3>Fix a stretch of bars</h3>
-        <p>Re-tap a range of bars, nudge a point and audition the moment around it, or snap a tap to the nearest sound in your audio file.</p>
-      </div>
-      <div class="fgroup rv" style="--d:1">
-        <h3>A backing track too</h3>
-        <p>Attach a separate backing track to the same tab and map it the same way, then switch between the original and the backing track.</p>
-      </div>
-      <div class="fgroup rv" style="--d:2">
-        <h3>Your audio stays yours</h3>
-        <p>Audio files live on your device and travel with your backups. Export a song as an <a href="https://cgarst.github.io/MusicPackSpec/">open Music Pack (.mpak)</a> file, and its score, recordings and map points stay together.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="sec band" id="stems" aria-labelledby="stems-h">
-  <div class="wrap">
-    <div class="sec-head rv">
-      <h2 id="stems-h">Take over the guitar part</h2>
-      <p class="muted">No backing track to hunt for. MajesticTab makes one from your audio file of the song, by splitting it into stems: a separate track for each instrument.</p>
-    </div>
-    <div class="feat-grid">
-      <div class="fgroup rv">
-        <h3>Be the guitarist in the band</h3>
-        <p>Play along with the real drums, bass and vocals, with the recorded guitar out of the way. In bass mode, the bass drops out instead.</p>
-      </div>
-      <div class="fgroup rv" style="--d:1">
-        <h3>Hear exactly what to play</h3>
-        <p>Play the guitar on its own, slow it down, and pick out the part that was buried in the mix. Or set the volume of each instrument yourself.</p>
-      </div>
-      <div class="fgroup rv" style="--d:2">
-        <h3>On your device</h3>
-        <p>Nothing is uploaded. Works in the Windows app, on Macs with Apple silicon, on iPhones and iPads with enough memory and on Android devices with at least 8 GB of RAM. The first split downloads a model of about 75 MB.</p>
-      </div>
-    </div>
-    <p class="muted rv" style="margin-top:32px">The parts are estimates, so you can often hear a little of one instrument in another.</p>
-  </div>
-</section>
-
-<section class="sec" id="guitar" aria-labelledby="gt-h">
-  <div class="wrap">
-    <div class="step rv">
-      <div class="step-text">
-        <h2 id="gt-h">Make any tab fit your guitar</h2>
-        <p style="margin-top:16px">Show a Guitar Pro tab on 7 or 8 strings, or move the frets to suit your tuning or capo. Every note keeps its pitch. You can also transpose the song. It resets when you close the song unless you save it, either for that song or as your usual guitar.</p>
-        <p class="names">Shift frets<span class="dot">·</span>capo<span class="dot">·</span>transpose<span class="dot">·</span>7 and 8 string</p>
-      </div>
-      <figure class="shot"><picture><source media="(max-width: 767px)" srcset="img/app/guitar-phone.webp" width="780" height="1688"><img src="img/app/guitar.webp" width="2880" height="1800" alt="The Guitar panel showing the strings a tab is written for, 7 and 8 string options, and a rewrite for your own tuning" loading="lazy"></picture></figure>
-    </div>
-  </div>
-</section>
-
-<section class="sec band" id="reader" aria-labelledby="reader-h">
-  <div class="wrap">
-    <div class="reader">
-      <h2 id="reader-h" class="rv">One reader, five buttons</h2>
-      <div>
-        <div class="tabs" role="tablist" aria-label="Reader buttons">
-          <button class="tab" role="tab" id="t-view" aria-controls="p-view" aria-selected="true" data-p="view">View</button>
-          <button class="tab" role="tab" id="t-practice" aria-controls="p-practice" aria-selected="false" tabindex="-1" data-p="practice">Practice</button>
-          <button class="tab" role="tab" id="t-tracks" aria-controls="p-tracks" aria-selected="false" tabindex="-1" data-p="tracks">Tracks</button>
-          <button class="tab" role="tab" id="t-guitar" aria-controls="p-guitar" aria-selected="false" tabindex="-1" data-p="guitar">Guitar</button>
-          <button class="tab" role="tab" id="t-tools" aria-controls="p-tools" aria-selected="false" tabindex="-1" data-p="tools">Tools</button>
-        </div>
-        <div class="panel" role="tabpanel" id="p-view" aria-labelledby="t-view" data-p="view">
-          <h3>View</h3>
-          <p>Layout, notation, size, paper and the pages shown. Scroll or page mode, tab only or tab with standard notation, a light or dark sheet.</p>
-        </div>
-        <div class="panel" role="tabpanel" id="p-practice" aria-labelledby="t-practice" data-p="practice" hidden>
-          <h3>Practice</h3>
-          <p>Speed from 50% to 125%, the loop range, the metronome and a count-in. Learn a solo slowly, then bring it up to tempo.</p>
-        </div>
-        <div class="panel" role="tabpanel" id="p-tracks" aria-labelledby="t-tracks" data-p="tracks" hidden>
-          <h3>Tracks</h3>
-          <p>Which tracks to show and hear, their levels and their color. Switch to one guitar, or to everything but the guitars.</p>
-        </div>
-        <div class="panel" role="tabpanel" id="p-guitar" aria-labelledby="t-guitar" data-p="guitar" hidden>
-          <h3>Guitar</h3>
-          <p>Strings, tuning and capo for the guitar in your hands. It resets when you close the song unless you save it, either for that song or as your usual guitar.</p>
-        </div>
-        <div class="panel" role="tabpanel" id="p-tools" aria-labelledby="t-tools" data-p="tools" hidden>
-          <h3>Tools</h3>
-          <p>A chord library, scales, the circle of fifths, a fretboard, a tuner and a metronome are one tap from the score.</p>
-        </div>
-      </div>
-      <div class="pfig-wrap">
-        <figure class="pfig is-on" data-p="view">
-          <picture><source media="(max-width: 767px)" srcset="img/app/view-phone.webp" width="780" height="1688"><img src="img/app/view.webp" width="2880" height="1800" alt="The View panel in the MajesticTab reader, with layout, notation, size and paper options over a Guitar Pro tab" loading="lazy"></picture>
-        </figure>
-        <figure class="pfig" data-p="practice">
-          <picture><source media="(max-width: 767px)" srcset="img/app/practice-phone.webp" width="780" height="1688"><img src="img/app/practice.webp" width="2880" height="1800" alt="The Practice panel with speed presets, loop bars, a metronome and a count-in" loading="lazy"></picture>
-        </figure>
-        <figure class="pfig" data-p="tracks">
-          <picture><source media="(max-width: 767px)" srcset="img/app/tracks-phone.webp" width="780" height="1688"><img src="img/app/tracks.webp" width="2880" height="1800" alt="The Tracks panel with a toggle for each guitar and a color-by-track switch" loading="lazy"></picture>
-        </figure>
-        <figure class="pfig" data-p="guitar">
-          <picture><source media="(max-width: 767px)" srcset="img/app/guitar-phone.webp" width="780" height="1688"><img src="img/app/guitar.webp" width="2880" height="1800" alt="The Guitar panel with strings, tuning and capo for the guitar in your hands" loading="lazy"></picture>
-        </figure>
-        <figure class="pfig" data-p="tools">
-          <picture><source media="(max-width: 767px)" srcset="img/app/tools-phone.webp" width="780" height="1688"><img src="img/app/tools.webp" width="2880" height="1800" alt="The Tools menu listing the chord library, scales, circle of fifths, fretboard, tuner and metronome" loading="lazy"></picture>
-        </figure>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="sec" id="library" aria-labelledby="lib-h">
-  <div class="wrap">
-    <div class="sec-head rv">
-      <h2 id="lib-h">A library built around your songs</h2>
-      <p class="muted">MajesticTab builds a real library around the songs you play, so every tab has a home.</p>
-    </div>
-    <div class="steps">
-      <div class="step rv">
-        <div class="step-text">
-          <h3>Artists, albums and tracklists</h3>
-          <p>Add the songs or albums you play, then link your Guitar Pro, PDF and text tabs, audio tracks, stems and YouTube videos to them. MajesticTab fetches artist discographies, album covers, release years and track orders, so what you add matches the real releases.</p>
-          <p class="names">Several tabs per song<span class="dot">·</span>pin songs<span class="dot">·</span>search as you type<span class="dot">·</span>reopen the last tab you used</p>
-        </div>
-        <figure class="shot"><picture><source media="(max-width: 767px)" srcset="img/app/library-phone.webp" width="780" height="1688"><img src="img/app/library.webp" width="2880" height="1800" alt="The MajesticTab library with an artist selected, showing albums, tracklists and the tabs linked to each song" loading="lazy"></picture></figure>
-      </div>
-      <div class="step rv">
-        <div class="step-text">
-          <h3>Browse by tuning</h3>
-          <p>Every song knows its tuning. Group your library by Standard, Drop D, D Standard, DADGAD, 7-string or a tuning of your own, and build a set that needs no retuning between songs.</p>
-        </div>
-        <figure class="shot"><picture><source media="(max-width: 767px)" srcset="img/app/tunings-phone.webp" width="780" height="1688"><img src="img/app/tunings.webp" width="2880" height="1800" alt="The Tunings view listing each tuning with its strings and the number of songs in it" loading="lazy"></picture></figure>
-      </div>
-    </div>
-    <div class="feat-grid" style="margin-top:64px">
-      <div class="fgroup rv">
-        <h3>Custom music and folders</h3>
-        <p>Add originals, exercises or jams outside artist discographies and organize them in nested folders.</p>
-      </div>
-      <div class="fgroup rv" id="setlists" style="--d:1">
-        <h3>Setlists and collections</h3>
-        <p>Build your gig or rehearsal order, or group tabs into playlists, exercises and tuning categories.</p>
-      </div>
-      <div class="fgroup rv" style="--d:2">
-        <h3>Classical tab browser</h3>
-        <p>Search and open classical guitar tabs and MIDI files from the built-in archive.</p>
-      </div>
-      <div class="fgroup rv" id="bulk">
-        <h3>Bulk import, search and stems</h3>
-        <p>Import folders of tabs or audio, search for missing tabs across your library, or split stems in a queue.</p>
-      </div>
-      <div class="fgroup rv" style="--d:1">
-        <h3>Song packs and PDFs</h3>
-        <p>Export your songs as open .mpak song packs, or one tab as a printable PDF.</p>
-      </div>
-      <div class="fgroup rv" style="--d:2">
-        <h3>One-file backup</h3>
-        <p>Export or restore your library, settings and SoundFonts in one .mtbackup file.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="sec band" id="sources" aria-labelledby="src-h">
-  <div class="wrap">
-    <div class="sec-head rv">
-      <h2 id="src-h">Your tabs, wherever they live</h2>
-      <p class="muted">You choose where tabs come from, and where your backups and synced library go.</p>
-    </div>
-    <div class="feat-grid">
-      <div class="fgroup rv">
-        <h3>On your device</h3>
-        <p>Open Guitar Pro, PDF, text, MIDI and Music Pack (.mpak) files from your device. You can open a single file without adding it to your library.</p>
-        <p class="names">Offline-first</p>
-      </div>
-      <div class="fgroup rv" style="--d:1">
-        <h3>Your own sync folder</h3>
-        <p>Your library is stored as plain folders and files on disk. Point it at iCloud Drive, Google Drive, Syncthing, Dropbox, Nextcloud or any synced folder to keep devices in step, or back up to one .mtbackup file.</p>
-        <p class="names">Plain folders<span class="dot">·</span>iCloud Drive<span class="dot">·</span>Syncthing</p>
-      </div>
-      <div class="fgroup rv" style="--d:2">
-        <h3>Search the web for tabs</h3>
-        <p>Start a search from any song with your chosen search provider. Every tab you add lands in your library with its album metadata, tuning and track details filled in.</p>
-        <p class="names">Search providers<span class="dot">·</span>Album metadata</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="sec band2" id="jam" aria-labelledby="jam-h">
-  <div class="wrap">
-    <div class="sec-head rv">
-      <h2 id="jam-h">Jam on the same page, in the same room</h2>
-      <p class="lead muted">One player hosts a session on the local network and everyone else joins from their own device. Playback position and YouTube stay in sync, so the whole band is on the same bar at the same time.</p>
-    </div>
-    <div class="feat-grid four">
-      <div class="fgroup rv">
-        <h3>Join with a QR code</h3>
-        <p>Each host address has a copy button and a QR code, so players can join from a phone in seconds.</p>
-      </div>
-      <div class="fgroup rv" style="--d:1">
-        <h3>Share any song type</h3>
-        <p>Guitar Pro, PDF and text tabs all open for every player.</p>
-      </div>
-      <div class="fgroup rv" style="--d:2">
-        <h3>Give everyone a track</h3>
-        <p>Assign each guitarist a part. Play only the assigned tracks, or only the backing tracks.</p>
-      </div>
-      <div class="fgroup rv" style="--d:3">
-        <h3>Control the audio</h3>
-        <p>Mute guests' audio, or let people without a track hear only the backing.</p>
-      </div>
-    </div>
-    <p class="small muted rv" style="margin-top:40px">Every MajesticTab app can host a Jam, and everyone else joins from their own app on the same network.</p>
-  </div>
-</section>
-
-<section class="sec" id="features" aria-labelledby="feat-h">
-  <div class="wrap">
-    <div class="sec-head rv">
-      <h2 id="feat-h">And the basics, done properly</h2>
-      <p class="muted">Everything else you expect from a tab reader is here.</p>
-    </div>
-    <div class="feat-grid">
-      <div class="fgroup rv">
-        <h3>Read</h3>
-        <p>See every guitar part together, scrolling or in pages. A color-coded bar ruler marks song sections, and Reading mode hides the controls.</p>
-      </div>
-      <div class="fgroup rv" style="--d:1">
-        <h3>PDF and text</h3>
-        <p>Condense multi-track PDFs by removing empty staves and margins, bookmark pages, split a PDF book into individual songs, or export any tab to PDF.</p>
-      </div>
-      <div class="fgroup rv" id="f-hear" style="--d:2">
-        <h3>Hear</h3>
-        <p>The built-in synth plays the tab offline with a mixer for every track or MIDI channel, room for your own SoundFonts, and audio latency compensation for Bluetooth.</p>
-      </div>
-      <div class="fgroup rv">
-        <h3>See</h3>
-        <p>The virtual fretboard lights up the current beat's notes in each track's color. It has a left-handed option. Folding phones also get tabletop and book layouts.</p>
-      </div>
-      <div class="fgroup rv" style="--d:1">
-        <h3>Practice</h3>
-        <p>Speed from 50% to 125%, loop the bars you are learning, use the visual count-in and metronome, and rewind ten seconds with one press.</p>
-      </div>
-      <div class="fgroup rv" id="f-tools" style="--d:2">
-        <h3>Tools and look</h3>
-        <p>A chord library for any tuning and capo, scales, the circle of fifths and a tuner. Nine app themes. Page turns by foot pedal or gamepad.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="sec band" style="padding-block: 56px" aria-labelledby="facts-h">
-  <div class="wrap">
-    <h2 id="facts-h" class="sr">The short version</h2>
-    <dl class="facts-row rv">
-      <div><dt>5</dt><dd>platforms: iOS, macOS, Windows, Android and Linux, with iPad and Steam Deck included</dd></div>
-      <div><dt>3</dt><dd>kinds of tab file: Guitar Pro, PDF and text</dd></div>
-      <div><dt>6·7·8</dt><dd>strings: show any Guitar Pro tab on a 6, 7 or 8 string guitar, in your tuning</dd></div>
-      <div><dt>9</dt><dd>app themes, each with a light or dark sheet</dd></div>
-      <div><dt>0</dt><dd>ads, accounts or subscriptions</dd></div>
-    </dl>
   </div>
 </section>
 

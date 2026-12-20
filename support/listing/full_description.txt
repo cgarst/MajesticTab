@@ -1,26 +1,30 @@
-MajesticTab is a guitar tab reader and practice app. It opens Guitar Pro files (.gp, .gp3, .gp4, .gp5, .gpx), PDFs and text tabs, keeps them in a library built around the songs you play, and works offline. No ads, no account, no subscription and no in-app purchases.
+Mute the guitar on your favorite recording and play it yourself. MajesticTab shows you the tab, follows the song bar by bar, and lets you slow it down and loop the hard parts. It opens Guitar Pro, PDF and text tabs, and works offline. No ads, no account, no subscription and no in-app purchases.
 
-A library built around your songs
+Play along with the real song
+• Take over the guitar part. Give MajesticTab an audio file of a song and it splits it into guitar, bass, drums, keys and vocals on your device. Mute the guitar and play it yourself, or play the guitar alone to hear what to play.
+• Add a song's audio file to its Guitar Pro tab and the cursor lines up with every bar automatically. Link a YouTube video, or tap along to map a recording yourself, and the cursor follows it through tempo changes.
+• Add a backing track to the same tab and switch between it and the original.
+
+Learn it at your pace
+• Slow a song down to 50% or speed it up to 125%, loop the bars you are learning, and use the count-in, the metronome and a 10-second rewind.
+• A virtual fretboard lights up the notes of the current beat, in a color for each track, with a left-handed option.
+• Every guitar part stacks together while drums, bass, keys and vocals stay out of the way. Scroll continuously or turn book-like pages.
+
+Make any tab fit your guitar
+• Show a Guitar Pro tab on 7 or 8 strings, or move the frets to suit your tuning or capo. Every note keeps its pitch. You can also transpose the song. Save the change for that song, or as your usual guitar.
+
+Your songs, in order
 • Link your tabs to the songs you play. Artist discographies, album covers, release years and track orders are filled in for you.
 • Browse by artist or by tuning (Standard, Drop D, DADGAD, 7-string, 8-string and your own), and pin the songs you play most.
 • Build setlists for gigs and rehearsals, and group tabs into your own collections.
-• Back up your library, settings and SoundFonts in one file, or keep them in sync through cloud storage you choose.
+• Scan pages turns photos of a printed tab into a PDF tab. Condense multi-track tab PDFs by removing empty staves and margins.
+• Back up your library in one file, or keep it in sync through the cloud storage you choose.
 
-Read every guitar part together
-• Guitar tracks stack together while drums, bass, keys and vocals stay out of the way. MajesticTab remembers your tracks for each file.
-• Scroll continuously, or turn book-like pages in a single page or a two-page spread.
+On stage and in the room
+• Cast a Guitar Pro tab to a TV, with sound, cursor and fretboard (Google Cast, and AirPlay on Apple devices).
 • Turn pages hands-free with a Bluetooth foot pedal (AirTurn, PageFlip, Donner) or a game controller.
-• Condense multi-track tab PDFs by removing empty staves and margins, and export your whole library to PDF in one step.
-• Choose an app theme and paper color that are easy on the eyes.
-
-Play along with the original recording
-• Sync any tab to a YouTube video or an audio file on your device, and the cursor follows it through tempo changes. Tap along to set the timing yourself, and add a backing track the same way.
-• The built-in offline SoundFont synth (load your own SF2 or SF3 files) has a mixer for every track, speed from 50% to 125%, loop for the bars you are learning, count-in, metronome and a 10-second rewind.
-• A virtual fretboard lights up the notes of the current beat, with a color for each track and a left-handed option.
-
-Fit any tab to your guitar
-• Show a Guitar Pro tab on 7 or 8 strings, or move the frets to suit your tuning or capo. Every note keeps its pitch. You can also transpose the song. It applies to the song you have open. Save it for that song, or as your usual guitar, only when you want to.
-
-Tools and jam sessions
-• A chord library for any tuning and capo, scales, the circle of fifths and a microphone tuner.
 • Host or join a Jam on your local network so everyone in the room stays on the same bar. Players join from their own device with a QR code, and each guitarist can have their own part.
+• A chord library for any tuning and capo, scales, the circle of fifths and a microphone tuner.
+
+Open source
+MajesticTab is open source. Your tabs and recordings stay on your device, with no tracking and no analytics.

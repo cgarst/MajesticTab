@@ -1,1 +1,1 @@
-Guitar tab library and reader for Guitar Pro, PDF and text tabs
+Mute the guitar on the recording and play it yourself, from any tab
