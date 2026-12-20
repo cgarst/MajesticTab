@@ -575,17 +575,16 @@ function partView(wrap, { part }) {
 function typeView(wrap, { part }) {
     wrap.append(heading('What do you have?'));
     const splits = canSplitSong();
-    const video = row('YouTube video', 'A link', () => go({ view: 'video', part }));
     const file = row('Audio file', part === 'original' && (splits || canMapSong()) ? `The full song. ${songAudioPromise()}` : 'One recording on this device',
         () => go({ view: 'file', part }));
     const error = errorLine();
     // Where a split can be had it leads: the full song first under Full band, and splitting it under Backing and Solo
-    if (splits && part === 'original') wrap.append(file, video);
+    if (splits && part === 'original') wrap.append(file);
     else if (splits && !stemSets().length) {
         const entry = unsplitSource();
         wrap.append(row('Split a full band recording', entry ? `Makes Backing and ${nameOf('solo')} from ${sourceName(entry)}` : 'Choose an audio file of the song, then split it',
-            () => (entry ? goSplit(entry) : chooseSong(error))), video, file, error);
-    } else wrap.append(video, file);
+            () => (entry ? goSplit(entry) : chooseSong(error))), file, error);
+    } else wrap.append(file);
     // The person's providers, whatever the song already has: one that returns the audio, then a web search
     if (service) wrap.append(row(`Get from ${service.name}`, 'Search, or paste a video link', () => go({ view: 'get', part })));
     wrap.append(row('Search the web', 'Download a file in your browser', () => searchWeb(part)));
