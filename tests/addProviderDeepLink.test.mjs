@@ -71,7 +71,7 @@ test('supports API providers, includeSearchWords=0, triple slash, and fallback n
     assert.equal(res.source.name, 'api.example.net');
     assert.equal(res.source.isApi, true);
     assert.equal(res.source.tabWords, '');
-    assert.equal(res.source.forAudio, false, 'an API provider only fetches tabs');
+    assert.equal(res.source.forAudio, true, 'an API provider is for audio too until it is turned off');
 });
 
 test('rejects missing or non-http(s) URLs without modifying stored providers', () => {
@@ -127,4 +127,15 @@ test('makeDefault=true promotes an existing non-default provider without duplica
     assert.equal(promoted.madeDefault, true);
     assert.equal(getSources().length, count);
     assert.equal(getSources()[0].id, first.source.id);
+});
+
+test('an API provider saved with audio forced off gets it turned on once, then keeps the person\u2019s choice', () => {
+    localStorage.setItem(SOURCES_STORAGE_KEY, JSON.stringify([
+        { id: 'a', name: 'A', urlTemplate: 'https://a.test/?q=%s', isApi: true, forTab: true, forAudio: false, tabWords: '', audioWords: '' },
+    ]));
+    assert.equal(getSources().find((s) => s.id === 'a').forAudio, true);
+    const all = getSources();
+    all.find((s) => s.id === 'a').forAudio = false;
+    localStorage.setItem(SOURCES_STORAGE_KEY, JSON.stringify(all));
+    assert.equal(getSources().find((s) => s.id === 'a').forAudio, false);
 });

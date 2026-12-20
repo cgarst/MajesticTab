@@ -7,6 +7,7 @@ import { showToast } from './utils/toast.js';
 
 export const SOURCES_STORAGE_KEY = 'majestictab_tab_sources';
 export const SOURCES_DELETED_KEY = 'majestictab_tab_sources_deleted';
+const API_AUDIO_KEY = 'majestictab_tab_sources_api_audio';
 export const DUCKDUCKGO_FIRST_KEY = 'majestictab_tab_sources_duckduckgo_first';
 export const PENDING_BROWSER_TARGET_KEY = 'majestictab_pending_browser_target';
 
@@ -22,7 +23,10 @@ function legacyWords(kind) {
     try { return (localStorage.getItem(key) ?? fallback).trim(); } catch { return fallback; }
 }
 
-/** True when a provider takes this kind of search. A provider that says nothing takes both; an API provider only fetches tabs. */
+/**
+ * True when a provider takes this kind of search by opening a web page. A provider that says nothing takes both.
+ * An API provider's audio is not a page: see `servesAudio`.
+ */
 export function supportsKind(source, kind) {
     if (!source) return false;
     if (kind === 'audio') return source.forAudio !== false && !isApiSource(source);
@@ -39,6 +43,9 @@ export function listedSources(sources = getSources()) {
     const seeds = sources.filter((s) => s.isSeed).sort((a, b) => seedAt(a) - seedAt(b));
     return [...seeds, ...sources.filter((s) => !s.isSeed).sort(byName)];
 }
+
+/** True when an API provider is set to get audio: a download service asked for it, or an audio search server. */
+export const servesAudio = (source) => isApiSource(source) && source.forAudio !== false;
 
 /** The provider picked as the default for audio searches, or null when none was picked or the pick no longer takes audio. */
 export function pickedAudioSource(sources = getSources()) {
@@ -156,6 +163,7 @@ export function getSources() {
         if (raw) {
             let parsed = JSON.parse(raw);
             if (Array.isArray(parsed) && parsed.length > 0) {
+                const apiAudioMigrated = Boolean(localStorage.getItem(API_AUDIO_KEY));
                 const seedIds = new Set(DEFAULT_SOURCES.map(s => s.id));
                 const pruned = parsed.filter(s => !s.isSeed || seedIds.has(s.id));
                 let changed = pruned.length !== parsed.length;
@@ -176,11 +184,14 @@ export function getSources() {
                         changed = true;
                     }
                     if (s.forTab === undefined) { s.forTab = true; changed = true; }
-                    if (s.forAudio === undefined) { s.forAudio = !s.isApi && !(s.isSeed && DEFAULT_SOURCES.find((d) => d.id === s.id)?.forAudio === false); changed = true; }
+                    if (s.forAudio === undefined) { s.forAudio = !(s.isSeed && DEFAULT_SOURCES.find((d) => d.id === s.id)?.forAudio === false); changed = true; }
+                    // An API used to be saved with audio off whatever it did. Audio is now its own choice for an API too: once, turn it on.
+                    if (!apiAudioMigrated && s.isApi && !s.isSeed && s.forAudio === false) { s.forAudio = true; changed = true; }
                     if ('includeSearchWords' in s) { delete s.includeSearchWords; changed = true; }
                     if (changed) s.updatedAt = Date.now();
                     changed = changed || before;
                 }
+                if (!apiAudioMigrated) { try { localStorage.setItem(API_AUDIO_KEY, '1'); } catch {} }
                 for (let i = 0; i < DEFAULT_SOURCES.length; i++) {
                     const seed = DEFAULT_SOURCES[i];
                     const existing = parsed.find(s => s.id === seed.id);
@@ -460,7 +471,7 @@ export function addSearchProvider(options = {}) {
         isSeed: false,
         isApi: Boolean(options.isApi),
         forTab: options.forTab !== false,
-        forAudio: options.forAudio !== false && !options.isApi,
+        forAudio: options.forAudio !== false,
         tabWords: String(options.tabWords ?? '').trim(),
         audioWords: String(options.audioWords ?? '').trim()
     };

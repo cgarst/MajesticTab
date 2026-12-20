@@ -4,7 +4,7 @@
 // to choose from, or with a job whose file is the audio. Edit sounds (soundEdit.js) shows it and adds the file.
 // Looking for a service never starts a job.
 
-import { getSources } from '../webSearch.js';
+import { getSources, servesAudio } from '../webSearch.js';
 import { findAudioAddress } from '../urlImport/sourceKind.js';
 import { probeAddress } from '../urlImport/openFromUrl.js';
 import { audioApiAddress } from '../urlImport/audioApi.js';
@@ -25,7 +25,7 @@ export async function findAudioServices(sources = getSources()) {
     const picked = [...sources].sort((a, b) => (Number(b.audioDefaultAt) || 0) - (Number(a.audioDefaultAt) || 0));
     for (const source of picked) {
         let template = String(source.urlTemplate || '').trim();
-        if (source.isSeed || !source.isApi || !template) continue;
+        if (!servesAudio(source) || !template) continue;
         if (!/^https?:\/\//i.test(template)) template = `https://${template}`;
         const audio = await findAudioAddress(template);
         if (!audio) continue;

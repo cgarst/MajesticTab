@@ -11,6 +11,7 @@ import {
     searchQueryFor,
     isApiSource,
     isAudioApi,
+    servesAudio,
     listedSources,
     supportsKind,
     defaultSourceFor
@@ -101,7 +102,7 @@ function makeProvidersGroup() {
             select.setAttribute('aria-label', label);
             select.style.width = 'auto';
             select.style.minWidth = '140px';
-            const options = listedSources(sources).filter((src) => supportsKind(src, kind) || (kind === 'audio' && isAudioApi(src)));
+            const options = listedSources(sources).filter((src) => supportsKind(src, kind) || (kind === 'audio' && servesAudio(src)));
             const picked = kind === 'audio' ? [...options].filter((s) => s.audioDefaultAt).sort((a, b) => b.audioDefaultAt - a.audioDefaultAt)[0] : null;
             const current = picked || defaultSourceFor(kind);
             options.forEach((src) => {
@@ -299,7 +300,7 @@ function makeProvidersGroup() {
                 function syncKinds() {
                     for (const k of kindBlocks) {
                         const api = isApiDraft();
-                        k.block.hidden = api && (k.kind === 'audio' || audioApiBase(urlInput.value) !== null);
+                        k.block.hidden = api && audioApiBase(urlInput.value) !== null;   // an audio search server is told by its address: nothing to choose
                         k.wordsWrap.hidden = api || !k.sw.checked;
                     }
                 }
@@ -313,7 +314,7 @@ function makeProvidersGroup() {
                         out[k.flagKey] = k.sw.checked;
                         out[k.wordsKey] = k.words.value.trim();
                     }
-                    if (isApiDraft()) out.forAudio = false;
+                    if (isApiDraft() && audioApiBase(urlInput.value) !== null) out.forAudio = true;   // an audio search server gets audio, by its address
                     return out;
                 };
                 // Action buttons footer
