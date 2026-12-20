@@ -34,7 +34,8 @@ import { autoMap, canAutoMap } from './autoMap.js';
 import { AUDIO_FILES_CHANGED_EVENT } from './audioBackup.js';
 import { isJamHosting } from './jamBridge.js';
 import { findAudioService, requestAudio, copyVideoMap } from './serviceAudio.js';
-import { openAudioSearch } from '../webSearch.js';
+import { openAudioSearch, openInBrowser } from '../webSearch.js';
+import { checkAudioFit, videoLink } from './needsAudio.js';
 import { makeProvenance } from '../provenance.js';
 
 export const EDIT_SOUNDS_EVENT = 'majestictab:edit-sounds';
@@ -200,6 +201,22 @@ function songVideo() {
 }
 
 /**
+ * Gives the new audio the map of the video it stands in for. A length that does not fit the map is told, never refused:
+ * a slightly different cut still maps well and the sync editor can nudge it.
+ */
+function carryVideoMap(videoId, meta) {
+    const map = videoId ? loadStoredRecord(songAtOpen, { kind: 'youtube', videoId }) : null;
+    if (!copyVideoMap(songAtOpen, videoId, mediaOf(meta))) return false;
+    const lastPointMs = map?.points?.[map.points.length - 1]?.timeMs;
+    const fit = lastPointMs ? checkAudioFit(meta.durationMs, { lastPointMs }) : null;
+    if (fit?.warning) showToast(`${fit.warning} Check the sync and adjust it if it is off.`, 'info', 8000);
+    return true;
+}
+
+/** The step's way to the song's video in the browser, to see which version the map was made on. */
+const videoExtra = () => (songVideo() ? [['Open the video', () => openInBrowser(videoLink(songVideo()))]] : []);
+
+/**
  * Adds `file` to Full band and carries on from there; `say` shows what is happening, or why it failed. The map of
  * `videoId` (else of the song's video) is copied to the file, so it is not mapped again.
  */
@@ -216,7 +233,7 @@ async function addAndPrepare(file, say, onFail = null, videoId = null) {
     chrome();
     if (!out.meta) { say(out.error); onFail?.(); return; }
     if (getSongKey() !== songAtOpen) return;
-    copyVideoMap(songAtOpen, video, mediaOf(out.meta));
+    carryVideoMap(video, out.meta);
     if (isOpen()) afterAdd(out.meta);
 }
 
@@ -260,10 +277,11 @@ function nextStep(error) {
         if (!hasNoAudio()) return null;
         const choose = () => chooseSong(error);
         const get = serviceStep();
-        if (get) return { ...get, run: () => go({ ...get.view }), extra: [['Choose audio file', choose]] };
+        if (get) return { ...get, run: () => go({ ...get.view }), extra: [['Choose audio file', choose], ...videoExtra()] };
         if (!(canMapSong() || canSplitSong())) return null;
         const extra = [['Search the web', () => searchWeb()]];
         if (!songVideo()) extra.push(['Paste a video link', () => go({ view: 'video', part: 'original' })]);
+        extra.push(...videoExtra());
         return { title: 'Add the song’s audio', text: songAudioPromise(), label: 'Choose audio file', run: choose, extra };
     }
     return mapStep() || splitStep();
@@ -968,7 +986,7 @@ async function addFetched(file, part, say, onFail, videoId) {
     chrome();
     if (!out.meta) { say(out.error); onFail(); return; }
     if (getSongKey() !== songAtOpen) return;
-    copyVideoMap(songAtOpen, videoId, mediaOf(out.meta));
+    carryVideoMap(videoId, out.meta);
     if (isOpen()) added(`Added to ${nameOf(part)}`);
 }
 
