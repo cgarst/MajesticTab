@@ -46,6 +46,19 @@ const PAUSE: Duration = Duration::from_secs(60);
 
 type Asset = (Vec<u8>, String);
 
+/// What a browser needs for a home screen icon. It asks without the pairing cookie, so these are served to anyone; they are the
+/// app's own public files.
+const INSTALL_FILES: [&str; 8] = [
+    "/site.webmanifest",
+    "/icons/android-chrome-192x192.png",
+    "/icons/android-chrome-512x512.png",
+    "/icons/android-chrome-maskable-512x512.png",
+    "/icons/apple-touch-icon.png",
+    "/icons/favicon-16x16.png",
+    "/icons/favicon-32x32.png",
+    "/icons/favicon.ico",
+];
+
 const CHANGES_OFF: &str = "Changes are off. Turn on Allow changes on the computer.";
 /// How stale a browser's last use may be on disk; newer uses are kept in memory.
 const SEEN_SAVE_EVERY: u64 = 10 * 60 * 1000;
@@ -291,6 +304,8 @@ fn read_body(request: &mut Request) -> Result<Vec<u8>, String> {
 }
 
 const PAIR_PAGE: &str = r##"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MajesticTab</title>
+<meta name="theme-color" content="#06050a"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/site.webmanifest"><link rel="icon" href="/icons/favicon.ico"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center}form{width:min(20rem,calc(100vw - 3rem))}h1{font-size:1.25rem}input,button{font:inherit;width:100%;box-sizing:border-box;padding:.6rem;margin-top:.75rem}input{font-size:1.5rem;letter-spacing:.3em;text-align:center}</style></head>
 <body><form><h1>Pair this browser</h1><label for="c">Enter the code shown in MajesticTab on your computer, under Settings.</label>
 <input id="c" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required><button>Pair</button><p id="m" role="alert"></p></form>
@@ -381,6 +396,9 @@ fn handle(context: &Context, request: Request, secure: bool) {
     let method = request.method().clone();
     if api.as_deref() == Some("pair") && method == Method::Post {
         return pair(context, request, secure);
+    }
+    if method == Method::Get && INSTALL_FILES.contains(&path.as_str()) {
+        return asset(context, request, &path);
     }
     if !paired(context, &request, secure) {
         return if api.is_none() && method == Method::Get && (path == "/" || path == "/index.html") {
