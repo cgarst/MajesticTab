@@ -92,6 +92,8 @@ export async function buildOrt({ abi, sdk, ndk }) {
     // On by default in a source build: Microsoft's usage reporting
     '--no_telemetry',
     '--path_to_protoc_exe', path.join(protocBuild, 'protoc'),
+    // --skip_tests only skips running them: without this they are still compiled, a large part of the build
+    '--cmake_extra_defines', 'onnxruntime_BUILD_UNIT_TESTS=OFF',
     '--parallel', jobs(),
     ...(process.getuid?.() === 0 ? ['--allow_running_as_root'] : []),
   ], { cwd: source, env });
