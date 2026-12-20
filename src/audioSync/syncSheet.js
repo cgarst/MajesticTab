@@ -7,7 +7,8 @@
 
 import { getInstrumentMode } from '../utils/tuningUtils.js';
 import { openModal, closeModal } from '../gpProcessor/mixerPanel.js';
-import { getSongKey, getVideoInfo, getSiblingSyncedVideos } from '../soundPlayer.js';
+import { getVideoInfo, getSiblingSyncedVideos } from '../soundPlayer.js';
+import { getSongKey } from '../songState.js';
 import { borrowableRecords } from './borrowSync.js';
 import { SYNC_CHANGED_EVENT, isSyncSharedFromOriginal, setSyncSharedFromOriginal, loadRecord, saveRecord, listPdfRecordsForMedia, asideRecord, setMapAside, useSavedMap } from './syncStore.js';
 import { inferBarSyncFromPdf } from './inferBarSync.js';

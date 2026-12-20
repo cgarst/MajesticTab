@@ -14,7 +14,7 @@ import { setActiveAudioMode } from '../utils/navigationUtils.js';
 import { attachAlphaTabApi, showSynthPlayer, hideSynthPlayer, detachAlphaTabApi, getPlayerContext, isSynthPlaying, synthPlayerState, setSilentSynthMode, updateSynthUI, getMixerTracks, reapplySynthMixer } from '../gpProcessor/gpPlayer.js';
 import { buildTrackMix, bindTrackMix } from '../gpProcessor/mixerPanel.js';
 import { getLocalRecording } from '../audioSync/audioFilePlayer.js';
-import { playerState } from '../soundPlayer.js';
+import { playerState } from '../songState.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
 import { showToast } from '../utils/toast.js';
 import { beginSynthContextCapture } from '../utils/iosAudioUnlock.js';

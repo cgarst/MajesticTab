@@ -14,7 +14,7 @@ import { loadRecord } from '../audioSync/syncStore.js';
 import { mediaToScore, scoreToMedia } from '../audioSync/syncMap.js';
 import { scoreMsToTick, tickToScoreMs } from '../audioSync/scorePositions.js';
 import { getSelectedSoundFontIds, getSoundFontStrict } from '../soundFontStore.js';
-import { getSongKey } from '../soundPlayer.js';
+import { getSongKey } from '../songState.js';
 import { getMixerTracks, onMixerChange, synthPlayerState } from '../gpProcessor/gpPlayer.js';
 import { scheduleClickSound } from '../metronome/clickSound.js';
 

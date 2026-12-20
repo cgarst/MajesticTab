@@ -27,11 +27,11 @@ test('every guard names the folder library first and the old code follows', () =
     for (const fn of ['loadStoredRecord', 'loadRestorePoint', 'listRecords', 'listOwnRecords', 'listPdfRecordsForMedia']) assert.match(ss, new RegExp(`export function ${fn}\\([^\\n]*\\) \\{\\n\\s*if \\(pathCtxOf\\(songKey\\)\\)`), fn);
     assert.match(ss, /export function saveRecord[\s\S]*?\{\n\s*if \(pathCtxOf\(songKey\)\) return savePathRecord/);
     assert.match(ss, /export function deleteRecord\([^\n]*\) \{\n\s*if \(pathCtxOf\(songKey\)\)/);
-    assert.match(src('soundPlayer.js'), /export function getSongKey\(\) \{\n\s*const pathKey = pathPlayerKey\(playerState\);[^\n]*\n\s*if \(pathKey\) return pathKey;/);
+    assert.match(src('songState.js'), /export function getSongKey\(\) \{\n\s*const pathKey = pathPlayerKey\(playerState\);[^\n]*\n\s*if \(pathKey\) return pathKey;/);
     const as = src('audioSync/audioFileStore.js');
     for (const fn of ['saveAudioFile', 'listAudioFilesForSong', 'getAudioMeta', 'getAudioFile', 'linkAudioFile', 'relinkAudioFile', 'unlinkAudioFile', 'setAudioPeaks']) assert.match(as, new RegExp(`export async function ${fn}\\([^\\n]*\\) \\{\\n\\s*if \\((isPath|\\()`), fn);
     assert.match(src('audioSync/libraryAudio.js'), /export function adoptUnassignedAudio[^\n]*\n[^\n]*\n\s*if \(isPathKey\(songKey\)\) return false;/);
-    assert.match(src('soundPlayer.js'), /export function rememberSongKey[\s\S]*?if \(pathLibrary\(librarySongId\)\) return;/);
+    assert.match(src('songState.js'), /export function rememberSongKey[\s\S]*?if \(pathLibrary\(librarySongId\)\) return;/);
 });
 
 test('the slot choices and song-keyed entries go through keyStorage, never straight to localStorage', () => {

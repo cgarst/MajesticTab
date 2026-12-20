@@ -78,7 +78,7 @@ export async function openPiece(piece, composer) {
     }
     const { openLocalFile } = await import('../fileProviders.js');
     await openLocalFile(file);
-    const { getSongKey } = await import('../soundPlayer.js');
+    const { getSongKey } = await import('../songState.js');
     await linkOriginalVideo(getSongKey(), piece);
 }
 

@@ -5,7 +5,7 @@
 // plays as both Full band and Backing, and the rest hang off the lead. Everything stays in the app; nothing here changes
 // the pack format.
 
-import { getSongKey } from '../soundPlayer.js';
+import { getSongKey } from '../songState.js';
 import { readAudioDuration } from './audioDuration.js';
 import { saveAudioFile, unlinkAudioFile, MAX_AUDIO_BYTES } from './audioFileStore.js';
 import { setRecordingMeta } from './recordingMeta.js';

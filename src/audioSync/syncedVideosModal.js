@@ -3,13 +3,8 @@
 // 1. Manage Synced Videos: view synced videos for the active tab, with multi-select deletion of videos and associated points.
 // 2. Copy Synced Video: pick a synced video + sync points from another tab file of this song and copy it to this tab, recording origin.
 
-import {
-    getSyncedVideos,
-    getSiblingSyncedVideos,
-    copySyncedVideoFromSibling,
-    deleteSyncedVideos,
-    playerState
-} from '../soundPlayer.js';
+import { getSyncedVideos, getSiblingSyncedVideos, copySyncedVideoFromSibling, deleteSyncedVideos } from '../soundPlayer.js';
+import { playerState } from '../songState.js';
 import { openModal, closeModal } from '../gpProcessor/mixerPanel.js';
 import { showToast } from '../utils/toast.js';
 

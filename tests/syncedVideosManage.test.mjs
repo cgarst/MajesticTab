@@ -74,14 +74,13 @@ const {
     listRecords,
     listOwnRecords
 } = await import('../src/audioSync/syncStore.js');
+const { getSongKey, playerState } = await import('../src/songState.js');
 const {
-    getSongKey,
     getSyncedVideos,
     getSiblingSyncedVideos,
     copySyncedVideoFromSibling,
     deleteSyncedVideos,
-    updateActiveSong,
-    playerState
+    updateActiveSong
 } = await import('../src/soundPlayer.js');
 
 test('extractSourceWebsite extracts friendly names and clean hostnames', () => {

@@ -258,7 +258,7 @@ export async function openSaveToLibraryModal(file) {
                     length: selected.length ?? mpakSong?.length ?? null,
                     year: selected.year ?? mpakSong?.year ?? null, trackNumber: selected.trackNumber ?? mpakSong?.trackNumber ?? null,
                 });
-            const { getSongKey } = await import('./soundPlayer.js');
+            const { getSongKey } = await import('./songState.js');
             const openKey = looseFile && !unpacked ? getSongKey() : null;
             const out = await saveOpenFileToFolder(file, songMeta, { tuning: savedTunings[0] || null, stringCount: meta?.stringCount || null, hasEmbeddedAudio: Boolean(meta?.hasEmbeddedAudio), label: file.tabName || file.name });
             if (!out?.ok) throw new Error(out?.reason || 'not saved');

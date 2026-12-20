@@ -9,11 +9,8 @@
 
 import { keyStorage } from '../folderLibraryPlayer.js';
 import { isPathKey } from '../folderLibraryPlayer.js';
-import {
-    applySyncedDefaults, renderSyncedVideos,
-    getSongKey, playerState, getVideoInfo, jamYouTubeControl, onYouTubeEvent, isYouTubeAvailable, isYouTubePlaying, playPauseYouTube,
-    pauseYouTube, rewindYouTube10Seconds, setYouTubePlaybackRate, setYouTubeTrackMode, showYouTubeSource, getVideoChoices
-} from '../soundPlayer.js';
+import { applySyncedDefaults, renderSyncedVideos, getVideoInfo, jamYouTubeControl, onYouTubeEvent, isYouTubeAvailable, isYouTubePlaying, playPauseYouTube, pauseYouTube, rewindYouTube10Seconds, setYouTubePlaybackRate, setYouTubeTrackMode, showYouTubeSource, getVideoChoices } from '../soundPlayer.js';
+import { getSongKey, playerState } from '../songState.js';
 import {
     isAudioFileAvailable, isAudioFilePlaying, playPauseAudioFile, pauseAudioFile,
     rewindAudioFile10Seconds, setAudioFileRate, setAudioFileSlot, carryStemSetToSlot, renderAudioFile, renderAudioFileList, getLocalRecording, openAudioSource, prepareAudioFile

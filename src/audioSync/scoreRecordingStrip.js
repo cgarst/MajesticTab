@@ -6,7 +6,7 @@
 // Mapping row (mapRow.js). The sheet drives the existing sync controls (tap mode, the point editor) rather than copying them.
 
 import { uncheckedMap } from './mapDoubts.js';
-import { getSongKey, playerState } from '../soundPlayer.js';
+import { getSongKey, playerState } from '../songState.js';
 import { getActiveRecording, getActiveMedia, getEmbeddedSyncPoints } from './realAudioController.js';
 import { loadRecord, asideRecord, SYNC_CHANGED_EVENT } from './syncStore.js';
 import { sessionPointsFor, isJamGuestFollowing, JAM_BRIDGE_EVENT } from './jamBridge.js';

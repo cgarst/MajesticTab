@@ -15,7 +15,8 @@ import { onMixerChange, setSoundOff, isSoundOff, isSynthAvailable, canSoloTracks
 import { switchRealAudioSlot, slotSelection, getActiveSlot, hasSolo, hasBacking, isRealAudioPlaying, playPauseRealAudio } from '../audioSync/realAudioController.js';
 import { SYNC_CHANGED_EVENT, loadRecord } from '../audioSync/syncStore.js';
 import { AUDIO_FILES_CHANGED_EVENT } from '../audioSync/audioBackup.js';
-import { VIDEO_LIST_CHANGED_EVENT, getSongKey } from '../soundPlayer.js';
+import { VIDEO_LIST_CHANGED_EVENT } from '../soundPlayer.js';
+import { getSongKey } from '../songState.js';
 import { isShown } from './readerPanels.js';
 import { getInstrumentMode } from './tuningUtils.js';
 import { slotName } from '../audioSync/slots.js';

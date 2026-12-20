@@ -6,7 +6,8 @@
 
 import { keyStorage } from '../folderLibraryPlayer.js';
 import { isPathKey, isPathAudioId, pathRemoveAudio } from '../folderLibraryPlayer.js';
-import { getSongKey, pauseYouTube, onYouTubeEvent, toggleYouTubePanel } from '../soundPlayer.js';
+import { pauseYouTube, onYouTubeEvent, toggleYouTubePanel } from '../soundPlayer.js';
+import { getSongKey } from '../songState.js';
 import { pauseSynthPlayer, clearSynthHighlights, onTransportEvent } from '../gpProcessor/gpPlayer.js';
 import { setActiveAudioMode, updateGlobalAudioControls } from '../utils/navigationUtils.js';
 import { createLocalAudioSource } from './localAudioSource.js';

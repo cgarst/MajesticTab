@@ -17,7 +17,8 @@
 // recording plays is how one is made; the strip marks those points and the Edit list names them.
 
 import { reportMapping } from '../audioSync/mapRow.js';
-import { jamYouTubeControl, onYouTubeEvent, playerState, getSongKey } from '../soundPlayer.js';
+import { jamYouTubeControl, onYouTubeEvent } from '../soundPlayer.js';
+import { playerState, getSongKey } from '../songState.js';
 import { createYouTubeSource } from '../audioSync/mediaSource.js';
 import { getLocalRecording } from '../audioSync/audioFilePlayer.js';
 import { getRealAudioActiveSource } from '../audioSync/realAudioController.js';

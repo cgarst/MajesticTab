@@ -3,7 +3,7 @@
 // file: also the step offered right after a full band file is added. Cancel, Back's replacement while it runs, and the
 // dialog's close button stop a split; a stray press outside the dialog does not.
 
-import { getSongKey } from '../soundPlayer.js';
+import { getSongKey } from '../songState.js';
 import { setSlotSource, pauseRealAudio, applyEmbeddedAudioMode } from './realAudioController.js';
 import { saveRecord } from './syncStore.js';
 import { adoptStemSet } from './audioFilePlayer.js';

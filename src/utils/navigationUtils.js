@@ -12,7 +12,8 @@ import { isAutoScrollAvailable, isAutoScrolling, toggleAutoScroll, rewindAutoScr
 import { gamepadManager } from './gamepadManager.js';
 import { isTvMode } from '../tvMode.js';
 import { stepSetlist } from '../setlistPlayer.js';
-import { isYouTubeAvailable, rewindYouTubeToBeginning, toggleYouTubePanel, getSongKey, scheduleOriginalVideo, playerState } from '../soundPlayer.js';
+import { isYouTubeAvailable, rewindYouTubeToBeginning, toggleYouTubePanel, scheduleOriginalVideo } from '../soundPlayer.js';
+import { getSongKey, playerState } from '../songState.js';
 import { songHasSyncPoints } from '../audioSync/syncStore.js';
 import { songHasLocalAudio } from '../audioSync/libraryAudio.js';
 import {
