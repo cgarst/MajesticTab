@@ -1,1 +1,1 @@
-Guitar tab reader and practice
+Open source reader, any device

@@ -1,4 +1,4 @@
-![MajesticTab — The app for the guitarist's music stand.](support/store/github/social-preview-all-devices-1280x640.png)
+![MajesticTab — The open source guitar tab reader for all your devices](support/store/github/social-preview-all-devices-1280x640.png)
 
 <div align="center">
 
