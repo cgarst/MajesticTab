@@ -63,10 +63,6 @@ tauri-plugin-updater = { version = "2", optional = true }
 [target.'cfg(target_vendor = "apple")'.dependencies]
 objc2 = "0.6"
 
-[target.'cfg(target_os = "linux")'.dependencies]
-# Same version Tauri's webview already uses; lets the main webview send new-window links to the default browser
-webkit2gtk = "2.0.2"
-
 # Stem splitting: the separator (separator/, on ONNX Runtime) and free disk space. The same targets as `stem_split` in
 # build.rs.
 [target.'cfg(any(all(target_arch = "x86_64", any(target_os = "windows", target_os = "android")), all(target_arch = "aarch64", any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
@@ -92,8 +88,6 @@ mdns-sd = "0.21.6"
 tauri-plugin-apple-nav = { path = "../plugins/apple-nav" }
 objc2-app-kit = { version = "0.3", features = ["NSView", "NSWindow", "NSEvent", "NSApplication", "NSGraphicsContext", "objc2-quartz-core"] }
 objc2-foundation = { version = "0.3", features = ["NSString", "NSURL", "NSFileManager", "NSURLRequest", "NSGeometry", "NSError"] }
-objc2-quartz-core = { version = "0.3", features = ["CALayer", "objc2-core-foundation"] }
-objc2-web-kit = { version = "0.3", features = ["WKWebView", "WKNavigation"] }
 block2 = "0.6"
 
 [target.'cfg(target_os = "ios")'.dependencies]
