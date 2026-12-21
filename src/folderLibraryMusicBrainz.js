@@ -149,6 +149,7 @@ export async function updateFolderAlbumMetadata(albumData = {}, { lib = getFolde
     const releaseGroup = albumData.releaseGroupId || '';
     const byRecording = new Map(tracks.filter((t) => t.recordingMbid).map((t) => [t.recordingMbid, t]));
     const trackOf = (v) => byRecording.get(v.ids?.musicbrainz?.recording)
+        || tracks.find((t) => norm(t.title) === norm(v.title) && t.trackNumber === v.trackNumber && (t.mediumNumber || 1) === (v.disc || 1))
         || tracks.find((t) => norm(t.title) === norm(v.title))
         || tracks.find((t) => t.trackNumber === v.trackNumber && (t.mediumNumber || 1) === (v.disc || 1)) || null;
     const matches = lib.listSongs().filter((v) => {

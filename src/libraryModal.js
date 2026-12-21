@@ -2,6 +2,7 @@
 // Artwork-rich MusicBrainz-powered Tab Library Page aligned to themes.
 
 import { matchKey, foldForMatching } from './matchText.js';
+import { markRepeatedTitles, assignRepeatedTracks } from './repeatedTitles.js';
 import { releaseMediaEntry } from './utils/mediaControls.js';
 import { initNativeTabBar, setNativeTabActive, syncNativeSearch, focusNativeSearch } from './nativeTabBar.js';
 import { mountSettingsPage, parkSettingsPage } from './utils/settingsPage.js';
@@ -834,6 +835,11 @@ export async function navigateToAlbumInLibrary(artistName, albumTitle) {
 
 /** The library song for a catalog or reader song (matched by artist and title), or null when the library has none. */
 async function findLibrarySong(songItem) {
+    if (songItem.albumTracks) {
+        // one of two tracks with the same title: asked afresh each time, as the library may have gained the other
+        const songs = (await folderLibrarySongs()) ?? [];
+        return assignRepeatedTracks(songItem.albumTracks, songs, songItem).get(songItem.albumTracks[songItem.trackIndex]) || null;
+    }
     const title = cleanTrackTitleForMatching(songItem.title || '');
     const artist = cleanTrackTitleForMatching(songItem.artist || '');
     const hierarchy = await getLibraryHierarchy();
@@ -852,7 +858,7 @@ async function ensureLibrarySong(songItem) {
     if (existing) return existing;
     const title = songItem.title || '';
     const { songMetaOf } = await import('./folderLibraryAdd.js');
-    const out = await getFolderLibrary()?.addMusic({ song: songMetaOf(songItem, { recordingMbid: songItem.recordingMbid || songItem.id || null }) });
+    const out = await getFolderLibrary()?.addMusic({ song: songMetaOf(songItem, { recordingMbid: songItem.recordingMbid || songItem.id || null, newFolder: Boolean(songItem.albumTracks) }) });
     if (!out?.ok) { showToast(`Could not add "${title}" to the library`, 'error'); return null; }
     window.dispatchEvent(new CustomEvent('libraryDataChanged'));
     return folderLibrarySong(out.path);
@@ -923,12 +929,14 @@ export function openAddTabsWalk(songItems, anchor, { addAlbum = null } = {}) {
 /** An album's tracks without the video and vinyl media and the instrumental bonus discs: the ones the library takes. */
 function cleanAlbumTracks(tracks) {
     const hasCd = (tracks || []).some(t => !isDvdOrBlurayMedium(t) && !isVinylOrTapeMedium(t));
-    return filterInstrumentalBonusDiscs((tracks || []).filter(t => !isDvdOrBlurayMedium(t) && !(hasCd && isVinylOrTapeMedium(t))));
+    return markRepeatedTitles(filterInstrumentalBonusDiscs((tracks || []).filter(t => !isDvdOrBlurayMedium(t) && !(hasCd && isVinylOrTapeMedium(t)))));
 }
 
 /** One track of an album as the song item "Add tab" takes. */
 function albumTrackSongItem(albumData, track, songId = null) {
+    const listed = cleanAlbumTracks(albumData.tracks);
     return {
+        ...(track.repeatedTitle && listed.includes(track) ? { albumTracks: listed, trackIndex: listed.indexOf(track) } : {}),
         id: songId,
         title: track.title,
         artist: albumData.artist,
@@ -5780,7 +5788,9 @@ async function exploreAlbumTracklist(releaseGroupMbid, container, parentArtist =
 
         const cleanTracks = cleanAlbumTracks(albumData.tracks);
 
+        const repeats = assignRepeatedTracks(cleanTracks, existingSongs, { artist: albumData.artist, album: albumData.title });
         const missingTracks = cleanTracks.filter(t => {
+            if (t.repeatedTitle) return !repeats.has(t);
             const inLib = (t.recordingMbid && existingSongMap.has(`rec:${t.recordingMbid}`)) ||
                           (t.id && existingSongMap.has(`rec:${t.id}`)) ||
                           existingSongMap.has(`${(albumData.artist || '').toLowerCase().trim()}:::${(t.title || '').toLowerCase().trim()}`);
@@ -5790,7 +5800,7 @@ async function exploreAlbumTracklist(releaseGroupMbid, container, parentArtist =
         const trackSongItem = (track, songId = null) => albumTrackSongItem(albumData, track, songId);
         // Tracks with no tab yet (in the library or not), in track order: what "Add tabs" walks through
         const tracksWithoutTab = cleanTracks.map(t => {
-            const song = (t.recordingMbid && existingSongMap.get(`rec:${t.recordingMbid}`)) ||
+            const song = t.repeatedTitle ? repeats.get(t) : (t.recordingMbid && existingSongMap.get(`rec:${t.recordingMbid}`)) ||
                          (t.id && existingSongMap.get(`rec:${t.id}`)) ||
                          existingSongMap.get(`${(albumData.artist || '').toLowerCase().trim()}:::${(t.title || '').toLowerCase().trim()}`);
             return !song ? trackSongItem(t) : (!songHasTabs(song) ? trackSongItem(t, song.id) : null);
@@ -5855,7 +5865,7 @@ async function exploreAlbumTracklist(releaseGroupMbid, container, parentArtist =
 
           <!-- Tracks List -->
           <div class="search-stream-list" id="albumTracksChecklist">
-            ${renderAddAlbumTracksList(albumData.tracks, existingSongMap, albumData.artist, albumData.excludedTracks)}
+            ${renderAddAlbumTracksList(albumData.tracks, existingSongMap, albumData.artist, albumData.excludedTracks, repeats)}
           </div>
         </div>
         `;
@@ -5917,22 +5927,7 @@ async function exploreAlbumTracklist(releaseGroupMbid, container, parentArtist =
                 e.stopPropagation();
                 const idx = parseInt(btn.dataset.trackIdx, 10);
                 const track = albumData.tracks[idx];
-                const songItem = {
-                    id: btn.dataset.songId || null,
-                    title: track.title,
-                    artist: albumData.artist,
-                    artistMbid: albumData.artistMbid,
-                    album: albumData.title,
-                    albumMbid: albumData.releaseGroupId || albumData.releaseId || null,
-                    year: albumData.year,
-                    length: track.length || null,
-                    trackNumber: track.trackNumber,
-                    mediumNumber: track.mediumNumber || 1,
-                    mediumTitle: track.mediumTitle || null,
-                    mediumFormat: track.mediumFormat || null,
-                    recordingMbid: track.recordingMbid,
-                    coverUrl: albumData.coverUrl || track.coverUrl || null
-                };
+                const songItem = albumTrackSongItem(albumData, track, btn.dataset.songId || null);
                 // The same dialog as a song result; the track is made in the library only when something is added
                 await openAddTabForSong(songItem);
             });
@@ -5969,7 +5964,7 @@ async function exploreAlbumTracklist(releaseGroupMbid, container, parentArtist =
     }
 }
 
-function renderAddAlbumTracksList(tracks, existingSongMap = new Map(), artistName = '', excludedTracks = []) {
+function renderAddAlbumTracksList(tracks, existingSongMap = new Map(), artistName = '', excludedTracks = [], repeats = new Map()) {
     const hasCd = (tracks || []).some(t => !isDvdOrBlurayMedium(t) && !isVinylOrTapeMedium(t));
     let cleanTracks = (tracks || []).filter(t => !isDvdOrBlurayMedium(t) && !(hasCd && isVinylOrTapeMedium(t)));
     cleanTracks = filterInstrumentalBonusDiscs(cleanTracks);
@@ -6026,7 +6021,7 @@ function renderAddAlbumTracksList(tracks, existingSongMap = new Map(), artistNam
             `;
         }
 
-        const existingSong = (t.recordingMbid && existingSongMap.get(`rec:${t.recordingMbid}`)) ||
+        const existingSong = t.repeatedTitle ? repeats.get(t) || null : (t.recordingMbid && existingSongMap.get(`rec:${t.recordingMbid}`)) ||
                              (t.id && existingSongMap.get(`rec:${t.id}`)) ||
                              existingSongMap.get(`${(artistName || '').toLowerCase().trim()}:::${(t.title || '').toLowerCase().trim()}`) || null;
 

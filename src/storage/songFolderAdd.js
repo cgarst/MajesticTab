@@ -92,14 +92,19 @@ export function songFolderFor(meta, known = []) {
     }
     let title = cleanLayoutName(text(meta.title), { kind: 'folder', fallback: 'Untitled' });
     if (RESERVED_IN_SONG.includes(foldName(title))) title = `${title}_`;
-    segs.push(levelName(segs, title, 'Untitled'));
+    const taken = (path) => paths.some((p) => foldName(p) === foldName(path));
+    // `newFolder`: a track whose title the album has twice, not in the library yet: it never joins the folder of the other
+    let name = levelName(segs, title, 'Untitled');
+    for (let n = 2; meta.newFolder && taken([...segs, name].join('/')); n++) name = levelName(segs, `${title} (${n})`, 'Untitled');
+    segs.push(name);
     const path = segs.join('/');
-    return { path, existing: paths.some((p) => foldName(p) === foldName(path)) };
+    return { path, existing: taken(path) };
 }
 
 /** The facts song.json keeps for a song (the path has its names): year, track number, MusicBrainz ids, and the tuning and string count of a custom song. Only the ones given. */
 export function songFacts(meta) {
     const out = {};
+    if (meta.newFolder && text(meta.title)) out.title = text(meta.title);   // the folder may be "Title (2)"
     const year = Number(meta.year);
     if (Number.isInteger(year) && year > 0) out.year = year;
     const track = Number(meta.trackNumber);

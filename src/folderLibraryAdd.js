@@ -13,7 +13,7 @@ export const folderLibraryOn = () => { const lib = getFolderLibrary(); return li
 export function songMetaOf(s = {}, extra = {}) {
     return {
         title: str(s.title) || 'Untitled', artist: str(s.artist), album: str(s.album),
-        isCustom: Boolean(s.isCustom), folderPath: str(s.folderPath),
+        isCustom: Boolean(s.isCustom), folderPath: str(s.folderPath), newFolder: Boolean(s.repeatedTitle),
         year: s.year ?? null, trackNumber: s.trackNumber ?? null, length: s.length ?? null, mediumNumber: s.mediumNumber ?? null,
         recordingMbid: str(s.recordingMbid), artistMbid: str(s.artistMbid), albumMbid: str(s.albumMbid || s.releaseGroupId),
         ...extra,
@@ -137,6 +137,7 @@ export async function addAlbumToFolder(albumData = {}, tracks = []) {
             title: t.title, artist: albumData.artist, album: albumData.title,
             year: albumData.year ?? null, trackNumber: t.trackNumber ?? null, length: t.length ?? null, mediumNumber: t.mediumNumber ?? null,
             recordingMbid: t.recordingMbid, artistMbid: albumData.artistMbid, albumMbid: albumData.releaseGroupId || albumData.releaseId,
+            repeatedTitle: t.repeatedTitle,
         });
         const out = await lib.addMusic({ song }, { reread: false });
         if (out?.ok) paths.push(out.path);
