@@ -1,1 +1,5 @@
-- Bug fixes and stability improvements
+- iPhone and iPad: send a Guitar Pro tab or music pack to MajesticTab from Safari's share sheet
+- Windows, Mac and Linux: Web access is now Remote access, with bulk tools in the browser when changes are allowed
+- API search providers use a new format, so add download service providers again
+- Get the song's audio now lets you choose a provider or paste a link to an audio file
+- Fixed split stems playing slowly and music packs mixing up their videos
