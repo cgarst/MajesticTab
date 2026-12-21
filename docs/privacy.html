@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Privacy policy - MajesticTab</title>
-  <meta name="description" content="MajesticTab runs no servers and has no accounts. This policy lists what stays on your device and every optional feature that talks to another service.">
+  <meta name="description" content="MajesticTab has no accounts and never receives your files. This policy lists what stays on your device and what talks to other services.">
   <meta name="theme-color" content="#1e2636">
   <link rel="canonical" href="https://majestictab.zathu.net/privacy.html">
   <meta name="robots" content="index, follow">
@@ -29,74 +29,79 @@
 <main id="policy" class="policy">
   <div class="wrap">
     <h1>Privacy policy</h1>
-    <p class="muted small">Effective October 26, 2026</p>
-    <p class="lead">MajesticTab runs no servers and has no accounts, so the developer does not collect your data. This policy covers MajesticTab on every platform: the desktop (Windows, macOS, Linux), Android, iPhone and iPad apps, however you install them. Your sheet music and practice materials stay with you. A few optional features talk to other services, and this page lists every one of them.</p>
+    <p class="muted small">Effective December 21, 2026</p>
+    <p class="lead">MajesticTab has no accounts, and the developer runs no server that receives your data. This policy covers the apps for Windows, macOS, Linux, Android, iPhone and iPad, however you install them. Some features talk to other services or to other devices, and this page lists them.</p>
 
 <section>
   <h2>What stays on your device</h2>
   <p>
-    Opening, parsing, rendering and playing sheet music, PDFs, Guitar Pro files (<code>.gp</code>, <code>.gp3</code>, <code>.gp4</code>, <code>.gp5</code>, <code>.gpx</code>) and plain text tabs happens on your device. MajesticTab does not upload your files to any server run by the developer, and has no analytics, advertising or tracking.
+    Opening, displaying and playing your sheet music, PDFs, Guitar Pro files, text tabs and audio happens on your device, as does splitting a recording into stems, scanning pages and tuning. MajesticTab has no analytics, telemetry, advertising or tracking.
   </p>
-  <p class="callout"><strong>Nothing leaves your device unless you turn on a feature below that sends it,</strong> and in every case it goes to a service you chose or to the people you share with, never to the developer.</p>
+  <p class="callout"><strong>Your files are never sent to the developer.</strong> They leave your device only when you share them, sync them or send them to another device, as described below.</p>
 </section>
 
 <section>
   <h2>What is stored on your device</h2>
-  <p>
-    MajesticTab keeps its data in the app's own storage. This includes:
-  </p>
   <ul>
-    <li>Your library: song files you save, tags, artwork, setlists and play history</li>
-    <li>Appearance, playback, metronome and viewing preferences</li>
-    <li>Connection details for the optional services below, including a Google sign-in refresh token and, if you set up S3 backup, your endpoint, access key ID and <strong>secret access key</strong></li>
+    <li>Your library: tabs, audio, stems, artwork, setlists, pins and play history, in a library folder of ordinary files</li>
+    <li>Settings and preferences, SoundFonts, and cached cover art and release details</li>
+    <li>Your search providers, including any user name and password you enter for one</li>
   </ul>
   <p>
-    Credentials are stored on your device only and are sent only to the service they belong to. They are not encrypted by MajesticTab, so anyone with access to your unlocked device could read them. Use a key limited to one bucket. You can remove stored data at any time by disconnecting a service in the app, or uninstalling the app.
+    MajesticTab does not encrypt this data, so anyone with access to your device or your library folder may be able to read it. Search providers, with their user names and passwords, are saved in the library folder and in backups, so they travel with either one if you sync or share it. A provider's user name and password are sent only to that provider's server. You can remove stored data with <strong>Delete all data</strong> in the app. A library folder you placed outside the app's own storage may remain after you uninstall the app.
+  </p>
+  <p>
+    On Android, the library folder also appears in the Files app, read-only, so you can reach your files from other apps. You can turn this off in Settings.
   </p>
 </section>
 
 <section>
-  <h2>Backup and sync services you choose</h2>
-  <p>
-    These are optional. Each sends your data only to the account or storage you set up.
-  </p>
+  <h2>Sync and backups</h2>
   <ul>
-    <li><strong>Google Drive.</strong> The app requests the <code>drive.file</code> permission only. It can access just the files you pick in the Google Drive Picker and the files and folder it creates itself (such as backups). It cannot see or browse the rest of your Drive. Sign-in goes through Google, and the app keeps a refresh token on your device.</li>
-    <li><strong>S3-compatible storage.</strong> Backups go to the bucket and endpoint you enter, using your keys. The provider you choose has its own privacy policy.</li>
-    <li><strong>iCloud Drive</strong> (Apple devices). Backups can be saved to your iCloud container and are handled by Apple.</li>
-    <li><strong>Local folders and files.</strong> Backups and exports you save to your device or to a folder you pick.</li>
+    <li><strong>Synced folders.</strong> If you put your library folder in iCloud Drive, Google Drive, Dropbox, Syncthing, Nextcloud or another synced folder, that service copies your library and applies its own policy. MajesticTab does not sign in to these services. On Apple devices you can use MajesticTab's own iCloud Drive folder, which Apple handles.</li>
+    <li><strong>Backups and exports.</strong> They are saved to the file or folder you pick.</li>
+    <li><strong>Device backups.</strong> Your operating system may include app data in its own backups, under its maker's policy.</li>
   </ul>
-  <p>
-    MajesticTab's use and transfer to any other app of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">Google API Services User Data Policy</a>, including the Limited Use requirements. Downloaded files and tokens are never sent to the developer.
-  </p>
 </section>
 
 <section>
-  <h2>Jam sessions</h2>
+  <h2>Other devices on your network</h2>
   <p>
-    Jam mode lets devices play the same song together. A host advertises a session on the local network (Bonjour or multicast, where the platform supports it) and shares with connected guests the song file, playback position, settings and, if enabled, custom SoundFonts. Data travels directly between the devices in the session, not through a server. Apps ask for local network permission for this. Only host or join a session with people you trust, because they receive the files you share.
-  </p>
-</section>
-
-<section>
-  <h2>Online lookups</h2>
-  <p>
-    Some features contact third parties directly from your device. Those services receive your IP address and the request itself, and apply their own policies.
+    These features send data directly between devices, not through a server of the developer's. Apps may ask for local network permission to use them.
   </p>
   <ul>
-    <li><strong>Song and album details.</strong> Artist, album and song names from your files may be sent to <a href="https://musicbrainz.org/doc/About/Data_License" target="_blank" rel="noopener noreferrer">MusicBrainz</a> and the Cover Art Archive to find release information and cover art. Results are cached on your device.</li>
-    <li><strong>Audio services.</strong> If you ask a search provider you added to get a song's audio, your search text or the video link is sent to that service, along with your IP address and, if you entered them for that provider, its user name and password. MajesticTab does not collect your credentials. A video link you keep with a song opens in your device's own web browser, and MajesticTab does not play it or contact YouTube itself.</li>
-    <li><strong>Web search</strong> (where available). Searching for a tab opens a search page, such as Google or DuckDuckGo, in your device's own web browser. That browser and the sites you visit in it are governed by their own policies, and MajesticTab does not see what you enter or browse there. A tab file you download is only in your library once you open it in MajesticTab.</li>
+    <li><strong>Jam mode.</strong> A host announces a session on the local network and shares the song file, playback position, settings and SoundFonts with the players who join. Only host or join a session with people you trust, because they receive what you share.</li>
+    <li><strong>Cast to TV and AirPlay.</strong> Your device sends a video of the tab, its audio and the song title and artist to the TV you choose. While casting, other devices on the network that have the stream's address could read it, and it is not encrypted. Google or Apple handle the receiver on the TV under their own policies.</li>
+    <li><strong>Remote access</strong> (Windows, macOS and Linux, off until you turn it on). Browsers on your network can open your library through your computer, and can change it only if you allow changes. By default a browser pairs with a code, and gets a cookie so it stays paired. If you turn off the pairing code, anyone on your network can open your library. Traffic over plain HTTP is not encrypted.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Online services</h2>
+  <p>
+    Your device contacts these services directly. Each receives your IP address and the request, and applies its own policy.
+  </p>
+  <ul>
+    <li><strong>Song and album details.</strong> Artist, album and song names, from your files or from what you type, are sent to <a href="https://musicbrainz.org/doc/About/Data_License" target="_blank" rel="noopener noreferrer">MusicBrainz</a> to find release information, and cover art is loaded from the Cover Art Archive, which is hosted by the Internet Archive. This can happen without a separate request from you, for example when you add songs or browse your library.</li>
+    <li><strong>Update checks.</strong> Versions you download outside an app store may ask GitHub for new releases automatically. You can turn update checks off in Settings.</li>
+    <li><strong>Stem splitting model.</strong> The first time you split a recording, the model is downloaded from GitHub. Your recording is not uploaded.</li>
+    <li><strong>Web search.</strong> Searching for a tab or audio opens the search provider you chose in your web browser, with the artist and song in the address. What you do there is between you and that site.</li>
+    <li><strong>Search providers with an API.</strong> If you add one, your search words or a video link are sent to its server, along with your user name and password if you entered them, and files are downloaded from it. A bulk search does this for each song in the run.</li>
+    <li><strong>Classical tab archive.</strong> If you choose to download it, it comes from classtab.org.</li>
+    <li><strong>Links.</strong> A web address you paste is downloaded by the app. Video and website links open in your web browser. MajesticTab does not play YouTube videos.</li>
   </ul>
 </section>
 
 <section>
   <h2>Permissions</h2>
   <ul>
-    <li><strong>Microphone</strong> (tuner). Audio is analyzed on your device to detect pitch. It is not recorded, stored or sent anywhere.</li>
-    <li><strong>Local network</strong> (Jam). See Jam sessions.</li>
-    <li><strong>Files and folders.</strong> Used only for files and folders you pick.</li>
-    <li><strong>Game controllers and Bluetooth page turners.</strong> Input is read on your device only.</li>
+    <li><strong>Microphone</strong> (tuner). Sound is analyzed on your device to detect pitch. It is not recorded, stored or sent anywhere.</li>
+    <li><strong>Camera and photos</strong> (Scan pages). The pages you photograph or pick are turned into a PDF on your device.</li>
+    <li><strong>Local network.</strong> Jam mode, casting and remote access.</li>
+    <li><strong>Files and folders.</strong> The files and folders you pick, and your library folder.</li>
+    <li><strong>Notifications</strong> (Android). Progress of long tasks and playback controls.</li>
+    <li><strong>Installing apps</strong> (Android, outside app stores). Used to install an update you choose.</li>
+    <li><strong>Game controllers and page turners.</strong> Input is read on your device only.</li>
   </ul>
 </section>
 
@@ -105,8 +110,7 @@
   <ul>
     <li>No analytics, telemetry, advertising or tracking by MajesticTab.</li>
     <li>No MajesticTab account or email address is needed.</li>
-    <li>MajesticTab itself sets no tracking cookies. The sites you visit in your device's own web browser may set their own.</li>
-    <li>Any optional paid unlock in an app store is handled entirely by that store. MajesticTab does not receive your payment details.</li>
+    <li>App stores handle any purchase. MajesticTab does not receive your payment details.</li>
     <li>MajesticTab is not directed at children and does not knowingly collect information from anyone.</li>
   </ul>
 </section>

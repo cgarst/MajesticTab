@@ -43,7 +43,7 @@ MajesticTab organizes your tabs by artist, album, and song.
 - Link several Guitar Pro, PDF, text tabs, audio tracks, stems, and/or YouTube links to one song.
 - Group your library by tuning (Standard, Drop D, D Standard, DADGAD, 7-string, 8-string, or custom).
 - Build setlists for rehearsals and gigs.
-- Keep files on your device, or connect Google Drive, S3, WebDAV, or iCloud to sync devices and save archives of your library.
+- Keep your library on your device, sync it through a folder in iCloud Drive, Google Drive, Dropbox, Syncthing, or Nextcloud, and back it up to one file.
 
 ![The MajesticTab library with an artist selected, showing albums, tracklists, and linked tabs](docs/img/app/library.webp)
 
