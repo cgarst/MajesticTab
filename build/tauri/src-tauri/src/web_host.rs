@@ -121,6 +121,7 @@ struct Running {
 static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
 
 #[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WebHostInfo {
     port: u16,
     addresses: Vec<String>,
