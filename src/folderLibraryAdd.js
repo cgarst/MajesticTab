@@ -135,7 +135,7 @@ export async function addAlbumToFolder(albumData = {}, tracks = []) {
     for (const t of tracks) {
         const song = songMetaOf({
             title: t.title, artist: albumData.artist, album: albumData.title,
-            year: albumData.year ?? null, trackNumber: t.trackNumber ?? null,
+            year: albumData.year ?? null, trackNumber: t.trackNumber ?? null, length: t.length ?? null, mediumNumber: t.mediumNumber ?? null,
             recordingMbid: t.recordingMbid, artistMbid: albumData.artistMbid, albumMbid: albumData.releaseGroupId || albumData.releaseId,
         });
         const out = await lib.addMusic({ song }, { reread: false });
