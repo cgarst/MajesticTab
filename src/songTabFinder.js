@@ -111,10 +111,11 @@ export function openSongTabFinder(o) {
     const FILE_KINDS = 'Guitar Pro, PDF, text or Music Pack';
     const FILE_EXTENSIONS = '.gp, .gp3, .gp4, .gp5, .gpx, .pdf, .txt, .mpak';
 
+    const searchLabel = () => (isApiSource(source()) ? 'Search' : state.waiting ? 'Open in browser again' : 'Open in browser');
+
     function render(focusSel) {
         if (!f.alive) return;
         const src = source();
-        const viaApi = isApiSource(src);
         // Find it: the provider and the one filled action. Have it: rows, each saying what it takes.
         const provider = sources.length > 1
             ? `<select class="form-select form-select-sm" id="songfinderSource" data-act="source" ${state.busy ? 'disabled' : ''}>
@@ -126,7 +127,7 @@ export function openSongTabFinder(o) {
             <label class="songfinder-label" ${sources.length > 1 ? 'for="songfinderSource"' : ''}>Search with</label>
             <div class="songfinder-search">
               ${provider}
-              <button type="button" class="btn btn-sm btn-theme-primary" data-act="search" ${state.busy ? 'disabled' : ''}>${viaApi ? 'Search' : state.waiting ? 'Open in browser again' : 'Open in browser'}</button>
+              <button type="button" class="btn btn-sm btn-theme-primary" data-act="search" ${state.busy ? 'disabled' : ''}>${searchLabel()}</button>
             </div>
           </div>` : '';
         const status = state.busy || state.status || state.waiting
@@ -281,7 +282,11 @@ export function openSongTabFinder(o) {
         addFromLink(new FormData(e.target).get('address'));
     });
     root.addEventListener('change', (e) => {
-        if (e.target.dataset.act === 'source') { state.sourceId = e.target.value; state.status = ''; state.waiting = false; render('[data-act="source"]'); }
+        if (e.target.dataset.act !== 'source') return;
+        state.sourceId = e.target.value; state.status = ''; state.waiting = false;
+        // Updated in place: replacing and refocusing the select opens its list again (iOS)
+        root.querySelector('[data-act="search"]').textContent = searchLabel();
+        root.querySelector('.songfinder-status')?.remove();
     });
 
     f.onKey = (e) => {
