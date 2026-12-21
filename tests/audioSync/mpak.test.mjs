@@ -273,6 +273,7 @@ const {
 const { scoreSyncKey, legacyScoreSyncKey } = await import('../../src/audioSync/anchors.js');
 const { saveAudioFile, getAudioFile, getAudioMeta, linkAudioFile } = await import('../../src/audioSync/audioFileStore.js');
 const { saveRecord, loadRecord, listRecords } = await import('../../src/audioSync/syncStore.js');
+const { setRecordingMeta } = await import('../../src/audioSync/recordingMeta.js');
 const { songHasLocalSlot, libraryAudioKey, readLibraryAudio } = await import('../../src/audioSync/libraryAudio.js');
 const { clearAllLibraryData } = await import('../../src/libraryStore.js');
 
@@ -686,6 +687,53 @@ test('applyMpakExtras keeps every synced YouTube recording, not only the origina
     assert.equal(saved('DDDDDDDDDDD')?.media.label, 'Backing track (without Bass)');
     assert.equal(saved('EEEEEEEEEEE')?.points[1].timeMs, 3500);
     assert.equal(saved('FFFFFFFFFFF'), null, 'a recording without sync points is not stored');
+});
+
+test('a pack\'s mapped videos all come back out of an export, and keep their parts', async () => {
+    globalThis.localStorage.clear();
+    const points = [{ timeMs: 1000, bar: 0, occurrence: 0, pos: 0 }, { timeMs: 3000, bar: 1, occurrence: 0, pos: 0 }];
+    const youtube = (id, videoId, role) => ({ id, role, label: id, sources: [{ type: 'youtube', videoId }] });
+    const recordings = [
+        youtube('full', 'AAAAAAAAAAA', 'original'), youtube('other', 'BBBBBBBBBBB', 'alternate'), youtube('nodrums', 'CCCCCCCCCCC', 'backing'),
+        youtube('nobass', 'DDDDDDDDDDD', 'backing'), youtube('lead', 'EEEEEEEEEEE', 'solo')
+    ];
+    const data = { scores: [{ id: 'gp5', format: 'gp5', sha256: 'a'.repeat(64) }], recordings };
+    const songKey = 'Band - Exported';
+    await applyMpakExtras(data, { entries: [], sync: () => ({ anchorType: 'bar', points }) }, { songKey, applyToActiveReader: false });
+
+    const tabFile = new File([new Uint8Array([1, 2, 3])], 'song.gp5');
+    const { blob } = await buildMpak(tabFile, { songKey, song: { artist: 'Band', title: 'Exported' } });
+    const { header } = await readMpak(blob);
+    const out = header.recordings.map((r) => [r.sources[0].videoId, r.role]).sort();
+    assert.deepEqual(out, [['AAAAAAAAAAA', 'original'], ['BBBBBBBBBBB', 'alternate'], ['CCCCCCCCCCC', 'backing'], ['DDDDDDDDDDD', 'backing'], ['EEEEEEEEEEE', 'solo']]);
+});
+
+test('after a split the mix, with its stems, is the default, not a video remembered for the Original', async () => {
+    globalThis.localStorage.clear();
+    const songKey = 'Band - Split';
+    const file = (name, byte) => saveAudioFile({ name, type: 'audio/mp4', data: new Uint8Array([byte, byte, byte]).buffer, songKey });
+    const mix = await file('Mix.m4a', 1);
+    const guitar = await file('Guitar.m4a', 2);
+    const bass = await file('Bass.m4a', 3);
+    setRecordingMeta(songKey, { kind: 'local', audioId: guitar.id }, {
+        role: 'original', label: 'All stems', splitFrom: `local_${mix.id}`, stemsComplete: true,
+        stems: [{ audioId: guitar.id, label: 'Guitar', instrument: 'guitar' }, { audioId: bass.id, label: 'Bass', instrument: 'bass' }]
+    });
+    // as a split leaves it: both parts play the set, and the video added before is still remembered
+    for (const slot of ['original', 'backing']) {
+        localStorage.setItem(`audio_file_${enc(songKey)}_${slot}`, guitar.id);
+        localStorage.setItem(`real_audio_source_${enc(songKey)}_${slot}`, 'local');
+    }
+    localStorage.setItem(`yt_track_${enc(songKey)}_original`, 'AAAAAAAAAAA');
+
+    const { blob } = await buildMpak(new File([new Uint8Array([1, 2, 3])], 'song.gp5'), { songKey, song: { artist: 'Band', title: 'Split' } });
+    const { header } = await readMpak(blob);
+    const [first] = header.recordings;
+    assert.equal(first.role, 'original');
+    assert.equal(first.stemsComplete, true);
+    assert.equal(first.sources[0].type, 'file');
+    assert.equal(header.recordings.filter((r) => r.stemOf === first.id).length, 2);
+    assert.equal(header.recordings.find((r) => r.sources[0].videoId === 'AAAAAAAAAAA').role, 'alternate');
 });
 
 test('a list of bar times is left out when the score\'s played bars cannot be read, and the other recordings still attach', async () => {

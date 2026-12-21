@@ -76,12 +76,15 @@ export function addVideo(typed) {
  */
 export function getSyncedVideos() {
     try {
+        const roles = listRecordingMeta(getSongKey() || '');
+        const partOfMeta = (media) => { const role = roles[mediaKey(media)]?.role; return role ? partOfRole(role) : null; };
         return listRecords(getSongKey() || '')
             .filter(r => r.media.kind === 'youtube' && r.points.length)
             .map(r => ({
                 videoId: r.media.videoId,
-                // The source tags a video with a feature (backing, solo, alternative); no tag means the original recording
-                kind: /feature (\w+)/.exec(r.media.label || '')?.[1] || pathVideos(getSongKey())?.find((v) => v.videoId === r.media.videoId)?.part || 'original',
+                // The source tags a video with a feature (backing, solo, alternative), and a pack gives its recordings a role;
+                // with neither it is the original recording
+                kind: /feature (\w+)/.exec(r.media.label || '')?.[1] || pathVideos(getSongKey())?.find((v) => v.videoId === r.media.videoId)?.part || partOfMeta(r.media) || 'original',
                 label: r.media.label || '',
                 count: r.points.length,
                 updatedAt: r.updatedAt || 0,
@@ -207,10 +210,16 @@ export function deleteSyncedVideos(videoIds) {
     return deletedCount;
 }
 
-/** The synced video to use for a track mode: backing for Backing, solo for Solo, the untagged original for Original. */
+/**
+ * The synced video to use for a track mode: backing for Backing, solo for Solo, the untagged original for Original. Among
+ * a pack's videos the one with the part's own role comes before an alternate, then the pack's order; else the newest.
+ */
 function pickSyncedVideo(mode) {
-    const videos = getSyncedVideos();
-    return videos.find(v => v.kind === mode) || null;
+    const roles = listRecordingMeta(getSongKey() || '');
+    const meta = (v) => roles[mediaKey({ kind: 'youtube', videoId: v.videoId })];
+    const rank = (v) => (meta(v)?.role === 'alternate' ? 1 : 0);
+    const place = (v) => meta(v)?.packIndex ?? Number.MAX_SAFE_INTEGER;
+    return getSyncedVideos().filter(v => v.kind === mode).sort((a, b) => rank(a) - rank(b) || place(a) - place(b))[0] || null;
 }
 
 const pickMarkerKey = (mode) => `yt_pick_${encodeURIComponent(getSongKey().toLowerCase())}_${mode}`;
@@ -230,6 +239,8 @@ export function applySyncedDefaults() {
         if (!pick) continue;
         const saved = keyStorage.getItem(getStorageKey(mode));
         const userPicked = !!keyStorage.getItem(pickMarkerKey(mode));
+        // An alternate fills an empty part, and never takes the place of a saved video
+        if (saved && listRecordingMeta(getSongKey())[mediaKey({ kind: 'youtube', videoId: pick.videoId })]?.role === 'alternate') continue;
         if (!(saved && (synced.has(saved) || userPicked))) keyStorage.setItem(getStorageKey(mode), pick.videoId);
     }
 }

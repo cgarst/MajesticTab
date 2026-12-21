@@ -710,29 +710,33 @@ export async function buildMpak(file, options = {}) {
         console.warn('[mpak] could not add the song\'s other audio files:', e);
     }
 
-    // The other videos the song remembers in each part (the slot loop wrote only the chosen one): a recording of their own, with
-    // their sync points, and the role of the part they are listed in
+    // The other videos the song remembers in each part, and any other with map points (a pack's recordings are kept by their
+    // points alone). The slot loop wrote only the chosen one: each of these is a recording of its own, with its sync points,
+    // and the role of the part it is listed in
     try {
         const { listHistory } = await import('./audioSync/videoHistory.js');
         const { getRecordingMeta } = await import('./audioSync/recordingMeta.js');
         const packedVideos = new Set(manifest.recordings.flatMap((r) => recordingSources(r).filter((x) => x.type === 'youtube').map((x) => x.videoId)));
         let v = 0;
-        for (const slot of SLOTS) {
-            for (const { videoId } of listHistory(songKey, slot)) {
-                if (!YT_ID_RE.test(videoId) || packedVideos.has(videoId)) continue;
-                packedVideos.add(videoId);
-                v += 1;
-                const media = { kind: 'youtube', videoId };
-                const said = getRecordingMeta(songKey, media);
-                const recording = {
-                    id: `video-${v}`,
-                    role: slot !== 'original' ? slot : (said?.role && partOfRole(said.role) === 'original' ? said.role : 'alternate'),
-                    ...(said?.label ? { label: said.label } : {}),
-                    sources: [{ type: 'youtube', videoId }],
-                };
-                attachSyncs(recording, mediaKey(media));
-                manifest.recordings.push(recording);
-            }
+        const listed = SLOTS.flatMap((slot) => listHistory(songKey, slot).map(({ videoId }) => ({ videoId, slot })));
+        const mapped = scoreRuns.flatMap((run) => [...run.recordsByMedia.keys()])
+            .filter((k) => k.startsWith('yt_')).map((k) => ({ videoId: k.slice('yt_'.length), slot: null }));
+        const placeOf = ({ videoId }) => getRecordingMeta(songKey, { kind: 'youtube', videoId })?.packIndex ?? Number.MAX_SAFE_INTEGER;
+        for (const { videoId, slot: listedIn } of [...listed, ...mapped.sort((a, b) => placeOf(a) - placeOf(b))]) {
+            if (!YT_ID_RE.test(videoId) || packedVideos.has(videoId)) continue;
+            packedVideos.add(videoId);
+            v += 1;
+            const media = { kind: 'youtube', videoId };
+            const said = getRecordingMeta(songKey, media);
+            const slot = listedIn || (said?.role ? partOfRole(said.role) : 'original');
+            const recording = {
+                id: `video-${v}`,
+                role: slot !== 'original' ? slot : (said?.role && partOfRole(said.role) === 'original' ? said.role : 'alternate'),
+                ...(said?.label ? { label: said.label } : {}),
+                sources: [{ type: 'youtube', videoId }],
+            };
+            attachSyncs(recording, mediaKey(media));
+            manifest.recordings.push(recording);
         }
     } catch (e) {
         console.warn('[mpak] could not add the song\'s other videos:', e);
@@ -780,6 +784,14 @@ export async function buildMpak(file, options = {}) {
                     r.stemOf = mixRec.id;
                 }
                 if (stemSplit.complete) mixRec.stemsComplete = true;
+                // The Original plays the stems, so their mix is the default (the first recording). A video still remembered
+                // for the Original is then one more version of the song, not the original.
+                if (originalIsStems) {
+                    for (const r of manifest.recordings) if (r !== mixRec && r.id === 'original' && !hasFile(r)) r.role = 'alternate';
+                    mixRec.role = 'original';
+                    manifest.recordings.splice(manifest.recordings.indexOf(mixRec), 1);
+                    manifest.recordings.unshift(mixRec);
+                }
             }
         } catch (e) { console.warn('[mpak] could not link the stems to their mix:', e); }
     }
