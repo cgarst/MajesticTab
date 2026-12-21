@@ -327,6 +327,11 @@ pub fn run() {
     // the first plugin. Dev builds skip it, so two copies can run side by side (Jam mode testing).
     #[cfg(all(any(target_os = "windows", target_os = "linux"), not(debug_assertions)))]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+        #[cfg(target_os = "windows")]
+        if argv.iter().any(|arg| arg == background::QUIT_ARG) {
+            app.exit(0);
+            return;
+        }
         for arg in argv.iter().skip(1) {
             // A relative file path is relative to the second process's folder, not ours
             let path = std::path::Path::new(&cwd).join(arg);

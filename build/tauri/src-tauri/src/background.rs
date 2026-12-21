@@ -8,6 +8,9 @@ use tauri::{AppHandle, Emitter, Manager};
 
 /// What the login item starts the app with: the window stays hidden.
 pub const LOGIN_ARG: &str = "--background";
+/// What a second launch passes to quit the running app (build/build-windows.ps1).
+#[cfg(target_os = "windows")]
+pub const QUIT_ARG: &str = "--quit";
 const TRAY_ID: &str = "background";
 
 static KEEP: AtomicBool = AtomicBool::new(false);

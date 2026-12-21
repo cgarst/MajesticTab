@@ -120,15 +120,20 @@ function Wait-UntilUnlocked([string]$Path, [int]$TimeoutSeconds = 5) {
 $running = @(Get-Process majestictab -ErrorAction SilentlyContinue)
 if ($running) {
     Write-Host "Closing MajesticTab..."
-    $running | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { [void]$_.CloseMainWindow() }
+    # With Keep running when closed on, closing the window only hides it, so ask the app to quit.
+    # A copy from before --quit shows its window instead and is stopped below
+    $runningExe = Get-InstalledExe
+    if ($runningExe -and (Test-Path $runningExe)) { Start-Process $runningExe -ArgumentList "--quit" }
     $running | Wait-Process -Timeout 5 -ErrorAction SilentlyContinue
-    $remaining = @(Get-Process majestictab -ErrorAction SilentlyContinue)
-    if ($remaining) {
-        $remaining | Stop-Process -Force -ErrorAction SilentlyContinue
-        $remaining | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
-    }
-    if (Get-Process majestictab -ErrorAction SilentlyContinue) {
-        throw "MajesticTab is still running after attempting to close it"
+    $deadline = (Get-Date).AddSeconds(15)
+    $stopErrors = @()
+    while ($remaining = @(Get-Process majestictab -ErrorAction SilentlyContinue)) {
+        if ((Get-Date) -ge $deadline) {
+            $left = $remaining | ForEach-Object { "PID $($_.Id) $($_.Path)" }
+            throw "MajesticTab is still running after attempting to close it: $($left -join ', '). $($stopErrors -join ' ')"
+        }
+        $remaining | Stop-Process -Force -ErrorAction SilentlyContinue -ErrorVariable stopErrors
+        Start-Sleep -Milliseconds 500
     }
 }
 

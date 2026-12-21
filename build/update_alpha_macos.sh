@@ -9,6 +9,8 @@ gh auth status >/dev/null 2>&1 || { echo "Not signed in to gh. Run: gh auth logi
 REPO="cgarst/MajesticTab"
 APP_NAME="MajesticTab"
 DEST="/Applications/${APP_NAME}.app"
+# The binary is lowercase ("majestictab"), so match on the bundle path instead of the process name
+APP_PROC_PATTERN="/${APP_NAME}.app/Contents/MacOS/"
 
 WORK="$(mktemp -d)"
 MOUNT="$WORK/mnt"
@@ -19,13 +21,13 @@ cleanup() {
 trap cleanup EXIT
 
 echo "Closing ${APP_NAME}..."
-if pgrep -x "$APP_NAME" >/dev/null; then
+if pgrep -f "$APP_PROC_PATTERN" >/dev/null; then
   osascript -e "tell application \"${APP_NAME}\" to quit" 2>/dev/null || true
   for _ in $(seq 1 20); do
-    pgrep -x "$APP_NAME" >/dev/null || break
+    pgrep -f "$APP_PROC_PATTERN" >/dev/null || break
     sleep 0.5
   done
-  pkill -x "$APP_NAME" 2>/dev/null || true
+  pkill -f "$APP_PROC_PATTERN" 2>/dev/null || true
 fi
 
 echo "Downloading alpha DMG..."

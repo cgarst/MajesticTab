@@ -394,6 +394,9 @@ export async function openInBrowser(url) {
     const opener = window.__TAURI__?.opener;
     if (opener?.openUrl) {
         await opener.openUrl(url);
+    } else if (window.navigator.standalone && /^https:/i.test(url)) {
+        // An iOS home screen web app shows window.open in its own popup browser; this undocumented scheme opens Safari
+        window.location.href = `x-safari-${url}`;
     } else {
         window.open(url, '_blank', 'noopener');
     }
