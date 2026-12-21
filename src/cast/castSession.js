@@ -66,6 +66,9 @@ function showTransport() {
 
 export const isCasting = () => state.phase !== 'idle';
 
+/** Where the TV is, as a score tick, else null (castHost.js tells a browser's page). */
+export const castTick = () => stream?.tickAt(state.time) ?? null;
+
 export function onCastChange(cb) {
     listeners.add(cb);
     return () => listeners.delete(cb);

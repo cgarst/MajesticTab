@@ -42,6 +42,7 @@ function listen() {
     listening = true;
     serveSeeds(tauri()).catch((err) => console.warn('[Web access] Browsers start empty:', err));
     serveSplits().catch((err) => console.warn('[Web access] Bulk separation is not offered:', err));
+    serveCast().catch((err) => console.warn('[Web access] Casting is not offered:', err));
     tauri().event?.listen('web-host-changed', () => {
         for (const fn of listeners) fn();
         clearTimeout(rescan);
@@ -50,6 +51,13 @@ function listen() {
             rescanLibrary().catch(() => {});
         }, RESCAN_AFTER_MS);
     });
+}
+
+// Casting for browsers: this app casts what they ask for, and says what the TV is doing
+async function serveCast() {
+    const host = await import('./cast/castHost.js');
+    await tauri().event?.listen('web-host-cast', ({ payload }) => { host.castHostRequest(payload); });
+    host.reportCastHost((state) => invoke('web_host_cast_state', { state }).catch(() => {}));
 }
 
 const SPLIT_REPORT_MS = 500;

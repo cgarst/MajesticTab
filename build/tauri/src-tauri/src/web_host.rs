@@ -6,6 +6,7 @@
 //!     page is served. With "Require a pairing code" off, every browser is let in and none is recorded.
 //!   - Every path a browser names is under "/library", which maps to the library folder. Nothing outside it can be named or reached
 //!     (`resolve`), and no Tauri command is forwarded.
+//!   - A browser can ask the app to cast (src/cast/castHost.js) and read what the TV is doing. The app draws and casts.
 //!   - The ways out to the network are a search provider's API (provider_api.rs), only for providers saved in the library, and,
 //!     with "Allow changes" on, the Classical tab archive from its one fixed address.
 //!   - `seed` hands a paired browser what the app keeps outside the folder (webSeed.js): settings, recents, the library index.
@@ -112,6 +113,8 @@ struct Context {
     changed: Box<dyn Fn() + Send + Sync>,
     /// A browser asked to split songs, or to stop: the app does it, the audio being here already.
     split: Box<dyn Fn(Value) + Send + Sync>,
+    /// A browser asked something of casting: the app does it.
+    cast: Box<dyn Fn(Value) + Send + Sync>,
     /// A browser asked for what the app keeps itself (webSeed.js): the app answers with `web_host_seed_put`.
     seed: Box<dyn Fn(u64, String) + Send + Sync>,
 }
@@ -128,6 +131,9 @@ static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
 
 /// What the app last said about splitting (bulkStems/bulkStemsTool.js), for browsers to show.
 static SPLIT_STATE: Mutex<Value> = Mutex::new(Value::Null);
+
+/// What the app last said about casting (cast/castHost.js), for browsers to show.
+static CAST_STATE: Mutex<Value> = Mutex::new(Value::Null);
 
 /// Browsers waiting for the app's answer, by request number.
 static SEEDS: Mutex<BTreeMap<u64, mpsc::Sender<String>>> = Mutex::new(BTreeMap::new());
@@ -240,7 +246,7 @@ struct Allow {
     code: bool,
 }
 
-fn start(root: PathBuf, devices_file: PathBuf, port: u16, allow: Allow, assets: Box<dyn Fn(&str) -> Option<Asset> + Send + Sync>, changed: Box<dyn Fn() + Send + Sync>, split: Box<dyn Fn(Value) + Send + Sync>, seed: Box<dyn Fn(u64, String) + Send + Sync>) -> Result<Running, String> {
+fn start(root: PathBuf, devices_file: PathBuf, port: u16, allow: Allow, assets: Box<dyn Fn(&str) -> Option<Asset> + Send + Sync>, changed: Box<dyn Fn() + Send + Sync>, split: Box<dyn Fn(Value) + Send + Sync>, cast: Box<dyn Fn(Value) + Send + Sync>, seed: Box<dyn Fn(u64, String) + Send + Sync>) -> Result<Running, String> {
     let root = root.canonicalize().map_err(|e| format!("The library folder is not available: {e}"))?;
     let loopback = || -> Result<(Arc<Server>, std::net::SocketAddr), String> {
         let server = Server::http(("127.0.0.1", 0)).map_err(|e| format!("Could not open a port: {e}"))?;
@@ -262,6 +268,7 @@ fn start(root: PathBuf, devices_file: PathBuf, port: u16, allow: Allow, assets: 
         assets,
         changed,
         split,
+        cast,
         seed,
     });
     let stop = Arc::new(AtomicBool::new(false));
@@ -585,7 +592,7 @@ fn call(context: &Context, mut request: Request, name: &str, params: &HashMap<St
     let at = |key: &str| resolve(&context.root, params.get(key).map(String::as_str).unwrap_or(""));
     let number = |key: &str| params.get(key).and_then(|v| v.parse::<u64>().ok());
     let writing = matches!(name, "write" | "mkdir" | "rename" | "remove" | "copy" | "split_run" | "classtab_zip");
-    if (*request.method() == Method::Post) != (writing || name == "library_read" || name == "provider") {
+    if (*request.method() == Method::Post) != (writing || matches!(name, "library_read" | "provider" | "cast_run")) {
         return send_json(request, 405, json!({ "error": "Method not allowed" }));
     }
 
@@ -609,6 +616,21 @@ fn call(context: &Context, mut request: Request, name: &str, params: &HashMap<St
 
     if name == "split" {
         return send_json(request, 200, SPLIT_STATE.lock().map(|s| s.clone()).unwrap_or(Value::Null));
+    }
+
+    if name == "cast" {
+        return send_json(request, 200, CAST_STATE.lock().map(|s| s.clone()).unwrap_or(Value::Null));
+    }
+
+    // Casting writes nothing to the library, so it needs no Allow changes
+    if name == "cast_run" {
+        return match read_body(&mut request).and_then(|body| serde_json::from_slice(&body).map_err(|e| e.to_string())) {
+            Ok(ask) => {
+                (context.cast)(ask);
+                send_json(request, 200, Value::Null)
+            }
+            Err(e) => send_json(request, 400, json!({ "error": e })),
+        };
     }
 
     if name == "seed" {
@@ -783,13 +805,19 @@ pub async fn web_host_start(app: AppHandle, root: String, allow_changes: bool, a
             let _ = app.emit("web-host-split", ask);
         }
     };
+    let cast = {
+        let app = app.clone();
+        move |ask: Value| {
+            let _ = app.emit("web-host-cast", ask);
+        }
+    };
     let seed = {
         let app = app.clone();
         move |id: u64, part: String| {
             let _ = app.emit("web-host-seed", json!({ "id": id, "part": part }));
         }
     };
-    let running = start(root, devices_file(&app)?, DEFAULT_PORT, Allow { changes: allow_changes, http: allow_http, code: require_code }, Box::new(assets), Box::new(changed), Box::new(split), Box::new(seed))?;
+    let running = start(root, devices_file(&app)?, DEFAULT_PORT, Allow { changes: allow_changes, http: allow_http, code: require_code }, Box::new(assets), Box::new(changed), Box::new(split), Box::new(cast), Box::new(seed))?;
     let out = info(&running);
     *slot = Some(running);
     Ok(out)
@@ -803,6 +831,13 @@ pub fn web_host_status() -> Option<WebHostInfo> {
 #[tauri::command]
 pub fn web_host_split_state(state: Value) {
     if let Ok(mut slot) = SPLIT_STATE.lock() {
+        *slot = state;
+    }
+}
+
+#[tauri::command]
+pub fn web_host_cast_state(state: Value) {
+    if let Ok(mut slot) = CAST_STATE.lock() {
         *slot = state;
     }
 }
@@ -940,7 +975,7 @@ mod tests {
         // What the app would hand a browser: <MAJESTICTAB_WEB_SEED>/<part>.json
         let seeds = PathBuf::from(std::env::var("MAJESTICTAB_WEB_SEED").unwrap_or_default());
         let answer = move |id: u64, part: String| web_host_seed_put(id, fs::read_to_string(seeds.join(format!("{part}.json"))).unwrap_or_else(|_| "{}".into()));
-        let running = start(root, temp("devices").join("web-access.json"), DEFAULT_PORT, Allow { changes: std::env::var_os("MAJESTICTAB_WEB_READ_ONLY").is_none(), http: std::env::var_os("MAJESTICTAB_WEB_NO_HTTP").is_none(), code: std::env::var_os("MAJESTICTAB_WEB_NO_CODE").is_none() }, Box::new(load), Box::new(|| {}), Box::new(|_| {}), Box::new(answer)).unwrap();
+        let running = start(root, temp("devices").join("web-access.json"), DEFAULT_PORT, Allow { changes: std::env::var_os("MAJESTICTAB_WEB_READ_ONLY").is_none(), http: std::env::var_os("MAJESTICTAB_WEB_NO_HTTP").is_none(), code: std::env::var_os("MAJESTICTAB_WEB_NO_CODE").is_none() }, Box::new(load), Box::new(|| {}), Box::new(|_| {}), Box::new(|_| {}), Box::new(answer)).unwrap();
         loop {
             println!("port {} code {}", running.front.port, info(&running).code);
             std::thread::sleep(Duration::from_secs(5));

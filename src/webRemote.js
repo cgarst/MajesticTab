@@ -205,6 +205,10 @@
     const splitState = () => get('split', {});
     const splitRun = (ask) => post('split_run', {}, JSON.stringify(ask));
 
+    // Casting runs on the computer too: what its TV is doing, and what this page asks of it
+    const castState = () => get('cast', {});
+    const castRun = (ask) => post('cast_run', {}, JSON.stringify(ask));
+
     // ---- what the computer keeps itself (webSeed.js) ----
 
     const seed = (part) => get('seed', { part });
@@ -271,5 +275,5 @@
         } catch (err) { global.console?.warn('[Remote access] the settings of the computer did not come:', err); }
     }
 
-    global.__MT_REMOTE__ = { invoke, fs, libraryRead, providerStep, allowsChanges, splitState, splitRun, seed, classtabZip };
+    global.__MT_REMOTE__ = { invoke, fs, libraryRead, providerStep, allowsChanges, splitState, splitRun, castState, castRun, seed, classtabZip };
 })(globalThis);

@@ -3,9 +3,20 @@
 // name, what it is doing, and Stop casting). The tab stays laid out underneath, so its bar and the player keep working.
 
 import { showToast } from '../utils/toast.js';
-import { setMulticastEnabled, discoverReceivers } from './castTransport.js';
-import { castSupported, endCast, isCasting, onCastChange, startCasting } from './castSession.js';
+import { isWebRemote } from '../libraryHere.js';
+import { setMulticastEnabled, discoverReceivers as findReceivers } from './castTransport.js';
+import * as session from './castSession.js';
+import * as remote from './castRemote.js';
 import { airplaySupported, chooseAirPlay, prepareAirPlay, stopAirPlay } from './castAirPlay.js';
+
+// Over remote access the computer casts, and this page is its remote control
+const casting = () => (isWebRemote() ? remote : session);
+const castSupported = () => casting().castSupported();
+const endCast = (stopTv) => casting().endCast(stopTv);
+const isCasting = () => casting().isCasting();
+const onCastChange = (cb) => casting().onCastChange(cb);
+const startCasting = (receiver) => casting().startCasting(receiver);
+const discoverReceivers = (ms) => (isWebRemote() ? remote.discoverReceivers() : findReceivers(ms));
 
 /** The AirPlay row stands for Apple's own picker: the system finds the receivers, so there is no list of ours to show. */
 const AIRPLAY_RECEIVER = { kind: 'airplay', id: 'airplay', name: 'AirPlay', model: 'AppleTV', addr: '', port: 0 };
@@ -178,12 +189,12 @@ function createCover() {
         cover.hidden = s.phase === 'idle' || s.phase === 'waiting';
         if (cover.hidden) return;
         const name = s.receiver?.name || 'the TV';
-        const casting = s.phase === 'casting';
-        title.textContent = casting ? `Casting to ${name}` : 'Getting the TV view ready';
-        line.textContent = casting
+        const playing = s.phase === 'casting';
+        title.textContent = playing ? `Casting to ${name}` : 'Getting the TV view ready';
+        line.textContent = playing
             ? (s.stage || `${TV_WORDS[s.tv] || ''} · ${clock(s.time)} of ${clock(s.seconds)}${s.sound ? ` · ${s.sound}` : ''}${s.speed && s.speed < 1 ? ' · The TV may pause while this device catches up' : ''}`)
             : s.stage;
-        track.hidden = casting;
+        track.hidden = playing;
         fill.style.width = `${Math.round(s.progress * 100)}%`;
         track.setAttribute('aria-valuenow', String(Math.round(s.progress * 100)));
     });
@@ -220,6 +231,7 @@ export async function initCast() {
         }
     };
     onCastChange(syncExclusion);
+    if (isWebRemote()) document.getElementById('viewToggleBtn')?.addEventListener('click', remote.lookForCast);
     if (jamBtn) new MutationObserver(syncExclusion).observe(jamBtn, { attributes: true, attributeFilter: ['class'] });
     syncExclusion();
     castBtn?.addEventListener('click', () => {
