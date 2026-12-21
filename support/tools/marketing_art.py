@@ -3,9 +3,9 @@
 
 Run support/tools/simulator_screenshots.py iphone ipad first: this reads their raw/ captures (the reader on iPhone, the library on
 iPad), puts them in the same flat devices as the screenshots (store_screenshots.device_html) on the same flat Slate Blue frame, with the
-app icon, the name and one line of copy on the left, and lets the devices run off the bottom edge. The `github` target pulls in all five
-supported platforms: an iPhone Duo in tabletop mode, a desktop monitor running the Windows version, a MacBook running the Mac version,
-an Android phone, and a Steam Deck running the Flatpak.
+app icon, the name and one line of copy on the left, and lets the devices run off the bottom edge. The `github` target pulls in
+Apple and Linux devices: an iPhone, an iPad, an iPhone Duo in tabletop mode, a MacBook running the Mac version,
+and a Steam Deck running the Flatpak.
 
 Usage:
     python3 support/tools/marketing_art.py            # every size below
@@ -61,20 +61,6 @@ def pil_uri(im):
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
-def extract_store_screen(framed_path):
-    """Crop the exact screen rectangle out of a composed store screenshot by scanning from the center to the #05070b glass bezel."""
-    from PIL import Image
-    im = Image.open(framed_path).convert("RGB")
-    w, h = im.size
-    cx, cy = w // 2 - 120, int(h * 0.6)
-    sy0 = next(y for y in range(cy, 0, -1) if im.getpixel((cx, y)) == (5, 7, 11)) + 1
-    sy1 = next(y for y in range(cy, h) if im.getpixel((cx, y)) == (5, 7, 11))
-    sx0 = next(x for x in range(cx, 0, -1) if im.getpixel((x, cy)) == (5, 7, 11)) + 1
-    sx1 = next(x for x in range(cx, w) if im.getpixel((x, cy)) == (5, 7, 11))
-    crop = im.crop((sx0, sy0, sx1, sy1))
-    return pil_uri(crop), crop.width / crop.height
-
-
 def duo_tabletop_html(x, y, ws, raw_path, fold_path):
     """3D tabletop iPhone Duo from simulator_screenshots.compose_laptop, positioned at (x, y) with screen width `ws`."""
     from PIL import Image
@@ -103,68 +89,52 @@ def duo_tabletop_html(x, y, ws, raw_path, fold_path):
 
 
 def render_github(page, size):
-    """Compose all supported platforms on a 1280x640 canvas, with visual focus on the MacBook, iPad, and iPhone."""
+    """Compose the devices on a 1280x640 canvas, with visual focus on the MacBook, iPad, and iPhone."""
     from PIL import Image
     W, H = size
     iphone_raw = ss.OUT_ROOT / "appstore-ios" / "raw" / "reader.png"
     ipad_raw = ss.OUT_ROOT / "appstore-ipad" / "raw" / "library.png"
     mac_raw = ss.OUT_ROOT / "appstore-mac" / "raw" / "original.png"
-    win_framed = ss.OUT_ROOT / "msstore" / "06-practice.png"
     duo_raw = ss.OUT_ROOT / "appstore-duo" / "raw" / "01-reader.png"
     duo_fold = ss.OUT_ROOT / "appstore-duo" / "raw" / "01-reader.fold.json"
-    android_framed = ss.ROOT / "fastlane" / "metadata" / "android" / "en-US" / "images" / "phoneScreenshots" / "04-guitar.png"
     deck_shot = ss.ROOT / "docs" / "img" / "app" / "guitar.webp"
-    for f in (iphone_raw, ipad_raw, mac_raw, win_framed, duo_raw, duo_fold, android_framed, deck_shot, ICON):
+    for f in (iphone_raw, ipad_raw, mac_raw, duo_raw, duo_fold, deck_shot, ICON):
         if not f.exists():
             raise SystemExit(f"Missing {f}")
 
-    # Back-upper: Desktop monitor running the Windows version (full stand visible above the MacBook)
-    win_uri, win_a = extract_store_screen(win_framed)
-    d_win = ss.device_layout("tv", win_a, 420, 260)
-    sh_w = d_win["sh"]
-    d_win["bz"] = (0.016 * sh_w, 0.016 * sh_w, 0.016 * sh_w, 0.024 * sh_w)
-    d_win["rim"] = 0.006 * sh_w
-    d_win["sr"] = 0.006 * sh_w
-
-    # Far-right supporting: Android phone
-    and_uri, and_a = extract_store_screen(android_framed)
-    d_and = ss.device_layout("phone", and_a, 185, 360)
-
     # Center-left hero: MacBook running the Mac version
     mac_im = Image.open(mac_raw).convert("RGB")
-    d_mac = ss.device_layout("laptop", mac_im.width / mac_im.height, 450, 300)
+    d_mac = ss.device_layout("laptop", mac_im.width / mac_im.height, 580, 400)
 
     # Center-right heroes: iPad and iPhone (same pair and arrangement as the original header art)
     ipad_im = Image.open(ipad_raw).convert("RGB")
-    d_ipad = ss.device_layout("ipad", ipad_im.width / ipad_im.height, 420, 520)
+    d_ipad = ss.device_layout("ipad", ipad_im.width / ipad_im.height, 370, 490)
     iphone_im = Image.open(iphone_raw).convert("RGB")
-    d_iphone = ss.device_layout("iphone", iphone_im.width / iphone_im.height, 260, 510)
+    d_iphone = ss.device_layout("iphone", iphone_im.width / iphone_im.height, 250, 520)
 
-    # Off to the lower-left side: Steam Deck running the Flatpak
+    # Front lower-left of the group: Steam Deck running the Flatpak
     deck_im = Image.open(deck_shot).convert("RGB")
-    d_deck = ss.device_layout("steamdeck", deck_im.width / deck_im.height, 320, 160)
+    d_deck = ss.device_layout("steamdeck", deck_im.width / deck_im.height, 310, 155)
 
     # Upper-left branding column
     m = 40
     name_px = 64
-    head = "The app for the guitarist's music stand."
-    sub = "Stacked guitar tracks and built-in practice tools synced everywhere you play."
+    head = "<br>".join(HEADLINE)  # the landing page's headline and lead (docs/index.html)
+    sub = "MajesticTab shows you the tab and follows the recording. Slow it down, loop the hard parts and fit any tab to your tuning."
     css = ss.FRAME_CSS % dict(fonts=ss.FONTS_DIR.as_uri(), w=W, h=H, m=m, top=0, ptop=0, hs=0, ps=0)
     css += f"""
-    .copy {{ position:absolute; left:{m}px; top:122px; width:322px; display:flex; flex-direction:column; align-items:flex-start; }}
+    .copy {{ position:absolute; left:{m}px; top:0; height:{H}px; width:322px; display:flex; flex-direction:column; justify-content:center; align-items:flex-start; }}
     .icon {{ position:static; width:56px; height:56px; border-radius:12.5px; background:none; margin-bottom:14px; }}
     .name {{ white-space:nowrap; font:600 {name_px}px/0.95 'Barlow Condensed','Arial Narrow',sans-serif; letter-spacing:-0.005em; margin-bottom:14px; }}
-    .head {{ font-size:19.5px; font-weight:600; line-height:1.25; color:var(--ink); white-space:nowrap; margin-bottom:7px; }}
+    .head {{ font-size:28px; font-weight:600; line-height:1.2; color:var(--ink); white-space:nowrap; margin-bottom:12px; }}
     .line {{ font-size:16.5px; line-height:1.38; color:var(--ink2); }}
     """
     body = "".join([
-        ss.device_html("tv", d_win, 386, 14, win_uri),
-        ss.device_html("ipad", d_ipad, 736, 76, pil_uri(ipad_im)),
-        ss.device_html("phone", d_and, 1084, 118, and_uri),
-        ss.device_html("laptop", d_mac, 386, 282, pil_uri(mac_im)),
-        ss.device_html("iphone", d_iphone, 916, 178, pil_uri(iphone_im)),
-        duo_tabletop_html(648, 392, 166, duo_raw, duo_fold),
-        ss.device_html("steamdeck", d_deck, 56, 448, pil_uri(deck_im)),
+        ss.device_html("laptop", d_mac, 420, 36, pil_uri(mac_im)),
+        ss.device_html("ipad", d_ipad, 790, 132, pil_uri(ipad_im)),
+        ss.device_html("iphone", d_iphone, 1008, 176, pil_uri(iphone_im)),
+        duo_tabletop_html(718, 372, 186, duo_raw, duo_fold),
+        ss.device_html("steamdeck", d_deck, 396, 450, pil_uri(deck_im)),
     ])
     html = (f"<!doctype html><meta charset=utf-8><style>{css}</style>"
             f"<div class=copy><img class=icon src='{data_uri(ICON)}'><div class=name>Majestic<b>Tab</b></div>"
