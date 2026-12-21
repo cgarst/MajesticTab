@@ -153,6 +153,12 @@ window.location.hash = '';
 window.location.search = '?view=tools&tab=scales';
 assert.deepEqual(getRouteFromUrl(), { main: 'tools', sub: 'scales' });
 
+// A Remote access pairing link opened by an already paired browser is not a route: the app opens at home
+window.location.search = '';
+window.location.hash = '#code=514594';
+assert.equal(getRouteFromUrl(), null);
+window.location.hash = '';
+
 // 4. Consecutive updateUrl calls without delay (should not drop updates)
 updateUrl('tools', 'chords');
 updateUrl('tools', 'classtab');

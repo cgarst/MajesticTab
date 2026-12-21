@@ -19,6 +19,10 @@ let isInitialized = false;
 
 const ALL_TOOLS = ['chords', 'scales', 'circle', 'tuner', 'metronome', 'jam', 'openfile', 'classtab', 'classical', 'bulkexport', 'bulkimport', 'missingtabs', 'bulkstems', 'bulkmap'];
 
+// The addresses navigateToUrlRoute opens. Anything else (such as the #code= left by a Remote access pairing link) is no
+// route, so the app opens at home instead of nowhere.
+const ROUTES = [...ALL_TOOLS, 'tools', 'reference', 'library', 'recents', 'setlists', 'settings', 'search', 'tunings'];
+
 export function getRouteFromUrl() {
     const rawHash = (window.location.hash || '').replace(/^#\/?/, '').trim();
     if (rawHash.includes('access_token=') || rawHash.includes('state=')) {
@@ -29,13 +33,13 @@ export function getRouteFromUrl() {
         const parts = rawHash.split('/');
         const main = parts[0]?.toLowerCase();
         const sub = parts[1]?.toLowerCase();
-        return { main, sub };
+        return ROUTES.includes(main) ? { main, sub } : null;
     }
 
     const searchParams = new URLSearchParams(window.location.search);
     const viewParam = searchParams.get('view')?.toLowerCase() || searchParams.get('page')?.toLowerCase();
     const tabParam = searchParams.get('tab')?.toLowerCase() || searchParams.get('ref')?.toLowerCase();
-    if (viewParam) {
+    if (ROUTES.includes(viewParam)) {
         return { main: viewParam, sub: tabParam || null };
     }
 
