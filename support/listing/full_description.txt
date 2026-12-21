@@ -1,4 +1,4 @@
-Mute the guitar on your favorite recording and play it yourself. MajesticTab shows you the tab, follows the song bar by bar, and lets you slow it down and loop the hard parts. It opens Guitar Pro, PDF and text tabs, and works offline. No ads, no account, no subscription and no in-app purchases.
+Mute the guitar on your favorite recording and play it yourself. MajesticTab shows you the tab, follows the song bar by bar, and lets you slow it down and loop the hard parts. It opens Guitar Pro, PDF and text tabs. Tabs in your library open and play offline. No ads, no account, no subscription and no in-app purchases.
 
 Play along with the real song
 • Take over the guitar part. Give MajesticTab an audio file of a song and it splits it into guitar, bass, drums, keys and vocals on your device. Mute the guitar and play it yourself, or play the guitar alone to hear what to play.
@@ -27,4 +27,4 @@ On stage and in the room
 • A chord library for any tuning and capo, scales, the circle of fifths and a microphone tuner.
 
 Open source
-MajesticTab is open source. Your tabs and recordings stay on your device, with no tracking and no analytics.
+MajesticTab is open source. Your tabs and recordings stay on your device, with no tracking and no analytics. Song and album details come from MusicBrainz and the Cover Art Archive (stored at the Internet Archive). Splitting stems downloads a 75 MB model the first time.
