@@ -427,6 +427,9 @@ function buildWebAccessPane(pane) {
     refresh();
 }
 
+// Hidden over web access while changes are off (webReadOnly.js)
+const writesLibrary = (node) => { node.classList.add('web-writes'); return node; };
+
 // The list of files and folders in the library that need a look.
 function makeNeedsAttentionRow() {
     const btn = el('button', 'btn btn-sm srow-ghost srow-hit', 'Review');
@@ -656,14 +659,14 @@ export function initSettingsPage() {
     if (panes.webaccess) buildWebAccessPane(panes.webaccess);
     if (libraryRows) panes.library?.appendChild(taskGroup('Back up and restore',
         ...[taskRow('backup', 'Create a backup', 'Save your library to one file you keep.', 'Create'),
-            taskRow('restore', 'Restore from a backup', 'Bring a backup file back.', 'Restore')]));
+            taskRow('restore', 'Restore from a backup', 'Bring a backup file back.', 'Restore').map(writesLibrary)]));
     // Upkeep for the library in folders. The earlier library's repairs (duplicates, tab sets, missing files, orphaned files and the rest) are not
     // offered: they worked on the library from before the folders
     const upkeep = taskGroup('Upkeep',
         ...[taskRow('reload', 'Reload MusicBrainz metadata', 'Refresh covers, track times, years and album details from the MusicBrainz Catalog.', 'Reload'),
             taskRow('tabmeta', 'Reload tab metadata', 'Read tunings and embedded audio from Guitar Pro tabs the library lists without them.', 'Reload', false, 'Reload tab metadata'),
             makeNeedsAttentionRow()]);
-    if (libraryRows) panes.library?.appendChild(upkeep);
+    if (libraryRows) panes.library?.appendChild(writesLibrary(upkeep));   // every upkeep task writes
     // Classical tab sits in Data management, above the Danger zone; renderClasstabPane fills it
     const classtabHost = el('div', 'classtab-host');
     if (!remote) panes.library?.appendChild(classtabHost);

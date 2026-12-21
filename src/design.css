@@ -6697,3 +6697,29 @@ html.jam-web-guest .reader-menu-foot [data-defaults] { display: none; }
 .web-qr svg { display: block; width: 100%; height: 100%; }
 .web-actions { display: flex; gap: .5rem; margin-right: .75rem; }
 .web-actions[hidden] { display: none; }
+
+/* Web access with Allow changes off (webReadOnly.js): nothing that writes to the library is offered */
+html.web-read-only :is(
+  /* Adding music */
+  .catalog-album-batch-btn, .catalog-song-get-tab-btn, .local-song-find-tab-btn, .add-single-track-btn, .song-tabs-add,
+  #addTabsWalkBtn, #updateAlbumMetadataBtn, #addCustomSongBtn, #addSongsFromBookPdfBtn, #emptyStateBulkImportBtn,
+  #emptyStateCustomSongBtn, #emptyStateRestoreBtn, li:has(> #libCustomSongBtn), .search-row:has(> #libCustomSongBtn),
+  li:has(> .dropdown-header), li:has(> .import-album-tab-btn),
+  /* Song, folder and disc menus hold nothing else; artist and album menus keep their browsing items */
+  .dropdown:has(.delete-song-btn), .dropdown:has(.delete-disc-btn), .dropdown:has(.delete-custom-folder-btn):not(:has(.explore-album-tracklist-btn)),
+  li:has(> :is(.batch-album-find-tabs-btn, .artist-bulk-search-btn, .add-album-to-setlist-btn, .manage-album-tabs-btn,
+    .edit-album-btn, .delete-album-tabs-btn, .delete-album-btn, .edit-artist-btn, .delete-artist-tabs-btn, .delete-artist-btn)),
+  .dropdown-menu li:has(> .dropdown-divider),
+  .remove-album-tab-chip-btn, #toggleCustomSelectBtn, #customBulkMoveBtn, #customBulkDeleteBtn,
+  /* Tab picker */
+  .tabpick-act, .tabpick-foot,
+  /* Setlists, pins and recents */
+  #newSetlistBtn, #renameSetlistBtn, #toggleSetlistEditBtn, #addToSetlistBtn, .add-recent-to-setlist-btn, .setlist-add-songs,
+  .pin-song-btn, .pin-artist-btn, #songPinBtn, #toggleRecentsEditBtn,
+  /* Reader */
+  #editTextBtn, #saveToLibraryBtn, #manageSongFilesBtn, #songFindAltTabBtn, #pdfAddBookmarkBtn, .pdf-bookmark-delete-btn, #editSoundsBtn, #songAudioBtn, #mapRowBtn,
+  #ytSyncEditBtn, #afSyncEditBtn, #ytSyncTapBtn, #afSyncTapBtn,
+  /* Settings */
+  .web-writes, #restoreDataBtn, #deleteAllDataBtn, .setnav [data-section="websearch"]
+) { display: none !important; }
+html.web-read-only :is(.setlist-title-input, .rec-part-empty) { pointer-events: none; }

@@ -87,6 +87,7 @@ import { initLicenseText } from './utils/licenseText.js';
 import { installFolderLibraryHook } from './folderLibrary.js';
 import { resumeWebHost } from './webHost.js';
 import { libraryHere, isWebRemote } from './libraryHere.js';
+import { initWebReadOnly } from './webReadOnly.js';
 
 // The folder library: the library wherever this device keeps one (libraryHere.js); it reads nothing until refresh() is called.
 if (libraryHere()) installFolderLibraryHook();   // a browser without its library flag keeps no library (libraryHere.js)
@@ -1080,6 +1081,7 @@ async function initAppInner() {
     initRealAudioController();
     initSynthPlayer();
     initMidiSynthUi(getCurrentFile);
+    initWebReadOnly();
     if (libraryHere() && !isWebRemote()) initClasstabSongMenu(getCurrentFile);   // it reads the stored archive, which a browser does not keep
     // A pack opened from a file keeps its data only while it is open: remove what an earlier session left, and what this one
     // leaves when the page closes

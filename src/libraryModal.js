@@ -6154,7 +6154,7 @@ function renderToolsView(container) {
         { id: 'metronome', group: 'practice', title: 'Metronome', readout: () => `${metronome.bpm} bpm`, watch: ['metroBpm'] }
     ];
     if ($('jamToggleBtn') && $('jamPill') && $('jamPill').style.display !== 'none') tools.push({ id: 'jam', group: 'practice', title: 'Jam', readout: jamReadout, watch: ['jamStatusLabel'] });
-    // Over web access the bulk tools add to the library, so each is listed only while the computer allows changes
+    // Over web access Import files and the bulk tools add to the library, so each is listed only while the computer allows changes
     const webChanges = isWebRemote() ? { available: () => window.__MT_REMOTE__.allowsChanges() } : {};
     // A browser (libraryHere.js) has no Classical tab browser and no library tools: it stores no archive, and Open is its home screen
     tools.push(
@@ -6172,7 +6172,7 @@ function renderToolsView(container) {
                 }
             }]),
             { id: 'openfile', group: 'library', title: 'Open file' },
-            { id: 'bulkimport', group: 'library', title: 'Import files', readout: bulkImportReadout },
+            { id: 'bulkimport', group: 'library', title: 'Import files', readout: bulkImportReadout, ...webChanges },
             { id: 'bulkexport', group: 'library', title: 'Export files', readout: bulkExportReadout },
             { id: 'missingtabs', group: 'bulk', title: 'Bulk search', readout: missingTabsReadout, ...webChanges },
             { id: 'bulkmap', group: 'bulk', title: 'Bulk audio mapping', readout: bulkMapReadout, ...webChanges },
