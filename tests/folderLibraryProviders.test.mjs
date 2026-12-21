@@ -34,7 +34,7 @@ test('an edit and a deletion on this device reach the file; a newer edit in the 
     const s = await store();
     await mergeProvidersWithFolder(s, device([...seeds, mine, { id: 'gone', name: 'Gone', updatedAt: 50 }]));
     await mergeProvidersWithFolder(s, device([...seeds, mine], { gone: 200 }));
-    assert.deepEqual((await fileDoc(s)).sources.map((x) => x.id).sort(), ['duckduckgo', 'google', 'mine']);
+    assert.deepEqual((await fileDoc(s)).sources.map((x) => x.id).sort(), ['mine']);
     const st = await s.stat(PROVIDERS_PATH);
     const doc = await fileDoc(s);
     doc.sources = doc.sources.map((x) => (x.id === 'mine' ? { ...x, name: 'Renamed elsewhere', updatedAt: 300 } : x));
@@ -61,36 +61,24 @@ test('a file this version cannot read is left alone', async () => {
     assert.match(dec.decode(await s.read(PROVIDERS_PATH)), /"version":2/);
 });
 
-test('repairing a stale built-in seed url in getSources settles the folder merge instead of looping', async () => {
-    const lsStore = {};
-    const ls = {
-        getItem: (k) => (Object.prototype.hasOwnProperty.call(lsStore, k) ? lsStore[k] : null),
-        setItem: (k, v) => { lsStore[k] = String(v); },
-        removeItem: (k) => { delete lsStore[k]; },
-    };
-    const prevLs = globalThis.localStorage;
-    globalThis.localStorage = ls;
-    try {
-        const { getSources, DEFAULT_SOURCES } = await import('../src/webSearch.js');
-        const { deviceProviders } = await import('../src/folderLibraryProviders.js');
-        const s = await store();
-        // Seed the folder file with an old built-in URL template and no updatedAt
-        const stale = DEFAULT_SOURCES.map((d) => ({ ...d, urlTemplate: 'https://duckduckgo.com/?q=$s+old', defaultUrl: 'https://duckduckgo.com/?q=$s+old' }));
-        await s.write(PROVIDERS_PATH, enc.encode(JSON.stringify({ format: 'majestictab_search_providers', version: 1, sources: stale, deleted: {} })));
-        getSources();
-        const dev = deviceProviders(ls);
-        // Folder merge pulls the stale file entry into localStorage once
-        const first = await mergeProvidersWithFolder(s, dev);
-        assert.equal(first.changedDevice, true);
-        // getSources repairs the built-in back to code's URL and stamps updatedAt
-        const repaired = getSources();
-        assert.equal(repaired[0].urlTemplate, DEFAULT_SOURCES[0].urlTemplate);
-        assert.ok(repaired[0].updatedAt > 0);
-        // Next folder merge pushes the repaired seed to the file and settles
-        const second = await mergeProvidersWithFolder(s, dev);
-        assert.deepEqual(second, { wroteFile: true, changedDevice: false });
-        assert.deepEqual(await mergeProvidersWithFolder(s, dev), { wroteFile: false, changedDevice: false });
-    } finally {
-        globalThis.localStorage = prevLs;
-    }
+test('the file lists custom providers only; a built-in default travels as a pick and keeps its details', async () => {
+    const s = await store();
+    const seed = { id: 'google', name: 'Google', urlTemplate: 'https://g/?q=%s', isSeed: true };
+    await mergeProvidersWithFolder(s, device([{ ...seed, defaultAt: 900 }, mine]));
+    const raw = JSON.parse(dec.decode(await s.read(PROVIDERS_PATH)));
+    assert.deepEqual(raw.sources.map((x) => x.id), ['mine']);
+    assert.deepEqual(raw.defaults, { tab: { id: 'google', at: 900 } });
+    const other = device([seed]);
+    await mergeProvidersWithFolder(s, other);
+    assert.deepEqual(other.d.sources[0], { ...seed, defaultAt: 900 });
+});
+
+test('built-ins written out by an earlier version are dropped from the file and never overwrite the device’s', async () => {
+    const s = await store();
+    const old = [{ id: 'google', name: 'Old', urlTemplate: 'https://old/?q=%s', isSeed: true, updatedAt: 999 }, mine];
+    await s.write(PROVIDERS_PATH, enc.encode(JSON.stringify({ format: 'majestictab_search_providers', version: 1, sources: old, deleted: {} })));
+    const d = device([...seeds]);
+    await mergeProvidersWithFolder(s, d);
+    assert.equal(d.d.sources.find((x) => x.id === 'google').name, 'Google');
+    assert.deepEqual(JSON.parse(dec.decode(await s.read(PROVIDERS_PATH))).sources.map((x) => x.id), ['mine']);
 });

@@ -169,6 +169,8 @@ export function getSources() {
                     saveSources(parsed.length > 0 ? parsed : []);
                 }
                 if (parsed.length === 0) return resetToDefaultSources();
+                // A built-in that arrived as a default pick only (the library folder's file) gets the rest from the code.
+                parsed = parsed.map((s) => (s.isSeed && !s.urlTemplate ? { ...DEFAULT_SOURCES.find((d) => d.id === s.id), ...s } : s));
                 // A provider saved before the words and the kinds of search were its own settings gets them from what it said then.
                 // The upgrade is stamped as an edit, so the library folder's older copy cannot win the merge and bring the old shape back.
                 for (const s of parsed) {

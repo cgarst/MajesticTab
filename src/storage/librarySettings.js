@@ -16,20 +16,42 @@ const PROVIDERS_FORMAT = 'majestictab_search_providers';
 const FONT_FORMAT = 'majestictab_soundfont';
 
 // ---- search providers ----
+// The built-ins come from the app, so the file lists only custom providers. A built-in picked as the default is named in `defaults`
+// ({ tab, audio }: { id, at }). In memory it is an entry with no address; the device's own entry fills the rest.
+const PICKS = [['tab', 'defaultAt'], ['audio', 'audioDefaultAt']];
+const pickOnly = (s) => (s.isSeed ? { id: s.id, isSeed: true, ...(s.defaultAt && { defaultAt: s.defaultAt }), ...(s.audioDefaultAt && { audioDefaultAt: s.audioDefaultAt }) } : s);
+function withDefaults(sources, defaults) {
+    const out = sources.map((s) => ({ ...s }));
+    for (const [kind, key] of PICKS) {
+        const { id, at } = defaults?.[kind] || {};
+        if (!id || !(Number(at) > 0)) continue;
+        let entry = out.find((s) => s.id === id);
+        if (!entry) out.push(entry = { id, isSeed: true });
+        entry[key] = Math.max(Number(entry[key]) || 0, Number(at));
+    }
+    return out;
+}
 /** { doc: { sources, deleted } } from the file's text; an unreadable or foreign file, or a newer version, gives { readOnly: true } and is never written. */
 export function parseProviders(text) {
     let doc;
     try { doc = JSON.parse(text); } catch { return { doc: null, readOnly: true, problems: ['unreadable'] }; }
     if (doc?.format !== PROVIDERS_FORMAT) return { doc: null, readOnly: true, problems: ['not a search provider list'] };
     if (Number(doc.version) > 1) return { doc, readOnly: true, problems: ['newer-version'] };
-    return { doc: newProviders(doc.sources, doc.deleted), readOnly: false, problems: [] };
+    // A built-in written out in full (by an earlier version) counts only for its pick.
+    return { doc: newProviders(readSourceList(doc.sources).map(pickOnly), doc.deleted, doc.defaults), readOnly: false, problems: [] };
 }
-export const newProviders = (sources = [], deleted = {}) => ({ format: PROVIDERS_FORMAT, version: 1, sources: readSourceList(sources), deleted: readTombstones(deleted) });
+export const newProviders = (sources = [], deleted = {}, defaults = null) => ({ format: PROVIDERS_FORMAT, version: 1, sources: withDefaults(readSourceList(sources), defaults), deleted: readTombstones(deleted) });
 /** Stable text: the same list gives the same bytes on every device. */
 export function serializeProviders(doc) {
-    const sources = [...readSourceList(doc.sources)].sort((a, b) => (String(a.id) < String(b.id) ? -1 : 1));
+    const all = readSourceList(doc.sources);
+    const sources = all.filter((s) => !s.isSeed).sort((a, b) => (String(a.id) < String(b.id) ? -1 : 1));
+    const defaults = {};
+    for (const [kind, key] of PICKS) {
+        const [top] = all.filter((s) => Number(s[key]) > 0).sort((a, b) => b[key] - a[key]);
+        if (top?.isSeed) defaults[kind] = { id: top.id, at: Number(top[key]) };
+    }
     const deleted = Object.fromEntries(Object.entries(readTombstones(doc.deleted)).sort(([a], [b]) => (a < b ? -1 : 1)));
-    return `${JSON.stringify({ format: PROVIDERS_FORMAT, version: 1, sources, deleted }, null, 2)}\n`;
+    return `${JSON.stringify({ format: PROVIDERS_FORMAT, version: 1, sources, ...(Object.keys(defaults).length ? { defaults } : {}), deleted }, null, 2)}\n`;
 }
 /** Two lists combined: every entry carries its own time, and deletions their markers. */
 export function mergeProviders(a, b) {

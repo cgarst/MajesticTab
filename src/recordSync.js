@@ -54,7 +54,9 @@ export function mergeSourceLists(mine, theirs, mineTombs, theirTombs) {
     const sources = [];
     for (const x of [...mine, ...theirs.filter(t => !mineIds.has(t.id))]) {
         const other = theirById.get(x.id);
-        const pick = other && mineIds.has(x.id) && (other.updatedAt || 0) > (x.updatedAt || 0) ? other : x;
+        let pick = other && mineIds.has(x.id) && (other.updatedAt || 0) > (x.updatedAt || 0) ? other : x;
+        // A built-in known only as a default pick (the library folder's file) has no details: the whole entry wins.
+        if (pick.isSeed && !pick.name && other?.name) pick = other;
         if (!pick.isSeed && (Number(tombs[pick.id]) || 0) > (pick.updatedAt || 0)) continue;
         const { defaultAt, audioDefaultAt, ...entry } = pick;
         const pickedAt = Math.max(Number(defaultAt) || 0, Number(x.defaultAt) || 0, Number(other?.defaultAt) || 0);
