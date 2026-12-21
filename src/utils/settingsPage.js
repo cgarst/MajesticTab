@@ -123,7 +123,7 @@ function makeDefault(label, options, current, onPick) {
 // ---- Defaults for every song: notation ----
 const makeNotationDefault = () => makeDefault('Notation', [['Tab only', 'tab'], ['Tab and standard', 'scoreTab']], getDefaultGpNotationMode, setGpNotationMode);
 
-// ---- Size, spacing, paper and pages ----
+// ---- Size, spacing and pages ----
 function makeSizeDefault() {
     const range = el('input', 'form-range');
     Object.assign(range, { type: 'range', min: 50, max: 150, step: 5 });
@@ -141,14 +141,17 @@ function makeSizeDefault() {
     return wrap;
 }
 
+function makePaperRow() {
+    return row('Paper', 'The color of the page under the notation.',
+        makeDefault('Paper', [['Auto', 'auto'], ['Light', 'light'], ['Dark', 'dark'], ['Theme', 'theme']], getDefaultSheetMode, setSheetMode));
+}
+
 function makePageRows() {
     return [
         row('Size', 'How large the tab is drawn.', makeSizeDefault()),
         row('Note spacing', 'How closely a Guitar Pro tab packs its notes.',
             makeDefault('Note spacing', [['Auto', 'auto'], ['Tight', 'tight'], ['Compact', 'compact'], ['Normal', 'normal'], ['Roomy', 'roomy']],
                 getDefaultGpDensity, (v) => save('gpNoteDensity', v))),
-        row('Paper', 'The color of the page under the notation.',
-            makeDefault('Paper', [['Auto', 'auto'], ['Light', 'light'], ['Dark', 'dark'], ['Theme', 'theme']], getDefaultSheetMode, setSheetMode)),
         row('Pages shown in landscape', '',
             makeDefault('Pages shown in landscape', [['As many as fit', 'dual'], ['One page', 'single']],
                 getDefaultLandscapeLayoutSetting, (v) => save('landscapePageLayout', v))),
@@ -538,6 +541,7 @@ export function initSettingsPage() {
         g.appendChild(finishGrid);
         panes.appearance.appendChild(g);
     }
+    panes.appearance.appendChild(group('Score', makePaperRow()));
 
     // Reading: how a new tab opens. The defaults modal's own rows live here now, so there is no second Settings
     if (defaultsBtn) {
@@ -586,7 +590,6 @@ export function initSettingsPage() {
                 setGpNotationMode('tab');
                 setDefaultTabTrackColors(false);
                 setDefaultShowScoreCursor(true);
-                setSheetMode('light');
                 setBarNumbers('line');
                 setBarNumberColor('gray');
                 setShowTurnCount(true);
