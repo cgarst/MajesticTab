@@ -86,6 +86,10 @@ The folder library's read (listing, reconcile, score hashes, pack summaries, son
   2. Open Safari and go to menu **Develop -> iPhone 17 (Simulator) -> MajesticTab** (or the target page title/URL, such as `localhost`).
   3. Once Web Inspector opens, inspect elements, evaluate scripts in the console, view CSS rules, and monitor network requests inside the simulator's WKWebViews.
 
+## iOS share extension (`ios-share-extension/`)
+
+Safari's share sheet does not offer the app for its document types, so a share extension puts MajesticTab there for one `.mpak` or Guitar Pro file. It only copies the file into the app group's `Inbox` (`group.net.zathu.majestictab`); the app takes it at launch and on each return to the front (`src-tauri/src/shared_inbox.rs`, `take_shared_files`). It does not open the app: extensions have no supported way to. The target is in `ios-project.yml`, and `build-tauri.mjs` copies the sources into `gen/apple/ShareExtension`, so run the Node build once before a direct `tauri ios build`. It has its own bundle id (`net.zathu.majestictab.share`) and so needs its own provisioning profile. With manual signing (CI: `IOS_MOBILE_PROVISION` and `IOS_SHARE_MOBILE_PROVISION`, both base64) Tauri only archives and `build-tauri.mjs` runs the export, because Tauri's export options name the app's profile alone. The app group must be on both app ids and in both profiles.
+
 ## iPhone Duo fold (`plugins/ios-fold`)
 
 - The plugin (`start`, `stop`) streams `{type: "fold", pose, hinge, angle, x, y, w, h, winW, winH}` over a channel to `src/foldState.js`, which owns the layout side (see the iPhone Duo bullet in the root `AGENTS.md`). Poses: `none` (no fold, or iOS before 27.1), `flat` (inactive fold region), `tabletop` (active region wider than tall), `book` (taller than wide). Frames are window points, which are CSS pixels. Needs the iOS 27.1 SDK and a Duo runtime (Xcode 27.2 has `iPhone Duo` simulators).

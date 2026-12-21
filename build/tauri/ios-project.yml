@@ -80,6 +80,7 @@ targets:
     entitlements:
       path: majestictab_iOS/majestictab_iOS.entitlements
       properties:
+        com.apple.security.application-groups: [group.net.zathu.majestictab] # where the share extension leaves files
         com.apple.developer.icloud-services: [CloudDocuments]
         com.apple.developer.icloud-container-identifiers: [iCloud.net.zathu.majestictab]
         com.apple.developer.ubiquity-container-identifiers: [iCloud.net.zathu.majestictab]
@@ -114,6 +115,7 @@ targets:
       - sdk: Security.framework
       - sdk: UIKit.framework
       - sdk: WebKit.framework
+      - target: ShareExtension
     preBuildScripts:
       - script: |
           # Without this a failed compile is hidden by the merge after it, and Xcode packages the last library that built
@@ -125,3 +127,35 @@ targets:
         outputFiles:
           - $(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a
           - $(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a
+  # "MajesticTab" in the share sheet. Safari offers an app's extension for a shared file, not its document types.
+  ShareExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ShareExtension
+        excludes: [Info.plist, "*.entitlements"]
+    info:
+      path: ShareExtension/Info.plist
+      properties:
+        CFBundleDisplayName: MajesticTab
+        CFBundleShortVersionString: __APP_VERSION__
+        CFBundleVersion: "__BUILD_NUMBER__"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            # One file of our own types
+            NSExtensionActivationRule: >-
+              SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $file,
+              ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "net.zathu.majestictab.mpak" OR
+              ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "net.zathu.majestictab.guitarpro").@count == 1).@count == 1
+    entitlements:
+      path: ShareExtension/ShareExtension.entitlements
+      properties:
+        com.apple.security.application-groups: [group.net.zathu.majestictab]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: net.zathu.majestictab.share
+        PRODUCT_NAME: ShareExtension
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"

@@ -113,6 +113,7 @@ jobs:
           APPLE_INSTALLER_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_INSTALLER_CERTIFICATE_PASSWORD }}
           MACOS_PROVISIONING_PROFILE_B64: ${{ secrets.MACOS_PROVISIONING_PROFILE_B64 }}
           IOS_PROVISIONING_PROFILE_B64: ${{ secrets.IOS_PROVISIONING_PROFILE_B64 }}
+          IOS_SHARE_PROVISIONING_PROFILE_B64: ${{ secrets.IOS_SHARE_PROVISIONING_PROFILE_B64 }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           for name in APPLE_CERTIFICATE_P12 APPLE_CERTIFICATE_PASSWORD APPLE_TEAM_ID; do
@@ -151,14 +152,17 @@ jobs:
             test -n "$installer" || { echo "::error::No 3rd Party Mac Developer Installer certificate imported"; exit 1; }
             echo "MACOS_INSTALLER_IDENTITY=$installer" >> "$GITHUB_ENV"
           fi
-          # iOS signs with the same distribution certificate and a hand-made App Store profile (the API key cannot use cloud-managed
-          # certificates). Tauri reads these three variables and installs them itself. The Mac build must not set any of the
+          # iOS signs with the same distribution certificate and two hand-made App Store profiles (the API key cannot use cloud-managed
+          # certificates). Tauri reads the first three variables and installs them itself; the share
+          # extension's profile is installed by build-tauri.mjs. The Mac build must not set any of the
           # APPLE_API_* variables: with them Tauri notarizes for Developer ID, which an App Store build is not signed for.
           if [ "$TARGET" = ios ]; then
             test -n "$IOS_PROVISIONING_PROFILE_B64" || { echo "::error::Missing IOS_PROVISIONING_PROFILE_B64 secret"; exit 1; }
             echo "IOS_CERTIFICATE=$APPLE_CERTIFICATE_P12" >> "$GITHUB_ENV"
             echo "IOS_CERTIFICATE_PASSWORD=$APPLE_CERTIFICATE_PASSWORD" >> "$GITHUB_ENV"
             echo "IOS_MOBILE_PROVISION=$IOS_PROVISIONING_PROFILE_B64" >> "$GITHUB_ENV"
+            test -n "$IOS_SHARE_PROVISIONING_PROFILE_B64" || { echo "::error::Missing IOS_SHARE_PROVISIONING_PROFILE_B64 secret"; exit 1; }
+            echo "IOS_SHARE_MOBILE_PROVISION=$IOS_SHARE_PROVISIONING_PROFILE_B64" >> "$GITHUB_ENV"
           fi
 
       # App Store Connect wants a higher build number for every upload of one version, across releases and TestFlight betas, which

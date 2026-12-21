@@ -27,6 +27,7 @@ mod icloud;
 #[cfg(stem_split)]
 mod stem_split;
 mod self_update;
+mod shared_inbox;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod web_host;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -493,6 +494,7 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         get_opened_file,
         get_opened_url,
         read_opened_file_range,
+        shared_inbox::take_shared_files,
         #[cfg(target_os = "android")]
         library_source_saf::read_saf_file_range,
         #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -507,6 +509,7 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         web_host::web_host_status,
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         web_host::web_host_stop,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         web_host::web_host_split_state,
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         web_host::web_host_allow_changes,
@@ -590,6 +593,7 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         get_opened_file,
         get_opened_url,
         read_opened_file_range,
+        shared_inbox::take_shared_files,
         #[cfg(target_os = "android")]
         library_source_saf::read_saf_file_range,
         #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -604,6 +608,7 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         web_host::web_host_status,
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         web_host::web_host_stop,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         web_host::web_host_split_state,
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         web_host::web_host_allow_changes,

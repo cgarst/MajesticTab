@@ -1012,6 +1012,23 @@ async function checkNativeOpenedFiles() {
         console.warn('[Native Open] Failed to get opened URL:', e);
     }
 
+    // iOS: what the share extension left, now and each time the app comes back to the front
+    const openShared = async () => {
+        let any = false;
+        for (const shared of await window.__TAURI__.core.invoke('take_shared_files')) {
+            if (await openNativePayload(shared)) any = true;
+        }
+        return any;
+    };
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) openShared().catch((e) => console.warn('[Native Open] Failed to take shared files:', e));
+    });
+    try {
+        if (await openShared()) return true;
+    } catch (e) {
+        console.warn('[Native Open] Failed to take shared files:', e);
+    }
+
     try {
         const opened = await window.__TAURI__.core.invoke('get_opened_file');
         if (await openNativePayload(opened)) return true;

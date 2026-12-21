@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -793,9 +794,29 @@ ${gpPaths}
   }
   // Sync version-controlled iOS configuration and manifest templates
   const templateProjectYml = path.join(tauriDir, 'ios-project.yml');
-  if (await stat(templateProjectYml).catch(() => null)) {
-    await writeFile(path.join(iosProject, 'project.yml'), await readVersioned(templateProjectYml));
+  // Manual signing (CI) takes a provisioning profile for each target. Tauri knows only the app's, IOS_MOBILE_PROVISION, so the
+  // share extension's is set on its target here and the export is run below.
+  const appProfile = (process.env.IOS_MOBILE_PROVISION || '').trim();
+  const shareProfile = (process.env.IOS_SHARE_MOBILE_PROVISION || '').trim();
+  if (appProfile && !shareProfile) fail('IOS_MOBILE_PROVISION needs IOS_SHARE_MOBILE_PROVISION too (the share extension\'s profile, base64).');
+  const profileUuid = (base64) => Buffer.from(base64, 'base64').toString('latin1').match(/<key>UUID<\/key>\s*<string>([^<]+)<\/string>/)?.[1]
+    ?? fail('A provisioning profile in the environment is not a .mobileprovision file.');
+  let projectYml = await readVersioned(path.join(tauriDir, 'ios-project.yml'));
+  if (appProfile) {
+    const uuid = profileUuid(shareProfile);
+    for (const dir of ['Library/MobileDevice/Provisioning Profiles', 'Library/Developer/Xcode/UserData/Provisioning Profiles']) {
+      await mkdir(path.join(homedir(), dir), { recursive: true });
+      await writeFile(path.join(homedir(), dir, `${uuid}.mobileprovision`), Buffer.from(shareProfile, 'base64'));
+    }
+    const marker = '        PRODUCT_NAME: ShareExtension\n';
+    if (!projectYml.includes(marker)) fail('ios-project.yml no longer has the share extension\'s PRODUCT_NAME line.');
+    projectYml = projectYml.replace(marker, `${marker}        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: Apple Distribution
+        DEVELOPMENT_TEAM: ${process.env.APPLE_DEVELOPMENT_TEAM}
+        PROVISIONING_PROFILE_SPECIFIER: ${uuid}
+`);
   }
+  await writeFile(path.join(iosProject, 'project.yml'), projectYml);
   const templateInfoPlist = path.join(tauriDir, 'ios-Info.plist');
   if (await stat(templateInfoPlist).catch(() => null)) {
     await writeFile(path.join(iosProject, 'majestictab_iOS', 'Info.plist'), await readVersioned(templateInfoPlist));
@@ -809,6 +830,8 @@ ${gpPaths}
   if (await stat(templatePrivacyManifest).catch(() => null)) {
     await cp(templatePrivacyManifest, path.join(iosProject, 'majestictab_iOS', 'PrivacyInfo.xcprivacy'));
   }
+  // The share extension's sources; xcodegen writes its Info.plist and entitlements beside them
+  await cp(path.join(tauriDir, 'ios-share-extension'), path.join(iosProject, 'ShareExtension'), { recursive: true });
   run('xcodegen', ['generate'], { cwd: iosProject });
   // Refresh iOS AppIcon assets from src-tauri/icons/ios
   const iosAppIcon = path.join(iosProject, 'Assets.xcassets', 'AppIcon.appiconset');
@@ -836,9 +859,31 @@ ${gpPaths}
   } else {
     buildArgs.push('--no-sign');
   }
+  if (appProfile) buildArgs.push('--archive-only');
   run('npm', buildArgs);
 
-  const ipa = (await findIpa(path.join(tauriDir, 'src-tauri', 'gen', 'apple')))
+  const exportDir = path.join(iosProject, 'build', 'arm64');
+  if (appProfile) {
+    const exportOptions = path.join(tauriDir, 'target', 'ios-export-options.plist');
+    await mkdir(path.dirname(exportOptions), { recursive: true });
+    await writeFile(exportOptions, `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>method</key><string>${process.env.IOS_EXPORT_METHOD || 'debugging'}</string>
+  <key>signingStyle</key><string>manual</string>
+  <key>signingCertificate</key><string>Apple Distribution</string>
+  <key>teamID</key><string>${process.env.APPLE_DEVELOPMENT_TEAM}</string>
+  <key>provisioningProfiles</key><dict>
+    <key>net.zathu.majestictab</key><string>${profileUuid(appProfile)}</string>
+    <key>net.zathu.majestictab.share</key><string>${profileUuid(shareProfile)}</string>
+  </dict>
+</dict></plist>
+`);
+    await rm(exportDir, { recursive: true, force: true });
+    run('xcodebuild', ['-exportArchive', '-archivePath', path.join(iosProject, 'build', 'majestictab_iOS.xcarchive'),
+      '-exportPath', exportDir, '-exportOptionsPlist', exportOptions]);
+  }
+
+  const ipa = (appProfile ? await findIpa(exportDir) : await findIpa(path.join(tauriDir, 'src-tauri', 'gen', 'apple')))
     || (await findIpa(path.join(tauriDir, 'target')));
   if (ipa) {
     await cp(ipa, path.join(distDir, 'MajesticTab-ios.ipa'));
