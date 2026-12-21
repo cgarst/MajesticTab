@@ -1,5 +1,5 @@
-// The share sheet entry "MajesticTab". It only leaves the shared file in the app group's Inbox; the app takes it from
-// there the next time it is in front (src-tauri/src/shared_inbox.rs). A share extension may not open its app.
+// The share sheet entry "MajesticTab". It leaves the shared file in the app group's Inbox and opens the app, which takes
+// it from there (src-tauri/src/shared_inbox.rs). iOS gives a share extension no supported way to open its app: see openApp.
 import UIKit
 
 private let appGroup = "group.net.zathu.majestictab"
@@ -20,7 +20,7 @@ final class ShareViewController: UIViewController {
                 // The file at `url` is removed when this closure returns, so it is copied inside it
                 provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in
                     let saved = url.map { self.save($0, suggested: provider.suggestedName) } ?? false
-                    DispatchQueue.main.async { self.report(saved) }
+                    DispatchQueue.main.async { if saved { self.openApp() } else { self.report(false) } }
                 }
                 return
             }
@@ -46,6 +46,22 @@ final class ShareViewController: UIViewController {
             try? files.removeItem(at: partial)
             return false
         }
+    }
+
+    // The UIApplication at the end of the responder chain opens our own scheme. This is unsupported by Apple, so when it
+    // does not work the person is told to open the app, which finds the file all the same.
+    private func openApp() {
+        var responder: UIResponder? = self
+        while let current = responder {
+            if let application = current as? UIApplication, let url = URL(string: "majestictab://shared") {
+                application.open(url, options: [:]) { opened in
+                    if opened { self.extensionContext?.completeRequest(returningItems: nil) } else { self.report(true) }
+                }
+                return
+            }
+            responder = current.next
+        }
+        report(true)
     }
 
     private func report(_ saved: Bool) {
