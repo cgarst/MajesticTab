@@ -1001,13 +1001,15 @@ function getView(wrap, params) {
     input.autocomplete = 'off';
     input.spellcheck = false;
     const linked = params.videoId || partVideo(part);
-    input.value = params.draft ?? (api && linked ? videoLink(linked) : getDefaultQuery(part));
+    // A browser search shows everything it sends, the provider's own words included
+    const query = api ? getDefaultQuery(part) : searchQueryFor(source, getDefaultQuery(part), 'audio');
+    input.value = params.draft ?? (api && linked ? videoLink(linked) : query);
     const label = el('label', 'se-heading', api ? 'Search, or paste a YouTube link' : 'Search for');
     label.htmlFor = input.id;
     const submit = primary('Search', () => {
         const text = input.value.trim();
         if (!text) return;
-        if (!api) { openInBrowser(buildSearchUrl(source, searchQueryFor(source, text, 'audio'))); return; }
+        if (!api) { openInBrowser(buildSearchUrl(source, text)); return; }
         const id = extractVideoId(text);
         params.matches = null;
         start({ address: id ? `https://www.youtube.com/watch?v=${id}` : text, videoId: id, name: id && id === linked ? 'The song’s video' : text });
