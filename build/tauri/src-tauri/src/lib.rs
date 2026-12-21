@@ -9,6 +9,8 @@ use tauri::RunEvent;
 mod debug_bridge;
 #[cfg(feature = "debug-tools")]
 mod debug_restore;
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+mod background;
 mod cast;
 mod jam;
 mod library_folder;
@@ -116,6 +118,11 @@ fn load_file_from_path_or_url(target: &str) -> Option<OpenedFilePayload> {
 /// that has not started listening yet.
 #[cfg(not(target_os = "android"))]
 fn deliver_opened(app: &tauri::AppHandle, target: &str) {
+    // Something opened while the window was closed to the tray or menu bar
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    if background::is_hidden() {
+        background::show(app);
+    }
     if let Some(url) = extract_deep_link_url(target) {
         if let Some(state) = app.try_state::<OpenedUrlsState>() {
             if let Ok(mut lock) = state.0.lock() {
@@ -193,6 +200,12 @@ fn configure_ios_main_window(_app: tauri::AppHandle) {
     if let Some(main_win) = _app.get_webview_window("main") {
         ios_webview::configure_ios_webview(&main_win, 6.0, 5.0, 10.0);
     }
+}
+
+/// Quits, where closing the window may only hide it.
+#[tauri::command]
+fn app_quit(app: tauri::AppHandle) {
+    app.exit(0);
 }
 
 #[cfg(target_os = "linux")]
@@ -290,6 +303,13 @@ pub fn run() {
     if let Some(window_config) = context.config_mut().app.windows.first_mut() {
         window_config.devtools = Some(true);
     }
+    // Opened at login: the window is made hidden
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    if background::launched_at_login() {
+        if let Some(window_config) = context.config_mut().app.windows.first_mut() {
+            window_config.visible = false;
+        }
+    }
 
     let initial_files: Vec<OpenedFilePayload> = std::env::args()
         .skip(1)
@@ -314,6 +334,12 @@ pub fn run() {
                 deliver_opened(app, arg);
             }
         }
+        // The login item running again must not bring a hidden window up
+        #[cfg(target_os = "windows")]
+        if !argv.iter().any(|arg| arg == background::LOGIN_ARG) {
+            background::show(app);
+        }
+        #[cfg(target_os = "linux")]
         if let Some(window) = app.get_window("main") {
             let _ = window.unminimize();
             let _ = window.set_focus();
@@ -330,6 +356,10 @@ pub fn run() {
         .on_page_load(|webview, payload| {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             if webview.label() == "main" && matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                #[cfg(any(target_os = "windows", target_os = "macos"))]
+                if background::is_hidden() {
+                    return;
+                }
                 let _ = webview.set_focus();
             }
             #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -339,6 +369,9 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|_app| {
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
+            background::setup(_app)?;
+
             #[cfg(target_os = "macos")]
             setup_macos_mouse_navigation(_app.handle().clone());
 
@@ -377,7 +410,7 @@ pub fn run() {
                     let late = window.clone();
                     std::thread::spawn(move || {
                         std::thread::sleep(std::time::Duration::from_secs(4));
-                        if !late.is_visible().unwrap_or(true) {
+                        if !late.is_visible().unwrap_or(true) && !background::is_hidden() {
                             let _ = late.show();
                         }
                     });
@@ -442,6 +475,14 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
 
     #[cfg(all(feature = "self-update", not(any(target_os = "android", target_os = "ios"))))]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    let builder = builder.on_window_event(background::on_window_event);
+    #[cfg(all(feature = "open-at-login", any(target_os = "windows", target_os = "macos")))]
+    let builder = builder.plugin(tauri_plugin_autostart::init(
+        tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+        Some(vec![background::LOGIN_ARG]),
+    ));
 
     #[cfg(target_os = "macos")]
     let builder = builder.menu(macos_menu).on_menu_event(|app, event| {
@@ -536,6 +577,15 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         self_update::install_update,
         configure_ios_main_window,
         is_debug_tools_enabled,
+        app_quit,
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        background::background_set,
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        background::background_is_hidden,
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        background::background_open_at_login,
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        background::background_set_open_at_login,
         #[cfg(feature = "debug-tools")]
         debug_bridge::debug_bridge_result,
         #[cfg(feature = "debug-tools")]
@@ -636,6 +686,15 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         self_update::install_update,
         configure_ios_main_window,
         is_debug_tools_enabled,
+        app_quit,
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        background::background_set,
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        background::background_is_hidden,
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        background::background_open_at_login,
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        background::background_set_open_at_login,
         #[cfg(feature = "debug-tools")]
         debug_bridge::debug_bridge_result,
         #[cfg(feature = "debug-tools")]
@@ -649,6 +708,13 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         .expect("error while building MajesticTab");
 
     app.run(|_app_handle, _event| {
+        // Opening the running app again (Finder, Spotlight, the Dock) brings its window back
+        #[cfg(target_os = "macos")]
+        if let RunEvent::Reopen { .. } = _event {
+            if background::is_hidden() {
+                background::show(_app_handle);
+            }
+        }
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         if let RunEvent::Opened { urls } = _event {
             for url in urls {

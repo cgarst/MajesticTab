@@ -189,6 +189,9 @@ const GENERATORS = {
     await writeFile(path.join(target, 'icon.icns'), await buildIcns(out));
     console.log('  ICNS Creating icon.icns');
     await cp(path.join(out, '512x512.png'), path.join(target, '512x512.png'));
+    // Menu bar icon (background.rs): a template image, of which macOS reads only the alpha
+    const tray = await generatePngs('macos-tray', { box: 900, art: monochrome }, [44]);
+    await cp(path.join(tray, '44x44.png'), path.join(target, 'tray.png'));
   },
   // `tauri icon` always emits both mobile sets; keep only the one requested.
   async android() {

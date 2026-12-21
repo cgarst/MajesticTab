@@ -86,12 +86,14 @@ import { initBookMode } from './utils/bookMode.js';
 import { initLicenseText } from './utils/licenseText.js';
 import { installFolderLibraryHook } from './folderLibrary.js';
 import { resumeWebHost } from './webHost.js';
+import { initDesktopBackground } from './desktopBackground.js';
 import { libraryHere, isWebRemote } from './libraryHere.js';
 import { initWebReadOnly } from './webReadOnly.js';
 
 // The folder library: the library wherever this device keeps one (libraryHere.js); it reads nothing until refresh() is called.
 if (libraryHere()) installFolderLibraryHook();   // a browser without its library flag keeps no library (libraryHere.js)
 resumeWebHost();   // the desktop app, when web access was left on
+initDesktopBackground();   // Windows and macOS: whether closing the window keeps the app running
 document.documentElement?.classList?.toggle?.('no-library', !libraryHere());   // hides the controls that add to a library (style.css)
 
 // Initialize iOS audio unlock and session configuration as early as possible
@@ -871,6 +873,13 @@ function setupSettings() {
     // Quit button in Settings > About: native desktop apps only (Windows, macOS, Linux), never Android, iOS or the web
     if (canQuitApp()) {
         document.getElementById('menuQuitAppBtn')?.addEventListener('click', async () => {
+            // Closing the window may only hide it (desktopBackground.js), so ask the app to quit
+            try {
+                await window.__TAURI__.core.invoke('app_quit');
+                return;
+            } catch (e) {
+                console.warn('app_quit failed:', e);
+            }
             try {
                 const appWindow = window.__TAURI__.window?.getCurrentWindow?.();
                 if (appWindow) {

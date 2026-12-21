@@ -9,12 +9,14 @@ edition = "2021"
 
 [features]
 # Store channels turn these off (see build/channels.mjs); build-tauri.mjs rewrites `default` per channel.
-default = ["self-update", "stem-split"]
+default = ["self-update", "stem-split", "open-at-login"]
 debug-tools = ["tauri/devtools"]
 # In-app updater (desktop only; the dependency does not exist on mobile)
 self-update = ["dep:tauri-plugin-updater"]
 # Splitting a recording into stems (Windows x64, macOS on Apple silicon, iOS, and Android arm64 and x86_64: nowhere else)
 stem-split = ["dep:separator", "dep:fs4"]
+# Opening at login (Windows and macOS; the store packages need another way and leave it out)
+open-at-login = ["dep:tauri-plugin-autostart"]
 # The model comes in the Android package instead of being downloaded (the F-Droid channel)
 bundled-model = []
 
@@ -59,6 +61,11 @@ library-read = { path = "../library-read" }
 tauri-plugin-dialog = "2"
 tauri-plugin-persisted-scope = "2"
 tauri-plugin-updater = { version = "2", optional = true }
+
+# Keeping the app running in the tray or menu bar (src/background.rs)
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-autostart = { version = "2", optional = true }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
 objc2 = "0.6"

@@ -9,6 +9,7 @@ export const DEFAULT_CHANNEL = 'direct';
 const FULL = {
   extensions: 'full', // 'full' | 'off'
   selfUpdate: true,
+  openAtLogin: true, // Windows and macOS: the store packages need their own login items, not written yet
   // Splitting a recording into stems: Windows x64 (direct and Microsoft Store), macOS on Apple silicon (direct and Mac App Store), iOS
   // (built from source and the App Store) and Android arm64 and x86_64 (direct and Play). The targets are in
   // tauri/src-tauri/build.rs. The F-Droid channel (Android arm64 and x86_64) compiles ONNX Runtime itself (`ortFromSource`, build-ort.mjs),
@@ -20,6 +21,9 @@ const FULL = {
 const STORE_BUILD = {
   selfUpdate: false,
 };
+
+// The Microsoft Store and Mac App Store packages
+const NO_LOGIN_ITEM = { openAtLogin: false };
 
 export const channels = {
   direct: {
@@ -48,7 +52,7 @@ export const channels = {
   },
   'appstore-mac': {
     platforms: ['macos'],
-    capabilities: { ...FULL, ...STORE_BUILD, stemSplit: true },
+    capabilities: { ...FULL, ...STORE_BUILD, ...NO_LOGIN_ITEM, stemSplit: true },
   },
   flatpak: {
     platforms: ['linux'],
@@ -61,7 +65,7 @@ export const channels = {
   },
   msstore: {
     platforms: ['windows'],
-    capabilities: { ...FULL, ...STORE_BUILD, stemSplit: true },
+    capabilities: { ...FULL, ...STORE_BUILD, ...NO_LOGIN_ITEM, stemSplit: true },
   },
 };
 
@@ -80,10 +84,11 @@ export function resolveChannel(id) {
 
 /** Cargo features the channel builds with (build/tauri/src-tauri/Cargo.toml replaces its `default` with these). */
 export function cargoFeatures(id) {
-  const { selfUpdate, stemSplit, bundledModel } = channels[id].capabilities;
+  const { selfUpdate, stemSplit, bundledModel, openAtLogin } = channels[id].capabilities;
   return [
     ...(selfUpdate ? ['self-update'] : []),
     ...(stemSplit ? ['stem-split'] : []),
     ...(bundledModel ? ['bundled-model'] : []),
+    ...(openAtLogin ? ['open-at-login'] : []),
   ];
 }

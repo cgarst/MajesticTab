@@ -21,6 +21,7 @@ import { formatBytes } from '../backupRestore.js';
 import { createStorageDiagram } from './storageUsage.js';
 import { libraryHere, isWebRemote } from '../libraryHere.js';
 import { webHostAvailable, webHostOn, setWebHost, webHostStatus, webHostAllowsChanges, setWebHostChanges, webHostAllowsHttp, setWebHostHttp, webHostRequiresCode, setWebHostCode, removeWebDevice, onWebHostChange } from '../webHost.js';
+import { backgroundAvailable, inMenuBar, keepRunningOn, setKeepRunning, openAtLogin, setOpenAtLogin } from '../desktopBackground.js';
 import { androidLibraryFilesAvailable, isAndroidLibraryFilesOn, setAndroidLibraryFilesOn } from '../androidLibraryFiles.js';
 
 const $ = (id) => document.getElementById(id);
@@ -434,9 +435,49 @@ function buildWebAccessPane(pane) {
     options = [pairing, changes, plain];
     syncOptions();
     pane.append(group(null, toggle, ...options), connect, paired);
+    if (backgroundAvailable()) pane.append(buildBackgroundRows());
     onWebHostChange(refresh);
     refreshers.push(refresh);
     refresh();
+}
+
+// Windows and macOS: what closing the window does, and opening at login (desktopBackground.js)
+function buildBackgroundRows() {
+    const where = inMenuBar() ? 'menu bar' : 'system tray';
+    const failed = async (what, err) => (await import('./toast.js')).showToast(`${what} ${err.message || err}`, 'warning');
+    const keep = makeSwitchRow({
+        id: 'keepRunningSwitch',
+        title: 'Keep running when closed',
+        help: `Closing the window leaves MajesticTab in the ${where}.`,
+        read: keepRunningOn,
+        onChange: async (on) => {
+            try { await setKeepRunning(on); } catch (err) { await failed('The setting did not change.', err); }
+            await refresh();
+        },
+    });
+    const login = makeSwitchRow({
+        id: 'openAtLoginSwitch',
+        title: 'Open at login',
+        help: `Starts in the ${where} when you sign in to this computer.`,
+        checked: false,
+        onChange: async (on) => {
+            try { await setOpenAtLogin(on); } catch (err) { await failed('Open at login did not change.', err); }
+            await refresh();
+        },
+    });
+    login.hidden = true;
+    // The system holds this one (it can be turned off there too), so it is asked each time
+    const refresh = async () => {
+        keep.querySelector('input').checked = keepRunningOn();
+        const on = await openAtLogin().catch(() => null);
+        login.hidden = on === null;
+        login.classList.toggle('is-disabled', !keepRunningOn());
+        login.querySelector('input').disabled = !keepRunningOn();
+        login.querySelector('input').checked = Boolean(on);
+    };
+    refreshers.push(refresh);
+    refresh();
+    return group('This computer', keep, login);
 }
 
 // Hidden over web access while changes are off (webReadOnly.js)
