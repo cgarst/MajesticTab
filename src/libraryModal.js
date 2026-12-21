@@ -851,7 +851,7 @@ async function ensureLibrarySong(songItem) {
     if (existing) return existing;
     const title = songItem.title || '';
     const { songMetaOf } = await import('./folderLibraryAdd.js');
-    const out = await getFolderLibrary()?.addMusic({ song: songMetaOf({ title, artist: songItem.artist || '', album: songItem.album || '', recordingMbid: songItem.recordingMbid || songItem.id || '', artistMbid: songItem.artistMbid || '', year: songItem.year || null, trackNumber: songItem.trackNumber || null }) });
+    const out = await getFolderLibrary()?.addMusic({ song: songMetaOf(songItem, { recordingMbid: songItem.recordingMbid || songItem.id || null }) });
     if (!out?.ok) { showToast(`Could not add "${title}" to the library`, 'error'); return null; }
     window.dispatchEvent(new CustomEvent('libraryDataChanged'));
     return folderLibrarySong(out.path);
@@ -3968,7 +3968,7 @@ function setupLibraryFilter(container, context = {}) {
                 <div class="search-row-sub text-truncate">${escapeHtml(song.artist)}${song.album ? ` · ${escapeHtml(song.album)}` : ''}${song.year ? ` · ${song.year}` : ''}</div>
               </div>
               ${song.albumMbid && song.album ? `<button type="button" class="btn btn-sm lib-ghost-action catalog-song-album-btn flex-shrink-0 ms-2" data-album-id="${song.albumMbid}" data-album-title="${escapeHtml(song.album)}" data-artist-name="${escapeHtml(song.artist)}" data-year="${song.year || ''}" title="View the album's tracks">Album</button>` : ''}
-              <button type="button" class="btn btn-sm lib-ghost-action catalog-song-get-tab-btn flex-shrink-0 ms-2" data-song-id="${song.id}" data-title="${escapeHtml(song.title)}" data-artist="${escapeHtml(song.artist)}" data-album="${escapeHtml(song.album || '')}" data-year="${song.year || ''}" data-recording-mbid="${song.recordingMbid || song.id || ''}" aria-label="Add tab">Add tab</button>
+              <button type="button" class="btn btn-sm lib-ghost-action catalog-song-get-tab-btn flex-shrink-0 ms-2" data-song-id="${song.id}" aria-label="Add tab">Add tab</button>
             </div>
             `;
         }
@@ -4052,14 +4052,9 @@ function setupLibraryFilter(container, context = {}) {
         catalogContainer.querySelectorAll('.catalog-song-get-tab-btn').forEach(btn => {
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                withButtonBusy(btn, 'Opening…', () => openAddTabForSong({
-                    id: btn.dataset.songId,
-                    title: btn.dataset.title,
-                    artist: btn.dataset.artist,
-                    album: btn.dataset.album,
-                    year: btn.dataset.year,
-                    recordingMbid: btn.dataset.recordingMbid
-                }));
+                // The whole catalog answer: the album id (the cover), track, disc and length go into the song with it
+                const song = catalogSongs.find(s => String(s.id) === btn.dataset.songId);
+                withButtonBusy(btn, 'Opening…', () => openAddTabForSong(song));
             });
         });
 
