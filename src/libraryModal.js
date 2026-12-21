@@ -1041,8 +1041,8 @@ export async function handleAddAlbumBatch(albumItem, btnEl, { addOnly = false, n
         let artistObj = (hierarchy.artists || []).find(a => cleanTrackTitleForMatching(a.name) === cleanTrackTitleForMatching(artistName));
         let albumObj = artistObj?.albums?.find(al => cleanTrackTitleForMatching(al.title || al.name) === cleanTrackTitleForMatching(albumTitle));
 
-        // If album does not exist in library, fetch tracks and add album
-        if (!albumObj) {
+        // Fetch the tracks and add the album. Adding only also completes an album the library has part of
+        if (!albumObj || addOnly) {
             let albumData = null;
             const releaseGroupMbid = albumItem.id || albumItem.releaseGroupMbid || albumItem.albumMbid;
             if (releaseGroupMbid) {
@@ -1052,6 +1052,20 @@ export async function handleAddAlbumBatch(albumItem, btnEl, { addOnly = false, n
                     console.warn('[Batch Assistant] Failed to fetch album tracks from MusicBrainz:', e);
                 }
             }
+            let tracks = albumData?.tracks || [];
+            if (addOnly) {
+                if (!tracks.length) {
+                    showToast(`No tracklist available for "${albumTitle}"`, 'warning');
+                    if (btnEl) setAlbumButtonIdle(btnEl, 'Add tabs');
+                    return;
+                }
+                // Songs the library already has, on this album or elsewhere, are left as they are
+                const missing = [];
+                for (const t of cleanAlbumTracks(tracks)) {
+                    if (!await findLibrarySong(albumTrackSongItem(albumData, t))) missing.push(t);
+                }
+                tracks = missing;
+            }
             await addAlbumToLibrary({
                 title: albumTitle,
                 artist: artistName,
@@ -1060,7 +1074,7 @@ export async function handleAddAlbumBatch(albumItem, btnEl, { addOnly = false, n
                 releaseId: albumData?.releaseId || null,
                 year: albumData?.year || albumItem.year || null,
                 coverUrl: albumData?.coverUrl || albumItem.coverUrl || null
-            }, albumData?.tracks || []);
+            }, tracks);
             window.dispatchEvent(new CustomEvent('libraryDataChanged'));
             const updatedHierarchy = await getLibraryHierarchy();
             artistObj = (updatedHierarchy.artists || []).find(a => cleanTrackTitleForMatching(a.name) === cleanTrackTitleForMatching(artistName));
