@@ -7,7 +7,7 @@ import * as fflate from 'fflate';
 import { parseClasstabIndex, catalogCounts, decodeEntities } from '../src/classtab/parse.js';
 import { browse, composerList, pieceFacts, composerEras, catalogEras } from '../src/classtab/catalog.js';
 import { readCatalogFromZip, diffCatalogs, getCatalogRecord, installArchive, readArchiveEntry, removeArchive, ARCHIVE_PATH } from '../src/classtab/archive.js';
-import { createMemoryStore } from '../src/storage/memoryStore.js';
+import { createMemoryStore } from './helpers/memoryStore.js';
 
 globalThis.fflate = fflate;
 

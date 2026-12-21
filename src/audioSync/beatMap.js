@@ -82,22 +82,3 @@ export function entryAt(map, { barIndex, occurrence = 0, pos = 0 }) {
     return best;
 }
 
-/**
- * The beat to point at after a tap at `afterTick`: the first beat of the next bar played ('bar'), or the next beat
- * ('beat'). Null at the end of the score.
- */
-export function nextTarget(map, afterTick, granularity = 'bar') {
-    if (granularity === 'beat') return map.entries.find(e => e.tick > afterTick) || null;
-    const bar = map.bars.find(b => b.startTick > afterTick && b.firstEntry < map.entries.length);
-    return bar ? map.entries[bar.firstEntry] || null : null;
-}
-
-/**
- * Where to start: the first beat of the first bar played that has no sync point on it. `points` are stored points
- * (`{ barIndex, occurrence, pos }`). Null when every bar has one.
- */
-export function firstUnsyncedTarget(map, points) {
-    const taken = new Set(points.map(p => `${p.barIndex}:${p.occurrence || 0}`));
-    const bar = map.bars.find(b => !taken.has(`${b.barIndex}:${b.occurrence}`));
-    return bar ? map.entries[bar.firstEntry] || null : null;
-}

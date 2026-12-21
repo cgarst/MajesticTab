@@ -1,6 +1,6 @@
 // storage/libraryRecords.js
 // Stage 4b of the song-folder plan: the per-record files under `_library/` that replace library.json. PURE format code plus read and
-// write helpers over a store. Nothing calls it yet; library.json stays the live source. Tested on memoryStore only.
+// write helpers over a store. Tested on memoryStore.
 //
 //   _library/setlists/<id>.json        a setlist: name and entries ({ id, path, sha256 }); the id is the file name
 //   _library/recents/<device>.json     one device's last N opens; only that device writes it, readers merge them

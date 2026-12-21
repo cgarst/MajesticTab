@@ -1,7 +1,7 @@
 // storage/unmappedFiles.js
 // Stage 5, part 1: what in a song folder is not mapped, and what the app may suggest about it. Pure: it only reads the output of
 // reconcile (songFolderReconcile.js) and of the runtime merge (songFolderMerge.js) plus data the caller injects, and returns lists.
-// Nothing here reads a file, hashes audio, parses audio tags, writes, moves or deletes. Nothing calls it yet (unwired).
+// Nothing here reads a file, hashes audio, parses audio tags, writes, moves or deletes.
 //
 // Plan: "Files that are not mapped". Classification as the plan's table (reconcile's `fileKind`): audio with no role is unmapped until
 // assigned; any other non-score file is "other" (the upkeep scan lists it, upkeepScan.js); a song.json entry whose file is gone is missing;
@@ -26,8 +26,6 @@ const parentOf = (path) => { const i = path.lastIndexOf('/'); return i < 0 ? '' 
 const stemOf = (name) => { const i = name.lastIndexOf('.'); return i > 0 ? name.slice(0, i) : name; };
 const extOf = (name) => { const i = name.lastIndexOf('.'); return i > 0 ? name.slice(i + 1).toLowerCase() : ''; };
 const num = (x) => (typeof x === 'number' && Number.isFinite(x) && x > 0 ? x : null);
-export const TEXT_EXTENSIONS = Object.freeze(['txt', 'abc', 'atex']);
-
 const WORDS = [
     { re: /(^|[^a-z])backing([^a-z]|$)/, roles: ['backing'] },
     { re: /(^|[^a-z])original([^a-z]|$)/, roles: ['original'] },

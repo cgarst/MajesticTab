@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { startBackgroundTask } from '../src/utils/androidBackgroundTask.js';
+import { startBackgroundTask } from '../src/utils/backgroundTask.js';
 
 test('startBackgroundTask is a safe no-op without AndroidBackgroundTasks', () => {
     const prev = globalThis.window;

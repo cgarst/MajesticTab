@@ -4,21 +4,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { setActiveLibraryId, activePathSong } from '../src/folderLibraryPath.js';
+import { setActiveLibraryId } from '../src/folderLibraryPath.js';
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 const lib = { enabled: true };
-
-test('the active path song is known only with the flag on and a path id', () => {
-    setActiveLibraryId('Band/Album/Tune');
-    assert.equal(activePathSong(lib), true);
-    assert.equal(activePathSong({ enabled: false }), false);
-    assert.equal(activePathSong(null), false);
-    setActiveLibraryId('song_123');
-    assert.equal(activePathSong(lib), false);
-    setActiveLibraryId(null);
-    assert.equal(activePathSong(lib), false);
-});
 
 test('recents writers start with a path guard', () => {
     const ls = src('libraryStore.js');

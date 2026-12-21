@@ -8,7 +8,7 @@ import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
 import { saveSongJson, newSongJson, readSongJson } from '../src/storage/songJson.js';
 import { readIgnored } from '../src/storage/libraryRecords.js';
 import { sha256 } from '../src/mpak/core/index.js';
-import { createMemoryStore } from '../src/storage/memoryStore.js';
+import { createMemoryStore } from './helpers/memoryStore.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 
 const u8 = (s) => new TextEncoder().encode(s);

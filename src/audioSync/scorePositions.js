@@ -88,24 +88,6 @@ export function positionToScoreMs(timeline, { barIndex, occurrence = 0, pos = 0 
     return tickToMsInBar(bar, tick);
 }
 
-/** `scoreMs` back to `{ barIndex, occurrence, pos }` (clamped into the played range), or null for an empty score. */
-export function scoreMsToPosition(timeline, scoreMs) {
-    const { bars } = timeline;
-    if (!bars.length) return null;
-    let bar = bars[0];
-    for (const b of bars) {
-        if (b.startMs <= scoreMs) bar = b;
-    }
-    const clamped = Math.min(Math.max(scoreMs, bar.startMs), bar.endMs);
-    const tick = msToTickInBar(bar, clamped);
-    const span = bar.endTick - bar.startTick;
-    return {
-        barIndex: bar.barIndex,
-        occurrence: bar.occurrence,
-        pos: span > 0 ? Math.min(Math.max((tick - bar.startTick) / span, 0), 1) : 0
-    };
-}
-
 /** `scoreMs` of a MIDI playback tick (repeats expanded): the inverse of `scoreMsToTick`. */
 export function tickToScoreMs(timeline, tick) {
     const { bars } = timeline;

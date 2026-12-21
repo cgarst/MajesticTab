@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeOnsets, nearestOnset } from '../../src/audioSync/onsets.js';
-import { nudgePoint, movePoint, wholeBarRange, retapWindow } from '../../src/audioSync/refine.js';
+import { nudgePoint, wholeBarRange, retapWindow } from '../../src/audioSync/refine.js';
 import { buildScoreTimeline } from '../../src/audioSync/scorePositions.js';
 
 // Deterministic noise so the test is repeatable
@@ -66,12 +66,6 @@ test('a nudge moves one point and stops short of its neighbours', () => {
     assert.equal(nudgePoint([P('a', 0)], 'a', -10), null);          // already at the start
     assert.equal(nudgePoint([P('a', 500), P('b', 501)], 'a', 10), null);   // no room
     assert.equal(pts[1].timeMs, 2000);                              // the input is untouched
-});
-
-test('movePoint is a nudge to an absolute time', () => {
-    const pts = [P('a', 1000), P('b', 2000), P('c', 3000)];
-    assert.equal(movePoint(pts, 'b', 2400).find(p => p.id === 'b').timeMs, 2400);
-    assert.equal(movePoint(pts, 'b', 9999).find(p => p.id === 'b').timeMs, 2999);
 });
 
 // 10 bars of 2000 ms at 120 bpm

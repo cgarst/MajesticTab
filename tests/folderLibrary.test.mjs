@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isFolderLibraryEnabled, installFolderLibraryHook, createCacheTable, backfillSongJsonIndex } from '../src/folderLibrary.js';
-import { createMemoryStore } from '../src/storage/memoryStore.js';
+import { createMemoryStore } from './helpers/memoryStore.js';
 import { createTestFolderLibrary as createFolderLibrary, cliNativeRead } from './storage/nativeReadHarness.mjs';
 import { noLibrary } from './noLibrary.mjs';   // a device that keeps no library: the folder library is off
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';

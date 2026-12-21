@@ -2,7 +2,7 @@
 // Adding music to the folder library: a song folder with its scores, a .mpak kept as it is, a song with no tab (song.json only), the same song found again.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createMemoryStore } from '../src/storage/memoryStore.js';
+import { createMemoryStore } from './helpers/memoryStore.js';
 import { addToSongFolder, songFolderFor } from '../src/storage/songFolderAdd.js';
 import { readSongJson } from '../src/storage/songJson.js';
 import { sha256 } from '../src/mpak/core/index.js';

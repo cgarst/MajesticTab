@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
     serviceDescLink, searchDescLink, choicesOf, readChoices, choiceAddress, linkAddress, parseOpenSearch, parseSpec, resolveRef, loadSpec, clearSpecCache, asyncMapping, findOperation, authOf,
-    buildTemplate, suggestSource, foldersOf, findDescription
+    buildTemplate, foldersOf, findDescription
 } from '../src/urlImport/openApiDiscovery.js';
 
 const text = readFileSync(new URL('./jobService.openapi.json', import.meta.url), 'utf8');
@@ -127,19 +127,6 @@ test('the search address comes from the service', () => {
     assert.deepEqual(built.optional.map((o) => o.name).sort(), ['force', 'format', 'song']);
     assert.deepEqual(built.optional.find((o) => o.name === 'format').values, ['gp', 'mpak', 'band', 'all']);
     assert.equal(buildTemplate(spec, findOperation(spec, `${HOST}/api/get`), `${HOST}/api/get?q=x`), null);
-});
-
-test('a source is suggested with the service name and token need', () => {
-    const searchUrls = parseOpenSearch(SEARCH_XML);
-    const found = suggestSource(spec, `${HOST}/openapi.json`, searchUrls);
-    assert.equal(found.name, 'Guitar Pro sync service');
-    assert.equal(found.needsToken, true);
-    assert.equal(found.template, `${HOST}/api/get?q=%s&first=1`);
-    const moved = suggestSource(spec, `${HOST}/openapi.json`, [{ type: 'application/json', template: 'http://internal:9/api/get?q={searchTerms}&first=1' }]);
-    assert.equal(moved.template, `${HOST}/api/get?q=%s&first=1`, 'an address on another host stays on the entered origin');
-    assert.match(suggestSource(spec, `${HOST}/openapi.json`, []).error, /OpenSearch/);
-    assert.match(suggestSource(spec, `${HOST}/openapi.json`, [{ type: 'text/html', template: `${HOST}/get?q={searchTerms}` }]).error, /OpenSearch/);
-    assert.match(suggestSource(spec, `${HOST}/o`, [{ type: 'application/json', template: `${HOST}/nothing?q={searchTerms}` }]).error, /does not describe a way/);
 });
 
 test('the descriptions are asked for in the folders of an address, never at the address itself', async () => {

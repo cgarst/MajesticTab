@@ -64,7 +64,6 @@ function showTransport() {
     setTvTransport({ playing: state.tv === 'playing' || state.tv === 'buffering', busy: tvBusy });
 }
 
-export const getCastState = () => state;
 export const isCasting = () => state.phase !== 'idle';
 
 export function onCastChange(cb) {

@@ -117,24 +117,6 @@
   border-color: transparent;
 }
 
-.tuner-inst-count {
-  flex-shrink: 0;
-  margin-left: 0.15rem;
-  padding: 0 0.4rem;
-  border-radius: 9999px;
-  font-size: 0.7rem;
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.tuner-inst-icon-wrap {
-  flex-shrink: 0;
-  width: 22px;
-  height: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
 /* --------------------------------------------------------------------------
    Selected Instrument & Reference String Row
    -------------------------------------------------------------------------- */
@@ -161,12 +143,6 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-}
-
-.tuner-banner-subtitle {
-  font-size: 0.75rem;
-  color: var(--text-muted, #94a3b8);
-  margin-bottom: 0.5rem;
 }
 
 .tuner-banner-meta {
@@ -586,15 +562,6 @@
 
   #tunerModal .theme-modal-header {
     padding: 0.7rem 1rem;
-  }
-
-  #tunerModal .theme-modal-icon {
-    width: 30px !important;
-    height: 30px !important;
-  }
-
-  .tuner-modal-subtitle {
-    display: none;
   }
 
   .tuner-modal-body {

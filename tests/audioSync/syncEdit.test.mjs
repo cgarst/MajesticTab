@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    formatTime, parseTime, addPoint, updatePoint, removePoints, shiftAfter, deleteRange,
+    formatTime, parseTime, updatePoint, removePoints, shiftAfter,
     toAlphaTexSync, fromAlphaTexSync, toJson, fromJson, importPoints
 } from '../../src/audioSync/syncEdit.js';
 import { normalizeRecord } from '../../src/audioSync/syncStore.js';
@@ -24,21 +24,11 @@ test('time formatting and parsing', () => {
     for (const ms of [0, 999, 61000, 599999]) assert.equal(parseTime(formatTime(ms)), ms);
 });
 
-test('add keeps time order and fills defaults', () => {
-    const next = addPoint(base, { barIndex: 2, timeMs: 3000 });
-    assert.deepEqual(next.map(p => p.timeMs), [1000, 3000, 5000, 9000]);
-    const added = next[1];
-    assert.equal(added.occurrence, 0);
-    assert.equal(added.source, 'manual');
-    assert.ok(added.id);
-});
-
-test('update, remove, shift and range delete', () => {
+test('update, remove and shift', () => {
     assert.equal(updatePoint(base, 'b', { timeMs: 9500 }).at(-1).id, 'b');
     assert.deepEqual(removePoints(base, ['a', 'c']).map(p => p.id), ['b']);
     assert.deepEqual(shiftAfter(base, 5000, -250).map(p => p.timeMs), [1000, 4750, 8750]);
     assert.equal(shiftAfter(base, 0, -5000)[0].timeMs, 0);
-    assert.deepEqual(deleteRange(base, 1000, 5000).map(p => p.id), ['c']);
     assert.equal(base.length, 3);
 });
 

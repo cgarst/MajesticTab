@@ -64,14 +64,6 @@ body.library-view-active .fretboard-dock {
   flex-shrink: 0;
 }
 
-.fretboard-dock-right {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.4rem;
-  flex: 1;
-}
-
 /* Instrument & Tuning Badges / Multi-Track Legend */
 .fretboard-tracks-legend {
   display: inline-flex;
@@ -80,21 +72,6 @@ body.library-view-active .fretboard-dock {
   flex-wrap: nowrap;
   max-width: 280px;
   overflow: hidden;
-}
-
-.fretboard-track-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.2rem 0.55rem;
-  border-radius: 9999px;
-  background: var(--bg-card-solid);
-  border: 1px solid var(--border-subtle);
-  font-size: 0.74rem;
-  color: var(--text-primary);
-  font-weight: 600;
-  max-width: 140px;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
 }
 
 .track-chip-dot {
@@ -121,12 +98,6 @@ body.library-view-active .fretboard-dock {
 @media (hover: hover) { .fretboard-track-colors-btn:hover {
   box-shadow: 0 0 10px var(--accent-glow);
 } }
-
-.track-chip-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 .fretboard-track-badge {
   display: inline-flex;
@@ -179,23 +150,6 @@ body.library-view-active .fretboard-dock {
 }
 
 /* Control Buttons */
-.fretboard-flip-btn,
-.fretboard-lh-btn,
-.fretboard-close-btn {
-  padding: 0.25rem 0.5rem !important;
-  font-size: 0.78rem !important;
-  height: 30px !important;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.fretboard-flip-btn.active,
-.fretboard-lh-btn.active {
-  background: var(--bg-card-hover) !important;
-  border-color: var(--accent-primary) !important;
-  color: var(--accent-primary) !important;
-}
 
 /* --------------------------------------------------------------------------
    Neck Scrollable Viewport & SVG Container
@@ -396,10 +350,6 @@ body.library-view-active .fretboard-dock {
     font-size: 0.7rem !important;
   }
 
-  .fretboard-flip-btn span,
-  .fretboard-lh-btn span {
-    display: none !important;
-  }
 }
 
 .fretboard-track-popover {

@@ -17,9 +17,6 @@ export const SYNCED_SETTING_KEYS = new Set([
     'ytCache', 'audioSync'
 ]);
 export const isSyncedSetting = (key) => SYNCED_SETTING_KEYS.has(key);
-/** `settings` without the keys a sync must not carry. */
-export const syncedSettings = (settings) => Object.fromEntries(Object.entries(settings || {}).filter(([k]) => isSyncedSetting(k)));
-
 export function readSourceList(value) {
     if (typeof value === 'string') {
         try { value = JSON.parse(value); } catch { return []; }

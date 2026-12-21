@@ -5,7 +5,7 @@
 // this happens at assignment, on demand) and passes `sha256` in, shows the confirmation, applies the plan through `updateSongJson`
 //   updateSongJson(store, folder, (draft) => applyPlan(draft, plan))
 // (ifVersion and the per-entry merge are songJson.js's), and moves files with `moveFile` (contract.js: the copy is verified before the
-// source is deleted). Nothing calls this yet (unwired).
+// source is deleted).
 //
 // A plan is { ok: true, kind, ... } or { ok: false, problems: [code, ...] }; a plan with `ok: false` changes nothing when applied (it throws).
 // Plan kinds:

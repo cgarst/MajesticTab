@@ -1,6 +1,6 @@
 // storage/songJson.js
 // Reads, checks, writes and merges the app's own small files in a song folder: song.json (and, through the same helpers, book.json,
-// see bookJson.js). Plan: "song.json" and "Books" in the song-folder plan. Nothing calls this yet (stage 4, unwired).
+// see bookJson.js). Plan: "song.json" and "Books" in the song-folder plan.
 //
 // Rules this file keeps:
 // - A file the app cannot read (not JSON, another format, a newer version) is never overwritten: reading reports it, writing throws.

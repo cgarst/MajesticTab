@@ -2,9 +2,9 @@
 // The tuning bridge for PDF and text tabs (source order, the classical archive's flags, header text) and the
 // per-song hidden tunings filter.
 import assert from 'node:assert/strict';
-import { resolveTabTuning, tuningFromHeaderText, tuningFromFirstSystem, capoFromHeaderText, tuningFromClassicalFlag, canReplaceTuning, LUTE_TUNING } from '../src/utils/tabTuningMeta.js';
+import { resolveTabTuning, tuningFromHeaderText, tuningFromFirstSystem, capoFromHeaderText, tuningFromClassicalFlag, LUTE_TUNING } from '../src/utils/tabTuningMeta.js';
 import { resolveTabTempoAndMeter, bpmFromHeaderText, tempoWordFromHeaderText, timeSigFromHeaderText } from '../src/classtab/tabTempoMeta.js';
-import { getTuningInfo, tuningKeyOf, visibleTuningsForSong, isTuningHiddenForSong, allSongTunings, visibleTuningLabel } from '../src/utils/tuningUtils.js';
+import { getTuningInfo, tuningKeyOf, visibleTuningsForSong, isTuningHiddenForSong, visibleTuningLabel } from '../src/utils/tuningUtils.js';
 import { parseCustomTuning } from '../src/utils/songTuningMenu.js';
 
 let n = 0;
@@ -43,14 +43,6 @@ t('header text', () => {
     assert.equal(tuningFromHeaderText('past the first 30 lines\n'.repeat(40) + 'Tuning: D A D G B E'), null);
 });
 
-t('user choice is never replaced; stronger sources replace weaker', () => {
-    assert.equal(canReplaceTuning('user', 'classtab'), false);
-    assert.equal(canReplaceTuning('classtab', 'header'), false);
-    assert.equal(canReplaceTuning('filename', 'header'), true);
-    assert.equal(canReplaceTuning(undefined, 'filename'), true);
-    assert.equal(canReplaceTuning('header', null), false);
-});
-
 t('hiding is per song and by key', () => {
     const odd = 'C D E F G A B C D E';
     const song = { tunings: ['Drop D', odd, '8-String Standard'], hiddenTunings: [tuningKeyOf(odd)] };
@@ -63,11 +55,6 @@ t('hiding is per song and by key', () => {
     assert.equal(tuningKeyOf('D A D G B E'), tuningKeyOf('Drop D'));
     assert.equal(visibleTuningLabel(song, odd), '');
     assert.equal(visibleTuningLabel(song, 'Drop D'), 'Drop D');
-});
-
-t('all tunings of a song, one per key', () => {
-    const song = { tunings: ['Drop D'], tabOptions: [{ tuning: 'D A D G B E' }, { tunings: ['E Standard'] }] };
-    assert.deepEqual(allSongTunings(song), ['Drop D', 'E Standard']);
 });
 
 t('hand-typed tunings', () => {

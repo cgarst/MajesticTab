@@ -1,7 +1,7 @@
 // The runtime merge against memoryStore (stage 4): hand-dropped folders, packs read by range, loose files, song.json and sync/.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createMemoryStore } from '../src/storage/memoryStore.js';
+import { createMemoryStore } from './helpers/memoryStore.js';
 import { readStoreViews } from './storage/nativeReadHarness.mjs';
 import { loadSongView, buildSongView, syncFor } from '../src/storage/songFolderMerge.js';
 import { saveSongJson, newSongJson, updateSongJson } from '../src/storage/songJson.js';

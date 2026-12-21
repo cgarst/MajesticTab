@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { createMemoryStore } from '../src/storage/memoryStore.js';
+import { createMemoryStore } from './helpers/memoryStore.js';
 import { copyStore, clearStore } from '../src/storage/storeCopy.js';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { nodeTauriFs } from './storage/fakes.mjs';

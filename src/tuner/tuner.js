@@ -1098,10 +1098,6 @@ export function initTuner() {
     pitchCraftTuner.init();
 }
 
-export function openTunerModal() {
-    pitchCraftTuner.open();
-}
-
 export function closeTunerModal() {
     pitchCraftTuner.close();
 }

@@ -11,7 +11,7 @@ import { nodeTauriFs } from './storage/fakes.mjs';
 import { runFolderDelete } from '../src/storage/pathMove.js';
 import { createTestFolderLibrary as createFolderLibrary } from './storage/nativeReadHarness.mjs';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
-import { createMemoryStore } from '../src/storage/memoryStore.js';
+import { createMemoryStore } from './helpers/memoryStore.js';
 import { saveSongJson, newSongJson, readSongJson } from '../src/storage/songJson.js';
 import { saveSetlist, recordOpen, pin, readPins, listRecords, keepFile, readIgnored, readAllRecents } from '../src/storage/libraryRecords.js';
 import { planFolderMove, planFolderDelete, runFolderMove, rewritePath, rewriteDeviceKey, rewriteEntries, isInside } from '../src/storage/pathMove.js';

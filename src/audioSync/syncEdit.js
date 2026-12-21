@@ -32,10 +32,6 @@ export function parseTime(text) {
     return Math.round((minutes * 60 + seconds) * 1000);
 }
 
-export function addPoint(points, point) {
-    return [...points, { id: makeId(), occurrence: 0, pos: 0, source: 'manual', ...point }].sort(byTime);
-}
-
 export function updatePoint(points, id, patch) {
     return points.map(p => (p.id === id ? { ...p, ...patch } : p)).sort(byTime);
 }
@@ -48,11 +44,6 @@ export function removePoints(points, ids) {
 /** Moves every point at or after `fromMs` by `deltaMs` (clamped at 0). */
 export function shiftAfter(points, fromMs, deltaMs) {
     return points.map(p => (p.timeMs >= fromMs ? { ...p, timeMs: Math.max(0, p.timeMs + deltaMs) } : p)).sort(byTime);
-}
-
-/** Deletes the points whose time is within `fromMs` to `toMs`, inclusive. */
-export function deleteRange(points, fromMs, toMs) {
-    return points.filter(p => p.timeMs < fromMs || p.timeMs > toMs);
 }
 
 // --- AlphaTab sync points text -------------------------------------------------------------------------------------

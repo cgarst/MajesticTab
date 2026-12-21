@@ -1,7 +1,7 @@
 // stems.json: reading, checking, writing with ifVersion and the per-file merge (memoryStore).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createMemoryStore } from '../src/storage/memoryStore.js';
+import { createMemoryStore } from './helpers/memoryStore.js';
 import { writeText, readText } from '../src/storage/contract.js';
 import {
     newStemsJson, parseStemsJson, serializeStemsJson, validateStemsJson, mergeStemsJson, readStemsJson, updateStemsJson, saveStemsJson, STEMS_FORMAT,

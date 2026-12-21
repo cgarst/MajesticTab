@@ -1,8 +1,8 @@
 // Run with: node --test tests/audioSync/tapMode.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildBeatMap, candidatesForBeat, entryAt, nextTarget, firstUnsyncedTarget } from '../../src/audioSync/beatMap.js';
-import { chooseTap, patchPlan, rangePlan } from '../../src/audioSync/tapRules.js';
+import { buildBeatMap, candidatesForBeat, entryAt, } from '../../src/audioSync/beatMap.js';
+import { patchPlan, rangePlan } from '../../src/audioSync/tapRules.js';
 
 // A fake of AlphaTab's lookup: bars of 1920 ticks with beats every 480 ticks, play order 0 1 2 1 2 3.
 function fakeLookup(order) {
@@ -35,47 +35,9 @@ test('a clicked beat maps to one position per pass', () => {
     assert.deepEqual(candidatesForBeat(map, {}), []);
 });
 
-test('next target by bar or beat, and the first unsynced bar', () => {
-    assert.equal(nextTarget(map, 1920 + 960, 'bar').tick, 2 * 1920);
-    assert.equal(nextTarget(map, 1920 + 960, 'beat').tick, 1920 + 1440);
-    assert.equal(nextTarget(map, 5 * 1920 + 1900, 'bar'), null);
-    assert.equal(nextTarget(map, 5 * 1920 + 1440, 'beat'), null);
-    assert.equal(firstUnsyncedTarget(map, []).tick, 0);
-    const synced = [{ barIndex: 0, occurrence: 0 }, { barIndex: 1, occurrence: 0 }, { barIndex: 2, occurrence: 0 }];
-    const t = firstUnsyncedTarget(map, synced);
-    assert.deepEqual([t.barIndex, t.occurrence], [1, 1]);
-    assert.equal(firstUnsyncedTarget(map, map.bars.map(b => ({ barIndex: b.barIndex, occurrence: b.occurrence }))), null);
-});
-
 test('entryAt finds the beat nearest a stored position', () => {
     assert.equal(entryAt(map, { barIndex: 1, occurrence: 1, pos: 0.52 }).tick, 3 * 1920 + 960);
     assert.equal(entryAt(map, { barIndex: 3, occurrence: 1 }), null);
-});
-
-test('chooseTap accepts a tap that keeps both orders and replaces a re-tapped position', () => {
-    const pts = [{ id: 'a', scoreMs: 0, timeMs: 1000 }, { id: 'b', scoreMs: 2000, timeMs: 3000 }];
-    const next = chooseTap(pts, [{ scoreMs: 4000 }], 5000);
-    assert.deepEqual([next.candidate.scoreMs, next.replaceId], [4000, null]);
-    // re-tap the second bar a little later: replaces b
-    const re = chooseTap(pts, [{ scoreMs: 2000 }], 3200);
-    assert.equal(re.replaceId, 'b');
-    // an earlier bar tapped after a later one in the recording is refused
-    assert.equal(chooseTap(pts, [{ scoreMs: 1000 }], 3500), null);
-    // the same time as an existing point is refused
-    assert.equal(chooseTap(pts, [{ scoreMs: 4000 }], 3000), null);
-    // inserting between points works
-    assert.ok(chooseTap(pts, [{ scoreMs: 1000 }], 2000));
-});
-
-test('in a repeat, the pass that keeps the order is chosen', () => {
-    // bar 1 (pass 0 at 2000) and bar 2 (pass 0 at 4000) were tapped; the repeat plays bar 1 again at 6000 and 8000 score ms
-    const pts = [{ id: 'a', scoreMs: 2000, timeMs: 3000 }, { id: 'b', scoreMs: 4000, timeMs: 5000 }];
-    const cands = [{ occurrence: 0, scoreMs: 2000 }, { occurrence: 1, scoreMs: 6000 }];
-    const chosen = chooseTap(pts, cands, 9000);
-    assert.equal(chosen.candidate.occurrence, 1);
-    assert.equal(chosen.replaceId, null);
-    // tapping bar 1 early in the recording is the first pass: it replaces point a
-    assert.equal(chooseTap(pts, cands, 3100).candidate.occurrence, 0);
 });
 
 test('patchPlan keeps the tap and drops the points it contradicts', () => {

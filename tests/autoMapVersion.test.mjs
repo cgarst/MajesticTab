@@ -76,7 +76,7 @@ test('migrateAutoMapRecords marks legacy auto-mapped records as version 1 and le
 });
 
 test('backfillAutoMapVersion marks existing auto sync files in folder library as version 1 and writeMappingFile writes autoMapVersion', async () => {
-    const { createMemoryStore } = await import('../src/storage/memoryStore.js');
+    const { createMemoryStore } = await import('./helpers/memoryStore.js');
     const { readText, writeText } = await import('../src/storage/contract.js');
     const { backfillAutoMapVersion } = await import('../src/folderLibrary.js');
     const { writeMappingFile } = await import('../src/folderLibraryWrite.js');

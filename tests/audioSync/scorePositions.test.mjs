@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    buildScoreTimeline, positionToScoreMs, scoreMsToPosition, scoreMsToTick, playedBarsFromLookup, tempoAtScoreMs, tickToPosition, tickToScoreMs
+    buildScoreTimeline, positionToScoreMs, scoreMsToTick, playedBarsFromLookup, tempoAtScoreMs, tickToPosition, tickToScoreMs
 } from '../../src/audioSync/scorePositions.js';
 
 // 4/4 bars of 3840 ticks at 120 bpm are 2000 ms each. Play order 0 1 2 1 2 3 (bars 1 and 2 repeat once).
@@ -19,14 +19,6 @@ test('timeline numbers each pass of a repeated bar', () => {
     assert.equal(positionToScoreMs(tl, { barIndex: 3, occurrence: 1 }), null);
 });
 
-test('scoreMs maps back to bar, pass and position', () => {
-    const tl = buildScoreTimeline(played);
-    assert.deepEqual(scoreMsToPosition(tl, 7000), { barIndex: 1, occurrence: 1, pos: 0.5 });
-    assert.deepEqual(scoreMsToPosition(tl, -50), { barIndex: 0, occurrence: 0, pos: 0 });
-    assert.deepEqual(scoreMsToPosition(tl, 99999), { barIndex: 3, occurrence: 0, pos: 1 });
-    assert.equal(scoreMsToPosition(buildScoreTimeline([]), 0), null);
-});
-
 test('tempo changes between and inside bars are honoured', () => {
     const tl = buildScoreTimeline([
         bar(0, 0, [{ tick: 0, tempo: 120 }]),
@@ -38,7 +30,6 @@ test('tempo changes between and inside bars are honoured', () => {
     assert.equal(positionToScoreMs(tl, { barIndex: 2, pos: 0.5 }), 8000);
     assert.equal(positionToScoreMs(tl, { barIndex: 2, pos: 1 }), 9000);
     assert.equal(tl.totalMs, 9000);
-    assert.deepEqual(scoreMsToPosition(tl, 8500), { barIndex: 2, occurrence: 0, pos: 0.75 });
 });
 
 test('scoreMsToTick gives the expanded playback tick', () => {

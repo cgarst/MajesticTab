@@ -2,7 +2,7 @@
 // Wiring step 6, backup and restore of the folder library tree, against memoryStore only (nothing real, nothing in a browser).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createMemoryStore } from '../src/storage/memoryStore.js';
+import { createMemoryStore } from './helpers/memoryStore.js';
 import { writeBackup, openBackup, blobSource, BACKUP_VERSION } from '../src/storage/mtbackup.js';
 import { emptyLibraryDoc, toProfileDoc } from '../src/storage/libraryDocs.js';
 import { collectTree, restoreTree, treeSkipReason } from '../src/storage/treeBackup.js';

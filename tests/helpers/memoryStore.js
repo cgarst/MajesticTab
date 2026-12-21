@@ -1,8 +1,8 @@
-// storage/memoryStore.js
+// tests/helpers/memoryStore.js
 // An in-memory store that follows the contract exactly, including versions, conditional writes and range reads.
 // It is the reference the conformance suite runs against first, the stand-in for a backend in the tests of the sync
 // engine, and a place to inject failures (`failNext`) to test retries and interrupted writes.
-import { CAPABILITIES, NotFoundError, ConflictError, checkStorePath, checkStorePrefix, toBytes } from './contract.js';
+import { CAPABILITIES, NotFoundError, ConflictError, checkStorePath, checkStorePrefix, toBytes } from '../../src/storage/contract.js';
 
 export function createMemoryStore({ label = 'memory', capabilities = {} } = {}) {
     const files = new Map();      // path -> { bytes, version, modifiedTime }

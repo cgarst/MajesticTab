@@ -1,5 +1,5 @@
 // Run with: node --test tests/storageMemory.test.mjs
-import { createMemoryStore } from '../src/storage/memoryStore.js';
+import { createMemoryStore } from './helpers/memoryStore.js';
 import { runConformance } from './storage/conformance.mjs';
 
 runConformance('memory store', async () => {

@@ -2,7 +2,7 @@
 // book.json of a book folder (plan "Books"): { format: "majestictab_book", version: 1, book: { title, artist, album, ids },
 // pdfs: { <sha256>: { label, pages } }, ignored: [] }. It does not list its slices: the child folders are the slices. Same
 // reading and writing rules as song.json (songJson.js): unreadable files are never replaced, unknown fields are kept, writes use
-// ifVersion and merge on a conflict. Nothing calls this yet (stage 4, unwired).
+// ifVersion and merge on a conflict.
 import {
     parseFormatFile, serializeFormatFile, readFormatFile, saveFormatFile, mergeStringSets, same, stableStringify, JsonDocError,
 } from './songJson.js';

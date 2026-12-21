@@ -110,7 +110,3 @@ export function ratioAtScore(points, scoreMs) {
     return Number.isFinite(ratio) && ratio > 0 ? ratio : 1;
 }
 
-/** Returns a new sorted list with `point` inserted, replacing any point with the same id. Does not validate. */
-export function withPoint(points, point) {
-    return [...points.filter(p => p.id !== point.id), point].sort((a, b) => a.timeMs - b.timeMs);
-}

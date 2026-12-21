@@ -4,8 +4,6 @@
 import { getArchiveBackupMeta, getArchiveBytes, installArchive, hasArchive } from './archive.js';
 import { base64ToArrayBuffer } from '../fileStore.js';
 
-export { getArchiveBackupMeta as getClasstabMeta };
-
 /** Meta for the installed archive as a list (empty when none is installed). */
 export async function listClasstab() {
     const meta = await getArchiveBackupMeta();

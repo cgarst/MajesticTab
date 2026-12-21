@@ -21,12 +21,6 @@ export function nudgePoint(points, id, deltaMs) {
     return sorted.map(p => (p.id === id ? { ...p, timeMs: next } : p));
 }
 
-/** Moves a point to `timeMs`, held between its neighbours like `nudgePoint`. */
-export function movePoint(points, id, timeMs) {
-    const p = points.find(x => x.id === id);
-    return p ? nudgePoint(points, id, timeMs - p.timeMs) : null;
-}
-
 /**
  * Widens a range of score time to whole bars of the played score: from the start of the bar that contains
  * `scoreA` to the end of the bar that contains `scoreB`.

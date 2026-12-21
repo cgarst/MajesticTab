@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
-import { createMemoryStore } from '../src/storage/memoryStore.js';
+import { createMemoryStore } from './helpers/memoryStore.js';
 
 const fake = createFakeIndexedDb();
 globalThis.indexedDB = fake.indexedDB;

@@ -5,27 +5,8 @@
 // person chooses) copies the map onto that audio (serviceAudio.copyVideoMap) and the video is no longer listed here.
 // Unit tested in tests/audioSync/needsAudio.test.mjs.
 
-import { listOwnRecords } from './syncStore.js';
-
 const SLACK_MS = 1500;      // an audio file this much shorter than the last point still fits (fades, trimmed silence)
 const DIFFERENT_MS = 3000;  // a length this far from the one the map was made on is a different cut
-
-/**
- * The videos of a song that have map points and no audio carrying them.
- * @returns {{videoId: string, label: string, pointCount: number, lastPointMs: number}[]} newest map first
- */
-export function videosNeedingAudio(songKey, storage) {
-    const records = listOwnRecords(songKey, storage);
-    const copied = new Set(records.map((r) => r.media.origin?.fromVideoId).filter(Boolean));
-    return records
-        .filter((r) => r.media.kind === 'youtube' && r.points.length && !copied.has(r.media.videoId))
-        .map((r) => ({
-            videoId: r.media.videoId,
-            label: r.media.label || '',
-            pointCount: r.points.length,
-            lastPointMs: r.points[r.points.length - 1].timeMs
-        }));
-}
 
 /** The address that opens a video in the browser. */
 export const videoLink = (videoId) => `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;

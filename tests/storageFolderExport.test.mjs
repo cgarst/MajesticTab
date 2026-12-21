@@ -2,7 +2,7 @@
 // Wiring step 6, export from the folder library: "Export as .mpak" from the merged view, and the bulk exports. memoryStore only; nothing real, nothing in a browser.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createMemoryStore } from '../src/storage/memoryStore.js';
+import { createMemoryStore } from './helpers/memoryStore.js';
 import { readStoreViews } from './storage/nativeReadHarness.mjs';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
 import { newBookJson, saveBookJson } from '../src/storage/bookJson.js';

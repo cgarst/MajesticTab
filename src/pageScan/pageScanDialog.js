@@ -11,8 +11,6 @@ const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 
 let open = null;
 
-export function isPageScanOpen() { return Boolean(open); }
-
 export function closePageScan() {
     const s = open;
     if (!s) return;

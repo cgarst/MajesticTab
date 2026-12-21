@@ -25,12 +25,6 @@ export function stepPace(cur, dir) {
     return PACE_STEPS[Math.max(0, Math.min(PACE_STEPS.length - 1, i))];
 }
 
-/** "1.0×", "0.75×", "1.5×" */
-export function formatPace(x) {
-    const r = Math.round(x * 100) / 100;
-    return `${Number.isInteger(r) ? r.toFixed(1) : String(r)}×`;
-}
-
 /** Seconds one unit takes at pace `x`: whole seconds from 10 up, one decimal below. */
 export function secondsPerUnit(x, unitMs) {
     const s = unitMs / 1000 / x;

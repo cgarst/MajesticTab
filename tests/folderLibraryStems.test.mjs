@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createTestFolderLibrary as createFolderLibrary, readStoreViews } from './storage/nativeReadHarness.mjs';
 import { createIndexedDbStore } from '../src/storage/indexedDbStore.js';
-import { createMemoryStore } from '../src/storage/memoryStore.js';
+import { createMemoryStore } from './helpers/memoryStore.js';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
 import { writeStemGroup } from '../src/folderLibraryWrite.js';
 import { sha256 } from '../src/mpak/core/index.js';

@@ -1,7 +1,7 @@
 // Stem groups: a folder inside a song folder with stems.json is one stem recording (reconcile finds it, the merge lists it), song.json holds only the pick.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createMemoryStore } from '../src/storage/memoryStore.js';
+import { createMemoryStore } from './helpers/memoryStore.js';
 import { readStoreViews } from './storage/nativeReadHarness.mjs';
 import { scanUpkeep } from '../src/storage/upkeepScan.js';
 import { classifyUnmapped } from '../src/storage/unmappedFiles.js';

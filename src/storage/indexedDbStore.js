@@ -1,7 +1,6 @@
 // storage/indexedDbStore.js
 // The storage contract (contract.js) on IndexedDB, for the browser app's own library (no folder granted, or Safari/iOS).
-// NOT WIRED: nothing in the app creates this store yet; the live library still uses fileStore.js and its own database.
-// It opens a database of its own (default name below), so it never touches `majestictab_db`.
+// folderLibrary.js creates it. It opens a database of its own (default name below), so it never touches `majestictab_db`.
 //
 // Two object stores keep metadata and bytes apart, so list() never loads a blob:
 //   meta   key = path   { path, fold, size, version, modifiedTime }   `fold` (NFC, lower case) has an index, for case twins

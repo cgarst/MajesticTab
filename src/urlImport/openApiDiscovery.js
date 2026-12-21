@@ -308,27 +308,6 @@ function onOrigin(address, origin) {
 }
 
 /**
- * A source to add, read from a description and the service's OpenSearch description (the application/json Url is the
- * search address): its name, address template, and what it needs.
- * @param {object} spec the OpenAPI description
- * @param {string} specUrl where it was read from (its origin is the service's)
- * @param {{type: string, template: string}[]} searchUrls from parseOpenSearch
- * @returns {{name: string, template: string, needsToken: boolean, optional: object[]}|{error: string}}
- */
-export function suggestSource(spec, specUrl, searchUrls = []) {
-    const origin = new URL(specUrl).origin;
-    const api = searchUrls.find((u) => /^application\/(?:[\w.+-]*\+)?json$/.test(u.type));
-    if (!api) return { error: 'That service does not describe a search address (OpenSearch).' };
-    let template;
-    try { template = onOrigin(api.template, origin); } catch { return { error: 'The service gave a search address that is not a web address.' }; }
-    const found = findOperation(spec, template.replace(/\{searchTerms\??\}/g, 'x'));
-    if (!found || !asyncMapping(found.operation).mapping) return { error: 'That service does not describe a way to search for a file.' };
-    const built = buildTemplate(spec, found, template);
-    if (!built) return { error: 'That service does not describe a way to search for a file.' };
-    return { name: String(spec.info?.title || new URL(origin).host).slice(0, 60), template: built.template, needsToken: authOf(spec, found.operation).required, optional: built.optional };
-}
-
-/**
  * The service's address for a song's audio, from the audio/* Url of its OpenSearch description, when the description
  * says that address starts a job.
  * @returns {{template: string, tokenName: string|null, first: string|null}|null} `template` takes the search text or a

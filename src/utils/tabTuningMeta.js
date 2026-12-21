@@ -11,18 +11,10 @@
 
 import { inferTuningFromTextOrName } from './tuningUtils.js';
 
-const RANK = { user: 4, classtab: 3, header: 2, filename: 1 };
-
 /** Notes of the classical guitar's lute tuning, low string to high: the 3rd string lowered a half step to F sharp. */
 export const LUTE_TUNING = 'E A D F# B E';
 
 const STANDARD_LOW_TO_HIGH = ['E', 'A', 'D', 'G', 'B', 'E'];
-
-/** True when a tuning from `incoming` may replace one that came from `current` (no source means nothing is stored). */
-export function canReplaceTuning(current, incoming) {
-    if (!incoming) return false;
-    return (RANK[incoming] || 0) > (RANK[current] || 0);
-}
 
 /** The tuning for the archive's flag on a piece, or null (an "other tuning" piece says only that it is not standard). */
 export function tuningFromClassicalFlag(flag) {

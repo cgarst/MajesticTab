@@ -191,24 +191,6 @@ export function visibleTuningsForSong(song, list = song?.tunings) {
     return tunings.filter((t) => !isTuningHiddenForSong(song, t));
 }
 
-/** Every distinct tuning a song holds (song and tab level), one entry per key, in the order found. */
-export function allSongTunings(song) {
-    const out = [];
-    const seen = new Set();
-    const add = (t) => {
-        if (!t || typeof t !== 'string') return;
-        const key = tuningKeyOf(t) || t;
-        if (seen.has(key)) return;
-        seen.add(key);
-        out.push(t);
-    };
-    for (const t of (Array.isArray(song?.tunings) ? song.tunings : [])) add(t);
-    for (const tab of (song?.tabOptions || [])) {
-        for (const t of (Array.isArray(tab.tunings) && tab.tunings.length ? tab.tunings : [tab.tuning])) add(t);
-    }
-    return out;
-}
-
 // The tuning keys the open song hides, kept here so the reader (the fretboard's tuning badge) can read them without
 // asking the library. The Song menu's Tuning row sets it whenever a song opens or the choice changes.
 let currentHiddenTunings = new Set();

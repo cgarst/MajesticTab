@@ -1,7 +1,7 @@
 // storage/upkeepScan.js
 // Stage 5, part 3: the upkeep scan ("Upkeep: other files" in the song-folder plan). One pure function over what reconcile and the runtime
 // merge already computed: it lists what is left over in every song and book folder and in the levels above them, as rows of data. It reads
-// no file and writes, moves or deletes nothing; two-step deletes, confirmation and the work itself are the interface's. Unwired.
+// no file and writes, moves or deletes nothing; two-step deletes, confirmation and the work itself are the interface's.
 //
 // Input
 //   reconciled  the `reconcile(...)` result (roots, unfiled, issues, state.table, flags)

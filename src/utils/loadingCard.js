@@ -101,11 +101,6 @@ function reveal() {
  * @param {HTMLElement} output the #output element, faded out until the load ends
  * @param {{title?: string, subtitle?: string, coverUrl?: string, stage?: string}} identity
  */
-/** Whether a tab is still loading: the dock, the audio and the video wait for it (see `body.reader-loading`). */
-export function isReaderLoading() {
-    return document.body.classList.contains('reader-loading');
-}
-
 export function showLoadingCard(output, { title, subtitle, coverUrl, stage = '' } = {}) {
     const token = ++currentToken;
     clearTimeout(hideTimer);

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    validatePoints, hasOrderProblems, mediaToScore, scoreToMedia, segmentTempos, withPoint
+    validatePoints, hasOrderProblems, mediaToScore, scoreToMedia, segmentTempos
 } from '../../src/audioSync/syncMap.js';
 
 const pts = [
@@ -60,14 +60,6 @@ test('segment tempos give ratio and implied bpm', () => {
     assert.equal(s2.ratio, 0.5);
     assert.equal(s2.bpm, 60);
     assert.equal(segmentTempos(pts, 0)[0].bpm, null);
-});
-
-test('withPoint keeps order and replaces by id', () => {
-    const next = withPoint(pts, { id: 'm', scoreMs: 1000, timeMs: 2000 });
-    assert.deepEqual(next.map(p => p.id), ['a', 'm', 'b', 'c']);
-    const moved = withPoint(next, { id: 'm', scoreMs: 1000, timeMs: 2500 });
-    assert.equal(moved.length, 4);
-    assert.equal(moved[1].timeMs, 2500);
 });
 
 test('ratioAtScore gives the recording rate at a score time, carrying on past the ends', async () => {

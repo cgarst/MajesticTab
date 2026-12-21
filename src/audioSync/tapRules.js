@@ -6,33 +6,6 @@
 
 const SAME_POSITION_MS = 1;
 
-/**
- * @param {Array<{id:string, scoreMs:number, timeMs:number}>} points existing points, resolved to score time
- * @param {Array<{scoreMs:number}>} candidates the positions the tapped beat can mean, in play order (one per pass
- *   of a repeated bar)
- * @param {number} timeMs the tap's time in the recording
- * @returns {{ candidate: object, replaceId: string|null }|null} the first candidate that keeps the points in order,
- *   or null when none does
- */
-export function chooseTap(points, candidates, timeMs) {
-    for (const candidate of candidates) {
-        let replaceId = null;
-        let ok = true;
-        for (const p of points) {
-            if (Math.abs(p.scoreMs - candidate.scoreMs) <= SAME_POSITION_MS) {
-                replaceId = p.id;
-                continue;
-            }
-            if (p.timeMs === timeMs || (p.scoreMs < candidate.scoreMs) !== (p.timeMs < timeMs)) {
-                ok = false;
-                break;
-            }
-        }
-        if (ok) return { candidate, replaceId };
-    }
-    return null;
-}
-
 const conflictsWith = (p, scoreMs, timeMs) => p.timeMs === timeMs || (p.scoreMs < scoreMs) !== (p.timeMs < timeMs);
 
 /**

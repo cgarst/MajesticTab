@@ -1,7 +1,7 @@
 // The engine side of the change feed: detectChanges uses the feed when the store has one and a full listing otherwise.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createMemoryStore } from '../src/storage/memoryStore.js';
+import { createMemoryStore } from './helpers/memoryStore.js';
 import { detectChanges, diffListing } from '../src/storage/changeFeed.js';
 
 const b = (...n) => new Uint8Array(n);

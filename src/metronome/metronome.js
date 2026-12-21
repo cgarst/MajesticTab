@@ -427,5 +427,4 @@ class MetronomeController {
 export const metronome = new MetronomeController();
 
 export function initMetronome() { metronome.init(); }
-export function openMetronomeModal() { metronome.open(); }
 export function closeMetronomeModal() { metronome.close(); }

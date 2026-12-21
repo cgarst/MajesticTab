@@ -71,13 +71,6 @@ async function scanUnmappedTabs() {
     return { entries: out, unchecked };
 }
 
-/**
- * Guitar Pro tabs in the library that have full band audio and no mapping yet, in artist, album, track and tab order.
- */
-export async function listUnmappedTabs() {
-    return (await scanUnmappedTabs()).entries;
-}
-
 export async function refreshBulkMapCount() {
     const { entries, unchecked } = await scanUnmappedTabs();
     publishCount(entries.length);

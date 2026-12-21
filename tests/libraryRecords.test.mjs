@@ -2,7 +2,7 @@
 // _library/ per-record files: memoryStore only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createMemoryStore } from '../src/storage/memoryStore.js';
+import { createMemoryStore } from './helpers/memoryStore.js';
 import { writeText, readText } from '../src/storage/contract.js';
 import {
     updateRecord, saveSetlist, recordOpen, readAllRecents, pin, unpin, readPins, listRecords, readRecord, recordPath, pinFileStem,

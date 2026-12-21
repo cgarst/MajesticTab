@@ -128,12 +128,6 @@ export async function readIfExists(store, path, options) {
     }
 }
 
-/** Reads and parses JSON if the file exists, or returns null when absent. */
-export async function readJsonIfExists(store, path) {
-    const bytes = await readIfExists(store, path);
-    return bytes ? JSON.parse(decoder.decode(bytes)) : null;
-}
-
 /** Sentinel returned from an `updateJson` callback to skip the write when nothing changed. */
 export const UNCHANGED = Symbol('updateJson.UNCHANGED');
 
@@ -271,4 +265,3 @@ export async function pool(items, limit, fn) {
     return out;
 }
 
-export { encoder as textEncoder, decoder as textDecoder };

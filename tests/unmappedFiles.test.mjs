@@ -1,7 +1,7 @@
 // Stage 5: unmapped-file classification, assignment plans and the upkeep scan (pure; memoryStore for the inputs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createMemoryStore } from '../src/storage/memoryStore.js';
+import { createMemoryStore } from './helpers/memoryStore.js';
 import { moveFile } from '../src/storage/contract.js';
 import { readStoreViews } from './storage/nativeReadHarness.mjs';
 import { saveSongJson, newSongJson, updateSongJson, readSongJson } from '../src/storage/songJson.js';

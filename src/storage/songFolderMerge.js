@@ -1,7 +1,7 @@
 // storage/songFolderMerge.js
 // The song as a runtime merge (plan "The song as a runtime merge"): one song view built from the .mpak parts of a folder, its loose
 // scores, the loose audio song.json names, and song.json with its sync/ files. Nobody writes the merge: nothing here writes to the
-// store, and nothing is written into an exported .mpak. Unwired (stage 4); the reader is injected so tests use fakes.
+// store, and nothing is written into an exported .mpak. The reader is injected so tests use fakes.
 //
 // Merge rules (spec 6.2, plan):
 //  - the same score sha256 is one score (a pack's and a loose copy are two sources of it);
