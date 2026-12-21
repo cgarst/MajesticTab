@@ -945,7 +945,8 @@ function getView(wrap, params) {
     select.addEventListener('change', () => {
         Object.assign(params, { sourceId: select.value, matches: null, error: '' });
         show(params, 'none');
-        $('soundEditAudioProvider')?.focus({ preventScroll: true });
+        // Not back to the new select: focusing it opens its list again (iOS)
+        $('soundEditTitle').focus({ preventScroll: true });
     });
     const providerLabel = el('label', 'se-heading', 'Provider');
     providerLabel.htmlFor = select.id;
