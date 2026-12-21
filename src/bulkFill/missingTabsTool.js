@@ -9,9 +9,10 @@
 
 import { folderLibrarySongs } from '../folderLibrarySongs.js';
 import { getFolderLibrary } from '../folderLibraryPath.js';
-import { getSources, openWebSearch, buildSearchUrl, formatSearchQuery, extractSourceWebsite, isApiSource, supportsKind, newestAudioPick, defaultSourceFor } from '../webSearch.js';
+import { getSources, openWebSearch, formatSearchQuery, extractSourceWebsite, isApiSource, supportsKind, newestAudioPick, defaultSourceFor } from '../webSearch.js';
 import { attachTabToSong, attachAudioToSong, openTabFromUrl } from '../fileProviders.js';
 import { findAudioServices, requestAudio } from '../audioSync/serviceAudio.js';
+import { providerOf } from '../urlImport/providerApi.js';
 import { showToast } from '../utils/toast.js';
 import { createFillRun } from './fillRun.js';
 
@@ -664,7 +665,7 @@ export function renderMissingTabsTool(container) {
         menuOpen = '';
 
         const tauri = globalThis.window?.__TAURI__;
-        if (tauri?.core?.invoke && tauri?.core?.Channel && tauri?.fs?.readFile && !sources.some((s) => s.audioApi)) {
+        if (tauri?.core?.invoke && tauri?.core?.Channel && tauri?.fs?.readFile) {
             const byId = new Map(scope.map((s) => [s.id, s]));
             const pending = scope.filter((s) => {
                 const state = run.items.get(s.id)?.state;
@@ -682,12 +683,8 @@ export function renderMissingTabsTool(container) {
                     title: s.title || '',
                     artist: s.artist || '',
                     // Each provider is asked for the song's own video first, then searched by artist and title
-                    targets: sources.flatMap((src) => {
-                        const urls = mode === 'audio'
-                            ? [...(video ? [src.addressFor(watchAddress(video))] : []), src.addressFor(q, { first: true })]
-                            : [buildSearchUrl(src, q)];
-                        return urls.map((url) => ({ sourceId: src.id, sourceName: src.name || '', url }));
-                    }),
+                    targets: sources.flatMap((src) => [...(video ? [watchAddress(video)] : []), q]
+                        .map((input) => ({ sourceId: src.id, sourceName: src.name || '', provider: providerOf(src), input }))),
                 };
             });
             st.fill.batchIds = new Set(pending.map((s) => s.id));

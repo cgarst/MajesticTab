@@ -4,10 +4,6 @@
 import { hasNativeHttp } from '../utils/nativeHttp.js';
 import { parseWebAddress, fileNameFor } from './urlImport.js';
 import { decodeText, charsetOf } from '../utils/decodeText.js';
-import { serviceDescLink, loadSpec, findOperation, asyncMapping, authOf, linkAddress, choicesOf, readChoices, choiceAddress } from './openApiDiscovery.js';
-import { withToken } from './asyncJob.js';
-import { isAudioApiAddress, probeAudioApi } from './audioApi.js';
-import { MAX_AUDIO_BYTES } from '../audioSync/audioFileStore.js';
 
 /**
  * Extracts target URL if wrapped in a known search engine or proxy redirect endpoint
@@ -102,79 +98,17 @@ async function sniffExtension(bytes, contentType) {
     return '';
 }
 
-const JOB_BODY_MAX = 256 * 1024;
 const AUDIO_NAME = /\.(m4a|mp4|aac|mp3|ogg|opus|flac|wav|webm)$/i;
 
-/** What a service said about an address that answered with JSON: a job to follow, or null when it describes none. */
-async function jobFrom(res, address) {
-    const link = serviceDescLink(res.headers?.get?.('link'), address);
-    if (!link || new URL(link).origin !== new URL(address).origin) return null;
-    const text = await res.text();
-    if (text.length > JOB_BODY_MAX) return null;
-    let first;
-    try { first = JSON.parse(text); } catch { return null; }
-    const spec = await loadSpec(link, httpFetch());
-    const found = findOperation(spec, address);
-    if (!found) return null;
-    const { mapping, error } = asyncMapping(found.operation);
-    if (!mapping) {
-        if (found.operation['x-async-job']) throw new Error(error);
-        return null;
-    }
-    const access = authOf(spec, found.operation);
-    const url = new URL(address);
-    const token = access.queryName ? url.searchParams.get(access.queryName) : '';
-    return {
-        first,
-        mapping,
-        addresses: {
-            status: (body) => linkAddress(spec, found, mapping.statusLink, body, url.origin),
-            result: (body) => linkAddress(spec, found, mapping.resultLink, body, url.origin)
-        },
-        origin: url.origin,
-        title: String(spec.info?.title || ''),
-        strip: access.strip,
-        auth: token ? { token, queryName: access.queryName } : null
-    };
-}
-
 /**
- * What a service that describes itself says when it refuses an address it lists as a job: a list to choose from (a 409
- * with matches, when the description says how to read it), or an error that says why. Null for anything else.
- */
-async function refusalFrom(res, address) {
-    const link = serviceDescLink(res.headers?.get?.('link'), address);
-    if (!link || new URL(link).origin !== new URL(address).origin) return null;
-    let body = null;
-    try {
-        const text = await res.text();
-        if (text.length <= JOB_BODY_MAX) body = JSON.parse(text);
-    } catch { /* not JSON: the status alone is the message */ }
-    let spec;
-    try { spec = await loadSpec(link, httpFetch()); } catch { return null; }
-    const found = findOperation(spec, address);
-    if (!found || !asyncMapping(found.operation).mapping) return null;
-    const choices = body && choicesOf(spec, found.operation, res.status);
-    const options = choices ? readChoices(body, choices) : [];
-    if (options.length) {
-        return { choose: { title: String(spec.info?.title || ''), query: typeof body.query === 'string' ? body.query : '', options, addressFor: (value) => choiceAddress(address, choices, value) } };
-    }
-    throw Object.assign(new Error(typeof body?.error === 'string' && body.error ? body.error : `The service answered ${res.status}.`), { status: res.status });
-}
-
-/**
- * Asks an address what it serves. Returns a file ({ file }) when it is a supported tab file, a job to follow
- * ({ job }) when the service's own description says the address starts one, else null so the caller can browse the
- * address as a page. A page is not read past its headers. Throws for a service that needs an access token, describes
- * its job incompletely, or refuses an address it lists as a job (the service's own message).
+ * Asks an address what it serves: a tab file (or audio, with `audio`) as { file }, else null so the caller can open the
+ * address as a page. A page is not read past its headers.
  * @param {string} urlText
- * @param {{strict?: boolean, audio?: boolean}} [options] strict: an address that cannot be reached throws (an error
- *   marked `fatal`) instead of answering null, for a run that must tell "no such tab" from "no connection". audio: the
- *   file wanted is a song's audio rather than a tab
- * @returns {Promise<{file: File}|{job: object}|{choose: object}|null>} `choose` is a list the user picks from (the
- *   service found several matches); picking gives the address to ask again
+ * @param {{strict?: boolean, audio?: boolean}} [options] strict: an address that cannot be reached throws instead of
+ *   answering null
+ * @returns {Promise<{file: File}|null>}
  */
-export async function probeAddress(urlText, { strict = false, audio = false, signal, onProgress } = {}) {
+export async function probeAddress(urlText, { strict = false, audio = false } = {}) {
     let url;
     let res;
     try {
@@ -183,31 +117,16 @@ export async function probeAddress(urlText, { strict = false, audio = false, sig
         if (strict) throw error;
         return null;
     }
-    if (audio && isAudioApiAddress(url.href)) return probeAudioApi(url.href, { fetchImpl: httpFetch(), maxBytes: MAX_AUDIO_BYTES, signal, onProgress });
     try {
         res = await httpFetch()(url.href, { headers: { Accept: '*/*' } });
     } catch {
-        if (strict) throw Object.assign(new Error('Lost contact with the service.'), { fatal: true });
-        return null;
-    }
-    const link = serviceDescLink(res.headers?.get?.('link'), url.href);
-    if (!res.ok) {
-        if ((res.status === 401 || res.status === 403) && link) {
-            try { await res.body?.cancel?.(); } catch { /* nothing to cancel */ }
-            throw Object.assign(new Error('This service needs an access token. Add it to the address.'), { fatal: true });
-        }
-        if (link) return await refusalFrom(res, url.href);
-        try { await res.body?.cancel?.(); } catch { /* nothing to cancel */ }
+        if (strict) throw new Error(CORS_HINT);
         return null;
     }
     const type = res.headers?.get?.('content-type') || '';
-    if (/^(text\/html|application\/xhtml)/i.test(type)) {
+    if (!res.ok || /^(text\/html|application\/xhtml|application\/json)/i.test(type)) {
         try { await res.body?.cancel?.(); } catch { /* nothing to cancel */ }
         return null;
-    }
-    if (/json/i.test(type)) {
-        const job = await jobFrom(res, url.href);
-        return job ? { job } : null;
     }
     try {
         const bytes = new Uint8Array(await res.arrayBuffer());
@@ -227,11 +146,3 @@ export async function probeAddress(urlText, { strict = false, audio = false, sig
         return null;
     }
 }
-
-/** The file a finished job made, fetched from its result address with the job's access token. */
-export async function fetchJobFile(resultUrl, auth) {
-    return fetchFile(withToken(resultUrl, auth));
-}
-
-/** GET for the job runner: the status address (it already carries the token) as JSON. */
-export const fetchStatus = (url) => httpFetch()(url, { headers: { Accept: 'application/json' } });

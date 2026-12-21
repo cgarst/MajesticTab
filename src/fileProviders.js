@@ -518,62 +518,71 @@ function looksLikeTabFileUrl(url) {
     try { return /\.(gp[345x]?|pdf|txt|mpak)$/i.test(new URL(url).pathname); } catch { return false; }
 }
 
+/** Adds a fetched tab, noting where it came from. */
+async function addFetchedTab(file, sourceUrl, options) {
+    file.sourceUrl = sourceUrl;
+    const { extractSourceWebsite } = await import('./webSearch.js');
+    file.sourceWebsite = extractSourceWebsite(sourceUrl);
+    if (!(await isSupportedTabFile(file))) {
+        dismissToast('fetch-tab');
+        showToast(`"${file.name}" is not a supported tab file (.gp, .gp3, .gp4, .gp5, .gpx, .pdf, .txt, .mpak)`, 'warning');
+        return;
+    }
+    dismissToast('fetch-tab');
+    await handlePickedFile(file, options);
+}
+
 export async function openTabFromUrl(text, options = {}) {
     try {
         const pageUrl = unwrapRedirectUrl((text || '').trim());
         await showBusyToast('Fetching...', 'fetch-tab');
-        // An address that is not itself a tab file may still serve one (a download endpoint) or start a job (a service
-        // that describes itself), so ask it first. An address that is neither is a page: the native apps open it in the
-        // system browser, unless the caller wants a file only (a search source that fetches).
+        // An address that is not itself a tab file may still serve one (a download link). One that serves a page
+        // opens in the system browser in the native apps.
         let probed = null;
         if (/^https?:\/\//i.test(pageUrl) && !looksLikeTabFileUrl(pageUrl)) {
             const { probeAddress } = await import('./urlImport/openFromUrl.js');
             probed = await probeAddress(pageUrl);
-            if (probed?.choose) {
-                // The service found several matches and starts nothing until one is picked: ask again with the choice.
-                const { chooseMatch } = await import('./urlImport/chooseMatch.js');
-                dismissToast('fetch-tab');
-                const value = await chooseMatch(probed.choose);
-                if (value !== null) await openTabFromUrl(probed.choose.addressFor(value), options);
-                return;
-            }
-            if (!probed && options.fetchOnly) {
-                throw new Error(isNativeApp()
-                    ? 'That service did not answer with a file.'
-                    : 'Could not get a file from that service. In the browser it must be served over https and allow cross-origin requests.');
-            }
             if (!probed && isNativeApp()) {
                 dismissToast('fetch-tab');
                 await openWebSearch({ ...options, startUrl: pageUrl });
                 return;
             }
         }
-        let file;
-        let sourceUrl = (text || '').trim();
-        if (probed?.job) {
-            const { downloadFromJob } = await import('./urlImport/jobImport.js');
-            file = await downloadFromJob(probed.job);
-            const { stripParams } = await import('./urlImport/asyncJob.js');
-            sourceUrl = stripParams(sourceUrl, probed.job.strip);
-        } else if (probed?.file) {
-            file = probed.file;
-        } else {
+        let file = probed?.file;
+        if (!file) {
             const { openFromUrl } = await import('./urlImport/openFromUrl.js');
             ({ file } = await openFromUrl(text));
         }
-        file.sourceUrl = sourceUrl;
-        const { extractSourceWebsite } = await import('./webSearch.js');
-        file.sourceWebsite = extractSourceWebsite(file.sourceUrl);
-        if (!(await isSupportedTabFile(file))) {
-            dismissToast('fetch-tab');
-            showToast(`"${file.name}" is not a supported tab file (.gp, .gp3, .gp4, .gp5, .gpx, .pdf, .txt, .mpak)`, 'warning');
-            return;
-        }
-        dismissToast('fetch-tab');
-        await handlePickedFile(file, options);
+        await addFetchedTab(file, (text || '').trim(), options);
     } catch (error) {
         dismissToast('fetch-tab');
         if (error?.message !== 'Cancelled.') showToast(error?.message || 'Could not open that address.', 'error');
+    }
+}
+
+/** A search with an API provider: the person picks among the matches, the server makes the file, and it is added. */
+export async function openTabFromProvider(source, input, options = {}) {
+    const { askProvider } = await import('./urlImport/providerApi.js');
+    const controller = new AbortController();
+    let progress = null;
+    try {
+        const { showJobProgress } = await import('./urlImport/jobProgress.js');
+        progress = showJobProgress({ title: source.name || 'Fetching a tab', onCancel: () => controller.abort() });
+        const found = await askProvider(source, input, { signal: controller.signal, onProgress: progress.update });
+        progress.close();
+        progress = null;
+        if (found?.choose) {
+            const { chooseMatch } = await import('./urlImport/chooseMatch.js');
+            const value = await chooseMatch(found.choose);
+            if (value !== null) await openTabFromProvider(source, found.choose.addressFor(value), options);
+            return;
+        }
+        if (!found) { showToast('No tab found.', 'warning'); return; }
+        await addFetchedTab(found.file, found.sourceUrl, options);
+    } catch (error) {
+        if (error?.message !== 'Cancelled.') showToast(error?.message || 'Could not get that tab.', 'error');
+    } finally {
+        progress?.close();
     }
 }
 

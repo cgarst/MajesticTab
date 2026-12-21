@@ -1,0 +1,32 @@
+<p class="lead">A search provider with an API gives MajesticTab the tab or audio file itself. It uses an Invidious-compatible API, with tabs added in the same style. This page is for people who develop a compatible service.</p>
+
+<h2 id="add">Add an API provider</h2>
+<p>In <strong>Settings</strong>, add a custom provider whose address is the API's search address: <code>https://host.example/api/v1/search?q=%s</code>. The address can have a folder before <code>/api/v1</code>. If the server asks for a login, enter <strong>User name</strong> and <strong>Password</strong>. MajesticTab sends them as HTTP Basic authentication, only to that server.</p>
+<p>API providers work in the desktop and mobile apps, and in a browser connected to a desktop app with web access. In the browser case the computer contacts the server, so the server needs no CORS headers. Use an <code>https</code> address if you set a password.</p>
+
+<h2 id="search">Search</h2>
+<p><code>GET /api/v1/search?q=&lt;words&gt;&amp;type=tab</code> returns a list, best match first. MajesticTab ignores entries whose <code>type</code> is not <code>tab</code>.</p>
+<pre><code>[{ "type": "tab", "tabId": "123", "title": "Song", "author": "Artist" }]</code></pre>
+<p><code>GET /api/v1/search?q=&lt;words&gt;&amp;type=video</code> returns matches for a song's audio. An Invidious-compatible API calls each one a video.</p>
+<pre><code>[{ "type": "video", "videoId": "dQw4w9WgXcQ", "title": "Artist - Song", "author": "Artist" }]</code></pre>
+
+<h2 id="tabs">A tab</h2>
+<p><code>GET /api/v1/tabs/&lt;tabId&gt;</code> returns the tab's files, best first. MajesticTab takes the first one whose <code>container</code> is <code>mpak</code>, <code>gp</code>, <code>gp3</code>, <code>gp4</code>, <code>gp5</code>, <code>gpx</code>, <code>pdf</code> or <code>txt</code>. <code>url</code> can be a path on the server. <code>clen</code>, the size in bytes, is optional.</p>
+<pre><code>{ "title": "Song", "author": "Artist",
+  "formats": [{ "url": "/files/123.gp5", "container": "gp5", "clen": "48213" }] }</code></pre>
+
+<h2 id="audio">A song's audio</h2>
+<p><code>GET /api/v1/videos/&lt;videoId&gt;?local=true</code> returns the streams for one match. MajesticTab takes only an audio stream, AAC in MP4. It also asks this address directly when a person pastes a video link or the song already has one.</p>
+<pre><code>{ "title": "Artist - Song", "author": "Artist",
+  "adaptiveFormats": [{ "url": "/files/audio.m4a", "type": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": "128000" }] }</code></pre>
+
+<h2 id="waiting">A file that takes time</h2>
+<p>If the server must make the file first, it answers a tabs or videos address with status <code>202</code>. MajesticTab asks again until it gets <code>200</code>. All parts of the answer are optional.</p>
+<ul>
+  <li>The <code>Retry-After</code> header says how many seconds to wait.</li>
+  <li>The <code>Location</code> header names the address to ask next, on the same server.</li>
+  <li>The body <code>{ "progress": 0.4, "label": "Making the file" }</code> fills the progress bar.</li>
+</ul>
+
+<h2 id="errors">Errors</h2>
+<p>Answer <code>404</code> for something you do not have, <code>401</code> for a wrong login, and another error status with <code>{ "error": "What went wrong" }</code> otherwise. MajesticTab shows the message.</p>

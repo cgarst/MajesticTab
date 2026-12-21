@@ -15,6 +15,8 @@ mod library_folder;
 mod library_read;
 mod bulk_export;
 mod bulk_fill;
+mod provider_api;
+mod provider_commands;
 mod library_task;
 #[cfg(target_os = "android")]
 mod library_source_saf;
@@ -518,6 +520,8 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         library_read::library_read_cancel,
         bulk_export::bulk_export_packs,
         bulk_export::bulk_export_cancel,
+        provider_commands::provider_step,
+        provider_commands::provider_discard,
         bulk_fill::bulk_fill_run,
         bulk_fill::bulk_fill_cancel,
         bulk_fill::bulk_fill_cleanup,
@@ -611,6 +615,8 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         library_read::library_read_cancel,
         bulk_export::bulk_export_packs,
         bulk_export::bulk_export_cancel,
+        provider_commands::provider_step,
+        provider_commands::provider_discard,
         bulk_fill::bulk_fill_run,
         bulk_fill::bulk_fill_cancel,
         bulk_fill::bulk_fill_cleanup,

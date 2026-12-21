@@ -19,7 +19,7 @@ const { linkedVideoId, watchAddress, copyLinkedVideoMap } = await import('../src
 
 const song = (id, title, artist = 'Band') => ({ id, title, artist });
 const file = (name) => ({ name });
-const SRC = (id) => ({ id, name: id, urlTemplate: `https://${id}.test/api/get?q=%s` });
+const SRC = (id) => ({ id, name: id, urlTemplate: `https://${id}.test/api/v1/search?q=%s` });
 
 test('each song is fetched and added, one at a time', async () => {
     const order = [];
@@ -132,24 +132,19 @@ test('only the one option that is plainly the song is chosen without asking', ()
     assert.equal(confidentChoice([options[0], { ...options[0], value: '3' }], song('a', 'Pull Me Under', 'Dream Theater')), null);
 });
 
-test('fetchTabForSong: file, job, choice, missing and a failure that ends the run', async () => {
+test('fetchTabForSong: file, choice, missing and a failure that ends the run', async () => {
     const s = song('a', 'Pull Me Under', 'Dream Theater');
     const src = SRC('s1');
-    const follow = async () => file('job.gp5');
-    const ask = (probed) => fetchTabForSong(s, src, { probe: async () => probed, follow });
-    assert.equal((await ask({ file: file('f.gp5') })).kind, 'file');
-    const viaJob = await ask({ job: { strip: [] } });
-    assert.deepEqual([viaJob.kind, viaJob.file.name], ['file', 'job.gp5']);
-    assert.equal((await ask(null)).kind, 'missing');
-    const lone = { choose: { options: [{ label: 'Pull Me Under', detail: 'Dream Theater', value: 'x' }], addressFor: () => 'https://s1.test/api/get?id=x' } };
-    let calls = 0;
-    const picked = await fetchTabForSong(s, src, { probe: async () => (calls++ === 0 ? lone : { file: file('p.gp5') }), follow });
-    assert.deepEqual([picked.kind, calls], ['file', 2]);
+    const answer = (found) => fetchTabForSong(s, src, { ask: async () => found });
+    assert.equal((await answer({ file: file('f.gp5'), sourceUrl: 'https://s1.test/api/v1/tabs/1' })).kind, 'file');
+    assert.equal((await answer(null)).kind, 'missing');
+    const lone = { choose: { options: [{ label: 'Pull Me Under', detail: 'Dream Theater', value: 'x' }], addressFor: () => 'https://s1.test/api/v1/tabs/x' } };
+    const asked = [];
+    const picked = await fetchTabForSong(s, src, { ask: async (_, input) => { asked.push(input); return asked.length === 1 ? lone : { file: file('p.gp5'), sourceUrl: input }; } });
+    assert.deepEqual([picked.kind, picked.sourceUrl, asked], ['file', 'https://s1.test/api/v1/tabs/x', ['Dream Theater Pull Me Under', 'https://s1.test/api/v1/tabs/x']]);
     const unsure = { choose: { options: [{ label: 'Other', detail: 'Dream Theater', value: 'y' }], addressFor: () => 'x' } };
-    assert.equal((await ask(unsure)).kind, 'choose');
-    const notFound = await fetchTabForSong(s, src, { probe: async () => { throw Object.assign(new Error('no'), { status: 404 }); }, follow });
-    assert.equal(notFound.kind, 'missing');
-    await assert.rejects(fetchTabForSong(s, src, { probe: async () => { throw Object.assign(new Error('token'), { fatal: true }); }, follow }), { fatal: true });
+    assert.equal((await answer(unsure)).kind, 'choose');
+    await assert.rejects(fetchTabForSong(s, src, { ask: async () => { throw Object.assign(new Error('login'), { fatal: true }); } }), { fatal: true });
 });
 
 test('the run shows as running, in one change, before it waits on anything', async () => {
@@ -222,30 +217,21 @@ test('enqueue with no run going runs just that song, with its own providers', as
 });
 
 test('fetchAudioForSong: uses audio addressFor with first=true, sets audio MIME type, and handles choices and missing', async () => {
-    const audioSource = {
-        id: 'svc', name: 'Svc',
-        addressFor: (q, { first = false } = {}) => `https://svc.test/audio?q=${encodeURIComponent(q)}${first ? '&first=1' : ''}`
-    };
-    const probedUrls = [];
+    const audioSource = { id: 'svc', name: 'Svc' };
+    const asked = [];
     const rawFile = new File(['abc'], 'track.mp3', { type: 'application/octet-stream' });
     const res1 = await fetchAudioForSong(song('a', 'One'), audioSource, {
-        probe: async (addr) => { probedUrls.push(addr); return { file: rawFile }; },
-        follow: async () => rawFile
+        ask: async (_, input, { audio }) => { asked.push([input, audio]); return { file: rawFile, sourceUrl: 'https://svc.test/api/v1/videos/1' }; }
     });
     assert.equal(res1.kind, 'file');
     assert.equal(res1.file.type, 'audio/mpeg');
-    assert.equal(probedUrls[0], 'https://svc.test/audio?q=Band%20One&first=1');
+    assert.deepEqual(asked, [['Band One', true]]);
 
-    const res2 = await fetchAudioForSong(song('b', 'Two'), audioSource, {
-        probe: async () => { throw Object.assign(new Error('not found'), { status: 404 }); },
-        follow: async () => rawFile
-    });
-    assert.deepEqual(res2, { kind: 'missing' });
+    assert.deepEqual(await fetchAudioForSong(song('b', 'Two'), audioSource, { ask: async () => null }), { kind: 'missing' });
 
-    const choose = { title: 'Svc', query: 'Band Two', options: [{ label: 'Two', detail: 'Band', value: '1' }], addressFor: (v) => `https://svc.test/audio?id=${v}` };
+    const choose = { title: 'Svc', query: 'Band Two', options: [{ label: 'Two', detail: 'Band', value: '1' }], addressFor: (v) => `https://svc.test/api/v1/videos/${v}` };
     const res3 = await fetchAudioForSong(song('b', 'Two'), audioSource, {
-        probe: async (addr) => (addr.includes('id=1') ? { file: new File(['xyz'], 'two.m4a', { type: '' }) } : { choose }),
-        follow: async () => rawFile
+        ask: async (_, input) => (input.endsWith('/1') ? { file: new File(['xyz'], 'two.m4a', { type: '' }), sourceUrl: input } : { choose })
     });
     assert.equal(res3.kind, 'file');
     assert.equal(res3.file.type, 'audio/mp4');
@@ -294,17 +280,16 @@ test('listMissingTabSongs and listMissingAudioSongs filter custom music when inc
 });
 
 test('fetchAudioForSong asks for the song’s own video first, and searches when that fails', async () => {
-    const source = { id: 's1', addressFor: (q) => `https://svc.test/audio?q=${encodeURIComponent(q)}` };
+    const source = { id: 's1' };
     const run = async (videoAnswer) => {
         const asked = [];
         const found = await fetchAudioForSong(song('a', 'One'), source, {
             videoId: 'dQw4w9WgXcQ',
-            probe: async (address) => {
-                asked.push(address);
-                if (address.includes('dQw4w9WgXcQ')) return videoAnswer();
+            ask: async (_, input) => {
+                asked.push(input);
+                if (input.includes('dQw4w9WgXcQ')) return videoAnswer();
                 return { file: new File(['x'], 'search.m4a') };
-            },
-            follow: async () => null
+            }
         });
         return { asked: asked.length, name: found.file.name };
     };
@@ -418,13 +403,9 @@ test('queuePosition tracks queued songs while another song is downloading', asyn
 });
 
 test('fetchTabForSong and fetchAudioForSong use options.query when provided', async () => {
-    const probed = [];
-    const probe = async (address) => { probed.push(address); return null; };
-    const follow = async () => file('x.gp5');
-    await fetchTabForSong(song('a', 'One (Live)', 'Band'), SRC('s1'), { query: 'Band One', probe, follow });
-    assert.equal(probed[0], 'https://s1.test/api/get?q=Band+One');
-
-    const audioSrc = { id: 'aud', name: 'aud', addressFor: (q) => `https://aud.test/get?q=${encodeURIComponent(q)}` };
-    await fetchAudioForSong(song('a', 'One (Live)', 'Band'), audioSrc, { query: 'Band One', videoId: 'vid123', probe, follow });
-    assert.equal(probed[1], 'https://aud.test/get?q=Band%20One');
+    const asked = [];
+    const ask = async (_, input) => { asked.push(input); return null; };
+    await fetchTabForSong(song('a', 'One (Live)', 'Band'), SRC('s1'), { query: 'Band One', ask });
+    await fetchAudioForSong(song('a', 'One (Live)', 'Band'), SRC('aud'), { query: 'Band One', videoId: 'vid123', ask });
+    assert.deepEqual(asked, ['Band One', 'Band One']);
 });

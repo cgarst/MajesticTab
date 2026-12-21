@@ -2,7 +2,7 @@
 // Web search for tabs: the search provider list and the handoff of a search to the system's default web browser.
 
 import { defaultFirst, SOURCES_SAVED_EVENT } from './recordSync.js';
-import { audioApiBase } from './urlImport/audioApi.js';
+import { isApiTemplate, canReachProviders } from './urlImport/providerApi.js';
 import { showToast } from './utils/toast.js';
 
 export const SOURCES_STORAGE_KEY = 'majestictab_tab_sources';
@@ -30,7 +30,7 @@ function legacyWords(kind) {
 export function supportsKind(source, kind) {
     if (!source) return false;
     if (kind === 'audio') return source.forAudio !== false && !isApiSource(source);
-    return source.forTab !== false && !isAudioApi(source);   // an audio search server has no tabs
+    return source.forTab !== false && (!isApiSource(source) || canReachProviders());
 }
 
 /**
@@ -44,8 +44,8 @@ export function listedSources(sources = getSources()) {
     return [...seeds, ...sources.filter((s) => !s.isSeed).sort(byName)];
 }
 
-/** True when an API provider is set to get audio: a download service asked for it, or an audio search server. */
-export const servesAudio = (source) => isApiSource(source) && source.forAudio !== false;
+/** True when an API provider is set to get audio and can be reached from here. */
+export const servesAudio = (source) => isApiSource(source) && source.forAudio !== false && canReachProviders();
 
 /** The provider picked as the default for audio searches, or null when none was picked or the pick no longer takes audio. */
 export function pickedAudioSource(sources = getSources()) {
@@ -84,11 +84,8 @@ export function searchQueryFor(source, query, kind) {
     return [String(query || '').trim(), words].filter(Boolean).join(' ');
 }
 
-/** True when a provider is a custom API that downloads files directly. */
-export const isApiSource = (source) => Boolean(source && !source.isSeed && source.isApi);
-
-/** True when a provider is an audio search server (urlImport/audioApi.js), told by its address. */
-export const isAudioApi = (source) => isApiSource(source) && audioApiBase(source.urlTemplate) !== null;
+/** True when a provider is a custom API, told by its address (urlImport/providerApi.js). */
+export const isApiSource = (source) => Boolean(source && !source.isSeed && isApiTemplate(source.urlTemplate));
 
 /**
  * True when the default search provider is an API that fetches a file itself, so a search needs no browser window.
@@ -367,11 +364,11 @@ export async function openWebSearch(options = {}) {
 
     const startUrl = /^https?:\/\//i.test(options.startUrl || '') ? options.startUrl : '';
 
-    // An API provider runs its address as a download, with a progress bar, instead of opening it in the browser.
+    // An API provider gets the file itself, with a progress bar, instead of opening the browser.
     if (!startUrl && kind !== 'audio' && isApiSource(activeSource)) {
-        const { openTabFromUrl } = await import('./fileProviders.js');
+        const { openTabFromProvider } = await import('./fileProviders.js');
         const { startUrl: _ignored, ...rest } = options;
-        await openTabFromUrl(buildSearchUrl(activeSource, query), { ...rest, fetchOnly: true });
+        await openTabFromProvider(activeSource, query, rest);
         return;
     }
     await openInBrowser(startUrl || buildSearchUrl(activeSource, searchQueryFor(activeSource, query, kind)));

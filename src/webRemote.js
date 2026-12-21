@@ -187,5 +187,16 @@
     if (global.crypto && !global.crypto.subtle) Object.defineProperty(global.crypto, 'subtle', { value: { digest }, configurable: true });
     if (global.crypto && !global.crypto.randomUUID) Object.defineProperty(global.crypto, 'randomUUID', { value: randomUUID, configurable: true });
 
-    global.__MT_REMOTE__ = { invoke, fs, libraryRead };
+    // One step of a search provider's API, run by the computer (web_host.rs): JSON, or a finished file with what it is in a header
+    async function providerStep(ask) {
+        const response = await global.fetch('/__web/provider', { method: 'POST', headers: { 'x-mt': '1' }, body: JSON.stringify(ask), cache: 'no-store' });
+        if (response.status === 401) global.location.reload();
+        const about = response.headers.get('x-mt-step');
+        if (about) return { ...JSON.parse(decodeURIComponent(about)), bytes: new Uint8Array(await response.arrayBuffer()) };
+        const said = await response.json().catch(() => null);
+        if (!response.ok) throw Object.assign(new Error(said?.error || `The computer answered ${response.status}`), { fatal: Boolean(said?.fatal) });
+        return said;
+    }
+
+    global.__MT_REMOTE__ = { invoke, fs, libraryRead, providerStep };
 })(globalThis);

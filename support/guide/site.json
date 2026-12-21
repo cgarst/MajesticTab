@@ -180,6 +180,11 @@
       "title": "Reference",
       "pages": [
         {
+          "slug": "provider-api",
+          "title": "Search provider API",
+          "desc": "Develop a compatible service that gives MajesticTab tabs and audio."
+        },
+        {
           "slug": "settings",
           "title": "Settings",
           "desc": "Set the theme, defaults, updates and data options."

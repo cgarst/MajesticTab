@@ -1013,7 +1013,7 @@ function getView(wrap, params) {
         const choose = button('se-add', 'Choose audio file', chooseFile);
         const web = button('se-add', 'Search the web', () => searchWeb(part));
         const watch = `https://www.youtube.com/watch?v=${params.videoId}`;
-        const run = { address: service.addressFor(watch), videoId: params.videoId, name: 'The song’s video' };
+        const run = { address: watch, videoId: params.videoId, name: 'The song’s video' };
         // Asked at once the first time; after a failure or Cancel it waits to be asked
         if (!params.asked) { params.asked = true; params.run = run; fetchAudio(wrap, params); return title; }
         wrap.append(fact(run.name, 'The song’s video'), error, choose, web, actions(primary('Try again', () => start(run))));
@@ -1033,7 +1033,7 @@ function getView(wrap, params) {
         if (!text) return;
         const id = extractVideoId(text);
         params.matches = null;
-        start({ address: service.addressFor(id ? `https://www.youtube.com/watch?v=${id}` : text), videoId: id, name: text });
+        start({ address: id ? `https://www.youtube.com/watch?v=${id}` : text, videoId: id, name: text });
     });
     const sync = () => {
         params.draft = input.value;
@@ -1096,7 +1096,7 @@ function fetchAudio(wrap, params) {
         Object.assign(params, { run: null }, change);
         if (isOpen() && current === params) show(params, 'none');
     };
-    requestAudio(address, { signal: run.controller.signal, onProgress }).then(async (out) => {
+    requestAudio(address, { source: service, signal: run.controller.signal, onProgress }).then(async (out) => {
         if (fetching !== run) return;
         fetching = null;
         // Never to a song other than the one it was asked for

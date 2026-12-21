@@ -10,15 +10,12 @@ import {
     buildSearchUrl,
     searchQueryFor,
     isApiSource,
-    isAudioApi,
     servesAudio,
     listedSources,
     supportsKind,
     defaultSourceFor
 } from '../webSearch.js';
-import { describeProvider } from '../urlImport/sourceKind.js';
-import { audioApiBase, detectAudioApi } from '../urlImport/audioApi.js';
-import { httpFetch } from '../urlImport/openFromUrl.js';
+import { askProvider, isApiTemplate, canReachProviders } from '../urlImport/providerApi.js';
 import { SOURCES_SAVED_EVENT } from '../recordSync.js';
 import { showToast } from './toast.js';
 
@@ -54,31 +51,27 @@ function note(text) {
     return el('p', 'snote', text);
 }
 
-const KINDS = {
-    search: { name: 'Audio search server', gets: 'Audio', added: 'This audio search server gets audio.' },
-    'download-audio': { name: 'Download service', gets: 'Tabs and audio', added: 'This download service gets tabs and audio.' },
-    download: { name: 'Download service', gets: 'Tabs', added: 'This download service gets tabs.' },
-    other: { name: 'API', gets: 'Tabs', added: '' }
-};
-const CHECKED_KEY = 'majestictab_source_kind';   // what each address turned out to be, on this device
-
-function recalled() {
-    try { return JSON.parse(localStorage.getItem(CHECKED_KEY)) || {}; } catch { return {}; }
+/** The line under an API provider's name: what it is asked for. */
+function apiLine(src) {
+    const gets = [src.forTab !== false && 'Tabs', src.forAudio !== false && 'Audio'].filter(Boolean).join(' and ') || 'No searches';
+    return `${src.urlTemplate} • API • ${canReachProviders() ? gets : 'Needs the desktop or mobile app'}`;
 }
 
-/** Asks what kind of API an address is, once a person saves or tests it. Null when it cannot be reached. */
-async function checkApi(address) {
-    let kind = null;
-    try { kind = await describeProvider(address); } catch { /* unreachable */ }
-    const checked = recalled();
-    if (kind) checked[address] = kind;
-    else delete checked[address];
-    try { localStorage.setItem(CHECKED_KEY, JSON.stringify(checked)); } catch { /* shown as not checked */ }
-    return kind && KINDS[kind];
+/** One real search for tabs and one for audio, saying what came back. */
+async function testSearch(source) {
+    if (!canReachProviders()) return 'API providers work in the desktop and mobile apps.';
+    const found = [];
+    for (const [name, audio, query] of [['tabs', false, 'Carulli Duo No 2 In G Major'], ['audio', true, 'music']]) {
+        if ((audio ? source.forAudio : source.forTab) === false) continue;
+        try {
+            const result = await askProvider(source, query, { audio });
+            found.push(`${name} ${result?.choose ? result.choose.options.length : 0}`);
+        } catch (error) {
+            return error?.message || 'The provider didn’t answer.';
+        }
+    }
+    return found.length ? `Results found: ${found.join(', ')}.` : 'Turn on tab or audio searches first.';
 }
-
-/** The line under an API provider's name. */
-const apiLine = (src, kind) => `${src.urlTemplate} • ${kind ? `${kind.name} • ${kind.gets}` : 'API • Not checked'}`;
 
 function makeProvidersGroup() {
     const container = el('div', 'sgroup');
@@ -155,7 +148,6 @@ function makeProvidersGroup() {
                 urlTemplate: '',
                 defaultUrl: '',
                 isSeed: false,
-                isApi: false,
                 forTab: true,
                 forAudio: true,
                 tabWords: '',
@@ -165,7 +157,7 @@ function makeProvidersGroup() {
         });
         customHead.appendChild(addBtn);
         customGroup.appendChild(customHead);
-        customGroup.appendChild(note('Enter a website or API address. Put %s where the search words go.'));
+        customGroup.appendChild(note('Enter a website address, or an API address that ends in /api/v1/search?q=%s. Put %s where the search words go.'));
         const customRows = el('div', 'srows');
         customGroup.appendChild(customRows);
 
@@ -175,7 +167,7 @@ function makeProvidersGroup() {
             const kindText = (on, label, words) => on && `${label}${String(words || '').trim() ? ` + “${String(words).trim()}”` : ''}`;
             const kinds = isApiSource(src) ? '' : [kindText(src.forTab !== false, 'Tabs', src.tabWords), kindText(src.forAudio !== false, 'Audio', src.audioWords)].filter(Boolean).join(' • ') || 'No searches';
             const helpText = isApiSource(src) && src.urlTemplate
-                ? apiLine(src, isAudioApi(src) ? KINDS.search : KINDS[recalled()[src.urlTemplate]])
+                ? apiLine(src)
                 : `${src.urlTemplate || 'No URL template'} • ${kinds}`;
 
             // A built-in has nothing to change: its row only says what it is
@@ -218,6 +210,7 @@ function makeProvidersGroup() {
                     resetUrlBtn.type = 'button';
                     resetUrlBtn.addEventListener('click', () => {
                         urlInput.value = src.defaultUrl;
+                        urlInput.dispatchEvent(new Event('input'));
                     });
                     urlLabelRow.appendChild(resetUrlBtn);
                 }
@@ -232,30 +225,29 @@ function makeProvidersGroup() {
                 urlWrap.appendChild(urlInput);
                 urlWrap.appendChild(urlHint);
                 editorSlot.appendChild(urlWrap);
-                const webHint = urlHint.innerHTML;
-                const syncHint = () => { urlHint.innerHTML = typeSelect?.value === 'api' ? 'A download service or an audio search server.' : webHint; };
-
-                let typeSelect = null;
-                if (!src.isSeed) {
-                    const typeLabel = el('label', 'small text-white-50 mb-1', 'Provider type');
-                    typeSelect = el('select', 'form-select form-select-sm');
-                    typeSelect.id = `providerType_${src.id}`;
-                    typeLabel.htmlFor = typeSelect.id;
-                    const webOpt = el('option', '', 'Website (opens in browser)');
-                    webOpt.value = 'web';
-                    const apiOpt = el('option', '', 'API (downloads files)');
-                    apiOpt.value = 'api';
-                    typeSelect.appendChild(webOpt);
-                    typeSelect.appendChild(apiOpt);
-                    typeSelect.value = src.isApi ? 'api' : 'web';
-                    typeSelect.addEventListener('change', syncHint);
-                    syncHint();
-                    const typeWrap = el('div');
-                    typeWrap.appendChild(typeLabel);
-                    typeWrap.appendChild(typeSelect);
-                    editorSlot.appendChild(typeWrap);
-
-                }
+                // An API provider may ask for a user name and password (HTTP Basic). They are part of the provider, so they sync with it.
+                const makeField = (id, label, type, value) => {
+                    const input = el('input', 'form-control form-control-sm');
+                    input.type = type;
+                    input.id = `${id}_${src.id}`;
+                    input.value = value || '';
+                    input.autocomplete = 'off';
+                    const fieldLabel = el('label', 'small text-white-50 mb-1', label);
+                    fieldLabel.htmlFor = input.id;
+                    const wrap = el('div');
+                    wrap.appendChild(fieldLabel);
+                    wrap.appendChild(input);
+                    return { wrap, input };
+                };
+                const userField = makeField('providerUser', 'User name', 'text', src.username);
+                const passField = makeField('providerPassword', 'Password', 'password', src.password);
+                const loginWrap = el('div');
+                const login = el('div', 'd-flex flex-column gap-2');
+                loginWrap.appendChild(login);
+                login.appendChild(userField.wrap);
+                login.appendChild(passField.wrap);
+                login.appendChild(el('div', 'form-text small text-white-50', 'Optional. Saved with the provider in your library folder and backups.'));
+                editorSlot.appendChild(loginWrap);
 
                 // Which searches the provider takes, and the words each adds after the artist and song (a web page only; an API fetches a file)
                 const kindBlocks = [];
@@ -296,17 +288,16 @@ function makeProvidersGroup() {
                     kindBlocks.push({ kind, block, sw, words, wordsWrap, flagKey, wordsKey });
                     editorSlot.appendChild(block);
                 };
-                const isApiDraft = () => (typeSelect ? typeSelect.value === 'api' : false);
+                const isApiDraft = () => isApiTemplate(urlInput.value);
                 function syncKinds() {
                     for (const k of kindBlocks) {
-                        const api = isApiDraft();
-                        k.block.hidden = api && audioApiBase(urlInput.value) !== null;   // an audio search server is told by its address: nothing to choose
-                        k.wordsWrap.hidden = api || !k.sw.checked;
+                        k.wordsWrap.hidden = isApiDraft() || !k.sw.checked;   // no words are added to an API's search
                     }
+                    loginWrap.hidden = !isApiDraft();
                 }
                 makeKind('tab', 'Use for tab searches', 'forTab', 'tabWords', 'Helps a web search find tabs.');
                 makeKind('audio', 'Use for audio searches', 'forAudio', 'audioWords', 'Helps a web search find audio files.');
-                typeSelect?.addEventListener('change', syncKinds);
+                urlInput.addEventListener('input', syncKinds);
                 syncKinds();
                 const readKinds = () => {
                     const out = {};
@@ -314,7 +305,8 @@ function makeProvidersGroup() {
                         out[k.flagKey] = k.sw.checked;
                         out[k.wordsKey] = k.words.value.trim();
                     }
-                    if (isApiDraft() && audioApiBase(urlInput.value) !== null) out.forAudio = true;   // an audio search server gets audio, by its address
+                    out.username = isApiDraft() ? userField.input.value.trim() : '';
+                    out.password = isApiDraft() ? passField.input.value : '';
                     return out;
                 };
                 // Action buttons footer
@@ -368,7 +360,6 @@ function makeProvidersGroup() {
                             ...src,
                             name: nameInput.value.trim() || src.name,
                             urlTemplate: uVal,
-                            isApi: typeSelect ? typeSelect.value === 'api' : Boolean(src.isApi),
                             ...readKinds()
                         };
                         const all = getSources();
@@ -380,14 +371,15 @@ function makeProvidersGroup() {
                         targetId = draft.id;
                     }
                     const saved = getSources().find((s) => s.id === targetId);
-                    if (isAudioApi(saved)) {
-                        // It has no tabs to fetch: one real search says whether it works
-                        let answers = false;
-                        try { answers = await detectAudioApi(audioApiBase(saved.urlTemplate), httpFetch()); } catch { /* unreachable */ }
-                        showToast(answers ? 'This audio search server answers. Use it from a song to get audio.' : 'This audio search server didn’t answer a search.', answers ? 'success' : 'error', 4000);
+                    if (isApiSource(saved)) {
+                        openTestSearchBtn.disabled = true;
+                        try {
+                            showToast(await testSearch(saved), 'info', 6000);
+                        } finally {
+                            openTestSearchBtn.disabled = false;
+                        }
                         return;
                     }
-                    if (saved?.isApi) checkApi(saved.urlTemplate);
                     openTestSearchBtn.disabled = true;
                     try {
                         await openWebSearch({ targetSourceId: targetId, query: 'Carulli Duo No 2 In G Major' });
@@ -430,9 +422,6 @@ function makeProvidersGroup() {
                                 target.urlTemplate = uVal;
                                 if (!target.defaultUrl) target.defaultUrl = uVal;
                             }
-                            if (typeSelect) {
-                                target.isApi = typeSelect.value === 'api';
-                            }
                         }
                         Object.assign(target, readKinds());
                         if (isNew) {
@@ -444,13 +433,6 @@ function makeProvidersGroup() {
                         const done = isNew ? 'Search provider added' : 'Search provider updated';
                         showToast(done, 2500);
                         renderList();
-                        if (target.isApi) {
-                            checkApi(target.urlTemplate).then((kind) => {
-                                if (!kind) showToast('Couldn’t check that address. Select Edit, and then select Open test search.', 'error', 5000);
-                                else if (kind.added) showToast(`${done}. ${kind.added}`, 'success', 4000);
-                                renderList();
-                            });
-                        }
                     }
                 });
 

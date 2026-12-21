@@ -6,6 +6,7 @@
 //!     page is served. With "Require a pairing code" off, every browser is let in and none is recorded.
 //!   - Every path a browser names is under "/library", which maps to the library folder. Nothing outside it can be named or reached
 //!     (`resolve`), and no Tauri command is forwarded.
+//!   - The one way out to the network is a search provider's API (provider_api.rs), and only providers saved in the library.
 //!   - Browsers can only read unless "Allow changes" is on; `call` refuses every write itself.
 //!   - Each paired browser is listed in Settings and can be removed on its own. Its token never reaches a page.
 //!   - `Host` must be an IP address, localhost or a .local name (DNS rebinding), an `Origin` must match it, and API calls carry a
@@ -25,12 +26,14 @@ use library_read::path_source::PathSource;
 use library_read::reconcile::State;
 use library_read::run::{run, Event, Finish};
 use base64::Engine;
-use percent_encoding::percent_decode_str;
+use percent_encoding::{percent_decode_str, utf8_percent_encode, NON_ALPHANUMERIC};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_fs::FsExt;
 use tiny_http::{Header, Method, Request, Response, Server};
 
+use crate::provider_api::{self, ApiError, Provider, Step};
 use crate::web_tls::{self, Front};
 
 const DEFAULT_PORT: u16 = 47814;
@@ -532,7 +535,7 @@ fn call(context: &Context, mut request: Request, name: &str, params: &HashMap<St
     let at = |key: &str| resolve(&context.root, params.get(key).map(String::as_str).unwrap_or(""));
     let number = |key: &str| params.get(key).and_then(|v| v.parse::<u64>().ok());
     let writing = matches!(name, "write" | "mkdir" | "rename" | "remove" | "copy");
-    if (*request.method() == Method::Post) != (writing || name == "library_read") {
+    if (*request.method() == Method::Post) != (writing || name == "library_read" || name == "provider") {
         return send_json(request, 405, json!({ "error": "Method not allowed" }));
     }
 
@@ -547,6 +550,21 @@ fn call(context: &Context, mut request: Request, name: &str, params: &HashMap<St
         return match read() {
             Ok(bytes) => send(request, 200, "application/octet-stream", bytes, Vec::new()),
             Err(e) => send_json(request, 400, json!({ "error": e })),
+        };
+    }
+
+    if name == "provider" {
+        return match read_body(&mut request).map_err(ApiError::Other).and_then(|body| ask_provider(&context.root, &body)) {
+            Ok(step) => match step {
+                // A file is the body; what it is goes in a header (ASCII: percent-encoded JSON)
+                Step::File { .. } => {
+                    let about = utf8_percent_encode(&provider_api::describe(&step).to_string(), NON_ALPHANUMERIC).to_string();
+                    let Step::File { bytes, .. } = step else { unreachable!() };
+                    send(request, 200, "application/octet-stream", bytes, vec![head("x-mt-step", &about)])
+                }
+                other => send_json(request, 200, provider_api::describe(&other)),
+            },
+            Err(e) => send_json(request, 400, json!({ "error": e.message(), "fatal": matches!(e, ApiError::Fatal(_)) })),
         };
     }
 
@@ -625,6 +643,25 @@ fn call(context: &Context, mut request: Request, name: &str, params: &HashMap<St
         }
         Err(e) => send_json(request, 400, json!({ "error": e })),
     }
+}
+
+// --- search providers ---
+
+/// One step of a provider's API for a browser. The browser names a provider by id: only the ones saved in this library
+/// are ever contacted, so it cannot have the computer fetch any address it likes.
+fn ask_provider(root: &Path, body: &[u8]) -> Result<Step, ApiError> {
+    let refused = |m: &str| ApiError::Other(m.to_string());
+    let ask: Value = serde_json::from_slice(body).map_err(|_| refused("Not a request"))?;
+    let path = resolve(root, &format!("{VIRTUAL_ROOT}/_library/settings/search-providers.json")).map_err(ApiError::Other)?;
+    let saved: Value = fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).ok_or_else(|| refused("The library has no search providers"))?;
+    let provider = saved["sources"]
+        .as_array()
+        .and_then(|all| all.iter().find(|s| s["id"] == ask["sourceId"]))
+        .and_then(|s| Provider::deserialize(s).ok())
+        .ok_or_else(|| refused("That search provider is not saved on the computer"))?;
+    let client = provider_api::client().map_err(ApiError::Other)?;
+    let input = ask["input"].as_str().unwrap_or("");
+    tauri::async_runtime::block_on(provider_api::step(&client, &provider, input, ask["audio"].as_bool().unwrap_or(false)))
 }
 
 // --- commands ---

@@ -77,32 +77,13 @@
 <p>Shows what each key, foot pedal or controller button does. See <a href="shortcuts.html">Keyboard shortcuts</a> and <a href="pedals-gamepad.html">Foot pedals and game controllers</a>.</p>
 
 <h2>Web search</h2>
-<p>Under <strong>Default tab provider</strong> and <strong>Default audio provider</strong>, choose the website, search engine or <a href="#api-providers">API</a> used first to search for tabs, and the website or search engine used first to search for audio. The two choices are separate, and they sync to your other devices with the list. Select <strong>Add</strong> next to <strong>Custom providers</strong> to add another, and then select <strong>Save</strong>. Nothing is added until you save. Use <code>%s</code> where the song and artist go in its address. If a service needs an access token, type it into the address.</p>
+<p>Under <strong>Default tab provider</strong> and <strong>Default audio provider</strong>, choose the website, search engine or <a href="#api-providers">API</a> used first to search for tabs, and the website or search engine used first to search for audio. The two choices are separate, and they sync to your other devices with the list. Select <strong>Add</strong> next to <strong>Custom providers</strong> to add another, and then select <strong>Save</strong>. Nothing is added until you save. Use <code>%s</code> where the song and artist go in its address.</p>
 <p>The built-in providers cannot be edited. Select <strong>Edit</strong> next to a custom provider and use <strong>Use for tab searches</strong> and <strong>Use for audio searches</strong> to choose which searches it takes. If the default provider does not take a kind of search, MajesticTab uses the next provider that does. For a provider that opens a web page, each switch that is on shows a <strong>Words added to tab searches</strong> or <strong>Words added to audio searches</strong> field, and those words go after the artist and song. An API provider only takes tab searches, and no words are added to it.</p>
 
 <h3 id="api-providers">Use an API as a search provider</h3>
-<p>With an API, MajesticTab downloads the file for you. With a website, you search and download in your browser. You add both the same way, and MajesticTab detects which one you entered.</p>
-<p>To check an API address, select <strong>Edit</strong> next to the provider, and then select <strong>Open test search</strong>.</p>
-<p>To work with MajesticTab, your API must meet these requirements:</p>
-<ul>
-  <li>The host, or a folder in your address, returns a <code>Link</code> header with <code>rel="service-desc"</code>.</li>
-  <li>That link points to an OpenAPI 3 description. The description is JSON, is on the same host, and is 512 KB or smaller.</li>
-  <li>The description lists your address as a <code>GET</code> operation.</li>
-  <li>The operation has an <code>x-async-job</code> extension with these fields:
-    <ul>
-      <li><code>statusLink</code> and <code>resultLink</code>: the names of links on the response</li>
-      <li><code>state</code>: the location of the job's state</li>
-      <li><code>states</code>: the values that mean <code>pending</code>, <code>running</code>, <code>done</code>, and <code>failed</code></li>
-    </ul>
-  </li>
-  <li>If the API requires an access token, it accepts the token as a query parameter.</li>
-  <li>If you use the web app, the API allows cross-origin requests (CORS) and exposes the <code>Link</code> header.</li>
-</ul>
-<p>To also get audio from your API, meet these requirements:</p>
-<ul>
-  <li>Return a second <code>Link</code> header value with <code>rel="search"</code> that points to an OpenSearch description.</li>
-  <li>In that description, add a <code>Url</code> with an <code>audio/</code> type. Point it to an operation that has <code>x-async-job</code>.</li>
-</ul>
+<p>With an API, MajesticTab downloads the file for you. With a website, you search and download in your browser. MajesticTab supports Invidious-compatible APIs. An address that ends in <code>/api/v1/search?q=%s</code> is treated as one, and any other address is treated as a website.</p>
+<p>If the API asks for a login, enter <strong>User name</strong> and <strong>Password</strong>. They are saved with the provider in your library folder and backups, without encryption. To check an API, select <strong>Edit</strong> next to the provider, and then select <strong>Open test search</strong>.</p>
+<p>API providers work in the desktop and mobile apps, and in a browser connected to the desktop app with web access. To develop a compatible service, see <a href="provider-api.html">Search provider API</a>.</p>
 
 <h2>Sound</h2>
 <dl class="defs">
