@@ -2,6 +2,7 @@
 // The library as the app's screens ask for it: the Artist > Album > Song and tuning groupings, pins, recents and the metadata reload. The songs
 // themselves are the folder library's (folderLibrary.js). A browser that keeps no library (libraryHere.js) has none of these.
 
+import { matchKey } from './matchText.js';
 import { getDB, STORE_SONGS, STORE_RECENTS, STORE_SETLISTS } from './fileStore.js';
 import { getTuningInfo, getTuningCategory, isTuningMatchingInstrument, getInstrumentMode, visibleTuningsForSong } from './utils/tuningUtils.js';
 import { isDvdOrBlurayMedium, isVinylOrTapeMedium, filterInstrumentalBonusDiscs } from './musicbrainz.js';
@@ -328,12 +329,10 @@ export async function updateRecentPosition(lastBar, totalBars, { positionUnit = 
  * Helper for title cleaning and matching
  */
 export function cleanTitle(t) {
-    return (t || '')
-        .toLowerCase()
-        .replace(/\(.*\)/g, '')
-        .replace(/\[.*\]/g, '')
-        .replace(/[^a-z0-9]/g, '')
-        .trim();
+    const whole = String(t || '');
+    const plain = whole.replace(/\(.*\)/g, '').replace(/\[.*\]/g, '');
+    // a name that is all brackets ("(untitled)") is compared by what is inside them
+    return matchKey(plain.trim() ? plain : whole).replace(/[\s_]+/g, '');
 }
 
 /** The songs a metadata reload would fill in a track number for: on a real album, with no track number. Custom songs and singles have none to fill. */

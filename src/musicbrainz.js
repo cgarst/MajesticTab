@@ -1,6 +1,7 @@
 // musicbrainz.js
 // MusicBrainz API & Cover Art Archive client with rate limiting, US release preference, and client caching.
 
+import { matchKey } from './matchText.js';
 import { libraryHere } from './libraryHere.js';
 
 const MB_BASE = 'https://musicbrainz.org/ws/2';
@@ -965,13 +966,9 @@ export function isVinylOrTapeMedium(mediumOrFormat) {
  */
 export function cleanTrackTitleForMatching(title) {
     if (!title) return '';
-    return title
+    return matchKey(title
         .replace(/\s*[\(\[](?:[^)\]]*\b)?instrumental(?:\b[^)\]]*)?[\)\]]/gi, '')
-        .replace(/\s*-\s*instrumental(\s+(version|mix))?/gi, '')
-        .toLowerCase()
-        .replace(/[^\w\s]/g, '')
-        .replace(/\s+/g, ' ')
-        .trim();
+        .replace(/\s*-\s*instrumental(\s+(version|mix))?/gi, ''));
 }
 
 /**
@@ -1253,11 +1250,7 @@ async function getAlbumTracksFresh(releaseGroupMbid, options = {}) {
 }
 
 function normalizeLookupTitle(str) {
-    return String(str || '')
-        .toLowerCase()
-        .replace(/[^\w\s]/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
+    return matchKey(str, ' ');
 }
 
 /**

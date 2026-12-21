@@ -1,6 +1,7 @@
 // libraryModal.js
 // Artwork-rich MusicBrainz-powered Tab Library Page aligned to themes.
 
+import { matchKey, foldForMatching } from './matchText.js';
 import { releaseMediaEntry } from './utils/mediaControls.js';
 import { initNativeTabBar, setNativeTabActive, syncNativeSearch, focusNativeSearch } from './nativeTabBar.js';
 import { mountSettingsPage, parkSettingsPage } from './utils/settingsPage.js';
@@ -5622,18 +5623,11 @@ function matchSongInAlbum(songs, fileName) {
     if (!Array.isArray(songs) || songs.length === 0) return null;
 
     const base = fileName.replace(/\.[^/.]+$/, '').trim();
-    const cleanBase = base
-        .replace(/^(\d+[\s.-]+|track\s*\d+[\s.-]+|\d+-\d+[\s.-]+)/i, '')
-        .replace(/[^\w\s]/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim().toLowerCase();
+    const cleanBase = matchKey(base.replace(/^(\d+[\s.-]+|track\s*\d+[\s.-]+|\d+-\d+[\s.-]+)/i, ''), ' ');
 
     // 1. Direct match
     for (const song of songs) {
-        const cleanTitle = (song.title || '')
-            .replace(/[^\w\s]/g, ' ')
-            .replace(/\s+/g, ' ')
-            .trim().toLowerCase();
+        const cleanTitle = matchKey(song.title, ' ');
         if (cleanTitle && (cleanTitle === cleanBase || cleanBase.includes(cleanTitle) || cleanTitle.includes(cleanBase))) {
             return song;
         }
@@ -5645,7 +5639,7 @@ function matchSongInAlbum(songs, fileName) {
         let bestMatch = null;
         let maxOverlap = 0;
         for (const song of songs) {
-            const cleanTitle = (song.title || '').toLowerCase();
+            const cleanTitle = foldForMatching(song.title);
             let overlap = 0;
             for (const w of baseWords) {
                 if (cleanTitle.includes(w)) overlap++;
