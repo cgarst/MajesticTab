@@ -40,3 +40,14 @@ test('spaces and plus signs in a path arrive as written, and large writes go in 
     assert.match(calls[0].url, /path=%2Flibrary%2FA%20B%2FC%20%2B%20D\.gp&offset=0$/);
     assert.match(calls[1].url, /offset=4194304$/);
 });
+
+test('the Allow changes switch is asked of the computer each time', async () => {
+    let changes = false;
+    const window = load(async (url) => {
+        assert.match(url, /^\/__web\/allows\?/);
+        return { ok: true, status: 200, json: async () => ({ changes }) };
+    });
+    assert.equal(await window.__MT_REMOTE__.allowsChanges(), false);
+    changes = true;
+    assert.equal(await window.__MT_REMOTE__.allowsChanges(), true);
+});

@@ -127,9 +127,8 @@ import { closeAllReaderPanels } from './utils/readerPanels.js';
 import { renderToolsPage, releaseEmbeddedTools, forgetResume } from './utils/toolsPage.js';
 import { bulkExportReadout } from './bulkExport/bulkExportTool.js';
 import { missingTabsReadout } from './bulkFill/missingTabsTool.js';
-import { bulkStemsReadout, refreshBulkStemsCount } from './bulkStems/bulkStemsTool.js';
+import { bulkStemsReadout, refreshBulkStemsCount, canSplit } from './bulkStems/bulkStemsTool.js';
 import { bulkMapReadout, refreshBulkMapCount } from './bulkMap/bulkMapTool.js';
-import { splitStatus } from './audioSync/stemSplit.js';
 import { bulkImportReadout } from './bulkImport/bulkImportTool.js';
 import { readEmbeddedSyncCache, checkEmbeddedSyncTabs } from './storage/embeddedAudioCache.js';
 import { CLASSTAB_HOME } from './classtab/download.js';
@@ -6155,10 +6154,12 @@ function renderToolsView(container) {
         { id: 'metronome', group: 'practice', title: 'Metronome', readout: () => `${metronome.bpm} bpm`, watch: ['metroBpm'] }
     ];
     if ($('jamToggleBtn') && $('jamPill') && $('jamPill').style.display !== 'none') tools.push({ id: 'jam', group: 'practice', title: 'Jam', readout: jamReadout, watch: ['jamStatusLabel'] });
+    // Over web access the bulk tools add to the library, so each is listed only while the computer allows changes
+    const webChanges = isWebRemote() ? { available: () => window.__MT_REMOTE__.allowsChanges() } : {};
     // A browser (libraryHere.js) has no Classical tab browser and no library tools: it stores no archive, and Open is its home screen
     tools.push(
         ...(libraryHere() ? [
-            // Web access: the archive download and Bulk search run in the desktop app
+            // Web access: the archive download runs in the desktop app
             ...(isWebRemote() ? [] : [{
                 id: 'classtab',
                 group: 'classtab',
@@ -6173,14 +6174,14 @@ function renderToolsView(container) {
             { id: 'openfile', group: 'library', title: 'Open file' },
             { id: 'bulkimport', group: 'library', title: 'Import files', readout: bulkImportReadout },
             { id: 'bulkexport', group: 'library', title: 'Export files', readout: bulkExportReadout },
-            ...(isWebRemote() ? [] : [{ id: 'missingtabs', group: 'bulk', title: 'Bulk search', readout: missingTabsReadout }]),
-            { id: 'bulkmap', group: 'bulk', title: 'Bulk audio mapping', readout: bulkMapReadout },
+            { id: 'missingtabs', group: 'bulk', title: 'Bulk search', readout: missingTabsReadout, ...webChanges },
+            { id: 'bulkmap', group: 'bulk', title: 'Bulk audio mapping', readout: bulkMapReadout, ...webChanges },
             // Listed once this build says it can split (stemSplit.js)
-            { id: 'bulkstems', group: 'bulk', title: 'Bulk separation', readout: bulkStemsReadout, available: async () => Boolean(await splitStatus()) },
+            { id: 'bulkstems', group: 'bulk', title: 'Bulk separation', readout: bulkStemsReadout, available: async () => Boolean(await canSplit()) },
         ] : [])
     );
     if (libraryHere()) import('./bulkFill/missingTabsTool.js').then((m) => m.refreshMissingTabsCount()).catch(() => {});
-    if (libraryHere()) splitStatus().then(async (info) => { if (info) await refreshBulkStemsCount(); }).catch(() => {});
+    if (libraryHere()) canSplit().then(async (info) => { if (info) await refreshBulkStemsCount(); }).catch(() => {});
     if (libraryHere()) refreshBulkMapCount().catch(() => {});
     renderToolsPage(container, { tools, escapeHtml });
 }

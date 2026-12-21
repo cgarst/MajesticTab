@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { unsplitRecording, embeddedTabs, hasAudioAsset, createStemRun } from '../src/bulkStems/stemQueue.js';
+import { createRemoteRun } from '../src/bulkStems/remoteSplit.js';
 
 const file = (id, role = 'original') => ({ id, role, sources: [{ type: 'file', path: `${id}.m4a` }] });
 
@@ -62,4 +63,21 @@ test('audio in a .gp file is found from its list of entries', () => {
     assert.equal(hasAudioAsset(null, unzip(['Content/score.gpif', 'Content/Assets/cover.png'])), false);
     assert.equal(hasAudioAsset(null, unzip(['Content/', 'Content/score.gpif'])), false);
     assert.equal(hasAudioAsset(null, () => { throw new Error('not a zip'); }), false);
+});
+
+test('a browser mirrors the run of the computer and sends it only what it needs', async () => {
+    const asked = [];
+    const run = createRemoteRun({
+        remote: {
+            splitState: async () => ({ run: { running: true, current: 'a', total: 2, error: '', items: [['a', { state: 'splitting' }], ['b', { state: 'queued', position: 1 }]] } }),
+            splitRun: async (ask) => { asked.push(ask); },
+        },
+    });
+    await run.sync();
+    assert.equal(run.running, true);
+    assert.equal(run.count('queued'), 1);
+    assert.equal(run.queuePosition('b'), 1);
+    await run.add([{ id: 'c', embeddedTab: 't', title: 'C' }]);
+    await run.stop();
+    assert.deepEqual(asked, [{ songs: [{ id: 'c', embeddedTab: 't' }] }, { stop: true }]);
 });

@@ -38,6 +38,7 @@ let rescan = null;
 function listen() {
     if (listening) return;
     listening = true;
+    serveSplits().catch((err) => console.warn('[Web access] Bulk separation is not offered:', err));
     tauri().event?.listen('web-host-changed', () => {
         for (const fn of listeners) fn();
         clearTimeout(rescan);
@@ -46,6 +47,23 @@ function listen() {
             rescanLibrary().catch(() => {});
         }, RESCAN_AFTER_MS);
     });
+}
+
+const SPLIT_REPORT_MS = 500;
+
+// Bulk separation for browsers: this app splits what they ask for, and says how far it is
+async function serveSplits() {
+    const tool = await import('./bulkStems/bulkStemsTool.js');
+    let timer = 0;
+    const report = () => {
+        timer ||= setTimeout(async () => {
+            timer = 0;
+            invoke('web_host_split_state', { state: await tool.splitHostState() }).catch(() => {});
+        }, SPLIT_REPORT_MS);
+    };
+    tool.onSplitRunChange(report);
+    await tauri().event?.listen('web-host-split', ({ payload }) => { tool.splitHostRequest(payload).then(report); });
+    report();
 }
 
 /** Runs `fn` whenever web access reports a change. */

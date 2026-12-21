@@ -198,5 +198,12 @@
         return said;
     }
 
-    global.__MT_REMOTE__ = { invoke, fs, libraryRead, providerStep };
+    // The computer's Allow changes switch, asked each time: it can be turned at any moment
+    const allowsChanges = async () => (await get('allows', {})).changes === true;
+
+    // Bulk separation runs on the computer: what it says about it, and songs to split (or stop)
+    const splitState = () => get('split', {});
+    const splitRun = (ask) => post('split_run', {}, JSON.stringify(ask));
+
+    global.__MT_REMOTE__ = { invoke, fs, libraryRead, providerStep, allowsChanges, splitState, splitRun };
 })(globalThis);

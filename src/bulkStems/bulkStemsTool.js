@@ -12,6 +12,8 @@ import { slotFileKey, slotSourceKey } from '../audioSync/slotKeys.js';
 import { getEmbeddedSyncPoints } from '../audioSync/realAudioController.js';
 import { saveRecord } from '../audioSync/syncStore.js';
 import { startBackgroundTask } from '../utils/backgroundTask.js';
+import { isWebRemote } from '../libraryHere.js';
+import { createRemoteRun } from './remoteSplit.js';
 import { unsplitRecording, embeddedTabs, createStemRun } from './stemQueue.js';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -19,6 +21,7 @@ const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`
 const byText = (a, b) => String(a || '').localeCompare(String(b || ''), undefined, { sensitivity: 'base', numeric: true });
 const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
 
+const REMOTE_POLL_MS = 1500;
 const PHASES = { read: 'Reading', model: 'Downloading the model', prepare: 'Getting ready', split: 'Separating', encode: 'Saving', save: 'Adding' };
 let artist = ''; // '' is every artist
 const excluded = new Set(); // song ids deselected by the user
@@ -101,6 +104,7 @@ async function splitSong(song, { signal, onProgress }) {
 }
 
 function startRun(songs) {
+    if (isWebRemote()) { remoteRun().add(songs); return; }
     if (!run?.running) run = createStemRun({ splitOne: splitSong, onChange: () => { for (const fn of listeners) fn(); } });
     const mine = run;
     if (mine.running) { mine.add(songs); return; }
@@ -125,7 +129,50 @@ function startRun(songs) {
     });
 }
 
+// Over web access the computer splits, its audio being there already: the run here only mirrors the computer's
+const remoteRun = () => (run ||= createRemoteRun({ remote: window.__MT_REMOTE__, onChange: () => { for (const fn of listeners) fn(); } }));
+
+/** What this page can split with: this device's separator, or over web access the computer's while it allows changes. */
+export async function canSplit() {
+    if (!isWebRemote()) return splitStatus({ fresh: true });
+    if (!await window.__MT_REMOTE__.allowsChanges()) return null;
+    return (await window.__MT_REMOTE__.splitState())?.info ?? null;
+}
+
+/** For browsers on web access (webHost.js): this computer's separator and the run that is going. */
+export async function splitHostState() {
+    return {
+        info: await splitStatus().catch(() => null),
+        run: run && {
+            running: run.running, current: run.current, total: run.total, error: run.error,
+            items: [...run.items].map(([id, item]) => [id, { ...item, position: run.queuePosition(id) }]),
+        },
+    };
+}
+
+export const onSplitRunChange = (fn) => { listeners.add(fn); };
+
+/** A browser's request: `{ songs: [{ id, embeddedTab }] }` to split, or `{ stop: true }`. */
+export async function splitHostRequest(ask) {
+    if (ask?.stop) { run?.stop(); return; }
+    const songs = (await folderLibrarySongs().catch(() => null)) ?? [];
+    const lib = getFolderLibrary();
+    const wanted = [];
+    for (const { id, embeddedTab } of ask?.songs ?? []) {
+        const song = songs.find((s) => s.id === id);
+        if (!song) continue;
+        // Read here again: only what this library says can be split is split
+        const view = lib.getSong(id);
+        const mix = unsplitRecording(view);
+        if (mix) wanted.push({ ...song, mix });
+        else if (embeddedTabs(view).includes(embeddedTab)) wanted.push({ ...song, embeddedTab });
+    }
+    if (wanted.length) startRun(wanted);
+}
+
 export function renderBulkStemsTool(container) {
+    const remote = isWebRemote();
+    if (remote) remoteRun();
     let alive = true;
     let songs = null; // null while reading
     let looking = false; // tabs are being read for audio of their own
@@ -175,9 +222,9 @@ export function renderBulkStemsTool(container) {
         const card = info.graphics === 'card';
         const quick = card || info.graphics === 'apple';
         const needs = [
-            `Runs on this device, ${quick ? 'about a minute' : 'a few minutes'} a song.`,
+            `Runs on ${remote ? 'your computer' : 'this device'}, ${quick ? 'about a minute' : 'a few minutes'} a song.`,
             info.modelInstalled || done ? '' : `The first split downloads a ${Math.round(info.modelBytes / 1e6)} MB model.`,
-            info.graphics === 'phone' || globalThis.window?.AndroidBackgroundTasks ? '' : 'Keep MajesticTab open.',
+            info.graphics === 'phone' || globalThis.window?.AndroidBackgroundTasks ? '' : remote ? 'Keep MajesticTab open on the computer.' : 'Keep MajesticTab open.',
         ].filter(Boolean).join(' ');
         const current = running ? songs.find((s) => s.id === run.current) : null;
         const settled = done + failed;
@@ -197,7 +244,7 @@ export function renderBulkStemsTool(container) {
             : looking ? '' : 'No song has audio that still needs stems.';
         const stats = [baseStats, summaryText].filter(Boolean).join(' · ');
         const showArtist = artists.length > 1;
-        const showGpu = card && songs.length;
+        const showGpu = !remote && card && songs.length;
         root.innerHTML = `
           <p class="ct-sub">Make guitar, bass, drums, keys and vocal stems from each song’s full band audio, from an audio file or from inside its Guitar Pro tab. ${esc(needs)}</p>
           ${stats ? `<div class="be-stats-row" role="status">${esc(stats)}</div>` : ''}
@@ -269,10 +316,26 @@ export function renderBulkStemsTool(container) {
     listeners.add(onRun);
 
     render();
-    splitStatus({ fresh: true }).then((out) => { info = out; if (out) load(); else render(); });
+    canSplit().catch(() => null).then((out) => { info = out; if (out) load(); else render(); });
+    // Over web access: follow the computer's run, and read the library again when it has added stems
+    let poll = 0;
+    let added = null;
+    const follow = async () => {
+        const before = added;
+        try { await run.sync(); } catch { /* the computer did not answer: the next one asks again */ }
+        added = run.count('done');
+        if (before !== null && added > before) {
+            const { rescanLibrary } = await import('../phoneLibraryFolder.js');
+            await rescanLibrary().catch(() => {});
+            if (alive) await load();
+        }
+        if (alive) poll = setTimeout(follow, REMOTE_POLL_MS);
+    };
+    if (remote) follow();
 
     return () => {
         alive = false;
+        clearTimeout(poll);
         listeners.delete(onRun);
         window.removeEventListener('libraryDataChanged', onData);
     };

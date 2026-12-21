@@ -108,6 +108,8 @@ struct Context {
     pairing: Mutex<Pairing>,
     assets: Box<dyn Fn(&str) -> Option<Asset> + Send + Sync>,
     changed: Box<dyn Fn() + Send + Sync>,
+    /// A browser asked to split songs, or to stop: the app does it, the audio being here already.
+    split: Box<dyn Fn(Value) + Send + Sync>,
 }
 
 struct Running {
@@ -119,6 +121,9 @@ struct Running {
 }
 
 static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
+
+/// What the app last said about splitting (bulkStems/bulkStemsTool.js), for browsers to show.
+static SPLIT_STATE: Mutex<Value> = Mutex::new(Value::Null);
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -193,7 +198,7 @@ struct Allow {
     code: bool,
 }
 
-fn start(root: PathBuf, devices_file: PathBuf, port: u16, allow: Allow, assets: Box<dyn Fn(&str) -> Option<Asset> + Send + Sync>, changed: Box<dyn Fn() + Send + Sync>) -> Result<Running, String> {
+fn start(root: PathBuf, devices_file: PathBuf, port: u16, allow: Allow, assets: Box<dyn Fn(&str) -> Option<Asset> + Send + Sync>, changed: Box<dyn Fn() + Send + Sync>, split: Box<dyn Fn(Value) + Send + Sync>) -> Result<Running, String> {
     let root = root.canonicalize().map_err(|e| format!("The library folder is not available: {e}"))?;
     let loopback = || -> Result<(Arc<Server>, std::net::SocketAddr), String> {
         let server = Server::http(("127.0.0.1", 0)).map_err(|e| format!("Could not open a port: {e}"))?;
@@ -214,6 +219,7 @@ fn start(root: PathBuf, devices_file: PathBuf, port: u16, allow: Allow, assets: 
         pairing: Mutex::new(Pairing { code: new_code(), tries: 0, paused_until: None, devices }),
         assets,
         changed,
+        split,
     });
     let stop = Arc::new(AtomicBool::new(false));
     for (server, encrypted) in [(&plain, false), (&secure, true)] {
@@ -535,7 +541,7 @@ fn read_library(root: &Path, body: &[u8]) -> Result<Value, String> {
 fn call(context: &Context, mut request: Request, name: &str, params: &HashMap<String, String>) {
     let at = |key: &str| resolve(&context.root, params.get(key).map(String::as_str).unwrap_or(""));
     let number = |key: &str| params.get(key).and_then(|v| v.parse::<u64>().ok());
-    let writing = matches!(name, "write" | "mkdir" | "rename" | "remove" | "copy");
+    let writing = matches!(name, "write" | "mkdir" | "rename" | "remove" | "copy" | "split_run");
     if (*request.method() == Method::Post) != (writing || name == "library_read" || name == "provider") {
         return send_json(request, 405, json!({ "error": "Method not allowed" }));
     }
@@ -552,6 +558,14 @@ fn call(context: &Context, mut request: Request, name: &str, params: &HashMap<St
             Ok(bytes) => send(request, 200, "application/octet-stream", bytes, Vec::new()),
             Err(e) => send_json(request, 400, json!({ "error": e })),
         };
+    }
+
+    if name == "allows" {
+        return send_json(request, 200, json!({ "changes": context.allow_changes.load(Ordering::SeqCst) }));
+    }
+
+    if name == "split" {
+        return send_json(request, 200, SPLIT_STATE.lock().map(|s| s.clone()).unwrap_or(Value::Null));
     }
 
     if name == "provider" {
@@ -573,6 +587,16 @@ fn call(context: &Context, mut request: Request, name: &str, params: &HashMap<St
         // Opening a library makes sure its folder is there: that one is already true
         let there = name == "mkdir" && at("path").is_ok_and(|p| p.is_dir());
         return if there { send_json(request, 200, Value::Null) } else { send_json(request, 403, json!({ "error": CHANGES_OFF })) };
+    }
+
+    if name == "split_run" {
+        return match read_body(&mut request).and_then(|body| serde_json::from_slice(&body).map_err(|e| e.to_string())) {
+            Ok(ask) => {
+                (context.split)(ask);
+                send_json(request, 200, Value::Null)
+            }
+            Err(e) => send_json(request, 400, json!({ "error": e })),
+        };
     }
 
     let outcome = (|| -> Result<Value, String> {
@@ -692,7 +716,13 @@ pub async fn web_host_start(app: AppHandle, root: String, allow_changes: bool, a
             let _ = app.emit("web-host-changed", ());
         }
     };
-    let running = start(root, devices_file(&app)?, DEFAULT_PORT, Allow { changes: allow_changes, http: allow_http, code: require_code }, Box::new(assets), Box::new(changed))?;
+    let split = {
+        let app = app.clone();
+        move |ask: Value| {
+            let _ = app.emit("web-host-split", ask);
+        }
+    };
+    let running = start(root, devices_file(&app)?, DEFAULT_PORT, Allow { changes: allow_changes, http: allow_http, code: require_code }, Box::new(assets), Box::new(changed), Box::new(split))?;
     let out = info(&running);
     *slot = Some(running);
     Ok(out)
@@ -701,6 +731,13 @@ pub async fn web_host_start(app: AppHandle, root: String, allow_changes: bool, a
 #[tauri::command]
 pub fn web_host_status() -> Option<WebHostInfo> {
     RUNNING.lock().ok()?.as_ref().map(info)
+}
+
+#[tauri::command]
+pub fn web_host_split_state(state: Value) {
+    if let Ok(mut slot) = SPLIT_STATE.lock() {
+        *slot = state;
+    }
 }
 
 #[tauri::command]
@@ -825,7 +862,7 @@ mod tests {
             };
             fs::read(assets.join(path.trim_start_matches('/'))).ok().map(|b| (b, mime.to_string()))
         };
-        let running = start(root, temp("devices").join("web-access.json"), DEFAULT_PORT, Allow { changes: std::env::var_os("MAJESTICTAB_WEB_READ_ONLY").is_none(), http: std::env::var_os("MAJESTICTAB_WEB_NO_HTTP").is_none(), code: std::env::var_os("MAJESTICTAB_WEB_NO_CODE").is_none() }, Box::new(load), Box::new(|| {})).unwrap();
+        let running = start(root, temp("devices").join("web-access.json"), DEFAULT_PORT, Allow { changes: std::env::var_os("MAJESTICTAB_WEB_READ_ONLY").is_none(), http: std::env::var_os("MAJESTICTAB_WEB_NO_HTTP").is_none(), code: std::env::var_os("MAJESTICTAB_WEB_NO_CODE").is_none() }, Box::new(load), Box::new(|| {}), Box::new(|_| {})).unwrap();
         loop {
             println!("port {} code {}", running.front.port, info(&running).code);
             std::thread::sleep(Duration::from_secs(5));
