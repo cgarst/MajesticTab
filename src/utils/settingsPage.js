@@ -54,7 +54,7 @@ const SECTIONS = [
     { id: 'reading', label: 'Reading', icon: 'bi-book' },
     { id: 'controls', label: 'Controls', icon: 'bi-controller' },
     { id: 'websearch', label: 'Web search', icon: 'bi-globe2', needsLibrary: true },
-    { id: 'webaccess', label: 'Web access', icon: 'bi-phone', desktopOnly: true },
+    { id: 'webaccess', label: 'Remote access', icon: 'bi-phone', desktopOnly: true },
     { id: 'sound', label: 'Sound', icon: 'bi-soundwave', needsLibrary: true },
     { id: 'updates', label: 'Updates', icon: 'bi-arrow-repeat' },
     { id: 'about', label: 'About', icon: 'bi-info-circle' }
@@ -390,13 +390,13 @@ function buildWebAccessPane(pane) {
     const refresh = () => webHostStatus().then(show).catch(() => show(null));
     const toggle = makeSwitchRow({
         id: 'webAccessSwitch',
-        title: 'Web access',
+        title: 'Remote access',
         help: 'Use your library from a browser on your network.',
         read: webHostOn,
         onChange: async (on) => {
             try { show(await setWebHost(on)); } catch (err) {
                 toggle.querySelector('input').checked = false;
-                (await import('./toast.js')).showToast(`Web access did not start. ${err.message || err}`, 'warning');
+                (await import('./toast.js')).showToast(`Remote access did not start. ${err.message || err}`, 'warning');
             }
         },
     });

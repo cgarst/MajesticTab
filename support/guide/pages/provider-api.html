@@ -2,7 +2,7 @@
 
 <h2 id="add">Add an API provider</h2>
 <p>In <strong>Settings</strong>, add a custom provider with the server's address, such as <code>host.example</code>. MajesticTab adds <code>/api/v1/search?q=%s</code>. The address can have a folder before <code>/api/v1</code>. If the server answers <code>401</code>, MajesticTab asks for <strong>User name</strong> and <strong>Password</strong>. MajesticTab sends them as HTTP Basic authentication, only to that server.</p>
-<p>API providers work in the desktop and mobile apps, and in a browser connected to a desktop app with web access. In the browser case the computer contacts the server, so the server needs no CORS headers. Use an <code>https</code> address if you set a password.</p>
+<p>API providers work in the desktop and mobile apps, and in a browser connected to a desktop app with remote access. In the browser case the computer contacts the server, so the server needs no CORS headers. Use an <code>https</code> address if you set a password.</p>
 
 <h2 id="search">Search</h2>
 <p><code>GET /api/v1/search?q=&lt;words&gt;&amp;type=tab</code> returns a list, best match first. MajesticTab ignores entries whose <code>type</code> is not <code>tab</code>.</p>
