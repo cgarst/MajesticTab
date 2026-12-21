@@ -6,7 +6,7 @@ Thank you for your interest in contributing to MajesticTab. This guide covers ho
 
 ## Project structure
 
-- `src/` — Browser and WebView frontend (vanilla ES modules, no bundler required for web use)
+- `src/` — Browser and WebView frontend (vanilla ES modules, no bundler required)
   - `src/main.js` — Main UI initialization, file loading, and reader coordination
   - `src/design.css` and `src/style.css` — Visual theme tokens and layout styles
   - `src/gpProcessor/` — Guitar Pro parsing, AlphaTab rendering, SoundFont synth, and bar ruler
@@ -26,9 +26,9 @@ Thank you for your interest in contributing to MajesticTab. This guide covers ho
 
 ## Running locally
 
-### Browser development
+### Browser testing
 
-The frontend in `src/` loads its dependencies directly and needs no build step for browser development. From the repository root:
+The frontend in `src/` loads its dependencies directly and needs no build step, so you can run it in a browser for basic testing. It is not a released target: there is no library, and features that live in the native code need the desktop app. From the repository root:
 
 ```bash
 ./run_web.sh

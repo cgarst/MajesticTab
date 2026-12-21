@@ -89,7 +89,7 @@
         <a class="btn" href="#download">Get MajesticTab</a>
         <a class="text-link" href="#original">See how it works</a>
       </div>
-      <p class="hero-meta">No subscriptions<span class="dot">·</span>no account<span class="dot">·</span>works offline<br>For iPhone, iPad, Mac, Windows, Android, Linux, Steam Deck and the web.</p>
+      <p class="hero-meta">No subscriptions<span class="dot">·</span>no account<span class="dot">·</span>works offline<br>For iPhone, iPad, Mac, Windows, Android, Linux and Steam Deck.</p>
     </div>
     <div class="hero-media">
       <div class="hero-video">
@@ -741,7 +741,7 @@
   <div class="wrap">
     <div class="sec-head rv">
       <h2 id="dl-h">Download MajesticTab</h2>
-      <p class="muted">A native app that runs offline, with every feature included. You can also <a href="https://majestictab.zathu.net/app" target="_blank" rel="noopener noreferrer">run it on the web</a><span class="tip"><button type="button" class="tip-btn" aria-label="About the web version" aria-expanded="false" aria-controls="webTip">i</button><span class="tip-body" id="webTip" role="tooltip">The web app is a limited version. Tabs saved in the browser can be cleared by your system. It has no offline storage, local Jam hosting, secure credential store or custom library folder.</span></span>.</p>
+      <p class="muted">A native app that runs offline, with every feature included.</p>
     </div>
     <div class="dl-grid">
       <div class="dl">
@@ -1159,15 +1159,6 @@
     stage.addEventListener('pointerup', end);
     stage.addEventListener('pointercancel', end);
   }
-})();
-(function () {
-  var tip = document.querySelector('.tip');
-  if (!tip) return;
-  var btn = tip.querySelector('.tip-btn');
-  var set = function (on) { tip.classList.toggle('is-open', on); btn.setAttribute('aria-expanded', on); };
-  btn.addEventListener('click', function (e) { e.stopPropagation(); set(!tip.classList.contains('is-open')); });
-  document.addEventListener('click', function (e) { if (!tip.contains(e.target)) set(false); });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') set(false); });
 })();
 </script>
 </body>

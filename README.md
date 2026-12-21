@@ -25,7 +25,7 @@ Direct installers and packages are published on [GitHub Releases](https://github
 
 | Platform | Store and packages | Direct downloads |
 | --- | --- | --- |
-| **iPhone and iPad** | [App Store](https://apps.apple.com/us/app/majestictab/id6833538312) (universal purchase with Mac) | [Build it yourself](CONTRIBUTING.md#building-native-packages) or use the [web app](https://majestictab.zathu.net/app) (fewer features) |
+| **iPhone and iPad** | [App Store](https://apps.apple.com/us/app/majestictab/id6833538312) (universal purchase with Mac) | [Build it yourself](CONTRIBUTING.md#building-native-packages) |
 | **macOS** | [Mac App Store](https://apps.apple.com/us/app/majestictab/id6833538312) | [Apple Silicon `.dmg`](https://github.com/cgarst/MajesticTab/releases/latest) · [Intel `.dmg`](https://github.com/cgarst/MajesticTab/releases/latest) |
 | **Windows** | [Microsoft Store](https://apps.microsoft.com/detail/9p7mb2c84cfv) | [Installer `x86_64` (`.exe`)](https://github.com/cgarst/MajesticTab/releases/latest) · [Installer `ARM64` (`.exe`)](https://github.com/cgarst/MajesticTab/releases/latest) |
 | **Android** | F-Droid (coming soon) | [Android `.apk`](https://github.com/cgarst/MajesticTab/releases/latest) |
@@ -91,7 +91,7 @@ Host a Jam session on your local network. Others join from their own phone, tabl
 
 ## Running from source
 
-The frontend in `src/` runs directly in any modern browser with no build step:
+For basic local testing, the frontend in `src/` runs in a browser with no build step. It has only part of the app: there is no library, and features that live in the native code do not work.
 
 ```bash
 ./run_web.sh
