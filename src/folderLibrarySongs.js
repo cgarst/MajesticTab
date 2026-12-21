@@ -136,6 +136,17 @@ export async function toggleFolderSongPin(id, lib = getFolderLibrary(), toast = 
 const sameName = (a, b) => String(a ?? '').normalize('NFC').toLowerCase() === String(b ?? '').normalize('NFC').toLowerCase();
 
 /**
+ * The artist and album a book is listed under. A custom book's book.json names neither, so they come from its place, as a custom song's do:
+ * `Custom Music/[<folder>/]Books/<name>`, the album being the folder ('Custom Music' at the root). An album book without them takes the folders above `Books`.
+ */
+function bookPlace(v) {
+    const segs = String(v.path || '').split('/');
+    if (segs[0] === CUSTOM) return { artist: CUSTOM, album: segs.slice(1, -2).join('/') || CUSTOM };
+    const above = segs.slice(0, -2);
+    return { artist: v.artist || above[0] || '', album: v.album || above[1] || '' };
+}
+
+/**
  * The album books of one album, from the folder library's books: one old-shape tab option per PDF ({ id: the PDF's path inside the book, name, fileType 'pdf', folderBookPath }),
  * in the order of the tree. The book's artist and album are book.json's, else the names above its `Books` folder. Null where this device keeps no library (the caller reads the old record);
  * an empty list when the tree has not been read or the album has no book. Reads nothing: it uses the snapshot of the last read.
@@ -145,7 +156,9 @@ export function folderAlbumBookTabs(artistName, albumTitle, lib = getFolderLibra
     if (!lib.snapshot?.()) return [];
     const out = [];
     for (const v of lib.listSongs()) {
-        if (v.kind !== 'book' || !sameName(v.artist, artistName) || !sameName(v.album, albumTitle)) continue;
+        if (v.kind !== 'book') continue;
+        const at = bookPlace(v);
+        if (!sameName(at.artist, artistName) || !sameName(at.album, albumTitle)) continue;
         for (const pdf of v.bookInfo?.pdfs || []) {
             out.push({ id: pdf.rel, name: `${pdf.label}.pdf`, fileType: 'pdf', isPdf: true, providerId: 'folder', folderBookPath: v.path, pages: pdf.pages, pdfSha: pdf.sha256 || null, tuning: v.tuning || null });
         }
@@ -160,6 +173,18 @@ export function folderAlbumBookTabs(artistName, albumTitle, lib = getFolderLibra
  */
 export function addFolderBooksToArtists(artists, lib = getFolderLibrary()) {
     if (!lib?.enabled || !lib.snapshot?.()) return artists;
+    // Artists and folders come from songs, so a custom book with no song beside it needs its own entry: a library holding only a book showed the
+    // welcome screen, with no way to the book
+    for (const v of lib.listSongs()) {
+        if (v.kind !== 'book') continue;
+        const { artist, album } = bookPlace(v);
+        if (artist !== CUSTOM) continue;
+        let custom = artists.find((x) => x.isCustom);
+        if (!custom) artists.push(custom = { name: 'Custom Music', artistMbid: null, isCustom: true, pinned: false, songs: [], rootBooks: 0, albums: [] });
+        if (album !== CUSTOM && !custom.albums.some((x) => sameName(x.title, album))) {
+            custom.albums.push({ title: album, albumMbid: null, coverUrl: null, year: null, isCustom: true, folderPath: album, tabOptions: [], defaultTabId: null, songs: [] });
+        }
+    }
     for (const artist of artists) {
         for (const album of artist.albums || []) {
             if (!(album.tabOptions || []).length) album.tabOptions = folderAlbumBookTabs(artist.name, album.title, lib) || [];

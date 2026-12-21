@@ -89,6 +89,10 @@ test('the artist rows count the folder library\'s books: albums get their book t
     const on = addFolderBooksToArtists(make(), lib);
     assert.equal(on[0].albums[0].tabOptions.length, 1);
     assert.equal(on[1].albums[0].tabOptions.length, 2);
+    const only = addFolderBooksToArtists([], lib);   // no song at all: the custom book still gives Custom Music its row
+    assert.equal(only.length, 1);
+    assert.equal(only[0].name, 'Custom Music');
+    assert.deepEqual(only[0].albums.map((a) => [a.title, a.tabOptions.length]), [['Etudes', 2]]);   // and the folder the book is in
     const off = addFolderBooksToArtists(make(), await library(false));
     assert.equal(off[0].albums[0].tabOptions.length, 0);
 });
@@ -103,4 +107,17 @@ test('a slice of a book is listed in the folder that holds the book (the root fo
     assert.equal(inFolder.album, 'Jazz'); assert.equal(inFolder.folderPath, 'Jazz');
     const plain = viewToSong({ path: 'Custom Music/Etudes/Warmup', title: 'Warmup' });
     assert.equal(plain.album, 'Etudes');
+});
+
+test('a custom book as the app writes it (no artist or album in book.json) is listed by its place, and alone still gives the library a row', () => {
+    // the views of real custom books: book.json holds only the title
+    const book = (path) => ({ kind: 'book', path, artist: null, album: null, bookInfo: { title: 'B', pdfs: [{ rel: 'B.pdf', label: 'B' }] } });
+    const lib = { enabled: true, snapshot: () => ({}), listSongs: () => [book('Custom Music/Books/Root'), book('Custom Music/Jazz/Standards/Books/Deep')] };
+    assert.equal(folderAlbumBookTabs('Custom Music', 'Custom Music', lib).length, 1);
+    assert.equal(folderAlbumBookTabs('Custom Music', 'Jazz/Standards', lib).length, 1);
+    const [custom, ...others] = addFolderBooksToArtists([], lib);
+    assert.equal(others.length, 0);
+    assert.equal(custom.name, 'Custom Music');
+    assert.equal(custom.rootBooks, 1);
+    assert.deepEqual(custom.albums.map((a) => [a.title, a.tabOptions.length]), [['Jazz/Standards', 1]]);
 });
