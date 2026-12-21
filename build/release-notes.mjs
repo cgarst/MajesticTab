@@ -97,7 +97,9 @@ function filterForPlatform(text, targetPlatform) {
 
 const file = path.join(rootDir, 'support/listing/changelogs', `${version}.txt`);
 const fastlaneDir = path.join(rootDir, 'fastlane/metadata/android/en-US/changelogs');
-const fastlaneFile = path.join(fastlaneDir, `${major * 1000000 + minor * 1000 + patch}.txt`);
+const versionCode = major * 1000000 + minor * 1000 + patch;
+// The app's versionCode (Play), and F-Droid's per-ABI ones: 10 * versionCode + 1, 2 or 4 (fdroidAbis in build-tauri.mjs)
+const fastlaneFiles = [versionCode, ...[1, 2, 4].map((digit) => versionCode * 10 + digit)].map((code) => path.join(fastlaneDir, `${code}.txt`));
 const target = path.relative(fastlaneDir, file);
 
 if (!existsSync(file)) fail(`Missing release notes: ${rel(file)}`);
@@ -105,11 +107,13 @@ const notes = readFileSync(file, 'utf8').trim();
 if (!notes || /^bug fixes and improvements\.?$/i.test(notes)) fail(`Release notes for ${version} are empty or still the placeholder: ${rel(file)}`);
 if (notes.length > 1500) fail(`Release notes for ${version} are ${notes.length} characters; the Microsoft Store allows 1500.`);
 
-const linked = () => { try { return lstatSync(fastlaneFile).isSymbolicLink() && readlinkSync(fastlaneFile) === target; } catch { return false; } };
-if (link && !linked()) {
-  mkdirSync(fastlaneDir, { recursive: true });
-  try { unlinkSync(fastlaneFile); } catch {}
-  symlinkSync(target, fastlaneFile);
+const linked = (fastlaneFile) => { try { return lstatSync(fastlaneFile).isSymbolicLink() && readlinkSync(fastlaneFile) === target; } catch { return false; } };
+for (const fastlaneFile of fastlaneFiles) {
+  if (link && !linked(fastlaneFile)) {
+    mkdirSync(fastlaneDir, { recursive: true });
+    try { unlinkSync(fastlaneFile); } catch {}
+    symlinkSync(target, fastlaneFile);
+  }
+  if (!linked(fastlaneFile)) fail(`${rel(fastlaneFile)} must be a symlink to ${target}; run: node build/release-notes.mjs --link`);
 }
-if (!linked()) fail(`${rel(fastlaneFile)} must be a symlink to ${target}; run: node build/release-notes.mjs --link`);
 console.log(platform ? filterForPlatform(notes, platform) : notes);
