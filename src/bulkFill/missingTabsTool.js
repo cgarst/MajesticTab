@@ -19,6 +19,7 @@ import { createFillRun } from './fillRun.js';
 // How many songs are asked for at once: the services download and convert audio, so one at a time
 const FETCH_AT_ONCE = 1;
 import { fetchTabForSong, fetchAudioForSong } from './fetchForSong.js';
+import { tabSeconds } from './tabLength.js';
 import { setGuideTarget } from './guideTarget.js';
 import { linkedVideoId, watchAddress, copyLinkedVideoMap } from './linkedVideo.js';
 import { loadFillState, saveFillState, snapshotOf, reconcileRestoredItems, clearStaleAdded } from './fillStore.js';
@@ -46,7 +47,7 @@ function uncheckedGpTabs(songs, lib = getFolderLibrary(), checked = readEmbedded
     return out;
 }
 const songVideo = (song) => linkedVideoId(getFolderLibrary()?.getSong(song.id));
-const fetchAudio = (song, source, options) => fetchAudioForSong(song, source, { ...options, videoId: songVideo(song) });
+const fetchAudio = (song, source, options) => fetchAudioForSong(song, source, { ...options, videoId: songVideo(song), lengths: () => tabSeconds(song) });
 /** Adds the audio to the song; audio that came from the song's own video takes the video's sync points. */
 async function attachAudio(file, song, options) {
     const added = await attachAudioToSong(file, song, options);
@@ -731,7 +732,16 @@ export function renderMissingTabsTool(container) {
                 }
             };
             try {
-                const res = await tauri.core.invoke('bulk_fill_run', { mode, songs: nativeSongs, onEvent: channel });
+                // The run is in Rust, which cannot read a score: it is told how long each song's tabs play
+                if (mode === 'audio') {
+                    for (const song of nativeSongs) {
+                        if (run.run.stopping) break;
+                        song.lengths = await tabSeconds(song);
+                    }
+                }
+                const res = run.run.stopping
+                    ? { status: 'cancelled' }
+                    : await tauri.core.invoke('bulk_fill_run', { mode, songs: nativeSongs, onEvent: channel });
                 if (res?.status === 'error' && res.error) run.run.error = res.error;
                 if (res?.status === 'cancelled') run.run.stopped = true;
                 for (const r of res?.results || []) {

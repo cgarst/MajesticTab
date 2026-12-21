@@ -13,7 +13,7 @@ globalThis.location ??= globalThis.window.location;
 globalThis.document ??= { readyState: 'loading', addEventListener: () => {}, removeEventListener: () => {}, getElementById: () => null, querySelector: () => null, createElement: () => ({}), body: { appendChild: () => {} }, documentElement: { addEventListener: () => {}, classList: { contains: () => false, add: () => {}, remove: () => {} } } };
 
 const { createFillRun } = await import('../src/bulkFill/fillRun.js');
-const { fetchTabForSong, fetchAudioForSong, confidentChoice } = await import('../src/bulkFill/fetchForSong.js');
+const { fetchTabForSong, fetchAudioForSong, confidentChoice, lengthChoice } = await import('../src/bulkFill/fetchForSong.js');
 const { listMissingTabSongs, listMissingAudioSongs } = await import('../src/bulkFill/missingTabsTool.js');
 const { linkedVideoId, watchAddress, copyLinkedVideoMap } = await import('../src/bulkFill/linkedVideo.js');
 
@@ -130,6 +130,20 @@ test('only the one option that is plainly the song is chosen without asking', ()
     assert.equal(confidentChoice(options, song('a', 'Pull Me Under', 'Dream Theater'))?.value, '1');
     assert.equal(confidentChoice(options, song('a', 'Pull Me Under', 'Other Band')), null);
     assert.equal(confidentChoice([options[0], { ...options[0], value: '3' }], song('a', 'Pull Me Under', 'Dream Theater')), null);
+});
+
+test('of several matches with the same name, the one as long as the tab is chosen', async () => {
+    const s = song('a', 'Porcelain Heart', 'Opeth');
+    const options = [{ label: 'Porcelain Heart', detail: 'Opeth', value: 'full', seconds: 481 }, { label: 'Porcelain Heart', detail: 'Opeth', value: 'edit', seconds: 301 }];
+    assert.equal(lengthChoice(options, s, [474])?.value, 'full');
+    assert.equal(lengthChoice(options, s, [200]), null);
+    assert.equal(lengthChoice(options, s, []), null);
+    assert.equal(lengthChoice(options, s, [474, 300]), null);
+    const twins = [{ ...options[0], value: 'a', views: 10 }, { ...options[0], value: 'b', seconds: 480, views: 900 }];
+    assert.equal(lengthChoice(twins, s, [474])?.value, 'b');
+    const asked = [];
+    const ask = async (_, input) => { asked.push(input); return asked.length === 1 ? { choose: { options, addressFor: (v) => `https://s1.test/${v}` } } : { file: new File(['a'], 'a.m4a'), sourceUrl: input }; };
+    assert.equal((await fetchAudioForSong(s, SRC('s1'), { ask, lengths: async () => [474] })).sourceUrl, 'https://s1.test/full');
 });
 
 test('fetchTabForSong: file, choice, missing and a failure that ends the run', async () => {

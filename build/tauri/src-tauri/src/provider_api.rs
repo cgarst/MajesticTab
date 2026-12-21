@@ -40,6 +40,11 @@ pub struct Match {
     pub detail: String,
     pub value: String,
     pub address: String,
+    /// A video's length, when the server gives it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub views: Option<u64>,
 }
 
 #[derive(Debug)]
@@ -260,7 +265,8 @@ fn matches_of(body: &Value, base: &Url, audio: bool) -> Vec<Match> {
             let id = m.get(key)?.as_str()?;
             let title = m.get("title")?.as_str()?;
             let (label, detail) = if audio { video_names(title, text(m, "author")) } else { (title.to_string(), text(m, "author").to_string()) };
-            Some(Match { label, detail, value: id.to_string(), address: item_address(base, audio, id) })
+            let seconds = if audio { number(m.get("lengthSeconds")).filter(|n| *n > 0) } else { None };
+            Some(Match { label, detail, value: id.to_string(), address: item_address(base, audio, id), seconds, views: number(m.get("viewCount")) })
         })
         .take(MAX_MATCHES)
         .collect()

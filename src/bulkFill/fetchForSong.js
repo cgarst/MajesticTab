@@ -13,10 +13,31 @@ import { sameArtist, sameTitle } from '../bulkImport/pairing.js';
 import { asAudio } from '../audioSync/serviceAudio.js';
 import { watchAddress } from './linkedVideo.js';
 
+/** How far a match's length may be from the tab's playing time and still be that recording. */
+const LENGTH_TOLERANCE_S = 15;
+
+const plainMatches = (options, song) => (options || []).filter((o) => sameTitle(o.label, song.title) && sameArtist(o.detail, song.artist));
+
 /** The one option that is plainly this song (same title, same artist), or null when none or several are. */
 export function confidentChoice(options, song) {
-    const hits = (options || []).filter((o) => sameTitle(o.label, song.title) && sameArtist(o.detail, song.artist));
+    const hits = plainMatches(options, song);
     return hits.length === 1 ? hits[0] : null;
+}
+
+/**
+ * Among several options that are plainly this song, the one that is as long as a tab plays. Several that long, and as long
+ * as each other, are taken to be one recording: the most viewed wins. Null when none fits, when those that fit differ in
+ * length, or when no view counts tell them apart.
+ * @param {number[]} lengths the playing time of the song's tabs, in seconds (tabLength.js)
+ */
+export function lengthChoice(options, song, lengths) {
+    const close = plainMatches(options, song)
+        .filter((o) => o.seconds > 0 && (lengths || []).some((s) => Math.abs(o.seconds - s) <= LENGTH_TOLERANCE_S));
+    if (close.length < 2) return close[0] || null;
+    const seconds = close.map((o) => o.seconds);
+    if (Math.max(...seconds) - Math.min(...seconds) > LENGTH_TOLERANCE_S) return null;
+    const most = close.reduce((best, o) => ((o.views || 0) > (best.views || 0) ? o : best));
+    return most.views > 0 ? most : null;
 }
 
 async function fetchForSong(song, source, options = {}, audio = false) {
@@ -25,7 +46,11 @@ async function fetchForSong(song, source, options = {}, audio = false) {
     const input = options.address || options.query || formatSearchQuery(song.artist, song.title);
     const found = await ask(source, input, { audio, signal, onProgress });
     if (found?.choose) {
-        const pick = confidentChoice(found.choose.options, song);
+        let pick = confidentChoice(found.choose.options, song);
+        // The tabs are read only when the names alone leave several
+        if (!pick && !options.address && options.lengths && plainMatches(found.choose.options, song).length > 1) {
+            pick = lengthChoice(found.choose.options, song, await options.lengths());
+        }
         if (pick && !options.address) return fetchForSong(song, source, { ...options, ask, address: found.choose.addressFor(pick.value) }, audio);
         return { kind: 'choose', choose: found.choose };
     }
@@ -51,7 +76,8 @@ export function fetchTabForSong(song, source, options = {}) {
 
 /**
  * Asks an audio-capable search provider for one song's audio file. With `options.videoId` (the song's own video) that
- * video is asked for first; the search by artist and title follows when the provider cannot get it.
+ * video is asked for first; the search by artist and title follows when the provider cannot get it. `options.lengths`
+ * (async, the tabs' playing times) settles a search with several matches of the same name.
  */
 export async function fetchAudioForSong(song, source, options = {}) {
     if (options.videoId && !options.address && !options.query) {

@@ -45,6 +45,9 @@ pub struct FillSong {
     pub title: String,
     pub artist: String,
     pub targets: Vec<FillTarget>,
+    /// How long the song's tabs play, in seconds (src/bulkFill/tabLength.js).
+    #[serde(default)]
+    pub lengths: Vec<f64>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -98,6 +101,11 @@ fn fold_text(s: &str) -> String {
         .join(" ")
 }
 
+/// As LENGTH_TOLERANCE_S in src/bulkFill/fetchForSong.js.
+const LENGTH_TOLERANCE_S: f64 = 15.0;
+
+/// The one match with the song's title and artist. Of several, the one as long as a tab plays; of several that long and as
+/// long as each other, the most viewed.
 fn confident_choice<'a>(options: &'a [Match], song: &FillSong) -> Option<&'a Match> {
     let want_title = fold_text(&song.title);
     let want_artist = fold_text(&song.artist);
@@ -105,7 +113,20 @@ fn confident_choice<'a>(options: &'a [Match], song: &FillSong) -> Option<&'a Mat
         .iter()
         .filter(|o| fold_text(&o.label) == want_title && (want_artist.is_empty() || fold_text(&o.detail) == want_artist))
         .collect();
-    if hits.len() == 1 { Some(hits[0]) } else { None }
+    if hits.len() < 2 {
+        return hits.first().copied();
+    }
+    let as_long = |o: &&Match| o.seconds.is_some_and(|n| song.lengths.iter().any(|s| (n as f64 - s).abs() <= LENGTH_TOLERANCE_S));
+    let close: Vec<&Match> = hits.into_iter().filter(as_long).collect();
+    if close.len() < 2 {
+        return close.first().copied();
+    }
+    let lengths = close.iter().filter_map(|o| o.seconds);
+    if lengths.clone().max()? - lengths.min()? > LENGTH_TOLERANCE_S as u64 {
+        return None;
+    }
+    // The first of equals, as the server lists the best first
+    close.into_iter().rev().max_by_key(|o| o.views).filter(|o| o.views.is_some_and(|n| n > 0))
 }
 
 /// Asks one provider for one song: searches, takes the match that is plainly this song, and waits while the server makes the file.
@@ -324,10 +345,22 @@ mod tests {
 
     #[test]
     fn confident_choice_requires_a_single_exact_match() {
-        let song = FillSong { id: "s1".into(), title: "Pull Me Under".into(), artist: "Dream Theater".into(), targets: vec![] };
-        let of = |label: &str, value: &str| Match { label: label.into(), detail: "Dream Theater".into(), value: value.into(), address: String::new() };
+        let song = FillSong { id: "s1".into(), title: "Pull Me Under".into(), artist: "Dream Theater".into(), targets: vec![], lengths: vec![] };
+        let of = |label: &str, value: &str| Match { label: label.into(), detail: "Dream Theater".into(), value: value.into(), address: String::new(), seconds: None, views: None };
         let single = [of("Pull Me Under", "1"), of("Pull Me Under (Live)", "2")];
         assert_eq!(confident_choice(&single, &song).map(|m| m.value.as_str()), Some("1"));
         assert!(confident_choice(&[of("Pull Me Under", "1"), of("Pull Me Under", "3")], &song).is_none());
+
+        // Two of the same name: the tab's playing time decides, when it fits only one
+        let both = [Match { seconds: Some(481), ..of("Pull Me Under", "1") }, Match { seconds: Some(301), ..of("Pull Me Under", "3") }];
+        let timed = |lengths: Vec<f64>| FillSong { lengths, ..FillSong { id: "s1".into(), title: "Pull Me Under".into(), artist: "Dream Theater".into(), targets: vec![], lengths: vec![] } };
+        assert_eq!(confident_choice(&both, &timed(vec![474.0])).map(|m| m.value.as_str()), Some("1"));
+        assert!(confident_choice(&both, &timed(vec![200.0])).is_none());
+        assert!(confident_choice(&both, &timed(vec![474.0, 300.0])).is_none());
+        let twins = [
+            Match { seconds: Some(481), views: Some(10), ..of("Pull Me Under", "1") },
+            Match { seconds: Some(480), views: Some(900), ..of("Pull Me Under", "3") },
+        ];
+        assert_eq!(confident_choice(&twins, &timed(vec![474.0])).map(|m| m.value.as_str()), Some("3"));
     }
 }

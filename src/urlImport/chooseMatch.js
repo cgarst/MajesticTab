@@ -10,6 +10,12 @@ const CLOSE_MS = 150;
 export const SKIP_MATCH = Symbol('skip');
 export const MATCH_HANDLED = Symbol('handled');
 
+/** The line under a match's title: its artist, and how long it is when known. */
+export function matchDetail({ detail, seconds }) {
+    const length = seconds > 0 ? `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}` : '';
+    return [detail, length].filter(Boolean).join(' • ');
+}
+
 /**
  * @param {{title: string, query: string, options: {label: string, detail: string, value: string}[], canSkip?: boolean, onSearch?: (query: string) => Promise<{options?: Array, title?: string, query?: string, added?: boolean}>}} choose from probeAddress
  * @returns {Promise<string|typeof SKIP_MATCH|typeof MATCH_HANDLED|null>}
@@ -82,10 +88,11 @@ export function chooseMatch({ title, query, options, canSkip = false, onSearch =
                 name.className = 'match-title';
                 name.textContent = option.label;
                 row.appendChild(name);
-                if (option.detail) {
+                const under = matchDetail(option);
+                if (under) {
                     const detail = document.createElement('span');
                     detail.className = 'match-detail';
-                    detail.textContent = option.detail;
+                    detail.textContent = under;
                     row.appendChild(detail);
                 }
                 row.addEventListener('click', () => finish(option.value));

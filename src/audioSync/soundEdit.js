@@ -35,6 +35,7 @@ import { autoMap, canAutoMap } from './autoMap.js';
 import { AUDIO_FILES_CHANGED_EVENT } from './audioBackup.js';
 import { isJamHosting } from './jamBridge.js';
 import { findAudioService, requestAudio, copyVideoMap } from './serviceAudio.js';
+import { matchDetail } from '../urlImport/chooseMatch.js';
 import { openAudioSearch, openInBrowser } from '../webSearch.js';
 import { checkAudioFit, videoLink } from './needsAudio.js';
 import { makeProvenance } from '../provenance.js';
@@ -1048,7 +1049,7 @@ function getView(wrap, params) {
     search.append(submit);
     wrap.append(label, input, search, error);
     if (params.matches) {
-        wrap.append(heading('Matches'), ...params.matches.map((m) => row(m.label, m.detail,
+        wrap.append(heading('Matches'), ...params.matches.map((m) => row(m.label, matchDetail(m),
             () => start({ address: m.address, videoId: extractVideoId(m.value), name: m.label }))));
     }
     wrap.append(heading('Or add it another way'),

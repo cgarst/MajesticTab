@@ -125,7 +125,8 @@
 <p><code>GET /api/v1/search?q=&lt;words&gt;&amp;type=tab</code> returns a list, best match first. MajesticTab ignores entries whose <code>type</code> is not <code>tab</code>.</p>
 <pre><code>[{ "type": "tab", "tabId": "123", "title": "Song", "author": "Artist" }]</code></pre>
 <p><code>GET /api/v1/search?q=&lt;words&gt;&amp;type=video</code> returns matches for a song's audio. An Invidious-compatible API calls each one a video.</p>
-<pre><code>[{ "type": "video", "videoId": "dQw4w9WgXcQ", "title": "Artist - Song", "author": "Artist" }]</code></pre>
+<pre><code>[{ "type": "video", "videoId": "dQw4w9WgXcQ", "title": "Artist - Song", "author": "Artist", "lengthSeconds": 212, "viewCount": 4800 }]</code></pre>
+<p><code>lengthSeconds</code> and <code>viewCount</code> are optional. The length is shown on each match, and both help a bulk search choose between matches with the same name.</p>
 
 <h2 id="tabs">A tab</h2>
 <p><code>GET /api/v1/tabs/&lt;tabId&gt;</code> returns the tab's files, best first. MajesticTab takes the first one whose <code>container</code> is <code>mpak</code>, <code>gp</code>, <code>gp3</code>, <code>gp4</code>, <code>gp5</code>, <code>gpx</code>, <code>pdf</code> or <code>txt</code>. <code>url</code> can be a path on the server. <code>clen</code>, the size in bytes, is optional.</p>
