@@ -52,10 +52,10 @@ const SECTIONS = [
     { id: 'player', label: 'Player', icon: 'bi-person' },
     { id: 'appearance', label: 'Appearance', icon: 'bi-palette' },
     { id: 'reading', label: 'Reading', icon: 'bi-book' },
+    { id: 'sound', label: 'Sound', icon: 'bi-soundwave', needsLibrary: true },
     { id: 'controls', label: 'Controls', icon: 'bi-controller' },
     { id: 'websearch', label: 'Web search', icon: 'bi-globe2', needsLibrary: true },
     { id: 'webaccess', label: 'Remote access', icon: 'bi-phone', desktopOnly: true },
-    { id: 'sound', label: 'Sound', icon: 'bi-soundwave', needsLibrary: true },
     { id: 'updates', label: 'Updates', icon: 'bi-arrow-repeat' },
     { id: 'about', label: 'About', icon: 'bi-info-circle' }
 ];
