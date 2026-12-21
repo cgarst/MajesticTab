@@ -681,7 +681,7 @@ export function initSettingsPage() {
     if (libraryRows) panes.library?.appendChild(writesLibrary(upkeep));   // every upkeep task writes
     // Classical tab sits in Data management, above the Danger zone; renderClasstabPane fills it
     const classtabHost = el('div', 'classtab-host');
-    if (!remote) panes.library?.appendChild(classtabHost);
+    panes.library?.appendChild(writesLibrary(classtabHost));
     // Remove the old library (oldLibraryRemoval.js): shown only on a device that converted it
     const oldLibTask = taskRow('oldlib', 'Remove the old library', 'Frees the space your library took before it was converted.', 'Remove', true, 'Remove the old library');
     oldLibTask[0].hidden = true;

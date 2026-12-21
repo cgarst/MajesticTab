@@ -6,7 +6,9 @@
 //!     page is served. With "Require a pairing code" off, every browser is let in and none is recorded.
 //!   - Every path a browser names is under "/library", which maps to the library folder. Nothing outside it can be named or reached
 //!     (`resolve`), and no Tauri command is forwarded.
-//!   - The one way out to the network is a search provider's API (provider_api.rs), and only providers saved in the library.
+//!   - The ways out to the network are a search provider's API (provider_api.rs), only for providers saved in the library, and,
+//!     with "Allow changes" on, the Classical tab archive from its one fixed address.
+//!   - `seed` hands a paired browser what the app keeps outside the folder (webSeed.js): settings, recents, the library index.
 //!   - Browsers can only read unless "Allow changes" is on; `call` refuses every write itself.
 //!   - Each paired browser is listed in Settings and can be removed on its own. Its token never reaches a page.
 //!   - `Host` must be an IP address, localhost or a .local name (DNS rebinding), an `Origin` must match it, and API calls carry a
@@ -18,8 +20,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use library_read::path_source::PathSource;
@@ -110,6 +112,8 @@ struct Context {
     changed: Box<dyn Fn() + Send + Sync>,
     /// A browser asked to split songs, or to stop: the app does it, the audio being here already.
     split: Box<dyn Fn(Value) + Send + Sync>,
+    /// A browser asked for what the app keeps itself (webSeed.js): the app answers with `web_host_seed_put`.
+    seed: Box<dyn Fn(u64, String) + Send + Sync>,
 }
 
 struct Running {
@@ -124,6 +128,44 @@ static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
 
 /// What the app last said about splitting (bulkStems/bulkStemsTool.js), for browsers to show.
 static SPLIT_STATE: Mutex<Value> = Mutex::new(Value::Null);
+
+/// Browsers waiting for the app's answer, by request number.
+static SEEDS: Mutex<BTreeMap<u64, mpsc::Sender<String>>> = Mutex::new(BTreeMap::new());
+static SEED_NEXT: AtomicU64 = AtomicU64::new(1);
+/// How long a browser waits for the app, which may be busy reading a library.
+const SEED_WAIT: Duration = Duration::from_secs(10);
+
+/// The one address the archive is fetched from for a browser (src/classtab/download.js names the same).
+const CLASSTAB_ZIP_URL: &str = "https://www.classtab.org/zip/classtab.zip";
+const CLASSTAB_MAX: usize = 200 * 1024 * 1024;
+
+fn ask_app(context: &Context, part: &str) -> Result<String, String> {
+    let id = SEED_NEXT.fetch_add(1, Ordering::SeqCst);
+    let (send, receive) = mpsc::channel();
+    SEEDS.lock().map_err(|e| e.to_string())?.insert(id, send);
+    (context.seed)(id, part.to_string());
+    let answer = receive.recv_timeout(SEED_WAIT).map_err(|_| "The app did not answer".to_string());
+    if let Ok(mut waiting) = SEEDS.lock() {
+        waiting.remove(&id);
+    }
+    answer
+}
+
+fn classtab_zip() -> Result<Vec<u8>, String> {
+    let client = provider_api::client()?;
+    tauri::async_runtime::block_on(async {
+        let unreachable = |_| "The computer could not reach classtab.org".to_string();
+        let mut response = client.get(CLASSTAB_ZIP_URL).send().await.and_then(|r| r.error_for_status()).map_err(unreachable)?;
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(unreachable)? {
+            if bytes.len() + chunk.len() > CLASSTAB_MAX {
+                return Err("The download is too large".to_string());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(bytes)
+    })
+}
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -198,7 +240,7 @@ struct Allow {
     code: bool,
 }
 
-fn start(root: PathBuf, devices_file: PathBuf, port: u16, allow: Allow, assets: Box<dyn Fn(&str) -> Option<Asset> + Send + Sync>, changed: Box<dyn Fn() + Send + Sync>, split: Box<dyn Fn(Value) + Send + Sync>) -> Result<Running, String> {
+fn start(root: PathBuf, devices_file: PathBuf, port: u16, allow: Allow, assets: Box<dyn Fn(&str) -> Option<Asset> + Send + Sync>, changed: Box<dyn Fn() + Send + Sync>, split: Box<dyn Fn(Value) + Send + Sync>, seed: Box<dyn Fn(u64, String) + Send + Sync>) -> Result<Running, String> {
     let root = root.canonicalize().map_err(|e| format!("The library folder is not available: {e}"))?;
     let loopback = || -> Result<(Arc<Server>, std::net::SocketAddr), String> {
         let server = Server::http(("127.0.0.1", 0)).map_err(|e| format!("Could not open a port: {e}"))?;
@@ -220,6 +262,7 @@ fn start(root: PathBuf, devices_file: PathBuf, port: u16, allow: Allow, assets: 
         assets,
         changed,
         split,
+        seed,
     });
     let stop = Arc::new(AtomicBool::new(false));
     for (server, encrypted) in [(&plain, false), (&secure, true)] {
@@ -541,7 +584,7 @@ fn read_library(root: &Path, body: &[u8]) -> Result<Value, String> {
 fn call(context: &Context, mut request: Request, name: &str, params: &HashMap<String, String>) {
     let at = |key: &str| resolve(&context.root, params.get(key).map(String::as_str).unwrap_or(""));
     let number = |key: &str| params.get(key).and_then(|v| v.parse::<u64>().ok());
-    let writing = matches!(name, "write" | "mkdir" | "rename" | "remove" | "copy" | "split_run");
+    let writing = matches!(name, "write" | "mkdir" | "rename" | "remove" | "copy" | "split_run" | "classtab_zip");
     if (*request.method() == Method::Post) != (writing || name == "library_read" || name == "provider") {
         return send_json(request, 405, json!({ "error": "Method not allowed" }));
     }
@@ -568,6 +611,17 @@ fn call(context: &Context, mut request: Request, name: &str, params: &HashMap<St
         return send_json(request, 200, SPLIT_STATE.lock().map(|s| s.clone()).unwrap_or(Value::Null));
     }
 
+    if name == "seed" {
+        let part = params.get("part").map(String::as_str).unwrap_or("");
+        if !matches!(part, "settings" | "library" | "recents") {
+            return send_json(request, 400, json!({ "error": "Unknown part" }));
+        }
+        return match ask_app(context, part) {
+            Ok(answer) => send(request, 200, "application/json", answer.into_bytes(), Vec::new()),
+            Err(e) => send_json(request, 503, json!({ "error": e })),
+        };
+    }
+
     if name == "provider" {
         return match read_body(&mut request).map_err(ApiError::Other).and_then(|body| ask_provider(&context.root, &body)) {
             Ok(step) => match step {
@@ -587,6 +641,13 @@ fn call(context: &Context, mut request: Request, name: &str, params: &HashMap<St
         // Opening a library makes sure its folder is there: that one is already true
         let there = name == "mkdir" && at("path").is_ok_and(|p| p.is_dir());
         return if there { send_json(request, 200, Value::Null) } else { send_json(request, 403, json!({ "error": CHANGES_OFF })) };
+    }
+
+    if name == "classtab_zip" {
+        return match classtab_zip() {
+            Ok(bytes) => send(request, 200, "application/octet-stream", bytes, Vec::new()),
+            Err(e) => send_json(request, 502, json!({ "error": e })),
+        };
     }
 
     if name == "split_run" {
@@ -722,7 +783,13 @@ pub async fn web_host_start(app: AppHandle, root: String, allow_changes: bool, a
             let _ = app.emit("web-host-split", ask);
         }
     };
-    let running = start(root, devices_file(&app)?, DEFAULT_PORT, Allow { changes: allow_changes, http: allow_http, code: require_code }, Box::new(assets), Box::new(changed), Box::new(split))?;
+    let seed = {
+        let app = app.clone();
+        move |id: u64, part: String| {
+            let _ = app.emit("web-host-seed", json!({ "id": id, "part": part }));
+        }
+    };
+    let running = start(root, devices_file(&app)?, DEFAULT_PORT, Allow { changes: allow_changes, http: allow_http, code: require_code }, Box::new(assets), Box::new(changed), Box::new(split), Box::new(seed))?;
     let out = info(&running);
     *slot = Some(running);
     Ok(out)
@@ -737,6 +804,14 @@ pub fn web_host_status() -> Option<WebHostInfo> {
 pub fn web_host_split_state(state: Value) {
     if let Ok(mut slot) = SPLIT_STATE.lock() {
         *slot = state;
+    }
+}
+
+/// The app's answer to a browser's `seed` request: JSON.
+#[tauri::command]
+pub fn web_host_seed_put(id: u64, body: String) {
+    if let Some(waiting) = SEEDS.lock().ok().and_then(|mut all| all.remove(&id)) {
+        let _ = waiting.send(body);
     }
 }
 
@@ -862,7 +937,10 @@ mod tests {
             };
             fs::read(assets.join(path.trim_start_matches('/'))).ok().map(|b| (b, mime.to_string()))
         };
-        let running = start(root, temp("devices").join("web-access.json"), DEFAULT_PORT, Allow { changes: std::env::var_os("MAJESTICTAB_WEB_READ_ONLY").is_none(), http: std::env::var_os("MAJESTICTAB_WEB_NO_HTTP").is_none(), code: std::env::var_os("MAJESTICTAB_WEB_NO_CODE").is_none() }, Box::new(load), Box::new(|| {}), Box::new(|_| {})).unwrap();
+        // What the app would hand a browser: <MAJESTICTAB_WEB_SEED>/<part>.json
+        let seeds = PathBuf::from(std::env::var("MAJESTICTAB_WEB_SEED").unwrap_or_default());
+        let answer = move |id: u64, part: String| web_host_seed_put(id, fs::read_to_string(seeds.join(format!("{part}.json"))).unwrap_or_else(|_| "{}".into()));
+        let running = start(root, temp("devices").join("web-access.json"), DEFAULT_PORT, Allow { changes: std::env::var_os("MAJESTICTAB_WEB_READ_ONLY").is_none(), http: std::env::var_os("MAJESTICTAB_WEB_NO_HTTP").is_none(), code: std::env::var_os("MAJESTICTAB_WEB_NO_CODE").is_none() }, Box::new(load), Box::new(|| {}), Box::new(|_| {}), Box::new(answer)).unwrap();
         loop {
             println!("port {} code {}", running.front.port, info(&running).code);
             std::thread::sleep(Duration::from_secs(5));

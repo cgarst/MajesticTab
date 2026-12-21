@@ -6720,6 +6720,8 @@ html.web-read-only :is(
   /* Setlists, pins and recents */
   #newSetlistBtn, #renameSetlistBtn, #toggleSetlistEditBtn, #addToSetlistBtn, .add-recent-to-setlist-btn, .setlist-add-songs,
   .pin-song-btn, .pin-artist-btn, #songPinBtn, #toggleRecentsEditBtn,
+  /* Classical tab browser */
+  .ct-pin, .ct-menu [data-act="add"],
   /* Reader */
   #editTextBtn, #saveToLibraryBtn, #manageSongFilesBtn, #songFindAltTabBtn, #pdfAddBookmarkBtn, .pdf-bookmark-delete-btn, #editSoundsBtn, #songAudioBtn, #mapRowBtn,
   #ytSyncEditBtn, #afSyncEditBtn, #ytSyncTapBtn, #afSyncTapBtn,

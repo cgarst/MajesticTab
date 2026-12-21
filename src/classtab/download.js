@@ -4,11 +4,13 @@
 
 import { hasNativeHttp } from '../utils/nativeHttp.js';
 import { ClasstabError } from './archive.js';
+import { isWebRemote } from '../libraryHere.js';
 
 export const CLASSTAB_HOME = 'https://www.classtab.org/';
 export const CLASSTAB_ZIP_URL = 'https://www.classtab.org/zip/classtab.zip';
 
-export const canDownloadArchive = () => hasNativeHttp();
+// A browser on Remote access cannot reach the site itself: the computer fetches the ZIP for it
+export const canDownloadArchive = () => hasNativeHttp() || isWebRemote();
 
 const UNREACHABLE = "Couldn't reach classtab.org. Check your connection, or use a ZIP from this device.";
 
@@ -17,6 +19,14 @@ const UNREACHABLE = "Couldn't reach classtab.org. Check your connection, or use 
  * @returns {Promise<Uint8Array>}
  */
 export async function downloadArchive({ onProgress, signal } = {}) {
+    if (isWebRemote()) {
+        try {
+            return await window.__MT_REMOTE__.classtabZip(signal);
+        } catch (e) {
+            if (signal?.aborted) throw new ClasstabError('Cancelled.', 'cancelled');
+            throw new ClasstabError(e?.message || UNREACHABLE, 'computer');
+        }
+    }
     if (!hasNativeHttp()) throw new ClasstabError(UNREACHABLE, 'no-native-http');
     let res;
     try {

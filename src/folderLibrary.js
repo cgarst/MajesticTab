@@ -29,6 +29,7 @@ import { planFolderMerge, runFolderMerge } from './storage/folderMerge.js';
 import { collectTree, restoreTree as restoreTreeFiles } from './storage/treeBackup.js';
 import { exportSongAsMpak, exportTreeAsMpaks } from './storage/folderExport.js';
 import { readIgnored, RECENTS_LIMIT, listRecords, saveSetlist, setlistFileStem, deleteRecord, pin as pinRecord, unpin as unpinRecord, readPins } from './storage/libraryRecords.js';
+import { seedBrowserCache } from './webSeed.js';
 import { nativePlaceOf, nativeRead as defaultNativeRead, NATIVE_INPUTS_FORMAT } from './libraryReadNative.js';
 
 export const FOLDER_LIBRARY_CACHE_DB = 'majestictab_library_cache';
@@ -313,6 +314,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
                 await made.open({ create: true });
                 state = await cache.load();
                 keptInputs = null; storedInputPaths = null;
+                if (globalThis.window?.__MT_REMOTE__) state = await seedBrowserCache(globalThis.window.__MT_REMOTE__, cache, state);   // what the computer already has
                 if (!state) { const moved = await cache.getKv(MOVED_HASHES_KEY); if (moved) state = { hashes: moved }; }   // just moved here: only the score hashes
                 store = made;
                 return store;
@@ -688,6 +690,13 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             const out = await writeStemGroup(store, view, req);
             if (out.ok || out.partial) { if (started) await started.catch(() => {}); await this.refresh(); }
             return out;
+        },
+        /** What a browser on Remote access starts from (webSeed.js): the recents and, with `index`, the saved state and song inputs. */
+        async exportCache({ index = false } = {}) {
+            if (!on()) return null;
+            await ensureStore();
+            const recents = (await loadCachedRecents()) || [];
+            return index ? { state: await cache.load(), inputs: await cache.loadInputs(), recents } : { recents };
         },
         // ---- recents (in this device's cache database, never in the library folder); each call is null where this device keeps no library ----
         /** Records an open of a path song in the cache (newest first, one entry per path, the last 15). */

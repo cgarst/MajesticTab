@@ -511,6 +511,7 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         web_host::web_host_stop,
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         web_host::web_host_split_state,
+        web_host::web_host_seed_put,
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         web_host::web_host_allow_changes,
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -610,6 +611,7 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         web_host::web_host_stop,
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         web_host::web_host_split_state,
+        web_host::web_host_seed_put,
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         web_host::web_host_allow_changes,
         #[cfg(not(any(target_os = "android", target_os = "ios")))]

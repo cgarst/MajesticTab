@@ -3,6 +3,8 @@
 // this computer only. While it is on the app serves the library folder to paired browsers on the local network, and rereads
 // the library when one of them changes it.
 
+import { serveSeeds } from './webSeed.js';
+
 export const WEB_HOST_KEY = 'majestictab_web_host';
 export const WEB_HOST_CHANGES_KEY = 'majestictab_web_host_changes';   // off unless switched on
 export const WEB_HOST_NO_HTTP_KEY = 'majestictab_web_host_no_http';      // plain http is served unless switched off
@@ -38,6 +40,7 @@ let rescan = null;
 function listen() {
     if (listening) return;
     listening = true;
+    serveSeeds(tauri()).catch((err) => console.warn('[Web access] Browsers start empty:', err));
     serveSplits().catch((err) => console.warn('[Web access] Bulk separation is not offered:', err));
     tauri().event?.listen('web-host-changed', () => {
         for (const fn of listeners) fn();

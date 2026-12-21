@@ -1099,7 +1099,7 @@ async function initAppInner() {
     initSynthPlayer();
     initMidiSynthUi(getCurrentFile);
     initWebReadOnly();
-    if (libraryHere() && !isWebRemote()) initClasstabSongMenu(getCurrentFile);   // it reads the stored archive, which a browser does not keep
+    if (libraryHere()) initClasstabSongMenu(getCurrentFile);   // it reads the archive in the library folder
     // A pack opened from a file keeps its data only while it is open: remove what an earlier session left, and what this one
     // leaves when the page closes
     import('./mpakSession.js').then((m) => {

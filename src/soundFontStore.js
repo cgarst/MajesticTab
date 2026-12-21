@@ -4,6 +4,7 @@
 import { parseSoundFontPresets, mergePresetSets, applyProgramMapping, GM_PROGRAM_NAMES } from './soundFontProgramMap.js';
 import { clampNegativeAttenuation, convertStereoSamplesToMono } from './soundFontSanitize.js';
 import { getDB, DB_NAME, STORE_SOUNDFONTS, base64ToArrayBuffer } from './fileStore.js';
+import { cachedFont } from './webFontCache.js';
 import { SOUNDFONT_DIR, fontFilePath, fontMetaPath, fontIdOfPath, serializeFontMeta, parseFontMeta } from './storage/librarySettings.js';
 import { libraryHere } from './libraryHere.js';
 
@@ -137,7 +138,9 @@ export async function getSoundFontData(id) {
         let meta = null;
         try { meta = parseFontMeta(new TextDecoder().decode(await st.read(fontMetaPath(id)))); } catch { meta = null; }
         if (!meta) return null;
-        return toArrayBuffer(await st.read(`${SOUNDFONT_DIR}${meta.file}`));
+        const read = async () => toArrayBuffer(await st.read(`${SOUNDFONT_DIR}${meta.file}`));
+        // Remote access: a large font crosses the network once, then comes from this browser
+        return globalThis.window?.__MT_REMOTE__ ? cachedFont(id, meta.size, read) : read();
     }
     const rec = await request('readonly', s => s.get(id));
     return rec?.data || null;

@@ -6,6 +6,7 @@
 import {
     getCatalogRecord, installArchive, readArchiveEntry, onArchiveChange, ClasstabError
 } from './archive.js';
+import { READ_ONLY_CLASS } from '../webReadOnly.js';
 import { canDownloadArchive, downloadArchive, readLocalZip, CLASSTAB_HOME, CLASSTAB_ZIP_URL } from './download.js';
 import { composerList, browse, pieceFacts, composerHeading, passesFilters, composerHasEra, catalogEras, nameParts, pieceMatcher, FILTERS, MORE_FILTERS } from './catalog.js';
 import { resolvePins, isPiecePinned, isComposerPinned, togglePiecePinChecked, toggleComposerPinChecked } from './pins.js';
@@ -209,6 +210,11 @@ export function renderClasstabTool(container, { onDepth } = {}) {
     };
 
     function renderEmpty() {
+        // Remote access with changes off: the computer's archive is all there is
+        if (document.documentElement.classList.contains(READ_ONLY_CLASS)) {
+            root.innerHTML = '<header class="ct-head"><p class="ct-sub">The computer has no archive yet. Download it there, or turn on Allow changes under Remote access.</p></header>';
+            return;
+        }
         const native = canDownloadArchive();
         root.innerHTML = `
         <header class="ct-head">

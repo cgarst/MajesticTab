@@ -205,5 +205,71 @@
     const splitState = () => get('split', {});
     const splitRun = (ask) => post('split_run', {}, JSON.stringify(ask));
 
-    global.__MT_REMOTE__ = { invoke, fs, libraryRead, providerStep, allowsChanges, splitState, splitRun };
+    // ---- what the computer keeps itself (webSeed.js) ----
+
+    const seed = (part) => get('seed', { part });
+    const classtabZip = async (signal) => new Uint8Array(await (await global.fetch('/__web/classtab_zip', { method: 'POST', headers: { 'x-mt': '1' }, cache: 'no-store', signal })
+        .then(async (r) => { if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || `The computer answered ${r.status}`); return r; })).arrayBuffer());
+
+    const SEEDED = 'mt_web_seeded';   // what each setting was when the computer gave it, hashed
+    const PER_SONG = 'majestictab_folderlib_device';   // one entry holding a setting per song and kind: merged one by one
+
+    const mark = (value) => {
+        let h = 0x811c9dc5;
+        for (let i = 0; i < value.length; i++) h = Math.imul(h ^ value.charCodeAt(i), 0x01000193) >>> 0;
+        return `${value.length}:${h.toString(36)}`;
+    };
+
+    // The computer's value holds until this browser changes (or removes) it: then the browser's stays
+    function follow(mine, theirs, seeded) {
+        const values = { ...mine };
+        const marks = {};
+        for (const key of new Set([...Object.keys(theirs), ...Object.keys(seeded)])) {
+            const have = mine[key];
+            const untouched = seeded[key] === undefined ? have === undefined || have === theirs[key] : have !== undefined && mark(have) === seeded[key];
+            if (!untouched) {
+                if (seeded[key] !== undefined) marks[key] = seeded[key];
+            } else if (theirs[key] === undefined) {
+                delete values[key];
+            } else {
+                values[key] = theirs[key];
+                marks[key] = mark(theirs[key]);
+            }
+        }
+        return { values, marks };
+    }
+
+    const parsed = (text) => { try { const v = JSON.parse(text || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
+
+    function applySettings(storage, theirs) {
+        const seeded = parsed(storage.getItem(SEEDED));
+        const mineSongs = parsed(storage.getItem(PER_SONG));
+        const songs = follow(mineSongs, parsed(theirs[PER_SONG]), seeded.songs || {});
+        const plain = { ...theirs };
+        delete plain[PER_SONG];
+        const keys = new Set([...Object.keys(plain), ...Object.keys(seeded.settings || {})]);
+        const mine = {};
+        for (const key of keys) { const v = storage.getItem(key); if (v !== null) mine[key] = v; }
+        const settings = follow(mine, plain, seeded.settings || {});
+        const put = (key, value) => { try { storage.setItem(key, value); } catch { /* full: the browser's own stays */ } };
+        for (const key of keys) {
+            if (settings.values[key] === undefined) storage.removeItem(key);
+            else if (settings.values[key] !== mine[key]) put(key, settings.values[key]);
+        }
+        if (Object.keys(songs.values).length) put(PER_SONG, JSON.stringify(songs.values));
+        put(SEEDED, JSON.stringify({ settings: settings.marks, songs: songs.marks }));
+    }
+
+    // Before any of the app's scripts read a setting, so this one request holds the page
+    if (global.XMLHttpRequest && global.localStorage) {
+        try {
+            const ask = new global.XMLHttpRequest();
+            ask.open('GET', '/__web/seed?part=settings', false);
+            ask.setRequestHeader('x-mt', '1');
+            ask.send();
+            if (ask.status === 200) applySettings(global.localStorage, JSON.parse(ask.responseText).storage || {});
+        } catch (err) { global.console?.warn('[Remote access] the settings of the computer did not come:', err); }
+    }
+
+    global.__MT_REMOTE__ = { invoke, fs, libraryRead, providerStep, allowsChanges, splitState, splitRun, seed, classtabZip };
 })(globalThis);
