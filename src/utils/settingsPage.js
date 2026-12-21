@@ -471,8 +471,10 @@ function buildBackgroundRows() {
         keep.querySelector('input').checked = keepRunningOn();
         const on = await openAtLogin().catch(() => null);
         login.hidden = on === null;
-        login.classList.toggle('is-disabled', !keepRunningOn());
-        login.querySelector('input').disabled = !keepRunningOn();
+        // It can be turned on in the system's settings, and must then still be possible to turn off here
+        const off = !keepRunningOn() && !on;
+        login.classList.toggle('is-disabled', off);
+        login.querySelector('input').disabled = off;
         login.querySelector('input').checked = Boolean(on);
     };
     refreshers.push(refresh);

@@ -13,8 +13,15 @@ const TRAY_ID: &str = "background";
 static KEEP: AtomicBool = AtomicBool::new(false);
 static HIDDEN: AtomicBool = AtomicBool::new(false);
 
+/// Whether the system opened the app at login. The Mac App Store build learns it only while it is launching (`setup`).
 pub fn launched_at_login() -> bool {
-    std::env::args().skip(1).any(|arg| arg == LOGIN_ARG)
+    if std::env::args().skip(1).any(|arg| arg == LOGIN_ARG) {
+        return true;
+    }
+    #[cfg(not(feature = "login-entry"))]
+    return crate::login_item::started_by_it();
+    #[cfg(feature = "login-entry")]
+    false
 }
 
 /// Whether the window is out of sight on purpose: nothing that runs at start may show it then.
@@ -25,6 +32,11 @@ pub fn is_hidden() -> bool {
 /// A login launch has its icon before the page loads, so the app can be reached and quit even if the page never runs.
 pub fn setup(app: &mut tauri::App) -> tauri::Result<()> {
     if !launched_at_login() {
+        // The Mac App Store build's window is made hidden, since this is not known any earlier (lib.rs)
+        #[cfg(all(target_os = "macos", not(feature = "login-entry")))]
+        if let Some(window) = app.get_window("main") {
+            window.show()?;
+        }
         return Ok(());
     }
     KEEP.store(true, Ordering::SeqCst);
@@ -141,32 +153,33 @@ pub fn background_is_hidden() -> bool {
     is_hidden()
 }
 
-/// Whether the app opens at login; None in a build that cannot set it (the store packages).
-#[tauri::command]
+/// Whether the app opens at login; None where that cannot be set.
+/// Off the main thread: the store's calls wait for the system.
+#[tauri::command(async)]
 pub fn background_open_at_login(app: AppHandle) -> Option<bool> {
-    #[cfg(feature = "open-at-login")]
+    #[cfg(feature = "login-entry")]
     {
         use tauri_plugin_autostart::ManagerExt;
         return app.autolaunch().is_enabled().ok();
     }
-    #[cfg(not(feature = "open-at-login"))]
+    #[cfg(not(feature = "login-entry"))]
     {
         let _ = app;
-        None
+        crate::login_item::status()
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn background_set_open_at_login(app: AppHandle, on: bool) -> Result<(), String> {
-    #[cfg(feature = "open-at-login")]
+    #[cfg(feature = "login-entry")]
     {
         use tauri_plugin_autostart::ManagerExt;
         let login = app.autolaunch();
         return if on { login.enable() } else { login.disable() }.map_err(|e| e.to_string());
     }
-    #[cfg(not(feature = "open-at-login"))]
+    #[cfg(not(feature = "login-entry"))]
     {
-        let _ = (app, on);
-        Err("This build cannot open at login".into())
+        let _ = app;
+        crate::login_item::set(on)
     }
 }

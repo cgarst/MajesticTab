@@ -9,14 +9,15 @@ edition = "2021"
 
 [features]
 # Store channels turn these off (see build/channels.mjs); build-tauri.mjs rewrites `default` per channel.
-default = ["self-update", "stem-split", "open-at-login"]
+default = ["self-update", "stem-split", "login-entry"]
 debug-tools = ["tauri/devtools"]
 # In-app updater (desktop only; the dependency does not exist on mobile)
 self-update = ["dep:tauri-plugin-updater"]
 # Splitting a recording into stems (Windows x64, macOS on Apple silicon, iOS, and Android arm64 and x86_64: nowhere else)
 stem-split = ["dep:separator", "dep:fs4"]
-# Opening at login (Windows and macOS; the store packages need another way and leave it out)
-open-at-login = ["dep:tauri-plugin-autostart"]
+# Open at login by a startup entry of the app's own (Windows and macOS). The store packages leave it out and use the
+# system's login items (src/login_item.rs).
+login-entry = ["dep:tauri-plugin-autostart"]
 # The model comes in the Android package instead of being downloaded (the F-Droid channel)
 bundled-model = []
 
@@ -66,6 +67,10 @@ tauri-plugin-updater = { version = "2", optional = true }
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-autostart = { version = "2", optional = true }
+
+# The Microsoft Store package's startup task (src/login_item.rs)
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.62", features = ["ApplicationModel", "ApplicationModel_Activation"] }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
 objc2 = "0.6"

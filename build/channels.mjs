@@ -9,7 +9,7 @@ export const DEFAULT_CHANNEL = 'direct';
 const FULL = {
   extensions: 'full', // 'full' | 'off'
   selfUpdate: true,
-  openAtLogin: true, // Windows and macOS: the store packages need their own login items, not written yet
+  loginEntry: true, // Open at login on Windows and macOS by a startup entry of the app's own
   // Splitting a recording into stems: Windows x64 (direct and Microsoft Store), macOS on Apple silicon (direct and Mac App Store), iOS
   // (built from source and the App Store) and Android arm64 and x86_64 (direct and Play). The targets are in
   // tauri/src-tauri/build.rs. The F-Droid channel (Android arm64 and x86_64) compiles ONNX Runtime itself (`ortFromSource`, build-ort.mjs),
@@ -22,8 +22,8 @@ const STORE_BUILD = {
   selfUpdate: false,
 };
 
-// The Microsoft Store and Mac App Store packages
-const NO_LOGIN_ITEM = { openAtLogin: false };
+// The Microsoft Store and Mac App Store packages may not write one: they use the system's login items (login_item.rs)
+const STORE_LOGIN_ITEM = { loginEntry: false };
 
 export const channels = {
   direct: {
@@ -52,7 +52,7 @@ export const channels = {
   },
   'appstore-mac': {
     platforms: ['macos'],
-    capabilities: { ...FULL, ...STORE_BUILD, ...NO_LOGIN_ITEM, stemSplit: true },
+    capabilities: { ...FULL, ...STORE_BUILD, ...STORE_LOGIN_ITEM, stemSplit: true },
   },
   flatpak: {
     platforms: ['linux'],
@@ -65,7 +65,7 @@ export const channels = {
   },
   msstore: {
     platforms: ['windows'],
-    capabilities: { ...FULL, ...STORE_BUILD, ...NO_LOGIN_ITEM, stemSplit: true },
+    capabilities: { ...FULL, ...STORE_BUILD, ...STORE_LOGIN_ITEM, stemSplit: true },
   },
 };
 
@@ -84,11 +84,11 @@ export function resolveChannel(id) {
 
 /** Cargo features the channel builds with (build/tauri/src-tauri/Cargo.toml replaces its `default` with these). */
 export function cargoFeatures(id) {
-  const { selfUpdate, stemSplit, bundledModel, openAtLogin } = channels[id].capabilities;
+  const { selfUpdate, stemSplit, bundledModel, loginEntry } = channels[id].capabilities;
   return [
     ...(selfUpdate ? ['self-update'] : []),
     ...(stemSplit ? ['stem-split'] : []),
     ...(bundledModel ? ['bundled-model'] : []),
-    ...(openAtLogin ? ['open-at-login'] : []),
+    ...(loginEntry ? ['login-entry'] : []),
   ];
 }

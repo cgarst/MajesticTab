@@ -11,6 +11,8 @@ mod debug_bridge;
 mod debug_restore;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 mod background;
+#[cfg(all(not(feature = "login-entry"), any(target_os = "windows", target_os = "macos")))]
+mod login_item;
 mod cast;
 mod jam;
 mod library_folder;
@@ -303,9 +305,9 @@ pub fn run() {
     if let Some(window_config) = context.config_mut().app.windows.first_mut() {
         window_config.devtools = Some(true);
     }
-    // Opened at login: the window is made hidden
+    // Opened at login: the window is made hidden. The Mac App Store build can only tell later, so it always starts so.
     #[cfg(any(target_os = "windows", target_os = "macos"))]
-    if background::launched_at_login() {
+    if background::launched_at_login() || cfg!(all(target_os = "macos", not(feature = "login-entry"))) {
         if let Some(window_config) = context.config_mut().app.windows.first_mut() {
             window_config.visible = false;
         }
@@ -478,7 +480,7 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
 
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     let builder = builder.on_window_event(background::on_window_event);
-    #[cfg(all(feature = "open-at-login", any(target_os = "windows", target_os = "macos")))]
+    #[cfg(all(feature = "login-entry", any(target_os = "windows", target_os = "macos")))]
     let builder = builder.plugin(tauri_plugin_autostart::init(
         tauri_plugin_autostart::MacosLauncher::LaunchAgent,
         Some(vec![background::LOGIN_ARG]),

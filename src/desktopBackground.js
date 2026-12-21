@@ -19,7 +19,7 @@ export const inMenuBar = () => /^mac/i.test(globalThis.navigator?.platform || ''
 
 export const keepRunningOn = () => { try { return localStorage.getItem(KEEP_RUNNING_KEY) === '1'; } catch { return false; } };
 
-/** Whether the app opens at login, as the system has it; null where this build cannot set it. */
+/** Whether the app opens at login, as the system has it; null where that cannot be set. */
 export const openAtLogin = () => invoke('background_open_at_login');
 export const setOpenAtLogin = (on) => invoke('background_set_open_at_login', { on });
 
