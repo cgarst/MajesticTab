@@ -25,6 +25,12 @@ pub async fn provider_step(app: AppHandle, provider: Provider, input: String, au
     Ok(said)
 }
 
+/// Checks an address before it is saved as a provider.
+#[tauri::command]
+pub async fn provider_probe(provider: Provider) -> Result<provider_api::Probe, String> {
+    Ok(provider_api::probe(&provider_api::client()?, &provider).await)
+}
+
 fn staging(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     app.path().app_cache_dir().map(|d| d.join("provider-staging")).map_err(|e| e.to_string())
 }

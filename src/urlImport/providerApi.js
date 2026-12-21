@@ -16,6 +16,60 @@ export function isApiTemplate(address) {
     }
 }
 
+const LOCAL_HOST = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|[^/:]+\.local([:/]|$))/i;
+
+/** An address as typed, with a scheme: https, or http for a computer on this network. */
+function withScheme(address) {
+    const text = String(address || '').trim();
+    if (!text || /^https?:\/\//i.test(text)) return text;
+    return `${LOCAL_HOST.test(text) ? 'http' : 'https'}://${text}`;
+}
+
+/** The API search address a server's address stands for, or '' when it already has %s or a query of its own. */
+function searchAddressOf(address) {
+    if (address.includes('%s')) return '';
+    try {
+        const url = new URL(address);
+        if (url.search || url.hash) return '';
+        const folder = url.pathname.replace(/\/+$/, '').replace(/\/api\/v1(\/search)?$/, '');
+        return `${url.origin}${folder}/api/v1/search?q=%s`;
+    } catch {
+        return '';
+    }
+}
+
+/** Asks the app whether an address answers as a provider; null where only the computer could (web access). */
+async function nativeProbe(provider) {
+    const invoke = globalThis.window?.__TAURI__?.core?.invoke;
+    return invoke ? invoke('provider_probe', { provider }) : null;
+}
+
+/**
+ * What to save for an address a person typed: a website's as it is, or an API's search address, checked first.
+ * @param {{address: string, username?: string, password?: string}} typed
+ * @param {typeof nativeProbe} [probe] replaceable for tests
+ * @returns {Promise<{urlTemplate: string, api: boolean, forTab?: false, forAudio?: false, warning?: string}
+ *   |{error: string, needsLogin?: boolean}>} `error` means do not save
+ */
+export async function resolveProvider({ address, username = '', password = '' }, probe = nativeProbe) {
+    const typed = withScheme(address);
+    const full = isApiTemplate(typed);
+    const urlTemplate = full ? typed : searchAddressOf(typed);
+    const website = { urlTemplate: typed, api: false };
+    if (!urlTemplate) return website;
+    const found = await probe({ urlTemplate, username, password });
+    if (!found) return full ? { urlTemplate, api: true } : website;
+    if (found.access === 'login') {
+        return { needsLogin: true, error: username || password ? 'The server refused the user name or password.' : 'This server asks for a password.' };
+    }
+    if (found.access === 'none') return full ? { error: 'No compatible API answers at that address.' } : website;
+    const saved = { urlTemplate, api: true };
+    if (found.access === 'unreachable') return { ...saved, warning: 'Saved, but the server didn’t answer.' };
+    if (!found.tabs) saved.forTab = false;
+    if (!found.audio) saved.forAudio = false;
+    return saved;
+}
+
 /** True where a provider's API can be reached: in the apps, and in a browser on web access. */
 export const canReachProviders = () => Boolean(globalThis.window?.__TAURI__?.core?.invoke || globalThis.window?.__MT_REMOTE__?.providerStep);
 

@@ -294,6 +294,43 @@ fn clean_name(artist: &str, title: &str) -> String {
     safe.trim().chars().take(150).collect()
 }
 
+/// What a check of a provider found: "ok", "login" (it wants one, or refused it), "none" (something answers, but not this API)
+/// or "unreachable". `tabs` and `audio` are false only when the server showed it has no such search.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Probe {
+    pub access: &'static str,
+    pub tabs: bool,
+    pub audio: bool,
+}
+
+/// One search of each kind, to see whether an address is a provider before it is saved.
+pub async fn probe(client: &Client, provider: &Provider) -> Probe {
+    let only = |access| Probe { access, tabs: true, audio: true };
+    let Some(base) = api_base(&provider.url_template) else { return only("none") };
+    let (mut listed, mut down, mut has) = (false, 0, [true, true]);
+    for (i, (kind, query)) in [("tab", "Carulli Duo No 2 In G Major"), ("video", "music")].into_iter().enumerate() {
+        let Ok(res) = get(client, provider, &base, search_address(&base, query, kind), "application/json").await else { return only("unreachable") };
+        match res.status() {
+            StatusCode::UNAUTHORIZED => return only("login"),
+            StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND => has[i] = false,
+            StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT => down += 1,
+            status if status.is_success() => match json_of(res).await.ok().as_ref().and_then(Value::as_array) {
+                Some(list) => {
+                    listed = true;
+                    // A plain Invidious server answers a tab search with videos
+                    if kind == "tab" && !list.is_empty() {
+                        has[i] = list.iter().any(|m| text(m, "type") == "tab");
+                    }
+                }
+                None => has[i] = false,
+            },
+            _ => has[i] = false,
+        }
+    }
+    let access = if listed { "ok" } else if down > 0 { "unreachable" } else { "none" };
+    Probe { access, tabs: has[0], audio: has[1] }
+}
+
 /// One step: the matches of a search, a finished file, or "not ready yet" (ask `address` again after `retry_after` seconds).
 /// `input` is search words, a video link, or an address this returned. `audio` asks for sound rather than a tab.
 pub async fn step(client: &Client, provider: &Provider, input: &str, audio: bool) -> Result<Step, ApiError> {
@@ -417,6 +454,35 @@ mod tests {
         assert_eq!(text(pick_stream(&streams).unwrap(), "url"), "/high");
         let tabs = serde_json::json!([{ "url": "/x", "container": "zip" }, { "url": "/y", "container": "GP5" }, { "url": "/z", "container": "pdf" }]);
         assert_eq!(text(pick_tab(&tabs).unwrap(), "url"), "/y");
+    }
+
+    #[test]
+    fn a_check_says_what_a_server_offers() {
+        let server = Arc::new(tiny_http::Server::http("127.0.0.1:0").unwrap());
+        let port = server.server_addr().to_ip().unwrap().port();
+        let serving = server.clone();
+        let thread = std::thread::spawn(move || {
+            for request in serving.incoming_requests() {
+                let url = request.url().to_string();
+                let answer = tiny_http::Response::from_string;
+                let _ = if url.starts_with("/videos-only/api/v1/search") {
+                    request.respond(answer(r#"[{"type":"video","videoId":"abcdefghijk","title":"Song"}]"#))
+                } else if url.starts_with("/locked/") {
+                    request.respond(answer("{}").with_status_code(401))
+                } else {
+                    request.respond(answer("<html></html>"))
+                };
+            }
+        });
+        tauri::async_runtime::block_on(async {
+            let client = client().unwrap();
+            let check = |folder: &str| provider(&format!("http://127.0.0.1:{port}{folder}/api/v1/search?q=%s"));
+            assert_eq!(probe(&client, &check("/videos-only")).await, Probe { access: "ok", tabs: false, audio: true });
+            assert_eq!(probe(&client, &check("/locked")).await.access, "login");
+            assert_eq!(probe(&client, &check("/website")).await.access, "none");
+        });
+        server.unblock();
+        thread.join().unwrap();
     }
 
     /// Search, wait, fetch against a stand-in server, with the login on every request.

@@ -2,7 +2,7 @@
 // The page's side of an API provider. The protocol itself is tested in Rust (provider_api.rs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isApiTemplate, askProvider } from '../src/urlImport/providerApi.js';
+import { isApiTemplate, askProvider, resolveProvider } from '../src/urlImport/providerApi.js';
 
 const source = { id: 's', name: 'Mine' };
 const script = (...answers) => {
@@ -42,4 +42,22 @@ test('cancel stops the asking', async () => {
     const controller = new AbortController();
     const run = script({ status: 'pending', progress: null, label: '', retryAfter: 1, address: 'x' });
     await assert.rejects(askProvider(source, 'x', { ...run, signal: controller.signal, wait: async () => controller.abort() }), /Cancelled/);
+});
+
+test('a server address becomes its API search address, and a website stays as typed', async () => {
+    const says = (found) => async () => found;
+    const ok = says({ access: 'ok', tabs: true, audio: true });
+    assert.deepEqual(await resolveProvider({ address: 'host.test' }, ok), { urlTemplate: 'https://host.test/api/v1/search?q=%s', api: true });
+    assert.equal((await resolveProvider({ address: 'localhost:8080/sub/' }, ok)).urlTemplate, 'http://localhost:8080/sub/api/v1/search?q=%s');
+    assert.deepEqual(await resolveProvider({ address: 'site.test/find?q=%s' }, ok), { urlTemplate: 'https://site.test/find?q=%s', api: false });
+    assert.deepEqual(await resolveProvider({ address: 'site.test/page' }, says({ access: 'none' })), { urlTemplate: 'https://site.test/page', api: false });
+});
+
+test('a check asks for a login, turns a missing search off and keeps an offline server', async () => {
+    const says = (found) => async () => found;
+    assert.ok((await resolveProvider({ address: 'h.test' }, says({ access: 'login' }))).needsLogin);
+    assert.equal((await resolveProvider({ address: 'h.test' }, says({ access: 'ok', tabs: false, audio: true }))).forTab, false);
+    const offline = await resolveProvider({ address: 'h.test' }, says({ access: 'unreachable' }));
+    assert.ok(offline.api && offline.warning);
+    assert.ok((await resolveProvider({ address: 'h.test/api/v1/search?q=%s' }, says({ access: 'none' }))).error);
 });

@@ -15,7 +15,7 @@ import {
     supportsKind,
     defaultSourceFor
 } from '../webSearch.js';
-import { askProvider, isApiTemplate, canReachProviders } from '../urlImport/providerApi.js';
+import { askProvider, isApiTemplate, canReachProviders, resolveProvider } from '../urlImport/providerApi.js';
 import { SOURCES_SAVED_EVENT } from '../recordSync.js';
 import { showToast } from './toast.js';
 
@@ -144,7 +144,7 @@ function makeProvidersGroup() {
         addBtn.addEventListener('click', () => {
             pending = {
                 id: 'source_' + Date.now(),
-                name: 'Custom Source',
+                name: '',
                 urlTemplate: '',
                 defaultUrl: '',
                 isSeed: false,
@@ -157,7 +157,7 @@ function makeProvidersGroup() {
         });
         customHead.appendChild(addBtn);
         customGroup.appendChild(customHead);
-        customGroup.appendChild(note('Enter a website address, or an API address that ends in /api/v1/search?q=%s. Put %s where the search words go.'));
+        customGroup.appendChild(note('Enter the address of a compatible API, or a website’s search address with %s where the search words go.'));
         const customRows = el('div', 'srows');
         customGroup.appendChild(customRows);
 
@@ -182,7 +182,7 @@ function makeProvidersGroup() {
             editBtn.type = 'button';
             editBtn.setAttribute('aria-expanded', 'false');
 
-            const itemRow = row(src.name, helpText, editBtn);
+            const itemRow = row(src.name || 'New provider', isNew ? '' : helpText, editBtn);
             itemRow.classList.add('srow-task');
 
             const editorSlot = el('div', 'srow-editor-slot');
@@ -204,9 +204,9 @@ function makeProvidersGroup() {
 
                 // URL template
                 const urlLabelRow = el('div', 'd-flex align-items-center justify-content-between mb-1');
-                urlLabelRow.appendChild(el('label', 'small text-white-50 mb-0', 'Search URL template'));
+                urlLabelRow.appendChild(el('label', 'small text-white-50 mb-0', 'Address'));
                 if (!src.isSeed && src.defaultUrl) {
-                    const resetUrlBtn = el('button', 'btn btn-sm srow-ghost', 'Reset URL');
+                    const resetUrlBtn = el('button', 'btn btn-sm srow-ghost', 'Reset address');
                     resetUrlBtn.type = 'button';
                     resetUrlBtn.addEventListener('click', () => {
                         urlInput.value = src.defaultUrl;
@@ -217,13 +217,11 @@ function makeProvidersGroup() {
                 const urlInput = el('input', 'form-control form-control-sm font-monospace');
                 urlInput.type = 'text';
                 urlInput.value = src.urlTemplate || '';
-                urlInput.placeholder = 'https://example.com/search?q=%s';
+                urlInput.placeholder = 'example.com';
                 urlInput.disabled = Boolean(src.isSeed);
-                const urlHint = el('div', 'form-text small text-white-50 mt-1', 'Use <code>%s</code> where search keywords should be inserted.');
                 const urlWrap = el('div');
                 urlWrap.appendChild(urlLabelRow);
                 urlWrap.appendChild(urlInput);
-                urlWrap.appendChild(urlHint);
                 editorSlot.appendChild(urlWrap);
                 // An API provider may ask for a user name and password (HTTP Basic). They are part of the provider, so they sync with it.
                 const makeField = (id, label, type, value) => {
@@ -239,14 +237,14 @@ function makeProvidersGroup() {
                     wrap.appendChild(input);
                     return { wrap, input };
                 };
-                const userField = makeField('providerUser', 'User name', 'text', src.username);
+                const userField = makeField('providerUser', 'User name (optional)', 'text', src.username);
                 const passField = makeField('providerPassword', 'Password', 'password', src.password);
                 const loginWrap = el('div');
                 const login = el('div', 'd-flex flex-column gap-2');
                 loginWrap.appendChild(login);
                 login.appendChild(userField.wrap);
                 login.appendChild(passField.wrap);
-                login.appendChild(el('div', 'form-text small text-white-50', 'Optional. Saved with the provider in your library folder and backups.'));
+                login.appendChild(el('div', 'form-text small text-white-50', 'Saved with the provider in your library folder and backups.'));
                 editorSlot.appendChild(loginWrap);
 
                 // Which searches the provider takes, and the words each adds after the artist and song (a web page only; an API fetches a file)
@@ -288,12 +286,15 @@ function makeProvidersGroup() {
                     kindBlocks.push({ kind, block, sw, words, wordsWrap, flagKey, wordsKey });
                     editorSlot.appendChild(block);
                 };
+                let needsLogin = false;
                 const isApiDraft = () => isApiTemplate(urlInput.value);
                 function syncKinds() {
                     for (const k of kindBlocks) {
                         k.wordsWrap.hidden = isApiDraft() || !k.sw.checked;   // no words are added to an API's search
                     }
-                    loginWrap.hidden = !isApiDraft();
+                    // Asked for only when the server wants it; web access cannot check, so it offers the fields for any API
+                    const cannotCheck = !window.__TAURI__ && isApiDraft();
+                    loginWrap.hidden = !(needsLogin || cannotCheck || userField.input.value || passField.input.value);
                 }
                 makeKind('tab', 'Use for tab searches', 'forTab', 'tabWords', 'Helps a web search find tabs.');
                 makeKind('audio', 'Use for audio searches', 'forAudio', 'audioWords', 'Helps a web search find audio files.');
@@ -305,10 +306,49 @@ function makeProvidersGroup() {
                         out[k.flagKey] = k.sw.checked;
                         out[k.wordsKey] = k.words.value.trim();
                     }
-                    out.username = isApiDraft() ? userField.input.value.trim() : '';
-                    out.password = isApiDraft() ? passField.input.value : '';
+                    out.username = userField.input.value.trim();
+                    out.password = passField.input.value;
                     return out;
                 };
+                const askForLogin = () => {
+                    needsLogin = true;
+                    syncKinds();
+                    passField.input.focus();
+                };
+                // What to save for the typed address and login. A new or changed one is checked first; null means do not save.
+                const resolveDraft = async (button) => {
+                    const typed = { address: urlInput.value.trim() || src.urlTemplate, ...readKinds() };
+                    const same = !isNew && typed.address === src.urlTemplate && typed.username === (src.username || '') && typed.password === (src.password || '');
+                    let found = { urlTemplate: typed.address, api: isApiTemplate(typed.address) };
+                    if (!same) {
+                        const label = button.textContent;
+                        button.disabled = true;
+                        button.textContent = 'Checking';
+                        try {
+                            found = await resolveProvider(typed);
+                        } catch (error) {
+                            found = { error: error?.message || String(error) };
+                        } finally {
+                            button.disabled = false;
+                            button.textContent = label;
+                        }
+                        if (!editorSlot.isConnected || editorSlot.hidden) return null;   // closed meanwhile
+                    }
+                    if (found.error) {
+                        showToast(found.error, 'error');
+                        if (found.needsLogin) askForLogin();
+                        return null;
+                    }
+                    urlInput.value = found.urlTemplate;
+                    const kinds = readKinds();
+                    if (!found.api) Object.assign(kinds, { username: '', password: '' });
+                    for (const flag of ['forTab', 'forAudio']) if (found[flag] === false) kinds[flag] = false;
+                    let host = '';
+                    try { host = new URL(found.urlTemplate.replace(/%s/g, '')).hostname.replace(/^www\./i, ''); } catch { /* keeps the old name */ }
+                    const name = nameInput.value.trim() || src.name || host || 'Custom source';
+                    return { fields: { ...kinds, name, urlTemplate: found.urlTemplate }, warning: found.warning };
+                };
+
                 // Action buttons footer
                 const footer = el('div', 'd-flex align-items-center justify-content-between flex-wrap gap-2 pt-2 mt-1');
                 if (!src.isSeed && !isNew) {
@@ -333,48 +373,38 @@ function makeProvidersGroup() {
                 openTestSearchBtn.addEventListener('click', async () => {
                     let targetId = src.id;
                     if (isNew) {
-                        let uVal = urlInput.value.trim();
+                        const uVal = urlInput.value.trim();
                         if (!uVal) {
-                            showToast('Enter a search URL first', 'error');
+                            showToast('Enter an address first', 'error');
                             urlInput.focus();
                             return;
                         }
-                        if (!/^https?:\/\//i.test(uVal)) uVal = 'https://' + uVal;
-                        if (isApiDraft()) {
-                            showToast('Save the provider first to test an API', 'error');
+                        if (!uVal.includes('%s') || isApiDraft()) {
+                            showToast('Save the provider first to test it', 'error');
                             return;
                         }
-                        const trial = { ...src, urlTemplate: uVal, ...readKinds() };
+                        const trial = { ...src, ...readKinds(), urlTemplate: uVal };
                         await openInBrowser(buildSearchUrl(trial, searchQueryFor(trial, 'Carulli Duo No 2 In G Major', 'tab')));
                         return;
                     }
-                    if (!src.isSeed) {
-                        let uVal = urlInput.value.trim() || src.urlTemplate;
-                        if (!uVal) {
-                            showToast('Enter a search URL first', 'error');
-                            urlInput.focus();
-                            return;
-                        }
-                        if (!/^https?:\/\//i.test(uVal)) uVal = 'https://' + uVal;
-                        const draft = {
-                            ...src,
-                            name: nameInput.value.trim() || src.name,
-                            urlTemplate: uVal,
-                            ...readKinds()
-                        };
-                        const all = getSources();
-                        const idx = all.findIndex((s) => s.id === src.id);
-                        if (idx !== -1) all[idx] = draft;
-                        else all.push(draft);
-                        stampSourceChanges(all);
-                        saveSources(all);
-                        targetId = draft.id;
-                    }
+                    const resolved = await resolveDraft(openTestSearchBtn);
+                    if (!resolved) return;
+                    const all = getSources();
+                    const idx = all.findIndex((s) => s.id === src.id);
+                    const draft = { ...src, ...resolved.fields };
+                    if (idx !== -1) all[idx] = draft;
+                    else all.push(draft);
+                    stampSourceChanges(all);
+                    saveSources(all);
+                    Object.assign(src, draft);
+                    targetId = draft.id;
                     const saved = getSources().find((s) => s.id === targetId);
                     if (isApiSource(saved)) {
                         openTestSearchBtn.disabled = true;
                         try {
-                            showToast(await testSearch(saved), 'info', 6000);
+                            const said = await testSearch(saved);
+                            if (/password/i.test(said)) askForLogin();
+                            showToast(said, 'info', 6000);
                         } finally {
                             openTestSearchBtn.disabled = false;
                         }
@@ -403,37 +433,27 @@ function makeProvidersGroup() {
 
                 const saveBtn = el('button', 'btn btn-theme-primary btn-sm', 'Save');
                 saveBtn.type = 'button';
-                saveBtn.addEventListener('click', () => {
+                saveBtn.addEventListener('click', async () => {
+                    if (!urlInput.value.trim() && !src.urlTemplate) {
+                        showToast('Enter an address first', 'error');
+                        urlInput.focus();
+                        return;
+                    }
+                    const resolved = await resolveDraft(saveBtn);
+                    if (!resolved) return;
                     const all = getSources();
                     const target = isNew ? src : all.find((s) => s.id === src.id);
-                    if (target) {
-                        if (!target.isSeed && !urlInput.value.trim() && !target.urlTemplate) {
-                            showToast('Enter a search URL first', 'error');
-                            urlInput.focus();
-                            return;
-                        }
-                        if (!target.isSeed) {
-                            const trimmedName = nameInput.value.trim();
-                            if (trimmedName) target.name = trimmedName;
-
-                            let uVal = urlInput.value.trim();
-                            if (uVal && !/^https?:\/\//i.test(uVal)) uVal = 'https://' + uVal;
-                            if (uVal) {
-                                target.urlTemplate = uVal;
-                                if (!target.defaultUrl) target.defaultUrl = uVal;
-                            }
-                        }
-                        Object.assign(target, readKinds());
-                        if (isNew) {
-                            all.push(target);
-                            pending = null;
-                        }
-                        stampSourceChanges(all);
-                        saveSources(all);
-                        const done = isNew ? 'Search provider added' : 'Search provider updated';
-                        showToast(done, 2500);
-                        renderList();
+                    if (!target) return;
+                    Object.assign(target, resolved.fields);
+                    if (!target.defaultUrl) target.defaultUrl = target.urlTemplate;
+                    if (isNew) {
+                        all.push(target);
+                        pending = null;
                     }
+                    stampSourceChanges(all);
+                    saveSources(all);
+                    showToast(resolved.warning || (isNew ? 'Search provider added' : 'Search provider updated'), resolved.warning ? 6000 : 2500);
+                    renderList();
                 });
 
                 btnGroup.appendChild(openTestSearchBtn);

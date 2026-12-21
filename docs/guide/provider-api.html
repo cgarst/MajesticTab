@@ -118,7 +118,7 @@
         <p class="lead">A search provider with an API gives MajesticTab the tab or audio file itself. It uses an Invidious-compatible API, with tabs added in the same style. This page is for people who develop a compatible service.</p>
 
 <h2 id="add">Add an API provider</h2>
-<p>In <strong>Settings</strong>, add a custom provider whose address is the API's search address: <code>https://host.example/api/v1/search?q=%s</code>. The address can have a folder before <code>/api/v1</code>. If the server asks for a login, enter <strong>User name</strong> and <strong>Password</strong>. MajesticTab sends them as HTTP Basic authentication, only to that server.</p>
+<p>In <strong>Settings</strong>, add a custom provider with the server's address, such as <code>host.example</code>. MajesticTab adds <code>/api/v1/search?q=%s</code>. The address can have a folder before <code>/api/v1</code>. If the server answers <code>401</code>, MajesticTab asks for <strong>User name</strong> and <strong>Password</strong>. MajesticTab sends them as HTTP Basic authentication, only to that server.</p>
 <p>API providers work in the desktop and mobile apps, and in a browser connected to a desktop app with web access. In the browser case the computer contacts the server, so the server needs no CORS headers. Use an <code>https</code> address if you set a password.</p>
 
 <h2 id="search">Search</h2>
