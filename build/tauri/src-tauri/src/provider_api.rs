@@ -273,7 +273,7 @@ fn pick_stream(formats: &Value) -> Option<&Value> {
         .iter()
         .filter(|f| {
             let kind = text(f, "type").to_ascii_lowercase();
-            !text(f, "url").is_empty() && kind.starts_with("audio/mp4") && kind.contains("mp4a.40.2")
+            !text(f, "url").is_empty() && (kind.starts_with("audio/mp4") || kind.starts_with("audio/m4a")) && kind.contains("mp4a.40.2")
         })
         .max_by_key(|f| {
             let url = text(f, "url").to_ascii_lowercase().replace("%3d", "=");
@@ -452,6 +452,9 @@ mod tests {
             { "url": "/high", "type": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": "128" }
         ]);
         assert_eq!(text(pick_stream(&streams).unwrap(), "url"), "/high");
+        // Some servers name the MP4 container by its extension
+        let named = serde_json::json!([{ "url": "/m4a", "type": "audio/m4a; codecs=\"mp4a.40.2\"" }]);
+        assert_eq!(text(pick_stream(&named).unwrap(), "url"), "/m4a");
         let tabs = serde_json::json!([{ "url": "/x", "container": "zip" }, { "url": "/y", "container": "GP5" }, { "url": "/z", "container": "pdf" }]);
         assert_eq!(text(pick_tab(&tabs).unwrap(), "url"), "/y");
     }
