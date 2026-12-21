@@ -6,7 +6,7 @@
 // the views below it are a stack. Each view draws into its own wrapper, so a late answer for a view that was left has
 // nowhere to land. The adds themselves stay where they were: soundPlayer.js (videos), audioFilePlayer.js (files),
 // addStems.js (stem files), splitSheet.js (split) and classtab/midiSynth.js (MIDI). serviceAudio.js gets the song's audio
-// from a search provider that has it.
+// from a search provider.
 //
 // Others ask for it with a `majestictab:edit-sounds` event (`detail` is a view): an empty part, a missing file, or `{ view: 'step',
 // part }` from the dock's part buttons and vocals toggle when nothing can play that part (the Sound panel's next step).
@@ -35,9 +35,9 @@ import { SYNC_CHANGED_EVENT, loadStoredRecord, setMapAside } from './syncStore.j
 import { autoMap, canAutoMap } from './autoMap.js';
 import { AUDIO_FILES_CHANGED_EVENT } from './audioBackup.js';
 import { isJamHosting } from './jamBridge.js';
-import { findAudioService, requestAudio, copyVideoMap } from './serviceAudio.js';
+import { requestAudio, copyVideoMap } from './serviceAudio.js';
 import { matchDetail } from '../urlImport/chooseMatch.js';
-import { openAudioSearch, openInBrowser } from '../webSearch.js';
+import { audioProviders, defaultAudioProvider, servesAudio, buildSearchUrl, searchQueryFor, openInBrowser } from '../webSearch.js';
 import { checkAudioFit, videoLink } from './needsAudio.js';
 import { makeProvenance } from '../provenance.js';
 
@@ -56,9 +56,7 @@ let adding = false;   // a file is being saved: the dialog stays until it is don
 let songAtOpen = '';
 let mapping = null;   // { controller } while an added recording is mapped
 let splitHere = false; // this build can split (asked once, ahead of the first view, so nothing moves in late)
-let service = null;   // the search provider that gets a song's audio, or null (askService)
-let fetching = null;  // { controller } while the service is asked
-let looking = false;  // for a service
+let fetching = null;  // { controller } while a provider is asked
 
 const isOpen = () => $(MODAL)?.classList.contains('show') && !$(MODAL).classList.contains('is-closing');
 const locked = () => adding || stemsBusy() || splitRunning() || Boolean(mapping) || Boolean(fetching);
@@ -197,11 +195,14 @@ async function offerSplit(file, mapped = null) {
     } else added(mapped?.text || 'Added to Full band');
 }
 
-/** The video Full band has, or null: the one it plays, else the first it lists. */
-function songVideo() {
-    const sel = slotSelection('original');
-    return sel?.kind === 'youtube' ? sel.videoId : partVideos('original')[0]?.videoId || null;
+/** The video a part has, or null: the one it plays, else the first it lists. */
+function partVideo(part) {
+    const sel = slotSelection(part);
+    return sel?.kind === 'youtube' ? sel.videoId : partVideos(part)[0]?.videoId || null;
 }
+
+/** The video Full band has, or null. */
+const songVideo = () => partVideo('original');
 
 /**
  * Gives the new audio the map of the video it stands in for. A length that does not fit the map is told, never refused:
@@ -258,19 +259,8 @@ function songAudioPromise() {
 }
 
 const hasNoAudio = () => !hasEmbeddedAudio() && !fileEntries().length && !missingFiles().length;
-const searchWeb = (part = 'original') => openAudioSearch(getDefaultQuery(part), { hasAudio: Boolean(service) });
-
-/** Getting the audio from the service: `{ title, text, label, run, view }`, or null when no provider has audio. */
-function serviceStep() {
-    if (!service) return null;
-    const videoId = songVideo();
-    const title = videoId ? 'Get the video’s audio' : 'Get the song’s audio';
-    const lead = videoId ? `${service.name} fetches the audio of this song’s video.` : `Find it with ${service.name}, or paste a video link.`;
-    const view = videoId ? { view: 'get', videoId } : { view: 'get' };
-    const mapped = videoId && loadStoredRecord(getSongKey(), { kind: 'youtube', videoId })?.points?.length;
-    const then = mapped ? 'The video’s mapping is copied to it.' : canMapSong() || canSplitSong() ? songAudioPromise() : '';
-    return { title, label: title, view, text: [lead, then].filter(Boolean).join(' ') };
-}
+/** Getting the song's audio: the same step whatever the providers are and whether it has a video. The view chooses. */
+const getStep = () => ({ title: 'Get the song’s audio', label: 'Get the song’s audio', text: '' });
 
 /** The next step towards a mapped recording in stems, or null when there is none: `{ title, text, label, run, extra }`. */
 function nextStep(error) {
@@ -278,14 +268,10 @@ function nextStep(error) {
     // The audio in the Guitar Pro file is already the song's recording, with its own map: only the split is left
     if (!full && !hasEmbeddedAudio()) {
         if (!hasNoAudio()) return null;
-        const choose = () => chooseSong(error);
-        const get = serviceStep();
-        if (get) return { ...get, run: () => go({ ...get.view }), extra: [['Choose audio file', choose], ...videoExtra()] };
-        if (!(canMapSong() || canSplitSong())) return null;
-        const extra = [['Search the web', () => searchWeb()]];
+        const extra = [['Choose audio file', () => chooseSong(error)]];
         if (!songVideo()) extra.push(['Paste a video link', () => go({ view: 'video', part: 'original' })]);
         extra.push(...videoExtra());
-        return { title: 'Add the song’s audio', text: songAudioPromise(), label: 'Choose audio file', run: choose, extra };
+        return { ...getStep(), run: () => go({ view: 'get' }), extra };
     }
     return mapStep() || splitStep();
 }
@@ -307,7 +293,9 @@ function splitStep() {
 /** The top of the first view while a step is left: the dialog's one primary action. */
 function promo(step, error) {
     const box = el('div', 'se-promo');
-    box.append(el('h3', 'se-promo-title', step.title), el('p', 'se-promo-text', step.text), primary(step.label, step.run));
+    box.append(el('h3', 'se-promo-title', step.title));
+    if (step.text) box.append(el('p', 'se-promo-text', step.text));
+    box.append(primary(step.label, step.run));
     for (const [label, run] of step.extra || []) box.append(button('se-add', label, run));
     if (!stemSets().length) box.append(button('se-add', 'I already have stem files', chooseStemFiles));
     box.append(error);
@@ -315,17 +303,13 @@ function promo(step, error) {
 }
 
 /**
- * The same way in from the Sound panel: getting or adding the song's audio while it has none that could be mapped or
+ * The same way in from the Sound panel: getting the song's audio while it has none that could be mapped or
  * split (a video cannot be), mapping an unmapped Full band recording, then splitting what it has.
  * `{ label, text, run }`, or null.
  */
 function panelStep() {
     if (!getSongKey()) return null;
-    if (hasNoAudio()) {
-        const get = serviceStep();
-        if (get) return { ...get, run: () => openSoundEdit({ ...get.view }) };
-        return canMapSong() || canSplitSong() ? { label: 'Add the song’s audio', text: songAudioPromise(), run: () => openSoundEdit() } : null;
-    }
+    if (hasNoAudio()) return { ...getStep(), run: () => openSoundEdit({ view: 'get' }) };
     const map = mapStep();
     if (map) return { ...map, run: () => openSoundEdit({ view: 'map', file: map.file }) };
     const split = splitStep();
@@ -454,25 +438,7 @@ export function openSoundEdit(target = { view: 'home' }) {
         if (!isOpen() || current !== target || songAtOpen !== getSongKey()) return;
         show(target);
         askSplit();
-        askService({ always: true });
     }, 0));
-}
-
-/**
- * Looks for a provider that gets audio, and redraws what depends on it if the answer changed. Asked when this dialog
- * opens, and when the Sound panel opens while the song has no audio, so nothing is requested otherwise.
- */
-function askService({ always = false } = {}) {
-    if (looking || !getSongKey() || (!always && !hasNoAudio())) return;
-    looking = true;
-    findAudioService().then((found) => {
-        const changed = found?.name !== service?.name;
-        service = found;
-        if (!changed) return;
-        showSongAudioOffer();
-        if (isOpen() && !locked() && ['home', 'type'].includes(current?.view)) show(current, 'none');
-    }).catch((e) => console.warn('[Service audio] could not look for a service:', e))
-        .finally(() => { looking = false; });
 }
 
 /** Learns whether this build can split, and redraws a view that depends on it if the answer is new. */
@@ -593,8 +559,7 @@ function typeView(wrap, { part }) {
             () => (entry ? goSplit(entry) : chooseSong(error))), file, error);
     } else wrap.append(file);
     // The person's providers, whatever the song already has: one that returns the audio, then a web search
-    if (service) wrap.append(row(`Get from ${service.name}`, 'Search, or paste a video link', () => go({ view: 'get', part })));
-    wrap.append(row('Search the web', 'Download a file in your browser', () => searchWeb(part)));
+    wrap.append(row('Get the audio', 'Search with a provider', () => go({ view: 'get', part })));
     return `Add to ${nameOf(part)}`;
 }
 
@@ -958,7 +923,7 @@ function detailView(wrap, params) {
         // A video is a reference to the recording a map was made on: it opens in the browser, and its audio is added here
         const status = errorLine();
         wrap.append(note(v.detail), row('Open the video', 'In your browser, to see which version it is', () => openInBrowser(videoLink(id))));
-        if (service) wrap.append(row('Get the audio', `${service.name} fetches it from this video`, () => go({ view: 'get', videoId: id, part })));
+        wrap.append(row('Get the audio', 'From this video', () => go({ view: 'get', videoId: id, part })));
         wrap.append(row('Choose audio file', v.count ? 'The mapping is copied to the file' : 'Add it to Full band',
             () => pickFiles(STEM_FILE_TYPES, false, ([file]) => addAndPrepare(file, (text) => { status.textContent = text; }, null, id))), status,
         ...moveTo((from, to) => moveVideoChoice(id, from, to)));
@@ -1003,73 +968,75 @@ async function addFetched(file, part, say, onFail, videoId) {
 }
 
 /**
- * Audio from the service, for `params.part` (Full band when unset). With a video (`videoId`) it is fetched at once; else a field takes search text or a
- * video link, and the matches are rows. `params` keeps the text, the matches, the choice and why it failed.
+ * Audio for `params.part` (Full band when unset), with the provider chosen here: the default one until another is picked.
+ * An API provider takes search words or a video link and fetches the file (a video the part has is filled in); any other
+ * opens its search in the browser. `params` keeps the choice, the typed text, the matches and why it failed.
  */
 function getView(wrap, params) {
     const part = params.part || 'original';
-    const title = params.videoId ? 'Get the video’s audio'
-        : part === 'original' ? 'Get the song’s audio' : `Get audio for ${nameOf(part)}`;
-    const chooseFile = () => (part === 'original' ? chooseSong(error) : go({ view: 'file', part }));
+    const title = part === 'original' ? 'Get the song’s audio' : `Get audio for ${nameOf(part)}`;
     if (params.run) { fetchAudio(wrap, params); return title; }
-    if (!service) return null;
-    const start = (run) => { params.run = run; params.error = ''; show(params, 'none'); };
+    const chooseFile = () => (part === 'original' ? chooseSong(error) : go({ view: 'file', part }));
+    const providers = audioProviders();
+    const source = providers.find((s) => s.id === params.sourceId) || defaultAudioProvider();
+    const api = servesAudio(source);
+    const start = (run) => { params.run = { ...run, source }; params.error = ''; show(params, 'none'); };
     const error = errorLine();
     error.textContent = params.error || '';
-    if (params.videoId) {
-        const choose = button('se-add', 'Choose audio file', chooseFile);
-        const web = button('se-add', 'Search the web', () => searchWeb(part));
-        const watch = `https://www.youtube.com/watch?v=${params.videoId}`;
-        const run = { address: watch, videoId: params.videoId, name: 'The song’s video' };
-        // Asked at once the first time; after a failure or Cancel it waits to be asked
-        if (!params.asked) { params.asked = true; params.run = run; fetchAudio(wrap, params); return title; }
-        wrap.append(fact(run.name, 'The song’s video'), error, choose, web, actions(primary('Try again', () => start(run))));
-        return title;
-    }
+
+    const select = el('select', 'form-select se-select');
+    select.id = 'soundEditAudioProvider';
+    for (const s of providers.length ? providers : [source]) select.append(new Option(s.name, s.id, false, s.id === source.id));
+    select.addEventListener('change', () => {
+        Object.assign(params, { sourceId: select.value, matches: null, error: '' });
+        show(params, 'none');
+        $('soundEditAudioProvider')?.focus({ preventScroll: true });
+    });
+    const providerLabel = el('label', 'se-heading', 'Provider');
+    providerLabel.htmlFor = select.id;
 
     const input = el('input', 'form-control se-field');
     input.type = 'text';
     input.id = 'soundEditAudioInput';
     input.autocomplete = 'off';
     input.spellcheck = false;
-    input.value = params.draft ?? getDefaultQuery(part);
-    const label = el('label', 'se-heading', `Search ${service.name}, or paste a YouTube link`);
+    const linked = params.videoId || partVideo(part);
+    input.value = params.draft ?? (api && linked ? videoLink(linked) : getDefaultQuery(part));
+    const label = el('label', 'se-heading', api ? 'Search, or paste a YouTube link' : 'Search for');
     label.htmlFor = input.id;
     const submit = primary('Search', () => {
         const text = input.value.trim();
         if (!text) return;
+        if (!api) { openInBrowser(buildSearchUrl(source, searchQueryFor(source, text, 'audio'))); return; }
         const id = extractVideoId(text);
         params.matches = null;
-        start({ address: id ? `https://www.youtube.com/watch?v=${id}` : text, videoId: id, name: text });
+        start({ address: id ? `https://www.youtube.com/watch?v=${id}` : text, videoId: id, name: id && id === linked ? 'The song’s video' : text });
     });
     const sync = () => {
-        params.draft = input.value;
-        submit.textContent = extractVideoId(input.value.trim()) ? 'Get audio' : 'Search';
+        submit.textContent = !api ? 'Search in browser' : extractVideoId(input.value.trim()) ? 'Get audio' : 'Search';
         submit.disabled = !input.value.trim();
     };
-    input.addEventListener('input', sync);
+    input.addEventListener('input', () => { params.draft = input.value; sync(); });
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submit.click(); } });
-    // Two sections: the service's button stays with its field, the other ways in are below
+    // Two sections: the provider and its button, then the other ways in
     wrap.classList.add('se-list');
     const search = el('div', 'se-submit');
     search.append(submit);
-    wrap.append(label, input, search, error);
-    if (params.matches) {
+    wrap.append(providerLabel, select, label, input, search, error);
+    if (api && params.matches) {
         wrap.append(heading('Matches'), ...params.matches.map((m) => row(m.label, matchDetail(m),
             () => start({ address: m.address, videoId: extractVideoId(m.value), name: m.label }))));
     }
-    wrap.append(heading('Or add it another way'),
-        row('Choose audio file', 'From this device', chooseFile),
-        row('Search the web', 'Download a file in your browser', () => searchWeb(part)));
-    // A service that did not answer leaves a video link too
+    wrap.append(heading('Or add it another way'), row('Choose audio file', 'From this device', chooseFile));
+    // A provider that did not answer leaves a video link too
     if (params.error) wrap.append(row('Paste a video link', 'Add it as a video', () => go({ view: 'video', part })));
     sync();
     return title;
 }
 
-/** Asks the service and shows how far it is, with Cancel. A file is added; matches or a failure go back to the form. */
+/** Asks the provider and shows how far it is, with Cancel. A file is added; matches or a failure go back to the form. */
 function fetchAudio(wrap, params) {
-    const { address, videoId, name } = params.run;
+    const { address, videoId, name, source } = params.run;
     const part = params.part || 'original';
     const box = el('div', 'se-progress');
     const label = el('span', 'job-progress-label', 'Asking the service');
@@ -1103,14 +1070,14 @@ function fetchAudio(wrap, params) {
         Object.assign(params, { run: null }, change);
         if (isOpen() && current === params) show(params, 'none');
     };
-    requestAudio(address, { source: service, signal: run.controller.signal, onProgress }).then(async (out) => {
+    requestAudio(address, { source, signal: run.controller.signal, onProgress }).then(async (out) => {
         if (fetching !== run) return;
         fetching = null;
         // Never to a song other than the one it was asked for
         if (getSongKey() !== songAtOpen) return;
         if (out.matches) { settle({ matches: out.matches }); return; }
         stop.remove();
-        out.file.provenance = makeProvenance({ method: 'service', service: service?.name });   // the search provider that gave it (provenance.js)
+        out.file.provenance = makeProvenance({ method: 'service', service: source.name });   // the search provider that gave it (provenance.js)
         const say = (text) => { label.textContent = text; };
         const failed = () => settle({ error: label.textContent });
         if (part === 'original') await addAndPrepare(out.file, say, failed, videoId);
@@ -1148,7 +1115,6 @@ export function initSoundEdit() {
     if (!modal) return;
     askSplit();
     $('songAudioBtn')?.addEventListener('click', () => panelStep()?.run());
-    $('soundToggleBtn')?.addEventListener('click', () => askService());
     // The panel's lists are redrawn whenever what the song has changes
     const lists = $('recBySlot');
     if (lists) new MutationObserver(showSongAudioOffer).observe(lists, { childList: true, subtree: true });

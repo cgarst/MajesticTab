@@ -10,7 +10,8 @@ import {
     buildSearchUrl,
     searchQueryFor,
     isApiSource,
-    servesAudio,
+    audioProviders,
+    defaultAudioProvider,
     listedSources,
     supportsKind,
     defaultSourceFor
@@ -95,9 +96,8 @@ function makeProvidersGroup() {
             select.setAttribute('aria-label', label);
             select.style.width = 'auto';
             select.style.minWidth = '140px';
-            const options = listedSources(sources).filter((src) => supportsKind(src, kind) || (kind === 'audio' && servesAudio(src)));
-            const picked = kind === 'audio' ? [...options].filter((s) => s.audioDefaultAt).sort((a, b) => b.audioDefaultAt - a.audioDefaultAt)[0] : null;
-            const current = picked || defaultSourceFor(kind);
+            const options = kind === 'audio' ? audioProviders(sources) : listedSources(sources).filter((src) => supportsKind(src, kind));
+            const current = kind === 'audio' ? defaultAudioProvider(sources) : defaultSourceFor(kind);
             options.forEach((src) => {
                 const opt = el('option');
                 opt.value = src.id;

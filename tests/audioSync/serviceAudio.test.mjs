@@ -12,7 +12,7 @@ globalThis.localStorage = {
 };
 globalThis.window = Object.assign(new EventTarget(), {});
 
-const { findAudioService, findAudioServices, copyVideoMap } = await import('../../src/audioSync/serviceAudio.js');
+const { findAudioServices, copyVideoMap } = await import('../../src/audioSync/serviceAudio.js');
 const { saveRecord, loadRecord } = await import('../../src/audioSync/syncStore.js');
 
 const api = (id, extra = {}) => ({ id, name: id, urlTemplate: `http://${id}.test/api/v1/search?q=%s`, ...extra });
@@ -20,10 +20,10 @@ const builtIn = { id: 'duckduckgo', name: 'DuckDuckGo', urlTemplate: 'https://du
 
 test('API providers that take audio are services, the picked one first, only where one can be reached', async () => {
     const sources = [builtIn, api('a'), api('b', { audioDefaultAt: 5 }), api('off', { forAudio: false })];
-    assert.equal(await findAudioService(sources), null, 'a plain browser reaches none');
+    assert.deepEqual(await findAudioServices(sources), [], 'a plain browser reaches none');
     window.__MT_REMOTE__ = { providerStep: async () => ({ status: 'missing' }) };
     assert.deepEqual((await findAudioServices(sources)).map((s) => s.id), ['b', 'a']);
-    assert.equal(await findAudioService([builtIn]), null);
+    assert.deepEqual(await findAudioServices([builtIn]), []);
     delete window.__MT_REMOTE__;
 });
 

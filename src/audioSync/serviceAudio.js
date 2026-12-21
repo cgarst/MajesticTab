@@ -15,11 +15,6 @@ export async function findAudioServices(sources = getSources()) {
     return [...sources].sort((a, b) => (Number(b.audioDefaultAt) || 0) - (Number(a.audioDefaultAt) || 0)).filter(servesAudio);
 }
 
-/** The first of those, or null. */
-export async function findAudioService(sources = getSources()) {
-    return (await findAudioServices(sources))[0] || null;
-}
-
 /** The file with an audio type: a service may send it as plain bytes, and the player goes by the type. */
 export function asAudio(file) {
     if (/^audio\//i.test(file.type)) return file;

@@ -47,6 +47,19 @@ export function listedSources(sources = getSources()) {
 /** True when an API provider is set to get audio and can be reached from here. */
 export const servesAudio = (source) => isApiSource(source) && source.forAudio !== false && canReachProviders();
 
+/** Every provider audio can be got or searched for with, as listed. */
+export const audioProviders = (sources = getSources()) => listedSources(sources).filter((s) => supportsKind(s, 'audio') || servesAudio(s));
+
+/**
+ * The provider audio comes from unless another is chosen: the newest one picked as the default, else the first API that
+ * gets audio, else the website an audio search would use.
+ */
+export function defaultAudioProvider(sources = getSources()) {
+    const able = audioProviders(sources);
+    const picked = able.filter((s) => s.audioDefaultAt).sort((a, b) => b.audioDefaultAt - a.audioDefaultAt)[0];
+    return picked || sources.find(servesAudio) || sources.find((s) => supportsKind(s, 'audio')) || able[0] || DEFAULT_SOURCES[0];
+}
+
 /** The provider picked as the default for audio searches, or null when none was picked or the pick no longer takes audio. */
 export function pickedAudioSource(sources = getSources()) {
     let best = null;
@@ -374,24 +387,6 @@ export async function openWebSearch(options = {}) {
         return;
     }
     await openInBrowser(startUrl || buildSearchUrl(activeSource, searchQueryFor(activeSource, query, kind)));
-}
-
-/**
- * Searches the web for a song's audio file in the system browser: with the first provider that takes audio and opens a web page,
- * else with DuckDuckGo. It asks nothing first, so the web app's new tab opens on the press itself.
- * @param {string} query artist and title
- * @param {{hasAudio?: boolean}} [options] `hasAudio`: a provider was found that gets audio
- */
-export async function openAudioSearch(query, { hasAudio = false } = {}) {
-    const first = getSources()[0];
-    const source = defaultSourceFor('audio') || DEFAULT_SOURCES[0];
-    // A download service with no audio is a fault in the provider (out of date or unreachable), not a normal choice.
-    // With a default picked for audio, the search never meant to use the service.
-    if (first && isApiSource(first) && !pickedAudioSource()) {
-        const why = hasAudio ? `${first.name} can’t open a web search` : `${first.name} didn’t offer audio`;
-        showToast(`${why}, so this search uses ${source.name}.`, hasAudio ? 'info' : 'error', 6000);
-    }
-    await openInBrowser(buildSearchUrl(source, searchQueryFor(source, query, 'audio')));
 }
 
 /** Opens an address in the system browser (a new tab in the web app). */
