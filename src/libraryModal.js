@@ -13,7 +13,7 @@ import {
     getLibraryHierarchy, getLibraryTuningsHierarchy, cleanTitle, updateRecentPosition,
 } from './libraryStore.js';
 import {
-    searchMusicBrainz, getArtistAlbums, getAlbumTracks,
+    searchMusicBrainz, getArtistAlbums, getAlbumTracks, lookupMusicBrainzByIds,
     getPlaceholderCoverSvg, isDvdOrBlurayMedium, isVinylOrTapeMedium,
     filterInstrumentalBonusDiscs, hydrateCachedImages, getSynchronousCachedArtUrl,
     cleanTrackTitleForMatching
@@ -852,10 +852,27 @@ async function findLibrarySong(songItem) {
     return null;
 }
 
+/**
+ * A song known only by title and artist (from the reader) with what the catalog says of it: album, ids, track, length, year.
+ * An answer for another title or artist is left out, and with no answer the song is added as it came.
+ */
+async function withCatalogDetails(songItem) {
+    if (songItem.album || songItem.recordingMbid || songItem.id || !songItem.title || !songItem.artist) return songItem;
+    try {
+        const found = await lookupMusicBrainzByIds({ title: songItem.title, artist: songItem.artist }, { allowTextFallback: true });
+        if (!found || matchKey(found.title) !== matchKey(songItem.title) || matchKey(found.artist) !== matchKey(songItem.artist)) return songItem;
+        return { ...found, title: songItem.title, artist: songItem.artist };
+    } catch (err) {
+        console.warn('[Library] No catalog details for the song:', err);
+        return songItem;
+    }
+}
+
 /** The library song for a catalog song, made when the library has none (a song with no tab yet is its folder with song.json). */
 async function ensureLibrarySong(songItem) {
     const existing = await findLibrarySong(songItem);
     if (existing) return existing;
+    songItem = await withCatalogDetails(songItem);
     const title = songItem.title || '';
     const { songMetaOf } = await import('./folderLibraryAdd.js');
     const out = await getFolderLibrary()?.addMusic({ song: songMetaOf(songItem, { recordingMbid: songItem.recordingMbid || songItem.id || null, newFolder: Boolean(songItem.albumTracks) }) });
@@ -871,7 +888,8 @@ async function ensureLibrarySong(songItem) {
  */
 export async function openAddTabForSong(songItem) {
     if (!songItem) return;
-    const existing = await findLibrarySong(songItem);
+    // The caller may know which library song it is, which two songs of one title need
+    const existing = (songItem.librarySongId && folderLibrarySong(songItem.librarySongId)) || await findLibrarySong(songItem);
     if (existing) {
         openSongTabFinder({ song: existing, addText: () => addTextTabToSong(existing.id) });
         return;
@@ -4126,6 +4144,7 @@ function setupLibraryFilter(container, context = {}) {
             const songsP = settled(searchMusicBrainz(rawQuery, 'song', { signal }));
             const albumsP = settled(searchMusicBrainz(rawQuery, 'album', { signal }));
 
+            albumsAdded.clear();   // this search reads the library afresh
             const cleanOwnedKeys = new Set(allOwnedSongs.map(s => `${cleanTrackTitleForMatching(s.artist)}___${cleanTrackTitleForMatching(s.title)}`));
             // An album the library already has songs of reads In library; its Tracks list adds what is missing
             const ownedAlbumKeys = new Set(allOwnedSongs.filter(s => s.album).map(s => `${cleanTrackTitleForMatching(s.artist)}___${cleanTrackTitleForMatching(s.album)}`));
@@ -4336,6 +4355,7 @@ function setupLibraryFilter(container, context = {}) {
                 e.stopPropagation();
                 withButtonBusy(btn, 'Opening…', () => openAddTabForSong({
                     id: btn.dataset.songId,
+                    librarySongId: btn.dataset.songId,
                     title: btn.dataset.title,
                     artist: btn.dataset.artist,
                     album: btn.dataset.album

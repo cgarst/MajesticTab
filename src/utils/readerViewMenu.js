@@ -485,7 +485,7 @@ function arrangeSongPanel() {
         const known = new Set((pathLibrary(songId) ? pathScoreTabs(songId) : []).map((t) => t.id));
         const { openAddTabForSong, openLibraryTab } = await import('../libraryModal.js');
         const { isSongTabFinderOpen, closeSongTabFinder } = await import('../songTabFinder.js');
-        await openAddTabForSong({ artist, title });
+        await openAddTabForSong({ artist, title, librarySongId: songId });
         if (!songId || !pathLibrary(songId)) return;
         // A tab attached to this song opens in the player; closing the dialog without one leaves the current tab
         const onChanged = () => {
