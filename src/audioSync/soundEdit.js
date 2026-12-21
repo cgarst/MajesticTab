@@ -1029,9 +1029,8 @@ function getView(wrap, params) {
         wrap.append(heading('Matches'), ...params.matches.map((m) => row(m.label, matchDetail(m),
             () => start({ address: m.address, videoId: extractVideoId(m.value), name: m.label }))));
     }
-    wrap.append(heading('Or add it another way'), row('Choose audio file', 'From this device', chooseFile));
-    // A provider that did not answer leaves a video link too
-    if (params.error) wrap.append(row('Paste a video link', 'Add it as a video', () => go({ view: 'video', part })));
+    wrap.append(heading('Or add it another way'), row('Choose audio file', 'From this device', chooseFile),
+        row('Paste a video link', 'Add it as a video', () => go({ view: 'video', part })));
     sync();
     return title;
 }
