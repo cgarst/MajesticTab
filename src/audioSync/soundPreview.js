@@ -31,7 +31,7 @@ export function stemPartTexts(stems, instrumentMode = 'guitar') {
 
 /**
  * @param {{ original?: string, backing?: string, solo?: string }} current what each part plays now (its title), if anything
- * @param {{ type: 'video'|'file'|'stems', part?: string, name?: string, alternate?: boolean, stems?: object[] }|null} change
+ * @param {{ type: 'file'|'stems', part?: string, name?: string, alternate?: boolean, stems?: object[] }|null} change
  * @param {string} [instrumentMode] 'guitar' or 'bass'
  * @returns {{ part: string, text: string, changes: boolean }[]} one line per part, in the dock's order
  */
@@ -45,7 +45,7 @@ export function previewLines(current, change, instrumentMode = 'guitar') {
             return { part, text: stems[part], changes: offered };
         }
         if (change && change.part === part && !change.alternate) {
-            return { part, text: change.name || (change.type === 'video' ? 'The video you add' : 'The file you add'), changes: true };
+            return { part, text: change.name || 'The file you add', changes: true };
         }
         return { part, text: now, changes: false };
     });

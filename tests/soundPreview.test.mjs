@@ -7,10 +7,10 @@ const set = (...names) => names.map((instrument) => ({ instrument }));
 const texts = (lines) => lines.map((l) => l.text);
 const changed = (lines) => lines.filter((l) => l.changes).map((l) => l.part);
 
-test('a video or file changes only the part it goes to', () => {
-    const video = previewLines(now, { type: 'video', part: 'solo' });
-    assert.deepEqual(texts(video), ['Studio take', 'Backing video', 'The video you add']);
-    assert.deepEqual(changed(video), ['solo']);
+test('a file changes only the part it goes to', () => {
+    const unnamed = previewLines(now, { type: 'file', part: 'solo' });
+    assert.deepEqual(texts(unnamed), ['Studio take', 'Backing video', 'The file you add']);
+    assert.deepEqual(changed(unnamed), ['solo']);
     const file = previewLines(now, { type: 'file', part: 'backing', name: 'live.flac' });
     assert.deepEqual(texts(file), ['Studio take', 'live.flac', NOTHING]);
     assert.deepEqual(changed(file), ['backing']);

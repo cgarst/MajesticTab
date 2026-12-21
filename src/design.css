@@ -6414,8 +6414,8 @@ body.phone-reader .se-promo .se-primary { align-self: stretch; }
 #soundEditBody .se-field { min-height: 44px; flex: none; font-size: 16px; border: 0; border-radius: var(--r-control); background: var(--s2); color: var(--ink); }
 .se-submit { display: flex; flex: none; margin-top: 8px; }
 #soundEditBody .se-submit .btn { min-height: 44px; }
-.se-links { display: flex; gap: 4px; margin-top: 4px; }
-.se-links .btn { min-height: 44px; display: inline-flex; align-items: center; color: var(--ink2); }
+.se-link { flex: none; margin: 4px 8px 8px; }
+.se-link[hidden] { display: none; }
 .se-preview { flex: none; margin: 12px 0; padding: 0 14px 10px; border-radius: var(--r-card); background: var(--s2); }
 .se-preview .se-heading { margin-top: 10px; }
 .se-line { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 32px; font-size: 14px; color: var(--ink); }

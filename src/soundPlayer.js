@@ -56,22 +56,6 @@ function getStorageKey(mode = playerState.trackMode) {
 }
 
 /**
- * Adds a video, by its link or ID, to the part that is open (Edit sounds switches to it first): it goes onto that part's
- * list of videos. It is a reference only; its audio is added separately.
- */
-export function addVideo(typed) {
-    const videoId = extractVideoId(String(typed || ''));
-    const songKey = getSongKey();
-    if (!videoId || !songKey) return;
-    keyStorage.setItem(getStorageKey(), videoId);
-    markUserPick();
-    const synced = new Set(getSyncedVideos().map((v) => v.videoId));
-    rememberVideo(songKey, playerState.trackMode, videoId, (vid) => synced.has(vid));
-    showToast('Added to the list of videos');
-    window.dispatchEvent(new CustomEvent(VIDEO_LIST_CHANGED_EVENT));
-}
-
-/**
  * YouTube videos this specific tab has sync points for (newest first).
  */
 export function getSyncedVideos() {
@@ -223,10 +207,6 @@ function pickSyncedVideo(mode) {
 }
 
 const pickMarkerKey = (mode) => `yt_pick_${encodeURIComponent(getSongKey().toLowerCase())}_${mode}`;
-function markUserPick(mode = playerState.trackMode) {
-    try { keyStorage.setItem(pickMarkerKey(mode), '1'); } catch { /* optional */ }
-}
-
 /**
  * When a song gets sync points (a tab download), a video the user did not choose becomes the saved video of its part. A
  * video the user chose is kept.

@@ -19,7 +19,7 @@ import { READ_ONLY_CLASS } from '../webReadOnly.js';
 import { offerMapping, openMapping } from './mapRow.js';
 import { isShown } from '../utils/readerPanels.js';
 import { getInstrumentMode } from '../utils/tuningUtils.js';
-import { addVideo, extractVideoId, partVideos, moveVideoChoice, removeVideoChoice, VIDEO_LIST_CHANGED_EVENT } from '../soundPlayer.js';
+import { extractVideoId, partVideos, moveVideoChoice, removeVideoChoice, VIDEO_LIST_CHANGED_EVENT } from '../soundPlayer.js';
 import { getSongKey, getDefaultQuery } from '../songState.js';
 import { pathVideoSharesRecording } from '../folderLibraryPlayer.js';
 import { switchRealAudioSlot, slotSelection, hasEmbeddedAudio, embeddedMix } from './realAudioController.js';
@@ -269,7 +269,6 @@ function nextStep(error) {
     if (!full && !hasEmbeddedAudio()) {
         if (!hasNoAudio()) return null;
         const extra = [['Choose audio file', () => chooseSong(error)]];
-        if (!songVideo()) extra.push(['Paste a video link', () => go({ view: 'video', part: 'original' })]);
         extra.push(...videoExtra());
         return { ...getStep(), run: () => go({ view: 'get' }), extra };
     }
@@ -561,50 +560,6 @@ function typeView(wrap, { part }) {
     // The person's providers, whatever the song already has: one that returns the audio, then a web search
     wrap.append(row('Get the audio', 'Search with a provider', () => go({ view: 'get', part })));
     return `Add to ${nameOf(part)}`;
-}
-
-function videoView(wrap, params) {
-    let part = params.part;
-    const input = el('input', 'form-control se-field');
-    input.type = 'text';
-    input.id = 'soundEditVideoInput';
-    input.autocomplete = 'off';
-    input.spellcheck = false;
-    input.value = params.draft ?? '';
-    const label = el('label', 'se-heading', 'Video link');
-    label.htmlFor = input.id;
-    const external = el('a', 'btn rec-text-btn');
-    external.target = '_blank';
-    external.rel = 'noopener noreferrer';
-    const lines = preview('After adding', { type: 'video', part });
-    const submit = primary('Add video', () => {
-        const text = input.value.trim();
-        if (!extractVideoId(text)) return;
-        close();
-        useOriginal();
-        switchRealAudioSlot(part);
-        addVideo(text);
-        offerMapping('Video added', { onlyIfUnmapped: true });
-    });
-    function sync() {
-        const id = extractVideoId(input.value.trim());
-        params.draft = input.value;
-        submit.disabled = !id;
-        external.textContent = id ? 'Open on YouTube' : 'Search on YouTube';
-        external.href = id ? `https://www.youtube.com/watch?v=${id}` : `https://www.youtube.com/results?search_query=${encodeURIComponent(getDefaultQuery(part))}`;
-    }
-    input.addEventListener('input', sync);
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submit.click(); } });
-    const pick = segmented('Use as', part, (next) => {
-        part = params.part = next;
-        lines.update({ type: 'video', part });
-        sync();
-    });
-    const links = el('div', 'se-links');
-    links.append(external);
-    wrap.append(heading('Use as'), pick, label, input, links, lines.node, actions(submit));
-    sync();
-    return 'YouTube video';
 }
 
 function fileView(wrap, params) {
@@ -1029,8 +984,40 @@ function getView(wrap, params) {
         wrap.append(heading('Matches'), ...params.matches.map((m) => row(m.label, matchDetail(m),
             () => start({ address: m.address, videoId: extractVideoId(m.value), name: m.label }))));
     }
-    wrap.append(heading('Or add it another way'), row('Choose audio file', 'From this device', chooseFile),
-        row('Paste a video link', 'Add it as a video', () => go({ view: 'video', part })));
+    // A direct link to the file: fetched with no provider (serviceAudio.js)
+    const address = el('input', 'form-control form-control-sm');
+    address.type = 'text';
+    address.id = 'soundEditLinkInput';
+    address.autocomplete = 'off';
+    address.spellcheck = false;
+    address.placeholder = 'Web address';
+    address.setAttribute('aria-label', 'Web address of an audio file');
+    address.value = params.link ?? '';
+    address.addEventListener('input', () => { params.link = address.value; });
+    const add = el('button', 'btn btn-sm btn-theme-outline', 'Add');
+    add.type = 'submit';
+    const linkForm = el('form', 'fill-guide-link se-link');
+    linkForm.id = 'soundEditLink';
+    linkForm.hidden = !params.linking;
+    linkForm.append(address, add);
+    linkForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const text = address.value.trim();
+        if (!text) return;
+        params.matches = null;
+        params.run = { address: text, videoId: null, name: text, source: null };
+        params.error = '';
+        show(params, 'none');
+    });
+    const linkRow = row('Paste a link', 'A web address of an audio file', () => {
+        params.linking = linkForm.hidden;
+        linkForm.hidden = !params.linking;
+        linkRow.setAttribute('aria-expanded', String(params.linking));
+        if (params.linking) address.focus();
+    });
+    linkRow.setAttribute('aria-expanded', String(Boolean(params.linking)));
+    linkRow.setAttribute('aria-controls', linkForm.id);
+    wrap.append(heading('Or add it another way'), row('Choose audio file', 'From this device', chooseFile), linkRow, linkForm);
     sync();
     return title;
 }
@@ -1040,7 +1027,7 @@ function fetchAudio(wrap, params) {
     const { address, videoId, name, source } = params.run;
     const part = params.part || 'original';
     const box = el('div', 'se-progress');
-    const label = el('span', 'job-progress-label', 'Asking the service');
+    const label = el('span', 'job-progress-label', source ? 'Asking the service' : 'Fetching');
     label.setAttribute('aria-live', 'polite');
     const percent = el('span', 'job-progress-percent');
     const head = el('div', 'job-progress-head');
@@ -1078,7 +1065,7 @@ function fetchAudio(wrap, params) {
         if (getSongKey() !== songAtOpen) return;
         if (out.matches) { settle({ matches: out.matches }); return; }
         stop.remove();
-        out.file.provenance = makeProvenance({ method: 'service', service: source.name });   // the search provider that gave it (provenance.js)
+        out.file.provenance = makeProvenance(source ? { method: 'service', service: source.name } : { method: 'downloaded' });   // provenance.js
         const say = (text) => { label.textContent = text; };
         const failed = () => settle({ error: label.textContent });
         if (part === 'original') await addAndPrepare(out.file, say, failed, videoId);
@@ -1107,7 +1094,7 @@ function addingView(wrap, { file }) {
     return 'Adding audio';
 }
 
-const VIEWS = { home: homeView, adding: addingView, part: partView, type: typeView, video: videoView, file: fileView, get: getView, stems: stemsView, stemFiles: stemFilesView, split: splitView, map: mapView, mapped: mappedView, midi: midiView, detail: detailView };
+const VIEWS = { home: homeView, adding: addingView, part: partView, type: typeView, file: fileView, get: getView, stems: stemsView, stemFiles: stemFilesView, split: splitView, map: mapView, mapped: mappedView, midi: midiView, detail: detailView };
 
 // --- Wiring ------------------------------------------------------------------------------------------------------------
 

@@ -35,7 +35,7 @@ export async function requestAudio(input, { source, signal, onProgress } = {}) {
         : await probeAddress(input, { strict: true, audio: true });
     if (signal?.aborted) throw new Error('Cancelled.');
     if (found?.choose) return { matches: found.choose.options };
-    if (!found?.file) throw new Error('The service did not answer with audio.');
+    if (!found?.file) throw new Error(source ? 'The service did not answer with audio.' : 'That address is not an audio file.');
     return { file: asAudio(found.file) };
 }
 
