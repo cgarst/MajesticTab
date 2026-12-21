@@ -198,7 +198,21 @@ export function createBrowserFolderStore(rootHandle, { rootName = 'MajesticTab L
 /** Files a file manager leaves in a folder by itself; never part of a library. */
 const isFileManagerLitter = (name) => name === '.DS_Store' || name.startsWith('._') || /^(thumbs\.db|desktop\.ini)$/i.test(name);
 
-export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab Library', label = 'the folder', rootLabel, icloud, listTree, coordinate } = {}) {
+// Android's WebView cannot post a binary body, so Tauri sends the bytes of a call as a JSON array of numbers: one write of a large file ran the
+// app out of memory. There a file goes over in pieces of this size.
+const ANDROID_WRITE_PIECE = 512 << 10;
+const androidPiece = () => (/Android/i.test(globalThis.navigator?.userAgent || '') ? ANDROID_WRITE_PIECE : 0);
+
+/** Writes all of `bytes` through an open handle, at most `piece` bytes a call (0: no limit). A call may take fewer bytes than it was given. */
+async function writeAll(fh, bytes, piece) {
+    for (let at = 0; at < bytes.length;) {
+        const n = await fh.write(at || (piece && piece < bytes.length) ? bytes.subarray(at, piece ? at + piece : bytes.length) : bytes);
+        if (!(n > 0)) throw new StorageError(`The file could not be written completely (${at} of ${bytes.length} bytes)`);
+        at += n;
+    }
+}
+
+export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab Library', label = 'the folder', rootLabel, icloud, listTree, coordinate, writePiece = androidPiece() } = {}) {
     const api = () => fs || window.__TAURI__.fs;
     const sep = rootPath.includes('\\') && !rootPath.includes('/') ? '\\' : '/';
     const base = rootPath.replace(/[\\/]+$/, '');
@@ -399,7 +413,7 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
             let fh = null;
             try {
                 fh = await api().open(partial, { write: true, create: true, truncate: true });
-                for await (const c of chunks) await fh.write(c);
+                for await (const c of chunks) await writeAll(fh, c, writePiece);
                 await fh.close(); fh = null;
                 await put(partial, abs(path));
             } catch (err) {
@@ -419,7 +433,11 @@ export function createNativeFolderStore(rootPath, { fs, rootName = 'MajesticTab 
             // Written under a temporary name and renamed, so an interrupted write never leaves a partial file
             const partial = `${abs(path)}${PART_SUFFIX}`;
             try {
-                await api().writeFile(partial, await toBytes(bytes));
+                const data = await toBytes(bytes);
+                if (writePiece && data.length > writePiece && canStream) {
+                    const fh = await api().open(partial, { write: true, create: true, truncate: true });
+                    try { await writeAll(fh, data, writePiece); } finally { await fh.close(); }
+                } else await api().writeFile(partial, data);
                 await put(partial, abs(path));
             } catch (err) {
                 try { await api().remove(partial); } catch (_) {}

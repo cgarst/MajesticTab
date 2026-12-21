@@ -149,3 +149,36 @@ test('native folder store: Windows\' "path not found" (os error 3, a bare string
     await s.write('Artist/Song/song.json', new Uint8Array([1]), { ifVersion: null });
     assert.deepEqual([...await s.read('Artist/Song/song.json')], [1]);
 });
+
+// Android (writePiece): Tauri posts bytes as a JSON array there, so no call may carry a whole large file
+runConformance('native folder store writing in pieces (Android)', async () => {
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'mt-store-'));
+    tmpRoots.push(dir);
+    const s = createNativeFolderStore(dir, { fs: nodeTauriFs, writePiece: 3 });
+    await s.open({ create: true });
+    return s;
+});
+
+test('native store: with a piece size no call carries more, and a call that takes fewer bytes loses none', async () => {
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'mt-store-'));
+    tmpRoots.push(dir);
+    const sizes = [];
+    const fs = {
+        ...nodeTauriFs,
+        writeFile: async (p, bytes, ...rest) => { sizes.push(bytes.length); return nodeTauriFs.writeFile(p, bytes, ...rest); },
+        open: async (...args) => {
+            const fh = await nodeTauriFs.open(...args);
+            const write = fh.write.bind(fh);
+            fh.write = async (b) => { sizes.push(b.length); return write(b.subarray(0, Math.min(b.length, 700))); };
+            return fh;
+        },
+    };
+    const s = createNativeFolderStore(dir, { fs, writePiece: 1000 });
+    await s.open({ create: true });
+    const bytes = Uint8Array.from({ length: 4321 }, (_, i) => i % 251);
+    await s.write('a.bin', bytes);
+    await s.writeChunks('b.bin', (async function* () { yield bytes; }()));
+    assert.deepEqual(new Uint8Array(await s.read('a.bin')), bytes);
+    assert.deepEqual(new Uint8Array(await s.read('b.bin')), bytes);
+    assert.ok(Math.max(...sizes) <= 1000, `largest call ${Math.max(...sizes)}`);
+});
