@@ -1,7 +1,7 @@
 // Run with: node --test tests/audioSync/stemSplit.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PARTS, interleave, splittable, splitRecording, audioMessage, progressReporter } from '../../src/audioSync/stemSplit.js';
+import { PARTS, atRate, interleave, splittable, splitRecording, audioMessage, progressReporter } from '../../src/audioSync/stemSplit.js';
 import { listRecordingMeta, setRecordingMeta } from '../../src/audioSync/recordingMeta.js';
 
 const memory = () => {
@@ -38,6 +38,19 @@ function fake({ levels = {}, fail = {}, storage = memory() } = {}) {
     };
     return { env, log, storage };
 }
+
+test('audio at another rate is resampled before it is split, and audio at the right rate is left alone', async () => {
+    const right = { sampleRate: 44100, length: 44100 };
+    assert.equal(await atRate(right, 44100, null), right);
+    let made;
+    class Offline {
+        constructor(channels, length, sampleRate) { made = { channels, length, sampleRate }; this.destination = {}; }
+        createBufferSource() { return { connect() {}, start() {} }; }
+        async startRendering() { return made; }
+    }
+    // 48 kHz samples read as 44.1 kHz ones would be 8% slow
+    assert.deepEqual(await atRate({ sampleRate: 48000, length: 96000 }, 44100, Offline), { channels: 2, length: 88200, sampleRate: 44100 });
+});
 
 test('interleave pairs the two channels', () => {
     assert.deepEqual([...interleave(Float32Array.of(1, 2, 3), Float32Array.of(4, 5, 6), 1, 2)], [2, 5, 3, 6]);

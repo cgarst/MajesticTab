@@ -81,9 +81,20 @@ export function interleave(left, right, from, count) {
     return out;
 }
 
+/** `audio` at `rate`, resampled when it is at another one. The separator and the encoder take RATE only. */
+export async function atRate(audio, rate = RATE, Offline = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext) {
+    if (audio.sampleRate === rate) return audio;
+    const out = new Offline(2, Math.round(audio.length * rate / audio.sampleRate), rate);
+    const source = out.createBufferSource();
+    source.buffer = audio;
+    source.connect(out.destination);
+    source.start();
+    return out.startRendering();
+}
+
 async function decodeStereo(data) {
-    // Without a context this decodes at RATE, whatever the file's rate is
-    const audio = await decodeAudio(data);
+    // The decode is asked for at RATE, but can come back at another rate (aacPriming.js)
+    const audio = await atRate(await decodeAudio(data));
     return { frames: audio.length, left: audio.getChannelData(0), right: audio.getChannelData(Math.min(1, audio.numberOfChannels - 1)) };
 }
 
