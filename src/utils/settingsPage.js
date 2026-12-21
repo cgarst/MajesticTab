@@ -236,7 +236,7 @@ function makeSwitchRow({ id, title, help, checked, read, onChange }) {
     const r = row(title, help, wrap);
     r.style.cursor = 'pointer';
     r.addEventListener('click', (e) => {
-        if (e.target !== sw) {
+        if (e.target !== sw && !sw.disabled) {
             sw.checked = !sw.checked;
             sw.dispatchEvent(new Event('change', { bubbles: true }));
         }
@@ -299,8 +299,8 @@ function makeAndroidLibraryFilesRow() {
     });
 }
 
-// Desktop only: serving the library to browsers on the network (webHost.js). Everything under the two switches is there
-// while it is on.
+// Desktop only: serving the library to browsers on the network (webHost.js). While it is off, the switches under Remote
+// access are grayed out and the address and paired browsers are hidden.
 const QR_SCRIPT_URL = 'https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js';
 let qrLoading = null;
 function loadQrLib() {
@@ -363,7 +363,14 @@ function buildWebAccessPane(pane) {
             qr.innerHTML = code.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
         } catch { qr.replaceChildren(); drawn = ''; }
     };
+    let options = [];
+    const syncOptions = () => options.forEach((r) => {
+        const off = !webHostOn();
+        r.classList.toggle('is-disabled', off);
+        r.querySelector('input').disabled = off;
+    });
     const show = (info) => {
+        syncOptions();
         connect.hidden = !info;
         paired.hidden = !info?.requireCode;   // with no code every browser gets in: there is nothing to remove
         if (!info) return;
@@ -421,7 +428,9 @@ function buildWebAccessPane(pane) {
         read: webHostAllowsHttp,
         onChange: async (allow) => { await setWebHostHttp(allow); await refresh(); },
     });
-    pane.append(group(null, toggle, pairing, changes, plain), connect, paired);
+    options = [pairing, changes, plain];
+    syncOptions();
+    pane.append(group(null, toggle, ...options), connect, paired);
     onWebHostChange(refresh);
     refreshers.push(refresh);
     refresh();

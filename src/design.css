@@ -4023,6 +4023,9 @@ body:not(.library-view-active):not(.dock-off) .mobile-playback-dock.has-audio-so
 /* Data rows in Settings: a verb on the right, the whole row is the target, one tone step while open */
 .srow-task, .srow:has(.srow-hit) { position: relative; }
 @media (hover: hover) { .srow-task:hover { background: var(--s3); } }
+/* A switch row that needs another switch on first: grayed out, and the row does nothing */
+.srow.is-disabled > * { opacity: 0.4; }
+.srow.is-disabled, .srow.is-disabled input { cursor: default !important; }
 .srow-task:has(button[aria-expanded="true"]) { background: var(--s3); }
 .srow-task:has(button:focus-visible) { outline: 2px solid var(--hue); outline-offset: -2px; }
 .srow .srow-hit { position: static; min-width: 64px; text-align: right; }
