@@ -74,6 +74,10 @@ objc2 = "0.6"
 separator = { path = "separator", optional = true }
 fs4 = { version = "1.1", optional = true }
 
+# The graphics card on Linux (separator/Cargo.toml). No ONNX Runtime with WebGPU is prebuilt for ARM64 Linux.
+[target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dependencies]
+separator = { path = "separator", optional = true, features = ["linux-gpu"] }
+
 # Folders chosen with Android's folder picker (Storage Access Framework): files are reached by content URI, not path. Pinned exactly: the
 # webview side (build/tauri/package.json, tauri-plugin-android-fs-api) must be the same version. Used by src/storage/safFolderStore.js.
 [target.'cfg(target_os = "android")'.dependencies]

@@ -30,6 +30,11 @@ fn main() {
         )
     {
         println!("cargo:rustc-cfg=stem_split");
+        // ONNX Runtime's WebGPU backend is linked to libwebgpu_dawn.so: beside the program in a build folder, in ../lib
+        // in a package
+        if target("CARGO_CFG_TARGET_OS") == "linux" && target("CARGO_CFG_TARGET_ARCH") == "x86_64" {
+            println!("cargo:rustc-link-arg-bins=-Wl,-rpath,$ORIGIN:$ORIGIN/../lib");
+        }
     }
     tauri_build::build()
 }

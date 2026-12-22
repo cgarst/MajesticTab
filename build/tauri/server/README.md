@@ -54,9 +54,20 @@ Point the proxy at `http://<the server>:47814`. Then:
 
 ## Split recordings into stems
 
-Set `MT_ALLOW_CHANGES=1`, then use **Tools > Bulk separation** in a browser. The server downloads the model (about 75 MB) the first time and splits one song at a time on the processor. It needs about 3 GB of free memory.
+Set `MT_ALLOW_CHANGES=1`, then use **Tools > Bulk separation** in a browser. The server downloads the model (about 75 MB) the first time and splits one song at a time, on a graphics card if it has one (below), else on the processor. It needs about 3 GB of free memory.
 
 The server does not write the stems itself. A signed-in browser with the app open adds them to the library when they are ready. Until then they wait in the `config` volume, for 14 days at most.
+
+### Split on a graphics card
+
+On a Linux host on x86_64, the server finds an AMD or Intel card by itself. For an NVIDIA card, install the NVIDIA Container Toolkit on the host and make it Docker's default runtime, once:
+
+```bash
+sudo nvidia-ctk runtime configure --runtime=docker --set-as-default
+sudo systemctl restart docker
+```
+
+Docker Desktop and ARM computers split on the processor. If a card cannot run the model, the server uses the processor and says so in its log (`docker compose logs`).
 
 ## Cast to TV
 

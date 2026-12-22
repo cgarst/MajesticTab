@@ -66,6 +66,11 @@ MT_ALLOW_CHANGES=1</code></pre>
 <p>With <strong>Remote access</strong>, the computer splits the songs and saves the stems.</p>
 <p>The server needs about 3&nbsp;GB of free memory. Before the first split, it downloads the separation model, which is about 75&nbsp;MB. Keep a browser open on your library, because the browser adds the finished stems to it. If no browser adds them within 14 days, the server deletes them.</p>
 
+<p>On a Linux computer with an Intel or AMD x86 processor, the server splits on an AMD or Intel graphics card if the computer has one. For an NVIDIA graphics card, install the NVIDIA Container Toolkit, and then run these commands once:</p>
+<pre><code>sudo nvidia-ctk runtime configure --runtime=docker --set-as-default
+sudo systemctl restart docker</code></pre>
+<p>Without a graphics card that it can use, and with Docker Desktop, the server splits on the processor.</p>
+
 <h2>Cast to a TV</h2>
 <ol>
   <li>In the browser, open a Guitar Pro tab from your library.</li>

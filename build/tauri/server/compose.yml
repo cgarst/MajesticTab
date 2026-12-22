@@ -5,8 +5,8 @@ services:
       context: ../../..
       dockerfile: build/tauri/server/Dockerfile
     restart: unless-stopped
-    # The owner of the library folder, so it can be read and written
-    user: "${MT_USER:-1000:1000}"
+    # Root only to find the graphics card's group: the server runs as MT_USER (majestictab-server.sh)
+    user: "0:0"
     ports:
       - "47814:47814"
     volumes:
@@ -14,7 +14,16 @@ services:
       - ${MT_LIBRARY_FOLDER:?Set MT_LIBRARY_FOLDER to your library folder}:/library
       # Sign-ins, the split model and stems nobody has added yet
       - config:/config
+      # A graphics card to split on, where the computer has one (Linux on x86_64). Where it has none this is an empty folder
+      - /dev/dri:/dev/dri
+    device_cgroup_rules:
+      - "c 226:* rmw"
     environment:
+      # The owner of the library folder, so it can be read and written
+      MT_USER: ${MT_USER:-1000:1000}
+      # An NVIDIA card, where the NVIDIA Container Toolkit is Docker's default runtime (README.md). Ignored elsewhere
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: graphics,compute,utility
       MT_PASSWORD: ${MT_PASSWORD:-}
       MT_ALLOW_CHANGES: ${MT_ALLOW_CHANGES:-}
       # The names and addresses you open the server by

@@ -32,7 +32,7 @@ impl Device {
     pub fn gpu() -> Option<Device> {
         if cfg!(all(any(target_os = "macos", target_os = "ios"), target_arch = "aarch64")) {
             Some(Device::CoreMl)
-        } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+        } else if cfg!(all(target_arch = "x86_64", any(target_os = "windows", all(target_os = "linux", feature = "linux-gpu")))) {
             Some(Device::WebGpu)
         } else {
             None
@@ -109,7 +109,7 @@ impl Ort {
                     .error_on_failure();
                 builder = builder.with_execution_providers([provider]).map_err(text)?;
             }
-            #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+            #[cfg(all(target_arch = "x86_64", any(target_os = "windows", all(target_os = "linux", feature = "linux-gpu"))))]
             Device::WebGpu => {
                 let provider = ort::ep::WebGPU::default().build().error_on_failure();
                 builder = builder.with_execution_providers([provider]).map_err(text)?;

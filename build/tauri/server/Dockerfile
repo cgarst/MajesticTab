@@ -22,11 +22,20 @@ COPY build/tauri/src-tauri/web-core src-tauri/web-core
 COPY build/tauri/src-tauri/separator src-tauri/separator
 COPY build/tauri/src-tauri/rust-cast src-tauri/rust-cast
 RUN cd server && cargo build --release --locked
+# The graphics library the x86_64 build is linked to, which the server does not start without
+RUN mkdir /libraries && { [ "$(uname -m)" != x86_64 ] || cp -L target/release/libwebgpu_dawn.so /libraries/; }
 
 FROM debian:trixie-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates && rm -rf /var/lib/apt/lists/* \
+# On x86_64, the Vulkan loader and Mesa's drivers, to split on a graphics card. Mesa's driver that draws on the processor
+# is removed, so the model is never run on it
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
+    && if [ "$(uname -m)" = x86_64 ]; then apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers \
+        && rm -f /usr/share/vulkan/icd.d/lvp_icd*; fi && rm -rf /var/lib/apt/lists/* \
     && install -d -o 1000 -g 1000 /config /library
-COPY --from=server /repo/build/tauri/target/release/majestictab-server /usr/local/bin/
+COPY --from=server /repo/build/tauri/target/release/majestictab-server /usr/local/libexec/
+COPY --chmod=755 build/tauri/server/majestictab-server.sh /usr/local/bin/majestictab-server
+COPY --from=server /libraries/ /usr/local/lib/
+RUN ldconfig
 COPY --from=frontend /repo/build/tauri/frontend-dist /app/web
 USER 1000:1000
 VOLUME ["/config"]

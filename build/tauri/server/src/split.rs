@@ -9,6 +9,7 @@
 //!   - The queue is kept in /config and goes on after a restart.
 //!   - The model runs in a process of its own (`--split-worker`), so its memory comes back and running out of it does not
 //!     take the server down.
+//!   - A graphics card that was passed into the container runs the model; the processor takes over if it cannot.
 //!   - Results nobody claimed are removed after KEEP, and results whose recording is gone.
 //!   - A result is claimed by one browser at a time, for CLAIM.
 
@@ -22,7 +23,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use separator::engine::{Device, Ort};
-use separator::{chunks, model, NAMES};
+use separator::{chunks, model, Error, NAMES};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use web_core::host::{new_token, resolve, Endpoint, Reply, MAX_PIECE};
@@ -142,6 +143,16 @@ fn text<E: std::fmt::Display>(error: E) -> String {
     error.to_string()
 }
 
+/// The graphics card to split on: only when the container was given one (compose.gpu.yml, compose.nvidia.yml). Without
+/// that check a driver that draws on the processor could be picked, which is slower than asking for the processor.
+fn card() -> Option<Device> {
+    let opens = |path: PathBuf| OpenOptions::new().read(true).write(true).open(path).is_ok();
+    let render = fs::read_dir("/dev/dri").ok().is_some_and(|entries| {
+        entries.flatten().any(|e| e.file_name().to_string_lossy().starts_with("renderD") && opens(e.path()))
+    });
+    Device::gpu().filter(|_| render || opens("/dev/nvidiactl".into()))
+}
+
 fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
@@ -239,7 +250,7 @@ impl Shared {
             .collect();
         let installed = fs::metadata(self.models.join(model::MODEL.file)).is_ok_and(|m| m.len() == model::MODEL.size);
         json!({
-            "info": { "modelInstalled": installed, "modelBytes": model::MODEL.size, "bundled": false, "running": state.current.is_some(), "graphics": "none", "background": false, "server": true },
+            "info": { "modelInstalled": installed, "modelBytes": model::MODEL.size, "bundled": false, "running": state.current.is_some(), "graphics": if card().is_some() { "card" } else { "none" }, "background": false, "server": true },
             "run": {
                 "running": state.current.is_some() || !state.queue.is_empty(),
                 "current": state.current.as_ref().map(|j| &j.id),
@@ -568,10 +579,21 @@ impl Shared {
         fs::rename(&out, self.dir.join("results").join(&job.job)).map_err(text)
     }
 
-    /// Runs the model in a process of its own.
+    /// Runs the model on the graphics card when there is one, else or after that fails on the processor.
     fn separate(&self, model: &Path, work: &Path, say: &dyn Fn(&'static str, usize)) -> Result<(Vec<PathBuf>, f32), String> {
+        if let Some(card) = card() {
+            match self.separate_on(card, model, work, say) {
+                Err(Failed::Device(why)) => eprintln!("split: the graphics card could not run the model ({why}), using the processor"),
+                other => return other.map_err(Failed::text),
+            }
+        }
+        self.separate_on(Device::Cpu, model, work, say).map_err(Failed::text)
+    }
+
+    /// Runs the model in a process of its own.
+    fn separate_on(&self, device: Device, model: &Path, work: &Path, say: &dyn Fn(&'static str, usize)) -> Result<(Vec<PathBuf>, f32), Failed> {
         let mut command = Command::new(std::env::current_exe().map_err(text)?);
-        command.arg(WORKER).arg(model).arg(work);
+        command.arg(WORKER).arg(model).arg(work).arg(device.name());
         let output = self.spawn(&mut command)?;
         let mut files = Vec::new();
         let mut ended = None;
@@ -581,8 +603,9 @@ impl Shared {
             match word {
                 "split" => say("split", rest.parse().unwrap_or(0)),
                 "file" => files.push(PathBuf::from(rest)),
-                "done" => ended = Some(rest.parse::<f32>().map_err(|_| "The splitter's answer could not be read".to_string())),
-                "error" => ended = Some(Err(rest.to_string())),
+                "done" => ended = Some(rest.parse::<f32>().map_err(|_| Failed::Other("The splitter's answer could not be read".into()))),
+                "engine" => ended = Some(Err(Failed::Device(rest.to_string()))),
+                "error" => ended = Some(Err(Failed::Other(rest.to_string()))),
                 _ => {}
             }
         }
@@ -591,14 +614,36 @@ impl Shared {
         match ended {
             Some(Ok(peak)) if files.len() == NAMES.len() => Ok((files, peak)),
             Some(Err(why)) => Err(why),
-            _ => Err("The splitter stopped before it was done; the server may have run out of memory".into()),
+            // A graphics driver that crashes ends the process without a word
+            _ => Err(Failed::Device("The splitter stopped before it was done; the server may have run out of memory".into())),
         }
+    }
+}
+
+/// Why the model's process did not split.
+enum Failed {
+    /// The device could not run it, so another one may.
+    Device(String),
+    Other(String),
+}
+
+impl Failed {
+    fn text(self) -> String {
+        match self {
+            Failed::Device(why) | Failed::Other(why) => why,
+        }
+    }
+}
+
+impl From<String> for Failed {
+    fn from(why: String) -> Failed {
+        Failed::Other(why)
     }
 }
 
 /// The model's process: splits `dir`/mix.f32 and tells how it goes, a line at a time.
 pub fn work(args: &[String]) -> ! {
-    let [model, dir] = args else { std::process::exit(2) };
+    let [model, dir, device] = args else { std::process::exit(2) };
     let say = |line: String| {
         let mut out = std::io::stdout();
         // Nothing left to tell means the server is gone, and so is the reason to go on
@@ -607,8 +652,12 @@ pub fn work(args: &[String]) -> ! {
         }
     };
     let dir = Path::new(dir);
-    let split = || -> Result<chunks::Separated, String> {
-        let mut engine = Ort::new(Path::new(model), Device::Cpu, 0, dir)?;
+    let split = || -> Result<chunks::Separated, Error> {
+        let device = Device::available()
+            .into_iter()
+            .find(|d| device == d.name())
+            .ok_or_else(|| Error::Engine("This build cannot use that device".into()))?;
+        let mut engine = Ort::new(Path::new(model), device, 0, dir).map_err(Error::Engine)?;
         say("split 0".into());
         let mut shown = 0;
         chunks::separate(&mut engine, &dir.join("mix.f32"), dir, &AtomicBool::new(false), &mut |percent| {
@@ -617,7 +666,6 @@ pub fn work(args: &[String]) -> ! {
                 say(format!("split {percent}"));
             }
         })
-        .map_err(text)
     };
     match split() {
         Ok(separated) => {
@@ -626,6 +674,7 @@ pub fn work(args: &[String]) -> ! {
             }
             say(format!("done {}", separated.peak));
         }
+        Err(Error::Engine(why)) => say(format!("engine {why}")),
         Err(why) => say(format!("error {why}")),
     }
     std::process::exit(0);

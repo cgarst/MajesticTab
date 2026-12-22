@@ -961,6 +961,8 @@ ${gpPaths}
     '-C',
     path.join(buildDir, 'files'),
     'bin',
+    // The stem splitter's graphics library (flatpak/manifest.yml)
+    ...(process.arch === 'x64' ? ['lib'] : []),
     'share',
   ], { cwd: rootDir });
 } else if (target === 'windows' && channel === 'msstore') {
@@ -1024,7 +1026,12 @@ ${gpPaths}
     console.warn('[build-tauri] Skipping update bundles: TAURI_UPDATER_PUBKEY is not set.');
   }
   const bundles = macosAppStore ? ['app'] : target === 'macos' ? ['dmg', 'app'] : target === 'linux' ? ['appimage'] : ['nsis'];
-  const buildEnv = target === 'macos' ? { ...env, CI: 'true' } : env;
+  const buildEnv = target === 'macos' ? { ...env, CI: 'true' } : { ...env };
+  // The AppImage bundler has to find the stem splitter's libwebgpu_dawn.so, which the build leaves in the release folder,
+  // to copy it in: it looks from the app's place in the AppDir.
+  if (target === 'linux') {
+    buildEnv.LD_LIBRARY_PATH = [path.join(tauriDir, 'target', 'release'), env.LD_LIBRARY_PATH].filter(Boolean).join(':');
+  }
   // The stem splitter's graphics libraries have to sit beside the app, so that build compiles first and bundles second.
   const stemSplit = target === 'windows' && !windowsArm64 && channelCapabilities.stemSplit;
   const buildArgs = ['run', 'tauri', '--', 'build', ...(stemSplit ? ['--no-bundle'] : ['--bundles', ...bundles])];

@@ -46,6 +46,8 @@ modules:
       - node build/verify-channel.mjs direct
       - cd build/tauri && npm run tauri -- build --no-bundle
       - install -Dm755 build/tauri/target/release/majestictab /app/bin/majestictab
+      # The stem splitter's graphics library, which the app does not start without (x86_64 only, src-tauri/build.rs)
+      - if [ "$FLATPAK_ARCH" = x86_64 ]; then install -Dm755 build/tauri/target/release/libwebgpu_dawn.so /app/lib/libwebgpu_dawn.so; fi
       - node build/tauri/flatpak/render-metainfo.mjs build/tauri/flatpak/net.zathu.majestictab.metainfo.xml
       - install -Dm644 build/tauri/flatpak/net.zathu.majestictab.desktop /app/share/applications/net.zathu.majestictab.desktop
       - install -Dm644 build/tauri/flatpak/net.zathu.majestictab.mime.xml /app/share/mime/packages/net.zathu.majestictab.xml

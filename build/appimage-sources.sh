@@ -19,8 +19,13 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 (cd "$work" && APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" --appimage-extract >/dev/null)
 
-# Which package each bundled library came from. What no package owns (the app itself) is not looked for
-find "$work/squashfs-root" -type f -name '*.so*' -printf '*/%f\n' | sort -u |
+# The stem splitter's graphics library (x86_64): the app does not start without it
+[ "$(uname -m)" != x86_64 ] || [ -f "$work/squashfs-root/usr/lib/libwebgpu_dawn.so" ] ||
+  { echo "libwebgpu_dawn.so is not in the AppImage" >&2; exit 1; }
+
+# Which package each bundled library came from. What no package owns (the app itself, and Dawn, which came with ONNX
+# Runtime) is not looked for
+find "$work/squashfs-root" -type f -name '*.so*' ! -name libwebgpu_dawn.so -printf '*/%f\n' | sort -u |
   xargs -r dpkg -S 2>/dev/null | cut -d: -f1 | tr ',' '\n' | tr -d ' ' | sort -u |
   xargs -r dpkg-query -W -f='${source:Package} ${source:Version}\n' | sort -u > "$work/packages.txt"
 grep -q '^ffmpeg ' "$work/packages.txt" || { echo "FFmpeg is not in the AppImage: were its GStreamer plugins installed?" >&2; exit 1; }

@@ -8,6 +8,11 @@ description = "Splits a song into six stems with htdemucs_6s on ONNX Runtime"
 [lib]
 name = "separator"
 
+[features]
+# The graphics card on Linux x86_64. A feature, and not a target dependency as below, because ONNX Runtime's library
+# then needs libwebgpu_dawn.so beside it: the app ships that, the server container splits on the processor and does not.
+linux-gpu = ["ort/webgpu"]
+
 [dependencies]
 realfft = "3.5"
 sha2 = "0.11"
