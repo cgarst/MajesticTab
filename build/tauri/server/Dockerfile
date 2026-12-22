@@ -1,5 +1,9 @@
 # The MajesticTab server (README.md beside this file). Build from the repository root; compose.yml beside this file does that.
 # FFmpeg is Debian's package, installed when you build: no image is published.
+# GPU=rocm builds the image that splits on an AMD card through ROCm instead (compose.rocm.yml), on Ubuntu with AMD's
+# packages. Every stage it does not need is skipped.
+
+ARG GPU=none
 
 FROM node:24-trixie-slim AS frontend
 WORKDIR /repo/build/tauri
@@ -14,24 +18,58 @@ COPY build/tauri/src-tauri/tauri.conf.json src-tauri/tauri.conf.json
 ENV MAJESTICTAB_CHANNEL=stable
 RUN node prepare-tauri-frontend.mjs
 
-FROM rust:1.99-trixie AS server
+FROM rust:1.99-trixie AS rust-none
+# Built on the older Debian, so that it starts on the Ubuntu the ROCm image runs on
+FROM rust:1.99-bookworm AS rust-rocm
+ENV MT_FEATURES=rocm
+
+FROM rust-${GPU} AS server
 WORKDIR /repo/build/tauri
 COPY build/tauri/server server
 COPY build/tauri/library-read library-read
 COPY build/tauri/src-tauri/web-core src-tauri/web-core
 COPY build/tauri/src-tauri/separator src-tauri/separator
 COPY build/tauri/src-tauri/rust-cast src-tauri/rust-cast
-RUN cd server && cargo build --release --locked
+RUN cd server && cargo build --release --locked --features "$MT_FEATURES"
 # The graphics library the x86_64 build is linked to, which the server does not start without
-RUN mkdir /libraries && { [ "$(uname -m)" != x86_64 ] || cp -L target/release/libwebgpu_dawn.so /libraries/; }
+RUN mkdir /libraries && { [ "$(uname -m)" != x86_64 ] || [ -n "$MT_FEATURES" ] || cp -L target/release/libwebgpu_dawn.so /libraries/; }
 
-FROM debian:trixie-slim
+# ONNX Runtime with MIGraphX, as AMD builds it: the libraries out of their Python package
+FROM debian:trixie-slim AS onnxruntime-rocm
+RUN apt-get update && apt-get install -y --no-install-recommends unzip && rm -rf /var/lib/apt/lists/*
+ADD --checksum=sha256:ee8edeb2ba6a8d99b3043b23e812423e6f10333b508e003fc77b0feda197449f \
+    https://repo.radeon.com/rocm/manylinux/rocm-rel-7.2.4/onnxruntime_migraphx-1.23.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl /tmp/onnxruntime.whl
+RUN unzip -q -j /tmp/onnxruntime.whl 'onnxruntime/capi/libonnxruntime*' -d /onnxruntime
+
+# AMD's ROCm, and librocdxg, through which it reaches a card under WSL2
+FROM ubuntu:24.04 AS runtime-rocm
+ADD https://repo.radeon.com/rocm/rocm.gpg.key /etc/apt/keyrings/rocm.asc
+ADD --checksum=sha256:28ded1254811192ebace1f76c0227580184af7b27ab2475fb9728295a702d541 \
+    https://github.com/ROCm/librocdxg/releases/download/v1.2.2/rocdxg-roct_1.2.2_amd64.deb /tmp/rocdxg.deb
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && chmod 644 /etc/apt/keyrings/rocm.asc \
+    && for repo in rocm/apt/7.2.4 amdgpu/30.30.4/ubuntu; do \
+        echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/rocm.asc] https://repo.radeon.com/$repo noble main"; \
+    done > /etc/apt/sources.list.d/rocm.list \
+    && printf 'Package: *\nPin: release o=repo.radeon.com\nPin-Priority: 600\n' > /etc/apt/preferences.d/rocm \
+    && apt-get update && apt-get install -y --no-install-recommends ffmpeg migraphx half /tmp/rocdxg.deb \
+    && rm -rf /var/lib/apt/lists/* /tmp/rocdxg.deb \
+    && install -d -o 1000 -g 1000 /config /library
+COPY --from=onnxruntime-rocm /onnxruntime/ /usr/local/lib/onnxruntime/
+ENV ORT_DYLIB_PATH=/usr/local/lib/onnxruntime/libonnxruntime.so.1.23.2 \
+    LD_LIBRARY_PATH=/usr/lib/wsl/lib:/opt/rocm/lib \
+    HSA_ENABLE_DXG_DETECTION=1 \
+    ORT_MIGRAPHX_MODEL_CACHE_PATH=/config/migraphx-7.2.4
+
+FROM debian:trixie-slim AS runtime-none
 # On x86_64, the Vulkan loader and Mesa's drivers, to split on a graphics card. Mesa's driver that draws on the processor
 # is removed, so the model is never run on it
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
     && if [ "$(uname -m)" = x86_64 ]; then apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers \
         && rm -f /usr/share/vulkan/icd.d/lvp_icd*; fi && rm -rf /var/lib/apt/lists/* \
     && install -d -o 1000 -g 1000 /config /library
+
+FROM runtime-${GPU}
 COPY --from=server /repo/build/tauri/target/release/majestictab-server /usr/local/libexec/
 COPY --chmod=755 build/tauri/server/majestictab-server.sh /usr/local/bin/majestictab-server
 COPY --from=server /libraries/ /usr/local/lib/

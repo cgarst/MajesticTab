@@ -1,4 +1,4 @@
-//! Running the network: ONNX Runtime on the CPU, CoreML or WebGPU.
+//! Running the network: ONNX Runtime on the CPU, CoreML, WebGPU or MIGraphX.
 
 use std::path::Path;
 
@@ -25,6 +25,8 @@ pub enum Device {
     Cpu,
     CoreMl,
     WebGpu,
+    /// AMD's ROCm, in the server container built for it.
+    MiGraphX,
 }
 
 impl Device {
@@ -32,6 +34,8 @@ impl Device {
     pub fn gpu() -> Option<Device> {
         if cfg!(all(any(target_os = "macos", target_os = "ios"), target_arch = "aarch64")) {
             Some(Device::CoreMl)
+        } else if cfg!(all(target_arch = "x86_64", target_os = "linux", feature = "linux-migraphx")) {
+            Some(Device::MiGraphX)
         } else if cfg!(all(target_arch = "x86_64", any(target_os = "windows", all(target_os = "linux", feature = "linux-gpu")))) {
             Some(Device::WebGpu)
         } else {
@@ -49,6 +53,7 @@ impl Device {
             Device::Cpu => "cpu",
             Device::CoreMl => "coreml",
             Device::WebGpu => "webgpu",
+            Device::MiGraphX => "migraphx",
         }
     }
 }
@@ -70,6 +75,33 @@ fn environment() -> Result<&'static ort::environment::Environment, String> {
 
 fn text<E: std::fmt::Display>(error: E) -> String {
     error.to_string()
+}
+
+/// Registers MIGraphX in place of `ort::ep::MIGraphX`. AMD's build of ONNX Runtime reads two more options after the
+/// standard ones (`max_dynamic_batch`, `compile_batches`, ROCm 7.2.4), which ort's structure ends before: it then takes
+/// whatever memory follows as a batch size and fails to start. Zeros there leave both at their defaults.
+#[cfg(all(target_arch = "x86_64", target_os = "linux", feature = "linux-migraphx"))]
+fn add_migraphx(builder: &mut ort::session::builder::SessionBuilder) -> Result<(), String> {
+    use ort::AsPointer;
+
+    #[repr(C)]
+    struct Options {
+        standard: ort::sys::OrtMIGraphXProviderOptions,
+        amd: [u64; 8],
+    }
+    // SAFETY: all zeros is a value of every field, and both pointers are alive for the call, which copies what it reads
+    unsafe {
+        let mut options: Options = std::mem::zeroed();
+        options.standard.migraphx_mem_limit = usize::MAX;
+        let api = ort::api();
+        let status = (api.SessionOptionsAppendExecutionProvider_MIGraphX)(builder.ptr_mut(), (&raw const options).cast());
+        if !status.0.is_null() {
+            let why = std::ffi::CStr::from_ptr((api.GetErrorMessage)(status.0)).to_string_lossy().into_owned();
+            (api.ReleaseStatus)(status.0);
+            return Err(why);
+        }
+    }
+    Ok(())
 }
 
 impl Ort {
@@ -113,6 +145,14 @@ impl Ort {
             Device::WebGpu => {
                 let provider = ort::ep::WebGPU::default().build().error_on_failure();
                 builder = builder.with_execution_providers([provider]).map_err(text)?;
+            }
+            #[cfg(all(target_arch = "x86_64", target_os = "linux", feature = "linux-migraphx"))]
+            Device::MiGraphX => {
+                // MIGraphX compiles the model for the card, which takes minutes, and keeps the result in this folder
+                if let Some(compiled) = std::env::var_os("ORT_MIGRAPHX_MODEL_CACHE_PATH") {
+                    std::fs::create_dir_all(compiled).map_err(text)?;
+                }
+                add_migraphx(&mut builder)?;
             }
             #[allow(unreachable_patterns)]
             other => return Err(format!("this build cannot use {}", other.name())),

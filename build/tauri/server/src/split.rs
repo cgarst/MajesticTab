@@ -150,7 +150,9 @@ fn card() -> Option<Device> {
     let render = fs::read_dir("/dev/dri").ok().is_some_and(|entries| {
         entries.flatten().any(|e| e.file_name().to_string_lossy().starts_with("renderD") && opens(e.path()))
     });
-    Device::gpu().filter(|_| render || opens("/dev/nvidiactl".into()))
+    // Under WSL2, as with Docker Desktop on Windows, ROCm reaches the card through /dev/dxg alone
+    let wsl = cfg!(feature = "rocm") && opens("/dev/dxg".into());
+    Device::gpu().filter(|_| render || wsl || opens("/dev/nvidiactl".into()))
 }
 
 fn now() -> u64 {
@@ -582,6 +584,10 @@ impl Shared {
     /// Runs the model on the graphics card when there is one, else or after that fails on the processor.
     fn separate(&self, model: &Path, work: &Path, say: &dyn Fn(&'static str, usize)) -> Result<(Vec<PathBuf>, f32), String> {
         if let Some(card) = card() {
+            let compiled = std::env::var_os("ORT_MIGRAPHX_MODEL_CACHE_PATH");
+            if card == Device::MiGraphX && compiled.is_some_and(|dir| fs::read_dir(dir).map_or(true, |mut d| d.next().is_none())) {
+                eprintln!("split: preparing the model for the graphics card, which takes several minutes the first time");
+            }
             match self.separate_on(card, model, work, say) {
                 Err(Failed::Device(why)) => eprintln!("split: the graphics card could not run the model ({why}), using the processor"),
                 other => return other.map_err(Failed::text),

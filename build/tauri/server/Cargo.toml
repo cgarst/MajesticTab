@@ -7,6 +7,10 @@ publish = false
 license = "MPL-2.0"
 edition = "2021"
 
+[features]
+# The image for AMD's ROCm (Dockerfile, GPU=rocm)
+rocm = ["separator/linux-migraphx"]
+
 [dependencies]
 web-core = { path = "../src-tauri/web-core" }
 separator = { path = "../src-tauri/separator" }

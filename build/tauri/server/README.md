@@ -67,7 +67,22 @@ sudo nvidia-ctk runtime configure --runtime=docker --set-as-default
 sudo systemctl restart docker
 ```
 
-Docker Desktop and ARM computers split on the processor. If a card cannot run the model, the server uses the processor and says so in its log (`docker compose logs`).
+ARM computers split on the processor, and so does Docker Desktop, except with an AMD card (below). If a card cannot run the model, the server uses the processor and says so in its log (`docker compose logs`).
+
+### AMD card with Docker Desktop on Windows
+
+Build the image with AMD's ROCm instead:
+
+```bash
+docker compose -f compose.yml -f compose.rocm.yml up -d --build
+```
+
+- You need a card that ROCm supports under WSL2, such as a Radeon RX 9070 XT, and a current AMD driver for Windows. Nothing else has to be installed.
+- The image takes about 17 GB of disk space, and the first build downloads several gigabytes.
+- The first split prepares the model for the card, which takes about five minutes. The result is kept in the `config` volume, so later splits start in seconds.
+- Keep both `-f` files in every later `docker compose up`, or Compose goes back to the usual image.
+
+It is tested on an RX 9070 XT only, where the model runs about 25 times as fast as on a Ryzen 7 7800X3D.
 
 ## Cast to TV
 

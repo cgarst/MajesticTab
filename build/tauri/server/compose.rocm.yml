@@ -1,0 +1,12 @@
+# Splits on an AMD graphics card with Docker Desktop on Windows, through ROCm (README.md).
+#   docker compose -f compose.yml -f compose.rocm.yml up -d --build
+services:
+  majestictab:
+    build:
+      args:
+        GPU: rocm
+    # The card, and the Windows driver's libraries, as WSL2 offers them
+    devices:
+      - /dev/dxg:/dev/dxg
+    volumes:
+      - /usr/lib/wsl:/usr/lib/wsl:ro

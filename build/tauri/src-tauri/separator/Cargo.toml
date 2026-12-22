@@ -12,6 +12,9 @@ name = "separator"
 # The graphics card on Linux x86_64. A feature, and not a target dependency as below, because ONNX Runtime's library
 # then needs libwebgpu_dawn.so beside it: the app ships that, the server container splits on the processor and does not.
 linux-gpu = ["ort/webgpu"]
+# AMD's ROCm, for the server container built with it. ONNX Runtime is then not linked in: the library that
+# ORT_DYLIB_PATH names, AMD's own build with MIGraphX, is loaded when the model starts.
+linux-migraphx = ["ort/load-dynamic", "ort/migraphx"]
 
 [dependencies]
 realfft = "3.5"

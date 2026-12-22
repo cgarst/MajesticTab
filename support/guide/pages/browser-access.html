@@ -69,7 +69,10 @@ MT_ALLOW_CHANGES=1</code></pre>
 <p>On a Linux computer with an Intel or AMD x86 processor, the server splits on an AMD or Intel graphics card if the computer has one. For an NVIDIA graphics card, install the NVIDIA Container Toolkit, and then run these commands once:</p>
 <pre><code>sudo nvidia-ctk runtime configure --runtime=docker --set-as-default
 sudo systemctl restart docker</code></pre>
-<p>Without a graphics card that it can use, and with Docker Desktop, the server splits on the processor.</p>
+<p>Without a graphics card that it can use, the server splits on the processor. With Docker Desktop, it also splits on the processor, unless you use an AMD graphics card as follows.</p>
+<p>With Docker Desktop on Windows and an AMD graphics card that ROCm supports, such as a Radeon RX 9070 XT, build the server with ROCm:</p>
+<pre><code>docker compose -f compose.yml -f compose.rocm.yml up -d --build</code></pre>
+<p>This image takes about 17&nbsp;GB of disk space. The first split takes about five minutes longer, because the server prepares the model for the graphics card. Include both <code>-f</code> files each time you run <code>docker compose up</code>.</p>
 
 <h2>Cast to a TV</h2>
 <ol>
