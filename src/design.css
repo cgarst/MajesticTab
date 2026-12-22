@@ -6701,6 +6701,8 @@ html.jam-web-guest .reader-menu-foot [data-defaults] { display: none; }
 .web-qr svg { display: block; width: 100%; height: 100%; }
 .web-actions { display: flex; gap: .5rem; margin-right: .75rem; }
 .web-actions[hidden] { display: none; }
+.web-code-row[hidden] { display: none; }
+.web-code { display: flex; gap: .3em; font-family: var(--font-display); font-size: 36px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; color: var(--ink); user-select: text; }
 
 /* Web access with Allow changes off (webReadOnly.js): nothing that writes to the library is offered */
 html.web-read-only :is(

@@ -367,7 +367,11 @@ function buildWebAccessPane(pane) {
     const more = button('', () => { allAddresses = !allAddresses; refresh(); });
     actions.append(open, copy, more);
     const address = row('Address', 'Starting', actions, qr);
-    const connect = group('Connect a browser', address);
+    // Read off this screen while typing on another device, so large; two spans, so a copy has no space in it
+    const digits = el('div', 'web-code');
+    const codeRow = row('Pairing code', 'Type it in the browser. Scanning the QR code fills it in.', digits);
+    codeRow.classList.add('web-code-row');
+    const connect = group('Connect a browser', address, codeRow);
     const paired = group('Paired browsers');
     const list = paired.querySelector('.srows');
     connect.hidden = paired.hidden = true;
@@ -402,7 +406,9 @@ function buildWebAccessPane(pane) {
         const addresses = shown.map((a) => `https://${a}:${info.port}`);
         code = info.requireCode ? info.code : '';
         address.querySelector('.st b').textContent = addresses.join(' or ') || 'No network';
-        address.querySelector('.st span').textContent = `${code ? `Pairing code ${code}. ` : ''}The browser warns about the certificate the first time.`
+        codeRow.hidden = !code || !addresses.length;
+        digits.replaceChildren(el('span', '', code.slice(0, 3)), el('span', '', code.slice(3)));
+        address.querySelector('.st span').textContent = 'The browser warns about the certificate the first time.'
             + (info.allowHttp && addresses.length ? ` Without encryption: ${addresses[0].replace('https:', 'http:')}` : '');
         qr.hidden = actions.hidden = !addresses.length;
         url = addresses[0] || '';
