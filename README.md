@@ -30,6 +30,7 @@ Direct installers and packages are published on [GitHub Releases](https://github
 | **Windows** | [Microsoft Store](https://apps.microsoft.com/detail/9p7mb2c84cfv) | [Installer `x86_64` (`.exe`)](https://github.com/cgarst/MajesticTab/releases/latest) · [Installer `ARM64` (`.exe`)](https://github.com/cgarst/MajesticTab/releases/latest) |
 | **Android** | F-Droid (coming soon) | [Android `.apk`](https://github.com/cgarst/MajesticTab/releases/latest) |
 | **Linux and Steam Deck** | — | [Flatpak `x86_64`](https://github.com/cgarst/MajesticTab/releases/latest) · [Flatpak `ARM64`](https://github.com/cgarst/MajesticTab/releases/latest) · [AppImage `x86_64`](https://github.com/cgarst/MajesticTab/releases/latest) · [AppImage `ARM64`](https://github.com/cgarst/MajesticTab/releases/latest) · [Steam Deck art (`.zip`)](docs/img/steam/steam_deck_artwork.zip) |
+| **Docker (self-hosted)** | — | [Build with Docker Compose](build/tauri/server/README.md) |
 
 The Linux AppImage needs Ubuntu 24.04, Debian 13, or another system that is at least as new. The Flatpak does not.
 
