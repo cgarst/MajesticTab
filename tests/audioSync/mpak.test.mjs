@@ -499,6 +499,8 @@ test('unpackMpak and applyMpakExtras populate both original and backing local au
 
 test('openWebSearch records the pending target and missingTabsTool serializes batch payloads', async () => {
     globalThis.localStorage.clear();
+    // Already asked about Downloads: the first search otherwise waits for an answer to its dialog
+    globalThis.localStorage.setItem('majestictab_downloads_watch', 'off');
     let openedUrl = null;
     globalThis.window.__TAURI__ = {
         core: { invoke: async () => false },
