@@ -885,6 +885,7 @@ export function renderMissingTabsTool(container) {
                 query: song ? `${song.artist} ${song.title}` : item.choose.query,
                 canSkip: parked.length > 1,
                 onSearch,
+                tabLengths: mode === 'audio' ? await tabSeconds(songObj) : [],
             });
             if (value === SKIP_MATCH || value === MATCH_HANDLED) continue;
             if (value === null) break;

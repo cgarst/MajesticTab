@@ -10,17 +10,26 @@ const CLOSE_MS = 150;
 export const SKIP_MATCH = Symbol('skip');
 export const MATCH_HANDLED = Symbol('handled');
 
+const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+
 /** The line under a match's title: its artist, and how long it is when known. */
 export function matchDetail({ detail, seconds }) {
-    const length = seconds > 0 ? `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}` : '';
-    return [detail, length].filter(Boolean).join(' • ');
+    return [detail, seconds > 0 ? clock(seconds) : ''].filter(Boolean).join(' • ');
+}
+
+/** How long the song's tabs play, as a sentence to compare the matches with; empty when no length is known. */
+export function tabLengthLine(lengths) {
+    const times = [...new Set((lengths || []).filter((s) => s > 0).map(clock))];
+    if (!times.length) return '';
+    if (times.length === 1) return `The tab plays for ${times[0]}.`;
+    return `The tabs play for ${times.slice(0, -1).join(', ')} and ${times.at(-1)}.`;
 }
 
 /**
- * @param {{title: string, query: string, options: {label: string, detail: string, value: string}[], canSkip?: boolean, onSearch?: (query: string) => Promise<{options?: Array, title?: string, query?: string, added?: boolean}>}} choose from probeAddress
+ * @param {{title: string, query: string, options: {label: string, detail: string, value: string}[], canSkip?: boolean, tabLengths?: number[], onSearch?: (query: string) => Promise<{options?: Array, title?: string, query?: string, added?: boolean}>}} choose from probeAddress
  * @returns {Promise<string|typeof SKIP_MATCH|typeof MATCH_HANDLED|null>}
  */
-export function chooseMatch({ title, query, options, canSkip = false, onSearch = null }) {
+export function chooseMatch({ title, query, options, canSkip = false, onSearch = null, tabLengths = [] }) {
     return new Promise((resolve) => {
         let modal = document.getElementById(ID);
         if (!modal) {
@@ -35,6 +44,7 @@ export function chooseMatch({ title, query, options, canSkip = false, onSearch =
       <div class="p-3 pb-2">
         <h5 class="modal-title fs-6 fw-bold mb-1" id="chooseMatchTitle">Pick a song</h5>
         <div class="small match-sub" id="chooseMatchSub"></div>
+        <div class="small match-sub mt-1" id="chooseMatchLength"></div>
       </div>
       ${onSearch ? `
       <form class="match-search" id="chooseMatchSearchForm">
@@ -51,6 +61,7 @@ export function chooseMatch({ title, query, options, canSkip = false, onSearch =
         const list = modal.querySelector('.match-list');
         let done = false;
         let searchSeq = 0;
+        modal.querySelector('#chooseMatchLength').textContent = tabLengthLine(tabLengths);
 
         const setSub = (curTitle, curQuery, count, emptyText = '') => {
             if (emptyText) { subEl.textContent = emptyText; return; }
