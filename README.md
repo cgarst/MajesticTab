@@ -31,6 +31,8 @@ Direct installers and packages are published on [GitHub Releases](https://github
 | **Android** | F-Droid (coming soon) | [Android `.apk`](https://github.com/cgarst/MajesticTab/releases/latest) |
 | **Linux and Steam Deck** | — | [Flatpak `x86_64`](https://github.com/cgarst/MajesticTab/releases/latest) · [Flatpak `ARM64`](https://github.com/cgarst/MajesticTab/releases/latest) · [AppImage `x86_64`](https://github.com/cgarst/MajesticTab/releases/latest) · [AppImage `ARM64`](https://github.com/cgarst/MajesticTab/releases/latest) · [Steam Deck art (`.zip`)](docs/img/steam/steam_deck_artwork.zip) |
 
+The Linux AppImage needs Ubuntu 24.04, Debian 13, or another system that is at least as new. The Flatpak does not.
+
 > [!NOTE]
 > MajesticTab is free on the Microsoft Store, Linux, and direct downloads. On the Apple App Store, a one-time purchase covers iPhone, iPad, and Mac to support App Store distribution costs.
 
@@ -65,7 +67,7 @@ Take out the recorded guitar and play its part with the rest of the band, or sol
 - **Guitars** plays your part on its own.
 - **Mixer** sets the volume of each instrument.
 
-It runs on your device and nothing is uploaded. It works in the Windows app, on Macs with Apple silicon, on iPhones and iPads with enough memory, and on Android devices with at least 8 GB of memory. The first split downloads a model of about 75 MB. The parts are estimates, so you can often hear a little of one instrument in another.
+It runs on your device and nothing is uploaded. It works in the Windows and Linux apps, on Macs with Apple silicon, on iPhones and iPads with enough memory, and on Android devices with at least 8 GB of memory. The first split downloads a model of about 75 MB. The parts are estimates, so you can often hear a little of one instrument in another.
 
 ### Fit a tab to your guitar
 
@@ -128,7 +130,7 @@ To run the desktop app in development mode, install [Node.js, Rust, and the Taur
 - [Scanic](https://github.com/marquaye/scanic) by marquaye (MIT License, used unmodified) for finding and flattening a photographed page in Scan pages
 - [Mediabunny](https://github.com/Vanilagy/mediabunny) by Vanilagy (Mozilla Public License 2.0, used unmodified) for putting the video and sound of a Cast to TV picture into one MP4 file
 - [SoundTouchJS](https://github.com/cutterbl/SoundTouchJS) (`@soundtouchjs/audio-worklet`, MPL-2.0, used unmodified) for slow-down practice that keeps the pitch of a local audio file
-- [Demucs](https://github.com/facebookresearch/demucs) by Meta (MIT License): its htdemucs_6s model splits a recording into stems in the Windows, Apple silicon Mac, iOS and Android apps, and the spectrogram code of the splitter is ported from it. The model runs on [ONNX Runtime](https://github.com/microsoft/onnxruntime) by Microsoft (MIT License).
+- [Demucs](https://github.com/facebookresearch/demucs) by Meta (MIT License): its htdemucs_6s model splits a recording into stems in the Windows, Linux, Apple silicon Mac, iOS and Android apps, and the spectrogram code of the splitter is ported from it. The model runs on [ONNX Runtime](https://github.com/microsoft/onnxruntime) by Microsoft (MIT License).
 
 ## License
 
