@@ -166,10 +166,10 @@ export async function splitAudioSources(sources = getSources()) {
 }
 
 /**
- * The providers Search asks by itself. Tabs: each in turn. Audio: only the first, which is the default audio provider
- * when that one fetches (findAudioServices lists it first). The menu beside Search reaches the others.
+ * The provider Search asks by itself, as a list for the run: the first that fetches, which is the default when the
+ * default fetches. No other is asked after it; the menu beside Search reaches them.
  */
-const searchSources = (lanes, mode) => (mode === 'audio' ? lanes.api.slice(0, 1) : lanes.api);
+const searchSources = (lanes) => lanes.api.slice(0, 1);
 
 /** Settings, at the list of search providers. Loaded on use: both modules reach back to this one. */
 async function openProviderSettings() {
@@ -496,7 +496,7 @@ export function renderMissingTabsTool(container, mode = 'tabs') {
         const retryable = included.filter((s) => stateOf(s.id) === 'missing' || (stateOf(s.id) === '' && known.has(s.id))).length;
         const left = leftovers().length;
         const canBrowse = Boolean(lanes?.page.length) && left > 0;
-        // With a default that fetches, Search asks it (tabs: and the others after it); else it walks the songs in the browser
+        // With a default that fetches, Search asks it; else it walks the songs in the browser
         const fetches = searchFetches(lanes);
         const searchCount = !lanes ? 0 : (fetches ? apiQueued : (lanes.page.length ? left : 0));
         const defaultId = (fetches ? lanes.api[0] : lanes?.page[0])?.id || '';
@@ -615,7 +615,7 @@ export function renderMissingTabsTool(container, mode = 'tabs') {
             : `${plural(songs.length, 'song', 'songs')} ${info.missingOf} · ${plural(new Set(songs.map((s) => s.artist)).size, 'artist', 'artists')}`;
         const names = (list) => esc(list.map((s) => s.name).join(', '));
         const descText = lanes && lanes.api.length
-            ? (searchFetches(lanes) ? info.describeApi(names(searchSources(lanes, activeMode))) : `${info.describePage} ${info.describeApiOption(names(lanes.api))}`)
+            ? (searchFetches(lanes) ? info.describeApi(names(searchSources(lanes))) : `${info.describePage} ${info.describeApiOption(names(lanes.api))}`)
             : info.describePage;
         const inGuide = Boolean(guide.songs);
         const runSummary = !fill?.run.run.running && fill?.run.counts ? summaryText(fill.run.counts()) : '';
@@ -709,7 +709,7 @@ export function renderMissingTabsTool(container, mode = 'tabs') {
             : (file, song) => attachTab(file, song, { quiet: true });
         const run = createFillRun({
             songs: runSongs,
-            sources: searchSources(lanes, mode),
+            sources: searchSources(lanes),
             known: lanes.api,
             remembered: st.notFound,
             restored,
@@ -730,7 +730,7 @@ export function renderMissingTabsTool(container, mode = 'tabs') {
             : (file, song) => attachTab(file, song, { quiet: true });
         return createFillRun({
             songs: runSongs,
-            sources: searchSources(cache[mode].lanes, mode),
+            sources: searchSources(cache[mode].lanes),
             known: cache[mode].lanes.api,
             remembered,
             restored,
@@ -783,7 +783,7 @@ export function renderMissingTabsTool(container, mode = 'tabs') {
         const base = includedScope(mode);
         const scope = only ? base.filter((s) => stateOf(s.id, mode) !== 'added') : base;
         const remembered = retry || only ? new Set() : new Set(st.notFound);
-        const sources = only ? [only] : searchSources(lanes, mode);
+        const sources = only ? [only] : searchSources(lanes);
         // A run over this scope; items already added or parked from an earlier run in this session are kept
         const run = makeRun({ songs: scope, remembered, mode });
         if (only) for (const s of scope) run.only.set(s.id, sources);
