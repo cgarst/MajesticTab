@@ -332,9 +332,12 @@ pub fn start(options: Options, host: Arc<dyn Host>) -> Result<Running, String> {
     let ((plain, plain_at), (secure, secure_at)) = (loopback()?, loopback()?);
     let mut names = vec!["localhost".to_string(), "127.0.0.1".to_string()];
     names.extend(hostnames.iter().cloned());
+    // A new certificate is made only for one of these; it then lists every address
+    let mut required = names.clone();
+    required.extend(crate::gateway_addresses());
     names.extend(crate::local_addresses());
     let password = keep_password(&devices_file, password.as_deref())?;
-    let front = tls::open(port, &certificate_file, &names, plain_at, secure_at)?;
+    let front = tls::open(port, &certificate_file, &names, &required, plain_at, secure_at)?;
     let devices = load_devices(&devices_file);
     let saved = modified(&devices_file);
     let context = Arc::new(Context {

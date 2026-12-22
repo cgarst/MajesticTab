@@ -32,17 +32,21 @@ struct Stored {
     key: Vec<u8>,
 }
 
-/// The certificate kept in `file`, made again only when it lacks one of `names` or is about to expire: every new one is a new
-/// warning in every browser. Earlier names are carried over, so going back to a network does not make another.
-fn certificate(file: &Path, names: &[String]) -> Result<Stored, String> {
+/// The certificate kept in `file`, made again only when it lacks one of `required` or is about to expire: every new one is a
+/// new warning in every browser, and can sign it out. A new one lists `names` too, and earlier names are carried over, so
+/// going back to a network does not make another.
+fn certificate(file: &Path, names: &[String], required: &[String]) -> Result<Stored, String> {
     let now = time::OffsetDateTime::now_utc();
     let old: Option<Stored> = fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok());
-    let mut all = names.to_vec();
+    // Required ones first, so none is cut off below and asked for again at every start
+    let mut all = required.to_vec();
+    all.extend(names.iter().filter(|n| !required.contains(n)).cloned());
     if let Some(old) = old {
-        if old.expires - now.unix_timestamp() > 30 * 86400 && names.iter().all(|n| old.names.contains(n)) {
+        if old.expires - now.unix_timestamp() > 30 * 86400 && required.iter().all(|n| old.names.contains(n)) {
             return Ok(old);
         }
-        all.extend(old.names.into_iter().filter(|n| !names.contains(n)));
+        let earlier: Vec<String> = old.names.into_iter().filter(|n| !all.contains(n)).collect();
+        all.extend(earlier);
         all.truncate(32);
     }
     let text = |e: rcgen::Error| format!("Could not make a certificate: {e}");
@@ -112,8 +116,8 @@ impl Drop for Front {
     }
 }
 
-pub fn open(port: u16, certificate_file: &Path, names: &[String], plain: SocketAddr, secure: SocketAddr) -> Result<Front, String> {
-    let tls = acceptor(certificate(certificate_file, names)?)?;
+pub fn open(port: u16, certificate_file: &Path, names: &[String], required: &[String], plain: SocketAddr, secure: SocketAddr) -> Result<Front, String> {
+    let tls = acceptor(certificate(certificate_file, names, required)?)?;
     let listener = std::net::TcpListener::bind(("0.0.0.0", port))
         .or_else(|_| std::net::TcpListener::bind(("0.0.0.0", 0)))
         .map_err(|e| format!("Could not open a port: {e}"))?;
@@ -142,15 +146,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_certificate_is_kept_until_a_new_name_needs_one() {
+    fn a_certificate_is_kept_until_a_required_name_needs_one() {
         let file = std::env::temp_dir().join(format!("mt-cert-{}.json", std::process::id()));
         let _ = fs::remove_file(&file);
-        let names = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let first = certificate(&file, &names(&["localhost", "192.168.1.5"])).unwrap();
-        assert_eq!(certificate(&file, &names(&["localhost"])).unwrap().cert, first.cert);
-        let moved = certificate(&file, &names(&["localhost", "10.0.0.2"])).unwrap();
+        let list = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let make = |names: &[&str], required: &[&str]| certificate(&file, &list(names), &list(required)).unwrap();
+        let first = make(&["localhost", "192.168.1.5"], &["localhost", "192.168.1.5"]);
+        // A virtual adapter appears: it has no gateway, so it asks for nothing
+        assert_eq!(make(&["localhost", "192.168.1.5", "172.30.0.1"], &["localhost", "192.168.1.5"]).cert, first.cert);
+        // No network
+        assert_eq!(make(&["localhost"], &["localhost"]).cert, first.cert);
+        // Another network: one new certificate, with every address of then and before
+        let moved = make(&["localhost", "10.0.0.2", "172.30.0.1"], &["localhost", "10.0.0.2"]);
         assert_ne!(moved.cert, first.cert);
-        assert_eq!(certificate(&file, &names(&["192.168.1.5"])).unwrap().cert, moved.cert);
+        assert_eq!(moved.names, list(&["localhost", "10.0.0.2", "172.30.0.1", "192.168.1.5"]));
+        assert_eq!(make(&["localhost", "192.168.1.5"], &["localhost", "192.168.1.5"]).cert, moved.cert);
         acceptor(moved).unwrap();
         let _ = fs::remove_file(&file);
     }

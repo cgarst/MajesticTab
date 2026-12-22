@@ -18,10 +18,30 @@ pub fn local_addresses() -> Vec<String> {
     out
 }
 
-/// The same addresses split in two: those another device can likely reach (the one to hand out first), and the rest
-/// (virtual machine, container and WSL adapters). It is a guess, so the page offers the rest on request.
+/// The same addresses split in two: those on an adapter with a gateway, which another device can likely reach (the one to
+/// hand out first), and the rest, which the page offers on request. The certificate goes by the same adapters.
 pub fn shown_addresses() -> (Vec<String>, Vec<String>) {
-    rank(interfaces(), primary_address())
+    rank(interfaces(), &gateway_addresses(), primary_address())
+}
+
+/// The addresses on adapters that have a gateway: the networks another device is likely to come from. Virtual machine,
+/// container and WSL adapters on the host have none. These are what a new certificate is made for.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn gateway_addresses() -> Vec<String> {
+    netdev::get_interfaces()
+        .into_iter()
+        .filter(|i| i.gateway.is_some())
+        .flat_map(|i| i.ipv4)
+        .map(|net| net.addr())
+        .filter(|ip| !ip.is_loopback() && !ip.is_link_local())
+        .map(|ip| ip.to_string())
+        .collect()
+}
+
+/// Nothing serves from a phone.
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub fn gateway_addresses() -> Vec<String> {
+    Vec::new()
 }
 
 fn interfaces() -> Vec<(String, Ipv4Addr)> {
@@ -44,23 +64,13 @@ fn primary_address() -> Option<Ipv4Addr> {
     }
 }
 
-fn is_virtual(name: &str, ip: Ipv4Addr) -> bool {
-    const PREFIXES: [&str; 12] = ["docker", "br-", "veth", "virbr", "vmnet", "vboxnet", "bridge", "cni", "flannel", "podman", "lxc", "lxd"];
-    const PARTS: [&str; 5] = ["vmware", "virtualbox", "vethernet", "hyper-v", "wsl"];
-    let name = name.to_ascii_lowercase();
-    PREFIXES.iter().any(|p| name.starts_with(p))
-        || PARTS.iter().any(|p| name.contains(p))
-        // VirtualBox's host-only network, which Windows names like a real adapter
-        || ip == Ipv4Addr::new(192, 168, 56, 1)
-}
-
-/// The default route's address is always likely, whatever its adapter is called. With nothing likely, all are.
-fn rank(mut list: Vec<(String, Ipv4Addr)>, primary: Option<Ipv4Addr>) -> (Vec<String>, Vec<String>) {
+/// The default route's address first. With no gateway known, as on a phone, all are likely.
+fn rank(mut list: Vec<(String, Ipv4Addr)>, gateways: &[String], primary: Option<Ipv4Addr>) -> (Vec<String>, Vec<String>) {
     list.sort_by_key(|(_, ip)| (Some(*ip) != primary, !ip.octets().starts_with(&[192, 168]), *ip));
     let (mut likely, mut other) = (Vec::new(), Vec::new());
-    for (name, ip) in list {
-        let into = if Some(ip) == primary || !is_virtual(&name, ip) { &mut likely } else { &mut other };
+    for (_, ip) in list {
         let ip = ip.to_string();
+        let into = if gateways.contains(&ip) { &mut likely } else { &mut other };
         if !into.contains(&ip) {
             into.push(ip);
         }
@@ -80,22 +90,21 @@ mod tests {
     }
 
     #[test]
-    fn virtual_adapters_are_set_aside_and_the_default_route_is_first() {
+    fn adapters_with_a_gateway_are_shown_and_the_default_route_is_first() {
         let found = list(&[
-            ("VMware Network Adapter VMnet8", "192.168.232.1"),
             ("vEthernet (WSL (Hyper-V firewall))", "172.30.0.1"),
-            ("Tailscale", "100.64.0.2"),
-            ("Ethernet", "192.168.1.249"),
+            ("Wi-Fi", "192.168.1.20"),
+            ("Ethernet", "10.0.0.5"),
         ]);
-        let (likely, other) = rank(found, Some("192.168.1.249".parse().unwrap()));
-        assert_eq!(likely, ["192.168.1.249", "100.64.0.2"]);
-        assert_eq!(other, ["192.168.232.1", "172.30.0.1"]);
+        let gateways = ["192.168.1.20".to_string(), "10.0.0.5".to_string()];
+        let (likely, other) = rank(found, &gateways, Some("10.0.0.5".parse().unwrap()));
+        assert_eq!(likely, ["10.0.0.5", "192.168.1.20"]);
+        assert_eq!(other, ["172.30.0.1"]);
     }
 
     #[test]
-    fn a_virtual_adapter_that_carries_the_default_route_or_is_all_there_is_stays() {
-        let bridged = list(&[("vEthernet (External)", "10.0.0.5")]);
-        assert_eq!(rank(bridged.clone(), Some("10.0.0.5".parse().unwrap())).0, ["10.0.0.5"]);
-        assert_eq!(rank(bridged, None), (vec!["10.0.0.5".to_string()], vec![]));
+    fn with_no_gateway_every_address_is_shown() {
+        let found = list(&[("Ethernet", "10.0.0.5")]);
+        assert_eq!(rank(found, &[], None), (vec!["10.0.0.5".to_string()], vec![]));
     }
 }

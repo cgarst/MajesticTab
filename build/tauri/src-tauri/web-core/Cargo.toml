@@ -31,6 +31,10 @@ reqwest = { version = "0.13", default-features = false, features = ["default-tls
 local-ip-address = "0.6.13"
 argon2 = "0.5"
 
+# Which adapters have a gateway, for the certificate. Remote access and the container only: the phone apps have neither
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+netdev = { version = "0.48", default-features = false, features = ["gateway"] }
+
 # For this crate on its own (its tests). A crate that builds it sets the same patch: it is read from the root only
 [patch.crates-io]
 rust_cast = { path = "../rust-cast" }
