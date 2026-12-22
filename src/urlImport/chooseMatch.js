@@ -1,8 +1,11 @@
 // urlImport/chooseMatch.js
 // The dialog shown when a service found several matches for the search text and wants one picked: a list of rows
 // (title, then the artist as plain grey text) and Cancel (plus Skip when picking through a batch). Resolves with the
-// picked value, SKIP_MATCH when skipped, or null when cancelled.
+// picked value, SKIP_MATCH when skipped, or null when cancelled. A match that has a page (pageLink) can be opened there
+// in the browser first; the dialog stays.
 // Styles: design.css (.match-row).
+
+import { openInBrowser } from '../webSearch.js';
 
 const ID = 'chooseMatchModal';
 const CLOSE_MS = 150;
@@ -26,10 +29,11 @@ export function tabLengthLine(lengths) {
 }
 
 /**
- * @param {{title: string, query: string, options: {label: string, detail: string, value: string}[], canSkip?: boolean, tabLengths?: number[], onSearch?: (query: string) => Promise<{options?: Array, title?: string, query?: string, added?: boolean}>}} choose from probeAddress
+ * @param {{title: string, query: string, options: {label: string, detail: string, value: string}[], canSkip?: boolean, tabLengths?: number[], onSearch?: (query: string) => Promise<{options?: Array, title?: string, query?: string, added?: boolean}>, pageLink?: (value: string) => string}} choose from probeAddress;
+ *   pageLink gives a match's page on its website, or '' when it has none
  * @returns {Promise<string|typeof SKIP_MATCH|typeof MATCH_HANDLED|null>}
  */
-export function chooseMatch({ title, query, options, canSkip = false, onSearch = null, tabLengths = [] }) {
+export function chooseMatch({ title, query, options, canSkip = false, onSearch = null, tabLengths = [], pageLink = null }) {
     return new Promise((resolve) => {
         let modal = document.getElementById(ID);
         if (!modal) {
@@ -91,10 +95,12 @@ export function chooseMatch({ title, query, options, canSkip = false, onSearch =
         const renderOptions = (opts) => {
             list.innerHTML = '';
             for (const option of opts || []) {
+                const item = document.createElement('div');
+                item.className = 'match-item';
+                item.setAttribute('role', 'listitem');
                 const row = document.createElement('button');
                 row.type = 'button';
                 row.className = 'match-row';
-                row.setAttribute('role', 'listitem');
                 const name = document.createElement('span');
                 name.className = 'match-title';
                 name.textContent = option.label;
@@ -107,7 +113,18 @@ export function chooseMatch({ title, query, options, canSkip = false, onSearch =
                     row.appendChild(detail);
                 }
                 row.addEventListener('click', () => finish(option.value));
-                list.appendChild(row);
+                item.appendChild(row);
+                const page = pageLink?.(option.value);
+                if (page) {
+                    const open = document.createElement('button');
+                    open.type = 'button';
+                    open.className = 'match-open';
+                    open.textContent = 'Preview';
+                    open.setAttribute('aria-label', `Preview: ${[option.label, under].filter(Boolean).join(', ')}`);
+                    open.addEventListener('click', () => openInBrowser(page));
+                    item.appendChild(open);
+                }
+                list.appendChild(item);
             }
         };
 

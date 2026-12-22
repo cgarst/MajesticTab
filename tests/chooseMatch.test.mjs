@@ -43,7 +43,7 @@ function createDom() {
                 if (sel === '.match-list') return el._list;
                 if (sel === '#chooseMatchSkip') return el._skip;
                 if (sel === '#chooseMatchCancel') return el._cancel;
-                if (sel === '.match-row') return el._list?.children[0] || null;
+                if (sel === '.match-row') return el._list?.children[0]?.children[0] || null;
                 return null;
             },
             get innerHTML() {
@@ -118,4 +118,24 @@ test('chooseMatch resolves option value on row click and null on Escape even wit
     const p2 = chooseMatch({ title: 'Source', query: 'Song', options: sampleOptions, canSkip: true });
     globalThis.document.dispatchKey('Escape');
     assert.equal(await p2, null);
+});
+
+test('chooseMatch offers Preview only for a match with a page, and stays open', async () => {
+    createDom();
+    const { chooseMatch } = await import('../src/urlImport/chooseMatch.js');
+    const opened = [];
+    globalThis.window = { __TAURI__: { opener: { openUrl: async (url) => opened.push(url) } } };
+    let picked = 'none';
+    const p = chooseMatch({ title: 'Source', query: 'Song', options: sampleOptions, pageLink: (v) => (v === 'v1' ? 'page-v1' : '') });
+    p.then((v) => { picked = v; });
+    const modal = globalThis.document.getElementById('chooseMatchModal');
+    const [first, second] = modal.querySelector('.match-list').children;
+    assert.equal(second.children.length, 1);
+    first.children[1].click();
+    await Promise.resolve();
+    assert.deepEqual(opened, ['page-v1']);
+    assert.equal(picked, 'none');
+    globalThis.document.dispatchKey('Escape');
+    assert.equal(await p, null);
+    delete globalThis.window;
 });

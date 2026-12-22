@@ -12,6 +12,7 @@ import { getFolderLibrary } from '../folderLibraryPath.js';
 import { getSources, openWebSearch, formatSearchQuery, extractSourceWebsite, isApiSource, supportsKind, newestAudioPick, defaultSourceFor } from '../webSearch.js';
 import { attachTabToSong, attachAudioToSong, openTabFromUrl } from '../fileProviders.js';
 import { findAudioServices, requestAudio } from '../audioSync/serviceAudio.js';
+import { extractVideoId } from '../soundPlayer.js';
 import { providerOf } from '../urlImport/providerApi.js';
 import { showToast } from '../utils/toast.js';
 import { createFillRun } from './fillRun.js';
@@ -1010,6 +1011,8 @@ export function renderMissingTabsTool(container, mode = 'tabs') {
                 canSkip: parked.length > 1,
                 onSearch,
                 tabLengths: mode === 'audio' ? await tabSeconds(songObj) : [],
+                // An audio match is a video: it can be watched first. A tab match has no page to open.
+                pageLink: mode === 'audio' ? (id) => (extractVideoId(id) === id ? watchAddress(id) : '') : null,
             });
             if (value === SKIP_MATCH || value === MATCH_HANDLED) continue;
             if (value === null) break;
