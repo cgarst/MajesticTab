@@ -2,13 +2,14 @@
 //   - version in build/tauri/src-tauri/tauri.conf.json
 //   - bundle.android.versionCode in tauri.android.conf.json (major * 1000000 + minor * 1000 + patch)
 //   - the versionCode example in build/AGENTS.md
-//   - support/listing/changelogs/<version>.txt, created with a default line when missing, plus the fastlane symlinks
+//   - support/listing/changelogs/<version>.txt, created with a default line when missing, plus the fastlane copies
 //     (Flatpak's metainfo and the fastlane changelog lookup fail without both; the default line is a legal note, so
 //     whoever cuts the release overwrites it with the real notes)
 // release.yml runs this after a release completes, so main always carries the next version and TestFlight beta builds
 // have an open version train. Run by hand with an explicit version for a minor or major bump.
 // Usage: node build/bump-version.mjs [version]   (default: the next patch of the current version)
-import { readFileSync, writeFileSync, existsSync, symlinkSync, unlinkSync, mkdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -49,13 +50,7 @@ const changelogDir = 'support/listing/changelogs';
 const notes = path.join(rootDir, changelogDir, `${version}.txt`);
 if (!existsSync(notes)) write(`${changelogDir}/${version}.txt`, '- Bug fixes and stability improvements\n');
 
-const fastlaneDir = path.join(rootDir, 'fastlane/metadata/android/en-US/changelogs');
-mkdirSync(fastlaneDir, { recursive: true });
-// F-Droid's per-ABI APKs carry 10 * versionCode + 1, 2 or 4 (fdroidAbis in build-tauri.mjs) and look their notes up by that code
-for (const code of [versionCode, ...[1, 2, 4].map((digit) => versionCode * 10 + digit)]) {
-  const link = path.join(fastlaneDir, `${code}.txt`);
-  try { unlinkSync(link); } catch {}
-  symlinkSync(path.relative(fastlaneDir, notes), link);
-}
+// The changelog files Play and F-Droid read
+execFileSync('node', [path.join(rootDir, 'build/release-notes.mjs'), '--write', version], { stdio: ['ignore', 'ignore', 'inherit'] });
 
 console.log(`Bumped ${current} to ${version} (versionCode ${versionCode})`);

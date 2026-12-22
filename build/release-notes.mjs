@@ -4,22 +4,22 @@
 // over the Microsoft Store's 1500 character limit, so a release cannot go out without real notes.
 //
 // Play (fastlane) and F-Droid read fastlane/metadata/android/en-US/changelogs/<versionCode>.txt straight
-// from the repo, so that path is a symlink to the canonical file. Without a flag the script also fails if
-// the symlink is missing or wrong; `--link` creates it (run it when bumping the version).
-// Usage: node build/release-notes.mjs [--link] [--platform <platform>] [version]   (default: tauri.conf.json version)
-import { readFileSync, existsSync, lstatSync, readlinkSync, symlinkSync, unlinkSync, mkdirSync } from 'node:fs';
+// from the repo, so those files hold the Android lines of the canonical file, filtered as for `--platform android`.
+// Without `--write` the script also fails if one is missing or out of date (run it after editing the notes).
+// Usage: node build/release-notes.mjs [--write] [--platform <platform>] [version]   (default: tauri.conf.json version)
+import { readFileSync, writeFileSync, existsSync, lstatSync, unlinkSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
-const link = args.includes('--link');
+const write = args.includes('--write');
 
 let platform = null;
 let version = null;
 for (let i = 0; i < args.length; i++) {
   const arg = args[i];
-  if (arg === '--link') continue;
+  if (arg === '--write') continue;
   if (arg === '--platform') {
     platform = args[++i] || null;
   } else if (arg.startsWith('--platform=')) {
@@ -100,20 +100,21 @@ const fastlaneDir = path.join(rootDir, 'fastlane/metadata/android/en-US/changelo
 const versionCode = major * 1000000 + minor * 1000 + patch;
 // The app's versionCode (Play), and F-Droid's per-ABI ones: 10 * versionCode + 1, 2 or 4 (fdroidAbis in build-tauri.mjs)
 const fastlaneFiles = [versionCode, ...[1, 2, 4].map((digit) => versionCode * 10 + digit)].map((code) => path.join(fastlaneDir, `${code}.txt`));
-const target = path.relative(fastlaneDir, file);
 
 if (!existsSync(file)) fail(`Missing release notes: ${rel(file)}`);
 const notes = readFileSync(file, 'utf8').trim();
 if (!notes || /^bug fixes and improvements\.?$/i.test(notes)) fail(`Release notes for ${version} are empty or still the placeholder: ${rel(file)}`);
 if (notes.length > 1500) fail(`Release notes for ${version} are ${notes.length} characters; the Microsoft Store allows 1500.`);
 
-const linked = (fastlaneFile) => { try { return lstatSync(fastlaneFile).isSymbolicLink() && readlinkSync(fastlaneFile) === target; } catch { return false; } };
-for (const fastlaneFile of fastlaneFiles) {
-  if (link && !linked(fastlaneFile)) {
+const androidNotes = `${filterForPlatform(notes, 'android')}\n`;
+// A symlink is never current: writing through one would overwrite the canonical notes.
+const current = (copy) => { try { return lstatSync(copy).isFile() && readFileSync(copy, 'utf8').replace(/\r\n/g, '\n') === androidNotes; } catch { return false; } };
+for (const copy of fastlaneFiles) {
+  if (write && !current(copy)) {
     mkdirSync(fastlaneDir, { recursive: true });
-    try { unlinkSync(fastlaneFile); } catch {}
-    symlinkSync(target, fastlaneFile);
+    try { unlinkSync(copy); } catch {}
+    writeFileSync(copy, androidNotes);
   }
-  if (!linked(fastlaneFile)) fail(`${rel(fastlaneFile)} must be a symlink to ${target}; run: node build/release-notes.mjs --link`);
+  if (!current(copy)) fail(`${rel(copy)} must hold the Android lines of ${rel(file)}; run: node build/release-notes.mjs --write`);
 }
 console.log(platform ? filterForPlatform(notes, platform) : notes);
