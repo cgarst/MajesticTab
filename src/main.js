@@ -329,6 +329,9 @@ window.addEventListener('drop', async (e) => {
     const file = e.dataTransfer?.files?.[0];
     if (!file) return;
     if (await (await import('./bulkFill/guideTarget.js')).claimForGuide(file)) return;
+    const handback = await import('./searchHandback.js');
+    if (handback.isAudioName(file.name)) { await (await import('./incomingAudio.js')).receiveAudio(file); return; }
+    if (await handback.claimForPendingSearch(file)) return;
 
     const ext = file.name.split('.').pop()?.toLowerCase();
     if (ext === 'mpak') {
@@ -969,6 +972,7 @@ async function openAndroidFile(metaJson) {
         }
         const file = new File(parts, meta.name, { type: 'application/octet-stream' });
         if (await claimForGuide(file)) return true;
+        if (await takeAudio(file)) return true;
         if (await (await import('./searchHandback.js')).claimForPendingSearch(file)) return true;   // a share sheet or Open with, after Find tab
         await loadFile(file);
         return true;
@@ -1048,6 +1052,13 @@ async function checkNativeOpenedFiles() {
     return false;
 }
 
+/** A recording that came in from outside: true when it was one, whatever became of it. */
+async function takeAudio(file) {
+    if (!(await import('./searchHandback.js')).isAudioName(file.name)) return false;
+    await (await import('./incomingAudio.js')).receiveAudio(file);
+    return true;
+}
+
 // A file the operating system handed to the app: a song bundle opens with its recordings, anything else is a tab
 // Rust hands over a tab's bytes, but only the path and size of a song bundle (see read_opened_file_range)
 async function openNativePayload(opened) {
@@ -1062,6 +1073,14 @@ async function openNativePayload(opened) {
             const { showToast } = await import('./utils/toast.js');
             showToast(err?.message || 'Could not open that song file', 'error');
         }
+        return true;
+    }
+    // A recording is handed over as a path, like a song bundle
+    if (opened.path && (await import('./searchHandback.js')).isAudioName(opened.name)) {
+        const { nativeMpakSource } = await import('./mpak.js');
+        const bytes = await nativeMpakSource(opened).read(0, opened.size);
+        const audio = new File([bytes], opened.name);
+        if (!(await claimForGuide(audio))) await takeAudio(audio);
         return true;
     }
     if (!opened.data) return false;
@@ -1080,6 +1099,7 @@ async function initAppInner() {
     console.log('[App Init] Current URL:', window.location.href);
     console.log('[App Init] Query string:', window.location.search);
 
+    import('./pendingCard.js').then((m) => m.initPendingCard()).catch((e) => console.warn('[App Init] No waiting card:', e));
     await initSyncRecordStore(); // sync points live in IndexedDB: load them before anything reads them
     if (!localStorage.getItem('majestictab_automap_v1_migrated')) {
         try {

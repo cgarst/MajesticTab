@@ -983,6 +983,7 @@ function takeMatchingPendingBrowserTarget(songInfo = {}) {
         const raw = localStorage.getItem(PENDING_BROWSER_TARGET_KEY);
         if (!raw) return null;
         const pending = JSON.parse(raw);
+        if (pending?.kind === 'audio') return null;   // a search for a recording: a song bundle is not its answer
         if (!pending?.songId || !pending?.timestamp || (Date.now() - pending.timestamp) > PENDING_BROWSER_TARGET_TTL_MS) {
             localStorage.removeItem(PENDING_BROWSER_TARGET_KEY);
             return null;

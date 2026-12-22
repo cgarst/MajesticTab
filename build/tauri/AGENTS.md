@@ -127,3 +127,11 @@ Store channels build in CI through `.github/workflows/store-build.yml` (manual d
 - Prune about monthly, or when the folder passes about 60 GB. Delete stale target subdirs (`release`, `doc`, old platform dirs, and unused platform dirs), or run `cargo sweep --time 14` on `target/` (`cargo install cargo-sweep` first). Never prune while cargo, gradle or xcodebuild is running.
 - Never delete `src-tauri/gen/apple/Externals` casually: iOS builds need it.
 - Work that goes on when the iPhone app is left (iOS 26 and newer) is a continued processing task (`BGContinuedProcessingTaskRequest`, shown by iOS with its own progress). A split into stems runs natively under one (`stem_split_ios.rs`). The first read of a large library runs in the page, so `library_task_ios.rs` (commands `library_task_begin`, `library_task_progress`, `library_task_end`, called from `src/utils/iosBackgroundTask.js`) only keeps the app running and shows progress; whether the page's code keeps running while the app is left is untested (check `tmp/majestictab-ios.log` in the app container, lines `library read:`). Each kind of task has its own identifier wildcard under `BGTaskSchedulerPermittedIdentifiers` (`ios-Info.plist` and `ios-project.yml`).
+
+## Files that come back from a web search
+
+`src/searchHandback.js` keeps what a browser search is waiting for; `pendingCard.js` shows it, `downloadsWatch.js` looks in Downloads (desktop only: `src-tauri/src/downloads.rs`; phones use share, Open with or the picker, the same for tabs and audio), and `incomingAudio.js` asks which song a shared or dropped recording belongs to.
+
+- Nothing is read before the person has agreed in the app and the system has answered. macOS prompts on the first read (`NSDownloadsFolderUsageDescription`); the Mac App Store build needs the Downloads read-only entitlement, Flatpak `xdg-download:ro`.
+- Desktop registers no audio file types: an installer doing so can take over as the default music player.
+- Not verified on devices: the macOS prompt and sandbox, Flatpak, and both phones' audio share.

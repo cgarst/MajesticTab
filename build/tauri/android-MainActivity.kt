@@ -744,8 +744,17 @@ class MainActivity : TauriActivity() {
   // The name the app opens a file by, which picks the reader by its extension. A name without a usable one gets it
   // from the first bytes or the type; null is a file the app cannot read.
   private fun openableName(name: String, type: String?, head: String): String? {
-    if (Regex("\\.(gp|gp3|gp4|gp5|gpx|mpak|pdf|txt)$", RegexOption.IGNORE_CASE).containsMatchIn(name)) return name
+    if (Regex("\\.(gp|gp3|gp4|gp5|gpx|mpak|pdf|txt|mp3|m4a|aac|ogg|opus|flac|wav)$", RegexOption.IGNORE_CASE).containsMatchIn(name)) return name
     val ext = when {
+      type?.startsWith("audio/") == true -> when (type) {
+        "audio/mpeg" -> "mp3"
+        "audio/mp4", "audio/x-m4a" -> "m4a"
+        "audio/aac" -> "aac"
+        "audio/ogg" -> "ogg"
+        "audio/flac", "audio/x-flac" -> "flac"
+        "audio/wav", "audio/x-wav" -> "wav"
+        else -> return null
+      }
       looksLikeMpak(head) || type == "application/vnd.mpak+zip" || type == "application/x-majestictab-song" -> "mpak"
       head.startsWith("%PDF") || type == "application/pdf" -> "pdf"
       head.startsWith("BCFZ") || head.startsWith("BCFS") -> "gpx"

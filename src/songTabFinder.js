@@ -312,6 +312,7 @@ export function openSongTabFinder(o) {
 
     // A file handed to the app while the dialog is open belongs to this song
     setGuideTarget({
+        kind: 'tab',
         accept: (file) => addFile(file),
         acceptUrl: (address) => addFromLink(address)
     });

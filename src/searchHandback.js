@@ -1,16 +1,17 @@
 // searchHandback.js
-// The way back from a web search. Find tab opens the system browser and leaves a marker (the song, its artist and title,
-// the time; see openWebSearch in webSearch.js). A tab file the operating system then hands to the app (Open with, or a
-// share sheet on a phone) within PENDING_TTL_MS is offered to that song: the user confirms, or chooses to open it without
-// adding, and the file opens as usual and the search is forgotten. A Guitar Pro file is compared with the song by its own title and artist, loosely; a PDF or
+// The way back from a web search. A search that opens the system browser leaves a marker (tab or audio, the song, the time;
+// startPendingSearch). A matching file that then comes in (Open with, a share sheet, a drop) within PENDING_TTL_MS is
+// offered to that song: the user confirms, or chooses to leave it, and the search is forgotten. pendingCard.js shows the
+// wait and takes a picked, linked or downloaded file for it. A Guitar Pro file is compared with the song by its own title and artist, loosely; a PDF or
 // text file has no reliable title, so the dialog just names the file. A song bundle (.mpak) does its own matching in openMpak.
 // The marker lives in localStorage, so it survives the app being closed while the browser was in front.
-// Drops and the file picker are never claimed here: those are deliberate and already know what they are for.
 // Styles: the match dialog's, in design.css (.match-card, .match-sub).
 
 import { PENDING_BROWSER_TARGET_KEY } from './webSearch.js';
 
 export const PENDING_TTL_MS = 30 * 60 * 1000;
+export const PENDING_EVENT = 'majestictab:pending-search';
+export const AUDIO_EXTENSIONS = ['mp3', 'm4a', 'aac', 'ogg', 'opus', 'flac', 'wav'];
 const ID = 'searchHandbackModal';
 const CLOSE_MS = 150;
 const GP_EXTENSIONS = ['gp', 'gp3', 'gp4', 'gp5', 'gpx'];
@@ -55,7 +56,7 @@ export function compareWithSong(found, wanted) {
 export function readPendingSearch(now = Date.now()) {
     try {
         const pending = JSON.parse(localStorage.getItem(PENDING_BROWSER_TARGET_KEY) || 'null');
-        if (!pending?.songId || !pending?.timestamp) return null;
+        if (!(pending?.songId || pending?.playerKey) || !pending?.timestamp) return null;
         if (now - pending.timestamp > PENDING_TTL_MS) {
             localStorage.removeItem(PENDING_BROWSER_TARGET_KEY);
             return null;
@@ -68,11 +69,34 @@ export function readPendingSearch(now = Date.now()) {
 
 const extensionOf = (name) => String(name || '').split('.').pop().toLowerCase();
 
+export const isAudioName = (name) => AUDIO_EXTENSIONS.includes(extensionOf(name));
+
+/** True when a file can be what the search was for. A song bundle matches itself in openMpak, except when picked for the song. */
+export const fitsSearch = (name, kind, { picked = false } = {}) => (kind === 'audio'
+    ? isAudioName(name)
+    : CLAIMED_EXTENSIONS.includes(extensionOf(name)) || (picked && extensionOf(name) === 'mpak'));
+
+const announce = () => { try { globalThis.dispatchEvent?.(new CustomEvent(PENDING_EVENT)); } catch { /* no events here (tests) */ } };
+
+/** Remembers what a search in the browser was for. `baseline` is what Downloads already held (downloadsWatch.js). */
+export function startPendingSearch({ kind = 'tab', songId = null, title = '', artist = '', part = 'original', playerKey = null, url = '', baseline = null }) {
+    if (!songId && !playerKey) return;
+    try {
+        localStorage.setItem(PENDING_BROWSER_TARGET_KEY, JSON.stringify({ kind, songId, title, artist, part, playerKey, url, baseline, timestamp: Date.now() }));
+    } catch { /* storage full: the file can still be chosen by hand */ }
+    announce();
+}
+
+export function clearPendingSearch() {
+    try { localStorage.removeItem(PENDING_BROWSER_TARGET_KEY); } catch { /* nothing kept */ }
+    announce();
+}
+
 /**
  * Asks whether a file belongs to the song. Resolves true to add it, false to open it without adding (or Escape).
  * @param {{fileName: string, song: {title: string, artist: string}, found: {title?: string|null, artist?: string|null}|null, verdict: 'match'|'mismatch'|'unknown'}} info
  */
-export function confirmSongForFile({ fileName, song, found, verdict }) {
+export function confirmSongForFile({ fileName, song, found, verdict, kind = 'tab' }) {
     return new Promise((resolve) => {
         document.getElementById(ID)?.remove();
         const modal = document.createElement('div');
@@ -86,13 +110,13 @@ export function confirmSongForFile({ fileName, song, found, verdict }) {
         <div class="small match-sub mt-2" id="searchHandbackFound"></div>
       </div>
       <div class="d-flex justify-content-end gap-2 p-3">
-        <button type="button" class="btn btn-sm btn-theme-outline px-3" id="searchHandbackOther">Open without adding</button>
+        <button type="button" class="btn btn-sm btn-theme-outline px-3" id="searchHandbackOther">${kind === 'audio' ? 'Choose another song' : 'Open without adding'}</button>
         <button type="button" class="btn btn-sm btn-theme-primary px-4" id="searchHandbackAdd">Add to song</button>
       </div>
     </div>`;
         const songText = [song.title, song.artist].filter(Boolean).join(' · ');
         modal.querySelector('#searchHandbackTitle').textContent = `Add this file to “${song.title}”?`;
-        modal.querySelector('#searchHandbackSub').textContent = `You searched for a tab for ${songText}. “${fileName}” has just come in.`;
+        modal.querySelector('#searchHandbackSub').textContent = `You searched for ${kind === 'audio' ? 'audio' : 'a tab'} for ${songText}. “${fileName}” has just come in.`;
         const foundText = [found?.title, found?.artist].filter(Boolean).join(' · ');
         modal.querySelector('#searchHandbackFound').textContent = verdict === 'mismatch'
             ? `The file is titled ${foundText}, which does not look like this song.`
@@ -124,40 +148,51 @@ export function confirmSongForFile({ fileName, song, found, verdict }) {
     });
 }
 
+/** The song's own words for a tab file, compared with the song searched for. */
+export async function compareFile(file, song) {
+    if (!GP_EXTENSIONS.includes(extensionOf(file.name))) return { found: null, verdict: 'unknown' };
+    const { detectFileMetadata } = await import('./utils/tuningUtils.js');
+    const meta = await detectFileMetadata(file, file.name).catch(() => null);
+    const found = { title: meta?.title || null, artist: meta?.artist || null };
+    return { found, verdict: compareWithSong(found, song) };
+}
+
 /**
- * Offers a file the OS handed to the app to the song a web search was started for.
+ * Adds a file to what the search was for. Audio for the open song goes through Edit sounds, which also maps and splits it.
+ * @returns {Promise<boolean>} true when the file was taken
+ */
+export async function addForSearch(file, pending, { open = false } = {}) {
+    if (pending.kind === 'audio') {
+        const { addAudioForSong } = await import('./incomingAudio.js');
+        const added = await addAudioForSong(file, { id: pending.songId, playerKey: pending.playerKey }, pending.part);
+        if (added) clearPendingSearch();
+        return added;
+    }
+    const { attachTabToSong, openLibraryPath } = await import('./fileProviders.js');
+    if (!(await attachTabToSong(file, { id: pending.songId }))) return false;   // it has said why
+    clearPendingSearch();
+    if (open) await openLibraryPath(pending.songId).catch(() => {});
+    return true;
+}
+
+/**
+ * Offers a file the OS handed to the app, or one dropped on it, to what a web search was started for.
  * @param {File} file
- * @returns {Promise<boolean>} true when the file was added to the song (the caller must not open it); false to open it as usual
+ * @returns {Promise<boolean>} true when the file was added (the caller must not open it); false to handle it as usual
  */
 export async function claimForPendingSearch(file) {
     try {
         if (!file) return false;
-        const ext = extensionOf(file.name);
-        if (!CLAIMED_EXTENSIONS.includes(ext)) return false;   // a song bundle matches itself in openMpak
         const pending = readPendingSearch();
-        if (!pending) return false;
+        const kind = pending?.kind === 'audio' ? 'audio' : 'tab';
+        if (!pending || !fitsSearch(file.name, kind)) return false;
         const song = { id: pending.songId, title: pending.title || '', artist: pending.artist || '' };
-
-        let found = null;
-        let verdict = 'unknown';
-        if (GP_EXTENSIONS.includes(ext)) {
-            const { detectFileMetadata } = await import('./utils/tuningUtils.js');
-            const meta = await detectFileMetadata(file, file.name).catch(() => null);
-            found = { title: meta?.title || null, artist: meta?.artist || null };
-            verdict = compareWithSong(found, song);
-        }
-        const add = await confirmSongForFile({ fileName: file.name, song, found, verdict });
-        if (!add) {
-            // The user chose to just open it: stop asking for the rest of the window
-            try { localStorage.removeItem(PENDING_BROWSER_TARGET_KEY); } catch {}
+        const { found, verdict } = kind === 'tab' ? await compareFile(file, song) : { found: null, verdict: 'unknown' };
+        if (!(await confirmSongForFile({ fileName: file.name, song, found, verdict, kind }))) {
+            clearPendingSearch();   // the user chose otherwise: stop asking for the rest of the window
             return false;
         }
-
-        const { attachTabToSong, openLibraryPath } = await import('./fileProviders.js');
-        if (!(await attachTabToSong(file, song))) return false;   // it has said why; the file opens loose instead
-        try { localStorage.removeItem(PENDING_BROWSER_TARGET_KEY); } catch {}
-        await openLibraryPath(song.id).catch(() => {});
-        return true;
+        return await addForSearch(file, pending, { open: kind === 'tab' });   // on failure the file opens loose instead
     } catch (err) {
         console.warn('[searchHandback] could not offer the file to the song:', err);
         return false;

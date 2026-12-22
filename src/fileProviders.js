@@ -5,6 +5,7 @@ import { loadFile } from './main.js';
 import { isIOSDevice } from './utils/iosAudioUnlock.js';
 import { hasAndroidShare, shareViaAndroid, isAndroidDevice } from './utils/androidShare.js';
 import { openWebSearch, isNative as isNativeApp } from './webSearch.js';
+import { isAudioName, readPendingSearch, clearPendingSearch } from './searchHandback.js';
 import { unwrapRedirectUrl } from './urlImport/openFromUrl.js';
 import { detectFileMetadata } from './utils/tuningUtils.js';
 import { isSupportedTabFile } from './utils/fileHandlingUtils.js';
@@ -112,6 +113,7 @@ export async function saveToProvider(id, fileBlob, filename, options = {}) {
  */
 export async function openLocalFile(file) {
     if (await (await import('./bulkFill/guideTarget.js')).claimForGuide(file)) return;
+    if (isAudioName(file.name)) { await (await import('./incomingAudio.js')).receiveAudio(file); return; }
     if (isMpakFile(file)) return openMpakSafely(file);
     if (!(await isSupportedTabFile(file))) {
         showToast(`"${file.name}" is not a supported tab file (.gp, .gp3, .gp4, .gp5, .gpx, .pdf, .txt, .mpak)`, 'warning');
@@ -214,7 +216,7 @@ export async function attachTabToSong(file, song, { quiet = false } = {}) {
  * With `quiet` it shows no toast and does not announce the change: the caller (a run over many songs) does that once.
  * @returns {Promise<boolean>} true when the file was added
  */
-export async function attachAudioToSong(file, song, { quiet = false } = {}) {
+export async function attachAudioToSong(file, song, { quiet = false, role = 'original' } = {}) {
     if (!file || !song?.id) return false;
     const busyId = quiet ? null : 'add-audio';
     if (!quiet) await showBusyToast(`Adding "${file.name}"...`, busyId);
@@ -244,10 +246,11 @@ export async function attachAudioToSong(file, song, { quiet = false } = {}) {
             if (!quiet) dismissToast(busyId);
             return false;
         }
-        const out = await lib.addAudio(song.id, { name: audio.name, data, role: 'original', provenance: audioProvenance(file) }, { reread: false });
+        const out = await lib.addAudio(song.id, { name: audio.name, data, role, provenance: audioProvenance(file) }, { reread: false });
         if (!out?.ok) throw new Error(out?.reason || 'not added');
-        const chosen = await lib.setSelected(song.id, { role: 'original', recordingId: out.recordingId }, { reread: true });
+        const chosen = await lib.setSelected(song.id, { role, recordingId: out.recordingId }, { reread: true });
         if (!chosen?.ok) throw new Error(chosen?.reason || 'not chosen');
+        forgetSearchFor(song.id, 'audio');
         if (!quiet) {
             showToast(`Added "${audio.name}" to song`, 'success', 3500, busyId);
             window.dispatchEvent(new CustomEvent('libraryDataChanged'));
@@ -263,13 +266,10 @@ export async function attachAudioToSong(file, song, { quiet = false } = {}) {
     }
 }
 
-/** A tab has landed on the song a web search was started for: that search is done, so the next file is not offered to it. */
-function forgetSearchFor(songId) {
-    try {
-        const key = 'majestictab_pending_browser_target';
-        const pending = JSON.parse(localStorage.getItem(key) || 'null');
-        if (pending?.songId === songId) localStorage.removeItem(key);
-    } catch {}
+/** A file has landed on the song a web search was started for: that search is done, so the next file is not offered to it. */
+function forgetSearchFor(songId, kind = 'tab') {
+    const pending = readPendingSearch();
+    if (pending?.songId === songId && (pending.kind || 'tab') === kind) clearPendingSearch();
 }
 
 /** Attach or open a file the user picked, depending on what the caller asked for (song, album, callback or plain open). */

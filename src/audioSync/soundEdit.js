@@ -20,7 +20,7 @@ import { offerMapping, openMapping } from './mapRow.js';
 import { isShown } from '../utils/readerPanels.js';
 import { getInstrumentMode } from '../utils/tuningUtils.js';
 import { extractVideoId, partVideos, moveVideoChoice, removeVideoChoice, VIDEO_LIST_CHANGED_EVENT } from '../soundPlayer.js';
-import { getSongKey, getDefaultQuery } from '../songState.js';
+import { getSongKey, getDefaultQuery, playerState } from '../songState.js';
 import { pathVideoSharesRecording } from '../folderLibraryPlayer.js';
 import { switchRealAudioSlot, slotSelection, hasEmbeddedAudio, embeddedMix } from './realAudioController.js';
 import { addAudioFile, fileEntries, filesForPart, looseStemEntries, missingFiles, moveFile, removeFile, startRelink } from './audioFilePlayer.js';
@@ -927,6 +927,12 @@ async function addFetched(file, part, say, onFail, videoId) {
  * An API provider takes search words or a video link and fetches the file (a video the part has is filled in); any other
  * opens its search in the browser. `params` keeps the choice, the typed text, the matches and why it failed.
  */
+/** A search for a recording in the browser: the waiting card then takes the file for this song. */
+async function searchAudioInBrowser(url, part) {
+    const { searchInBrowser } = await import('../pendingCard.js');
+    await searchInBrowser(url, { kind: 'audio', part, playerKey: songAtOpen, songId: playerState.librarySongId || null, title: playerState.title || playerState.filename || '', artist: playerState.artist || '' });
+}
+
 function getView(wrap, params) {
     const part = params.part || 'original';
     const title = part === 'original' ? 'Get the song’s audio' : `Get audio for ${nameOf(part)}`;
@@ -965,7 +971,7 @@ function getView(wrap, params) {
     const submit = primary('Search', () => {
         const text = input.value.trim();
         if (!text) return;
-        if (!api) { openInBrowser(buildSearchUrl(source, text)); return; }
+        if (!api) { searchAudioInBrowser(buildSearchUrl(source, text), part); return; }
         const id = extractVideoId(text);
         params.matches = null;
         start({ address: id ? `https://www.youtube.com/watch?v=${id}` : text, videoId: id, name: id && id === linked ? 'The song’s video' : text });

@@ -6729,3 +6729,17 @@ html.web-read-only :is(
   .web-writes, #restoreDataBtn, #deleteAllDataBtn, .setnav [data-section="websearch"]
 ) { display: none !important; }
 html.web-read-only :is(.setlist-title-input, .rec-part-empty) { pointer-events: none; }
+
+/* The card for a search waiting in the browser (pendingCard.js): floats over the page and its dialogs */
+.pending-card { position: fixed; right: calc(16px + env(safe-area-inset-right)); bottom: calc(var(--dock-h, 0px) + var(--fretboard-effective-h, 0px) + 16px + env(safe-area-inset-bottom)); z-index: 2050; width: min(360px, calc(100vw - 24px)); padding: 12px 16px; background: var(--s2); color: var(--ink); border-radius: var(--r-card); box-shadow: var(--shadow-float); }
+.pending-title { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.pending-sub { font-size: 12px; color: var(--ink2); margin-top: 4px; }
+.pending-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+/* A phone has its transport at the bottom: the card sits under the top bar */
+@media (max-width: 576px) { .pending-card { right: 12px; left: 12px; width: auto; bottom: auto; top: calc(env(safe-area-inset-top) + 56px); } }
+@media (pointer: coarse) { .pending-actions .btn { min-height: 44px; } }
+
+/* Add audio to a song (incomingAudio.js) */
+.song-pick-part { width: auto; background-color: var(--s3); border: 0; color: var(--ink); border-radius: var(--r-control); font-size: 14px; }
+.song-pick-row { display: flex; flex-direction: column; align-items: flex-start; flex: none; min-height: 48px; padding: 6px 8px; border: 0; border-radius: var(--r-control); background: transparent; color: var(--ink); text-align: left; }
+.song-pick-row:hover, .song-pick-row:focus-visible { background: var(--s3); }

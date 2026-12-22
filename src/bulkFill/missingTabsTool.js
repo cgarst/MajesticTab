@@ -21,6 +21,7 @@ const FETCH_AT_ONCE = 1;
 import { fetchTabForSong, fetchAudioForSong } from './fetchForSong.js';
 import { tabSeconds } from './tabLength.js';
 import { setGuideTarget } from './guideTarget.js';
+import { clearPendingSearch } from '../searchHandback.js';
 import { linkedVideoId, watchAddress, copyLinkedVideoMap } from './linkedVideo.js';
 import { loadFillState, saveFillState, snapshotOf, reconcileRestoredItems, clearStaleAdded } from './fillStore.js';
 import { readEmbeddedAudioCache, checkEmbeddedTabs } from '../storage/embeddedAudioCache.js';
@@ -486,7 +487,7 @@ export function renderMissingTabsTool(container) {
         }
         const info = modeInfo();
         // The walkthrough claims files only while it is waiting for one
-        setGuideTarget(guide.songs && guide.waiting && guideSong() ? { accept: acceptFile, acceptUrl: addFromLink } : null);
+        setGuideTarget(guide.songs && guide.waiting && guideSong() ? { kind: activeMode === 'audio' ? 'audio' : 'tab', accept: acceptFile, acceptUrl: addFromLink } : null);
         const hasCustom = allSongs.some((s) => s.isCustom);
         const songs = visibleList(allSongs);
         const artists = [...new Set(songs.map((s) => s.artist))].sort(byText);
@@ -914,6 +915,7 @@ export function renderMissingTabsTool(container) {
 
     function leaveGuide() {
         const guide = cur().guide;
+        if (guide.waiting) clearPendingSearch();
         guide.songs = null;
         guide.waiting = false;
         guide.linking = false;
@@ -924,6 +926,7 @@ export function renderMissingTabsTool(container) {
 
     function advance(step = 1) {
         const guide = cur().guide;
+        if (guide.waiting) clearPendingSearch();   // done with this song: no card left waiting for it
         guide.index = Math.min(Math.max(guide.index + step, 0), guide.songs.length);
         guide.waiting = false;
         guide.linking = false;

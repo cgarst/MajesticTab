@@ -347,20 +347,10 @@ export function stampSourceChanges(edited) {
     try { localStorage.setItem(SOURCES_DELETED_KEY, JSON.stringify(tombs)); } catch {}
 }
 
-/** Opens a search for the song in the system browser, and remembers the song so a tab opened next lands on it. */
+/** Opens a search for the song in the system browser, and remembers the song so the file that comes back lands on it. */
 export async function openWebSearch(options = {}) {
     const kind = options.kind === 'audio' ? 'audio' : 'tab';
     const songId = options.songId || options.targetSong?.id || null;
-    if (kind === 'tab' && songId && typeof localStorage !== 'undefined') {
-        try {
-            localStorage.setItem(PENDING_BROWSER_TARGET_KEY, JSON.stringify({
-                songId,
-                artist: options.artist || options.targetSong?.artist || '',
-                title: options.songName || options.targetSong?.title || '',
-                timestamp: Date.now()
-            }));
-        } catch {}
-    }
     const sources = getSources();
     const activeSource = (options.targetSourceId && sources.find(s => s.id === options.targetSourceId))
         || defaultSourceFor(kind)
@@ -386,7 +376,13 @@ export async function openWebSearch(options = {}) {
         await openTabFromProvider(activeSource, query, rest);
         return;
     }
-    await openInBrowser(startUrl || buildSearchUrl(activeSource, searchQueryFor(activeSource, query, kind)));
+    const url = startUrl || buildSearchUrl(activeSource, searchQueryFor(activeSource, query, kind));
+    if (songId) {
+        const { searchInBrowser } = await import('./pendingCard.js');
+        await searchInBrowser(url, { kind, songId, artist: options.artist || options.targetSong?.artist || '', title: options.songName || options.targetSong?.title || '' });
+        return;
+    }
+    await openInBrowser(url);
 }
 
 /** Opens an address in the system browser (a new tab in the web app). */

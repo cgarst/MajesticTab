@@ -19,6 +19,8 @@ mod library_folder;
 mod library_read;
 mod bulk_export;
 mod bulk_fill;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod downloads;
 mod provider_api;
 mod provider_commands;
 mod library_task;
@@ -100,7 +102,11 @@ fn load_file_from_path_or_url(target: &str) -> Option<OpenedFilePayload> {
         let is_bundle = path
             .extension()
             .map_or(false, |e| e.eq_ignore_ascii_case("mpak"));
-        if is_bundle {
+        // A recording is large too: it is handed over the same way
+        let is_audio = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+            ["mp3", "m4a", "aac", "ogg", "opus", "flac", "wav"].contains(&e.to_ascii_lowercase().as_str())
+        });
+        if is_bundle || is_audio {
             OPENED_PATHS.lock().ok()?.push(path.clone());
             return Some(OpenedFilePayload {
                 name,
@@ -543,6 +549,14 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         get_opened_url,
         read_opened_file_range,
         shared_inbox::take_shared_files,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        downloads::downloads_access,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        downloads::downloads_path,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        downloads::downloads_list,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        downloads::downloads_read,
         #[cfg(target_os = "android")]
         library_source_saf::read_saf_file_range,
         #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -655,6 +669,14 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         get_opened_url,
         read_opened_file_range,
         shared_inbox::take_shared_files,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        downloads::downloads_access,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        downloads::downloads_path,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        downloads::downloads_list,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        downloads::downloads_read,
         #[cfg(target_os = "android")]
         library_source_saf::read_saf_file_range,
         #[cfg(any(target_os = "macos", target_os = "ios"))]

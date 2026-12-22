@@ -8,6 +8,7 @@ import { keyStorage } from '../folderLibraryPlayer.js';
 import { isPathKey, isPathAudioId, pathRemoveAudio } from '../folderLibraryPlayer.js';
 import { toggleYouTubePanel } from '../soundPlayer.js';
 import { getSongKey } from '../songState.js';
+import { readPendingSearch, clearPendingSearch } from '../searchHandback.js';
 import { pauseSynthPlayer, clearSynthHighlights, onTransportEvent } from '../gpProcessor/gpPlayer.js';
 import { setActiveAudioMode, updateGlobalAudioControls } from '../utils/navigationUtils.js';
 import { createLocalAudioSource } from './localAudioSource.js';
@@ -384,6 +385,9 @@ function mediaOf(meta) {
 export async function addAudioFile(file, { part, alternate = false } = {}) {
     const role = part === 'original' ? (alternate ? 'alternate' : 'original') : part;
     const meta = await addFile(file, { role });
+    // A search in the browser for this song's audio is answered
+    const pending = meta ? readPendingSearch() : null;
+    if (pending?.kind === 'audio' && pending.playerKey === getSongKey()) clearPendingSearch();
     return meta ? { meta } : { error: lastStatus || 'The file was not added' };
 }
 

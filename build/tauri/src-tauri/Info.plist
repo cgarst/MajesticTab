@@ -6,6 +6,8 @@
 	<false/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>MajesticTab uses the microphone for the instrument tuner.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>MajesticTab looks in Downloads for the tab or audio file you saved from a web search, to add it to the song.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>MajesticTab uses your local network to find and connect to other devices for Jam mode, so everyone plays the same song in time, and to find TVs you can cast the tab to.</string>
 	<key>NSAppTransportSecurity</key>

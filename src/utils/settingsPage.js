@@ -17,6 +17,7 @@ import { getDefaultTabTrackColors, setDefaultTabTrackColors } from './trackColor
 import { canQuitApp } from './quitApp.js';
 import { isNative } from '../webSearch.js';
 import { initWebSearchSettings } from './webSearchSettings.js';
+import { canWatch, watchSetting, setWatchSetting, enableWatch } from '../downloadsWatch.js';
 import { formatBytes } from '../backupRestore.js';
 import { createStorageDiagram } from './storageUsage.js';
 import { libraryHere, isWebRemote } from '../libraryHere.js';
@@ -225,6 +226,20 @@ function makeStringingRow() {
         seg.appendChild(b);
     });
     return row('Stringing', 'Standard puts the high string on top, as in tab; upside down puts the low string on top.', seg);
+}
+
+/** Whether a search in the browser is followed into Downloads (downloadsWatch.js). Turning it on asks the system first. */
+function makeDownloadsRow() {
+    return makeSwitchRow({
+        id: 'downloadsWatchSwitch',
+        title: 'Find downloads',
+        help: 'Offers the file you save from a web search.',
+        read: () => watchSetting() === 'on',
+        onChange: async (on) => {
+            if (!on) { setWatchSetting(false); return; }
+            if (!(await enableWatch())) { const sw = document.getElementById('downloadsWatchSwitch'); if (sw) sw.checked = false; }
+        }
+    });
 }
 
 function makeSwitchRow({ id, title, help, checked, read, onChange }) {
@@ -664,6 +679,7 @@ export function initSettingsPage() {
     // Web search: the tab search providers (native clients only)
     if (panes.websearch) {
         initWebSearchSettings(panes.websearch);
+        if (canWatch()) panes.websearch.appendChild(makeDownloadsRow());
     }
 
     // Sound

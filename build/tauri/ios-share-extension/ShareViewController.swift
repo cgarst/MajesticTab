@@ -3,8 +3,8 @@
 import UIKit
 
 private let appGroup = "group.net.zathu.majestictab"
-private let types = ["net.zathu.majestictab.mpak", "net.zathu.majestictab.guitarpro"]
-private let extensions = ["mpak", "gp", "gp3", "gp4", "gp5", "gpx"]
+private let types = ["net.zathu.majestictab.mpak", "net.zathu.majestictab.guitarpro", "public.audio"]
+private let extensions = ["mpak", "gp", "gp3", "gp4", "gp5", "gpx", "mp3", "m4a", "aac", "ogg", "opus", "flac", "wav"]
 
 final class ShareViewController: UIViewController {
     private var started = false
