@@ -24,9 +24,10 @@ trap 'rm -rf "$work"' EXIT
   { echo "libwebgpu_dawn.so is not in the AppImage" >&2; exit 1; }
 
 # Which package each bundled library came from. What no package owns (the app itself, and Dawn, which came with ONNX
-# Runtime) is not looked for
+# Runtime) is not looked for. Files are matched by name, so only the system library folders count: the build machine
+# may have other software with its own copies (Chrome, in /opt, on GitHub's runners)
 find "$work/squashfs-root" -type f -name '*.so*' ! -name libwebgpu_dawn.so -printf '*/%f\n' | sort -u |
-  xargs -r dpkg -S 2>/dev/null | cut -d: -f1 | tr ',' '\n' | tr -d ' ' | sort -u |
+  xargs -r dpkg -S 2>/dev/null | grep -E ": (/usr)?/lib/$(uname -m)-linux-gnu/" | cut -d: -f1 | tr ',' '\n' | tr -d ' ' | sort -u |
   xargs -r dpkg-query -W -f='${source:Package} ${source:Version}\n' | sort -u > "$work/packages.txt"
 grep -q '^ffmpeg ' "$work/packages.txt" || { echo "FFmpeg is not in the AppImage: were its GStreamer plugins installed?" >&2; exit 1; }
 
