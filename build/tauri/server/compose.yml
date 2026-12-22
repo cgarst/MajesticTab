@@ -12,13 +12,12 @@ services:
     volumes:
       # The library folder, the same layout the apps use
       - ${MT_LIBRARY_FOLDER:?Set MT_LIBRARY_FOLDER to your library folder}:/library
-      # Certificate, sign-ins, the split model and stems nobody has added yet
+      # Sign-ins, the split model and stems nobody has added yet
       - config:/config
     environment:
       MT_PASSWORD: ${MT_PASSWORD:-}
       MT_ALLOW_CHANGES: ${MT_ALLOW_CHANGES:-}
       # The names and addresses you open the server by
       MT_HOSTNAMES: ${MT_HOSTNAMES:-}
-      MT_HTTPS_ONLY: ${MT_HTTPS_ONLY:-}
 volumes:
   config:

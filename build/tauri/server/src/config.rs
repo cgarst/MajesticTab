@@ -38,8 +38,6 @@ pub struct Config {
     /// The address a TV fetches the video from, when the server's own is not one it can reach.
     pub cast_address: Option<IpAddr>,
     pub hostnames: Vec<String>,
-    /// Plain HTTP is sent to HTTPS instead of being served.
-    pub https_only: bool,
 }
 
 impl Config {
@@ -86,8 +84,7 @@ impl Config {
             Some(v) => v.trim().parse().map_err(|_| "MT_PORT is not a port".to_string())?,
         };
         let hostnames = get("MT_HOSTNAMES").map_or_else(Vec::new, |v| v.split([',', ' ']).filter(|n| !n.is_empty()).map(str::to_string).collect());
-        let https_only = on("MT_HTTPS_ONLY")?;
-        Ok(Config { library: path("MT_LIBRARY", "/library"), config: path("MT_CONFIG", "/config"), web: path("MT_WEB", "/app/web"), port, password, allow_changes, cast_port, cast_tvs, cast_address, hostnames, https_only })
+        Ok(Config { library: path("MT_LIBRARY", "/library"), config: path("MT_CONFIG", "/config"), web: path("MT_WEB", "/app/web"), port, password, allow_changes, cast_port, cast_tvs, cast_address, hostnames })
     }
 }
 
@@ -105,7 +102,6 @@ mod tests {
         assert!(config.password.is_none() && !config.allow_changes && config.hostnames.is_empty());
         assert_eq!((config.port, config.library.to_str().unwrap()), (47814, "/library"));
         assert_eq!(config.cast_port, None);
-        assert!(!config.https_only);
         assert_eq!(read(&[("MT_CAST", "1")]).unwrap().cast_port, Some(47815));
     }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the built image as a person would and checks it from outside: the health check, HTTPS, sign-in, the frontend, the
+# Runs the built image as a person would and checks it from outside: the health check, sign-in, the frontend, the
 # signed-in browsers and a real split (which downloads the model the first time).
 #   docker build -f build/tauri/server/Dockerfile -t majestictab-server .
 #   build/tauri/server/smoke-test.sh majestictab-server
@@ -28,14 +28,14 @@ docker run --rm -u 0 -v "$name-library:/library" --entrypoint sh "$image" -c '
 docker run -d --name "$name" -p "127.0.0.1:$port:47814" -e MT_PASSWORD=smoke-password -e MT_ALLOW_CHANGES=1 \
     -v "$name-library:/library" -v "$name-config:/config" "$image" >/dev/null
 
-base="https://127.0.0.1:$port"
-web() { curl -sk --max-time 60 -b "$work/cookies" -c "$work/cookies" -H 'x-mt: 1' "$@"; }
+base="http://127.0.0.1:$port"
+web() { curl -s --max-time 60 -b "$work/cookies" -c "$work/cookies" -H 'x-mt: 1' "$@"; }
 status() { web -o /dev/null -w '%{http_code}' "$@"; }
 
-for _ in $(seq 60); do curl -sk --max-time 2 "$base/__web/health" 2>/dev/null | grep -q '"ok":true' && break; sleep 1; done
+for _ in $(seq 60); do curl -s --max-time 2 "$base/__web/health" 2>/dev/null | grep -q '"ok":true' && break; sleep 1; done
 [ "$(status "$base/__web/health")" = 200 ] || fail "the health check"
 docker exec "$name" majestictab-server health || fail "the health command"
-# Plain HTTP, as a proxy that ends HTTPS speaks it
+# As a proxy that ends HTTPS speaks to it
 [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'x-mt: 1' -H 'Origin: https://localhost' -H 'Host: localhost' \
     -H 'X-Forwarded-Proto: https' -d '{"password":"smoke-password","name":"proxy"}' "http://127.0.0.1:$port/__web/pair")" = 200 ] || fail "sign-in through a proxy"
 [ "$(status "$base/__web/can")" = 401 ] || fail "an endpoint answers without sign-in"

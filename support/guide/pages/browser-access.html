@@ -40,9 +40,9 @@ MT_ALLOW_CHANGES=1</code></pre>
   <li>From the same folder, run this command:
 <pre><code>docker compose up -d --build</code></pre>
   The first build takes several minutes.</li>
-  <li>In a browser, open <code>https://COMPUTER_ADDRESS:47814</code>. Replace <code>COMPUTER_ADDRESS</code> with the computer's name or IP address.</li>
+  <li>In a browser, open <code>http://COMPUTER_ADDRESS:47814</code>. Replace <code>COMPUTER_ADDRESS</code> with the computer's name or IP address.</li>
 </ol>
-<p>The server makes its own certificate, so your browser warns you the first time.</p>
+<p>The server doesn't encrypt connections, so others on your network can read your password and library in transit. For HTTPS, <a href="#put-the-server-behind-a-reverse-proxy">put the server behind a reverse proxy</a>.</p>
 <p><code>MT_HOSTNAMES</code> lists the names that you open the server by, separated by commas. You don't need to list IP addresses.</p>
 <p><code>MT_ALLOW_CHANGES=1</code> lets browsers change your library. To keep the library read-only in browsers, leave out that line.</p>
 <p>On Linux, the server reads and writes the library as user <code>1000</code>. If another user owns the folder, add <code>MT_USER=USER_ID:GROUP_ID</code> to <code>.env</code>. Replace <code>USER_ID</code> and <code>GROUP_ID</code> with the numbers of that user and group.</p>
@@ -73,7 +73,7 @@ MT_ALLOW_CHANGES=1</code></pre>
   <li>Select your TV.</li>
 </ol>
 <p>With <strong>Remote access</strong>, the computer finds the TVs and casts the song, and the browser is its remote control. The computer opens the song on its own screen, so the app must stay open there.</p>
-<p>With the server, casting is off until you set it up. Open the page over <code>https://</code> in a browser that can encode H.264 and AAC. While you cast, keep the tab open and the device awake. The server supports Google Cast, not AirPlay, and runs one cast at a time.</p>
+<p>With the server, casting is off until you set it up. Open the page over <code>https://</code>, through a <a href="#put-the-server-behind-a-reverse-proxy">reverse proxy</a>, in a browser that can encode H.264 and AAC. While you cast, keep the tab open and the device awake. The server supports Google Cast, not AirPlay, and runs one cast at a time.</p>
 
 <h3>Set up casting on Linux</h3>
 <p>To let the server find your TVs, run it on the computer's own network:</p>
@@ -108,6 +108,5 @@ MT_CAST_ADDRESS=192.168.1.2</code></pre>
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     client_max_body_size 8m;
 }</code></pre>
-<p>If you connect without a proxy over <code>http://</code>, your password isn't encrypted. To send browsers to <code>https://</code> instead, set <code>MT_HTTPS_ONLY=1</code>.</p>
 
 <p>For every setting, see the <a href="https://github.com/cgarst/MajesticTab/tree/main/build/tauri/server">server's README</a>.</p>

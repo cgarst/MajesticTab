@@ -116,7 +116,7 @@ fn start(root: PathBuf, config: PathBuf, port: u16, allow: Allow, app: App) -> R
     let options = Options {
         root,
         devices_file: config.join("web-access.json"),
-        certificate_file: config.join("web-cert.json"),
+        certificate_file: Some(config.join("web-cert.json")),
         port,
         allow,
         password: None,

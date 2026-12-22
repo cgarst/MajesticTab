@@ -7,7 +7,7 @@ import { serveSeeds } from './webSeed.js';
 
 export const WEB_HOST_KEY = 'majestictab_web_host';
 export const WEB_HOST_CHANGES_KEY = 'majestictab_web_host_changes';   // off unless switched on
-export const WEB_HOST_NO_HTTP_KEY = 'majestictab_web_host_no_http';      // plain http is served unless switched off
+export const WEB_HOST_HTTP_KEY = 'majestictab_web_host_http';         // off unless switched on
 export const WEB_HOST_NO_CODE_KEY = 'majestictab_web_host_no_code';      // a pairing code is asked for unless switched off
 const RESCAN_AFTER_MS = 3000;
 
@@ -24,7 +24,7 @@ export function webHostAvailable() {
 const flag = (key) => { try { return localStorage.getItem(key) === '1'; } catch { return false; } };
 export const webHostOn = () => flag(WEB_HOST_KEY);
 export const webHostAllowsChanges = () => flag(WEB_HOST_CHANGES_KEY);
-export const webHostAllowsHttp = () => !flag(WEB_HOST_NO_HTTP_KEY);
+export const webHostAllowsHttp = () => flag(WEB_HOST_HTTP_KEY);
 export const webHostRequiresCode = () => !flag(WEB_HOST_NO_CODE_KEY);
 
 async function start() {
@@ -105,8 +105,8 @@ export async function setWebHostChanges(allow) {
 
 /** Whether plain http is served beside https; remembered, and in force at once. */
 export async function setWebHostHttp(allow) {
-    if (allow) localStorage.removeItem(WEB_HOST_NO_HTTP_KEY);
-    else localStorage.setItem(WEB_HOST_NO_HTTP_KEY, '1');
+    if (allow) localStorage.setItem(WEB_HOST_HTTP_KEY, '1');
+    else localStorage.removeItem(WEB_HOST_HTTP_KEY);
     await invoke('web_host_allow_http', { allow });
 }
 

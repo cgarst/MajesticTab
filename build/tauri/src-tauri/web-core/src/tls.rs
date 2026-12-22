@@ -1,5 +1,5 @@
 //! The network side of web access (host.rs): one public port that takes both HTTPS and HTTP, told apart by the first byte of
-//! a connection, and the certificate HTTPS uses. The certificate is our own, so a browser warns about it once.
+//! a connection, and the certificate HTTPS uses. Without a certificate file it takes HTTP alone. The certificate is our own, so a browser warns about it once.
 //!
 //! tiny_http cannot be handed a connection, so each one is passed on to one of two loopback listeners: the one it arrives at says
 //! whether it was encrypted.
@@ -89,10 +89,11 @@ async fn pipe(mut client: impl AsyncRead + AsyncWrite + Unpin, backend: SocketAd
     }
 }
 
-async fn connection(client: TcpStream, tls: TlsAcceptor, plain: SocketAddr, secure: SocketAddr) {
+async fn connection(client: TcpStream, tls: Option<TlsAcceptor>, plain: SocketAddr, secure: SocketAddr) {
     let mut first = [0u8; 1];
     match tokio::time::timeout(OPENING_TIMEOUT, client.peek(&mut first)).await {
         Ok(Ok(1)) if first[0] == TLS_HANDSHAKE => {
+            let Some(tls) = tls else { return };
             if let Ok(Ok(stream)) = tokio::time::timeout(OPENING_TIMEOUT, tls.accept(client)).await {
                 pipe(stream, secure).await;
             }
@@ -116,8 +117,8 @@ impl Drop for Front {
     }
 }
 
-pub fn open(port: u16, certificate_file: &Path, names: &[String], required: &[String], plain: SocketAddr, secure: SocketAddr) -> Result<Front, String> {
-    let tls = acceptor(certificate(certificate_file, names, required)?)?;
+pub fn open(port: u16, certificate_file: Option<&Path>, names: &[String], required: &[String], plain: SocketAddr, secure: SocketAddr) -> Result<Front, String> {
+    let tls = certificate_file.map(|file| acceptor(certificate(file, names, required)?)).transpose()?;
     let listener = std::net::TcpListener::bind(("0.0.0.0", port))
         .or_else(|_| std::net::TcpListener::bind(("0.0.0.0", 0)))
         .map_err(|e| format!("Could not open a port: {e}"))?;

@@ -97,9 +97,9 @@ fn serve(config: Config) -> Result<(), String> {
     let options = Options {
         root: config.library.clone(),
         devices_file: config.devices_file(),
-        certificate_file: config.config.join("web-cert.json"),
+        certificate_file: None,   // HTTPS is a proxy's job
         port: config.port,
-        allow: Allow { changes: config.allow_changes, http: !config.https_only, code: true },
+        allow: Allow { changes: config.allow_changes, http: true, code: true },
         password: config.password.clone(),
         hostnames: config.hostnames.clone(),
         behind_proxy: true,
@@ -112,7 +112,6 @@ fn serve(config: Config) -> Result<(), String> {
     }
     println!("Serving {} on port {}", config.library.display(), running.port());
     println!("Sign-in: {}", if config.password.is_some() { "password" } else { "pairing code" });
-    println!("HTTP: {}", if config.https_only { "sent to HTTPS" } else { "served" });
     println!("Changes: {}", if config.allow_changes { "allowed" } else { "off" });
     if let Some(port) = config.cast_port {
         println!("Cast to TV: on, video on port {port}");

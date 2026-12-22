@@ -130,8 +130,8 @@ pub struct Options {
     pub root: PathBuf,
     /// The signed-in browsers.
     pub devices_file: PathBuf,
-    /// The certificate of the HTTPS side.
-    pub certificate_file: PathBuf,
+    /// The certificate of the HTTPS side; None: there is none, and no certificate is made.
+    pub certificate_file: Option<PathBuf>,
     /// Taken when free; otherwise any free port.
     pub port: u16,
     pub allow: Allow,
@@ -337,7 +337,7 @@ pub fn start(options: Options, host: Arc<dyn Host>) -> Result<Running, String> {
     required.extend(crate::gateway_addresses());
     names.extend(crate::local_addresses());
     let password = keep_password(&devices_file, password.as_deref())?;
-    let front = tls::open(port, &certificate_file, &names, &required, plain_at, secure_at)?;
+    let front = tls::open(port, certificate_file.as_deref(), &names, &required, plain_at, secure_at)?;
     let devices = load_devices(&devices_file);
     let saved = modified(&devices_file);
     let context = Arc::new(Context {

@@ -41,7 +41,7 @@ fn serve_in(root: PathBuf, state: PathBuf, password: Option<&str>, changes: bool
     let options = Options {
         root: root.clone(),
         devices_file: state.join("web-access.json"),
-        certificate_file: state.join("web-cert.json"),
+        certificate_file: Some(state.join("web-cert.json")),
         port: 0,
         allow: Allow { changes, http: true, code: true },
         password: password.map(str::to_string),
@@ -163,6 +163,28 @@ fn https_only_takes_a_password_over_https_alone() {
 }
 
 #[test]
+fn without_a_certificate_file_there_is_no_https() {
+    let options = Options {
+        root: temp("root"),
+        devices_file: temp("state").join("web-access.json"),
+        certificate_file: None,
+        port: 0,
+        allow: Allow { changes: false, http: true, code: true },
+        password: None,
+        hostnames: Vec::new(),
+        behind_proxy: true,
+    };
+    let served = Served { running: start(options, Arc::new(Plain)).unwrap(), state: temp("x"), root: temp("y") };
+    assert_eq!(ask(&served, "GET", "/__web/health", &[], "").0, 200);
+    // The first byte of a TLS handshake: the connection is closed with no answer
+    let mut stream = TcpStream::connect(("127.0.0.1", served.running.port())).unwrap();
+    stream.write_all(&[0x16, 3, 1, 0, 0]).unwrap();
+    let mut answer = Vec::new();
+    let _ = stream.read_to_end(&mut answer);
+    assert!(answer.is_empty());
+}
+
+#[test]
 fn an_origin_and_a_host_that_do_not_match_are_refused() {
     let served = serve(None, false);
     assert_eq!(ask(&served, "GET", "/", &[("Host", "evil.example")], "").0, 403);
@@ -175,7 +197,7 @@ fn a_server_signs_in_over_http_and_behind_any_https_proxy() {
     let options = |behind_proxy| Options {
         root: temp("root"),
         devices_file: temp("state").join("web-access.json"),
-        certificate_file: temp("cert").join("web-cert.json"),
+        certificate_file: Some(temp("cert").join("web-cert.json")),
         port: 0,
         allow: Allow { changes: false, http: true, code: true },
         password: Some("open sesame".into()),

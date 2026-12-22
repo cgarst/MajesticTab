@@ -17,7 +17,7 @@ export MT_HOSTNAMES='tabs.lan,192.168.1.20'
 docker compose up -d --build
 ```
 
-Open `https://<the server>:47814`. The certificate is the server's own, so the browser warns once. The same port also answers plain HTTP.
+Open `http://<the server>:47814`. The server speaks plain HTTP only: for HTTPS, put it behind a reverse proxy.
 
 ## Settings
 
@@ -28,7 +28,6 @@ Open `https://<the server>:47814`. The certificate is the server's own, so the b
 | `MT_PASSWORD`, `MT_PASSWORD_FILE` | The password to sign in with. Set one of the two, or neither. |
 | `MT_ALLOW_CHANGES` | `1` lets browsers change the library. Off by default. Splitting needs it. |
 | `MT_HOSTNAMES` | The names you open the server by, separated by commas. |
-| `MT_HTTPS_ONLY` | `1` sends plain HTTP to HTTPS. Leave it off behind a proxy that connects over HTTP. |
 | `MT_CAST`, `MT_CAST_PORT` | Cast to TV, and the port a TV fetches the video from (47815). See below. |
 | `MT_CAST_TVS`, `MT_CAST_ADDRESS` | Your TVs and this computer, by IP address, for casting without host networking. See below. |
 
@@ -36,7 +35,7 @@ Open `https://<the server>:47814`. The certificate is the server's own, so the b
 
 ## Sign-in
 
-Changing the password signs every browser out. Over plain HTTP the password and your library cross the network unencrypted, so use the `https` address or a proxy where others share the network.
+Changing the password signs every browser out. Over plain HTTP the password and your library cross the network unencrypted, so use a proxy with HTTPS where others share the network.
 
 Without one, the server prints a pairing code to its log (`docker compose logs`). Each code signs in one browser.
 
@@ -51,6 +50,7 @@ Point the proxy at `http://<the server>:47814`. Then:
 
 - Add the public name to `MT_HOSTNAMES`, and have the proxy pass the `Host` header on (nginx: `proxy_set_header Host $host;`).
 - Allow requests of at least 8 MB (nginx: `client_max_body_size 8m;`).
+- Have the proxy say that the visitor is on HTTPS (nginx: `proxy_set_header X-Forwarded-Proto $scheme;`).
 
 ## Split recordings into stems
 
@@ -76,7 +76,7 @@ docker compose -f compose.yml -f compose.cast-tvs.yml up -d --build
 
 Keep "Hub" in the name of a Nest Hub, which needs a smaller picture. Give the TVs and the computer fixed addresses in your router. The computer's firewall must let the TV reach port 47815.
 
-Open a Guitar Pro tab and choose **Cast to TV** in the **View** menu. The browser draws the video, so it needs HTTPS and a browser that can encode H.264 and AAC, and the row is missing where it cannot. Keep the tab open and the device awake. One cast runs at a time.
+Open a Guitar Pro tab and choose **Cast to TV** in the **View** menu. The browser draws the video, so it needs HTTPS from a reverse proxy and a browser that can encode H.264 and AAC, and the row is missing where it cannot. Keep the tab open and the device awake. One cast runs at a time.
 
 The TV cannot sign in, so it fetches the video from port 47815 over plain HTTP, under a long random address that works only while the cast runs.
 
