@@ -1,0 +1,11 @@
+# Adds Cast to TV where the server cannot find TVs itself, as on Docker Desktop.
+#   docker compose -f compose.yml -f compose.cast-tvs.yml up -d --build
+# The TV fetches the video from port 47815, without a sign-in, under a long random address and only while a cast runs.
+services:
+  majestictab:
+    ports:
+      - "47815:47815"
+    environment:
+      MT_CAST: "1"
+      MT_CAST_TVS: ${MT_CAST_TVS:?Set MT_CAST_TVS to the IP address of your TV}
+      MT_CAST_ADDRESS: ${MT_CAST_ADDRESS:?Set MT_CAST_ADDRESS to the IP address of this computer}

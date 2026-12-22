@@ -1,0 +1,88 @@
+# MajesticTab server
+
+Self-host MajesticTab as a web service with Docker, for example on a home server or NAS. It serves your library to web browsers, as **Remote access** in the desktop app does. A signed-in browser can read and change the library, split recordings into stems and cast a tab to a TV.
+
+It is made for a home network or a VPN. It is not hardened for the public internet.
+
+## Start it
+
+You need Docker with Compose, and a copy of this repository. No ready-made image is published: the first build takes several minutes.
+
+```bash
+cd build/tauri/server
+export MT_LIBRARY_FOLDER=/path/to/your/library
+export MT_USER="$(id -u):$(id -g)"
+export MT_PASSWORD='a long password'
+export MT_HOSTNAMES='tabs.lan,192.168.1.20'
+docker compose up -d --build
+```
+
+Open `https://<the server>:47814`. The certificate is the server's own, so the browser warns once. The same port also answers plain HTTP.
+
+## Settings
+
+| Variable | Meaning |
+|---|---|
+| `MT_LIBRARY_FOLDER` | Your library folder, the same layout the apps use. Required. |
+| `MT_USER` | The user and group that own the library folder. Default `1000:1000`. |
+| `MT_PASSWORD`, `MT_PASSWORD_FILE` | The password to sign in with. Set one of the two, or neither. |
+| `MT_ALLOW_CHANGES` | `1` lets browsers change the library. Off by default. Splitting needs it. |
+| `MT_HOSTNAMES` | The names you open the server by, separated by commas. |
+| `MT_HTTPS_ONLY` | `1` sends plain HTTP to HTTPS. Leave it off behind a proxy that connects over HTTP. |
+| `MT_CAST`, `MT_CAST_PORT` | Cast to TV, and the port a TV fetches the video from (47815). See below. |
+| `MT_CAST_TVS`, `MT_CAST_ADDRESS` | Your TVs and this computer, by IP address, for casting without host networking. See below. |
+
+`compose.yml` passes on the ones you are likely to set. Add others under `environment`.
+
+## Sign-in
+
+Changing the password signs every browser out. Over plain HTTP the password and your library cross the network unencrypted, so use the `https` address or a proxy where others share the network.
+
+Without one, the server prints a pairing code to its log (`docker compose logs`). Each code signs in one browser.
+
+```bash
+docker compose exec majestictab majestictab-server devices
+docker compose exec majestictab majestictab-server devices remove ID
+```
+
+## Behind a reverse proxy
+
+Point the proxy at `http://<the server>:47814`. Then:
+
+- Add the public name to `MT_HOSTNAMES`, and have the proxy pass the `Host` header on (nginx: `proxy_set_header Host $host;`).
+- Allow requests of at least 8 MB (nginx: `client_max_body_size 8m;`).
+
+## Split recordings into stems
+
+Set `MT_ALLOW_CHANGES=1`, then use **Tools > Bulk separation** in a browser. The server downloads the model (about 75 MB) the first time and splits one song at a time on the processor. It needs about 3 GB of free memory.
+
+The server does not write the stems itself. A signed-in browser with the app open adds them to the library when they are ready. Until then they wait in the `config` volume, for 14 days at most.
+
+## Cast to TV
+
+On Linux, put the server on the host's network and it finds your Google Cast TVs:
+
+```bash
+docker compose -f compose.yml -f compose.cast.yml up -d --build
+```
+
+Docker Desktop (Windows and Mac) cannot find TVs, even with host networking. Name them instead, along with the address of the computer that runs Docker:
+
+```bash
+export MT_CAST_TVS='Living room=192.168.1.20,Kitchen Hub=192.168.1.21'
+export MT_CAST_ADDRESS=192.168.1.2
+docker compose -f compose.yml -f compose.cast-tvs.yml up -d --build
+```
+
+Keep "Hub" in the name of a Nest Hub, which needs a smaller picture. Give the TVs and the computer fixed addresses in your router. The computer's firewall must let the TV reach port 47815.
+
+Open a Guitar Pro tab and choose **Cast to TV** in the **View** menu. The browser draws the video, so it needs HTTPS and a browser that can encode H.264 and AAC, and the row is missing where it cannot. Keep the tab open and the device awake. One cast runs at a time.
+
+The TV cannot sign in, so it fetches the video from port 47815 over plain HTTP, under a long random address that works only while the cast runs.
+
+## Test it
+
+```bash
+docker build -f build/tauri/server/Dockerfile -t majestictab-server .   # from the repository root
+build/tauri/server/smoke-test.sh majestictab-server
+```

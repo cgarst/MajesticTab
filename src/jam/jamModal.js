@@ -242,6 +242,7 @@ export function createJamModal(manager, { updateSetting }) {
     }
 
     let qrUrl = null;
+    let allAddresses = false;
     function addrRow(text, withQr) {
         const open = withQr && qrUrl === text;
         return `
@@ -262,13 +263,16 @@ export function createJamModal(manager, { updateSetting }) {
         const info = manager.getHostInfo();
         const roster = host?.getRoster() || [];
         const session = host?.getSession();
-        const addrs = (info?.addresses || []).map((a) => `${a}:${info.port}`);
-        const webUrls = (info?.addresses || []).map((a) => `${WEB_SCHEME}//${a}:${info.port}/`);
+        const others = info?.otherAddresses || [];
+        const shown = [...(info?.addresses || []), ...(allAddresses ? others : [])];
+        const addrs = shown.map((a) => `${a}:${info.port}`);
+        const webUrls = shown.map((a) => `${WEB_SCHEME}//${a}:${info.port}/`);
         const addressHtml = `
         <div class="jam-card mb-3">
           <div class="jam-label">Share this address</div>
           <div class="jam-help mb-1">For others who have MajesticTab installed.</div>
           ${addrs.length ? addrs.map((a) => addrRow(a, false)).join('') : `<div class="fw-semibold jam-address">${esc(`port ${info?.port ?? ''}`)}</div>`}
+          ${others.length ? `<button type="button" class="btn btn-sm btn-theme-outline mt-1" data-jam-all-addresses aria-pressed="${allAddresses}">${allAddresses ? 'Show fewer addresses' : 'Show all addresses'}</button>` : ''}
           ${settings.pin ? `<div class="jam-help mt-1">PIN: ${esc(settings.pin)}</div>` : ''}
           ${webUrls.length ? `<div class="jam-label mt-3">Or open in any browser</div>
           ${webUrls.map((u) => addrRow(u, true)).join('')}` : ''}
@@ -508,6 +512,12 @@ export function createJamModal(manager, { updateSetting }) {
             } catch (_) {
                 toastMod.showToast('Could not copy the address.', 'info');
             }
+            return;
+        }
+        if (t.dataset.jamAllAddresses !== undefined) {
+            allAddresses = !allAddresses;
+            body.dataset.role = '';
+            render();
             return;
         }
         if (t.dataset.jamQr !== undefined) {

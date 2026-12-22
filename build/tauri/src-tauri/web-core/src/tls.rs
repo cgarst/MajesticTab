@@ -1,4 +1,4 @@
-//! The network side of web access (web_host.rs): one public port that takes both HTTPS and HTTP, told apart by the first byte of
+//! The network side of web access (host.rs): one public port that takes both HTTPS and HTTP, told apart by the first byte of
 //! a connection, and the certificate HTTPS uses. The certificate is our own, so a browser warns about it once.
 //!
 //! tiny_http cannot be handed a connection, so each one is passed on to one of two loopback listeners: the one it arrives at says

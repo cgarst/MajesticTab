@@ -4,19 +4,21 @@
 
 import { showToast } from '../utils/toast.js';
 import { isWebRemote } from '../libraryHere.js';
-import { setMulticastEnabled, discoverReceivers as findReceivers } from './castTransport.js';
+import { setMulticastEnabled, discoverReceivers as findReceivers, findCastTransport, castsFromServer } from './castTransport.js';
 import * as session from './castSession.js';
 import * as remote from './castRemote.js';
 import { airplaySupported, chooseAirPlay, prepareAirPlay, stopAirPlay } from './castAirPlay.js';
 
-// Over remote access the computer casts, and this page is its remote control
-const casting = () => (isWebRemote() ? remote : session);
+// Over remote access the computer casts, and this page is its remote control. On a server container this page draws the
+// video itself, as the app does
+const isRemoteControl = () => isWebRemote() && !castsFromServer();
+const casting = () => (isRemoteControl() ? remote : session);
 const castSupported = () => casting().castSupported();
 const endCast = (stopTv) => casting().endCast(stopTv);
 const isCasting = () => casting().isCasting();
 const onCastChange = (cb) => casting().onCastChange(cb);
 const startCasting = (receiver) => casting().startCasting(receiver);
-const discoverReceivers = (ms) => (isWebRemote() ? remote.discoverReceivers() : findReceivers(ms));
+const discoverReceivers = (ms) => (isRemoteControl() ? remote.discoverReceivers() : findReceivers(ms));
 
 /** The AirPlay row stands for Apple's own picker: the system finds the receivers, so there is no list of ours to show. */
 const AIRPLAY_RECEIVER = { kind: 'airplay', id: 'airplay', name: 'AirPlay', model: 'AppleTV', addr: '', port: 0 };
@@ -175,6 +177,7 @@ function createCover() {
       <div class="cast-cover-body">
         <div class="cast-cover-title" id="castCoverTitle"></div>
         <div class="cast-cover-line" id="castCoverLine"></div>
+        ${castsFromServer() ? '<div class="cast-cover-line">Keep this tab open and this device awake.</div>' : ''}
         <div class="cast-cover-track" id="castCoverTrack" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="cast-cover-fill" id="castCoverFill"></div></div>
         <button type="button" class="btn btn-theme-primary" id="castStopBtn">Stop casting</button>
       </div>`;
@@ -204,6 +207,7 @@ function createCover() {
 export async function initCast() {
     const pill = document.getElementById('castPill');
     if (!pill) return;
+    await findCastTransport();
     if (!(await castSupported())) { pill.remove(); return; }
     // Only a Guitar Pro tab can be cast, so the row is there only while one is open
     const showFor = () => { pill.style.display = window.gpApi?.score || isCasting() ? '' : 'none'; };
@@ -231,7 +235,7 @@ export async function initCast() {
         }
     };
     onCastChange(syncExclusion);
-    if (isWebRemote()) document.getElementById('viewToggleBtn')?.addEventListener('click', remote.lookForCast);
+    if (isRemoteControl()) document.getElementById('viewToggleBtn')?.addEventListener('click', remote.lookForCast);
     if (jamBtn) new MutationObserver(syncExclusion).observe(jamBtn, { attributes: true, attributeFilter: ['class'] });
     syncExclusion();
     castBtn?.addEventListener('click', () => {

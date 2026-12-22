@@ -21,7 +21,7 @@ mod bulk_export;
 mod bulk_fill;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod downloads;
-mod provider_api;
+pub(crate) use web_core::provider_api;
 mod provider_commands;
 mod library_task;
 #[cfg(target_os = "android")]
@@ -36,8 +36,6 @@ mod self_update;
 mod shared_inbox;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod web_host;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-mod web_tls;
 #[cfg(target_os = "ios")]
 mod ios_webview;
 
@@ -298,6 +296,18 @@ fn macos_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::
 pub fn run() {
     #[cfg(all(stem_split, not(any(target_os = "android", target_os = "ios"))))]
     stem_split::run_helper_if_asked();
+
+    // WebKitGTK writes AAC (stems, Cast to TV) with a GStreamer encoder, and passes over one ranked "none" as FFmpeg's is in
+    // the Flatpak's runtime. Ranked lowest of those that count, so a better encoder that is there is still the one used
+    #[cfg(target_os = "linux")]
+    {
+        let ranks = std::env::var("GST_PLUGIN_FEATURE_RANK").unwrap_or_default();
+        if !ranks.contains("avenc_aac") {
+            let ranks = if ranks.is_empty() { "avenc_aac:MARGINAL".to_string() } else { format!("{ranks},avenc_aac:MARGINAL") };
+            // Before the webview, and any other thread, is started
+            std::env::set_var("GST_PLUGIN_FEATURE_RANK", ranks);
+        }
+    }
 
     #[cfg(target_os = "linux")]
     unsafe {

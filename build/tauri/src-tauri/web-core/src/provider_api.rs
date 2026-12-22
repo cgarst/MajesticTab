@@ -1,5 +1,5 @@
 //! The one client of a search provider's API: the shape of the Invidious API, with tabs added in the same style. A single
-//! search (`provider_step`), bulk search (`bulk_fill.rs`) and web access (`web_host.rs`) all go through `step`; the page
+//! search (`provider_step`), bulk search (`bulk_fill.rs`) and web access (`host.rs`) all go through `step`; the page
 //! knows only how to tell such an address apart (`src/urlImport/providerApi.js`).
 //!
 //!   GET <base>/api/v1/search?q=<words>&type=video|tab   a list of matches
@@ -483,7 +483,7 @@ mod tests {
                 };
             }
         });
-        tauri::async_runtime::block_on(async {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
             let client = client().unwrap();
             let check = |folder: &str| provider(&format!("http://127.0.0.1:{port}{folder}/api/v1/search?q=%s"));
             assert_eq!(probe(&client, &check("/videos-only")).await, Probe { access: "ok", tabs: false, audio: true });
@@ -525,7 +525,7 @@ mod tests {
             }
         });
         let provider = provider(&format!("http://127.0.0.1:{port}/api/v1/search?q=%s"));
-        tauri::async_runtime::block_on(async {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
             let client = client().unwrap();
             let Step::Matches { matches, .. } = step(&client, &provider, "Band Song", false).await.unwrap() else { panic!("no matches") };
             assert_eq!(matches.len(), 1);

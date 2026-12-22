@@ -89,6 +89,12 @@ The reader's controls are in five menus: **View**, **Practice**, **Tracks**, **G
 
 Host a Jam session on your local network. Others join from their own phone, tablet, or laptop by scanning a QR code. Playback position and audio stay in sync across devices, and the host can assign each guitarist a track.
 
+## Use it from a browser, or self-host it
+
+You can use your library from a web browser on a home network or VPN, including splitting recordings into stems and casting to a TV. In the desktop app, turn on **Remote access** in Settings.
+
+To self-host MajesticTab as a web service, for example on a home server or NAS, run it with Docker: see [build/tauri/server](build/tauri/server/README.md).
+
 ## Running from source
 
 For basic local testing, the frontend in `src/` runs in a browser with no build step. It has only part of the app: there is no library, and features that live in the native code do not work.
@@ -127,3 +133,5 @@ To run the desktop app in development mode, install [Node.js, Rust, and the Taur
 ## License
 
 MajesticTab is licensed under the [Mozilla Public License 2.0](LICENSE).
+
+The Linux AppImage also carries libraries from Ubuntu, among them FFmpeg and x264, which are under the GPL. Each release that has an AppImage has their source beside it, in the file whose name ends in `third-party-sources.tar`.

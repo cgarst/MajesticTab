@@ -1,0 +1,36 @@
+[package]
+name = "web-core"
+version = "0.0.0"
+description = "Serves the app and its library to browsers: what Remote access and the server container share"
+authors = ["Zathu Software"]
+publish = false
+license = "MPL-2.0"
+edition = "2021"
+
+# Deliberately no tauri dependency: the server binary (build/tauri/server) builds it without the app.
+[lib]
+name = "web_core"
+
+[dependencies]
+# Cast to a TV: CASTV2 to the stock Default Media Receiver (src/cast.rs)
+rust_cast = "0.21"
+# rust_cast takes its TLS provider from the process, and a build can have more than one, so cast.rs installs ring
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+library-read = { path = "../../library-read" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+percent-encoding = "2.3"
+getrandom = "0.3"
+tiny_http = "0.12"
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+time = "0.3"
+tokio = { version = "1.54.0", features = ["rt-multi-thread", "net", "sync", "time", "macros", "io-util"] }
+reqwest = { version = "0.13", default-features = false, features = ["default-tls", "json"] }
+local-ip-address = "0.6.13"
+argon2 = "0.5"
+
+# For this crate on its own (its tests). A crate that builds it sets the same patch: it is read from the root only
+[patch.crates-io]
+rust_cast = { path = "../rust-cast" }

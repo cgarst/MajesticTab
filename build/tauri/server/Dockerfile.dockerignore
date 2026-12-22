@@ -1,0 +1,22 @@
+# Only what the Dockerfile copies
+*
+!LICENSE
+!src
+!build/channels.mjs
+!build/tauri
+build/tauri/*
+!build/tauri/package.json
+!build/tauri/package-lock.json
+!build/tauri/stubs
+!build/tauri/prepare-tauri-frontend.mjs
+!build/tauri/build-scanic.mjs
+!build/tauri/server
+!build/tauri/library-read
+!build/tauri/src-tauri
+build/tauri/src-tauri/*
+!build/tauri/src-tauri/tauri.conf.json
+!build/tauri/src-tauri/web-core
+!build/tauri/src-tauri/separator
+!build/tauri/src-tauri/rust-cast
+build/tauri/*/target
+build/tauri/src-tauri/*/target

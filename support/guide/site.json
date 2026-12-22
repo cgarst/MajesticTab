@@ -38,6 +38,11 @@
           "slug": "backup-sync",
           "title": "Backup and sync",
           "desc": "Back up your library to one .mtbackup file, or set your library folder inside an externally synced folder."
+        },
+        {
+          "slug": "browser-access",
+          "title": "Use your library from a browser",
+          "desc": "Reach your library from a web browser with Remote access, or self-host it with Docker."
         }
       ]
     },

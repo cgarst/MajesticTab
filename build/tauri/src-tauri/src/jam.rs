@@ -5,6 +5,7 @@
 //! limit, session lock, clock-sync pings and mDNS discovery). All musical state and message
 //! semantics live in the JS side (`src/jam/`). Messages are opaque JSON strings.
 
+pub(crate) use web_core::local_addresses;
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -86,9 +87,11 @@ fn now_ms(epoch: Instant) -> f64 {
 }
 
 #[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
 pub struct HostInfo {
     port: u16,
     addresses: Vec<String>,
+    other_addresses: Vec<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -99,22 +102,6 @@ pub struct DiscoveredHost {
     /// The service's TXT record. Jam ignores it; Cast reads the friendly name (`fn`) and model (`md`).
     #[serde(skip_serializing_if = "std::collections::HashMap::is_empty")]
     pub(crate) txt: std::collections::HashMap<String, String>,
-}
-
-pub(crate) fn local_addresses() -> Vec<String> {
-    let mut out = Vec::new();
-    if let Ok(list) = local_ip_address::list_afinet_netifas() {
-        for (_, ip) in list {
-            if let std::net::IpAddr::V4(v4) = ip {
-                if !v4.is_loopback() && !v4.is_link_local() {
-                    out.push(v4.to_string());
-                }
-            }
-        }
-    }
-    out.sort();
-    out.dedup();
-    out
 }
 
 fn random_id() -> String {
@@ -241,9 +228,11 @@ pub async fn jam_host_start(
         _advertisement: advertisement,
     });
 
+    let (addresses, other_addresses) = web_core::shown_addresses();
     Ok(HostInfo {
         port: actual_port,
         addresses,
+        other_addresses,
     })
 }
 

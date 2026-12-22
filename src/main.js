@@ -89,10 +89,12 @@ import { resumeWebHost } from './webHost.js';
 import { initDesktopBackground } from './desktopBackground.js';
 import { libraryHere, isWebRemote } from './libraryHere.js';
 import { initWebReadOnly } from './webReadOnly.js';
+import { initServerSplit } from './bulkStems/serverSplit.js';
 
 // The folder library: the library wherever this device keeps one (libraryHere.js); it reads nothing until refresh() is called.
 if (libraryHere()) installFolderLibraryHook();   // a browser without its library flag keeps no library (libraryHere.js)
 resumeWebHost();   // the desktop app, when web access was left on
+initServerSplit().catch((err) => console.warn('[Separation] the server is not asked:', err));
 initDesktopBackground();   // Windows and macOS: whether closing the window keeps the app running
 document.documentElement?.classList?.toggle?.('no-library', !libraryHere());   // hides the controls that add to a library (style.css)
 

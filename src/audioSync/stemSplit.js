@@ -142,6 +142,60 @@ const aborted = () => new DOMException('Cancelled', 'AbortError');
 /** A note for the native log (iOS writes it to a file a computer can read; elsewhere it is dropped). Never throws. */
 const note = (env, text) => { try { Promise.resolve(env.invoke('stem_split_note', { note: text })).catch(() => {}); } catch { /* optional */ } };
 
+/** The parts a split's set is made of: those the song has, or all of them when it would be left with fewer than two. */
+export function presentParts(stems) {
+    const present = PARTS.filter((p) => stems.some((s) => s.name === p.source && s.levelDb > SILENT_DB));
+    return present.length >= 2 ? present : PARTS.filter((p) => stems.some((s) => s.name === p.source));
+}
+
+/**
+ * The saving half of a split, for the separator in this app and for the server's (bulkStems/serverSplit.js): puts the parts
+ * of the recording `file` into the library. This is the only writer of a split's set.
+ * @param {object} split
+ * @param {{ name: string, levelDb: number }[]} split.stems what the separator gave
+ * @param {number} split.frames sample frames in each
+ * @param {(part: object, progress: (done: number) => void) => Promise<Uint8Array>} split.encodedPart a part as an .m4a file
+ * @param {{ meta: object, part: object }[]} [split.saved] filled with what is stored one file at a time, for the caller to
+ *   remove when a later step fails
+ */
+export async function saveStems(songKey, file, { stems, frames, device, encodedPart, saved = [], check = () => {}, onProgress = () => {} }, env = environment()) {
+    const parts = presentParts(stems);
+    const inFolder = isPathKey(songKey);   // folder library: the set is written as one stem group once every part is there
+    const pending = [];
+    const base = String(file.name || 'Song').replace(/\.[a-z0-9]{1,5}$/i, '');
+    for (const [i, part] of parts.entries()) {
+        check();
+        const say = (done) => onProgress('encode', Math.round(100 * (i + done) / parts.length));
+        say(0);
+        const encoded = await encodedPart(part, say);
+        const buffer = encoded.slice().buffer;
+        const track = { name: `${base} - ${part.label}.m4a`, type: 'audio/mp4', data: buffer, durationMs: Math.round(frames * 1000 / RATE), provenance: makeProvenance({ method: 'generated', tool: SPLIT_TOOL }) };
+        if (inFolder) pending.push({ ...track, label: part.label, instrument: part.instrument });
+        else saved.push({ meta: await env.save({ ...track, songKey }), part });
+    }
+    check();
+    onProgress('save', 0);   // the files are put into the library: there is no count for that, the sheet says what is happening
+    note(env, 'all parts encoded, saving');
+    const left = PARTS.filter((p) => !parts.includes(p)).map((p) => p.label);
+    if (inFolder) {
+        const added = await env.addToFolder(songKey, { stems: pending, mixAudioId: file.id });
+        if (!added) throw new Error('The stems were not added');
+        return { lead: added.lead, count: pending.length, left, device };
+    }
+    const lead = saved[0];
+    const leadKey = mediaKey({ kind: 'local', audioId: lead.meta.id });
+    env.setMeta(songKey, { kind: 'local', audioId: lead.meta.id }, {
+        role: 'original', label: 'All stems',
+        // Audio in the Guitar Pro file is not a recording a set can name
+        ...(file.embedded ? {} : { splitFrom: mediaKey({ kind: 'local', audioId: file.id }), stemsComplete: true }),
+        stems: saved.map(({ meta, part }) => ({ audioId: meta.id, label: part.label, instrument: part.instrument })),
+    });
+    for (const { meta, part } of saved.slice(1)) {
+        env.setMeta(songKey, { kind: 'local', audioId: meta.id }, { role: 'stem', stemOf: leadKey, label: part.label, instrument: part.instrument });
+    }
+    return { lead: lead.meta, count: saved.length, left, device };
+}
+
 /**
  * Splits the recording `file` (its stored metadata, `{ id, name, durationMs }`) of a song and saves the stems.
  * @param {object} [options]
@@ -207,50 +261,21 @@ async function splitNow(songKey, file, { cpu = false, onProgress: listener, sign
         note(env, `the model is done, ${outcome.frames} frames, ${outcome.stems.length} stems`);
         check();
 
-        const present = PARTS.filter((p) => outcome.stems.some((s) => s.name === p.source && s.levelDb > SILENT_DB));
-        const parts = present.length >= 2 ? present : PARTS.filter((p) => outcome.stems.some((s) => s.name === p.source));
-        const inFolder = isPathKey(songKey);   // folder library: the set is written as one stem group once every part is encoded
-        const pending = [];
-        const base = String(file.name || 'Song').replace(/\.[a-z0-9]{1,5}$/i, '');
-        for (const [i, part] of parts.entries()) {
-            check();
-            const say = (done) => onProgress('encode', Math.round(100 * (i + done) / parts.length));
-            say(0);
-            note(env, `encoding ${part.label}`);
-            const encoded = await env.encode(async (from, count) => {
-                const bytes = await env.invoke('stem_split_read', { name: part.source, from, count });
-                const buffer = bytes instanceof ArrayBuffer ? bytes : new Uint8Array(bytes).slice().buffer;
-                const samples = new Float32Array(buffer);
-                if (outcome.gain !== 1) for (let s = 0; s < samples.length; s++) samples[s] *= outcome.gain;
-                return samples;
-            }, outcome.frames, { signal, onProgress: say });
-            note(env, `encoded ${part.label}, ${encoded.length} bytes`);
-            const buffer = encoded.slice().buffer;
-            const track = { name: `${base} - ${part.label}.m4a`, type: 'audio/mp4', data: buffer, durationMs: Math.round(outcome.frames * 1000 / RATE), provenance: makeProvenance({ method: 'generated', tool: SPLIT_TOOL }) };
-            if (inFolder) pending.push({ ...track, label: part.label, instrument: part.instrument });
-            else saved.push({ meta: await env.save({ ...track, songKey }), part });
-        }
-        check();
-        onProgress('save', 0);   // the files are put into the library: there is no count for that, the sheet says what is happening
-        note(env, 'all parts encoded, saving');
-        const left = PARTS.filter((p) => !parts.includes(p)).map((p) => p.label);
-        if (inFolder) {
-            const added = await env.addToFolder(songKey, { stems: pending, mixAudioId: file.id });
-            if (!added) throw new Error('The stems were not added');
-            return { lead: added.lead, count: pending.length, left, device: outcome.device };
-        }
-        const lead = saved[0];
-        const leadKey = mediaKey({ kind: 'local', audioId: lead.meta.id });
-        env.setMeta(songKey, { kind: 'local', audioId: lead.meta.id }, {
-            role: 'original', label: 'All stems',
-            // Audio in the Guitar Pro file is not a recording a set can name
-            ...(file.embedded ? {} : { splitFrom: mediaKey({ kind: 'local', audioId: file.id }), stemsComplete: true }),
-            stems: saved.map(({ meta, part }) => ({ audioId: meta.id, label: part.label, instrument: part.instrument })),
-        });
-        for (const { meta, part } of saved.slice(1)) {
-            env.setMeta(songKey, { kind: 'local', audioId: meta.id }, { role: 'stem', stemOf: leadKey, label: part.label, instrument: part.instrument });
-        }
-        return { lead: lead.meta, count: saved.length, left, device: outcome.device };
+        return await saveStems(songKey, file, {
+            stems: outcome.stems, frames: outcome.frames, device: outcome.device, saved, check, onProgress,
+            encodedPart: async (part, say) => {
+                note(env, `encoding ${part.label}`);
+                const encoded = await env.encode(async (from, count) => {
+                    const bytes = await env.invoke('stem_split_read', { name: part.source, from, count });
+                    const buffer = bytes instanceof ArrayBuffer ? bytes : new Uint8Array(bytes).slice().buffer;
+                    const samples = new Float32Array(buffer);
+                    if (outcome.gain !== 1) for (let s = 0; s < samples.length; s++) samples[s] *= outcome.gain;
+                    return samples;
+                }, outcome.frames, { signal, onProgress: say });
+                note(env, `encoded ${part.label}, ${encoded.length} bytes`);
+                return encoded;
+            },
+        }, env);
     } catch (e) {
         note(env, `failed: ${e?.name || ''} ${e?.message || e}`);
         // Nothing half-made is kept

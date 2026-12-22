@@ -209,6 +209,45 @@
     const castState = () => get('cast', {});
     const castRun = (ask) => post('cast_run', {}, JSON.stringify(ask));
 
+    // What the host can do: the computer (Remote access) or a server container
+    let can = null;
+    const hostCan = () => (can ||= get('can', {}).catch((err) => { can = null; throw err; }));
+
+    // A server container splits into a holding folder, and a browser adds what waits there (bulkStems/serverSplit.js)
+    const splits = {
+        async upload(upload, bytes) {
+            let at = 0;
+            do {
+                const piece = bytes.subarray(at, at + PIECE);
+                await post('split_upload', { upload, offset: at }, piece);
+                at += piece.length;
+            } while (at < bytes.length);
+        },
+        results: () => get('split_results', {}),
+        claim: async (job, claimant) => (await post('split_claim', {}, JSON.stringify({ job, claimant }))).claimed,
+        async part(job, part, size) {
+            const out = new Uint8Array(size);
+            for (let at = 0; at < size;) {
+                const piece = new Uint8Array(await (await request('split_file', { job, part, start: at, len: PIECE })).arrayBuffer());
+                if (!piece.length) throw new Error('A piece of the stem is missing');
+                out.set(piece, at);
+                at += piece.length;
+            }
+            return out;
+        },
+        done: (job, claimant) => post('split_done', {}, JSON.stringify({ job, claimant })),
+    };
+
+    // A server container takes the video this page draws to a TV (cast/castServer.js)
+    const tv = {
+        find: () => get('tv_find', {}),
+        events: (cast) => get('tv_events', { cast }),
+        ask: (what, body) => post(`tv_${what}`, {}, JSON.stringify(body)),
+        put: (cast, key, bytes) => post('tv_put', { cast, key }, bytes),
+        // As the page goes: the request outlives it
+        leave: (cast) => { global.fetch('/__web/tv_stop', { method: 'POST', headers: { 'x-mt': '1' }, body: JSON.stringify({ cast }), keepalive: true }).catch(() => {}); },
+    };
+
     // ---- what the computer keeps itself (webSeed.js) ----
 
     const seed = (part) => get('seed', { part });
@@ -275,5 +314,5 @@
         } catch (err) { global.console?.warn('[Remote access] the settings of the computer did not come:', err); }
     }
 
-    global.__MT_REMOTE__ = { invoke, fs, libraryRead, providerStep, allowsChanges, splitState, splitRun, castState, castRun, seed, classtabZip };
+    global.__MT_REMOTE__ = { invoke, fs, libraryRead, providerStep, allowsChanges, splitState, splitRun, can: hostCan, splits, tv, castState, castRun, seed, classtabZip };
 })(globalThis);

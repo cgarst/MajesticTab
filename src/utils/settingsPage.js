@@ -363,7 +363,9 @@ function buildWebAccessPane(pane) {
         try { await navigator.clipboard.writeText(url); showToast('Copied the address', 'success'); } catch { showToast('The address could not be copied.', 'warning'); }
     });
     const actions = el('div', 'web-actions');
-    actions.append(open, copy);
+    let allAddresses = false;
+    const more = button('', () => { allAddresses = !allAddresses; refresh(); });
+    actions.append(open, copy, more);
     const address = row('Address', 'Starting', actions, qr);
     const connect = group('Connect a browser', address);
     const paired = group('Paired browsers');
@@ -393,7 +395,11 @@ function buildWebAccessPane(pane) {
         connect.hidden = !info;
         paired.hidden = !info?.requireCode;   // with no code every browser gets in: there is nothing to remove
         if (!info) return;
-        const addresses = info.addresses.map((a) => `https://${a}:${info.port}`);
+        const others = info.otherAddresses || [];
+        more.hidden = !others.length;
+        more.textContent = allAddresses ? 'Show fewer' : 'Show all';
+        const shown = allAddresses ? [...info.addresses, ...others] : info.addresses;
+        const addresses = shown.map((a) => `https://${a}:${info.port}`);
         code = info.requireCode ? info.code : '';
         address.querySelector('.st b').textContent = addresses.join(' or ') || 'No network';
         address.querySelector('.st span').textContent = `${code ? `Pairing code ${code}. ` : ''}The browser warns about the certificate the first time.`

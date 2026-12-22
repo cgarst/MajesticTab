@@ -10,7 +10,8 @@ const FULL = {
   extensions: 'full', // 'full' | 'off'
   selfUpdate: true,
   loginEntry: true, // Open at login on Windows and macOS by a startup entry of the app's own
-  // Splitting a recording into stems: Windows x64 (direct and Microsoft Store), macOS on Apple silicon (direct and Mac App Store), iOS
+  // Splitting a recording into stems: Windows x64 (direct and Microsoft Store), macOS on Apple silicon (direct and Mac App Store), Linux
+  // (Flatpak and AppImage, x86_64 and arm64), iOS
   // (built from source and the App Store) and Android arm64 and x86_64 (direct and Play). The targets are in
   // tauri/src-tauri/build.rs. The F-Droid channel (Android arm64 and x86_64) compiles ONNX Runtime itself (`ortFromSource`, build-ort.mjs),
   // because F-Droid does not take the prebuilt library, and downloads the model on first use like the other channels.
@@ -56,12 +57,12 @@ export const channels = {
   },
   flatpak: {
     platforms: ['linux'],
-    capabilities: { ...FULL, selfUpdate: false },
+    capabilities: { ...FULL, selfUpdate: false, stemSplit: true },
   },
   // The AppImage download from the GitHub release: updates itself (tauri-plugin-updater replaces the file).
   appimage: {
     platforms: ['linux'],
-    capabilities: { ...FULL },
+    capabilities: { ...FULL, stemSplit: true },
   },
   msstore: {
     platforms: ['windows'],

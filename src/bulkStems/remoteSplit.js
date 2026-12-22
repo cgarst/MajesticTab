@@ -5,9 +5,11 @@
 /**
  * @param {object} options
  * @param {{ splitState: () => Promise<object|null>, splitRun: (ask: object) => Promise<void> }} options.remote
+ * @param {(songs: object[]) => Promise<object[]|null>} [options.jobs] what a server container needs to be told of each
+ *   song; null when it is the computer, which reads its own library
  * @param {() => void} [options.onChange]
  */
-export function createRemoteRun({ remote, onChange = () => {} }) {
+export function createRemoteRun({ remote, jobs = async () => null, onChange = () => {} }) {
     const run = {
         items: new Map(),
         running: false, current: null, total: 0, error: '',
@@ -22,7 +24,7 @@ export function createRemoteRun({ remote, onChange = () => {} }) {
         },
         async add(songs) {
             try {
-                await remote.splitRun({ songs: songs.map(({ id, embeddedTab }) => ({ id, embeddedTab })) });
+                await remote.splitRun({ songs: await jobs(songs) || songs.map(({ id, embeddedTab }) => ({ id, embeddedTab })) });
             } catch (e) {
                 run.error = e?.message || 'The computer did not answer';
                 onChange();

@@ -71,7 +71,7 @@ export async function refreshBulkStemsCount() {
 }
 
 /** The audio inside a song's `.gp` tab as a recording to split, with the file's own sync points. */
-async function embeddedRecording(song, songKey) {
+export async function embeddedRecording(song, songKey) {
     const file = await fileForPath(song.id, song.embeddedTab);
     if (!file) throw new Error('The tab file could not be read');
     const score = window.alphaTab.importer.ScoreLoader.loadScoreFromBytes(new Uint8Array(await file.arrayBuffer()), new window.alphaTab.Settings());
@@ -94,6 +94,11 @@ async function splitSong(song, { signal, onProgress }) {
         ? { id: pathAudioId(song.id, song.mix.id), name: baseName(song.mix.sources.find((s) => s.type === 'file' && s.path).path) }
         : await embeddedRecording(song, songKey);
     const done = await splitRecording(songKey, mix, { cpu: useCpuOnly(), signal, onProgress });
+    await finishSplit(songKey, mix, done);
+}
+
+/** After a split's parts are saved (`done` from stemSplit.js): their mappings and what the song plays. */
+export async function finishSplit(songKey, mix, done) {
     // The Guitar Pro file's own points go with the stems themselves
     if (mix.points?.length) saveRecord(songKey, { kind: 'local', audioId: done.lead.id, name: done.lead.name, durationMs: done.lead.durationMs ?? null, fingerprint: done.lead.fingerprint }, mix.points);
     for (const slot of ['original', 'backing']) {
@@ -130,7 +135,9 @@ function startRun(songs) {
 }
 
 // Over web access the computer splits, its audio being there already: the run here only mirrors the computer's
-const remoteRun = () => (run ||= createRemoteRun({ remote: window.__MT_REMOTE__, onChange: () => { for (const fn of listeners) fn(); } }));
+// A server container splits too, but only what the browser names, and the browser adds the result (serverSplit.js)
+const serverJobs = async (songs) => ((await window.__MT_REMOTE__.can()).split === 'server' ? (await import('./serverSplit.js')).serverJobs(songs) : null);
+const remoteRun = () => (run ||= createRemoteRun({ remote: window.__MT_REMOTE__, jobs: serverJobs, onChange: () => { for (const fn of listeners) fn(); } }));
 
 /** What this page can split with: this device's separator, or over web access the computer's while it allows changes. */
 export async function canSplit() {
@@ -184,11 +191,12 @@ export function renderBulkStemsTool(container) {
     function rowHtml(song) {
         const item = run?.items.get(song.id);
         const active = item?.state === 'splitting' || item?.state === 'queued';
-        const done = item?.state === 'done';
+        const done = item?.state === 'done' || item?.state === 'ready';
         const running = Boolean(run?.running);
         const pos = item?.state === 'queued' ? (run.queuePosition?.(song.id) ?? -1) : -1;
         const status = item?.state === 'splitting' ? `${PHASES[item.phase] || 'Working'} ${item.overall}%`
             : item?.state === 'queued' ? (pos === 1 ? 'Queued · next' : pos > 1 ? `Queued · ${pos} in line` : 'Queued')
+            : item?.state === 'ready' ? 'Waiting to be added'
             : done ? 'Added'
             : item?.state === 'failed' ? item.message : '';
         return `
@@ -217,14 +225,14 @@ export function renderBulkStemsTool(container) {
         const remaining = scoped.filter((s) => !run?.items.has(s.id) || run.items.get(s.id).state === 'failed');
         const left = remaining.filter((s) => !excluded.has(s.id));
         const running = Boolean(run?.running);
-        const done = run?.count('done') || 0;
+        const done = (run?.count('done') || 0) + (run?.count('ready') || 0);   // ready: split on a server, not added yet
         const failed = run?.count('failed') || 0;
         const card = info.graphics === 'card';
         const quick = card || info.graphics === 'apple';
         const needs = [
-            `Runs on ${remote ? 'your computer' : 'this device'}, ${quick ? 'about a minute' : 'a few minutes'} a song.`,
+            `Runs on ${info.server ? 'the server' : remote ? 'your computer' : 'this device'}, ${quick ? 'about a minute' : 'a few minutes'} a song.`,
             info.modelInstalled || done ? '' : `The first split downloads a ${Math.round(info.modelBytes / 1e6)} MB model.`,
-            info.graphics === 'phone' || globalThis.window?.AndroidBackgroundTasks ? '' : remote ? 'Keep MajesticTab open on the computer.' : 'Keep MajesticTab open.',
+            info.graphics === 'phone' || globalThis.window?.AndroidBackgroundTasks ? '' : info.server ? 'A browser adds the stems when they are ready.' : remote ? 'Keep MajesticTab open on the computer.' : 'Keep MajesticTab open.',
         ].filter(Boolean).join(' ');
         const current = running ? songs.find((s) => s.id === run.current) : null;
         const settled = done + failed;

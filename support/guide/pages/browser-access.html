@@ -1,0 +1,113 @@
+<p class="lead">You can use your library from a web browser on your home network or a VPN. The desktop app does this with <strong>Remote access</strong>. If you're comfortable with Docker, you can also self-host MajesticTab as a web service, for example on a home server or NAS.</p>
+
+<h2>Choose how to host your library</h2>
+<p>Both ways let a browser read your library, change it, split songs into stems and cast to a TV. They differ as follows:</p>
+<table>
+  <thead><tr><th></th><th>Remote access</th><th>Self-hosted with Docker</th></tr></thead>
+  <tbody>
+    <tr><th>Runs in</th><td>The Windows, Mac or Linux app, which stays open</td><td>A Docker container, as a web service</td></tr>
+    <tr><th>Splits songs on</th><td>The computer, if it can split: Windows x64 or a Mac with Apple silicon</td><td>The server</td></tr>
+    <tr><th>Casts</th><td>The computer draws the video</td><td>The browser draws the video</td></tr>
+  </tbody>
+</table>
+<p>Neither is designed for the public internet.</p>
+
+<h2>Turn on Remote access</h2>
+<ol>
+  <li>In the app on your computer, open <strong>Settings</strong>, and then select <strong>Remote access</strong>.</li>
+  <li>Turn on <strong>Remote access</strong>.</li>
+  <li><strong>Optional:</strong> To let browsers change your library, turn on <strong>Allow changes</strong>.</li>
+  <li>Under <strong>Connect a browser</strong>, scan the QR code, or open the address in a browser.</li>
+</ol>
+<p>The browser warns you about the certificate the first time. To keep the app available after you close its window, see <a href="settings.html#remote-access">Remote access settings</a>.</p>
+
+<h2>Self-host with Docker</h2>
+<p>To run MajesticTab as your own web service, you need the following:</p>
+<ul>
+  <li>A computer with Docker and Docker Compose.</li>
+  <li>A copy of the <a href="https://github.com/cgarst/MajesticTab">MajesticTab repository</a>. No ready-made image is published, so Docker builds the image on your computer.</li>
+  <li>A library folder with the same layout that the apps use.</li>
+</ul>
+<p>To start the server:</p>
+<ol>
+  <li>In your copy of the repository, open the <code>build/tauri/server</code> folder.</li>
+  <li>In that folder, create a file named <code>.env</code> with the following lines:
+<pre><code>MT_LIBRARY_FOLDER=LIBRARY_PATH
+MT_PASSWORD=PASSWORD
+MT_HOSTNAMES=COMPUTER_NAME
+MT_ALLOW_CHANGES=1</code></pre>
+  Replace <code>LIBRARY_PATH</code> with the path to your library folder, <code>PASSWORD</code> with a long password, and <code>COMPUTER_NAME</code> with the name of the computer on your network.</li>
+  <li>From the same folder, run this command:
+<pre><code>docker compose up -d --build</code></pre>
+  The first build takes several minutes.</li>
+  <li>In a browser, open <code>https://COMPUTER_ADDRESS:47814</code>. Replace <code>COMPUTER_ADDRESS</code> with the computer's name or IP address.</li>
+</ol>
+<p>The server makes its own certificate, so your browser warns you the first time.</p>
+<p><code>MT_HOSTNAMES</code> lists the names that you open the server by, separated by commas. You don't need to list IP addresses.</p>
+<p><code>MT_ALLOW_CHANGES=1</code> lets browsers change your library. To keep the library read-only in browsers, leave out that line.</p>
+<p>On Linux, the server reads and writes the library as user <code>1000</code>. If another user owns the folder, add <code>MT_USER=USER_ID:GROUP_ID</code> to <code>.env</code>. Replace <code>USER_ID</code> and <code>GROUP_ID</code> with the numbers of that user and group.</p>
+
+<h2>Sign in</h2>
+<p>With <strong>Remote access</strong>, enter the pairing code that the app shows under <strong>Connect a browser</strong>. To sign a browser out, select <strong>Remove</strong> under <strong>Paired browsers</strong>.</p>
+<p>With the server, sign in as follows.</p>
+<p>If you set a password, enter it on the sign-in page. Changing the password signs out every browser.</p>
+<p>If you didn't set a password, enter a pairing code. The server writes the code to its log, which you can read with <code>docker compose logs</code>. Each code signs in one browser.</p>
+<p>To list the signed-in browsers, run this command:</p>
+<pre><code>docker compose exec majestictab majestictab-server devices</code></pre>
+<p>To sign out a browser, run this command. Replace <code>BROWSER_ID</code> with an ID from the list.</p>
+<pre><code>docker compose exec majestictab majestictab-server devices remove BROWSER_ID</code></pre>
+
+<h2>Split songs into stems</h2>
+<p>Splitting needs permission to change the library: <strong>Allow changes</strong> in the app, or <code>MT_ALLOW_CHANGES=1</code> on the server.</p>
+<ol>
+  <li>In the browser, select <strong>Tools</strong>, and then select <strong>Bulk separation</strong>.</li>
+  <li>Select <strong>Split</strong> and the number of songs. To split only one song, select <strong>Split</strong> on that song.</li>
+</ol>
+<p>With <strong>Remote access</strong>, the computer splits the songs and saves the stems.</p>
+<p>The server needs about 3&nbsp;GB of free memory. Before the first split, it downloads the separation model, which is about 75&nbsp;MB. Keep a browser open on your library, because the browser adds the finished stems to it. If no browser adds them within 14 days, the server deletes them.</p>
+
+<h2>Cast to a TV</h2>
+<ol>
+  <li>In the browser, open a Guitar Pro tab from your library.</li>
+  <li>Select <strong>View</strong>, and then select <strong>Cast to TV</strong>.</li>
+  <li>Select your TV.</li>
+</ol>
+<p>With <strong>Remote access</strong>, the computer finds the TVs and casts the song, and the browser is its remote control. The computer opens the song on its own screen, so the app must stay open there.</p>
+<p>With the server, casting is off until you set it up. Open the page over <code>https://</code> in a browser that can encode H.264 and AAC. While you cast, keep the tab open and the device awake. The server supports Google Cast, not AirPlay, and runs one cast at a time.</p>
+
+<h3>Set up casting on Linux</h3>
+<p>To let the server find your TVs, run it on the computer's own network:</p>
+<pre><code>docker compose -f compose.yml -f compose.cast.yml up -d --build</code></pre>
+
+<h3>Set up casting on Windows or a Mac</h3>
+<p>Docker Desktop can't find TVs, so you list their addresses yourself.</p>
+<ol>
+  <li>Add your TVs and the address of the computer that runs Docker to <code>.env</code>. The following example lists two TVs:
+<pre><code>MT_CAST_TVS=Living room=192.168.1.20,Kitchen Hub=192.168.1.21
+MT_CAST_ADDRESS=192.168.1.2</code></pre>
+  Give each TV a name and its IP address, and separate TVs with commas. If a TV is a Nest Hub, include <code>Hub</code> in its name so that it gets a smaller picture.</li>
+  <li>Run this command:
+<pre><code>docker compose -f compose.yml -f compose.cast-tvs.yml up -d --build</code></pre></li>
+  <li>In your router, give the TVs and the computer fixed IP addresses.</li>
+</ol>
+
+<p>A TV can't sign in. It fetches the video from port <code>47815</code> without encryption, at a long random address that works only while the cast runs.</p>
+
+<h2>Put the server behind a reverse proxy</h2>
+<p>To put the server behind a reverse proxy, forward requests to <code>http://COMPUTER_ADDRESS:47814</code>. Then set up the following:</p>
+<ul>
+  <li>Add the public name to <code>MT_HOSTNAMES</code>.</li>
+  <li>Configure the proxy to pass on the <code>Host</code> header.</li>
+  <li>Allow requests of at least 8&nbsp;MB in the proxy.</li>
+</ul>
+<p>For nginx, the <code>location</code> block looks like this:</p>
+<pre><code>location / {
+    proxy_pass http://COMPUTER_ADDRESS:47814;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    client_max_body_size 8m;
+}</code></pre>
+<p>If you connect without a proxy over <code>http://</code>, your password isn't encrypted. To send browsers to <code>https://</code> instead, set <code>MT_HTTPS_ONLY=1</code>.</p>
+
+<p>For every setting, see the <a href="https://github.com/cgarst/MajesticTab/tree/main/build/tauri/server">server's README</a>.</p>

@@ -1,0 +1,38 @@
+name: Server container
+
+# Builds the server image (build/tauri/server) and tests it. It is never pushed: people build it from the Dockerfile, so
+# FFmpeg is Debian's to distribute, not ours.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - src/**
+      - build/tauri/server/**
+      - build/tauri/src-tauri/web-core/**
+      - build/tauri/src-tauri/separator/**
+      - build/tauri/src-tauri/rust-cast/**
+      - build/tauri/library-read/**
+      - build/tauri/prepare-tauri-frontend.mjs
+      - build/tauri/build-scanic.mjs
+      - build/tauri/package-lock.json
+      - .github/workflows/server.yml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Test the crates
+        run: |
+          (cd build/tauri/src-tauri/web-core && cargo test --locked)
+          (cd build/tauri/server && cargo test --locked)
+      - name: Build the image
+        run: docker build -f build/tauri/server/Dockerfile -t majestictab-server .
+      - name: Test the image
+        run: bash build/tauri/server/smoke-test.sh majestictab-server

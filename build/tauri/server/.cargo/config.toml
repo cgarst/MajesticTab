@@ -1,0 +1,3 @@
+# The one Cargo target dir of build/tauri (build/AGENTS.md)
+[build]
+target-dir = "../target"

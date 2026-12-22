@@ -1,0 +1,9 @@
+# Adds Cast to TV. Linux only: the server has to be on the host's network to find a TV and be reached by it.
+#   docker compose -f compose.yml -f compose.cast.yml up -d --build
+# The TV fetches the video from port 47815, without a sign-in, under a long random address and only while a cast runs.
+services:
+  majestictab:
+    network_mode: host
+    ports: !reset []
+    environment:
+      MT_CAST: "1"
