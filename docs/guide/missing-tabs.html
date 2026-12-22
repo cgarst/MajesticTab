@@ -91,6 +91,7 @@
             <li><a href="open-file.html">Open file</a></li>
             <li><a href="classical-tabs.html">Classical tab browser</a></li>
             <li><a href="missing-tabs.html" aria-current="page">Bulk tab search</a></li>
+            <li><a href="bulk-audio.html">Bulk audio search</a></li>
             <li><a href="bulk-stems.html">Bulk stem generation</a></li>
             <li><a href="bulk-import.html">Import files</a></li>
             <li><a href="bulk-export.html">Export files</a></li>
@@ -122,8 +123,8 @@
 <p>This tool is in the MajesticTab apps for Windows, macOS, Linux, Android and iOS. On the web, you add tabs to a song one at a time. See <a href="getting-tabs.html">Getting tabs in</a>.</p>
 <p>The tool uses the search providers in <strong>Settings</strong>. A provider is either a web page, which opens in your browser, or a service that gives MajesticTab the file itself. MajesticTab tells them apart on its own. Providers are tried in the order you list them.</p>
 
-<h2 id="bulk-search-an-artist-or-album">Bulk search an artist or album</h2>
-<p>In the library, open the menu beside an artist's name, or an album's menu, and select <strong>Bulk search</strong>. The tool opens with only the songs there that have no tab. <strong>Show all songs</strong> brings back the whole list.</p>
+<h2 id="search-for-one-artist-or-album">Search for one artist or album</h2>
+<p>In the library, open the menu beside an artist's name, or an album's menu, and select <strong>Bulk tab search</strong>. The tool opens with only the songs there that have no tab. <strong>Show all songs</strong> brings back the whole list.</p>
 
 <h2 id="search-all">Search all</h2>
 <p>If a search provider is a service that fetches files, <strong>Search all</strong> goes through the list on its own, one song after another. You can leave the page while it runs. It shows how many songs are done and what it is fetching now, and <strong>Stop</strong> ends it.</p>
@@ -145,6 +146,8 @@
 <p>A service that sends the file back with a <code>majestictab://</code> link carrying <code>url=</code> and the address of the file is handled the same way: while the page is waiting, the file goes to that song.</p>
 <p>MajesticTab adds the file to the song, whatever its format, and moves on to the next one. <strong>Skip</strong> leaves a song for later and <strong>Previous</strong> goes back. Files you open are only added to the song while the page is waiting for a tab.</p>
 
+<p>A tab added to a song that already has audio is mapped to it. See <a href="bulk-audio.html">Bulk audio search</a>.</p>
+
 <h2 id="one-song">One song</h2>
 <p>Select <strong>Search</strong> on a song to search for just that one, or use its arrow to choose another provider. The page shows how many songs have no tab. If every song has one, you see <strong>Every song in your library has a tab.</strong></p>
 <p>To copy or save the list of songs, select <strong>Copy list</strong> or <strong>Export list</strong>.</p>
@@ -152,11 +155,11 @@
       </article>
       <nav class="gpager" aria-label="Previous and next page">
         <a class="prev" href="classical-tabs.html"><span class="muted">Previous</span><strong>Classical tab browser</strong></a>
-        <a class="next" href="bulk-stems.html"><span class="muted">Next</span><strong>Bulk stem generation</strong></a>
+        <a class="next" href="bulk-audio.html"><span class="muted">Next</span><strong>Bulk audio search</strong></a>
       </nav>
       <p class="gedit small muted">If something on this page is wrong or out of date, <a href="https://github.com/cgarst/MajesticTab/edit/main/support/guide/pages/missing-tabs.html">edit this page on GitHub</a> or <a href="https://github.com/cgarst/MajesticTab/issues">report an issue</a>.</p>
     </main>
-    <nav class="gtoc" aria-label="On this page"><h2 class="gtoc-title">On this page</h2><ul><li><a href="#check-what-you-need">Check what you need</a></li><li><a href="#bulk-search-an-artist-or-album">Bulk search an artist or album</a></li><li><a href="#search-all">Search all</a></li><li><a href="#search-in-your-browser">Search in your browser</a></li><li><a href="#one-song">One song</a></li></ul></nav>
+    <nav class="gtoc" aria-label="On this page"><h2 class="gtoc-title">On this page</h2><ul><li><a href="#check-what-you-need">Check what you need</a></li><li><a href="#search-for-one-artist-or-album">Search for one artist or album</a></li><li><a href="#search-all">Search all</a></li><li><a href="#search-in-your-browser">Search in your browser</a></li><li><a href="#one-song">One song</a></li></ul></nav>
 </div>
 <footer class="foot">
   <div class="wrap gwrap">

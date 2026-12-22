@@ -5306,6 +5306,7 @@ html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active)
 .tools-shell .setnav button[hidden] { display: none; }
 .missingtabs-meta { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .missingtabs-row { position: relative; }
+.missingtabs-heading { margin-top: 12px; }
 .missingtabs-state { min-width: 72px; max-width: min(18em, 45vw); overflow-wrap: anywhere; line-height: 1.3; text-align: right; font-size: 12.5px; color: var(--ink2); font-variant-numeric: tabular-nums; }
 .missingtabs-bar { position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; border-radius: 1px; background: var(--ink2); transform-origin: left; transition: transform var(--dur-base) var(--ease-out); }
 @media (prefers-reduced-motion: reduce) { .missingtabs-bar { transition: none; } }
@@ -6713,7 +6714,7 @@ html.web-read-only :is(
   li:has(> .dropdown-header), li:has(> .import-album-tab-btn),
   /* Song, folder and disc menus hold nothing else; artist and album menus keep their browsing items */
   .dropdown:has(.delete-song-btn), .dropdown:has(.delete-disc-btn), .dropdown:has(.delete-custom-folder-btn):not(:has(.explore-album-tracklist-btn)),
-  li:has(> :is(.batch-album-find-tabs-btn, .artist-bulk-search-btn, .add-album-to-setlist-btn, .manage-album-tabs-btn,
+  li:has(> :is(.batch-album-find-tabs-btn, .batch-album-audio-btn, .artist-bulk-search-btn, .artist-bulk-audio-btn, .add-album-to-setlist-btn, .manage-album-tabs-btn,
     .edit-album-btn, .delete-album-tabs-btn, .delete-album-btn, .edit-artist-btn, .delete-artist-tabs-btn, .delete-artist-btn)),
   .dropdown-menu li:has(> .dropdown-divider),
   .remove-album-tab-chip-btn, #toggleCustomSelectBtn, #customBulkMoveBtn, #customBulkDeleteBtn,

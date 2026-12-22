@@ -1,4 +1,4 @@
-// Bulk audio mapping: which tabs are offered, and the one-at-a-time run.
+// Bulk mapping: which tabs are offered, and the one-at-a-time run.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fullBandRecording, unmappedTabsForSong, createMapRun } from '../src/bulkMap/mapQueue.js';

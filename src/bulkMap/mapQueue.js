@@ -1,5 +1,5 @@
 // mapQueue.js
-// What "Bulk audio mapping" can map, and its run: one tab after another, so audio decoding and alignment stay bounded.
+// What automatic bulk mapping (mapRunner.js) can map, and its run: one tab after another, so audio decoding and alignment stay bounded.
 // No DOM; unit tested in tests/bulkMap.test.mjs.
 
 import { syncFor } from '../storage/songFolderMerge.js';

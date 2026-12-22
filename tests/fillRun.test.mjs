@@ -423,3 +423,17 @@ test('fetchTabForSong and fetchAudioForSong use options.query when provided', as
     await fetchAudioForSong(song('a', 'One (Live)', 'Band'), SRC('aud'), { query: 'Band One', videoId: 'vid123', ask });
     assert.deepEqual(asked, ['Band One', 'Band One']);
 });
+
+test('a pick goes back to the provider that offered it, though the run does not ask that one by itself', async () => {
+    const asked = [];
+    const run = createFillRun({
+        songs: [song('a', 'One')],
+        sources: [SRC('s1')],
+        known: [SRC('s1'), SRC('s2')],
+        restored: { a: { state: 'pick', choose: { sourceId: 's2', options: [], addresses: { 1: 'https://s2.test/one' } } } },
+        fetchOne: async (s, source, { address }) => { asked.push([source.id, address]); return { kind: 'file', file: file('x.mp3') }; },
+        attach: async () => true
+    });
+    await run.resolvePick('a', '1');
+    assert.deepEqual(asked, [['s2', 'https://s2.test/one']]);
+});

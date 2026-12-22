@@ -39,6 +39,7 @@ function createDom() {
             },
             querySelector(sel) {
                 if (sel === '#chooseMatchSub') return el._sub;
+                if (sel === '#chooseMatchLength') return el._length;
                 if (sel === '.match-list') return el._list;
                 if (sel === '#chooseMatchSkip') return el._skip;
                 if (sel === '#chooseMatchCancel') return el._cancel;
@@ -51,6 +52,7 @@ function createDom() {
             set innerHTML(val) {
                 html = val;
                 el._sub = makeEl('div');
+                el._length = makeEl('div');
                 el._list = makeEl('div');
                 el._cancel = val.includes('id="chooseMatchCancel"') ? makeEl('button') : null;
                 el._skip = val.includes('id="chooseMatchSkip"') ? makeEl('button') : null;

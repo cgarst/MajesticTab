@@ -150,6 +150,11 @@
           "desc": "Search the web for a tab of each song that has none."
         },
         {
+          "slug": "bulk-audio",
+          "title": "Bulk audio search",
+          "desc": "Find audio for your tabs and map it."
+        },
+        {
           "slug": "bulk-stems",
           "title": "Bulk stem generation",
           "desc": "Split the audio of many songs into stems, one after another."

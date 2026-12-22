@@ -1,5 +1,5 @@
 // missingTabsTool.js
-// Bulk search, a page in Tools: lists every library song that has no tab (or has a tab and no audio, in Audio mode), in artist, album
+// Bulk tab search and Bulk audio search, two pages in Tools. Each lists every library song that has no tab (or has a tab and no audio, in Audio mode), in artist, album
 // and track order, and fills them in two lanes (the search providers in Settings decide which a song can use):
 //   1. Automated: providers that fetch a file themselves (a service that describes itself) are asked for every song, one
 //      after another, with no dialog (fillRun.js). Matches that are not plainly the song wait for a pick afterwards.
@@ -24,7 +24,8 @@ import { setGuideTarget } from './guideTarget.js';
 import { clearPendingSearch } from '../searchHandback.js';
 import { linkedVideoId, watchAddress, copyLinkedVideoMap } from './linkedVideo.js';
 import { loadFillState, saveFillState, snapshotOf, reconcileRestoredItems, clearStaleAdded } from './fillStore.js';
-import { readEmbeddedAudioCache, checkEmbeddedTabs } from '../storage/embeddedAudioCache.js';
+import { readEmbeddedAudioCache, checkEmbeddedTabs, checkEmbeddedSyncTabs } from '../storage/embeddedAudioCache.js';
+import { canMap, scanUnmappedTabs, mapTabs, mapSongs, stopMapping, isMapping, onMapChange, tabMapState, songMapState, openTabs, mapCounts } from '../bulkMap/mapRunner.js';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const hasTab = (s) => Array.isArray(s.tabOptions) && s.tabOptions.length > 0;
@@ -53,7 +54,18 @@ const fetchAudio = (song, source, options) => fetchAudioForSong(song, source, { 
 async function attachAudio(file, song, options) {
     const added = await attachAudioToSong(file, song, options);
     if (added) await copyLinkedVideoMap(getFolderLibrary(), song.id, file.sourceUrl).catch((e) => console.warn('Could not copy the video’s sync points:', e));
+    if (added) autoMapSong(song.id);
     return added;
+}
+async function attachTab(file, song, options) {
+    const added = await attachTabToSong(file, song, options);
+    if (added) autoMapSong(song.id);
+    return added;
+}
+/** Queues a song for mapping, unless the search that fetched its file is being stopped. */
+function autoMapSong(songId) {
+    if (Object.values(modeStates).some((st) => st.fill?.run.run.stopping)) return;
+    mapSongs([songId]).catch((e) => console.warn('Could not start mapping:', e));
 }
 const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 const byText = (a, b) => String(a || '').localeCompare(String(b || ''), undefined, { sensitivity: 'base', numeric: true });
@@ -89,9 +101,9 @@ const MODES = {
         guideLinkPlaceholder: 'Address of the audio file',
         fileAccept: 'audio/*,.mp3,.m4a,.mp4,.aac,.ogg,.opus,.flac,.wav,.webm',
         exportFile: 'missing-audio.json',
-        describeApi: (names) => `Search asks ${names} for audio of each song, one after another, and adds what it finds. Songs it cannot find are left for a search in your web browser.`,
+        describeApi: (names) => `Search asks ${names} for audio of each song, one after another, and adds what it finds. Audio it adds is then mapped to the tab. Songs it cannot find are left for a search in your web browser.`,
         describeApiOption: (names) => `Search opens your web browser, one song at a time. To fetch a song's audio without the browser, use the arrow beside its Search button and choose ${names}.`,
-        describePage: 'Searches in your browser, one song at a time.'
+        describePage: 'Searches in your browser, one song at a time. Audio added here is then mapped to the tab.'
     }
 };
 
@@ -111,7 +123,11 @@ function scheduleSave(mode) {
     }, 600);
 }
 
-const view = { artist: '', only: null, includeCustom: false }; // artist '' is every artist; only { label, ids } is a Bulk search's songs
+// Each page's own filters: artist '' is every artist; only { label, ids } is an artist's or album's Bulk search
+const newView = () => ({ artist: '', only: null, includeCustom: false });
+const views = { tabs: newView(), audio: newView() };
+const mapExcluded = new Set(); // tabs deselected in the Not mapped list
+let unmappedCount = 0;
 const listeners = new Set();
 const notify = (mode = activeMode) => {
     scheduleSave(mode);
@@ -149,6 +165,12 @@ export async function splitAudioSources(sources = getSources()) {
     return { api, page };
 }
 
+/**
+ * The providers Search asks by itself. Tabs: each in turn. Audio: only the first, which is the default audio provider
+ * when that one fetches (findAudioServices lists it first). The menu beside Search reaches the others.
+ */
+const searchSources = (lanes, mode) => (mode === 'audio' ? lanes.api.slice(0, 1) : lanes.api);
+
 /** Settings, at the list of search providers. Loaded on use: both modules reach back to this one. */
 async function openProviderSettings() {
     const { openSettingsSectionOnNextMount } = await import('../utils/settingsPage.js');
@@ -157,17 +179,29 @@ async function openProviderSettings() {
     await goLibraryTab('settings');
 }
 
-/** Readout for the Tools row: how many songs have no tab/audio (known once the page, or the list, has been read). */
+/** Readouts for the Tools rows: how many songs have no tab or audio (known once the page, or the list, has been read). */
 export function missingTabsReadout() {
-    const n = modeStates[activeMode].count;
+    const n = modeStates.tabs.count;
     return n ? plural(n, 'song', 'songs') : '';
+}
+
+export function missingAudioReadout() {
+    const n = modeStates.audio.count;
+    return [n ? plural(n, 'song', 'songs') : '', unmappedCount ? `${unmappedCount.toLocaleString()} not mapped` : ''].filter(Boolean).join(' · ');
+}
+
+function publishReadouts() {
+    for (const [key, text] of [['missingtabs', missingTabsReadout()], ['missingaudio', missingAudioReadout()]]) {
+        const el = globalThis.document?.querySelector(`[data-read="${key}"]`);
+        if (el && el.textContent !== text) el.textContent = text;
+    }
 }
 
 const librarySongs = async () => (await folderLibrarySongs()) ?? [];
 
 /** The next time the page is drawn it lists only these songs: the Bulk search of an artist or an album. `label` names them. */
 export function showMissingTabsOf(label, songIds, { mode = 'tabs' } = {}) {
-    activeMode = mode === 'audio' ? 'audio' : 'tabs';
+    const view = views[mode === 'audio' ? 'audio' : 'tabs'];
     view.artist = '';
     view.only = { label, ids: new Set(songIds) };
     for (const st of Object.values(modeStates)) {
@@ -197,23 +231,30 @@ export async function listMissingAudioSongs({ songs, lib, checked, includeCustom
 
 const listMissingSongs = (mode, opts) => (mode === 'audio' ? listMissingAudioSongs(opts) : listMissingTabSongs(opts));
 
-/** Read the count for the Tools row without opening the page. */
+/** Read the counts for the Tools rows without opening a page. */
 export async function refreshMissingTabsCount() {
-    const mode = activeMode;
-    const list = await listMissingSongs(mode, { includeCustom: view.includeCustom });
-    publishCount(list.length, mode);
-    if (mode !== 'audio') return;
+    publishCount((await listMissingTabSongs({ includeCustom: views.tabs.includeCustom })).length, 'tabs');
+    const list = await listMissingAudioSongs({ includeCustom: views.audio.includeCustom });
+    publishCount(list.length, 'audio');
     const unchecked = uncheckedGpTabs(list);
     if (unchecked.length && await checkEmbeddedTabs(unchecked)) {
-        publishCount((await listMissingAudioSongs({ includeCustom: view.includeCustom })).length, mode);
+        publishCount((await listMissingAudioSongs({ includeCustom: views.audio.includeCustom })).length, 'audio');
     }
+    await readUnmapped();
+}
+
+/** The tabs with audio and no mapping, counted for the Bulk audio search row. */
+async function readUnmapped() {
+    let { entries, unchecked } = await scanUnmappedTabs();
+    if (unchecked.length && await checkEmbeddedSyncTabs(unchecked)) ({ entries } = await scanUnmappedTabs());
+    unmappedCount = entries.length;
+    publishReadouts();
+    return entries;
 }
 
 function publishCount(n, mode = activeMode) {
     modeStates[mode].count = n;
-    if (mode !== activeMode) return;
-    const el = document.querySelector('[data-read="missingtabs"]');
-    if (el && el.textContent !== missingTabsReadout()) el.textContent = missingTabsReadout();
+    publishReadouts();
 }
 
 const stateOf = (songId, mode = activeMode) => modeStates[mode].fill?.run.items.get(songId)?.state || '';
@@ -254,8 +295,11 @@ function summaryText(counts) {
     return parts.join(' · ');
 }
 
-export function renderMissingTabsTool(container) {
+export function renderMissingTabsTool(container, mode = 'tabs') {
     let alive = true;
+    activeMode = mode === 'audio' ? 'audio' : 'tabs';
+    const view = views[activeMode];
+    let unmapped = []; // the tabs of the Not mapped list (Bulk audio search), as last read
     const cache = { tabs: { songs: null, lanes: null }, audio: { songs: null, lanes: null } };
     // Songs finished while this page is open stay listed as Complete; leaving the page forgets them
     const completed = { tabs: new Map(), audio: new Map() };
@@ -283,6 +327,19 @@ export function renderMissingTabsTool(container) {
         return view.only ? list.filter((s) => view.only.ids.has(s.id)) : view.artist ? list.filter((s) => s.artist === view.artist) : list;
     };
     const includedScope = (mode = activeMode) => stillMissing(mode, inScope(mode)).filter((s) => !modeStates[mode].excluded.has(s.id));
+    // Not mapped: what the library holds and what this session's searches could not map, less the songs listed above it
+    const unmappedRows = () => {
+        if (activeMode !== 'audio' || !canMap()) return [];
+        const byId = new Map([...unmapped, ...openTabs()].map((e) => [e.id, e]));
+        const above = new Set(searchRows(inScope()).map((s) => s.id));
+        return [...byId.values()].filter((e) => tabMapState(e.id)?.state !== 'mapped' && !above.has(e.song.id)
+            && (view.only ? view.only.ids.has(e.song.id) : (view.includeCustom || !e.song.isCustom)));
+    };
+    const inArtist = (entries) => (view.only || !view.artist ? entries : entries.filter((e) => e.song.artist === view.artist));
+    // A song whose audio arrived but would not map, or needs a check, moves to Not mapped
+    const searchRows = (list) => (activeMode !== 'audio' ? list
+        : list.filter((s) => !(completed.audio.has(s.id) && ['failed', 'check'].includes(songMapState(s.id)?.state))));
+
     const guideSong = (mode = activeMode) => {
         const g = modeStates[mode].guide;
         return g.songs ? g.songs[g.index] || null : null;
@@ -305,7 +362,7 @@ export function renderMissingTabsTool(container) {
 
     /**
      * A button with a menu of every search provider beside it. The button uses the default; picking a provider in the menu
-     * uses that one this time. `defaults` are the ids of the providers the button itself uses, shown in the menu as such.
+     * uses that one this time. `defaultId` is the provider the button uses (the first it asks), marked in the menu.
      */
     /** Whether Search fetches by itself: the default provider does. A default that opens a web page searches in the browser. */
     const searchFetches = (lanes) => {
@@ -314,13 +371,13 @@ export function renderMissingTabsTool(container) {
         return isApiSource(picked || modeSources()[0]);
     };
 
-    function splitButton({ menu, label, act, ariaLabel, style = 'outline', defaults = [], songId = '', disabled = false }) {
+    function splitButton({ menu, label, act, ariaLabel, style = 'outline', defaultId = '', songId = '', disabled = false }) {
         const open = menuOpen === menu && !disabled;
         const klass = `btn btn-sm ${style === 'primary' ? 'btn-theme-primary' : 'btn-theme-outline'}`;
         const data = songId ? ` data-song-id="${esc(songId)}"` : '';
         const items = modeSources().map((src) => `
             <button type="button" role="menuitem" class="fill-menu-item" data-act="menu-pick" data-menu="${esc(menu)}" data-source-id="${esc(src.id)}"${data}>
-              <span>${esc(src.name)}</span>${defaults.includes(src.id) ? '<span class="fill-menu-note">default</span>' : ''}
+              <span>${esc(src.name)}</span>${src.id === defaultId ? '<span class="fill-menu-note">default</span>' : ''}
             </button>`).join('');
         return `
           <span class="fill-split">
@@ -387,7 +444,46 @@ export function renderMissingTabsTool(container) {
           </div>`;
     }
 
-    function renderList(scoped) {
+    function mapStatusText(map) {
+        if (map?.state === 'mapping') return `Mapping ${map.progress}%`;
+        if (map?.state === 'queued') return 'Waiting to map';
+        return '';
+    }
+
+    function mapRow(entry, searching) {
+        const map = tabMapState(entry.id);
+        const state = map?.state || '';
+        const active = state === 'mapping' || state === 'queued';
+        const note = state === 'check' ? 'Mapped, check it' : state === 'failed' ? map.message : '';
+        const sub = [entry.song.artist, entry.song.album || '', entry.multiTab ? entry.tabName : '', note].filter(Boolean).join(' · ');
+        const name = `${entry.song.artist} – ${entry.song.title}`;
+        return `
+          <div class="missingtabs-row" role="listitem">
+            <input type="checkbox" class="form-check-input imp-check" data-act="include-map" data-entry-id="${esc(entry.id)}" aria-label="Include ${esc(name)}" ${!mapExcluded.has(entry.id) ? 'checked' : ''} ${searching || active || state === 'check' ? 'disabled' : ''}>
+            <div class="missingtabs-info">
+              <span class="missingtabs-title">${esc(entry.song.title)}</span>
+              <span class="missingtabs-sub" title="${esc(note)}">${esc(sub)}</span>
+            </div>
+            <div class="missingtabs-meta">
+              ${active ? `<span class="missingtabs-state">${esc(mapStatusText(map))}</span>`
+                : note ? `<button type="button" class="btn btn-sm btn-theme-outline" data-act="review" data-entry-id="${esc(entry.id)}" aria-label="Review ${esc(name)}">Review</button>`
+                : `<button type="button" class="btn btn-sm btn-theme-outline" data-act="map-one" data-entry-id="${esc(entry.id)}" aria-label="Map ${esc(name)}">Map</button>`}
+            </div>
+            ${state === 'mapping' ? `<span class="missingtabs-bar" style="transform: scaleX(${map.progress / 100})"></span>` : ''}
+          </div>`;
+    }
+
+    /** Opens a tab that would not map, or needs a check. Back returns here. */
+    async function openForReview(entry) {
+        if (!entry) return;
+        const { openLibraryTab } = await import('../libraryModal.js');
+        await openLibraryTab(entry.song.id, entry.tab.sha256);
+    }
+
+    /** The tabs "Map N tabs" takes. */
+    const toMap = () => inArtist(unmappedRows()).filter((e) => !mapExcluded.has(e.id) && [undefined, 'failed'].includes(tabMapState(e.id)?.state));
+
+    function renderList(scoped, mapRows) {
         const info = modeInfo();
         const { fill, notFound, excluded } = cur();
         const { songs, lanes } = curData();
@@ -400,20 +496,30 @@ export function renderMissingTabsTool(container) {
         const retryable = included.filter((s) => stateOf(s.id) === 'missing' || (stateOf(s.id) === '' && known.has(s.id))).length;
         const left = leftovers().length;
         const canBrowse = Boolean(lanes?.page.length) && left > 0;
-        // With providers that fetch, Search asks them all; with none, it walks the songs in the browser with the first provider
+        // With a default that fetches, Search asks it (tabs: and the others after it); else it walks the songs in the browser
         const fetches = searchFetches(lanes);
         const searchCount = !lanes ? 0 : (fetches ? apiQueued : (lanes.page.length ? left : 0));
-        const defaultIds = fetches ? lanes.api.map((p) => p.id) : (lanes?.page[0] ? [lanes.page[0].id] : []);
-        const anyRemaining = scoped.some((s) => stateOf(s.id) !== 'added');
+        const defaultId = (fetches ? lanes.api[0] : lanes?.page[0])?.id || '';
+        const anyRemaining = scoped.some((s) => stateOf(s.id) !== 'added') || mapRows.length > 0;
+        const mapping = activeMode === 'audio' && isMapping();
+        const maps = mapCounts();
+        const mappable = running || mapping ? 0 : toMap().length;
+        const mapLabel = `Map ${plural(mappable, 'tab', 'tabs')}`;
         let primary = '';
         if (running) primary = '';
-        else if (searchCount > 0) primary = splitButton({ menu: 'all', act: 'search-all', style: 'primary', defaults: defaultIds, label: `Search ${plural(searchCount, 'song', 'songs')}` });
+        else if (searchCount > 0) primary = splitButton({ menu: 'all', act: 'search-all', style: 'primary', defaultId, label: `Search ${plural(searchCount, 'song', 'songs')}` });
         else if (picks > 0) primary = `<button type="button" class="btn btn-sm btn-theme-primary" data-act="pick-all">Choose ${picks === 1 ? 'a match' : `matches for ${picks.toLocaleString()} songs`}</button>`;
         else if (canBrowse) primary = `<button type="button" class="btn btn-sm btn-theme-primary" data-act="guide-start">${fill && counts.added + counts.missing + counts.failed > 0 ? `Continue in your browser (${left.toLocaleString()} left)` : 'Search in your browser'}</button>`;
-        else if (anyRemaining && !fill) primary = '<button type="button" class="btn btn-sm btn-theme-primary" disabled>Search</button>';
+        else if (mappable) primary = `<button type="button" class="btn btn-sm btn-theme-primary" data-act="map-all">${mapLabel}</button>`;
+        else if (scoped.some((s) => stateOf(s.id) !== 'added') && !fill) primary = '<button type="button" class="btn btn-sm btn-theme-primary" disabled>Search</button>';
+        const stopping = Boolean(fill?.run.run.stopping);
+        const stop = running || mapping
+            ? `<button type="button" class="btn btn-sm btn-theme-outline" data-act="stop" ${stopping ? 'disabled' : ''}>${stopping ? 'Stopping…' : 'Stop'}</button>`
+            : '';
         const secondary = running
-            ? `<button type="button" class="btn btn-sm btn-theme-outline" data-act="stop" ${fill.run.run.stopping ? 'disabled' : ''}>${fill.run.run.stopping ? 'Stopping…' : 'Stop'}</button>`
-            : [
+            ? stop
+            : stop + [
+                mappable && !primary.includes('data-act="map-all"') ? `<button type="button" class="ct-text" data-act="map-all">${mapLabel}</button>` : '',
                 (picks > 0 && apiQueued > 0) ? '<button type="button" class="ct-text" data-act="pick-all">Choose matches</button>' : '',
                 (primary && !running && picks > 0 && apiQueued === 0 && canBrowse) ? '<button type="button" class="ct-text" data-act="guide-start">Search in your browser</button>' : '',
                 retryable > 0 && lanes?.api.length ? '<button type="button" class="ct-text" data-act="retry-missing">Search not found again</button>' : '',
@@ -429,24 +535,30 @@ export function renderMissingTabsTool(container) {
         const current = running && fill.run.run.current ? scoped.find((s) => s.id === fill.run.run.current) || songs.find((s) => s.id === fill.run.run.current) : null;
         const item = current ? fill.run.items.get(current.id) : null;
         const sourceNames = new Set(modeSources().map((s) => s.name).filter(Boolean));
-        const progress = running ? `
+        const downloaded = batchIds ? [...batchIds].filter((id) => stateOf(id) === 'added').length : (counts?.added || 0);
+        const bar = (value, max, label, detail) => `
           <div class="fill-progress" role="status">
-            <div class="fill-progress-head">
-              <span>${esc(`${plural(done, 'song', 'songs')} of ${total.toLocaleString()} done`)}</span>
-              <span>${current ? esc(`${current.title}${item?.fraction != null ? ` · ${Math.round(item.fraction * 100)}%` : ''}`) : ''}</span>
-            </div>
-            <div class="job-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}"><div class="job-progress-fill" style="transform: scaleX(${total ? done / total : 0})"></div></div>
-          </div>` : '';
+            <div class="fill-progress-head"><span>${esc(label)}</span><span>${esc(detail)}</span></div>
+            <div class="job-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${max}" aria-valuenow="${value}"><div class="job-progress-fill" style="transform: scaleX(${max ? value / max : 0})"></div></div>
+          </div>`;
+        const currentText = current ? `${current.title}${item?.fraction != null ? ` · ${Math.round(item.fraction * 100)}%` : ''}` : '';
+        const progress = running
+            ? bar(done, total, mapping ? `${downloaded.toLocaleString()} of ${total.toLocaleString()} downloaded · ${maps.mapped.toLocaleString()} mapped` : `${plural(done, 'song', 'songs')} of ${total.toLocaleString()} done`, currentText)
+            : mapping ? bar(maps.settled, maps.total, `${maps.settled.toLocaleString()} of ${plural(maps.total, 'tab', 'tabs')} mapped`, maps.current?.song.title || '') : '';
         const error = fill?.run.run.error ? `<p class="ct-sub fill-error" role="alert">${esc(fill.run.run.error)}</p>` : '';
-        const rowDefaults = searchFetches(lanes) ? lanes.api.map((p) => p.id) : [modeSources()[0]?.id].filter(Boolean);
+        const listed = searchRows(scoped);
+        const heading = (text, shown) => (shown ? `<div class="be-option-title missingtabs-heading">${text}</div>` : '');
         return `
           ${progress}${error}
           <div class="be-actions">${primary}${secondary}</div>
-          <div class="missingtabs-list" role="list" aria-label="${info.listAria}">
-            ${scoped.map((song) => {
+          ${heading('Without audio', listed.length && mapRows.length)}
+          ${listed.length ? `<div class="missingtabs-list" role="list" aria-label="${info.listAria}">
+            ${listed.map((song) => {
               const state = stateOf(song.id);
               const complete = state === 'added' || completed[activeMode].has(song.id);
               const status = complete ? '' : rowStatusText(song.id, activeMode, sourceNames);
+              const map = complete ? songMapState(song.id) : null;
+              const mapNote = map?.state === 'check' ? 'Mapped, check it' : map?.state === 'failed' ? 'Added, not mapped' : '';
               // A song being asked for, or waiting its turn, shows its status where the Search button is, so the row keeps its height
               const active = state === 'searching' || (state === 'queued' && isWaiting(fill, song.id));
               const fraction = state === 'searching' ? fill.run.items.get(song.id)?.fraction : null;
@@ -455,34 +567,33 @@ export function renderMissingTabsTool(container) {
                 <input type="checkbox" class="form-check-input imp-check" data-act="include" data-song-id="${esc(song.id)}" aria-label="Include ${esc(song.artist)} – ${esc(song.title)}" ${!excluded.has(song.id) ? 'checked' : ''} ${running || active || complete ? 'disabled' : ''}>
                 <div class="missingtabs-info">
                   <span class="missingtabs-title">${esc(song.title)}</span>
-                  <span class="missingtabs-sub"${stateOf(song.id) === 'failed' && fill?.run.items.get(song.id)?.message ? ` title="${esc(fill.run.items.get(song.id).message)}"` : ''}>${esc(song.artist)}${song.album ? ` · ${esc(song.album)}` : ''}${status && !active && !(running && state === 'pick') ? ` · ${esc(status)}` : ''}</span>
+                  <span class="missingtabs-sub"${stateOf(song.id) === 'failed' && fill?.run.items.get(song.id)?.message ? ` title="${esc(fill.run.items.get(song.id).message)}"` : ''}>${esc(song.artist)}${song.album ? ` · ${esc(song.album)}` : ''}${status && !active && !(running && state === 'pick') ? ` · ${esc(status)}` : ''}${mapNote ? ` · ${mapNote}` : ''}</span>
                 </div>
                 <div class="missingtabs-meta">
                   ${complete
-                    ? '<span class="missingtabs-state">Complete</span>'
+                    ? `<span class="missingtabs-state">${esc(mapStatusText(map) || 'Complete')}</span>`
                     : active
                     ? `<span class="missingtabs-state" title="${esc(status)}">${esc(status)}</span>`
                     : state === 'pick'
                     ? running ? '<span class="missingtabs-state">Needs a pick</span>' : `<button type="button" class="ct-text" data-act="pick-song" data-song-id="${esc(song.id)}" aria-label="Choose a match for ${esc(song.artist)} – ${esc(song.title)}">Choose</button>`
-                    : splitButton({ menu: song.id, songId: song.id, act: 'search-song', label: 'Search', ariaLabel: `Search for ${song.artist} – ${song.title}`, defaults: rowDefaults })}
+                    : splitButton({ menu: song.id, songId: song.id, act: 'search-song', label: 'Search', ariaLabel: `Search for ${song.artist} – ${song.title}`, defaultId })}
                 </div>
+                ${map?.state === 'mapping' ? `<span class="missingtabs-bar" style="transform: scaleX(${map.progress / 100})"></span>` : ''}
                 ${fraction != null ? `<span class="missingtabs-bar" style="transform: scaleX(${Math.max(0, Math.min(1, fraction))})"></span>` : ''}
               </div>`;
             }).join('')}
-          </div>`;
+          </div>` : ''}
+          ${heading('Not mapped', mapRows.length)}
+          ${mapRows.length ? `<div class="missingtabs-list" role="list" aria-label="Tabs not mapped">${mapRows.map((e) => mapRow(e, running)).join('')}</div>` : ''}`;
     }
 
     function render() {
         if (!alive || !root.isConnected) return;
-        const modeBar = `
-          <div class="imp-kind imp-mode-bar" role="group" aria-label="What to search for">
-            ${['tabs', 'audio'].map((m) => `<button type="button" class="ct-text imp-kind-btn" data-mode="${m}" aria-pressed="${activeMode === m}">${MODES[m].label}</button>`).join('')}
-          </div>`;
         const { songs: allSongs, lanes } = curData();
         const { fill, guide } = cur();
         if (!allSongs) {
             setGuideTarget(null);
-            root.innerHTML = `${modeBar}<p class="ct-sub" role="status">Reading your library…</p>`;
+            root.innerHTML = '<p class="ct-sub" role="status">Reading your library…</p>';
             return;
         }
         const info = modeInfo();
@@ -490,30 +601,40 @@ export function renderMissingTabsTool(container) {
         setGuideTarget(guide.songs && guide.waiting && guideSong() ? { kind: activeMode === 'audio' ? 'audio' : 'tab', accept: acceptFile, acceptUrl: addFromLink } : null);
         const hasCustom = allSongs.some((s) => s.isCustom);
         const songs = visibleList(allSongs);
-        const artists = [...new Set(songs.map((s) => s.artist))].sort(byText);
+        const allUnmapped = unmappedRows();
+        // One entry per song, whichever list it is in
+        const listed = new Map([...songs, ...allUnmapped.map((e) => e.song)].map((s) => [s.id, s]));
+        const artists = [...new Set([...listed.values()].map((s) => s.artist))].sort(byText);
         if (view.artist && !artists.includes(view.artist)) view.artist = '';
         const scoped = inScope();
+        const mapRows = inArtist(allUnmapped);
         const counts = new Map();
-        songs.forEach((s) => counts.set(s.artist, (counts.get(s.artist) || 0) + 1));
+        listed.forEach((s) => counts.set(s.artist, (counts.get(s.artist) || 0) + 1));
         const stats = songs.length === 0
             ? info.allHave
-            : `${plural(songs.length, 'song', 'songs')} ${info.missingOf} · ${plural(artists.length, 'artist', 'artists')}`;
-        const apiNames = lanes?.api.map((s) => s.name).join(', ');
+            : `${plural(songs.length, 'song', 'songs')} ${info.missingOf} · ${plural(new Set(songs.map((s) => s.artist)).size, 'artist', 'artists')}`;
+        const names = (list) => esc(list.map((s) => s.name).join(', '));
         const descText = lanes && lanes.api.length
-            ? (searchFetches(lanes) ? info.describeApi(esc(apiNames)) : `${info.describePage} ${info.describeApiOption(esc(apiNames))}`)
+            ? (searchFetches(lanes) ? info.describeApi(names(searchSources(lanes, activeMode))) : `${info.describePage} ${info.describeApiOption(names(lanes.api))}`)
             : info.describePage;
         const inGuide = Boolean(guide.songs);
         const runSummary = !fill?.run.run.running && fill?.run.counts ? summaryText(fill.run.counts()) : '';
-        const statsText = runSummary ? `${stats} · ${runSummary}` : stats;
+        const maps = mapCounts();
+        const mapSummary = activeMode !== 'audio' || maps.running ? '' : [
+            maps.mapped ? `${maps.mapped.toLocaleString()} mapped` : '',
+            maps.check ? `${maps.check.toLocaleString()} to check` : '',
+        ].filter(Boolean).join(' · ');
+        const notMapped = allUnmapped.length ? `${allUnmapped.length.toLocaleString()} not mapped` : '';
+        const statsText = [stats, runSummary, mapSummary, notMapped].filter(Boolean).join(' · ');
         const showCustom = !inGuide && !view.only && (hasCustom || view.includeCustom);
-        const showArtist = !inGuide && !view.only && songs.length && artists.length > 1;
+        const showArtist = !inGuide && !view.only && listed.size && artists.length > 1;
+        const scopeSize = new Set([...scoped, ...mapRows.map((e) => e.song)].map((s) => s.id)).size;
         root.innerHTML = `
-          ${modeBar}
           <p class="ct-sub">${descText} <a href="#" data-act="providers">Set up search providers</a></p>
           <div class="be-stats-row" role="status">${esc(statsText)}</div>
           ${!inGuide && view.only ? `
           <div class="be-actions">
-            <span class="be-option-title">${esc(view.only.label)} · ${plural(scoped.length, 'song', 'songs')}</span>
+            <span class="be-option-title">${esc(view.only.label)} · ${plural(scopeSize, 'song', 'songs')}</span>
             <button type="button" class="ct-text" data-act="show-all" ${fill?.run.run.running ? 'disabled' : ''}>Show all songs</button>
           </div>` : ''}
           ${showCustom || showArtist ? `
@@ -529,7 +650,7 @@ export function renderMissingTabsTool(container) {
               <span class="be-option-title">Include custom music</span>
             </label>` : ''}
           </div>` : ''}
-          ${inGuide ? renderGuide() : (scoped.length > 0 ? renderList(scoped) : (songs.length > 0 ? `<p class="ct-sub">${info.emptyScope}</p>` : ''))}`;
+          ${inGuide ? renderGuide() : (scoped.length > 0 || mapRows.length > 0 ? renderList(scoped, mapRows) : (songs.length > 0 ? `<p class="ct-sub">${info.emptyScope}</p>` : ''))}`;
     }
 
     async function load(mode = activeMode) {
@@ -547,6 +668,7 @@ export function renderMissingTabsTool(container) {
             if (alive && mode === activeMode) render();
         }
         if (mode === 'audio') {
+            readUnmapped().then((entries) => { unmapped = entries; if (alive) render(); }).catch((e) => console.warn('Could not list unmapped tabs:', e));
             const unchecked = uncheckedGpTabs(list);
             if (unchecked.length && await checkEmbeddedTabs(unchecked) && alive) {
                 const updated = await listMissingAudioSongs();
@@ -584,10 +706,11 @@ export function renderMissingTabsTool(container) {
         const fetchOne = mode === 'audio' ? fetchAudio : fetchTabForSong;
         const attach = mode === 'audio'
             ? (file, song) => attachAudio(file, song, { quiet: true })
-            : (file, song) => attachTabToSong(file, song, { quiet: true });
+            : (file, song) => attachTab(file, song, { quiet: true });
         const run = createFillRun({
             songs: runSongs,
-            sources: lanes.api,
+            sources: searchSources(lanes, mode),
+            known: lanes.api,
             remembered: st.notFound,
             restored,
             fetchOne,
@@ -600,14 +723,15 @@ export function renderMissingTabsTool(container) {
 
     // --- The automated lane ---
 
-    function makeRun({ songs: runSongs, sources, remembered, restored = {}, mode }) {
+    function makeRun({ songs: runSongs, remembered, restored = {}, mode }) {
         const fetchOne = mode === 'audio' ? fetchAudio : fetchTabForSong;
         const attach = mode === 'audio'
             ? (file, song) => attachAudio(file, song, { quiet: true })
-            : (file, song) => attachTabToSong(file, song, { quiet: true });
+            : (file, song) => attachTab(file, song, { quiet: true });
         return createFillRun({
             songs: runSongs,
-            sources,
+            sources: searchSources(cache[mode].lanes, mode),
+            known: cache[mode].lanes.api,
             remembered,
             restored,
             fetchOne,
@@ -635,7 +759,7 @@ export function renderMissingTabsTool(container) {
             }
             const attach = mode === 'audio'
                 ? (f, s) => attachAudio(f, s, { quiet: true })
-                : (f, s) => attachTabToSong(f, s, { quiet: true });
+                : (f, s) => attachTab(f, s, { quiet: true });
             const added = await attach(file, song).catch(() => false);
             if (item) {
                 if (added) Object.assign(item, { state: 'added', label: file.name, fraction: null, message: '', choose: null });
@@ -659,9 +783,10 @@ export function renderMissingTabsTool(container) {
         const base = includedScope(mode);
         const scope = only ? base.filter((s) => stateOf(s.id, mode) !== 'added') : base;
         const remembered = retry || only ? new Set() : new Set(st.notFound);
-        const sources = only ? [only] : lanes.api;
+        const sources = only ? [only] : searchSources(lanes, mode);
         // A run over this scope; items already added or parked from an earlier run in this session are kept
-        const run = makeRun({ songs: scope, sources, remembered, mode });
+        const run = makeRun({ songs: scope, remembered, mode });
+        if (only) for (const s of scope) run.only.set(s.id, sources);
         if (st.fill) for (const [id, item] of st.fill.run.items) if (run.items.has(id) && (only ? item.state === 'added' : ['added', 'pick'].includes(item.state))) Object.assign(run.items.get(id), item);
         st.fill = { run, songIds: scope.map((s) => s.id), batchIds: new Set(), pendingNative: [] };
         menuOpen = '';
@@ -806,9 +931,8 @@ export function renderMissingTabsTool(container) {
         const st = modeStates[mode];
         const { lanes } = cache[mode];
         if (!lanes?.api.length) return;
-        const list = source ? [source] : lanes.api;
         if (!st.fill) {
-            const run = makeRun({ songs: [], sources: lanes.api, remembered: st.notFound, mode });
+            const run = makeRun({ songs: [], remembered: st.notFound, mode });
             st.fill = { run, songIds: [], batchIds: new Set(), pendingNative: [] };
         }
         if (!st.fill.songIds.includes(song.id)) st.fill.songIds.push(song.id);
@@ -833,7 +957,7 @@ export function renderMissingTabsTool(container) {
         const wasRunning = run.run.running;
         if (!wasRunning) st.fill.batchIds = new Set([song.id]);
         else st.fill.batchIds?.add(song.id);
-        await run.enqueue(song, source ? list : null);
+        await run.enqueue(song, source ? [source] : null);
         if (!wasRunning) afterRun(run, false, mode);
     }
 
@@ -861,7 +985,7 @@ export function renderMissingTabsTool(container) {
                 const fetchOne = mode === 'audio' ? fetchAudio : fetchTabForSong;
                 const attach = mode === 'audio'
                     ? (file, s) => attachAudio(file, s, { quiet: true })
-                    : (file, s) => attachTabToSong(file, s, { quiet: true });
+                    : (file, s) => attachTab(file, s, { quiet: true });
                 const found = await fetchOne(songObj, source, { query: nextQuery });
                 if (found.kind === 'choose') {
                     const addresses = {};
@@ -973,7 +1097,7 @@ export function renderMissingTabsTool(container) {
         const st = modeStates[mode];
         const song = guideSong(mode);
         if (!song || !st.guide.waiting) return false;
-        const attach = mode === 'audio' ? attachAudioToSong : attachTabToSong;
+        const attach = mode === 'audio' ? attachAudio : attachTab;
         const added = await attach(file, song);
         if (!added) return false;
         st.guide.added++;
@@ -1018,6 +1142,7 @@ export function renderMissingTabsTool(container) {
         // The address was added when the song now has a tab; the library tells us through the change event
         const fresh = (await librarySongs().catch(() => [])).find((s) => s.id === song.id);
         if (fresh && hasTab(fresh)) {
+            autoMapSong(song.id);
             st.guide.added++;
             completed[mode].set(song.id, song);
             advance();
@@ -1025,17 +1150,6 @@ export function renderMissingTabsTool(container) {
     }
 
     root.addEventListener('click', async (e) => {
-        const modeBtn = e.target.closest('[data-mode]');
-        if (modeBtn) {
-            const next = modeBtn.dataset.mode;
-            if (next === activeMode || !MODES[next]) return;
-            activeMode = next;
-            menuOpen = '';
-            render();
-            root.querySelector(`[data-mode="${activeMode}"]`)?.focus();
-            load(activeMode);
-            return;
-        }
         const act = e.target.closest('[data-act]')?.dataset.act;
         if (!act) return;
         const { songs, lanes } = curData();
@@ -1070,7 +1184,14 @@ export function renderMissingTabsTool(container) {
         if (menuOpen) { menuOpen = ''; render(); }
         if (act === 'search-all' && songs) { if (searchFetches(lanes)) searchAll(); else startGuide(); }
         else if (act === 'retry-missing' && songs) retryNotFound();
-        else if (act === 'stop') st.fill?.run.stop();
+        else if (act === 'stop') { st.fill?.run.stop(); if (activeMode === 'audio') stopMapping(); }
+        else if (act === 'map-all') mapTabs(toMap());
+        else if (act === 'map-one' || act === 'review') {
+            const id = e.target.closest('[data-act]').dataset.entryId;
+            const entry = unmappedRows().find((x) => x.id === id);
+            if (act === 'review') openForReview(entry);
+            else if (entry) mapTabs([entry]);
+        }
         else if (act === 'pick-all' && songs) pickMatches();
         else if (act === 'pick-song') pickMatches(e.target.closest('[data-act]').dataset.songId);
         else if (act === 'guide-start' && songs) startGuide();
@@ -1087,6 +1208,10 @@ export function renderMissingTabsTool(container) {
                 if (stateOf(s.id) === 'added') continue;
                 if (on) st.excluded.delete(s.id);
                 else st.excluded.add(s.id);
+            }
+            for (const x of inArtist(unmappedRows())) {
+                if (on) mapExcluded.delete(x.id);
+                else mapExcluded.add(x.id);
             }
             render();
         } else if (act === 'copy-manifest' && songs) {
@@ -1133,6 +1258,12 @@ export function renderMissingTabsTool(container) {
             render();
         }
         if (e.target.dataset.act === 'guide-source') { cur().guide.sourceId = e.target.value; render(); }
+        if (e.target.dataset.act === 'include-map') {
+            const id = e.target.dataset.entryId;
+            if (e.target.checked) mapExcluded.delete(id);
+            else mapExcluded.add(id);
+            render();
+        }
         if (e.target.dataset.act === 'include') {
             const id = e.target.dataset.songId;
             if (e.target.checked) cur().excluded.delete(id);
@@ -1143,8 +1274,6 @@ export function renderMissingTabsTool(container) {
     // A file saved in the browser (or added anywhere else) changes the list; while a run or the walkthrough is going the
     // list is held, so rows do not jump away under it
     const onData = () => {
-        const other = activeMode === 'tabs' ? 'audio' : 'tabs';
-        if (!modeStates[other].fill?.run.run.running && !modeStates[other].guide.songs) { remember(other); cache[other].songs = null; }
         if (!cur().fill?.run.run.running && !cur().guide.songs) load(activeMode);
     };
     window.addEventListener('libraryDataChanged', onData);
@@ -1152,6 +1281,7 @@ export function renderMissingTabsTool(container) {
     let frame = 0;
     const onRun = (mode) => { remember(mode); if (mode === activeMode && !frame) frame = requestAnimationFrame(() => { frame = 0; render(); }); };
     listeners.add(onRun);
+    const stopFollowing = onMapChange(() => onRun(activeMode));
     // An open provider menu closes on a click elsewhere or Escape
     const onDocClick = (e) => { if (menuOpen && !e.target.closest?.('.fill-split')) { menuOpen = ''; render(); } };
     const onKey = (e) => { if (e.key === 'Escape' && menuOpen) { const caret = root.querySelector('.fill-split-caret[aria-expanded="true"]'); menuOpen = ''; render(); caret?.focus(); } };
@@ -1164,6 +1294,7 @@ export function renderMissingTabsTool(container) {
     return () => {
         alive = false;
         listeners.delete(onRun);
+        stopFollowing();
         setGuideTarget(null);
         document.removeEventListener('click', onDocClick);
         document.removeEventListener('keydown', onKey);

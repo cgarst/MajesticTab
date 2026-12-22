@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Bulk audio search - MajesticTab guide</title>
+  <meta name="description" content="Find audio for your tabs and map it.">
+  <meta name="theme-color" content="#1e2636">
+  <link rel="canonical" href="https://majestictab.zathu.net/guide/bulk-audio.html">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="MajesticTab">
+  <meta property="og:title" content="Bulk audio search - MajesticTab guide">
+  <meta property="og:description" content="Find audio for your tabs and map it.">
+  <meta property="og:url" content="https://majestictab.zathu.net/guide/bulk-audio.html">
+  <meta property="og:image" content="https://majestictab.zathu.net/img/app/og.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/png" sizes="32x32" href="../icons/favicon-32x32.png">
+  <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+  <link rel="preload" href="../fonts/barlow-condensed-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../site.css">
+  <link rel="stylesheet" href="../guide.css">
+  <script>document.documentElement.classList.add('js');</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap gwrap">
+    <a class="brand" href="../" aria-label="MajesticTab home"><span class="tile"><img src="../icons/mark.svg" width="24" height="25" alt=""></span><span>Majestic<b>Tab</b></span></a>
+    <nav class="nav" aria-label="Site">
+      <button class="gmenu" type="button" aria-expanded="false" aria-controls="gside">Contents</button>
+      <a href="../">Home</a>
+      <a href="./" aria-current="true">Guide</a>
+      <a href="../#download" class="btn">Download</a>
+    </nav>
+  </div>
+</header>
+<div class="wrap gwrap glayout">
+    <aside class="gside" id="gside" aria-label="Guide contents">
+      <form class="gsearch" role="search" onsubmit="return false">
+        <label class="sr" for="gq">Search the guide</label>
+        <input id="gq" type="search" placeholder="Search the guide" autocomplete="off" spellcheck="false" aria-controls="gresults">
+      </form>
+      <div class="gresults" id="gresults" role="region" aria-label="Search results" aria-live="polite" hidden></div>
+      <nav class="gnav" id="gnav" aria-label="Guide">
+        <div class="gsec">
+          <h2 class="gsec-title">Start</h2>
+          <ul>
+            <li><a href="install.html">Install MajesticTab</a></li>
+            <li><a href="first-song.html">Open your first tab</a></li>
+          </ul>
+        </div>
+        <div class="gsec">
+          <h2 class="gsec-title">Library</h2>
+          <ul>
+            <li><a href="library.html">Your library</a></li>
+            <li><a href="setlists.html">Setlists and tunings</a></li>
+            <li><a href="getting-tabs.html">Getting tabs in</a></li>
+            <li><a href="backup-sync.html">Backup and sync</a></li>
+            <li><a href="browser-access.html">Use your library from a browser</a></li>
+          </ul>
+        </div>
+        <div class="gsec">
+          <h2 class="gsec-title">The reader</h2>
+          <ul>
+            <li><a href="reader.html">The reader</a></li>
+            <li><a href="view.html">View</a></li>
+            <li><a href="practice.html">Practice</a></li>
+            <li><a href="sound.html">Sound</a></li>
+            <li><a href="original-audio.html">Original recording</a></li>
+            <li><a href="guitar.html">Fit a tab to your guitar</a></li>
+            <li><a href="tools.html">Fretboard and the Tools menu</a></li>
+            <li><a href="pdf-text.html">PDF and text tabs</a></li>
+          </ul>
+        </div>
+        <div class="gsec">
+          <h2 class="gsec-title">Together</h2>
+          <ul>
+            <li><a href="jam.html">Jam sessions</a></li>
+          </ul>
+        </div>
+        <div class="gsec">
+          <h2 class="gsec-title">Library tools</h2>
+          <ul>
+            <li><a href="library-tools.html">The Tools view</a></li>
+            <li><a href="chord-library.html">Chord library</a></li>
+            <li><a href="scales.html">Scales</a></li>
+            <li><a href="circle-of-fifths.html">Circle of fifths</a></li>
+            <li><a href="tuner.html">Tuner</a></li>
+            <li><a href="metronome.html">Metronome</a></li>
+            <li><a href="open-file.html">Open file</a></li>
+            <li><a href="classical-tabs.html">Classical tab browser</a></li>
+            <li><a href="missing-tabs.html">Bulk tab search</a></li>
+            <li><a href="bulk-audio.html" aria-current="page">Bulk audio search</a></li>
+            <li><a href="bulk-stems.html">Bulk stem generation</a></li>
+            <li><a href="bulk-import.html">Import files</a></li>
+            <li><a href="bulk-export.html">Export files</a></li>
+          </ul>
+        </div>
+        <div class="gsec">
+          <h2 class="gsec-title">Controls</h2>
+          <ul>
+            <li><a href="shortcuts.html">Keyboard shortcuts</a></li>
+            <li><a href="pedals-gamepad.html">Foot pedals and game controllers</a></li>
+          </ul>
+        </div>
+        <div class="gsec">
+          <h2 class="gsec-title">Reference</h2>
+          <ul>
+            <li><a href="provider-api.html">Search provider API</a></li>
+            <li><a href="settings.html">Settings</a></li>
+            <li><a href="formats.html">Supported files</a></li>
+          </ul>
+        </div>
+      </nav>
+    </aside>
+    <main class="gmain" id="main">
+      <article class="gdoc">
+        <h1>Bulk audio search</h1>
+        <p class="lead">Bulk audio search finds audio for the songs that have a tab and none, and maps it to the tab.</p>
+
+<h2 id="add-audio-to-your-songs">Add audio to your songs</h2>
+<ol>
+  <li>In the library, select <strong>Tools</strong> and then <strong>Bulk audio search</strong>.</li>
+  <li>Select <strong>Search</strong> and the number of songs.</li>
+</ol>
+<p>The search works like <a href="missing-tabs.html">Bulk tab search</a>. To work on one artist or album, select <strong>Bulk audio search</strong> in its menu in the library.</p>
+<p>Search asks only your default audio provider. A song it does not have is not passed on to another one: use the arrow beside <strong>Search</strong> to choose a different provider.</p>
+<p>Each audio file the search adds to a song with a Guitar Pro tab is then mapped to the tab, one song at a time, on this device. <strong>Stop</strong> ends both the search and the mapping. Audio already added stays.</p>
+
+<h2 id="map-tabs-that-are-not-mapped">Map tabs that are not mapped</h2>
+<p><strong>Not mapped</strong> lists the Guitar Pro tabs that have audio and no mapping. Select <strong>Map</strong> and the number of tabs, or <strong>Map</strong> on one row.</p>
+<p>A row with <strong>Review</strong> could not be mapped, or has a mapping MajesticTab is unsure of. <strong>Review</strong> opens the song, so you can keep or discard the mapping, or <a href="original-audio.html">map it by hand</a>.</p>
+
+      </article>
+      <nav class="gpager" aria-label="Previous and next page">
+        <a class="prev" href="missing-tabs.html"><span class="muted">Previous</span><strong>Bulk tab search</strong></a>
+        <a class="next" href="bulk-stems.html"><span class="muted">Next</span><strong>Bulk stem generation</strong></a>
+      </nav>
+      <p class="gedit small muted">If something on this page is wrong or out of date, <a href="https://github.com/cgarst/MajesticTab/edit/main/support/guide/pages/bulk-audio.html">edit this page on GitHub</a> or <a href="https://github.com/cgarst/MajesticTab/issues">report an issue</a>.</p>
+    </main>
+    <nav class="gtoc" aria-label="On this page"><h2 class="gtoc-title">On this page</h2><ul><li><a href="#add-audio-to-your-songs">Add audio to your songs</a></li><li><a href="#map-tabs-that-are-not-mapped">Map tabs that are not mapped</a></li></ul></nav>
+</div>
+<footer class="foot">
+  <div class="wrap gwrap">
+    <a class="brand" href="../" aria-label="MajesticTab home"><span class="tile"><img src="../icons/mark.svg" width="24" height="25" alt=""></span><span>Majestic<b>Tab</b></span></a>
+    <nav class="foot-links" aria-label="Footer">
+      <a href="../">Home</a>
+      <a href="https://github.com/cgarst/MajesticTab">Source code</a>
+      <a href="https://github.com/cgarst/MajesticTab/releases/latest">Latest release</a>
+      <a href="https://github.com/cgarst/MajesticTab/issues">Report an issue</a>
+      <a href="../privacy.html">Privacy</a>
+    </nav>
+    <p class="legal">© MajesticTab<span class="dot">·</span>Guitar tab reader and practice app</p>
+  </div>
+</footer>
+<script src="../guide.js" defer></script>
+</body>
+</html>

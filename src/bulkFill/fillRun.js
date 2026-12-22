@@ -1,6 +1,6 @@
 // fillRun.js
-// The automated lane of "Bulk tab search": one run over the songs that have no tab, asking every search provider that
-// fetches files (in the user's order) for each song, one song at a time (these services download and convert audio), and
+// The automated lane of "Bulk tab search": one run over the songs that have no tab, asking each search provider it is
+// given (in order) for each song, one song at a time (these services download and convert audio), and
 // adding what comes back to the library. It never shows a dialog and never waits for a person:
 //   - a song a provider has no tab for goes on to the next provider; with none left it is 'missing';
 //   - several matches and none plainly the song park the song as 'pick' and the run goes on;
@@ -15,6 +15,7 @@ export const DONE_STATES = ['added', 'pick', 'missing', 'failed'];
  * @param {object} deps
  * @param {Array<{id: string, title: string, artist: string}>} deps.songs in the order to walk
  * @param {object[]} deps.sources search providers that fetch, in order
+ * @param {object[]} [deps.known] every provider that fetches: a pick goes back to the one that offered it, asked by the run or not
  * @param {(song: object, source: object, options: object) => Promise<object>} deps.fetchOne see fetchForSong.js
  * @param {(file: File, song: object) => Promise<boolean>} deps.attach adds the file to the song; true when it did
  * @param {Set<string>} [deps.remembered] ids of songs an earlier run found nothing for: they start as 'missing' and are skipped until requeued
@@ -22,7 +23,7 @@ export const DONE_STATES = ['added', 'pick', 'missing', 'failed'];
  * @param {number} [deps.concurrency] how many songs are asked for at once (the rest wait their turn)
  * @param {() => void} [deps.onChange] called whenever anything changes
  */
-export function createFillRun({ songs, sources, fetchOne, attach, remembered = new Set(), restored = {}, around = (work) => work(), concurrency = 1, onChange = () => {} }) {
+export function createFillRun({ songs, sources, known = sources, fetchOne, attach, remembered = new Set(), restored = {}, around = (work) => work(), concurrency = 1, onChange = () => {} }) {
     const items = new Map(songs.map((s) => [s.id, { state: remembered.has(s.id) ? 'missing' : 'queued', label: '', fraction: null, message: '', choose: null, source: null }]));
     // What an earlier session settled (see fillStore.js): a parked pick asks again from the addresses it saved
     for (const [id, saved] of Object.entries(restored)) {
@@ -155,7 +156,9 @@ export function createFillRun({ songs, sources, fetchOne, attach, remembered = n
         const song = songs.find((s) => s.id === songId);
         if (!item?.choose || !song) return Promise.resolve();
         const { addressFor, sourceId } = item.choose;
-        const list = only.get(songId) || sources;
+        let list = only.get(songId) || sources;
+        const offeredBy = known.find((s) => s.id === sourceId);
+        if (offeredBy && !list.some((s) => s.id === sourceId)) only.set(songId, list = [offeredBy]);
         const sourceIndex = Math.max(0, list.findIndex((s) => s.id === sourceId));
         let address = '';
         try { address = addressFor(value); } catch (error) {

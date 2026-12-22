@@ -78,7 +78,14 @@ function songHasLocalAudio(song) {
     return tags.hasAudioFile || tags.hasStems;
 }
 
-const songNeedsBulkSearch = (song) => !songHasTabs(song) || !songHasLocalAudio(song);
+const songNeedsTabSearch = (song) => !songHasTabs(song);
+
+/** A tab with no audio, or with audio it is not mapped to: what Bulk audio search lists. */
+function songNeedsAudioSearch(song) {
+    if (!songHasTabs(song)) return false;
+    if (!songHasLocalAudio(song)) return true;
+    return unmappedTabsForSong(getFolderLibrary()?.getSong(song.id), readEmbeddedSyncCache()).tabs.length > 0;
+}
 
 /** Whether "Delete all tabs" has anything to take from a song: a tab, or the audio, video or stems that go with one. */
 function songHasTabContent(song) {
@@ -128,9 +135,9 @@ import { closeToolsMenu } from './utils/toolsMenu.js';
 import { closeAllReaderPanels } from './utils/readerPanels.js';
 import { renderToolsPage, releaseEmbeddedTools, forgetResume } from './utils/toolsPage.js';
 import { bulkExportReadout } from './bulkExport/bulkExportTool.js';
-import { missingTabsReadout } from './bulkFill/missingTabsTool.js';
+import { missingTabsReadout, missingAudioReadout } from './bulkFill/missingTabsTool.js';
 import { bulkStemsReadout, refreshBulkStemsCount, canSplit } from './bulkStems/bulkStemsTool.js';
-import { bulkMapReadout, refreshBulkMapCount } from './bulkMap/bulkMapTool.js';
+import { unmappedTabsForSong } from './bulkMap/mapQueue.js';
 import { bulkImportReadout } from './bulkImport/bulkImportTool.js';
 import { readEmbeddedSyncCache, checkEmbeddedSyncTabs } from './storage/embeddedAudioCache.js';
 import { CLASSTAB_HOME } from './classtab/download.js';
@@ -1168,12 +1175,12 @@ export async function handleAddAlbumBatch(albumItem, btnEl, { addOnly = false, n
     }
 }
 
-const BULK_SEARCH_NEEDS_APP = 'Bulk search needs the MajesticTab desktop or mobile app, or a service as the default search provider (Settings, Web search). On the web, you can add songs individually or drop tab files.';
+const BULK_SEARCH_NEEDS_APP = 'Bulk tab search needs the MajesticTab desktop or mobile app, or a service as the default search provider (Settings, Web search). On the web, you can add songs individually or drop tab files.';
 
-/** Bulk search of an artist or an album: Bulk search, listing their songs that have no tab or no audio. */
+/** An artist's or album's Bulk tab search or Bulk audio search: that page, listing only their songs. */
 async function openBulkSearch(label, songIds, { mode = 'tabs' } = {}) {
     (await import('./bulkFill/missingTabsTool.js')).showMissingTabsOf(label, songIds, { mode });
-    (await import('./utils/toolsPage.js')).openToolOnNextRender('missingtabs');
+    (await import('./utils/toolsPage.js')).openToolOnNextRender(mode === 'audio' ? 'missingaudio' : 'missingtabs');
     await goLibraryTab('tools');
 }
 
@@ -2129,7 +2136,8 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
                               <li><h6 class="dropdown-header">Add book</h6></li>
                               ${addTabProviderItemsHtml('import-album-tab-btn', `data-album-title="${escapeHtml(alb.title)}"`)}
                               <li><hr class="dropdown-divider"></li>
-                              ${alb.songs && alb.songs.some(songNeedsBulkSearch) ? `<li><button class="dropdown-item small batch-album-find-tabs-btn" data-album-title="${escapeHtml(alb.title)}" data-artist-name="${escapeHtml(selectedArtist.name)}" title="Find missing tabs or audio for tracks in this album">Bulk search</button></li>` : ''}
+                              ${alb.songs && alb.songs.some(songNeedsTabSearch) ? `<li><button class="dropdown-item small batch-album-find-tabs-btn" data-album-title="${escapeHtml(alb.title)}" data-artist-name="${escapeHtml(selectedArtist.name)}">Bulk tab search</button></li>` : ''}
+                              ${alb.songs && alb.songs.some(songNeedsAudioSearch) ? `<li><button class="dropdown-item small batch-album-audio-btn" data-album-title="${escapeHtml(alb.title)}">Bulk audio search</button></li>` : ''}
                               ${hasSetlistableSongs ? `<li><button class="dropdown-item small add-album-to-setlist-btn" data-album-title="${escapeHtml(alb.title)}">Add to setlist</button></li>` : ''}
                               <li><button class="dropdown-item small explore-album-tracklist-btn" data-album-title="${escapeHtml(alb.title)}">Tracklist</button></li>
                               <li><hr class="dropdown-divider"></li>
@@ -3198,7 +3206,8 @@ function artistMenuHtml(hierarchy, artistName) {
             <i class="bi-three-dots"></i>
           </button>
           <ul class="dropdown-menu dropdown-menu-end theme-dropdown-menu">
-            ${songs.some(songNeedsBulkSearch) ? item('artist-bulk-search-btn', 'Bulk search') : ''}
+            ${songs.some(songNeedsTabSearch) ? item('artist-bulk-search-btn', 'Bulk tab search') : ''}
+            ${songs.some(songNeedsAudioSearch) ? item('artist-bulk-audio-btn', 'Bulk audio search') : ''}
             ${item('explore-artist-albums-btn', 'Releases')}
             <li><hr class="dropdown-divider"></li>
             ${item('edit-artist-btn', 'Edit artist')}
@@ -4917,7 +4926,8 @@ function discMenuHtml(albumTitle, discNumber, label, songs) {
     const data = `data-album-title="${escapeHtml(albumTitle)}" data-disc="${discNumber}" data-disc-label="${escapeHtml(label)}"`;
     const item = (cls, text) => `<li><button class="dropdown-item small ${cls}" ${data}>${text}</button></li>`;
     const upper = [
-        songs.some(songNeedsBulkSearch) ? item('disc-bulk-search-btn', 'Bulk search') : '',
+        songs.some(songNeedsTabSearch) ? item('disc-bulk-search-btn', 'Bulk tab search') : '',
+        songs.some(songNeedsAudioSearch) ? item('disc-bulk-audio-btn', 'Bulk audio search') : '',
         songs.some(songHasTabs) ? item('disc-add-to-setlist-btn', 'Add to setlist') : '',
     ].join('');
     return `
@@ -5051,17 +5061,16 @@ function setupSongRowActions(container) {
             });
         });
     });
-    container.querySelectorAll('.disc-bulk-search-btn').forEach(btn => {
+    container.querySelectorAll('.disc-bulk-search-btn, .disc-bulk-audio-btn').forEach(btn => {
         btn.addEventListener('click', async (e) => {
             e.stopPropagation();
-            const list = discSongs(btn);
-            if (!list.some(songNeedsBulkSearch)) return;
-            if (!isNative() && !defaultSourceFetches()) {
+            const audio = btn.classList.contains('disc-bulk-audio-btn');
+            // Not mapped works with no search provider, so audio search opens anywhere
+            if (!audio && !isNative() && !defaultSourceFetches()) {
                 showToast(BULK_SEARCH_NEEDS_APP, 'warning');
                 return;
             }
-            const hasMissingTabs = list.some((s) => !songHasTabs(s));
-            await openBulkSearch(discName(btn), list.map(s => s.id), { mode: hasMissingTabs ? 'tabs' : 'audio' });
+            await openBulkSearch(discName(btn), discSongs(btn).map(s => s.id), { mode: audio ? 'audio' : 'tabs' });
         });
     });
     container.querySelectorAll('.delete-artist-tabs-btn').forEach(btn => {
@@ -5079,15 +5088,15 @@ function setupSongRowActions(container) {
             } });
         });
     });
-    container.querySelectorAll('.artist-bulk-search-btn').forEach(btn => {
+    container.querySelectorAll('.artist-bulk-search-btn, .artist-bulk-audio-btn').forEach(btn => {
         btn.addEventListener('click', async (e) => {
             e.stopPropagation();
             const name = btn.dataset.artistName;
-            if (!isNative() && !defaultSourceFetches()) { showToast(BULK_SEARCH_NEEDS_APP, 'warning'); return; }
+            const audio = btn.classList.contains('artist-bulk-audio-btn');
+            if (!audio && !isNative() && !defaultSourceFetches()) { showToast(BULK_SEARCH_NEEDS_APP, 'warning'); return; }
             const artist = (await getLibraryHierarchy()).artists.find((a) => a.name === name);
             const songs = [...(artist?.songs || []), ...(artist?.albums || []).flatMap((a) => a.songs || [])];
-            const hasMissingTabs = songs.some((s) => !songHasTabs(s));
-            await openBulkSearch(name, songs.map((s) => s.id), { mode: hasMissingTabs ? 'tabs' : 'audio' });
+            await openBulkSearch(name, songs.map((s) => s.id), { mode: audio ? 'audio' : 'tabs' });
         });
     });
     container.querySelectorAll('.explore-artist-albums-btn').forEach(btn => {
@@ -5270,15 +5279,16 @@ function setupSongRowActions(container) {
             const albumTitle = btn.dataset.albumTitle;
             const artistName = btn.dataset.artistName;
             const targetAlb = selectedArtist?.albums?.find(a => a.title === albumTitle) || selectedAlbum;
-            if (targetAlb) {
-                const albSongs = targetAlb.songs || [];
-                if (albSongs.length && albSongs.every(songHasTabs) && albSongs.some((s) => !songHasLocalAudio(s))) {
-                    if (!isNative() && !defaultSourceFetches()) { showToast(BULK_SEARCH_NEEDS_APP, 'warning'); return; }
-                    await openBulkSearch(albumTitle, albSongs.map((s) => s.id), { mode: 'audio' });
-                    return;
-                }
-                handleAddAlbumBatch({ ...targetAlb, artist: artistName, title: albumTitle }, btn);
-            }
+            if (targetAlb) handleAddAlbumBatch({ ...targetAlb, artist: artistName, title: albumTitle }, btn);
+        });
+    });
+
+    container.querySelectorAll('.batch-album-audio-btn').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const albumTitle = btn.dataset.albumTitle;
+            const targetAlb = selectedArtist?.albums?.find(a => a.title === albumTitle) || selectedAlbum;
+            if (targetAlb) await openBulkSearch(albumTitle, (targetAlb.songs || []).map((s) => s.id), { mode: 'audio' });
         });
     });
 
@@ -6192,15 +6202,14 @@ function renderToolsView(container) {
             { id: 'openfile', group: 'library', title: 'Open file' },
             { id: 'bulkimport', group: 'library', title: 'Import files', readout: bulkImportReadout, ...webChanges },
             { id: 'bulkexport', group: 'library', title: 'Export files', readout: bulkExportReadout },
-            { id: 'missingtabs', group: 'bulk', title: 'Bulk search', readout: missingTabsReadout, ...webChanges },
-            { id: 'bulkmap', group: 'bulk', title: 'Bulk audio mapping', readout: bulkMapReadout, ...webChanges },
+            { id: 'missingtabs', group: 'bulk', title: 'Bulk tab search', readout: missingTabsReadout, ...webChanges },
+            { id: 'missingaudio', group: 'bulk', title: 'Bulk audio search', readout: missingAudioReadout, ...webChanges },
             // Listed once this build says it can split (stemSplit.js)
             { id: 'bulkstems', group: 'bulk', title: 'Bulk separation', readout: bulkStemsReadout, available: async () => Boolean(await canSplit()) },
         ] : [])
     );
     if (libraryHere()) import('./bulkFill/missingTabsTool.js').then((m) => m.refreshMissingTabsCount()).catch(() => {});
     if (libraryHere()) canSplit().then(async (info) => { if (info) await refreshBulkStemsCount(); }).catch(() => {});
-    if (libraryHere()) refreshBulkMapCount().catch(() => {});
     renderToolsPage(container, { tools, escapeHtml });
 }
 
