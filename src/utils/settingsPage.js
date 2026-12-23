@@ -21,6 +21,7 @@ import { canWatch, watchSetting, setWatchSetting, enableWatch } from '../downloa
 import { formatBytes } from '../backupRestore.js';
 import { createStorageDiagram } from './storageUsage.js';
 import { libraryHere, isWebRemote } from '../libraryHere.js';
+import { MB_INSTANCE_KEY, ART_INSTANCE_KEY, cleanInstanceAddress, getInstance, setInstance } from '../instances.js';
 import { webHostAvailable, webHostOn, setWebHost, webHostStatus, webHostAllowsChanges, setWebHostChanges, webHostAllowsHttp, setWebHostHttp, webHostRequiresCode, setWebHostCode, removeWebDevice, onWebHostChange } from '../webHost.js';
 import { backgroundAvailable, inMenuBar, keepRunningOn, setKeepRunning, openAtLogin, setOpenAtLogin } from '../desktopBackground.js';
 import { androidLibraryFilesAvailable, isAndroidLibraryFilesOn, setAndroidLibraryFilesOn } from '../androidLibraryFiles.js';
@@ -90,6 +91,30 @@ function group(title, ...children) {
     return g;
 }
 
+
+/** An instance address field: empty means the public instance, named by the placeholder. */
+function makeInstanceRow(key, title, help, publicHost) {
+    const input = el('input', 'form-control form-control-sm');
+    Object.assign(input, { type: 'text', inputMode: 'url', placeholder: publicHost, spellcheck: false, autocomplete: 'off' });
+    input.setAttribute('autocapitalize', 'off');
+    input.setAttribute('autocorrect', 'off');
+    input.setAttribute('aria-label', title);
+    input.value = getInstance(key);
+    refreshers.push(() => { input.value = getInstance(key); });
+    input.addEventListener('change', async () => {
+        const address = cleanInstanceAddress(input.value);
+        if (address === null) {
+            (await import('./toast.js')).showToast('Enter a web address, such as a host name and port.', 'warning');
+            input.value = getInstance(key);
+            return;
+        }
+        setInstance(key, address);
+        input.value = getInstance(key);
+        const { forgetInstanceAnswers } = await import('../musicbrainz.js');
+        await forgetInstanceAnswers();
+    });
+    return row(title, help, input);
+}
 
 /** A row of choices. `current` reads the value shown; the returned element's refresh() reads it again. */
 export function makeChoice(label, options, current, onPick) {
@@ -766,6 +791,10 @@ export function initSettingsPage() {
             oldLibTask[0].hidden = false;
         }).catch(() => {});
     }
+    // A person's own MusicBrainz and Cover Art Archive instances (instances.js)
+    if (libraryRows) panes.library?.appendChild(group('Metadata instances',
+        makeInstanceRow(MB_INSTANCE_KEY, 'MusicBrainz instance', 'Where song, artist and album details come from.', 'musicbrainz.org'),
+        makeInstanceRow(ART_INSTANCE_KEY, 'Cover Art Archive instance', 'Where album covers come from.', 'coverartarchive.org')));
     const danger = taskGroup('Danger zone',
         ...[...oldLibTask, taskRow('cache', 'Clear cached data', 'Covers, downloads and library index, kept only to load faster.', 'Clear', true),
             remote ? [] : taskRow('delete', 'Delete all data', 'Removes your library, setlists and settings from this device.', 'Delete', true)]);

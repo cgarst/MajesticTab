@@ -3,7 +3,8 @@
 // Shown immediately (a timer-based delay would fire late: score rendering keeps the main thread busy), and once
 // shown it stays at least MIN_VISIBLE_MS to avoid a flash. #output is faded out for the whole load so no blank
 // paper ever shows.
-import { getSynchronousCachedArtUrl } from '../musicbrainz.js';
+import { getSynchronousCachedArtUrl, getCachedArtUrl } from '../musicbrainz.js';
+import { hasArtInstance } from '../instances.js';
 
 const MIN_VISIBLE_MS = 400;
 const BLANK_PIXEL = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"%3E%3C/svg%3E';
@@ -48,11 +49,11 @@ function applyCover(token, coverEl, rawCoverUrl) {
     }
 
     const img = new Image();
-    img.src = coverUrl;
+    let source = coverUrl;
 
     const commit = () => {
         if (token !== currentToken || activeCoverUrl !== coverUrl) return;
-        coverEl.src = coverUrl;
+        coverEl.src = source;
         coverEl.hidden = false;
     };
 
@@ -63,18 +64,26 @@ function applyCover(token, coverEl, rawCoverUrl) {
         activeCoverUrl = null;
     };
 
-    if (typeof img.decode === 'function') {
-        img.decode().then(commit).catch(() => {
-            if (img.complete && img.naturalWidth > 0) {
-                commit();
-            } else {
-                fail();
-            }
-        });
-    } else {
+    const load = () => {
+        img.src = source;
+        if (typeof img.decode === 'function') {
+            img.decode().then(commit).catch(() => {
+                if (img.complete && img.naturalWidth > 0) {
+                    commit();
+                } else {
+                    fail();
+                }
+            });
+            return;
+        }
         img.onload = commit;
         img.onerror = fail;
-    }
+    };
+
+    // A cover from an instance not in memory yet is read into the art cache first: the webview may not be allowed to load it itself
+    if (hasArtInstance() && coverUrl !== rawCoverUrl && !coverUrl.startsWith('blob:')) {
+        getCachedArtUrl(rawCoverUrl).then((url) => { source = url; load(); }).catch(fail);
+    } else load();
 }
 
 function setIdentity(token, { title, subtitle, coverUrl }) {

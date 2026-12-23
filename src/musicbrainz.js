@@ -3,8 +3,8 @@
 
 import { matchKey } from './matchText.js';
 import { libraryHere } from './libraryHere.js';
+import { musicBrainzApi, isPublicMusicBrainz, hasArtInstance, artSource, publicArtUrl } from './instances.js';
 
-const MB_BASE = 'https://musicbrainz.org/ws/2';
 const USER_AGENT = 'MajesticTab/1.0.0 (https://github.com/cgarst/MajesticTab; admin@localhost)';
 const CACHE_PREFIX = 'mb_cache_';
 
@@ -34,7 +34,7 @@ async function executeWithRetry(url, maxRetries = MAX_RETRIES, signal = null) {
         // Enforce minimum rate limiting interval before each request
         const now = Date.now();
         const elapsed = now - lastRequestTime;
-        if (elapsed < MIN_REQUEST_INTERVAL) {
+        if (elapsed < MIN_REQUEST_INTERVAL && isPublicMusicBrainz(url)) {   // your own instance sets no limit
             await new Promise((r, rej) => {
                 const timer = setTimeout(r, MIN_REQUEST_INTERVAL - elapsed);
                 if (signal) {
@@ -250,7 +250,7 @@ const failedArt = new Set();
  */
 export function getSynchronousCachedArtUrl(url) {
     if (!url || typeof url !== 'string') return url;
-    return artMemoryCache.get(url) || url;
+    return artMemoryCache.get(url) || artSource(url);
 }
 
 /**
@@ -350,7 +350,8 @@ forgetBrowserCaches();
 export async function getCachedArtUrl(url) {
     if (!url || typeof url !== 'string') return url;
     if (url.startsWith('data:') || url.startsWith('blob:')) return url;
-    if (!keepsCaches()) return url;   // a browser keeps nothing: the image loads from its address
+    url = publicArtUrl(url);   // kept under the public address, whichever instance it is loaded from
+    if (!keepsCaches()) return artSource(url);   // a browser keeps nothing: the image loads from its address
 
     if (artMemoryCache.has(url)) {
         return artMemoryCache.get(url);
@@ -360,7 +361,7 @@ export async function getCachedArtUrl(url) {
         return inFlightArt.get(url);
     }
 
-    if (failedArt.has(url)) return url;
+    if (failedArt.has(url)) return artSource(url);
 
     const promise = (async () => {
         try {
@@ -383,7 +384,9 @@ export async function getCachedArtUrl(url) {
                 }
 
                 // Fetch and store in cache
-                const res = await fetch(url, { mode: 'cors' });
+                // An instance is often plain http on the home network, which a phone's webview refuses and the native client does not
+                const nativeFetch = hasArtInstance() ? window.__TAURI__?.http?.fetch : null;
+                const res = nativeFetch ? await nativeFetch(artSource(url)) : await fetch(artSource(url), { mode: 'cors' });
                 if (res.ok) {
                     const blob = await res.blob();
                     try {
@@ -408,7 +411,7 @@ export async function getCachedArtUrl(url) {
         } catch (e) {
             // Silently fall back to remote URL on error
         }
-        return url;
+        return artSource(url);
     })();
 
     inFlightArt.set(url, promise);
@@ -469,6 +472,7 @@ export async function clearArtCache() {
 // Covers are only fetched into the cache once they are near the viewport, so a long library does not request every
 // image up front (and nothing is requested for images that were removed before they scrolled into view).
 let artObserver = null;
+const BLANK_IMAGE = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 function getArtObserver() {
     if (artObserver || typeof IntersectionObserver === 'undefined') return artObserver;
     artObserver = new IntersectionObserver((entries) => {
@@ -476,7 +480,7 @@ function getArtObserver() {
             if (!entry.isIntersecting) continue;
             const img = entry.target;
             artObserver.unobserve(img);
-            const src = img.getAttribute('src');
+            const src = img.dataset.artSrc || img.getAttribute('src');
             if (!src || !img.isConnected) continue;
             getCachedArtUrl(src).then(cached => {
                 if (cached && cached !== src && img.isConnected) {
@@ -498,10 +502,17 @@ export function hydrateCachedImages(container) {
     images.forEach(img => {
         img.setAttribute('draggable', 'false');
         const src = img.getAttribute('src');
-        if (src && (src.startsWith('https://coverartarchive.org') || src.startsWith('https://archive.org'))) {
-            if (artMemoryCache.has(src)) {
-                img.src = artMemoryCache.get(src);
+        const url = publicArtUrl(src);
+        if (url && (url.startsWith('https://coverartarchive.org') || url.startsWith('https://archive.org'))) {
+            if (artMemoryCache.has(url)) {
+                img.src = artMemoryCache.get(url);
                 return;
+            }
+            // The webview may not be allowed to load from an instance: hold the image blank until the cache has it,
+            // before its error handler swaps in the placeholder
+            if (hasArtInstance()) {
+                img.dataset.artSrc = src;
+                img.src = BLANK_IMAGE;
             }
             if (observer) {
                 observer.observe(img);
@@ -757,6 +768,12 @@ export async function clearMusicBrainzAnswers() {
     try { db.transaction(PC_STORE, 'readwrite').objectStore(PC_STORE).clear(); } catch { /* nothing to clear */ }
 }
 
+/** The instances in Settings changed: forget what the old ones answered and which covers they refused. */
+export async function forgetInstanceAnswers() {
+    failedArt.clear();
+    await clearMusicBrainzAnswers();
+}
+
 /** Run `compute` unless this key has an answer kept; keep what it gives when `worthKeeping` says so. */
 async function remembered(key, compute, worthKeeping = (v) => Array.isArray(v) ? v.length > 0 : Boolean(v)) {
     const kept = await pcGet(key);
@@ -781,7 +798,7 @@ async function searchMusicBrainzFresh(query, type = 'artist', options = {}) {
 
     switch (type) {
         case 'artist': {
-            const url = `${MB_BASE}/artist?query=${encodeURIComponent(cleanQuery)}&limit=25&fmt=json`;
+            const url = `${musicBrainzApi()}/artist?query=${encodeURIComponent(cleanQuery)}&limit=25&fmt=json`;
             const data = await fetchMusicBrainz(url, options);
             return (data.artists || []).map(a => ({
                 id: a.id,
@@ -796,7 +813,7 @@ async function searchMusicBrainzFresh(query, type = 'artist', options = {}) {
         }
 
         case 'album': {
-            const url = `${MB_BASE}/release-group?query=${encodeURIComponent(cleanQuery)}&limit=40&fmt=json`;
+            const url = `${musicBrainzApi()}/release-group?query=${encodeURIComponent(cleanQuery)}&limit=40&fmt=json`;
             const data = await fetchMusicBrainz(url, options);
             return (data['release-groups'] || [])
                 .filter(rg => {
@@ -825,14 +842,14 @@ async function searchMusicBrainzFresh(query, type = 'artist', options = {}) {
             // High-precision Lucene query: exact title boosted, term matches, title track release matches, and live exclusion
             const lucene = `(recording:"${cleanQuery}"^10 OR recording:(${cleanQuery})^4 OR (recording:(${cleanQuery}) AND release:(${cleanQuery})^3) OR (recording:(${cleanQuery}) AND artist:(${cleanQuery})^5)) AND NOT comment:live AND NOT video:true`;
             // A search that names the artist finds the song in the first few; one by title alone needs a wide net
-            const url = `${MB_BASE}/recording?query=${encodeURIComponent(lucene)}&limit=${options.limit || 100}&fmt=json`;
+            const url = `${musicBrainzApi()}/recording?query=${encodeURIComponent(lucene)}&limit=${options.limit || 100}&fmt=json`;
             const data = await fetchMusicBrainz(url, options);
             return scoreAndRankRecordings(data.recordings || [], cleanQuery);
         }
 
         case 'musician': {
             // Search artists with Person type prioritized, then relations
-            const url = `${MB_BASE}/artist?query=${encodeURIComponent(cleanQuery)}&limit=25&fmt=json`;
+            const url = `${musicBrainzApi()}/artist?query=${encodeURIComponent(cleanQuery)}&limit=25&fmt=json`;
             const data = await fetchMusicBrainz(url, options);
             return (data.artists || []).map(a => ({
                 id: a.id,
@@ -859,7 +876,7 @@ export function getArtistAlbums(artistMbid) {
 }
 
 async function getArtistAlbumsFresh(artistMbid) {
-    const url = `${MB_BASE}/release-group?artist=${artistMbid}&type=album|ep&limit=100&fmt=json`;
+    const url = `${musicBrainzApi()}/release-group?artist=${artistMbid}&type=album|ep&limit=100&fmt=json`;
     const data = await fetchMusicBrainz(url);
     const groups = data['release-groups'] || [];
 
@@ -1050,7 +1067,7 @@ export function getAlbumTracks(releaseGroupMbid, options = {}) {
 
 async function getAlbumTracksFresh(releaseGroupMbid, options = {}) {
     // 1. Fetch the releases in this release-group with media formats included (one request)
-    const releasesUrl = `${MB_BASE}/release?release-group=${releaseGroupMbid}&inc=media&limit=100&fmt=json`;
+    const releasesUrl = `${musicBrainzApi()}/release?release-group=${releaseGroupMbid}&inc=media&limit=100&fmt=json`;
     const releasesData = await fetchMusicBrainz(releasesUrl, options);
     const releases = releasesData.releases || [];
 
@@ -1113,7 +1130,7 @@ async function getAlbumTracksFresh(releaseGroupMbid, options = {}) {
     // Try top candidate releases to ensure we extract CD tracks
     const candidatesToTry = scoredReleases.slice(0, 5);
     for (const { rel } of candidatesToTry) {
-        const releaseDetailUrl = `${MB_BASE}/release/${rel.id}?inc=recordings+artists+media&fmt=json`;
+        const releaseDetailUrl = `${musicBrainzApi()}/release/${rel.id}?inc=recordings+artists+media&fmt=json`;
         const candidateDetail = await fetchMusicBrainz(releaseDetailUrl, options);
         const candidateMedia = candidateDetail.media || [];
         const candidateTracks = [];
@@ -1224,7 +1241,7 @@ async function getAlbumTracksFresh(releaseGroupMbid, options = {}) {
 
     if (!chosenRelease || !detailData) {
         chosenRelease = scoredReleases[0].rel;
-        const releaseDetailUrl = `${MB_BASE}/release/${chosenRelease.id}?inc=recordings+artists+media&fmt=json`;
+        const releaseDetailUrl = `${musicBrainzApi()}/release/${chosenRelease.id}?inc=recordings+artists+media&fmt=json`;
         detailData = await fetchMusicBrainz(releaseDetailUrl, options);
     }
 
@@ -1272,7 +1289,7 @@ export async function lookupMusicBrainzByIds(songInfo = {}, { allowTextFallback 
     // 1. Direct lookup by recordingMbid
     if (recordingMbid) {
         try {
-            const url = `${MB_BASE}/recording/${encodeURIComponent(recordingMbid)}?inc=artists+releases+release-groups+media&fmt=json`;
+            const url = `${musicBrainzApi()}/recording/${encodeURIComponent(recordingMbid)}?inc=artists+releases+release-groups+media&fmt=json`;
             const rec = await fetchMusicBrainz(url);
             if (rec && (rec.id || rec.title)) {
                 const artistCredit = rec['artist-credit']?.map(ac => ac.name || ac.artist?.name).join('') || hintArtist || 'Unknown Artist';
@@ -1452,7 +1469,7 @@ export async function lookupMusicBrainzByIds(songInfo = {}, { allowTextFallback 
     if (artistMbid && hintTitle) {
         try {
             const q = `arid:${artistMbid} AND recording:"${hintTitle.replace(/"/g, '')}"`;
-            const url = `${MB_BASE}/recording/?query=${encodeURIComponent(q)}&limit=25&fmt=json`;
+            const url = `${musicBrainzApi()}/recording/?query=${encodeURIComponent(q)}&limit=25&fmt=json`;
             const data = await fetchMusicBrainz(url);
             const ranked = scoreAndRankRecordings(data.recordings || [], `${hintArtist} ${hintTitle}`.trim());
             if (ranked.length > 0) {

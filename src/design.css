@@ -1299,6 +1299,9 @@ body.fretboard-open .mobile-playback-dock { bottom: auto !important; }
 .srow .st b { display: block; font-weight: 500; font-size: 15px; color: var(--ink); }
 .srow .st span { display: block; font-size: 13px; color: var(--ink2); max-width: 48ch; }
 .srow .sc { flex: none; display: flex; gap: 8px; align-items: center; }
+.srow .sc > input.form-control { width: 18rem; max-width: 100%; }
+.srow .sc > input.form-control::placeholder { color: var(--ink2); opacity: 1; }
+@media (max-width: 899px) { .srow .sc > input.form-control { width: 100%; } }
 .srow.srow-task .st span { max-width: none; overflow-wrap: anywhere; }
 .sgroup > .d-flex > .srow-ghost { background: transparent; border: 0; box-shadow: none; color: var(--ink); font-weight: 500; opacity: 1; }
 @media (hover: hover) { .sgroup > .d-flex > .srow-ghost:hover:not(:disabled) { background: var(--s3); } }

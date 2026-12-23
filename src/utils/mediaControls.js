@@ -23,6 +23,7 @@ import {
     setPlaybackActive, isPlaybackActive, startSilentChannel, pauseSilentChannel, stopSilentChannel,
     hasSilentChannelEntry, isSilentChannelPlaying, isSilentChannelElement, onSilentChannelEvent,
 } from './iosAudioUnlock.js';
+import { artSource } from '../instances.js';
 import { isAndroidMediaAvailable, setAndroidMediaHandler, updateAndroidMedia, releaseAndroidMedia } from './androidMediaSession.js';
 import { maybePromptNotificationPermission } from './notificationPermission.js';
 
@@ -76,7 +77,7 @@ function readNowPlaying() {
         title: info.title || 'MajesticTab',
         artist: info.artist || '',
         album: info.album || '',
-        cover: typeof info.coverUrl === 'string' && /^(https?:|data:)/.test(info.coverUrl) ? info.coverUrl : '',
+        cover: typeof info.coverUrl === 'string' && /^(https?:|data:)/.test(info.coverUrl) ? artSource(info.coverUrl) : '',
     };
 }
 
