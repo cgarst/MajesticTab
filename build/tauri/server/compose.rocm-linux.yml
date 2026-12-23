@@ -1,0 +1,14 @@
+# Splits on an AMD graphics card on a Linux host, through ROCm in place of WebGPU (README.md). Not tested.
+#   docker compose -f compose.yml -f compose.rocm-linux.yml up -d --build
+# For Docker Desktop on Windows, use compose.rocm.yml.
+services:
+  majestictab:
+    build:
+      args:
+        GPU: rocm
+    # ROCm's way to the card. compose.yml passes in /dev/dri, which it needs too
+    devices:
+      - /dev/kfd:/dev/kfd
+    environment:
+      # Off: that is how the image reaches a card under WSL2
+      HSA_ENABLE_DXG_DETECTION: "0"

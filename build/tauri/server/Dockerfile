@@ -1,6 +1,6 @@
 # The MajesticTab server (README.md beside this file). Build from the repository root; compose.yml beside this file does that.
 # FFmpeg is Debian's package, installed when you build: no image is published.
-# GPU=rocm builds the image that splits on an AMD card through ROCm instead (compose.rocm.yml), on Ubuntu with AMD's
+# GPU=rocm builds the image that splits on an AMD card through ROCm instead (compose.rocm.yml, compose.rocm-linux.yml), on Ubuntu with AMD's
 # packages. Every stage it does not need is skipped.
 
 ARG GPU=none

@@ -5,6 +5,6 @@
 server=/usr/local/libexec/majestictab-server
 [ "$(id -u)" = 0 ] || exec "$server" "$@"
 user=${MT_USER:-1000:1000}
-groups=$(stat -c %g /dev/dri/renderD* 2>/dev/null | sort -u | paste -sd, -)
+groups=$(stat -c %g /dev/dri/renderD* /dev/kfd 2>/dev/null | sort -u | paste -sd, -)
 if [ -n "$groups" ]; then set -- --groups="$groups" -- "$server" "$@"; else set -- --clear-groups -- "$server" "$@"; fi
 exec setpriv --no-new-privs --reuid="${user%%:*}" --regid="${user##*:}" "$@"

@@ -84,6 +84,16 @@ docker compose -f compose.yml -f compose.rocm.yml up -d --build
 
 It is tested on an RX 9070 XT only. There, an 11-minute song split in 35 seconds, against 169 seconds on a Ryzen 7 7800X3D.
 
+### ROCm on a Linux host (not tested)
+
+A Linux host splits on an AMD card with the usual image, through WebGPU. You can build the ROCm image there instead, which may be faster for a card that ROCm supports:
+
+```bash
+docker compose -f compose.yml -f compose.rocm-linux.yml up -d --build
+```
+
+Nobody has run this yet. Before you keep the stems, compare them with stems from the usual image: under WSL2, ROCm once wrote wrong stems without reporting an error.
+
 ## Cast to TV
 
 On Linux, put the server on the host's network and it finds your Google Cast TVs:
