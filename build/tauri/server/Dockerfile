@@ -56,9 +56,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && rm -rf /var/lib/apt/lists/* /tmp/rocdxg.deb \
     && install -d -o 1000 -g 1000 /config /library
 COPY --from=onnxruntime-rocm /onnxruntime/ /usr/local/lib/onnxruntime/
+# AMD_SERIALIZE_KERNEL: without it, under WSL2, MIGraphX hands back a segment's results before the card has made them,
+# and the stems are wrong (ROCm 7.2.4). Do not remove it without comparing stems with the processor's.
 ENV ORT_DYLIB_PATH=/usr/local/lib/onnxruntime/libonnxruntime.so.1.23.2 \
     LD_LIBRARY_PATH=/usr/lib/wsl/lib:/opt/rocm/lib \
     HSA_ENABLE_DXG_DETECTION=1 \
+    AMD_SERIALIZE_KERNEL=3 \
     ORT_MIGRAPHX_MODEL_CACHE_PATH=/config/migraphx-7.2.4
 
 FROM debian:trixie-slim AS runtime-none

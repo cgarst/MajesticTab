@@ -78,11 +78,11 @@ docker compose -f compose.yml -f compose.rocm.yml up -d --build
 ```
 
 - You need a card that ROCm supports under WSL2, such as a Radeon RX 9070 XT, and a current AMD driver for Windows. Nothing else has to be installed.
-- The image takes about 17 GB of disk space, and the first build downloads several gigabytes.
+- The image takes about 16 GB of disk space, and the first build downloads several gigabytes.
 - The first split prepares the model for the card, which takes about five minutes. The result is kept in the `config` volume, so later splits start in seconds.
 - Keep both `-f` files in every later `docker compose up`, or Compose goes back to the usual image.
 
-It is tested on an RX 9070 XT only, where the model runs about 25 times as fast as on a Ryzen 7 7800X3D.
+It is tested on an RX 9070 XT only. There, an 11-minute song split in 35 seconds, against 169 seconds on a Ryzen 7 7800X3D.
 
 ## Cast to TV
 
