@@ -1,1 +1,2 @@
-- Bug fixes and stability improvements
+- Bring a tab or audio from a web search straight back to its song
+- Bulk search now has separate tab and audio searches, and maps what it adds

@@ -1,1 +1,5 @@
-- Bug fixes and stability improvements
+- Bring a tab or audio from a web search straight back to its song
+- Bulk search now has separate tab and audio searches, and maps what it adds
+- Windows, Mac and Linux: cast to a TV from a web browser on Remote access
+- Windows and Mac: keep running in the tray or menu bar, and open at login
+- Linux: split songs into stems on your graphics card, and self-host with Docker
