@@ -1,1 +1,2 @@
-- Bug fixes and stability improvements
+- Settings can point to your own MusicBrainz and Cover Art Archive instances
+- Stem splitting can use your own htdemucs_6s ONNX model file in place of the download
