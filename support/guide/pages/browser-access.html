@@ -74,6 +74,9 @@ sudo systemctl restart docker</code></pre>
 <pre><code>docker compose -f compose.yml -f compose.rocm.yml up -d --build</code></pre>
 <p>This image takes about 16&nbsp;GB of disk space. The first split takes about five minutes longer, because the server prepares the model for the graphics card. Include both <code>-f</code> files each time you run <code>docker compose up</code>.</p>
 
+<p>On a Linux computer, you can also build the server with ROCm for an AMD graphics card that ROCm supports. We haven't tested this, so compare the stems with stems from the usual server before you keep them.</p>
+<pre><code>docker compose -f compose.yml -f compose.rocm-linux.yml up -d --build</code></pre>
+
 <h2>Cast to a TV</h2>
 <ol>
   <li>In the browser, open a Guitar Pro tab from your library.</li>
