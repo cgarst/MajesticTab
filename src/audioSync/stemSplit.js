@@ -19,6 +19,7 @@ import { makeProvenance } from '../provenance.js';
 export const SPLIT_TOOL = 'Demucs htdemucs_6s';
 const RATE = 44100;
 const CHUNK_FRAMES = 1 << 18;
+const MODEL_PIECE = 1 << 21;
 const PROGRESS_EVENT = 'stem-split-progress';
 /** A part quieter than this is not in the song (the model gives a faint trace of what it did not hear). */
 const SILENT_DB = -60;
@@ -39,7 +40,7 @@ const tauri = () => globalThis.window?.__TAURI__;
 
 let status = null;
 
-/** What the native side says (`{ modelInstalled, modelBytes, bundled, running, graphics, background }`), or null where this build cannot split. */
+/** What the native side says (`{ modelInstalled, modelBytes, customModel, bundled, running, graphics, background }`), or null where this build cannot split. */
 export async function splitStatus({ fresh = false } = {}) {
     if (!tauri()?.core || !(await aacSupported())) return null;
     if (!status) note({ invoke: (c, a) => tauri().core.invoke(c, a) }, 'the page loaded');
@@ -52,6 +53,19 @@ export const useCpuOnly = () => { try { return localStorage.getItem(DEVICE_KEY) 
 export const setCpuOnly = (on) => { try { if (on) localStorage.setItem(DEVICE_KEY, '1'); else localStorage.removeItem(DEVICE_KEY); } catch { /* optional */ } };
 
 export const removeModel = () => tauri().core.invoke('stem_split_remove_model');
+
+/** Back to the app's own model, leaving what a person supplied behind. */
+export const useDefaultModel = () => tauri().core.invoke('stem_split_default_model');
+
+/** Sends a model file the person chose to the native side, which checks it and keeps it, or says why not. */
+export async function importModel(file, invoke = (command, args) => tauri().core.invoke(command, args)) {
+    await invoke('stem_split_model_begin');
+    for (let at = 0; at < file.size; at += MODEL_PIECE) {
+        const bytes = new Uint8Array(await file.slice(at, at + MODEL_PIECE).arrayBuffer());
+        await invoke('stem_split_model_append', audioMessage(bytes));
+    }
+    await invoke('stem_split_model_finish', { name: file.name });
+}
 
 /** This device only: the split of this recording started and never ended, as when the system closed the app. */
 export const splitUnfinished = (audioId) => { try { return localStorage.getItem(UNFINISHED_KEY) === String(audioId); } catch { return false; } };

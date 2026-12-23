@@ -116,6 +116,41 @@ function makeInstanceRow(key, title, help, publicHost) {
     return row(title, help, input);
 }
 
+/** The separation model in use, with a way to give another; nothing where this build cannot split. */
+async function fillModelGroup(host) {
+    const [{ splitStatus, useDefaultModel }, { chooseModel, MODEL_GUIDE }] = await Promise.all([
+        import('../audioSync/stemSplit.js'), import('../audioSync/chooseModel.js'),
+    ]);
+    const info = await splitStatus({ fresh: true });
+    if (!info) return;
+    const button = (label, onClick) => {
+        const b = el('button', 'btn btn-sm srow-ghost', label);
+        b.type = 'button';
+        b.addEventListener('click', () => onClick(b));
+        return b;
+    };
+    const redraw = () => fillModelGroup(host);
+    const choose = button('Choose file', (b) => chooseModel({
+        onBusy: (busy) => { b.disabled = busy; b.textContent = busy ? 'Checking' : 'Choose file'; },
+        onDone: redraw,
+    }));
+    const back = info.customModel && button('Use the default', async () => {
+        try {
+            await useDefaultModel();
+        } catch (e) {
+            (await import('./toast.js')).showToast(String(e?.message || e), 'warning');
+        }
+        redraw();
+    });
+    const r = row('Stem separation model', 'Accepts Demucs htdemucs_6s as an ONNX file.', back, choose);
+    const help = r.querySelector('.st span');
+    const link = el('a', '', 'How to get one');
+    Object.assign(link, { href: MODEL_GUIDE, target: '_blank', rel: 'noopener noreferrer' });
+    if (info.customModel) help.textContent = `Using your file: ${info.customModel}.`;
+    help.append(' ', link);
+    host.replaceChildren(group('Stem separation', r));
+}
+
 /** A row of choices. `current` reads the value shown; the returned element's refresh() reads it again. */
 export function makeChoice(label, options, current, onPick) {
     const seg = el('div', 'hud-pill-group defaults-pills');
@@ -795,6 +830,13 @@ export function initSettingsPage() {
     if (libraryRows) panes.library?.appendChild(group('Metadata instances',
         makeInstanceRow(MB_INSTANCE_KEY, 'MusicBrainz instance', 'Where song, artist and album details come from.', 'musicbrainz.org'),
         makeInstanceRow(ART_INSTANCE_KEY, 'Cover Art Archive instance', 'Where album covers come from.', 'coverartarchive.org')));
+    // A person's own separation model, where this device splits (stemSplit.js)
+    if (libraryRows && !remote) {
+        const host = el('div', 'model-host');
+        panes.library?.appendChild(host);
+        fillModelGroup(host);
+        refreshers.push(() => fillModelGroup(host));
+    }
     const danger = taskGroup('Danger zone',
         ...[...oldLibTask, taskRow('cache', 'Clear cached data', 'Covers, downloads and library index, kept only to load faster.', 'Clear', true),
             remote ? [] : taskRow('delete', 'Delete all data', 'Removes your library, setlists and settings from this device.', 'Delete', true)]);

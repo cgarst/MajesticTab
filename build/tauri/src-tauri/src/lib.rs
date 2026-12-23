@@ -533,6 +533,14 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         #[cfg(stem_split)]
         stem_split::stem_split_remove_model,
         #[cfg(stem_split)]
+        stem_split::stem_split_model_begin,
+        #[cfg(stem_split)]
+        stem_split::stem_split_model_append,
+        #[cfg(stem_split)]
+        stem_split::stem_split_model_finish,
+        #[cfg(stem_split)]
+        stem_split::stem_split_default_model,
+        #[cfg(stem_split)]
         stem_split::stem_split_note,
         cast::cast_discover,
         cast::cast_segment_put,
@@ -652,6 +660,14 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         stem_split::stem_split_end,
         #[cfg(stem_split)]
         stem_split::stem_split_remove_model,
+        #[cfg(stem_split)]
+        stem_split::stem_split_model_begin,
+        #[cfg(stem_split)]
+        stem_split::stem_split_model_append,
+        #[cfg(stem_split)]
+        stem_split::stem_split_model_finish,
+        #[cfg(stem_split)]
+        stem_split::stem_split_default_model,
         #[cfg(stem_split)]
         stem_split::stem_split_note,
         cast::cast_discover,

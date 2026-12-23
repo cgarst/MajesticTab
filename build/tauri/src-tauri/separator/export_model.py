@@ -3,10 +3,12 @@
 
     uv run build/tauri/src-tauri/separator/export_model.py --out <folder>
 
+Anyone can run this to make the model themselves and choose it in the app (Settings, Data management).
+
 The model takes `mix` [1,2,343980] and its spectrogram `mag` [1,4,2048,336] and gives `spec` [1,6,4,2048,336] and
 `wave` [1,6,2,343980]; a source is istft(spec) + wave. Its large weights are stored as float16, which halves the download,
 and are cast back to float32 as it runs. The spectrogram and its inverse are done by src/spec.rs,
-whose golden values this writes too. After a new export, put the printed size and SHA-256 in src/model.rs,
+whose golden values --golden writes. After a new export, put the printed size and SHA-256 in src/model.rs,
 under a new file name and release.
 
 The pins matter: this reaches into HTDemucs 4.0.1.
@@ -105,7 +107,8 @@ def sdr(want, got):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", required=True, type=Path, help="where to write the model")
-    ap.add_argument("--golden", type=Path, default=ROOT / "tests/golden/spec.bin")
+    ap.add_argument("--golden", type=Path, nargs="?", const=ROOT / "tests/golden/spec.bin",
+                    help="also write the test values for src/spec.rs (for a new export)")
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
@@ -120,7 +123,8 @@ def main():
         other = torch.from_numpy(noise(2, 4 * BINS * FRAMES).reshape(1, 1, 4, BINS, FRAMES))
         wave = ispec(as_complex(other), SEGMENT)
         golden = np.concatenate([mag.numpy().ravel()[::GOLDEN_STEP], wave.numpy().ravel()[::GOLDEN_STEP]])
-        args.golden.write_bytes(golden.astype("<f4").tobytes())
+        if args.golden:
+            args.golden.write_bytes(golden.astype("<f4").tobytes())
 
         reference = model(mix * 0.3)
         core = Core(model)

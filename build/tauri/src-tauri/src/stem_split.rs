@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use base64::Engine as _;
-use separator::engine::{Device, Ort};
+use separator::engine::{self, Device, Ort};
 use separator::{chunks, model, Error, NAMES};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -48,6 +48,8 @@ static CANCEL: AtomicBool = AtomicBool::new(false);
 pub struct Status {
     model_installed: bool,
     model_bytes: u64,
+    /// The name of a model file the person supplied, used in place of the app's own.
+    custom_model: Option<String>,
     /// The model came with the app, so there is nothing to download or remove.
     bundled: bool,
     running: bool,
@@ -108,8 +110,10 @@ pub fn stem_split_status(app: AppHandle) -> Result<Status, String> {
     if !ios::enough_memory(Device::CoreMl) {
         return Err("This device does not have enough memory to split songs".into());
     }
+    let custom_model = model::custom(&models(&app)?).map(|(_, name)| name);
     Ok(Status {
-        model_installed: BUNDLED || installed(&models(&app)?),
+        model_installed: custom_model.is_some() || BUNDLED || installed(&models(&app)?),
+        custom_model,
         bundled: BUNDLED,
         model_bytes: model::MODEL.size,
         running: RUNNING.load(Ordering::SeqCst),
@@ -151,16 +155,21 @@ pub fn stem_split_begin(app: AppHandle, frames: u64) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-pub fn stem_split_append(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+/// The bytes of a piece the page sent.
+fn sent<'a>(request: &'a tauri::ipc::Request<'_>) -> Result<Cow<'a, [u8]>, String> {
     // Android's webview cannot send bytes as they are, so there they come as base64 text
-    let bytes = match request.body() {
+    Ok(match request.body() {
         tauri::ipc::InvokeBody::Raw(bytes) => Cow::Borrowed(bytes.as_slice()),
         tauri::ipc::InvokeBody::Json(body) => {
-            let text = body.get("base64").and_then(|v| v.as_str()).ok_or("Expected audio")?;
-            Cow::Owned(base64::engine::general_purpose::STANDARD.decode(text).map_err(self::text)?)
+            let encoded = body.get("base64").and_then(|v| v.as_str()).ok_or("Expected bytes")?;
+            Cow::Owned(base64::engine::general_purpose::STANDARD.decode(encoded).map_err(text)?)
         }
-    };
+    })
+}
+
+#[tauri::command]
+pub fn stem_split_append(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let bytes = sent(&request)?;
     if CANCEL.load(Ordering::SeqCst) {
         return Err(CANCELLED.into());
     }
@@ -203,17 +212,20 @@ fn run(app: &AppHandle, cpu: bool) -> Result<Outcome, Error> {
         }
         let _ = app.emit(PROGRESS, Progress { phase, percent });
     };
-    let file = if BUNDLED {
-        models.join(model::MODEL.file)
-    } else {
-        model::ensure(&model::MODEL, &models, &CANCEL, &mut |p| say("model", p))?
+    // Kept per model, so a new model does not meet what was compiled for the old one
+    let (file, key) = match model::custom(&models) {
+        Some((file, _)) => {
+            let key = model::digest(&file)?;
+            (file, key)
+        }
+        None if BUNDLED => (models.join(model::MODEL.file), model::MODEL.sha256.into()),
+        None => (model::ensure(&model::MODEL, &models, &CANCEL, &mut |p| say("model", p))?, model::MODEL.sha256.into()),
     };
     let mix = dir.join("mix.f32");
 
     let first = if cpu { Device::Cpu } else { Device::available()[0] };
     let separate = |device: Device| {
-        // Kept per model, so a new model does not meet what was compiled for the old one
-        let cache = models.join(format!("{}-cache", device.name())).join(&model::MODEL.sha256[..16]);
+        let cache = models.join(format!("{}-cache", device.name())).join(&key[..16]);
         host::separate(app, device, &file, &dir, &cache, &say)
     };
     let (device, separated) = match separate(first) {
@@ -675,6 +687,59 @@ pub fn stem_split_remove_model(app: AppHandle) -> Result<(), String> {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(text(error)),
         _ => Ok(()),
     }
+}
+
+/// The most a supplied model may be: several times the size of the app's own.
+const MOST_MODEL: u64 = 512 << 20;
+const IMPORT: &str = "import.part";
+
+/// Starts taking a model file the person chose, sent in pieces.
+#[tauri::command]
+pub fn stem_split_model_begin(app: AppHandle) -> Result<(), String> {
+    if RUNNING.load(Ordering::SeqCst) {
+        return Err("A song is being split".into());
+    }
+    let dir = models(&app)?;
+    fs::create_dir_all(&dir).map_err(text)?;
+    File::create(dir.join(IMPORT)).map(drop).map_err(text)
+}
+
+#[tauri::command]
+pub fn stem_split_model_append(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let bytes = sent(&request)?;
+    let mut file = OpenOptions::new().append(true).open(models(&app)?.join(IMPORT)).map_err(text)?;
+    if file.metadata().map_err(text)?.len() + bytes.len() as u64 > MOST_MODEL {
+        return Err("The file is too large".into());
+    }
+    file.write_all(&bytes).map_err(text)
+}
+
+/// Checks what was sent and uses it from now on. `name` is the file's.
+#[tauri::command]
+pub async fn stem_split_model_finish(app: AppHandle, name: String) -> Result<(), String> {
+    let dir = models(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let part = dir.join(IMPORT);
+        let kept = engine::check(&part)
+            .map_err(|why| {
+                eprintln!("stem split: the model file {name} was refused: {why}");
+                "This isn't a compatible htdemucs_6s file.".into()
+            })
+            .and_then(|()| model::keep(&model::MODEL, &part, &dir, &name).map_err(text));
+        let _ = fs::remove_file(&part);
+        kept
+    })
+    .await
+    .map_err(text)?
+}
+
+/// Goes back to the app's own model.
+#[tauri::command]
+pub fn stem_split_default_model(app: AppHandle) -> Result<(), String> {
+    if RUNNING.load(Ordering::SeqCst) {
+        return Err("A song is being split".into());
+    }
+    model::forget_custom(&models(&app)?).map_err(text)
 }
 
 #[cfg(test)]

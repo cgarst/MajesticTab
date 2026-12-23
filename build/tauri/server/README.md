@@ -56,6 +56,14 @@ Point the proxy at `http://<the server>:47814`. Then:
 
 Set `MT_ALLOW_CHANGES=1`, then use **Tools > Bulk separation** in a browser. The server downloads the model (about 75 MB) the first time and splits one song at a time, on a graphics card if it has one (below), else on the processor. It needs about 3 GB of free memory.
 
+To use your own model file instead of the download ([how to get one](https://majestictab.zathu.net/guide/original-audio.html#use-your-own-separation-model)), copy it into the `config` volume:
+
+```sh
+docker compose cp htdemucs_6s_split_1.onnx majestictab:/config/models/custom.onnx
+```
+
+Delete that file to go back.
+
 The server does not write the stems itself. A signed-in browser with the app open adds them to the library when they are ready. Until then they wait in the `config` volume, for 14 days at most.
 
 ### Split on a graphics card

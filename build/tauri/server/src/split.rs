@@ -250,9 +250,10 @@ impl Shared {
                 json!([id, value])
             })
             .collect();
-        let installed = fs::metadata(self.models.join(model::MODEL.file)).is_ok_and(|m| m.len() == model::MODEL.size);
+        let custom = model::custom(&self.models).map(|(_, name)| name);
+        let installed = custom.is_some() || fs::metadata(self.models.join(model::MODEL.file)).is_ok_and(|m| m.len() == model::MODEL.size);
         json!({
-            "info": { "modelInstalled": installed, "modelBytes": model::MODEL.size, "bundled": false, "running": state.current.is_some(), "graphics": if card().is_some() { "card" } else { "none" }, "background": false, "server": true },
+            "info": { "modelInstalled": installed, "customModel": custom, "modelBytes": model::MODEL.size, "bundled": false, "running": state.current.is_some(), "graphics": if card().is_some() { "card" } else { "none" }, "background": false, "server": true },
             "run": {
                 "running": state.current.is_some() || !state.queue.is_empty(),
                 "current": state.current.as_ref().map(|j| &j.id),
@@ -527,7 +528,8 @@ impl Shared {
                 return Err(format!("Not enough free memory: splitting needs {:.1} GB and {:.1} GB is free", LEAST_MEMORY as f64 / 1e9, free as f64 / 1e9));
             }
         }
-        let downloaded = !fs::metadata(self.models.join(model::MODEL.file)).is_ok_and(|m| m.len() == model::MODEL.size);
+        let custom = model::custom(&self.models).map(|(path, _)| path);
+        let downloaded = custom.is_none() && !fs::metadata(self.models.join(model::MODEL.file)).is_ok_and(|m| m.len() == model::MODEL.size);
         let say = |phase: &'static str, percent: usize| self.progress(&job.id, phase, percent, downloaded);
 
         say("read", 0);
@@ -550,9 +552,12 @@ impl Shared {
         }
         say("read", 100);
 
-        let model = model::ensure(&model::MODEL, &self.models, &self.cancel, &mut |p| say("model", p)).map_err(|e| {
-            if self.cancel.load(Ordering::SeqCst) { CANCELLED.into() } else { text(e) }
-        })?;
+        let model = match custom {
+            Some(path) => path,
+            None => model::ensure(&model::MODEL, &self.models, &self.cancel, &mut |p| say("model", p)).map_err(|e| {
+                if self.cancel.load(Ordering::SeqCst) { CANCELLED.into() } else { text(e) }
+            })?,
+        };
         self.check()?;
         say("prepare", 0);
         let (files, peak) = self.separate(&model, work, &say)?;

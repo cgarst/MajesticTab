@@ -8,6 +8,7 @@ import { getFolderLibrary, fileForPath } from '../folderLibraryPath.js';
 import { readEmbeddedAudioCache, checkEmbeddedTabs } from '../storage/embeddedAudioCache.js';
 import { pathPlayerKey, pathAudioId, pathWritesDone, keyStorage } from '../folderLibraryPlayer.js';
 import { splitRecording, splitStatus, useCpuOnly, setCpuOnly } from '../audioSync/stemSplit.js';
+import { chooseModel } from '../audioSync/chooseModel.js';
 import { slotFileKey, slotSourceKey } from '../audioSync/slotKeys.js';
 import { getEmbeddedSyncPoints } from '../audioSync/realAudioController.js';
 import { saveRecord } from '../audioSync/syncStore.js';
@@ -253,6 +254,8 @@ export function renderBulkStemsTool(container) {
         const stats = [baseStats, summaryText].filter(Boolean).join(' · ');
         const showArtist = artists.length > 1;
         const showGpu = !remote && card && songs.length;
+        // Only where the file dialog is on the machine that splits
+        const showChoose = !remote && !info.server && !info.modelInstalled && !running && songs.length;
         root.innerHTML = `
           <p class="ct-sub">Make guitar, bass, drums, keys and vocal stems from each song’s full band audio, from an audio file or from inside its Guitar Pro tab. ${esc(needs)}</p>
           ${stats ? `<div class="be-stats-row" role="status">${esc(stats)}</div>` : ''}
@@ -271,7 +274,7 @@ export function renderBulkStemsTool(container) {
             </label>` : ''}
           </div>` : ''}
           ${progress}${run?.error ? `<p class="ct-sub fill-error" role="alert">${esc(run.error)}</p>` : ''}
-          ${action ? `<div class="be-actions">${action}</div>` : ''}
+          ${action || showChoose ? `<div class="be-actions">${action}${showChoose ? '<button type="button" class="ct-text" data-act="choose-model">Choose model file</button>' : ''}</div>` : ''}
           ${scoped.length ? `<div class="missingtabs-list" role="list" aria-label="Songs without stems">${scoped.map(rowHtml).join('')}</div>` : ''}`;
     }
 
@@ -293,6 +296,7 @@ export function renderBulkStemsTool(container) {
         const { act, songId } = button.dataset;
         const scoped = artist ? songs.filter((s) => s.artist === artist) : songs;
         if (act === 'stop') run?.stop();
+        else if (act === 'choose-model') chooseModel({ onDone: async () => { info = await splitStatus(); render(); } });
         else if (act === 'split-all') startRun(scoped.filter((s) => !excluded.has(s.id) && run?.items.get(s.id)?.state !== 'done'));
         else if (act === 'split-song') startRun(songs.filter((s) => s.id === songId));
         else if (act === 'select-all' || act === 'select-none') {

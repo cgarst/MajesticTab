@@ -4,7 +4,7 @@ use std::path::Path;
 
 use ort::session::Session;
 use ort::session::builder::GraphOptimizationLevel;
-use ort::value::TensorRef;
+use ort::value::{Outlet, TensorElementType, TensorRef, ValueType};
 
 use crate::spec::SPEC_LEN;
 use crate::{BINS, FRAMES, SEGMENT, SOURCES};
@@ -60,6 +60,36 @@ impl Device {
 
 pub struct Ort {
     session: Session,
+}
+
+/// The tensors a model must take and give, by name and shape.
+const INPUTS: [(&str, &[usize]); 2] = [("mix", &[1, 2, SEGMENT]), ("mag", &[1, 4, BINS, FRAMES])];
+const OUTPUTS: [(&str, &[usize]); 2] = [("spec", &[1, SOURCES, 4, BINS, FRAMES]), ("wave", &[1, SOURCES, 2, SEGMENT])];
+
+/// Whether the file at `model` loads and has htdemucs_6s's inputs and outputs, as export_model.py writes them. It says
+/// that the file can be run, not that it separates well.
+pub fn check(model: &Path) -> Result<(), String> {
+    let builder = Session::builder(environment()?).map_err(text)?;
+    let mut builder = builder.with_optimization_level(GraphOptimizationLevel::Disable).map_err(text)?;
+    let session = builder.commit_from_file(model).map_err(text)?;
+    fits(&INPUTS, session.inputs())?;
+    fits(&OUTPUTS, session.outputs())
+}
+
+/// A dimension the file leaves open is accepted: a run checks the lengths it gets.
+fn fits(wanted: &[(&str, &[usize])], found: &[Outlet]) -> Result<(), String> {
+    for (name, shape) in wanted {
+        let fits = found.iter().filter(|o| o.name() == *name).any(|o| match o.dtype() {
+            ValueType::Tensor { ty: TensorElementType::Float32, shape: found, .. } => {
+                found.len() == shape.len() && found.iter().zip(*shape).all(|(&d, &want)| d < 0 || d == want as i64)
+            }
+            _ => false,
+        });
+        if !fits {
+            return Err(format!("the model has no {name} of shape {shape:?}"));
+        }
+    }
+    Ok(())
 }
 
 /// ONNX Runtime takes one environment in a process, so it is made once and kept: iOS runs every split in the app.
@@ -179,6 +209,39 @@ impl Engine for Ort {
             Ok(data.to_vec())
         };
         Ok(Output { spec: take("spec", SOURCES * SPEC_LEN)?, wave: take("wave", SOURCES * 2 * SEGMENT)? })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn outlets(wanted: &[(&str, &[usize])], change: impl Fn(&str, &mut Vec<i64>)) -> Vec<Outlet> {
+        wanted
+            .iter()
+            .map(|(name, shape)| {
+                let mut shape: Vec<i64> = shape.iter().map(|&d| d as i64).collect();
+                change(name, &mut shape);
+                let dimension_symbols = ort::value::SymbolicDimensions::empty(shape.len());
+                Outlet::new(*name, ValueType::Tensor { ty: TensorElementType::Float32, shape: shape.into(), dimension_symbols })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn takes_the_six_stem_shapes_and_no_others() {
+        assert!(fits(&OUTPUTS, &outlets(&OUTPUTS, |_, _| {})).is_ok());
+        assert!(fits(&OUTPUTS, &outlets(&OUTPUTS, |_, shape| shape[0] = -1)).is_ok());
+        let four_stems = outlets(&OUTPUTS, |_, shape| shape[1] = 4);
+        assert!(fits(&OUTPUTS, &four_stems).unwrap_err().contains("spec"));
+        assert!(fits(&INPUTS, &outlets(&OUTPUTS, |_, _| {})).is_err());
+    }
+
+    /// Run with MT_MODEL=<the released file> to check the shapes against the real model.
+    #[test]
+    #[ignore]
+    fn accepts_the_released_model() {
+        check(Path::new(&std::env::var("MT_MODEL").expect("MT_MODEL"))).unwrap();
     }
 }
 

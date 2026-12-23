@@ -25,6 +25,64 @@ pub const MODEL: Model = Model {
     sha256: "f4a0034d5f186ebdb80b2eded9913f948119bf985aa94e02763e8c240d89e8a1",
 };
 
+/// A model file a person supplied, kept in the same folder and used in place of `MODEL`. Any htdemucs_6s network with
+/// export_model.py's inputs and outputs will do (engine::check), so it has no expected size or checksum.
+pub const CUSTOM: &str = "custom.onnx";
+/// Beside it, the name the file had when it was chosen. One put in the folder by hand has none.
+const CUSTOM_NAME: &str = "custom.name";
+
+/// The supplied model in `dir` and the name to show for it, when there is one.
+pub fn custom(dir: &Path) -> Option<(PathBuf, String)> {
+    let path = dir.join(CUSTOM);
+    if !path.is_file() {
+        return None;
+    }
+    let name = fs::read_to_string(dir.join(CUSTOM_NAME)).unwrap_or_else(|_| CUSTOM.into());
+    Some((path, name))
+}
+
+/// Keeps the file at `part`, which has passed engine::check, as the model in `dir`. A copy of `model` itself is kept
+/// as the downloaded one would be, and replaces a supplied one.
+pub fn keep(model: &Model, part: &Path, dir: &Path, name: &str) -> Result<(), Error> {
+    if fs::metadata(part)?.len() == model.size && digest(part)? == model.sha256 {
+        fs::rename(part, dir.join(model.file))?;
+        return forget_custom(dir);
+    }
+    forget_custom(dir)?;
+    fs::write(dir.join(CUSTOM_NAME), name)?;
+    fs::rename(part, dir.join(CUSTOM))?;
+    Ok(())
+}
+
+/// Removes a supplied model, so that `MODEL` is used again.
+pub fn forget_custom(dir: &Path) -> Result<(), Error> {
+    for file in [CUSTOM, CUSTOM_NAME] {
+        match fs::remove_file(dir.join(file)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// The SHA-256 of a file, in hex: what was compiled for one model is kept under this.
+pub fn digest(path: &Path) -> Result<String, Error> {
+    let mut file = File::open(path)?;
+    let mut hash = Sha256::new();
+    let mut buffer = vec![0u8; 1 << 16];
+    loop {
+        match file.read(&mut buffer)? {
+            0 => break,
+            n => hash.update(&buffer[..n]),
+        }
+    }
+    Ok(hex(&hash.finalize()))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// The path of the model in `dir`, downloading it when it is not there. `progress` is called with the percentage.
 pub fn ensure(model: &Model, dir: &Path, cancel: &AtomicBool, progress: &mut dyn FnMut(usize)) -> Result<PathBuf, Error> {
     let path = dir.join(model.file);
@@ -76,8 +134,7 @@ fn download(model: &Model, part: &Path, cancel: &AtomicBool, progress: &mut dyn 
     if got != model.size {
         return Err(failed(format!("got {got} bytes instead of {}", model.size)));
     }
-    let digest: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    if digest != model.sha256 {
+    if hex(&hash.finalize()) != model.sha256 {
         return Err(failed("the file's checksum does not match".into()));
     }
     file.sync_all()?;
@@ -155,6 +212,33 @@ mod tests {
         fs::write(dir.0.join("model.onnx.part"), b"junk").unwrap();
         let path = fetch(&model(serve(BODY.len()), None), &dir.0).unwrap();
         assert_eq!(fs::read(path).unwrap(), BODY);
+        assert_eq!(left(&dir.0), 1);
+    }
+
+    #[test]
+    fn keeps_a_supplied_model_until_it_is_forgotten() {
+        let dir = Scratch::new();
+        let model = model("unused", None);
+        let part = dir.0.join("import.part");
+        fs::write(&part, b"another network").unwrap();
+        keep(&model, &part, &dir.0, "mine.onnx").unwrap();
+        let (path, name) = custom(&dir.0).unwrap();
+        assert_eq!((fs::read(path).unwrap(), name.as_str()), (b"another network".to_vec(), "mine.onnx"));
+        forget_custom(&dir.0).unwrap();
+        assert!(custom(&dir.0).is_none());
+        assert_eq!(left(&dir.0), 0);
+    }
+
+    #[test]
+    fn a_copy_of_the_default_is_not_a_supplied_model() {
+        let dir = Scratch::new();
+        let model = model("unused", None);
+        let part = dir.0.join("import.part");
+        fs::write(dir.0.join(CUSTOM), b"an earlier choice").unwrap();
+        fs::write(&part, BODY).unwrap();
+        keep(&model, &part, &dir.0, "copy.onnx").unwrap();
+        assert!(custom(&dir.0).is_none());
+        assert_eq!(fs::read(dir.0.join(model.file)).unwrap(), BODY);
         assert_eq!(left(&dir.0), 1);
     }
 

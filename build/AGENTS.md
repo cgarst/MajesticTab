@@ -68,7 +68,7 @@ The `stem-split` Cargo feature (channel capability `stemSplit`, on for `direct`,
 
 **AAC differs by webview** (`aacFile.js` handles both): WebKit returns the encoder's whole ES descriptor where Chromium returns the AudioSpecificConfig, and Apple's decoder leaves out its own 2112 samples on top of the edit list unless the file has the `roll` sample group.
 
-The model is the asset of this repository's `model-htdemucs-6s-split-1` release, a prerelease that is never marked latest (the updater reads the latest release). `build/tauri/src-tauri/separator/export_model.py` makes it; a new export gets a new release and file name, and its size and SHA-256 go into `separator/src/model.rs`. Its tests run from `src-tauri` with `cargo test -p separator`.
+The model is the asset of this repository's `model-htdemucs-6s-split-1` release, a prerelease that is never marked latest (the updater reads the latest release). `build/tauri/src-tauri/separator/export_model.py` makes it; a new export gets a new release and file name, and its size and SHA-256 go into `separator/src/model.rs` (run the script with `--golden` to refresh the test values too). A person can use a file of their own instead (`stem_split_model_*`, kept as `stem-models/custom.onnx`, on the server `/config/models/custom.onnx`): `engine::check` accepts any network with the same input and output shapes, so a model with other shapes needs code. Its tests run from `src-tauri` with `cargo test -p separator`.
 
 ## Scanic from source (F-Droid)
 

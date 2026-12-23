@@ -1,7 +1,7 @@
 // Run with: node --test tests/audioSync/stemSplit.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PARTS, atRate, interleave, splittable, splitRecording, audioMessage, progressReporter } from '../../src/audioSync/stemSplit.js';
+import { PARTS, atRate, interleave, splittable, splitRecording, audioMessage, progressReporter, importModel } from '../../src/audioSync/stemSplit.js';
 import { listRecordingMeta, setRecordingMeta } from '../../src/audioSync/recordingMeta.js';
 
 const memory = () => {
@@ -123,4 +123,18 @@ test('the progress stays "Getting ready" until a stretch of the song is done, an
     report('model', 100);
     report('prepare', 0);
     assert.deepEqual(seen, [['model', 15], ['prepare', 15]]);
+});
+
+test('a model file is sent in pieces and then checked under its name', async () => {
+    const calls = [];
+    const size = (1 << 21) + 3;
+    const file = new File([new Uint8Array(size)], 'mine.onnx');
+    let sent = 0;
+    await importModel(file, async (command, args) => {
+        calls.push(command);
+        if (command === 'stem_split_model_append') sent += args.byteLength;
+        if (command === 'stem_split_model_finish') assert.equal(args.name, 'mine.onnx');
+    });
+    assert.equal(sent, size);
+    assert.deepEqual(calls, ['stem_split_model_begin', 'stem_split_model_append', 'stem_split_model_append', 'stem_split_model_finish']);
 });

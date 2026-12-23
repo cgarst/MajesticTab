@@ -7,7 +7,8 @@ import { getSongKey } from '../songState.js';
 import { setSlotSource, pauseRealAudio, applyEmbeddedAudioMode } from './realAudioController.js';
 import { saveRecord } from './syncStore.js';
 import { adoptStemSet } from './audioFilePlayer.js';
-import { splitRecording, splitStatus, splittable, splitUnfinished, useCpuOnly, setCpuOnly, removeModel } from './stemSplit.js';
+import { splitRecording, splitStatus, splittable, splitUnfinished, useCpuOnly, setCpuOnly, removeModel, useDefaultModel } from './stemSplit.js';
+import { chooseModel } from './chooseModel.js';
 import { showToast } from '../utils/toast.js';
 import { startBackgroundTask } from '../utils/backgroundTask.js';
 
@@ -103,6 +104,8 @@ export async function renderSplit(body, file, opts) {
     const needs = el('p', 'split-caption', `Runs on this device · ${quick ? 'about a minute' : 'a few minutes'}`);
     const download = el('p', 'split-caption', `Downloads a ${size} model first`);
     download.hidden = info.modelInstalled;
+    const own = el('p', 'split-caption', info.customModel ? `Uses your model file, ${info.customModel}` : '');
+    own.hidden = !info.customModel;
 
     const device = el('label', 'split-stems-option');
     const box = el('input', 'form-check-input');
@@ -124,13 +127,21 @@ export async function renderSplit(body, file, opts) {
     phaseEl.setAttribute('role', 'status');
     const stayEl = el('p', 'split-stay', stay);
 
-    const remove = el('button', 'btn btn-sm rec-text-btn split-stems-remove', `Remove the model (${size})`);
+    // One button on the left: a file in place of the download, or a way back from what is there
+    const choose = el('button', 'btn btn-sm rec-text-btn split-stems-remove', 'Choose model file');
+    choose.type = 'button';
+    choose.hidden = info.modelInstalled;
+    choose.addEventListener('click', () => chooseModel({
+        onBusy: (busy) => { choose.disabled = go.disabled = busy; say(busy ? 'Checking the model file' : ''); },
+        onDone: () => renderSplit(body, file, opts),
+    }));
+    const remove = el('button', 'btn btn-sm rec-text-btn split-stems-remove', info.customModel ? 'Use the default model' : `Remove the model (${size})`);
     remove.type = 'button';
-    remove.hidden = !info.modelInstalled || Boolean(info.bundled);
+    remove.hidden = !info.customModel && (!info.modelInstalled || Boolean(info.bundled));
     remove.addEventListener('click', async () => {
         remove.disabled = true;
         try {
-            await removeModel();
+            await (info.customModel ? useDefaultModel() : removeModel());
             await splitStatus({ fresh: true });
             renderSplit(body, file, opts);
         } catch (e) {
@@ -151,13 +162,13 @@ export async function renderSplit(body, file, opts) {
     // idle -> starting (the burst, 450ms) -> running; an error or a stop goes back to idle. Each state shows one layer of
     // text and one row of buttons (both layers share a grid cell, so nothing below the picture moves).
     const idleInfo = el('div', 'split-layer split-layer-idle');
-    idleInfo.append(source, needs, download, ...(card ? [device] : []), note);
+    idleInfo.append(source, needs, download, own, ...(card ? [device] : []), note);
     const runInfo = el('div', 'split-layer split-layer-run');
     runInfo.append(percentEl, phaseEl, stayEl);
     const infoBox = el('div', 'split-info');
     infoBox.append(idleInfo, runInfo);
     const idleRow = el('div', 'split-layer split-row split-layer-idle');
-    idleRow.append(remove, cancel, go);
+    idleRow.append(choose, remove, cancel, go);
     const runRow = el('div', 'split-layer split-row split-layer-run');
     runRow.append(cancelRun);
     const actions = el('div', 'add-stems-actions se-actions split-actions');
