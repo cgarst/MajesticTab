@@ -795,8 +795,10 @@ export function initSettingsPage() {
     libraryPlaceHelp = placeTask[0].querySelector('.st span');
     // Web access has no folder of its own to choose, and deleting everything from a browser would empty the computer's library
     const remote = isWebRemote();
-    if (libraryRows && !remote) panes.library?.appendChild(taskGroup('Library files',
-        [createStorageDiagram()],
+    const storage = libraryRows && !remote ? createStorageDiagram() : null;
+    if (storage) refreshers.push(() => storage.refresh());   // read again each time Settings opens
+    if (storage) panes.library?.appendChild(taskGroup('Library files',
+        [storage],
         placeTask,
         [androidLibraryFilesAvailable() ? makeAndroidLibraryFilesRow() : null]));
     if (panes.webaccess) buildWebAccessPane(panes.webaccess);

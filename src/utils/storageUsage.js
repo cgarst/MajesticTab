@@ -225,6 +225,7 @@ export function createStorageDiagram() {
     let refreshTimer = null;
     const soon = () => { clearTimeout(refreshTimer); refreshTimer = setTimeout(() => { if (root.isConnected) refresh(); }, 400); };
     window.addEventListener('library:refresh', soon);
+    window.addEventListener('libraryDataChanged', soon);   // what an add sends
     root.refresh = refresh;
     draw(lastDevice);
     refresh();
