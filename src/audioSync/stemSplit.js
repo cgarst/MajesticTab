@@ -39,13 +39,25 @@ export const PARTS = [
 const tauri = () => globalThis.window?.__TAURI__;
 
 let status = null;
+let shortOfMemory = false;
 
 /** What the native side says (`{ modelInstalled, modelBytes, customModel, bundled, running, graphics, background }`), or null where this build cannot split. */
 export async function splitStatus({ fresh = false } = {}) {
     if (!tauri()?.core || !(await aacSupported())) return null;
     if (!status) note({ invoke: (c, a) => tauri().core.invoke(c, a) }, 'the page loaded');
-    if (fresh || !status) status = tauri().core.invoke('stem_split_status').catch(() => null);
+    if (fresh || !status) status = tauri().core.invoke('stem_split_status').then(
+        (info) => { shortOfMemory = false; return info; },
+        // The one refusal that is about this device and not the build (stem_split.rs)
+        (error) => { shortOfMemory = /enough memory/.test(String(error)); return null; },
+    );
     return status;
+}
+
+/** Why this device is not offered splitting, where its memory is the reason, else ''. Asked by splitStatus. */
+export function splitMemoryNote(android = /Android/.test(globalThis.navigator?.userAgent || '')) {
+    if (!shortOfMemory) return '';
+    // Android goes by the memory the device has, iOS by what is free to the app
+    return android ? 'Splitting a recording needs about 8 GB of memory.' : 'There is not enough free memory to split a recording.';
 }
 
 /** This device only: keep off the graphics card. */
