@@ -51,8 +51,8 @@ export async function showIOSSharePrompt(file, filename, files = [file]) {
         const sizeStr = formatBytes(files.reduce((sum, f) => sum + f.size, 0));
 
         backdrop.innerHTML = `
-          <div class="theme-modal-card p-4" style="max-width: 420px; width: 90%;">
-            <div class="theme-modal-header d-flex align-items-center justify-content-between mb-3">
+          <div class="theme-modal-card" style="max-width: 420px; width: 90%;">
+            <div class="theme-modal-header">
               <div class="d-flex align-items-center gap-2">
                 <i class="bi-file-earmark-arrow-down text-primary fs-4"></i>
                 <h3 class="theme-modal-title m-0" style="font-size: 17px; font-weight: 600; color: var(--ink);">Export ready</h3>
@@ -61,16 +61,17 @@ export async function showIOSSharePrompt(file, filename, files = [file]) {
                 <i class="bi-x-lg"></i>
               </button>
             </div>
-            <div class="theme-modal-body mb-4">
-              <p style="color: var(--ink2); font-size: 13.5px; margin-bottom: 12px;">Your export is ready to save to your iPhone or share:</p>
-              <div style="background: var(--s2); border-radius: var(--r-control); padding: 10px 14px; color: var(--ink); font-weight: 500; font-size: 13.5px;" class="text-truncate">
-                ${safeName(filename)} <span style="color: var(--ink2); font-weight: 400; font-size: 12px; margin-left: 6px;">(${sizeStr})</span>
+            <div class="theme-modal-body">
+              <p style="color: var(--ink2); font-size: 13.5px; margin: 0;">Your export is ready to share:</p>
+              <div style="background: var(--s2); border-radius: var(--r-control); padding: 10px 14px; color: var(--ink); font-weight: 500; font-size: 13.5px; overflow-wrap: anywhere;">
+                ${safeName(filename)}
+                <div style="color: var(--ink2); font-weight: 400; font-size: 12px;">${sizeStr}</div>
               </div>
             </div>
             <div class="theme-modal-footer d-flex gap-2 justify-content-end">
               <button type="button" class="btn btn-theme-outline btn-sm px-3" id="iosBulkShareCancelBtn">Cancel</button>
               <button type="button" class="btn btn-theme-primary btn-sm px-3 d-flex align-items-center gap-2" id="iosBulkShareActionBtn">
-                <i class="bi-share"></i> Save / Share
+                <i class="bi-share"></i> Share
               </button>
             </div>
           </div>

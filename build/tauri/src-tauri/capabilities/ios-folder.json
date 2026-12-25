@@ -13,6 +13,12 @@
     "ios-folder:allow-fetch",
     "ios-folder:allow-replace",
     "ios-folder:allow-move",
-    "ios-folder:allow-remove"
+    "ios-folder:allow-remove",
+    "ios-folder:allow-export",
+    "fs:allow-mkdir",
+    "fs:allow-open",
+    "fs:allow-write",
+    "fs:allow-remove",
+    { "identifier": "fs:scope", "allow": [{ "path": "$APPCACHE/export" }, { "path": "$APPCACHE/export/**" }] }
   ]
 }

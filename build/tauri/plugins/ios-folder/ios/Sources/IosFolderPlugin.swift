@@ -15,6 +15,8 @@ import UniformTypeIdentifiers
 //             a pick the person did not confirm, it puts access back on the saved folder. Says whether that worked.
 //  - stop / forget: end access (the app is leaving the folder), or also drop the bookmark (back to the default folder).
 //  - fetch:   makes a file or folder available on the device (a coordinated read, which makes a cloud provider download it) before a scan or read.
+//  - export:  the system's "save to" screen: copies a file the page wrote in the app's cache to where the person chooses. It is how a
+//             backup is saved; it has nothing to do with the folder grant.
 //  - replace / move / remove: the three writes that change a file already in the folder, done through NSFileCoordinator so the provider
 //    (iCloud, a File Provider extension) sees one change instead of a file that vanishes and another that appears.
 // While access is started the folder has an ordinary path, so the fs plugin and the Rust listing read and write it as they do any folder.
@@ -44,6 +46,7 @@ public class IosFolderPlugin: Plugin, UIDocumentPickerDelegate {
 
     private var accessed: URL?
     private var pending: Invoke?
+    private var exporting = false // the open picker is export's, not pick's
     private let work = DispatchQueue(label: "net.zathu.majestictab.ios-folder", qos: .userInitiated, attributes: .concurrent)
 
     // MARK: pick
@@ -63,6 +66,7 @@ public class IosFolderPlugin: Plugin, UIDocumentPickerDelegate {
             picker.delegate = self
             picker.allowsMultipleSelection = false
             self.pending = invoke
+            self.exporting = false
             top.present(picker, animated: true)
         }
     }
@@ -80,6 +84,10 @@ public class IosFolderPlugin: Plugin, UIDocumentPickerDelegate {
             invoke?.resolve(["state": "cancelled"])
             return
         }
+        if exporting {
+            invoke?.resolve(["state": "ok"]) // the system has copied the file there
+            return
+        }
         // The picked URL carries the grant: access must start before the bookmark is made and before anything reads the folder
         let started = url.startAccessingSecurityScopedResource()
         guard started else {
@@ -90,6 +98,28 @@ public class IosFolderPlugin: Plugin, UIDocumentPickerDelegate {
         accessed = url
         if let previous = previous, previous != url { previous.stopAccessingSecurityScopedResource() }
         invoke?.resolve(["state": "ok", "path": url.path, "name": url.lastPathComponent])
+    }
+
+    // MARK: export
+
+    @objc public func export(_ invoke: Invoke) throws {
+        let args = try invoke.parseArgs(PathArgs.self)
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            if self.pending != nil {
+                invoke.reject("Another file screen is already open.")
+                return
+            }
+            guard let top = self.topViewController() else {
+                invoke.reject("No window to show the save screen in.")
+                return
+            }
+            let picker = UIDocumentPickerViewController(forExporting: [URL(fileURLWithPath: args.path)], asCopy: true)
+            picker.delegate = self
+            self.pending = invoke
+            self.exporting = true
+            top.present(picker, animated: true)
+        }
     }
 
     // MARK: keep

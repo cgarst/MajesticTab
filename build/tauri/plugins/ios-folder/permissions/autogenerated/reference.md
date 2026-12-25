@@ -10,6 +10,32 @@
 <tr>
 <td>
 
+`ios-folder:allow-export`
+
+</td>
+<td>
+
+Enables the export command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ios-folder:deny-export`
+
+</td>
+<td>
+
+Denies the export command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `ios-folder:allow-fetch`
 
 </td>

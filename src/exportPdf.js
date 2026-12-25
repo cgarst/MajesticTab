@@ -262,26 +262,26 @@ async function showIOSSharePrompt(file, filename) {
     backdrop.style.zIndex = '10050';
 
     backdrop.innerHTML = `
-      <div class="theme-modal-card p-4" style="max-width: 420px; width: 90%;">
-        <div class="theme-modal-header d-flex align-items-center justify-content-between mb-3">
+      <div class="theme-modal-card" style="max-width: 420px; width: 90%;">
+        <div class="theme-modal-header">
           <div class="d-flex align-items-center gap-2">
             <i class="bi-file-earmark-pdf text-danger fs-4"></i>
-            <h5 class="m-0 fw-bold">Export Ready</h5>
+            <h5 class="theme-modal-title">Export ready</h5>
           </div>
           <button type="button" class="brand-btn theme-modal-close-btn p-1" id="iosPdfShareCloseBtn" aria-label="Close">
             <i class="bi-x-lg"></i>
           </button>
         </div>
-        <div class="theme-modal-body mb-4">
-          <p class="small text-muted mb-2">Your document is ready to save or share:</p>
-          <div class="p-2 px-3 rounded bg-black bg-opacity-25 border border-secondary-subtle text-truncate small fw-semibold text-white">
+        <div class="theme-modal-body">
+          <p class="small m-0" style="color: var(--ink2);">Your document is ready to share:</p>
+          <div class="small" style="background: var(--s2); border-radius: var(--r-control); padding: 10px 14px; color: var(--ink); font-weight: 500; overflow-wrap: anywhere;">
             ${filename}
           </div>
         </div>
         <div class="theme-modal-footer d-flex gap-2 justify-content-end">
           <button type="button" class="btn btn-theme-outline btn-sm px-3" id="iosPdfShareCancelBtn">Cancel</button>
           <button type="button" class="btn btn-theme-primary btn-sm px-3 d-flex align-items-center gap-2" id="iosPdfShareActionBtn">
-            <i class="bi-share"></i> Save / Share
+            <i class="bi-share"></i> Share
           </button>
         </div>
       </div>
