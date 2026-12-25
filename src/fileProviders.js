@@ -3,7 +3,7 @@
 
 import { loadFile } from './main.js';
 import { isIOSDevice } from './utils/iosAudioUnlock.js';
-import { hasAndroidShare, shareViaAndroid, isAndroidDevice } from './utils/androidShare.js';
+import { hasAndroidShare, saveViaAndroid, isAndroidDevice } from './utils/androidShare.js';
 import { openWebSearch, isNative as isNativeApp } from './webSearch.js';
 import { isAudioName, readPendingSearch, clearPendingSearch } from './searchHandback.js';
 import { unwrapRedirectUrl } from './urlImport/openFromUrl.js';
@@ -429,11 +429,11 @@ export const LocalFileProvider = {
     async save(fileBlob, filename = 'MajesticTab-backup.mtbackup') {
         const cancelledError = () => Object.assign(new Error('Save cancelled.'), { cancelled: true });
 
-        // 1. Mobile Share Sheet: Android native bridge, iOS, or Android browser with Web Share
+        // 1. Android app: the system's save dialog, which says whether the file was written. iOS and Android browser with
+        // Web Share: the share sheet
         if (hasAndroidShare()) {
             const file = new File([fileBlob], filename, { type: fileBlob.type || 'application/octet-stream' });
-            const ok = await shareViaAndroid(file);
-            if (!ok) throw cancelledError();
+            if (await saveViaAndroid(file) === 'cancelled') throw cancelledError();
             return { success: true, name: filename, providerId: 'local' };
         }
         if (isIOSDevice() || (isAndroidDevice() && typeof navigator.share === 'function')) {

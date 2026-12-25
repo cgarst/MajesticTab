@@ -96,6 +96,43 @@ class MainActivity : TauriActivity() {
   @androidx.annotation.Keep
   fun libraryTaskCancelled(id: String): Boolean = libraryCancelled.contains(id)
 
+  // Backup "To file…" (AndroidShare.save): the system's save dialog, then a copy to the document it made. The page hears
+  // "saved" only when every byte is written. The source has a fixed path, so a result that reaches a new activity still finds it.
+  private val saveSource: java.io.File get() = java.io.File(cacheDir, "save-source")
+
+  private val saveDocument = registerForActivityResult(
+    androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+  ) { result ->
+    val uri = if (result.resultCode == RESULT_OK) result.data?.data else null
+    if (uri == null) {
+      saveSource.delete()
+      reportSave("cancelled")
+    } else {
+      Thread {
+        try {
+          saveSource.inputStream().use { input ->
+            contentResolver.openOutputStream(uri, "wt")?.use { output -> input.copyTo(output) }
+              ?: throw java.io.IOException("No stream for the document")
+          }
+          reportSave("saved")
+        } catch (e: Exception) {
+          android.util.Log.w("MajesticTab", "Save failed", e)
+          // no half-written backup left behind
+          try { android.provider.DocumentsContract.deleteDocument(contentResolver, uri) } catch (_: Exception) {}
+          reportSave("error")
+        } finally {
+          saveSource.delete()
+        }
+      }.start()
+    }
+  }
+
+  private fun reportSave(outcome: String) {
+    runOnUiThread {
+      mainWebView?.evaluateJavascript("window.__onAndroidSave && window.__onAndroidSave('$outcome');", null)
+    }
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     instance = this
     WebView.setWebContentsDebuggingEnabled(
@@ -549,6 +586,37 @@ class MainActivity : TauriActivity() {
           true
         } catch (e: Exception) {
           android.util.Log.w("MajesticTab", "Share failed", e)
+          false
+        }
+      }
+
+      /** Saves the file just sent (begin, append) where the person chooses. False when no save dialog could open. */
+      @JavascriptInterface
+      @Synchronized
+      fun save(): Boolean {
+        val f = file ?: return false
+        return try {
+          out?.close()
+          out = null
+          // out of the share folder, which the next share empties
+          if (!f.renameTo(saveSource)) return false
+          val create = android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(android.content.Intent.CATEGORY_OPENABLE)
+            type = "application/octet-stream" // keeps the file's own extension
+            putExtra(android.content.Intent.EXTRA_TITLE, f.name)
+          }
+          runOnUiThread {
+            try {
+              saveDocument.launch(create)
+            } catch (e: Exception) {
+              android.util.Log.w("MajesticTab", "No save dialog", e)
+              saveSource.delete()
+              reportSave("error")
+            }
+          }
+          true
+        } catch (e: Exception) {
+          android.util.Log.w("MajesticTab", "Save could not start", e)
           false
         }
       }
