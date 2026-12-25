@@ -270,6 +270,14 @@ html:not(.js) .cmp-panel + .cmp-panel { margin-top: 32px; }
   .faq-grid { grid-template-columns: 1fr; gap: 32px; }
   .dl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* Phones: one column, the platform beside its downloads, so a format and its choices stay on one line. */
+@media (max-width: 559px) {
+  .dl-grid { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .dl { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 0 16px; align-items: center; justify-items: start; }
+  .dl h3 { grid-column: 1; grid-row: 1; margin: 0; }
+  .dl > :not(h3) { grid-column: 2; }
+  .dl a.badge { margin: 0; }
+}
 @media (pointer: coarse) {
   .text-link, .foot-links a, .dl a, .dl .copy { min-height: 44px; display: inline-flex; align-items: center; }
 }
