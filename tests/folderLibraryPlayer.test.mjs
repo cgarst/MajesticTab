@@ -401,7 +401,7 @@ test('"Reset data" clears the device-local per-song entry with the other per-son
     setDeviceLocalStorage(null);
     const src = readFileSync(new URL('../src/backupRestore.js', import.meta.url), 'utf8');
     const reset = src.slice(src.indexOf('async function deleteAllAppDataHeld()'));
-    assert.ok(reset.indexOf('clearDeviceLocalEntry();') > reset.indexOf('for (const k of keysToRemove) localStorage.removeItem(k);') && reset.indexOf('clearDeviceLocalEntry();') < reset.indexOf('clearAudioSync();'));
+    assert.ok(reset.indexOf('clearDeviceLocalEntry();') > 0 && reset.indexOf('clearDeviceLocalEntry();') < reset.indexOf('await eraseDeviceData();'));
     assert.ok(!src.includes(DEVICE_LOCAL_KEY), 'the key is in no backup list');
 });
 

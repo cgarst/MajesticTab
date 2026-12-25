@@ -841,7 +841,7 @@ export function initSettingsPage() {
     }
     const danger = taskGroup('Danger zone',
         ...[...oldLibTask, taskRow('cache', 'Clear cached data', 'Covers, downloads and library index, kept only to load faster.', 'Clear', true),
-            remote ? [] : taskRow('delete', 'Delete all data', 'Removes your library, setlists and settings from this device.', 'Delete', true)]);
+            remote ? [] : taskRow('delete', 'Delete all data', 'Removes settings, downloads and everything else in the app’s own storage.', 'Delete', true)]);
     danger.classList.add('danger');
     panes.library?.appendChild(danger);
     // keep the originals referenced so their ids stay unique if anything still looks them up

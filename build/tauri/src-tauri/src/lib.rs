@@ -14,6 +14,7 @@ mod background;
 #[cfg(all(not(feature = "login-entry"), any(target_os = "windows", target_os = "macos")))]
 mod login_item;
 mod cast;
+mod erase;
 mod jam;
 mod library_folder;
 mod library_read;
@@ -542,6 +543,7 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         stem_split::stem_split_default_model,
         #[cfg(stem_split)]
         stem_split::stem_split_note,
+        erase::erase_private_files,
         cast::cast_discover,
         cast::cast_segment_put,
         cast::cast_start,
@@ -670,6 +672,7 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         stem_split::stem_split_default_model,
         #[cfg(stem_split)]
         stem_split::stem_split_note,
+        erase::erase_private_files,
         cast::cast_discover,
         cast::cast_segment_put,
         cast::cast_start,
