@@ -138,3 +138,13 @@ test('a model file is sent in pieces and then checked under its name', async () 
     assert.equal(sent, size);
     assert.deepEqual(calls, ['stem_split_model_begin', 'stem_split_model_append', 'stem_split_model_append', 'stem_split_model_finish']);
 });
+
+test('the memory warning: the size of a small device, rounded up, else low free memory, else nothing', async () => {
+    const { lowMemoryWarning } = await import('../../src/audioSync/stemSplit.js');
+    const gib = (n) => n * 2 ** 30;
+    assert.equal(lowMemoryWarning({ totalMemory: gib(3.83), lowMemory: true }), 'This device has 4 GB of memory (8 GB recommended), so the split may fail.');
+    assert.equal(lowMemoryWarning({ totalMemory: gib(5.5), graphics: 'phone' }), 'This device has 6 GB of memory (8 GB recommended), so MajesticTab may close during the split.');
+    assert.equal(lowMemoryWarning({ totalMemory: gib(7.4), lowMemory: true }), 'Memory is low, so the split may fail. Closing other apps can help.');
+    assert.equal(lowMemoryWarning({ totalMemory: gib(8) }), '');
+    assert.equal(lowMemoryWarning({}), '');
+});
