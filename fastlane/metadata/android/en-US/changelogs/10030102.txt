@@ -1,1 +1,5 @@
-- Bug fixes and stability improvements
+- Fixed a bug where Delete all data failed, and it keeps a library stored outside the app
+- Stem splitting is now offered on devices with less memory, with a warning that it may fail
+- Fixed a bug where adding a large book showed no progress and Storage read 0 B
+- Android: fixed a bug where backing up to a file only opened the share sheet
+- Android: fixed a bug where the Back button left an empty page or closed the song instead of a panel
