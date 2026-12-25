@@ -1446,8 +1446,9 @@ body.fretboard-open .mobile-playback-dock { bottom: auto !important; }
 @media (max-width: 576px) {
   body.library-view-active .library-bottom-nav { background: var(--s1) !important; }
   .library-bottom-nav .library-nav-tab { font-size: 11px; font-weight: 500; }
-  .library-bottom-nav .library-nav-tab.active { background: transparent; color: var(--ink); }
-  .library-bottom-nav .library-nav-tab.active::before { top: 3px; left: 50%; margin-left: -3px; margin-top: 0; }
+  .library-bottom-nav .library-nav-tab.active { background: var(--s2); color: var(--ink); }
+  .library-bottom-nav .library-nav-tab.active i { color: var(--ink) !important; }
+  .library-bottom-nav .library-nav-tab.active::before { content: none; }   /* the tone step alone marks the tab here: a dot over the icon read as an alert */
   body.library-view-active #libraryPage { padding-left: 0; }
 }
 
