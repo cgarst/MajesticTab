@@ -25,10 +25,10 @@ Direct installers and packages are published on [GitHub Releases](https://github
 
 | Platform | Store and packages | Direct downloads |
 | --- | --- | --- |
-| **Windows** | [Microsoft Store](https://apps.microsoft.com/detail/9p7mb2c84cfv) | [Installer `x86_64` (`.exe`)](https://github.com/cgarst/MajesticTab/releases/latest) · [Installer `ARM64` (`.exe`)](https://github.com/cgarst/MajesticTab/releases/latest) |
-| **macOS** | [Mac App Store](https://apps.apple.com/us/app/majestictab/id6833538312) | [Apple Silicon `.dmg`](https://github.com/cgarst/MajesticTab/releases/latest) · [Intel `.dmg`](https://github.com/cgarst/MajesticTab/releases/latest) |
-| **Linux** | — | [Flatpak `x86_64`](https://github.com/cgarst/MajesticTab/releases/latest) · [Flatpak `ARM64`](https://github.com/cgarst/MajesticTab/releases/latest) · [AppImage `x86_64`](https://github.com/cgarst/MajesticTab/releases/latest) · [AppImage `ARM64`](https://github.com/cgarst/MajesticTab/releases/latest) · [Steam Deck art (`.zip`)](docs/img/steam/steam_deck_artwork.zip) |
-| **Android** | F-Droid (coming soon) | [Android `.apk`](https://github.com/cgarst/MajesticTab/releases/latest) |
+| **Windows** | [Microsoft Store](https://apps.microsoft.com/detail/9p7mb2c84cfv) | `.exe`: [x86_64](https://github.com/cgarst/MajesticTab/releases/latest) · [ARM64](https://github.com/cgarst/MajesticTab/releases/latest) |
+| **macOS** | [Mac App Store](https://apps.apple.com/us/app/majestictab/id6833538312) | `.dmg`: [Apple silicon](https://github.com/cgarst/MajesticTab/releases/latest) · [Intel](https://github.com/cgarst/MajesticTab/releases/latest) |
+| **Linux** | — | Flatpak: [x86_64](https://github.com/cgarst/MajesticTab/releases/latest) · [ARM64](https://github.com/cgarst/MajesticTab/releases/latest)<br>AppImage: [x86_64](https://github.com/cgarst/MajesticTab/releases/latest) · [ARM64](https://github.com/cgarst/MajesticTab/releases/latest) |
+| **Android** | F-Droid (coming soon) | `.apk`: [Universal](https://github.com/cgarst/MajesticTab/releases/latest) |
 | **iPhone and iPad** | [App Store](https://apps.apple.com/us/app/majestictab/id6833538312) (universal purchase with Mac) | [Build it yourself](CONTRIBUTING.md#building-native-packages) |
 | **Docker (self-hosted)** | — | [Build with Docker Compose](build/tauri/server/README.md) |
 
