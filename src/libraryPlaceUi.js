@@ -58,7 +58,7 @@ export function deletionPlan(place, { platform = null, remote = false, lost = nu
     const where = describeLibraryPlace(place, device);
     const notTouched = lost === null ? '' : ` The folder you chose${lost ? `, ${lost},` : ''} cannot be reached now and is not touched.`;
     if (!place) return { deletesLibrary: false, note: `Library folders outside MajesticTab's own storage are not deleted.${notTouched}` };
-    if (inApp) return { deletesLibrary: true, note: `Your library is in MajesticTab's own storage${platform && where ? ` (${where})` : ''}, so it is deleted too.${notTouched}` };
+    if (inApp) return { deletesLibrary: true, note: `Your library is in MajesticTab's own storage${platform && where && !where.startsWith("MajesticTab's own") ? ` (${where})` : ''}, so it is deleted too.${notTouched}` };
     const at = remote ? `${place.root} on the computer you are connected to` : where;
     return { deletesLibrary: false, note: `Your library is not deleted. It stays in ${at}, with its songs, tabs, audio and setlists, and MajesticTab opens it again afterwards. To remove it too, delete that folder yourself.` };
 }

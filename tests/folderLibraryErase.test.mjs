@@ -16,6 +16,7 @@ test('a library outside the app stays and is named', () => {
 test('a library in the app\'s own storage goes with it', () => {
     assert.equal(deletionPlan({ kind: 'app-storage', root: null }).deletesLibrary, true);
     assert.equal(deletionPlan({ kind: 'folder', root: '/data/user/0/app/library' }, { platform: 'android' }).deletesLibrary, true);
+    assert.equal(deletionPlan({ kind: 'folder', root: '/data/user/0/app/library' }, { platform: 'android', userAgent: 'Android' }).note, "Your library is in MajesticTab's own storage, so it is deleted too.");
     assert.match(deletionPlan({ kind: 'folder', root: '/data/user/0/app/library' }, { platform: 'android', lost: 'Tabs' }).note, /Tabs, cannot be reached/);
 });
 
