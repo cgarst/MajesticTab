@@ -68,7 +68,7 @@ Take out the recorded guitar and play its part with the rest of the band, or sol
 - **Guitars** plays your part on its own.
 - **Mixer** sets the volume of each instrument.
 
-It runs on your device and nothing is uploaded. It works in the Windows and Linux apps, on Macs with Apple silicon, on iPhones and iPads with enough memory, and on Android devices with at least 8 GB of memory. The first split downloads a model of about 75 MB. The parts are estimates, so you can often hear a little of one instrument in another.
+It runs on your device and nothing is uploaded. It works in the Windows and Linux apps, on Macs with Apple silicon, on iPhones and iPads and on 64-bit Android devices. Phones and tablets work best with 8 GB of memory or more. The first split downloads a model of about 75 MB. The parts are estimates, so you can often hear a little of one instrument in another.
 
 ### Fit a tab to your guitar
 

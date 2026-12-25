@@ -7,7 +7,7 @@ import { folderLibrarySongs } from '../folderLibrarySongs.js';
 import { getFolderLibrary, fileForPath } from '../folderLibraryPath.js';
 import { readEmbeddedAudioCache, checkEmbeddedTabs } from '../storage/embeddedAudioCache.js';
 import { pathPlayerKey, pathAudioId, pathWritesDone, keyStorage } from '../folderLibraryPlayer.js';
-import { splitRecording, splitStatus, useCpuOnly, setCpuOnly } from '../audioSync/stemSplit.js';
+import { splitRecording, splitStatus, useCpuOnly, setCpuOnly, lowMemoryWarning } from '../audioSync/stemSplit.js';
 import { chooseModel } from '../audioSync/chooseModel.js';
 import { slotFileKey, slotSourceKey } from '../audioSync/slotKeys.js';
 import { getEmbeddedSyncPoints } from '../audioSync/realAudioController.js';
@@ -232,6 +232,7 @@ export function renderBulkStemsTool(container) {
         const quick = card || info.graphics === 'apple';
         const needs = [
             `Runs on ${info.server ? 'the server' : remote ? 'your computer' : 'this device'}, ${quick ? 'about a minute' : 'a few minutes'} a song.`,
+            lowMemoryWarning(info),
             info.modelInstalled || done ? '' : `The first split downloads a ${Math.round(info.modelBytes / 1e6)} MB model.`,
             info.graphics === 'phone' || globalThis.window?.AndroidBackgroundTasks ? '' : info.server ? 'A browser adds the stems when they are ready.' : remote ? 'Keep MajesticTab open on the computer.' : 'Keep MajesticTab open.',
         ].filter(Boolean).join(' ');

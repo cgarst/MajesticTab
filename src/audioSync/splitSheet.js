@@ -7,7 +7,7 @@ import { getSongKey } from '../songState.js';
 import { setSlotSource, pauseRealAudio, applyEmbeddedAudioMode } from './realAudioController.js';
 import { saveRecord } from './syncStore.js';
 import { adoptStemSet } from './audioFilePlayer.js';
-import { splitRecording, splitStatus, splittable, splitUnfinished, useCpuOnly, setCpuOnly, removeModel, useDefaultModel } from './stemSplit.js';
+import { splitRecording, splitStatus, splittable, splitUnfinished, useCpuOnly, setCpuOnly, removeModel, useDefaultModel, lowMemoryWarning } from './stemSplit.js';
 import { chooseModel } from './chooseModel.js';
 import { showToast } from '../utils/toast.js';
 import { startBackgroundTask } from '../utils/backgroundTask.js';
@@ -106,6 +106,8 @@ export async function renderSplit(body, file, opts) {
     download.hidden = info.modelInstalled;
     const own = el('p', 'split-caption', info.customModel ? `Uses your model file, ${info.customModel}` : '');
     own.hidden = !info.customModel;
+    const low = el('p', 'split-caption', lowMemoryWarning(info));
+    low.hidden = !info.lowMemory;
 
     const device = el('label', 'split-stems-option');
     const box = el('input', 'form-check-input');
@@ -162,7 +164,7 @@ export async function renderSplit(body, file, opts) {
     // idle -> starting (the burst, 450ms) -> running; an error or a stop goes back to idle. Each state shows one layer of
     // text and one row of buttons (both layers share a grid cell, so nothing below the picture moves).
     const idleInfo = el('div', 'split-layer split-layer-idle');
-    idleInfo.append(source, needs, download, own, ...(card ? [device] : []), note);
+    idleInfo.append(source, needs, download, own, low, ...(card ? [device] : []), note);
     const runInfo = el('div', 'split-layer split-layer-run');
     runInfo.append(percentEl, phaseEl, stayEl);
     const infoBox = el('div', 'split-info');
