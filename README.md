@@ -7,7 +7,7 @@
 [![License: MPL 2.0](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](LICENSE)
 [![Latest release](https://img.shields.io/github/v/release/cgarst/MajesticTab?label=release)](https://github.com/cgarst/MajesticTab/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/cgarst/MajesticTab/total)](https://github.com/cgarst/MajesticTab/releases)
-[![Platforms](https://img.shields.io/badge/platform-iOS%20%7C%20macOS%20%7C%20Windows%20%7C%20Android%20%7C%20Linux-informational)](#download)
+[![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20iOS-informational)](#download)
 
 [**Website**](https://majestictab.zathu.net/) · [**Download**](#download) · [**Features**](#features) · [**Contributing**](CONTRIBUTING.md) · [**Report an issue**](https://github.com/cgarst/MajesticTab/issues)
 
@@ -18,24 +18,24 @@ MajesticTab is a guitar tab reader and practice app. It opens Guitar Pro files (
 ## Download
 
 <p align="center">
-  <a href="https://apps.apple.com/us/app/majestictab/id6833538312"><img src="docs/img/app-store-badge.svg" alt="Download on the App Store" height="44" valign="middle"></a>&nbsp;&nbsp;<a href="https://apps.microsoft.com/detail/9p7mb2c84cfv?referrer=appbadge"><img src="docs/img/ms-store-badge.svg" alt="Get it from Microsoft Store" height="44" valign="middle"></a>
+  <a href="https://apps.microsoft.com/detail/9p7mb2c84cfv?referrer=appbadge"><img src="docs/img/ms-store-badge.svg" alt="Get it from Microsoft Store" height="44" valign="middle"></a>&nbsp;&nbsp;<a href="https://apps.apple.com/us/app/majestictab/id6833538312"><img src="docs/img/app-store-badge.svg" alt="Download on the App Store" height="44" valign="middle"></a>
 </p>
 
 Direct installers and packages are published on [GitHub Releases](https://github.com/cgarst/MajesticTab/releases/latest):
 
 | Platform | Store and packages | Direct downloads |
 | --- | --- | --- |
-| **iPhone and iPad** | [App Store](https://apps.apple.com/us/app/majestictab/id6833538312) (universal purchase with Mac) | [Build it yourself](CONTRIBUTING.md#building-native-packages) |
-| **macOS** | [Mac App Store](https://apps.apple.com/us/app/majestictab/id6833538312) | [Apple Silicon `.dmg`](https://github.com/cgarst/MajesticTab/releases/latest) · [Intel `.dmg`](https://github.com/cgarst/MajesticTab/releases/latest) |
 | **Windows** | [Microsoft Store](https://apps.microsoft.com/detail/9p7mb2c84cfv) | [Installer `x86_64` (`.exe`)](https://github.com/cgarst/MajesticTab/releases/latest) · [Installer `ARM64` (`.exe`)](https://github.com/cgarst/MajesticTab/releases/latest) |
-| **Android** | F-Droid (coming soon) | [Android `.apk`](https://github.com/cgarst/MajesticTab/releases/latest) |
+| **macOS** | [Mac App Store](https://apps.apple.com/us/app/majestictab/id6833538312) | [Apple Silicon `.dmg`](https://github.com/cgarst/MajesticTab/releases/latest) · [Intel `.dmg`](https://github.com/cgarst/MajesticTab/releases/latest) |
 | **Linux and Steam Deck** | — | [Flatpak `x86_64`](https://github.com/cgarst/MajesticTab/releases/latest) · [Flatpak `ARM64`](https://github.com/cgarst/MajesticTab/releases/latest) · [AppImage `x86_64`](https://github.com/cgarst/MajesticTab/releases/latest) · [AppImage `ARM64`](https://github.com/cgarst/MajesticTab/releases/latest) · [Steam Deck art (`.zip`)](docs/img/steam/steam_deck_artwork.zip) |
+| **Android** | F-Droid (coming soon) | [Android `.apk`](https://github.com/cgarst/MajesticTab/releases/latest) |
+| **iPhone and iPad** | [App Store](https://apps.apple.com/us/app/majestictab/id6833538312) (universal purchase with Mac) | [Build it yourself](CONTRIBUTING.md#building-native-packages) |
 | **Docker (self-hosted)** | — | [Build with Docker Compose](build/tauri/server/README.md) |
 
 The Linux AppImage needs Ubuntu 24.04, Debian 13, or another system that is at least as new. The Flatpak does not.
 
 > [!NOTE]
-> MajesticTab is free on the Microsoft Store, Linux, and direct downloads. On the Apple App Store, a one-time purchase covers iPhone, iPad, and Mac to support App Store distribution costs.
+> MajesticTab is free on the Microsoft Store, Linux, and direct downloads. On the Apple App Store, a one-time purchase covers Mac, iPhone, and iPad to support App Store distribution costs.
 
 ## Features
 
@@ -68,7 +68,7 @@ Take out the recorded guitar and play its part with the rest of the band, or sol
 - **Guitars** plays your part on its own.
 - **Mixer** sets the volume of each instrument.
 
-It runs on your device and nothing is uploaded. It works in the Windows and Linux apps, on Macs with Apple silicon, on iPhones and iPads and on 64-bit Android devices. Phones and tablets work best with 8 GB of memory or more. The first split downloads a model of about 75 MB. The parts are estimates, so you can often hear a little of one instrument in another.
+It runs on your device and nothing is uploaded. It works in the Windows app, on Macs with Apple silicon, in the Linux app, on 64-bit Android devices and on iPhones and iPads. Phones and tablets work best with 8 GB of memory or more. The first split downloads a model of about 75 MB. The parts are estimates, so you can often hear a little of one instrument in another.
 
 ### Fit a tab to your guitar
 
@@ -131,7 +131,7 @@ To run the desktop app in development mode, install [Node.js, Rust, and the Taur
 - [Scanic](https://github.com/marquaye/scanic) by marquaye (MIT License, used unmodified) for finding and flattening a photographed page in Scan pages
 - [Mediabunny](https://github.com/Vanilagy/mediabunny) by Vanilagy (Mozilla Public License 2.0, used unmodified) for putting the video and sound of a Cast to TV picture into one MP4 file
 - [SoundTouchJS](https://github.com/cutterbl/SoundTouchJS) (`@soundtouchjs/audio-worklet`, MPL-2.0, used unmodified) for slow-down practice that keeps the pitch of a local audio file
-- [Demucs](https://github.com/facebookresearch/demucs) by Meta (MIT License): its htdemucs_6s model splits a recording into stems in the Windows, Linux, Apple silicon Mac, iOS and Android apps, and the spectrogram code of the splitter is ported from it. The model runs on [ONNX Runtime](https://github.com/microsoft/onnxruntime) by Microsoft (MIT License).
+- [Demucs](https://github.com/facebookresearch/demucs) by Meta (MIT License): its htdemucs_6s model splits a recording into stems in the Windows, Apple silicon Mac, Linux, Android and iOS apps, and the spectrogram code of the splitter is ported from it. The model runs on [ONNX Runtime](https://github.com/microsoft/onnxruntime) by Microsoft (MIT License).
 
 ## License
 
