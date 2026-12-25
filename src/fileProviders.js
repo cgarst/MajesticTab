@@ -3,7 +3,7 @@
 
 import { loadFile } from './main.js';
 import { isIOSDevice } from './utils/iosAudioUnlock.js';
-import { hasAndroidShare, saveViaAndroid, isAndroidDevice } from './utils/androidShare.js';
+import { hasAndroidSave, saveViaAndroid } from './utils/androidSave.js';
 import { hasIosSave, saveViaFiles } from './utils/iosSave.js';
 import { openWebSearch, isNative as isNativeApp } from './webSearch.js';
 import { isAudioName, readPendingSearch, clearPendingSearch } from './searchHandback.js';
@@ -430,25 +430,12 @@ export const LocalFileProvider = {
     async save(fileBlob, filename = 'MajesticTab-backup.mtbackup') {
         const cancelledError = () => Object.assign(new Error('Save cancelled.'), { cancelled: true });
 
-        // 1. The Android, iPhone and iPad apps: the system's save screen, which says whether the file was written. iOS and
-        // Android browsers with Web Share: the share sheet
-        if (hasAndroidShare()) {
+        // 1. The Android, iPhone and iPad apps: the system's save screen, which says whether the file was written
+        if (hasAndroidSave() || (isIOSDevice() && hasIosSave())) {
             const file = new File([fileBlob], filename, { type: fileBlob.type || 'application/octet-stream' });
-            if (await saveViaAndroid(file) === 'cancelled') throw cancelledError();
+            const outcome = await (hasAndroidSave() ? saveViaAndroid(file) : saveViaFiles(file));
+            if (outcome === 'cancelled') throw cancelledError();
             return { success: true, name: filename, providerId: 'local' };
-        }
-        if (isIOSDevice() && hasIosSave()) {
-            if (await saveViaFiles(fileBlob, filename) === 'cancelled') throw cancelledError();
-            return { success: true, name: filename, providerId: 'local' };
-        }
-        if (isIOSDevice() || (isAndroidDevice() && typeof navigator.share === 'function')) {
-            const file = new File([fileBlob], filename, { type: fileBlob.type || 'application/octet-stream' });
-            if (isIOSDevice() || navigator.canShare?.({ files: [file] })) {
-                const { exportIOSFile } = await import('./bulkExport/bulkExportCore.js');
-                const saved = await exportIOSFile(file, filename, { forcePrompt: true });
-                if (!saved) throw cancelledError();
-                return { success: true, name: filename, providerId: 'local' };
-            }
         }
 
         // 2. Desktop Tauri: native Save dialog so the user chooses the destination

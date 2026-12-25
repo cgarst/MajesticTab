@@ -1,6 +1,6 @@
 // bulkExportTool.js
 // Export files page in Tools: every song, or one artist's, as its own .mpak (bulkExportTree.js). On a computer the packs go into a chosen folder; on a phone
-// or tablet they are handed to the share sheet together.
+// or tablet they are saved together through the system's save screen.
 
 import { saveFilesTogether } from './bulkExportCore.js';
 import { isIOSDevice } from '../utils/iosAudioUnlock.js';
@@ -18,7 +18,7 @@ const state = {
     statusText: '',
     progressPct: 0,
     details: [],
-    readyFiles: null, // packs waiting for the share sheet (phones and tablets)
+    readyFiles: null, // packs waiting to be saved (phones and tablets)
 };
 
 const isMobile = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') || isIOSDevice();
@@ -62,7 +62,7 @@ export function renderBulkExportTool(container) {
           </div>
           <div class="be-actions">
             <button type="button" class="btn btn-sm btn-theme-primary" data-act="export" ${state.running || songs === 0 ? 'disabled' : ''}>Export song packs</button>
-            ${ready ? `<button type="button" class="btn btn-sm btn-theme-outline" data-act="share-ready">Save or share ${packCount(state.readyFiles.length)}</button>` : ''}
+            ${ready ? `<button type="button" class="btn btn-sm btn-theme-outline" data-act="save-ready">Save ${packCount(state.readyFiles.length)}</button>` : ''}
             ${state.running ? '<button type="button" class="ct-text" data-act="cancel">Cancel</button>' : ''}
             ${state.statusText ? `<span class="be-status" role="status">${esc(state.statusText)}</span>` : ''}
           </div>
@@ -70,7 +70,7 @@ export function renderBulkExportTool(container) {
         </div>`;
     }
 
-    /** The packs the native side left in the app's cache, read into Files for the share sheet. */
+    /** The packs the native side left in the app's cache, read into Files, to be saved. */
     async function asFiles(files) {
         const out = [];
         for (const f of files) {
@@ -113,7 +113,7 @@ export function renderBulkExportTool(container) {
                 }
                 showToast(`Saved ${packCount(result.files.length)} to ${dir}`, 'success');
             } else {
-                state.statusText = 'Preparing to share…';
+                state.statusText = 'Preparing to save…';
                 notify();
                 state.readyFiles = await asFiles(result.files);
                 state.statusText = packExportStatus(result);
@@ -151,7 +151,7 @@ export function renderBulkExportTool(container) {
     root.addEventListener('click', (e) => {
         const act = e.target.closest('button[data-act]')?.dataset.act;
         if (act === 'export') handleExport();
-        else if (act === 'share-ready' && state.readyFiles) saveFilesTogether(state.readyFiles).catch(() => {});
+        else if (act === 'save-ready' && state.readyFiles) saveFilesTogether(state.readyFiles).catch(() => {});
         else if (act === 'cancel') state.abortController?.abort();
     });
 

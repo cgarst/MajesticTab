@@ -3,7 +3,8 @@ import { getActiveLazy } from './pdfProcessor/lazyPages.js';
 import { gpState } from './gpProcessor/gpHandler.js';
 import { showToast } from './utils/toast.js';
 import { isIOSDevice } from './utils/iosAudioUnlock.js';
-import { hasAndroidShare, shareViaAndroid } from './utils/androidShare.js';
+import { hasAndroidSave } from './utils/androidSave.js';
+import { saveOrDownloadBlob } from './bulkExport/bulkExportCore.js';
 import { exportWarningLine } from './folderLibraryText.js';
 
 let cachedAlphaTabFontCssPromise = null;
@@ -246,95 +247,8 @@ export async function exportGPToPDF(jsPDF, progressContainer, progressBar, filen
   });
 
   if (!pdf) return false;
-  const saved = await saveOrSharePdf(pdf, filename);
+  const saved = await savePdf(pdf, filename);
   return saved;
-}
-
-async function showIOSSharePrompt(file, filename) {
-  return new Promise((resolve) => {
-    const existing = document.getElementById('iosPdfShareModal');
-    if (existing) existing.remove();
-
-    const backdrop = document.createElement('div');
-    backdrop.id = 'iosPdfShareModal';
-    backdrop.className = 'theme-modal-backdrop';
-    backdrop.style.display = 'flex';
-    backdrop.style.zIndex = '10050';
-
-    backdrop.innerHTML = `
-      <div class="theme-modal-card" style="max-width: 420px; width: 90%;">
-        <div class="theme-modal-header">
-          <div class="d-flex align-items-center gap-2">
-            <i class="bi-file-earmark-pdf text-danger fs-4"></i>
-            <h5 class="theme-modal-title">Export ready</h5>
-          </div>
-          <button type="button" class="brand-btn theme-modal-close-btn p-1" id="iosPdfShareCloseBtn" aria-label="Close">
-            <i class="bi-x-lg"></i>
-          </button>
-        </div>
-        <div class="theme-modal-body">
-          <p class="small m-0" style="color: var(--ink2);">Your document is ready to share:</p>
-          <div class="small" style="background: var(--s2); border-radius: var(--r-control); padding: 10px 14px; color: var(--ink); font-weight: 500; overflow-wrap: anywhere;">
-            ${filename}
-          </div>
-        </div>
-        <div class="theme-modal-footer d-flex gap-2 justify-content-end">
-          <button type="button" class="btn btn-theme-outline btn-sm px-3" id="iosPdfShareCancelBtn">Cancel</button>
-          <button type="button" class="btn btn-theme-primary btn-sm px-3 d-flex align-items-center gap-2" id="iosPdfShareActionBtn">
-            <i class="bi-share"></i> Share
-          </button>
-        </div>
-      </div>
-    `;
-
-    document.body.appendChild(backdrop);
-
-    const cleanup = () => {
-      backdrop.remove();
-    };
-
-    backdrop.querySelector('#iosPdfShareCloseBtn')?.addEventListener('click', () => {
-      cleanup();
-      resolve(false);
-    });
-    backdrop.querySelector('#iosPdfShareCancelBtn')?.addEventListener('click', () => {
-      cleanup();
-      resolve(false);
-    });
-
-    backdrop.querySelector('#iosPdfShareActionBtn')?.addEventListener('click', async () => {
-      try {
-        if (navigator.share) {
-          await navigator.share({
-            files: [file],
-            title: filename
-          });
-          cleanup();
-          showToast('Document saved successfully.', 'success');
-          resolve(true);
-          return;
-        }
-      } catch (err) {
-        if (err.name === 'AbortError') {
-          cleanup();
-          resolve(false);
-          return;
-        }
-        console.warn('[PDF Export] Direct share failed:', err);
-      }
-
-      try {
-        const url = URL.createObjectURL(file);
-        window.open(url, '_blank');
-        setTimeout(() => URL.revokeObjectURL(url), 60000);
-        cleanup();
-        resolve(true);
-      } catch (e) {
-        cleanup();
-        resolve(false);
-      }
-    });
-  });
 }
 
 // Desktop shells: a download has no visible destination there, so ask where to save and remember where it went.
@@ -356,44 +270,15 @@ async function saveWithNativeDialog(blob, filename) {
 }
 
 function showPdfExported() {
-  if (pdfOutputMode === 'share') return;
+  if (hasAndroidSave() || isIOSDevice()) return; // saveOrDownloadBlob has said so
   const path = lastSavedPath;
   lastSavedPath = '';
   if (path) showToast(`Exported to ${path}`, 'success', 9000);
   else showToast('PDF exported successfully.', 'success');
 }
 
-// 'export' saves the PDF; 'share' hands it to the share sheet. Set by the PDF buttons for the length of one run.
-let pdfOutputMode = 'export';
-
-async function saveOrSharePdf(pdf, filename) {
-  if (pdfOutputMode === 'share') {
-    return shareFile(new File([pdf.output('blob')], filename, { type: 'application/pdf' }), 'Use Export as PDF instead.');
-  }
-  if (hasAndroidShare()) {
-    const file = new File([pdf.output('blob')], filename, { type: 'application/pdf' });
-    return await shareViaAndroid(file);
-  }
-  if (isIOSDevice()) {
-    const blob = pdf.output('blob');
-    const file = new File([blob], filename, { type: 'application/pdf' });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try {
-        await navigator.share({
-          files: [file],
-          title: filename
-        });
-        return true;
-      } catch (err) {
-        if (err.name === 'AbortError') {
-          return false;
-        }
-        return await showIOSSharePrompt(file, filename);
-      }
-    } else {
-      return await showIOSSharePrompt(file, filename);
-    }
-  }
+async function savePdf(pdf, filename) {
+  if (hasAndroidSave() || isIOSDevice()) return saveOrDownloadBlob(new File([pdf.output('blob')], filename, { type: 'application/pdf' }), filename);
 
   const savedPath = await saveWithNativeDialog(pdf.output('blob'), filename);
   if (savedPath !== null) return savedPath !== '';
@@ -436,7 +321,7 @@ async function exportPDFCanvases(canvases, jsPDF, progressContainer, progressBar
     await new Promise(requestAnimationFrame);
   }
 
-  const saved = await saveOrSharePdf(pdf, filename);
+  const saved = await savePdf(pdf, filename);
   return saved;
 }
 
@@ -483,29 +368,9 @@ export async function exportMpakFile() {
   }
 }
 
-// Saves a file for the player: the native save dialog, the iOS share prompt, or a download
+// Saves a file for the player: the phone apps' save screen, the native save dialog, or a download
 async function exportFileOut(currentFile, filename) {
-  if (hasAndroidShare()) {
-    const file = new File([currentFile], filename, { type: currentFile.type || 'application/octet-stream' });
-    const ok = await shareViaAndroid(file);
-    if (ok) showToast(`Exported ${filename}`, 'success');
-    return ok;
-  }
-  if (isIOSDevice()) {
-    const file = new File([currentFile], filename, { type: currentFile.type || 'application/octet-stream' });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try {
-        await navigator.share({ files: [file], title: filename });
-        showToast(`Exported ${filename}`, 'success');
-        return true;
-      } catch (err) {
-        if (err.name === 'AbortError') return false;
-        return await showIOSSharePrompt(file, filename);
-      }
-    } else {
-      return await showIOSSharePrompt(file, filename);
-    }
-  }
+  if (hasAndroidSave() || isIOSDevice()) return saveOrDownloadBlob(currentFile, filename);
 
   const savedPath = await saveWithNativeDialog(currentFile, filename);
   if (savedPath !== null) {
@@ -531,75 +396,6 @@ async function exportFileOut(currentFile, filename) {
   return true;
 }
 
-// The platform's own share sheet, where the web view has one (Safari and WKWebView on Apple platforms, Edge and WebView2 on Windows).
-// Where it is missing the Share tab row stays hidden.
-export function canShareFiles() {
-  if (hasAndroidShare()) return true;
-  try {
-    if (typeof navigator === 'undefined' || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') return false;
-    return navigator.canShare({ files: [new File(['x'], 'tab.txt', { type: 'text/plain' })] });
-  } catch {
-    return false;
-  }
-}
-
-// The Android app's own bridge to the system share sheet: its web view has no navigator.share.
-async function shareFile(file, failureHint) {
-  if (hasAndroidShare()) {
-    try {
-      if (await shareViaAndroid(file)) return true;
-    } catch (err) {
-      console.warn('[Share] Android share failed:', err);
-    }
-    showToast(`Sharing failed. ${failureHint}`, 'warning');
-    return false;
-  }
-  try {
-    if (!navigator.canShare({ files: [file] })) {
-      showToast(`This device cannot share this kind of file. ${failureHint}`, 'warning');
-      return false;
-    }
-    await navigator.share({ files: [file], title: file.name });
-    return true;
-  } catch (err) {
-    if (err?.name === 'AbortError') return false;
-    console.warn('[Share] Native share failed:', err);
-    showToast(`Sharing failed. ${failureHint}`, 'warning');
-    return false;
-  }
-}
-
-/** Shares the open tab as it was opened. */
-export async function shareSourceTabFile() {
-  const currentFile = getCurrentFile();
-  if (!currentFile) {
-    showToast('No tab file is currently opened.', 'warning');
-    return false;
-  }
-  const filename = currentFile.name || (currentFile.songTitle ? `${currentFile.songTitle}.tab` : 'tab_source');
-  return shareFile(new File([currentFile], filename, { type: currentFile.type || 'application/octet-stream' }), 'Use Export source tab instead.');
-}
-
-/** Shares the open song as a .mpak bundle: the tab plus its recordings, sync points and tuning. */
-export async function shareMpakFile() {
-  const currentFile = getCurrentFile();
-  if (!currentFile) {
-    showToast('No tab file is currently opened.', 'warning');
-    return false;
-  }
-  try {
-    const folderPack = await folderSongPack();
-    if (folderPack) return await shareFile(new File([folderPack.blob], folderPack.filename, { type: folderPack.blob.type }), 'Try again, or share the original file.');
-    const { buildMpak } = await import('./mpak.js');
-    const { blob, filename } = await buildMpak(currentFile);
-    return await shareFile(new File([blob], filename, { type: blob.type }), 'Try again, or share the original file.');
-  } catch (err) {
-    console.warn('[Share] Could not build the song file:', err);
-    showToast('Could not build the song file.', 'error');
-    return false;
-  }
-}
-
 export function setupExportPDFButton() {
   const exportBtn = document.getElementById('exportPDFBtn');
   const exportSourceBtn = document.getElementById('exportSourceTabBtn');
@@ -613,25 +409,8 @@ export function setupExportPDFButton() {
   }
   document.getElementById('exportMpakBtn')?.addEventListener('click', () => { exportMpakFile(); });
 
-  // Share has its own row where the web view has a share sheet.
-  if (canShareFiles()) {
-    const shareRow = document.getElementById('songShareRow');
-    if (shareRow) shareRow.hidden = false;
-    for (const [id, share] of [['shareSourceTabBtn', shareSourceTabFile], ['shareMpakBtn', shareMpakFile]]) {
-      const btn = document.getElementById(id);
-      if (btn) btn.addEventListener('click', () => { share(); });
-    }
-    // Phones and tablets only share: the Export row goes.
-    if (isIOSDevice() || /android/i.test(navigator.userAgent || '')) {
-      const exportRow = document.getElementById('songExportRow');
-      if (exportRow) exportRow.hidden = true;
-    }
-  }
-
   if (!exportBtn) return;
 
-  const sharePdfBtn = document.getElementById('sharePDFBtn');
-  // The Share row's PDF follows the Export row's (shown for Guitar Pro files and condensed PDFs), and exists only where sharing does
   // The source's own format names the "Original" options (GP5, PDF, TXT), and a PDF source is not offered a second, generated PDF:
   // only the condensed one, which is a different file.
   const syncFormats = () => {
@@ -639,28 +418,20 @@ export function setupExportPDFButton() {
     const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toUpperCase() || '';
     const sourceIsPdf = ext === 'PDF';
     const original = ext || 'Original';
-    for (const [id, verb] of [['exportSourceTabBtn', 'Export'], ['shareSourceTabBtn', 'Share']]) {
-      const btn = document.getElementById(id);
-      if (!btn) continue;
-      btn.textContent = original;
-      const what = ext ? `the original ${ext} file` : 'the original tab file';
-      btn.title = btn.ariaLabel = `${verb} ${what}`;
+    const sourceBtn = document.getElementById('exportSourceTabBtn');
+    if (sourceBtn) {
+      sourceBtn.textContent = original;
+      sourceBtn.title = sourceBtn.ariaLabel = `Export ${ext ? `the original ${ext} file` : 'the original tab file'}`;
     }
-    const pdfLabel = sourceIsPdf ? 'Condensed PDF' : 'PDF';
-    for (const [btn, verb] of [[exportBtn, 'Export'], [sharePdfBtn, 'Share']]) {
-      if (!btn) continue;
-      btn.textContent = pdfLabel;
-      btn.title = btn.ariaLabel = `${verb} as ${pdfLabel}`;
-    }
-    if (sharePdfBtn) sharePdfBtn.style.display = exportBtn.style.display === 'none' || !canShareFiles() ? 'none' : '';
+    exportBtn.textContent = sourceIsPdf ? 'Condensed PDF' : 'PDF';
+    exportBtn.title = exportBtn.ariaLabel = `Export as ${exportBtn.textContent}`;
   };
   new MutationObserver(syncFormats).observe(exportBtn, { attributes: true, attributeFilter: ['style'] });
   document.addEventListener('scoreoptions:open', syncFormats);
   window.addEventListener('majestictab:file-loaded', syncFormats);
   syncFormats();
 
-  const runPdf = async (mode) => {
-    pdfOutputMode = mode;
+  const runPdf = async () => {
     const currentFile = getCurrentFile();
     const hasGP = Boolean(gpState.canvases[0]?.container);
     const isPdf = currentFile?.name?.toLowerCase().endsWith('.pdf');
@@ -669,7 +440,6 @@ export function setupExportPDFButton() {
 
     if (!hasGP && !isCondensedPdf) {
       showToast('A Guitar Pro file or condensed PDF is not currently opened.', 'warning');
-      pdfOutputMode = 'export';
       return;
     }
 
@@ -705,10 +475,8 @@ export function setupExportPDFButton() {
       showToast('An error occurred while generating the PDF.', 'error');
     } finally {
       if (progressContainer) progressContainer.style.display = 'none';
-      pdfOutputMode = 'export';
     }
   };
-  exportBtn.addEventListener('click', () => runPdf('export'));
-  sharePdfBtn?.addEventListener('click', () => runPdf('share'));
+  exportBtn.addEventListener('click', () => runPdf());
 }
 

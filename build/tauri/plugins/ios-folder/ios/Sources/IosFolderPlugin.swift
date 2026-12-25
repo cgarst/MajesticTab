@@ -15,8 +15,8 @@ import UniformTypeIdentifiers
 //             a pick the person did not confirm, it puts access back on the saved folder. Says whether that worked.
 //  - stop / forget: end access (the app is leaving the folder), or also drop the bookmark (back to the default folder).
 //  - fetch:   makes a file or folder available on the device (a coordinated read, which makes a cloud provider download it) before a scan or read.
-//  - export:  the system's "save to" screen: copies a file the page wrote in the app's cache to where the person chooses. It is how a
-//             backup is saved; it has nothing to do with the folder grant.
+//  - export:  the system's "save to" screen: copies files the page wrote in the app's cache to where the person chooses. It is how
+//             backups and exports are saved; it has nothing to do with the folder grant.
 //  - replace / move / remove: the three writes that change a file already in the folder, done through NSFileCoordinator so the provider
 //    (iCloud, a File Provider extension) sees one change instead of a file that vanishes and another that appears.
 // While access is started the folder has an ordinary path, so the fs plugin and the Rust listing read and write it as they do any folder.
@@ -27,6 +27,10 @@ import UniformTypeIdentifiers
 
 struct PathArgs: Decodable {
     let path: String
+}
+
+struct ExportArgs: Decodable {
+    let paths: [String]
 }
 
 struct ReplaceArgs: Decodable {
@@ -103,7 +107,7 @@ public class IosFolderPlugin: Plugin, UIDocumentPickerDelegate {
     // MARK: export
 
     @objc public func export(_ invoke: Invoke) throws {
-        let args = try invoke.parseArgs(PathArgs.self)
+        let args = try invoke.parseArgs(ExportArgs.self)
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
             if self.pending != nil {
@@ -114,7 +118,7 @@ public class IosFolderPlugin: Plugin, UIDocumentPickerDelegate {
                 invoke.reject("No window to show the save screen in.")
                 return
             }
-            let picker = UIDocumentPickerViewController(forExporting: [URL(fileURLWithPath: args.path)], asCopy: true)
+            let picker = UIDocumentPickerViewController(forExporting: args.paths.map { URL(fileURLWithPath: $0) }, asCopy: true)
             picker.delegate = self
             self.pending = invoke
             self.exporting = true

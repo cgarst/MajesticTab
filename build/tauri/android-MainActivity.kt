@@ -96,32 +96,43 @@ class MainActivity : TauriActivity() {
   @androidx.annotation.Keep
   fun libraryTaskCancelled(id: String): Boolean = libraryCancelled.contains(id)
 
-  // Backup "To file…" (AndroidShare.save): the system's save dialog, then a copy to the document it made. The page hears
-  // "saved" only when every byte is written. The source has a fixed path, so a result that reaches a new activity still finds it.
-  private val saveSource: java.io.File get() = java.io.File(cacheDir, "save-source")
+  // Saving backups and exports (AndroidSave.save): the system's save screen for one file, its folder picker for several, then a
+  // copy to what was made there. The page hears "saved" only when every byte is written. The sources have a fixed folder, so a
+  // result that reaches a new activity still finds them.
+  private val saveSources: java.io.File get() = java.io.File(cacheDir, "save-source")
 
   private val saveDocument = registerForActivityResult(
     androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
   ) { result ->
     val uri = if (result.resultCode == RESULT_OK) result.data?.data else null
     if (uri == null) {
-      saveSource.delete()
+      saveSources.deleteRecursively()
       reportSave("cancelled")
     } else {
       Thread {
+        val made = ArrayList<android.net.Uri>()
         try {
-          saveSource.inputStream().use { input ->
-            contentResolver.openOutputStream(uri, "wt")?.use { output -> input.copyTo(output) }
-              ?: throw java.io.IOException("No stream for the document")
+          val sources = saveSources.listFiles().orEmpty()
+          if (sources.isEmpty()) throw java.io.IOException("Nothing to save")
+          val folder = if (sources.size > 1) android.provider.DocumentsContract.buildDocumentUriUsingTree(uri, android.provider.DocumentsContract.getTreeDocumentId(uri)) else null
+          for (source in sources) {
+            val target = if (folder == null) uri
+              else android.provider.DocumentsContract.createDocument(contentResolver, folder, "application/octet-stream", source.name)
+                ?: throw java.io.IOException("No document in the folder")
+            made.add(target)
+            source.inputStream().use { input ->
+              contentResolver.openOutputStream(target, "wt")?.use { output -> input.copyTo(output) }
+                ?: throw java.io.IOException("No stream for the document")
+            }
           }
           reportSave("saved")
         } catch (e: Exception) {
           android.util.Log.w("MajesticTab", "Save failed", e)
-          // no half-written backup left behind
-          try { android.provider.DocumentsContract.deleteDocument(contentResolver, uri) } catch (_: Exception) {}
+          // no half-written files left behind
+          for (document in made) try { android.provider.DocumentsContract.deleteDocument(contentResolver, document) } catch (_: Exception) {}
           reportSave("error")
         } finally {
-          saveSource.delete()
+          saveSources.deleteRecursively()
         }
       }.start()
     }
@@ -497,9 +508,7 @@ class MainActivity : TauriActivity() {
     }, "AndroidUpdater")
     // @selfUpdate:end
 
-    // Android's share sheet: the page streams a file in pieces (add() starts each further one), then finish() hands
-    // them to the system chooser.
-    // The files sit in the cache folder, which Tauri's own FileProvider already serves.
+    // Saving files: the page streams a file in pieces (add() starts each further one), then save() asks where to put them.
     webView.addJavascriptInterface(object {
       private var out: java.io.OutputStream? = null
       private var file: java.io.File? = null
@@ -510,12 +519,12 @@ class MainActivity : TauriActivity() {
       fun begin(name: String): Boolean {
         return try {
           out?.close()
-          java.io.File(cacheDir, "shared").deleteRecursively()
+          java.io.File(cacheDir, "saving").deleteRecursively()
           earlier.clear()
           open(name)
           true
         } catch (e: Exception) {
-          android.util.Log.w("MajesticTab", "Share could not start", e)
+          android.util.Log.w("MajesticTab", "Save could not start", e)
           false
         }
       }
@@ -529,13 +538,13 @@ class MainActivity : TauriActivity() {
           open(name)
           true
         } catch (e: Exception) {
-          android.util.Log.w("MajesticTab", "Share could not add a file", e)
+          android.util.Log.w("MajesticTab", "Save could not add a file", e)
           false
         }
       }
 
       private fun open(name: String) {
-        val dir = java.io.File(cacheDir, "shared")
+        val dir = java.io.File(cacheDir, "saving")
         dir.mkdirs()
         val f = java.io.File(dir, name.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "song" })
         file = f
@@ -549,68 +558,36 @@ class MainActivity : TauriActivity() {
           out?.write(Base64.decode(base64, Base64.DEFAULT)) ?: return false
           true
         } catch (e: Exception) {
-          android.util.Log.w("MajesticTab", "Share could not write", e)
+          android.util.Log.w("MajesticTab", "Save could not write", e)
           false
         }
       }
 
-      @JavascriptInterface
-      @Synchronized
-      fun finish(mimeType: String, title: String): Boolean {
-        val f = file ?: return false
-        try { out?.close() } catch (_: Exception) {}
-        out = null
-        return try {
-          val uris = ArrayList((earlier + f).map {
-            androidx.core.content.FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", it)
-          })
-          val many = uris.size > 1
-          val send = android.content.Intent(if (many) android.content.Intent.ACTION_SEND_MULTIPLE else android.content.Intent.ACTION_SEND).apply {
-            type = mimeType.ifBlank { "application/octet-stream" }
-            if (many) {
-              putParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM, uris)
-              // The read grant reaches every file only through the clip data
-              clipData = android.content.ClipData.newRawUri(title, uris[0]).also { clip ->
-                uris.drop(1).forEach { clip.addItem(android.content.ClipData.Item(it)) }
-              }
-            } else {
-              putExtra(android.content.Intent.EXTRA_STREAM, uris[0])
-            }
-            putExtra(android.content.Intent.EXTRA_TITLE, title)
-            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-          }
-          val chooser = android.content.Intent.createChooser(send, title).apply {
-            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-          }
-          runOnUiThread { startActivity(chooser) }
-          true
-        } catch (e: Exception) {
-          android.util.Log.w("MajesticTab", "Share failed", e)
-          false
-        }
-      }
-
-      /** Saves the file just sent (begin, append) where the person chooses. False when no save dialog could open. */
+      /** Saves what was just sent (begin, add, append) where the person chooses. False when no screen could open. */
       @JavascriptInterface
       @Synchronized
       fun save(): Boolean {
-        val f = file ?: return false
+        val last = file ?: return false
         return try {
           out?.close()
           out = null
-          // out of the share folder, which the next share empties
-          if (!f.renameTo(saveSource)) return false
-          val create = android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT).apply {
-            addCategory(android.content.Intent.CATEGORY_OPENABLE)
-            type = "application/octet-stream" // keeps the file's own extension
-            putExtra(android.content.Intent.EXTRA_TITLE, f.name)
-          }
+          val files = earlier + last
+          // out of the staging folder, which the next begin() empties
+          saveSources.deleteRecursively()
+          saveSources.mkdirs()
+          if (!files.all { it.renameTo(java.io.File(saveSources, it.name)) }) return false
+          val ask = if (files.size > 1) android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE) else
+            android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT).apply {
+              addCategory(android.content.Intent.CATEGORY_OPENABLE)
+              type = "application/octet-stream" // keeps the file's own extension
+              putExtra(android.content.Intent.EXTRA_TITLE, last.name)
+            }
           runOnUiThread {
             try {
-              saveDocument.launch(create)
+              saveDocument.launch(ask)
             } catch (e: Exception) {
-              android.util.Log.w("MajesticTab", "No save dialog", e)
-              saveSource.delete()
+              android.util.Log.w("MajesticTab", "No save screen", e)
+              saveSources.deleteRecursively()
               reportSave("error")
             }
           }
@@ -620,7 +597,7 @@ class MainActivity : TauriActivity() {
           false
         }
       }
-    }, "AndroidShare")
+    }, "AndroidSave")
 
     webView.addJavascriptInterface(object {
       @JavascriptInterface
