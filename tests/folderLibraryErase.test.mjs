@@ -19,6 +19,15 @@ test('a library in the app\'s own storage goes with it', () => {
     assert.match(deletionPlan({ kind: 'folder', root: '/data/user/0/app/library' }, { platform: 'android', lost: 'Tabs' }).note, /Tabs, cannot be reached/);
 });
 
+test('iOS: a folder chosen inside the app\'s own Documents goes too, another app\'s does not', () => {
+    const own = '/var/mobile/Containers/Data/Application/AAA/Documents';
+    const chosen = (root) => deletionPlan({ kind: 'folder', root, name: 'Band', chosen: true }, { platform: 'ios', ownDocuments: own });
+    assert.equal(chosen(`/private${own}/Band`).deletesLibrary, true);
+    assert.equal(chosen(own).deletesLibrary, true);
+    assert.equal(chosen('/private/var/mobile/Containers/Data/Application/BBB/Documents/Band').deletesLibrary, false);
+    assert.equal(chosen('/private/var/mobile/Library/Mobile Documents/iCloud~app/Documents').deletesLibrary, false);
+});
+
 test('databases, caches and settings are cleared, and where the library is is kept', async () => {
     const data = new Map([['majestictab_library_folder', '/music/tabs'], ['theme', 'x']]);
     const storage = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v), clear: () => data.clear() };
