@@ -1,7 +1,7 @@
 Mute the guitar on your favorite recording and play it yourself. MajesticTab shows you the tab, follows the song bar by bar, and lets you slow it down and loop the hard parts. It opens Guitar Pro, PDF and text tabs. Tabs in your library open and play offline. No ads, no account, no subscription and no in-app purchases.
 
 Play along with the real song
-• Take over the guitar part. Give MajesticTab an audio file of a song and it splits it into guitar, bass, drums, keys and vocals on your device. Mute the guitar and play it yourself, or play the guitar alone to hear what to play. Phones and tablets with less than 8 GB of memory may not be able to split songs.
+• Take over the guitar part. Give MajesticTab an audio file of a song and it splits it into guitar, bass, drums, keys and vocals on your device. Mute the guitar and play it yourself, or play the guitar alone to hear what to play. Splitting works best with 8 GB of memory or more.
 • Add a song's audio file to its Guitar Pro tab and the cursor lines up with every bar automatically. Tap along to map a recording yourself, and the cursor follows it through tempo changes.
 • Add a backing track to the same tab and switch between it and the original.
 

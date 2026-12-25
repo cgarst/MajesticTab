@@ -26,7 +26,7 @@ import { switchRealAudioSlot, slotSelection, hasEmbeddedAudio, embeddedMix } fro
 import { addAudioFile, fileEntries, filesForPart, looseStemEntries, missingFiles, moveFile, removeFile, startRelink } from './audioFilePlayer.js';
 import { renderAddStems, stemsBusy, STEM_FILE_TYPES } from './addStems.js';
 import { renderSplit, canSplit, splitRunning, cancelSplit } from './splitSheet.js';
-import { splitStatus, splitMemoryNote, splittable } from './stemSplit.js';
+import { splitStatus, splittable } from './stemSplit.js';
 import { midiLinkState, linkMidiFile, unlinkMidiFile } from '../classtab/midiSynth.js';
 import { previewLines, stemPartTexts, synthNote, NOTHING } from './soundPreview.js';
 import { synthCovers } from '../utils/soundSwitch.js';
@@ -638,10 +638,7 @@ function stemsView(wrap) {
     wrap.append(splitPart);
     const newError = errorLine();
     (async () => {
-        if (!await splitStatus()) {
-            if (splitMemoryNote()) splitPart.append(note(splitMemoryNote()));
-            return;
-        }
+        if (!await splitStatus()) return;
         const entries = fileEntries().filter((e) => !e.stems);
         const able = [];
         for (const e of entries) if (await canSplit(e.file.id)) able.push(e);

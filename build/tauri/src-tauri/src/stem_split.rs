@@ -32,10 +32,10 @@ const MOST_FRAMES: u64 = 1 << 18;
 const PROGRESS: &str = "stem-split-progress";
 /// What a cancelled split fails with.
 const CANCELLED: &str = "cancelled";
-/// Memory a phone or tablet needs to be offered splitting, as the system counts it: a device sold with 8 GB has about
-/// this much or more, one with 6 GB less.
+/// Free memory below which an Android device is warned that a split may fail. The model peaked at 2.3 GB on a processor
+/// (measured on iOS); the split has a process of its own, so running out ends that and not the app.
 #[cfg(target_os = "android")]
-const LEAST_MEMORY: u64 = 6_800_000_000;
+const LOW_MEMORY: u64 = 3_000_000_000;
 
 /// The model is in the Android package (the F-Droid channel): StemService copies it out, and nothing is downloaded.
 const BUNDLED: bool = cfg!(all(feature = "bundled-model", target_os = "android"));
@@ -53,6 +53,8 @@ pub struct Status {
     /// The model came with the app, so there is nothing to download or remove.
     bundled: bool,
     running: bool,
+    /// Little memory is free just now, so a split may fail. It is still offered.
+    low_memory: bool,
     /// What can run the model beside the processor: "card" (a graphics card, which can be kept off), "apple" (the Mac's
     /// own chip, through Core ML), "phone" (the same on an iPhone or iPad) or "none".
     graphics: &'static str,
@@ -102,14 +104,6 @@ fn installed(dir: &Path) -> bool {
 
 #[tauri::command]
 pub fn stem_split_status(app: AppHandle) -> Result<Status, String> {
-    #[cfg(target_os = "android")]
-    if total_memory().is_some_and(|bytes| bytes < LEAST_MEMORY) {
-        return Err("This device does not have enough memory to split songs".into());
-    }
-    #[cfg(target_os = "ios")]
-    if !ios::enough_memory(Device::CoreMl) {
-        return Err("This device does not have enough memory to split songs".into());
-    }
     let custom_model = model::custom(&models(&app)?).map(|(_, name)| name);
     Ok(Status {
         model_installed: custom_model.is_some() || BUNDLED || installed(&models(&app)?),
@@ -117,6 +111,7 @@ pub fn stem_split_status(app: AppHandle) -> Result<Status, String> {
         bundled: BUNDLED,
         model_bytes: model::MODEL.size,
         running: RUNNING.load(Ordering::SeqCst),
+        low_memory: low_memory(),
         graphics: match Device::gpu() {
             Some(Device::WebGpu) => "card",
             Some(Device::CoreMl) if cfg!(target_os = "ios") => "phone",
@@ -473,10 +468,6 @@ mod host {
         cache: &Path,
         say: &dyn Fn(&'static str, usize),
     ) -> Result<chunks::Separated, Error> {
-        // Running out of memory here would end the app
-        if !ios::enough_memory(device) {
-            return Err(Error::Other("Not enough free memory. Close MajesticTab, open it again and retry.".into()));
-        }
         say("prepare", 0);
         let heard = RefCell::new(Heard::default());
         let hear = |line: &str| heard.borrow_mut().line(line, say);
@@ -637,10 +628,21 @@ mod host {
     }
 }
 
+/// Asked before a split, to warn and never to refuse.
+fn low_memory() -> bool {
+    #[cfg(target_os = "android")]
+    return available_memory().is_some_and(|bytes| bytes < LOW_MEMORY);
+    #[cfg(target_os = "ios")]
+    return !ios::enough_memory(Device::CoreMl);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    false
+}
+
+/// What the system could give a new process now, counting what it can take back from caches.
 #[cfg(target_os = "android")]
-fn total_memory() -> Option<u64> {
+fn available_memory() -> Option<u64> {
     let info = fs::read_to_string("/proc/meminfo").ok()?;
-    let line = info.lines().find_map(|l| l.strip_prefix("MemTotal:"))?;
+    let line = info.lines().find_map(|l| l.strip_prefix("MemAvailable:"))?;
     line.split_whitespace().next()?.parse::<u64>().ok().map(|kib| kib * 1024)
 }
 
