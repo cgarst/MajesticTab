@@ -1026,12 +1026,13 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             return out;
         },
         /**
-         * Delete all data: removes the library's own store and its cache database from this browser (the two databases only; never `majestictab_db`), after closing them.
+         * Delete all data: closes the library and removes the IndexedDB store's and the cache's databases (never `majestictab_db`). It deletes no file in a
+         * folder; the app's private files are removed by utils/eraseDeviceData.js, and a library outside them stays.
          * The caller has already had the person's confirmation. Where this device keeps no library it does nothing at all and answers null. Resolves { deleted: [database names] }.
          */
         async eraseAll() {
             if (!on()) return null;
-            store?.close(); cache?.close(); store = null; cache = null; started = null;
+            store?.close?.(); cache?.close(); store = null; cache = null; started = null;   // only the IndexedDB store has close()
             views = new Map(); roots = []; issues = []; unfiled = []; lastState = null; state = null; keptInputs = null; storedInputPaths = null;
             viewCache.clear(); versions.clear(); opened.clear();
             const idb = factory || globalThis.indexedDB;
@@ -1046,7 +1047,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             }
             return { deleted: names };
         },
-        close() { store?.close(); cache?.close(); store = null; cache = null; },
+        close() { store?.close?.(); cache?.close(); store = null; cache = null; },
     };
 }
 

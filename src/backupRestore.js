@@ -17,6 +17,8 @@ import { refreshAppearance } from './themeEngine.js';
 import { fileDropSupported } from './utils/fileHandlingUtils.js';
 import { collectSongPrefs, restoreSongPrefs } from './songPrefsBackup.js';
 import { clearDeviceLocalEntry } from './folderLibraryPlayer.js';
+import { eraseDeviceData } from './utils/eraseDeviceData.js';
+import { libraryDeletionPlan } from './libraryPlaceUi.js';
 import {
     STORAGE_KEY_SOUNDFONT_SELECTION, STORAGE_KEY_SOUNDFONT_ORDER, STORAGE_KEY_SOUNDFONT_STRICT, STORAGE_KEY_SOUNDFONT_FORCED, clearAllSoundFonts
 } from './soundFontStore.js';
@@ -198,7 +200,7 @@ export function applyRestoredSettings(settings, { wipe = false } = {}) {
 }
 
 /**
- * Completely delete all local application data, tabs, library, custom extensions, and settings.
+ * Delete everything in the app's private space on this device. A library folder outside it is left as it is.
  */
 export function deleteAllAppData() {
     return deleteAllAppDataHeld();
@@ -212,23 +214,10 @@ async function deleteAllAppDataHeld() {
     await clearAllLibraryData();
     try { await globalThis.majesticFolderLibrary?.eraseAll?.(); } catch (err) { throw new Error(`The folder library could not be erased. ${err.message || err}`); }   // the folder library's own store and cache database; where this device keeps no library: nothing
 
-    // 2. Wipe settings and extensions from localStorage (keeping theme and viewing preferences intact)
-    for (const key of BACKUP_SETTINGS_KEYS) {
-        localStorage.removeItem(key);
-    }
-    localStorage.removeItem('customExtensions');
-
-    // 3. Wipe caches
-    const keysToRemove = [];
-    for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k && ((k.startsWith('yt_track_') || k.startsWith('yt_videos_') || isRecordingMetaKey(k)) || k.startsWith('tab_downloader_') || isAudioChoiceKey(k))) {
-            keysToRemove.push(k);
-        }
-    }
-    for (const k of keysToRemove) localStorage.removeItem(k);
+    // 2. Everything else in the app's private space: its files, databases, caches and settings. A library outside it stays.
     clearDeviceLocalEntry();   // the folder library's per-song entry on this device (stem mutes and levels, recording meta, video history of a path song)
     clearAudioSync();
+    await eraseDeviceData();
 
     // 4. Reset UI preferences to defaults
     applyRestoredPreferences();
@@ -545,6 +534,8 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
     const songsMissingTracks = songsMissingTrackNumber(songs).length;
     const uniqueAlbumsCount = new Set(songs.map(s => `${(s.artist || '').toLowerCase().trim()}:::${(s.album || '').toLowerCase().trim()}`)).size;
 
+    const deletion = await libraryDeletionPlan();   // whether Delete all data takes the library with it, and what to say
+
     // A backup is a file the user keeps; it defaults to this device and is independent of the location chosen for Sync
     const wanted = options.provider || 'local';
     const preferredProviderId = providers.some(p => p.id === wanted) ? wanted : providers[0]?.id;
@@ -782,7 +773,7 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
               <i class="bi-exclamation-octagon text-danger"></i> What will be erased
             </div>
             <div class="row g-2 text-white-50 small">
-              <div class="col-4">
+              ${deletion.deletesLibrary ? `<div class="col-4">
                 <div class="p-2 rounded-2 backup-stat-card">
                   <div class="text-white fw-bold fs-6" id="deleteStatTabs">${counts.files}</div>
                   <div class="text-truncate text-white-50" style="font-size:0.72rem;">Library files (${formatBytes(counts.bytes)})</div>
@@ -793,7 +784,7 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
                   <div class="text-white fw-bold fs-6" id="deleteStatSongs">${counts.songs}</div>
                   <div class="text-truncate text-white-50" style="font-size:0.72rem;">Library songs</div>
                 </div>
-              </div>
+              </div>` : ''}
               <div class="col-4">
                 <div class="p-2 rounded-2 backup-stat-card">
                   <div class="text-white fw-bold fs-6"><i class="bi-gear text-warning"></i></div>
@@ -810,10 +801,11 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
               <div>
                 <div class="fw-bold text-white small mb-1">This cannot be undone</div>
                 <div class="text-white-50 small" style="font-size: 0.78rem; line-height: 1.45;">
-                  This action permanently removes all locally stored tab files, library tracks, playlists, and resets all application settings to factory defaults.
+                  This permanently removes everything MajesticTab keeps in its own storage on this device, including downloads and caches, and resets all settings.
                 </div>
               </div>
             </div>
+            <div class="text-white small mb-2 text-break" id="deleteLibraryNote" style="font-size: 0.78rem; line-height: 1.45;">${escapeHtml(deletion.note)}</div>
             <div class="text-white-50 small p-2 rounded-2 mt-2" style="background: rgba(0,0,0,0.25); font-size: 0.74rem;">
               <i class="bi-info-circle me-1"></i> Tip: If you want to keep a copy of your current files and settings, create a backup using <strong>Create a backup</strong> first.
             </div>
@@ -822,7 +814,7 @@ async function renderModal(modal, activeTab = 'backup', options = {}) {
           <!-- Confirmation Checkbox -->
           <div class="confirm-check mb-3">
             <input class="form-check-input" type="checkbox" id="deleteAllConfirmCheckbox">
-            <label for="deleteAllConfirmCheckbox">I understand this action is permanent and cannot be undone. Delete all my data.</label>
+            <label for="deleteAllConfirmCheckbox">I understand this action is permanent and cannot be undone. Delete MajesticTab's data.</label>
           </div>
 
           <!-- Status / Action -->
@@ -1154,12 +1146,12 @@ function attachModalHandlers(modal, options = {}) {
 
         deleteExecuteBtn.disabled = true;
         deleteExecuteBtn.textContent = 'Deleting…';
-        showTaskProgress(deleteStatusAlert, { label: 'Clearing tabs, library, and settings…' });
+        showTaskProgress(deleteStatusAlert, { label: 'Deleting data and settings…' });
 
         try {
             await deleteAllAppData();
 
-            showTaskResult(deleteStatusAlert, 'done', 'All data and settings were deleted');
+            showTaskResult(deleteStatusAlert, 'done', modal.querySelector('#deleteStatSongs') ? 'All data and settings were deleted' : 'App data and settings were deleted. Your library was kept.');
             deleteExecuteBtn.textContent = 'Deleted';
 
             // Refresh live stat numbers to 0

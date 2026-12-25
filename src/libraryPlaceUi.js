@@ -46,6 +46,29 @@ export function describeLibraryPlace(place, { userAgent = globalThis.navigator?.
     return place.root;
 }
 
+/**
+ * What Delete all data does to the library at `place` (folderLibrary's place()): { deletesLibrary, note }. The library goes only where it is
+ * in the app's private space: the browser store, or a phone's default folder. `lost` is the name of a chosen folder that cannot be reached.
+ */
+export function deletionPlan(place, { platform = null, remote = false, lost = null, ...device } = {}) {
+    const inApp = !remote && (place?.kind === 'app-storage' || (place?.kind === 'folder' && !place.chosen && Boolean(platform)));
+    const where = describeLibraryPlace(place, device);
+    const notTouched = lost === null ? '' : ` The folder you chose${lost ? `, ${lost},` : ''} cannot be reached now and is not touched.`;
+    if (!place) return { deletesLibrary: false, note: `Library folders outside MajesticTab's own storage are not deleted.${notTouched}` };
+    if (inApp) return { deletesLibrary: true, note: `Your library is in MajesticTab's own storage${platform && where ? ` (${where})` : ''}, so it is deleted too.${notTouched}` };
+    const at = remote ? `${place.root} on the computer you are connected to` : where;
+    return { deletesLibrary: false, note: `Your library is not deleted. It stays in ${at}, with its songs, tabs, audio and setlists, and MajesticTab opens it again afterwards. To remove it too, delete that folder yourself.` };
+}
+
+/** deletionPlan for this device's library. */
+export async function libraryDeletionPlan() {
+    const lib = getFolderLibrary();
+    try { if (lib?.enabled && !lib.place?.()) await lib.refresh(); } catch { /* the general note */ }
+    const [{ phonePlatform, phoneFolderState }, { isWebRemote }] = await Promise.all([import('./phoneLibraryFolder.js'), import('./libraryHere.js')]);
+    const choice = await phoneFolderState().catch(() => null);
+    return deletionPlan(lib?.place?.() || null, { platform: phonePlatform(), remote: isWebRemote(), lost: choice?.kind === 'lost' ? choice.name || '' : null });
+}
+
 /** The "Library folder" row's help text says where the library is; it keeps its general text while that is not known. */
 export function showLibraryPlace(help) {
     const where = describeLibraryPlace(getFolderLibrary()?.place?.());
