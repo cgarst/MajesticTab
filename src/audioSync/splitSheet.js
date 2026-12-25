@@ -107,7 +107,7 @@ export async function renderSplit(body, file, opts) {
     const own = el('p', 'split-caption', info.customModel ? `Uses your model file, ${info.customModel}` : '');
     own.hidden = !info.customModel;
     const low = el('p', 'split-caption', lowMemoryWarning(info));
-    low.hidden = !info.lowMemory;
+    low.hidden = !low.textContent;
 
     const device = el('label', 'split-stems-option');
     const box = el('input', 'form-check-input');

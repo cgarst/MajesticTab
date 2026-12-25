@@ -232,7 +232,7 @@ export function renderBulkStemsTool(container) {
         const quick = card || info.graphics === 'apple';
         const needs = [
             `Runs on ${info.server ? 'the server' : remote ? 'your computer' : 'this device'}, ${quick ? 'about a minute' : 'a few minutes'} a song.`,
-            lowMemoryWarning(info),
+            lowMemoryWarning(info, { remote }),
             info.modelInstalled || done ? '' : `The first split downloads a ${Math.round(info.modelBytes / 1e6)} MB model.`,
             info.graphics === 'phone' || globalThis.window?.AndroidBackgroundTasks ? '' : info.server ? 'A browser adds the stems when they are ready.' : remote ? 'Keep MajesticTab open on the computer.' : 'Keep MajesticTab open.',
         ].filter(Boolean).join(' ');

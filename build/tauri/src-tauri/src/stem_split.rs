@@ -55,6 +55,8 @@ pub struct Status {
     running: bool,
     /// Little memory is free just now, so a split may fail. It is still offered.
     low_memory: bool,
+    /// The device's memory in bytes as the system counts it (a little under what it was sold with), where it says.
+    total_memory: Option<u64>,
     /// What can run the model beside the processor: "card" (a graphics card, which can be kept off), "apple" (the Mac's
     /// own chip, through Core ML), "phone" (the same on an iPhone or iPad) or "none".
     graphics: &'static str,
@@ -112,6 +114,7 @@ pub fn stem_split_status(app: AppHandle) -> Result<Status, String> {
         model_bytes: model::MODEL.size,
         running: RUNNING.load(Ordering::SeqCst),
         low_memory: low_memory(),
+        total_memory: total_memory(),
         graphics: match Device::gpu() {
             Some(Device::WebGpu) => "card",
             Some(Device::CoreMl) if cfg!(target_os = "ios") => "phone",
@@ -638,11 +641,51 @@ fn low_memory() -> bool {
     false
 }
 
+#[cfg(any(target_os = "android", target_os = "linux"))]
+fn total_memory() -> Option<u64> {
+    meminfo("MemTotal:")
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+fn total_memory() -> Option<u64> {
+    extern "C" {
+        fn sysctlbyname(name: *const u8, old: *mut u64, size: *mut usize, new: *const u8, new_size: usize) -> i32;
+    }
+    let (mut bytes, mut size) = (0u64, std::mem::size_of::<u64>());
+    // SAFETY: a NUL-terminated name, and a buffer of the size given
+    let done = unsafe { sysctlbyname(b"hw.memsize\0".as_ptr(), &mut bytes, &mut size, std::ptr::null(), 0) };
+    (done == 0 && bytes > 0).then_some(bytes)
+}
+
+#[cfg(target_os = "windows")]
+fn total_memory() -> Option<u64> {
+    #[repr(C)]
+    struct MemoryStatus {
+        length: u32,
+        load: u32,
+        total_physical: u64,
+        rest: [u64; 6],
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GlobalMemoryStatusEx(status: *mut MemoryStatus) -> i32;
+    }
+    let mut status = MemoryStatus { length: std::mem::size_of::<MemoryStatus>() as u32, load: 0, total_physical: 0, rest: [0; 6] };
+    // SAFETY: the structure the call fills, with its own size set
+    (unsafe { GlobalMemoryStatusEx(&mut status) } != 0).then_some(status.total_physical)
+}
+
 /// What the system could give a new process now, counting what it can take back from caches.
 #[cfg(target_os = "android")]
 fn available_memory() -> Option<u64> {
+    meminfo("MemAvailable:")
+}
+
+/// One line of /proc/meminfo, in bytes.
+#[cfg(any(target_os = "android", target_os = "linux"))]
+fn meminfo(name: &str) -> Option<u64> {
     let info = fs::read_to_string("/proc/meminfo").ok()?;
-    let line = info.lines().find_map(|l| l.strip_prefix("MemAvailable:"))?;
+    let line = info.lines().find_map(|l| l.strip_prefix(name))?;
     line.split_whitespace().next()?.parse::<u64>().ok().map(|kib| kib * 1024)
 }
 

@@ -40,7 +40,7 @@ const tauri = () => globalThis.window?.__TAURI__;
 
 let status = null;
 
-/** What the native side says (`{ modelInstalled, modelBytes, customModel, bundled, running, lowMemory, graphics, background }`), or null where this build cannot split. */
+/** What the native side says (`{ modelInstalled, modelBytes, customModel, bundled, running, lowMemory, totalMemory, graphics, background }`), or null where this build cannot split. */
 export async function splitStatus({ fresh = false } = {}) {
     if (!tauri()?.core || !(await aacSupported())) return null;
     if (!status) note({ invoke: (c, a) => tauri().core.invoke(c, a) }, 'the page loaded');
@@ -48,11 +48,19 @@ export async function splitStatus({ fresh = false } = {}) {
     return status;
 }
 
-/** The warning shown with a split where little memory is free, else ''. The split is offered all the same. */
-export function lowMemoryWarning(info, android = /Android/.test(globalThis.navigator?.userAgent || '')) {
-    if (!info?.lowMemory) return '';
-    // Android splits in a process of its own; on an iPhone or iPad the split is in the app
-    return `Memory is low, so ${android ? 'the split may fail' : 'MajesticTab may close during the split'}. Closing other apps can help.`;
+const RECOMMENDED_GB = 8;
+
+/** The warning shown with a split on a device with less memory than recommended, or with little free, else ''. The split is offered all the same. */
+export function lowMemoryWarning(info, { remote = false } = {}) {
+    if (!info) return '';
+    // The system counts a little under what a device is sold with (3.8 for 4 GB), so round up
+    const gb = info.totalMemory ? Math.ceil(info.totalMemory / 2 ** 30) : 0;
+    const small = gb > 0 && gb < RECOMMENDED_GB;
+    if (!small && !info.lowMemory) return '';
+    // An iPhone or iPad splits inside the app; elsewhere the split has a process of its own
+    const outcome = info.graphics === 'phone' ? 'MajesticTab may close during the split' : 'the split may fail';
+    if (small) return `${remote ? 'The computer' : 'This device'} has ${gb} GB of memory (${RECOMMENDED_GB} GB recommended), so ${outcome}.`;
+    return `Memory is low, so ${outcome}. Closing other apps can help.`;
 }
 
 /** This device only: keep off the graphics card. */
