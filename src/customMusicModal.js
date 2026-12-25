@@ -3,7 +3,7 @@
 // Options: title, folder (nested with "/"), tuning, string count and a book switch. A song gets its tab afterward from the tab picker; a book asks for its PDF on save.
 
 import { openFromProvider } from './fileProviders.js';
-import { showToast } from './utils/toast.js';
+import { showToast, showBusyToast, dismissToast } from './utils/toast.js';
 import { detectFileMetadata } from './utils/tuningUtils.js';
 import { isSupportedTabFile } from './utils/fileHandlingUtils.js';
 import { isMpakFile } from './mpak.js';
@@ -185,17 +185,19 @@ export function openCustomMusicModal({ initialTitle = '', folderPath = '', folde
         if (!folderLib) { showToast('Could not add that to your library', 'error'); return; }
 
         saveEl.disabled = true;
+        await showBusyToast(`Adding "${title}"...`, 'add-tab');   // a big file takes a while to read, check and write
         try {
             if (bookEl.checked) {
                 if (!/\.pdf$/i.test(selectedFile.name || '')) {
                     showError('Choose a PDF file for a book.');
+                    dismissToast('add-tab');
                     saveEl.disabled = false;
                     return;
                 }
                 const { addBookFile, bookAddText } = await import('./folderLibraryAdd.js');
                 const out = await addBookFile(selectedFile, { artistName: 'Custom Music', albumTitle: folder || 'Custom Music', name: title, tuning, stringCount });
-                if (!out?.ok) { showError(bookAddText(out)); saveEl.disabled = false; return; }
-                showToast(`Added "${title}" to ${where}`, 'success');
+                if (!out?.ok) { dismissToast('add-tab'); showError(bookAddText(out)); saveEl.disabled = false; return; }
+                showToast(`Added "${title}" to ${where}`, 'success', 3500, 'add-tab');
                 close();
                 onSaved({ song: null, hasTab: true });
                 return;
@@ -205,7 +207,7 @@ export function openCustomMusicModal({ initialTitle = '', folderPath = '', folde
                 const out = await addMpakFileAsSong(selectedFile, { isCustom: true, folderPath: folder || null });
                 if (!out?.ok) throw new Error(out?.reason || 'not added');
                 const { folderLibrarySong } = await import('./folderLibrarySongs.js');
-                showToast(`Added "${title}" to ${where}`, 'success');
+                showToast(`Added "${title}" to ${where}`, 'success', 3500, 'add-tab');
                 close();
                 onSaved({ song: folderLibrarySong(out.path) || { id: out.path, title }, hasTab: true });
                 return;
@@ -219,11 +221,12 @@ export function openCustomMusicModal({ initialTitle = '', folderPath = '', folde
             });
             if (!out?.ok) throw new Error(out?.reason || 'not added');
             const { folderLibrarySong } = await import('./folderLibrarySongs.js');
-            showToast(`Added "${title}" to ${where}`, 'success');
+            showToast(`Added "${title}" to ${where}`, 'success', 3500, 'add-tab');
             close();
             onSaved({ song: folderLibrarySong(out.path) || { id: out.path, title }, hasTab: true });
         } catch (err) {
             console.warn('Could not add custom music:', err);
+            dismissToast('add-tab');
             showError('Could not add that to your library.');
             saveEl.disabled = false;
         }
