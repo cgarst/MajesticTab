@@ -1162,6 +1162,7 @@ function attachModalHandlers(modal, options = {}) {
 
             setTimeout(() => {
                 closeBackupModal();
+                window.history.replaceState(null, '', '#library');   // Settings opened by a reload comes up empty
                 window.location.reload();
             }, 1200);
         } catch (err) {
