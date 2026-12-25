@@ -6,12 +6,13 @@ import { registerSoundControls } from './mediaControls.js';
 import { scrollByViewport } from './scrollUtils.js';
 import { switchToContinuous, switchToPageMode, getPagesPerView, isPhoneReader, phoneTapZone } from './viewModeUtils.js';
 import { clearOutput } from './renderUtils.js';
-import { playPauseSynth, pauseSynthPlayer, isSynthAvailable, isSynthPlaying, clearSynthHighlights, rewindSynth, rewindSynth10Seconds, toggleSynthNoGuitars, toggleMetronome, toggleCountIn, adjustPlaybackSpeed, toggleSynthPanel, toggleScoreOptionsPanel, synthPlayerState } from '../gpProcessor/gpPlayer.js';
+import { playPauseSynth, pauseSynthPlayer, isSynthAvailable, isSynthPlaying, clearSynthHighlights, rewindSynth, rewindSynth10Seconds, toggleSynthNoGuitars, toggleMetronome, toggleCountIn, adjustPlaybackSpeed, toggleSynthPanel, synthPlayerState } from '../gpProcessor/gpPlayer.js';
 import { countInThen } from './freeClick.js';
 import { isAutoScrollAvailable, isAutoScrolling, toggleAutoScroll, rewindAutoScroll, AUTO_EVENT } from './autoScroll.js';
 import { gamepadManager } from './gamepadManager.js';
 import { isTvMode } from '../tvMode.js';
 import { stepSetlist } from '../setlistPlayer.js';
+import { closeAllReaderPanels } from './readerPanels.js';
 import { toggleYouTubePanel } from '../soundPlayer.js';
 import { getSongKey, playerState } from '../songState.js';
 import { songHasSyncPoints } from '../audioSync/syncStore.js';
@@ -500,25 +501,9 @@ export function performAppBack(getConfig = null) {
         return true;
     }
 
-    // 1. If any synth/score/youtube dropdown panels are open, dismiss them
-    const openSynth = document.getElementById('synthDropdownPanel');
-    if (openSynth && openSynth.style.display !== 'none') {
-        toggleSynthPanel(false);
-        return true;
-    }
-    const openScore = document.getElementById('scoreOptionsDropdownPanel');
-    if (openScore && openScore.style.display !== 'none') {
-        toggleScoreOptionsPanel(false);
-        return true;
-    }
-    const openYt = document.getElementById('ytDropdownPanel');
-    if (openYt && openYt.style.display !== 'none') {
-        toggleYouTubePanel(false);
-        return true;
-    }
-
-    // 2. If an open modal or offcanvas is present, dismiss it first
-    const openBackdrops = Array.from(document.querySelectorAll('.theme-modal-backdrop')).filter(el => el.style.display === 'flex' || el.style.display === 'block');
+    // 1. If an open modal or offcanvas is present, dismiss it first. A tool shown inside the Tools page is that page,
+    // not a dialog: closing it here would leave an empty page, so the Tools back control (below) handles it
+    const openBackdrops = Array.from(document.querySelectorAll('.theme-modal-backdrop:not(.tool-embedded)')).filter(el => el.style.display === 'flex' || el.style.display === 'block');
     if (openBackdrops.length > 0) {
         const topModal = openBackdrops[openBackdrops.length - 1];
         const closeBtn = topModal.querySelector('.theme-modal-close-btn, .btn-close');
@@ -539,12 +524,21 @@ export function performAppBack(getConfig = null) {
         }
     }
 
+    // 2. An open reader panel (View, Practice, Song, Guitar, Sound, Bookmarks) closes and the song stays
+    if (closeAllReaderPanels()) return true;
+    const bookmarks = document.getElementById('pdfBookmarksPanel');
+    if (bookmarks && bookmarks.style.display !== 'none') {
+        document.getElementById('pdfBookmarksPanelCloseBtn')?.click();
+        return true;
+    }
+
     // 3. If Library Page is currently open
     const libPage = document.getElementById('libraryPage');
     const isLibOpen = libPage && libPage.style.display !== 'none';
     if (isLibOpen) {
         // 3a. Settings/Tools mobile sub-pane or wide inline tool (.setshell.has-open)
-        const openShell = libPage.querySelector('.setshell.has-open');
+        // (Tools marks its open tool with data-pane)
+        const openShell = libPage.querySelector('.setshell.has-open, .setshell[data-pane="page"]');
         const shellBack = openShell?.querySelector('.setback');
         // On a wide window the open tool sits beside the list and its back button is hidden: Back there leaves the
         // view instead of emptying the pane
