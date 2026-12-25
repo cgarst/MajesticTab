@@ -50,8 +50,11 @@ export function describeLibraryPlace(place, { userAgent = globalThis.navigator?.
  * What Delete all data does to the library at `place` (folderLibrary's place()): { deletesLibrary, note }. The library goes only where it is
  * in the app's private space: the browser store, or a phone's default folder. `lost` is the name of a chosen folder that cannot be reached.
  */
-export function deletionPlan(place, { platform = null, remote = false, lost = null, ...device } = {}) {
-    const inApp = !remote && (place?.kind === 'app-storage' || (place?.kind === 'folder' && !place.chosen && Boolean(platform)));
+export function deletionPlan(place, { platform = null, remote = false, lost = null, ownDocuments = null, ...device } = {}) {
+    // iOS empties the app's Documents folder, so a folder chosen inside it goes too. The same folder is spelled with and without /private.
+    const plain = (p) => String(p || '').replace(/^\/private(?=\/)/, '');
+    const inDocuments = Boolean(ownDocuments && place?.root) && `${plain(place.root)}/`.startsWith(`${plain(ownDocuments)}/`);
+    const inApp = !remote && (place?.kind === 'app-storage' || (place?.kind === 'folder' && Boolean(platform) && (!place.chosen || inDocuments)));
     const where = describeLibraryPlace(place, device);
     const notTouched = lost === null ? '' : ` The folder you chose${lost ? `, ${lost},` : ''} cannot be reached now and is not touched.`;
     if (!place) return { deletesLibrary: false, note: `Library folders outside MajesticTab's own storage are not deleted.${notTouched}` };
@@ -66,7 +69,14 @@ export async function libraryDeletionPlan() {
     try { if (lib?.enabled && !lib.place?.()) await lib.refresh(); } catch { /* the general note */ }
     const [{ phonePlatform, phoneFolderState }, { isWebRemote }] = await Promise.all([import('./phoneLibraryFolder.js'), import('./libraryHere.js')]);
     const choice = await phoneFolderState().catch(() => null);
-    return deletionPlan(lib?.place?.() || null, { platform: phonePlatform(), remote: isWebRemote(), lost: choice?.kind === 'lost' ? choice.name || '' : null });
+    const platform = phonePlatform();
+    let ownDocuments = null;
+    if (platform === 'ios') {
+        // the default library folder is directly inside the app's Documents folder
+        const { libraryFolderRoot } = await import('./libraryLocation.js');
+        ownDocuments = await libraryFolderRoot(null).then((root) => root.replace(/\/[^/]+\/?$/, ''), () => null);
+    }
+    return deletionPlan(lib?.place?.() || null, { platform, ownDocuments, remote: isWebRemote(), lost: choice?.kind === 'lost' ? choice.name || '' : null });
 }
 
 /** The "Library folder" row's help text says where the library is; it keeps its general text while that is not known. */
