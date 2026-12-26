@@ -44,7 +44,7 @@ View > TV > Cast to TV shows the open Guitar Pro tab on a Google Cast TV. The pa
 
 ## Search provider APIs (`src-tauri/web-core/src/provider_api.rs`)
 
-The only client of a provider's API: single searches (`provider_commands.rs`), bulk search (`bulk_fill.rs`) and web access (`web-core/src/host.rs`) call `provider_api::step`. The page only tells an API address apart and repeats a step (`src/urlImport/providerApi.js`): never add protocol handling there. The protocol is written in `support/guide/pages/provider-api.html`; change it in the same commit. A plain browser has no client, so API providers do not work on the public web app.
+The only native client of a provider's API (the Scripting version ports it: change `build/scripting/app/providers.ts` with it). Single searches (`provider_commands.rs`), bulk search (`bulk_fill.rs`) and web access (`web-core/src/host.rs`) call `provider_api::step`. The page only tells an API address apart and repeats a step (`src/urlImport/providerApi.js`): never add protocol handling there. The protocol is written in `support/guide/pages/provider-api.html`; change it in the same commit. A plain browser has no client, so API providers do not work on the public web app.
 
 ## Web access (`src-tauri/web-core/src/host.rs`, `src-tauri/src/web_host.rs`, `src/webRemote.js`, `src/webHost.js`)
 

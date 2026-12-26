@@ -4,7 +4,7 @@
 
 use crate::fail::{msg, R};
 use crc32fast::Hasher;
-use std::fs::File;
+use crate::source::File;
 use std::io::{Read, Seek, SeekFrom};
 
 pub const MAX_ENTRIES: u64 = 1000;

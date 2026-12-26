@@ -92,6 +92,38 @@ jobs:
             { grep -Fxv "$tag" || true; } |
             while read -r old; do gh release delete "$old" --cleanup-tag --yes; done
 
+  # The Scripting version (build/scripting). Its release keeps one tag so that the address the script updates itself
+  # from stays the same. The tag must not start with `alpha` (deleted above) or `v` (a stable release).
+  publish-scripting:
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Build the package
+        env:
+          SCRIPTING_UPDATE_URL: https://github.com/${{ github.repository }}/releases/download/scripting-alpha/MajesticTab.scripting
+          SCRIPTING_BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          (cd build/tauri && npm ci)
+          node build/build-scripting.mjs
+      - name: Replace the package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view scripting-alpha > /dev/null 2>&1 ||
+            gh release create scripting-alpha --target "$GITHUB_SHA" --prerelease --title "Scripting alpha" \
+              --notes "MajesticTab for the Scripting app, rebuilt from main. Import MajesticTab.scripting in Scripting; it updates itself from here."
+          gh release upload scripting-alpha dist/scripting/MajesticTab.scripting --clobber
+
   # Put the alpha Flatpak bundles on the `alpha` branch of the Zathu Flatpak repo (see release.yml for the token).
   publish-flatpak:
     needs: publish

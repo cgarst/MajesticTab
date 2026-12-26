@@ -2,7 +2,11 @@
 //! folder) is `PathSource`; the Android picked-folder store is a second implementation in src-tauri (stage 3).
 
 use serde::{Deserialize, Serialize};
-use std::fs::File;
+/// What `open` gives: a file, or the host's stand-in for one.
+#[cfg(not(target_family = "wasm"))]
+pub use std::fs::File;
+#[cfg(target_family = "wasm")]
+pub use crate::host::File;
 
 /// One file as the store's `list()` reports it (contract.js): the version is the store's opaque change marker.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

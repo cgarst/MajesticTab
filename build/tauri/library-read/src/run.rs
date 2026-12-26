@@ -16,6 +16,19 @@ use std::sync::Mutex;
 
 const READ_WORKERS: usize = 6;
 
+/// Runs `work` on `count` threads and waits for them; as WebAssembly, which has no threads, runs it once here. Each call of
+/// `work` takes items until none are left, so one is enough.
+fn workers_of(count: usize, work: impl Fn() + Sync) {
+    if cfg!(target_family = "wasm") {
+        return work();
+    }
+    std::thread::scope(|s| {
+        for _ in 0..count {
+            s.spawn(&work);
+        }
+    });
+}
+
 pub enum Event<'a> {
     /// The folder is listed: how many files were found.
     Listed(usize),
@@ -91,9 +104,7 @@ pub fn run(source: &(dyn Source + Sync), state: Option<State>, known: &BTreeMap<
             if !dirs.is_empty() {
                 let sj_next = AtomicUsize::new(0);
                 let sj_workers = READ_WORKERS.min(dirs.len());
-                std::thread::scope(|s| {
-                    for _ in 0..sj_workers {
-                        s.spawn(|| loop {
+                workers_of(sj_workers, || loop {
                             let i = sj_next.fetch_add(1, Ordering::Relaxed);
                             if i >= dirs.len() {
                                 return;
@@ -103,8 +114,6 @@ pub fn run(source: &(dyn Source + Sync), state: Option<State>, known: &BTreeMap<
                                 song_json_by_dir.lock().unwrap().insert(dir.clone(), val);
                             }
                         });
-                    }
-                });
             }
             let next = AtomicUsize::new(0);
             let done_count = AtomicUsize::new(0);
@@ -114,9 +123,7 @@ pub fn run(source: &(dyn Source + Sync), state: Option<State>, known: &BTreeMap<
             let err: Mutex<Option<String>> = Mutex::new(None);
             let workers = READ_WORKERS.min(total);
 
-            std::thread::scope(|s| {
-                for _ in 0..workers {
-                    s.spawn(|| loop {
+            workers_of(workers, || loop {
                         if stop.load(Ordering::Relaxed) {
                             return;
                         }
@@ -163,8 +170,6 @@ pub fn run(source: &(dyn Source + Sync), state: Option<State>, known: &BTreeMap<
                             }
                         }
                     });
-                }
-            });
 
             if let Some(e) = err.into_inner().unwrap() {
                 return Err(e);
@@ -194,9 +199,7 @@ pub fn run(source: &(dyn Source + Sync), state: Option<State>, known: &BTreeMap<
     let workers = READ_WORKERS.min(todo.len());
     let is_remote = |p: &str| remote_paths.contains(p);
 
-    std::thread::scope(|s| {
-        for _ in 0..workers {
-            s.spawn(|| {
+    workers_of(workers, || {
                 let mut local_hashes = hashes.clone();
                 let initial_len = local_hashes.len();
                 let mut local_hasher = |path: &str, entry: &Entry| hash_one(path, entry);
@@ -233,8 +236,6 @@ pub fn run(source: &(dyn Source + Sync), state: Option<State>, known: &BTreeMap<
                     extra_hashes.lock().unwrap().push(local_hashes);
                 }
             });
-        }
-    });
 
     if aborted.load(Ordering::Relaxed) {
         return Ok(Finish::Cancelled);

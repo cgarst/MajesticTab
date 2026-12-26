@@ -1,0 +1,45 @@
+diff -ru -x v a/tinygrad/helpers.py b/tinygrad/helpers.py
+--- a/tinygrad/helpers.py	2026-12-25 20:17:36
++++ b/tinygrad/helpers.py	2026-12-25 20:17:36
+@@ -10,7 +10,7 @@
+ def prod(x:Iterable[T]) -> T|int: return functools.reduce(operator.mul, x, 1)
+ 
+ # NOTE: helpers is not allowed to import from anything else in tinygrad
+-OSX = platform.system() == "Darwin"
++OSX = platform.system() in ("Darwin", "iOS", "iPadOS")  # iOS: added
+ CI = os.getenv("CI", "") != ""
+ 
+ # fix colors on Windows, https://stackoverflow.com/questions/12492810/python-how-can-i-make-the-ansi-escape-codes-to-work-also-in-windows
+diff -ru -x v a/tinygrad/runtime/ops_metal.py b/tinygrad/runtime/ops_metal.py
+--- a/tinygrad/runtime/ops_metal.py	2026-12-25 20:17:36
++++ b/tinygrad/runtime/ops_metal.py	2026-12-25 20:17:36
+@@ -13,7 +13,7 @@
+     # CPython doesn't make any guarantees about order in which globals (like `msg` or `libobjc`) are destroyed when the interpreter shuts down
+     # https://github.com/tinygrad/tinygrad/pull/8949 triggered the unlucky ordering which lead to a bunch of errors at exit
+     # TODO: Why isn't `sys.is_finalizing` working?
+-    if msg is not None and libobjc is not None: msg("release")(self)
++    pass  # iOS: the autorelease pool releases these
+ 
+ class MTLResourceOptions:
+   MTLResourceCPUCacheModeDefaultCache = 0
+@@ -43,7 +43,6 @@
+   def _msg(ptr: objc_id, *args: Any) -> T: return sender(ptr, resname, *args)
+   return _msg
+ 
+-@functools.cache
+ def to_ns_str(s: str): return msg("stringWithUTF8String:", objc_instance)(libobjc.objc_getClass(b"NSString"), s.encode())
+ def from_ns_str(s): return bytes(msg("UTF8String", ctypes.c_char_p)(s)).decode()
+ 
+@@ -101,10 +100,8 @@
+   # This means that MTLCompiler's llvm will create it's own instances of global state because RTLD_LOCAL doesn't export symbols, but if RTLD_GLOBAL
+   # library is loaded first then RTLD_LOCAL library will just use it's symbols. On linux there is RTLD_DEEPBIND to prevent that, but on macos there
+   # doesn't seem to be anything we can do.
+-  with contextlib.suppress(FileNotFoundError, ModuleNotFoundError):
+-    import tinygrad.runtime.autogen.llvm # noqa: F401
+-  support = ctypes.CDLL("/System/Library/PrivateFrameworks/MTLCompiler.framework/MTLCompiler")
+-  support.MTLCodeGenServiceCreate.restype = ctypes.c_void_p
++  # iOS: no private compiler framework. Run with METAL_DIRECT=0, which compiles through newLibraryWithSource.
++  support = None
+ 
+   def __init__(self):
+     self.cgs = ctypes.c_void_p(MetalCompiler.support.MTLCodeGenServiceCreate(b"tinygrad"))

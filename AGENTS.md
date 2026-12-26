@@ -14,6 +14,7 @@ This file holds only what applies to every task. Domain guides hold the rest: **
 | Playback ticks, cursors, AlphaTab bounds (`src/gpProcessor/`) | `src/gpProcessor/AGENTS.md` |
 | Chord library data (`referenceLibrary.js`, `extendedRangeChords.js`) | `support/tools/chord-voicings/AGENTS.md` |
 | Jam mode (`src/jam/`) | `src/jam/AGENTS.md` |
+| The Scripting version (`build/scripting`) | `build/scripting/README.md` |
 | The server container (`build/tauri/server`, `web-core`) | `build/tauri/server/README.md`, `build/tauri/AGENTS.md` |
 | Build scripts, toolchain pins, Cargo, lockfiles, Flatpak, F-Droid | `build/AGENTS.md` |
 | Cutting a release, release notes, the F-Droid recipe | `build/RELEASING.md` |
@@ -30,6 +31,8 @@ This file holds only what applies to every task. Domain guides hold the rest: **
 - **Never name tab sites in the code:** Do not identify any tab site or tab service by name anywhere in the repository: not in UI text, defaults, seeds, comments, tests, docs or commit messages. Describe it generically ("tab sites", "search the web"). General search engines (DuckDuckGo, Google) are not tab sites and may be named.
 
 - **The browser build is for local testing only:** `./run_web.sh` serves `src/` for basic testing. It is not published or supported: do not deploy it, link to it or describe a web version in the website, guide, README or store text, and do not build features for it. A browser that joins a Jam host is different: the native app serves that page. **The one exception is the server container** (`build/tauri/server`): it is a supported way to use a library from a browser on a home network or VPN, so it may be documented (its README, the repository README, the user guide and the website) and have features built for it. The rules above still hold for a public web version and for `run_web.sh`.
+
+- **The Scripting version is its own target.** It runs the app's frontend inside the Scripting app on iOS, with a TypeScript bridge in place of the native side. It is neither an iOS build nor the browser build, so the rules for those do not apply to it. It may be documented and have features built for it.
 
 ### The mpak standard
 
