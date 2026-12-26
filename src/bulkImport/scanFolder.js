@@ -7,9 +7,10 @@
 // chosen folder's own name down. Nothing is read until getFile() is called.
 
 import { SUPPORTED_TAB_EXTENSIONS } from '../utils/fileHandlingUtils.js';
+import { hasIosPicker, pickDocuments, readDocument } from '../utils/iosPick.js';
 
 const tauri = () => window.__TAURI__;
-const hasNative = () => typeof tauri()?.dialog?.open === 'function' && typeof tauri()?.fs?.readDir === 'function';
+const hasNative = () => !hasIosPicker() && typeof tauri()?.dialog?.open === 'function' && typeof tauri()?.fs?.readDir === 'function';
 const hasBrowserPicker = () => typeof window.showDirectoryPicker === 'function';
 const isPhone = () => /android|iphone|ipad|ipod/i.test(navigator.userAgent || '');
 const hasFolderInput = () => !isPhone() && 'webkitdirectory' in document.createElement('input');
@@ -118,7 +119,21 @@ function scanFolderInput(kind) {
     });
 }
 
-// Phones: a plain multiple-file input. No accept list (iOS greys out types it does not know) and the input is off-screen, not display:none.
+// The iPhone and iPad app: the document picker. Each file is read when its entry asks for it.
+async function scanDocuments(kind) {
+    const isTab = wanted(kind);
+    const picked = await pickDocuments({ multiple: true });
+    if (!picked.length) return null;
+    const entries = [];
+    for (const doc of picked) {
+        if (!isTab(doc.name) || skipFile(doc.name)) continue;
+        const { size } = await tauri().fs.stat(doc.path);
+        entries.push({ path: doc.name, dirs: [], name: doc.name, ext: extOf(doc.name), size, getFile: () => readDocument(doc) });
+    }
+    return { rootName: entries.length ? 'Chosen files' : 'Folder', entries: entries.sort(natural) };
+}
+
+// Other phones: a plain multiple-file input. No accept list (iOS greys out types it does not know) and the input is off-screen, not display:none.
 function scanFilesInput(kind) {
     return new Promise((resolve) => {
         const input = document.createElement('input');
@@ -139,6 +154,7 @@ function scanFilesInput(kind) {
  * @param {'tabs'|'audio'} [kind]  which files to keep
  */
 export async function pickAndScanFolder(onProgress, signal, kind = 'tabs') {
+    if (hasIosPicker()) return scanDocuments(kind);
     if (pickFilesOnly()) return scanFilesInput(kind);
     if (hasNative() && !isPhone()) return scanNative(onProgress, signal, kind);
     if (hasBrowserPicker()) return scanBrowser(onProgress, signal, kind);

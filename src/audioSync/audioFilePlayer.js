@@ -30,6 +30,7 @@ import { createStemSource, createChunkedStemSource, createStreamingStemSource, a
 import { getInstrumentMode } from '../utils/tuningUtils.js';
 import { SLOTS, slotName, isSlot, otherSlots, partOfRole } from './slots.js';
 import { audioProvenance } from '../provenance.js';
+import { openFileInput } from '../utils/iosPick.js';
 
 const LAST_FILE_KEY = (songKey) => `audio_file_last_${encodeURIComponent(String(songKey).toLowerCase())}`;
 const SLOT_FILE_KEY = (songKey, slot) => `audio_file_${encodeURIComponent(String(songKey).toLowerCase())}_${slot}`;
@@ -875,7 +876,7 @@ function updateRateButtons() {
 
 export function startRelink(media) {
     state.relinkTarget = media;
-    $('afFileInput').click();
+    openFileInput($('afFileInput'));
 }
 
 // --- Panel & Exports -----------------------------------------------------------------------------------------------

@@ -72,6 +72,10 @@ The folder library's read (listing, reconcile, score hashes, pack summaries, son
 - **Not verifiable without a device:** the Kotlin methods, the iOS task, the content-provider reader on a real provider (seekable descriptors, speed), and whether the Rust thread keeps running while the app is left. Android type-check without the NDK: a scratch crate with `tauri` (feature `wry`), `tauri-plugin-android-fs`, `jni` and the `library-read` path dependency, including the `src-tauri` files by `#[path]`, `cargo check --target aarch64-linux-android`.
 - **Device checks:** (1) Android, a large library in a picked folder or the default folder: first read, press Home, the "Reading your library" notification keeps counting and the list is complete on return. (2) iOS 26: the same, and look in `majestictab-ios.log` for `background task … EXPIRED`; an expired read falls back to the page's read. (3) To compare with the page's own read, set `localStorage['majestictab_native_read'] = '0'` and read again (a device-only switch, not a setting; it is not in the backup or the sync).
 
+## Choosing files on iPhone and iPad
+
+Open a file input with `openFileInput(input)` (`src/utils/iosPick.js`), not `input.click()`: in the iOS app it shows the document picker through `tauri-plugin-dialog`, where a plain input first asks between Photo Library, Take Photo and Choose File. `{ranged: true}` is for files too large to hold in memory, whose reader uses only `name`, `size` and `slice().arrayBuffer()`. Picture inputs (Scan pages) stay plain inputs. The dialog plugin therefore exists on iOS, so a check for `__TAURI__.dialog` does not mean desktop; folder and save dialogs are not for iOS.
+
 ## iOS Simulator
 
 - **Boot Simulator & Run App:**

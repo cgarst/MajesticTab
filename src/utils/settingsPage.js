@@ -25,6 +25,7 @@ import { MB_INSTANCE_KEY, ART_INSTANCE_KEY, cleanInstanceAddress, getInstance, s
 import { webHostAvailable, webHostOn, setWebHost, webHostStatus, webHostAllowsChanges, setWebHostChanges, webHostAllowsHttp, setWebHostHttp, webHostRequiresCode, setWebHostCode, removeWebDevice, onWebHostChange } from '../webHost.js';
 import { backgroundAvailable, inMenuBar, keepRunningOn, setKeepRunning, openAtLogin, setOpenAtLogin } from '../desktopBackground.js';
 import { androidLibraryFilesAvailable, isAndroidLibraryFilesOn, setAndroidLibraryFilesOn } from '../androidLibraryFiles.js';
+import { openFileInput } from './iosPick.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -889,7 +890,7 @@ export function initSettingsPage() {
                     const f = await new Promise((resolve) => {
                         input.addEventListener('change', () => resolve(input.files?.[0] || null));
                         input.addEventListener('cancel', () => resolve(null));
-                        input.click();
+                        openFileInput(input);
                     });
                     if (f) bytes = await dl.readLocalZip(f);
                 }

@@ -40,6 +40,7 @@ import { matchDetail } from '../urlImport/chooseMatch.js';
 import { audioProviders, defaultAudioProvider, servesAudio, buildSearchUrl, searchQueryFor, openInBrowser } from '../webSearch.js';
 import { checkAudioFit, videoLink } from './needsAudio.js';
 import { makeProvenance } from '../provenance.js';
+import { openFileInput } from '../utils/iosPick.js';
 
 export const EDIT_SOUNDS_EVENT = 'majestictab:edit-sounds';
 
@@ -145,7 +146,7 @@ function pickFiles(accept, multiple, onFiles) {
     });
     input.addEventListener('cancel', cleanup);
     document.body.appendChild(input);
-    input.click();
+    openFileInput(input);
 }
 
 // --- From one audio file: map it to the tab, then split it, in that order ---------------------------------------------

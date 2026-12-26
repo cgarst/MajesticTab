@@ -27,6 +27,7 @@ import { linkedVideoId, watchAddress, copyLinkedVideoMap } from './linkedVideo.j
 import { loadFillState, saveFillState, snapshotOf, reconcileRestoredItems, clearStaleAdded } from './fillStore.js';
 import { readEmbeddedAudioCache, checkEmbeddedTabs, checkEmbeddedSyncTabs } from '../storage/embeddedAudioCache.js';
 import { canMap, scanUnmappedTabs, mapTabs, mapSongs, stopMapping, isMapping, onMapChange, tabMapState, songMapState, openTabs, mapCounts } from '../bulkMap/mapRunner.js';
+import { openFileInput } from '../utils/iosPick.js';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const hasTab = (s) => Array.isArray(s.tabOptions) && s.tabOptions.length > 0;
@@ -1115,7 +1116,7 @@ export function renderMissingTabsTool(container, mode = 'tabs') {
         picker.type = 'file';
         picker.accept = modeInfo().fileAccept;
         picker.addEventListener('change', () => { const f = picker.files?.[0]; if (f) acceptFile(f); }, { once: true });
-        picker.click();
+        openFileInput(picker);
     }
 
     async function addFromLink(address) {

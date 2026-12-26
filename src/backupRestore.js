@@ -22,6 +22,7 @@ import { libraryDeletionPlan } from './libraryPlaceUi.js';
 import {
     STORAGE_KEY_SOUNDFONT_SELECTION, STORAGE_KEY_SOUNDFONT_ORDER, STORAGE_KEY_SOUNDFONT_STRICT, STORAGE_KEY_SOUNDFONT_FORCED, clearAllSoundFonts
 } from './soundFontStore.js';
+import { openFileInput } from './utils/iosPick.js';
 
 let modalElement = null;
 let currentBackupFile = null;
@@ -1004,7 +1005,7 @@ function attachModalHandlers(modal, options = {}) {
     const restoreExecuteBtn = modal.querySelector('#restoreExecuteBtn');
     const restoreStatusAlert = modal.querySelector('#restoreStatusAlert');
 
-    modal.querySelector('#restoreBrowseBtn')?.addEventListener('click', () => restoreFileInput?.click());
+    modal.querySelector('#restoreBrowseBtn')?.addEventListener('click', () => restoreFileInput && openFileInput(restoreFileInput, { ranged: true }));
 
     // Drag and drop handlers (not where dropped files can't be opened, see fileDropSupported)
     ['dragenter', 'dragover'].forEach(eventName => {

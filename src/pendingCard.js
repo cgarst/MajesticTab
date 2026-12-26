@@ -9,6 +9,7 @@ import { GUIDE_EVENT, hasGuideTarget, claimForGuide, claimUrlForGuide } from './
 import { askToWatch, isWatching, listDownloads, readDownload, downloadsPath, newDownload, fileKey } from './downloadsWatch.js';
 import { showToast } from './utils/toast.js';
 import { isIOSDevice } from './utils/iosAudioUnlock.js';
+import { openFileInput } from './utils/iosPick.js';
 
 const ID = 'pendingCard';
 const POLL_MS = 2000;
@@ -134,7 +135,7 @@ async function choose() {
     const input = document.createElement('input');
     input.type = 'file';
     input.addEventListener('change', () => { const file = input.files?.[0]; if (file) run(() => take(file)); }, { once: true });
-    input.click();
+    openFileInput(input);
 }
 
 async function addLink(address) {

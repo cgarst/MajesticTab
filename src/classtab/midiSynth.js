@@ -18,6 +18,7 @@ import { playerState } from '../songState.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
 import { showToast } from '../utils/toast.js';
 import { beginSynthContextCapture } from '../utils/iosAudioUnlock.js';
+import { openFileInput } from '../utils/iosPick.js';
 
 let hostEl = null;
 let ownApi = null;
@@ -349,7 +350,7 @@ function pickMidi() {
             resolve(f ? { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) } : null);
         });
         input.addEventListener('cancel', () => resolve(null));
-        input.click();
+        openFileInput(input);
     });
 }
 

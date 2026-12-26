@@ -24,6 +24,8 @@ import {
     updatePoint, removePoints, shiftAfter, formatTime, parseTime,
     toAlphaTexSync, importPoints
 } from './syncEdit.js';
+import { openFileInput } from '../utils/iosPick.js';
+import { isIOSDevice } from '../utils/iosAudioUnlock.js';
 
 export { SYNC_CHANGED_EVENT };
 
@@ -529,7 +531,7 @@ export function initAudioSyncEditor() {
     }
 
     $('syncImportChooseBtn')?.addEventListener('click', async () => {
-        if (window.__TAURI__?.dialog?.open && window.__TAURI__?.fs?.readTextFile) {
+        if (window.__TAURI__?.dialog?.open && window.__TAURI__?.fs?.readTextFile && !isIOSDevice()) {
             try {
                 const picked = await window.__TAURI__.dialog.open({
                     multiple: false,
@@ -545,7 +547,8 @@ export function initAudioSyncEditor() {
                 console.warn('[Audio Sync] Native file open failed, falling back to input:', err);
             }
         }
-        $('syncImportFile')?.click();
+        const input = $('syncImportFile');
+        if (input) openFileInput(input);
     });
     $('syncImportFile')?.addEventListener('change', async (e) => {
         const file = e.target.files?.[0];

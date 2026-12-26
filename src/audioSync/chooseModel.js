@@ -4,6 +4,7 @@
 
 import { importModel, splitStatus } from './stemSplit.js';
 import { showToast } from '../utils/toast.js';
+import { openFileInput } from '../utils/iosPick.js';
 
 /** Where the guide says what file to give and how to make one. */
 export const MODEL_GUIDE = 'https://majestictab.zathu.net/guide/original-audio.html#use-your-own-separation-model';
@@ -32,5 +33,5 @@ export function chooseModel({ onBusy, onDone } = {}) {
             onBusy?.(false);
         }
     });
-    input.click();
+    openFileInput(input, { ranged: true });
 }

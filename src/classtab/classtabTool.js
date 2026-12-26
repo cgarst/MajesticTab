@@ -12,6 +12,7 @@ import { composerList, browse, pieceFacts, composerHeading, passesFilters, compo
 import { resolvePins, isPiecePinned, isComposerPinned, togglePiecePinChecked, toggleComposerPinChecked } from './pins.js';
 import { showToast } from '../utils/toast.js';
 import { cleanVideoLinks } from '../videoLinks.js';
+import { openFileInput } from '../utils/iosPick.js';
 
 export const CLASSTAB_SOURCE = 'Classtab';
 const MAX_ROWS = 400;
@@ -199,7 +200,7 @@ export function renderClasstabTool(container, { onDepth } = {}) {
             const f = input.files?.[0];
             if (f) install(() => readLocalZip(f), 'Reading tabs…');
         });
-        input.click();
+        openFileInput(input);
     }
 
     const statusHtml = () => {

@@ -17,6 +17,7 @@ import { coverUrlOf } from './folderLibraryMusicBrainz.js';
 import { fileForPath, pathLibrary, getFolderLibrary } from './folderLibraryPath.js';
 import { libraryHere } from './libraryHere.js';
 import { audioProvenance } from './provenance.js';
+import { openFileInput } from './utils/iosPick.js';
 
 const providers = new Map();
 
@@ -425,7 +426,7 @@ export const LocalFileProvider = {
         });
 
         // Synchronously trigger file picker in user event
-        input.click();
+        openFileInput(input);
     },
     async save(fileBlob, filename = 'MajesticTab-backup.mtbackup') {
         const cancelledError = () => Object.assign(new Error('Save cancelled.'), { cancelled: true });
