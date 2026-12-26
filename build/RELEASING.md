@@ -8,10 +8,9 @@ Read when cutting a release, writing release notes or maintaining the F-Droid re
 
 1. Pick the version: next patch unless told otherwise, and confirm the previous tag is an ancestor of HEAD. Check `build/release-scope.json`: a listed version does not go to every channel.
 2. Draft the notes from `git log <previous tag>..HEAD` per Release Notes below and **wait for the user's approval of the text**.
-3. The version is already bumped: `bump-next` in `release.yml` bumps main to the next patch after every release, so main carries the version being released, with `support/listing/changelogs/<version>.txt` holding the default line "- Bug fixes and stability improvements" and its fastlane copies. For a minor or major release (or the very first bump), run `node build/bump-version.mjs <version>` first; it updates `version`, `bundle.android.versionCode`, the versionCode example in `build/AGENTS.md`, and creates the changelog file and its fastlane copies (the versionCode, and F-Droid's three per-ABI codes). The F-Droid recipe lives in F-Droid's `fdroiddata` repo (`metadata/net.zathu.majestictab.yml`), not here, and F-Droid's auto-update adds each new tag.
+3. The version is already bumped: `bump-next` in `release.yml` bumps main to the next patch after every release, so main carries the version being released, with `support/listing/changelogs/<version>.txt` holding the default line "- Bug fixes and stability improvements" and its fastlane copies. For a minor or major release (or the very first bump), run `node build/bump-version.mjs <version>` first; it updates `version`, `bundle.android.versionCode`, the versionCode example in `build/AGENTS.md`, and creates the changelog file and its fastlane copies (the versionCode, and F-Droid's three per-ABI codes). The F-Droid recipe lives in F-Droid's `fdroiddata` repo (`metadata/net.zathu.majestictab.yml`), not here, and F-Droid's auto-update adds each new tag; before tagging, check whether the release needs a change to it (Maintaining the F-Droid recipe below).
 4. Overwrite `support/listing/changelogs/<version>.txt` with the approved notes, run `node build/release-notes.mjs --write`, and commit both as `Release notes for <version>` (or `Bump to <version>` when step 3 ran the script).
 5. Once the user has approved the notes, tag and push without asking again: asking to cut a release is the authorization. `git tag v<version>` on that commit, then `git push origin main v<version>`. Do not tag or push if the notes were never approved, and never move or delete a pushed tag.
-6. The `publish-fdroid` job in `.github/workflows/release.yml` automatically updates and pushes `metadata/net.zathu.majestictab.yml` on branch `net.zathu.majestictab` of `corey.garst/fdroiddata` (via `build/update-fdroid-recipe.py` and `FDROID_GITLAB_PAT`) after `publish` uploads the signed `libre` APKs. (If `FDROID_GITLAB_PAT` is missing or a manual catch-up is needed, update `~/code/fdroiddata` per Maintaining the F-Droid recipe below.)
 
 ## Limited releases (hotfixes for some channels)
 
@@ -45,10 +44,27 @@ F-Droid and Play read `fastlane/metadata/android/en-US/changelogs/<versionCode>.
 
 ## Maintaining the F-Droid recipe
 
-The recipe is `~/code/fdroiddata/metadata/net.zathu.majestictab.yml` on branch `net.zathu.majestictab` (see the lockstep rule in `build/AGENTS.md`). Routine version bumps are automated by `publish-fdroid` in `.github/workflows/release.yml` using `build/update-fdroid-recipe.py`; manual edits here are only needed when toolchain pins or build steps change, or if `FDROID_GITLAB_PAT` is unset.
+The live recipe is `metadata/net.zathu.majestictab.yml` on `master` of F-Droid's `fdroiddata` (gitlab.com/fdroid/fdroiddata). Nothing here pushes to it: F-Droid's auto-update (`UpdateCheckMode: Tags`, `AutoUpdateMode: Version`) finds each new `v*` tag and adds the version by copying the previous build blocks with the new `versionName`, `versionCode` and `commit`. An ordinary release needs no work.
 
-- **Keep only the current version.** `Builds` holds only the latest release, as three blocks, one per ABI (armeabi-v7a, arm64-v8a, x86_64), since F-Droid has no ABI-split support and wants one build block per APK. The blocks are identical except `versionCode` (`10 * <versionCode> + 1|2|4`), `binary:` (`...-android-libre-no-update-<abi>.apk`) and `--abi=<abi>`. `VercodeOperation` lists the same three codes and auto-update (`UpdateCheckMode: Tags`, `AutoUpdateMode: Version`) generates the blocks from a new tag. Do not hand-write them with YAML anchors: `fdroid rewritemeta` flattens the file into its own form.
-- **After a release:** set each block's `versionName` and `commit` (the full hash of the tag's commit, from `git rev-parse v<version>^{commit}`), remove the older version's blocks, and set `CurrentVersion` and `CurrentVersionCode` (the highest ABI code, `10 * <versionCode> + 4`). Parse the file (`python3 -c "import yaml; yaml.safe_load(open(...))"`). Run `fdroid lint` and `fdroid rewritemeta net.zathu.majestictab` where `fdroidserver` is installed.
-- **Push only after the release workflow has uploaded the three signed `libre` APKs** (`gh release view v<version> --json assets`): each block's `binary:` points at one, and F-Droid's build is compared against it.
+### Changes that require a merge request
+
+Auto-update copies the old build steps, so anything else in the recipe changes only through a merge request to `fdroid/fdroiddata`, from a branch of our fork (`~/code/fdroiddata`) based on current upstream `master`:
+
+- Toolchain: the Rust version, NDK, JDK, Node, or a Debian package the build needs
+- Build steps: the `build-tauri.mjs` command or its flags, the channel, `sudo`, `prebuild`, environment variables, the output path, a new source library
+- Source tree: renaming or removing a path in the recipe's `rm` list, or adding one F-Droid's scanner rejects
+- Versions and releases: the ABI set, the versionCode scheme (`VercodeOperation`), the files or format `UpdateCheckData` reads, the tag format, the release APK names (`binary:`)
+- Identity: the signing key (`AllowedAPKSigningKeys`), application ID, source repository, license, author and links, categories
+- Policy: a new dependency or network service that needs an `AntiFeatures` entry, or a removal that drops one
+
+**Every such change needs a justification.** Before making it, tell the user what has to change in the recipe and why the app needs it; get their approval. Put the same reason in the merge request description, since F-Droid's reviewers have to accept it.
+
+A toolchain or build change affects the next release: its auto-generated blocks carry the old steps. Open the merge request once the release has uploaded the three signed `libre` APKs, with the blocks for that version corrected (or added, if auto-update has not run yet).
+
+### Editing the recipe
+
+- There are three blocks per version, one per ABI (armeabi-v7a, arm64-v8a, x86_64), since F-Droid has no ABI-split support. They differ only in `versionCode` (`10 * <versionCode> + 1|2|4`), `binary:`, `--abi=<abi>` and the packages only some ABIs need. Do not hand-write them with YAML anchors: `fdroid rewritemeta` flattens the file.
+- `commit` is the full hash of the tag's commit (`git rev-parse v<version>^{commit}`).
+- Run `fdroid lint` and `fdroid rewritemeta net.zathu.majestictab` where `fdroidserver` is installed, and verify with a local `fdroid build`.
 - **Reading a failed CI job:** `curl -sL <job url>/raw`, strip colour codes with `sed 's/\x1b\[[0-9;]*m//g'`, and look for the `Building net.zathu.majestictab:<versionCode>` line and the `error:` after it, which tells you which block failed.
-- **A version that fails to build is fixed by a new release, not by editing its block.** The block's `commit:` and `binary:` must stay the pair the release workflow built, so re-pointing an old block at a newer commit will not match the APK. Cut the next patch version and drop the failed one.
+- **A version that fails to build because of its source** is fixed by a new release, not by re-pointing its block: `commit:` and `binary:` must stay the pair the release workflow built. A block that failed only because of stale build steps can be corrected by merge request.

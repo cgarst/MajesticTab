@@ -11,7 +11,6 @@ on:
       - '.github/workflows/alpha.yml'
       - '!**/*.md'
       - '!build/tauri/flatpak/**'
-      - '!build/update-fdroid-recipe.py'
       - '!build/release-notes.mjs'
       - '!build/bump-version.mjs'
       - '!build/play-version-code.mjs'
