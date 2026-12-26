@@ -1,0 +1,100 @@
+// The cloud library: the Google Drive server over a pretend Drive, reached through the app's client store.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { runConformance } from './storage/conformance.mjs';
+import { createFakeServer, KEY, URL_ } from './storage/fakeAppsScript.mjs';
+import { createHttpLibraryStore } from '../src/storage/httpLibraryStore.js';
+import { ConflictError, BadPathError } from '../src/storage/contract.js';
+
+// small limits, so that reads come in pieces, large writes are uploads and listings have pages
+const SMALL = { readBytes: 256 * 1024, writeBytes: 512 * 1024, partBytes: 256 * 1024, pageFiles: 3 };
+const setup = async (options) => {
+    const server = createFakeServer({ limits: SMALL, ...options });
+    const store = createHttpLibraryStore({ url: URL_, key: KEY, fetch: server.fetch, wait: async () => {} });
+    await store.open({ create: true });
+    return { server, store };
+};
+const u8 = (s) => new TextEncoder().encode(s);
+const paths = (list) => list.map((e) => e.path).sort();
+
+runConformance('cloud library', async () => (await setup()).store);
+
+test('cloud library: a wrong key, version or operation is refused and nothing is read', async () => {
+    const { server } = await setup();
+    assert.equal(server.post({ v: 1, key: 'x', op: 'list' }).error.code, 'unauthorized');
+    assert.equal(server.post({ v: 1, op: 'list' }).error.code, 'unauthorized');
+    assert.equal(server.post({ v: 2, key: KEY, op: 'list' }).error.code, 'unsupported');
+    assert.equal(server.post({ v: 1, key: KEY, op: 'constructor2' }).error.code, 'unsupported');
+    assert.equal(server.post('not json').error.code, 'bad_request');
+    const wrong = createHttpLibraryStore({ url: URL_, key: 'x', fetch: server.fetch });
+    await assert.rejects(() => wrong.open(), /did not accept the key/);
+});
+
+test('cloud library: files of one name are numbered, hidden and odd names are left out, folders of one name are one', async () => {
+    const { server, store } = await setup();
+    const { make, library, FOLDER } = server;
+    const a = make({ name: 'Artist', mimeType: FOLDER, parents: [library.id] });
+    const b = make({ name: 'Artist', mimeType: FOLDER, parents: [library.id] });
+    make({ name: 'song.json', parents: [a.id] }, u8('old'));
+    make({ name: 'song.json', parents: [a.id] }, u8('newer'));
+    make({ name: 'other.txt', parents: [b.id] }, u8('x'));
+    make({ name: '.DS_Store', parents: [a.id] }, u8('x'));
+    make({ name: 'a:b', parents: [a.id] }, u8('x'));
+    const expected = ['Artist/other.txt', 'Artist/song (2).json', 'Artist/song.json'];
+    assert.deepEqual(paths(await store.list()), expected);
+    assert.deepEqual(paths(await store.list('Artist/')), expected);
+    assert.deepEqual(await store.read('Artist/song (2).json'), u8('newer'));
+    assert.equal(await store.delete('Artist/song (2).json'), true);
+    assert.deepEqual(await store.read('Artist/song.json'), u8('old'));
+    await assert.rejects(() => store.write('Artist/.hidden', u8('x')), BadPathError);
+});
+
+test('cloud library: the whole listing follows changes made straight in the folder', async () => {
+    const { server, store } = await setup();
+    await store.write('A/one.txt', u8('1'));
+    assert.deepEqual(paths(await store.list()), ['A/one.txt']);
+    const folder = server.live().find((f) => f.name === 'A');
+    folder.name = 'B';
+    server.files.get(folder.id).modifiedTime = new Date().toISOString();
+    // a computer renames the folder: Drive reports only the folder
+    server.make({ name: 'two.txt', parents: [folder.id] }, u8('2'));
+    await store.write('C/three.txt', u8('3'));
+    await store.delete('C/three.txt');
+    assert.deepEqual(paths(await store.list('B/')), ['B/one.txt', 'B/two.txt']);
+});
+
+test('cloud library: a replaced file keeps its Drive ID, also after an upload, and empty folders are trashed', async () => {
+    const { server, store } = await setup();
+    await store.write('A/S/f.bin', u8('1'));
+    const id = server.live().find((f) => f.name === 'f.bin').id;
+    const big = new Uint8Array(700 * 1024).map((_, i) => i % 251);
+    const { version } = await store.write('A/S/f.bin', big);
+    assert.equal(server.live().find((f) => f.name === 'f.bin').id, id);
+    assert.deepEqual(await store.read('A/S/f.bin'), big);
+    await assert.rejects(() => store.write('A/S/f.bin', big, { ifVersion: 'stale' }), ConflictError);
+    assert.equal((await store.stat('A/S/f.bin')).version, version);
+    assert.equal(server.live().filter((f) => f.name.endsWith('.upload')).length, 0, 'no upload is left behind');
+    await store.delete('A/S/f.bin');
+    assert.equal(server.live().filter((f) => f.name === 'A' || f.name === 'S').length, 0);
+});
+
+test('cloud library: an upload goes through the server when the direct address cannot be reached', async () => {
+    const { server } = await setup();
+    const store = createHttpLibraryStore({ url: URL_, key: KEY, fetch: (url, o) => (url === URL_ ? server.fetch(url, o) : Promise.reject(new Error('blocked'))) });
+    const big = new Uint8Array(900 * 1024).map((_, i) => i % 241);
+    await store.write('big.bin', big);
+    assert.deepEqual(await store.read('big.bin'), big);
+});
+
+test('cloud library: every song.json in one call, rereading what changed', async () => {
+    const { store } = await setup();
+    await store.write('A/S/song.json', u8('{"a":"é"}'));
+    await store.write('A/T/song.json', u8('{}'));
+    await store.write('A/T/tab.gp', u8('x'));
+    assert.deepEqual((await store.details()).map((i) => [i.path, i.text]).sort(), [['A/S/song.json', '{"a":"é"}'], ['A/T/song.json', '{}']]);
+    await store.write('A/S/song.json', u8('{"a":2}'));
+    await store.delete('A/T/song.json');
+    const after = await store.details();
+    assert.deepEqual(after.map((i) => [i.path, i.text]), [['A/S/song.json', '{"a":2}']]);
+    assert.equal(after[0].version, (await store.stat('A/S/song.json')).version);
+});

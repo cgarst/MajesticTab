@@ -1,0 +1,33 @@
+# Cloud library server
+
+A server you host yourself that lets MajesticTab use a library without keeping it on the device. It speaks the
+MajesticTab Library Protocol, version 1. The one here is a Google Apps Script web app over a folder in Google Drive.
+
+The app has no screen for connecting to it yet. The client is `src/storage/httpLibraryStore.js`.
+
+## Set up
+
+1. Make a new Apps Script project and replace its code with `apps-script/Code.gs`.
+2. Add the **Drive API** service (Services, the + button).
+3. Set `LIBRARY_FOLDER_ID` to the last part of your library folder's address in Drive.
+4. Choose the `setup` function and run it. Allow the access it asks for. It logs the key.
+5. Deploy > New deployment > Web app, with **Execute as: Me** and **Who has access: Anyone**. Copy the address.
+
+The address and the key are what a device needs to connect. **Anyone who has both can read and change your
+library.** To disconnect every device, run `replaceKey`. To update the server, paste the new code and choose
+Deploy > Manage deployments > edit > New version, which keeps the address.
+
+The script can reach your whole Drive, as Apps Script has no narrower access that sees files added by other apps. It
+touches only your library folder and a folder it makes, `MajesticTab server cache`.
+
+## What to expect
+
+- Saving a file checks that it has not changed, but the check and the save are two steps in Drive. An edit made
+  straight in the folder in that moment can be lost.
+- A file replaced or deleted goes to Drive's trash or its revision history.
+- The full file list follows Drive's list of changes, which can run a few seconds behind.
+- Hidden files, names that other systems cannot hold, and Google documents are not part of the library.
+
+## Tests
+
+`node --test tests/cloudLibrary.test.mjs` runs the server against a pretend Drive (`tests/storage/fakeAppsScript.mjs`).
