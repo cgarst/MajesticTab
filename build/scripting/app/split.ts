@@ -3,6 +3,7 @@
 // with its license and small changes for iOS), on the phone's graphics processor.
 
 import { Script, fetch } from "scripting"
+import { readRange } from "./files"
 
 // build/tauri/src-tauri/separator/src/model.rs
 const MODEL = {
@@ -162,14 +163,13 @@ export async function handleSplit(cmd: string, args: any, say: Say): Promise<any
     }
     case "stem_split_read": {
       if (!STEMS.includes(args.name)) throw new Error("There is no such stem")
-      const file = FileEntity.openForReading(work() + "/" + args.name + ".f32")
-      try {
-        const size = FileManager.statSync(work() + "/" + args.name + ".f32").size
-        const want = Math.max(0, Math.min(args.count * FRAME, size - args.from * FRAME))
-        if (!want) return ""
-        if (!file.seek(args.from * FRAME)) throw new Error("could not read the stem")
-        return file.read(want).toBase64String()
-      } finally { file.close() }
+      const file = work() + "/" + args.name + ".f32"
+      const size = FileManager.statSync(file).size
+      const want = Math.max(0, Math.min(args.count * FRAME, size - args.from * FRAME))
+      if (!want) return ""
+      const got = await readRange(file, args.from * FRAME, want)
+      if (got.size !== want) throw new Error("could not read the stem")
+      return got.toBase64String()
     }
     case "stem_split_cancel": cancelSplit(); return null
     case "stem_split_end":

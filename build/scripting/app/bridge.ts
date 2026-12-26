@@ -7,6 +7,7 @@ import { handleSplit, cancelSplit } from "./split"
 import { handleCast, closeCast } from "./cast"
 import { handleProvider } from "./providers"
 import { handleNav } from "./nav"
+import { readRange } from "./files"
 
 declare const WebAssembly: any
 
@@ -77,7 +78,8 @@ function readLibrary(args: any) {
     modifiedTime: r.evicted ? "" : new Date(r.mtime).toISOString(),
   }))
   reader = reader || new WebAssembly.Module(FileManager.readAsBytesSync(Script.directory + "/library_read.wasm"))
-  const open = new Map<number, { file: any, size: number }>()
+  // each file's bytes are read at its first read and let go when it is closed (see files.ts)
+  const open = new Map<number, { path: string, size: number, data?: Data }>()
   const events: any[] = []
   let next = 0, wasm: any
   const memory = () => new Uint8Array(wasm.memory.buffer)
@@ -89,25 +91,24 @@ function readLibrary(args: any) {
         if (!FileManager.existsSync(path)) return -1
         const info = statOf(path)
         if (!info.isFile) return -2
-        open.set(++next, { file: FileEntity.openForReading(path), size: info.size })
+        open.set(++next, { path, size: info.size })
         return next
       } catch (e) { return -2 }
     },
     size: (handle: number) => open.get(handle)!.size,
     read(handle: number, offset: number, into: number, length: number) {
       try {
-        const { file, size } = open.get(handle)!
-        const want = Math.max(0, Math.min(length, size - offset))
+        const file = open.get(handle)!
+        const want = Math.max(0, Math.min(length, file.size - offset))
         if (want === 0) return 0
-        if (!file.seek(offset)) return -1
-        const got = file.read(want).toUint8Array()
-        if (!got) return -1
+        file.data = file.data || FileManager.readAsDataSync(file.path)
+        const got = file.data.slice(offset, offset + want).toUint8Array()
+        if (!got || got.length !== want) return -1
         memory().set(got, into)
         return got.length
       } catch (e) { return -1 }
     },
     close(handle: number) {
-      open.get(handle)?.file.close()
       open.delete(handle)
     },
     emit(at: number, length: number) { events.push(JSON.parse(text(at, length))) },
@@ -279,11 +280,9 @@ async function handle(cmd: string, args: any): Promise<{ value?: any, events?: a
       const size = statOf(path).size
       const want = Math.max(0, Math.min(args.length, size - args.offset))
       if (!want) return { value: "" }
-      const file = FileEntity.openForReading(path)
-      try {
-        if (!file.seek(args.offset)) throw new Error("could not seek in " + path)
-        return { value: file.read(want).toBase64String() }
-      } finally { file.close() }
+      const got = await readRange(path, args.offset, want)
+      if (got.size !== want) throw new Error("could not read " + path)
+      return { value: got.toBase64String() }
     }
     case "fs.write": {
       const path = inside(args.path)

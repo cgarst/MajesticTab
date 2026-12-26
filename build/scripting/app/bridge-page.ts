@@ -102,7 +102,7 @@ export const BRIDGE = `
       const out = new Uint8Array(size)
       for (let at = 0; at < size; ) {
         const piece = await read(path, at, Math.min(PIECE, size - at))
-        if (!piece.length) break
+        if (!piece.length) throw new Error("could not read all of " + path)
         out.set(piece, at)
         at += piece.length
       }

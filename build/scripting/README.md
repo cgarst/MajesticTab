@@ -23,6 +23,7 @@ the workflow run number appended.
 | `server.ts` | That server, on `node:net` |
 | `bridge-page.ts` | The parts of `window.__TAURI__` the app uses, injected before it |
 | `bridge.ts` | Those commands: files, the library folder, pickers, web requests |
+| `files.ts` | Reading part of a file. Not `FileEntity.read`, which can return nothing |
 | `nav.tsx` | The system tab bar and search field, in place of the `apple-nav` plugin |
 | `providers.ts` | Search provider APIs, a port of `web-core/src/provider_api.rs` |
 | `cast.ts`, `cast.py` | Casting: the video server, device search and the link to the TV, on Scripting's Python |
