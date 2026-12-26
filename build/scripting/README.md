@@ -47,4 +47,7 @@ repo) syncs a script folder to the phone and shows its log.
 
 ## Not there
 
-Opening shared files, bulk fill and bulk pack export, Jam and casting.
+Opening shared files, Jam and casting.
+
+Bulk fill and bulk pack export run in the page (`window.__TAURI__.scripting`): a fill stops when the app is left, and
+an export holds every pack in memory until they are saved.

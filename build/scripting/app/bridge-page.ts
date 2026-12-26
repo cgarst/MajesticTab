@@ -141,6 +141,7 @@ export const BRIDGE = `
   if (document.head) addUnder(); else document.addEventListener("DOMContentLoaded", addUnder)
 
   window.__TAURI__ = {
+    scripting: true, // bulk fill and pack export run in the page
     core: { invoke, Channel },
     fs,
     event: {

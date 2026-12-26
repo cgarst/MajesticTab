@@ -198,6 +198,20 @@ async function handle(cmd: string, args: any): Promise<{ value?: any, events?: a
       allowed.add(picked)
       return { value: { state: "ok", path: picked, name: folderName(picked) } }
     }
+    // The app's own file chooser: copies of the chosen files, in a folder of the page's cache
+    case "plugin:ios-folder|choose": {
+      const chosen = await DocumentPicker.pickFiles({ allowsMultipleSelection: !!args.multiple })
+      const files: { path: string; name: string }[] = []
+      for (const file of chosen || []) {
+        if (away(file)) await FileManager.downloadFileFromiCloud(file)
+        const dir = inside(args.dir) + "/" + Date.now() + "-" + files.length
+        FileManager.createDirectorySync(dir, true)
+        const copy = { path: dir + "/" + folderName(file), name: folderName(file) }
+        FileManager.copyFileSync(file, copy.path)
+        files.push(copy)
+      }
+      return { value: { files } }
+    }
     case "plugin:ios-folder|keep":
       if (FileManager.bookmarkExists(BOOKMARK)) FileManager.removeFileBookmark(BOOKMARK)
       if (!FileManager.addFileBookmark(picked, BOOKMARK)) throw new Error("The folder could not be kept.")
