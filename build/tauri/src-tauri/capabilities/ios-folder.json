@@ -15,10 +15,15 @@
     "ios-folder:allow-move",
     "ios-folder:allow-remove",
     "ios-folder:allow-export",
+    "ios-folder:allow-choose",
+    "fs:allow-read-file",
+    "fs:allow-stat",
+    "fs:allow-read",
+    "fs:allow-seek",
     "fs:allow-mkdir",
     "fs:allow-open",
     "fs:allow-write",
     "fs:allow-remove",
-    { "identifier": "fs:scope", "allow": [{ "path": "$APPCACHE/export" }, { "path": "$APPCACHE/export/**" }] }
+    { "identifier": "fs:scope", "allow": [{ "path": "$APPCACHE/export" }, { "path": "$APPCACHE/export/**" }, { "path": "$APPCACHE/pick" }, { "path": "$APPCACHE/pick/**" }] }
   ]
 }

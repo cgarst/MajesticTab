@@ -10,6 +10,32 @@
 <tr>
 <td>
 
+`ios-folder:allow-choose`
+
+</td>
+<td>
+
+Enables the choose command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ios-folder:deny-choose`
+
+</td>
+<td>
+
+Denies the choose command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `ios-folder:allow-export`
 
 </td>

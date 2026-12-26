@@ -74,7 +74,7 @@ The folder library's read (listing, reconcile, score hashes, pack summaries, son
 
 ## Choosing files on iPhone and iPad
 
-Open a file input with `openFileInput(input)` (`src/utils/iosPick.js`), not `input.click()`: in the iOS app it shows the document picker through `tauri-plugin-dialog`, where a plain input first asks between Photo Library, Take Photo and Choose File. `{ranged: true}` is for files too large to hold in memory, whose reader uses only `name`, `size` and `slice().arrayBuffer()`. Picture inputs (Scan pages) stay plain inputs. The dialog plugin therefore exists on iOS, so a check for `__TAURI__.dialog` does not mean desktop; folder and save dialogs are not for iOS.
+Open a file input with `openFileInput(input)` (`src/utils/iosPick.js`), not `input.click()`: in the iOS app it shows the document picker through the `choose` command of the `ios-folder` plugin, where a plain input first asks between Photo Library, Take Photo and Choose File. `{ranged: true}` is for files too large to hold in memory, whose reader uses only `name`, `size` and `slice().arrayBuffer()`. Picture inputs (Scan pages) stay plain inputs. `tauri-plugin-dialog` is not used on iOS: its Swift entry point is not `public`, so a release build fails to link it.
 
 ## iOS Simulator
 

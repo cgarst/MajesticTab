@@ -14,6 +14,8 @@ import UniformTypeIdentifiers
 //  - restore: makes the access match what is saved: at launch it resolves the saved bookmark, refreshes it when stale and starts access; after
 //             a pick the person did not confirm, it puts access back on the saved folder. Says whether that worked.
 //  - stop / forget: end access (the app is leaving the folder), or also drop the bookmark (back to the default folder).
+//  - choose:  the system's file picker: the chosen files are copied into a folder of the app's cache that the page names. It is how the page
+//             opens files; it has nothing to do with the folder grant either.
 //  - fetch:   makes a file or folder available on the device (a coordinated read, which makes a cloud provider download it) before a scan or read.
 //  - export:  the system's "save to" screen: copies files the page wrote in the app's cache to where the person chooses. It is how
 //             backups and exports are saved; it has nothing to do with the folder grant.
@@ -31,6 +33,12 @@ struct PathArgs: Decodable {
 
 struct ExportArgs: Decodable {
     let paths: [String]
+}
+
+struct ChooseArgs: Decodable {
+    let dir: String // where the chosen files' copies go
+    let multiple: Bool
+    let extensions: [String] // empty: any file
 }
 
 struct ReplaceArgs: Decodable {
@@ -51,6 +59,7 @@ public class IosFolderPlugin: Plugin, UIDocumentPickerDelegate {
     private var accessed: URL?
     private var pending: Invoke?
     private var exporting = false // the open picker is export's, not pick's
+    private var chooseDir: URL? // set while the open picker is choose's
     private let work = DispatchQueue(label: "net.zathu.majestictab.ios-folder", qos: .userInitiated, attributes: .concurrent)
 
     // MARK: pick
@@ -71,6 +80,7 @@ public class IosFolderPlugin: Plugin, UIDocumentPickerDelegate {
             picker.allowsMultipleSelection = false
             self.pending = invoke
             self.exporting = false
+            self.chooseDir = nil
             top.present(picker, animated: true)
         }
     }
@@ -78,12 +88,18 @@ public class IosFolderPlugin: Plugin, UIDocumentPickerDelegate {
     public func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
         let invoke = pending
         pending = nil
+        chooseDir = nil
         invoke?.resolve(["state": "cancelled"])
     }
 
     public func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         let invoke = pending
         pending = nil
+        if let dir = chooseDir {
+            chooseDir = nil
+            deliver(urls, into: dir, to: invoke)
+            return
+        }
         guard let url = urls.first else {
             invoke?.resolve(["state": "cancelled"])
             return
@@ -122,7 +138,52 @@ public class IosFolderPlugin: Plugin, UIDocumentPickerDelegate {
             picker.delegate = self
             self.pending = invoke
             self.exporting = true
+            self.chooseDir = nil
             top.present(picker, animated: true)
+        }
+    }
+
+    // MARK: choose
+
+    @objc public func choose(_ invoke: Invoke) throws {
+        let args = try invoke.parseArgs(ChooseArgs.self)
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            if self.pending != nil {
+                invoke.reject("Another file screen is already open.")
+                return
+            }
+            guard let top = self.topViewController() else {
+                invoke.reject("No window to show the file picker in.")
+                return
+            }
+            let types = args.extensions.compactMap { UTType(filenameExtension: $0) }
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: types.isEmpty ? [UTType.item] : types, asCopy: true)
+            picker.delegate = self
+            picker.allowsMultipleSelection = args.multiple
+            self.pending = invoke
+            self.exporting = false
+            self.chooseDir = URL(fileURLWithPath: args.dir, isDirectory: true)
+            top.present(picker, animated: true)
+        }
+    }
+
+    // Each copy gets its own folder, so two files with one name both keep it
+    private func deliver(_ urls: [URL], into dir: URL, to invoke: Invoke?) {
+        work.async {
+            do {
+                var files: [[String: String]] = []
+                for url in urls {
+                    let folder = dir.appendingPathComponent(UUID().uuidString, isDirectory: true)
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    let target = folder.appendingPathComponent(url.lastPathComponent)
+                    try FileManager.default.moveItem(at: url, to: target)
+                    files.append(["path": target.path, "name": url.lastPathComponent])
+                }
+                invoke?.resolve(["files": files])
+            } catch {
+                invoke?.reject(error.localizedDescription)
+            }
         }
     }
 
