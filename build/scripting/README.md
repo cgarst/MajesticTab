@@ -47,4 +47,4 @@ repo) syncs a script folder to the phone and shows its log.
 
 ## Not there
 
-Opening shared files, bulk fill and bulk pack export, Jam, Remote access and casting.
+Opening shared files, bulk fill and bulk pack export, Jam and casting.

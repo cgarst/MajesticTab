@@ -34,6 +34,8 @@ Direct installers and packages are published on [GitHub Releases](https://github
 
 The Linux AppImage needs Ubuntu 24.04, Debian 13, or another system that is at least as new. The Flatpak does not.
 
+**In the Scripting app (iPhone):** MajesticTab also runs inside [Scripting](https://scripting.fun). Import [MajesticTab.scripting](https://github.com/cgarst/MajesticTab/releases/download/scripting-alpha/MajesticTab.scripting) and it updates itself from that link. This version can't open files shared from other apps, fill or export song packs in bulk, Jam or cast.
+
 > [!NOTE]
 > MajesticTab is free on the Microsoft Store, Linux, and direct downloads. On the Apple App Store, a one-time purchase covers Mac, iPhone, and iPad to support App Store distribution costs.
 
