@@ -4,6 +4,7 @@
 import { Script, fetch } from "scripting"
 import { BRIDGE } from "./bridge-page"
 import { handleSplit, cancelSplit } from "./split"
+import { handleCast, closeCast } from "./cast"
 import { handleProvider } from "./providers"
 import { handleNav } from "./nav"
 
@@ -127,6 +128,7 @@ let awake = false
 /** Gives back what a run changed: the screen may sleep again. */
 export function closeBridge() {
   cancelSplit()
+  closeCast()
   if (awake) Device.setWakeLockEnabled(false)
   awake = false
 }
@@ -168,6 +170,7 @@ async function handle(cmd: string, args: any): Promise<{ value?: any, events?: a
   if (cmd.startsWith("provider_")) return { value: await handleProvider(cmd, args) }
   if (cmd.startsWith("stem_split_"))
     return { value: await handleSplit(cmd, args, (phase, percent) => emit("stem-split-progress", { phase, percent })) }
+  if (cmd.startsWith("cast_") || cmd.startsWith("airplay_")) return { value: await handleCast(cmd, args, emit) }
   switch (cmd) {
     case "library_folder_root": {
       const root = trim(args.chosen || DEFAULT_ROOT())

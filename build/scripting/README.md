@@ -25,6 +25,7 @@ the workflow run number appended.
 | `bridge.ts` | Those commands: files, the library folder, pickers, web requests |
 | `nav.tsx` | The system tab bar and search field, in place of the `apple-nav` plugin |
 | `providers.ts` | Search provider APIs, a port of `web-core/src/provider_api.rs` |
+| `cast.ts`, `cast.py` | Casting: the video server, device search and the link to the TV, on Scripting's Python |
 | `split.ts`, `split.py` | Stem splitting on Scripting's Python with `tinygrad` on Metal |
 
 The build also makes `library_read.wasm` (the `library-read` crate) and `tinygrad.zip` (tinygrad 0.11.0, pinned by
@@ -36,6 +37,8 @@ checksum in the build script, with `tinygrad-ios.patch`).
   "not available in Scripting", logged once.
 - **`providers.ts` is a second copy** of the provider protocol. Change it with `provider_api.rs`
   (`tests/scriptingProviders.test.mjs` runs the same cases).
+- **`cast.py` follows `web-core/src/cast.rs`** (playlists, piece names, status names). Change them together.
+  Scripting cannot browse for Cast devices, so it tries their port on every address of the Wi-Fi network's /24.
 - **`split.py` follows the `separator` crate's** processing, and reads the same model.
 - **`library-read` must build for `wasm32-unknown-unknown`**: no threads and no `std::fs` outside what `host.rs`
   provides.
@@ -47,7 +50,7 @@ repo) syncs a script folder to the phone and shows its log.
 
 ## Not there
 
-Opening shared files, Jam and casting.
+Opening shared files and Jam.
 
 Bulk fill and bulk pack export run in the page (`window.__TAURI__.scripting`): a fill stops when the app is left, and
 an export holds every pack in memory until they are saved.

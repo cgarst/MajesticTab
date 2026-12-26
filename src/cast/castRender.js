@@ -130,8 +130,8 @@ function readSurface(api) {
         const r = svg.getBoundingClientRect();
         return { svg, top: r.top - box.top, left: r.left - box.left, w: r.width, h: r.height };
     });
-    // A system is a full-width row; the narrow things AlphaTab also lists are not
-    const systems = api.renderer.boundsLookup.staffSystems.filter((s) => s.realBounds.w > box.width * 0.4);
+    // Every row that holds bars, however narrow: a short score, or the last line of a long one, does not fill the page
+    const systems = api.renderer.boundsLookup.staffSystems.filter((s) => s.bars.length);
     return { width: box.width, height: box.height, tiles, systems };
 }
 
