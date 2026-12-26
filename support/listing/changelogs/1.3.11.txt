@@ -1,1 +1,4 @@
-- Bug fixes and stability improvements
+- iPhone, iPad and Android: exports are now saved where you choose, replacing the share buttons
+- iPhone and iPad: fixed a bug where backing up to a file opened the share sheet
+- iPhone and iPad: fixed a bug where the Export ready dialog was broken
+- iPhone and iPad: fixed a bug where choosing a file first asked about photos and the camera
