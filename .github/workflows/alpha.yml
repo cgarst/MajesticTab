@@ -126,7 +126,7 @@ jobs:
 
   # Put the alpha Flatpak bundles on the `alpha` branch of the Zathu Flatpak repo (see release.yml for the token).
   publish-flatpak:
-    needs: publish
+    needs: [check, publish]
     runs-on: ubuntu-latest
     steps:
       - name: Publish to the Zathu Flatpak repo
