@@ -96,19 +96,26 @@ export function parseSongJson(text) {
 }
 
 /** The text written to disk: two-space JSON, known fields first in a fixed order, the rest after, a closing newline. */
-export function serializeFormatFile(doc, order) {
+export function serializeFormatFile(doc, order, indent = 2) {
     const out = {};
     for (const key of order) if (doc[key] !== undefined) out[key] = doc[key];
     for (const key of Object.keys(doc)) if (!(key in out)) out[key] = doc[key];
-    return `${JSON.stringify(out, null, 2)}\n`;
+    return `${JSON.stringify(out, null, indent)}\n`;
 }
 const SONG_ORDER = ['format', 'version', 'song', 'pinned', 'tabs', 'defaultTab', 'recordings', 'selected', 'sync', 'removed', 'ignored', 'index'];
-export const serializeSongJson = (doc) => serializeFormatFile(doc, SONG_ORDER);
+export const serializeSongJson = (doc) => serializeFormatFile(doc, SONG_ORDER, 0);   // no indentation: every device syncs these
 
-/** Records portable file index entries ({ size, sha256 } for loose scores, { size, summary } for .mpak) on a song.json draft. */
+/**
+ * Records portable file index entries ({ size, sha256 } for loose scores, { size, summary } for .mpak) on a song.json draft.
+ * Pack summaries go in `index.packSummaries`, without sync points (the caller passes them through packSyncs.js slimSummary).
+ * The earlier `index.packs`, which carried every point, is removed. It had to be a new name: an older app would take a stub
+ * for a broken sync map, and without its own key it reads the pack instead.
+ */
 export function putSongIndex(doc, { scores = [], packs = [] } = {}) {
-    if (!scores.length && !packs.length) return;
+    const legacy = isObj(doc.index) && doc.index.packs !== undefined;
+    if (!scores.length && !packs.length && !legacy) return;
     const index = isObj(doc.index) ? doc.index : {};
+    delete index.packs;
     if (scores.length) {
         const map = isObj(index.scores) ? index.scores : {};
         for (const s of scores) {
@@ -117,13 +124,13 @@ export function putSongIndex(doc, { scores = [], packs = [] } = {}) {
         if (Object.keys(map).length) index.scores = map;
     }
     if (packs.length) {
-        const map = isObj(index.packs) ? index.packs : {};
+        const map = isObj(index.packSummaries) ? index.packSummaries : {};
         for (const p of packs) {
             if (p?.file && typeof p.size === 'number' && isObj(p.summary)) map[p.file] = { size: p.size, summary: p.summary };
         }
-        if (Object.keys(map).length) index.packs = map;
+        if (Object.keys(map).length) index.packSummaries = map;
     }
-    if (Object.keys(index).length) doc.index = index;
+    if (Object.keys(index).length) doc.index = index; else delete doc.index;
 }
 
 // ---- the merge -------------------------------------------------------------------------------------------------------------
@@ -202,7 +209,7 @@ export function mergeSongJson(base, ours, theirs) {
     out.ignored = mergeStringSets(b.ignored, ours.ignored, theirs.ignored);
     if (isObj(b.index) || isObj(ours.index) || isObj(theirs.index)) {
         const idx = {};
-        for (const sub of ['scores', 'packs']) {
+        for (const sub of ['scores', 'packSummaries']) {   // the earlier `packs` is not carried over
             const m = mergeFields(isObj(b.index?.[sub]) ? b.index[sub] : {}, isObj(ours.index?.[sub]) ? ours.index[sub] : {}, isObj(theirs.index?.[sub]) ? theirs.index[sub] : {});
             if (Object.keys(m).length) idx[sub] = clone(m);
         }

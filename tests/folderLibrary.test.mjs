@@ -498,7 +498,22 @@ test('backfillSongJsonIndex writes score and pack index entries and skips up-to-
     assert.equal(await backfillSongJsonIndex(store, roots, inputsByPath), 1);
     const sj = JSON.parse(new TextDecoder().decode(await store.read('Band/Album/Song/song.json')));
     assert.deepEqual(sj.index.scores['Tab.gp5'], { size: 11, sha256: sha });
-    assert.deepEqual(sj.index.packs['Song.mpak'], { size: 10, summary: { id: 'p1', scores: [], recordings: [], warnings: [] } });
+    assert.deepEqual(sj.index.packSummaries['Song.mpak'], { size: 10, summary: { id: 'p1', scores: [], recordings: [], warnings: [] } });
     inputsByPath.get('Band/Album/Song').inputs.songJson = { doc: sj, problems: [], readOnly: false, version: (await store.stat('Band/Album/Song/song.json')).version };
     assert.equal(await backfillSongJsonIndex(store, roots, inputsByPath), 0);
+});
+
+test('backfillSongJsonIndex removes the earlier index.packs and its sync points', async () => {
+    const store = createMemoryStore();
+    await store.open({ create: true });
+    const summary = { id: 'p1', scores: [], recordings: [{ id: 'r1', sync: { s1: { version: 1, anchorType: 'bar', points: [{ timeMs: 0, bar: 0 }] } } }], warnings: [] };
+    const doc = { format: 'majestictab_song', version: 1, index: { packs: { 'Song.mpak': { size: 10, summary } } } };
+    await store.write('Band/Album/Song/song.json', u8(JSON.stringify(doc, null, 2)));
+    const version = (await store.stat('Band/Album/Song/song.json')).version;
+    const roots = [{ path: 'Band/Album/Song', kind: 'song', hidden: false, files: [{ rel: 'Song.mpak', size: 10 }], scoreHashes: {} }];
+    const inputsByPath = new Map([['Band/Album/Song', { inputs: { songJson: { doc, problems: [], readOnly: false, version }, packs: [{ rel: 'Song.mpak', summary }] } }]]);
+    assert.equal(await backfillSongJsonIndex(store, roots, inputsByPath), 1);
+    const text = new TextDecoder().decode(await store.read('Band/Album/Song/song.json'));
+    assert.ok(!text.includes('"points"') && !text.includes('"packs"'));
+    assert.equal(JSON.parse(text).index.packSummaries['Song.mpak'].summary.recordings[0].sync.s1.count, 1);
 });

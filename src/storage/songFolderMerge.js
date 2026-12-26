@@ -33,6 +33,7 @@
 //  - A bar-anchored sync of the default tab's score is read through to the song's other scores (the stage 1 behaviour), see syncFor.
 //  - The label of a second, disagreeing sync is not worded here: the view says `alternateSyncOf`; the interface chooses the words.
 //  - A recording id with a colon (the plan's "yt:abc123") is kept exactly as given, and reported by songJson.js as not spec-safe.
+import { isSyncStub, syncKey } from './packSyncs.js';
 import { flattenStemLayer } from '../mpak/stemLayer.js';
 import { stableStringify } from './songJson.js';
 
@@ -60,12 +61,12 @@ export function stemGroupId(dir) {
 /** A sync file's own check (shape only; ids are not required to be spec-safe here, see the note on colon ids). */
 export function checkSyncData(data) {
     if (!isObj(data)) return 'not an object';
+    if (isSyncStub(data)) return SYNC_ANCHORS.has(data.anchorType) ? null : 'unknown anchorType';   // a pack's map, its points still in the pack
     if (data.version !== 1) return 'unsupported version';
     if (!SYNC_ANCHORS.has(data.anchorType)) return 'unknown anchorType';
     if (!Array.isArray(data.points)) return 'points is not an array';
     return null;
 }
-const canon = (data) => stableStringify({ anchorType: data.anchorType, points: data.points });
 
 /** The identity of one recording source: what makes two recordings "the same source". null for a source type we do not know. */
 function sourceKey(src, ctx) {
@@ -358,13 +359,13 @@ export function buildSongView({ path, files = [], parts, songJson = null, packs 
         for (const c of group) for (const sy of c.syncs) {
             if (!known.has(sy.score)) { orphaned.sync.push({ ...sy.origin, recording: view.id, score: sy.score, reason: 'unknown-score' }); continue; }
             const variants = perScore.get(sy.score) || perScore.set(sy.score, []).get(sy.score);
-            const k = canon(sy.data);
+            const k = syncKey(sy.data);
             const hit = variants.find((v) => v.canon === k);
             if (hit) hit.origins.push(sy.origin); else variants.push({ canon: k, score: sy.score, data: sy.data, origins: [sy.origin] });
         }
         const extra = [];
         for (const variants of perScore.values()) variants.forEach((v, i) => {
-            const entry = { score: v.score, anchorType: v.data.anchorType, points: v.data.points.length, data: v.data, origins: v.origins };
+            const entry = { score: v.score, anchorType: v.data.anchorType, points: isSyncStub(v.data) ? v.data.count : v.data.points.length, data: v.data, origins: v.origins };
             if (v.origins.some((o) => o.stale)) entry.stale = true;
             if (i === 0) view.syncs.push(entry); else (extra[i - 1] ||= []).push(entry);
         });

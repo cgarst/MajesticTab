@@ -301,14 +301,14 @@ async function partsToBlob(parts, type) {
  * A song that cannot be exported is listed in `failed` with its reason and the rest carry on. Books are not songs and are listed in `skipped`.
  * Resolves { exported, failed: [{ path, reason }], skipped: [{ path, reason }], warnings: [{ path, code, ... }] }.
  */
-export async function exportTreeAsMpaks(store, views, { sink, onProgress = () => {}, now = Date.now() } = {}) {
+export async function exportTreeAsMpaks(store, views, { sink, onProgress = () => {}, now = Date.now(), prepare = (view) => view } = {}) {
     const out = { exported: 0, failed: [], skipped: [], warnings: [] };
     let n = 0;
     for (const view of views) {
         onProgress({ phase: 'export', current: ++n, total: views.length, name: view.path });
         if (view.kind === 'book') { out.skipped.push({ path: view.path, reason: 'a book is not a song' }); continue; }
         try {
-            const r = await exportSongAsMpak(store, view, { now });
+            const r = await exportSongAsMpak(store, await prepare(view), { now });
             await sink({ name: `${view.path}.mpak`, filename: r.filename, blob: r.blob, path: view.path });
             out.exported++;
             for (const w of r.warnings) out.warnings.push({ path: view.path, ...w });

@@ -21,12 +21,13 @@ export const watchAddress = (videoId) => `https://www.youtube.com/watch?v=${vide
 export async function copyLinkedVideoMap(lib, path, sourceUrl) {
     let address = String(sourceUrl || '');
     try { address = decodeURIComponent(address); } catch { /* read it as it is */ }
+    await lib?.loadSyncs?.(path);
     const view = lib?.getSong(path);
     const file = view?.recordings?.find((r) => r.id === view.selected?.original);
     const video = view?.recordings?.find((r) => !r.alternateSyncOf && videoOf(r) && address.includes(videoOf(r)));
     if (!file || !video || video.id === file.id) return;
     for (const sync of video.syncs || []) {
-        if (sync.stale || file.syncs?.some((s) => s.score === sync.score)) continue;
+        if (sync.stale || !sync.data?.points || file.syncs?.some((s) => s.score === sync.score)) continue;
         await lib.writeMapping(path, { scoreSha: sync.score, recordingId: file.id, anchorType: sync.anchorType, points: sync.data.points });
     }
 }

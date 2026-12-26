@@ -9,6 +9,7 @@
 //   * every other localStorage entry a path key would make stays in memory for the session (`keyStorage`), so no per-key record is made.
 // Flag off: `pathPlayerKey` is null, no key carries the mark, and every function here answers "not a path key" at once, so the
 // callers' old code runs unchanged. The word for the person is "mapping"; on disk and in code it stays sync.
+import { isSyncStub } from './storage/packSyncs.js';
 import { SLOTS, partOfRole } from './audioSync/slots.js';
 import { pathLibrary, getFolderLibrary, isLibraryPath } from './folderLibraryPath.js';
 import { syncFor } from './storage/songFolderMerge.js';
@@ -231,6 +232,7 @@ export function diagnoseMapping(key, media) {
     if (over && !over.points?.length) return { reason: 'overlay-empty', overKey, pendingWrites: ctx.pendingWrites || 0, keep: Boolean(over.keep) };
     const e = syncFor(view, found.recordingId, scoreSha);
     if (!e || (e.anchorType === 'bar') === scoreKey) return { reason: 'no-sync-in-view', recordingId: found.recordingId, scoreSha, scoreKey, anchorType: e?.anchorType ?? null };
+    if (isSyncStub(e.data)) return { reason: 'sync-not-read', recordingId: found.recordingId, count: e.data.count };
     if (isBarTimes(e.data)) {
         const targetSha = e.borrowedFrom || e.score || scoreSha;
         const placed = resolveCachedBarTimeSync(targetSha, scoreOf(view, targetSha)?.format, e.data);
@@ -257,6 +259,7 @@ function buildRecord(ctx, scoreSha, scoreKey, media, key) {
     const e = syncFor(view, found.recordingId, scoreSha);
     if (!e || (e.anchorType === 'bar') === scoreKey) return null;
     let data = e.data;
+    if (isSyncStub(data)) return null;   // its pack could not be read
     if (isBarTimes(data)) {
         const targetSha = e.borrowedFrom || e.score || scoreSha;
         data = resolveCachedBarTimeSync(targetSha, scoreOf(view, targetSha)?.format, data);

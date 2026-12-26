@@ -18,6 +18,7 @@ import { ConflictError, readText, writeText } from './storage/contract.js';
 import { storeSource } from './storage/packStore.js';
 import { writeMappingFile, writeSelected, writeAudio, writeStemGroup, writePinned, writeDefaultTab, writeSongFacts, writeSongMusicBrainz, writeTabTuning, writeTabDetails, fillTabDetails, writeSynthMidi } from './folderLibraryWrite.js';
 import { readSongJson, updateSongJson, putSongIndex } from './storage/songJson.js';
+import { slimSummary, readViewSyncs, applySyncs, viewWithSyncs } from './storage/packSyncs.js';
 import * as housekeeping from './folderLibraryHousekeeping.js';
 import { planFolderMove, planFolderDelete, runFolderMove, runFolderDelete, isInside } from './storage/pathMove.js';
 import { planBulkRemove, runBulkRemove } from './storage/bulkRemove.js';
@@ -191,7 +192,8 @@ export async function backfillSongJsonIndex(store, roots, inputsByPath, { concur
         if (sj && (!sj.doc || sj.readOnly)) continue;
         const sizeByRel = new Map((r.files || []).map((f) => [f.rel, f.size]));
         const idxScores = sj?.doc?.index?.scores;
-        const idxPacks = sj?.doc?.index?.packs;
+        const idxPacks = sj?.doc?.index?.packSummaries;
+        const legacy = sj?.doc?.index?.packs !== undefined;   // the earlier index with every sync point in it: rewritten without
         const scores = [];
         for (const [rel, sha256] of Object.entries(r.scoreHashes || {})) {
             const size = sizeByRel.get(rel);
@@ -207,9 +209,9 @@ export async function backfillSongJsonIndex(store, roots, inputsByPath, { concur
             if (typeof size !== 'number') continue;
             const prev = idxPacks?.[p.rel];
             if (prev?.size === size && prev?.summary) continue;
-            packs.push({ file: p.rel, size, summary: p.summary });
+            packs.push({ file: p.rel, size, summary: slimSummary(p.summary) });
         }
-        if (scores.length || packs.length) tasks.push({ path: r.path, baseline: sj || null, scores, packs });
+        if (scores.length || packs.length || legacy) tasks.push({ path: r.path, baseline: sj || null, scores, packs });
     }
     if (!tasks.length) return 0;
     let at = 0, updated = 0;
@@ -328,6 +330,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
     // songs already read as it goes. A later read keeps the list it has until the new one is complete.
     let reading = null;
     const failedAutoMapPaths = new Set();
+    const knownSyncs = new Map();   // hash -> the sync data of opened songs' packs (packSyncs.js), put back into a view rebuilt after a change
     const SONG_READS_AT_ONCE = 6;
     const sayReading = () => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:reading', { detail: { ...(reading || { scanPhase: 'listing', listed: 0, current: 0, total: 0 }), phase: reading ? 'progress' : 'done' } })); } catch { /* no events here (tests) */ } };
     const sayReadingPhase = (phase) => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:reading', { detail: { ...(reading || { scanPhase: 'listing', listed: 0, current: 0, total: 0 }), phase } })); } catch { /* no events here (tests) */ } };
@@ -449,7 +452,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             const bookRoot = r.parentBook ? byPath.get(r.parentBook) : null;
             const albumBookRoots = !r.parentBook && r.kind !== 'book' ? booksOfAlbum.get(r.path.slice(0, r.path.lastIndexOf('/'))) || [] : [];
             const { view } = load(r, { cache: viewCache, bookRoot, albumBookRoots });
-            next.set(r.path, view);
+            next.set(r.path, applySyncs(view, knownSyncs));
         };
         const worker = async () => {
             while (!failure && at < todo.length) {
@@ -525,7 +528,15 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             let songJson = null;
             try { const s = await readSongJson(store, path); if (s?.doc && !s.readOnly) songJson = { doc: s.doc, version: s.version }; } catch { songJson = null; }
             opened.set(path, { songJson });
+            await this.loadSyncs(path);
             return true;
+        },
+        /** Reads the sync points a song's packs hold into its view (see packSyncs.js). Opening a song does this. */
+        async loadSyncs(path) {
+            const view = on() && store ? views.get(path) : null;
+            if (!view) return;
+            await readViewSyncs(store, view, knownSyncs);
+            applySyncs(view, knownSyncs);
         },
         /**
          * Writes one recording's mapping for one score of a path song (see folderLibraryWrite.js), then reads the tree again so the merged view has it.
@@ -835,12 +846,12 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         /** "Export as .mpak" for one path song: { blob, filename, manifest, warnings, counts } (a spec-valid single pack built from the merged view). Throws when the song has no readable score. */
         async exportMpak(path) {
             const view = on() && store ? views.get(path) : null;
-            return view ? exportSongAsMpak(store, view) : null;
+            return view ? exportSongAsMpak(store, await viewWithSyncs(store, view)) : null;
         },
         /** Bulk export of songs (all, or the `views` given) as packs, each handed to `sink({ name, filename, blob, path })` as it is made (see exportTreeAsMpaks). */
         async exportAll({ sink, onProgress, views: chosen } = {}) {
             if (!on() || !store) return null;
-            return exportTreeAsMpaks(store, chosen ?? this.listSongs(), { sink, onProgress });
+            return exportTreeAsMpaks(store, chosen ?? this.listSongs(), { sink, onProgress, prepare: (view) => viewWithSyncs(store, view) });
         },
         // ---- housekeeping (wiring step 5): Manage files and Needs attention; every call is null where this device keeps no library or before the first refresh ----
         /** What reconcile and the merge last computed, for the housekeeping functions: { reconciled: { roots, unfiled, issues, state }, views }. */

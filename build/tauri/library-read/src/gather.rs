@@ -108,7 +108,9 @@ pub fn gather_song_inputs_with_song_json(
         }
     };
     let song_doc_obj = song_value.as_object().and_then(|o| o.get("doc")).and_then(Value::as_object);
-    let indexed_packs = song_doc_obj.and_then(|d| d.get("index")).and_then(Value::as_object).and_then(|i| i.get("packs")).and_then(Value::as_object);
+    let index = song_doc_obj.and_then(|d| d.get("index")).and_then(Value::as_object);
+    // `packSummaries` holds sync stubs (src/storage/packSyncs.js). The earlier `packs`, with every point, is still read until the page rewrites it.
+    let indexed_packs = index.and_then(|i| i.get("packSummaries").or_else(|| i.get("packs"))).and_then(Value::as_object);
     let mut packs = Vec::new();
     for rel in &root.parts.mpak {
         let f = root.files.iter().find(|x| &x.rel == rel).unwrap();
