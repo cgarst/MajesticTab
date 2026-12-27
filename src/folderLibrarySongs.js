@@ -7,7 +7,7 @@
 import { getFolderLibrary, pathLibrary, pathScoreTabs } from './folderLibraryPath.js';
 import { dropStaleResume } from './folderLibraryResume.js';
 import { showToast } from './utils/toast.js';
-import { refreshFolderPins, folderPinnedArtists } from './folderLibraryPins.js';
+import { refreshFolderPins, folderPinnedArtists, folderPinsSignature } from './folderLibraryPins.js';
 import { syncFolderProviders } from './folderLibraryProviders.js';
 import { coverUrlOf } from './folderLibraryMusicBrainz.js';
 import { hiddenTuningsOf } from './utils/hiddenTunings.js';
@@ -81,7 +81,12 @@ export async function folderLibrarySongs(lib = getFolderLibrary(), toast = showT
     if (!lib?.enabled) return null;
     if (stale || !lib.snapshot?.()) {
         const read = async () => {
-            try { await lib.refresh(); stale = false; firstReadFailed = false; await refreshFolderPins(lib); syncFolderProviders(lib).catch(() => {}); try { dropStaleResume(lib.listSongs().map((v) => v.path)); } catch { /* optional */ } } catch (err) { firstReadFailed = true; console.warn('Folder library could not be read:', err); toast(LIBRARY_NOT_READ, 'error', 6000, 'folder-library-read'); }
+            try { await lib.refresh(); stale = false; firstReadFailed = false;
+                const pinned = folderPinsSignature();
+                await refreshFolderPins(lib);
+                // a first read has the page drawn before the pins are in
+                if (folderPinsSignature() !== pinned) globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:changed'));
+                syncFolderProviders(lib).catch(() => {}); try { dropStaleResume(lib.listSongs().map((v) => v.path)); } catch { /* optional */ } } catch (err) { firstReadFailed = true; console.warn('Folder library could not be read:', err); toast(LIBRARY_NOT_READ, 'error', 6000, 'folder-library-read'); }
             try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:read')); } catch { /* no events here (tests) */ }
         };
         const start = () => readInBackground || (readInBackground = read().finally(() => { readInBackground = null; }));

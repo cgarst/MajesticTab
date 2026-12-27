@@ -17,6 +17,9 @@ export async function refreshFolderPins(lib = getFolderLibrary()) {
     try { const pins = await lib.readPins(); cache = new Set(pins?.artists || []); classtabCache = { composers: [...(pins?.composers || [])], pieces: [...(pins?.pieces || [])] }; return true; } catch (err) { console.warn('Pinned artists could not be read:', err); return false; }
 }
 
+/** What is pinned as far as it has been read, to tell whether a read changed it. */
+export const folderPinsSignature = () => JSON.stringify([[...cache].sort(), classtabCache]);
+
 /** The pinned artist names as a Set, from the folder library; null where this device keeps no library (the caller reads the old device key). An unloaded cache is an empty set, never the old key. */
 export function folderPinnedArtists(lib = getFolderLibrary()) {
     return lib?.enabled ? new Set(cache) : null;

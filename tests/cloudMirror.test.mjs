@@ -10,6 +10,8 @@ import path from 'node:path';
 import { createFakeServer, KEY, URL_ } from './storage/fakeAppsScript.mjs';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { createHttpLibraryStore } from '../src/storage/httpLibraryStore.js';
+import { pin } from '../src/storage/libraryRecords.js';
+import { newSongJson } from '../src/storage/songJson.js';
 import { prepareMirror } from '../src/storage/cloudMirror.js';
 import { createFolderLibrary } from '../src/folderLibrary.js';
 import { zipParts, concatParts, sha256 } from '../src/mpak/core/index.js';
@@ -61,6 +63,8 @@ test('a server library is listed from a copy of its JSON files; tabs and audio a
         { name: 'scores/a.gp5', data: u8('a packed score') },
     ], { unchecked: true })).parts);
     await store.write('Band/Album/Plain/Plain.gp5', u8('a plain score'));
+    await store.write('Band/Album/Plain/song.json', u8(JSON.stringify({ ...newSongJson(), pinned: true })));
+    await pin(store, { kind: 'artist', name: 'Band' });
     await store.write('Band/Album/Plain/audio.flac', new Uint8Array(50000));
     await store.write('Band/Album/Packed/Packed.mpak', pack);
 
@@ -77,6 +81,8 @@ test('a server library is listed from a copy of its JSON files; tabs and audio a
     await lib.refresh();
     const songs = lib.listSongs();
     assert.equal(songs.length, 2);
+    assert.equal(songs.filter((s) => s.pinned).length, 1);
+    assert.deepEqual((await lib.readPins()).artists, ['Band']);
     assert.ok(!reads.includes('Band/Album/Plain/audio.flac'));
     assert.ok(!fs.existsSync(path.join(root, 'files/Band/Album/Plain/audio.flac')));
     assert.ok(fs.existsSync(path.join(root, 'files/Band/Album/Plain/Plain.gp5')), 'a score no song.json indexes is fetched to be hashed');

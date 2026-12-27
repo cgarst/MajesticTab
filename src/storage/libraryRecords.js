@@ -239,11 +239,14 @@ export async function listRecords(store, kind) {
     const prefix = `${LIBRARY_DIR}/${k.dir}/`;
     const entries = await store.list(prefix);
     const out = { records: [], unreadable: [], other: [] };
+    // a server library answers many small files in one request
+    const fetched = new Map();
+    if (store.readMany) await store.readMany(entries.map((e) => e.path).filter((p) => p.endsWith('.json')), (path, bytes) => { fetched.set(path, new TextDecoder().decode(bytes)); });
     for (const entry of entries.sort((a, b) => (a.path < b.path ? -1 : 1))) {
         const rest = entry.path.slice(prefix.length);
         if (rest.includes('/') || !rest.endsWith('.json')) { out.other.push(entry.path); continue; }
         let parsed;
-        try { parsed = k.parse(await readText(store, entry.path)); } catch (err) { out.unreadable.push({ path: entry.path, problems: [`read-failed:${err.message}`], modifiedTime: entry.modifiedTime ?? null }); continue; }
+        try { parsed = k.parse(fetched.get(entry.path) ?? await readText(store, entry.path)); } catch (err) { out.unreadable.push({ path: entry.path, problems: [`read-failed:${err.message}`], modifiedTime: entry.modifiedTime ?? null }); continue; }
         if (!parsed.doc) { out.unreadable.push({ path: entry.path, problems: parsed.problems, modifiedTime: entry.modifiedTime ?? null }); continue; }
         const stem = rest.slice(0, -'.json'.length);
         out.records.push({ stem, path: entry.path, doc: parsed.doc, problems: parsed.problems, readOnly: parsed.readOnly, version: entry.version, modifiedTime: entry.modifiedTime ?? null });
