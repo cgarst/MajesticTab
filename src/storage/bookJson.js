@@ -1,6 +1,7 @@
 // storage/bookJson.js
 // book.json of a book folder (plan "Books"): { format: "majestictab_book", version: 1, book: { title, artist, album, ids },
-// pdfs: { <sha256>: { label, pages } }, ignored: [] }. It does not list its slices: the child folders are the slices. Same
+// pdfs: { <sha256>: { label, pages } }, ignored: [], index: { scores: { <file>: { size, sha256 } } } }. The index, as in song.json, lets a
+// reader know a PDF's fingerprint without reading it. It does not list its slices: the child folders are the slices. Same
 // reading and writing rules as song.json (songJson.js): unreadable files are never replaced, unknown fields are kept, writes use
 // ifVersion and merge on a conflict.
 import {
@@ -26,7 +27,22 @@ export function parseBookJson(text) {
     return parsed;
 }
 
-export const serializeBookJson = (doc) => serializeFormatFile(doc, ['format', 'version', 'book', 'pdfs', 'ignored']);
+export const serializeBookJson = (doc) => serializeFormatFile(doc, ['format', 'version', 'book', 'pdfs', 'ignored', 'index']);
+
+/** The book's PDFs that `doc` records no fingerprint of at their present size. `pdfs` is [{ rel, size }]. */
+export const unindexedPdfs = (doc, pdfs) => pdfs.filter((p) => {
+    const known = doc?.index?.scores?.[p.rel];
+    return !(known?.size === p.size && SHA256.test(known.sha256));
+});
+
+/** Records fingerprints on a book.json draft: `entries` is [{ rel, size, sha256 }]. */
+export function putBookIndex(doc, entries) {
+    const index = isObj(doc.index) ? doc.index : {};
+    const scores = isObj(index.scores) ? index.scores : {};
+    for (const e of entries) scores[e.rel] = { size: e.size, sha256: e.sha256 };
+    doc.index = { ...index, scores };
+    return doc;
+}
 
 function mergeFields(base = {}, ours = {}, theirs = {}) {
     const out = { ...theirs };
@@ -54,6 +70,7 @@ export function mergeBookJson(base, ours, theirs) {
     }
     out.pdfs = clone(pdfs);
     out.ignored = mergeStringSets(b.ignored, ours.ignored, theirs.ignored);
+    if (isObj(ours.index?.scores) || isObj(theirs.index?.scores)) out.index = { ...theirs.index, scores: mergeFields(b.index?.scores, ours.index?.scores, theirs.index?.scores) };
     return out;
 }
 

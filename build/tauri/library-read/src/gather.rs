@@ -62,6 +62,18 @@ fn read_book(source: &dyn Source, br: &RootOut, hashes: &mut BTreeMap<String, St
         let f = br.files.iter().find(|x| &x.rel == rel).unwrap();
         let key = hash_key(f);
         let mut sha = hashes.get(&key).filter(|s| !s.is_empty()).cloned();
+        // book.json's index, like song.json's: the fingerprint of a PDF of this size, without reading it
+        if sha.is_none() {
+            let recorded = stored.as_ref().and_then(|p| p.doc.as_ref()).and_then(|d| d.get("index")).and_then(|i| i.get("scores")).and_then(|s| s.get(rel.as_str()));
+            sha = recorded
+                .filter(|e| e.get("size").and_then(Value::as_u64) == Some(f.size))
+                .and_then(|e| e.get("sha256").and_then(Value::as_str))
+                .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+                .map(str::to_string);
+            if let Some(h) = &sha {
+                hashes.insert(key.clone(), h.clone());
+            }
+        }
         if sha.is_none() && wanted > 0 {
             if remote(&f.path) && !source.fetch(&f.path).map_err(Fail::Message)? {
                 return needs_js(format!("{} is not on this device", f.path));

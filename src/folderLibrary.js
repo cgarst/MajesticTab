@@ -7,6 +7,8 @@
 // cache in a second own database (`majestictab_library_cache`): one row per file (path, size, version, modifiedTime) plus the feed
 // token, the per-song fingerprints and the hashes of loose scores. The cache is only a cache: it is never synced, and losing it costs
 // one full listing. The tree is read only except `writeMapping` and `setSelected` (wiring step 3: a path song's mappings and chosen recordings, to this library's own store only).
+import { readBookJson, updateBookJson, putBookIndex, unindexedPdfs } from './storage/bookJson.js';
+import { sha256 } from './mpak/core/index.js';
 import { startBackgroundTask } from './utils/backgroundTask.js';
 import { libraryCounts, libraryUsage } from './folderLibraryUsage.js';
 import { libraryHere } from './libraryHere.js';
@@ -228,6 +230,28 @@ export async function backfillSongJsonIndex(store, roots, inputsByPath, { concur
         }
     };
     await Promise.all(Array.from({ length: Math.min(concurrency, tasks.length) }, worker));
+    return updated;
+}
+
+/**
+ * Migration task: records the fingerprint of each book PDF that book.json lacks it for, so that a device reading the
+ * library from a server need not download the book to work it out. Desktop folders only: it reads the whole PDF.
+ */
+export async function backfillBookIndex(store, roots) {
+    let updated = 0;
+    for (const r of roots || []) {
+        if (r.kind !== 'book' || r.hidden) continue;
+        const pdfs = (r.files || []).filter((f) => /^[^/]+\.pdf$/i.test(f.rel));
+        try {
+            const stored = pdfs.length ? await readBookJson(store, r.path) : null;
+            if (!stored?.doc || stored.readOnly) continue;
+            const entries = [];
+            for (const p of unindexedPdfs(stored.doc, pdfs)) entries.push({ rel: p.rel, size: p.size, sha256: await sha256(await store.read(`${r.path}/${p.rel}`)) });
+            if (!entries.length) continue;
+            await updateBookJson(store, r.path, (doc) => putBookIndex(doc, entries));
+            updated++;
+        } catch { /* another writer or an unreadable file; the next read tries again */ }
+    }
     return updated;
 }
 
@@ -456,6 +480,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         for (const row of pending.put) next.set(row.path, row);
         keptInputs = next; storedInputPaths = new Set(next.keys());
         if (isDesktopFolder(store)) void backfillSongJsonIndex(store, result.roots, keptInputs).catch((err) => console.warn('[library] song.json index backfill failed', err));
+        if (isDesktopFolder(store)) void backfillBookIndex(store, result.roots).catch((err) => console.warn('[library] book.json index backfill failed', err));
         // not on a server, where each song saved is a request of several seconds
         if (!store.prepareRead) void backfillAutoMapVersion(store, result.roots, keptInputs, { failedPaths: failedAutoMapPaths }).catch((err) => console.warn('[library] autoMapVersion backfill failed', err));
     }

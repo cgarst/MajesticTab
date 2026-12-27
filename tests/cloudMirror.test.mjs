@@ -46,6 +46,7 @@ function wasmRead(place, state, known, onEvent) {
 }
 
 const nodeFs = {
+    readFile: async (p) => new Uint8Array(await fsp.readFile(p)),
     readTextFile: (p) => fsp.readFile(p, 'utf8'),
     writeFile: (p, d) => fsp.writeFile(p, d),
     writeTextFile: (p, t) => fsp.writeFile(p, t),
@@ -101,4 +102,37 @@ test('a server library is listed from a copy of its JSON files; tabs and audio a
     await lib.refresh();
     assert.deepEqual(reads, [], 'a second read fetches nothing that has not changed');
     lib.close();
+});
+
+test('a book records its PDF fingerprint on the server, and a new device then does not download the book', { skip: !fs.existsSync(WASM) }, async (t) => {
+    const server = createFakeServer();
+    const store = createHttpLibraryStore({ url: URL_, key: KEY, fetch: server.fetch, wait: async () => {} });
+    await store.open({ create: true });
+    const pdf = u8('%PDF a book'), hash = await sha256(pdf);
+    const B = 'Custom Music/Books/Fake';
+    await store.write(`${B}/Fake.pdf`, pdf);
+    await store.write(`${B}/book.json`, u8(JSON.stringify({ format: 'majestictab_book', version: 1, book: { title: 'Fake' }, pdfs: { [hash]: { label: 'Fake' } }, ignored: [] })));
+
+    const mirror = async () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-book-'));
+        t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+        await prepareMirror({ store, fs: nodeFs, root });
+        return fs.existsSync(path.join(root, 'files', B, 'Fake.pdf'));
+    };
+    assert.equal(await mirror(), true);
+    const saved = JSON.parse(new TextDecoder().decode(await store.read(`${B}/book.json`)));
+    assert.deepEqual(saved.index.scores['Fake.pdf'], { size: pdf.length, sha256: hash });
+    // a page range of the book makes the reader want the fingerprint: it takes the recorded one, the PDF not being here
+    await store.write(`${B}/Tune/song.json`, u8(JSON.stringify(newSongJson())));
+    assert.equal(await mirror(), false);
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-book-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    Object.assign(store, { libraryPlace: { kind: 'server', root: 'the server' }, cacheName: 'book-test', prepareRead: () => prepareMirror({ store, fs: nodeFs, root }) });
+    const failed = [];
+    const read = (...a) => { const out = wasmRead(...a); if (out.status !== 'done') failed.push(out); return out; };
+    const lib = createFolderLibrary({ storage: { getItem: () => null, setItem() {}, removeItem() {} }, ...createFakeIndexedDb(), createStore: () => store, nativeRead: read });
+    await lib.refresh();
+    assert.deepEqual(failed, []);
+    assert.ok(lib.getSong(`${B}/Tune`));
+    assert.ok(!fs.existsSync(path.join(root, 'files', B, 'Fake.pdf')));
 });

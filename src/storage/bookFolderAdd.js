@@ -9,7 +9,7 @@
 import { ConflictError } from './contract.js';
 import { cleanLayoutName, uniqueName, foldName, RESERVED_IN_SONG } from './layoutNames.js';
 import { updateSongJson } from './songJson.js';
-import { readBookJson, updateBookJson } from './bookJson.js';
+import { readBookJson, updateBookJson, putBookIndex } from './bookJson.js';
 import { songFolderFor } from './songFolderAdd.js';
 import { sha256 } from '../mpak/core/index.js';
 
@@ -55,6 +55,7 @@ export async function addBookToFolder(store, { artist, album, isCustom = false, 
             if (text(tuning)) doc.book.tuning = text(tuning);
             if (Number.isInteger(stringCount) && stringCount > 0) doc.book.stringCount = stringCount;
             doc.pdfs[hash] = { ...(doc.pdfs[hash] || {}), label: text(label) || file.replace(/\.pdf$/i, '') };
+            putBookIndex(doc, [{ rel: file, size: bytes.byteLength, sha256: hash }]);
         });
     } catch (err) { return { ok: false, reason: err instanceof ConflictError ? 'conflict' : (err?.message || 'error'), path }; }
     return { ok: true, path, pdf: { file, sha256: hash }, created: true };

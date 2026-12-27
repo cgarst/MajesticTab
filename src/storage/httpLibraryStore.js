@@ -62,7 +62,9 @@ export function createHttpLibraryStore({ url, key, fetch: send = (...a) => globa
     const stat = async (path) => (await call('stat', { path: checkStorePath(path) }, { safe: true })).file;
 
     async function readItem(path, offset, length) {
-        const item = (await call('read', { items: [{ path, offset, ...(length === undefined ? {} : { length }) }] }, { safe: true })).items[0];
+        // tabs, audio and packs are already compressed: asking the server to compress them only takes time
+        const plain = path.endsWith('.json') ? {} : { gzip: false };
+        const item = (await call('read', { items: [{ path, offset, ...(length === undefined ? {} : { length }) }], ...plain }, { safe: true })).items[0];
         if (item.error) throw errorOf(item.error);
         return { ...item, data: fromBase64(item.data) };
     }

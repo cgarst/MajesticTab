@@ -5,7 +5,8 @@
 //
 // The reader normally takes scores' hashes and packs' contents from song.json's index. For a file the index does not
 // cover, the copy holds a stand-in: the score itself, or a pack of only the manifest and sync files.
-import { openMpak, zipParts, concatParts } from '../mpak/core/index.js';
+import { openMpak, zipParts, concatParts, sha256 } from '../mpak/core/index.js';
+import { updateBookJson, putBookIndex, unindexedPdfs } from './bookJson.js';
 import { storeSource } from './packStore.js';
 import { pool } from './contract.js';
 
@@ -28,7 +29,7 @@ async function skeletonPack(source) {
     return concatParts((await zipParts(files, { unchecked: true })).parts);
 }
 
-// The scores and packs the song.json files do not index, so the reader has to open something for them. A file found in the
+// The scores and packs the song.json and book.json files do not index, so the reader has to open something for them. A file found in the
 // index is noted in `indexed` (path to version), so later reads do not open song.json files to ask again.
 async function unindexed(candidates, readDoc, indexed) {
     const docs = new Map();
@@ -94,6 +95,7 @@ export async function prepareMirror({ store, fs, root, onProgress = () => {} }) 
     };
     const putJson = async (entry, bytes) => { await put(entry, bytes); onProgress(++done, total, 'files'); };
     await fs.mkdir(files, { recursive: true });
+    const localJson = async (path) => { try { return JSON.parse(await fs.readTextFile(`${files}/${path}`)); } catch { return null; } };   // the reader reports a bad one
     const stale = (entries) => entries.filter((f) => have[f.path] !== f.version);
 
     try {
@@ -117,7 +119,7 @@ export async function prepareMirror({ store, fs, root, onProgress = () => {} }) 
         const candidates = stale(listing.filter((f) => PACK.test(f.path) || SCORE.test(f.path))).filter((f) => indexed[f.path] !== f.version);
         // these can be large, so they are counted in bytes
         const others = await unindexed(candidates, async (dir) => {
-            try { return JSON.parse(await fs.readTextFile(`${files}/${dir}/song.json`)); } catch { return null; }   // the reader reports a bad one
+            return (await localJson(`${dir}/song.json`)) || localJson(`${dir}/book.json`);
         }, indexed);
         if (candidates.length) await fs.writeTextFile(`${root}/indexed.json`, JSON.stringify(indexed));
         const size = others.reduce((n, f) => n + f.size, 0);
@@ -133,6 +135,22 @@ export async function prepareMirror({ store, fs, root, onProgress = () => {} }) 
             } catch (err) { console.warn(`[library] ${f.path} could not be fetched`, err); }
             before += f.size;
             bytes(0);
+        }
+
+        // Migration: a book whose book.json records no fingerprint of its PDF gets one, worked out from this device's copy,
+        // and written to the server so that no device has to download the book again to learn it
+        for (const f of json) {
+            if (!/\/book\.json$/.test(f.path)) continue;
+            const dir = dirOf(f.path), doc = await localJson(f.path);
+            if (doc?.format !== 'majestictab_book') continue;
+            const pdfs = listing.filter((x) => dirOf(x.path) === dir && /\.pdf$/i.test(x.path)).map((x) => ({ ...x, rel: x.path.slice(dir.length + 1) }));
+            const missing = unindexedPdfs(doc, pdfs).filter((p) => have[p.path] === p.version);
+            if (!missing.length) continue;
+            try {
+                const entries = [];
+                for (const p of missing) entries.push({ rel: p.rel, size: p.size, sha256: await sha256(await fs.readFile(`${files}/${p.path}`)) });
+                await updateBookJson(store, dir, (draft) => putBookIndex(draft, entries));
+            } catch (err) { console.warn(`[library] the fingerprint of the book in ${dir} was not saved`, err); }
         }
     } finally {
         await saving;
