@@ -12,7 +12,7 @@ import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { createHttpLibraryStore } from '../src/storage/httpLibraryStore.js';
 import { pin } from '../src/storage/libraryRecords.js';
 import { newSongJson } from '../src/storage/songJson.js';
-import { prepareMirror } from '../src/storage/cloudMirror.js';
+import { prepareMirror, savedMirror, savedCopy } from '../src/storage/cloudMirror.js';
 import { createFolderLibrary } from '../src/folderLibrary.js';
 import { zipParts, concatParts, sha256 } from '../src/mpak/core/index.js';
 
@@ -81,6 +81,14 @@ test('a server library is listed from a copy of its JSON files; tabs and audio a
     await lib.refresh();
     const songs = lib.listSongs();
     assert.equal(songs.length, 2);
+
+    // the next launch lists the library from the copy, with no server
+    const offline = createHttpLibraryStore({ url: URL_, key: KEY, fetch: async () => { throw new Error('offline'); }, wait: async () => {} });
+    Object.assign(offline, { libraryPlace: store.libraryPlace, cacheName: store.cacheName, open: async () => true, savedPlace: () => savedMirror({ fs: nodeFs, root }), deviceCopy: () => savedCopy({ fs: nodeFs, root }) });
+    const again = createFolderLibrary({ storage: { getItem: () => null, setItem() {}, removeItem() {} }, ...createFakeIndexedDb(), createStore: () => offline, nativeRead: wasmRead });
+    assert.equal(await again.readSaved(), true);
+    assert.equal(again.listSongs().length, 2);
+    assert.deepEqual((await again.readPins()).artists, ['Band']);
     assert.equal(songs.filter((s) => s.pinned).length, 1);
     assert.deepEqual((await lib.readPins()).artists, ['Band']);
     assert.ok(!reads.includes('Band/Album/Plain/audio.flac'));

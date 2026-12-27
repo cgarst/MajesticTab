@@ -2,7 +2,7 @@
 // The library on a server the person hosts (storage/httpLibraryStore.js; the server is build/cloud-library/). Its address
 // and key are kept on this device only: they are not settings that sync, and are not in a backup.
 import { createHttpLibraryStore } from './storage/httpLibraryStore.js';
-import { prepareMirror } from './storage/cloudMirror.js';
+import { prepareMirror, savedMirror, savedCopy } from './storage/cloudMirror.js';
 
 export const LIBRARY_SERVER_KEY = 'majestictab_library_server';
 
@@ -38,13 +38,29 @@ const tag = (text) => { let h = 2166136261; for (const c of text) h = Math.imul(
 /** The store the folder library opens for the server `saved`. */
 export function libraryServerStore(saved, { fetch = send } = {}) {
     const store = createHttpLibraryStore({ url: saved.url, key: saved.key, fetch });
+    const local = async () => {
+        const tauri = globalThis.window.__TAURI__;
+        const cache = String(await tauri.path.appCacheDir()).replace(/[\\/]+$/, '');
+        return { fs: tauri.fs, root: `${cache}/cloud-library/${tag(saved.url)}` };
+    };
+    const open = store.open;
     return Object.assign(store, {
         libraryPlace: { kind: 'server', root: saved.label || 'your server', name: saved.label || 'your server' },
         cacheName: `majestictab_library_cache:server:${tag(saved.url)}`,
+        // with a copy on the device the library opens without waiting for the server
+        async open() {
+            if (!(await this.savedPlace())) return open.call(this);
+            open.call(this).catch((err) => console.warn('[library] the server did not answer', err));
+            return true;
+        },
+        async savedPlace() {
+            try { return await savedMirror(await local()); } catch { return null; }
+        },
+        async deviceCopy() {
+            try { return await savedCopy(await local()); } catch { return null; }
+        },
         async prepareRead({ onProgress } = {}) {
-            const tauri = globalThis.window.__TAURI__;
-            const cache = String(await tauri.path.appCacheDir()).replace(/[\\/]+$/, '');
-            return prepareMirror({ store, fs: tauri.fs, root: `${cache}/cloud-library/${tag(saved.url)}`, onProgress });
+            return prepareMirror({ store, ...await local(), onProgress });
         },
     });
 }

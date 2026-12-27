@@ -1053,13 +1053,6 @@ body.fretboard-open .mobile-playback-dock { bottom: auto !important; }
   .lib-reading-pct { font-size: 44px; }
   .lib-reading-pct.is-scanning { font-size: 28px; }
 }
-.lib-reading-banner { margin: 8px 20px 12px; padding: 14px 16px; border-radius: var(--r-card); background: var(--s1); display: grid; gap: 10px; }
-.lib-reading-banner-top { display: flex; align-items: center; gap: 12px; }
-.lib-reading-banner-icon { width: 24px; height: 24px; flex-shrink: 0; }
-.lib-reading-banner-meta { flex: 1; min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.lib-reading-banner-title { font-size: 15px; font-weight: 600; color: var(--ink); }
-.lib-reading-banner-count { font-size: 13px; color: var(--ink2); font-variant-numeric: tabular-nums; }
-.lib-reading-banner-pct { font: 600 22px/1 var(--font-display); font-variant-numeric: tabular-nums; color: var(--ink); }
 @media (prefers-reduced-motion: reduce) {
   .lib-book-stage * { animation: none !important; }
   .lib-book-scan, .lib-spread-b-left, .lib-spread-b-right, .lib-turn-right-a, .lib-turn-left-b, .lib-turn-right-b, .lib-turn-left-a { opacity: 0 !important; }
@@ -6758,3 +6751,34 @@ html.web-read-only :is(.setlist-title-input, .rec-part-empty) { pointer-events: 
 .song-pick-part { width: auto; background-color: var(--s3); border: 0; color: var(--ink); border-radius: var(--r-control); font-size: 14px; }
 .song-pick-row { display: flex; flex-direction: column; align-items: flex-start; flex: none; min-height: 48px; padding: 6px 8px; border: 0; border-radius: var(--r-control); background: transparent; color: var(--ink); text-align: left; }
 .song-pick-row:hover, .song-pick-row:focus-visible { background: var(--s3); }
+
+/* ---------- Library status (libraryStatus.js) ----------
+   Floats, so nothing on the page moves. Thin line: a neutral 2px bar. Large update: title, bar and count. */
+.lib-status { display: none; }
+body.library-view-active .lib-status:not([hidden]) { display: flex; flex-direction: column; gap: 8px; position: fixed; z-index: 1041; pointer-events: none; font-variant-numeric: tabular-nums; }
+.lib-status-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.lib-status-title { font-size: 13px; font-weight: 600; color: var(--ink); }
+.lib-status-pct { font: 600 18px/1 var(--font-display); color: var(--ink); }
+.lib-status-count { font-size: 12px; color: var(--ink2); }
+.lib-status:not(.is-large) .lib-status-head, .lib-status:not(.is-large) .lib-status-count { display: none; }
+.lib-status:not(.is-large) .task-progress-track { height: 2px; background: transparent; }
+.lib-status:not(.is-large) .task-progress-fill { background: var(--ink2); }
+/* Sidebar: above Settings */
+.lib-status { left: 8px; width: calc(76px - 16px); bottom: calc(env(safe-area-inset-bottom, 0px) + 78px); }
+@media (min-width: 577px) and (max-width: 999px) {
+  .lib-status .lib-status-title, .lib-status .lib-status-count { display: none; }
+  .lib-status .lib-status-head { justify-content: center; }
+}
+@media (min-width: 1000px) { .lib-status { left: 12px; width: calc(212px - 24px); } }
+/* Phone: on the top edge of the tab bar; the large one floats above it */
+@media (max-width: 576px) {
+  .lib-status { left: 0; right: 0; width: auto; bottom: calc(max(env(safe-area-inset-bottom, 0px), 8px) + 52px); }
+  .lib-status.is-large { left: 12px; right: 12px; margin-bottom: 8px; padding: 12px 14px; border-radius: var(--r-card); background: var(--s2); box-shadow: var(--shadow-float); }
+  body.library-view-active.lib-status-strip .library-page-body { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 11rem) !important; }
+}
+/* The system's own tab bar (iPhone) and sidebar (Mac) cannot be drawn in: sit just above or beside them */
+html:not(.native-vertical) body.native-tabbar:not(.native-rail).library-view-active .lib-status { left: 12px; right: 12px; width: auto; bottom: calc(var(--native-tabbar-h, 83px) + 4px); }
+html:not(.native-vertical) body.native-tabbar:not(.native-rail).library-view-active .lib-status.is-large { margin-bottom: 4px; padding: 12px 14px; border-radius: var(--r-card); background: var(--s2); box-shadow: var(--shadow-float); }
+body.native-rail.library-view-active .lib-status, html.native-vertical body.native-tabbar.library-view-active .lib-status { left: calc(var(--native-rail-w, var(--native-rail-left, 88px)) + 12px); right: auto; width: 220px; bottom: 12px; }
+body.native-rail.library-view-active .lib-status.is-large, html.native-vertical body.native-tabbar.library-view-active .lib-status.is-large { padding: 12px 14px; border-radius: var(--r-card); background: var(--s2); box-shadow: var(--shadow-float); }
+body.native-rail .lib-status .lib-status-title, body.native-rail .lib-status .lib-status-count { display: block; }

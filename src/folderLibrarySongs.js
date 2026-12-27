@@ -80,6 +80,8 @@ const listingNow = (lib) => `${librarySignature(lib)}\n${[...(folderPinnedArtist
 export async function folderLibrarySongs(lib = getFolderLibrary(), toast = showToast, { wait = true } = {}) {
     if (!lib?.enabled) return null;
     if (stale || !lib.snapshot?.()) {
+        // a server library is listed from the device's copy first, and the read below happens behind it
+        if (!wait && !lib.snapshot?.() && lib.readSaved) { try { if (await lib.readSaved()) await refreshFolderPins(lib); } catch (err) { console.warn('[library] the saved copy could not be read', err); } }
         const read = async () => {
             try { await lib.refresh(); stale = false; firstReadFailed = false;
                 const pinned = folderPinsSignature();

@@ -28,20 +28,43 @@ async function skeletonPack(source) {
     return concatParts((await zipParts(files, { unchecked: true })).parts);
 }
 
-// The scores and packs the song.json files do not index, so the reader has to open something for them
-function unindexed(files, docs) {
+// The scores and packs the song.json files do not index, so the reader has to open something for them. A file found in the
+// index is noted in `indexed` (path to version), so later reads do not open song.json files to ask again.
+async function unindexed(candidates, readDoc, indexed) {
+    const docs = new Map();
+    const docAt = async (dir) => {
+        if (!docs.has(dir)) docs.set(dir, await readDoc(dir));
+        return docs.get(dir);
+    };
     const out = [];
-    for (const f of files) {
+    for (const f of candidates) {
         const pack = PACK.test(f.path);
-        if (!pack && !SCORE.test(f.path)) continue;
         let dir = dirOf(f.path), doc = null;
-        while (dir && !(doc = docs.get(dir))) dir = dirOf(dir);
+        while (dir && !(doc = await docAt(dir))) dir = dirOf(dir);
         const rel = doc ? f.path.slice(dir.length + 1) : '';
         const index = doc?.index;
         const known = pack ? (index?.packSummaries || index?.packs)?.[rel] : index?.scores?.[rel];
         if (known?.size !== f.size) out.push(f);
+        else indexed[f.path] = f.version;
     }
     return out;
+}
+
+const listed = (f) => ({ path: f.path, size: f.size, version: f.version, modifiedTime: f.modifiedTime });
+const mirrorAt = (root, listing) => ({ kind: 'mirror', root: `${root}/files`, listing });
+
+/** The copy as the last whole read left it, without asking the server: the place the reader takes, or null before there is one. */
+export async function savedMirror({ fs, root }) {
+    try { return mirrorAt(root, JSON.parse(await fs.readTextFile(`${root}/listing.json`))); } catch { return null; }
+}
+
+/** The copy read as a store, for library records (pins) that would otherwise be a request each. Null before there is a copy. */
+export async function savedCopy({ fs, root }) {
+    const place = await savedMirror({ fs, root });
+    return place && {
+        list: async (prefix = '') => place.listing.filter((f) => f.path.startsWith(prefix)),
+        read: async (path) => enc.encode(await fs.readTextFile(`${place.root}/${path}`)),
+    };
 }
 
 /**
@@ -89,13 +112,14 @@ export async function prepareMirror({ store, fs, root, onProgress = () => {} }) 
             await store.readMany(wanted.map((f) => f.path), (path, bytes) => putJson(byPath.get(path), bytes));
         }
 
-        const docs = new Map();
-        for (const f of json) {
-            if (!/(^|\/)song\.json$/.test(f.path)) continue;
-            try { docs.set(dirOf(f.path), JSON.parse(await fs.readTextFile(`${files}/${f.path}`))); } catch { /* the reader reports it */ }
-        }
+        let indexed = {};
+        try { indexed = JSON.parse(await fs.readTextFile(`${root}/indexed.json`)); } catch { /* none yet */ }
+        const candidates = stale(listing.filter((f) => PACK.test(f.path) || SCORE.test(f.path))).filter((f) => indexed[f.path] !== f.version);
         // these can be large, so they are counted in bytes
-        const others = stale(unindexed(listing, docs));
+        const others = await unindexed(candidates, async (dir) => {
+            try { return JSON.parse(await fs.readTextFile(`${files}/${dir}/song.json`)); } catch { return null; }   // the reader reports a bad one
+        }, indexed);
+        if (candidates.length) await fs.writeTextFile(`${root}/indexed.json`, JSON.stringify(indexed));
         const size = others.reduce((n, f) => n + f.size, 0);
         let got = 0, before = 0;
         const bytes = (n) => { got = Math.min(before + n, size); onProgress(got, size, 'bytes'); };
@@ -114,5 +138,7 @@ export async function prepareMirror({ store, fs, root, onProgress = () => {} }) 
         await saving;
         await save();   // what arrived is not fetched again
     }
-    return { kind: 'mirror', root: files, listing: listing.map((f) => ({ path: f.path, size: f.size, version: f.version, modifiedTime: f.modifiedTime })) };
+    const now = listing.map(listed);
+    await fs.writeTextFile(`${root}/listing.json`, JSON.stringify(now));
+    return mirrorAt(root, now);
 }

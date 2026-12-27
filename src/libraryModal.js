@@ -1,6 +1,7 @@
 // libraryModal.js
 // Artwork-rich MusicBrainz-powered Tab Library Page aligned to themes.
 
+import { readingPct, readingPhaseLabel, readingCountsText } from './libraryStatus.js';
 import { matchKey, foldForMatching } from './matchText.js';
 import { markRepeatedTitles, assignRepeatedTracks } from './repeatedTitles.js';
 import { releaseMediaEntry } from './utils/mediaControls.js';
@@ -1363,14 +1364,6 @@ function renderMiniBarRulerHtml(currentBar, totalBars) {
 // The first read of a library (folderLibrary.js) says how far it is. The page lists the songs read so far with a line above them, counts up in place,
 // and draws again as songs come in (not while the search box is in use) and once more when the read is complete (pins and the rest are in by then).
 const libraryReadingProgress = () => { const lib = getFolderLibrary(); return lib?.enabled ? lib.readingProgress?.() ?? null : null; };
-const readingPct = (p) => (p.total ? Math.min(100, Math.floor((p.current / p.total) * 100)) : 0);
-const readingPhaseLabel = (p) => (p?.scanPhase === 'hashing' ? 'Reading scores…' : p?.scanPhase === 'fetching' ? (p.unit === 'bytes' ? 'Getting large files…' : 'Getting your library…') : 'Indexing your library…');
-const readingCountsText = (p) => {
-    if (!p?.total) return p?.listed ? `${p.listed.toLocaleString()} files found` : '';
-    if (p.scanPhase === 'fetching' && p.unit === 'bytes') return `${Math.floor(p.current / 1e6).toLocaleString()} of ${Math.ceil(p.total / 1e6).toLocaleString()} MB`;
-    return `${p.current.toLocaleString()} of ${p.total.toLocaleString()} ${p.scanPhase === 'hashing' ? 'scores' : p.scanPhase === 'fetching' ? 'files' : 'songs'}`;
-};
-
 function readingTabSystemSvg(x0, y0, width, notes) {
     const gap = 5.5, x1 = x0 + width, mid = x0 + width / 2, h = 5 * gap;
     const strings = Array.from({ length: 6 }, (_, i) => `<line class="lib-tab-staff" x1="${x0}" x2="${x1}" y1="${y0 + i * gap}" y2="${y0 + i * gap}"/>`).join('');
@@ -1431,31 +1424,6 @@ function readingHeroHtml(p) {
     </div>`;
 }
 
-function readingBannerHtml(p) {
-    const indet = !p.total;
-    const pct = readingPct(p);
-    const detail = readingCountsText(p);
-    return `<div class="lib-reading-banner" id="libReadingBanner" role="status">
-      <div class="lib-reading-banner-top">
-        <svg class="lib-reading-banner-icon" viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="var(--ink2)" stroke-width="1.8"/>
-          <line x1="12" y1="4" x2="12" y2="20" stroke="var(--ink2)" stroke-width="1.6"/>
-          <circle cx="12" cy="12" r="2.2" fill="var(--action)"/>
-        </svg>
-        <div class="lib-reading-banner-meta">
-          <div>
-            <div class="lib-reading-banner-title" id="libReadingTitle">${indet ? 'Scanning library…' : readingPhaseLabel(p)}</div>
-            <div class="lib-reading-banner-count" id="libReadingCount"${detail ? '' : ' hidden'}>${detail}</div>
-          </div>
-          <div class="lib-reading-banner-pct" id="libReadingBannerPct"${indet ? ' hidden' : ''}>${indet ? '' : `${pct}%`}</div>
-        </div>
-      </div>
-      <div class="task-progress-track${indet ? ' is-indeterminate' : ''}" id="libReadingTrack" role="progressbar" aria-valuemin="0" aria-valuemax="100"${indet ? '' : ` aria-valuenow="${pct}"`}>
-        <div class="task-progress-fill" id="libReadingFill" style="${indet ? '' : `transform: scaleX(${pct / 100})`}"></div>
-      </div>
-    </div>`;
-}
-
 function updateReadingProgressUi(p) {
     const indet = !p.total;
     const pct = readingPct(p);
@@ -1463,9 +1431,6 @@ function updateReadingProgressUi(p) {
     const pctEl = document.getElementById('libReadingPct');
     const phaseEl = document.getElementById('libReadingPhase');
     const detailEl = document.getElementById('libReadingDetail');
-    const titleEl = document.getElementById('libReadingTitle');
-    const countEl = document.getElementById('libReadingCount');
-    const bannerPctEl = document.getElementById('libReadingBannerPct');
     const track = document.getElementById('libReadingTrack');
     const fill = document.getElementById('libReadingFill');
 
@@ -1480,15 +1445,6 @@ function updateReadingProgressUi(p) {
     if (detailEl) {
         detailEl.hidden = !detail;
         detailEl.textContent = detail;
-    }
-    if (titleEl) titleEl.textContent = indet ? 'Scanning library…' : readingPhaseLabel(p);
-    if (countEl) {
-        countEl.hidden = !detail;
-        countEl.textContent = detail;
-    }
-    if (bannerPctEl) {
-        bannerPctEl.hidden = indet;
-        if (!indet) bannerPctEl.textContent = `${pct}%`;
     }
     if (track) {
         track.classList.toggle('is-indeterminate', indet);
@@ -1571,7 +1527,6 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
     if (readingBefore && !reading) hierarchy = await getLibraryHierarchy({ wait: false });
     if (reading) libraryShownPartial = true;   // cleared only when the read is complete (folderLibrary:read), so that last draw is never missed
     else checkLibraryEmbeddedSync();
-    const readingHtml = reading ? readingBannerHtml(reading) : '';
     let artists = hierarchy.artists || [];
     let pinnedSongs = hierarchy.pinnedSongs || [];
 
@@ -2554,7 +2509,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
     }
 
     if (!toolbarHtml) toolbarHtml = libraryListToolbarHtml({ actionsHtml: toolbarActionsHtml });
-    container.innerHTML = headerHtml + toolbarHtml + readingHtml + `
+    container.innerHTML = headerHtml + toolbarHtml + `
       <div id="libBrowseContent">${bodyHtml}</div>
       <div id="libFilteredSearchResults" style="display: none;"></div>
     </div>

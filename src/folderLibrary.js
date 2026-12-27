@@ -37,6 +37,8 @@ import { nativePlaceOf, nativeRead as defaultNativeRead, NATIVE_INPUTS_FORMAT } 
 export const FOLDER_LIBRARY_CACHE_DB = 'majestictab_library_cache';
 export const FOLDER_LIBRARY_DEVICE_KEY = 'majestictab_library_device_id';   // device-local id; in no backup or sync list
 const RECENTS_KV_KEY = 'recents';
+// what makes an update of a server library large enough for a background task
+const LARGE_FILES = 50, LARGE_BYTES = 10e6;
 const FILES = 'files';
 const KV = 'kv';
 const INPUTS = 'inputs';   // per song folder: what the native read gathered of it, with the fingerprint it was read at (see `readTreeNatively`)
@@ -329,11 +331,14 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
     // The first read of a library (a new install, or a folder this device has not read before) can take a while on a large one, so it says how far it is
     // (`folderLibrary:reading` events { phase: 'start' | 'progress' | 'done', scanPhase: 'listing' | 'hashing' | 'songs', listed, current, total }) and lists the
     // songs already read as it goes. A later read keeps the list it has until the new one is complete.
-    let reading = null;
+    let reading = null, savedRead = null;
+    // a server library's pins are read from the device's copy, unless a pin was written since that copy was brought up to date
+    let pinWrites = 0, copyHas = 0;
     const failedAutoMapPaths = new Set();
     const knownSyncs = new Map();   // hash -> the sync data of opened songs' packs (packSyncs.js), put back into a view rebuilt after a change
     const SONG_READS_AT_ONCE = 6;
     const sayReading = () => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:reading', { detail: { ...(reading || { scanPhase: 'listing', listed: 0, current: 0, total: 0 }), phase: reading ? 'progress' : 'done' } })); } catch { /* no events here (tests) */ } };
+    const sayUpdating = (detail) => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:updating', { detail })); } catch { /* no events here (tests) */ } };
     const sayReadingPhase = (phase) => { try { globalThis.dispatchEvent?.(new CustomEvent('folderLibrary:reading', { detail: { ...(reading || { scanPhase: 'listing', listed: 0, current: 0, total: 0 }), phase } })); } catch { /* no events here (tests) */ } };
 
     async function refreshNow() {
@@ -341,8 +346,10 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         if (firstRead) { reading = { scanPhase: 'listing', listed: 0, current: 0, total: 0 }; sayReadingPhase('start'); }
         try {
             await ensureStore();
+            if (!firstRead && store.prepareRead) sayUpdating({ phase: 'checking' });
             await readTree(firstRead);
         } finally {
+            if (!firstRead) sayUpdating({ phase: 'done' });
             if (firstRead) {
                 sayReadingPhase('done'); reading = null;
             }
@@ -350,24 +357,29 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
     }
 
     /** Reads the library natively (libraryReadNative.js) and merges each song folder with `loadSongView`. */
-    async function readTree(firstRead) {
+    async function readTree(firstRead, saved = null) {
         // a server library is first copied down as far as the reader needs it (storage/cloudMirror.js)
         // The copy is made by the page, so it asks for the background task the native read has for its own part
         let task = null;
+        // A later read asks only for a large update, so a few changed files do not post the system's progress display
         const fetching = (current, total, unit) => {
-            if (!firstRead) return;
-            task ||= startBackgroundTask({ kind: 'library', title: 'Getting your library' });
-            task.update({ title: 'Getting your library', percent: total ? Math.floor((current / total) * 100) : 0 });
+            const title = firstRead ? 'Getting your library' : 'Updating your library';
+            const large = total > (unit === 'bytes' ? LARGE_BYTES : LARGE_FILES);
+            if (firstRead || large) task ||= startBackgroundTask({ kind: 'library', title });
+            task?.update({ title, percent: total ? Math.floor((current / total) * 100) : 0 });
+            if (!firstRead) return sayUpdating({ phase: 'fetching', current, total, unit, large: Boolean(task) });
             Object.assign(reading, { scanPhase: 'fetching', current, total, unit }); sayReading();
         };
         let place;
+        const written = pinWrites;
         try {
-            place = store?.prepareRead ? await store.prepareRead({ onProgress: fetching }) : nativePlaceOf(store?.libraryPlace) || (nativeRead !== defaultNativeRead ? { kind: 'path', root: '', stubs: false } : null);
+            place = saved ? saved : store?.prepareRead ? await store.prepareRead({ onProgress: fetching }) : nativePlaceOf(store?.libraryPlace) || (nativeRead !== defaultNativeRead ? { kind: 'path', root: '', stubs: false } : null);
         } catch (err) {
             task?.end('error');
             throw err;
         }
         task?.end('done');
+        if (!saved) copyHas = written;
         if (store?.prepareRead && firstRead) { Object.assign(reading, { scanPhase: 'listing', current: 0, total: 0 }); sayReading(); }
         if (!place || !nativeRead) throw new Error('Native library read is unavailable');
         let result = null;
@@ -489,6 +501,19 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
 
     return {
         get enabled() { return on(); },
+        /** Lists a server library from the device's copy of it, without waiting for the server; `refresh` then brings it up to date.
+         *  Does nothing once the tree is read, while a read is running, or where there is no copy. */
+        readSaved() {
+            if (!on() || lastState || started) return savedRead || Promise.resolve(false);
+            savedRead ||= (async () => {
+                await ensureStore();
+                const place = await store.savedPlace?.();
+                if (!place) return false;
+                await readTree(false, place);
+                return true;
+            })().finally(() => { savedRead = null; });
+            return savedRead;
+        },
         /** How far the first read of the library is: { current, total } (total 0 while the folders are still being listed), or null when none is running. */
         readingProgress() { return reading ? { ...reading } : null; },
         /** True when this library already has a saved index from an earlier read. */
@@ -506,6 +531,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
          *  (after writes made without a reread): that waits for the running read, which may have passed those folders already, and reads again. */
         refresh({ fresh = false } = {}) {
             if (!on()) return Promise.resolve(false);
+            if (savedRead) return savedRead.catch(() => {}).then(() => this.refresh({ fresh }));
             if (fresh && started) return started.catch(() => {}).then(() => this.refresh());
             if (!started) started = refreshNow().then(() => true).finally(() => { started = null; });
             return started;
@@ -817,18 +843,21 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         async classtabStore() { return on() ? ensureStore() : null; },
         async readPins() {
             if (!on()) return null;
-            return readPins(await ensureStore());
+            const from = await ensureStore();
+            return readPins((pinWrites === copyHas && await from.deviceCopy?.()) || from);
         },
         /** Pins (`pinned: true`) or unpins an artist by name in `_library/pins` (synced with the library, one file per pin). Null where this device keeps no library. */
         async pinArtist(name, pinned) {
             if (!on()) return null;
             const spec = { kind: 'artist', name };
+            pinWrites++;
             if (pinned) await pinRecord(await ensureStore(), spec); else await unpinRecord(await ensureStore(), spec);
             return true;
         },
         /** Pins or unpins a Classical tab composer ({ kind: 'composer', name }) or piece ({ kind: 'piece', composer, name: title }) in `_library/pins`. Null where this device keeps no library. */
         async pinKind(spec, pinned) {
             if (!on()) return null;
+            pinWrites++;
             if (!['composer', 'piece'].includes(spec?.kind)) return null;
             if (pinned) await pinRecord(await ensureStore(), spec); else await unpinRecord(await ensureStore(), spec);
             return true;
