@@ -68,7 +68,7 @@ export function createHttpLibraryStore({ url, key, fetch: send = (...a) => globa
     }
 
     // The bytes from `start` to `end`, the first piece first and the rest side by side. Null when the file changed meanwhile.
-    async function readPieces(path, start, end) {
+    async function readPieces(path, start, end, onBytes = () => {}) {
         const { limits } = await hello();
         const piece = limits.readBytes;
         const first = await readItem(path, start, end === undefined ? undefined : Math.min(piece, Math.max(0, end - start)));
@@ -76,6 +76,7 @@ export function createHttpLibraryStore({ url, key, fetch: send = (...a) => globa
         const to = Math.max(from, Math.min(first.size, end ?? first.size));
         const out = new Uint8Array(to - from);
         out.set(first.data.subarray(0, out.length));
+        onBytes(Math.min(first.data.length, out.length));
         const rest = [];
         for (let at = from + first.data.length; at < to; at += piece) rest.push(at);
         const same = await pool(rest, limits.parallelReads, async (at) => {
@@ -86,6 +87,7 @@ export function createHttpLibraryStore({ url, key, fetch: send = (...a) => globa
                 if (next.version !== first.version || !next.data.length) return false;
                 out.set(next.data, at + done - from);
                 done += next.data.length;
+                onBytes(next.data.length);
             }
             return true;
         });
@@ -141,10 +143,10 @@ export function createHttpLibraryStore({ url, key, fetch: send = (...a) => globa
             return files;
         },
         stat,
-        async read(path, { range } = {}) {
+        async read(path, { range, onBytes } = {}) {
             checkStorePath(path);
             for (let attempt = 0; attempt < 3; attempt++) {
-                const bytes = await readPieces(path, Math.max(0, range?.start ?? 0), range?.end);
+                const bytes = await readPieces(path, Math.max(0, range?.start ?? 0), range?.end, onBytes);
                 if (bytes) return bytes;
             }
             throw new StorageError(`${path} kept changing while it was being read`);

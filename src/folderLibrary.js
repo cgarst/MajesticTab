@@ -7,6 +7,7 @@
 // cache in a second own database (`majestictab_library_cache`): one row per file (path, size, version, modifiedTime) plus the feed
 // token, the per-song fingerprints and the hashes of loose scores. The cache is only a cache: it is never synced, and losing it costs
 // one full listing. The tree is read only except `writeMapping` and `setSelected` (wiring step 3: a path song's mappings and chosen recordings, to this library's own store only).
+import { startBackgroundTask } from './utils/backgroundTask.js';
 import { libraryCounts, libraryUsage } from './folderLibraryUsage.js';
 import { libraryHere } from './libraryHere.js';
 import { createIndexedDbStore, INDEXED_DB_STORE_NAME } from './storage/indexedDbStore.js';
@@ -351,8 +352,22 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
     /** Reads the library natively (libraryReadNative.js) and merges each song folder with `loadSongView`. */
     async function readTree(firstRead) {
         // a server library is first copied down as far as the reader needs it (storage/cloudMirror.js)
-        const fetching = (current, total) => { if (firstRead) { Object.assign(reading, { scanPhase: 'fetching', current, total }); sayReading(); } };
-        const place = store?.prepareRead ? await store.prepareRead({ onProgress: fetching }) : nativePlaceOf(store?.libraryPlace) || (nativeRead !== defaultNativeRead ? { kind: 'path', root: '', stubs: false } : null);
+        // The copy is made by the page, so it asks for the background task the native read has for its own part
+        let task = null;
+        const fetching = (current, total, unit) => {
+            if (!firstRead) return;
+            task ||= startBackgroundTask({ kind: 'library', title: 'Getting your library' });
+            task.update({ title: 'Getting your library', percent: total ? Math.floor((current / total) * 100) : 0 });
+            Object.assign(reading, { scanPhase: 'fetching', current, total, unit }); sayReading();
+        };
+        let place;
+        try {
+            place = store?.prepareRead ? await store.prepareRead({ onProgress: fetching }) : nativePlaceOf(store?.libraryPlace) || (nativeRead !== defaultNativeRead ? { kind: 'path', root: '', stubs: false } : null);
+        } catch (err) {
+            task?.end('error');
+            throw err;
+        }
+        task?.end('done');
         if (store?.prepareRead && firstRead) { Object.assign(reading, { scanPhase: 'listing', current: 0, total: 0 }); sayReading(); }
         if (!place || !nativeRead) throw new Error('Native library read is unavailable');
         let result = null;

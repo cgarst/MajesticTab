@@ -1363,10 +1363,11 @@ function renderMiniBarRulerHtml(currentBar, totalBars) {
 // The first read of a library (folderLibrary.js) says how far it is. The page lists the songs read so far with a line above them, counts up in place,
 // and draws again as songs come in (not while the search box is in use) and once more when the read is complete (pins and the rest are in by then).
 const libraryReadingProgress = () => { const lib = getFolderLibrary(); return lib?.enabled ? lib.readingProgress?.() ?? null : null; };
-const readingPct = (p) => (p.total ? Math.min(100, Math.round((p.current / p.total) * 100)) : 0);
-const readingPhaseLabel = (p) => (p?.scanPhase === 'hashing' ? 'Reading scores…' : p?.scanPhase === 'fetching' ? 'Getting your library…' : 'Indexing your library…');
+const readingPct = (p) => (p.total ? Math.min(100, Math.floor((p.current / p.total) * 100)) : 0);
+const readingPhaseLabel = (p) => (p?.scanPhase === 'hashing' ? 'Reading scores…' : p?.scanPhase === 'fetching' ? (p.unit === 'bytes' ? 'Getting large files…' : 'Getting your library…') : 'Indexing your library…');
 const readingCountsText = (p) => {
     if (!p?.total) return p?.listed ? `${p.listed.toLocaleString()} files found` : '';
+    if (p.scanPhase === 'fetching' && p.unit === 'bytes') return `${Math.floor(p.current / 1e6).toLocaleString()} of ${Math.ceil(p.total / 1e6).toLocaleString()} MB`;
     return `${p.current.toLocaleString()} of ${p.total.toLocaleString()} ${p.scanPhase === 'hashing' ? 'scores' : p.scanPhase === 'fetching' ? 'files' : 'songs'}`;
 };
 
