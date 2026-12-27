@@ -7,7 +7,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 const repo = process.env.GITHUB_REPOSITORY || 'cgarst/MajesticTab';
 const runId = process.env.RUN_ID;
 const dryRun = Boolean(process.env.DRY_RUN);
-const WAIT_MINUTES = 10;
+// by the attempt that failed: 10, 15, 20, 25, then 30 minutes
+const waitMinutes = (attempt) => Math.min(30, 5 + 5 * attempt);
 
 const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
 const api = (path) => JSON.parse(gh('api', `repos/${repo}/${path}`));
@@ -58,7 +59,7 @@ if (!temporary || other.length) {
 console.log(`${temporary} job(s) of run ${runId}, attempt ${run.run_attempt}, failed for a temporary reason.`);
 if (dryRun) process.exit(0);
 
-await sleep(WAIT_MINUTES * 60_000);
+await sleep(waitMinutes(run.run_attempt) * 60_000);
 // A newer run replaces this one. Re-running an old alpha would also cancel the newer one (they share a concurrency group).
 const newest = api(`actions/workflows/${run.workflow_id}/runs?per_page=1`).workflow_runs[0];
 if (String(newest.id) !== String(runId)) {
