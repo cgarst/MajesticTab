@@ -1,0 +1,90 @@
+// A server library read the way the app reads it: the pretend server, the local copy (storage/cloudMirror.js) and the reader
+// as WebAssembly, which is the build the Scripting app runs. Skipped where that has not been built:
+//   cargo rustc --release --lib --target wasm32-unknown-unknown --crate-type cdylib   (in build/tauri/library-read)
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { createFakeServer, KEY, URL_ } from './storage/fakeAppsScript.mjs';
+import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
+import { createHttpLibraryStore } from '../src/storage/httpLibraryStore.js';
+import { prepareMirror } from '../src/storage/cloudMirror.js';
+import { createFolderLibrary } from '../src/folderLibrary.js';
+import { zipParts, concatParts, sha256 } from '../src/mpak/core/index.js';
+
+const WASM = new URL('../build/tauri/library-read/target/wasm32-unknown-unknown/release/library_read.wasm', import.meta.url);
+const u8 = (s) => new TextEncoder().encode(s);
+
+// the host of build/scripting/app/bridge.ts, over node's files
+function wasmRead(place, state, known, onEvent) {
+    let wasm, next = 0;
+    const open = new Map(), events = [];
+    const memory = () => new Uint8Array(wasm.memory.buffer);
+    const text = (at, length) => new TextDecoder().decode(memory().slice(at, at + length));
+    const host = {
+        open(at, length) {
+            try { open.set(++next, fs.readFileSync(path.join(place.root, text(at, length)))); return next; } catch { return -1; }
+        },
+        size: (h) => open.get(h).length,
+        read(h, offset, into, length) { const got = open.get(h).subarray(offset, offset + length); memory().set(got, into); return got.length; },
+        close: (h) => open.delete(h),
+        emit: (at, length) => events.push(JSON.parse(text(at, length))),
+    };
+    wasm = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(WASM)), { host }).exports;
+    const request = u8(JSON.stringify({ listing: place.listing.map((e) => ({ ...e, remoteOnly: false })), state, known }));
+    const at = wasm.alloc(request.length);
+    memory().set(request, at);
+    wasm.library_read(at, request.length);
+    const finish = events.pop();
+    delete finish.type;
+    for (const e of events) onEvent(e);
+    return finish;
+}
+
+const nodeFs = {
+    readTextFile: (p) => fsp.readFile(p, 'utf8'),
+    writeFile: (p, d) => fsp.writeFile(p, d),
+    writeTextFile: (p, t) => fsp.writeFile(p, t),
+    mkdir: (p, o) => fsp.mkdir(p, o),
+};
+
+test('a server library is listed from a copy of its JSON files; tabs and audio are not downloaded', { skip: !fs.existsSync(WASM) }, async (t) => {
+    const server = createFakeServer();
+    const store = createHttpLibraryStore({ url: URL_, key: KEY, fetch: server.fetch, wait: async () => {} });
+    await store.open({ create: true });
+
+    const manifest = { format: 'mpak', version: 1, type: 'song', id: 'p1', title: 'Packed', artist: 'Band', scores: [{ id: 's1', path: 'scores/a.gp5', format: 'gp5', sha256: await sha256(u8('a packed score')) }] };
+    const pack = concatParts((await zipParts([
+        { name: 'manifest.json', data: u8(JSON.stringify(manifest)) },
+        { name: 'scores/a.gp5', data: u8('a packed score') },
+    ], { unchecked: true })).parts);
+    await store.write('Band/Album/Plain/Plain.gp5', u8('a plain score'));
+    await store.write('Band/Album/Plain/audio.flac', new Uint8Array(50000));
+    await store.write('Band/Album/Packed/Packed.mpak', pack);
+
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-mirror-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const reads = [];
+    const read = store.read;
+    store.read = (p, o) => { reads.push(p); return read.call(store, p, o); };
+    Object.assign(store, {
+        libraryPlace: { kind: 'server', root: 'the server' }, cacheName: 'mirror-test',
+        prepareRead: () => prepareMirror({ store, fs: nodeFs, root }),
+    });
+    const lib = createFolderLibrary({ storage: { getItem: () => null, setItem() {}, removeItem() {} }, ...createFakeIndexedDb(), createStore: () => store, nativeRead: wasmRead });
+    await lib.refresh();
+    const songs = lib.listSongs();
+    assert.equal(songs.length, 2);
+    assert.ok(!reads.includes('Band/Album/Plain/audio.flac'));
+    assert.ok(!fs.existsSync(path.join(root, 'files/Band/Album/Plain/audio.flac')));
+    assert.ok(fs.existsSync(path.join(root, 'files/Band/Album/Plain/Plain.gp5')), 'a score no song.json indexes is fetched to be hashed');
+    assert.ok(fs.statSync(path.join(root, 'files/Band/Album/Packed/Packed.mpak')).size > 0);
+    assert.ok(!fs.readFileSync(path.join(root, 'files/Band/Album/Packed/Packed.mpak')).includes('a packed score'), 'only the manifest of a pack is kept');
+
+    reads.length = 0;
+    await lib.refresh();
+    assert.deepEqual(reads, [], 'a second read fetches nothing that has not changed');
+    lib.close();
+});

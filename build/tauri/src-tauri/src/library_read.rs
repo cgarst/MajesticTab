@@ -6,10 +6,10 @@
 //! The page's cache is the cache: the state of the last read goes in and comes back (the format is the one the JavaScript read keeps, checked by
 //! tests/libraryReadParity.test.mjs), so nothing new is stored, and nothing of this reaches a pack or a backup.
 
-use library_read::path_source::PathSource;
+use library_read::path_source::{MirrorSource, PathSource};
 use library_read::reconcile::State;
 use library_read::run::{run, Event, Finish};
-use library_read::source::Source;
+use library_read::source::{Entry, Source};
 use library_read::task::{NoTask, Outcome, Reporter, TaskSink};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -27,6 +27,8 @@ pub(crate) enum Place {
     Path { root: String, #[serde(default)] stubs: bool },
     /// A folder picked with Android's file picker: the plugin's `FsUri` as JSON.
     Saf { uri: String },
+    /// A library on a server: its listing, and the folder holding a copy of the files the read opens.
+    Mirror { root: String, listing: Vec<Entry> },
 }
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -61,6 +63,7 @@ fn now_ms() -> u64 {
 
 pub(crate) fn source_of(app: &AppHandle, place: Place) -> Result<Box<dyn Source + Sync>, String> {
     match place {
+        Place::Mirror { root, listing } => Ok(Box::new(MirrorSource::new(root, listing))),
         Place::Path { root, stubs } => {
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             if stubs {

@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Use your library from your own server - MajesticTab guide</title>
+  <meta name="description" content="Keep your library in your own Google Drive and open it without downloading it.">
+  <meta name="theme-color" content="#1e2636">
+  <link rel="canonical" href="https://majestictab.zathu.net/guide/own-server.html">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="MajesticTab">
+  <meta property="og:title" content="Use your library from your own server - MajesticTab guide">
+  <meta property="og:description" content="Keep your library in your own Google Drive and open it without downloading it.">
+  <meta property="og:url" content="https://majestictab.zathu.net/guide/own-server.html">
+  <meta property="og:image" content="https://majestictab.zathu.net/img/app/og.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/png" sizes="32x32" href="../icons/favicon-32x32.png">
+  <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+  <link rel="preload" href="../fonts/barlow-condensed-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../site.css">
+  <link rel="stylesheet" href="../guide.css">
+  <script>document.documentElement.classList.add('js');</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap gwrap">
+    <a class="brand" href="../" aria-label="MajesticTab home"><span class="tile"><img src="../icons/mark.svg" width="24" height="25" alt=""></span><span>Majestic<b>Tab</b></span></a>
+    <nav class="nav" aria-label="Site">
+      <button class="gmenu" type="button" aria-expanded="false" aria-controls="gside">Contents</button>
+      <a href="../">Home</a>
+      <a href="./" aria-current="true">Guide</a>
+      <a href="../#download" class="btn">Download</a>
+    </nav>
+  </div>
+</header>
+<div class="wrap gwrap glayout">
+    <aside class="gside" id="gside" aria-label="Guide contents">
+      <form class="gsearch" role="search" onsubmit="return false">
+        <label class="sr" for="gq">Search the guide</label>
+        <input id="gq" type="search" placeholder="Search the guide" autocomplete="off" spellcheck="false" aria-controls="gresults">
+      </form>
+      <div class="gresults" id="gresults" role="region" aria-label="Search results" aria-live="polite" hidden></div>
+      <nav class="gnav" id="gnav" aria-label="Guide">
+        <div class="gsec">
+          <h2 class="gsec-title">Start</h2>
+          <ul>
+            <li><a href="install.html">Install MajesticTab</a></li>
+            <li><a href="first-song.html">Open your first tab</a></li>
+          </ul>
+        </div>
+        <div class="gsec">
+          <h2 class="gsec-title">Library</h2>
+          <ul>
+            <li><a href="library.html">Your library</a></li>
+            <li><a href="setlists.html">Setlists and tunings</a></li>
+            <li><a href="getting-tabs.html">Getting tabs in</a></li>
+            <li><a href="backup-sync.html">Backup and sync</a></li>
+            <li><a href="browser-access.html">Use your library from a browser</a></li>
+            <li><a href="own-server.html" aria-current="page">Use your library from your own server</a></li>
+          </ul>
+        </div>
+        <div class="gsec">
+          <h2 class="gsec-title">The reader</h2>
+          <ul>
+            <li><a href="reader.html">The reader</a></li>
+            <li><a href="view.html">View</a></li>
+            <li><a href="practice.html">Practice</a></li>
+            <li><a href="sound.html">Sound</a></li>
+            <li><a href="original-audio.html">Original recording</a></li>
+            <li><a href="guitar.html">Fit a tab to your guitar</a></li>
+            <li><a href="tools.html">Fretboard and the Tools menu</a></li>
+            <li><a href="pdf-text.html">PDF and text tabs</a></li>
+          </ul>
+        </div>
+        <div class="gsec">
+          <h2 class="gsec-title">Together</h2>
+          <ul>
+            <li><a href="jam.html">Jam sessions</a></li>
+          </ul>
+        </div>
+        <div class="gsec">
+          <h2 class="gsec-title">Library tools</h2>
+          <ul>
+            <li><a href="library-tools.html">The Tools view</a></li>
+            <li><a href="chord-library.html">Chord library</a></li>
+            <li><a href="scales.html">Scales</a></li>
+            <li><a href="circle-of-fifths.html">Circle of fifths</a></li>
+            <li><a href="tuner.html">Tuner</a></li>
+            <li><a href="metronome.html">Metronome</a></li>
+            <li><a href="open-file.html">Open file</a></li>
+            <li><a href="classical-tabs.html">Classical tab browser</a></li>
+            <li><a href="missing-tabs.html">Bulk tab search</a></li>
+            <li><a href="bulk-audio.html">Bulk audio search</a></li>
+            <li><a href="bulk-stems.html">Bulk stem generation</a></li>
+            <li><a href="bulk-import.html">Import files</a></li>
+            <li><a href="bulk-export.html">Export files</a></li>
+          </ul>
+        </div>
+        <div class="gsec">
+          <h2 class="gsec-title">Controls</h2>
+          <ul>
+            <li><a href="shortcuts.html">Keyboard shortcuts</a></li>
+            <li><a href="pedals-gamepad.html">Foot pedals and game controllers</a></li>
+          </ul>
+        </div>
+        <div class="gsec">
+          <h2 class="gsec-title">Reference</h2>
+          <ul>
+            <li><a href="provider-api.html">Search provider API</a></li>
+            <li><a href="settings.html">Settings</a></li>
+            <li><a href="formats.html">Supported files</a></li>
+          </ul>
+        </div>
+      </nav>
+    </aside>
+    <main class="gmain" id="main">
+      <article class="gdoc">
+        <h1>Use your library from your own server</h1>
+        <p class="lead">You can keep your library in your own Google Drive and open it in MajesticTab without downloading it to the device. A small script that you set up once serves the library to the app. This is an advanced setup.</p>
+
+<h2 id="what-you-need">What you need</h2>
+<ul>
+  <li>A Google account.</li>
+  <li>A MajesticTab library folder in your Google Drive.</li>
+  <li>A computer for the setup.</li>
+</ul>
+
+<h2 id="set-up-the-server">Set up the server</h2>
+<ol>
+  <li>Open <a href="https://script.google.com">Google Apps Script</a>, and create a project.</li>
+  <li>Replace the project's code with the code in <a href="https://github.com/cgarst/MajesticTab/blob/main/build/cloud-library/apps-script/Code.gs">the example server script</a>.</li>
+  <li>Next to <strong>Services</strong>, select <strong>+</strong>, and then add <strong>Drive API</strong>.</li>
+  <li>In Google Drive, open your library folder. In the code, set <code>LIBRARY_FOLDER_ID</code> to the last part of the folder's address.</li>
+  <li>In the toolbar, choose the <code>setup</code> function, and then select <strong>Run</strong>. Allow the access that it asks for. If Google says that it hasn't verified the app, which is your own script, select <strong>Advanced</strong>, and then continue.</li>
+  <li>Copy the key from the log.</li>
+  <li>Select <strong>Deploy</strong>, <strong>New deployment</strong>, <strong>Web app</strong>. Set <strong>Execute as</strong> to <strong>Me</strong> and <strong>Who has access</strong> to <strong>Anyone</strong>, and then deploy.</li>
+  <li>Copy the web app's address.</li>
+</ol>
+
+<h2 id="connect-the-app">Connect the app</h2>
+<ol>
+  <li>Open <strong>Settings</strong>, <strong>Data management</strong>, <strong>Library folder</strong>.</li>
+  <li>Select <strong>Connect to your own server</strong>.</li>
+  <li>Enter the address and the key, and then select <strong>Connect</strong>.</li>
+</ol>
+<p>The app restarts with the server's library. The first read of a large library takes several minutes. To go back, select <strong>Use a folder on this device</strong>.</p>
+
+<h2 id="keep-it-safe">Keep it safe</h2>
+<ul>
+  <li>Anyone who has both the address and the key can read and change your library.</li>
+  <li>The script is allowed to reach your whole Drive. It uses only your library folder and a cache folder that it makes.</li>
+  <li>To replace the key, run the <code>replaceKey</code> function. Every device then needs the new key.</li>
+  <li>To update the script, paste the new code, and then select <strong>Deploy</strong>, <strong>Manage deployments</strong>, edit, <strong>New version</strong>. The address stays the same.</li>
+</ul>
+
+<h2 id="what-to-expect">What to expect</h2>
+<ul>
+  <li>You need a connection. There's no offline copy of tabs or audio.</li>
+  <li>A tab or audio file downloads each time you open it.</li>
+  <li>Saving a change takes a few seconds.</li>
+</ul>
+
+      </article>
+      <nav class="gpager" aria-label="Previous and next page">
+        <a class="prev" href="browser-access.html"><span class="muted">Previous</span><strong>Use your library from a browser</strong></a>
+        <a class="next" href="reader.html"><span class="muted">Next</span><strong>The reader</strong></a>
+      </nav>
+      <p class="gedit small muted">If something on this page is wrong or out of date, <a href="https://github.com/cgarst/MajesticTab/edit/main/support/guide/pages/own-server.html">edit this page on GitHub</a> or <a href="https://github.com/cgarst/MajesticTab/issues">report an issue</a>.</p>
+    </main>
+    <nav class="gtoc" aria-label="On this page"><h2 class="gtoc-title">On this page</h2><ul><li><a href="#what-you-need">What you need</a></li><li><a href="#set-up-the-server">Set up the server</a></li><li><a href="#connect-the-app">Connect the app</a></li><li><a href="#keep-it-safe">Keep it safe</a></li><li><a href="#what-to-expect">What to expect</a></li></ul></nav>
+</div>
+<footer class="foot">
+  <div class="wrap gwrap">
+    <a class="brand" href="../" aria-label="MajesticTab home"><span class="tile"><img src="../icons/mark.svg" width="24" height="25" alt=""></span><span>Majestic<b>Tab</b></span></a>
+    <nav class="foot-links" aria-label="Footer">
+      <a href="../">Home</a>
+      <a href="https://github.com/cgarst/MajesticTab">Source code</a>
+      <a href="https://github.com/cgarst/MajesticTab/releases/latest">Latest release</a>
+      <a href="https://github.com/cgarst/MajesticTab/issues">Report an issue</a>
+      <a href="../privacy.html">Privacy</a>
+    </nav>
+    <p class="legal">© MajesticTab<span class="dot">·</span>Guitar tab reader and practice app</p>
+  </div>
+</footer>
+<script src="../guide.js" defer></script>
+</body>
+</html>

@@ -169,7 +169,26 @@ export function createHttpLibraryStore({ url, key, fetch: send = (...a) => globa
             const out = await call('copy', { from: checkStorePath(from), to: checkStorePath(to), ...condition(ifVersion) });
             return { version: out.version, size: out.size };
         },
-        /** Every song.json in one reply, where the server has it: [{ path, version, text }], or null. */
+        /** Reads many small files in few requests; `each(path, bytes)` gets every one that exists. */
+        async readMany(paths, each) {
+            const { limits } = await hello();
+            const batches = [];
+            for (let i = 0; i < paths.length; i += limits.batchFiles) batches.push(paths.slice(i, i + limits.batchFiles));
+            await pool(batches, 4, async (batch) => {
+                let todo = batch;
+                while (todo.length) {
+                    const { items } = await call('read', { items: todo.map((path) => ({ path })) }, { safe: true });
+                    for (const item of items) {
+                        if (item.error) continue;
+                        const data = fromBase64(item.data);
+                        await each(item.path, data.length < item.size ? await this.read(item.path) : data);
+                    }
+                    if (!items.length) break;
+                    todo = todo.slice(items.length);
+                }
+            });
+        },
+        /** Every JSON file in one reply, where the server has it: [{ path, version, text }], or null. */
         async details() {
             if (!(await hello()).capabilities?.details) return null;
             let out;

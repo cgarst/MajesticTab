@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "cloud-library",
+  "description": "The local copy of a server library's JSON files (src/storage/cloudMirror.js)",
+  "windows": ["main"],
+  "platforms": ["macOS", "windows", "linux", "iOS", "android"],
+  "permissions": [
+    { "identifier": "fs:scope", "allow": [{ "path": "$APPCACHE/cloud-library" }, { "path": "$APPCACHE/cloud-library/**" }] }
+  ]
+}

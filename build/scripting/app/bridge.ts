@@ -72,7 +72,8 @@ function walk(root: string, rel: string, stubs: boolean, out: any[]) {
 let reader: any = null
 function readLibrary(args: any) {
   const root = inside(args.place.root)
-  const listing = walk(root, "", !!args.place.stubs, []).map(r => ({
+  // a server library brings its own list, and `root` holds the copy of the files the read opens (src/storage/cloudMirror.js)
+  const listing = args.place.listing || walk(root, "", !!args.place.stubs, []).map(r => ({
     path: r.path, size: r.size, remoteOnly: r.evicted,
     version: r.evicted ? "evicted" : r.mtime + ":" + r.size,
     modifiedTime: r.evicted ? "" : new Date(r.mtime).toISOString(),
@@ -239,7 +240,11 @@ async function handle(cmd: string, args: any): Promise<{ value?: any, events?: a
     case "plugin:ios-folder|remove": FileManager.removeSync(inside(args.path)); return {}
     case "plugin:ios-folder|export": return { value: { state: await exportFiles(args.paths) } }
     case "icloud_drive_root": return { value: null }
-    case "path.appCacheDir": return { value: trim(FileManager.temporaryDirectory) + "/majestictab-cache" }
+    case "path.appCacheDir": {
+      const dir = trim(FileManager.temporaryDirectory) + "/majestictab-cache"
+      allowed.add(dir)   // the app keeps a server library's JSON files here
+      return { value: dir }
+    }
     case "http.fetch": return { value: await httpFetch(args) }
     case "keep_screen_awake":
       awake = !!args.on

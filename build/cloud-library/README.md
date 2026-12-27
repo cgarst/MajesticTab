@@ -3,7 +3,9 @@
 A server you host yourself that lets MajesticTab use a library without keeping it on the device. It speaks the
 MajesticTab Library Protocol, version 1. The one here is a Google Apps Script web app over a folder in Google Drive.
 
-The app has no screen for connecting to it yet. The client is `src/storage/httpLibraryStore.js`.
+Connect from Settings → Data management → Library folder → "Connect to your own server". The client is
+`src/storage/httpLibraryStore.js`, and `src/storage/cloudMirror.js` keeps the local copy of the JSON files. The user guide
+page is `support/guide/pages/own-server.html`.
 
 ## Set up
 

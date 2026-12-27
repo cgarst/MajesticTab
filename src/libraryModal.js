@@ -1364,10 +1364,10 @@ function renderMiniBarRulerHtml(currentBar, totalBars) {
 // and draws again as songs come in (not while the search box is in use) and once more when the read is complete (pins and the rest are in by then).
 const libraryReadingProgress = () => { const lib = getFolderLibrary(); return lib?.enabled ? lib.readingProgress?.() ?? null : null; };
 const readingPct = (p) => (p.total ? Math.min(100, Math.round((p.current / p.total) * 100)) : 0);
-const readingPhaseLabel = (p) => (p?.scanPhase === 'hashing' ? 'Reading scores…' : 'Indexing your library…');
+const readingPhaseLabel = (p) => (p?.scanPhase === 'hashing' ? 'Reading scores…' : p?.scanPhase === 'fetching' ? 'Getting your library…' : 'Indexing your library…');
 const readingCountsText = (p) => {
     if (!p?.total) return p?.listed ? `${p.listed.toLocaleString()} files found` : '';
-    return `${p.current.toLocaleString()} of ${p.total.toLocaleString()} ${p.scanPhase === 'hashing' ? 'scores' : 'songs'}`;
+    return `${p.current.toLocaleString()} of ${p.total.toLocaleString()} ${p.scanPhase === 'hashing' ? 'scores' : p.scanPhase === 'fetching' ? 'files' : 'songs'}`;
 };
 
 function readingTabSystemSvg(x0, y0, width, notes) {

@@ -1,0 +1,43 @@
+<p class="lead">You can keep your library in your own Google Drive and open it in MajesticTab without downloading it to the device. A small script that you set up once serves the library to the app. This is an advanced setup.</p>
+
+<h2>What you need</h2>
+<ul>
+  <li>A Google account.</li>
+  <li>A MajesticTab library folder in your Google Drive.</li>
+  <li>A computer for the setup.</li>
+</ul>
+
+<h2>Set up the server</h2>
+<ol>
+  <li>Open <a href="https://script.google.com">Google Apps Script</a>, and create a project.</li>
+  <li>Replace the project's code with the code in <a href="https://github.com/cgarst/MajesticTab/blob/main/build/cloud-library/apps-script/Code.gs">the example server script</a>.</li>
+  <li>Next to <strong>Services</strong>, select <strong>+</strong>, and then add <strong>Drive API</strong>.</li>
+  <li>In Google Drive, open your library folder. In the code, set <code>LIBRARY_FOLDER_ID</code> to the last part of the folder's address.</li>
+  <li>In the toolbar, choose the <code>setup</code> function, and then select <strong>Run</strong>. Allow the access that it asks for. If Google says that it hasn't verified the app, which is your own script, select <strong>Advanced</strong>, and then continue.</li>
+  <li>Copy the key from the log.</li>
+  <li>Select <strong>Deploy</strong>, <strong>New deployment</strong>, <strong>Web app</strong>. Set <strong>Execute as</strong> to <strong>Me</strong> and <strong>Who has access</strong> to <strong>Anyone</strong>, and then deploy.</li>
+  <li>Copy the web app's address.</li>
+</ol>
+
+<h2>Connect the app</h2>
+<ol>
+  <li>Open <strong>Settings</strong>, <strong>Data management</strong>, <strong>Library folder</strong>.</li>
+  <li>Select <strong>Connect to your own server</strong>.</li>
+  <li>Enter the address and the key, and then select <strong>Connect</strong>.</li>
+</ol>
+<p>The app restarts with the server's library. The first read of a large library takes several minutes. To go back, select <strong>Use a folder on this device</strong>.</p>
+
+<h2>Keep it safe</h2>
+<ul>
+  <li>Anyone who has both the address and the key can read and change your library.</li>
+  <li>The script is allowed to reach your whole Drive. It uses only your library folder and a cache folder that it makes.</li>
+  <li>To replace the key, run the <code>replaceKey</code> function. Every device then needs the new key.</li>
+  <li>To update the script, paste the new code, and then select <strong>Deploy</strong>, <strong>Manage deployments</strong>, edit, <strong>New version</strong>. The address stays the same.</li>
+</ul>
+
+<h2>What to expect</h2>
+<ul>
+  <li>You need a connection. There's no offline copy of tabs or audio.</li>
+  <li>A tab or audio file downloads each time you open it.</li>
+  <li>Saving a change takes a few seconds.</li>
+</ul>

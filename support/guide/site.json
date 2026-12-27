@@ -43,6 +43,11 @@
           "slug": "browser-access",
           "title": "Use your library from a browser",
           "desc": "Reach your library from a web browser with Remote access, or self-host it with Docker."
+        },
+        {
+          "slug": "own-server",
+          "title": "Use your library from your own server",
+          "desc": "Keep your library in your own Google Drive and open it without downloading it."
         }
       ]
     },

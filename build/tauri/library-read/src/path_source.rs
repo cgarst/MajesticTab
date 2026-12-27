@@ -28,6 +28,30 @@ impl PathSource {
     }
 }
 
+/// A library on a server: the listing is the server's, and `root` holds a copy of the files the read opens
+/// (src/storage/cloudMirror.js).
+pub struct MirrorSource {
+    files: PathSource,
+    listing: Vec<Entry>,
+}
+
+impl MirrorSource {
+    pub fn new(root: impl Into<PathBuf>, listing: Vec<Entry>) -> Self {
+        MirrorSource { files: PathSource::new(root, false), listing }
+    }
+}
+
+impl Source for MirrorSource {
+    fn list(&self) -> Result<Vec<Entry>, String> {
+        let mut out = self.listing.clone();
+        out.sort_by(|a, b| cmp16(&a.path, &b.path));
+        Ok(out)
+    }
+    fn open(&self, path: &str) -> std::io::Result<File> {
+        self.files.open(path)
+    }
+}
+
 fn to_msec(t: std::io::Result<SystemTime>) -> Option<u64> {
     t.ok().map(|t| t.duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or_else(|e| e.duration().as_millis() as u64))
 }

@@ -563,11 +563,11 @@ function uploadAbort(id) {
 
 // ---- details --------------------------------------------------------------------------------------------------------------
 
-// Every song.json in one reply, from a saved copy that rereads only the ones that changed
+// Every JSON file in one reply, from a saved copy that rereads only the ones that changed
 function details() {
   const started = Date.now()
   return locked(() => {
-    const songs = savedListing().filter(f => /(^|\/)song\.json$/.test(f.path))
+    const songs = savedListing().filter(f => /\.json$/i.test(f.path))
     const saved = loadSaved('details') || {}   // id -> [version, text]
     const stale = songs.filter(f => !saved[f.id] || saved[f.id][0] !== f.version)
     let at = 0, changed = false

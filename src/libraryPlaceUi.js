@@ -117,11 +117,27 @@ async function render(slot) {
     let place = lib.place();   // known since startup: no rescan or file count, so the task shows right away
     if (!place) { try { await lib.refresh(); } catch { /* show the folder controls even when the current folder cannot be read */ } place = lib.place(); }   // the store is not open yet (only right after the app starts)
     if (!loc.folderPlaceAvailable()) return;
+    const { isWebRemote } = await import('./libraryHere.js');
+    const server = await import('./libraryServer.js');
+    const connected = !isWebRemote() && server.libraryServer();
+    if (connected) {
+        box.append(el('p', 'conv-lead', `Your library is on a server: ${connected.label || 'your server'}.`));
+        box.append(actions(button('Change server', () => serverForm(box, server)), button('Use a folder on this device', () => leaveServer(box, server))));
+        return;
+    }
+    // the advanced way, so a quiet link under the folder choices
+    const serverLink = () => {
+        if (isWebRemote()) return;
+        const link = button('Connect to your own server', () => serverForm(box, server));
+        link.className = 'conv-link';
+        box.append(link);
+    };
     box.append(el('p', 'conv-lead', place ? `Your library is in ${describeLibraryPlace(place) || 'the app'}.` : 'Your current library folder could not be read.'));
     if (isDesktop()) {
         const icloud = await import('./icloudDrive.js');
         box.append(actions(button('Change folder', () => changeFolder(box, place)), place ? button('Move folder', () => moveFolder(box, place)) : null,
             icloud.isIcloudDriveSupported() ? button('Use iCloud Drive', () => useIcloudOnDesktop(box, place, icloud)) : null));
+        serverLink();
         return;
     }
     const phone = await import('./phoneLibraryFolder.js');
@@ -132,6 +148,49 @@ async function render(slot) {
     else if (place?.chosen) box.append(el('p', 'conv-sub', 'A sync tool can keep this folder in step. MajesticTab reads it again each time you come back to the app.'));
     const icloudNow = choice.kind === 'icloud';
     box.append(actions(button('Choose folder', () => choosePhoneFolder(box, place, phone)), platform === 'ios' && !icloudNow ? button('Use iCloud Drive', () => choosePhoneFolder(box, place, phone, true)) : null, (place?.chosen || choice.kind === 'lost') ? button('Use the default folder', () => useDefault(box, phone)) : null));
+    serverLink();
+}
+
+function field(label, type) {
+    const wrap = el('label', 'conv-field', label);
+    const input = el('input', 'form-control form-control-sm');
+    Object.assign(input, { type, autocomplete: 'off', spellcheck: false });
+    input.setAttribute('autocapitalize', 'off');
+    wrap.append(input);
+    return { wrap, input };
+}
+
+function serverForm(box, server) {
+    const address = field('Server address', 'url'), key = field('Key', 'password');
+    address.input.value = server.libraryServer()?.url || '';
+    const status = el('div');
+    const connect = button('Connect', () => form.requestSubmit(), { primary: true });
+    const form = el('form', 'conv');
+    form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        connect.disabled = true;
+        status.replaceChildren(say('info', 'Connecting…'));
+        try {
+            const label = await server.connectLibraryServer({ url: address.input.value, key: key.input.value });
+            box.replaceChildren(say('done', `MajesticTab restarts with the library on ${label}.`));
+            restartInLibrary();
+        } catch (err) {
+            status.replaceChildren(say('error', `${shortReason(err?.message || err)}.`));
+            connect.disabled = false;
+        }
+    });
+    const help = el('a', 'conv-link', 'How to set up a server');
+    Object.assign(help, { href: 'https://majestictab.zathu.net/guide/own-server.html', target: '_blank', rel: 'noopener noreferrer' });
+    form.append(address.wrap, key.wrap, help, el('p', 'conv-notes', 'Anyone with the address and key can read and change your library.'),
+        actions(connect, button('Cancel', () => render(box.parentElement))), status);
+    box.replaceChildren(form);
+    address.input.focus();
+}
+
+function leaveServer(box, server) {
+    server.forgetLibraryServer();
+    box.replaceChildren(say('done', 'MajesticTab restarts with the library on this device.'));
+    restartInLibrary();
 }
 
 const restartInLibrary = () => setTimeout(() => {

@@ -6,6 +6,7 @@
 //   - the Android app: the app's own folder, or any folder chosen with the system folder picker (a content URI, no path)
 // The desktop can move the library to another folder: every file is copied and checked, the device switches, and only then is the old copy cleared.
 // The chosen folder is device-local: never backed up, never synced.
+import { libraryServer, libraryServerStore } from './libraryServer.js';
 import { createNativeFolderStore } from './storage/folderStore.js';
 import { copyStore, clearStore } from './storage/storeCopy.js';
 import { MOVED_HASHES_KEY } from './storage/songFolderReconcile.js';
@@ -74,6 +75,8 @@ export async function libraryStoreForThisDevice() {
         watchForChanges();
         return folderLibraryStore(await libraryFolderRoot());
     }
+    const server = libraryServer();
+    if (server) return libraryServerStore(server);
     const choice = await phoneFolderChoice();
     if (choice.kind === 'lost') tellLost(choice);
     if (choice.kind === 'saf') {

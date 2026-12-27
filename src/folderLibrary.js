@@ -350,7 +350,10 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
 
     /** Reads the library natively (libraryReadNative.js) and merges each song folder with `loadSongView`. */
     async function readTree(firstRead) {
-        const place = nativePlaceOf(store?.libraryPlace) || (nativeRead !== defaultNativeRead ? { kind: 'path', root: '', stubs: false } : null);
+        // a server library is first copied down as far as the reader needs it (storage/cloudMirror.js)
+        const fetching = (current, total) => { if (firstRead) { Object.assign(reading, { scanPhase: 'fetching', current, total }); sayReading(); } };
+        const place = store?.prepareRead ? await store.prepareRead({ onProgress: fetching }) : nativePlaceOf(store?.libraryPlace) || (nativeRead !== defaultNativeRead ? { kind: 'path', root: '', stubs: false } : null);
+        if (store?.prepareRead && firstRead) { Object.assign(reading, { scanPhase: 'listing', current: 0, total: 0 }); sayReading(); }
         if (!place || !nativeRead) throw new Error('Native library read is unavailable');
         let result = null;
         const songs = new Map();
@@ -426,7 +429,8 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         for (const row of pending.put) next.set(row.path, row);
         keptInputs = next; storedInputPaths = new Set(next.keys());
         if (isDesktopFolder(store)) void backfillSongJsonIndex(store, result.roots, keptInputs).catch((err) => console.warn('[library] song.json index backfill failed', err));
-        void backfillAutoMapVersion(store, result.roots, keptInputs, { failedPaths: failedAutoMapPaths }).catch((err) => console.warn('[library] autoMapVersion backfill failed', err));
+        // not on a server, where each song saved is a request of several seconds
+        if (!store.prepareRead) void backfillAutoMapVersion(store, result.roots, keptInputs, { failedPaths: failedAutoMapPaths }).catch((err) => console.warn('[library] autoMapVersion backfill failed', err));
     }
 
     const isDesktopFolder = (s) => {

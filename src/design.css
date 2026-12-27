@@ -6346,6 +6346,9 @@ html.duo-tabletop body.phone-reader:not(.reading-mode):not(.library-view-active)
 .conv-notes { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; font-size: 13px; line-height: 1.45; color: var(--ink2); max-width: 64ch; overflow-wrap: anywhere; }
 .conv-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; padding-top: 4px; }
 .conv .task-status { margin: 0; overflow-wrap: anywhere; }
+.conv-field { display: grid; gap: 4px; margin: 0; font-size: 13px; color: var(--ink); }
+@media (pointer: coarse), (max-width: 599px) { .conv-field .form-control { min-height: 44px; } }
+.conv-link { display: inline-flex; align-items: center; justify-self: start; min-height: 44px; padding: 0; border: 0; background: none; font-size: 13px; color: var(--ink2); text-decoration: underline; cursor: pointer; }
 @media (max-width: 576px) {
   .conv-actions { justify-content: stretch; }
   .conv-actions .btn { flex: 1 1 100%; min-height: 44px; }
