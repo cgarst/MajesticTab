@@ -8,6 +8,9 @@ import { musicBrainzApi, isPublicMusicBrainz, hasArtInstance, artSource, publicA
 const USER_AGENT = 'MajesticTab/1.0.0 (https://github.com/cgarst/MajesticTab; admin@localhost)';
 const CACHE_PREFIX = 'mb_cache_';
 
+/** One name of an artist credit with what follows it (", ", " & ", " feat. "). */
+const creditPart = (ac) => `${ac.name || ac.artist?.name || ''}${ac.joinphrase || ''}`;
+
 // Polite rate limiting. MusicBrainz measures how often requests ARRIVE (about 1 per second per IP, averaged; over that,
 // every request is declined until the rate drops), so the gap is counted from when the last request was sent, not from when its
 // answer came back: a slow search no longer costs a second more than it has to. Exponential backoff on 503.
@@ -537,7 +540,7 @@ function scoreAndRankRecordings(recordings, query) {
 
     const scored = recordings.map(rec => {
         const title = (rec.title || '').toLowerCase().trim();
-        const artistCredit = rec['artist-credit']?.map(ac => ac.name || ac.artist?.name).join('') || 'Unknown Artist';
+        const artistCredit = rec['artist-credit']?.map(creditPart).join('') || 'Unknown Artist';
         const artistLower = artistCredit.toLowerCase().trim();
         const disambig = (rec.disambiguation || '').toLowerCase().trim();
         
@@ -822,7 +825,7 @@ async function searchMusicBrainzFresh(query, type = 'artist', options = {}) {
                 })
                 .slice(0, 25)
                 .map(rg => {
-                    const artistCredit = rg['artist-credit']?.map(ac => ac.name || ac.artist?.name).join('') || 'Unknown Artist';
+                    const artistCredit = rg['artist-credit']?.map(creditPart).join('') || 'Unknown Artist';
                     const year = rg['first-release-date'] ? parseInt(rg['first-release-date'].slice(0, 4), 10) : null;
                     return {
                         id: rg.id,
@@ -1220,7 +1223,7 @@ async function getAlbumTracksFresh(releaseGroupMbid, options = {}) {
                     mediumFormat,
                     title,
                     length: tr.length ? Math.round(tr.length / 1000) : (recording.length ? Math.round(recording.length / 1000) : null),
-                    artist: candidateDetail['artist-credit']?.map(ac => ac.name || ac.artist?.name).join('') || 'Unknown Artist',
+                    artist: candidateDetail['artist-credit']?.map(creditPart).join('') || 'Unknown Artist',
                     album: candidateDetail.title,
                     year: originalYear || (candidateDetail.date ? parseInt(candidateDetail.date.slice(0, 4), 10) : null),
                     coverUrl: getCoverArtUrl(releaseGroupMbid, rel.id)
@@ -1245,7 +1248,7 @@ async function getAlbumTracksFresh(releaseGroupMbid, options = {}) {
         detailData = await fetchMusicBrainz(releaseDetailUrl, options);
     }
 
-    const artistCredit = detailData['artist-credit']?.map(ac => ac.name || ac.artist?.name).join('') || 'Unknown Artist';
+    const artistCredit = detailData['artist-credit']?.map(creditPart).join('') || 'Unknown Artist';
     const year = originalYear || (detailData.date ? parseInt(detailData.date.slice(0, 4), 10) : null);
     const coverUrl = getCoverArtUrl(releaseGroupMbid, chosenRelease.id);
 
@@ -1292,7 +1295,7 @@ export async function lookupMusicBrainzByIds(songInfo = {}, { allowTextFallback 
             const url = `${musicBrainzApi()}/recording/${encodeURIComponent(recordingMbid)}?inc=artists+releases+release-groups+media&fmt=json`;
             const rec = await fetchMusicBrainz(url);
             if (rec && (rec.id || rec.title)) {
-                const artistCredit = rec['artist-credit']?.map(ac => ac.name || ac.artist?.name).join('') || hintArtist || 'Unknown Artist';
+                const artistCredit = rec['artist-credit']?.map(creditPart).join('') || hintArtist || 'Unknown Artist';
                 const resolvedArtistMbid = rec['artist-credit']?.[0]?.artist?.id || artistMbid || '';
                 const disambig = (rec.disambiguation || '').trim();
                 let recTitle = rec.title || hintTitle || 'Untitled';
