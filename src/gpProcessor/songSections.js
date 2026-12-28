@@ -41,7 +41,7 @@ export function classifyMark(section) {
     text = text.replace(/\(\s*tempo\s*[:=]\s*\d+\s*\)/i, '').trim();
     if (!text) return { kind: 'time', name: '', letter: '', raw };
 
-    // Songsterr style: [A], [A'], [E | Solo 1]
+    // Bracketed letters: [A], [A'], [E | Solo 1]
     let letter = '';
     const bracket = text.match(/^\[\s*([A-Za-z0-9'′″]+)(?:\s*\|\s*([^\]]*?))?\s*\]\s*(.*)$/);
     if (bracket) {
