@@ -1103,8 +1103,9 @@ export function renderMissingTabsTool(container, mode = 'tabs') {
         const song = guideSong(mode);
         if (!song || !st.guide.waiting) return false;
         const attach = mode === 'audio' ? attachAudio : attachTab;
-        const added = await attach(file, song);
-        if (!added) return false;
+        let declined = false;
+        const added = await attach(file, song, { onDeclined: () => { declined = true; } });
+        if (!added) return declined;   // turned down: nor is it opened, and the walkthrough goes on waiting
         st.guide.added++;
         completed[mode].set(song.id, song);
         if (st.fill?.run.items.has(song.id)) Object.assign(st.fill.run.items.get(song.id), { state: 'added', label: file.name, message: '', choose: null });

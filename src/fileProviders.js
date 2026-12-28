@@ -209,8 +209,8 @@ async function openMpakSafely(file) {
  * With `quiet` it shows no success toast and does not announce the change: the caller (a run over many songs) does that once.
  * @returns {Promise<boolean>} true when the file was added
  */
-export async function attachTabToSong(file, song, { quiet = false } = {}) {
-    return (await handlePickedFile(file, { songId: song.id, targetSong: song, quiet })) === true;
+export async function attachTabToSong(file, song, { quiet = false, onDeclined } = {}) {
+    return (await handlePickedFile(file, { songId: song.id, targetSong: song, quiet, onDeclined })) === true;
 }
 
 /**
@@ -274,6 +274,17 @@ function forgetSearchFor(songId, kind = 'tab') {
     if (pending?.songId === songId && (pending.kind || 'tab') === kind) clearPendingSearch();
 }
 
+/** False when the file names another song than the one it is going into and the person said no (wrongSongCheck.js). */
+async function agreedToAdd(fileSong, targetId) {
+    const song = getFolderLibrary()?.getSong?.(targetId);
+    // A book holds many songs, and a custom song's name is the person's own
+    if (!song || song.kind === 'book' || targetId.startsWith('Custom Music/')) return true;
+    const { isOtherSong, confirmOtherSong } = await import('./wrongSongCheck.js');
+    if (!isOtherSong(fileSong?.title, song.title)) return true;
+    dismissToast('add-tab');
+    return confirmOtherSong({ file: fileSong, song });
+}
+
 /** Attach or open a file the user picked, depending on what the caller asked for (song, album, callback or plain open). */
 async function handlePickedFile(file, options = {}) {
     if (isMpakFile(file) && !options.onFileSelected && !options.songId && !options.targetSong?.id && !options.isAlbumTab) {
@@ -335,6 +346,11 @@ async function handlePickedFile(file, options = {}) {
         try {
             const { folderLibraryOn } = await import('./folderLibraryAdd.js');
             const meta = mpakBundle ? null : await detectFileMetadata(file, file.name).catch(() => null);
+            // A run over many songs (`quiet`) matched the file to its song itself
+            if (!options.quiet && !(await agreedToAdd(mpakBundle ? mpakBundle.header?.song : meta, targetId))) {
+                options.onDeclined?.();
+                return false;
+            }
             const req = mpakBundle?.packFile
                 ? { path: targetId, pack: { name: mpakBundle.packFile.name, data: new Uint8Array(await mpakBundle.packFile.arrayBuffer()), scoreHashes: (mpakBundle.header?.scores || []).map((x) => x.sha256).filter(Boolean) } }
                 : { path: targetId, scores: [{ name: file.name, data: new Uint8Array(await file.arrayBuffer()), label: file.name, tuning: file.tabTuning?.tuning || meta?.primaryTuning || null, stringCount: meta?.stringCount || null, hasEmbeddedAudio: Boolean(meta?.hasEmbeddedAudio), sourceUrl: file.sourceUrl || null, sourceWebsite: file.sourceWebsite || null, ...(file.provenance ? { provenance: file.provenance } : {}) }] };
