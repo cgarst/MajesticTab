@@ -275,6 +275,16 @@ const syncWindowOf = (run) => (run.trimmed
     ? { firstPage: run.trimmed.firstPage, lastPage: run.trimmed.lastPage, pageOffset: run.trimmed.firstPage - 1 }
     : { firstPage: run.entry.startPage || 1, lastPage: run.entry.endPage || run.entry.pages || null });
 
+/** The other scores of the pack `file` was opened from, as `buildMpak` inputs. A pack not saved to the library has them nowhere else. */
+function otherPackScores(file) {
+    const pack = getOpenedMpak(file);
+    if (!pack) return [];
+    return [pack.tabFile, ...(pack.otherScores || []).map((x) => x.file)]
+        .filter((f) => f !== file)
+        .map((f) => ({ file: f, label: f.mpakLabel, origin: f.mpakOrigin, provenance: f.mpakProvenance, tuning: manualTuning(f),
+            startPage: f.mpakPageRange?.startPage, endPage: f.mpakPageRange?.endPage, pages: f.mpakPageRange?.pages }));
+}
+
 /**
  * Builds a v1 .mpak bundle for the open song. Returns `{ blob, filename }`. The open tab is the primary score. The song's
  * other tabs that are stored on this device go in as more scores, each with its own sync; `options.scores` replaces that
@@ -341,7 +351,7 @@ export async function buildMpak(file, options = {}) {
     const primaryProvenance = primaryTab?.provenance || file?.mpakProvenance || undefined;   // SPEC section 6.5
     // The open tab's name, when it is not just its file name, as the other scores carry theirs (options.scores)
     const primaryLabel = (primaryTab?.name && primaryTab.name !== file?.name ? primaryTab.name : file?.mpakLabel) || undefined;
-    const inputs = [{ file, label: primaryLabel, origin: primaryOrigin, provenance: primaryProvenance, tuning: manualTuning(file), startPage: options.startPage ?? file.mpakPageRange?.startPage ?? file.startPage, endPage: options.endPage ?? file.mpakPageRange?.endPage ?? file.endPage, pages: options.pages ?? file.mpakPageRange?.pages }, ...(options.scores ?? [])];
+    const inputs = [{ file, label: primaryLabel, origin: primaryOrigin, provenance: primaryProvenance, tuning: manualTuning(file), startPage: options.startPage ?? file.mpakPageRange?.startPage ?? file.startPage, endPage: options.endPage ?? file.mpakPageRange?.endPage ?? file.endPage, pages: options.pages ?? file.mpakPageRange?.pages }, ...(options.scores ?? otherPackScores(file))];
     for (const input of inputs) {
         const sFile = input.file;
         const format = inferTabFormat(sFile);
