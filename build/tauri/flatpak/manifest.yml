@@ -18,6 +18,8 @@ finish-args:
   - --socket=fallback-x11
   - --device=dri
   - --device=input
+  # The library is kept in the Music folder by default (MajesticTab Library); without this it is lost on restart.
+  - --filesystem=xdg-music
   - --filesystem=xdg-download:ro
   - --require-version=1.16.0
 modules:
