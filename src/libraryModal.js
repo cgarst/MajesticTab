@@ -3673,7 +3673,7 @@ function renderArtistCard(artist) {
         ${collageHtml}
         <div class="min-w-0 flex-grow-1">
           <h6 class="mb-1 fw-bold text-white text-truncate d-flex align-items-center gap-1" title="${escapeHtml(artist.name)}">
-            <span>${escapeHtml(artist.name)}</span>
+            <span class="text-truncate">${escapeHtml(artist.name)}</span>
             ${isPinned ? '<i class="bi-pin-angle-fill text-warning small ms-1" title="Pinned artist"></i>' : ''}
           </h6>
           <div class="small text-muted text-truncate">${albumCount > 0 ? `${formatCount(albumCount, isCustomArtist ? 'folder' : 'album')} · ` : ''}${isCustomArtist ? formatBooksSongsLabel(bookCount, songCount) : formatCount(songCount, 'song')}</div>
