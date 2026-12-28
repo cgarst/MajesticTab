@@ -1277,8 +1277,10 @@ function clearCardInteractionState(card) {
 let renderSeq = 0, lastFinishedRender = 0;
 async function renderView(opts = {}) {
     const mine = ++renderSeq;
-    try { await renderViewOnce(opts); } finally {
-        if (mine < lastFinishedRender) renderView({ keepScroll: true }).catch((err) => console.warn('[library] redraw failed', err));
+    let drew = true;
+    try { drew = await renderViewOnce(opts) !== false; } finally {
+        // one that found its destination left drew nothing, so there is nothing to draw again
+        if (!drew) { /* nothing */ } else if (mine < lastFinishedRender) renderView({ keepScroll: true }).catch((err) => console.warn('[library] redraw failed', err));
         else lastFinishedRender = mine;
     }
 }
@@ -1297,12 +1299,14 @@ async function renderViewOnce({ keepScroll = false } = {}) {
     if (!keepScroll) content.scrollTop = 0;
     blurActiveLibraryElement(content);
     syncLibraryBottomNav();
+    let drew = true;
     try {
-        await renderViewContent(content, { keepScroll });
+        drew = await renderViewContent(content, { keepScroll }) !== false;
+        if (!drew) return false;
         syncNativeSearch();
         syncWebCtaBanner();
     } finally {
-        if (savedScroll) content.scrollTop = savedScroll;
+        if (drew && savedScroll) content.scrollTop = savedScroll;
     }
 }
 
@@ -1321,18 +1325,18 @@ async function renderViewContent(content, { keepScroll = false } = {}) {
         return;
     }
     if (activeView === 'library') {
-        await renderLibraryBrowseView(content, { keepScroll, keepSongsScroll: keepScroll });
+        return renderLibraryBrowseView(content, { keepScroll, keepSongsScroll: keepScroll });
     } else if (activeView === 'recents') {
         // Recents is a group in the library list now; the old route opens it there
         activeView = 'library';
         libraryBrowseMode = 'artists';
         pinnedGroupSelected = 'recents';
         activeLibraryPane = 'songs';
-        await renderLibraryBrowseView(content);
+        return renderLibraryBrowseView(content);
     } else if (activeView === 'tools') {
         renderToolsView(content);
     } else if (activeView === 'setlists') {
-        await renderSetlistsView(content, { onBack: () => switchView('library') });
+        return renderSetlistsView(content, { onBack: () => switchView('library'), isCurrent: () => activeView === 'setlists' });
     } else if (activeView === 'openFile') {
         renderOpenFileView(content, {
             onBack: () => switchView('library'),
@@ -1525,6 +1529,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
     let hierarchy = await getLibraryHierarchy({ wait: false });
     const reading = libraryReadingProgress();
     if (readingBefore && !reading) hierarchy = await getLibraryHierarchy({ wait: false });
+    if (activeView !== 'library') return false;   // left while the songs were read: the new destination is not drawn over
     if (reading) libraryShownPartial = true;   // cleared only when the read is complete (folderLibrary:read), so that last draw is never missed
     else checkLibraryEmbeddedSync();
     let artists = hierarchy.artists || [];

@@ -101,6 +101,21 @@ test('a server library is listed from a copy of its JSON files; tabs and audio a
     reads.length = 0;
     await lib.refresh();
     assert.deepEqual(reads, [], 'a second read fetches nothing that has not changed');
+
+    // setlists come from the copy, with what was changed here since it was made laid over it: no request per visit
+    Object.assign(store, { deviceCopy: () => savedCopy({ fs: nodeFs, root }) });
+    await lib.saveSetlist('s1', (d) => { d.name = 'Old'; });
+    await lib.refresh();
+    await lib.saveSetlist('s2', (d) => { d.name = 'New'; });
+    const names = async () => (await lib.readSetlists()).map((r) => r.name).sort();
+    const { list, readMany } = store;
+    store.list = store.readMany = async () => { throw new Error('asked the server'); };
+    assert.deepEqual(await names(), ['New', 'Old']);
+    Object.assign(store, { list, readMany });
+    await lib.deleteSetlist('s1');
+    assert.deepEqual(await names(), ['New']);
+    await lib.refresh();
+    assert.deepEqual(await names(), ['New']);
     lib.close();
 });
 

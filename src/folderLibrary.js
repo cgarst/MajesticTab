@@ -358,6 +358,9 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
     let reading = null, savedRead = null;
     // a server library's pins are read from the device's copy, unless a pin was written since that copy was brought up to date
     let pinWrites = 0, copyHas = 0;
+    // and so are its setlists, with those changed here since that copy laid over it: id -> { doc (null when deleted), n (the change's number) }
+    const setlistEdits = new Map();
+    let setlistWrites = 0, copySetlists = 0;
     const failedAutoMapPaths = new Set();
     const knownSyncs = new Map();   // hash -> the sync data of opened songs' packs (packSyncs.js), put back into a view rebuilt after a change
     const SONG_READS_AT_ONCE = 6;
@@ -395,7 +398,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             Object.assign(reading, { scanPhase: 'fetching', current, total, unit }); sayReading();
         };
         let place;
-        const written = pinWrites;
+        const written = pinWrites, setlistsWritten = setlistWrites;
         try {
             place = saved ? saved : store?.prepareRead ? await store.prepareRead({ onProgress: fetching }) : nativePlaceOf(store?.libraryPlace) || (nativeRead !== defaultNativeRead ? { kind: 'path', root: '', stubs: false } : null);
         } catch (err) {
@@ -403,7 +406,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             throw err;
         }
         task?.end('done');
-        if (!saved) copyHas = written;
+        if (!saved) { copyHas = written; copySetlists = setlistsWritten; }
         if (store?.prepareRead && firstRead) { Object.assign(reading, { scanPhase: 'listing', current: 0, total: 0 }); sayReading(); }
         if (!place || !nativeRead) throw new Error('Native library read is unavailable');
         let result = null;
@@ -849,18 +852,30 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         async readSetlists() {
             if (!on()) return null;
             const st = await ensureStore();
-            const { records } = await listRecords(st, 'setlist');
-            return records.filter((r) => r.problems.every((p) => p === 'newer-version')).map((r) => r.doc);
+            const copy = await st.deviceCopy?.();
+            const { records } = await listRecords(copy || st, 'setlist');
+            const byId = new Map(records.filter((r) => r.problems.every((p) => p === 'newer-version')).map((r) => [r.doc.id, r.doc]));
+            if (copy) {
+                for (const [id, edit] of setlistEdits) {
+                    if (edit.n <= copySetlists) setlistEdits.delete(id);
+                    else if (edit.doc) byId.set(id, edit.doc);
+                    else byId.delete(id);
+                }
+            }
+            return [...byId.values()];
         },
         /** Changes one setlist record (created when it is not there) with a per-entry merge on a conflict; `change(doc)` edits or returns the document. Null where this device keeps no library. */
         async saveSetlist(id, change) {
             if (!on()) return null;
-            return (await saveSetlist(await ensureStore(), id, change)).doc;
+            const { doc } = await saveSetlist(await ensureStore(), id, change);
+            setlistEdits.set(id, { doc, n: ++setlistWrites });
+            return doc;
         },
         /** Deletes one setlist record. Null where this device keeps no library. */
         async deleteSetlist(id) {
             if (!on()) return null;
             await deleteRecord(await ensureStore(), 'setlist', setlistFileStem(id));
+            setlistEdits.set(id, { doc: null, n: ++setlistWrites });
             return true;
         },
         /** Every `_library/pins` record: { artists: [name], composers, pieces, unreadable, problems }. Null where this device keeps no library. */

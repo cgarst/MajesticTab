@@ -60,17 +60,19 @@ function bindTwoClickDelete(btn, idleHtml, onConfirm) {
     });
 }
 
-export async function renderSetlistsView(container, { onBack }) {
-    await renderSetlistsPage(container, onBack);
+/** False when `isCurrent` said the page was left while its data was read: nothing was drawn. */
+export async function renderSetlistsView(container, { onBack, isCurrent = () => true }) {
+    return renderSetlistsPage(container, onBack, isCurrent);
 }
 
 // Same two-pane page as the library: setlists on the left (where artists are), the open setlist's songs on the right.
-async function renderSetlistsPage(container, onBack) {
+async function renderSetlistsPage(container, onBack, isCurrent) {
     const setlists = await getAllSetlists();
+    if (!isCurrent()) return false;
     if (selectedSetlistId && !setlists.some(sl => sl.id === selectedSetlistId)) selectedSetlistId = null;
     const setlist = setlists.find(sl => sl.id === selectedSetlistId) || setlists[0] || null;
     if (!setlist) { activePane = 'list'; isEditMode = false; }
-    const rerender = () => renderSetlistsPage(container, onBack);
+    const rerender = () => renderSetlistsPage(container, onBack, isCurrent);
 
     const newBtnHtml = `<button class="btn btn-sm btn-theme-primary" id="newSetlistBtn" title="Create a new setlist">New setlist</button>`;
     const headerHtml = libraryHeaderHtml({
@@ -124,6 +126,7 @@ async function renderSetlistsPage(container, onBack) {
         }));
         searchText[sl.id] = [sl.name, ...titles].join(' ').toLowerCase();
     }));
+    if (!isCurrent()) return false;
     const cardHtml = (sl) => `
       <div class="library-card setlist-card p-3" data-setlist-id="${escapeHtml(sl.id)}" data-name="${escapeHtml(String(sl.name || '').toLowerCase())}" data-search="${escapeHtml(searchText[sl.id] || '')}" ${sl.id === setlist.id ? 'aria-current="true"' : ''} role="button" tabindex="0">
         <div class="d-flex align-items-center gap-3 min-w-0">
