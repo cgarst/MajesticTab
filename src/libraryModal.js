@@ -6148,8 +6148,7 @@ function renderToolsView(container) {
     // A browser (libraryHere.js) has no Classical tab browser and no library tools: it stores no archive, and Open is its home screen
     tools.push(
         ...(libraryHere() ? [
-            // Web access: the archive download runs in the desktop app
-            ...(isWebRemote() ? [] : [{
+            {
                 id: 'classtab',
                 group: 'classtab',
                 title: 'Classical tab browser',
@@ -6159,7 +6158,7 @@ function renderToolsView(container) {
                     prefix: 'for ',
                     url: CLASSTAB_HOME
                 }
-            }]),
+            },
             { id: 'openfile', group: 'library', title: 'Open file' },
             { id: 'bulkimport', group: 'library', title: 'Import files', readout: bulkImportReadout, ...webChanges },
             { id: 'bulkexport', group: 'library', title: 'Export files', readout: bulkExportReadout },
