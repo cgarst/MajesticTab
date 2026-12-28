@@ -652,7 +652,7 @@ export function createJamModal(manager, { updateSetting }) {
 
     pillBtn?.addEventListener('click', () => (isOpen() ? close() : open()));
     backdrop.querySelector('#jamModalCloseBtn').addEventListener('click', close);
-    backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
+    backdrop.addEventListener('click', (e) => { if (e.target === backdrop && !backdrop.classList.contains('tool-embedded')) close(); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && isOpen()) close(); });
     body.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && e.target.dataset?.jamRenameFor) saveRename(e.target.dataset.jamRenameFor);

@@ -110,7 +110,7 @@ class MetronomeController {
         $('metronomeToggleBtn')?.addEventListener('click', () => this.open());
         $('metronomeModalCloseBtn')?.addEventListener('click', () => this.close());
         const backdrop = $('metronomeModal');
-        backdrop?.addEventListener('click', (e) => { if (e.target === backdrop) this.close(); });
+        backdrop?.addEventListener('click', (e) => { if (e.target === backdrop && !backdrop.classList.contains('tool-embedded')) this.close(); });
 
         $('metroPlayBtn')?.addEventListener('click', () => this.toggle());
         $('metroTapBtn')?.addEventListener('click', () => this.tap());

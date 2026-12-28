@@ -288,7 +288,7 @@ class PitchCraftTunerController {
         // Close on backdrop click
         const backdrop = document.getElementById('tunerModal');
         backdrop?.addEventListener('click', (e) => {
-            if (e.target === backdrop) {
+            if (e.target === backdrop && !backdrop.classList.contains('tool-embedded')) {
                 this.close();
             }
         });

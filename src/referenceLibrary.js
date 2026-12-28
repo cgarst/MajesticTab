@@ -823,7 +823,7 @@ function ensureReferenceModal() {
     document.body.appendChild(backdrop);
 
     backdrop.addEventListener('click', (e) => {
-        if (e.target === backdrop) closeReferenceModal();
+        if (e.target === backdrop && !backdrop.classList.contains('tool-embedded')) closeReferenceModal();
     });
     backdrop.querySelector('#referenceModalCloseBtn').addEventListener('click', () => closeReferenceModal());
     document.addEventListener('keydown', (e) => {
