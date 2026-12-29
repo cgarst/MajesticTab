@@ -73,6 +73,8 @@ function onEvent(msg) {
             input.value = msg.text;
             input.dispatchEvent(new Event('input', { bubbles: true }));
         }
+    } else if (msg.type === 'open') {
+        window.dispatchEvent(new CustomEvent('majestictab:open-file'));
     } else if (msg.type === 'submit') {
         // The return key on the native field: the page's own form (Open file's web search) runs as if submitted
         searchInput()?.form?.requestSubmit();
@@ -174,7 +176,9 @@ function syncSearch() {
     document.body.classList.toggle('native-search', visible);
     // Under the boot screen only the page's layout is settled; the native field is not shown (and so reports nothing) yet
     if (bootScreenUp()) return;
-    const args = { visible, placeholder: input?.placeholder || 'Search', text: input?.value || '' };
+    // The native Open file button shows when the page's own box has one (the Library, once it has a song)
+    const open = visible && !isPane && Boolean(input.closest('.library-search-box')?.querySelector('.library-open-file'));
+    const args = { visible, placeholder: input?.placeholder || 'Search', text: input?.value || '', open };
     if (isPane && bounds) {
         args.x = bounds.x;
         args.y = bounds.y;

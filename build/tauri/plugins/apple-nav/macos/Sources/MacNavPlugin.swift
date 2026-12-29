@@ -159,7 +159,6 @@ final class MacRailButton: NSControl {
             labelField.font = NSFont.systemFont(ofSize: 10, weight: isSelected ? .semibold : .medium)
             labelField.alignment = .center
             labelField.frame = CGRect(x: 2, y: 5, width: w - 4, height: 14)
-            dotLayer.position = CGPoint(x: 6, y: h / 2)
         }
     }
 }
@@ -323,6 +322,8 @@ final class SearchState: ObservableObject {
     @Published var query: String = ""
     @Published var placeholder: String = "Search any artist, song, or album"
     @Published var focusTick: Int = 0
+    @Published var showOpen: Bool = false
+    var onOpen: (() -> Void)?
     var onSearchChange: ((String) -> Void)?
     var onSubmit: (() -> Void)?
     var onEscape: (() -> Void)?
@@ -410,7 +411,40 @@ struct MacLiquidGlassSearchBar: View {
     @ObservedObject var state: SearchState
     @State private var isFocused = false
 
+    // Two glass shapes, not one: the field, and beside it the Open file button (on the Library only)
     var body: some View {
+        if #available(macOS 26.0, *) {
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    field.glassEffect(.regular, in: Capsule())
+                    if state.showOpen {
+                        openButton.glassEffect(.regular.interactive(), in: Circle())
+                    }
+                }
+            }
+        } else {
+            HStack(spacing: 8) {
+                field.background(.ultraThinMaterial, in: Capsule())
+                if state.showOpen {
+                    openButton.background(.ultraThinMaterial, in: Circle())
+                }
+            }
+        }
+    }
+
+    private var openButton: some View {
+        Button(action: { state.onOpen?() }) {
+            Image(systemName: "folder")
+                .font(.system(size: 15, weight: .medium))
+                .frame(width: 40, height: 40)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help("Open file")
+        .accessibilityLabel("Open file")
+    }
+
+    private var field: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
                 .foregroundColor(.secondary)
@@ -449,7 +483,6 @@ struct MacLiquidGlassSearchBar: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .frame(height: 40)
-        .background(.ultraThinMaterial, in: Capsule())
     }
 }
 
@@ -722,8 +755,9 @@ final class MacNavPlugin: NSObject, WKUIDelegate {
         searchState.focusTick += 1
     }
 
-    func setSearch(visible: Bool, placeholder: String?, text: String?, y: Double?, x: Double?, width: Double?) {
+    func setSearch(visible: Bool, placeholder: String?, text: String?, y: Double?, x: Double?, width: Double?, open: Bool) {
         searchWanted = visible
+        if searchState.showOpen != open { searchState.showOpen = open }
         guard let win = window, let contentView = win.contentView else { return }
 
         let isCustom = (x != nil && width != nil)
@@ -744,6 +778,9 @@ final class MacNavPlugin: NSObject, WKUIDelegate {
                     return nil
                 }
                 if let wv = findWebView(cv) { win.makeFirstResponder(wv) }
+            }
+            searchState.onOpen = { [weak self] in
+                self?.sendEvent(["type": "open"])
             }
             searchState.onSubmit = { [weak self] in
                 self?.sendEvent(["type": "submit"])
@@ -897,7 +934,8 @@ public func appleNavMacSearch(
     hasX: Bool,
     x: Double,
     hasWidth: Bool,
-    width: Double
+    width: Double,
+    open: Bool
 ) {
     let ph = placeholder.map { String(cString: $0) }
     let txt = text.map { String(cString: $0) }
@@ -909,7 +947,8 @@ public func appleNavMacSearch(
             text: txt,
             y: hasY ? y : nil,
             x: hasX ? x : nil,
-            width: hasWidth ? width : nil
+            width: hasWidth ? width : nil,
+            open: open
         )
     }
 }

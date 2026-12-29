@@ -43,6 +43,7 @@ struct SearchArgs: Decodable {
     let placeholder: String?
     let text: String?
     let y: Double? // where the field's top edge sits, in points from the top of the window (a Tools pane); nil = the top band
+    let open: Bool? // the Open file button beside the field (the Library)
 }
 
 struct VisibilityArgs: Decodable {
@@ -108,6 +109,7 @@ final class LayoutProbe: UIView {
 }
 
 class AppleNavPlugin: Plugin, UITabBarDelegate, UISearchBarDelegate {
+    private static let openSize: CGFloat = 44
     private var items: [TabItem] = []
     private var keys: [String] = []
     private var channel: Channel?
@@ -126,6 +128,8 @@ class AppleNavPlugin: Plugin, UITabBarDelegate, UISearchBarDelegate {
 
     private var search: ReportingSearchBar?
     private var searchWanted = false
+    private var openButton: UIButton?
+    private var openWanted = false
     private var searchTop: NSLayoutConstraint?
     private var searchY: CGFloat?
     private var searchBandTop: CGFloat = 8
@@ -161,6 +165,7 @@ class AppleNavPlugin: Plugin, UITabBarDelegate, UISearchBarDelegate {
             // A page that (re)connects starts with no chrome; it says what it wants next (a reload while a score is open must not keep the library's bar)
             self.webHidden = true
             self.searchWanted = false
+            self.openWanted = false
             // ...and hears every value again (its CSS variables start empty), so nothing is skipped as unchanged
             self.lastInset = -1
             self.lastTop = -1
@@ -221,6 +226,7 @@ class AppleNavPlugin: Plugin, UITabBarDelegate, UISearchBarDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
             self.searchWanted = args.visible
+            self.openWanted = args.open ?? false
             self.searchY = args.y.map { CGFloat($0) }
             if args.visible, self.search == nil, let window = self.bar?.superview as? UIWindow { self.makeSearch(in: window) }
             if let search = self.search {
@@ -318,6 +324,31 @@ class AppleNavPlugin: Plugin, UITabBarDelegate, UISearchBarDelegate {
         self.searchLeading = leading
         self.searchTrailing = trailing
         self.searchTop = top
+        makeOpenButton(in: window, beside: field)
+    }
+
+    // The Open file button: its own glass circle beside the field, never inside it
+    private func makeOpenButton(in window: UIWindow, beside field: UISearchBar) {
+        guard #available(iOS 26.0, *) else { return }
+        var config = UIButton.Configuration.glass()
+        config.image = UIImage(systemName: "folder")
+        config.cornerStyle = .capsule
+        config.contentInsets = .zero
+        let button = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in
+            try? self?.channel?.send(["type": "open"])
+        })
+        button.accessibilityLabel = "Open file"
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.isHidden = true
+        button.overrideUserInterfaceStyle = dark ? .dark : .light
+        window.addSubview(button)
+        NSLayoutConstraint.activate([
+            button.leadingAnchor.constraint(equalTo: field.trailingAnchor),
+            button.centerYAnchor.constraint(equalTo: field.searchTextField.centerYAnchor),
+            button.widthAnchor.constraint(equalToConstant: Self.openSize),
+            button.heightAnchor.constraint(equalToConstant: Self.openSize),
+        ])
+        openButton = button
     }
 
     private func fillItems() {
@@ -414,6 +445,7 @@ class AppleNavPlugin: Plugin, UITabBarDelegate, UISearchBarDelegate {
         if rail?.isHidden != railHidden { rail?.isHidden = railHidden }
 
         var barTrailing: CGFloat = -16
+        var fieldTrailing: CGFloat = -16
         if vertical {
             // The strip is the safe-area inset on the bar's physical side (the bar keeps its side in right-to-left)
             let ltr = window.effectiveUserInterfaceLayoutDirection == .leftToRight
@@ -431,7 +463,7 @@ class AppleNavPlugin: Plugin, UITabBarDelegate, UISearchBarDelegate {
             let trailing = onRight ? -(reserved + margin) : -margin
             let leading = onRight ? margin : reserved + margin
             sideReserved = (onRight ? 0 : reserved, onRight ? reserved : 0)
-            if searchTrailing?.constant != trailing { searchTrailing?.constant = trailing }
+            fieldTrailing = trailing
             if searchLeading?.constant != leading { searchLeading?.constant = leading }
         } else {
             sideReserved = (0, 0)
@@ -442,7 +474,7 @@ class AppleNavPlugin: Plugin, UITabBarDelegate, UISearchBarDelegate {
             let leading: CGFloat = wide ? window.safeAreaInsets.left + max(window.safeAreaInsets.left, 20) : 16
             let trailing: CGFloat = wide ? -(window.safeAreaInsets.right + max(window.safeAreaInsets.right, 20)) : -16
             barTrailing = trailing
-            if searchTrailing?.constant != trailing { searchTrailing?.constant = trailing }
+            fieldTrailing = trailing
             if searchLeading?.constant != leading { searchLeading?.constant = leading }
         }
         let statusBottom = window.windowScene?.statusBarManager?.statusBarFrame.maxY ?? 0
@@ -460,9 +492,13 @@ class AppleNavPlugin: Plugin, UITabBarDelegate, UISearchBarDelegate {
         // (the rail's strip carries the status in landscape, so the band above the content is free there too)
         let topConstant: CGFloat = (statusCorner || vertical) ? 28 : max(window.safeAreaInsets.top, statusBottom) + 8
         if !vertical {
-            let trailing: CGFloat = statusCorner ? -statusClear : barTrailing
-            if searchTrailing?.constant != trailing { searchTrailing?.constant = trailing }
+            fieldTrailing = statusCorner ? -statusClear : barTrailing
         }
+        // The button's right edge lines up with where the field's did (the bar draws its field 8pt inside its frame)
+        let showOpen = openWanted && searchWanted && !webHidden && openButton != nil
+        if showOpen { fieldTrailing -= Self.openSize + 8 }
+        if searchTrailing?.constant != fieldTrailing { searchTrailing?.constant = fieldTrailing }
+        if openButton?.isHidden != !showOpen { openButton?.isHidden = !showOpen }
         searchBandTop = topConstant
         // Inside a Tools pane the field sits where the page's own field is, below the pane's header
         let placed = searchY ?? topConstant
@@ -541,6 +577,7 @@ class AppleNavPlugin: Plugin, UITabBarDelegate, UISearchBarDelegate {
         bar?.overrideUserInterfaceStyle = style
         rail?.overrideUserInterfaceStyle = style
         search?.overrideUserInterfaceStyle = style
+        openButton?.overrideUserInterfaceStyle = style
         if let tint = tintColor() { bar?.tintColor = tint }
         railButtons.forEach { $0.setNeedsUpdateConfiguration() }
     }

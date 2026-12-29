@@ -45,6 +45,7 @@ mod desktop {
                 x: f64,
                 has_width: bool,
                 width: f64,
+                open: bool,
             );
         }
 
@@ -136,6 +137,7 @@ mod desktop {
             y: Option<f64>,
             x: Option<f64>,
             width: Option<f64>,
+            open: bool,
         ) {
             let c_ph = placeholder.and_then(|s| CString::new(s).ok());
             let c_txt = text.and_then(|s| CString::new(s).ok());
@@ -157,6 +159,7 @@ mod desktop {
                     x_val,
                     has_width,
                     width_val,
+                    open,
                 )
             }
         }
@@ -268,16 +271,17 @@ mod desktop {
         y: Option<f64>,
         x: Option<f64>,
         width: Option<f64>,
+        open: Option<bool>,
     ) -> Result<(), String> {
         #[cfg(target_os = "macos")]
         {
             if let Ok(plugin) = macos_ffi::get_or_create_plugin(&app) {
-                macos_ffi::search(plugin, visible, placeholder, text, y, x, width);
+                macos_ffi::search(plugin, visible, placeholder, text, y, x, width, open.unwrap_or(false));
             }
         }
         #[cfg(not(target_os = "macos"))]
         {
-            let _ = (app, visible, placeholder, text, y, x, width);
+            let _ = (app, visible, placeholder, text, y, x, width, open);
         }
         Ok(())
     }

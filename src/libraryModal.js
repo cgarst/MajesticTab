@@ -96,6 +96,12 @@ function songHasTabContent(song) {
     return tags.hasAudioFile || tags.hasYouTube || tags.hasStems;
 }
 
+// The Open file button beside the search field: the native one (nativeTabBar.js) and the page's own
+window.addEventListener('majestictab:open-file', () => switchView('openFile'));
+window.addEventListener('click', (e) => {
+    if (e.target.closest?.('.library-open-file')) switchView('openFile');
+});
+
 window.addEventListener('library:refresh', () => {
     if (isLibraryOpen()) {
         renderLibraryModal();
@@ -1580,7 +1586,8 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
         placeholder: 'Search your library',
         searchLabel: 'Search library',
         // No search while the indexing animation is up: there is nothing to search yet
-        showSearch: !(reading && artists.length === 0)
+        showSearch: !(reading && artists.length === 0),
+        openFile: artists.length > 0
     })}
     `;
 
@@ -3087,13 +3094,18 @@ export function libraryViewSwitchHtml(activeTab = null) {
 
 // Shared chrome for every library view: centered view switcher, then its own search box, then (below, via
 // libraryListToolbarHtml) a count on the left and the primary action on the right.
-export function libraryHeaderHtml({ activeTab, searchId, clearId, placeholder, searchLabel, searchDisabled = false, showSearch = true }) {
+export function libraryHeaderHtml({ activeTab, searchId, clearId, placeholder, searchLabel, searchDisabled = false, showSearch = true, openFile = false }) {
     if (!placeholder || placeholder === 'Search your library') {
         placeholder = 'Search any artist, song, or album';
     }
     const switchRow = `<div class="lib-view-switch-row">${libraryViewSwitchHtml(activeTab)}</div>`;
     // Without the field in the page, the native search field (nativeTabBar.js) is hidden too
     if (!showSearch) return switchRow;
+    // Open file has its own button beside the field, on the Library once it has a song (the welcome screen has its
+    // own row for it). On Apple the native field and button (nativeTabBar.js) stand in for this whole box.
+    const openFileBtn = openFile
+        ? `<button type="button" class="library-open-file" title="Open file" aria-label="Open file"><i class="bi-folder2" aria-hidden="true"></i></button>`
+        : '';
     return `${switchRow}
       <div class="library-search-box mb-3">
         <div class="library-search-bar">
@@ -3105,6 +3117,7 @@ export function libraryHeaderHtml({ activeTab, searchId, clearId, placeholder, s
           <kbd class="search-key-hint" aria-hidden="true">/</kbd>
           <button class="search-close-btn" type="button" aria-label="Close search">Cancel</button>
         </div>
+        ${openFileBtn}
       </div>`;
 }
 

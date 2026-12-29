@@ -859,6 +859,14 @@ body.fretboard-open .mobile-playback-dock { bottom: auto !important; }
   gap: 10px; padding: 0 12px !important; color: var(--ink2);
   transition: background-color var(--dur-fast) var(--ease-out);
 }
+.library-search-box { display: flex; gap: 8px; }
+.library-search-box > .library-search-bar { flex: 1; min-width: 0; }
+/* Open file: its own control beside the field, a square of the field's height */
+.library-open-file { flex: none; width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; border: 0; padding: 0; border-radius: var(--r-control, var(--r)); background: var(--s2); color: var(--ink); font-size: 18px; transition: background-color var(--dur-fast) var(--ease-out); }
+@media (hover: hover) { .library-open-file:hover { background: var(--s3); } }
+.library-open-file:active { background: var(--s3); }
+.library-open-file:focus-visible { outline: 2px solid var(--hue); outline-offset: 0; }
+@media (pointer: coarse), (max-width: 576px) { .library-open-file { width: 44px; height: 44px; } }
 .library-search-bar .search-icon { margin: 0; font-size: 15px; color: var(--ink2); }
 .library-search-bar:focus-within { background: var(--s3) !important; outline: 2px solid var(--hue); outline-offset: 0; }
 .library-search-bar .search-input { background: transparent !important; color: var(--ink) !important; border: 0 !important; font-size: 15px; }
