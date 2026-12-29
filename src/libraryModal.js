@@ -1592,7 +1592,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
         searchLabel: 'Search library',
         // No search while the indexing animation is up: there is nothing to search yet
         showSearch: !(reading && artists.length === 0),
-        openFile: artists.length > 0
+        openFile: true
     })}
     `;
 
@@ -3106,8 +3106,7 @@ export function libraryHeaderHtml({ activeTab, searchId, clearId, placeholder, s
     const switchRow = `<div class="lib-view-switch-row">${libraryViewSwitchHtml(activeTab)}</div>`;
     // Without the field in the page, the native search field (nativeTabBar.js) is hidden too
     if (!showSearch) return switchRow;
-    // Open file has its own button beside the field, on the Library once it has a song (the welcome screen has its
-    // own row for it). On iPhone and iPad the native field and button (nativeTabBar.js) stand in for this whole box.
+    // Open file has its own button beside the field, on the Library (the welcome screen also has a row for it). On iPhone and iPad the native field and button (nativeTabBar.js) stand in for this whole box.
     const openFileBtn = openFile
         ? `<button type="button" class="library-open-file" title="Open file" aria-label="Open file"><i class="bi-folder2" aria-hidden="true"></i></button>`
         : '';
@@ -3357,12 +3356,12 @@ export function libraryEmptyWelcomeHtml({ title, subtitle }) {
         <div class="empty-section-header">Other ways to get started</div>
         <div class="empty-action-list" role="list">
           
-          <div class="empty-action-row" id="emptyStateOpenFileBtn" role="button" tabindex="0" aria-label="Open a single file: Play a tab without adding it to your library">
+          <div class="empty-action-row" id="emptyStateOpenFileBtn" role="button" tabindex="0" aria-label="Open a file: Play a tab without adding it to your library">
             <div class="empty-action-icon flex-shrink-0" aria-hidden="true">
               <i class="bi-file-earmark-music"></i>
             </div>
             <div class="empty-action-content">
-              <div class="empty-action-title">Open a single file</div>
+              <div class="empty-action-title">Open a file</div>
               <div class="empty-action-desc">Play a tab without adding it to your library</div>
             </div>
             <i class="bi-chevron-right empty-action-chevron flex-shrink-0" aria-hidden="true"></i>
