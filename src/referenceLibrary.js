@@ -208,13 +208,13 @@ function buildFretboardSvg(scaleKey, rootNote) {
 
     const scale = scaleDefinitions[scaleKey] || scaleDefinitions.majorPentatonic;
     const scaleNotes = scale.intervals;
-    const numFrets = 15;
-    const fretWidth = 56;
+    const numFrets = 24;
+    const fretWidth = 44;
     const stringSpacing = 32;
     const boardHeight = (stringCount - 1) * stringSpacing;
     const startY = 38;
-    const boardWidth = numFrets * fretWidth; // 840
-    const totalWidth = 66 + boardWidth + 30; // 936
+    const boardWidth = numFrets * fretWidth; // 1056
+    const totalWidth = 66 + boardWidth + 30; // 1152
     const totalHeight = startY + boardHeight + 32; // 230 with six strings
 
     // Standard strings: Index 0 is high e, Index 5 is low E (standard tablature)
@@ -234,7 +234,7 @@ function buildFretboardSvg(scaleKey, rootNote) {
     });
     const visualStrings = isFlipped ? [...standardStrings].reverse() : standardStrings;
 
-    let svg = `<svg viewBox="0 0 ${totalWidth} ${totalHeight}" class="ref-fretboard-svg" style="min-width: 840px;" aria-label="Interactive Scale Fretboard">`;
+    let svg = `<svg viewBox="0 0 ${totalWidth} ${totalHeight}" class="ref-fretboard-svg" style="min-width: 1040px;" aria-label="Interactive Scale Fretboard">`;
 
     if (!isLeftHanded) {
         const startX = 66; // Nut x position
@@ -243,12 +243,12 @@ function buildFretboardSvg(scaleKey, rootNote) {
         svg += `<rect x="${startX}" y="${startY}" width="${boardWidth}" height="${boardHeight}" fill="var(--ref-rest)" rx="4" />`;
 
         // Position inlay dots
-        [3, 5, 7, 9, 12, 15].forEach(f => {
+        [3, 5, 7, 9, 12, 15, 17, 19, 21, 24].forEach(f => {
             const cx = startX + (f - 0.5) * fretWidth;
-            if (f === 12) {
+            if (f % 12 === 0) {
                 svg += `<circle cx="${cx}" cy="${startY + boardHeight / 2 - stringSpacing}" r="4.5" fill="var(--border-prominent)" opacity="0.6"/>`;
                 svg += `<circle cx="${cx}" cy="${startY + boardHeight / 2 + stringSpacing}" r="4.5" fill="var(--border-prominent)" opacity="0.6"/>`;
-            } else if (f <= numFrets) {
+            } else {
                 svg += `<circle cx="${cx}" cy="${startY + boardHeight / 2}" r="4.5" fill="var(--border-prominent)" opacity="0.6"/>`;
             }
         });
@@ -294,20 +294,20 @@ function buildFretboardSvg(scaleKey, rootNote) {
             }
         });
     } else {
-        // Left-handed: Nut on right (x = 870), frets extending to the left (to x = 30)
+        // Left-handed: Nut on right (x = 1086), frets extending to the left (to x = 30)
         const boardStartX = 30;
-        const nutX = boardStartX + boardWidth; // 870
+        const nutX = boardStartX + boardWidth; // 1086
 
         // Fretboard body
         svg += `<rect x="${boardStartX}" y="${startY}" width="${boardWidth}" height="${boardHeight}" fill="var(--ref-rest)" rx="4" />`;
 
         // Position inlay dots
-        [3, 5, 7, 9, 12, 15].forEach(f => {
+        [3, 5, 7, 9, 12, 15, 17, 19, 21, 24].forEach(f => {
             const cx = nutX - (f - 0.5) * fretWidth;
-            if (f === 12) {
+            if (f % 12 === 0) {
                 svg += `<circle cx="${cx}" cy="${startY + boardHeight / 2 - stringSpacing}" r="4.5" fill="var(--border-prominent)" opacity="0.6"/>`;
                 svg += `<circle cx="${cx}" cy="${startY + boardHeight / 2 + stringSpacing}" r="4.5" fill="var(--border-prominent)" opacity="0.6"/>`;
-            } else if (f <= numFrets) {
+            } else {
                 svg += `<circle cx="${cx}" cy="${startY + boardHeight / 2}" r="4.5" fill="var(--border-prominent)" opacity="0.6"/>`;
             }
         });
@@ -1136,6 +1136,10 @@ function attachReferenceEventListeners(container) {
             }
         });
     });
+
+    // A left-handed neck has its nut on the right: start a scrolled neck there
+    const neckScroller = container.querySelector('.ref-scales-section .ref-fretboard-scroll-container');
+    if (neckScroller && getIsLeftHanded()) neckScroller.scrollLeft = neckScroller.scrollWidth;
 
     // 8. Scale note audio playback (fretboard notes and scale notes)
     const scalesSection = container.querySelector('.ref-scales-section');
