@@ -35,6 +35,11 @@
           "desc": "Open files from your device or cloud storage app, search the web for tabs, import a folder or browse classical tabs."
         },
         {
+          "slug": "open-file",
+          "title": "Open file",
+          "desc": "Play a tab without adding it to your library."
+        },
+        {
           "slug": "backup-sync",
           "title": "Backup and sync",
           "desc": "Back up your library to one .mtbackup file, or set your library folder inside an externally synced folder."
@@ -138,11 +143,6 @@
           "slug": "metronome",
           "title": "Metronome",
           "desc": "Keep time with tap tempo, time signatures and a visual click."
-        },
-        {
-          "slug": "open-file",
-          "title": "Open file",
-          "desc": "Play a tab without adding it to your library."
         },
         {
           "slug": "classical-tabs",

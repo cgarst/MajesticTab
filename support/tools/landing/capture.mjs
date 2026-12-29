@@ -182,7 +182,7 @@ if (want('hero') && !process.argv.includes('--no-video')) {
   });
   const openPack = async (name) => {
     // a browser keeps no library, so the start screen here is Open, not the library
-    await open({ w: W, h: H, theme: 'Slate Blue', dsf: 2, url: BASE + '/src/', lib: true, ready: 'Open a tab file' });
+    await open({ w: W, h: H, theme: 'Slate Blue', dsf: 2, url: BASE + '/src/', lib: true, ready: 'Open file' });
     await ev(`window.__r = 'pending'; (async () => { try {
       const b = await (await fetch(${JSON.stringify(`${BASE}/tests/${name}`)})).blob();
       const m = await import('/src/mpak.js');

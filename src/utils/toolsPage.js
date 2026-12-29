@@ -42,7 +42,7 @@ export async function releaseEmbeddedTools(keep = false) {
     if (!embedded) return;
     const { id, el, dispose } = embedded;
     embedded = null;
-    if (id === 'openfile' || id === 'classtab' || id === 'bulkexport' || id === 'missingtabs' || id === 'bulkstems' || id === 'missingaudio' || id === 'bulkimport') {
+    if (id === 'classtab' || id === 'bulkexport' || id === 'missingtabs' || id === 'bulkstems' || id === 'missingaudio' || id === 'bulkimport') {
         dispose?.(keep);
         el.remove();
         return;
@@ -62,20 +62,6 @@ export async function releaseEmbeddedTools(keep = false) {
 
 async function openTool(id, pane, onDepth) {
     await releaseEmbeddedTools();
-    if (id === 'openfile') {
-        const { renderOpenFileView } = await import('../openFileModal.js');
-        const el = document.createElement('div');
-        el.className = 'tool-embedded openfile-tool-embedded';
-        renderOpenFileView(el, {
-            onBack: () => {
-                const back = pane.closest('.setshell')?.querySelector('.setback');
-                back?.click();
-            }
-        });
-        pane.appendChild(el);
-        embedded = { id, el };
-        return;
-    }
     if (id === 'classtab') {
         const { renderClasstabTool } = await import('../classtab/classtabTool.js');
         const el = document.createElement('div');

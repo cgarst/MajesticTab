@@ -29,8 +29,6 @@ const COMPOSITE_ROW_SELECTOR = [
     '.library-row-card[data-row-action]',
     '.library-pinned-card',
     '.library-track-row:not(.is-filtered-out)',
-    '.open-file-dropzone',
-    '.open-file-provider-item',
     '.theme-card'
 ].join(', ');
 
@@ -42,8 +40,7 @@ const DUPLICATE_ROW_ACTION_SELECTOR = [
     '.add-single-song-btn',
     '.explore-band-albums-btn',
     '.add-single-track-btn',
-    '.setlist-search-add-btn',
-    '#openFileBrowseBtn'
+    '.setlist-search-add-btn'
 ].join(', ');
 
 const PRIMARY_CONTENT_SELECTOR = [
@@ -54,8 +51,6 @@ const PRIMARY_CONTENT_SELECTOR = [
     '.library-row-card.library-row-clickable',
     '.library-row-card[data-row-action]',
     '.library-track-row:not(.is-filtered-out)',
-    '.open-file-dropzone',
-    '.open-file-provider-item',
     '.theme-card',
     '#newSetlistBtn',
     '#recentsEmptyOpenBtn'
@@ -1130,8 +1125,6 @@ class GamepadManager {
             '.library-pinned-card',
             '.library-track-row:not(.is-filtered-out)',
             '.tab-row',
-            '.open-file-dropzone',
-            '.open-file-provider-item',
             '.theme-card',
             '.dropdown-menu.show .dropdown-item:not(:disabled):not(.disabled)',
             'button:not([disabled]):not([tabindex="-1"])',

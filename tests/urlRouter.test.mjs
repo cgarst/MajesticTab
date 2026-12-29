@@ -91,8 +91,8 @@ updateUrl('tools', 'classtab');
 assert.equal(window.location.hash, '#tools/classtab', 'updateUrl("tools", "classtab") should set #tools/classtab');
 await sleep(150);
 
-updateUrl('tools', 'openfile');
-assert.equal(window.location.hash, '#tools/openfile', 'updateUrl("tools", "openfile") should set #tools/openfile');
+updateUrl('tools', 'bulkimport');
+assert.equal(window.location.hash, '#tools/bulkimport', 'updateUrl("tools", "bulkimport") should set #tools/bulkimport');
 await sleep(150);
 
 updateUrl('tools', 'bulkexport');
@@ -172,11 +172,11 @@ refModal.classList.contains = (c) => c === 'tool-embedded';
 closeReferenceModal();
 assert.equal(window.location.hash, '#tools/classtab', 'closeReferenceModal on embedded tool should not reset URL to #tools');
 
-// 6. openfile and bulkexport routing transitions
-updateUrl('tools', 'openfile');
-assert.equal(window.location.hash, '#tools/openfile', 'updateUrl("tools", "openfile") should set #tools/openfile');
+// 6. bulkimport and bulkexport routing transitions
+updateUrl('tools', 'bulkimport');
+assert.equal(window.location.hash, '#tools/bulkimport', 'updateUrl("tools", "bulkimport") should set #tools/bulkimport');
 updateUrl('tools', 'classtab');
-assert.equal(window.location.hash, '#tools/classtab', 'Switching from openfile to classtab should set #tools/classtab');
+assert.equal(window.location.hash, '#tools/classtab', 'Switching from bulkimport to classtab should set #tools/classtab');
 
 updateUrl('tools', 'bulkexport');
 assert.equal(window.location.hash, '#tools/bulkexport', 'updateUrl("tools", "bulkexport") should set #tools/bulkexport');
@@ -185,9 +185,9 @@ assert.equal(window.location.hash, '#tools/classtab', 'Switching from bulkexport
 
 // 7. openLibraryModal with tools view when hash is already a subroute should not clobber to #tools
 const { openLibraryModal } = await import('../src/libraryModal.js');
-window.location.hash = '#tools/openfile';
+window.location.hash = '#tools/bulkimport';
 try { await openLibraryModal('tools'); } catch (_) {}
-assert.equal(window.location.hash, '#tools/openfile', 'openLibraryModal("tools") should not clobber #tools/openfile to #tools');
+assert.equal(window.location.hash, '#tools/bulkimport', 'openLibraryModal("tools") should not clobber #tools/bulkimport to #tools');
 
 window.location.hash = '#tools/bulkexport';
 try { await openLibraryModal('tools'); } catch (_) {}

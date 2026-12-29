@@ -27,7 +27,6 @@ import { folderRecents, removeFolderRecent, clearFolderRecents, restoreFolderRec
 import { updateFolderAlbumMetadata } from './folderLibraryMusicBrainz.js';
 import { folderLibrarySong, markFolderLibraryStale, folderLibraryReadError, BOOK_NOT_OPENED, BOOKS_NOT_CHANGED, folderLibrarySongs } from './folderLibrarySongs.js';
 import { isIcloudDriveSupported } from './icloudDrive.js';
-import { renderOpenFileView } from './openFileModal.js';
 import { libraryHere, isWebRemote } from './libraryHere.js';
 import { renderSetlistsView, openAddToSetlistModal } from './setlistUi.js';
 import { detectFileMetadata, getTuningInfo, tuningMatchesQuery, setCustomTuningName, isTuningMatchingInstrument, visibleTuningsForSong, visibleTuningLabel } from './utils/tuningUtils.js';
@@ -96,10 +95,11 @@ function songHasTabContent(song) {
     return tags.hasAudioFile || tags.hasYouTube || tags.hasStems;
 }
 
-// The Open file button beside the search field: the native one (nativeTabBar.js) and the page's own
-window.addEventListener('majestictab:open-file', () => switchView('openFile'));
+// The Open file button beside the search field goes straight to the file picker: the native one (nativeTabBar.js) and
+// the page's own
+window.addEventListener('majestictab:open-file', () => openFromProvider('local'));
 window.addEventListener('click', (e) => {
-    if (e.target.closest?.('.library-open-file')) switchView('openFile');
+    if (e.target.closest?.('.library-open-file')) openFromProvider('local');
 });
 
 window.addEventListener('library:refresh', () => {
@@ -161,7 +161,7 @@ if (typeof document !== 'undefined') {
   }, true);
 }
 
-let activeView = 'library'; // 'library', 'recents', 'openFile', 'setlists', 'tools', 'settings'
+let activeView = 'library'; // 'library', 'recents', 'setlists', 'tools', 'settings'
 let libraryBrowseMode = 'artists'; // 'artists' | 'tunings'
 let activeLibraryPane = 'list'; // 'list' | 'songs'
 let selectedArtist = null;
@@ -553,7 +553,7 @@ export async function handleBack() {
                 await renderView();
                 return true;
             }
-        } else if (activeView === 'recents' || activeView === 'openFile' || activeView === 'setlists' || activeView === 'tools' || activeView === 'settings') {
+        } else if (activeView === 'recents' || activeView === 'setlists' || activeView === 'tools' || activeView === 'settings') {
             if (viewHistory.length > 0) {
                 const prev = viewHistory.pop();
                 activeView = prev.view || 'library';
@@ -1324,10 +1324,19 @@ async function renderViewContent(content, { keepScroll = false } = {}) {
         mountSettingsPage(content);
         return;
     }
-    // A browser without its library flag (libraryHere.js): the Library destination is Open a file, and Setlists is not there
-    if (!libraryHere() && ['library', 'recents', 'setlists', 'openFile'].includes(activeView)) {
+    // A browser without its library flag (libraryHere.js): the Library destination only opens a file, and Setlists is not there
+    if (!libraryHere() && ['library', 'recents', 'setlists'].includes(activeView)) {
         activeView = 'library';
-        renderOpenFileView(content, { onBack: null });
+        content.innerHTML = `<div class="library-page-container">
+          <div class="lib-view-switch-row">${libraryViewSwitchHtml('library')}</div>
+          ${libraryEmptyStateHtml({
+              icon: 'bi-folder2-open',
+              title: 'MajesticTab',
+              message: 'Open a tab file from your device.',
+              actionsHtml: '<button type="button" class="btn btn-sm btn-theme-primary px-4 library-open-file-action">Open file</button>'
+          })}
+        </div>`;
+        content.querySelector('.library-open-file-action').addEventListener('click', () => openFromProvider('local'));
         return;
     }
     if (activeView === 'library') {
@@ -1343,10 +1352,6 @@ async function renderViewContent(content, { keepScroll = false } = {}) {
         renderToolsView(content);
     } else if (activeView === 'setlists') {
         return renderSetlistsView(content, { onBack: () => switchView('library'), isCurrent: () => activeView === 'setlists' });
-    } else if (activeView === 'openFile') {
-        renderOpenFileView(content, {
-            onBack: () => switchView('library'),
-        });
     }
 }
 
@@ -1663,7 +1668,7 @@ async function renderLibraryBrowseView(container, { keepScroll = false, keepSong
         });
 
         makeRowAccessible(container.querySelector('#emptyStateCustomSongBtn'), () => startAddCustomSong(''));
-        makeRowAccessible(container.querySelector('#emptyStateOpenFileBtn'), () => switchView('openFile'));
+        makeRowAccessible(container.querySelector('#emptyStateOpenFileBtn'), () => openFromProvider('local'));
 
         makeRowAccessible(container.querySelector('#emptyStateClasstabBtn'), async () => {
             const { openToolOnNextRender } = await import('./utils/toolsPage.js');
@@ -3082,7 +3087,7 @@ const LIBRARY_TABS = [
 ];
 
 // A browser without its library flag (libraryHere.js) has Open and Tools: no library, no setlists
-const OPEN_TAB = { id: 'library', label: 'Open', title: 'Open a tab file', icon: 'bi-folder2-open' };
+const OPEN_TAB = { id: 'library', label: 'Open', title: 'Open a file', icon: 'bi-folder2-open' };
 const libraryTabs = () => (libraryHere() ? LIBRARY_TABS : [OPEN_TAB, ...LIBRARY_TABS.filter((t) => t.id === 'tools')]);
 
 // Desktop view switcher shared by every library page header (phones use the bottom nav instead)
@@ -6168,7 +6173,6 @@ function renderToolsView(container) {
                     url: CLASSTAB_HOME
                 }
             },
-            { id: 'openfile', group: 'library', title: 'Open file' },
             { id: 'bulkimport', group: 'library', title: 'Import files', readout: bulkImportReadout, ...webChanges },
             { id: 'bulkexport', group: 'library', title: 'Export files', readout: bulkExportReadout },
             { id: 'missingtabs', group: 'bulk', title: 'Bulk tab search', readout: missingTabsReadout, ...webChanges },
@@ -6313,7 +6317,7 @@ async function renderRecentsView(container) {
           })}
         </div>
         `;
-        container.querySelector('#recentsEmptyOpenBtn')?.addEventListener('click', () => switchView('openFile'));
+        container.querySelector('#recentsEmptyOpenBtn')?.addEventListener('click', () => openFromProvider('local'));
         return;
     }
 

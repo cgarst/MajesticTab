@@ -24,7 +24,7 @@ test('without a library: writes outside an opened pack stop, and the library scr
     const main = src('main.js');
     assert.match(main, /if \(libraryHere\(\)\) installFolderLibraryHook\(\);/);
     assert.match(main, /classList\?\.toggle\?\.\('no-library', !libraryHere\(\)\)/);
-    assert.match(src('libraryModal.js'), /if \(!libraryHere\(\) && \['library', 'recents', 'setlists', 'openFile'\]\.includes\(activeView\)\)/);
+    assert.match(src('libraryModal.js'), /if \(!libraryHere\(\) && \['library', 'recents', 'setlists'\]\.includes\(activeView\)\)/);
     assert.match(src('saveToLibrary.js'), /Boolean\(libraryHere\(\) && file/);
     assert.match(src('songPin.js'), /libraryHere\(\) \? await pinTarget/);
     const settings = src('utils/settingsPage.js');

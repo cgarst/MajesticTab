@@ -114,7 +114,7 @@ SAMPLER = r"""
       if (settingsOpen) {
         parts.push('settings'); // the Settings page covers whatever is beneath it
       } else if (document.body.classList.contains('library-view-active')) {
-        const view = content && ['.tools-shell', '.setlists-view', '.tunings-view', '.open-file-view', '.collection-root-view'].find((s) => content.querySelector(s));
+        const view = content && ['.tools-shell', '.setlists-view', '.tunings-view', '.collection-root-view'].find((s) => content.querySelector(s));
         parts.push('lib:' + (view || 'empty'));
       } else parts.push('reader');
       for (const e of document.querySelectorAll('.theme-modal-backdrop, .offcanvas, .modal, .controls-page, [role=dialog]')) { if (area(e) > 0.15) parts.push('overlay:' + name(e)); }
