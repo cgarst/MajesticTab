@@ -18,7 +18,7 @@ MajesticTab is a guitar tab reader and practice app. It opens Guitar Pro files (
 ## Download
 
 <p align="center">
-  <a href="https://apps.microsoft.com/detail/9p7mb2c84cfv?referrer=appbadge"><img src="docs/img/ms-store-badge.svg" alt="Get it from Microsoft Store" height="44" valign="middle"></a>&nbsp;&nbsp;<a href="https://apps.apple.com/us/app/majestictab/id6833538312"><img src="docs/img/app-store-badge.svg" alt="Download on the App Store" height="44" valign="middle"></a>
+  <a href="https://apps.microsoft.com/detail/9p7mb2c84cfv?referrer=appbadge"><img src="docs/img/ms-store-badge.svg" alt="Get it from Microsoft Store" height="44" valign="middle"></a>&nbsp;&nbsp;<a href="https://apps.apple.com/us/app/majestictab/id6833538312"><img src="docs/img/app-store-badge.svg" alt="Download on the App Store" height="44" valign="middle"></a>&nbsp;&nbsp;<a href="https://f-droid.org/en/packages/net.zathu.majestictab/"><img src="docs/img/fdroid-badge.svg" alt="Get it on F-Droid" height="44" valign="middle"></a>&nbsp;&nbsp;<a href="https://flatpark.org/apps/net.zathu.majestictab/"><img src="docs/img/flatpark-badge.svg" alt="Get it on FlatPark" height="44" valign="middle"></a>
 </p>
 
 Direct installers and packages are published on [GitHub Releases](https://github.com/cgarst/MajesticTab/releases/latest):
@@ -27,12 +27,12 @@ Direct installers and packages are published on [GitHub Releases](https://github
 | --- | --- | --- |
 | **Windows** | [Microsoft Store](https://apps.microsoft.com/detail/9p7mb2c84cfv) | `.exe`: [x86_64](https://github.com/cgarst/MajesticTab/releases/latest) · [ARM64](https://github.com/cgarst/MajesticTab/releases/latest) |
 | **macOS** | [Mac App Store](https://apps.apple.com/us/app/majestictab/id6833538312) | `.dmg`: [Apple silicon](https://github.com/cgarst/MajesticTab/releases/latest) · [Intel](https://github.com/cgarst/MajesticTab/releases/latest) |
-| **Linux** | — | Flatpak: [x86_64](https://github.com/cgarst/MajesticTab/releases/latest) · [ARM64](https://github.com/cgarst/MajesticTab/releases/latest)<br>AppImage: [x86_64](https://github.com/cgarst/MajesticTab/releases/latest) · [ARM64](https://github.com/cgarst/MajesticTab/releases/latest) |
-| **Android** | F-Droid (coming soon) | `.apk`: [Universal](https://github.com/cgarst/MajesticTab/releases/latest) |
-| **iPhone and iPad** | [App Store](https://apps.apple.com/us/app/majestictab/id6833538312) (universal purchase with Mac) | [Build it yourself](CONTRIBUTING.md#building-native-packages) |
-| **Docker (self-hosted)** | — | [Build with Docker Compose](build/tauri/server/README.md) |
+| **Linux** | [FlatPark](https://flatpark.org/apps/net.zathu.majestictab/) | AppImage: [x86_64](https://github.com/cgarst/MajesticTab/releases/latest) · [ARM64](https://github.com/cgarst/MajesticTab/releases/latest) |
+| **Android** | [F-Droid](https://f-droid.org/en/packages/net.zathu.majestictab/) | `.apk`: [Universal](https://github.com/cgarst/MajesticTab/releases/latest) |
+| **iPhone and iPad** | [App Store](https://apps.apple.com/us/app/majestictab/id6833538312) | [Build it yourself](CONTRIBUTING.md#building-native-packages) |
+| **Docker (self-hosted web app)** | — | [Build with Docker Compose](build/tauri/server/README.md) |
 
-The Linux AppImage needs Ubuntu 24.04, Debian 13, or another system that is at least as new. The Flatpak does not.
+The Linux AppImage needs Ubuntu 24.04, Debian 13, or another system that is at least as new. The Flatpak from FlatPark does not.
 
 **In the Scripting app (iPhone):** MajesticTab also runs inside [Scripting](https://scripting.fun). Import [MajesticTab.scripting](https://github.com/cgarst/MajesticTab/releases/download/scripting-alpha/MajesticTab.scripting) and it updates itself from that link. This version can't open files shared from other apps or Jam.
 

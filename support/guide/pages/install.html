@@ -15,14 +15,20 @@
 </ul>
 
 <h2>Install on Linux</h2>
-<p>MajesticTab is a Flatpak for x86_64 and ARM64. Download the file for your processor from the release page. Then run the following command. Replace <code>FILE</code> with the name of the file you downloaded:</p>
-<pre><code>flatpak install --user FILE</code></pre>
-<p>There is also an AppImage, which needs Ubuntu 24.04, Debian 13, or another system that is at least as new.</p>
-<p>The install also needs the GNOME runtime from Flathub. A file you install this way doesn't update itself.</p>
-<p>On a Steam Deck, run the command in Desktop Mode. MajesticTab supports the Deck's controls. See <a href="pedals-gamepad.html">Foot pedals and game controllers</a>.</p>
+<p>MajesticTab is a Flatpak for x86_64 and ARM64. The easiest way to get it is from <a href="https://flatpark.org/apps/net.zathu.majestictab/">FlatPark</a>, which also keeps it up to date. Run the following commands:</p>
+<pre><code>flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak remote-add --if-not-exists flatpark https://dl.flatpark.org/flatpark.flatpakrepo
+flatpak install flatpark net.zathu.majestictab</code></pre>
+<p>The Flathub line is there for the GNOME runtime, which MajesticTab needs.</p>
+<p>You can also download the AppImage from the release page. It needs Ubuntu 24.04, Debian 13, or another system that is at least as new.</p>
+<p>On a Steam Deck, run the commands in Desktop Mode. MajesticTab supports the Deck's controls. See <a href="pedals-gamepad.html">Foot pedals and game controllers</a>.</p>
 
 <h2>Install on Android</h2>
-<p>Download the <code>.apk</code> file from the release page and open it.</p>
+<p>Choose one of these:</p>
+<ul>
+  <li>Get MajesticTab from <a href="https://f-droid.org/en/packages/net.zathu.majestictab/">F-Droid</a>.</li>
+  <li>Download the <code>.apk</code> file from the release page and open it.</li>
+</ul>
 
 <h2>Install on iPhone and iPad</h2>
 <p>Get MajesticTab from the App Store. One purchase unlocks the app on Mac, iPhone and iPad.</p>
@@ -37,4 +43,4 @@
 </ol>
 
 <h2>Cost</h2>
-<p>MajesticTab is open source. It's free on the Microsoft Store, Linux and direct downloads. On the Apple App Store, a one-time purchase unlocks the app on Mac, iPhone and iPad. MajesticTab has no subscriptions, ads or accounts.</p>
+<p>MajesticTab is open source. It's free on the Microsoft Store, F-Droid, FlatPark and direct downloads. On the Apple App Store, a one-time purchase unlocks the app on Mac, iPhone and iPad. MajesticTab has no subscriptions, ads or accounts.</p>
