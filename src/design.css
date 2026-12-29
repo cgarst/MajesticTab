@@ -2763,25 +2763,30 @@ body.fretboard-open {
 .tuner-instrument-grid, .tuner-selector-row .ref-chip-row { gap: 2px; }
 #tunerModal .btn i { display: none !important; }
 .tuner-selector-row { align-items: center; gap: 8px 24px; }
-.tuner-selector-label, .tuner-calib-group label { text-transform: none !important; letter-spacing: 0 !important; font-size: 13px !important; font-weight: 400 !important; color: var(--ink2) !important; }
-.tuner-modal-body select.tuner-other-select.form-select, .tuner-calib-select {
+.tuner-selector-label { text-transform: none !important; letter-spacing: 0 !important; font-size: 13px !important; font-weight: 400 !important; color: var(--ink2) !important; }
+.tuner-modal-body select.tuner-other-select.form-select {
   min-height: 44px; padding: 0 36px 0 12px !important; border: 0 !important; border-radius: var(--r-control) !important; background-color: var(--ref-rest) !important; color: var(--ink) !important; font-size: 14px !important; box-shadow: none !important;
 }
-.tuner-modal-body select.tuner-other-select.active { background-color: var(--ref-on) !important; background-image: none !important; color: var(--ink) !important; font-weight: 600; }
-.tuner-calib-select { padding-right: 12px !important; }
+.tuner-modal-body select.tuner-other-select.active { background-color: var(--ref-on) !important; color: var(--ink) !important; font-weight: 600; }
 @media (hover: hover) { .tuner-modal-body select.tuner-other-select.form-select:hover { background-color: var(--ref-on) !important; border-color: transparent !important; color: var(--ink) !important; } }
-.tuner-calib-group { display: inline-flex; align-items: center; gap: 8px; border: 0 !important; background: transparent !important; padding: 0 !important; color: var(--ink2) !important; }
 .tuner-instrument-banner { background: transparent !important; border: 0 !important; padding: 0 !important; border-radius: 0 !important; }
 .tuner-banner-title { font-size: 18px; flex-wrap: wrap; }
 .tuner-active-note,
 .tuner-chromatic-note { font-size: 13px; color: var(--ink2); margin-bottom: 12px; }
 .tuner-active-note { margin: 0; font-weight: 400; }
 .tuner-string-btn { background: var(--ref-rest) !important; border: 0 !important; border-radius: var(--r-control) !important; min-height: 56px; }
-.tuner-string-btn.active { background: var(--ref-on) !important; }
+.tuner-string-btn.active, .tuner-string-btn.is-heard { background: var(--ref-on) !important; }
 @media (hover: hover) { .tuner-string-btn:hover { background: var(--ref-on) !important; } }
+.tuner-string-btn { position: relative; overflow: hidden; isolation: isolate; }
+/* How far the two plucks have got: a tone step that fills the button from the left */
+.tuner-string-btn.active::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--ink) 18%, transparent);
+  transform-origin: left; animation: tuner-tone-progress var(--tone-duration) linear forwards;
+}
+@keyframes tuner-tone-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 .tuner-string-note { font-size: 16px; font-weight: 700; color: var(--ink); }
 .tuner-string-hz { font-size: 12px; color: var(--ink2); font-family: inherit !important; font-variant-numeric: tabular-nums; }
-.tuner-string-btn:focus-visible, .tuner-mic-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.tuner-string-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
 .tuner-display-card { background: var(--ref-rest) !important; border: 0 !important; border-radius: var(--r-card) !important; padding: 24px 16px !important; }
 .tuner-cents-meter { background: var(--ref-on); border: 0; height: 12px; border-radius: 6px; }
@@ -2802,8 +2807,6 @@ body.fretboard-open {
 .tuner-status-almost, .tuner-status-off { color: var(--ink2) !important; text-shadow: none !important; }
 .tuner-vol-bar { background: color-mix(in srgb, var(--ink) 14%, transparent); }
 .tuner-vol-bar.is-active { background: var(--ink); box-shadow: none; }
-.tuner-mic-btn { min-height: 44px; padding: 0 28px; border-radius: var(--r-control) !important; letter-spacing: 0 !important; font-size: 15px; font-weight: 600; box-shadow: none !important; }
-.tuner-mic-btn.is-listening { background: var(--ref-on) !important; background-image: none !important; color: var(--ink) !important; border-color: transparent !important; box-shadow: none !important; }
 @media (max-width: 576px) { .tuner-big-note, .metro-bpm { font-size: 4.5rem; } .tuner-big-octave { font-size: 1.6rem; } }
 @media (prefers-reduced-motion: reduce) { .tuner-needle, .tuner-big-note { transition: none; } }
 #tunerModal .theme-modal-close-btn i,
@@ -3628,7 +3631,7 @@ body.library-view-active #viewPill, body.library-view-active #practicePill, body
    so rules that set background-color or the background shorthand do not hide it. */
 :root, [data-theme] { --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 6l4.5 4.5L12.5 6' fill='none' stroke='%23c8c8d0' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 [data-theme="Snow White"] { --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 6l4.5 4.5L12.5 6' fill='none' stroke='%23444450' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
-select.form-select, select.theme-select, select.ref-select, select.tuner-calib-select {
+select.form-select, .library-page-view select.form-select, select.theme-select, select.ref-select {
   -webkit-appearance: none;
   appearance: none;
   background-image: var(--select-chevron) !important;

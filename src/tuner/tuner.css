@@ -153,7 +153,7 @@
 .tuner-strings-row {
   --cols: var(--n, 6);
   display: grid;
-  grid-template-columns: repeat(var(--cols), minmax(0, 64px));
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
   gap: 0.4rem;
 }
 
@@ -424,60 +424,6 @@
   box-shadow: 0 0 6px var(--accent-glow);
 }
 
-/* Action Button */
-.tuner-action-row {
-  margin-top: 1.25rem;
-  display: flex;
-  justify-content: center;
-}
-
-.tuner-mic-btn {
-  padding: 0.65rem 2.2rem;
-  border-radius: 1rem;
-  font-weight: 700;
-  font-size: 1rem;
-  letter-spacing: 0.03em;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.6rem;
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
-}
-
-.tuner-mic-btn.is-listening {
-  background: linear-gradient(135deg, #ef4444, #dc2626) !important;
-  border-color: #ef4444 !important;
-  box-shadow: 0 4px 20px rgba(239, 68, 68, 0.4) !important;
-}
-
-/* Calibration Selector in Header */
-.tuner-calib-group {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.25rem 0.6rem;
-  border-radius: 0.6rem;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--border-subtle);
-  font-size: 0.8rem;
-  color: var(--text-muted, #94a3b8);
-}
-
-.tuner-calib-select {
-  background: transparent;
-  border: none;
-  color: var(--text-primary, #fff);
-  font-size: 0.825rem;
-  font-weight: 600;
-  cursor: pointer;
-  outline: none;
-  padding: 0;
-}
-
-.tuner-calib-select option {
-  background: var(--bg-card-solid, #1e1e2e);
-  color: #fff;
-}
-
 .tuner-controls-col {
   display: flex;
   flex-direction: column;
@@ -485,31 +431,19 @@
   min-width: 0;
 }
 
-/* Wide layout: tuning controls on the left, live readout on the right. It follows the width the tool actually has (a dialog,
-   or the stage on the Tools page), not the window. */
-.tuner-modal-card { container: tool / inline-size; }
-@media (min-width: 768px) {
-  .tuner-modal-card {
-    max-width: 920px;
-  }
-}
-@container tool (min-width: 640px) {
-  .tuner-modal-body {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: start;
-    gap: 1.25rem;
-  }
-
-  /* The live readout leads on the left, as the pulse does in the metronome; the tuning controls sit beside it */
-  .tuner-display-card {
-    order: -1;
-    position: sticky;
-    top: 0;
-  }
+/* One column at every width: the live readout, then the tuning controls. On the Tools page the stage can be far wider than
+   a reading column, so the two stop growing there. */
+.tuner-display-card {
+  order: -1;
 }
 
-/* Short windows: tighten the readout so Start Tuner stays visible */
+.tuner-display-card,
+.tuner-controls-col {
+  width: 100%;
+  max-width: 620px;
+}
+
+/* Short windows: tighten the readout so the strings stay in view */
 @media (min-width: 577px) and (max-height: 800px) {
   .tuner-modal-body {
     padding: 1rem;
@@ -527,15 +461,6 @@
     margin-bottom: 1rem;
   }
 
-  .tuner-action-row {
-    margin-top: 0.85rem;
-  }
-}
-
-.tuner-display-top {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: 0.75rem;
 }
 
 /* --------------------------------------------------------------------------
@@ -569,18 +494,8 @@
     gap: 0.875rem;
   }
 
-  /* Live readout and Start button come first */
   .tuner-display-card {
-    order: -1;
     padding: 0.75rem 0.75rem 1rem;
-  }
-
-  .tuner-display-top {
-    margin-bottom: 0.5rem;
-  }
-
-  .tuner-calib-select {
-    font-size: 16px; /* prevents iOS focus zoom */
   }
 
   .tuner-cents-meter {
@@ -620,24 +535,10 @@
     height: 16px;
   }
 
-  .tuner-action-row {
-    margin-top: 0.85rem;
-  }
-
-  .tuner-mic-btn {
-    width: 100%;
-    justify-content: center;
-    padding: 0.75rem 1rem;
-  }
-
   /* Flatten the nested banner card */
   .tuner-instrument-banner {
     padding: 0.75rem;
     border-radius: 0.875rem;
-  }
-
-  .tuner-strings-row {
-    grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
   }
 
   .tuner-selector-row {

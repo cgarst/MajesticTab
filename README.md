@@ -123,7 +123,8 @@ To run the desktop app in development mode, install [Node.js, Rust, and the Taur
 - [AlphaTab](https://github.com/CoderLine/alphaTab) for Guitar Pro rendering and playback support
 - [chords-db](https://github.com/tombatossals/chords-db) by David Rubert for guitar chord data (MIT License)
 - [Chord Options](https://chordoptions.com/shapes/) for the default movable shape of each chord type (the root position fret patterns only; CC BY 4.0, and the common shapes it lists come from chords-db)
-- [PitchCraft](https://github.com/indjoov/pitchcraft) for chromatic tuner and pitch detection implementation
+- [PitchCraft](https://github.com/indjoov/pitchcraft) for the chromatic tuner
+- [pitchy](https://github.com/ianprime0509/pitchy) by Ian Johnson for the tuner's pitch detection, the McLeod Pitch Method (0BSD)
 - [The Minimal Metronome](https://github.com/ZaneH/metronome) by Zane Helton for the metronome's tempo tapper, time signatures, swing-arm display and keyboard controls
 - [rust_cast](https://github.com/azasypkin/rust-cast) by Aleh Zasypkin for Cast to TV, vendored with one change so receivers with an old certificate format connect (MIT License)
 - [Classtab](https://www.classtab.org/) for the classical guitar tabs and MIDI files in the Classical tab browser; the archive is downloaded by the user and never shipped

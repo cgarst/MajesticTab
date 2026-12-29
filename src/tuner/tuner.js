@@ -2,10 +2,12 @@
 // Vanilla JavaScript port of PitchCraft by Niki Indjov (MIT License)
 // Integrated into MajesticTab with dynamic track tuning detection from loaded Guitar Pro tabs.
 
-import { formatTuningFromMidi, getTuningInfo, getInstrumentMode } from '../utils/tuningUtils.js';
+import { formatTuningFromMidi, getTuningInfo, getInstrumentMode, getDefaultGpStringCount } from '../utils/tuningUtils.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
 import { updateUrl, clearUrl } from '../utils/urlRouter.js';
 import { setAudioSessionCapture, configureAudioSession } from '../utils/iosAudioUnlock.js';
+import { detectPitch, createPitchTracker, pickTarget } from './pitch.js';
+import { pluckSamples, PLUCK_SECONDS, PLUCKS } from './pluck.js';
 
 const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
@@ -104,6 +106,16 @@ const DEFAULT_GUITAR_TUNINGS = [
     { name: 'F Standard', strings: ['F1', 'Bb1', 'Eb2', 'Ab2', 'Db3', 'Gb3', 'Bb3', 'Eb4'] },
     { name: 'Open F#', strings: ['F#1', 'C#2', 'F#2', 'C#3', 'F#3', 'A#3', 'C#4', 'F#4'] }
 ];
+// The browser's call processing treats a sustained note as noise and pumps its level, so the tuner asks for none of it
+const MIC_CONSTRAINTS = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+const REFERENCE_A = 440;
+const DETECT_INTERVAL_MS = 45;
+const TONE_TAIL_MS = 300;     // the reference tone is still in the microphone buffer this long after it stops
+
+const DEFAULT_BASS_TUNINGS = [
+    { name: 'Standard', strings: ['B0', 'E1', 'A1', 'D2', 'G2'] },
+    { name: 'Standard', strings: ['B0', 'E1', 'A1', 'D2', 'G2', 'C3'] }
+];
 const STRING_COUNTS_BY_MODE = { guitar: [6, 7, 8], bass: [4, 5, 6] };
 const DEFAULT_STRING_COUNT = { guitar: 6, bass: 4 };
 
@@ -127,129 +139,14 @@ function noteLettersToStrings(letters) {
     return out.map(midiToNoteName);
 }
 
-// SVG Instrument Icons
-function getInstrumentSvg(type, color = "currentColor", size = 48) {
-    switch (type) {
-        case "guitar":
-            return `
-            <svg width="${size}" height="${size}" viewBox="0 0 120 120" fill="none" aria-hidden="true">
-              <defs>
-                <linearGradient id="pt-guit-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="${color}" stop-opacity="0.9" />
-                  <stop offset="100%" stop-color="${color}" stop-opacity="0.5" />
-                </linearGradient>
-              </defs>
-              <rect x="54" y="5" width="12" height="55" rx="3" fill="${color}" opacity="0.7" />
-              <line x1="57" y1="5" x2="57" y2="60" stroke="#fff" stroke-width="0.5" opacity="0.3" />
-              <line x1="60" y1="5" x2="60" y2="60" stroke="#fff" stroke-width="0.5" opacity="0.3" />
-              <line x1="63" y1="5" x2="63" y2="60" stroke="#fff" stroke-width="0.5" opacity="0.3" />
-              <line x1="54" y1="18" x2="66" y2="18" stroke="#fff" stroke-width="1" opacity="0.4" />
-              <line x1="54" y1="30" x2="66" y2="30" stroke="#fff" stroke-width="1" opacity="0.4" />
-              <line x1="54" y1="42" x2="66" y2="42" stroke="#fff" stroke-width="1" opacity="0.4" />
-              <rect x="50" y="2" width="20" height="8" rx="3" fill="${color}" opacity="0.8" />
-              <circle cx="53" cy="5" r="1.5" fill="#fff" opacity="0.6" />
-              <circle cx="67" cy="5" r="1.5" fill="#fff" opacity="0.6" />
-              <ellipse cx="60" cy="78" rx="28" ry="22" fill="url(#pt-guit-grad)" />
-              <ellipse cx="60" cy="98" rx="32" ry="20" fill="url(#pt-guit-grad)" />
-              <circle cx="60" cy="82" r="10" fill="rgba(0,0,0,0.4)" />
-              <circle cx="60" cy="82" r="11" stroke="${color}" stroke-width="1.5" fill="none" opacity="0.6" />
-              <rect x="52" y="100" width="16" height="3" rx="1" fill="${color}" opacity="0.8" />
-            </svg>`;
-        case "bass":
-            return `
-            <svg width="${size}" height="${size}" viewBox="0 0 120 120" fill="none" aria-hidden="true">
-              <defs>
-                <linearGradient id="pt-bass-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="${color}" stop-opacity="0.9" />
-                  <stop offset="100%" stop-color="${color}" stop-opacity="0.5" />
-                </linearGradient>
-              </defs>
-              <rect x="55" y="3" width="10" height="60" rx="2" fill="${color}" opacity="0.7" />
-              <rect x="51" y="0" width="18" height="8" rx="3" fill="${color}" opacity="0.8" />
-              <circle cx="54" cy="4" r="2" fill="#fff" opacity="0.5" />
-              <circle cx="66" cy="4" r="2" fill="#fff" opacity="0.5" />
-              <line x1="55" y1="20" x2="65" y2="20" stroke="#fff" stroke-width="1" opacity="0.4" />
-              <line x1="55" y1="36" x2="65" y2="36" stroke="#fff" stroke-width="1" opacity="0.4" />
-              <path d="M35 70 Q30 85 38 100 Q48 115 60 115 Q72 115 82 100 Q90 85 85 70 Q82 62 60 62 Q38 62 35 70Z" fill="url(#pt-bass-grad)" />
-              <ellipse cx="50" cy="82" rx="6" ry="8" fill="rgba(0,0,0,0.3)" />
-              <ellipse cx="70" cy="82" rx="6" ry="8" fill="rgba(0,0,0,0.3)" />
-              <rect x="54" y="98" width="12" height="3" rx="1" fill="${color}" opacity="0.8" />
-            </svg>`;
-        case "ukulele":
-            return `
-            <svg width="${size}" height="${size}" viewBox="0 0 120 120" fill="none" aria-hidden="true">
-              <defs>
-                <linearGradient id="pt-uke-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="${color}" stop-opacity="0.9" />
-                  <stop offset="100%" stop-color="${color}" stop-opacity="0.5" />
-                </linearGradient>
-              </defs>
-              <rect x="55" y="8" width="10" height="42" rx="3" fill="${color}" opacity="0.7" />
-              <rect x="52" y="4" width="16" height="9" rx="4" fill="${color}" opacity="0.8" />
-              <ellipse cx="60" cy="72" rx="30" ry="28" fill="url(#pt-uke-grad)" />
-              <circle cx="60" cy="72" r="12" fill="rgba(0,0,0,0.35)" />
-              <rect x="54" y="94" width="12" height="2.5" rx="1" fill="${color}" opacity="0.8" />
-            </svg>`;
-        case "banjo":
-            return `
-            <svg width="${size}" height="${size}" viewBox="0 0 120 120" fill="none" aria-hidden="true">
-              <defs>
-                <linearGradient id="pt-banjo-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="${color}" stop-opacity="0.9" />
-                  <stop offset="100%" stop-color="${color}" stop-opacity="0.5" />
-                </linearGradient>
-              </defs>
-              <rect x="55" y="5" width="10" height="50" rx="2" fill="${color}" opacity="0.7" />
-              <circle cx="60" cy="82" r="30" fill="url(#pt-banjo-grad)" />
-              <circle cx="60" cy="82" r="26" stroke="${color}" stroke-width="1" fill="none" opacity="0.4" />
-              <rect x="54" y="82" width="12" height="3" rx="1" fill="${color}" opacity="0.9" />
-            </svg>`;
-        case "mandolin":
-        case "violin":
-        case "viola":
-        case "cello":
-            return `
-            <svg width="${size}" height="${size}" viewBox="0 0 120 120" fill="none" aria-hidden="true">
-              <defs>
-                <linearGradient id="pt-orch-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="${color}" stop-opacity="0.9" />
-                  <stop offset="100%" stop-color="${color}" stop-opacity="0.5" />
-                </linearGradient>
-              </defs>
-              <rect x="57" y="3" width="6" height="38" rx="2" fill="${color}" opacity="0.7" />
-              <ellipse cx="60" cy="52" rx="22" ry="16" fill="url(#pt-orch-grad)" />
-              <ellipse cx="60" cy="68" rx="16" ry="9" fill="url(#pt-orch-grad)" />
-              <ellipse cx="60" cy="85" rx="26" ry="20" fill="url(#pt-orch-grad)" />
-              <rect x="56" y="96" width="8" height="10" rx="2" fill="${color}" opacity="0.8" />
-            </svg>`;
-        case "chromatic":
-        default:
-            return `
-            <svg width="${size}" height="${size}" viewBox="0 0 120 120" fill="none" aria-hidden="true">
-              <defs>
-                <linearGradient id="pt-chrom-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="${color}" stop-opacity="0.85" />
-                  <stop offset="100%" stop-color="#a855f7" stop-opacity="0.6" />
-                </linearGradient>
-              </defs>
-              <rect x="58" y="55" width="4" height="45" rx="2" fill="${color}" opacity="0.7" />
-              <path d="M50 15 Q50 55 58 55" stroke="${color}" stroke-width="4" fill="none" stroke-linecap="round" opacity="0.85" />
-              <path d="M70 15 Q70 55 62 55" stroke="${color}" stroke-width="4" fill="none" stroke-linecap="round" opacity="0.85" />
-              <path d="M38 25 Q32 35 38 45" stroke="${color}" stroke-width="1.5" fill="none" opacity="0.4" />
-              <path d="M82 25 Q88 35 82 45" stroke="${color}" stroke-width="1.5" fill="none" opacity="0.4" />
-              <circle cx="60" cy="105" r="6" fill="url(#pt-chrom-grad)" />
-            </svg>`;
-    }
-}
-
 class PitchCraftTunerController {
     constructor() {
-        this.referenceA = 440;
         this.instruments = [...BASE_INSTRUMENTS];
         this.selectedInstrument = BASE_INSTRUMENTS[0];
         this.selectedStringIndex = null;
         this.mode = getInstrumentMode();
         this.stringCount = DEFAULT_STRING_COUNT[this.mode];
+        this.chosenStringCount = null;  // picked in the tuner, kept until the app closes
         this.trackInstruments = [];
         this.libraryTunings = [];
 
@@ -258,11 +155,14 @@ class PitchCraftTunerController {
         this.analyser = null;
         this.mediaStream = null;
         this.sourceNode = null;
-        this.isStarting = false;
+        this.startingToken = null;
         this.listenToken = 0;
+        this.micMessage = '';
         this.animFrameId = null;
         this.detectedNote = null;
-        this.volume = 0;
+        this.tracker = createPitchTracker();
+        this.targetNote = null;
+        this.toneEndedAt = 0;
 
         this.initialized = false;
     }
@@ -292,6 +192,21 @@ class PitchCraftTunerController {
                 this.close();
             }
         });
+
+        // The microphone is held only while the tuner is in front: let go in the background, take it again on return
+        const resume = () => {
+            if (!document.hidden && this.isOpen()) this.startListening();
+        };
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) return resume();
+            this.stopListening();
+            this.stopTone();
+        });
+        window.addEventListener('focus', resume);
+        // Opened without a press (a link to the tuner), the audio engine waits for one
+        document.addEventListener('pointerdown', () => {
+            if (this.audioContext?.state === 'suspended') this.audioContext.resume().catch(() => {});
+        }, true);
 
         // Escape key to close
         document.addEventListener('keydown', (e) => {
@@ -417,6 +332,11 @@ class PitchCraftTunerController {
         return (parseInt(m[2], 10) + 1) * 12 + pc;
     }
 
+    isOpen() {
+        const modal = document.getElementById('tunerModal');
+        return Boolean(modal) && modal.style.display !== 'none';
+    }
+
     /**
      * Open Tuner Modal and refresh instrument list
      */
@@ -425,10 +345,9 @@ class PitchCraftTunerController {
         if (!modal) return;
 
         this.mode = getInstrumentMode();
-        if (!STRING_COUNTS_BY_MODE[this.mode].includes(this.stringCount)) this.stringCount = DEFAULT_STRING_COUNT[this.mode];
-        if (this.selectedInstrument && (this.selectedInstrument.type === 'bass') !== (this.mode === 'bass')) {
-            this.selectedInstrument = this.pickDefaultForStringCount(this.stringCount);
-        }
+        // The count chosen here, else the one in Settings ('native' means the usual six, or four on bass)
+        const wanted = this.chosenStringCount ?? parseInt(getDefaultGpStringCount(this.mode), 10);
+        this.stringCount = STRING_COUNTS_BY_MODE[this.mode].includes(wanted) ? wanted : DEFAULT_STRING_COUNT[this.mode];
 
         // Build track instruments for all tracks in opened score
         this.trackInstruments = this.buildTrackInstruments();
@@ -436,12 +355,13 @@ class PitchCraftTunerController {
         if (this.trackInstruments.length > 0) {
             this.selectedInstrument = this.trackInstruments[0];
             this.stringCount = this.selectedInstrument.strings;
-        } else if (!this.selectedInstrument || this.selectedInstrument.isTrackTuning) {
+        } else if (this.selectedInstrument?.strings !== this.stringCount || this.selectedInstrument.isTrackTuning
+                || (this.selectedInstrument.type === 'bass') !== (this.mode === 'bass')) {
             this.selectedInstrument = this.pickDefaultForStringCount(this.stringCount);
         }
 
         this.loadLibraryTunings().then(() => {
-            if (this.selectedInstrument?.isLibraryTuning || !this.selectedInstrument || this.selectedInstrument.id === 'guitar') {
+            if (!this.selectedInstrument?.isTrackTuning) {
                 this.selectedInstrument = this.pickDefaultForStringCount(this.stringCount);
             }
             if (modal.style.display !== 'none') this.renderModalContent();
@@ -456,8 +376,9 @@ class PitchCraftTunerController {
         updateUrl('tools', 'tuner');
 
         // Accessibility focus
-        const firstBtn = modal.querySelector('.tuner-mic-btn');
-        firstBtn?.focus();
+        document.getElementById('tunerModalCloseBtn')?.focus();
+
+        this.startListening();
     }
 
     /**
@@ -522,21 +443,19 @@ class PitchCraftTunerController {
         }
         list.sort((a, b) => b.songCount - a.songCount || a.name.localeCompare(b.name));
 
-        if (this.mode === 'guitar') {
-            const seen = new Set(list.map(t => t.tuning.map(n => this.noteToMidi(n)).join(',')));
-            for (const d of DEFAULT_GUITAR_TUNINGS) {
-                if (seen.has(d.strings.map(n => this.noteToMidi(n)).join(','))) continue;
-                list.push({
-                    id: `default-tuning-${d.strings.length}-${d.name}`,
-                    name: d.name,
-                    tuning: d.strings,
-                    description: `${d.strings.length}-string ${d.name} (${d.strings.join(' ')})`,
-                    strings: d.strings.length,
-                    type: 'guitar',
-                    isLibraryTuning: true,
-                    songCount: 0
-                });
-            }
+        const seen = new Set(list.map(t => t.tuning.map(n => this.noteToMidi(n)).join(',')));
+        for (const d of this.mode === 'bass' ? DEFAULT_BASS_TUNINGS : DEFAULT_GUITAR_TUNINGS) {
+            if (seen.has(d.strings.map(n => this.noteToMidi(n)).join(','))) continue;
+            list.push({
+                id: `default-tuning-${d.strings.length}-${d.name}`,
+                name: d.name,
+                tuning: d.strings,
+                description: `${d.strings.length}-string ${d.name} (${d.strings.join(' ')})`,
+                strings: d.strings.length,
+                type: this.mode,
+                isLibraryTuning: true,
+                songCount: 0
+            });
         }
         this.libraryTunings = list;
         this.refreshInstrumentList();
@@ -551,6 +470,7 @@ class PitchCraftTunerController {
     setStringCount(count) {
         this.stopTone();
         this.stringCount = count;
+        this.chosenStringCount = count;
         const current = this.selectedInstrument;
         if (!current || current.strings !== count) {
             this.selectedInstrument = this.pickDefaultForStringCount(count);
@@ -580,61 +500,33 @@ class PitchCraftTunerController {
         const noteIndex = NOTES.indexOf(note);
         if (noteIndex === -1) return 440;
         const semitonesFromA4 = (octave - 4) * 12 + (noteIndex - 9);
-        return this.referenceA * Math.pow(2, semitonesFromA4 / 12);
+        return REFERENCE_A * Math.pow(2, semitonesFromA4 / 12);
     }
 
     /**
-     * Identify closest musical pitch from detected frequency
+     * Pluck the reference note twice. onEnd runs when it has sounded out, not when stopTone() cuts it short.
      */
-    getClosestNote(freq) {
-        if (!freq || freq < 20 || freq > 5000) return null;
-        const noteNum = 12 * Math.log2(freq / this.referenceA) + 49;
-        const rounded = Math.round(noteNum);
-        const cents = Math.round((noteNum - rounded) * 100);
-        const octave = Math.floor((rounded + 8) / 12);
-        const noteIndex = ((rounded + 8) % 12 + 12) % 12;
-        return {
-            note: NOTES[noteIndex],
-            octave,
-            cents,
-            frequency: freq,
-            fullNote: `${NOTES[noteIndex]}${octave}`
-        };
-    }
-
-    /**
-     * Play synthetic reference tone for selected string
-     */
-    /**
-     * Start a continuous reference tone; it sounds until stopTone() is called.
-     */
-    playTone(freq) {
+    playTone(freq, onEnd) {
         this.stopTone();
         try {
             configureAudioSession(); // heard with the silent switch on
             const ctx = new (window.AudioContext || window.webkitAudioContext)();
-            const osc = ctx.createOscillator();
+            const samples = pluckSamples(freq, ctx.sampleRate);
+            const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
+            buffer.getChannelData(0).set(samples);
+            const source = ctx.createBufferSource();
+            source.buffer = buffer;
             const gain = ctx.createGain();
-
-            // Warm string-like harmonic profile so low guitar/bass notes (e.g. low E at 82Hz)
-            // are clearly audible on mobile/laptop speakers via natural harmonic overtones
-            try {
-                const real = new Float32Array(8);
-                const imag = new Float32Array([0, 1.0, 0.7, 0.5, 0.35, 0.2, 0.1, 0.05]);
-                const wave = ctx.createPeriodicWave(real, imag);
-                osc.setPeriodicWave(wave);
-            } catch {
-                osc.type = "triangle";
-            }
-
-            osc.frequency.setValueAtTime(freq, ctx.currentTime);
-            gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-            gain.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + 0.03);
-
-            osc.connect(gain);
+            source.connect(gain);
             gain.connect(ctx.destination);
-            osc.start();
-            this.tone = { ctx, osc, gain };
+            const tone = { ctx, source, gain };
+            source.onended = () => {
+                if (this.tone !== tone) return;
+                this.stopTone();
+                onEnd?.();
+            };
+            source.start();
+            this.tone = tone;
         } catch (err) {
             console.warn('Tone playback failed:', err);
         }
@@ -646,76 +538,29 @@ class PitchCraftTunerController {
         this.selectedStringIndex = null;
         document.querySelectorAll('.tuner-string-btn.active').forEach(b => b.classList.remove('active'));
         if (!tone) return;
+        this.toneEndedAt = performance.now();
         try {
             const t = tone.ctx.currentTime;
             tone.gain.gain.cancelScheduledValues(t);
             tone.gain.gain.setValueAtTime(Math.max(tone.gain.gain.value, 0.0001), t);
             tone.gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
-            tone.osc.stop(t + 0.1);
+            tone.source.stop(t + 0.1);
             setTimeout(() => { try { tone.ctx.close(); } catch (_) {} }, 200);
         } catch (_) {}
-    }
-
-    /**
-     * PitchCraft Autocorrelation Pitch Detection Algorithm
-     */
-    autoCorrelate(buf, sampleRate) {
-        let size = buf.length;
-        let rms = 0;
-        for (let i = 0; i < size; i++) rms += buf[i] * buf[i];
-        rms = Math.sqrt(rms / size);
-        if (rms < 0.01) return { freq: -1, rms };
-
-        let r1 = 0, r2 = size - 1;
-        const thresh = 0.2;
-        for (let i = 0; i < size / 2; i++) {
-            if (Math.abs(buf[i]) < thresh) { r1 = i; break; }
-        }
-        for (let i = 1; i < size / 2; i++) {
-            if (Math.abs(buf[size - i]) < thresh) { r2 = size - i; break; }
-        }
-
-        buf = buf.slice(r1, r2);
-        size = buf.length;
-        if (size <= 0) return { freq: -1, rms };
-
-        const c = new Float32Array(size);
-        for (let i = 0; i < size; i++) {
-            for (let j = 0; j < size - i; j++) {
-                c[i] += buf[j] * buf[j + i];
-            }
-        }
-
-        let d = 0;
-        while (d < size - 1 && c[d] > c[d + 1]) d++;
-
-        let maxVal = -1, maxPos = -1;
-        for (let i = d; i < size; i++) {
-            if (c[i] > maxVal) { maxVal = c[i]; maxPos = i; }
-        }
-
-        let t0 = maxPos;
-        if (t0 > 0 && t0 < size - 1) {
-            const x1 = c[t0 - 1], x2 = c[t0], x3 = c[t0 + 1];
-            const a = (x1 + x3 - 2 * x2) / 2;
-            const b = (x3 - x1) / 2;
-            if (a !== 0) t0 = t0 - b / (2 * a);
-        }
-
-        return { freq: sampleRate / t0, rms };
     }
 
     /**
      * Start microphone pitch detection
      */
     async startListening() {
-        this.stopTone();
-        if (this.isListening || this.isStarting) return;
-        this.isStarting = true;
+        // A request still waiting counts only if nothing has stopped it since
+        if (this.isListening || this.startingToken === this.listenToken) return;
         const startToken = ++this.listenToken;
+        this.startingToken = startToken;
+        this.micMessage = '';
         try {
             setAudioSessionCapture(true);
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: MIC_CONSTRAINTS });
             // Stop was requested while the permission prompt / capture start was pending
             if (startToken !== this.listenToken) {
                 stream.getTracks().forEach(t => t.stop());
@@ -725,9 +570,12 @@ class PitchCraftTunerController {
 
             const audioContext = new (window.AudioContext || window.webkitAudioContext)();
             this.audioContext = audioContext;
+            // Created after the permission prompt, so it may start suspended
+            if (audioContext.state === 'suspended') audioContext.resume().catch(() => {});
 
             const analyser = audioContext.createAnalyser();
-            analyser.fftSize = 4096;
+            // About 85 ms: two and a half periods of the lowest bass string
+            analyser.fftSize = audioContext.sampleRate > 50000 ? 8192 : 4096;
             this.analyser = analyser;
 
             const source = audioContext.createMediaStreamSource(stream);
@@ -735,44 +583,43 @@ class PitchCraftTunerController {
             this.sourceNode = source;
 
             this.isListening = true;
-            this.updateListeningUI(true);
 
             const buf = new Float32Array(analyser.fftSize);
 
+            this.resetDetection();
+            let detectedAt = 0;
+
             const detect = () => {
                 if (!this.isListening) return;
+                this.animFrameId = requestAnimationFrame(detect);
+
+                const now = performance.now();
+                if (now - detectedAt < DETECT_INTERVAL_MS) return;
+                detectedAt = now;
 
                 analyser.getFloatTimeDomainData(buf);
-                const { freq, rms } = this.autoCorrelate(buf, audioContext.sampleRate);
+                const { freq, rms } = detectPitch(buf, audioContext.sampleRate);
+                this.updateVolumeUI(rms);
 
-                this.volume = Math.min(rms * 5, 1);
-                this.updateVolumeUI(this.volume);
-
-                if (freq > 0) {
-                    const noteInfo = this.getClosestNote(freq);
-                    if (noteInfo) {
-                        this.detectedNote = noteInfo;
-                        this.updatePitchUI(noteInfo);
-                    }
-                }
-
-                this.animFrameId = requestAnimationFrame(detect);
+                // The reference tone would read as a string in perfect tune
+                if (this.tone || now - this.toneEndedAt < TONE_TAIL_MS) return;
+                this.showPitch(freq > 0 ? 69 + 12 * Math.log2(freq / REFERENCE_A) : null, now);
             };
 
             detect();
         } catch (err) {
             console.error("Microphone access failed:", err);
+            if (startToken !== this.listenToken) return;
             // Say what is wrong in words; the raw error stays in the console above
             let message = 'Microphone unavailable.';
             if (!navigator.mediaDevices) message = 'The microphone is not available here.';
             else if (['NotAllowedError', 'SecurityError', 'PermissionDeniedError'].includes(err?.name)) message = 'Microphone access is blocked. Allow it in your system settings.';
             else if (['NotFoundError', 'OverconstrainedError', 'DevicesNotFoundError'].includes(err?.name)) message = 'No microphone found.';
             this.stopListening();
-            const statusEl = document.getElementById('tunerStatusReadout');
-            if (statusEl) statusEl.textContent = message;
-            alert(message);
+            this.micMessage = message;
+            this.resetPitchUI();
         } finally {
-            this.isStarting = false;
+            if (this.startingToken === startToken) this.startingToken = null;
         }
     }
 
@@ -811,27 +658,42 @@ class PitchCraftTunerController {
         setAudioSessionCapture(false);
         this.isListening = false;
         this.detectedNote = null;
-        this.volume = 0;
+        this.tracker.reset();
+        this.targetNote = null;
 
-        this.updateListeningUI(false);
         this.resetPitchUI();
         this.updateVolumeUI(0);
     }
 
-    updateListeningUI(isListening) {
-        const btn = document.getElementById('tunerMicBtn');
-        if (!btn) return;
-
-        if (isListening) {
-            btn.classList.add('is-listening');
-            btn.textContent = 'Stop tuner';
-        } else {
-            btn.classList.remove('is-listening');
-            btn.textContent = 'Start tuner';
-        }
+    resetDetection() {
+        this.tracker.reset();
+        this.targetNote = null;
+        this.detectedNote = null;
+        this.resetPitchUI();
     }
 
-    updateVolumeUI(volume) {
+    showPitch(reading, now) {
+        const midi = this.tracker.push(reading, now);
+        if (midi === null) {
+            if (this.detectedNote) this.resetDetection();
+            return;
+        }
+        const strings = (this.selectedInstrument?.tuning || []).map(n => this.noteToMidi(n));
+        const { note, cents, stringIndex } = pickTarget(midi, strings, this.targetNote);
+        this.targetNote = note;
+        this.detectedNote = {
+            note: NOTES[((note % 12) + 12) % 12],
+            octave: Math.floor(note / 12) - 1,
+            cents,
+            stringIndex,
+            frequency: REFERENCE_A * Math.pow(2, (midi - 69) / 12)
+        };
+        this.updatePitchUI(this.detectedNote);
+    }
+
+    updateVolumeUI(rms) {
+        // In decibels, so a quiet instrument still moves the meter
+        const volume = rms > 0 ? Math.max(0, Math.min(1, (20 * Math.log10(rms) + 60) / 48)) : 0;
         const bars = document.querySelectorAll('.tuner-vol-bar');
         const activeCount = Math.round(volume * bars.length);
         bars.forEach((bar, idx) => {
@@ -852,6 +714,10 @@ class PitchCraftTunerController {
 
         if (!needle || !noteEl) return;
 
+        document.querySelectorAll('.tuner-string-btn').forEach((b, i) => {
+            b.classList.toggle('is-heard', i === noteInfo.stringIndex);
+        });
+
         // Needle position (-50 to +50 cents mapped to 0% to 100%)
         const clampedCents = Math.max(-50, Math.min(50, noteInfo.cents));
         needle.style.setProperty('--needle', `${clampedCents}%`);
@@ -870,7 +736,8 @@ class PitchCraftTunerController {
         let statusText = '';
         let statusClass = '';
 
-        if (absCents <= 5) {
+        // Once in tune it stays so a little past the mark, so the word does not flicker
+        if (absCents <= (noteEl.classList.contains('is-in-tune') ? 8 : 5)) {
             statusText = 'In tune';
             statusClass = 'tuner-status-in-tune';
         } else if (absCents <= 15) {
@@ -903,6 +770,8 @@ class PitchCraftTunerController {
         const statusEl = document.getElementById('tunerStatusReadout');
         const centsEl = document.getElementById('tunerCentsReadout');
 
+        document.querySelectorAll('.tuner-string-btn.is-heard').forEach(b => b.classList.remove('is-heard'));
+
         if (needle) {
             needle.style.setProperty('--needle', '0%');
             const meter = document.getElementById('tunerCentsMeter');
@@ -913,7 +782,7 @@ class PitchCraftTunerController {
         if (octaveEl) octaveEl.textContent = '';
         if (freqEl) freqEl.textContent = 'Play a note';
         if (statusEl) {
-            statusEl.textContent = 'Waiting for audio';
+            statusEl.textContent = this.micMessage || 'Waiting for audio';
             statusEl.className = 'tuner-status-readout';
         }
         if (centsEl) centsEl.textContent = '';
@@ -956,6 +825,7 @@ class PitchCraftTunerController {
             }).join('')
             : '<span class="tuner-chromatic-note">Chromatic mode detects every note in any pitch range.</span>';
 
+        container.style.setProperty('--tone-duration', `${PLUCK_SECONDS * PLUCKS}s`);
         container.innerHTML = `
           <div class="tuner-controls-col">
           <!-- Instrument Carousel / Grid -->
@@ -988,20 +858,6 @@ class PitchCraftTunerController {
 
           <!-- Real-Time Chromatic Pitch & Cents Display -->
           <div class="tuner-display-card">
-            <div class="tuner-display-top">
-              <div class="tuner-calib-group" title="Reference Pitch Calibration for A4">
-                <label for="tunerCalibSelect" class="mb-0">A4</label>
-                <select id="tunerCalibSelect" class="tuner-calib-select" aria-label="Reference pitch for A4">
-                  <option value="432">432 Hz</option>
-                  <option value="435">435 Hz</option>
-                  <option value="438">438 Hz</option>
-                  <option value="440">440 Hz</option>
-                  <option value="442">442 Hz</option>
-                  <option value="444">444 Hz</option>
-                </select>
-              </div>
-            </div>
-
             <!-- Cents Meter Bar -->
             <div class="tuner-cents-meter" id="tunerCentsMeter" role="meter" aria-label="Tuning offset in cents" aria-valuemin="-50" aria-valuemax="50" aria-valuenow="0" aria-valuetext="No note">
               <div class="tuner-center-target"></div>
@@ -1021,17 +877,12 @@ class PitchCraftTunerController {
             </div>
 
             <div class="tuner-freq-readout" id="tunerFreqReadout">Play a note</div>
-            <div class="tuner-status-readout" id="tunerStatusReadout">Ready</div>
+            <div class="tuner-status-readout" id="tunerStatusReadout" role="status">Waiting for audio</div>
             <div class="tuner-cents-readout" id="tunerCentsReadout"></div>
 
             <!-- Volume Audio Input Meter -->
             <div class="tuner-volume-meter" aria-hidden="true">
               ${Array.from({ length: 14 }).map(() => '<div class="tuner-vol-bar"></div>').join('')}
-            </div>
-
-            <!-- Start / Stop Listening Button -->
-            <div class="tuner-action-row">
-              <button type="button" class="btn btn-theme-primary tuner-mic-btn" id="tunerMicBtn">Start tuner</button>
             </div>
           </div>
         `;
@@ -1063,6 +914,7 @@ class PitchCraftTunerController {
                 const noteStr = inst.tuning[strIdx];
                 if (!noteStr) return;
                 this.playTone(this.getNoteFrequency(noteStr));
+                if (!this.tone) return;
                 this.selectedStringIndex = strIdx;
                 container.querySelectorAll('.tuner-string-btn').forEach((b, i) => {
                     b.classList.toggle('active', i === strIdx);
@@ -1070,25 +922,9 @@ class PitchCraftTunerController {
             });
         });
 
-        const micBtn = container.querySelector('#tunerMicBtn');
-        micBtn?.addEventListener('click', () => {
-            if (this.isListening) {
-                this.stopListening();
-            } else {
-                this.startListening();
-            }
-        });
-
-        // Calibration selector in the display card
-        const calibSelect = document.getElementById('tunerCalibSelect');
-        if (calibSelect) {
-            calibSelect.value = String(this.referenceA);
-            calibSelect.onchange = (e) => {
-                this.stopTone();
-                this.referenceA = Number(e.target.value) || 440;
-                this.renderModalContent();
-            };
-        }
+        // A new tuning starts the reading afresh
+        if (this.isListening) this.resetDetection();
+        else this.resetPitchUI();
     }
 }
 
