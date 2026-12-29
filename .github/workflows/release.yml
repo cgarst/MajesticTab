@@ -212,6 +212,10 @@ jobs:
       # The updater reads each signature from latest.json, so the .sig files are not release assets.
       - name: Drop updater signature files
         run: rm -f artifacts/*.sig
+      # Stable Flatpak users install from FlatPark, which takes the .tar.gz of the same build, so no bundle is attached.
+      # Alpha releases keep theirs: the Zathu Flatpak repo is built from them.
+      - name: Drop Flatpak bundles
+        run: rm -f artifacts/*.flatpak
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -225,32 +229,12 @@ jobs:
           if [ "$FULL" != "true" ]; then latest=(--latest=false); fi
           gh release create "$GITHUB_REF_NAME" artifacts/* --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md "${latest[@]}"
 
-  # Add the release's Flatpak bundles to the Zathu Flatpak repo (flatpak.zathu.net, built by cgarst/zathu-flatpak, which
-  # downloads the *.flatpak assets from this release). Needs the FLATPAK_REPO_TOKEN secret: a fine-grained token with
-  # Contents read/write on cgarst/zathu-flatpak. Skipped when it is missing.
-  publish-flatpak:
-    needs: [verify, publish]
-    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.verify.outputs.full == 'true' }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Publish to the Zathu Flatpak repo
-        env:
-          GH_TOKEN: ${{ secrets.FLATPAK_REPO_TOKEN }}
-        run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::warning::FLATPAK_REPO_TOKEN secret is not set; skipping the Flatpak repo update"
-            exit 0
-          fi
-          gh api repos/cgarst/zathu-flatpak/dispatches -f event_type=publish-flatpak \
-            -f "client_payload[source_repo]=${{ github.repository }}" \
-            -f "client_payload[tag]=${GITHUB_REF_NAME}"
-
   # Open the next version on main once every channel above has finished and at least one store or distribution channel
   # published successfully, so a single failed channel (re-run it afterwards) does not leave main on a released version and
   # break the beta workflow (beta.yml). A bump commit pushed with the workflow token does
   # not start other workflows, so it does not trigger an alpha build. Skipped when main has already moved past this version.
   bump-next:
-    needs: [build, store, publish-msstore, publish-appstore-ios, publish-appstore-mac, publish, publish-flatpak]
+    needs: [build, store, publish-msstore, publish-appstore-ios, publish-appstore-mac, publish]
     if: >-
       ${{ !cancelled() && (needs.publish-msstore.result == 'success' ||
       needs.publish-appstore-ios.result == 'success' || needs.publish-appstore-mac.result == 'success' ||

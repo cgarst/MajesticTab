@@ -123,7 +123,9 @@ jobs:
               --notes "MajesticTab for the Scripting app, rebuilt from main. Import MajesticTab.scripting in Scripting; it updates itself from here."
           gh release upload scripting-alpha dist/scripting/MajesticTab.scripting --clobber
 
-  # Put the alpha Flatpak bundles on the `alpha` branch of the Zathu Flatpak repo (see release.yml for the token).
+  # Put the alpha Flatpak bundles on the `alpha` branch of the Zathu Flatpak repo (flatpak.zathu.net,
+  # built by cgarst/zathu-flatpak, which downloads the *.flatpak assets from the release; stable is on FlatPark). Needs the
+  # FLATPAK_REPO_TOKEN secret: a fine-grained token with Contents read/write on cgarst/zathu-flatpak.
   publish-flatpak:
     needs: [check, publish]
     runs-on: ubuntu-latest
