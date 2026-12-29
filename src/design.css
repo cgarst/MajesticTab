@@ -3779,7 +3779,8 @@ select.form-select[multiple], select.form-select[size]:not([size="1"]) { backgro
 .tauri-windows body.library-view-active { background: var(--s1) !important; }
   .tauri-macos body.library-view-active .library-bottom-nav,
 .tauri-windows body.library-view-active .library-bottom-nav { top: 0; }
-  .tauri-macos body.library-view-active .library-bottom-nav { padding-top: 48px; }
+  /* Room for the traffic lights, which fullscreen hides: the rail then starts where it does elsewhere */
+  .tauri-macos:not(.window-fullscreen) body.library-view-active .library-bottom-nav { padding-top: 48px; }
 }
 #ytDropdownPanel [hidden] { display: none !important; }
 
