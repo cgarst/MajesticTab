@@ -152,6 +152,7 @@ final class MacRailButton: NSControl {
             labelField.alignment = .left
             labelField.frame = CGRect(x: 48, y: (h - 18) / 2, width: max(0, w - 60), height: 18)
             dotLayer.position = CGPoint(x: 8, y: h / 2)
+            dotLayer.opacity = 1
         } else {
             // Compact pill (76pt rail)
             let iconSize: CGFloat = 22
@@ -159,6 +160,7 @@ final class MacRailButton: NSControl {
             labelField.font = NSFont.systemFont(ofSize: 10, weight: isSelected ? .semibold : .medium)
             labelField.alignment = .center
             labelField.frame = CGRect(x: 2, y: 5, width: w - 4, height: 14)
+            dotLayer.opacity = 0 // icon stacked over label: the tone step alone marks it
         }
     }
 }

@@ -73,7 +73,7 @@ Check the upstream license first. Only port code whose license allows it, and ke
 
 ### The look in one paragraph
 
-On all five targets the UI is: flat, tone steps instead of outlines, colour only on the primary action, the playhead and the active-item dot, rows not cards, no pills or decorative glyphs, one primary action and one title per screen, sentence case. Look CSS goes in `src/design.css`, never `style.css`. The notation is never restyled. The full rules are in `agents/ui-principles.md`.
+On all five targets the UI is: flat, tone steps instead of outlines, colour only on the primary action, the playhead and the inlay dot (on a selected row or a changed setting, never on a stacked nav item), rows not cards, no pills or decorative glyphs, one primary action and one title per screen, sentence case. Look CSS goes in `src/design.css`, never `style.css`. The notation is never restyled. The full rules are in `agents/ui-principles.md`.
 
 ### Debugging
 
