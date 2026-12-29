@@ -4995,24 +4995,14 @@ body.phone-reader #screenRow:not(:has(#castPill:not([style*="none"]))) { display
    of the HTML one. It overlays the page, so pages reserve its height, reported by the native side. Only this system
    chrome is glass; everything the web draws stays flat. If the native bar fails or is unavailable the class is never
    set and the HTML bar stays. */
-body.native-tabbar .library-bottom-nav,
-body.native-rail .library-bottom-nav { display: none !important; }
+body.native-tabbar .library-bottom-nav { display: none !important; }
 /* Wider than a phone (the iPhone Duo's strip layouts): the native rail replaces the web rail, so the page keeps no room for it */
-body.native-tabbar,
-body.native-rail { --rail-w: 0px; }
+body.native-tabbar { --rail-w: 0px; }
 /* On iOS (iPhone Duo), the native rail sits in the side safe area reported by the plugin */
 html.tauri-ios body.native-tabbar.library-view-active #libraryPage,
-html.tauri-ios body.native-rail.library-view-active #libraryPage,
-body.native-tabbar:not(.native-rail).library-view-active #libraryPage {
+body.native-tabbar.library-view-active #libraryPage {
   padding-left: max(env(safe-area-inset-left, 0px), var(--native-rail-left, 0px));
   padding-right: max(env(safe-area-inset-right, 0px), var(--native-rail-right, 0px));
-}
-/* On macOS, the native rail sits on the left */
-html.tauri-macos body.native-rail.library-view-active #libraryPage {
-  padding-left: var(--native-rail-w, 88px) !important;
-}
-html.tauri-macos body.native-rail.library-view-active #topBar {
-  padding-left: var(--native-rail-w, 88px) !important;
 }
 /* The horizontal bar overlays the page at every width, so pages reserve its height; the side rail is already a safe-area inset */
 html:not(.native-vertical) body.native-tabbar.library-view-active .library-page-body { padding-bottom: calc(var(--native-tabbar-h, 83px) + 1rem) !important; }
@@ -6779,8 +6769,7 @@ body.library-view-active .lib-status:not([hidden]) { display: flex; flex-directi
   body.library-view-active.lib-status-strip .library-page-body { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 11rem) !important; }
 }
 /* The system's own tab bar (iPhone) and sidebar (Mac) cannot be drawn in: sit just above or beside them */
-html:not(.native-vertical) body.native-tabbar:not(.native-rail).library-view-active .lib-status { left: 12px; right: 12px; width: auto; bottom: calc(var(--native-tabbar-h, 83px) + 4px); }
-html:not(.native-vertical) body.native-tabbar:not(.native-rail).library-view-active .lib-status.is-large { margin-bottom: 4px; padding: 12px 14px; border-radius: var(--r-card); background: var(--s2); box-shadow: var(--shadow-float); }
-body.native-rail.library-view-active .lib-status, html.native-vertical body.native-tabbar.library-view-active .lib-status { left: calc(var(--native-rail-w, var(--native-rail-left, 88px)) + 12px); right: auto; width: 220px; bottom: 12px; }
-body.native-rail.library-view-active .lib-status.is-large, html.native-vertical body.native-tabbar.library-view-active .lib-status.is-large { padding: 12px 14px; border-radius: var(--r-card); background: var(--s2); box-shadow: var(--shadow-float); }
-body.native-rail .lib-status .lib-status-title, body.native-rail .lib-status .lib-status-count { display: block; }
+html:not(.native-vertical) body.native-tabbar.library-view-active .lib-status { left: 12px; right: 12px; width: auto; bottom: calc(var(--native-tabbar-h, 83px) + 4px); }
+html:not(.native-vertical) body.native-tabbar.library-view-active .lib-status.is-large { margin-bottom: 4px; padding: 12px 14px; border-radius: var(--r-card); background: var(--s2); box-shadow: var(--shadow-float); }
+html.native-vertical body.native-tabbar.library-view-active .lib-status { left: calc(var(--native-rail-left, 88px) + 12px); right: auto; width: 220px; bottom: 12px; }
+html.native-vertical body.native-tabbar.library-view-active .lib-status.is-large { padding: 12px 14px; border-radius: var(--r-card); background: var(--s2); box-shadow: var(--shadow-float); }

@@ -481,8 +481,8 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
             .build(),
     );
 
-    // System navigation chrome for the library destinations (Liquid Glass on iOS 26+ and macOS Tahoe+); see plugins/apple-nav.
-    #[cfg(any(target_os = "ios", target_os = "macos"))]
+    // System navigation chrome for the library destinations (Liquid Glass on iOS 26+); see plugins/apple-nav.
+    #[cfg(target_os = "ios")]
     let builder = builder.plugin(tauri_plugin_apple_nav::init());
 
     // Folders chosen with Android's folder picker, reached by content URI (src/storage/safFolderStore.js).

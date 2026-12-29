@@ -1,8 +1,8 @@
 // nativeTabBar.js
-// The Apple (iOS and macOS) app's navigation chrome for the library destinations: system UITabBar (iOS 26+)
-// or AppKit Liquid Glass Navigation Rail & Search Bar (macOS Tahoe+) instead of the HTML navigation bar.
-// Only this system chrome is glass; web content stays flat. The native side is build/tauri/plugins/apple-nav.
-// Everywhere else, and on older OS versions, the HTML navigation stays.
+// The iPhone and iPad app's navigation chrome for the library destinations: the system UITabBar and search field
+// (iOS 26+, Liquid Glass) instead of the HTML navigation bar. Only this system chrome is glass; web content stays flat.
+// The native side is build/tauri/plugins/apple-nav. Everywhere else, the Mac app included, and on older OS versions,
+// the HTML navigation stays.
 //
 // The HTML bar remains the source of truth for what a tap does: a native tap clicks the matching HTML button, so
 // navigation, Settings and the "leave Settings" handling stay in one place (libraryModal.js).
@@ -20,10 +20,9 @@ const TABS = [
 const tauri = () => (typeof window !== 'undefined' ? window.__TAURI__ : undefined);
 
 let state = 'idle'; // idle | starting | on | unsupported
-let verticalMode = false; // the system keeps its bars in a vertical strip (iPhone Duo / macOS); the native side reports it
+let verticalMode = false; // the system keeps its bars in a vertical strip (iPhone Duo); the native side reports it
 let activeKey = 'library';
 let wantVisible = false;
-let wantDim = null; // a dialog is open beside the macOS rail: how dark the rail is (the scrim's alpha), else null
 let shown = null; // what the native bar was last told, to skip repeats
 let visibilityTimer = 0;
 let firstVisibilitySent = false;
@@ -36,8 +35,6 @@ function onEvent(msg) {
     if (!msg) return;
     if (msg.type === 'height') {
         document.documentElement.style.setProperty('--native-tabbar-h', `${Math.round(msg.value)}px`);
-    } else if (msg.type === 'width') {
-        document.documentElement.style.setProperty('--native-rail-w', `${Math.round(Number(msg.value))}px`);
     } else if (msg.type === 'corner') {
         // The system's status cluster sits in the top-right corner (iPhone Duo upright); the reader's top bar stays left of it
         const width = Math.round(Number(msg.value));
@@ -78,9 +75,6 @@ function onEvent(msg) {
     } else if (msg.type === 'submit') {
         // The return key on the native field: the page's own form (Open file's web search) runs as if submitted
         searchInput()?.form?.requestSubmit();
-    } else if (msg.type === 'pointer') {
-        // The pointer is on the native rail, which the page cannot see: drop hover styles until it moves in the page again
-        document.documentElement.classList.toggle('pointer-out', !!msg.inside);
     } else if (msg.type === 'selected') {
         // Same path as a tap on the HTML bar
         const selector = msg.key === 'settings' ? '#libraryNavSettingsBtn' : `[data-lib-tab="${msg.key}"]`;
@@ -153,8 +147,7 @@ function storedSearchTop() {
         const saved = Number(localStorage.getItem(SEARCH_TOP_KEY));
         if (saved > 0) return saved;
     } catch (_) {}
-    // The macOS field always reports 68; a first launch there has nothing stored yet
-    return document.documentElement.classList.contains('tauri-macos') ? 68 : 0;
+    return 0;
 }
 let lastSearchTop = storedSearchTop();
 let lastSearch = '';
@@ -192,23 +185,18 @@ function syncSearch() {
 
 function applyVisibility() {
     if (state !== 'on') return;
-    const isMac = document.documentElement.classList.contains('tauri-macos') ||
-                  (typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform) && !isIOSDevice());
-    const inLibrary = document.body.classList.contains('library-view-active');
-    document.body.classList.toggle('native-tabbar', inLibrary);
-    document.body.classList.toggle('native-rail', inLibrary && isMac);
+    document.body.classList.toggle('native-tabbar', document.body.classList.contains('library-view-active'));
     const hidden = !wantVisible;
-    const dim = hidden ? null : wantDim;
-    const key = `${hidden}|${dim}`;
+    const key = String(hidden);
     if (shown === key) return;
     shown = key;
-    // The native bar is a separate AppKit view: told at once, it changes before the page does, because opening a song
+    // The native bar is a separate UIKit view: told at once, it changes before the page does, because opening a song
     // keeps the main thread busy and the page only repaints when that ends (the glass went, then the library sat there
     // for half a second, then the reader cut in). Wait for the page's own next paint so both change in the same frame.
     // The first call (boot) is not a transition and goes straight through.
     const send = () => {
         if (shown !== key) return; // told something else since
-        invoke('visibility', { hidden, dim }).catch(() => {});
+        invoke('visibility', { hidden }).catch(() => {});
     };
     if (visibilityTimer) clearTimeout(visibilityTimer);
     visibilityTimer = 0;
@@ -230,9 +218,9 @@ function refreshAll() {
     syncSearch();
 }
 
-// The native bar belongs to the library at every width (phones, iPads, the iPhone Duo in portrait, macOS):
+// The native bar belongs to the library at every width (phones, iPads, the iPhone Duo in portrait):
 // A dialog floating over the library (such as the From URL box): the glass bar and field are native views above the
-// page, so they would sit on top of it (the macOS rail can stay, see railDim). Embedded Tools panes and Settings data tasks are not floating.
+// page, so they would sit on top of it. Embedded Tools panes and Settings data tasks are not floating.
 const FLOATING_DIALOG = '.theme-modal-backdrop:not(.tool-embedded):not(.is-embedded):not(.is-closing)';
 function floatingDialogs() {
     return Array.from(document.querySelectorAll(FLOATING_DIALOG)).filter(el => {
@@ -243,26 +231,6 @@ function floatingDialogs() {
         const rect = el.getBoundingClientRect();
         return rect.width > 0 && rect.height > 0;
     });
-}
-
-// The macOS rail stays up beside a dialog, darkened like the page under its scrim. Returns that darkness, or null when
-// the rail has to go: a dialog reaches over it, or it is not one of ours (the Drive picker) so its box is unknown.
-function railDim() {
-    if (!document.documentElement.classList.contains('tauri-macos')) return null;
-    if (document.body.classList.contains('drive-picker-active') || document.body.classList.contains('picker-open')) return null;
-    const dialogs = floatingDialogs();
-    if (!dialogs.length) return null;
-    const railWidth = parseFloat(document.documentElement.style.getPropertyValue('--native-rail-w')) || 0;
-    let dim = 0;
-    for (const dialog of dialogs) {
-        const card = dialog.querySelector('.theme-modal-card');
-        if (!card || card.getBoundingClientRect().left < railWidth) return null;
-        const color = getComputedStyle(dialog).backgroundColor.match(/[\d.]+/g)?.map(Number) || [];
-        // Stacked scrims darken on top of each other
-        const alpha = color.length === 4 ? color[3] : color.length === 3 ? 1 : 0;
-        dim = 1 - (1 - dim) * (1 - alpha);
-    }
-    return Math.round(dim * 100) / 100;
 }
 
 function dialogOpen() {
@@ -283,7 +251,7 @@ function layoutWanted() {
            !dialogOpen();
 }
 
-// The boot screen in index.html covers the whole window: the native rail and search field are native views above the
+// The boot screen in index.html covers the whole window: the bar and search field are native views above the
 // page, so they wait until it is gone
 function bootScreenUp() {
     const splash = document.getElementById('bootSplash');
@@ -292,10 +260,7 @@ function bootScreenUp() {
 
 function updateWanted() {
     const inLibrary = !bootScreenUp() && document.body.classList.contains('library-view-active');
-    const open = inLibrary && dialogOpen();
-    const dim = open ? railDim() : null;
-    wantVisible = inLibrary && (!open || dim !== null);
-    wantDim = dim;
+    wantVisible = inLibrary && !dialogOpen();
 }
 
 // Resolves once the native chrome has said what room it takes (or that there is none), so the boot screen can wait
@@ -341,13 +306,11 @@ function refresh() {
     else refreshAll();
 }
 
-// Call once. Cheap off Apple platforms: it returns before observing anything.
+// Call once. Cheap off iPhone and iPad: it returns before observing anything.
 export function initNativeTabBar() {
-    const isNativeApple = (document.documentElement.classList.contains('tauri-ios') ||
-                           document.documentElement.classList.contains('tauri-macos') ||
-                           (typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform) && Boolean(tauri()?.core?.Channel))) &&
-                          Boolean(tauri()?.core?.Channel);
-    if (!isNativeApple || initNativeTabBar.done) return;
+    const isNativeIos = (document.documentElement.classList.contains('tauri-ios') || isIOSDevice()) &&
+                        Boolean(tauri()?.core?.Channel);
+    if (!isNativeIos || initNativeTabBar.done) return;
     initNativeTabBar.done = true;
     // The bar belongs to the library: the reader and wide layouts hide it
     new MutationObserver(refresh).observe(document.body, { attributes: true, attributeFilter: ['class'] });
@@ -370,7 +333,7 @@ export function initNativeTabBar() {
         scrollFrame = requestAnimationFrame(() => { scrollFrame = 0; syncSearch(); });
     }, { capture: true, passive: true });
     window.addEventListener('resize', () => {
-        if (state === 'on') refresh(); // a narrower window can bring a dialog over the rail
+        if (state === 'on') refresh();
     }, { passive: true });
     // A theme change sets data-theme (and classes) on the root or body
     const themeChanged = new MutationObserver(syncAppearance);
@@ -388,12 +351,3 @@ export function setNativeTabActive(key) {
 }
 
 export const syncNativeSearch = syncSearch;
-
-// The "/" shortcut: the web field is hidden while the native one is up, so the key focuses the native field instead.
-// Returns true when it did (macOS only; the iOS bar has no keyboard shortcut path).
-export function focusNativeSearch() {
-    if (state !== 'on' || !document.body.classList.contains('native-search') || document.body.classList.contains('native-search-pane')) return false;
-    if (isIOSDevice()) return false;
-    invoke('focus_search').catch(() => {});
-    return true;
-}

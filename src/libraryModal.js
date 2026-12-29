@@ -5,7 +5,7 @@ import { readingPct, readingPhaseLabel, readingCountsText } from './libraryStatu
 import { matchKey, foldForMatching } from './matchText.js';
 import { markRepeatedTitles, assignRepeatedTracks } from './repeatedTitles.js';
 import { releaseMediaEntry } from './utils/mediaControls.js';
-import { initNativeTabBar, setNativeTabActive, syncNativeSearch, focusNativeSearch } from './nativeTabBar.js';
+import { initNativeTabBar, setNativeTabActive, syncNativeSearch } from './nativeTabBar.js';
 import { mountSettingsPage, parkSettingsPage } from './utils/settingsPage.js';
 import { setDropdownViewportInsets } from './utils/floating.js';
 import { makeProvenance } from './provenance.js';
@@ -3102,7 +3102,7 @@ export function libraryHeaderHtml({ activeTab, searchId, clearId, placeholder, s
     // Without the field in the page, the native search field (nativeTabBar.js) is hidden too
     if (!showSearch) return switchRow;
     // Open file has its own button beside the field, on the Library once it has a song (the welcome screen has its
-    // own row for it). On Apple the native field and button (nativeTabBar.js) stand in for this whole box.
+    // own row for it). On iPhone and iPad the native field and button (nativeTabBar.js) stand in for this whole box.
     const openFileBtn = openFile
         ? `<button type="button" class="library-open-file" title="Open file" aria-label="Open file"><i class="bi-folder2" aria-hidden="true"></i></button>`
         : '';
@@ -3130,10 +3130,6 @@ function bindLibrarySearchShortcut() {
         if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
         const t = e.target;
         if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-        if (document.querySelector('.library-page-view .library-search-bar .search-input:not([disabled])') && focusNativeSearch()) {
-            e.preventDefault();
-            return;
-        }
         const input = document.querySelector('.library-page-view .library-search-bar .search-input:not([disabled])');
         if (!input || input.offsetParent === null) return;
         e.preventDefault();
