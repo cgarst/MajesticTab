@@ -2014,8 +2014,16 @@
     <div class="theme-modal-body metronome-body">
       <div class="metro-main">
       <div class="metro-stage" aria-hidden="true">
-        <span class="metro-mark" id="metroMark"></span>
-        <span class="metro-arm" id="metroArm"></span>
+        <svg viewBox="0 0 620 230">
+          <path class="metro-scale" d="M158.5 114.7A180 180 0 0 1 461.5 114.7M163.6 118.0L153.5 111.5M191.4 84.7L183.2 75.9M226.6 59.3L220.8 48.8M267.0 43.4L264.0 31.8M310.0 38.0L310.0 26.0M353.0 43.4L356.0 31.8M393.4 59.3L399.2 48.8M428.6 84.7L436.8 75.9M456.4 118.0L466.5 111.5"/>
+          <rect class="metro-stop" x="144.6" y="87.8" width="12" height="60" rx="5" transform="rotate(-58.44 156.6 117.8)"/>
+          <rect class="metro-stop" x="463.4" y="87.8" width="12" height="60" rx="5" transform="rotate(58.44 463.4 117.8)"/>
+          <g class="metro-arm" id="metroArm">
+            <line x1="310" y1="212" x2="310" y2="28"/>
+            <path d="M295 93.2h30l-6 24h-18Z"/>
+          </g>
+          <circle class="metro-pivot" cx="310" cy="212" r="9"/>
+        </svg>
       </div>
       <div class="metro-readout">
         <button type="button" class="metro-step" id="metroBpmDown" aria-label="Slower by 1 BPM">&minus;</button>
@@ -2040,7 +2048,7 @@
       </div>
       <div class="metro-options">
         <label class="metro-option" for="metroMuteSwitch"><span>Mute the click<small>Keep the display, silence the sound (M)</small></span><input class="form-check-input theme-switch" type="checkbox" role="switch" id="metroMuteSwitch"></label>
-        <label class="metro-option" for="metroBlinkSwitch"><span>Blink on the beat<small>Flash the dot above the arm</small></span><input class="form-check-input theme-switch" type="checkbox" role="switch" id="metroBlinkSwitch" checked></label>
+        <label class="metro-option" for="metroBlinkSwitch"><span>Blink on the beat<small>Light the stop the arm strikes</small></span><input class="form-check-input theme-switch" type="checkbox" role="switch" id="metroBlinkSwitch" checked></label>
       </div>
       <div class="metro-help">Space starts and stops. T taps the tempo.</div>
       </div>

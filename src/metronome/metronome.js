@@ -13,6 +13,8 @@ const MAX_BPM = 300;
 const STORAGE_KEY = 'majestictab.metronome';
 const LOOKAHEAD_MS = 25;
 const SCHEDULE_AHEAD_S = 0.12;
+const SWING_RAD = 1;           // each way from upright, to the stops drawn in index.html
+const STRIKE_LIT_S = 0.12;
 
 const MIN_BEATS = 2;
 const MAX_BEATS = 19;
@@ -337,18 +339,19 @@ class MetronomeController {
             const phase = Math.min(1, Math.max(0, (now - this.current.time) / this.current.seconds));
             const forward = (this.current.n % 2 === 0); // the arm keeps alternating across bars, whatever their length
             const p = forward ? phase : 1 - phase;
-            const eased = 0.5 - Math.cos(p * Math.PI) / 2;
-            arm.style.transform = `rotate(${(eased * 2 - 1) * 0.4}rad)`;
+            // At one speed, not a pendulum's slowing at the ends, so the strike is easy to see coming
+            arm.style.transform = `rotate(${(p * 2 - 1) * SWING_RAD}rad)`;
         }
         if (this.current) {
             this.renderDots(this.current.beats);
             this.markPart(this.current.part);
             document.querySelectorAll('#metroBeats .metro-beat').forEach((d, i) => d.classList.toggle('is-current', i === this.current.index));
         }
-        const mark = $('metroMark');
-        if (mark && this.blink && this.current) {
+        if (this.current) {
+            // Even beats sound with the arm at the left stop, odd ones at the right
             const since = now - this.current.time;
-            mark.classList.toggle('is-lit', since >= 0 && since < 0.08);
+            const struck = this.blink && since >= 0 && since < STRIKE_LIT_S ? this.current.n % 2 : -1;
+            document.querySelectorAll('.metro-stop').forEach((s, i) => s.classList.toggle('is-lit', i === struck));
         }
         this.raf = requestAnimationFrame(() => this.frame());
     }
@@ -410,8 +413,7 @@ class MetronomeController {
         if (mute) mute.checked = this.muted;
         const blink = $('metroBlinkSwitch');
         if (blink) blink.checked = this.blink;
-        const mark = $('metroMark');
-        if (mark) { mark.hidden = !this.blink; if (!this.playing) mark.classList.remove('is-lit'); }
+        if (!this.playing || !this.blink) document.querySelectorAll('.metro-stop').forEach((s) => s.classList.remove('is-lit'));
         if (!this.playing) {
             this.renderDots(this.pattern[0].beats);
             this.markPart(-1);

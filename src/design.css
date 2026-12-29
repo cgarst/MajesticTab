@@ -3855,13 +3855,17 @@ body:not(.library-view-active):not(.dock-off) .mobile-playback-dock.has-audio-so
 .metronome-body { display: flex; flex-direction: column; gap: 20px; padding: 20px; overflow-y: auto; overscroll-behavior: contain; --ref-rest: color-mix(in srgb, var(--ink) 6%, var(--ground)); --ref-on: color-mix(in srgb, var(--ink) 13%, var(--ground)); }
 .metro-main, .metro-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .metro-main > *, .metro-side > * { flex-shrink: 0; }
-/* Like the tuner, two columns when the tool has the width (the stage on the Tools page): the pulse on the left, the pattern and options on the right */
-.metronome-modal-card { container: tool / inline-size; }
-@container tool (min-width: 640px) { .metronome-body { flex-direction: row; align-items: flex-start; gap: 40px; } .metro-main, .metro-side { flex: 1 1 0; } }
-.metro-stage { position: relative; height: 140px; border-radius: var(--r-card); background: var(--ref-rest); overflow: hidden; }
-.metro-arm { position: absolute; left: calc(50% - 2px); top: 28px; bottom: 0; width: 4px; border-radius: 2px; background: var(--ink2); transform-origin: 50% 100%; transform: rotate(0); will-change: transform; }
-.metro-mark { position: absolute; left: calc(50% - 6px); top: 10px; width: 12px; height: 12px; border-radius: 50%; background: var(--hue); opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
-.metro-mark.is-lit { opacity: 1; transition: none; }
+/* One column at every width, like the tuner; on the Tools page it stops growing at a reading width */
+.metro-main, .metro-side { width: 100%; max-width: 620px; }
+/* A wide swing between two stops: the player watches the arm close on the one it will strike next */
+.metro-stage { border-radius: var(--r-card); background: var(--ref-rest); overflow: hidden; }
+.metro-stage svg { display: block; width: 100%; height: auto; }
+.metro-scale { fill: none; stroke: color-mix(in srgb, var(--ink) 16%, var(--ref-rest)); stroke-width: 2; }
+.metro-stop { fill: color-mix(in srgb, var(--ink) 16%, var(--ref-rest)); transition: fill var(--dur-fast) var(--ease-out); }
+.metro-stop.is-lit { fill: var(--hue); transition: none; }
+.metro-arm { transform-origin: 310px 212px; will-change: transform; }
+.metro-arm line { stroke: var(--ink); stroke-width: 5; stroke-linecap: round; }
+.metro-arm path, .metro-pivot { fill: var(--ink2); }
 .metro-readout { display: flex; align-items: center; justify-content: center; gap: 24px; }
 .metro-tempo { display: flex; align-items: baseline; gap: 8px; min-width: 150px; justify-content: center; }
 .metro-bpm { font-family: var(--font-display); font-weight: 700; font-size: 5rem; line-height: 1; font-variant-numeric: tabular-nums; color: var(--ink); }
@@ -3903,7 +3907,7 @@ body.phone-reader .metro-help { display: none; } /* it names keyboard keys */
 #latencyModal.tool-embedded .theme-modal-card { max-width: 520px; }
 @media (pointer: coarse) { [data-latency-step], #synthLatencyCalBtn, #ytLatencyCalBtn, #latencyModal #latencyStartBtn, #latencyModal #latencyApplyBtn { min-height: 44px; min-width: 44px; } }
 #latencyModal.tool-embedded .border-top { border-top: 0 !important; margin-top: 8px !important; }
-@media (prefers-reduced-motion: reduce) { .metro-mark, .metro-beat, .metro-step { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .metro-stop, .metro-beat, .metro-step { transition: none; } }
 
 /* Library and Setlists glyphs from the Reimagined mockup (stroked, drawn as masks so they take currentColor and the icon font size) */
 .mt-ico { display: inline-block; width: 1em; height: 1em; background-color: currentColor; vertical-align: -0.125em; -webkit-mask: var(--mt-ico) center / contain no-repeat; mask: var(--mt-ico) center / contain no-repeat; }
