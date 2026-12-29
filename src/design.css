@@ -40,6 +40,11 @@ body {
   background-attachment: scroll;
 }
 
+/* Form fields: a tone step, never an outline. Low specificity on purpose, so a screen's own rule can restyle one */
+.form-control, .form-select { background-color: var(--s3); border: 0; border-radius: var(--r-control); color: var(--ink); }
+.form-control:focus, .form-select:focus { background-color: var(--s3); border: 0; color: var(--ink); box-shadow: 0 0 0 2px var(--ink2); }
+.form-control::placeholder { color: var(--ink2); }
+
 /* No glass anywhere; scrims keep their dimming but lose the blur */
 *, *::before, *::after {
   -webkit-backdrop-filter: none !important;
@@ -3918,6 +3923,8 @@ body.phone-reader .metro-help { display: none; } /* it names keyboard keys */
 
 /* --- Jam mode modal: flat rows on tone steps, plain-text status, ghost secondary actions --- */
 .jam-modal-card { border: 0; }
+/* The dialog opens as a flex box; inside Tools it starts at the top at every width, not only beside the list */
+#jamModal.tool-embedded { align-items: flex-start; }
 .jam-modal-body .form-control, .jam-modal-body .form-select { background-color: var(--s3); border: 0; border-radius: var(--r-control); color: var(--ink); min-height: 36px; }
 .jam-modal-body .form-control:focus, .jam-modal-body .form-select:focus { background-color: var(--s3); box-shadow: 0 0 0 2px var(--ink2); }
 .jam-modal-body .form-control::placeholder { color: var(--ink2); }
