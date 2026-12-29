@@ -1,10 +1,16 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "cloud-library",
-  "description": "The local copy of a server library's JSON files (src/storage/cloudMirror.js)",
+  "description": "The local copy of a server library's JSON files (src/storage/cloudMirror.js) and its cache of tabs and audio (src/storage/mediaCache.js)",
   "windows": ["main"],
   "platforms": ["macOS", "windows", "linux", "iOS", "android"],
   "permissions": [
+    "fs:allow-mkdir",
+    "fs:allow-read-file",
+    "fs:allow-read-text-file",
+    "fs:allow-write-file",
+    "fs:allow-write-text-file",
+    "fs:allow-remove",
     { "identifier": "fs:scope", "allow": [{ "path": "$APPCACHE/cloud-library" }, { "path": "$APPCACHE/cloud-library/**" }] }
   ]
 }

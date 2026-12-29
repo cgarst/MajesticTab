@@ -3,6 +3,8 @@
 // and key are kept on this device only: they are not settings that sync, and are not in a backup.
 import { createHttpLibraryStore } from './storage/httpLibraryStore.js';
 import { prepareMirror, savedMirror, savedCopy } from './storage/cloudMirror.js';
+import { withMediaCache } from './storage/mediaCache.js';
+import { showBusyToast, dismissToast } from './utils/toast.js';
 
 export const LIBRARY_SERVER_KEY = 'majestictab_library_server';
 
@@ -35,6 +37,28 @@ export async function connectLibraryServer({ url, key }, { fetch = send } = {}) 
 // one local copy and one cache per server address
 const tag = (text) => { let h = 2166136261; for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h >>> 0).toString(36); };
 
+const SLOW_MS = 800;   // a download shorter than this shows nothing
+const TOAST = 'library-download';
+
+/** Says how far the downloads under way are. */
+function downloadNotice(label) {
+    let timer = null, shown = false, percent = -1, text = '';
+    return (loaded, total) => {
+        if (!total) {
+            clearTimeout(timer);
+            if (shown) dismissToast(TOAST);
+            timer = null; shown = false; percent = -1;
+            return;
+        }
+        const now = Math.min(99, Math.floor(loaded * 100 / total));
+        if (now === percent) return;
+        percent = now;
+        text = `Downloading from ${label}: ${now}%`;
+        if (shown) showBusyToast(text, TOAST);
+        else timer ||= setTimeout(() => { shown = true; showBusyToast(text, TOAST); }, SLOW_MS);
+    };
+}
+
 /** The store the folder library opens for the server `saved`. */
 export function libraryServerStore(saved, { fetch = send } = {}) {
     const store = createHttpLibraryStore({ url: saved.url, key: saved.key, fetch });
@@ -44,6 +68,10 @@ export function libraryServerStore(saved, { fetch = send } = {}) {
         return { fs: tauri.fs, root: `${cache}/cloud-library/${tag(saved.url)}` };
     };
     const open = store.open;
+    withMediaCache(store, {
+        place: async () => { const { fs, root } = await local(); return { fs, root: `${root}/media` }; },
+        onProgress: downloadNotice(saved.label || 'your server'),
+    });
     return Object.assign(store, {
         libraryPlace: { kind: 'server', root: saved.label || 'your server', name: saved.label || 'your server' },
         cacheName: `majestictab_library_cache:server:${tag(saved.url)}`,

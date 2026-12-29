@@ -1,0 +1,92 @@
+// The cache of tabs and audio read from a library server, over the pretend Drive.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createFakeServer, KEY, URL_ } from './storage/fakeAppsScript.mjs';
+import { createHttpLibraryStore } from '../src/storage/httpLibraryStore.js';
+import { withMediaCache } from '../src/storage/mediaCache.js';
+
+const MB = 1048576;
+const bytesOf = (n, seed) => new Uint8Array(n).map((_, i) => (i + seed) % 251);
+
+function memoryFs() {
+    const files = new Map();
+    const get = (p) => { if (!files.has(p)) throw new Error('no file'); return files.get(p); };
+    return {
+        files,
+        mkdir: async () => {},
+        readFile: async (p) => get(p).slice(),
+        readTextFile: async (p) => get(p),
+        writeFile: async (p, b) => { files.set(p, b.slice()); },
+        writeTextFile: async (p, t) => { files.set(p, t); },
+        remove: async (p) => { get(p); files.delete(p); },
+    };
+}
+
+async function setup({ limit, fs = memoryFs() } = {}) {
+    const server = createFakeServer({ limits: { readBytes: 256 * 1024, writeBytes: 512 * 1024, partBytes: 256 * 1024, parallelReads: 3 } });
+    let reads = 0, running = 0, most = 0;
+    const fetch = async (url, options) => {
+        const isRead = url === URL_ && JSON.parse(options.body).op === 'read';
+        if (isRead) { reads++; most = Math.max(most, ++running); await new Promise((r) => setTimeout(r, 2)); }
+        try { return await server.fetch(url, options); } finally { if (isRead) running--; }
+    };
+    const open = async () => {
+        const store = createHttpLibraryStore({ url: URL_, key: KEY, fetch, wait: async () => {} });
+        await store.open({ create: true });
+        const progress = [];
+        const cache = withMediaCache(store, { place: async () => ({ fs, root: '/media' }), limit, onProgress: (l, t) => progress.push([l, t]) });
+        return { store, cache, progress };
+    };
+    return { server, fs, open, reads: () => reads, most: () => most, ...await open() };
+}
+
+test('media cache: files read together share the limit on requests, and are downloaded once', async () => {
+    const t = await setup();
+    const paths = ['A/1.m4a', 'A/2.m4a', 'A/3.m4a'];
+    for (const [i, p] of paths.entries()) await t.store.write(p, bytesOf(MB, i));
+    const got = await Promise.all([...paths, paths[0]].map((p) => t.store.read(p)));
+    assert.deepEqual(got[1], bytesOf(MB, 1));
+    assert.deepEqual(got[3], got[0]);
+    assert.equal(t.most(), 3);
+    assert.equal(t.reads(), 12, 'four pieces of each file, the repeated one once');
+    assert.deepEqual(t.progress.at(-1), [0, 0]);
+    await t.store.read(paths[2]);
+    assert.equal(t.reads(), 12, 'not asked for again while the copy is being written');
+    await t.cache.idle();
+    const again = await t.open();
+    for (const [i, p] of paths.entries()) assert.deepEqual(await again.store.read(p), bytesOf(MB, i));
+    assert.equal(t.reads(), 12);
+});
+
+test('media cache: a changed file is read again, text files always are', async () => {
+    const t = await setup();
+    await t.store.write('a.gp', bytesOf(100, 1));
+    await t.store.write('a.txt', bytesOf(100, 1));
+    await t.store.read('a.gp');
+    await t.cache.idle();
+    await t.store.write('a.gp', bytesOf(100, 2));
+    assert.deepEqual(await t.store.read('a.gp'), bytesOf(100, 2));
+    const before = t.reads();
+    await t.store.read('a.txt');
+    await t.store.read('a.txt');
+    assert.equal(t.reads(), before + 2);
+    await assert.rejects(() => t.store.read('gone.gp'), { name: 'NotFoundError' });
+});
+
+test('media cache: the oldest used goes first, and a lost or cut off copy is downloaded again', async () => {
+    const t = await setup({ limit: 250 });
+    for (const n of [1, 2, 3]) await t.store.write(`${n}.gp`, bytesOf(100, n));
+    for (const n of [1, 2]) { await t.store.read(`${n}.gp`); await t.cache.idle(); }
+    await new Promise((r) => setTimeout(r, 5));
+    await t.store.read('1.gp');
+    await t.store.read('3.gp');
+    await t.cache.idle();
+    const copies = () => [...t.fs.files.keys()].filter((p) => !p.endsWith('index.json'));
+    assert.equal(copies().length, 2);
+    let before = t.reads();
+    await t.store.read('1.gp');
+    assert.equal(t.reads(), before);
+    for (const p of copies()) t.fs.files.set(p, new Uint8Array(3));
+    assert.deepEqual(await t.store.read('1.gp'), bytesOf(100, 1));
+    assert.equal(t.reads(), before + 1);
+});

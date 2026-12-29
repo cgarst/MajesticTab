@@ -5,6 +5,7 @@
 import { BadPathError, ConflictError, NotFoundError, StorageError, checkStorePath, checkStorePrefix, toBytes, pool } from './contract.js';
 
 const PART = 3 * 8192;   // base64 is built in pieces whose size is a multiple of three
+const READ_PIECE = 4 * 1048576;   // smaller than the server's limit: pieces of this size side by side arrive fastest
 
 function toBase64(bytes) {
     let out = '';
@@ -34,6 +35,18 @@ function errorOf(error) {
 
 export function createHttpLibraryStore({ url, key, fetch: send = (...a) => globalThis.fetch(...a), wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
     let info = null;
+    // one limit for every file being read at once, as the server limits its runs per person and not per file
+    let reading = 0;
+    const queue = [];
+    async function inTurn(run) {
+        const max = info?.limits?.parallelReads || 1;
+        if (reading >= max) await new Promise((r) => queue.push(r));
+        else reading++;
+        try { return await run(); } finally {
+            const next = queue.shift();
+            if (next) next(); else reading--;
+        }
+    }
 
     // `safe` calls change nothing, so a lost reply is asked for again
     async function call(op, body = {}, { safe = false } = {}) {
@@ -64,7 +77,8 @@ export function createHttpLibraryStore({ url, key, fetch: send = (...a) => globa
     async function readItem(path, offset, length) {
         // tabs, audio and packs are already compressed: asking the server to compress them only takes time
         const plain = path.endsWith('.json') ? {} : { gzip: false };
-        const item = (await call('read', { items: [{ path, offset, ...(length === undefined ? {} : { length }) }], ...plain }, { safe: true })).items[0];
+        await hello();
+        const item = (await inTurn(() => call('read', { items: [{ path, offset, length }], ...plain }, { safe: true }))).items[0];
         if (item.error) throw errorOf(item.error);
         return { ...item, data: fromBase64(item.data) };
     }
@@ -72,8 +86,8 @@ export function createHttpLibraryStore({ url, key, fetch: send = (...a) => globa
     // The bytes from `start` to `end`, the first piece first and the rest side by side. Null when the file changed meanwhile.
     async function readPieces(path, start, end, onBytes = () => {}) {
         const { limits } = await hello();
-        const piece = limits.readBytes;
-        const first = await readItem(path, start, end === undefined ? undefined : Math.min(piece, Math.max(0, end - start)));
+        const piece = Math.min(limits.readBytes, READ_PIECE);
+        const first = await readItem(path, start, end === undefined ? piece : Math.min(piece, Math.max(0, end - start)));
         const from = Math.min(start, first.size);
         const to = Math.max(from, Math.min(first.size, end ?? first.size));
         const out = new Uint8Array(to - from);

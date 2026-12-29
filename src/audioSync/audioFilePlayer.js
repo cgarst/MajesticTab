@@ -247,14 +247,12 @@ function stemsOfFile(id) {
 }
 
 /** The mixing source of a stem set, with the parts the current sound mutes switched off; null to fall back to the lead file alone. */
-async function openStemSet(rec, stems) {
+async function openStemSet(rec, stems, reading) {
     const nameOf = (audioId) => stems.find((m) => m.audioId === audioId)?.label || 'Stem';
-    const others = [];
-    for (const m of stems) {
-        if (m.audioId === rec.id) continue;
-        const r = await getAudioFile(m.audioId);
-        if (r) others.push({ id: m.audioId, name: nameOf(m.audioId), type: r.type, data: r.data, durationMs: r.durationMs });
-    }
+    const others = (await Promise.all(stems.filter((m) => m.audioId !== rec.id).map(async (m) => {
+        const r = await reading.get(m.audioId);
+        return r && { id: m.audioId, name: nameOf(m.audioId), type: r.type, data: r.data, durationMs: r.durationMs };
+    }))).filter(Boolean);
     if (!others.length) return null;
     const spec = { lead: { id: rec.id, name: nameOf(rec.id), type: rec.type, data: rec.data, durationMs: rec.durationMs }, others };
     const slot = state.currentSlot || 'original';
@@ -304,13 +302,16 @@ function ensureSource() {
     const id = loadingId = state.currentId;
     const run = (async () => {
         try {
+            // the stems are read side by side with the lead file: in a server library each is a download
+            const reading = new Map((stemsOfFile(id) || []).filter((m) => m.audioId !== id).map((m) => [m.audioId, getAudioFile(m.audioId)]));
+            reading.forEach((p) => p.catch(() => {}));   // openStemSet takes the error
             const rec = await getAudioFile(id);
             if (!rec) {
                 await refreshFiles();
                 return false;
             }
             const stems = stemsOfFile(id);
-            const source = (stems && await openStemSet({ id, ...rec }, stems)) || await openAudioSource(
+            const source = (stems && await openStemSet({ id, ...rec }, stems, reading)) || await openAudioSource(
                 { id, name: rec.name, type: rec.type, data: rec.data, durationMs: rec.durationMs },
                 { onError: setStatus }
             );
