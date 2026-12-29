@@ -247,12 +247,6 @@
   line-height: 1.1;
 }
 
-.tuner-string-hz {
-  font-size: 0.65rem;
-  color: var(--text-muted, #94a3b8);
-  font-variant-numeric: tabular-nums;
-}
-
 /* --------------------------------------------------------------------------
    Live Chromatic Tuner Display & Cents Meter
    -------------------------------------------------------------------------- */
@@ -358,14 +352,6 @@
   font-weight: 700;
   color: var(--text-muted, #94a3b8);
   font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
-}
-
-.tuner-freq-readout {
-  font-size: 1.05rem;
-  color: var(--text-muted, #94a3b8);
-  font-family: 'JetBrains Mono', monospace;
-  font-variant-numeric: tabular-nums;
-  margin-bottom: 0.35rem;
 }
 
 .tuner-status-readout {
@@ -513,11 +499,6 @@
 
   .tuner-pitch-display {
     margin-bottom: 0.35rem;
-  }
-
-  .tuner-freq-readout {
-    font-size: 0.95rem;
-    margin-bottom: 0.15rem;
   }
 
   .tuner-status-readout {

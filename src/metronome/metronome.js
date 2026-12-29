@@ -233,6 +233,12 @@ class MetronomeController {
         if (!this.isOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
         if (e.key === 'Escape') { this.close(); return; }
         const t = e.target;
+        // Space starts and stops from the tool's own lists, slider and switches too: they keep Enter, arrows and clicks
+        if (e.key === ' ' && $('metronomeModal').contains(t) && (t.tagName === 'SELECT' || t.tagName === 'INPUT')) {
+            e.preventDefault();
+            if (!e.repeat) this.toggle();
+            return;
+        }
         const typing = t && ((t.tagName === 'INPUT' && !['range', 'checkbox', 'button'].includes(t.type)) || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
         if (typing) return;
         const onButton = t && t.tagName === 'BUTTON';

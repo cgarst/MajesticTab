@@ -2318,6 +2318,10 @@ body.fretboard-open {
 .setlists-view .rowwrap .row > * { width: auto; max-width: none; padding: 0; margin-top: 0; }
 .setlists-view .rowwrap .row > .t { flex: 1; min-width: 0; }
 .setlists-view .rowwrap { border-bottom: 0; }
+/* While editing, the move and remove buttons take their own room, so the title and length stop short of them */
+.setlists-view .rowwrap.is-editing { display: flex; align-items: center; }
+.setlists-view .rowwrap.is-editing .row { flex: 1; min-width: 0; }
+@media (max-width: 576px) { .setlists-view .rowwrap.is-editing .end { display: none; } }
 
 /* Pinned songs: a group of its own above the artist list */
 .pinned-group-card {
@@ -2784,13 +2788,18 @@ body.fretboard-open {
 @media (hover: hover) { .tuner-string-btn:hover { background: var(--ref-on) !important; } }
 .tuner-string-btn { position: relative; overflow: hidden; isolation: isolate; }
 /* How far the two plucks have got: a tone step that fills the button from the left */
-.tuner-string-btn.active::before {
+.tuner-string-btn.active::before,
+.tuner-play-all.active::before {
   content: ''; position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--ink) 18%, transparent);
   transform-origin: left; animation: tuner-tone-progress var(--tone-duration) linear forwards;
 }
 @keyframes tuner-tone-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 .tuner-string-note { font-size: 16px; font-weight: 700; color: var(--ink); }
-.tuner-string-hz { font-size: 12px; color: var(--ink2); font-family: inherit !important; font-variant-numeric: tabular-nums; }
+.tuner-play-all { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; margin-top: 8px; border: 0; border-radius: var(--r-control); background: var(--ref-rest); color: var(--ink); font-size: 14px; font-weight: 600; position: relative; overflow: hidden; isolation: isolate; }
+.tuner-play-all.active { background: var(--ref-on); }
+@media (hover: hover) { .tuner-play-all:hover { background: var(--ref-on); } }
+@media (pointer: coarse) { .tuner-play-all kbd { display: none; } }
+.tuner-play-all:focus-visible,
 .tuner-string-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
 .tuner-display-card { background: var(--ref-rest) !important; border: 0 !important; border-radius: var(--r-card) !important; padding: 24px 16px !important; }
@@ -2806,7 +2815,7 @@ body.fretboard-open {
 .tuner-big-note.is-in-tune { color: var(--ink); }
 .tuner-big-note.is-idle { color: var(--ink2); opacity: .5; }
 .tuner-big-octave { font-family: var(--font-display) !important; font-weight: 700; font-size: 2rem; color: var(--ink2); }
-.tuner-freq-readout, .tuner-cents-readout { font-family: inherit !important; font-variant-numeric: tabular-nums; font-size: 14px; color: var(--ink2); }
+.tuner-cents-readout { font-family: inherit !important; font-variant-numeric: tabular-nums; font-size: 14px; color: var(--ink2); }
 .tuner-status-readout { text-transform: none !important; letter-spacing: 0 !important; font-size: 15px !important; font-weight: 600; }
 .tuner-status-in-tune { color: var(--ink) !important; font-weight: 700; text-shadow: none !important; }
 .tuner-status-almost, .tuner-status-off { color: var(--ink2) !important; text-shadow: none !important; }

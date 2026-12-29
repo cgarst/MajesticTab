@@ -208,6 +208,17 @@ class PitchCraftTunerController {
             if (this.audioContext?.state === 'suspended') this.audioContext.resume().catch(() => {});
         }, true);
 
+        // A plays every string, or stops. It works from the library tunings list too, which keeps focus after a choice.
+        document.addEventListener('keydown', (e) => {
+            if (e.key.toLowerCase() !== 'a' || e.ctrlKey || e.metaKey || e.altKey || e.repeat || !this.isOpen()) return;
+            const t = e.target;
+            const inTuner = document.getElementById('tunerModal').contains(t);
+            if (!inTuner && (t.matches?.('input, textarea, select') || t.isContentEditable)) return;
+            if (!this.selectedInstrument?.tuning?.length) return;
+            e.preventDefault();
+            this.playAll();
+        });
+
         // Escape key to close
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') {
@@ -504,16 +515,17 @@ class PitchCraftTunerController {
     }
 
     /**
-     * Pluck the reference note twice. onEnd runs when it has sounded out, not when stopTone() cuts it short.
+     * Pluck each note twice, one after the other. onEnd runs when they have sounded out, not when stopTone() cuts
+     * them short. One buffer holds them all: a later note would otherwise need a new press to be heard on iOS.
      */
-    playTone(freq, onEnd) {
+    playTone(freqs, onEnd) {
         this.stopTone();
         try {
             configureAudioSession(); // heard with the silent switch on
             const ctx = new (window.AudioContext || window.webkitAudioContext)();
-            const samples = pluckSamples(freq, ctx.sampleRate);
-            const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
-            buffer.getChannelData(0).set(samples);
+            const notes = freqs.map(freq => pluckSamples(freq, ctx.sampleRate));
+            const buffer = ctx.createBuffer(1, notes[0].length * notes.length, ctx.sampleRate);
+            notes.forEach((samples, i) => buffer.getChannelData(0).set(samples, i * samples.length));
             const source = ctx.createBufferSource();
             source.buffer = buffer;
             const gain = ctx.createGain();
@@ -535,8 +547,8 @@ class PitchCraftTunerController {
     stopTone() {
         const tone = this.tone;
         this.tone = null;
-        this.selectedStringIndex = null;
-        document.querySelectorAll('.tuner-string-btn.active').forEach(b => b.classList.remove('active'));
+        this.showSounding(null);
+        this.showPlayingAll(false);
         if (!tone) return;
         this.toneEndedAt = performance.now();
         try {
@@ -547,6 +559,50 @@ class PitchCraftTunerController {
             tone.source.stop(t + 0.1);
             setTimeout(() => { try { tone.ctx.close(); } catch (_) {} }, 200);
         } catch (_) {}
+    }
+
+    /** Fill the button of the string that is sounding, or none. */
+    showSounding(index) {
+        this.selectedStringIndex = index;
+        document.querySelectorAll('.tuner-string-btn').forEach((b, i) => b.classList.toggle('active', i === index));
+    }
+
+    showPlayingAll(playing) {
+        const btn = document.getElementById('tunerPlayAllBtn');
+        if (!btn) return;
+        btn.classList.toggle('active', playing);
+        btn.querySelector('.tuner-play-all-label').textContent = playing ? 'Stop' : 'Play all';
+    }
+
+    /** Every string from the lowest note to the highest; a second call stops. */
+    playAll() {
+        const btn = document.getElementById('tunerPlayAllBtn');
+        if (!btn) return;
+        if (btn.classList.contains('active')) {
+            this.stopTone();
+            return;
+        }
+        const freqs = this.selectedInstrument.tuning.map(n => this.getNoteFrequency(n));
+        const order = freqs.map((_, i) => i).sort((a, b) => freqs[a] - freqs[b]);
+        this.playTone(order.map(i => freqs[i]), () => {});
+        const tone = this.tone;
+        if (!tone) return;
+        btn.style.setProperty('--tone-duration', `${PLUCK_SECONDS * PLUCKS * order.length}s`);
+        this.showPlayingAll(true);
+
+        // The string buttons follow the audio clock
+        const startedAt = tone.ctx.currentTime;
+        let shown = -1;
+        const follow = () => {
+            if (this.tone !== tone) return;
+            const n = Math.min(order.length - 1, Math.floor((tone.ctx.currentTime - startedAt) / (PLUCK_SECONDS * PLUCKS)));
+            if (n !== shown) {
+                shown = n;
+                this.showSounding(order[n]);
+            }
+            requestAnimationFrame(follow);
+        };
+        follow();
     }
 
     /**
@@ -685,8 +741,7 @@ class PitchCraftTunerController {
             note: NOTES[((note % 12) + 12) % 12],
             octave: Math.floor(note / 12) - 1,
             cents,
-            stringIndex,
-            frequency: REFERENCE_A * Math.pow(2, (midi - 69) / 12)
+            stringIndex
         };
         this.updatePitchUI(this.detectedNote);
     }
@@ -708,7 +763,6 @@ class PitchCraftTunerController {
         const needle = document.getElementById('tunerNeedle');
         const noteEl = document.getElementById('tunerBigNote');
         const octaveEl = document.getElementById('tunerBigOctave');
-        const freqEl = document.getElementById('tunerFreqReadout');
         const statusEl = document.getElementById('tunerStatusReadout');
         const centsEl = document.getElementById('tunerCentsReadout');
 
@@ -730,7 +784,6 @@ class PitchCraftTunerController {
         // Note and Octave
         noteEl.textContent = noteInfo.note;
         if (octaveEl) octaveEl.textContent = noteInfo.octave;
-        if (freqEl) freqEl.textContent = `${noteInfo.frequency.toFixed(1)} Hz`;
 
         const absCents = Math.abs(noteInfo.cents);
         let statusText = '';
@@ -766,7 +819,6 @@ class PitchCraftTunerController {
         const needle = document.getElementById('tunerNeedle');
         const noteEl = document.getElementById('tunerBigNote');
         const octaveEl = document.getElementById('tunerBigOctave');
-        const freqEl = document.getElementById('tunerFreqReadout');
         const statusEl = document.getElementById('tunerStatusReadout');
         const centsEl = document.getElementById('tunerCentsReadout');
 
@@ -780,7 +832,6 @@ class PitchCraftTunerController {
         }
         if (noteEl) { noteEl.textContent = '—'; noteEl.classList.remove('is-in-tune'); noteEl.classList.add('is-idle'); }
         if (octaveEl) octaveEl.textContent = '';
-        if (freqEl) freqEl.textContent = 'Play a note';
         if (statusEl) {
             statusEl.textContent = this.micMessage || 'Waiting for audio';
             statusEl.className = 'tuner-status-readout';
@@ -791,6 +842,7 @@ class PitchCraftTunerController {
     renderModalContent() {
         const container = document.getElementById('tunerModalBody');
         if (!container) return;
+        this.stopTone();
 
         const inst = this.selectedInstrument;
 
@@ -813,17 +865,17 @@ class PitchCraftTunerController {
 
         // 2. String buttons for reference tone playback
         const stringsHtml = (inst.tuning && inst.tuning.length > 0)
-            ? inst.tuning.map((noteStr, idx) => {
-                const isSelected = this.selectedStringIndex === idx;
-                const freq = this.getNoteFrequency(noteStr);
-                return `
-                <button type="button" class="tuner-string-btn ${isSelected ? 'active' : ''}" data-tuner-string="${idx}" title="Play ${noteStr} reference tone (${Math.round(freq)} Hz)">
+            ? inst.tuning.map((noteStr, idx) => `
+                <button type="button" class="tuner-string-btn" data-tuner-string="${idx}" title="Play ${noteStr} reference tone">
                   <span class="tuner-string-note">${noteStr}</span>
-                  <span class="tuner-string-hz">${Math.round(freq)} Hz</span>
                 </button>
-                `;
-            }).join('')
+                `).join('')
             : '<span class="tuner-chromatic-note">Chromatic mode detects every note in any pitch range.</span>';
+        const playAllHtml = inst.tuning?.length ? `
+              <button type="button" class="tuner-play-all" id="tunerPlayAllBtn" title="Play every string, lowest first (A)" aria-keyshortcuts="A">
+                <span class="tuner-play-all-label">Play all</span>
+                <kbd aria-hidden="true">A</kbd>
+              </button>` : '';
 
         container.style.setProperty('--tone-duration', `${PLUCK_SECONDS * PLUCKS}s`);
         container.innerHTML = `
@@ -851,6 +903,7 @@ class PitchCraftTunerController {
               <div class="tuner-strings-row" style="--n: ${inst.tuning ? inst.tuning.length : 0};">
                 ${stringsHtml}
               </div>
+              ${playAllHtml}
             </div>
           </div>
 
@@ -876,7 +929,6 @@ class PitchCraftTunerController {
               <span class="tuner-big-octave" id="tunerBigOctave"></span>
             </div>
 
-            <div class="tuner-freq-readout" id="tunerFreqReadout">Play a note</div>
             <div class="tuner-status-readout" id="tunerStatusReadout" role="status">Waiting for audio</div>
             <div class="tuner-cents-readout" id="tunerCentsReadout"></div>
 
@@ -907,20 +959,19 @@ class PitchCraftTunerController {
         container.querySelectorAll('[data-tuner-string]').forEach(btn => {
             btn.addEventListener('click', () => {
                 const strIdx = parseInt(btn.dataset.tunerString, 10);
-                if (this.selectedStringIndex === strIdx && this.tone) {
+                // While all are playing, a string press plays that string instead
+                const playingAll = container.querySelector('#tunerPlayAllBtn')?.classList.contains('active');
+                if (this.selectedStringIndex === strIdx && this.tone && !playingAll) {
                     this.stopTone();
                     return;
                 }
                 const noteStr = inst.tuning[strIdx];
                 if (!noteStr) return;
-                this.playTone(this.getNoteFrequency(noteStr));
-                if (!this.tone) return;
-                this.selectedStringIndex = strIdx;
-                container.querySelectorAll('.tuner-string-btn').forEach((b, i) => {
-                    b.classList.toggle('active', i === strIdx);
-                });
+                this.playTone([this.getNoteFrequency(noteStr)]);
+                if (this.tone) this.showSounding(strIdx);
             });
         });
+        container.querySelector('#tunerPlayAllBtn')?.addEventListener('click', () => this.playAll());
 
         // A new tuning starts the reading afresh
         if (this.isListening) this.resetDetection();

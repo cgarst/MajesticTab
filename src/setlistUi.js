@@ -159,7 +159,7 @@ async function renderSetlistsPage(container, onBack, isCurrent) {
               const dur = formatTrackDuration(song?.length);
               const metaLine = [song?.artist || '', tuning].filter(Boolean).join(' \u00b7 ');
               return `
-              <div class="rowwrap">
+              <div class="rowwrap${isEditMode ? ' is-editing' : ''}">
                 <button class="row setrow ${isEditMode ? '' : 'clickable'}" data-index="${idx}" ${isEditMode ? 'style="cursor:default;"' : ''}>
                   <span class="num tnum">${idx + 1}</span>
                   <img loading="lazy" decoding="async" class="setrow-cover" src="${getSynchronousCachedArtUrl(song?.coverUrl) || song?.coverUrl || getPlaceholderCoverSvg(song?.album || song?.title || 'Tab')}" alt="" draggable="false" onerror="this.onerror=null; this.src='${getPlaceholderCoverSvg(song?.title || 'Tab')}'">
@@ -170,7 +170,7 @@ async function renderSetlistsPage(container, onBack, isCurrent) {
                   ${dur ? `<span class="end tnum">${dur}</span>` : ''}
                 </button>
                 ${isEditMode ? `
-                  <div class="d-flex align-items-center gap-1 position-absolute end-0 me-3">
+                  <div class="d-flex align-items-center gap-2 flex-shrink-0 me-3">
                     <button class="btn btn-sm btn-theme-icon p-1 px-2 move-item-btn" data-item-id="${escapeHtml(item.id)}" data-delta="-1" title="Move up" aria-label="Move up" ${idx === 0 ? 'disabled' : ''}><i class="bi-arrow-up"></i></button>
                     <button class="btn btn-sm btn-theme-icon p-1 px-2 move-item-btn" data-item-id="${escapeHtml(item.id)}" data-delta="1" title="Move down" aria-label="Move down" ${idx === setlist.items.length - 1 ? 'disabled' : ''}><i class="bi-arrow-down"></i></button>
                     <button class="btn btn-sm btn-theme-danger p-1 px-2 remove-item-btn" data-item-id="${escapeHtml(item.id)}" title="Remove from setlist" aria-label="Remove from setlist"><i class="bi-x-lg"></i></button>
