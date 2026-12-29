@@ -591,6 +591,14 @@ export function fileEntries({ include = () => true, slot = null } = {}) {
     return ordered.map(({ item: f, meta, nested }) => entryOf(f, meta, nested, slot, songKey));
 }
 
+// A library song's record may not state a length: the loaded file's is used, and kept while the app runs. Unknown is left out
+const heardLengths = new Map();
+function lengthOf(f) {
+    if (state.source && state.currentId === f.id && state.source.durationMs) heardLengths.set(f.id, state.source.durationMs);
+    const ms = f.durationMs || heardLengths.get(f.id);
+    return ms ? clock(ms) : null;
+}
+
 function entryOf(f, meta, nested, slot, songKey = getSongKey()) {
     // loadRecord resolves inherited points (splitFrom / stemOf / shared original) as well as the file's own
     const count = (songKey ? loadRecord(songKey, mediaOf(f))?.points?.length : 0) || 0;
@@ -601,7 +609,7 @@ function entryOf(f, meta, nested, slot, songKey = getSongKey()) {
         : '';
     // A set of stems is one row: its size is all of its parts', not the lead's alone
     const size = stems ? (stems.reduce((n, s) => n + (state.files.find((x) => x.id === s.audioId)?.size || 0), 0) || f.size) : f.size;
-    const detail = [roleLabel(meta), 'Audio file', mutedNote || tracksNote(meta), f.durationMs ? clock(f.durationMs) : 'Unknown length', megabytes(size), pointsLabel(count)].filter(Boolean).join(' \u00b7 ');
+    const detail = [roleLabel(meta), 'Audio file', mutedNote || tracksNote(meta), lengthOf(f), megabytes(size), pointsLabel(count)].filter(Boolean).join(' \u00b7 ');
     return { file: f, meta, nested, title: meta?.label || f.name, detail, count, stems };
 }
 

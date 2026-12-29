@@ -270,11 +270,16 @@ export function getVideoChoices(slot = playerState.trackMode) {
         .map(({ item, meta, nested }) => ({ ...item, ...(meta ? { meta } : {}), ...(nested ? { nested: true } : {}) }));
 }
 
-const videoTitle = (id, meta) => meta?.label || `Video ${id}`;
+// A video with no name of its own is "YouTube video", numbered when its list holds more than one; never the raw id
+function videoTitle(choice, choices) {
+    if (choice.meta?.label) return choice.meta.label;
+    const unnamed = choices.filter((c) => !c.meta?.label);
+    return unnamed.length > 1 ? `YouTube video ${unnamed.indexOf(choice) + 1}` : 'YouTube video';
+}
 const videoSubline = (count, meta) => [roleLabel(meta), tracksNote(meta), count ? `Mapped · ${count} ${count === 1 ? 'point' : 'points'}` : 'Not mapped'].filter(Boolean).join(' · ');
 
 /** A row for a video: it opens the video's page in Edit sounds, where it can be opened in the browser or given its audio. */
-function videoRow({ videoId, count, meta, nested }) {
+function videoRow({ videoId, count, meta, nested, title }) {
     const row = document.createElement('div');
     row.className = nested ? 'vrow vrow-nested' : 'vrow';
     const btn = document.createElement('button');
@@ -282,7 +287,7 @@ function videoRow({ videoId, count, meta, nested }) {
     btn.className = 'slot';
     btn.dataset.videoId = videoId;
     const t = document.createElement('span'); t.className = 't';
-    const b = document.createElement('b'); b.textContent = videoTitle(videoId, meta);
+    const b = document.createElement('b'); b.textContent = title;
     const sub = document.createElement('span'); sub.textContent = videoSubline(count, meta);
     t.appendChild(b);
     t.appendChild(sub);
@@ -306,7 +311,7 @@ function drawSyncedVideos() {
     const choices = getVideoChoices();
     wrap.hidden = choices.length === 0;
     list.textContent = '';
-    choices.forEach((c) => list.appendChild(videoRow(c)));
+    choices.forEach((c) => list.appendChild(videoRow({ ...c, title: videoTitle(c, choices) })));
     return true;
 }
 
@@ -382,8 +387,8 @@ export function partVideos(slot) {
     const choices = getVideoChoices(slot);
     const current = keyStorage.getItem(getStorageKey(slot)) || (slot === playerState.trackMode ? playerState.currentVideoId : null);
     // A video a pack gave a role belongs to the part that role is for, even when it was also played in the other slot
-    return choices.filter((c) => !c.meta?.role || partOfRole(c.meta.role) === slot || c.videoId === current)
-        .map((c) => ({ ...c, title: videoTitle(c.videoId, c.meta), detail: videoSubline(c.count, c.meta), current }));
+    const listed = choices.filter((c) => !c.meta?.role || partOfRole(c.meta.role) === slot || c.videoId === current);
+    return listed.map((c) => ({ ...c, title: videoTitle(c, listed), detail: videoSubline(c.count, c.meta), current }));
 }
 
 /** The rows for one part's videos; the Sound panel lists every part at once. */

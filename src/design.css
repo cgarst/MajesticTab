@@ -3892,6 +3892,7 @@ body:not(.library-view-active):not(.dock-off) .mobile-playback-dock.has-audio-so
 .metro-option small { display: block; font-size: 12px; color: var(--ink2); }
 @media (hover: hover) { .metro-option:hover { background: var(--ref-rest); } }
 .metro-help { font-size: 12px; color: var(--ink2); }
+body.phone-reader .metro-help { display: none; } /* it names keyboard keys */
 .metro-play:focus-visible, .metro-ghost:focus-visible, .metro-step:focus-visible, .metro-range:focus-visible, .metro-option:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
 #metronomeModal .theme-modal-close-btn i { display: inline-block !important; }
 .theme-modal-backdrop.tool-embedded .metronome-modal-card { max-width: none; width: 100%; }
@@ -5965,6 +5966,8 @@ input[type=range]::-moz-range-thumb,
 /* Synth: the track-mode radios stay as state (the dock presses them); only the text-tab Hear choice shows */
 #synthTrackGpGroup { display: none !important; }
 body.gp-file-active #synthTrackModeContainer { display: none !important; }
+/* Note spacing packs a Guitar Pro tab's notes: it does nothing on a PDF or text tab */
+body:not(.gp-file-active) #gpDensitySection { display: none; }
 
 /* The slot rows are state the dock presses; what a part can play folds under its row */
 #recSlotField[hidden] { display: none !important; }
