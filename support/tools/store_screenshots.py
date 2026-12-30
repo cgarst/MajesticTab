@@ -110,8 +110,7 @@ STORES = {
         "no_fullscreen": True,
         # No touch on a TV: copy that says "tap" is replaced per shot id.
         "copy": {
-            "original": ("Play along with the record", "Sync once, and the cursor follows the original."),
-            "page": ("Scroll or turn pages", "Use the remote or a Bluetooth page turner."),
+            "original": ("Play along with the record", "Add a recording, and the cursor follows it bar by bar."),
         },
     },
     "appstore-ios": {
@@ -154,16 +153,18 @@ STORES = {
 
 # Marketing copy: sentence-case headline, one short subtitle. `requires` skips the shot when the channel lacks a capability.
 # `theme` is the app theme (default Slate Blue). Order is the order in the store listing: the first two decide the click.
+# `num` prefixes the file name. It is fixed per shot, because store metadata links to the files by name (05 was the page turn shot).
+# At most 8 shots: Google Play takes no more.
 SHOTS = [
-    dict(id="reader", headline="Every guitar part, together", subtitle="Drums, bass and keys stay out of the way.", setup="reader"),
-    dict(id="library", headline="A library, not a folder", subtitle="Artists, albums and tracklists for every song you play.", setup="library"),
-    dict(id="original", headline="Play along with the record", subtitle="Tap to sync, and the cursor follows the original.", setup="original"),
-    dict(id="guitar", headline="Fit it to your guitar", subtitle="7 and 8 strings, tunings and capo, every pitch kept.", setup="guitar"),
-    dict(id="page", headline="Scroll or turn pages", subtitle="Tap, or use a Bluetooth page turner.", setup="page", theme="Snow White", zoom_factor=0.8, density="tight"),
-    dict(id="practice", headline="Practice at your pace", subtitle="Speed, loops, count-in and metronome.", setup="practice"),
-    dict(id="tunings", headline="Browse by tuning", subtitle="Build a set that needs no retuning.", setup="tunings"),
+    dict(id="stems", headline="Mute the guitar. Play it yourself.", subtitle="Split any song into guitar, bass, drums, keys and vocals on your device.", setup="stems", requires="stemSplit", num=0),
+    dict(id="reader", headline="Every guitar part, together", subtitle="Drums, bass and keys stay out of the way.", setup="reader", num=1),
+    dict(id="library", headline="A library, not a folder", subtitle="Artists, albums and tracklists for every song you play.", setup="library", num=2),
+    dict(id="original", headline="Play along with the record", subtitle="Add a recording, and the cursor follows it bar by bar.", setup="original", num=3),
+    dict(id="guitar", headline="Fit it to your guitar", subtitle="7 and 8 strings, tunings and capo, every pitch kept.", setup="guitar", num=4),
+    dict(id="practice", headline="Practice at your pace", subtitle="Speed, loops, count-in and metronome.", setup="practice", num=6),
+    dict(id="tunings", headline="Browse by tuning", subtitle="Build a set that needs no retuning.", setup="tunings", num=7),
     # Jam mode is native-only, so this shot fakes the native shell (tests/jam/mockTauri.js) in a page of its own.
-    dict(id="jam", headline="Jam in the same room", subtitle="Everyone on the same bar, from their own device.", setup="jam", own_page=True),
+    dict(id="jam", headline="Jam in the same room", subtitle="Everyone on the same bar, from their own device.", setup="jam", own_page=True, num=8),
 ]
 
 
@@ -246,6 +247,8 @@ class _ChannelHandler(_Quiet):
         rel = urllib.parse.urlsplit(path).path
         if rel.startswith("/src/") or rel == "/src":
             return str(self.frontend / urllib.parse.unquote(rel[len("/src/"):]))
+        if rel.startswith("/vendor/"):  # the app asks for its libraries from the root
+            return str(self.frontend / urllib.parse.unquote(rel[1:]))
         return super().translate_path(path)
 
 
@@ -413,10 +416,10 @@ def setup_shot(page, base, kind):
         click(page, f"#{kind}ToggleBtn"); page.wait_for_timeout(900)
         if kind == "guitar":
             setup_guitar_fit(page)
-    elif kind == "original":
+    elif kind in ("original", "stems"):
         click(page, "#fretboardDockBtn, #fretboardCloseBtn"); page.wait_for_timeout(700)
         # sent in pieces: the native debug bridge (simulator_screenshots.py) takes 1 MiB a request
-        pack = base64.b64encode(demo_recording.build()).decode()
+        pack = base64.b64encode(demo_recording.build(stems=kind == "stems")).decode()
         page.evaluate("() => { window.__demoPack = ''; return 1; }")
         for i in range(0, len(pack), 500_000):
             page.evaluate("(part) => { window.__demoPack += part; return 1; }", pack[i:i + 500_000])
@@ -427,7 +430,15 @@ def setup_shot(page, base, kind):
         page.wait_for_timeout(4000)  # let the score finish laying out so the panel can count its bars
         page.evaluate(DEMO_PARTS_JS)
         click(page, "#soundToggleBtn")
-        page.wait_for_function("/Studio take/.test(document.body.innerText) && /Backing track/.test(document.body.innerText)", timeout=20000)
+        if kind == "stems":  # the Mixer, with the guitar muted
+            page.wait_for_function("/All stems/.test(document.body.innerText)", timeout=20000)
+            click(page, "#soundMixerBtn"); page.wait_for_timeout(1200)
+            # Guitar is the first stem, so the first M on screen is its mute
+            page.evaluate("(() => { [...document.querySelectorAll('.modal.show button, [role=dialog] button')].find(b => b.textContent.trim() === 'M' && b.offsetParent).click(); return 1; })()")
+            page.wait_for_timeout(800)
+            page.wait_for_function("/Vocals/.test(document.body.innerText)", timeout=20000)
+        else:
+            page.wait_for_function("/Studio take/.test(document.body.innerText) && /Backing track/.test(document.body.innerText)", timeout=20000)
         page.wait_for_timeout(800)
     page.wait_for_timeout(1200)
 
@@ -792,12 +803,10 @@ def run_store(args, name):
             if not args.only:
                 for f in out.glob("[0-9][0-9]-*.png"):
                     f.unlink(missing_ok=True)
-            n = 0
             for shot in SHOTS:
                 if shot.get("requires") and not has_feature(cfg, shot["requires"]):
                     print(f"  skip {shot['id']}: channel lacks {shot['requires']}")
                     continue
-                n += 1  # numbering follows the full list so --only never renames files
                 if shot not in shots:
                     continue
                 # A shot that fakes the native shell gets its own page so the mock never leaks into later shots.
@@ -824,7 +833,7 @@ def run_store(args, name):
                 shot_page.screenshot(path=str(raw))
                 if shot_page is not page:
                     shot_page.close()
-                final = out / f"{n:02d}-{shot['id']}.png"
+                final = out / f"{shot['num']:02d}-{shot['id']}.png"
                 headline, subtitle = store.get("copy", {}).get(shot["id"], (shot["headline"], shot["subtitle"]))
                 compose(frame_page, raw, final, store["final"], headline, subtitle, store["device"])
                 print(f"  wrote {final}")

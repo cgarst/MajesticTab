@@ -58,7 +58,7 @@ DUO_SHOTS = [  # (pose to fold the device to, shot id, headline, subtitle). The 
     ("tabletop", "practice", "Practice at your pace", "Speed, loops, count-in and metronome, under your thumb."),
     ("book", "reader", "Two pages, one crease", "Book mode shows a page on each half, like a real book."),
     ("flat", "library", "A library, not a folder", "Artists, albums and tracklists for every song you play."),
-    ("flat", "original", "Play along with the record", "Tap to sync, and the cursor follows the original."),
+    ("flat", "stems", "Mute the guitar. Play it yourself.", "Split any song into guitar, bass, drums, keys and vocals."),
     ("flat", "guitar", "Fit it to your guitar", "7 and 8 strings, tunings and capo, every pitch kept."),
     ("closed", "tunings", "Browse by tuning", "Build a set that needs no retuning."),
     ("flat", "jam", "Jam in the same room", "Everyone on the same bar, from their own device."),
@@ -793,12 +793,10 @@ def capture(name, args):
                     print(f"  wrote {final}", flush=True)
             if name != "duo":
                 from PIL import Image
-                n = 0
                 for shot in ss.SHOTS:
-                    n += 1
                     raw = raw_dir / f"{shot['id']}.png"
                     if raw.exists() and (not args.only or shot["id"] in args.only):
-                        final = out / f"{n:02d}-{shot['id']}.png"
+                        final = out / f"{shot['num']:02d}-{shot['id']}.png"
                         compose(frame, raw, final, dev["final"] or Image.open(raw).size, shot["headline"], shot["subtitle"], None if args.no_bezel else dev["bezel"])
                         print(f"  wrote {final}", flush=True)
             browser.close()
@@ -853,10 +851,8 @@ def capture(name, args):
         if name == "duo":
             plan = [(i + 1, pose, sid, h, sub) for i, (pose, sid, h, sub) in enumerate(DUO_SHOTS)]
         else:
-            n = 0
             for shot in ss.SHOTS:
-                n += 1
-                plan.append((n, None, shot["id"], shot["headline"], shot["subtitle"]))
+                plan.append((shot["num"], None, shot["id"], shot["headline"], shot["subtitle"]))
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
             frame = browser.new_context(viewport={"width": 1080, "height": 1920}).new_page()

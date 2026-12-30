@@ -2,7 +2,7 @@
 """A pack of the Duo fixture with a recording and a backing track, for the screenshots of the Sound panel.
 
 No real recording may be used: both are silent WAV files, synced bar by bar at the fixture's tempo.
-`build()` returns the .mpak bytes; run as a script, it prints them as base64 (capture.mjs reads that).
+`build()` returns the .mpak bytes (`stems=True`: one recording split into silent stems, for the shot that mutes the guitar); run as a script, it prints them as base64 (capture.mjs reads that).
 """
 import base64
 import hashlib
@@ -30,17 +30,26 @@ def _silence(mark):
     return out.getvalue()
 
 
-def build():
+def build(stems=False):
     sha = lambda data: hashlib.sha256(data).hexdigest()
     score = (Path(__file__).resolve().parents[2] / "tests" / FIXTURE).read_bytes()
     files = {"score/duo.gp5": score}
     recordings = []
-    for mark, (role, label) in enumerate((("original", "Studio take"), ("backing", "Backing track")), 1):
+    takes = (("original", "Studio take"),) if stems else (("original", "Studio take"), ("backing", "Backing track"))
+    for mark, (role, label) in enumerate(takes, 1):
         audio, path, sync = _silence(mark), f"audio/{label}.wav", f"sync/{role}-gp.json"
         files[path] = audio
         files[sync] = json.dumps({"version": 1, "recording": role, "score": "gp", "anchorType": "bar", "updatedAt": "2026-01-01T00:00:00.000Z",
                                   "points": [round(i * BAR_SECONDS, 3) for i in range(BARS)]}).encode()
         recordings.append({"id": role, "role": role, "label": label, "sources": [{"type": "file", "path": path, "mime": "audio/wav", "sha256": sha(audio)}], "sync": {"gp": sync}})
+    if stems:
+        parts = []
+        for mark, name in enumerate(("Guitar", "Bass", "Drums", "Keys", "Vocals"), 10):
+            audio, path = _silence(mark), f"stems/{name}.wav"
+            files[path] = audio
+            parts.append({"id": name.lower(), "label": name, "stem": {"instrument": name.lower()},
+                          "sources": [{"type": "file", "path": path, "mime": "audio/wav", "sha256": sha(audio)}]})
+        recordings[0].update(stems=parts, stemsComplete=True)
     files["manifest.json"] = json.dumps({"format": "mpak", "version": 1, "id": "demo-recording-pack", "createdAt": "2026-01-01T00:00:00.000Z",
                                          "generator": {"name": "MajesticTab"}, "song": {"title": TITLE},
                                          "scores": [{"id": "gp", "path": "score/duo.gp5", "format": "gp5", "sha256": sha(score), "name": FIXTURE}],

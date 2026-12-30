@@ -60,7 +60,7 @@ To map a recording precisely, or to correct one, select **Not mapped** or **Mapp
 
 Without a recording, the built-in SoundFont synth plays Guitar Pro tabs offline. It allows per-track mixing, custom `.sf2` and `.sf3` SoundFonts, speed adjustment, and looping.
 
-![The Recording panel with the original recording and a backing track](docs/img/app/original.webp)
+![The Sound panel with the original recording and a backing track](docs/img/app/original.webp)
 
 ### Play the guitar part yourself
 
