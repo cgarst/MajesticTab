@@ -78,7 +78,7 @@ fn read_book(source: &dyn Source, br: &RootOut, hashes: &mut BTreeMap<String, St
             if remote(&f.path) && !source.fetch(&f.path).map_err(Fail::Message)? {
                 return needs_js(format!("{} is not on this device", f.path));
             }
-            let entry = crate::source::Entry { path: f.path.clone(), size: f.size, version: f.version.clone(), modified_time: f.modified_time.clone(), remote_only: false };
+            let entry = crate::source::Entry { path: f.path.clone(), size: f.size, version: f.version.clone(), modified_time: f.modified_time.clone(), remote_only: false, sha256: None };
             match hasher(&f.path, &entry) {
                 Ok(HashOutcome::Hash(h)) => {
                     hashes.insert(key, h.clone());

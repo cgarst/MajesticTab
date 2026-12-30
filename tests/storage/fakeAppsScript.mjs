@@ -17,7 +17,7 @@ export function createFakeServer({ limits = {} } = {}) {
     const now = () => new Date(Date.UTC(2026, 0, 1) + ++clock * 1000).toISOString();
     const meta = (f) => ({
         id: f.id, name: f.name, parents: f.parents, mimeType: f.mimeType, createdTime: f.createdTime, modifiedTime: f.modifiedTime, trashed: f.trashed,
-        ...(f.mimeType === FOLDER ? {} : { size: String(f.bytes.length), md5Checksum: createHash('md5').update(f.bytes).digest('hex') }),
+        ...(f.mimeType === FOLDER ? {} : { size: String(f.bytes.length), md5Checksum: createHash('md5').update(f.bytes).digest('hex'), sha256Checksum: createHash('sha256').update(f.bytes).digest('hex') }),
     });
     const changed = (f) => changes.push(f.id);
     const make = ({ name, parents, mimeType = 'application/octet-stream' }, bytes = Buffer.alloc(0)) => {

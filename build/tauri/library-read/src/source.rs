@@ -12,6 +12,9 @@ pub struct Entry {
     pub size: u64,
     pub version: String,
     pub modified_time: String,
+    /// The SHA-256 of the file, where a server's list gives it: the file is then not read to work it out
+    #[serde(default, skip_serializing)]
+    pub sha256: Option<String>,
     /// A file kept in the cloud only or evicted by iCloud: its bytes are not here, so Rust never reads it
     #[serde(default, skip_serializing)]
     pub remote_only: bool,

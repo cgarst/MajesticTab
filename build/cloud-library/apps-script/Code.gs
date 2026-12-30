@@ -7,7 +7,7 @@ const PROTOCOL = 1
 const LIMITS = { parallelReads: 8, readBytes: 8 * 1048576, writeBytes: 8 * 1048576, partBytes: 8 * 1048576, batchFiles: 100, pageFiles: 20000 }
 const COPY_IN_PLACE = 25 * 1048576   // a replaced file up to this size keeps its Drive ID; a larger one is swapped for the new file
 const FOLDER = 'application/vnd.google-apps.folder'
-const FIELDS = 'id,name,mimeType,size,md5Checksum,parents,createdTime,modifiedTime'
+const FIELDS = 'id,name,mimeType,size,sha256Checksum,md5Checksum,parents,createdTime,modifiedTime'
 const API = 'https://www.googleapis.com/'
 const GROUP = 18   // folders in one query: Apps Script refuses an address much over 2,000 characters
 
@@ -75,7 +75,7 @@ const conflict = (message, current) => fail('conflict', message, { current: curr
 const OPS = {
   hello: () => ({
     protocol: PROTOCOL, server: 'mt-appsscript/1', label: 'Google Drive',
-    capabilities: { conditionalWrite: false, changes: false, move: true, copy: true, directDownload: false, directUpload: true, details: true },
+    capabilities: { conditionalWrite: false, changes: false, move: true, copy: true, directDownload: false, directUpload: true, details: true, sha256Versions: true },
     limits: LIMITS,
   }),
   list: req => list(req.prefix || '', req.cursor || null),
@@ -189,12 +189,16 @@ function childrenOf(ids) {
   return out
 }
 
+// A file's version is the SHA-256 Drive keeps of it, which the app also knows it by, so it need not download a file to work
+// that out. MD5 stands in only for a file Drive has no SHA-256 of; the app does not take that for a fingerprint.
+const versionOf = f => f.sha256Checksum || f.md5Checksum
+
 // What of a Drive file is part of the library. Hidden files, unusable names, shortcuts and Google documents are not.
 function recordOf(f, parent) {
   if (parent === undefined || !goodName(f.name) || f.name.charAt(0) === '.') return null
   const folder = f.mimeType === FOLDER
-  if (!folder && (f.size === undefined || f.md5Checksum === undefined)) return null
-  return { id: f.id, name: f.name, parent, folder, size: Number(f.size || 0), version: f.md5Checksum, created: f.createdTime, modified: f.modifiedTime }
+  if (!folder && (f.size === undefined || versionOf(f) === undefined)) return null
+  return { id: f.id, name: f.name, parent, folder, size: Number(f.size || 0), version: versionOf(f), created: f.createdTime, modified: f.modifiedTime }
 }
 
 // One level of a path: folders of one name are one folder, files of one name are numbered
@@ -325,11 +329,11 @@ function list(prefix, cursor) {
 // The whole library, from a saved copy brought up to date with Drive's list of changes. Call under the lock.
 function savedListing() {
   let tree = loadSaved('listing')
-  if (tree && tree.root !== LIBRARY_FOLDER_ID) tree = null
+  if (tree && (tree.root !== LIBRARY_FOLDER_ID || tree.versions !== 'sha256')) tree = null   // or saved with MD5 versions
   let changed = !tree
   if (!tree) {
     // the token is taken first, so a change made during the crawl is seen next time
-    tree = { root: LIBRARY_FOLDER_ID, folders: {}, files: {}, token: Drive.Changes.getStartPageToken().startPageToken }
+    tree = { root: LIBRARY_FOLDER_ID, versions: 'sha256', folders: {}, files: {}, token: Drive.Changes.getStartPageToken().startPageToken }
     crawl([LIBRARY_FOLDER_ID], tree)
   } else {
     let token = tree.token
@@ -460,10 +464,10 @@ function write(path, bytes, ifVersion) {
   const to = target(path)
   expect(to.file, ifVersion, path)
   const saved = to.file
-    ? Drive.Files.update({}, to.file.id, blobOf(bytes, to.name), { fields: 'md5Checksum' })
-    : Drive.Files.create({ name: to.name, parents: [to.parent()] }, blobOf(bytes, to.name), { fields: 'md5Checksum' })
+    ? Drive.Files.update({}, to.file.id, blobOf(bytes, to.name), { fields: 'sha256Checksum,md5Checksum' })
+    : Drive.Files.create({ name: to.name, parents: [to.parent()] }, blobOf(bytes, to.name), { fields: 'sha256Checksum,md5Checksum' })
   changed(path)
-  return { version: saved.md5Checksum }
+  return { version: versionOf(saved) }
 }
 
 // A folder left empty by a delete or a move goes too: folders exist only while a file is under them
@@ -528,7 +532,7 @@ function upload(id) {
   return JSON.parse(found)
 }
 const keepUpload = (id, value) => CacheService.getScriptCache().put('up:' + id, JSON.stringify(value), UPLOAD_SECONDS)
-const staged = id => (Drive.Files.list({ q: `'${workFolder()}' in parents and name = '${id}.upload' and trashed = false`, fields: 'files(id,size,md5Checksum,parents)' }).files || [])[0]
+const staged = id => (Drive.Files.list({ q: `'${workFolder()}' in parents and name = '${id}.upload' and trashed = false`, fields: 'files(id,size,sha256Checksum,md5Checksum,parents)' }).files || [])[0]
 
 function uploadBegin(path, size) {
   if (!(size > 0) || size !== Math.floor(size)) fail('bad_request', 'An upload needs its size')
@@ -537,7 +541,7 @@ function uploadBegin(path, size) {
   const old = new Date(Date.now() - 86400000).toISOString()
   for (const f of Drive.Files.list({ q: `'${work}' in parents and name contains '.upload' and createdTime < '${old}' and trashed = false`, fields: 'files(id)' }).files || []) trash(f.id)
   const id = newKey()
-  const res = UrlFetchApp.fetch(API + 'upload/drive/v3/files?uploadType=resumable&fields=id,size,md5Checksum', {
+  const res = UrlFetchApp.fetch(API + 'upload/drive/v3/files?uploadType=resumable&fields=id,size,sha256Checksum,md5Checksum', {
     method: 'post', contentType: 'application/json', muteHttpExceptions: true,
     headers: Object.assign(auth(), { 'X-Upload-Content-Length': String(size) }),
     payload: JSON.stringify({ name: id + '.upload', parents: [work] }),
@@ -576,8 +580,8 @@ function uploadCommit(id, ifVersion) {
     if (to.file) trash(to.file.id)
   }
   changed(up.path)
-  keepUpload(id, Object.assign(up, { done: file.md5Checksum }))
-  return { version: file.md5Checksum }
+  keepUpload(id, Object.assign(up, { done: versionOf(file) }))
+  return { version: versionOf(file) }
 }
 
 function uploadAbort(id) {

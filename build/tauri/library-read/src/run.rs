@@ -48,7 +48,12 @@ pub fn run(source: &(dyn Source + Sync), state: Option<State>, known: &BTreeMap<
     (emit.lock().unwrap())(Event::Listed(listing.len()));
     let remote_paths: std::collections::HashSet<String> = listing.iter().filter(|e| e.remote_only).map(|e| e.path.clone()).collect();
 
+    let is_sha256 = |s: &str| s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    let given: HashMap<String, String> = listing.iter().filter_map(|e| Some((e.path.clone(), e.sha256.clone().filter(|h| is_sha256(h))?))).collect();
     let hash_one = |path: &str, entry: &Entry| -> Result<HashOutcome, String> {
+        if let Some(sha) = given.get(path) {
+            return Ok(HashOutcome::Hash(sha.clone()));
+        }
         if entry.remote_only && !source.fetch(path)? {
             return Ok(HashOutcome::NeedsJs("not on this device".into()));
         }
@@ -56,7 +61,6 @@ pub fn run(source: &(dyn Source + Sync), state: Option<State>, known: &BTreeMap<
         sha256_hex(file).map(HashOutcome::Hash).map_err(|e| format!("{path}: {e}"))
     };
 
-    let is_sha256 = |s: &str| s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
     let song_json_entries: HashMap<String, Entry> = listing
         .iter()
         .filter_map(|e| e.path.strip_suffix("/song.json").map(|dir| (dir.to_string(), e.clone())))

@@ -89,7 +89,9 @@ test('a server library is listed from a copy of its JSON files; tabs and audio a
     assert.deepEqual((await lib.readPins()).artists, ['Band']);
     assert.ok(!reads.includes('Band/Album/Plain/audio.flac'));
     assert.ok(!fs.existsSync(path.join(root, 'files/Band/Album/Plain/audio.flac')));
-    assert.ok(fs.existsSync(path.join(root, 'files/Band/Album/Plain/Plain.gp5')), 'a score no song.json indexes is fetched to be hashed');
+    assert.ok(!reads.includes('Band/Album/Plain/Plain.gp5'));
+    assert.ok(!fs.existsSync(path.join(root, 'files/Band/Album/Plain/Plain.gp5')), 'a score no song.json indexes is not fetched: the list gives its hash');
+    assert.equal((await store.stat('Band/Album/Plain/Plain.gp5')).version, await sha256(u8('a plain score')));
     assert.ok(fs.statSync(path.join(root, 'files/Band/Album/Packed/Packed.mpak')).size > 0);
     assert.ok(!fs.readFileSync(path.join(root, 'files/Band/Album/Packed/Packed.mpak')).includes('a packed score'), 'only the manifest of a pack is kept');
 
@@ -129,7 +131,7 @@ test('a book records its PDF fingerprint on the server, and a new device then do
         await prepareMirror({ store, fs: nodeFs, root });
         return fs.existsSync(path.join(root, 'files', B, 'Fake.pdf'));
     };
-    assert.equal(await mirror(), true);
+    assert.equal(await mirror(), false, 'the list gives the fingerprint');
     const saved = JSON.parse(new TextDecoder().decode(await store.read(`${B}/book.json`)));
     assert.deepEqual(saved.index.scores['Fake.pdf'], { size: pdf.length, sha256: hash });
     // a page range of the book makes the reader want the fingerprint: it takes the recorded one, the PDF not being here
@@ -145,4 +147,17 @@ test('a book records its PDF fingerprint on the server, and a new device then do
     assert.deepEqual(failed, []);
     assert.ok(lib.getSong(`${B}/Tune`));
     assert.ok(!fs.existsSync(path.join(root, 'files', B, 'Fake.pdf')));
+});
+
+test('a server whose versions are not SHA-256 has its unindexed scores fetched to be hashed', async (t) => {
+    const server = createFakeServer();
+    const store = createHttpLibraryStore({ url: URL_, key: KEY, fetch: server.fetch, wait: async () => {} });
+    await store.open({ create: true });
+    store.sha256Versions = async () => false;   // the server script from before
+    await store.write('Band/Album/Plain/Plain.gp5', u8('a plain score'));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-old-server-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const place = await prepareMirror({ store, fs: nodeFs, root });
+    assert.ok(fs.existsSync(path.join(root, 'files/Band/Album/Plain/Plain.gp5')));
+    assert.equal(place.listing[0].sha256, undefined);
 });

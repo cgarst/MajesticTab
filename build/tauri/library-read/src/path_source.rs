@@ -95,7 +95,7 @@ fn walk(dir: &Path, rel: &str, stubs: bool, out: &mut Vec<Entry>, on_found: &mut
         if stubs && kind.is_file() && name.starts_with('.') && name.ends_with(".icloud") && name.len() > ".icloud".len() + 1 {
             let real = &name[1..name.len() - ".icloud".len()];
             if !names.contains(real) {
-                out.push(Entry { path: child(real), size: 0, version: "evicted".into(), modified_time: String::new(), remote_only: true });
+                out.push(Entry { path: child(real), size: 0, version: "evicted".into(), modified_time: String::new(), remote_only: true, sha256: None });
             }
             continue;
         }
@@ -118,7 +118,7 @@ fn walk(dir: &Path, rel: &str, stubs: bool, out: &mut Vec<Entry>, on_found: &mut
             let ino = 0u64;
             let mtime = to_msec(meta.modified()).unwrap_or(0);
             let ino_part = if ino != 0 { format!(":{}", js_number(ino)) } else { String::new() };
-            out.push(Entry { path: child(&name), size: meta.len(), version: format!("{mtime}:{}{ino_part}", meta.len()), modified_time: iso_of(mtime), remote_only: false });
+            out.push(Entry { path: child(&name), size: meta.len(), version: format!("{mtime}:{}{ino_part}", meta.len()), modified_time: iso_of(mtime), remote_only: false, sha256: None });
         }
     }
     if out.len() != before {

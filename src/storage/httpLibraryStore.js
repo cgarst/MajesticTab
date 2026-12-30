@@ -200,6 +200,8 @@ export function createHttpLibraryStore({ url, key, fetch: send = (...a) => globa
             return files;
         },
         stat,
+        /** Whether a file's version is the SHA-256 of its bytes, where it is 64 hex digits. */
+        sha256Versions: async () => !!(await hello()).capabilities?.sha256Versions,
         limits: async () => (await hello()).limits,
         /** A request that does nothing, to start the server before it is needed. */
         ping: () => call('hello'),

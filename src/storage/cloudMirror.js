@@ -3,6 +3,7 @@
 // a local copy of what the reader opens, which is the JSON files, and hands the reader the server's file list. Tabs and
 // audio are not copied: they are read from the server when a song is opened.
 //
+// A server whose versions are SHA-256 fingerprints spares the reader the scores: the file list carries them as `sha256`.
 // The reader normally takes scores' hashes and packs' contents from song.json's index. For a file the index does not
 // cover, the copy holds a stand-in: the score itself, or a pack of only the manifest and sync files.
 import { openMpak, zipParts, concatParts, sha256 } from '../mpak/core/index.js';
@@ -14,6 +15,7 @@ const WRITES_AT_ONCE = 8;
 const RECORD_EVERY = 3000;   // ms between saves of what has arrived, so a read that is cut off carries on
 const BULK = 100;   // more JSON files than this to fetch: ask for them all in one reply
 const SCORE = /\.(gp|gp3|gp4|gp5|gpx|pdf)$/i;
+const SHA256 = /^[0-9a-f]{64}$/;
 const PACK = /\.mpak$/i;
 const enc = new TextEncoder();
 const dirOf = (p) => p.slice(0, Math.max(0, p.lastIndexOf('/')));
@@ -51,7 +53,7 @@ async function unindexed(candidates, readDoc, indexed) {
     return out;
 }
 
-const listed = (f) => ({ path: f.path, size: f.size, version: f.version, modifiedTime: f.modifiedTime });
+const listed = (f) => ({ path: f.path, size: f.size, version: f.version, modifiedTime: f.modifiedTime, ...(f.sha256 ? { sha256: f.sha256 } : {}) });
 const mirrorAt = (root, listing) => ({ kind: 'mirror', root: `${root}/files`, listing });
 
 /** The copy as the last whole read left it, without asking the server: the place the reader takes, or null before there is one. */
@@ -74,7 +76,8 @@ export async function savedCopy({ fs, root }) {
  * `onProgress(done, total, unit)` counts the JSON files being fetched ('files'), then the bytes of what else is needed ('bytes').
  */
 export async function prepareMirror({ store, fs, root, onProgress = () => {} }) {
-    const listing = await store.list();
+    let listing = await store.list();
+    if (await store.sha256Versions?.()) listing = listing.map((f) => (SHA256.test(f.version) ? { ...f, sha256: f.version } : f));
     const files = `${root}/files`;
     const record = `${root}/versions.json`;
     let have = {};
@@ -116,7 +119,7 @@ export async function prepareMirror({ store, fs, root, onProgress = () => {} }) 
 
         let indexed = {};
         try { indexed = JSON.parse(await fs.readTextFile(`${root}/indexed.json`)); } catch { /* none yet */ }
-        const candidates = stale(listing.filter((f) => PACK.test(f.path) || SCORE.test(f.path))).filter((f) => indexed[f.path] !== f.version);
+        const candidates = stale(listing.filter((f) => PACK.test(f.path) || (SCORE.test(f.path) && !f.sha256))).filter((f) => indexed[f.path] !== f.version);
         // these can be large, so they are counted in bytes
         const others = await unindexed(candidates, async (dir) => {
             return (await localJson(`${dir}/song.json`)) || localJson(`${dir}/book.json`);
@@ -137,18 +140,18 @@ export async function prepareMirror({ store, fs, root, onProgress = () => {} }) 
             bytes(0);
         }
 
-        // Migration: a book whose book.json records no fingerprint of its PDF gets one, worked out from this device's copy,
-        // and written to the server so that no device has to download the book again to learn it
+        // Migration: a book whose book.json records no fingerprint of its PDF gets one, taken from the server or worked out from
+        // this device's copy, and written to the server so that no device has to download the book again to learn it
         for (const f of json) {
             if (!/\/book\.json$/.test(f.path)) continue;
             const dir = dirOf(f.path), doc = await localJson(f.path);
             if (doc?.format !== 'majestictab_book') continue;
             const pdfs = listing.filter((x) => dirOf(x.path) === dir && /\.pdf$/i.test(x.path)).map((x) => ({ ...x, rel: x.path.slice(dir.length + 1) }));
-            const missing = unindexedPdfs(doc, pdfs).filter((p) => have[p.path] === p.version);
+            const missing = unindexedPdfs(doc, pdfs).filter((p) => p.sha256 || have[p.path] === p.version);
             if (!missing.length) continue;
             try {
                 const entries = [];
-                for (const p of missing) entries.push({ rel: p.rel, size: p.size, sha256: await sha256(await fs.readFile(`${files}/${p.path}`)) });
+                for (const p of missing) entries.push({ rel: p.rel, size: p.size, sha256: p.sha256 || await sha256(await fs.readFile(`${files}/${p.path}`)) });
                 await updateBookJson(store, dir, (draft) => putBookIndex(draft, entries));
             } catch (err) { console.warn(`[library] the fingerprint of the book in ${dir} was not saved`, err); }
         }

@@ -27,6 +27,8 @@ touches only your library folder and a folder it makes, `MajesticTab server cach
 - Saving a file checks that it has not changed, but the check and the save are two steps in Drive. An edit made
   straight in the folder in that moment can be lost.
 - A file replaced or deleted goes to Drive's trash or its revision history.
+- A file's version is the SHA-256 Drive keeps of it, so the app knows a tab or PDF without downloading it. A server that
+  says so in `hello` (`sha256Versions`) promises that a version of 64 hex digits is that of the file's bytes.
 - The full file list follows Drive's list of changes, which can run a few seconds behind.
 - A tab, pack or audio file replaced straight in the folder can take up to a minute to be read as the new one.
 - Hidden files, names that other systems cannot hold, and Google documents are not part of the library.

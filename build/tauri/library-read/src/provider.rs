@@ -76,7 +76,7 @@ impl<P: DocProvider> ProviderSource<P> {
             if e.is_dir {
                 subdirs.push((e.id, child));
             } else if !e.name.ends_with(".part") {
-                entries.push(Entry { path: child.clone(), size: e.size, version: format!("{}:{}", e.mtime_ms, e.size), modified_time: iso_of(e.mtime_ms), remote_only: false });
+                entries.push(Entry { path: child.clone(), size: e.size, version: format!("{}:{}", e.mtime_ms, e.size), modified_time: iso_of(e.mtime_ms), remote_only: false, sha256: None });
                 ids.push((child, e.id));
             }
         }
