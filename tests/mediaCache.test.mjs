@@ -34,7 +34,7 @@ async function setup({ limit, fs = memoryFs() } = {}) {
         const store = createHttpLibraryStore({ url: URL_, key: KEY, fetch, wait: async () => {} });
         await store.open({ create: true });
         const progress = [];
-        const cache = withMediaCache(store, { place: async () => ({ fs, root: '/media' }), limit, onProgress: (l, t) => progress.push([l, t]) });
+        const cache = withMediaCache(store, { place: async () => ({ fs, root: '/media' }), limit, onProgress: (...p) => progress.push(p) });
         return { store, cache, progress };
     };
     return { server, fs, open, reads: () => reads, most: () => most, ...await open() };
@@ -49,7 +49,7 @@ test('media cache: files read together share the limit on requests, and are down
     assert.deepEqual(got[3], got[0]);
     assert.equal(t.most(), 3);
     assert.equal(t.reads(), 12, 'four pieces of each file, the repeated one once');
-    assert.deepEqual(t.progress.at(-1), [0, 0]);
+    assert.deepEqual(t.progress.at(-1), [0, 0, 0, 0]);
     await t.store.read(paths[2]);
     assert.equal(t.reads(), 12, 'not asked for again while the copy is being written');
     await t.cache.idle();
@@ -89,4 +89,19 @@ test('media cache: the oldest used goes first, and a lost or cut off copy is dow
     for (const p of copies()) t.fs.files.set(p, new Uint8Array(3));
     assert.deepEqual(await t.store.read('1.gp'), bytesOf(100, 1));
     assert.equal(t.reads(), before + 1);
+});
+
+test('media cache: the files under way are counted, and a short range is not one', async () => {
+    const t = await setup();
+    await t.store.write('a.m4a', bytesOf(MB, 1));
+    await t.store.write('b.m4a', bytesOf(MB, 2));
+    await t.store.write('c.mpak', bytesOf(2 * MB, 3));
+    t.progress.length = 0;
+    await Promise.all(['a.m4a', 'b.m4a'].map((p) => t.store.read(p)));
+    assert.equal(Math.max(...t.progress.map((p) => p[3])), 2);
+    assert.ok(t.progress.some(([, , done, files]) => done === 1 && files === 2));
+    assert.deepEqual(t.progress.at(-1), [0, 0, 0, 0]);
+    t.progress.length = 0;
+    await t.store.read('c.mpak', { range: { start: 0, end: 100 }, version: (await t.store.stat('c.mpak')).version, size: 2 * MB });
+    assert.ok(t.progress.every((p) => p[3] === 0));
 });

@@ -149,6 +149,13 @@ export function showBusyToast(message, id) {
     });
 }
 
+/** New words for a busy toast that is showing; the loader keeps running, and one the person closed stays closed. */
+export function updateBusyToast(message, id) {
+    if (typeof document === 'undefined') return;
+    const el = document.querySelector(`#themeToastContainer [data-toast-id="${id}"] .theme-toast-message`);
+    if (el) el.textContent = message;
+}
+
 function escapeHtml(str) {
     if (!str) return '';
     return String(str)

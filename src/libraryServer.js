@@ -5,7 +5,7 @@ import { createHttpLibraryStore } from './storage/httpLibraryStore.js';
 import { prepareMirror, savedMirror, savedCopy } from './storage/cloudMirror.js';
 import { withMediaCache } from './storage/mediaCache.js';
 import { withKnownFiles } from './storage/knownFiles.js';
-import { showBusyToast, dismissToast } from './utils/toast.js';
+import { showBusyToast, updateBusyToast, dismissToast } from './utils/toast.js';
 import { setLoadingNote } from './utils/loadingCard.js';
 
 export const LIBRARY_SERVER_KEY = 'majestictab_library_server';
@@ -43,23 +43,30 @@ const SLOW_MS = 800;     // a download shorter than this shows nothing
 const SETTLE_MS = 1000;  // a song is read file by file: one that follows this soon is the same download
 const TOAST = 'library-download';
 
+/** The notice's words, kept short so the loading card's one status line never cuts them off. */
+export function downloadText(loaded, total, done, files) {
+    const which = files > 1 ? ` file ${Math.min(done + 1, files)} of ${files},` : '';
+    return `Downloading${which} ${Math.floor((loaded / total) * 100)}%`;
+}
+
 /**
  * Says that files are being downloaded: on the loading card while a song opens, else in one notice.
- * No percentage: what a song still has to read is not known until it has been asked for.
+ * The count and percentage are of the downloads under way: what a song reads later is not known yet.
  */
-export function downloadNotice(label) {
-    const text = `Downloading from ${label}\u2026`;
-    let waiting = null, settling = null, shown = false;
+export function downloadNotice() {
+    let waiting = null, settling = null, shown = false, text = '';
     const done = () => {
         clearTimeout(waiting);
         if (shown) dismissToast(TOAST);
         waiting = null; shown = false;
     };
-    return (loaded, total) => {
+    return (loaded, total, finished, files) => {
         clearTimeout(settling);
         if (!total) { settling = setTimeout(done, SETTLE_MS); return; }
+        text = downloadText(loaded, total, finished, files);
         if (setLoadingNote(text)) done();
-        else if (!shown) waiting ||= setTimeout(() => { shown = true; showBusyToast(text, TOAST); }, SLOW_MS);
+        else if (shown) updateBusyToast(text, TOAST);
+        else waiting ||= setTimeout(() => { shown = true; showBusyToast(text, TOAST); }, SLOW_MS);
     };
 }
 
@@ -93,7 +100,7 @@ export function libraryServerStore(saved, { fetch = send } = {}) {
     const open = store.open;
     withMediaCache(store, {
         place: async () => { const { fs, root } = await local(); return { fs, root: `${root}/media` }; },
-        onProgress: downloadNotice(saved.label || 'your server'),
+        onProgress: downloadNotice(),
     });
     return Object.assign(store, {
         libraryPlace: { kind: 'server', root: saved.label || 'your server', name: saved.label || 'your server' },

@@ -10,7 +10,8 @@ const SMALLEST_RANGE = 1048576;   // a shorter read is not worth a question abou
 
 /**
  * Makes `store.read` answer from the device where it can.
- * `place()` gives `{ fs, root }`; `onProgress(loaded, total)` counts the bytes of the downloads under way, `(0, 0)` when there are none.
+ * `place()` gives `{ fs, root }`; `onProgress(loaded, total, done, files)` counts the bytes and files of the downloads under way, all zero when there are none.
+ * A short range (the index of a pack) adds its bytes but is not counted as a file.
  * Returns `{ idle() }`, which resolves once what was downloaded is written.
  */
 export function withMediaCache(store, { place, limit = CACHE_LIMIT, onProgress = () => {} }) {
@@ -19,7 +20,8 @@ export function withMediaCache(store, { place, limit = CACHE_LIMIT, onProgress =
     const unwritten = new Map(); // key -> bytes still being written
     let index = null;         // key -> { size, used }
     let writing = Promise.resolve();
-    let downloads = 0, loaded = 0, total = 0;
+    let downloads = 0, loaded = 0, total = 0, files = 0, done = 0;
+    const report = () => onProgress(Math.min(loaded, total), total, done, files);
 
     async function indexOf({ fs, root }) {
         index ||= (async () => {
@@ -66,17 +68,20 @@ export function withMediaCache(store, { place, limit = CACHE_LIMIT, onProgress =
     }
 
     async function download(path, options, size, onVersion) {
+        const file = !options.range || size >= SMALLEST_RANGE ? 1 : 0;
         downloads++;
         total += size;
-        onProgress(loaded, total);
+        files += file;
+        report();
         let got = 0;
-        const count = (n) => { got += n; loaded = Math.min(total, loaded + n); onProgress(loaded, total); options.onBytes?.(n); };
+        const count = (n) => { got += n; loaded = Math.min(total, loaded + n); report(); options.onBytes?.(n); };
         try {
             return await read(path, { ...options, onBytes: count, onVersion });
         } finally {
             loaded += Math.max(0, size - got);
-            if (!--downloads) { loaded = 0; total = 0; }
-            onProgress(Math.min(loaded, total), total);
+            done += file;
+            if (!--downloads) { loaded = 0; total = 0; files = 0; done = 0; }
+            report();
         }
     }
 
