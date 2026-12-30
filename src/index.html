@@ -333,6 +333,13 @@
   </div>
 
 
+  <div class="tools-row" id="rigPill" style="display:none;">
+    <button class="tools-item" id="rigToggleBtn" type="button" role="menuitem">
+      <i class="bi-sliders"></i>
+      <span class="tools-item-text"><span>Guitar rig</span><small id="rigStatusLabel">Play through amp captures</small></span>
+    </button>
+  </div>
+
   <div class="tools-row" id="jamPill" style="display:none;">
     <button class="tools-item" id="jamToggleBtn" type="button" role="menuitem" title="Jam mode (play together)">
       <i class="bi-people-fill"></i>
@@ -1994,6 +2001,23 @@
     <div class="theme-modal-body tuner-modal-body" id="tunerModalBody">
       <!-- Dynamically populated by tuner.js -->
     </div>
+  </section>
+</div>
+
+<!-- Guitar rig (rig/rig.js), native app on Linux -->
+<div id="rigModal" class="theme-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="rigModalTitle" aria-hidden="true" style="display:none;">
+  <section class="theme-modal-card rig-modal-card">
+    <header class="theme-modal-header d-flex align-items-center justify-content-between">
+      <div class="theme-modal-titles">
+        <h2 class="theme-modal-title mb-0 fs-6 fw-bold text-white" id="rigModalTitle">Guitar rig</h2>
+      </div>
+      <div class="theme-modal-actions d-flex align-items-center gap-2">
+        <button type="button" class="brand-btn theme-modal-close-btn p-1 px-2" id="rigModalCloseBtn" aria-label="Close modal">
+          <i class="bi-x-lg"></i>
+        </button>
+      </div>
+    </header>
+    <div class="theme-modal-body rig-modal-body" id="rigModalBody"></div>
   </section>
 </div>
 

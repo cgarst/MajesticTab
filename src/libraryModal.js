@@ -140,6 +140,7 @@ document.addEventListener('dropdown:shown', (e) => {
 
 import { closeToolsMenu } from './utils/toolsMenu.js';
 import { closeAllReaderPanels } from './utils/readerPanels.js';
+import { rigAvailable } from './rig/rig.js';
 import { renderToolsPage, releaseEmbeddedTools, forgetResume } from './utils/toolsPage.js';
 import { bulkExportReadout } from './bulkExport/bulkExportTool.js';
 import { missingTabsReadout, missingAudioReadout } from './bulkFill/missingTabsTool.js';
@@ -6155,6 +6156,8 @@ function renderToolsView(container) {
         { id: 'tuner', group: 'practice', title: 'Tuner', readout: tunerReadout },
         { id: 'metronome', group: 'practice', title: 'Metronome', readout: () => `${metronome.bpm} bpm`, watch: ['metroBpm'] }
     ];
+    // Listed once this build says it has the rig (rig/rig.js): the page can be drawn before that is known
+    tools.push({ id: 'rig', group: 'practice', title: 'Guitar rig', readout: () => ($('rigToggleBtn')?.classList.contains('rig-on') ? 'On' : ''), available: rigAvailable });
     if ($('jamToggleBtn') && $('jamPill') && $('jamPill').style.display !== 'none') tools.push({ id: 'jam', group: 'practice', title: 'Jam', readout: jamReadout, watch: ['jamStatusLabel'] });
     // Over web access Import files and the bulk tools add to the library, so each is listed only while the computer allows changes
     const webChanges = isWebRemote() ? { available: () => window.__MT_REMOTE__.allowsChanges() } : {};

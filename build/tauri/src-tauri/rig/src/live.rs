@@ -1,6 +1,6 @@
 //! The engine on a sound card. cpal opens input and output apart, so the audio crosses a small ring between them.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering::Relaxed};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -29,6 +29,9 @@ pub struct Control {
     /// Samples that were not there when the output needed them.
     pub missing: AtomicUsize,
     pub errors: AtomicUsize,
+    /// An engine waiting to take over, and the one it replaced, which is dropped off the audio thread.
+    next: Mutex<Option<Engine>>,
+    old: Mutex<Option<Engine>>,
 }
 
 impl Control {
@@ -48,6 +51,58 @@ impl Control {
     pub fn input_peak(&self) -> f32 {
         f32::from_bits(self.input_peak.load(Relaxed))
     }
+
+    pub fn reset_input_peak(&self) {
+        self.input_peak.store(0, Relaxed);
+    }
+
+    /// Hands the running rig an edited engine. Call off the audio thread, after `Engine::start_at`.
+    pub fn replace(&self, engine: Engine) {
+        drop(self.old.lock().ok().and_then(|mut old| old.take()));
+        if let Ok(mut next) = self.next.lock() {
+            *next = Some(engine);
+        }
+    }
+
+    /// Takes a waiting engine without blocking or freeing anything.
+    fn take_next(&self, engine: &mut Engine) -> bool {
+        let (Ok(mut next), Ok(mut old)) = (self.next.try_lock(), self.old.try_lock()) else { return false };
+        if old.is_some() {
+            return false;
+        }
+        match next.take() {
+            Some(new) => {
+                *old = Some(std::mem::replace(engine, new));
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+/// An input or output to choose from.
+#[derive(Debug, serde::Serialize)]
+pub struct Device {
+    pub id: String,
+    pub name: String,
+}
+
+/// The inputs and the outputs.
+pub fn devices() -> Result<(Vec<Device>, Vec<Device>), String> {
+    let (mut inputs, mut outputs) = (Vec::new(), Vec::new());
+    for d in host()?.devices().map_err(|e| e.to_string())? {
+        let id = d.id().map(|i| i.to_string()).unwrap_or_default();
+        let entry = || Device { id: id.clone(), name: label(&d) };
+        // A speaker's monitor would feed the rig to itself, and the default devices are offered as "default" by the page
+        let monitor = id.contains("alsa_output") || id.ends_with("sink_default");
+        if d.supports_input() && !monitor {
+            inputs.push(entry());
+        }
+        if d.supports_output() && !id.ends_with("_default") {
+            outputs.push(entry());
+        }
+    }
+    Ok((inputs, outputs))
 }
 
 pub struct Options {
@@ -84,11 +139,11 @@ fn find(host: &cpal::Host, want: &str, input: bool) -> Result<cpal::Device, Stri
     let found = if want.is_empty() {
         if input { host.default_input_device() } else { host.default_output_device() }
     } else {
-        host.devices().map_err(|e| e.to_string())?.find(|d| {
-            let fits = if input { d.supports_input() } else { d.supports_output() };
-            let id = d.id().map(|i| i.to_string()).unwrap_or_default();
-            fits && (label(d).contains(want) || id.contains(want))
-        })
+        let id = |d: &cpal::Device| d.id().map(|i| i.to_string()).unwrap_or_default();
+        let fits = |d: &cpal::Device| if input { d.supports_input() } else { d.supports_output() };
+        let all = || host.devices().map(|all| all.filter(fits)).map_err(|e| e.to_string());
+        // An exact id first: two inputs of one interface share most of their names
+        all()?.find(|d| id(d) == want).or(all()?.find(|d| label(d).contains(want) || id(d).contains(want)))
     };
     found.ok_or_else(|| format!("no {} device matching '{want}'", if input { "input" } else { "output" }))
 }
@@ -104,6 +159,8 @@ pub fn start(mut engine: Engine, options: &Options) -> Result<Live, String> {
     let config = |channels| StreamConfig { channels, sample_rate: SAMPLE_RATE, buffer_size: BufferSize::Fixed(options.buffer) };
     let control = Arc::new(Control::default());
     control.set_calibration(options.calibration);
+    control.wanted.store(engine.active(), Relaxed);
+    control.active.store(engine.active(), Relaxed);
     let (mut tx, mut rx) = HeapRb::<f32>::new(4 * MAX_BLOCK).split();
 
     let (c, channel) = (control.clone(), options.channel);
@@ -133,6 +190,11 @@ pub fn start(mut engine: Engine, options: &Options) -> Result<Live, String> {
         .build_output_stream(
             config(2),
             move |data: &mut [f32], _: &_| {
+                if c.take_next(&mut engine) {
+                    // The new one has not been told the gain yet
+                    calibration = c.calibration();
+                    engine.calibrate(calibration);
+                }
                 engine.select(c.wanted.load(Relaxed));
                 engine.set_transpose(c.transpose.load(Relaxed));
                 if c.calibration() != calibration {

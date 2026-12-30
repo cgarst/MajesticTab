@@ -25,7 +25,7 @@ fn from_db(db: f32) -> f32 {
 struct Amp {
     gate: Gate,
     pedals: Chain,
-    model: nam_rs::Model,
+    model: Option<nam_rs::Model>,
     /// The level the capture was made at, when its file says.
     captured_dbu: Option<f32>,
     /// Calibration comes first, so the gate and front pedals see the same level on every interface.
@@ -47,12 +47,31 @@ impl Amp {
         for s in &mut *block {
             *s *= self.drive;
         }
-        self.model.process_buffer(block);
+        if let Some(model) = &mut self.model {
+            model.process_buffer(block);
+        }
         self.dc.process(block);
         for s in block {
             *s *= self.level;
         }
     }
+}
+
+/// The preset's capture, and the gain in dB that brings it to the common loudness.
+fn load(p: &Preset) -> Result<(Option<nam_rs::Model>, f32), String> {
+    if p.nam.as_os_str().is_empty() {
+        return Ok((None, 0.0));
+    }
+    let name = &p.name;
+    let fail = |e: nam_rs::Error| format!("{name}: {e}");
+    let file = nam_rs::NamModel::from_file(&p.nam).map_err(fail)?;
+    let rate = file.expected_sample_rate();
+    if rate != f64::from(SAMPLE_RATE) {
+        return Err(format!("{name}: the capture is made for {rate} Hz, the rig runs at {SAMPLE_RATE}"));
+    }
+    let model = nam_rs::Model::from_nam(&file).map_err(fail)?;
+    let matching = TARGET_LOUDNESS - model.loudness().unwrap_or(TARGET_LOUDNESS);
+    Ok((Some(model), matching))
 }
 
 struct Slot {
@@ -86,15 +105,8 @@ impl Engine {
         let slots = presets
             .iter()
             .map(|p| {
-                let fail = |e: nam_rs::Error| format!("{}: {e}", p.nam.display());
-                let file = nam_rs::NamModel::from_file(&p.nam).map_err(fail)?;
-                let rate = file.expected_sample_rate();
-                if rate != f64::from(SAMPLE_RATE) {
-                    return Err(format!("{}: made for {rate} Hz, the rig runs at {SAMPLE_RATE}", p.nam.display()));
-                }
-                let model = nam_rs::Model::from_nam(&file).map_err(fail)?;
-                let captured_dbu = model.input_level_dbu();
-                let matching = TARGET_LOUDNESS - model.loudness().unwrap_or(TARGET_LOUDNESS);
+                let (model, matching) = load(p)?;
+                let captured_dbu = model.as_ref().and_then(|m| m.input_level_dbu());
                 let gate = Gate::new(from_db(p.gate_db));
                 let chain = |pedals, stereo| Chain::new(pedals, stereo).map_err(|e| format!("{}: {e}", p.name));
                 let level = from_db(matching + p.level_db);
@@ -112,6 +124,17 @@ impl Engine {
             })
             .collect::<Result<Vec<_>, String>>()?;
         Ok(Self { shift: PitchShift::new(), slots, active: 0, wanted: 0, switch: Switch::Settled })
+    }
+
+    /// Starts on a preset with its capture already settled, for an engine about to take over. Off the audio thread.
+    pub fn start_at(&mut self, preset: usize) {
+        if preset < self.slots.len() {
+            (self.active, self.wanted, self.switch) = (preset, preset, Switch::Settled);
+        }
+        let (silence, mut out) = ([0.0; 512], [0.0; 1024]);
+        for _ in 0..PRE_ROLL.div_ceil(silence.len()) {
+            self.process(&silence, &mut out);
+        }
     }
 
     /// Asks for a preset. Safe on the audio thread; a request made during a switch follows it.

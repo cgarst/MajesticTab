@@ -9,11 +9,15 @@ sdk: org.gnome.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.rust-stable
   - org.freedesktop.Sdk.Extension.node26
+  # libclang, for the PipeWire bindings (the guitar rig)
+  - org.freedesktop.Sdk.Extension.llvm22
 command: majestictab
 finish-args:
   - --share=ipc
   - --share=network
   - --socket=pulseaudio
+  # The guitar rig opens the sound card with a small buffer, which PulseAudio cannot
+  - --filesystem=xdg-run/pipewire-0
   - --socket=wayland
   - --socket=fallback-x11
   - --device=dri
@@ -33,6 +37,8 @@ modules:
         - --share=network
       append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/node26/bin
       env:
+        LIBCLANG_PATH: /usr/lib/sdk/llvm22/lib
+        CLANG_PATH: /usr/lib/sdk/llvm22/bin/clang
         CARGO_HOME: /run/build/majestictab/cargo
         CARGO_TARGET_DIR: /run/build/majestictab/build/tauri/target
         XDG_CACHE_HOME: /run/build/majestictab/cache

@@ -27,7 +27,10 @@ fn capture(name: &str, rate: u32) -> PathBuf {
     let json = format!(
         r#"{{"version":"0.5.4","architecture":"Linear","config":{{"receptive_field":1,"bias":false}},"weights":[1.0],"sample_rate":{rate}}}"#
     );
-    std::fs::write(&path, json).unwrap();
+    // Written aside and moved, so a test reading the same name never sees half a file
+    let part = path.with_extension(format!("{:?}", std::thread::current().id()));
+    std::fs::write(&part, json).unwrap();
+    std::fs::rename(&part, &path).unwrap();
     path
 }
 
@@ -230,4 +233,13 @@ fn calibration_sets_the_level_into_the_capture() {
 fn a_capture_at_another_rate_is_refused() {
     let wrong = Preset { nam: capture("wrong-rate", 44_100), ..preset("slow") };
     assert!(Engine::new(&[wrong]).is_err());
+}
+
+#[test]
+fn no_capture_passes_the_guitar_to_the_pedals() {
+    let input = tone(9_600);
+    let mut engine = Engine::new(&[Preset { nam: "".into(), gate_db: -90.0, ..preset("di") }]).unwrap();
+    engine.start_at(0);
+    let out = run(&mut engine, &input);
+    assert!(out.iter().any(|s| s.abs() > 0.1));
 }

@@ -38,6 +38,8 @@ pub async fn erase_private_files(app: AppHandle) -> Result<(), String> {
     let config = app.path().app_config_dir().map_err(text)?;
 
     remove(&local.join("stem-models"))?;
+    // The guitar rig's captures (src/rig.rs)
+    remove(&app.path().app_data_dir().map_err(text)?.join("rig"))?;
     for name in ["web-access.json", "web-cert.json"] {
         remove(&config.join(name))?;
     }

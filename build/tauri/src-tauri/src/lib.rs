@@ -24,6 +24,8 @@ mod bulk_fill;
 mod downloads;
 pub(crate) use web_core::provider_api;
 mod provider_commands;
+#[cfg(target_os = "linux")]
+mod rig;
 mod library_task;
 #[cfg(target_os = "android")]
 mod library_source_saf;
@@ -646,8 +648,29 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         debug_restore::debug_restore_data
     ]);
 
+    #[cfg(target_os = "linux")]
+    let builder = builder.manage(rig::Rig::default());
+
     #[cfg(not(target_os = "macos"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        #[cfg(target_os = "linux")]
+        rig::rig_devices,
+        #[cfg(target_os = "linux")]
+        rig::rig_apply,
+        #[cfg(target_os = "linux")]
+        rig::rig_select,
+        #[cfg(target_os = "linux")]
+        rig::rig_transpose,
+        #[cfg(target_os = "linux")]
+        rig::rig_status,
+        #[cfg(target_os = "linux")]
+        rig::rig_stop,
+        #[cfg(target_os = "linux")]
+        rig::rig_measure,
+        #[cfg(target_os = "linux")]
+        rig::rig_fit,
+        #[cfg(target_os = "linux")]
+        rig::rig_pick_capture,
         #[cfg(target_os = "ios")]
         library_task_ios::library_task_begin,
         #[cfg(target_os = "ios")]

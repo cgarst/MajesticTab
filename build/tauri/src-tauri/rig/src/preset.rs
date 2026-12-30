@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 pub struct Preset {
     pub name: String,
-    /// The `.nam` capture. It must include the cabinet and expect 48 kHz.
+    /// The `.nam` capture. It must include the cabinet and expect 48 kHz. Empty for no amp: the guitar goes straight
+    /// to the pedals.
+    #[serde(default)]
     pub nam: PathBuf,
     /// Noise gate threshold before everything else, in dBFS.
     #[serde(default = "default_gate")]
@@ -69,7 +71,7 @@ pub enum Kind {
     Chorus {
         #[serde(default = "p1_5")]
         rate_hz: f32,
-        #[serde(default = "p2")]
+        #[serde(default = "p1")]
         depth_ms: f32,
         #[serde(default = "half")]
         mix: f32,
@@ -146,6 +148,6 @@ macro_rules! defaults {
     ($($name:ident = $value:expr),* $(,)?) => { $(fn $name() -> f32 { $value })* };
 }
 defaults!(
-    default_gate = -60.0, n24 = -24.0, p4 = 4.0, p10 = 10.0, p100 = 100.0, p1_5 = 1.5, p2 = 2.0, p5 = 5.0,
+    default_gate = -60.0, n24 = -24.0, p4 = 4.0, p10 = 10.0, p100 = 100.0, p1 = 1.0, p1_5 = 1.5, p2 = 2.0, p5 = 5.0,
     p375 = 375.0, half = 0.5, third = 0.35, quarter = 0.25, fifth = 0.2,
 );

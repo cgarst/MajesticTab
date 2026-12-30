@@ -93,6 +93,10 @@ tauri-plugin-single-instance = "2.5.5"
 [target.'cfg(not(target_vendor = "apple"))'.dependencies]
 mdns-sd = "0.21.6"
 
+# The guitar rig: live guitar through amp captures (src/rig.rs)
+[target.'cfg(target_os = "linux")'.dependencies]
+rig = { path = "rig" }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3", features = ["NSView", "NSWindow", "NSEvent", "NSApplication", "NSGraphicsContext", "objc2-quartz-core"] }
 objc2-foundation = { version = "0.3", features = ["NSString", "NSURL", "NSFileManager", "NSURLRequest", "NSGeometry", "NSError"] }
@@ -114,6 +118,14 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+# The rig cannot keep up with a sound card unoptimised
+[profile.dev.package.rig]
+opt-level = 3
+[profile.dev.package.nam-rs]
+opt-level = 3
+[profile.dev.package.infinitedsp-core]
+opt-level = 3
 
 # rust_cast with one change, so a receiver with an X.509 v1 certificate connects (see rust-cast/src/lib.rs)
 [patch.crates-io]

@@ -22,6 +22,7 @@ function hostOf(id) {
     return {
         reference: () => $('referenceModal'),
         tuner: () => $('tunerModal'),
+        rig: () => $('rigModal'),
         metronome: () => $('metronomeModal'),
         jam: () => $('jamModal')
     }[id]?.() || null;
@@ -51,6 +52,7 @@ export async function releaseEmbeddedTools(keep = false) {
         if (REFERENCE_TOOLS.includes(id)) (await import('../referenceLibrary.js')).closeReferenceModal();
         else if (id === 'tuner') (await import('../tuner/tuner.js')).closeTunerModal();
         else if (id === 'metronome') (await import('../metronome/metronome.js')).closeMetronomeModal();
+        else if (id === 'rig') (await import('../rig/rig.js')).closeRigModal();
         else if (id === 'jam' && el.style.display === 'flex') $('jamToggleBtn')?.click();
     } catch { /* the tool is already gone */ }
     // The tool was opened again while the closers above were loading: its screen is in use, leave it
@@ -105,6 +107,7 @@ async function openTool(id, pane, onDepth) {
     if (REFERENCE_TOOLS.includes(id)) (await import('../referenceLibrary.js')).openReferenceModal(id);
     else if (id === 'tuner') $('tunerToggleBtn')?.click();
     else if (id === 'metronome') $('metronomeToggleBtn')?.click();
+    else if (id === 'rig') $('rigToggleBtn')?.click();
     else if (id === 'jam') { if ($('jamModal')?.style.display !== 'flex') $('jamToggleBtn')?.click(); }
     const el = hostOf(id);
     if (!el) return;

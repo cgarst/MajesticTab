@@ -3656,19 +3656,21 @@ select.form-select, .library-page-view select.form-select, select.theme-select, 
 }
 select.form-select[multiple], select.form-select[size]:not([size="1"]) { background-image: none !important; padding-right: 12px !important; }
 
-/* Settings dropdowns: a tone step on the row, no outline, the platform's control radius, no accent on hover or focus.
+/* Settings and guitar rig dropdowns: a tone step on the row, no outline, the platform's control radius, no accent on hover or focus.
    The older library-page rules in style.css are !important, so these match them in specificity and load later. */
-.library-page-view .settings-page select.form-select, .settings-page select.form-select {
+.library-page-view .settings-page select.form-select, .settings-page select.form-select,
+.library-page-view .rig-modal-body select.form-select, .rig-modal-body select.form-select {
   background-color: var(--s3) !important; border: 0 !important; border-radius: var(--r-control) !important;
   color: var(--ink) !important; box-shadow: none !important; font-size: 14px !important; font-weight: 400;
   min-height: 36px; transition: background-color var(--dur-fast) var(--ease-out);
 }
-@media (hover: hover) and (pointer: fine) { .library-page-view .settings-page select.form-select:hover, .settings-page select.form-select:hover { background-color: color-mix(in srgb, var(--s3), var(--ink) 8%) !important; color: var(--ink) !important; } }
-.library-page-view .settings-page select.form-select:focus, .settings-page select.form-select:focus {
+@media (hover: hover) and (pointer: fine) { .library-page-view .settings-page select.form-select:hover, .settings-page select.form-select:hover, .library-page-view .rig-modal-body select.form-select:hover, .rig-modal-body select.form-select:hover { background-color: color-mix(in srgb, var(--s3), var(--ink) 8%) !important; color: var(--ink) !important; } }
+.library-page-view .settings-page select.form-select:focus, .settings-page select.form-select:focus,
+.library-page-view .rig-modal-body select.form-select:focus, .rig-modal-body select.form-select:focus {
   background-color: var(--s3) !important; color: var(--ink) !important; box-shadow: none !important; outline: 2px solid var(--hue) !important; outline-offset: -1px;
 }
-.settings-page select.form-select option { background-color: var(--s1) !important; color: var(--ink) !important; }
-@media (pointer: coarse) { .settings-page select.form-select { min-height: 44px; } }
+.settings-page select.form-select option, .rig-modal-body select.form-select option { background-color: var(--s1) !important; color: var(--ink) !important; }
+@media (pointer: coarse) { .settings-page select.form-select, .rig-modal-body select.form-select { min-height: 44px; } }
 
 /* ==========================================================================
    Reader buttons and panels: one look and one behaviour
@@ -6737,3 +6739,36 @@ html:not(.native-vertical) body.native-tabbar.library-view-active .lib-status { 
 html:not(.native-vertical) body.native-tabbar.library-view-active .lib-status.is-large { margin-bottom: 4px; padding: 12px 14px; border-radius: var(--r-card); background: var(--s2); box-shadow: var(--shadow-float); }
 html.native-vertical body.native-tabbar.library-view-active .lib-status { left: calc(var(--native-rail-left, 88px) + 12px); right: auto; width: 220px; bottom: 12px; }
 html.native-vertical body.native-tabbar.library-view-active .lib-status.is-large { padding: 12px 14px; border-radius: var(--r-card); background: var(--s2); box-shadow: var(--shadow-float); }
+
+/* Guitar rig (rig/rig.js): flat rows on the ground ladder; the dot marks the preset being heard */
+.rig-modal-card { max-width: 560px; width: 100%; }
+.rig-modal-body { overflow-y: auto; }
+.theme-modal-backdrop.tool-embedded .rig-modal-body { overflow: visible; max-height: none; }
+.rig-row, .rig-field { display: flex; align-items: center; gap: 8px; min-height: 56px; margin: 0; }
+.rig-name { flex: 1; min-width: 0; display: flex; flex-direction: column; color: var(--ink); }
+.rig-name small, .rig-note { color: var(--ink2); overflow-wrap: anywhere; }
+.rig-note { margin: 4px 0 8px; font-size: 14px; }
+.rig-error { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); border-radius: var(--r-control); padding: 8px 12px; }
+.rig-select { flex: 1; min-width: 0; min-height: 56px; display: flex; align-items: center; gap: 8px; border: 0; border-radius: var(--r-control); background: transparent; padding: 4px 12px; text-align: start; }
+.rig-preset[aria-current="true"] .rig-select { background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.rig-preset[aria-current="true"] .rig-select::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--hue); }
+@media (hover: hover) { .rig-select:hover, .rig-action:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 5%, transparent); } }
+.rig-action { flex: none; min-width: 44px; min-height: 44px; border: 0; border-radius: var(--r-control); background: transparent; color: var(--ink2); padding: 0 12px; }
+.rig-action:disabled { opacity: .4; }
+.rig-heading { font-family: var(--font-display); font-size: 18px; color: var(--ink); margin: 16px 0 4px; }
+.rig-field > span:first-child { flex: 1; color: var(--ink); }
+.rig-field .form-select, .rig-field .form-control { width: 60%; min-height: 36px; font-size: 14px; }
+@media (pointer: coarse) { .rig-field .form-control { min-height: 44px; } }
+/* style.css rings and glows every range thumb (input[type=range]), which outranks .form-range */
+.rig-modal-body input.form-range::-webkit-slider-thumb { border: 0; box-shadow: none; width: 18px; height: 18px; }
+.rig-modal-body input.form-range::-moz-range-thumb { border: 0; box-shadow: none; }
+.rig-modal-body input.form-range::-moz-range-track { border: 0; }
+.rig-switch.form-check { margin: 0; flex: none; }
+.rig-pedal { background: color-mix(in srgb, var(--ink) 5%, transparent); border-radius: var(--r-card); padding: 0 8px; margin-bottom: 8px; }
+.rig-knob { display: flex; align-items: center; gap: 12px; min-height: 44px; margin: 0; }
+.rig-knob > span { width: 9em; flex: none; color: var(--ink2); font-size: 14px; }
+.rig-knob input { flex: 1; min-width: 0; }
+.rig-knob output { width: 5em; flex: none; text-align: end; font-size: 14px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.rig-add { min-height: 44px; margin-bottom: 8px; }
+.rig-foot { display: flex; justify-content: flex-end; padding: 16px 0 8px; }
+#rigToggleBtn.rig-on i { color: var(--hue); }

@@ -59,6 +59,7 @@ import { canQuitApp } from './utils/quitApp.js';
 import { isTvMode } from './tvMode.js';
 import { initFretboard } from './fretboard/fretboardController.js';
 import { initTuner } from './tuner/tuner.js';
+import { initRig } from './rig/rig.js';
 import { initMetronome, metronome } from './metronome/metronome.js';
 import { getDefaultMetronome, setDefaultMetronome, getDefaultCountIn, setDefaultCountIn } from './metronome/practiceDefaults.js';
 import { initToolsMenu } from './utils/toolsMenu.js';
@@ -1146,6 +1147,7 @@ async function initAppInner() {
     initPdfBookmarksUI();
     initFretboard();
     initTuner();
+    initRig().catch((error) => console.error('[Rig]', error));
     initMetronome();
     initScreenAwake(() => isSynthPlaying() || isRealAudioPlaying() || isAutoScrolling() || metronome.playing);
     // A page opened at an address (a reload keeps it): the boot screen waits for that view as it does for the library
