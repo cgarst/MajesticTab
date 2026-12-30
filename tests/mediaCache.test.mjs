@@ -114,6 +114,7 @@ test('media cache: files fetched ahead by something else are waited for, taken o
     await t.store.write('A/3.m4a', bytesOf(MB, 3));
     let asked, arrive;
     const gate = new Promise((r) => { arrive = r; });
+    const seen = [];
     const planned = t.store.fetchAhead('A/', async ({ dir, files }) => {
         asked = files;
         return async (name, onBytes) => {
@@ -124,9 +125,9 @@ test('media cache: files fetched ahead by something else are waited for, taken o
             onBytes(file.size);
             return true;
         };
-    });
+    }, (loaded, total) => seen.push([loaded, total]));
     const whole = t.store.read('A/1.m4a');   // asked for before the list is made
-    await planned;
+    while (!asked) await new Promise((r) => setTimeout(r, 2));
     assert.deepEqual(asked.map((f) => f.path).sort(), ['A/1.m4a', 'A/2.mpak', 'A/3.m4a']);
     const failed = t.store.read('A/3.m4a');
     const range = t.store.read('A/2.mpak', { range: { start: 0, end: MB } });
@@ -136,6 +137,8 @@ test('media cache: files fetched ahead by something else are waited for, taken o
     assert.equal(t.reads(), 0, 'nothing was downloaded by the page');
     assert.deepEqual(await failed, bytesOf(MB, 3));
     assert.equal(t.reads(), 4);
+    await planned;
+    assert.deepEqual(seen.at(-1), [3 * MB, 4 * MB], 'the bytes that arrived, of those asked for');
     await t.cache.idle();
     assert.deepEqual(t.progress.at(-1), [0, 0, 0, 0]);
     let again = null;

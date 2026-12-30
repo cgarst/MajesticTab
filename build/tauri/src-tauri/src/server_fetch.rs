@@ -1,7 +1,7 @@
 //! Downloads the files of a song from a library server (src/storage/httpLibraryStore.js, the MajesticTab Library Protocol) outside
-//! the page, which iOS may suspend once the app is left. The page names every file at once; each arrives whole in a folder of the
-//! media cache, where the page takes it over (src/storage/mediaCache.js). Nothing here is iOS only, so it is tested on any Unix;
-//! the commands and the background task are server_fetch_ios.rs.
+//! the page: iOS may suspend it once the app is left, and Android need not have it in the loop. The page names every file at once; each arrives whole in a folder of the
+//! media cache, where the page takes it over (src/storage/mediaCache.js). Nothing here is for one system, so it is tested on any Unix;
+//! the commands, and iOS's background task, are server_fetch_commands.rs.
 
 use std::collections::{HashMap, VecDeque};
 use std::fs::File;
@@ -14,6 +14,10 @@ use std::time::Duration;
 use base64::Engine;
 use serde::Deserialize;
 use serde_json::{json, Value};
+// The app's usual client checks certificates through Android's own verifier, which the app never sets up; the one behind the page's
+// requests (tauri-plugin-http) brings its roots with it
+#[cfg(target_os = "android")]
+use tauri_plugin_http::reqwest;
 use tokio::sync::watch;
 
 pub struct Server {
@@ -207,7 +211,7 @@ async fn read(client: &reqwest::Client, server: &Server, path: &str, offset: u64
         attempt += 1;
         let sent = client.post(&server.url).header("Content-Type", "text/plain;charset=utf-8").body(body.clone()).send().await;
         let reply: Option<Value> = match sent {
-            Ok(response) => response.json().await.ok(),
+            Ok(response) => response.bytes().await.ok().and_then(|b| serde_json::from_slice(&b).ok()),
             Err(_) => None,
         };
         let wait = match reply {

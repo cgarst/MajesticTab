@@ -47,3 +47,21 @@ test('on an iPhone, a song in a chosen folder has all its files fetched by the a
         if (hadNav) Object.defineProperty(globalThis, 'navigator', hadNav); else delete globalThis.navigator;
     }
 });
+
+test('a download from a library server shows its percentage on the task', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const calls = [];
+    const had = globalThis.window;
+    globalThis.window = { AndroidBackgroundTasks: { begin: () => calls.push('begin'), update: (id, title, detail, percent, indeterminate) => calls.push([detail, percent, indeterminate]), end: () => calls.push('end') } };
+    try {
+        let progress, done;
+        fetchSongFiles({ place: () => ({ kind: 'server', fetchSong: (path, title, onProgress) => { progress = onProgress; return new Promise((r) => { done = r; }); } }) }, 'A/B', 'B');
+        progress(10, 100);
+        t.mock.timers.tick(SONG_LOAD_DELAY_MS);
+        progress(55, 100);
+        progress(55.5, 100);
+        done(); await tick();
+        t.mock.timers.tick(SONG_LOAD_LINGER_MS);
+        assert.deepEqual(calls, ['begin', ['B', 10, false], ['B', 55, false], 'end']);
+    } finally { globalThis.window = had; }
+});

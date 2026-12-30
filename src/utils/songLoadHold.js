@@ -5,7 +5,7 @@
 // between them: Android does not let a new one start once the app is in the background.
 // iOS may suspend the page in the background, so there the download is not left to these reads: fetchSongFiles has the app ask for all of the
 // song's files at once, and the native side waits for them under its own task (song_fetch_ios.rs), or, from a library server,
-// downloads them itself (server_fetch_ios.rs).
+// downloads them itself (server_fetch.rs; on Android too, under the task held here until the last file is in).
 import { startBackgroundTask } from './backgroundTask.js';
 import { isIOSDevice } from './iosAudioUnlock.js';
 
@@ -16,11 +16,23 @@ let pending = 0;
 let task = null;
 let startTimer = null;
 let endTimer = null;
+let shown = null;   // what a download last said of itself, for a task that starts after it
 
-/** iOS, a library on a server or in a folder the person chose (iCloud Drive or a provider's): fetches every file of the song at `path`. Never waits or throws. */
+// Android's notification; iOS's task is the app's own (server_fetch_commands.rs)
+function showPercent(title, percent) {
+    if (shown?.percent === percent && shown.detail === title) return;   // Android limits how often a notification may change
+    shown = { title: 'Loading song', detail: title || '', percent, indeterminate: false };
+    task?.update(shown);
+}
+
+/** A phone's library on a server, or on iOS in a folder the person chose (iCloud Drive or a provider's): fetches every file of the song at `path`. Never waits or throws. */
 export function fetchSongFiles(lib, path, title) {
     const place = lib?.place?.();
-    if (place?.fetchSong) { place.fetchSong(path, title); return; }   // a library server (libraryServer.js)
+    if (place?.fetchSong) {   // a library server (libraryServer.js)
+        const progress = (loaded, total) => showPercent(title, Math.floor((loaded / total) * 100));
+        holdForSongLoad(title, () => place.fetchSong(path, title, progress)).catch((err) => console.warn('Could not fetch the song\'s files:', err));
+        return;
+    }
     const invoke = globalThis.window?.__TAURI__?.core?.invoke;
     if (!invoke || !isIOSDevice() || place?.kind !== 'folder' || !place.chosen) return;
     Promise.resolve(invoke('song_fetch', { folder: `${place.root.replace(/\/+$/, '')}/${path}`, title: title || '' })).catch((err) => console.warn('Could not fetch the song\'s files:', err));
@@ -35,6 +47,7 @@ export async function holdForSongLoad(title, read) {
             startTimer = null;
             if (globalThis.document?.visibilityState === 'hidden') return;   // too late to ask for one
             task = startBackgroundTask({ kind: 'song', title: 'Loading song', detail: title || '' });
+            if (shown) task.update(shown);
         }, SONG_LOAD_DELAY_MS);
     }
     try {
@@ -43,7 +56,8 @@ export async function holdForSongLoad(title, read) {
         if (!--pending) {
             clearTimeout(startTimer);
             startTimer = null;
-            if (task) endTimer = setTimeout(() => { task?.end('done'); task = null; }, SONG_LOAD_LINGER_MS);
+            if (task) endTimer = setTimeout(() => { task?.end('done'); task = null; shown = null; }, SONG_LOAD_LINGER_MS);
+            else shown = null;
         }
     }
 }

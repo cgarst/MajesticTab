@@ -1,5 +1,6 @@
-//! The page's side of server_fetch.rs on the iPhone or iPad, and the background task (library_task_ios.rs) that keeps the app
-//! going while a song's files arrive from a library server.
+//! The page's side of server_fetch.rs on phones and tablets. On the iPhone or iPad it also holds the background task
+//! (library_task_ios.rs) that keeps the app going while a song's files arrive from a library server; on Android the page asks for
+//! that task itself (src/utils/songLoadHold.js).
 
 use std::path::{Component, PathBuf};
 use std::sync::{Arc, LazyLock};
@@ -8,12 +9,15 @@ use std::time::Duration;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 
+#[cfg(target_os = "ios")]
 use crate::library_task_ios::{begin_song_task, end_song_task, library_task_progress};
 use crate::server_fetch::{Downloader, Server, Wanted};
 
 /// A song whose files are here sooner than this needs no task (and so shows nothing).
+#[cfg(target_os = "ios")]
 const DELAY: Duration = Duration::from_millis(500);
 /// How long the task is held for a server that stops answering.
+#[cfg(target_os = "ios")]
 const LIMIT: Duration = Duration::from_secs(600);
 
 static DOWNLOADS: LazyLock<Arc<Downloader>> = LazyLock::new(Arc::default);
@@ -31,10 +35,13 @@ pub async fn server_fetch(app: AppHandle, url: String, key: String, dir: String,
         return Err("That file name is not allowed.".into());
     }
     sweep(&dir);
-    let names: Vec<String> = files.iter().map(|f| f.name.clone()).collect();
-    let total: u64 = files.iter().map(|f| f.size).sum();
+    #[cfg(target_os = "ios")]
+    let (names, total): (Vec<String>, u64) = (files.iter().map(|f| f.name.clone()).collect(), files.iter().map(|f| f.size).sum());
     DOWNLOADS.add(Server { url, key }, dir, files, parallel.min(16), piece)?;
+    #[cfg(target_os = "ios")]
     tauri::async_runtime::spawn(hold(app, names, total, title.unwrap_or_default()));
+    #[cfg(not(target_os = "ios"))]
+    let _ = title;
     Ok(())
 }
 
@@ -49,6 +56,7 @@ pub async fn server_fetch_wait(name: String, on_bytes: Channel<u64>) -> bool {
 }
 
 /// Holds the background task while the files are on their way. A later song's task takes this one's place.
+#[cfg(target_os = "ios")]
 async fn hold(app: AppHandle, names: Vec<String>, total: u64, title: String) {
     tokio::time::sleep(DELAY).await;
     if DOWNLOADS.pending(&names).is_none() {

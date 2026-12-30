@@ -15,7 +15,8 @@ const SMALLEST_RANGE = 1048576;   // a shorter read is not worth a question abou
  * Returns `{ idle() }`, which resolves once what was downloaded is written.
  * `store.fetchAhead(prefix, start)` has something else (the app, on iOS) download every file under `prefix` at once: `start({ dir, files })`
  * is given the files not kept here, each `{ name, path, version, size }`, to be written whole as `dir/name`, and resolves
- * `wait(name, onBytes)`, which resolves true once that file is there. A read of one of them meanwhile waits for it.
+ * `wait(name, onBytes)`, which resolves true once that file is there. A read of one of them meanwhile waits for it. The promise resolves once
+ * every file has arrived or failed; `onProgress(loaded, total)` is told the bytes of those files as they arrive.
  */
 export function withMediaCache(store, { place, limit = CACHE_LIMIT, onProgress = () => {} }) {
     const read = store.read.bind(store);
@@ -98,7 +99,7 @@ export function withMediaCache(store, { place, limit = CACHE_LIMIT, onProgress =
 
     const keyOf = (path, version, start, end) => sha256(new TextEncoder().encode(`${path}\n${version}\n${start}\n${end}`));
 
-    async function plan(prefix, start) {
+    async function plan(prefix, start, onProgress) {
         const at = await place();
         const all = await indexOf(at);
         const entries = store.under?.(prefix) || await store.list(prefix);
@@ -113,20 +114,23 @@ export function withMediaCache(store, { place, limit = CACHE_LIMIT, onProgress =
             room -= size;
             wanted.push({ name, path, version, size });
         }
-        if (!wanted.length) return;
+        if (!wanted.length) return [];
         const incoming = `${at.root}/incoming`;
         const wait = await start({ dir: incoming, files: wanted });
-        for (const { name, size } of wanted) {
+        const bytesWanted = wanted.reduce((n, f) => n + f.size, 0);
+        let arrived = 0;
+        return wanted.map(({ name, size }) => {
             const work = counted(size, 1, async (count) => {
                 let had = 0;
-                if (!await wait(name, (got) => { if (got > had) { count(got - had); had = got; } })) return;
+                if (!await wait(name, (got) => { if (got > had) { count(got - had); arrived += got - had; had = got; onProgress(arrived, bytesWanted); } })) return;
                 await inTurn(async () => {
                     await record(at, name, size);
                     await at.fs.rename(`${incoming}/${name}`, `${at.root}/${name}`);
                 });
             }).catch((err) => console.warn('[library] a download did not arrive', err)).finally(() => arriving.delete(name));
             arriving.set(name, work);
-        }
+            return work;
+        });
     }
 
     async function cached(path, options) {
@@ -163,10 +167,10 @@ export function withMediaCache(store, { place, limit = CACHE_LIMIT, onProgress =
         const short = range && !options.version && !(range.end - (range.start ?? 0) >= SMALLEST_RANGE);
         return !CACHED.test(path) || short ? read(path, options) : cached(path, options);
     };
-    store.fetchAhead = (prefix, start) => {
-        const planned = plan(prefix, start).catch((err) => console.warn('[library] could not download ahead', err));
+    store.fetchAhead = (prefix, start, onProgress = () => {}) => {
+        const planned = plan(prefix, start, onProgress).catch((err) => console.warn('[library] could not download ahead', err));
         planning = Promise.all([planning, planned]);
-        return planned;
+        return planned.then((works) => Promise.all(works || [])).then(() => {});
     };
     return { idle: () => writing };
 }

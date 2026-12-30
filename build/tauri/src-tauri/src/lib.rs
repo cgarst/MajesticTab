@@ -31,11 +31,11 @@ mod library_source_saf;
 mod library_task_ios;
 #[cfg(target_os = "ios")]
 mod song_fetch_ios;
-#[cfg(any(target_os = "ios", all(test, unix)))]
+#[cfg(any(target_os = "ios", target_os = "android", all(test, unix)))]
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 mod server_fetch;
-#[cfg(target_os = "ios")]
-mod server_fetch_ios;
+#[cfg(any(target_os = "ios", target_os = "android"))]
+mod server_fetch_commands;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod icloud;
 #[cfg(stem_split)]
@@ -656,10 +656,10 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         library_task_ios::library_task_end,
         #[cfg(target_os = "ios")]
         song_fetch_ios::song_fetch,
-        #[cfg(target_os = "ios")]
-        server_fetch_ios::server_fetch,
-        #[cfg(target_os = "ios")]
-        server_fetch_ios::server_fetch_wait,
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        server_fetch_commands::server_fetch,
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        server_fetch_commands::server_fetch_wait,
         #[cfg(stem_split)]
         stem_split::stem_split_status,
         #[cfg(stem_split)]
