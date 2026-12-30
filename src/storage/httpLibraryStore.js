@@ -124,10 +124,11 @@ export function createHttpLibraryStore({ url, key, fetch: send = (...a) => globa
     }
 
     // The bytes from `start` to `end`, the first piece first and the rest side by side. Null when the file changed meanwhile.
-    async function readPieces(path, start, end, onBytes = () => {}) {
+    async function readPieces(path, start, end, onBytes = () => {}, onVersion = () => {}) {
         const { limits } = await hello();
         const piece = Math.min(limits.readBytes, READ_PIECE);
         const first = await readItem(path, start, end === undefined ? piece : Math.min(piece, Math.max(0, end - start)));
+        onVersion(first.version);
         const from = Math.min(start, first.size);
         const to = Math.max(from, Math.min(first.size, end ?? first.size));
         const out = new Uint8Array(to - from);
@@ -199,10 +200,12 @@ export function createHttpLibraryStore({ url, key, fetch: send = (...a) => globa
             return files;
         },
         stat,
-        async read(path, { range, onBytes } = {}) {
+        /** A request that does nothing, to start the server before it is needed. */
+        ping: () => call('hello'),
+        async read(path, { range, onBytes, onVersion } = {}) {
             checkStorePath(path);
             for (let attempt = 0; attempt < 3; attempt++) {
-                const bytes = await readPieces(path, Math.max(0, range?.start ?? 0), range?.end, onBytes);
+                const bytes = await readPieces(path, Math.max(0, range?.start ?? 0), range?.end, onBytes, onVersion);
                 if (bytes) return bytes;
             }
             throw new StorageError(`${path} kept changing while it was being read`);

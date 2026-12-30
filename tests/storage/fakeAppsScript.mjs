@@ -13,7 +13,7 @@ export function createFakeServer({ limits = {} } = {}) {
     const files = new Map();      // id -> { id, name, parents, mimeType, bytes, createdTime, modifiedTime, trashed }
     const changes = [];
     const sessions = new Map();
-    let clock = 0, ids = 0;
+    let clock = 0, ids = 0, asked = 0;   // requests made to Drive for bytes or a folder's contents
     const now = () => new Date(Date.UTC(2026, 0, 1) + ++clock * 1000).toISOString();
     const meta = (f) => ({
         id: f.id, name: f.name, parents: f.parents, mimeType: f.mimeType, createdTime: f.createdTime, modifiedTime: f.modifiedTime, trashed: f.trashed,
@@ -47,6 +47,7 @@ export function createFakeServer({ limits = {} } = {}) {
     });
 
     function http(url, options = {}) {
+        asked++;
         if (url.length > 2000 && !url.startsWith('session:')) throw new Error('Limit Exceeded: URLFetch URL Length.');
         if (url.startsWith('session:')) {
             const s = sessions.get(url);
@@ -131,5 +132,5 @@ export function createFakeServer({ limits = {} } = {}) {
         const out = http(url, { method, headers, payload: bytes });
         return { status: out.getResponseCode(), text: async () => out.getContentText() };
     }
-    return { fetch, post, files, library, make, FOLDER, live };
+    return { fetch, post, files, library, make, FOLDER, live, get queries() { return asked; } };
 }

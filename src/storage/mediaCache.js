@@ -65,14 +65,14 @@ export function withMediaCache(store, { place, limit = CACHE_LIMIT, onProgress =
         }).finally(() => unwritten.delete(key));
     }
 
-    async function download(path, options, size) {
+    async function download(path, options, size, onVersion) {
         downloads++;
         total += size;
         onProgress(loaded, total);
         let got = 0;
         const count = (n) => { got += n; loaded = Math.min(total, loaded + n); onProgress(loaded, total); options.onBytes?.(n); };
         try {
-            return await read(path, { ...options, onBytes: count });
+            return await read(path, { ...options, onBytes: count, onVersion });
         } finally {
             loaded += Math.max(0, size - got);
             if (!--downloads) { loaded = 0; total = 0; }
@@ -83,7 +83,7 @@ export function withMediaCache(store, { place, limit = CACHE_LIMIT, onProgress =
     async function cached(path, options) {
         let at, entry;
         try { at = await place(); } catch { return read(path, options); }
-        entry = options.version ? options : await store.stat(path);
+        entry = options.version ? options : store.known?.(path) || await store.stat(path);
         if (!entry) return read(path, options);   // the store says what is wrong
         const start = Math.min(options.range?.start ?? 0, entry.size);
         const end = Math.max(start, Math.min(options.range?.end ?? entry.size, entry.size));
@@ -93,8 +93,11 @@ export function withMediaCache(store, { place, limit = CACHE_LIMIT, onProgress =
         const work = (async () => {
             const hit = await kept(at, key, end - start);
             if (hit) { options.onBytes?.(hit.length); return hit; }
-            const bytes = await download(path, options, end - start);
-            if (bytes.length === end - start) keep(at, key, bytes);
+            let found = entry.version;
+            const bytes = await download(path, options, end - start, (v) => { found = v; });
+            // changed since the version was noted: what arrived is not kept under the old one
+            if (found !== entry.version) store.forget?.(path);
+            else if (bytes.length === end - start) keep(at, key, bytes);
             return bytes;
         })();
         busy.set(key, work);

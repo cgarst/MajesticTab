@@ -580,11 +580,11 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         listSongs() { return on() ? [...views.values()].sort((a, b) => (a.path < b.path ? -1 : 1)) : EMPTY; },
         getSong(path) { return on() ? views.get(path) ?? null : null; },
         /** Bytes of one file in the library (read only). Null where this device keeps no library or before the first refresh. */
-        async readFile(path) { return on() && store ? store.read(path) : null; },
+        async readFile(path) { return on() && store && !store.absent?.(path) ? store.read(path) : null; },
         /** A range-read byte source over one file, `{ name, size, read(start, end) }`, so an archive is opened in place and never read whole. Null where this device keeps no library, before the first refresh or for a missing file. */
         async fileSource(path) {
             if (!on() || !store) return null;
-            const entry = await store.stat(path);
+            const entry = store.known?.(path) || await store.stat(path);
             return entry ? { name: path.slice(path.lastIndexOf('/') + 1), ...storeSource(store, path, entry.size, entry.version) } : null;
         },
         /**

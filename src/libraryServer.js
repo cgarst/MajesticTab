@@ -4,6 +4,7 @@
 import { createHttpLibraryStore } from './storage/httpLibraryStore.js';
 import { prepareMirror, savedMirror, savedCopy } from './storage/cloudMirror.js';
 import { withMediaCache } from './storage/mediaCache.js';
+import { withKnownFiles } from './storage/knownFiles.js';
 import { showBusyToast, dismissToast } from './utils/toast.js';
 import { setLoadingNote } from './utils/loadingCard.js';
 
@@ -62,6 +63,23 @@ export function downloadNotice(label) {
     };
 }
 
+const IDLE_MS = 5 * 60000;   // away this long, the server has likely gone to sleep
+let stopWaking = () => {};
+
+/** Pings the server when the person comes back to the app after a while, so the next song does not wait for it to start. */
+function wakeOnReturn(store) {
+    const page = globalThis.document;
+    if (!page?.addEventListener) return;
+    let left = 0;
+    const onChange = () => {
+        if (page.visibilityState === 'hidden') left = Date.now();
+        else if (left && Date.now() - left >= IDLE_MS) { left = 0; store.ping().catch(() => {}); }
+    };
+    stopWaking();
+    page.addEventListener('visibilitychange', onChange);
+    stopWaking = () => page.removeEventListener('visibilitychange', onChange);
+}
+
 /** The store the folder library opens for the server `saved`. */
 export function libraryServerStore(saved, { fetch = send } = {}) {
     const store = createHttpLibraryStore({ url: saved.url, key: saved.key, fetch });
@@ -70,6 +88,8 @@ export function libraryServerStore(saved, { fetch = send } = {}) {
         const cache = String(await tauri.path.appCacheDir()).replace(/[\\/]+$/, '');
         return { fs: tauri.fs, root: `${cache}/cloud-library/${tag(saved.url)}` };
     };
+    withKnownFiles(store);
+    wakeOnReturn(store);
     const open = store.open;
     withMediaCache(store, {
         place: async () => { const { fs, root } = await local(); return { fs, root: `${root}/media` }; },
@@ -85,7 +105,11 @@ export function libraryServerStore(saved, { fetch = send } = {}) {
             return true;
         },
         async savedPlace() {
-            try { return await savedMirror(await local()); } catch { return null; }
+            try {
+                const place = await savedMirror(await local());
+                if (place) store.seed(place.listing);
+                return place;
+            } catch { return null; }
         },
         async deviceCopy() {
             try { return await savedCopy(await local()); } catch { return null; }

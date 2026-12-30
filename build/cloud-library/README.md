@@ -28,6 +28,7 @@ touches only your library folder and a folder it makes, `MajesticTab server cach
   straight in the folder in that moment can be lost.
 - A file replaced or deleted goes to Drive's trash or its revision history.
 - The full file list follows Drive's list of changes, which can run a few seconds behind.
+- A tab, pack or audio file replaced straight in the folder can take up to a minute to be read as the new one.
 - Hidden files, names that other systems cannot hold, and Google documents are not part of the library.
 
 ## Tests

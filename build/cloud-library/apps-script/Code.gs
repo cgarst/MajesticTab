@@ -80,7 +80,7 @@ const OPS = {
   }),
   list: req => list(req.prefix || '', req.cursor || null),
   stat: req => {
-    const found = lookup(checkPath(req.path), true)
+    const found = find(checkPath(req.path))
     return { file: found ? entry(req.path, found) : null }
   },
   read: req => read(req.items),
@@ -225,6 +225,33 @@ function folderIds(dir, cached) {
 }
 
 const split = path => { const cut = path.lastIndexOf('/'); return [path.slice(0, Math.max(cut, 0)), path.slice(cut + 1)] }
+
+// Tabs, packs and audio are replaced and rarely edited, so a folder's files are kept a short while for reading them. Text files
+// are edited in place, where an old size would cut one short: they are always looked up.
+const KEPT = /\.(gp|gp3|gp4|gp5|gpx|pdf|mpak|m4a|mp4|mp3|aac|wav|flac|ogg|opus)$/i
+const KEPT_SECONDS = 60
+const filesKey = dir => 'files:' + cacheKey(dir)
+
+/** The file at a path, for reading, or null. `seen` holds the folders already looked at in this request. */
+function find(path, seen) {
+  seen = seen || {}
+  const [dir, name] = split(path)
+  const cache = CacheService.getScriptCache()
+  if (KEPT.test(name)) {
+    const hit = cache.get(filesKey(dir))
+    const file = hit && JSON.parse(hit)['=' + name]
+    if (file) return file
+  }
+  if (!(dir in seen)) {
+    const ids = folderIds(dir, true)
+    seen[dir] = ids ? level(ids).files : null
+    if (seen[dir]) try { cache.put(filesKey(dir), JSON.stringify(seen[dir]), KEPT_SECONDS) } catch (e) { /* too many to keep */ }
+  }
+  return (seen[dir] && seen[dir]['=' + name]) || lookup(path, false)
+}
+
+// Call after changing what is at a path
+const changed = (...paths) => paths.forEach(path => CacheService.getScriptCache().remove(filesKey(split(path)[0])))
 
 /** The file at a path, or null. A change takes `cached` false. */
 function lookup(path, cached) {
@@ -371,17 +398,12 @@ const media = (id, start, end) => ({ url: API + 'drive/v3/files/' + id + '?alt=m
 function read(items) {
   if (!Array.isArray(items) || !items.length) fail('bad_request', 'Nothing to read')
   const results = [], wanted = []
-  const levels = {}
-  const find = path => {
-    const [dir, name] = split(path)
-    if (!(dir in levels)) { const ids = folderIds(dir, true); levels[dir] = ids ? level(ids) : null }
-    return (levels[dir] && levels[dir].files['=' + name]) || lookup(path, false)
-  }
+  const seen = {}
   let room = LIMITS.readBytes
   for (const item of items.slice(0, LIMITS.batchFiles)) {
     if (room <= 0) break   // the client asks for the rest
     const path = checkPath(item.path)
-    const file = find(path)
+    const file = find(path, seen)
     if (!file) { results.push({ path, error: { code: 'not_found' } }); continue }
     const start = Math.min(Math.max(0, item.offset || 0), file.size)
     const length = Math.min(item.length === undefined ? file.size - start : Math.max(0, item.length), file.size - start, room)
@@ -440,6 +462,7 @@ function write(path, bytes, ifVersion) {
   const saved = to.file
     ? Drive.Files.update({}, to.file.id, blobOf(bytes, to.name), { fields: 'md5Checksum' })
     : Drive.Files.create({ name: to.name, parents: [to.parent()] }, blobOf(bytes, to.name), { fields: 'md5Checksum' })
+  changed(path)
   return { version: saved.md5Checksum }
 }
 
@@ -462,6 +485,7 @@ function remove(path, ifVersion) {
   expect(file, ifVersion, path)
   if (!file) return { removed: false }
   trash(file.id)
+  changed(path)
   prune(split(path)[0])
   return { removed: true }
 }
@@ -476,6 +500,7 @@ function move(from, to, ifVersion) {
   const parent = at.parent()
   const options = parent === file.parent ? {} : { addParents: parent, removeParents: file.parent }
   Drive.Files.update({ name: at.name }, file.id, null, options)
+  changed(from, to)
   prune(split(from)[0])
   return { version: file.version }
 }
@@ -488,6 +513,7 @@ function copy(from, to, ifVersion) {
   if (from !== to) {
     Drive.Files.copy({ name: at.name, parents: [at.parent()] }, file.id)
     if (at.file) trash(at.file.id)
+    changed(to)
   }
   return { version: file.version, size: file.size }
 }
@@ -549,6 +575,7 @@ function uploadCommit(id, ifVersion) {
     Drive.Files.update({ name: to.name }, file.id, null, { addParents: to.parent(), removeParents: workFolder() })
     if (to.file) trash(to.file.id)
   }
+  changed(up.path)
   keepUpload(id, Object.assign(up, { done: file.md5Checksum }))
   return { version: file.md5Checksum }
 }
