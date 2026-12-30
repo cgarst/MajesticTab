@@ -44,7 +44,7 @@
         "applicationCategory": "MusicApplication",
         "operatingSystem": "Windows, macOS, Linux, Android, iOS, iPadOS",
         "image": "https://majestictab.zathu.net/img/app/og.jpg",
-        "screenshot": ["https://majestictab.zathu.net/img/app/reader.webp", "https://majestictab.zathu.net/img/app/practice.webp", "https://majestictab.zathu.net/img/app/tracks.webp"],
+        "screenshot": ["https://majestictab.zathu.net/img/app/reader.webp", "https://majestictab.zathu.net/img/app/practice.webp", "https://majestictab.zathu.net/img/app/stems.webp"],
         "downloadUrl": "https://majestictab.zathu.net/#download",
         "offers": [
           { "@type": "Offer", "name": "MajesticTab" }
@@ -83,11 +83,10 @@
   <div class="wrap">
     <div>
       <h1 id="hero-h">The open source guitar tab reader for all your devices</h1>
-      <p class="lead">MajesticTab shows you the tab and follows the recording. Slow it down, loop the hard parts and fit any tab to your tuning.</p>
-      <p class="sub muted">The open source guitar tab reader for Guitar Pro files, PDFs and text tabs, on all your devices.</p>
+      <p class="lead">Mute the guitar on your favorite recording and play it yourself. MajesticTab shows you the tab and follows along bar by bar.</p>
       <div class="hero-act">
         <a class="btn" href="#download">Get MajesticTab</a>
-        <a class="text-link" href="#original">See how it works</a>
+        <a class="text-link" href="#stems">See how it works</a>
       </div>
       <p class="hero-meta">No subscriptions<span class="dot">·</span>no account<span class="dot">·</span>works offline<br>For Windows, Mac, Linux, Steam Deck, Android, iPhone and iPad.</p>
     </div>
@@ -109,11 +108,14 @@
 
 <section class="sec" id="stems" aria-labelledby="stems-h">
   <div class="wrap">
-    <div class="sec-head rv">
-      <h2 id="stems-h">Take over the guitar part</h2>
-      <p class="muted">No backing track to hunt for. MajesticTab makes one from your audio file of the song, by splitting it into stems: a separate track for each instrument.</p>
+    <div class="step rv">
+      <div class="step-text">
+        <h2 id="stems-h">Take over the guitar part</h2>
+        <p style="margin-top:16px">No backing track to hunt for. MajesticTab makes one from your audio file of the song, by splitting it into stems: a separate track for each instrument.</p>
+      </div>
+      <figure class="shot"><picture><source media="(max-width: 767px)" srcset="img/app/stems-phone.webp" width="780" height="1688"><img src="img/app/stems.webp" width="2880" height="1800" alt="The mixer with the guitar muted and bass, drums, keys and vocals playing" loading="lazy"></picture></figure>
     </div>
-    <div class="feat-grid">
+    <div class="feat-grid" style="margin-top:64px">
       <div class="fgroup rv">
         <h3>Be the guitarist in the band</h3>
         <p>Play along with the real drums, bass and vocals, with the recorded guitar out of the way. In bass mode, the bass drops out instead.</p>
@@ -186,21 +188,21 @@
         <div class="tabs" role="tablist" aria-label="Reader buttons">
           <button class="tab" role="tab" id="t-view" aria-controls="p-view" aria-selected="true" data-p="view">View</button>
           <button class="tab" role="tab" id="t-practice" aria-controls="p-practice" aria-selected="false" tabindex="-1" data-p="practice">Practice</button>
-          <button class="tab" role="tab" id="t-tracks" aria-controls="p-tracks" aria-selected="false" tabindex="-1" data-p="tracks">Tracks</button>
+          <button class="tab" role="tab" id="t-sound" aria-controls="p-sound" aria-selected="false" tabindex="-1" data-p="sound">Sound</button>
           <button class="tab" role="tab" id="t-guitar" aria-controls="p-guitar" aria-selected="false" tabindex="-1" data-p="guitar">Guitar</button>
           <button class="tab" role="tab" id="t-tools" aria-controls="p-tools" aria-selected="false" tabindex="-1" data-p="tools">Tools</button>
         </div>
         <div class="panel" role="tabpanel" id="p-view" aria-labelledby="t-view" data-p="view">
           <h3>View</h3>
-          <p>Layout, notation, size, paper and the pages shown. Scroll or page mode, tab only or tab with standard notation, a light or dark sheet.</p>
+          <p>Layout, notation, size, paper and the pages shown. Scroll or page mode, tab only or tab with standard notation, a light or dark sheet. Tracks chooses which parts are shown and colors them.</p>
         </div>
         <div class="panel" role="tabpanel" id="p-practice" aria-labelledby="t-practice" data-p="practice" hidden>
           <h3>Practice</h3>
           <p>Speed from 50% to 125%, the loop range, the metronome and a count-in. Learn a solo slowly, then bring it up to tempo.</p>
         </div>
-        <div class="panel" role="tabpanel" id="p-tracks" aria-labelledby="t-tracks" data-p="tracks" hidden>
-          <h3>Tracks</h3>
-          <p>Which tracks to show and hear, their levels and their color. Switch to one guitar, or to everything but the guitars.</p>
+        <div class="panel" role="tabpanel" id="p-sound" aria-labelledby="t-sound" data-p="sound" hidden>
+          <h3>Sound</h3>
+          <p>What plays: the full band, the backing or the guitars, from the synth or your recordings. Set each level in the mixer.</p>
         </div>
         <div class="panel" role="tabpanel" id="p-guitar" aria-labelledby="t-guitar" data-p="guitar" hidden>
           <h3>Guitar</h3>
@@ -218,8 +220,8 @@
         <figure class="pfig" data-p="practice">
           <picture><source media="(max-width: 767px)" srcset="img/app/practice-phone.webp" width="780" height="1688"><img src="img/app/practice.webp" width="2880" height="1800" alt="The Practice panel with speed presets, loop bars, a metronome and a count-in" loading="lazy"></picture>
         </figure>
-        <figure class="pfig" data-p="tracks">
-          <picture><source media="(max-width: 767px)" srcset="img/app/tracks-phone.webp" width="780" height="1688"><img src="img/app/tracks.webp" width="2880" height="1800" alt="The Tracks panel with a toggle for each guitar and a color-by-track switch" loading="lazy"></picture>
+        <figure class="pfig" data-p="sound">
+          <picture><source media="(max-width: 767px)" srcset="img/app/sound-phone.webp" width="780" height="1688"><img src="img/app/sound.webp" width="2880" height="1800" alt="The Sound panel with the full band, backing and guitar choices" loading="lazy"></picture>
         </figure>
         <figure class="pfig" data-p="guitar">
           <picture><source media="(max-width: 767px)" srcset="img/app/guitar-phone.webp" width="780" height="1688"><img src="img/app/guitar.webp" width="2880" height="1800" alt="The Guitar panel with strings, tuning and capo for the guitar in your hands" loading="lazy"></picture>

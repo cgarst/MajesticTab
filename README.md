@@ -13,7 +13,7 @@
 
 </div>
 
-MajesticTab is a guitar tab reader and practice app. It opens Guitar Pro files (`.gp`, `.gp3` to `.gp5`, `.gpx`), PDFs, text tabs, and Music Pack (`.mpak`) song files, and works offline. It organizes your tabs by song, plays them along with the original recording or a SoundFont synth. With an audio file of a song, it can take out the recorded guitar so you play the part yourself. It can rewrite them to fit a different guitar's tuning or string count, and lets your friends follow along over the local network.
+Mute the guitar on your favorite recording and play it yourself. MajesticTab is a guitar tab reader and practice app that splits an audio file into stems, shows you the tab and follows the recording bar by bar. It opens Guitar Pro files (`.gp`, `.gp3` to `.gp5`, `.gpx`), PDFs, text tabs, and Music Pack (`.mpak`) song files, and works offline. It organizes your tabs by song, can rewrite them to fit a different guitar's tuning or string count, and lets your friends follow along over the local network.
 
 ## Download
 
@@ -41,16 +41,17 @@ The Linux AppImage needs Ubuntu 24.04, Debian 13, or another system that is at l
 
 ## Features
 
-### Library
+### Play the guitar part yourself
 
-MajesticTab organizes your tabs by artist, album, and song.
+Take out the recorded guitar and play its part with the rest of the band, or solo it to hear exactly what to play. You don't need to find a backing track: MajesticTab makes one from your audio file by splitting it into stems, which are separate tracks for guitar, bass, drums, keys, vocals and everything else.
 
-- Link several Guitar Pro, PDF, text tabs, audio tracks, stems, and/or YouTube links to one song.
-- Group your library by tuning (Standard, Drop D, D Standard, DADGAD, 7-string, 8-string, or custom).
-- Build setlists for rehearsals and gigs.
-- Keep your library on your device, sync it through a folder in iCloud Drive, Google Drive, Dropbox, Syncthing, or Nextcloud, and back it up to one file.
+![The mixer with the guitar muted and bass, drums, keys and vocals playing](docs/img/app/stems.webp)
 
-![The MajesticTab library with an artist selected, showing albums, tracklists, and linked tabs](docs/img/app/library.webp)
+- **Backing** plays the band without your guitar (or bass, in bass mode).
+- **Guitars** plays your part on its own.
+- **Mixer** sets the volume of each instrument.
+
+It runs on your device and nothing is uploaded. It works in the Windows app, on Macs with Apple silicon, in the Linux app, on 64-bit Android devices and on iPhones and iPads. Phones and tablets work best with 8 GB of memory or more. The first split downloads a model of about 75 MB. The parts are estimates, so you can often hear a little of one instrument in another.
 
 ### Play along with the original recording
 
@@ -62,15 +63,16 @@ Without a recording, the built-in SoundFont synth plays Guitar Pro tabs offline.
 
 ![The Sound panel with the original recording and a backing track](docs/img/app/original.webp)
 
-### Play the guitar part yourself
+### Library
 
-Take out the recorded guitar and play its part with the rest of the band, or solo it to hear exactly what to play. You don't need to find a backing track: MajesticTab makes one from your audio file by splitting it into stems, which are separate tracks for guitar, bass, drums, keys, vocals and everything else.
+MajesticTab organizes your tabs by artist, album, and song.
 
-- **Backing** plays the band without your guitar (or bass, in bass mode).
-- **Guitars** plays your part on its own.
-- **Mixer** sets the volume of each instrument.
+- Link several Guitar Pro, PDF, text tabs, audio tracks, stems, and/or YouTube links to one song.
+- Group your library by tuning (Standard, Drop D, D Standard, DADGAD, 7-string, 8-string, or custom).
+- Build setlists for rehearsals and gigs.
+- Keep your library on your device, sync it through a folder in iCloud Drive, Google Drive, Dropbox, Syncthing, or Nextcloud, and back it up to one file.
 
-It runs on your device and nothing is uploaded. It works in the Windows app, on Macs with Apple silicon, in the Linux app, on 64-bit Android devices and on iPhones and iPads. Phones and tablets work best with 8 GB of memory or more. The first split downloads a model of about 75 MB. The parts are estimates, so you can often hear a little of one instrument in another.
+![The MajesticTab library with an artist selected, showing albums, tracklists, and linked tabs](docs/img/app/library.webp)
 
 ### Fit a tab to your guitar
 
@@ -80,7 +82,7 @@ Show a Guitar Pro tab on 6, 7, or 8 strings, or rewrite the frets to suit your t
 
 ### Reader
 
-The reader's controls are in five menus: **View**, **Practice**, **Tracks**, **Guitar**, and **Tools**.
+The reader's controls are in five menus: **View**, **Practice**, **Sound**, **Guitar**, and **Tools**.
 
 - Show several guitar parts together in vertical scroll, horizontal scroll, or multi-page book layout. Automatically strips empty staves, as well as drums, bass, keys, and vocals parts. Export what you see as PDF to take the consolidated view somewhere else.
 - See the notes of the current beat light up on a virtual fretboard in per-track colors, with left-handed and upside down options.

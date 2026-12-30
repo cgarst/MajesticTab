@@ -9,6 +9,7 @@ import hashlib
 import io
 import json
 import struct
+import sys
 import wave
 import zipfile
 from pathlib import Path
@@ -62,4 +63,4 @@ def build(stems=False):
 
 
 if __name__ == "__main__":
-    print(base64.b64encode(build()).decode())
+    print(base64.b64encode(build(stems="--stems" in sys.argv)).decode())

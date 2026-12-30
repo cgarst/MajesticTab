@@ -2,7 +2,7 @@
 // Captures the landing page's pictures from the real app: docs/img/app/*.webp and the hero loop (webm, mp4, poster).
 //
 // Needs: a dev server that sends CORS headers serving the repo root, a browser from tests/debug_browser.py --port 9344 (and --force-device-scale-factor=2 for the hero loop),
-// Node 22+, python3 (the Sound panel pictures) and ffmpeg (hero loop only). See "Local dev server and debug browser" in tests/AGENTS.md.
+// Node 22+, python3 (the recording and stem pictures), `npm install` in build/tauri (stem picture only) and ffmpeg (hero loop only). See "Local dev server and debug browser" in tests/AGENTS.md.
 //   node support/tools/landing/capture.mjs [--port 9344] [--base http://localhost:8765] [--only reader,practice] [--no-video]
 // The stills show only the repo's own fixture, `Duo No 2 In G Major.gp5`; the hero loop also shows tests/Prelude.mpak and tests/Equinox.mpak.
 import { writeFileSync, mkdirSync, mkdtempSync, rmSync, readFileSync } from 'node:fs';
@@ -90,7 +90,7 @@ async function guitarFit() {
 }
 
 // ---- stills: desktop 1440x900 and phone 390x844, Slate Blue (the site's own finish) and Snow White
-const PANELS = { view: '#viewToggleBtn', practice: '#practiceToggleBtn', tracks: '#viewTracksBtn', tools: '#toolsToggleBtn', guitar: '#guitarToggleBtn' }; // Guitar last: it rewrites the tab
+const PANELS = { view: '#viewToggleBtn', practice: '#practiceToggleBtn', sound: '#soundToggleBtn', tracks: '#viewTracksBtn', tools: '#toolsToggleBtn', guitar: '#guitarToggleBtn' }; // Guitar last: it rewrites the tab
 for (const [suffix, size] of [['', { w: 1440, h: 900 }], ['-phone', { w: 390, h: 844, mobile: true }]]) {
   for (const theme of ['Slate Blue', 'Snow White']) {
     const tag = theme === 'Slate Blue' ? '' : '-snow';
@@ -179,6 +179,47 @@ if (want('original')) {
     if (!(await ev(`/Studio take/.test(document.body.innerText) && /Backing track/.test(document.body.innerText)`))) throw new Error('original: the Sound panel does not list the demo recordings');
     await shot(`original${suffix}`);
   }
+}
+
+// ---- the stem Mixer with the guitar muted, on a pack of five silent stems
+if (want('stems')) {
+  const built = spawnSync('python3', [join(here, '../demo_recording.py'), '--stems'], { encoding: 'utf8', maxBuffer: 1 << 27 });
+  if (built.status) throw new Error('could not build the demo stem pack: ' + built.stderr);
+  // The app asks for its time-stretch library from /vendor/, which only a built app has; answer from the installed package
+  const lib = join(here, '../../../build/tauri/node_modules/@soundtouchjs/audio-worklet/.dist');
+  listeners.push(m => {
+    if (m.method !== 'Fetch.requestPaused') return;
+    const file = new URL(m.params.request.url).pathname.split('/').pop();
+    cdp('Fetch.fulfillRequest', { requestId: m.params.requestId, responseCode: 200,
+      responseHeaders: [{ name: 'Content-Type', value: 'text/javascript' }], body: readFileSync(join(lib, file)).toString('base64') });
+  });
+  await cdp('Fetch.enable', { patterns: [{ urlPattern: '*/vendor/soundtouch/*' }] });
+  for (const [suffix, size] of [['', { w: 1440, h: 900 }], ['-phone', { w: 390, h: 844, mobile: true }]]) {
+    await open({ ...size, theme: 'Slate Blue', url: BASE + '/src/', lib: true, ready: 'Open file' });
+    await ev(`(async () => { const m = await import('/src/mpak.js');
+      await m.openMpak(new File([Uint8Array.from(atob('${built.stdout.trim()}'), c => c.charCodeAt(0))], 'Rondo and minore.mpak')); })()`);
+    await sleep(4000);
+    await ev(DEMO_PARTS);
+    await ev(`document.getElementById('webCtaBanner')?.remove()`);
+    await click('#fretboardDockBtn[aria-pressed="true"]'); await sleep(700);
+    await click('#soundToggleBtn'); await sleep(2000);
+    if (!(await click('#soundMixerBtn'))) throw new Error('stems: the Sound panel has no Mixer');
+    await sleep(1200);
+    // Guitar is the first stem, so the first M on screen is its mute
+    if (!(await ev(`(() => { const b = [...document.querySelectorAll('.modal.show button, [role=dialog] button')].find(e => e.textContent.trim() === 'M' && e.offsetParent); b?.click(); return !!b; })()`))) throw new Error('stems: no mute button');
+    await sleep(800);
+    await shot(`stems${suffix}`);
+  }
+  await cdp('Fetch.disable');
+}
+
+// ---- the link preview (og:image), 1200x630
+if (want('og')) {
+  await open({ w: 1200, h: 630, theme: 'Slate Blue', dsf: 1 });
+  await ev(`document.getElementById('webCtaBanner')?.remove()`); await sleep(500);
+  const r = await cdp('Page.captureScreenshot', { format: 'jpeg', quality: 88 });
+  writeFileSync(join(out, 'og.jpg'), Buffer.from(r.data, 'base64'));
+  console.log('wrote og.jpg');
 }
 
 // ---- hero loop: tablet portrait, Slate Blue, three parts in turn: Guitar Pro (the fixture), a text tab (tests/Prelude.mpak)
