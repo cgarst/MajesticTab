@@ -9,7 +9,7 @@ takes the picture at the device's native pixel size. The marketing frame is the 
 (rim, glass, Dynamic Island and keys, drawn by store_screenshots.device_html because the simulator never draws hardware; the iPhone
 Duo gets a thin bezel with no camera).
 
-Usage (macOS, Xcode 27 with the iOS 27.2 runtimes; pip install playwright pillow && playwright install chromium):
+Usage (macOS, Xcode 27 with the iOS simulator runtime matching it, `xcodebuild -downloadPlatform iOS`; pip install playwright pillow && playwright install chromium):
     python3 support/tools/simulator_screenshots.py iphone                 # iPhone 18 Pro Max, 1320x2868 (the 6.9" slot)
     python3 support/tools/simulator_screenshots.py ipad                   # iPad Pro 13" (M5), 2064x2752 (the 13" slot; --landscape for 2752x2064)
     python3 support/tools/simulator_screenshots.py duo                    # iPhone Duo: flat, tabletop and book (folded with agent-device)

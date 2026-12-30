@@ -2,7 +2,7 @@
 // Captures the landing page's pictures from the real app: docs/img/app/*.webp and the hero loop (webm, mp4, poster).
 //
 // Needs: a dev server that sends CORS headers serving the repo root, a browser from tests/debug_browser.py --port 9344 (and --force-device-scale-factor=2 for the hero loop),
-// Node 22+ and ffmpeg (hero loop only). See "Local dev server and debug browser" in tests/AGENTS.md.
+// Node 22+, python3 (the Sound panel pictures) and ffmpeg (hero loop only). See "Local dev server and debug browser" in tests/AGENTS.md.
 //   node support/tools/landing/capture.mjs [--port 9344] [--base http://localhost:8765] [--only reader,practice] [--no-video]
 // The stills show only the repo's own fixture, `Duo No 2 In G Major.gp5`; the hero loop also shows tests/Prelude.mpak and tests/Equinox.mpak.
 import { writeFileSync, mkdirSync, mkdtempSync, rmSync, readFileSync } from 'node:fs';
@@ -46,13 +46,22 @@ async function open({ w, h, theme, dsf = 2, mobile = false, url = URL_, lib = fa
   await cdp('Page.navigate', { url });
   await sleep(1500);
   await ev(`localStorage.setItem('majestictab_theme', ${JSON.stringify(theme)})`);
-  await cdp('Page.navigate', { url });
-  // wait until the score has finished loading and laying out (loading card gone, pages drawn)
-  for (let i = 0; i < 240; i++) {
-    if (lib) { if (await ev(`document.body.innerText.includes(${JSON.stringify(ready)})`)) break; await sleep(500); continue; }
-    if (await ev(`!/Loading score|Laying out|Rendering|Parsing/i.test(document.body.innerText) && document.querySelectorAll('.at-surface svg').length > 10 && !!document.querySelector('#viewToggleBtn')?.offsetParent`)) break;
-    await sleep(500);
+  // wait until the app has started and the score has finished loading and laying out (splash and loading card gone, pages drawn).
+  // A dev server can drop one of the app's many module requests, which leaves the splash up for good: load again.
+  const loaded = lib
+    ? `document.body.innerText.includes(${JSON.stringify(ready)})`
+    : `!/Loading score|Laying out|Rendering|Parsing/i.test(document.body.innerText) && document.querySelectorAll('.at-surface svg').length > 10 && !!document.querySelector('#viewToggleBtn')?.offsetParent`;
+  let ok = false;
+  for (let attempt = 1; !ok && attempt <= 3; attempt++) {
+    await cdp('Page.navigate', { url });
+    await sleep(1000);
+    for (let i = 0; !ok && i < 120; i++) {
+      ok = await ev(`!document.getElementById('bootSplash') && ${loaded}`);
+      if (!ok) await sleep(500);
+    }
+    if (!ok) console.warn(`the app did not finish loading (attempt ${attempt} of 3): ${url}`);
   }
+  if (!ok) throw new Error('the app did not finish loading; check the dev server');
   await sleep(1500);
   await ev(DEMO_PARTS);
 }
@@ -81,7 +90,7 @@ async function guitarFit() {
 }
 
 // ---- stills: desktop 1440x900 and phone 390x844, Slate Blue (the site's own finish) and Snow White
-const PANELS = { view: '#viewToggleBtn', practice: '#practiceToggleBtn', tracks: '#tracksToggleBtn', guitar: '#guitarToggleBtn', tools: '#toolsToggleBtn' };
+const PANELS = { view: '#viewToggleBtn', practice: '#practiceToggleBtn', tracks: '#viewTracksBtn', tools: '#toolsToggleBtn', guitar: '#guitarToggleBtn' }; // Guitar last: it rewrites the tab
 for (const [suffix, size] of [['', { w: 1440, h: 900 }], ['-phone', { w: 390, h: 844, mobile: true }]]) {
   for (const theme of ['Slate Blue', 'Snow White']) {
     const tag = theme === 'Slate Blue' ? '' : '-snow';
@@ -95,10 +104,12 @@ for (const [suffix, size] of [['', { w: 1440, h: 900 }], ['-phone', { w: 390, h:
     if (theme !== 'Slate Blue') continue;
     for (const [name, sel] of Object.entries(PANELS)) {
       if (!want(name)) continue;
-      await click(sel); await sleep(900);
+      if (name === 'tracks') { await click('#viewToggleBtn'); await sleep(900); } // Tracks opens from the View menu
+      if (!(await click(sel))) throw new Error(`${name}: no ${sel} to click`);
+      await sleep(900);
       if (name === 'guitar') await guitarFit();
       await shot(`${name}${suffix}`);
-      await click(sel); await sleep(500); // close again
+      if (name !== 'tracks') { await click(sel); await sleep(500); } // close again; Escape closes Tracks
       await ev(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))`); await sleep(300);
     }
   }
@@ -133,7 +144,8 @@ if (want('library') || want('tunings')) {
   const { identifier } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: MOCK_SHELL });
   let seeded = false;
   for (const [suffix, size] of [['', { w: 1440, h: 900 }], ['-phone', { w: 390, h: 844, mobile: true }]]) {
-    await open({ ...size, theme: 'Slate Blue', url: BASE + '/src/', lib: true });
+    // before the demo library is seeded there is no Artists tab to wait for, only the splash going away
+    await open({ ...size, theme: 'Slate Blue', url: BASE + '/src/', lib: true, ready: seeded ? 'Artists' : '' });
     if (!seeded) { await seedLibrary(); seeded = true; await cdp('Page.navigate', { url: BASE + '/src/' }); await sleep(1500); }
     await libraryReady();
     // the mock shell makes the page think it is the macOS app; drop the window-chrome spacing that goes with it
@@ -147,17 +159,24 @@ if (want('library') || want('tunings')) {
   await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier });
   await ev(`localStorage.removeItem('__mock_tauri_fs_v1')`);
 }
-// ---- the Recording panel (Original) on the fixture score
+// ---- the Sound panel with a recording and a backing track on the fixture score.
+// No real recording may be used: support/tools/demo_recording.py packs the fixture with two silent, synced ones (needs python3).
 if (want('original')) {
+  const built = spawnSync('python3', [join(here, '../demo_recording.py')], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  if (built.status) throw new Error('could not build the demo recording pack: ' + built.stderr);
+  const pack = built.stdout.trim();
   for (const [suffix, size] of [['', { w: 1440, h: 900 }], ['-phone', { w: 390, h: 844, mobile: true }]]) {
-    await open({ ...size, theme: 'Slate Blue' });
+    await open({ ...size, theme: 'Slate Blue', url: BASE + '/src/', lib: true, ready: 'Open file' });
+    const opened = await ev(`(async () => { const m = await import('/src/mpak.js');
+      await m.openMpak(new File([Uint8Array.from(atob('${pack}'), c => c.charCodeAt(0))], 'Rondo and minore.mpak')); return true; })()`);
+    if (!opened) throw new Error('could not open the demo recording pack');
     await sleep(4000); // let the score finish laying out so the panel can count its bars
-    await click('#ytToggleBtn'); await sleep(800);
-    await click('#realAudioSourceLocal');
-    // with a sheet open the top and the strip must be showing
-    console.log('top away with sheet open:', await ev(`document.body.classList.contains('top-away') || document.body.classList.contains('reading-mode')`));
-    for (let i = 0; i < 40 && !(await ev(`/of [1-9]\\d* bars synced/.test(document.body.innerText)`)); i++) await sleep(500);
-    await sleep(800);
+    await ev(DEMO_PARTS);
+    await ev(`document.getElementById('webCtaBanner')?.remove()`);
+    await click('#fretboardDockBtn[aria-pressed="true"]'); await sleep(700);
+    if (!(await click('#soundToggleBtn'))) throw new Error('original: no Sound button');
+    await sleep(2000);
+    if (!(await ev(`/Studio take/.test(document.body.innerText) && /Backing track/.test(document.body.innerText)`))) throw new Error('original: the Sound panel does not list the demo recordings');
     await shot(`original${suffix}`);
   }
 }
@@ -201,7 +220,10 @@ if (want('hero') && !process.argv.includes('--no-video')) {
     await cdp('Page.stopScreencast');
     frames.rec = null;
     const mine = frames.filter(fr => fr.part === part).sort((a, b) => a.t - b.t); // frames can arrive out of order
-    if (mine.length < 20) throw new Error(`${part}: screencast gave only ${mine.length} frames`);
+    if (mine.length < 20) {
+      const state = await ev(`JSON.stringify({ play: document.querySelector('#globalPlayPauseBtn')?.title, disabled: document.querySelector('#globalPlayPauseBtn')?.disabled, page: document.visibilityState })`);
+      throw new Error(`${part}: screencast gave only ${mine.length} frames ${state}`);
+    }
     const list = mine.map((fr, i) => `file '${fr.f}'\nduration ${((mine[i + 1]?.t ?? fr.t + 0.04) - fr.t).toFixed(4)}`).join('\n');
     writeFileSync(join(dir, part + '.txt'), list + `\nfile '${mine.at(-1).f}'\n`);
     run('-f', 'concat', '-safe', '0', '-i', join(dir, part + '.txt'), '-vf', 'fps=30,format=yuv420p', '-an', '-c:v', 'libx264', '-crf', '16', join(dir, part + '-raw.mp4'));

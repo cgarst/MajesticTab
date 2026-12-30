@@ -40,6 +40,9 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import demo_recording  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 GP_FILE = ROOT / "tests" / "Duo No 2 In G Major.gp5"
 OUT_ROOT = ROOT / "support" / "store"
@@ -412,13 +415,19 @@ def setup_shot(page, base, kind):
             setup_guitar_fit(page)
     elif kind == "original":
         click(page, "#fretboardDockBtn, #fretboardCloseBtn"); page.wait_for_timeout(700)
-        page.wait_for_timeout(2500)  # let the score finish laying out so the panel can count its bars
-        click(page, "#ytToggleBtn, #mobileYtToggleBtn"); page.wait_for_timeout(800)
-        click(page, "#realAudioSourceLocal")
-        for _ in range(40):
-            if page.evaluate("/of [1-9]\\d* bars synced/.test(document.body.innerText)"):
-                break
-            page.wait_for_timeout(500)
+        # sent in pieces: the native debug bridge (simulator_screenshots.py) takes 1 MiB a request
+        pack = base64.b64encode(demo_recording.build()).decode()
+        page.evaluate("() => { window.__demoPack = ''; return 1; }")
+        for i in range(0, len(pack), 500_000):
+            page.evaluate("(part) => { window.__demoPack += part; return 1; }", pack[i:i + 500_000])
+        page.evaluate("""async () => {
+            const m = await import('/src/mpak.js');
+            await m.openMpak(new File([Uint8Array.from(atob(window.__demoPack), c => c.charCodeAt(0))], 'Rondo and minore.mpak'));
+        }""")
+        page.wait_for_timeout(4000)  # let the score finish laying out so the panel can count its bars
+        page.evaluate(DEMO_PARTS_JS)
+        click(page, "#soundToggleBtn")
+        page.wait_for_function("/Studio take/.test(document.body.innerText) && /Backing track/.test(document.body.innerText)", timeout=20000)
         page.wait_for_timeout(800)
     page.wait_for_timeout(1200)
 
