@@ -5,6 +5,8 @@
 import { BadPathError, ConflictError, NotFoundError, StorageError, checkStorePath, checkStorePrefix, toBytes, pool } from './contract.js';
 
 const PART = 3 * 8192;   // base64 is built in pieces whose size is a multiple of three
+const GATHERED = 1048576;   // reads shorter than this wait a moment to share a request
+const GATHER_MS = 10;
 const READ_PIECE = 4 * 1048576;   // smaller than the server's limit: pieces of this size side by side arrive fastest
 
 function toBase64(bytes) {
@@ -74,11 +76,49 @@ export function createHttpLibraryStore({ url, key, fetch: send = (...a) => globa
 
     const stat = async (path) => (await call('stat', { path: checkStorePath(path) }, { safe: true })).file;
 
-    async function readItem(path, offset, length) {
+    // Small reads asked for together (the entries of a pack) go in one request: each request costs seconds
+    let gathering = [];
+
+    async function send1(items, path) {
         // tabs, audio and packs are already compressed: asking the server to compress them only takes time
         const plain = path.endsWith('.json') ? {} : { gzip: false };
+        return (await inTurn(() => call('read', { items, ...plain }, { safe: true }))).items;
+    }
+
+    async function flush() {
+        const { limits } = info;
+        const waiting = gathering;
+        gathering = [];
+        const batches = [];
+        let batch = null, room = 0;
+        for (const one of waiting) {
+            const json = one.ask.path.endsWith('.json');
+            if (!batch || batch.length >= limits.batchFiles || one.ask.length > room || json !== batch[0].ask.path.endsWith('.json')) {
+                batches.push(batch = []);
+                room = limits.readBytes;
+            }
+            batch.push(one);
+            room -= one.ask.length;
+        }
+        for (const group of batches) {
+            send1(group.map((o) => o.ask), group[0].ask.path).then(async (items) => {
+                // the server may answer only the first ones; the rest are asked for again
+                for (const [i, one] of group.entries()) one.resolve(items[i] ?? (await send1([one.ask], one.ask.path))[0]);
+            }).catch((err) => group.forEach((o) => o.reject(err)));
+        }
+    }
+
+    function gathered(ask) {
+        return new Promise((resolve, reject) => {
+            if (!gathering.length) setTimeout(flush, GATHER_MS);
+            gathering.push({ ask, resolve, reject });
+        });
+    }
+
+    async function readItem(path, offset, length) {
         await hello();
-        const item = (await inTurn(() => call('read', { items: [{ path, offset, length }], ...plain }, { safe: true }))).items[0];
+        const ask = { path, offset, length };
+        const item = length < GATHERED ? await gathered(ask) : (await send1([ask], path))[0];
         if (item.error) throw errorOf(item.error);
         return { ...item, data: fromBase64(item.data) };
     }

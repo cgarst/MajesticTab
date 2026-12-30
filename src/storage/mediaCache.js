@@ -6,7 +6,7 @@ import { sha256 } from '../mpak/core/index.js';
 
 export const CACHE_LIMIT = 1024 * 1048576;
 const CACHED = /\.(gp|gp3|gp4|gp5|gpx|pdf|mpak|m4a|mp4|mp3|aac|wav|flac|ogg|opus)$/i;
-const SMALLEST_RANGE = 1048576;   // the short reads that find a way into a pack are not worth a question about its version
+const SMALLEST_RANGE = 1048576;   // a shorter read is not worth a question about its version, unless the caller says which it is
 
 /**
  * Makes `store.read` answer from the device where it can.
@@ -83,7 +83,7 @@ export function withMediaCache(store, { place, limit = CACHE_LIMIT, onProgress =
     async function cached(path, options) {
         let at, entry;
         try { at = await place(); } catch { return read(path, options); }
-        entry = await store.stat(path);
+        entry = options.version ? options : await store.stat(path);
         if (!entry) return read(path, options);   // the store says what is wrong
         const start = Math.min(options.range?.start ?? 0, entry.size);
         const end = Math.max(start, Math.min(options.range?.end ?? entry.size, entry.size));
@@ -103,7 +103,7 @@ export function withMediaCache(store, { place, limit = CACHE_LIMIT, onProgress =
 
     store.read = async (path, options = {}) => {
         const { range } = options;
-        const short = range && !(range.end - (range.start ?? 0) >= SMALLEST_RANGE);
+        const short = range && !options.version && !(range.end - (range.start ?? 0) >= SMALLEST_RANGE);
         return !CACHED.test(path) || short ? read(path, options) : cached(path, options);
     };
     return { idle: () => writing };

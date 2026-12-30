@@ -98,7 +98,7 @@ export async function readViewSyncs(store, view, known) {
             const path = `${view.path}/${rel}`;
             const entry = await store.stat(path);
             if (!entry) continue;
-            const summary = await readPackSummary(storeSource(store, path, entry.size));
+            const summary = await readPackSummary(storeSource(store, path, entry.size, entry.version));
             for (const rec of summary?.recordings || []) for (const data of Object.values(rec.sync || {})) {
                 if (Array.isArray(data?.points)) known.set(syncKey(data), data);
             }

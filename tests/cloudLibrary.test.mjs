@@ -5,6 +5,9 @@ import { runConformance } from './storage/conformance.mjs';
 import { createFakeServer, KEY, URL_ } from './storage/fakeAppsScript.mjs';
 import { createHttpLibraryStore } from '../src/storage/httpLibraryStore.js';
 import { ConflictError, BadPathError } from '../src/storage/contract.js';
+import { withMediaCache } from '../src/storage/mediaCache.js';
+import { storeSource } from '../src/storage/packStore.js';
+import { openMpak, zipParts, concatParts, sha256 } from '../src/mpak/core/index.js';
 
 // small limits, so that reads come in pieces, large writes are uploads and listings have pages
 const SMALL = { readBytes: 256 * 1024, writeBytes: 512 * 1024, partBytes: 256 * 1024, pageFiles: 3 };
@@ -97,4 +100,44 @@ test('cloud library: every song.json in one call, rereading what changed', async
     const after = await store.details();
     assert.deepEqual(after.map((i) => [i.path, i.text]), [['A/S/song.json', '{"a":2}']]);
     assert.equal(after[0].version, (await store.stat('A/S/song.json')).version);
+});
+
+test('cloud library: a pack is opened in a few requests, and opened again from the device', async () => {
+    const server = createFakeServer({});
+    let requests = 0;
+    const store = createHttpLibraryStore({ url: URL_, key: KEY, fetch: (...a) => { if (JSON.parse(a[1].body).op === 'read') requests++; return server.fetch(...a); }, wait: async () => {} });
+    await store.open({ create: true });
+    const files = new Map();
+    const fs = {
+        readTextFile: async (p) => { if (!files.has(p)) throw new Error('none'); return files.get(p); },
+        writeTextFile: async (p, t) => { files.set(p, t); },
+        readFile: async (p) => { if (!files.has(p)) throw new Error('none'); return files.get(p).slice(); },
+        writeFile: async (p, b) => { files.set(p, b.slice()); },
+        mkdir: async () => {},
+        remove: async (p) => { files.delete(p); },
+    };
+    const cache = withMediaCache(store, { place: async () => ({ fs, root: 'c' }) });
+
+    const manifest = { format: 'mpak', version: 1, song: { title: 'T' }, scores: [] };
+    const entries = [];
+    for (let i = 0; i < 12; i++) {
+        const data = u8(`score ${i} `.repeat(100));
+        const path = `score/${i}.gp`;
+        manifest.scores.push({ id: `s${i}`, format: 'gp', path, sha256: await sha256(data) });
+        entries.push({ name: path, data });
+    }
+    const pack = (await concatParts((await zipParts([{ name: 'manifest.json', data: u8(JSON.stringify(manifest)) }, ...entries], { unchecked: true })).parts));
+    await store.write('A/S/p.mpak', pack);
+    const open = async () => {
+        const { version, size } = await store.stat('A/S/p.mpak');
+        const opened = await openMpak(storeSource(store, 'A/S/p.mpak', size, version));
+        assert.deepEqual(opened.scoreBytes('s11'), entries[11].data);
+    };
+
+    await open();
+    assert.ok(requests <= 6, `${requests} read requests`);
+    await cache.idle();
+    requests = 0;
+    await open();
+    assert.equal(requests, 0);
 });

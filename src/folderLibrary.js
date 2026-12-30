@@ -585,7 +585,7 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         async fileSource(path) {
             if (!on() || !store) return null;
             const entry = await store.stat(path);
-            return entry ? { name: path.slice(path.lastIndexOf('/') + 1), ...storeSource(store, path, entry.size) } : null;
+            return entry ? { name: path.slice(path.lastIndexOf('/') + 1), ...storeSource(store, path, entry.size, entry.version) } : null;
         },
         /**
          * Takes the ifVersion base of a path song's writes: the version of every file under its sync folders and of song.json, as they are now (call when the song opens;

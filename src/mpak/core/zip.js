@@ -17,6 +17,7 @@ export class MpakError extends Error {}
 const SIG_LOCAL = 0x04034b50, SIG_CEN = 0x02014b50, SIG_EOCD = 0x06054b50;
 const SIG_Z64_LOC = 0x07064b50, SIG_Z64_EOCD = 0x06064b50;
 const U32 = 0xffffffff;
+const HEADERS_AT_ONCE = 64;
 const NAME = new TextDecoder('utf-8', { fatal: true });
 const view = (u8) => new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
 const big = (dv, at) => {
@@ -67,6 +68,7 @@ export async function readDirectory(source, limits = LIMITS) {
   const cd = await readExact(source, cdOff, cdOff + cdSize);
   const dv = view(cd);
   const entries = [];
+  const listed = [];
   let p = 0;
   for (let n = 0; n < count; n++) {
     if (p + 46 > cd.length || dv.getUint32(p, true) !== SIG_CEN) throw new MpakError('bad central directory entry');
@@ -96,14 +98,21 @@ export async function readDirectory(source, limits = LIMITS) {
     }
     checkEntryName(name);
     if (offset + 30 > size) throw new MpakError(`bad local header: ${name}`);
-    const lh = await readExact(source, offset, offset + 30);
-    const lv = view(lh);
+    listed.push({ name, method, crc, csize, usize, offset });
+    p += 46 + nlen + xlen + clen;
+  }
+  // the local headers are asked for together, so a source that is far away can answer them in one go
+  const headers = [];
+  for (let i = 0; i < listed.length; i += HEADERS_AT_ONCE) {
+    headers.push(...await Promise.all(listed.slice(i, i + HEADERS_AT_ONCE).map((e) => readExact(source, e.offset, e.offset + 30))));
+  }
+  for (const [i, { name, method, crc, csize, usize, offset }] of listed.entries()) {
+    const lv = view(headers[i]);
     if (lv.getUint32(0, true) !== SIG_LOCAL) throw new MpakError(`bad local header: ${name}`);
     const localExtra = lv.getUint16(28, true);
     const dataStart = offset + 30 + lv.getUint16(26, true) + localExtra;
     if (dataStart + csize > size) throw new MpakError(`entry data out of range: ${name}`);
     entries.push({ name, method, crc, csize, usize, offset, dataStart, localExtra });
-    p += 46 + nlen + xlen + clen;
   }
   const seen = new Set();
   for (const e of entries) {

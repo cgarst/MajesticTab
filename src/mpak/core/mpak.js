@@ -62,12 +62,23 @@ export async function openMpak(source, { limits = LIMITS, hash = sha256, externa
   const file = (p, maxSize = Infinity) => readEntry(source, need(p), { maxSize, limits });
   const stream = (p) => entryStream(source, need(p), { limits });
   const range = (p) => entryRange(need(p));
+  // The scores, sync and beat files are all asked for now and taken in order below (see readDirectory on why together)
+  const asked = new Map();
+  const ask = (p, maxSize) => {
+    if (asked.has(p) || !byName.has(p)) return;
+    const reading = file(p, maxSize);
+    reading.catch(() => {});   // reported where it is taken
+    asked.set(p, reading);
+  };
+  const take = (p, maxSize) => asked.get(p) ?? file(p, maxSize);
+  for (const t of manifest.scores.flatMap((x) => [x, ...(x.alternates || [])])) if (t.path) ask(t.path);
+  for (const r of manifest.recordings || []) for (const p of [...Object.values(r.sync || {}), r.beats]) if (p) ask(p, limits.maxSync);
   // Every score in `scores`, primary first, then each one's alternates. A score stored outside the archive (externalPath) is null unless it was resolved.
   const scoreBytes = new Map();
   for (const t of manifest.scores.flatMap((x) => [x, ...(x.alternates || [])])) {
     let bytes = null;
     if (t.path) {
-      bytes = await file(t.path);
+      bytes = await take(t.path);
       if (await hash(bytes) !== t.sha256) warnings.push(`score sha256 mismatch: ${t.path}`);
       if (t.size !== undefined && t.size !== bytes.length) warnings.push(`score size mismatch: ${t.path}`);
     } else {
@@ -98,7 +109,7 @@ export async function openMpak(source, { limits = LIMITS, hash = sha256, externa
       const t = scoreOf(sid);
       if (!byName.has(sp)) { warnings.push(`${r.id}: missing sync file ${sp}`); continue; }
       let sf;
-      try { const sb = await file(sp, limits.maxSync); await checkEntry(sp, sb); sf = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(sb)); } catch (e) { warnings.push(`${sp}: ${e.message}`); continue; }
+      try { const sb = await take(sp, limits.maxSync); await checkEntry(sp, sb); sf = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(sb)); } catch (e) { warnings.push(`${sp}: ${e.message}`); continue; }
       const se = validateSync(sf, t.format);
       if (se.length) { warnings.push(`${sp}: ${se.join('; ')}`); continue; }
       if (sf.recording !== r.id) { warnings.push(`${sp}: recording id mismatch`); continue; }
@@ -109,7 +120,7 @@ export async function openMpak(source, { limits = LIMITS, hash = sha256, externa
       if (!byName.has(r.beats)) warnings.push(`${r.id}: missing beat file ${r.beats}`);
       else {
         try {
-          const bb = await file(r.beats, limits.maxSync);
+          const bb = await take(r.beats, limits.maxSync);
           await checkEntry(r.beats, bb);
           const bf = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bb));
           const be = validateBeats(bf);
