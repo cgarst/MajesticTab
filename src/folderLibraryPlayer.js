@@ -17,6 +17,7 @@ import { isBarTimes } from './mpak/core/index.js';
 import { resolveCachedBarTimeSync } from './storage/barTimeSyncs.js';
 import { showToast } from './utils/toast.js';
 import { getInstrumentMode } from './utils/tuningUtils.js';
+import { holdForSongLoad } from './utils/songLoadHold.js';
 
 export const PATH_KEY_MARK = 'folderlib~';
 const AUDIO_MARK = 'libaudio~';
@@ -362,7 +363,13 @@ export const ctxOfPath = (path) => [...registry.values()].find((c) => c.path ===
  * (the archive is opened through range reads and only that entry is taken; it is never unpacked or copied).
  * @param deps.openPack  async (source) -> opened pack with `file(path)`; default the app's own reader
  */
-export async function pathAudioFile(id, { openPack } = {}) {
+export async function pathAudioFile(id, opts = {}) {
+    const path = parsePathAudioId(id)?.path;
+    const title = path ? ctxOfPath(path)?.lib.getSong?.(path)?.title : '';
+    return holdForSongLoad(title, () => readPathAudio(id, opts));
+}
+
+async function readPathAudio(id, { openPack }) {
     const ref = parsePathAudioId(id);
     const ctx = ref && ctxOfPath(ref.path);
     if (!ctx) return null;

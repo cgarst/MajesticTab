@@ -34,6 +34,7 @@
 		<string>net.zathu.majestictab.library.*</string>
 		<string>net.zathu.majestictab.sync.*</string>
 		<string>net.zathu.majestictab.backup.*</string>
+		<string>net.zathu.majestictab.song.*</string>
 	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>

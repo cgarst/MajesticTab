@@ -70,6 +70,9 @@ class MainActivity : TauriActivity() {
   }
   // @stemSplit:end
 
+  // Songs being read by the page (src/utils/songLoadHold.js). The page does that read itself, so it must go on running (onPause).
+  private val songLoads = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
   // The native library read (src-tauri/src/library_task.rs) keeps its foreground service going through these four calls, which Rust makes
   // over JNI on the main thread. The page may be frozen while the app is left, so the progress does not go through it.
   private val libraryCancelled = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -671,6 +674,7 @@ class MainActivity : TauriActivity() {
     webView.addJavascriptInterface(object {
       @JavascriptInterface
       fun begin(id: String, kind: String, title: String, detail: String, indeterminate: Boolean, cancellable: Boolean) {
+        if (kind == "song") songLoads.add(id)
         BackgroundTaskService.begin(this@MainActivity, id, kind, title, detail, indeterminate, cancellable)
       }
 
@@ -681,6 +685,7 @@ class MainActivity : TauriActivity() {
 
       @JavascriptInterface
       fun end(id: String, outcome: String, message: String) {
+        songLoads.remove(id)
         BackgroundTaskService.end(this@MainActivity, id, outcome, message)
       }
 
@@ -771,8 +776,9 @@ class MainActivity : TauriActivity() {
     foldMonitor?.pause()
     super.onPause()
     // The generated activity pauses the WebView with the activity, which can stop a sound that is still playing. While
-    // the media entry shows one, the WebView and its timers keep running (the entry's service holds the app up).
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && MediaPlaybackService.playing) {
+    // the media entry shows one, the WebView and its timers keep running (the entry's service holds the app up). The
+    // same while a song is loading (BackgroundTaskService holds the app up then).
+    if (songLoads.isNotEmpty() || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && MediaPlaybackService.playing)) {
       mainWebView?.onResume()
       mainWebView?.resumeTimers()
     }

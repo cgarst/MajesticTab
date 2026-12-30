@@ -38,7 +38,7 @@ const NOOP_HANDLE = Object.freeze({
  * Starts a platform background task / progress notification for a long-running operation.
  * @param {object} options
  * @param {string} [options.id] - Stable task id (Android); auto-generated if omitted.
- * @param {'sync'|'backup'|'split'|'library'} [options.kind='sync']
+ * @param {'sync'|'backup'|'split'|'library'|'song'} [options.kind='sync']
  * @param {string} options.title
  * @param {string} [options.detail='']
  * @param {boolean} [options.indeterminate=true]
@@ -69,7 +69,7 @@ export function startBackgroundTask({
             cancelHandlers.delete(taskId);
             return NOOP_HANDLE;
         }
-        if (kind !== 'library') {
+        if (kind !== 'library' && kind !== 'song') {   // opening a song never asks a question
             maybePromptNotificationPermission(api);
         }
 
@@ -112,11 +112,15 @@ export function startBackgroundTask({
                 }).catch(() => {});
             }
         }
-        call('library_task_begin', {
+        const beginArgs = {
             kind: String(kind || 'library'),
             title: String(title || ''),
             subtitle: String(detail || ''),
-        });
+        };
+        // iOS has one task at a time. A song load takes none while another is running, and ends only its own (by the id begin answers).
+        let owned = null;
+        if (kind === 'song') owned = Promise.resolve(invoke('library_task_begin', beginArgs)).catch(() => 0);
+        else call('library_task_begin', beginArgs);
         return {
             update({ percent = 0 } = {}) {
                 if (ended || !Number.isFinite(percent)) return;
@@ -129,7 +133,9 @@ export function startBackgroundTask({
                     try { unlisten(); } catch { /* ignore */ }
                     unlisten = null;
                 }
-                call('library_task_end', { succeeded: outcome === 'done' });
+                const succeeded = outcome === 'done';
+                if (owned) owned.then((taskId) => { if (taskId) call('library_task_end', { succeeded, id: taskId }); });
+                else call('library_task_end', { succeeded });
             },
         };
     }

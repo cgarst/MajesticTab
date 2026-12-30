@@ -37,13 +37,17 @@ static DONE: AtomicUsize = AtomicUsize::new(0);
 /// The task that is wanted; 0 is none. A task that starts late sees that it is over.
 static CURRENT: AtomicU32 = AtomicU32::new(0);
 static NEXT: AtomicU32 = AtomicU32::new(1);
+/// The task that was asked for by a song load, if it is one.
+static SONG: AtomicU32 = AtomicU32::new(0);
 static SUCCEEDED: AtomicBool = AtomicBool::new(false);
 /// iOS said the time for the task is up (its expiration handler ran while the task was still wanted).
 static EXPIRED: AtomicBool = AtomicBool::new(false);
 
-/// Whether an iOS continued processing task started via `library_task_begin` / `IosTask` is currently active.
+/// Whether an iOS continued processing task started via `library_task_begin` / `IosTask` is currently active. A song load's does not
+/// count: it ends as soon as the song is read, so other work must ask for its own.
 pub fn is_active() -> bool {
-    CURRENT.load(Ordering::SeqCst) != 0
+    let current = CURRENT.load(Ordering::SeqCst);
+    current != 0 && current != SONG.load(Ordering::SeqCst)
 }
 
 /// Whether the most recent `library_task_*` task was expired by iOS.
@@ -51,18 +55,20 @@ pub fn was_expired() -> bool {
     EXPIRED.load(Ordering::SeqCst)
 }
 
-/// Asks for the task while the app is in front. Returns whether iOS has continued processing tasks (iOS 26 and newer).
+/// Asks for the task while the app is in front. Returns the task's id, or 0 when none was asked for: iOS before 26, or a song load
+/// while another task is running (which already keeps the app going).
 #[tauri::command]
 pub fn library_task_begin(
     app: AppHandle,
     kind: Option<String>,
     title: Option<String>,
     subtitle: Option<String>,
-) -> bool {
+) -> u32 {
     let kind = match kind.as_deref() {
         Some("split") => "split",
         Some("sync") => "sync",
         Some("backup") => "backup",
+        Some("song") => "song",
         _ => "library",
     };
     let title = title
@@ -70,23 +76,29 @@ pub fn library_task_begin(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or("Indexing your library");
+    if kind == "song" && is_active() {
+        return 0;
+    }
     begin_task(&app, kind, title, &subtitle.unwrap_or_default())
 }
 
-fn begin_task(app: &AppHandle, kind: &str, title: &str, subtitle: &str) -> bool {
+fn begin_task(app: &AppHandle, kind: &str, title: &str, subtitle: &str) -> u32 {
     let Some(class) = AnyClass::get(c"BGContinuedProcessingTaskRequest") else {
         log("this iOS has no continued processing tasks");
-        return false;
+        return 0;
     };
     let id = NEXT.fetch_add(1, Ordering::SeqCst);
     DONE.store(0, Ordering::SeqCst);
     SUCCEEDED.store(false, Ordering::SeqCst);
     EXPIRED.store(false, Ordering::SeqCst);
+    if kind == "song" {
+        SONG.store(id, Ordering::SeqCst);
+    }
     CURRENT.store(id, Ordering::SeqCst);
     // An identifier is registered once in a run of the app, under the wildcard in Info.plist
     let identifier = format!("{}.{kind}.{}-{id}", app.config().identifier, std::process::id());
     submit(app.clone(), class, id, &identifier, title, subtitle);
-    true
+    id
 }
 
 /// How far the read is, `done` of `total` songs; with no total yet the display keeps moving on its own.
@@ -119,16 +131,19 @@ impl library_read::task::TaskSink for IosTask {
         }
     }
     fn end(&mut self, outcome: library_read::task::Outcome, _message: &str) {
-        library_task_end(outcome == library_read::task::Outcome::Done);
+        library_task_end(outcome == library_read::task::Outcome::Done, None);
     }
     fn cancelled(&mut self) -> bool {
         EXPIRED.load(Ordering::SeqCst)
     }
 }
 
-/// Ends the task.
+/// Ends the task. With `id`, only if that task is still the one running (another may have taken its place).
 #[tauri::command]
-pub fn library_task_end(succeeded: bool) {
+pub fn library_task_end(succeeded: bool, id: Option<u32>) {
+    if id.is_some_and(|id| id != CURRENT.load(Ordering::SeqCst)) {
+        return;
+    }
     SUCCEEDED.store(succeeded, Ordering::SeqCst);
     let id = CURRENT.swap(0, Ordering::SeqCst);
     log(&format!("{id} ends, succeeded {succeeded}, at {} of 1000", DONE.load(Ordering::SeqCst)));
@@ -185,7 +200,9 @@ fn keep(app: AppHandle, id: u32, task: &AnyObject) {
         while CURRENT.load(Ordering::SeqCst) == id {
             // iOS ends a task that seems to stand still, and listing a large folder says nothing for a while
             waited += 1;
-            let done = DONE.load(Ordering::SeqCst).max(waited.min(9));
+            // A song load has no count at all, so its bar creeps the whole way
+            let creep = if SONG.load(Ordering::SeqCst) == id { (waited * 8).min(900) } else { waited.min(9) };
+            let done = DONE.load(Ordering::SeqCst).max(creep);
             let _: () = msg_send![&*progress, setCompletedUnitCount: done as i64];
             sleep(Duration::from_secs(1));
         }
