@@ -45,6 +45,7 @@ jobs:
     secrets: inherit
     with:
       channel: alpha
+      targets: alpha
       build_id: ${{ needs.check.outputs.build_id }}
 
   publish:

@@ -98,7 +98,9 @@ if (!validTargets.includes(target)
 }
 
 env.MAJESTICTAB_STORE_CHANNEL = channel;
+// The updater picks the download for this CPU by it (src/updater.js).
 if (target === 'macos') env.MAJESTICTAB_ARCH = macosX64 ? 'x86_64' : 'aarch64';
+if (target === 'windows' || target === 'linux') env.MAJESTICTAB_ARCH = arm64Only || process.arch === 'arm64' ? 'aarch64' : 'x86_64';
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, {

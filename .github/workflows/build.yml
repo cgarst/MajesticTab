@@ -11,6 +11,10 @@ on:
         description: Build identifier embedded in the app (used by the update checker)
         required: true
         type: string
+      targets:
+        description: 'all (a release), alpha (the main targets) or beta (the targets alpha leaves out: Windows ARM, Intel Mac, Linux ARM)'
+        default: all
+        type: string
 
 env:
   MAJESTICTAB_CHANNEL: ${{ inputs.channel }}
@@ -20,27 +24,49 @@ env:
   TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
 jobs:
+  # Which runners each set of targets builds.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      desktop: ${{ steps.matrix.outputs.desktop }}
+      linux: ${{ steps.matrix.outputs.linux }}
+      appimage: ${{ steps.matrix.outputs.appimage }}
+    steps:
+      - id: matrix
+        shell: python
+        env:
+          TARGETS: ${{ inputs.targets }}
+        run: |
+          import json, os
+          targets = os.environ['TARGETS']
+          assert targets in ('all', 'alpha', 'beta'), targets
+          # Each entry: the set besides "all" that builds it, then its matrix values.
+          matrices = {
+              'desktop': [
+                  ('alpha', {'os': 'windows-latest', 'target': 'windows', 'artifact': 'windows'}),
+                  ('beta', {'os': 'windows-latest', 'target': 'windows', 'artifact': 'windows-arm64', 'args': '--arm64', 'rust_target': 'aarch64-pc-windows-msvc'}),
+                  ('alpha', {'os': 'macos-latest', 'target': 'macos', 'artifact': 'macos-arm64'}),
+                  ('beta', {'os': 'macos-latest', 'target': 'macos', 'artifact': 'macos-x86_64', 'args': '--x86_64', 'rust_target': 'x86_64-apple-darwin'}),
+              ],
+              'linux': [
+                  ('alpha', {'runner': 'ubuntu-latest', 'arch': 'x86_64'}),
+                  ('beta', {'runner': 'ubuntu-26.04-arm', 'arch': 'aarch64'}),
+              ],
+              'appimage': [
+                  ('alpha', {'runner': 'ubuntu-24.04', 'arch': 'x86_64'}),
+                  ('beta', {'runner': 'ubuntu-24.04-arm', 'arch': 'aarch64'}),
+              ],
+          }
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              for name, entries in matrices.items():
+                  print(f"{name}={json.dumps([e for group, e in entries if targets in ('all', group)])}", file=out)
+
   desktop:
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            target: windows
-            artifact: windows
-          - os: windows-latest
-            target: windows
-            artifact: windows-arm64
-            args: --arm64
-            rust_target: aarch64-pc-windows-msvc
-          - os: macos-latest
-            target: macos
-            artifact: macos-arm64
-          - os: macos-latest
-            target: macos
-            artifact: macos-x86_64
-            args: --x86_64
-            rust_target: x86_64-apple-darwin
+        include: ${{ fromJSON(needs.plan.outputs.desktop) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -116,14 +142,11 @@ jobs:
           if-no-files-found: error
 
   linux:
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: ubuntu-latest
-            arch: x86_64
-          - runner: ubuntu-26.04-arm
-            arch: aarch64
+        include: ${{ fromJSON(needs.plan.outputs.linux) }}
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
@@ -152,14 +175,11 @@ jobs:
   # The self-updating AppImage (x86_64 and ARM64), signed for the updater like the Windows and macOS bundles. Built on Ubuntu
   # 24.04, so it needs glibc 2.39: the prebuilt ONNX Runtime the stem splitter links does not link on an older one.
   appimage:
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: ubuntu-24.04
-            arch: x86_64
-          - runner: ubuntu-24.04-arm
-            arch: aarch64
+        include: ${{ fromJSON(needs.plan.outputs.appimage) }}
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
@@ -191,6 +211,7 @@ jobs:
           if-no-files-found: error
 
   android:
+    if: inputs.targets != 'beta'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -246,6 +267,8 @@ jobs:
           if-no-files-found: error
 
   ios:
+    # Releases only: betas compile iOS for TestFlight (store-build.yml).
+    if: inputs.targets == 'all'
     # xcode-27 image: iOS 27.1 SDK for the fold plugin (macos-latest ships Xcode 26)
     runs-on: xcode-27
     steps:

@@ -100,7 +100,10 @@ export async function checkForUpdate(buildInfo, channel = getUpdateChannel()) {
     const matches = (release.assets || []).filter((a) => pattern.test(a.name) && !/-no-update\.apk$/i.test(a.name));
     // Intel macOS files are named "intel" (or "x64"), Apple Silicon ones "apple-silicon" (or "aarch64").
     const archPattern = buildInfo.arch === 'x86_64' ? /x64|x86_64|intel/i : buildInfo.arch === 'aarch64' ? /aarch64|arm64|apple-silicon/i : null;
-    const asset = (archPattern && matches.find((a) => archPattern.test(a.name))) || matches[0];
+    const forArch = archPattern && matches.find((a) => archPattern.test(a.name));
+    // Alpha leaves some CPUs out (build.yml): offer them nothing instead of another CPU's download.
+    if (channel === 'alpha' && archPattern && !forArch) return null;
+    const asset = forArch || matches[0];
     return { label, tag: release.tag_name, url: asset?.browser_download_url || release.html_url, releaseUrl: release.html_url };
 }
 
