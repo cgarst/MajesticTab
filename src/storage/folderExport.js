@@ -16,7 +16,6 @@ import {
 } from '../mpak/core/index.js';
 import { placeBarTimeSync } from './barTimeSyncs.js';
 import { extractPlayedBarsFromFile } from '../urlImport/attachSync.js';
-import { storeSource } from './packStore.js';
 import { cleanProvenance } from '../provenance.js';
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -58,16 +57,45 @@ export async function exportSongAsMpak(store, view, { now = Date.now(), generato
     const files = new Map();            // archive path -> bytes | { source, start, end }
     const usedArchive = new Set();
     const archivePath = (dir, name) => { let p = `${dir}/${safeEntryName(name)}`, n = 2; while (usedArchive.has(p.toLowerCase())) p = `${dir}/${n++}-${safeEntryName(name)}`; usedArchive.add(p.toLowerCase()); return p; };
+    // Each file is read whole, once: from a library server a range read misses the copy kept on the device, or reads all of it again
+    const reading = new Map();          // path -> its bytes, on the way or here
+    const whole = (path) => {
+        if (!reading.has(path)) {
+            const bytes = store.read(path);
+            bytes.catch(() => {});      // said by whoever waits for it
+            reading.set(path, bytes);
+        }
+        return reading.get(path);
+    };
     const packs = new Map();            // pack rel -> opened pack
     const openPack = async (rel) => {
         if (!packs.has(rel)) {
-            const path = `${view.path}/${rel}`;
-            const st = await store.stat(path);
-            if (!st) throw new Error(`${rel} is gone`);
-            packs.set(rel, { opened: await openMpak(storeSource(store, path, st.size)), source: storeSource(store, path, st.size) });
+            const bytes = await whole(`${view.path}/${rel}`);
+            const source = { size: bytes.length, read: async (start, end) => bytes.subarray(start, end) };
+            packs.set(rel, { opened: await openMpak(source), source });
         }
         return packs.get(rel);
     };
+
+    // ---- ask for every file at once, so one notice counts the whole download (the server store limits the requests)
+    const there = new Set((await store.list(`${view.path}/`)).map((e) => e.path));
+    const ahead = (rel) => {
+        const path = `${view.path}/${rel}`;
+        if (there.has(path)) whole(path);
+        return there.has(path);
+    };
+    for (const sc of view.scores) {
+        const src = sc.format in ANCHOR ? sc.sources[0] : null;
+        if (src) ahead(src.kind === 'pack' ? src.pack : src.path);
+    }
+    for (const rec of view.recordings) {
+        for (const src of [rec, ...(rec.stems || [])].flatMap((x) => x.sources || [])) {
+            if (src.type !== 'file' || !src.path) continue;
+            const keyed = packOfKey(src);
+            if (keyed) ahead(keyed);
+            else if (!ahead(src.path)) for (const o of rec.origins || []) if (o.kind === 'pack') ahead(o.pack);
+        }
+    }
 
     // ---- scores: the default tab first, each read from the first source that yields bytes with the right hash
     const scoreIds = new Set(), scoreIdBySha = new Map(), manifestScores = [];
@@ -81,7 +109,7 @@ export async function exportSongAsMpak(store, view, { now = Date.now(), generato
         for (const src of sc.sources) {
             try {
                 let got = null;
-                if (src.kind === 'loose' || src.kind === 'tab-folder') got = await store.read(`${view.path}/${src.path}`);
+                if (src.kind === 'loose' || src.kind === 'tab-folder') got = await whole(`${view.path}/${src.path}`);
                 else if (src.kind === 'pack') got = (await openPack(src.pack)).opened.scoreBytes(src.packScoreId);
                 else if (src.kind === 'book' && src.pdf) got = await store.read(`${src.book}/${src.pdf}`);
                 if (!got) continue;
@@ -131,8 +159,8 @@ export async function exportSongAsMpak(store, view, { now = Date.now(), generato
             const path = `${view.path}/${src.path}`;
             const st = await store.stat(path);
             if (!st) throw new Error(`${src.path} is gone`);
-            size = st.size;
-            data = sha ? { source: storeSource(store, path, st.size), start: 0, end: st.size } : await store.read(path);
+            data = await whole(path);
+            size = data.length;
         }
         if (!sha) { sha = await sha256(data instanceof Uint8Array ? data : await readRange(data)); }
         const archive = archivePath('audio', baseName(src.path));
@@ -149,7 +177,7 @@ export async function exportSongAsMpak(store, view, { now = Date.now(), generato
                 if (src.type === 'youtube' && src.videoId) out.push({ type: 'youtube', videoId: src.videoId, ...(src.offsetMs !== undefined ? { offsetMs: src.offsetMs } : {}) });
                 else if (src.type === 'url' && src.url) out.push({ type: 'url', url: src.url, ...(src.mime ? { mime: src.mime } : {}), ...(src.offsetMs !== undefined ? { offsetMs: src.offsetMs } : {}) });
                 else if (src.type === 'file' && src.path) {
-                    const packOf = typeof src.key === 'string' && src.key.startsWith('pf:') ? src.key.slice(3, src.key.indexOf('#')) : null;
+                    const packOf = packOfKey(src);
                     const e = await embedAudio(src, packOf || packRel, !packOf && packIsFallback);
                     out.push({ type: 'file', path: e.path, size: e.size, sha256: e.sha256, ...(src.mime ? { mime: src.mime } : {}), ...(src.offsetMs !== undefined ? { offsetMs: src.offsetMs } : {}), ...(src.durationMs !== undefined ? { durationMs: src.durationMs } : {}) });
                 } else warn('source-not-exported', { recording: recId, type: src.type });
@@ -278,6 +306,11 @@ export async function exportSongAsMpak(store, view, { now = Date.now(), generato
     const blob = await partsToBlob(parts, 'application/vnd.mpak+zip');
     const filename = `${safeEntryName([view.artist, view.title].filter(Boolean).join(' - ') || baseName(view.path))}.mpak`;
     return { blob, filename, manifest, warnings, counts: { scores: manifestScores.length, recordings: keepRecordings.length, sync: wanted.size, audioFiles } };
+}
+
+/** The pack a recording's file source is keyed to (`pf:<pack>#...`), else null. */
+function packOfKey({ key }) {
+    return typeof key === 'string' && key.startsWith('pf:') ? key.slice(3, key.indexOf('#')) : null;
 }
 
 async function readRange({ source, start, end }) {

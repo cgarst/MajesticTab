@@ -75,6 +75,24 @@ test('nothing app-side is written into the pack: no scoreSha256 or other new fie
     assert.deepEqual(specSyncFile({ anchorType: 'bar', points: [], scoreSha256: 'x', score: 'y', foo: 1 }, { recording: 'r', score: 'main' }), { version: 1, recording: 'r', score: 'main', anchorType: 'bar', points: [] });
 });
 
+test('each file is read once and whole, all asked for before the first arrives, so a server library downloads it as one job', async () => {
+    const { s } = await looseSong();
+    const [view] = await viewsOf(s);
+    const read = s.read.bind(s), asked = [];
+    let arrived = 0, askedFirst = 0;
+    s.read = async (path, options) => {
+        asked.push([path.slice(F.length + 1), options?.range ?? null]);
+        await new Promise((r) => setTimeout(r, 5));
+        askedFirst ||= asked.length;
+        arrived++;
+        return read(path, options);
+    };
+    await exportSongAsMpak(s, view);
+    assert.deepEqual(asked.sort(), [['Tune.gp5', null], ['take.flac', null]]);
+    assert.equal(askedFirst, 2);
+    assert.equal(arrived, 2);
+});
+
 test('the library is not changed by an export', async () => {
     const { s } = await looseSong();
     const [view] = await viewsOf(s);
