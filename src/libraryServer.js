@@ -7,6 +7,7 @@ import { withMediaCache } from './storage/mediaCache.js';
 import { withKnownFiles } from './storage/knownFiles.js';
 import { showBusyToast, updateBusyToast, dismissToast } from './utils/toast.js';
 import { setLoadingNote } from './utils/loadingCard.js';
+import { isIOSDevice } from './utils/iosAudioUnlock.js';
 
 export const LIBRARY_SERVER_KEY = 'majestictab_library_server';
 
@@ -87,6 +88,20 @@ function wakeOnReturn(store) {
     stopWaking = () => page.removeEventListener('visibilitychange', onChange);
 }
 
+// iOS may suspend the page once the app is left, so there a song's files are downloaded by the app (server_fetch.rs): all of them are
+// asked for at once, and the page takes each one over when it can
+function fetchSongNatively(store, saved, invoke) {
+    return (path, title) => store.fetchAhead(`${path}/`, async ({ dir, files }) => {
+        const { parallelReads, readBytes } = await store.limits();
+        await invoke('server_fetch', { url: saved.url, key: saved.key, dir, title: title || '', parallel: parallelReads || 1, piece: Math.min(readBytes, 4 * 1048576), files });
+        return (name, onBytes) => {
+            const channel = new globalThis.window.__TAURI__.core.Channel();
+            channel.onmessage = onBytes;
+            return invoke('server_fetch_wait', { name, onBytes: channel });
+        };
+    });
+}
+
 /** The store the folder library opens for the server `saved`. */
 export function libraryServerStore(saved, { fetch = send } = {}) {
     const store = createHttpLibraryStore({ url: saved.url, key: saved.key, fetch });
@@ -102,8 +117,12 @@ export function libraryServerStore(saved, { fetch = send } = {}) {
         place: async () => { const { fs, root } = await local(); return { fs, root: `${root}/media` }; },
         onProgress: downloadNotice(),
     });
+    const invoke = globalThis.window?.__TAURI__?.core?.invoke;
     return Object.assign(store, {
-        libraryPlace: { kind: 'server', root: saved.label || 'your server', name: saved.label || 'your server' },
+        libraryPlace: {
+            kind: 'server', root: saved.label || 'your server', name: saved.label || 'your server',
+            ...(invoke && isIOSDevice() ? { fetchSong: fetchSongNatively(store, saved, invoke) } : {}),
+        },
         cacheName: `majestictab_library_cache:server:${tag(saved.url)}`,
         // with a copy on the device the library opens without waiting for the server
         async open() {

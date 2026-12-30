@@ -39,6 +39,8 @@ static CURRENT: AtomicU32 = AtomicU32::new(0);
 static NEXT: AtomicU32 = AtomicU32::new(1);
 /// The task that was asked for by a song's download (song_fetch_ios.rs), if it is one.
 static SONG: AtomicU32 = AtomicU32::new(0);
+/// Whether that download counts nothing while a file arrives, so its bar creeps.
+static CREEPS: AtomicBool = AtomicBool::new(false);
 static SUCCEEDED: AtomicBool = AtomicBool::new(false);
 /// iOS said the time for the task is up (its expiration handler ran while the task was still wanted).
 static EXPIRED: AtomicBool = AtomicBool::new(false);
@@ -52,11 +54,17 @@ pub fn is_active() -> bool {
 
 /// The task for a song's download. Returns its id, or 0 when none was asked for: iOS before 26, or other work is running under a
 /// task, which already keeps the app going.
-pub fn begin_song_task(app: &AppHandle, title: &str) -> u32 {
+pub fn begin_song_task(app: &AppHandle, title: &str, counted: bool) -> u32 {
     if is_active() {
         return 0;
     }
+    CREEPS.store(!counted, Ordering::SeqCst);
     begin_task(app, "song", "Loading song", title)
+}
+
+/// Whether the task `id` is still the one wanted.
+pub fn is_current(id: u32) -> bool {
+    CURRENT.load(Ordering::SeqCst) == id
 }
 
 /// Ends a song download's task, unless another has taken its place.
@@ -211,8 +219,8 @@ fn keep(app: AppHandle, id: u32, task: &AnyObject) {
         while CURRENT.load(Ordering::SeqCst) == id {
             // iOS ends a task that seems to stand still, and listing a large folder says nothing for a while
             waited += 1;
-            // A song is a few large files with no count inside each, so its bar creeps between them
-            let creep = if SONG.load(Ordering::SeqCst) == id { (waited * 8).min(900) } else { waited.min(9) };
+            // A song from a folder is a few large files with no count inside each, so its bar creeps between them
+            let creep = if SONG.load(Ordering::SeqCst) == id && CREEPS.load(Ordering::SeqCst) { (waited * 8).min(900) } else { waited.min(9) };
             let done = DONE.load(Ordering::SeqCst).max(creep);
             let _: () = msg_send![&*progress, setCompletedUnitCount: done as i64];
             sleep(Duration::from_secs(1));

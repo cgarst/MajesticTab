@@ -1,0 +1,78 @@
+//! The page's side of server_fetch.rs on the iPhone or iPad, and the background task (library_task_ios.rs) that keeps the app
+//! going while a song's files arrive from a library server.
+
+use std::path::{Component, PathBuf};
+use std::sync::{Arc, LazyLock};
+use std::time::Duration;
+
+use tauri::ipc::Channel;
+use tauri::{AppHandle, Manager};
+
+use crate::library_task_ios::{begin_song_task, end_song_task, library_task_progress};
+use crate::server_fetch::{Downloader, Server, Wanted};
+
+/// A song whose files are here sooner than this needs no task (and so shows nothing).
+const DELAY: Duration = Duration::from_millis(500);
+/// How long the task is held for a server that stops answering.
+const LIMIT: Duration = Duration::from_secs(600);
+
+static DOWNLOADS: LazyLock<Arc<Downloader>> = LazyLock::new(Arc::default);
+
+/// Starts downloading `files` into `dir`, a folder of the app's cache, and returns at once.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn server_fetch(app: AppHandle, url: String, key: String, dir: String, title: Option<String>, parallel: usize, piece: u64, files: Vec<Wanted>) -> Result<(), String> {
+    let dir = PathBuf::from(dir);
+    let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+    if !url.starts_with("https:") || !dir.starts_with(&cache) || dir.components().any(|c| c == Component::ParentDir) {
+        return Err("That download is not allowed.".into());
+    }
+    if files.iter().any(|f| f.name.is_empty() || !f.name.bytes().all(|b| b.is_ascii_hexdigit())) {
+        return Err("That file name is not allowed.".into());
+    }
+    sweep(&dir);
+    let names: Vec<String> = files.iter().map(|f| f.name.clone()).collect();
+    let total: u64 = files.iter().map(|f| f.size).sum();
+    DOWNLOADS.add(Server { url, key }, dir, files, parallel.min(16), piece)?;
+    tauri::async_runtime::spawn(hold(app, names, total, title.unwrap_or_default()));
+    Ok(())
+}
+
+/// Resolves when the file `name` is here (true) or cannot be had (false), telling `on_bytes` how much of it has arrived.
+#[tauri::command]
+pub async fn server_fetch_wait(name: String, on_bytes: Channel<u64>) -> bool {
+    DOWNLOADS
+        .wait(&name, |got| {
+            let _ = on_bytes.send(got);
+        })
+        .await
+}
+
+/// Holds the background task while the files are on their way. A later song's task takes this one's place.
+async fn hold(app: AppHandle, names: Vec<String>, total: u64, title: String) {
+    tokio::time::sleep(DELAY).await;
+    if DOWNLOADS.pending(&names).is_none() {
+        return;
+    }
+    let task = begin_song_task(&app, &title, true);
+    if task == 0 {
+        return;
+    }
+    let started = std::time::Instant::now();
+    while DOWNLOADS.pending(&names).is_some() && started.elapsed() < LIMIT && crate::library_task_ios::is_current(task) {
+        library_task_progress(DOWNLOADS.got(&names) as usize, total as usize);
+        tokio::time::sleep(DELAY).await;
+    }
+    end_song_task(task, DOWNLOADS.pending(&names).is_none());
+}
+
+/// Removes what an earlier run left and the page never took over.
+fn sweep(dir: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let old = entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > Duration::from_secs(86_400));
+        if old {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}

@@ -3,7 +3,7 @@
 // A list, a question about one file and every change made through the store keep them up to date; a change made elsewhere
 // is seen at the next list, as it is in the library itself. `stat` still asks the server, as writes depend on it.
 
-/** Adds `known(path)`, `absent(path)`, `forget(path)` and `seed(listing)` to `store`. */
+/** Adds `under(prefix)` (the known files there, null before the whole library has been listed), `known(path)`, `absent(path)`, `forget(path)` and `seed(listing)` to `store`. */
 export function withKnownFiles(store) {
     const files = new Map();   // path -> { size, version }, or null for one that is there with a version not known
     let listed = false;        // the whole library has been listed, so a path not held is not there
@@ -13,6 +13,7 @@ export function withKnownFiles(store) {
     Object.assign(store, {
         known: (path) => files.get(path) || null,
         absent: (path) => listed && !files.has(path),
+        under: (prefix) => (listed ? [...files].filter(([path, e]) => e && path.startsWith(prefix)).map(([path, e]) => ({ path, ...e })) : null),
         forget: (path) => { files.set(path, null); },
         seed(listing) {
             if (listed) return;   // what the server has said since is newer

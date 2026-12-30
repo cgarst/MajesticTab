@@ -4,7 +4,8 @@
 // that is on the device shows nothing. A song is several reads (the score, then each recording or stem), so the task is kept over the gap
 // between them: Android does not let a new one start once the app is in the background.
 // iOS may suspend the page in the background, so there the download is not left to these reads: fetchSongFiles has the app ask for all of the
-// song's files at once, and the native side waits for them under its own task (song_fetch_ios.rs).
+// song's files at once, and the native side waits for them under its own task (song_fetch_ios.rs), or, from a library server,
+// downloads them itself (server_fetch_ios.rs).
 import { startBackgroundTask } from './backgroundTask.js';
 import { isIOSDevice } from './iosAudioUnlock.js';
 
@@ -16,9 +17,10 @@ let task = null;
 let startTimer = null;
 let endTimer = null;
 
-/** iOS, a library in a folder the person chose (iCloud Drive or a provider's): fetches every file of the song at `path`. Never waits or throws. */
+/** iOS, a library on a server or in a folder the person chose (iCloud Drive or a provider's): fetches every file of the song at `path`. Never waits or throws. */
 export function fetchSongFiles(lib, path, title) {
     const place = lib?.place?.();
+    if (place?.fetchSong) { place.fetchSong(path, title); return; }   // a library server (libraryServer.js)
     const invoke = globalThis.window?.__TAURI__?.core?.invoke;
     if (!invoke || !isIOSDevice() || place?.kind !== 'folder' || !place.chosen) return;
     Promise.resolve(invoke('song_fetch', { folder: `${place.root.replace(/\/+$/, '')}/${path}`, title: title || '' })).catch((err) => console.warn('Could not fetch the song\'s files:', err));

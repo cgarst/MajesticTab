@@ -60,7 +60,7 @@ fn fetch_all(app: &AppHandle, folder: &Path, title: &str) {
         }
         if !asked && total != Some(fetched) && started.elapsed() >= DELAY {
             asked = true;
-            task = begin_song_task(app, title);
+            task = begin_song_task(app, title, false);
         }
         if task != 0 {
             library_task_progress(fetched, total.unwrap_or(0));

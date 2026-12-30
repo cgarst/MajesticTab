@@ -200,6 +200,7 @@ export function createHttpLibraryStore({ url, key, fetch: send = (...a) => globa
             return files;
         },
         stat,
+        limits: async () => (await hello()).limits,
         /** A request that does nothing, to start the server before it is needed. */
         ping: () => call('hello'),
         async read(path, { range, onBytes, onVersion } = {}) {

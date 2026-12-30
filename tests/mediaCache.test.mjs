@@ -105,3 +105,40 @@ test('media cache: the files under way are counted, and a short range is not one
     await t.store.read('c.mpak', { range: { start: 0, end: 100 }, version: (await t.store.stat('c.mpak')).version, size: 2 * MB });
     assert.ok(t.progress.every((p) => p[3] === 0));
 });
+
+test('media cache: files fetched ahead by something else are waited for, taken over and not asked for again', async () => {
+    const t = await setup();
+    t.fs.rename = async (from, to) => { t.fs.files.set(to, await t.fs.readFile(from)); t.fs.files.delete(from); };
+    await t.store.write('A/1.m4a', bytesOf(MB, 1));
+    await t.store.write('A/2.mpak', bytesOf(2 * MB, 2));
+    await t.store.write('A/3.m4a', bytesOf(MB, 3));
+    let asked, arrive;
+    const gate = new Promise((r) => { arrive = r; });
+    const planned = t.store.fetchAhead('A/', async ({ dir, files }) => {
+        asked = files;
+        return async (name, onBytes) => {
+            await gate;
+            const file = files.find((f) => f.name === name);
+            if (file.path === 'A/3.m4a') return false;   // could not be had: the page reads it itself
+            await t.fs.writeFile(`${dir}/${name}`, bytesOf(file.size, file.path === 'A/1.m4a' ? 1 : 2));
+            onBytes(file.size);
+            return true;
+        };
+    });
+    const whole = t.store.read('A/1.m4a');   // asked for before the list is made
+    await planned;
+    assert.deepEqual(asked.map((f) => f.path).sort(), ['A/1.m4a', 'A/2.mpak', 'A/3.m4a']);
+    const failed = t.store.read('A/3.m4a');
+    const range = t.store.read('A/2.mpak', { range: { start: 0, end: MB } });
+    arrive();
+    assert.deepEqual(await whole, bytesOf(MB, 1));
+    assert.deepEqual(await range, bytesOf(2 * MB, 2).slice(0, MB));
+    assert.equal(t.reads(), 0, 'nothing was downloaded by the page');
+    assert.deepEqual(await failed, bytesOf(MB, 3));
+    assert.equal(t.reads(), 4);
+    await t.cache.idle();
+    assert.deepEqual(t.progress.at(-1), [0, 0, 0, 0]);
+    let again = null;
+    await t.store.fetchAhead('A/', async ({ files }) => { again = files; return async () => false; });
+    assert.equal(again, null, 'all are kept, so nothing is asked for');
+});

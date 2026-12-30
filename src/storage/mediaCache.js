@@ -13,11 +13,16 @@ const SMALLEST_RANGE = 1048576;   // a shorter read is not worth a question abou
  * `place()` gives `{ fs, root }`; `onProgress(loaded, total, done, files)` counts the bytes and files of the downloads under way, all zero when there are none.
  * A short range (the index of a pack) adds its bytes but is not counted as a file.
  * Returns `{ idle() }`, which resolves once what was downloaded is written.
+ * `store.fetchAhead(prefix, start)` has something else (the app, on iOS) download every file under `prefix` at once: `start({ dir, files })`
+ * is given the files not kept here, each `{ name, path, version, size }`, to be written whole as `dir/name`, and resolves
+ * `wait(name, onBytes)`, which resolves true once that file is there. A read of one of them meanwhile waits for it.
  */
 export function withMediaCache(store, { place, limit = CACHE_LIMIT, onProgress = () => {} }) {
     const read = store.read.bind(store);
     const busy = new Map();   // key -> the read on its way
     const unwritten = new Map(); // key -> bytes still being written
+    const arriving = new Map();  // key -> promise of a file being downloaded ahead
+    let planning = Promise.resolve();   // which files those are is being worked out
     let index = null;         // key -> { size, used }
     let writing = Promise.resolve();
     let downloads = 0, loaded = 0, total = 0, files = 0, done = 0;
@@ -46,42 +51,81 @@ export function withMediaCache(store, { place, limit = CACHE_LIMIT, onProgress =
         } catch { return null; }   // the device cleared it
     }
 
+    // makes room and records `key`, before its bytes are there: a file half written is still counted and in time removed
+    async function record(at, key, size) {
+        const all = await indexOf(at);
+        await at.fs.mkdir(at.root, { recursive: true });
+        delete all[key];
+        let held = Object.values(all).reduce((n, e) => n + e.size, size);
+        for (const [old, e] of Object.entries(all).sort((a, b) => a[1].used - b[1].used)) {
+            if (held <= limit) break;
+            try { await at.fs.remove(`${at.root}/${old}`); } catch { /* already gone */ }
+            delete all[old];
+            held -= e.size;
+        }
+        all[key] = { size, used: Date.now() };
+        await saveIndex(at);
+    }
+
     function keep(at, key, bytes) {
         if (bytes.length > limit) return;
         unwritten.set(key, bytes);
         inTurn(async () => {
-            const all = await indexOf(at);
-            await at.fs.mkdir(at.root, { recursive: true });
-            delete all[key];
-            let held = Object.values(all).reduce((n, e) => n + e.size, bytes.length);
-            for (const [old, e] of Object.entries(all).sort((a, b) => a[1].used - b[1].used)) {
-                if (held <= limit) break;
-                try { await at.fs.remove(`${at.root}/${old}`); } catch { /* already gone */ }
-                delete all[old];
-                held -= e.size;
-            }
-            // recorded first, so a file half written is still counted and in time removed
-            all[key] = { size: bytes.length, used: Date.now() };
-            await saveIndex(at);
+            await record(at, key, bytes.length);
             await at.fs.writeFile(`${at.root}/${key}`, bytes);
         }).finally(() => unwritten.delete(key));
     }
 
-    async function download(path, options, size, onVersion) {
-        const file = !options.range || size >= SMALLEST_RANGE ? 1 : 0;
+    // `run(count)` is a download of `size` bytes, counted in what `onProgress` is told
+    async function counted(size, file, run) {
         downloads++;
         total += size;
         files += file;
         report();
         let got = 0;
-        const count = (n) => { got += n; loaded = Math.min(total, loaded + n); report(); options.onBytes?.(n); };
         try {
-            return await read(path, { ...options, onBytes: count, onVersion });
+            return await run((n) => { got += n; loaded = Math.min(total, loaded + n); report(); });
         } finally {
             loaded += Math.max(0, size - got);
             done += file;
             if (!--downloads) { loaded = 0; total = 0; files = 0; done = 0; }
             report();
+        }
+    }
+
+    const download = (path, options, size, onVersion) => counted(size, !options.range || size >= SMALLEST_RANGE ? 1 : 0,
+        (count) => read(path, { ...options, onBytes: (n) => { count(n); options.onBytes?.(n); }, onVersion }));
+
+    const keyOf = (path, version, start, end) => sha256(new TextEncoder().encode(`${path}\n${version}\n${start}\n${end}`));
+
+    async function plan(prefix, start) {
+        const at = await place();
+        const all = await indexOf(at);
+        const entries = store.under?.(prefix) || await store.list(prefix);
+        const wanted = [];
+        let room = limit;   // more than the cache holds would push out its own start
+        // the app fetches them in this order: the scores, which the song opens with, then the rest from the smallest
+        const rank = (e) => (/\.(gp|gp3|gp4|gp5|gpx|pdf)$/i.test(e.path) ? 0 : 1);
+        for (const { path, version, size } of [...entries].sort((a, b) => rank(a) - rank(b) || a.size - b.size)) {
+            if (!CACHED.test(path) || !size || size > room) continue;
+            const name = await keyOf(path, version, 0, size);
+            if (all[name]?.size === size || unwritten.has(name) || arriving.has(name)) continue;
+            room -= size;
+            wanted.push({ name, path, version, size });
+        }
+        if (!wanted.length) return;
+        const incoming = `${at.root}/incoming`;
+        const wait = await start({ dir: incoming, files: wanted });
+        for (const { name, size } of wanted) {
+            const work = counted(size, 1, async (count) => {
+                let had = 0;
+                if (!await wait(name, (got) => { if (got > had) { count(got - had); had = got; } })) return;
+                await inTurn(async () => {
+                    await record(at, name, size);
+                    await at.fs.rename(`${incoming}/${name}`, `${at.root}/${name}`);
+                });
+            }).catch((err) => console.warn('[library] a download did not arrive', err)).finally(() => arriving.delete(name));
+            arriving.set(name, work);
         }
     }
 
@@ -92,12 +136,17 @@ export function withMediaCache(store, { place, limit = CACHE_LIMIT, onProgress =
         if (!entry) return read(path, options);   // the store says what is wrong
         const start = Math.min(options.range?.start ?? 0, entry.size);
         const end = Math.max(start, Math.min(options.range?.end ?? entry.size, entry.size));
-        const key = await sha256(new TextEncoder().encode(`${path}\n${entry.version}\n${start}\n${end}`));
+        const key = await keyOf(path, entry.version, start, end);
+        const whole = await keyOf(path, entry.version, 0, entry.size);
+        // a pack's index is not worth waiting for the whole pack
+        if (key === whole || end - start >= SMALLEST_RANGE) { await planning; await arriving.get(whole); }
         const running = busy.get(key);
         if (running) return (await running).slice();
         const work = (async () => {
             const hit = await kept(at, key, end - start);
             if (hit) { options.onBytes?.(hit.length); return hit; }
+            const all = key !== whole && await kept(at, whole, entry.size);
+            if (all) { const part = all.slice(start, end); options.onBytes?.(part.length); return part; }
             let found = entry.version;
             const bytes = await download(path, options, end - start, (v) => { found = v; });
             // changed since the version was noted: what arrived is not kept under the old one
@@ -113,6 +162,11 @@ export function withMediaCache(store, { place, limit = CACHE_LIMIT, onProgress =
         const { range } = options;
         const short = range && !options.version && !(range.end - (range.start ?? 0) >= SMALLEST_RANGE);
         return !CACHED.test(path) || short ? read(path, options) : cached(path, options);
+    };
+    store.fetchAhead = (prefix, start) => {
+        const planned = plan(prefix, start).catch((err) => console.warn('[library] could not download ahead', err));
+        planning = Promise.all([planning, planned]);
+        return planned;
     };
     return { idle: () => writing };
 }
