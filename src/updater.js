@@ -73,6 +73,15 @@ async function fetchRelease(channel) {
         .sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at))[0] || null;
 }
 
+// The CPU the app runs on. Builds without the command have it in build-info.js, on the Mac only.
+async function cpuArch(buildInfo) {
+    try {
+        return await window.__TAURI__.core.invoke('cpu_arch');
+    } catch {
+        return buildInfo.arch;
+    }
+}
+
 // Returns { label, tag, url, releaseUrl } when a newer build exists on the selected channel, otherwise null.
 export async function checkForUpdate(buildInfo, channel = getUpdateChannel()) {
     if (channel === 'none' || !hasFeature('selfUpdate')) return null;
@@ -99,7 +108,11 @@ export async function checkForUpdate(buildInfo, channel = getUpdateChannel()) {
     // The release also carries the no-GMS, no-update APK; a build that can update stays on the normal one.
     const matches = (release.assets || []).filter((a) => pattern.test(a.name) && !/-no-update\.apk$/i.test(a.name));
     // Intel macOS files are named "intel" (or "x64"), Apple Silicon ones "apple-silicon" (or "aarch64").
-    const archPattern = buildInfo.arch === 'x86_64' ? /x64|x86_64|intel/i : buildInfo.arch === 'aarch64' ? /aarch64|arm64|apple-silicon/i : null;
+    const arch = await cpuArch(buildInfo);
+    const android = /android/i.test(navigator.userAgent);
+    // The APK's name carries no CPU: the alpha one is arm64 only (build.yml), the stable one runs on all.
+    if (android && channel === 'alpha' && arch && arch !== 'aarch64') return null;
+    const archPattern = android ? null : arch === 'x86_64' ? /x64|x86_64|intel/i : arch === 'aarch64' ? /aarch64|arm64|apple-silicon/i : null;
     const forArch = archPattern && matches.find((a) => archPattern.test(a.name));
     // Alpha leaves some CPUs out (build.yml): offer them nothing instead of another CPU's download.
     if (channel === 'alpha' && archPattern && !forArch) return null;

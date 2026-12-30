@@ -18,6 +18,12 @@ pub fn update_install_mode() -> &'static str {
     return "manual";
 }
 
+/// The CPU the running library was built for ("aarch64", "arm", "x86_64"), for the updater to pick a download.
+#[tauri::command]
+pub fn cpu_arch() -> &'static str {
+    std::env::consts::ARCH
+}
+
 /// Token for reading releases while the repo is private: MAJESTICTAB_UPDATE_TOKEN, else the GitHub CLI's login.
 /// None on phones, or when neither is available (the repo is then assumed public).
 #[tauri::command]
