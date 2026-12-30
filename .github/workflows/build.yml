@@ -12,7 +12,7 @@ on:
         required: true
         type: string
       targets:
-        description: 'all (a release), alpha (the main targets) or beta (the targets alpha leaves out: Windows ARM, Intel Mac, Linux ARM)'
+        description: 'all (a release), alpha (the main targets, arm64 only on Android) or beta (what alpha leaves out: Windows ARM, Intel Mac, Linux ARM, the universal Android APK)'
         default: all
         type: string
 
@@ -211,7 +211,6 @@ jobs:
           if-no-files-found: error
 
   android:
-    if: inputs.targets != 'beta'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -255,7 +254,8 @@ jobs:
           test -n "$ANDROID_KEYSTORE_B64" || { echo "::error::Missing ANDROID_KEYSTORE_B64 secret"; exit 1; }
           echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-      - run: node build/build-tauri.mjs android
+      # Alpha builds arm64 only; releases and betas the universal APK.
+      - run: node build/build-tauri.mjs android ${{ inputs.targets == 'alpha' && '--arm64' || '' }}
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}

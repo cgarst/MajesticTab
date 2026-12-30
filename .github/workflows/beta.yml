@@ -2,7 +2,7 @@ name: Beta
 
 # Builds of main between alpha and a stable release: internal TestFlight builds for iOS and macOS. No GitHub release and
 # no latest.json, so no auto-updater ever sees them. The Android libre APKs have their own workflow (libre-beta.yml).
-# The desktop targets alpha leaves out are built here too, as workflow artifacts.
+# What alpha leaves out (some desktop CPUs, the universal Android APK) is built here too, as workflow artifacts.
 #
 # Runs on demand only (no schedule). A run is skipped when main has not moved since the last beta (the testflight-latest tag), unless forced.
 # TESTFLIGHT_GROUPS is deliberately not passed, so nothing reaches external testers or Beta App Review. Turn on "Automatic
@@ -66,8 +66,8 @@ jobs:
       channel: ${{ matrix.channel }}
       build_id: ${{ needs.check.outputs.build_id }}
 
-  # Windows ARM, Intel Mac and Linux ARM, which alpha does not build. Nothing waits for this.
-  desktop-extras:
+  # Windows ARM, Intel Mac, Linux ARM and the universal Android APK, which alpha does not build. Nothing waits for this.
+  extras:
     needs: check
     if: needs.check.outputs.changed == 'true'
     uses: ./.github/workflows/build.yml
