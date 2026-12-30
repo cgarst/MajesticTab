@@ -37,17 +37,33 @@ static DONE: AtomicUsize = AtomicUsize::new(0);
 /// The task that is wanted; 0 is none. A task that starts late sees that it is over.
 static CURRENT: AtomicU32 = AtomicU32::new(0);
 static NEXT: AtomicU32 = AtomicU32::new(1);
-/// The task that was asked for by a song load, if it is one.
+/// The task that was asked for by a song's download (song_fetch_ios.rs), if it is one.
 static SONG: AtomicU32 = AtomicU32::new(0);
 static SUCCEEDED: AtomicBool = AtomicBool::new(false);
 /// iOS said the time for the task is up (its expiration handler ran while the task was still wanted).
 static EXPIRED: AtomicBool = AtomicBool::new(false);
 
-/// Whether an iOS continued processing task started via `library_task_begin` / `IosTask` is currently active. A song load's does not
-/// count: it ends as soon as the song is read, so other work must ask for its own.
+/// Whether an iOS continued processing task started via `library_task_begin` / `IosTask` is currently active. A song download's does
+/// not count: it ends as soon as the files are here, so other work must ask for its own.
 pub fn is_active() -> bool {
     let current = CURRENT.load(Ordering::SeqCst);
     current != 0 && current != SONG.load(Ordering::SeqCst)
+}
+
+/// The task for a song's download. Returns its id, or 0 when none was asked for: iOS before 26, or other work is running under a
+/// task, which already keeps the app going.
+pub fn begin_song_task(app: &AppHandle, title: &str) -> u32 {
+    if is_active() {
+        return 0;
+    }
+    begin_task(app, "song", "Loading song", title)
+}
+
+/// Ends a song download's task, unless another has taken its place.
+pub fn end_song_task(id: u32, succeeded: bool) {
+    if CURRENT.load(Ordering::SeqCst) == id {
+        library_task_end(succeeded);
+    }
 }
 
 /// Whether the most recent `library_task_*` task was expired by iOS.
@@ -55,20 +71,18 @@ pub fn was_expired() -> bool {
     EXPIRED.load(Ordering::SeqCst)
 }
 
-/// Asks for the task while the app is in front. Returns the task's id, or 0 when none was asked for: iOS before 26, or a song load
-/// while another task is running (which already keeps the app going).
+/// Asks for the task while the app is in front. Returns whether iOS has continued processing tasks (iOS 26 and newer).
 #[tauri::command]
 pub fn library_task_begin(
     app: AppHandle,
     kind: Option<String>,
     title: Option<String>,
     subtitle: Option<String>,
-) -> u32 {
+) -> bool {
     let kind = match kind.as_deref() {
         Some("split") => "split",
         Some("sync") => "sync",
         Some("backup") => "backup",
-        Some("song") => "song",
         _ => "library",
     };
     let title = title
@@ -76,10 +90,7 @@ pub fn library_task_begin(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or("Indexing your library");
-    if kind == "song" && is_active() {
-        return 0;
-    }
-    begin_task(&app, kind, title, &subtitle.unwrap_or_default())
+    begin_task(&app, kind, title, &subtitle.unwrap_or_default()) != 0
 }
 
 fn begin_task(app: &AppHandle, kind: &str, title: &str, subtitle: &str) -> u32 {
@@ -131,19 +142,16 @@ impl library_read::task::TaskSink for IosTask {
         }
     }
     fn end(&mut self, outcome: library_read::task::Outcome, _message: &str) {
-        library_task_end(outcome == library_read::task::Outcome::Done, None);
+        library_task_end(outcome == library_read::task::Outcome::Done);
     }
     fn cancelled(&mut self) -> bool {
         EXPIRED.load(Ordering::SeqCst)
     }
 }
 
-/// Ends the task. With `id`, only if that task is still the one running (another may have taken its place).
+/// Ends the task.
 #[tauri::command]
-pub fn library_task_end(succeeded: bool, id: Option<u32>) {
-    if id.is_some_and(|id| id != CURRENT.load(Ordering::SeqCst)) {
-        return;
-    }
+pub fn library_task_end(succeeded: bool) {
     SUCCEEDED.store(succeeded, Ordering::SeqCst);
     let id = CURRENT.swap(0, Ordering::SeqCst);
     log(&format!("{id} ends, succeeded {succeeded}, at {} of 1000", DONE.load(Ordering::SeqCst)));
@@ -183,7 +191,10 @@ fn keep(app: AppHandle, id: u32, task: &AnyObject) {
     log(&format!("background task {id} started"));
     let expired = RcBlock::new(move || {
         // The native read sees this through `cancelled()` and stops at its next song; cancel any active stem split and notify the page too.
-        if CURRENT.load(Ordering::SeqCst) == id {
+        if SONG.load(Ordering::SeqCst) == id {
+            // Nothing to cancel: the downloads go on for as long as iOS lets the app run
+            let _ = CURRENT.compare_exchange(id, 0, Ordering::SeqCst, Ordering::SeqCst);
+        } else if CURRENT.load(Ordering::SeqCst) == id {
             EXPIRED.store(true, Ordering::SeqCst);
             #[cfg(stem_split)]
             crate::stem_split::stem_split_cancel();
@@ -200,7 +211,7 @@ fn keep(app: AppHandle, id: u32, task: &AnyObject) {
         while CURRENT.load(Ordering::SeqCst) == id {
             // iOS ends a task that seems to stand still, and listing a large folder says nothing for a while
             waited += 1;
-            // A song load has no count at all, so its bar creeps the whole way
+            // A song is a few large files with no count inside each, so its bar creeps between them
             let creep = if SONG.load(Ordering::SeqCst) == id { (waited * 8).min(900) } else { waited.min(9) };
             let done = DONE.load(Ordering::SeqCst).max(creep);
             let _: () = msg_send![&*progress, setCompletedUnitCount: done as i64];

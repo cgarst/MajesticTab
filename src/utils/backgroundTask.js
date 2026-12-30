@@ -93,7 +93,7 @@ export function startBackgroundTask({
     }
 
     const invoke = iosInvoke();
-    if (invoke) {
+    if (invoke && kind !== 'song') {   // on iOS a song's download runs natively, under a task of its own (song_fetch_ios.rs)
         let ended = false;
         let unlisten = null;
         const call = (command, args) => {
@@ -112,15 +112,11 @@ export function startBackgroundTask({
                 }).catch(() => {});
             }
         }
-        const beginArgs = {
+        call('library_task_begin', {
             kind: String(kind || 'library'),
             title: String(title || ''),
             subtitle: String(detail || ''),
-        };
-        // iOS has one task at a time. A song load takes none while another is running, and ends only its own (by the id begin answers).
-        let owned = null;
-        if (kind === 'song') owned = Promise.resolve(invoke('library_task_begin', beginArgs)).catch(() => 0);
-        else call('library_task_begin', beginArgs);
+        });
         return {
             update({ percent = 0 } = {}) {
                 if (ended || !Number.isFinite(percent)) return;
@@ -133,9 +129,7 @@ export function startBackgroundTask({
                     try { unlisten(); } catch { /* ignore */ }
                     unlisten = null;
                 }
-                const succeeded = outcome === 'done';
-                if (owned) owned.then((taskId) => { if (taskId) call('library_task_end', { succeeded, id: taskId }); });
-                else call('library_task_end', { succeeded });
+                call('library_task_end', { succeeded: outcome === 'done' });
             },
         };
     }

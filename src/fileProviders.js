@@ -13,7 +13,7 @@ import { isSupportedTabFile } from './utils/fileHandlingUtils.js';
 import { isMpakFile, openMpak, unpackMpak } from './mpak.js';
 import { showToast, showBusyToast, dismissToast } from './utils/toast.js';
 import { showLoadingCard, hideLoadingCard } from './utils/loadingCard.js';
-import { holdForSongLoad } from './utils/songLoadHold.js';
+import { holdForSongLoad, fetchSongFiles } from './utils/songLoadHold.js';
 import { coverUrlOf } from './folderLibraryMusicBrainz.js';
 import { fileForPath, pathLibrary, getFolderLibrary } from './folderLibraryPath.js';
 import { libraryHere } from './libraryHere.js';
@@ -177,6 +177,7 @@ export async function openLibraryPath(path, tabRef = null, context = {}, { befor
     const restoreTopBar = showTopBarLoadingTitle(title);
     let file;
     try {
+        fetchSongFiles(getFolderLibrary(), path, title);
         file = await holdForSongLoad(title, () => fileForPath(path, tabRef));
         if (!file) {
             if (loadingToken !== null) hideLoadingCard(loadingToken, output);

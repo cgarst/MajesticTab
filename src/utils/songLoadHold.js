@@ -3,7 +3,10 @@
 // The read runs under the platform's background task (backgroundTask.js, kind 'song'). A read that is done quickly starts none, so a song
 // that is on the device shows nothing. A song is several reads (the score, then each recording or stem), so the task is kept over the gap
 // between them: Android does not let a new one start once the app is in the background.
+// iOS may suspend the page in the background, so there the download is not left to these reads: fetchSongFiles has the app ask for all of the
+// song's files at once, and the native side waits for them under its own task (song_fetch_ios.rs).
 import { startBackgroundTask } from './backgroundTask.js';
+import { isIOSDevice } from './iosAudioUnlock.js';
 
 export const SONG_LOAD_DELAY_MS = 500;
 export const SONG_LOAD_LINGER_MS = 2000;
@@ -12,6 +15,14 @@ let pending = 0;
 let task = null;
 let startTimer = null;
 let endTimer = null;
+
+/** iOS, a library in a folder the person chose (iCloud Drive or a provider's): fetches every file of the song at `path`. Never waits or throws. */
+export function fetchSongFiles(lib, path, title) {
+    const place = lib?.place?.();
+    const invoke = globalThis.window?.__TAURI__?.core?.invoke;
+    if (!invoke || !isIOSDevice() || place?.kind !== 'folder' || !place.chosen) return;
+    Promise.resolve(invoke('song_fetch', { folder: `${place.root.replace(/\/+$/, '')}/${path}`, title: title || '' })).catch((err) => console.warn('Could not fetch the song\'s files:', err));
+}
 
 /** Runs `read` (async) and returns what it gives; `title` is the song's name for the system's progress display. */
 export async function holdForSongLoad(title, read) {

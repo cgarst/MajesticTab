@@ -86,14 +86,3 @@ test('not on an iPhone, or not in the app: nothing is called', () => {
         assert.deepEqual(calls, []);
     });
 });
-
-test('a song load ends only its own iOS task, and ends none when it was given none', async () => {
-    for (const [answer, ends] of [[7, [['library_task_end', { succeeded: true, id: 7 }]]], [0, []]]) {
-        const calls = [];
-        await withDevice({ ua: IPHONE, tauri: (c, a) => { calls.push([c, a]); return Promise.resolve(answer); } }, async () => {
-            startBackgroundTask({ kind: 'song', title: 'Loading song' }).end('done');
-            await new Promise((r) => setImmediate(r));
-        });
-        assert.deepEqual(calls.slice(1), ends);
-    }
-});

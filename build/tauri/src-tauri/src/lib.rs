@@ -29,6 +29,8 @@ mod library_task;
 mod library_source_saf;
 #[cfg(target_os = "ios")]
 mod library_task_ios;
+#[cfg(target_os = "ios")]
+mod song_fetch_ios;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod icloud;
 #[cfg(stem_split)]
@@ -647,6 +649,8 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         library_task_ios::library_task_progress,
         #[cfg(target_os = "ios")]
         library_task_ios::library_task_end,
+        #[cfg(target_os = "ios")]
+        song_fetch_ios::song_fetch,
         #[cfg(stem_split)]
         stem_split::stem_split_status,
         #[cfg(stem_split)]
