@@ -142,9 +142,6 @@ html:not(.js) .pfig:not(.is-on) { display: none; }
 .feat-grid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px; }
 
 /* Facts */
-.facts-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 32px 24px; }
-.facts-row dt { font: 600 56px/1 var(--font-display); font-variant-numeric: tabular-nums; }
-.facts-row dd { margin-top: 8px; font-size: 15px; color: var(--ink2); max-width: 22ch; }
 
 /* Comparison */
 #compare .sec-head { margin-bottom: 28px; }
@@ -174,10 +171,8 @@ html:not(.js) .cmp-panel + .cmp-panel { margin-top: 32px; }
 .cmp-no { color: var(--ink2); opacity: 0.45; }
 
 /* Pricing */
-.price { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 72px; align-items: start; }
 .price h2 { font-size: 48px; line-height: 1.05; }
 .price .lead { margin-top: 16px; max-width: 32ch; }
-.price-list { display: grid; gap: 10px; color: var(--ink2); }
 .price-act { margin-top: 28px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
 
 /* FAQ */
@@ -229,9 +224,7 @@ html:not(.js) .cmp-panel + .cmp-panel { margin-top: 32px; }
   .feat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .feat-grid.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .reader { grid-template-columns: 320px minmax(0, 1fr); column-gap: 32px; }
-  .facts-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .dl-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .price { column-gap: 40px; }
 }
 @media (max-width: 859px) {
   .hero .wrap { grid-template-columns: minmax(0, 1fr); row-gap: 40px; }
@@ -264,8 +257,6 @@ html:not(.js) .cmp-panel + .cmp-panel { margin-top: 32px; }
   .feat-grid.four { grid-template-columns: 1fr; }
   .step:nth-child(even) .step-text { order: 0; }
   .steps { row-gap: 48px; }
-  .facts-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .price { grid-template-columns: minmax(0, 1fr); row-gap: 32px; }
   .price-act .btn { width: 100%; min-height: 52px; }
   .faq-grid { grid-template-columns: 1fr; gap: 32px; }
   .dl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
