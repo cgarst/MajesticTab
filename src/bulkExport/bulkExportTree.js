@@ -40,8 +40,7 @@ export async function runPackExport({ lib, artist = '', dir = null, signal, onPr
     if (!views.length) return { empty: true, failed: [] };
     const core = globalThis.window?.__TAURI__?.core;
     const place = typeof lib.place === 'function' ? nativePlaceOf(lib.place()) : null;
-    // Scripting has no native writer: the page makes the packs
-    if (core?.invoke && core?.Channel && place && !window.__TAURI__.scripting) {
+    if (core?.invoke && core?.Channel && place) {
         if (signal?.aborted) return { cancelled: true, exported: 0 };
         const channel = new core.Channel();
         channel.onmessage = (m) => {

@@ -1,8 +1,0 @@
-{
-  "name" : "MajesticTab",
-  "description" : "Guitar tab player and library.",
-  "version" : "1.3.11",
-  "icon" : "guitars",
-  "color" : "rgba(26, 159, 255, 1)",
-  "entry" : "index.tsx"
-}

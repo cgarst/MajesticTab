@@ -1,5 +1,5 @@
 // storage/cloudMirror.js
-// The library reader (library-read, native or WebAssembly) reads files on the device. For a library on a server, this keeps
+// The library reader (library-read) reads files on the device. For a library on a server, this keeps
 // a local copy of what the reader opens, which is the JSON files, and hands the reader the server's file list. Tabs and
 // audio are not copied: they are read from the server when a song is opened.
 //

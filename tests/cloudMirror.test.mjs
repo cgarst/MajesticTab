@@ -1,12 +1,13 @@
-// A server library read the way the app reads it: the pretend server, the local copy (storage/cloudMirror.js) and the reader
-// as WebAssembly, which is the build the Scripting app runs. Skipped where that has not been built:
-//   cargo rustc --release --lib --target wasm32-unknown-unknown --crate-type cdylib   (in build/tauri/library-read)
+// A server library read the way the app reads it: the pretend server, the local copy (storage/cloudMirror.js) and the
+// native reader (library-read-cli).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { ensureCli } from './storage/nativeReadHarness.mjs';
 import { createFakeServer, KEY, URL_ } from './storage/fakeAppsScript.mjs';
 import { createFakeIndexedDb } from './storage/fakeIndexedDb.mjs';
 import { createHttpLibraryStore } from '../src/storage/httpLibraryStore.js';
@@ -16,33 +17,27 @@ import { prepareMirror, savedMirror, savedCopy } from '../src/storage/cloudMirro
 import { createFolderLibrary } from '../src/folderLibrary.js';
 import { zipParts, concatParts, sha256 } from '../src/mpak/core/index.js';
 
-const WASM = new URL('../build/tauri/library-read/target/wasm32-unknown-unknown/release/library_read.wasm', import.meta.url);
 const u8 = (s) => new TextEncoder().encode(s);
 
-// the host of build/scripting/app/bridge.ts, over node's files
-function wasmRead(place, state, known, onEvent) {
-    let wasm, next = 0;
-    const open = new Map(), events = [];
-    const memory = () => new Uint8Array(wasm.memory.buffer);
-    const text = (at, length) => new TextDecoder().decode(memory().slice(at, at + length));
-    const host = {
-        open(at, length) {
-            try { open.set(++next, fs.readFileSync(path.join(place.root, text(at, length)))); return next; } catch { return -1; }
-        },
-        size: (h) => open.get(h).length,
-        read(h, offset, into, length) { const got = open.get(h).subarray(offset, offset + length); memory().set(got, into); return got.length; },
-        close: (h) => open.delete(h),
-        emit: (at, length) => events.push(JSON.parse(text(at, length))),
-    };
-    wasm = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(WASM)), { host }).exports;
-    const request = u8(JSON.stringify({ listing: place.listing.map((e) => ({ ...e, remoteOnly: false })), state, known }));
-    const at = wasm.alloc(request.length);
-    memory().set(request, at);
-    wasm.library_read(at, request.length);
-    const finish = events.pop();
-    delete finish.type;
-    for (const e of events) onEvent(e);
-    return finish;
+const cli = ensureCli();
+function mirrorRead(place, state, known, onEvent) {
+    const aux = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-mirror-read-'));
+    try {
+        const args = ['read', place.root];
+        for (const [flag, value] of [['--listing', place.listing.map((e) => ({ ...e, remoteOnly: false }))], ['--state', state], ['--known', known]]) {
+            if (!value) continue;
+            const file = path.join(aux, `${flag.slice(2)}.json`);
+            fs.writeFileSync(file, JSON.stringify(value));
+            args.push(flag, file);
+        }
+        const run = spawnSync(cli, args, { encoding: 'utf8', maxBuffer: 1 << 28 });
+        assert.equal(run.status, 0, run.stderr);
+        const { events, finish } = JSON.parse(run.stdout);
+        for (const e of events) onEvent(e);
+        return finish;
+    } finally {
+        fs.rmSync(aux, { recursive: true, force: true });
+    }
 }
 
 const nodeFs = {
@@ -53,7 +48,7 @@ const nodeFs = {
     mkdir: (p, o) => fsp.mkdir(p, o),
 };
 
-test('a server library is listed from a copy of its JSON files; tabs and audio are not downloaded', { skip: !fs.existsSync(WASM) }, async (t) => {
+test('a server library is listed from a copy of its JSON files; tabs and audio are not downloaded', async (t) => {
     const server = createFakeServer();
     const store = createHttpLibraryStore({ url: URL_, key: KEY, fetch: server.fetch, wait: async () => {} });
     await store.open({ create: true });
@@ -78,7 +73,7 @@ test('a server library is listed from a copy of its JSON files; tabs and audio a
         libraryPlace: { kind: 'server', root: 'the server' }, cacheName: 'mirror-test',
         prepareRead: () => prepareMirror({ store, fs: nodeFs, root }),
     });
-    const lib = createFolderLibrary({ storage: { getItem: () => null, setItem() {}, removeItem() {} }, ...createFakeIndexedDb(), createStore: () => store, nativeRead: wasmRead });
+    const lib = createFolderLibrary({ storage: { getItem: () => null, setItem() {}, removeItem() {} }, ...createFakeIndexedDb(), createStore: () => store, nativeRead: mirrorRead });
     await lib.refresh();
     const songs = lib.listSongs();
     assert.equal(songs.length, 2);
@@ -86,7 +81,7 @@ test('a server library is listed from a copy of its JSON files; tabs and audio a
     // the next launch lists the library from the copy, with no server
     const offline = createHttpLibraryStore({ url: URL_, key: KEY, fetch: async () => { throw new Error('offline'); }, wait: async () => {} });
     Object.assign(offline, { libraryPlace: store.libraryPlace, cacheName: store.cacheName, open: async () => true, savedPlace: () => savedMirror({ fs: nodeFs, root }), deviceCopy: () => savedCopy({ fs: nodeFs, root }) });
-    const again = createFolderLibrary({ storage: { getItem: () => null, setItem() {}, removeItem() {} }, ...createFakeIndexedDb(), createStore: () => offline, nativeRead: wasmRead });
+    const again = createFolderLibrary({ storage: { getItem: () => null, setItem() {}, removeItem() {} }, ...createFakeIndexedDb(), createStore: () => offline, nativeRead: mirrorRead });
     assert.equal(await again.readSaved(), true);
     assert.equal(again.listSongs().length, 2);
     assert.deepEqual((await again.readPins()).artists, ['Band']);
@@ -119,7 +114,7 @@ test('a server library is listed from a copy of its JSON files; tabs and audio a
     lib.close();
 });
 
-test('a book records its PDF fingerprint on the server, and a new device then does not download the book', { skip: !fs.existsSync(WASM) }, async (t) => {
+test('a book records its PDF fingerprint on the server, and a new device then does not download the book', async (t) => {
     const server = createFakeServer();
     const store = createHttpLibraryStore({ url: URL_, key: KEY, fetch: server.fetch, wait: async () => {} });
     await store.open({ create: true });
@@ -144,7 +139,7 @@ test('a book records its PDF fingerprint on the server, and a new device then do
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     Object.assign(store, { libraryPlace: { kind: 'server', root: 'the server' }, cacheName: 'book-test', prepareRead: () => prepareMirror({ store, fs: nodeFs, root }) });
     const failed = [];
-    const read = (...a) => { const out = wasmRead(...a); if (out.status !== 'done') failed.push(out); return out; };
+    const read = (...a) => { const out = mirrorRead(...a); if (out.status !== 'done') failed.push(out); return out; };
     const lib = createFolderLibrary({ storage: { getItem: () => null, setItem() {}, removeItem() {} }, ...createFakeIndexedDb(), createStore: () => store, nativeRead: read });
     await lib.refresh();
     assert.deepEqual(failed, []);

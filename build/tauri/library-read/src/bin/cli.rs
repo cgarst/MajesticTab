@@ -2,7 +2,7 @@
 //! tests/libraryReadParity.test.mjs, which runs the same folder through the JavaScript reconcile and compares.
 
 use library_read::hash::sha256_hex;
-use library_read::path_source::PathSource;
+use library_read::path_source::{MirrorSource, PathSource};
 use library_read::reconcile::{reconcile, HashOutcome, Options, State};
 use library_read::source::Source;
 
@@ -25,6 +25,10 @@ fn main() {
         let dir = std::env::temp_dir().join(format!("library-read-cli-{}", std::process::id()));
         let (provider, root_id) = library_read::tree_provider::TreeProvider::new(node, &dir, args.iter().any(|a| a == "--pipes")).expect("tree files");
         Box::new(library_read::provider::ProviderSource::new(provider, root_id, dir.join("spool")))
+    } else if let Some(i) = args.iter().position(|a| a == "--listing") {
+        // `root` is the copy of a server library's files, the listing the server's (src/storage/cloudMirror.js)
+        let text = std::fs::read_to_string(&args[i + 1]).expect("listing file");
+        Box::new(MirrorSource::new(root, serde_json::from_str(&text).expect("listing json")))
     } else {
         Box::new(PathSource::new(root, stubs))
     };

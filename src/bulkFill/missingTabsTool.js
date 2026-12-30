@@ -794,8 +794,7 @@ export function renderMissingTabsTool(container, mode = 'tabs') {
         menuOpen = '';
 
         const tauri = globalThis.window?.__TAURI__;
-        // Scripting has no native run of its own: the page runs it, as in a browser
-        if (tauri?.core?.invoke && tauri?.core?.Channel && tauri?.fs?.readFile && !tauri.scripting) {
+        if (tauri?.core?.invoke && tauri?.core?.Channel && tauri?.fs?.readFile) {
             const byId = new Map(scope.map((s) => [s.id, s]));
             const pending = scope.filter((s) => {
                 const state = run.items.get(s.id)?.state;

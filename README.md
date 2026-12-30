@@ -34,8 +34,6 @@ Direct installers and packages are published on [GitHub Releases](https://github
 
 The Linux AppImage needs Ubuntu 24.04, Debian 13, or another system that is at least as new. The Flatpak from FlatPark does not.
 
-**In the Scripting app (iPhone):** MajesticTab also runs inside [Scripting](https://scripting.fun). Import [MajesticTab.scripting](https://github.com/cgarst/MajesticTab/releases/download/scripting-alpha/MajesticTab.scripting) and it updates itself from that link. This version can't open files shared from other apps or Jam.
-
 > [!NOTE]
 > MajesticTab is free on FlatPark, F-Droid, and as a direct download. Commercial app stores (the Microsoft Store and the Apple App Store) charge a one-time fee to support store distribution costs. One Apple purchase covers Mac, iPhone, and iPad.
 
@@ -137,7 +135,6 @@ To run the desktop app in development mode, install [Node.js, Rust, and the Taur
 - [Mediabunny](https://github.com/Vanilagy/mediabunny) by Vanilagy (Mozilla Public License 2.0, used unmodified) for putting the video and sound of a Cast to TV picture into one MP4 file
 - [SoundTouchJS](https://github.com/cutterbl/SoundTouchJS) (`@soundtouchjs/audio-worklet`, MPL-2.0, used unmodified) for slow-down practice that keeps the pitch of a local audio file
 - [Demucs](https://github.com/facebookresearch/demucs) by Meta (MIT License): its htdemucs_6s model splits a recording into stems in the Windows, Apple silicon Mac, Linux, Android and iOS apps, and the spectrogram code of the splitter is ported from it. The model runs on [ONNX Runtime](https://github.com/microsoft/onnxruntime) by Microsoft (MIT License).
-- [tinygrad](https://github.com/tinygrad/tinygrad) by the tiny corp (MIT License): runs the Demucs model on the graphics chip in the Scripting version, with small changes for iOS (`build/scripting/tinygrad-ios.patch`). Its splitter is ported from Demucs as well.
 
 ## License
 
