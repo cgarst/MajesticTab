@@ -66,10 +66,10 @@ async function open({ w, h, theme, dsf = 2, mobile = false, url = URL_, lib = fa
   await ev(DEMO_PARTS);
 }
 const click = (sel) => ev(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) return false; el.click(); return true; })()`);
-async function shot(name) {
+async function shot(name, clip) {
   // The browser-storage banner is for the web app only; the site's pictures show the app without it
   await ev(`document.getElementById('webCtaBanner')?.remove()`); await sleep(300);
-  const r = await cdp('Page.captureScreenshot', { format: 'webp', quality: 86 });
+  const r = await cdp('Page.captureScreenshot', { format: 'webp', quality: 86, ...(clip && { clip: { ...clip, scale: 1 } }) });
   writeFileSync(join(out, name + '.webp'), Buffer.from(r.data, 'base64'));
   console.log('wrote', name + '.webp');
 }
@@ -98,8 +98,8 @@ for (const [suffix, size] of [['', { w: 1440, h: 900 }], ['-phone', { w: 390, h:
     // nothing wanted from this loop: leave the saved fretboard state alone for the captures below
     if (!['reader', 'snow', ...Object.keys(PANELS)].some(want)) continue;
     await open({ ...size, theme });
-    // every reader picture (the score alone and the five button panels) is shot with the fretboard compacted
-    await click('#fretboardDockBtn, #fretboardCloseBtn'); await sleep(700);
+    // every reader picture (the score alone and the five button panels) is shot without the fretboard
+    await click('#fretboardDockBtn[aria-pressed="true"]'); await sleep(700);
     if (want('reader')) await shot(`reader${suffix}${tag}`);
     if (theme !== 'Slate Blue') continue;
     for (const [name, sel] of Object.entries(PANELS)) {
@@ -109,6 +109,12 @@ for (const [suffix, size] of [['', { w: 1440, h: 900 }], ['-phone', { w: 390, h:
       await sleep(900);
       if (name === 'guitar') await guitarFit();
       await shot(`${name}${suffix}`);
+      // the reader section of the landing page shows the desktop panel on its own, large enough to read
+      if (!suffix && name !== 'tracks') {
+        const box = await ev(`(() => { const el = [...document.querySelectorAll('.tools-menu, #synthDropdownPanel, #ytDropdownPanel')].find(e => e.offsetParent || e.getClientRects().length); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`);
+        if (!box) throw new Error(`${name}: no open panel to crop`);
+        await shot(`panel-${name}`, box);
+      }
       if (name !== 'tracks') { await click(sel); await sleep(500); } // close again; Escape closes Tracks
       await ev(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))`); await sleep(300);
     }
