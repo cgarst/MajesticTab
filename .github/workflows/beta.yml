@@ -1,8 +1,8 @@
 name: Beta
 
-# Builds of main between alpha and a stable release: internal TestFlight builds for iOS and macOS. No GitHub release and
-# no latest.json, so no auto-updater ever sees them. The Android libre APKs have their own workflow (libre-beta.yml).
-# What alpha leaves out (some desktop CPUs, the universal Android APK) is built here too, as workflow artifacts.
+# Builds of main between alpha and a stable release, with everything a release builds: internal TestFlight builds for iOS
+# and macOS, and the desktop, Android, libre and Microsoft Store packages as workflow artifacts. No GitHub release and no
+# latest.json, so no auto-updater ever sees them.
 #
 # Runs on demand only (no schedule). A run is skipped when main has not moved since the last beta (the testflight-latest tag), unless forced.
 # TESTFLIGHT_GROUPS is deliberately not passed, so nothing reaches external testers or Beta App Review. Turn on "Automatic
@@ -53,6 +53,15 @@ jobs:
             echo "main has not changed since the last beta ($last)"
           fi
 
+  # Nothing waits for this, so a failure here does not hold back TestFlight.
+  libre:
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    uses: ./.github/workflows/android-libre.yml
+    secrets: inherit
+    with:
+      build_id: ${{ needs.check.outputs.build_id }}
+
   store:
     needs: check
     if: needs.check.outputs.changed == 'true'
@@ -66,8 +75,18 @@ jobs:
       channel: ${{ matrix.channel }}
       build_id: ${{ needs.check.outputs.build_id }}
 
-  # Windows ARM, Intel Mac, Linux ARM and the universal Android APK, which alpha does not build. Nothing waits for this.
-  extras:
+  # Not in the store matrix above: the upload waits for that, and there is nothing to upload here.
+  msstore:
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    uses: ./.github/workflows/store-build.yml
+    secrets: inherit
+    with:
+      channel: msstore
+      build_id: ${{ needs.check.outputs.build_id }}
+
+  # The downloads a release has, for every CPU. Nothing waits for this.
+  downloads:
     needs: check
     if: needs.check.outputs.changed == 'true'
     uses: ./.github/workflows/build.yml

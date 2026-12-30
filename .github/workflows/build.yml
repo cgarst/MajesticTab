@@ -12,7 +12,7 @@ on:
         required: true
         type: string
       targets:
-        description: 'all (a release), alpha (the main targets, arm64 only on Android) or beta (what alpha leaves out: Windows ARM, Intel Mac, Linux ARM, the universal Android APK)'
+        description: 'all (a release), alpha (the main targets, arm64 only on Android) or beta (all but the iOS compile check)'
         default: all
         type: string
 
@@ -40,26 +40,26 @@ jobs:
           import json, os
           targets = os.environ['TARGETS']
           assert targets in ('all', 'alpha', 'beta'), targets
-          # Each entry: the set besides "all" that builds it, then its matrix values.
+          # Each entry: whether alpha builds it, then its matrix values. The other sets build every entry.
           matrices = {
               'desktop': [
-                  ('alpha', {'os': 'windows-latest', 'target': 'windows', 'artifact': 'windows'}),
-                  ('beta', {'os': 'windows-latest', 'target': 'windows', 'artifact': 'windows-arm64', 'args': '--arm64', 'rust_target': 'aarch64-pc-windows-msvc'}),
-                  ('alpha', {'os': 'macos-latest', 'target': 'macos', 'artifact': 'macos-arm64'}),
-                  ('beta', {'os': 'macos-latest', 'target': 'macos', 'artifact': 'macos-x86_64', 'args': '--x86_64', 'rust_target': 'x86_64-apple-darwin'}),
+                  (True, {'os': 'windows-latest', 'target': 'windows', 'artifact': 'windows'}),
+                  (False, {'os': 'windows-latest', 'target': 'windows', 'artifact': 'windows-arm64', 'args': '--arm64', 'rust_target': 'aarch64-pc-windows-msvc'}),
+                  (True, {'os': 'macos-latest', 'target': 'macos', 'artifact': 'macos-arm64'}),
+                  (False, {'os': 'macos-latest', 'target': 'macos', 'artifact': 'macos-x86_64', 'args': '--x86_64', 'rust_target': 'x86_64-apple-darwin'}),
               ],
               'linux': [
-                  ('alpha', {'runner': 'ubuntu-latest', 'arch': 'x86_64'}),
-                  ('beta', {'runner': 'ubuntu-26.04-arm', 'arch': 'aarch64'}),
+                  (True, {'runner': 'ubuntu-latest', 'arch': 'x86_64'}),
+                  (False, {'runner': 'ubuntu-26.04-arm', 'arch': 'aarch64'}),
               ],
               'appimage': [
-                  ('alpha', {'runner': 'ubuntu-24.04', 'arch': 'x86_64'}),
-                  ('beta', {'runner': 'ubuntu-24.04-arm', 'arch': 'aarch64'}),
+                  (True, {'runner': 'ubuntu-24.04', 'arch': 'x86_64'}),
+                  (False, {'runner': 'ubuntu-24.04-arm', 'arch': 'aarch64'}),
               ],
           }
           with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
               for name, entries in matrices.items():
-                  print(f"{name}={json.dumps([e for group, e in entries if targets in ('all', group)])}", file=out)
+                  print(f"{name}={json.dumps([e for in_alpha, e in entries if in_alpha or targets != 'alpha'])}", file=out)
 
   desktop:
     needs: plan

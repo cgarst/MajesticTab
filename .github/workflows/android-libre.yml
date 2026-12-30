@@ -1,6 +1,6 @@
 name: Android libre
 
-# Called by release.yml (the APKs go on the GitHub release) and libre-beta.yml (workflow artifacts only). Not part of build.yml,
+# Called by release.yml (the APKs go on the GitHub release) and beta.yml (workflow artifacts only). Not part of build.yml,
 # so alpha builds do not wait for it.
 
 on:
