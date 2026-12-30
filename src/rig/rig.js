@@ -3,6 +3,12 @@
 // (build/tauri/src-tauri/src/rig.rs); this is its screen and its settings, which stay on this device.
 
 import { fretboardController } from '../fretboard/fretboardController.js';
+import { getAudioSyncSession, getScoreContext } from '../audioSync/audioSyncController.js';
+import { tickToScoreMs } from '../audioSync/scorePositions.js';
+import { getAudioLatencyMs, isSynthPlaying } from '../gpProcessor/gpPlayer.js';
+import { getTabStorageId } from '../utils/sessionOverrides.js';
+import { safeId } from '../looseStorage.js';
+import { SLOTS, classify, describeTrack, ranges } from './toneMap.js';
 
 const STORE = 'majestictab_rig';
 const $ = (id) => document.getElementById(id);
@@ -57,7 +63,8 @@ function defaults() {
         device: { input: '', output: '', channel: 0, buffer: 64 },
         calibration: { input_db: 0 },
         guitar: 'e',
-        match: false
+        match: false,
+        auto: false
     };
 }
 
@@ -77,6 +84,12 @@ let semitones = 0;
 let tuningNote = '';
 let message = '';
 let calibrating = false;
+// The engine takes about this long to bring the next amp in, so a change is asked for early
+const LEAD_MS = 120;
+let tone = null; // { score, track, map, timeline } for the open tab
+let followed = null; // the preset the tab last asked for: a manual switch holds until the tab's next change
+let followTimer = 0;
+let shownTone = '';
 let applyTimer = 0;
 let pollTimer = 0;
 
@@ -116,12 +129,90 @@ async function stop() {
     render();
 }
 
-function select(index) {
-    if (!settings.presets[index]) return;
+function select(index, byHand = true) {
+    if (!settings.presets[index] || (!byHand && index === settings.active)) return;
     settings.active = index;
-    save();
+    if (byHand) save();
     if (running) invoke('rig_select', { preset: index });
-    render();
+    // While the tab switches, only the dot moves: redrawing would close an open list
+    const rows = $('rigModalBody')?.querySelectorAll('.rig-preset');
+    if (byHand || !rows?.length) render();
+    else rows.forEach((row, i) => {
+        row.toggleAttribute('aria-current', i === index);
+        if (i === index) row.setAttribute('aria-current', 'true');
+        row.querySelector('[data-select]')?.setAttribute('aria-pressed', String(i === index));
+    });
+}
+
+// ---- Switching with the tab ------------------------------------------------
+
+const mapKey = () => {
+    const id = getTabStorageId(window.gpState?.currentFile);
+    return id ? `majestictab_rig_map_${safeId(id)}` : null;
+};
+
+function corrections() {
+    try { return JSON.parse(localStorage.getItem(mapKey()) || '{}'); } catch { return {}; }
+}
+
+function correct(next) {
+    const key = mapKey();
+    if (!key) return;
+    try {
+        if (Object.keys(next).length) localStorage.setItem(key, JSON.stringify(next));
+        else localStorage.removeItem(key);
+    } catch { /* storage can be blocked */ }
+    followed = null;
+}
+
+/** The map for the guitar on screen, rebuilt when the tab or the track changes. Null for no tab, or for bass. */
+function toneMap() {
+    const score = fretboardController?.activeScore;
+    if (!score || !fretboardController.isScoreAvailable) return null;
+    const guitar = (t) => t && !t.isPercussion && t.staves?.some((s) => !s.isPercussion && (s.tuning?.length || 0) >= 6);
+    const track = (fretboardController.visibleTracks || []).find(guitar) || score.tracks?.find(guitar);
+    if (!track) return null;
+    if (tone?.score !== score || tone.track !== track) {
+        const timeline = getScoreContext()?.timeline;
+        if (!timeline) return null;
+        tone = { score, track, timeline, map: classify(describeTrack(score, track)) };
+        followed = null;
+    }
+    return tone;
+}
+
+/** Switches to the preset the tab wants where playback is, or where the cursor was put. */
+function followTab() {
+    const current = toneMap();
+    const api = window.gpApi;
+    if (!current || !api) return;
+    const recording = getAudioSyncSession()?.tickNow();
+    const playing = recording != null || isSynthPlaying();
+    const speed = Number(api.playbackSpeed) || 1;
+    let ms = tickToScoreMs(current.timeline, recording ?? api.tickPosition);
+    // The synth's position runs ahead of what is heard; a recording's is what is heard
+    if (playing) ms += (LEAD_MS - (recording == null ? getAudioLatencyMs() : 0)) * speed;
+    let bar = current.timeline.bars[0];
+    for (const b of current.timeline.bars) {
+        if (b.startMs > ms) break;
+        bar = b;
+    }
+    if (!bar) return;
+    const slot = corrections()[bar.barIndex + 1] ?? current.map[bar.barIndex]?.slot;
+    if (slot === undefined || slot === followed) return;
+    followed = slot;
+    select(slot, false);
+}
+
+function switchingRows() {
+    const current = toneMap();
+    if (!current) return '<p class="rig-note">Open a guitar tab to see its parts.</p>';
+    const fixed = corrections();
+    return `${ranges(current.map, fixed).map((r) => `
+      <label class="rig-field rig-range"><span class="rig-name">${r.from === r.to ? `Bar ${r.from}` : `Bars ${r.from} to ${r.to}`}
+        <small>${esc([r.section, r.why].filter(Boolean).join(' · '))}</small></span>
+        <select class="form-select" data-range="${r.from}.${r.to}">${SLOTS.map((name, i) => option(i, settings.presets[i]?.name || name, r.slot)).join('')}</select></label>`).join('')}
+      ${Object.keys(fixed).length ? '<div class="rig-row"><button type="button" class="rig-action" data-reset-map>Reset to automatic</button></div>' : ''}`;
 }
 
 /** The open strings of the tab's first shown guitar, lowest first. */
@@ -166,12 +257,28 @@ function sync() {
     const label = $('rigStatusLabel');
     if (label) label.textContent = running ? `On · ${settings.presets[settings.active]?.name || ''}` : 'Play through amp captures';
     if ((running || open) && !pollTimer) {
-        pollTimer = setInterval(() => followTuning().catch(() => {}), 1000);
+        pollTimer = setInterval(sync, 1000);
     } else if (!running && !open && pollTimer) {
         clearInterval(pollTimer);
         pollTimer = 0;
     }
     if (running || open) followTuning().catch(() => {});
+    if (running && settings.auto && !followTimer) {
+        followed = null;
+        followTimer = setInterval(followTab, 30);
+    } else if ((!running || !settings.auto) && followTimer) {
+        clearInterval(followTimer);
+        followTimer = 0;
+    }
+    // The list of parts follows the open tab
+    if (open && settings.auto && editing === null) {
+        const current = toneMap();
+        const shownNow = current ? `${mapKey()}:${current.track.index}` : '';
+        if (shownNow !== shownTone) {
+            shownTone = shownNow;
+            render();
+        }
+    }
 }
 
 // ---- Screen ----------------------------------------------------------------
@@ -234,6 +341,10 @@ function mainView() {
         </div>`).join('')}
       </div>
       <p class="rig-note">Alt 1, 2 and 3 switch while you play.</p>
+      <h3 class="rig-heading">Switching</h3>
+      <label class="rig-field"><span>Switch presets with the tab</span>
+        <span class="form-check form-switch rig-switch"><input class="form-check-input" type="checkbox" role="switch" data-auto ${settings.auto ? 'checked' : ''}></span></label>
+      ${settings.auto ? switchingRows() : ''}
       <h3 class="rig-heading">Tuning</h3>
       <label class="rig-field"><span>Match the tab's tuning</span>
         <span class="form-check form-switch rig-switch"><input class="form-check-input" type="checkbox" role="switch" data-match ${settings.match ? 'checked' : ''}></span></label>
@@ -290,6 +401,7 @@ function onClick(e) {
     if ('power' in d) { if (running) stop(); else apply(); }
     else if (d.select !== undefined) select(Number(d.select));
     else if (d.edit !== undefined) { editing = Number(d.edit); select(editing); }
+    else if ('resetMap' in d) { correct({}); render(); }
     else if ('back' in d) { editing = null; render(); }
     else if ('pick' in d) {
         const p = settings.presets[editing];
@@ -336,6 +448,15 @@ function onChange(e) {
     if (d.on) { const { list, index } = pedalAt(d.on); list[index].on = el.checked; }
     else if (d.add) { if (!el.value) return; settings.presets[editing][d.add].push(pedal(el.value)); }
     else if ('match' in d) { settings.match = el.checked; tuningNote = ''; }
+    else if ('auto' in d) settings.auto = el.checked;
+    else if (d.range) {
+        const [from, to] = d.range.split('.').map(Number);
+        const next = corrections();
+        for (let bar = from; bar <= to; bar++) next[bar] = Number(el.value);
+        correct(next);
+        render();
+        return;
+    }
     else if ('guitar' in d) settings.guitar = el.value;
     else if (d.device) settings.device = { ...settings.device, [d.device]: d.device === 'buffer' ? Number(el.value) : el.value };
     else if ('gain' in d) settings.calibration = { input_db: Math.max(-36, Math.min(36, Number(el.value) || 0)) };

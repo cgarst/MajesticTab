@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { classify, ranges, CLEAN, RHYTHM, LEAD } from '../src/rig/toneMap.js';
+import { parseGpifSounds } from '../src/gpProcessor/gpSoundHints.js';
+
+const chugs = { noteBeats: 8, singles: 0.2, chords: 0.6, fret: 2, expression: 0, density: 2, palmMute: 0.8, letRing: 0 };
+const shred = { noteBeats: 16, singles: 1, chords: 0, fret: 14, expression: 3, density: 4, palmMute: 0, letRing: 0 };
+const bar = (over = {}) => ({ section: null, sounds: [], programs: [], words: [], notes: chugs, ...over });
+const track = (bars, over = {}) => ({ name: 'Guitar 1', sound: '', program: 30, bars, ...over });
+const slots = (t) => classify(t).map((b) => b.slot);
+
+test('a sound change outranks a distortion program', () => {
+    const t = track([bar(), bar({ sounds: ['Clean'], programs: [30] }), bar(), bar({ sounds: ['Dist'] })]);
+    assert.deepEqual(slots(t), [RHYTHM, CLEAN, CLEAN, RHYTHM]);
+});
+
+test('a solo section is lead until the next section, whatever the notes', () => {
+    const t = track([bar(), bar({ section: 'Guitar Solo' }), bar(), bar({ section: 'Verse' })]);
+    assert.deepEqual(slots(t), [RHYTHM, LEAD, LEAD, RHYTHM]);
+});
+
+test('a clean solo stays clean', () => {
+    assert.deepEqual(slots(track([bar({ section: 'Solo' })], { sound: 'Clean' })), [CLEAN]);
+});
+
+test('notes decide when nothing is written, and a one bar fill is left alone', () => {
+    const t = track([bar(), bar({ notes: shred }), bar(), bar({ notes: shred }), bar({ notes: shred }), bar({ notes: { noteBeats: 0 } })]);
+    assert.deepEqual(slots(t), [RHYTHM, RHYTHM, RHYTHM, LEAD, LEAD, LEAD]);
+});
+
+test('ranges split at sections and keep corrections apart', () => {
+    const map = classify(track([bar({ section: 'Intro' }), bar(), bar({ section: 'Verse' }), bar()]));
+    assert.deepEqual(ranges(map).map((r) => [r.from, r.to, r.section]), [[1, 2, 'Intro'], [3, 4, 'Verse']]);
+    assert.deepEqual(ranges(map, { 3: CLEAN, 4: CLEAN })[1], { from: 3, to: 4, slot: CLEAN, why: 'your choice', section: 'Verse' });
+});
+
+test('Guitar Pro 7 sound changes are read with their names', () => {
+    const xml = `<Track id="0"><Sounds><Sound><Name><![CDATA[Dist]]></Name><Path>p</Path><Role>User</Role><MIDI><Program>30</Program></MIDI></Sound></Sounds>
+      <Automations><Automation><Type>Sound</Type><Bar>4</Bar><Value><![CDATA[Guitars/Electric;Clean;User]]></Value></Automation>
+      <Automation><Type>Tempo</Type><Bar>0</Bar><Value>120 2</Value></Automation></Automations></Track>`;
+    const [sounds] = parseGpifSounds(xml);
+    assert.equal(sounds[0].name, 'Dist');
+    assert.deepEqual(sounds.changes, [{ bar: 4, name: 'Clean' }]);
+});

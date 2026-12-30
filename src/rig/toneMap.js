@@ -1,0 +1,167 @@
+// toneMap.js
+// Which preset each bar of a tab wants: clean, rhythm or lead. Pure: no DOM; `describeTrack` reads an AlphaTab score.
+// Two questions, asked apart: clean or driven, and rhythm or lead. The strongest evidence wins: the file's own sound
+// names, then programs and written words, then the track's name, then how the notes are played.
+
+import { cleanProgramForSoundName } from '../gpProcessor/gpSoundHints.js';
+import { sectionKind } from '../gpProcessor/sectionKinds.js';
+
+export const SLOTS = ['Clean', 'Rhythm', 'Lead']; // the rig's presets, in this order
+export const CLEAN = 0;
+export const RHYTHM = 1;
+export const LEAD = 2;
+
+const DRIVEN = /dist|overdr|crunch|drive|fuzz|high.?gain|metal/i;
+const LEAD_WORDS = /\b(solo|lead)\b/i;
+const RHYTHM_WORDS = /\brhythm\b/i;
+const INSTRUMENT_AUTOMATION = 2; // AlphaTab AutomationType.Instrument
+const SHORTEST_GUESS = 2; // bars: a shorter guessed change is a fill, not a new part
+
+/** 'clean', 'driven' or null when the name says neither. */
+export function gainOfName(name) {
+    if (!name) return null;
+    if (DRIVEN.test(name)) return 'driven';
+    return cleanProgramForSoundName(name) !== null || /acoustic/i.test(name) ? 'clean' : null;
+}
+
+export function gainOfProgram(program) {
+    if (program >= 24 && program <= 27) return 'clean';
+    return program === 29 || program === 30 ? 'driven' : null;
+}
+
+/** Lead or rhythm from how one bar is played. */
+export function roleOfNotes(s) {
+    if (!s || !s.noteBeats) return null;
+    if (s.palmMute > 0.3 || s.chords > 0.4 || s.letRing > 0.5) return 'rhythm';
+    let score = 0;
+    if (s.singles > 0.85) score += 1;
+    if (s.fret >= 10) score += 1;
+    if (s.expression >= 2) score += 1;
+    if (s.density >= 3 && s.fret >= 7) score += 1;
+    return score >= 3 ? 'lead' : 'rhythm'; // lean to rhythm when unsure
+}
+
+/**
+ * @param {{name: string, sound: string, program: number, bars: Array<{section: ?string, sounds: string[],
+ *   programs: number[], words: string[], notes: object}>}} track
+ * @returns {Array<{slot: number, why: string, section: string}>} one entry per bar
+ */
+export function classify(track) {
+    let gain = gainOfName(track.sound);
+    let gainWhy = 'sound name';
+    if (!gain) { gain = gainOfName(track.name); gainWhy = 'track name'; }
+    if (!gain) { gain = gainOfProgram(track.program); gainWhy = 'instrument'; }
+    if (!gain) { gain = 'driven'; gainWhy = 'guess'; }
+    const trackRole = LEAD_WORDS.test(track.name) ? 'lead' : RHYTHM_WORDS.test(track.name) ? 'rhythm' : null;
+    let marked = null; // a solo named by a section or a note above the staff, up to the next section
+    let soundRole = LEAD_WORDS.test(track.sound || '') ? 'lead' : null;
+    let section = '';
+    const out = track.bars.map((bar) => {
+        const words = bar.words.join(' ');
+        if (bar.section !== null) {
+            section = bar.section;
+            marked = sectionKind(section)?.family === 'solo' || LEAD_WORDS.test(section) ? 'lead' : null;
+        }
+        const named = bar.sounds[bar.sounds.length - 1];
+        const program = bar.programs[bar.programs.length - 1];
+        const written = `${bar.section || ''} ${words}`;
+        if (named !== undefined) {
+            soundRole = LEAD_WORDS.test(named) ? 'lead' : null;
+            if (gainOfName(named)) { gain = gainOfName(named); gainWhy = 'sound name'; }
+            else if (gainOfProgram(program)) { gain = gainOfProgram(program); gainWhy = 'instrument'; }
+        } else if (gainOfProgram(program)) {
+            gain = gainOfProgram(program); gainWhy = 'instrument';
+        }
+        if (gainOfName(written)) { gain = gainOfName(written); gainWhy = 'written in the tab'; }
+        if (LEAD_WORDS.test(words)) marked = 'lead';
+        else if (RHYTHM_WORDS.test(words)) marked = null;
+
+        if (gain === 'clean') return { slot: CLEAN, why: gainWhy, section };
+        if (marked || soundRole) return { slot: LEAD, why: marked ? 'marked as a solo' : 'sound name', section };
+        if (trackRole) return { slot: trackRole === 'lead' ? LEAD : RHYTHM, why: 'track name', section };
+        const role = roleOfNotes(bar.notes);
+        // An empty bar keeps whatever came before
+        return { slot: role === null ? null : role === 'lead' ? LEAD : RHYTHM, why: 'guessed from the notes', section };
+    });
+    let last = out.find((b) => b.slot !== null)?.slot ?? RHYTHM;
+    for (const b of out) {
+        if (b.slot === null) b.slot = last;
+        last = b.slot;
+    }
+    smooth(out, track.bars);
+    return out;
+}
+
+/** Guessed runs shorter than a part take the preset before them, unless a section starts there. */
+function smooth(out, bars) {
+    for (let start = 1; start < out.length;) {
+        let end = start + 1;
+        while (end < out.length && out[end].slot === out[start].slot) end++;
+        const guessed = out[start].why === 'guessed from the notes';
+        // Only lead against rhythm is ever a guess: clean against driven comes from the file
+        const bothDriven = out[start].slot !== CLEAN && out[start - 1].slot !== CLEAN;
+        if (guessed && bothDriven && end - start < SHORTEST_GUESS && bars[start].section === null) {
+            for (let i = start; i < end; i++) out[i] = { ...out[i], slot: out[start - 1].slot };
+        }
+        start = end;
+    }
+}
+
+/** Runs of bars (1-based) with the same preset in the same section, with the person's corrections applied. */
+export function ranges(map, corrections = {}) {
+    const out = [];
+    map.forEach((bar, i) => {
+        const corrected = corrections[i + 1];
+        const slot = corrected ?? bar.slot;
+        const why = corrected === undefined ? bar.why : 'your choice';
+        const last = out[out.length - 1];
+        if (last && last.slot === slot && last.section === bar.section && (last.why === 'your choice') === (why === 'your choice')) {
+            last.to = i + 1;
+        } else {
+            out.push({ from: i + 1, to: i + 1, slot, why, section: bar.section });
+        }
+    });
+    return out;
+}
+
+function statsOfBar(bar) {
+    const beats = bar.voices.flatMap((v) => v.beats).filter((b) => !b.isRest && b.notes?.length);
+    if (!beats.length) return { noteBeats: 0 };
+    const notes = beats.flatMap((b) => b.notes);
+    const frets = notes.map((n) => n.fret).sort((a, b) => a - b);
+    const share = (list, test) => list.filter(test).length / list.length;
+    const mb = bar.masterBar;
+    const quarters = (mb?.timeSignatureNumerator || 4) * 4 / (mb?.timeSignatureDenominator || 4);
+    return {
+        noteBeats: beats.length,
+        singles: share(beats, (b) => b.notes.length === 1),
+        chords: share(beats, (b) => b.notes.length >= 3),
+        fret: frets[Math.floor(frets.length / 2)],
+        expression: notes.filter((n) => n.bendType || n.vibrato).length + beats.filter((b) => b.vibrato).length,
+        density: beats.length / quarters,
+        palmMute: share(notes, (n) => n.isPalmMute),
+        letRing: share(notes, (n) => n.isLetRing)
+    };
+}
+
+/** What `classify` needs from one track of an AlphaTab score. */
+export function describeTrack(score, track) {
+    const hints = score.soundHints?.[track.index];
+    const staff = track.staves.find((s) => !s.isPercussion) || track.staves[0];
+    return {
+        name: track.name || '',
+        sound: hints?.[0]?.name || '',
+        program: track.originalProgram ?? track.playbackInfo?.program,
+        bars: staff.bars.map((bar, i) => {
+            const mb = score.masterBars[i];
+            const beats = bar.voices.flatMap((v) => v.beats);
+            return {
+                section: mb?.section ? (mb.section.text || mb.section.marker || '') : null,
+                sounds: (hints?.changes || []).filter((c) => c.bar === i).map((c) => c.name),
+                programs: beats.flatMap((b) => (b.automations || []).filter((a) => a.type === INSTRUMENT_AUTOMATION).map((a) => a.originalValue ?? a.value)),
+                words: beats.map((b) => b.text).filter(Boolean),
+                notes: statsOfBar(bar)
+            };
+        })
+    };
+}

@@ -40,6 +40,12 @@ export function parseGpifSounds(xml) {
             const program = sound.match(/<Program>(\d+)<\/Program>/);
             if (program) sounds.push({ name: tagText(sound, 'Name'), program: Number(program[1]) });
         }
+        // Where the track changes sound, by name (AlphaTab keeps only the program number): the guitar rig reads these
+        sounds.changes = [];
+        for (const [, automation] of track.matchAll(/<Automation>([\s\S]*?)<\/Automation>/g)) {
+            const name = tagText(automation, 'Type') === 'Sound' && tagText(automation, 'Value').split(';')[1];
+            if (name) sounds.changes.push({ bar: Number(tagText(automation, 'Bar')) || 0, name });
+        }
         tracks.push(sounds);
     }
     return tracks;
@@ -80,6 +86,7 @@ export async function readGpSoundHints(source) {
  */
 export function applyGpSoundHints(score, hints) {
     if (!hints) return false;
+    if (score) score.soundHints = hints;
     let changed = false;
     (score?.tracks || []).forEach((track, i) => {
         const info = track.playbackInfo;

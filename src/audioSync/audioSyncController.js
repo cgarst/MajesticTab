@@ -233,6 +233,8 @@ export function startAudioSync({ source, points: storedPoints, alignToCursor = f
 
     active = {
         source,
+        /** The playback tick being heard, or null while the recording is not playing. */
+        tickNow: () => (source.isPlaying() ? scoreMsToTick(timeline, mediaToScore(resolved, clock.heard())) : null),
         setPoints(next) {
             stored = next;
             resolved = resolvePoints(timeline, stored);
