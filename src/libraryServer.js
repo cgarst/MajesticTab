@@ -5,6 +5,7 @@ import { createHttpLibraryStore } from './storage/httpLibraryStore.js';
 import { prepareMirror, savedMirror, savedCopy } from './storage/cloudMirror.js';
 import { withMediaCache } from './storage/mediaCache.js';
 import { showBusyToast, dismissToast } from './utils/toast.js';
+import { setLoadingNote } from './utils/loadingCard.js';
 
 export const LIBRARY_SERVER_KEY = 'majestictab_library_server';
 
@@ -37,25 +38,27 @@ export async function connectLibraryServer({ url, key }, { fetch = send } = {}) 
 // one local copy and one cache per server address
 const tag = (text) => { let h = 2166136261; for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h >>> 0).toString(36); };
 
-const SLOW_MS = 800;   // a download shorter than this shows nothing
+const SLOW_MS = 800;     // a download shorter than this shows nothing
+const SETTLE_MS = 1000;  // a song is read file by file: one that follows this soon is the same download
 const TOAST = 'library-download';
 
-/** Says how far the downloads under way are. */
-function downloadNotice(label) {
-    let timer = null, shown = false, percent = -1, text = '';
+/**
+ * Says that files are being downloaded: on the loading card while a song opens, else in one notice.
+ * No percentage: what a song still has to read is not known until it has been asked for.
+ */
+export function downloadNotice(label) {
+    const text = `Downloading from ${label}\u2026`;
+    let waiting = null, settling = null, shown = false;
+    const done = () => {
+        clearTimeout(waiting);
+        if (shown) dismissToast(TOAST);
+        waiting = null; shown = false;
+    };
     return (loaded, total) => {
-        if (!total) {
-            clearTimeout(timer);
-            if (shown) dismissToast(TOAST);
-            timer = null; shown = false; percent = -1;
-            return;
-        }
-        const now = Math.min(99, Math.floor(loaded * 100 / total));
-        if (now === percent) return;
-        percent = now;
-        text = `Downloading from ${label}: ${now}%`;
-        if (shown) showBusyToast(text, TOAST);
-        else timer ||= setTimeout(() => { shown = true; showBusyToast(text, TOAST); }, SLOW_MS);
+        clearTimeout(settling);
+        if (!total) { settling = setTimeout(done, SETTLE_MS); return; }
+        if (setLoadingNote(text)) done();
+        else if (!shown) waiting ||= setTimeout(() => { shown = true; showBusyToast(text, TOAST); }, SLOW_MS);
     };
 }
 

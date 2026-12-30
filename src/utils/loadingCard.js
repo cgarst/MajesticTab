@@ -154,6 +154,14 @@ export function setLoadingProgress(token, percent, stage) {
     }
 }
 
+/** Says `text` on the card's status line until the next stage. False when no card is showing. */
+export function setLoadingNote(text) {
+    if (!byId('loadingCard')?.classList.contains('is-visible')) return false;
+    const stageEl = byId('loadingCardStage');
+    if (stageEl) stageEl.textContent = text;
+    return true;
+}
+
 export function setLoadingProgressRange(min = 0, max = 100) {
     rangeMin = Math.max(0, Math.min(100, min));
     rangeMax = Math.max(rangeMin, Math.min(100, max));
