@@ -1,0 +1,175 @@
+//! The engine on a sound card. cpal opens input and output apart, so the audio crosses a small ring between them.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering::Relaxed};
+
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{BufferSize, StreamConfig};
+use ringbuf::HeapRb;
+use ringbuf::traits::{Consumer, Observer, Producer, Split};
+
+use crate::calibration::Calibration;
+
+use crate::engine::{Engine, MAX_BLOCK, SAMPLE_RATE};
+
+/// What the running rig is asked and what it reports.
+#[derive(Default)]
+pub struct Control {
+    pub wanted: AtomicUsize,
+    pub active: AtomicUsize,
+    /// Semitones of pitch shift, negative down.
+    pub transpose: AtomicI32,
+    /// Silences the output, for measuring the input.
+    pub muted: AtomicBool,
+    /// The calibration's `input_db`, as `f32` bits, and the interface level it goes with.
+    input_db: AtomicU32,
+    interface_dbu: AtomicU32,
+    /// Highest input sample so far, as `f32` bits.
+    input_peak: AtomicU32,
+    /// Samples that were not there when the output needed them.
+    pub missing: AtomicUsize,
+    pub errors: AtomicUsize,
+}
+
+impl Control {
+    pub fn set_calibration(&self, calibration: Calibration) {
+        self.input_db.store(calibration.input_db.to_bits(), Relaxed);
+        self.interface_dbu.store(calibration.interface_dbu.unwrap_or(f32::NAN).to_bits(), Relaxed);
+    }
+
+    fn calibration(&self) -> Calibration {
+        let dbu = f32::from_bits(self.interface_dbu.load(Relaxed));
+        Calibration {
+            input_db: f32::from_bits(self.input_db.load(Relaxed)),
+            interface_dbu: (!dbu.is_nan()).then_some(dbu),
+        }
+    }
+
+    pub fn input_peak(&self) -> f32 {
+        f32::from_bits(self.input_peak.load(Relaxed))
+    }
+}
+
+pub struct Options {
+    pub calibration: Calibration,
+    /// Part of the input device's name or id; the system default when empty.
+    pub input: String,
+    pub output: String,
+    /// Which channel of the input device the guitar is on, from 0.
+    pub channel: usize,
+    pub buffer: u32,
+}
+
+/// Running until dropped.
+pub struct Live {
+    pub control: Arc<Control>,
+    pub input_name: String,
+    pub output_name: String,
+    _streams: (cpal::Stream, cpal::Stream),
+}
+
+fn host() -> Result<cpal::Host, String> {
+    #[cfg(target_os = "linux")]
+    if let Ok(host) = cpal::host_from_id(cpal::HostId::PipeWire) {
+        return Ok(host);
+    }
+    Ok(cpal::default_host())
+}
+
+fn label(device: &cpal::Device) -> String {
+    device.description().map(|d| d.name().to_string()).unwrap_or_default()
+}
+
+fn find(host: &cpal::Host, want: &str, input: bool) -> Result<cpal::Device, String> {
+    let found = if want.is_empty() {
+        if input { host.default_input_device() } else { host.default_output_device() }
+    } else {
+        host.devices().map_err(|e| e.to_string())?.find(|d| {
+            let fits = if input { d.supports_input() } else { d.supports_output() };
+            let id = d.id().map(|i| i.to_string()).unwrap_or_default();
+            fits && (label(d).contains(want) || id.contains(want))
+        })
+    };
+    found.ok_or_else(|| format!("no {} device matching '{want}'", if input { "input" } else { "output" }))
+}
+
+pub fn start(mut engine: Engine, options: &Options) -> Result<Live, String> {
+    let host = host()?;
+    let input = find(&host, &options.input, true)?;
+    let output = find(&host, &options.output, false)?;
+    let channels = usize::from(input.default_input_config().map_err(|e| e.to_string())?.channels());
+    if options.channel >= channels {
+        return Err(format!("{} has {channels} channel(s)", label(&input)));
+    }
+    let config = |channels| StreamConfig { channels, sample_rate: SAMPLE_RATE, buffer_size: BufferSize::Fixed(options.buffer) };
+    let control = Arc::new(Control::default());
+    control.set_calibration(options.calibration);
+    let (mut tx, mut rx) = HeapRb::<f32>::new(4 * MAX_BLOCK).split();
+
+    let (c, channel) = (control.clone(), options.channel);
+    let capture = input
+        .build_input_stream(
+            config(channels as u16),
+            move |data: &[f32], _: &_| {
+                for frame in data.chunks(channels) {
+                    let s = frame[channel];
+                    if s.abs() > c.input_peak() {
+                        c.input_peak.store(s.abs().to_bits(), Relaxed);
+                    }
+                    // A full ring means the output has stopped; there is nothing to do with the sample
+                    let _ = tx.try_push(s);
+                }
+            },
+            counting(control.clone()),
+            None,
+        )
+        .map_err(|e| format!("input: {e}"))?;
+
+    let c = control.clone();
+    let mut mono = vec![0.0; MAX_BLOCK].into_boxed_slice();
+    let mut started = false;
+    let mut calibration = Calibration::default();
+    let playback = output
+        .build_output_stream(
+            config(2),
+            move |data: &mut [f32], _: &_| {
+                engine.select(c.wanted.load(Relaxed));
+                engine.set_transpose(c.transpose.load(Relaxed));
+                if c.calibration() != calibration {
+                    calibration = c.calibration();
+                    engine.calibrate(calibration);
+                }
+                for out in data.chunks_mut(2 * MAX_BLOCK) {
+                    let n = out.len() / 2;
+                    // A backlog from start-up must not become permanent delay: keep at most one period waiting
+                    while rx.occupied_len() > 2 * n {
+                        rx.try_pop();
+                    }
+                    let got = rx.pop_slice(&mut mono[..n]);
+                    mono[got..n].fill(0.0);
+                    started |= got > 0;
+                    if started {
+                        c.missing.fetch_add(n - got, Relaxed);
+                    }
+                    engine.process(&mono[..n], out);
+                    if c.muted.load(Relaxed) {
+                        out.fill(0.0);
+                    }
+                }
+                c.active.store(engine.active(), Relaxed);
+            },
+            counting(control.clone()),
+            None,
+        )
+        .map_err(|e| format!("output: {e}"))?;
+
+    capture.play().map_err(|e| format!("input: {e}"))?;
+    playback.play().map_err(|e| format!("output: {e}"))?;
+    Ok(Live { control, input_name: label(&input), output_name: label(&output), _streams: (capture, playback) })
+}
+
+fn counting(control: Arc<Control>) -> impl FnMut(cpal::Error) {
+    move |_| {
+        control.errors.fetch_add(1, Relaxed);
+    }
+}
