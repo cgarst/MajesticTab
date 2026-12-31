@@ -150,6 +150,35 @@ public class IosFolderPlugin: Plugin, UIDocumentPickerDelegate {
         }
     }
 
+    // MARK: share
+
+    // The share sheet, presented here and not by the web view's navigator.share, which iOS drew on some iPhones as a narrow panel cut off
+    // in the bottom corner. An iPhone takes the system's own sheet; only an iPad, which needs a popover, is given an anchor.
+    @objc public func share(_ invoke: Invoke) throws {
+        let args = try invoke.parseArgs(ExportArgs.self)
+        DispatchQueue.main.async { [weak self] in
+            guard let top = self?.topViewController() else {
+                invoke.reject("No window to show the share sheet in.")
+                return
+            }
+            if top is UIActivityViewController {
+                invoke.resolve(["state": "cancelled"]) // already open
+                return
+            }
+            let sheet = UIActivityViewController(activityItems: args.paths.map { URL(fileURLWithPath: $0) }, applicationActivities: nil)
+            if UIDevice.current.userInterfaceIdiom == .pad, let popover = sheet.popoverPresentationController {
+                popover.sourceView = top.view
+                popover.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 0, height: 0)
+                popover.permittedArrowDirections = []
+            }
+            sheet.completionWithItemsHandler = { _, completed, _, _ in
+                sheet.completionWithItemsHandler = nil // answer once, and let the sheet go
+                invoke.resolve(["state": completed ? "ok" : "cancelled"])
+            }
+            top.present(sheet, animated: true)
+        }
+    }
+
     // MARK: choose
 
     @objc public func choose(_ invoke: Invoke) throws {

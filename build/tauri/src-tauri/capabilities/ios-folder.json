@@ -18,6 +18,7 @@
     "ios-folder:allow-move",
     "ios-folder:allow-remove",
     "ios-folder:allow-export",
+    "ios-folder:allow-share",
     "ios-folder:allow-choose",
     "fs:allow-read-file",
     "fs:allow-stat",

@@ -4,6 +4,7 @@
 import { appLogText } from './appLog.js';
 import { isIOSDevice } from './iosAudioUnlock.js';
 import { shareViaAndroid } from './androidSave.js';
+import { hasIosSave, shareViaSheet } from './iosSave.js';
 import { saveOrDownloadBlob } from '../bulkExport/bulkExportCore.js';
 
 /** True where sharing opens the system's share sheet. */
@@ -14,6 +15,11 @@ export async function shareAppLog() {
     const file = new File([await appLogText()], name, { type: 'text/plain' });
     try {
         if (await shareViaAndroid(file)) return;
+        // The app shows the sheet itself; a browser on an iPhone or iPad has only the web's
+        if (isIOSDevice() && hasIosSave()) {
+            await shareViaSheet(file);
+            return;
+        }
         if (isIOSDevice() && navigator.canShare?.({ files: [file] })) {
             await navigator.share({ files: [file] });
             return;

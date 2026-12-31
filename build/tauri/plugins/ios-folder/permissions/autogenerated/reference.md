@@ -348,6 +348,32 @@ Denies the select command without any pre-configured scope.
 <tr>
 <td>
 
+`ios-folder:allow-share`
+
+</td>
+<td>
+
+Enables the share command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`ios-folder:deny-share`
+
+</td>
+<td>
+
+Denies the share command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `ios-folder:allow-stop`
 
 </td>
