@@ -18,7 +18,7 @@ export function nativePlaceOf(place) {
  * instead of reading the folder again while its fingerprint is the same. Raise it in the same change that alters what library-read's merge.rs or gather.rs
  * returns, or reads from a pack or JSON file differently: saved views of another format are dropped and read again.
  */
-export const NATIVE_VIEW_FORMAT = 6;
+export const NATIVE_VIEW_FORMAT = 7;
 
 let availability = null;
 /**

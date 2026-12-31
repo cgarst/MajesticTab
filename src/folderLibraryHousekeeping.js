@@ -21,7 +21,7 @@ import { classifyUnmapped, classifyUnfiled, instrumentFromName } from './storage
 import { scanUpkeep } from './storage/upkeepScan.js';
 import { keepFile } from './storage/libraryRecords.js';
 import { saveStemsJson, newStemsJson } from './storage/stemsJson.js';
-import { stemGroupId } from './storage/songView.js';
+import { libraryRule } from './storage/libraryRules.js';
 import { cleanLayoutName, foldName, uniqueName } from './storage/layoutNames.js';
 
 const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
@@ -153,7 +153,7 @@ export async function assignStemSet(store, { root, view }, { rels, groupName = '
                 return { ok: false, reason: err instanceof ConflictError ? 'changed' : 'error', dir, partial: true, moved, notMoved: items.map((x) => x.rel).filter((r) => !moved.includes(r)) };
             }
         }
-        return { ok: true, dir, recordingId: stemGroupId(dir), moved };
+        return { ok: true, dir, recordingId: await libraryRule('stemGroupId', { dir }), moved };
     } catch (err) { return failure(err); }
 }
 
@@ -241,7 +241,7 @@ export async function groupLooseStems(store, snap, { root, view }, { confirmed =
             const stemsDoc = { ...newStemsJson(), stems: items.map((i) => ({ file: i.file, name: i.rec.label || i.file.replace(/\.[^.]+$/, ''), instrument: i.rec.extra?.stem?.instrument || instrumentFromName(i.rel) || 'other', sha256: i.sha256, size: i.size })) };
             await saveStemsJson(store, `${prefix}${dir}`, { base: null, baseVersion: null, next: stemsDoc });
         }
-        const id = stemGroupId(dir);
+        const id = await libraryRule('stemGroupId', { dir });
         const pairs = items.filter((i) => table[`${prefix}${i.rel}`] || byPath.has(`${prefix}${i.rel}`)).map((i) => ({ rel: i.rel, from: `${prefix}${i.rel}`, to: `${prefix}${dir}/${i.file}` }));
         const out = await runMoves(pairs, dir);
         if (!out.ok) return out;

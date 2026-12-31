@@ -67,7 +67,7 @@ pub(crate) fn wants_album_book(doc: &Value) -> bool {
 }
 
 /// What the page's migrations write after a read (folderLibrary.js), or null when there is nothing:
-/// `scores` [{ file, size, sha256 }] and `packs` [{ file, size, summary }] that song.json's index lacks, `legacy` (it still has the earlier
+/// `scores` [{ file, size, sha256 }] and `packs` [{ file, size, summary }] (stubs for sync points) that song.json's index lacks, `legacy` (it still has the earlier
 /// index with every sync point), and `autoMap`: the sync files with automatic points and no `autoMapVersion`.
 fn upkeep(root: &RootOut, kind: &str, inputs: &Value) -> Value {
     let song_json = &inputs["songJson"];
@@ -90,7 +90,7 @@ fn upkeep(root: &RootOut, kind: &str, inputs: &Value) -> Value {
             let Some(size) = size_of(rel).filter(|_| summary.is_object()) else { continue };
             let have = &index["packSummaries"][rel];
             if !(num_eq(have.get("size"), size as f64) && truthy(&have["summary"])) {
-                packs.push(json!({ "file": rel, "size": size, "summary": summary }));
+                packs.push(json!({ "file": rel, "size": size, "summary": crate::rules::slim_summary(summary) }));
             }
         }
     }

@@ -3,41 +3,41 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryStore } from './helpers/memoryStore.js';
 import { writeText, readText } from '../src/storage/contract.js';
-import {
-    newStemsJson, parseStemsJson, serializeStemsJson, validateStemsJson, mergeStemsJson, readStemsJson, updateStemsJson, saveStemsJson, STEMS_FORMAT,
-} from '../src/storage/stemsJson.js';
-import { JsonDocError } from '../src/storage/songJson.js';
+import { newStemsJson, readStemsJson, updateStemsJson, saveStemsJson, STEMS_FORMAT } from '../src/storage/stemsJson.js';
+import { formatOps, JsonDocError } from '../src/storage/songJson.js';
+
+const { parse: parseStemsJson, serialize: serializeStemsJson, merge: mergeStemsJson } = formatOps('stems');
 
 const A = 'a'.repeat(64), B = 'b'.repeat(64);
 const open = async () => { const s = createMemoryStore(); await s.open({ create: true }); return s; };
 const F = 'Artist/Album/Song/Stems';
 const stem = (file, extra = {}) => ({ file, name: file.replace(/\.\w+$/, ''), instrument: 'guitar', sha256: A, size: 10, ...extra });
 
-test('a new document is valid and round-trips with unknown fields kept', () => {
-    assert.deepEqual(validateStemsJson(newStemsJson()), []);
-    const { doc, problems, readOnly } = parseStemsJson('{"format":"majestictab_stems","version":1,"x-future":{"a":1},"stems":[{"file":"G.flac","future":true}]}');
+test('a new document is valid and round-trips with unknown fields kept', async () => {
+    assert.deepEqual((await parseStemsJson((await serializeStemsJson(newStemsJson())))).problems, []);
+    const { doc, problems, readOnly } = (await parseStemsJson('{"format":"majestictab_stems","version":1,"x-future":{"a":1},"stems":[{"file":"G.flac","future":true}]}'));
     assert.deepEqual(problems, []);
     assert.equal(readOnly, false);
-    const again = parseStemsJson(serializeStemsJson(doc)).doc;
+    const again = (await parseStemsJson((await serializeStemsJson(doc)))).doc;
     assert.deepEqual(again['x-future'], { a: 1 });
     assert.equal(again.stems[0].future, true);
-    assert.ok(serializeStemsJson(doc).endsWith('\n'));
+    assert.ok((await serializeStemsJson(doc)).endsWith('\n'));
 });
 
-test('unusable files are reported, a newer version is read only', () => {
-    assert.deepEqual(parseStemsJson('nope').problems, ['not-json']);
-    assert.equal(parseStemsJson('{"format":"majestictab_song","version":1}').doc, null);
-    const newer = parseStemsJson('{"format":"majestictab_stems","version":2,"stems":[]}');
+test('unusable files are reported, a newer version is read only', async () => {
+    assert.deepEqual((await parseStemsJson('nope')).problems, ['not-json']);
+    assert.equal((await parseStemsJson('{"format":"majestictab_song","version":1}')).doc, null);
+    const newer = (await parseStemsJson('{"format":"majestictab_stems","version":2,"stems":[]}'));
     assert.equal(newer.readOnly, true);
     assert.deepEqual(newer.problems, ['newer-version']);
 });
 
-test('entries that fail a check are reported and kept', () => {
+test('entries that fail a check are reported and kept', async () => {
     const text = JSON.stringify({ format: STEMS_FORMAT, version: 1, mix: '', stems: [stem('a.flac'), stem('a.flac'), { file: '../x.flac' }, { name: 'no file' }, stem('b.flac', { sha256: 'zz', size: -1 })] });
-    const { doc, problems } = parseStemsJson(text);
+    const { doc, problems } = (await parseStemsJson(text));
     assert.equal(doc.stems.length, 5, 'nothing is filtered out');
     for (const p of ['mix-not-a-recording-id', 'duplicate-stem-file:a.flac', 'stem-file-not-in-folder:../x.flac', 'stem-without-file', 'stem-sha256-bad:b.flac', 'stem-size-bad:b.flac']) assert.ok(problems.includes(p), p);
-    assert.ok(validateStemsJson({ format: STEMS_FORMAT, version: 1, stems: 3 }).includes('stems-not-an-array'));
+    assert.ok((await parseStemsJson(JSON.stringify({ format: STEMS_FORMAT, version: 1, stems: 3 }))).problems.includes('stems-not-an-array'));
 });
 
 test('update creates the file, a no-op writes nothing, an unreadable file is never replaced', async () => {
@@ -70,9 +70,9 @@ test('a conflicting write is merged per file: removals stay, additions are kept,
     assert.equal(b.instrument, 'bass');
 });
 
-test('mergeStemsJson takes our mix only where we changed it', () => {
+test('mergeStemsJson takes our mix only where we changed it', async () => {
     const base = { ...newStemsJson(), mix: 'm1' };
     const theirs = { ...base, mix: 'm2' };
-    assert.equal(mergeStemsJson(base, { ...base, stems: [] }, theirs).mix, 'm2');
-    assert.equal(mergeStemsJson(base, { ...base, mix: 'm3' }, theirs).mix, 'm3');
+    assert.equal((await mergeStemsJson(base, { ...base, stems: [] }, theirs)).mix, 'm2');
+    assert.equal((await mergeStemsJson(base, { ...base, mix: 'm3' }, theirs)).mix, 'm3');
 });

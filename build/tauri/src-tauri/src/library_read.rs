@@ -33,6 +33,12 @@ pub(crate) enum Place {
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
 
+/// The library's file rules for the page's writes (library-read's rules.rs; src/storage/libraryRules.js). Nothing is read or written here.
+#[tauri::command]
+pub async fn library_rules(op: String, args: Value) -> Result<Value, String> {
+    library_read::rules::run(&op, &args)
+}
+
 /// Whether this build reads natively at all (the page asks before it tries).
 #[tauri::command]
 pub fn library_read_available() -> bool {

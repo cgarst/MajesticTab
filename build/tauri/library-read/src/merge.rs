@@ -115,7 +115,7 @@ fn without_ext(name: &str, ext: &str) -> String {
 }
 
 /// The recording id of a stem group folder: `sg-<folder name>`, with characters a spec recording id does not allow turned into `-` and a
-/// short hash of the name added then. src/storage/songView.js `stemGroupId` is the same rule, for the page's writes.
+/// short hash of the name added then. The page's writes ask for it through rules.rs.
 pub fn stem_group_id(dir: &str) -> String {
     let mut slug = String::new();
     for c in dir.chars() {
@@ -139,9 +139,9 @@ pub fn stem_group_id(dir: &str) -> String {
     format!("sg-{slug}-{h:08x}")
 }
 
-// ---- sync maps: the same hash as src/storage/packSyncs.js, whose stubs in song.json the player and the export match later ---------
+// ---- sync maps: the hash in song.json's stubs (rules.rs), which the player and the export match to a pack's points later ------------
 
-/// JSON with sorted keys, as `stableStringify` (src/storage/songJson.js) writes it.
+/// JSON with sorted keys and JavaScript's numbers.
 fn stable(v: &Value, out: &mut String) {
     match v {
         Value::Array(a) => {
@@ -179,7 +179,7 @@ fn is_sync_stub(data: &Value) -> bool {
 }
 
 /// `syncKey`: what makes two sync maps the same one, for full data and for a stub alike.
-fn sync_key(data: &Value) -> Option<Value> {
+pub(crate) fn sync_key(data: &Value) -> Option<Value> {
     if is_sync_stub(data) {
         return get(data, "hash").cloned();
     }

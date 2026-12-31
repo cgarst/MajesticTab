@@ -1,5 +1,6 @@
 //! Reads the folder library natively: listing, reconcile and score hashes (reconcile.rs), what each song folder holds (gather.rs) and its
-//! merge into the song view the page shows (merge.rs), all run by run.rs; and the export of songs as packs (export.rs).
+//! merge into the song view the page shows (merge.rs), all run by run.rs; the export of songs as packs (export.rs); and the rules of the
+//! files the page writes (rules.rs).
 
 pub mod hash;
 pub mod names;
@@ -21,3 +22,4 @@ pub mod run;
 pub mod zip_write;
 pub mod export;
 pub mod song_data;
+pub mod rules;

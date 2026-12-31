@@ -38,6 +38,10 @@ python3 tests/cdp.py eval "window.__r"                # eval does not await: pol
 
 `openMpak` loads the tab and attaches the bundle's recordings but never adds to the library (only a file opened after a web search started for a chosen song does), so the song has no `librarySongId`. To test audio on a library song, add it as the bulk import does: `window.majesticFolderLibrary.addAudio(path, { name, data, role })`, then `setSelected(path, { role, recordingId })`. A bundle is a copyrighted tab: keep the extracted `.gp` and the bundle out of the repo.
 
+## Node tests and the Rust
+
+The library read and the rules of the files it writes are Rust, so Node tests need `cargo`: they build and run `library-read-cli`. A test that writes song.json, book.json or stems.json imports `tests/helpers/libraryRules.mjs`, directly or through `helpers/memoryStore.js` or `storage/nativeReadHarness.mjs`; without it the write fails with "A library is kept by the app only".
+
 ## Debugging workflow
 
 - **Reproduce first:** script the user's literal steps (e.g. scroll, then click, then read cursor/tick state) and confirm it fails before editing. Re-run after the fix. No speculative fixes.

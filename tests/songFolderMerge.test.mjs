@@ -4,8 +4,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryStore } from './helpers/memoryStore.js';
 import { readStoreViews, mergeView } from './storage/nativeReadHarness.mjs';
-import { syncFor, stemGroupId } from '../src/storage/songView.js';
-import { slimSummary, isSyncStub } from '../src/storage/packSyncs.js';
+import { syncFor } from '../src/storage/songView.js';
+import { libraryRule } from '../src/storage/libraryRules.js';
+import { isSyncStub } from '../src/storage/packSyncs.js';
+
+const slimSummary = (summary) => libraryRule('slimSummary', { summary });
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
 import { newBookJson, saveBookJson } from '../src/storage/bookJson.js';
 import { buildMpak, concatParts, sha256 } from '../src/mpak/core/index.js';
@@ -410,13 +413,13 @@ test('a pack sync that is a list of bar times is kept raw at scan time and place
     assert.deepEqual(await read([{ barIndex: 0, occurrence: 0 }]), [], 'more times than bars: left out');
 });
 
-// ---- the rules the page holds too ----
-test('a stub in song.json and the same map read from a pack are one sync: merge.rs hashes it as packSyncs.js does', async () => {
+// ---- the rules the page's writes ask for ----
+test('a stub in song.json and the same map read from a pack are one sync: the merge hashes it as slimSummary does', async () => {
     const odd = [{ timeMs: 0.1, bar: 0, label: 'é \u{1d11e} "\\\n\u0001' }, { timeMs: 0.30000000000000004, bar: 1, '10': 1e21, '9': 1e-7, b: null, a: 123456789012.5 }];
     for (const points of [P(0, 1000.25), odd, []]) {
         const full = pack();
         full.recordings[0].sync.s1.points = points;
-        const stub = slimSummary(full);
+        const stub = (await slimSummary(full));
         const view = mergeView({ path: F, parts: { scores: [], audio: [], other: [], sync: [], mpak: ['a.mpak', 'b.mpak'] }, packs: [{ rel: 'a.mpak', summary: stub }, { rel: 'b.mpak', summary: full }] });
         assert.equal(view.recordings.length, 1);
         assert.equal(view.recordings[0].syncs.length, 1);
@@ -425,9 +428,9 @@ test('a stub in song.json and the same map read from a pack are one sync: merge.
     }
 });
 
-test('a stem group has the recording id the page\'s writes give it', () => {
+test('a stem group has the recording id the page\'s writes give it', async () => {
     for (const dir of ['Stems1', 'My stems', 'Stems \u{1d11e}', 'é', 'x'.repeat(41)]) {
         const view = mergeView({ path: F, parts: { scores: [], audio: [], other: [], sync: [], mpak: [], stemGroups: [{ dir, stemsJson: `${dir}/stems.json`, audio: [] }] }, stemsData: { [dir]: { doc: { stems: [{ file: 'a.mp3' }] }, problems: [] } } });
-        assert.equal(view.recordings[0].id, stemGroupId(dir));
+        assert.equal(view.recordings[0].id, (await libraryRule('stemGroupId', { dir })));
     }
 });

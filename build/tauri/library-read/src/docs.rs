@@ -1,6 +1,5 @@
-//! song.json, book.json and stems.json: reading and checking, a port of src/storage/songJson.js (`parseFormatFile`, `parseSongJson`),
-//! bookJson.js and stemsJson.js. Only the read side: Rust never writes these files. Problems are listed in the order and with the texts
-//! the JavaScript gives, because the library shows them.
+//! song.json, book.json and stems.json: reading and checking, for the library read and, through rules.rs, for the page's writes. Problems
+//! are listed in the order and with the texts the library shows.
 
 use crate::fail::R;
 use crate::jsval::*;
@@ -35,7 +34,7 @@ impl Parsed {
     }
 }
 
-/// The text of a small JSON file the way the page reads it (`readText`): UTF-8 with a byte order mark dropped and bad bytes replaced.
+/// The text of a small JSON file the way the page reads it (`readText` in contract.js): UTF-8 with a byte order mark dropped and bad bytes replaced.
 pub fn text_of(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes.strip_prefix(&[0xef, 0xbb, 0xbf][..]).unwrap_or(bytes)).into_owned()
 }
@@ -192,6 +191,9 @@ fn check_stem_entry(e: &Value) -> Vec<String> {
                 out.push(format!("stem-{k}-bad:{file_text}"));
             }
         }
+    }
+    if o.get("provenance").is_some_and(|p| !p.is_object()) {
+        out.push(format!("stem-provenance-bad:{file_text}"));
     }
     out
 }

@@ -264,3 +264,18 @@ fn a_browser_gets_a_songs_pack_and_nothing_outside_the_library() {
         assert_eq!(ask(&served, "POST", "/__web/export", &[API], &request(path, file)).0, 400, "{path} {file}");
     }
 }
+
+#[test]
+fn the_library_rules_answer_a_browser_that_may_not_change_the_library() {
+    let served = serve(None, false);
+    let body = r#"{"op":"stemGroupId","args":{"dir":"Stems"}}"#;
+    let (status, _, _) = ask(&served, "POST", "/__web/rules", &[("x-mt", "1")], body);
+    assert_eq!(status, 401, "an unpaired browser is refused");
+    let code = served.running.code();
+    let (_, head, _) = ask(&served, "POST", "/__web/pair", &[("x-mt", "1")], &format!(r#"{{"code":"{code}"}}"#));
+    let cookie = cookie(&head);
+    let (status, _, answer) = ask(&served, "POST", "/__web/rules", &[("x-mt", "1"), ("Cookie", &cookie)], body);
+    assert_eq!((status, answer.as_str()), (200, r#""sg-Stems""#));
+    let (status, _, _) = ask(&served, "POST", "/__web/rules", &[("x-mt", "1"), ("Cookie", &cookie)], r#"{"op":"write","args":{}}"#);
+    assert_eq!(status, 400);
+}

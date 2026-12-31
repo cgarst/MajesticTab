@@ -5,28 +5,12 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 import { createFolderLibrary } from '../../src/folderLibrary.js';
 import { createIndexedDbStore } from '../../src/storage/indexedDbStore.js';
+import { ensureCli } from '../helpers/libraryRules.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const CRATE = path.join(ROOT, 'build/tauri/library-read');
-const CLI = path.join(CRATE, 'target/debug', process.platform === 'win32' ? 'library-read-cli.exe' : 'library-read-cli');
-
-let built = false;
-export function ensureCli() {
-    if (built && fs.existsSync(CLI)) return CLI;
-    // Cargo is asked every run, so a binary left from before a change to the Rust is rebuilt, not tested
-    try {
-        execFileSync('cargo', ['build', '--manifest-path', path.join(CRATE, 'Cargo.toml'), '--target-dir', path.join(CRATE, 'target'), '--bin', 'library-read-cli'], { stdio: 'inherit' });
-    } catch (err) {
-        if (err.code !== 'ENOENT' || !fs.existsSync(CLI)) throw err;
-        console.warn('cargo not found: using the library-read-cli already built, which may be out of date');
-    }
-    built = true;
-    return CLI;
-}
+export { ensureCli };
 
 const tempDirs = new Set();
 process.on('exit', () => {

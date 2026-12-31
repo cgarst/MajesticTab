@@ -2,46 +2,15 @@
 // A pack's sync points live in the pack. song.json's `index.packSummaries` lets a device list a song without opening its
 // packs, so it holds only a stub of each sync map: { stub: 1, anchorType, count, hash }. The points are read back from the
 // pack when the song is opened; an export reads them itself (library-read). `hash` is of the map's content, so the merge still tells two maps apart.
+// The stubs and hashes are made in Rust (libraryRules.js: `slimSummary`, `syncKeys`).
 import { bytesSource, openMpak } from '../mpak/core/index.js';
-import { stableStringify } from './songJson.js';
+import { libraryRule } from './libraryRules.js';
 import { storeSource } from './packStore.js';
 
 const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
 const pickObj = (o, keys) => Object.fromEntries(keys.filter((k) => o && o[k] !== undefined).map((k) => [k, o[k]]));
 
 export const isSyncStub = (data) => isObj(data) && data.stub === 1;
-
-// cyrb53: a quick synchronous string hash (the merge cannot wait for crypto.subtle)
-function hashText(text) {
-    let a = 0xdeadbeef, b = 0x41c6ce57;
-    for (let i = 0; i < text.length; i++) {
-        const c = text.charCodeAt(i);
-        a = Math.imul(a ^ c, 2654435761);
-        b = Math.imul(b ^ c, 1597334677);
-    }
-    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
-    b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
-    return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
-}
-
-/** What makes two sync maps the same one, for full data and for a stub alike. library-read's merge.rs `sync_key` is the same hash. */
-export const syncKey = (data) => (isSyncStub(data) ? data.hash : hashText(stableStringify({ anchorType: data.anchorType, points: data.points })));
-
-/** A summary with each usable sync map replaced by its stub. A map that fails its check is left as it is, to be reported. Pure. */
-export function slimSummary(summary) {
-    if (!isObj(summary) || !Array.isArray(summary.recordings)) return summary;
-    const slim = (rec) => {
-        if (!isObj(rec)) return rec;
-        const out = { ...rec };
-        if (Array.isArray(rec.stems)) out.stems = rec.stems.map(slim);
-        if (isObj(rec.sync)) {
-            out.sync = Object.fromEntries(Object.entries(rec.sync).map(([id, d]) =>
-                [id, isObj(d) && d.version === 1 && Array.isArray(d.points) ? { stub: 1, anchorType: d.anchorType, count: d.points.length, hash: syncKey(d) } : d]));
-        }
-        return out;
-    };
-    return { ...summary, recordings: summary.recordings.map(slim) };
-}
 
 /** The summary of an open-able pack as the merge reads it (library-read's `read_pack_summary`), or null. */
 export async function readPackSummary(source) {
@@ -99,9 +68,9 @@ export async function readViewSyncs(store, view, known) {
             const entry = await store.stat(path);
             if (!entry) continue;
             const summary = await readPackSummary(storeSource(store, path, entry.size, entry.version));
-            for (const rec of summary?.recordings || []) for (const data of Object.values(rec.sync || {})) {
-                if (Array.isArray(data?.points)) known.set(syncKey(data), data);
-            }
+            const maps = (summary?.recordings || []).flatMap((rec) => Object.values(rec.sync || {})).filter((data) => Array.isArray(data?.points));
+            const keys = maps.length ? await libraryRule('syncKeys', { data: maps }) : [];
+            maps.forEach((data, i) => known.set(keys[i], data));
         } catch (err) { console.warn(`[library] the sync points of ${rel} could not be read`, err); }
     }
 }

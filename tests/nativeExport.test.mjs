@@ -9,7 +9,8 @@ import path from 'node:path';
 import { createMemoryStore } from './helpers/memoryStore.js';
 import { readStoreViews, syncStoreToDir, inExportApp } from './storage/nativeReadHarness.mjs';
 import { saveSongJson, newSongJson } from '../src/storage/songJson.js';
-import { slimSummary, isSyncStub } from '../src/storage/packSyncs.js';
+import { isSyncStub } from '../src/storage/packSyncs.js';
+import { libraryRule } from '../src/storage/libraryRules.js';
 import { writeRigFile } from '../src/rig/rigFile.js';
 import { openMpak, buildMpak, concatParts, sha256, bytesSource, readDirectory, readEntry, derivedPackId } from '../src/mpak/core/index.js';
 import { runPackExport } from '../src/bulkExport/bulkExportTree.js';
@@ -42,7 +43,7 @@ async function stubbedViews(store) {
     const { views } = await readStoreViews(store);
     for (const view of Object.values(views)) for (const rec of view.recordings) for (const s of rec.syncs) {
         if (!s.origins.every((o) => o.kind === 'pack')) continue;
-        s.data = slimSummary({ recordings: [{ sync: { x: s.data } }] }).recordings[0].sync.x;
+        s.data = (await libraryRule('slimSummary', { summary: { recordings: [{ sync: { x: s.data } }] } })).recordings[0].sync.x;
         assert.ok(isSyncStub(s.data));
     }
     return Object.values(views);

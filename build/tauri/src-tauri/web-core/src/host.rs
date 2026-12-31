@@ -771,6 +771,18 @@ fn read_library(root: &Path, body: &[u8]) -> Result<Value, String> {
     Ok(json!({ "events": events, "finish": finish }))
 }
 
+#[derive(serde::Deserialize)]
+struct RuleRequest {
+    op: String,
+    #[serde(default)]
+    args: Value,
+}
+
+fn library_rules(body: &[u8]) -> Result<Value, String> {
+    let request: RuleRequest = serde_json::from_slice(body).map_err(|e| e.to_string())?;
+    library_read::rules::run(&request.op, &request.args)
+}
+
 /// The library as a browser's export reads it: what it sends names files, so each is held to the library folder like any other path.
 struct Contained(PathSource);
 
@@ -844,7 +856,7 @@ fn call(context: &Context, mut request: Request, name: &str, params: &HashMap<St
     let number = |key: &str| params.get(key).and_then(|v| v.parse::<u64>().ok());
     let own = context.host.endpoint(name);
     let writing = matches!(name, "write" | "mkdir" | "rename" | "remove" | "copy" | "classtab_zip") || own.is_some_and(|e| e.writes);
-    let post = own.map_or(writing || matches!(name, "library_read" | "provider" | "export" | "bar_scores"), |e| e.post);
+    let post = own.map_or(writing || matches!(name, "library_read" | "rules" | "provider" | "export" | "bar_scores"), |e| e.post);
     if (*request.method() == Method::Post) != post {
         return send_json(request, 405, json!({ "error": "Method not allowed" }));
     }
@@ -946,6 +958,8 @@ fn call(context: &Context, mut request: Request, name: &str, params: &HashMap<St
                 serde_json::to_value(crate::files::list_files(&dir, prefix)?).map_err(|e| e.to_string())?
             }
             "library_read" => read_library(&context.root, &read_body(&mut request)?)?,
+            // the library's file rules (library-read's rules.rs): nothing is read or written, so a browser that may not change the library asks too
+            "rules" => library_rules(&read_body(&mut request)?)?,
             "bar_scores" => bar_scores(&context.root, &read_body(&mut request)?)?,
             "stat" => stat_value(&fs::metadata(at("path")?).map_err(io)?),
             "exists" => json!(at("path")?.exists()),

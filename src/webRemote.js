@@ -94,6 +94,9 @@
         return finish;
     }
 
+    /** One of the library's file rules (storage/libraryRules.js): the computer answers, and nothing is written. */
+    const libraryRules = (op, args) => post('rules', {}, JSON.stringify({ op, args }));
+
     async function invoke(command, args = {}) {
         if (command === 'library_folder_root') return '/library';
         if (command === 'library_folder_list') return get('list', { path: args.root, prefix: args.prefix });
@@ -321,5 +324,5 @@
         } catch (err) { global.console?.warn('[Remote access] the settings of the computer did not come:', err); }
     }
 
-    global.__MT_REMOTE__ = { invoke, fs, libraryRead, exportSong, barScores, providerStep, allowsChanges, splitState, splitRun, can: hostCan, splits, tv, castState, castRun, seed, classtabZip };
+    global.__MT_REMOTE__ = { invoke, fs, libraryRead, libraryRules, exportSong, barScores, providerStep, allowsChanges, splitState, splitRun, can: hostCan, splits, tv, castState, castRun, seed, classtabZip };
 })(globalThis);

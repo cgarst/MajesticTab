@@ -14,7 +14,7 @@
 // Writes use ifVersion; on a conflict the stored file is read again and merged per record (setlist entries by id, recents by path, pins by
 // identity), so two devices changing different things lose nothing.
 import { StorageError, readText } from './contract.js';
-import { parseFormatFile, serializeFormatFile, readFormatFile, saveFormatFile, stableStringify, same, JsonDocError } from './songJson.js';
+import { readFormatFile, saveFormatFile, stableStringify, same, JsonDocError } from './songJson.js';
 
 export const LIBRARY_DIR = '_library';
 export const RECORD_VERSION = 1;
@@ -59,6 +59,27 @@ export const deviceFileStem = (device) => stemFor(String(device), 'd');
 // ---- the kinds -------------------------------------------------------------------------------------------------------------
 
 export const PIN_KINDS = Object.freeze(['artist', 'composer', 'piece']);
+
+// The records are the page's own (no Rust reads them), with the same reading rules as song.json
+function parseFormatFile(text, format, version) {
+    let raw;
+    try { raw = JSON.parse(text); } catch { return { doc: null, problems: ['not-json'], readOnly: true }; }
+    if (!isObj(raw)) return { doc: null, problems: ['not-an-object'], readOnly: true };
+    if (raw.format !== format) return { doc: null, problems: ['wrong-format'], readOnly: true };
+    const problems = [];
+    let readOnly = false;
+    if (typeof raw.version !== 'number' || !Number.isInteger(raw.version) || raw.version < 1) problems.push('bad-version');
+    else if (raw.version > version) { problems.push('newer-version'); readOnly = true; }
+    return { doc: raw, problems, readOnly };
+}
+
+/** The text written to disk: two-space JSON, known fields first in a fixed order, the rest after, a closing newline. */
+function serializeFormatFile(doc, order) {
+    const out = {};
+    for (const key of order) if (doc[key] !== undefined) out[key] = doc[key];
+    for (const key of Object.keys(doc)) if (!(key in out)) out[key] = doc[key];
+    return `${JSON.stringify(out, null, 2)}\n`;
+}
 
 function parseKind(format, check) {
     return (text) => {

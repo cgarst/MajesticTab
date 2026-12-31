@@ -1,6 +1,8 @@
 //! `library-read-cli reconcile|list|read|merge|export|bar-scores <root> [--state <file.json>] [--stubs]`: prints the reconcile (or just the listing) of a folder as JSON. Used by
 //! the library tests (tests/storage/nativeReadHarness.mjs).
 //!
+//! `library-read-cli rules` answers one call of rules.rs from stdin (tests/helpers/libraryRules.mjs).
+//!
 //! `library-read-cli merge <inputs.json>` prints the view the merge makes of one folder's inputs (merge.rs `build_song_view`).
 //!
 //! `library-read-cli export <root> --views <file.json> --out <dir> [--played <file.json>] [--now <ms>]` and
@@ -15,6 +17,21 @@ use library_read::source::Source;
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let command = args.get(1).map(String::as_str);
+    if command == Some("rules") {
+        // one of the page's library rules: `{ op, args }` on stdin, the answer on stdout, a refusal on stderr
+        let input: serde_json::Value = serde_json::from_reader(std::io::stdin().lock()).unwrap_or_else(|e| {
+            eprintln!("{e}");
+            std::process::exit(1)
+        });
+        match library_read::rules::run(input["op"].as_str().unwrap_or(""), &input["args"]) {
+            Ok(out) => println!("{out}"),
+            Err(e) => {
+                eprint!("{e}");
+                std::process::exit(1)
+            }
+        }
+        return;
+    }
     if !matches!(command, Some("reconcile" | "list" | "read" | "merge" | "export" | "export-song" | "bar-scores")) || args.len() < 3 {
         eprintln!("usage: library-read-cli reconcile|list|read|merge|export|export-song|bar-scores <root> [--state <file.json>] [--stubs]");
         std::process::exit(2);

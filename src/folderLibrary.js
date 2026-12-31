@@ -22,7 +22,7 @@ import { ConflictError, readText, writeText } from './storage/contract.js';
 import { storeSource } from './storage/packStore.js';
 import { writeMappingFile, writeSelected, writeAudio, writeStemGroup, writePinned, writeDefaultTab, writeSongFacts, writeSongMusicBrainz, writeTabTuning, writeTabDetails, fillTabDetails, writeSynthMidi } from './folderLibraryWrite.js';
 import { readSongJson, updateSongJson, putSongIndex } from './storage/songJson.js';
-import { slimSummary, readViewSyncs, applySyncs } from './storage/packSyncs.js';
+import { readViewSyncs, applySyncs } from './storage/packSyncs.js';
 import * as housekeeping from './folderLibraryHousekeeping.js';
 import { planFolderMove, planFolderDelete, runFolderMove, runFolderDelete, isInside } from './storage/pathMove.js';
 import { planBulkRemove, runBulkRemove } from './storage/bulkRemove.js';
@@ -189,7 +189,7 @@ const EMPTY = Object.freeze([]);
 
 /**
  * Backfills `song.json` `index` (`scores` and `packSummaries`) with what the read found lacking (`rows`: path -> the saved row, whose `upkeep` it is).
- * Safe to run after a desktop library read: uses `updateSongJson` (`ifVersion` + `mergeSongJson`) and skips unreadable or newer-version `song.json`s.
+ * Safe to run after a desktop library read: uses `updateSongJson` (`ifVersion` + merge) and skips unreadable or newer-version `song.json`s.
  */
 export async function backfillSongJsonIndex(store, roots, rows, { concurrency = 6 } = {}) {
     if (!store || !Array.isArray(roots) || !rows) return 0;
@@ -200,7 +200,7 @@ export async function backfillSongJsonIndex(store, roots, rows, { concurrency = 
         // a row kept from before the folder changed (it could not be read this time) says nothing about the files now
         if (!row?.upkeep || row.fingerprint !== r.fingerprint) continue;
         const { scores = [], packs = [], legacy = false } = row.upkeep;
-        if (scores.length || packs.length || legacy) tasks.push({ path: r.path, scores, packs: packs.map((p) => ({ ...p, summary: slimSummary(p.summary) })) });
+        if (scores.length || packs.length || legacy) tasks.push({ path: r.path, scores, packs });
     }
     if (!tasks.length) return 0;
     let at = 0, updated = 0;

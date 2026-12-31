@@ -51,3 +51,16 @@ test('the Allow changes switch is asked of the computer each time', async () => 
     changes = true;
     assert.equal(await window.__MT_REMOTE__.allowsChanges(), true);
 });
+
+test('the library rules are asked of the computer, and a refusal is an error', async () => {
+    const calls = [];
+    const window = load(async (url, options) => {
+        calls.push({ url, method: options.method, body: JSON.parse(options.body) });
+        return calls.length === 1 ? { ok: true, status: 200, json: async () => 'sg-Stems' } : { ok: false, status: 400, json: async () => ({ error: 'Unknown library rule: x' }) };
+    });
+    assert.equal(await window.__MT_REMOTE__.libraryRules('stemGroupId', { dir: 'Stems' }), 'sg-Stems');
+    assert.match(calls[0].url, /^\/__web\/rules\?/);
+    assert.equal(calls[0].method, 'POST');
+    assert.deepEqual(calls[0].body, { op: 'stemGroupId', args: { dir: 'Stems' } });
+    await assert.rejects(window.__MT_REMOTE__.libraryRules('x', {}), /Unknown library rule/);
+});

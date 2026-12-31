@@ -12,7 +12,8 @@ import { updateSongJson, stableStringify } from './storage/songJson.js';
 import { cleanLayoutName, uniqueName, foldName } from './storage/layoutNames.js';
 import { sha256 } from './mpak/core/index.js';
 import { saveStemsJson, newStemsJson } from './storage/stemsJson.js';
-import { stemGroupId, isTextTabId } from './storage/songView.js';
+import { isTextTabId } from './storage/songView.js';
+import { libraryRule } from './storage/libraryRules.js';
 import { cleanProvenance } from './provenance.js';
 
 const dec = (b) => new TextDecoder().decode(b);
@@ -345,5 +346,5 @@ export async function writeStemGroup(store, view, { groupName = 'Stems', mix = n
             written.push(i.file);
         } catch (err) { return fail(err instanceof ConflictError ? 'conflict' : (err?.message || 'error'), written, true); }
     }
-    return { ok: true, added: true, recordingId: stemGroupId(dir), dir, leadFile: items[0].file, files: items.map((i) => i.file) };
+    return { ok: true, added: true, recordingId: await libraryRule('stemGroupId', { dir }), dir, leadFile: items[0].file, files: items.map((i) => i.file) };
 }

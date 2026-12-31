@@ -10,7 +10,8 @@
 import { ConflictError } from './contract.js';
 import { cleanLayoutName, uniqueName, foldName, RESERVED_TOP_LEVEL, RESERVED_IN_SONG } from './layoutNames.js';
 import { updateSongJson, putSongIndex } from './songJson.js';
-import { packSummaryOfBytes, slimSummary } from './packSyncs.js';
+import { packSummaryOfBytes } from './packSyncs.js';
+import { libraryRule } from './libraryRules.js';
 import { sha256 } from '../mpak/core/index.js';
 import { isTextTabRel, textTabId } from './songView.js';
 import { tabProvenance } from '../provenance.js';
@@ -160,7 +161,7 @@ export async function addToSongFolder(store, { song = {}, path: into = null, sco
                 const file = await writeNew(pack.name || `${text(song.title) || 'Song'}.mpak`, bytes, 'Song.mpak');
                 packOut = { file, added: true };
                 const summary = pack.summary || await packSummaryOfBytes(bytes);
-                if (summary) indexPack = { file, size: bytes.byteLength, summary: slimSummary(summary) };
+                if (summary) indexPack = { file, size: bytes.byteLength, summary: await libraryRule('slimSummary', { summary }) };
                 for (const h of hashes) held.add(h);
             }
         }

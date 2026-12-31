@@ -1,5 +1,6 @@
 // Run with: node --test tests/folderLibrary.test.mjs
 // src/folderLibrary.js on the fake IndexedDB (tests/storage/fakeIndexedDb.mjs). Not run in a browser.
+import { libraryRule } from '../src/storage/libraryRules.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isFolderLibraryEnabled, installFolderLibraryHook, createCacheTable, backfillSongJsonIndex } from '../src/folderLibrary.js';
@@ -510,7 +511,9 @@ test('backfillSongJsonIndex removes the earlier index.packs and its sync points'
     const doc = { format: 'majestictab_song', version: 1, index: { packs: { 'Song.mpak': { size: 10, summary } } } };
     await store.write('Band/Album/Song/song.json', u8(JSON.stringify(doc, null, 2)));
     const roots = [{ path: 'Band/Album/Song', kind: 'song', hidden: false, files: [{ rel: 'Song.mpak', size: 10 }], scoreHashes: {} }];
-    const rows = new Map([['Band/Album/Song', { upkeep: { packs: [{ file: 'Song.mpak', size: 10, summary }], legacy: true } }]]);
+    // the read's upkeep carries the summaries with stubs for their points (library-read's run.rs)
+    const slim = await libraryRule('slimSummary', { summary });
+    const rows = new Map([['Band/Album/Song', { upkeep: { packs: [{ file: 'Song.mpak', size: 10, summary: slim }], legacy: true } }]]);
     assert.equal(await backfillSongJsonIndex(store, roots, rows), 1);
     const text = new TextDecoder().decode(await store.read('Band/Album/Song/song.json'));
     assert.ok(!text.includes('"points"') && !text.includes('"packs"'));

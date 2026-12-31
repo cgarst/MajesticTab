@@ -3,36 +3,37 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryStore } from './helpers/memoryStore.js';
 import { writeText, readText } from '../src/storage/contract.js';
-import {
-    parseSongJson, serializeSongJson, newSongJson, mergeSongJson, mergeStringSets, readSongJson, saveSongJson, updateSongJson, JsonDocError,
-} from '../src/storage/songJson.js';
-import { parseBookJson, serializeBookJson, updateBookJson, readBookJson, mergeBookJson } from '../src/storage/bookJson.js';
+import { newSongJson, readSongJson, saveSongJson, updateSongJson, formatOps, JsonDocError } from '../src/storage/songJson.js';
+import { updateBookJson, readBookJson } from '../src/storage/bookJson.js';
+
+const { parse: parseSongJson, serialize: serializeSongJson, merge: mergeSongJson } = formatOps('song');
+const { parse: parseBookJson, serialize: serializeBookJson, merge: mergeBookJson } = formatOps('book');
 
 const SHA_A = 'a'.repeat(64), SHA_B = 'b'.repeat(64), SHA_C = 'c'.repeat(64);
 const open = async () => { const s = createMemoryStore(); await s.open({ create: true }); return s; };
 const F = 'Artist/Album/Song';
 
-test('a minimal song.json parses, missing sections read as empty, and unknown fields survive a round trip', () => {
-    const { doc, problems, readOnly } = parseSongJson('{"format":"majestictab_song","version":1,"x-future":{"a":1}}');
+test('a minimal song.json parses, missing sections read as empty, and unknown fields survive a round trip', async () => {
+    const { doc, problems, readOnly } = (await parseSongJson('{"format":"majestictab_song","version":1,"x-future":{"a":1}}'));
     assert.deepEqual(problems, []);
     assert.equal(readOnly, false);
     assert.deepEqual(doc.tabs, {});
     assert.deepEqual(doc.recordings, []);
-    assert.deepEqual(parseSongJson(serializeSongJson(doc)).doc['x-future'], { a: 1 });
-    assert.ok(serializeSongJson(doc).endsWith('\n'));
+    assert.deepEqual((await parseSongJson((await serializeSongJson(doc)))).doc['x-future'], { a: 1 });
+    assert.ok((await serializeSongJson(doc)).endsWith('\n'));
 });
 
-test('files the app cannot use are reported, not guessed', () => {
-    assert.deepEqual(parseSongJson('not json').problems, ['not-json']);
-    assert.deepEqual(parseSongJson('{"format":"other","version":1}').problems, ['wrong-format']);
-    assert.equal(parseSongJson('{"format":"other","version":1}').doc, null);
-    const newer = parseSongJson('{"format":"majestictab_song","version":2}');
+test('files the app cannot use are reported, not guessed', async () => {
+    assert.deepEqual((await parseSongJson('not json')).problems, ['not-json']);
+    assert.deepEqual((await parseSongJson('{"format":"other","version":1}')).problems, ['wrong-format']);
+    assert.equal((await parseSongJson('{"format":"other","version":1}')).doc, null);
+    const newer = (await parseSongJson('{"format":"majestictab_song","version":2}'));
     assert.deepEqual(newer.problems, ['newer-version']);
     assert.equal(newer.readOnly, true);
     assert.ok(newer.doc, 'a newer version is read as far as it is understood');
 });
 
-test('entries that fail a check are reported and kept, never filtered out', () => {
+test('entries that fail a check are reported and kept, never filtered out', async () => {
     const text = JSON.stringify({
         format: 'majestictab_song', version: 1,
         tabs: { [SHA_A]: { label: 'ok' }, 'not-a-hash': { label: 'odd' } },
@@ -44,7 +45,7 @@ test('entries that fail a check are reported and kept, never filtered out', () =
         sync: [{ recording: 'bk', score: SHA_A, file: 'elsewhere/x.json' }],
         selected: { original: 'gone' },
     });
-    const { doc, problems } = parseSongJson(text);
+    const { doc, problems } = (await parseSongJson(text));
     assert.ok(problems.includes('tab-key-not-sha256:not-a-hash'));
     assert.ok(problems.includes('recording-id-not-spec-safe:yt:abc123'), 'the colon id is kept and reported, not rewritten');
     assert.ok(problems.includes('unsafe-path:../outside.flac'));
@@ -56,8 +57,9 @@ test('entries that fail a check are reported and kept, never filtered out', () =
     assert.equal(Object.keys(doc.tabs).length, 2);
 });
 
-test('mergeStringSets keeps their additions and ours, and honours our deletions', () => {
-    assert.deepEqual(mergeStringSets(['a', 'b'], ['a', 'c'], ['a', 'b', 'd']).sort(), ['a', 'c', 'd']);
+test('the sets of a merge keep their additions and ours, and honour our deletions', async () => {
+    const doc = (ignored) => ({ ...newSongJson(), ignored });
+    assert.deepEqual((await mergeSongJson(doc(['a', 'b']), doc(['a', 'c']), doc(['a', 'b', 'd']))).ignored.sort(), ['a', 'c', 'd']);
 });
 
 test('a first write creates the file only when none exists', async () => {
@@ -104,16 +106,16 @@ test('single values take the later write only where it changed them', async () =
     const base = { ...newSongJson(), defaultTab: SHA_A, selected: { original: 'r1', backing: 'r2' } };
     const ours = { ...base, defaultTab: SHA_B, selected: { original: 'r1', backing: 'r3' } };
     const theirs = { ...base, defaultTab: SHA_C, selected: { original: 'r9', backing: 'r2' } };
-    const m = mergeSongJson(base, ours, theirs);
+    const m = (await mergeSongJson(base, ours, theirs));
     assert.equal(m.defaultTab, SHA_B);
     assert.deepEqual(m.selected, { original: 'r9', backing: 'r3' });
 });
 
-test('an entry we removed from our copy stays removed, and one they removed but we edited is kept', () => {
+test('an entry we removed from our copy stays removed, and one they removed but we edited is kept', async () => {
     const base = { ...newSongJson(), tabs: { [SHA_A]: { label: 'a' }, [SHA_B]: { label: 'b' } }, ignored: ['x'] };
     const ours = { ...base, tabs: { [SHA_B]: { label: 'b2' } }, ignored: [] };
     const theirs = { ...base, tabs: { [SHA_A]: { label: 'a' } }, ignored: ['x', 'y'] };
-    const m = mergeSongJson(base, ours, theirs);
+    const m = (await mergeSongJson(base, ours, theirs));
     assert.deepEqual(m.tabs, { [SHA_B]: { label: 'b2' } });
     assert.deepEqual(m.ignored, ['y']);
 });
@@ -148,18 +150,18 @@ test('a conflict against a file the other writer left unreadable stops instead o
 });
 
 test('book.json: parse, keep unknown fields, merge pdfs and ignored from two clients', async () => {
-    const parsed = parseBookJson('{"format":"majestictab_book","version":1,"book":{"title":"Fake Book"},"extra":3}');
+    const parsed = (await parseBookJson('{"format":"majestictab_book","version":1,"book":{"title":"Fake Book"},"extra":3}'));
     assert.deepEqual(parsed.doc.pdfs, {});
-    assert.ok(serializeBookJson(parsed.doc).includes('"extra": 3'));
-    assert.deepEqual(parseBookJson('{"format":"majestictab_song","version":1}').problems, ['wrong-format']);
-    assert.ok(parseBookJson('{"format":"majestictab_book","version":1,"pdfs":{"zz":{}}}').problems.includes('pdf-key-not-sha256:zz'));
+    assert.ok((await serializeBookJson(parsed.doc)).includes('"extra": 3'));
+    assert.deepEqual((await parseBookJson('{"format":"majestictab_song","version":1}')).problems, ['wrong-format']);
+    assert.ok((await parseBookJson('{"format":"majestictab_book","version":1,"pdfs":{"zz":{}}}')).problems.includes('pdf-key-not-sha256:zz'));
 
     const s = await open();
     const dir = 'Artist/Album/Books/Fake Book';
     await updateBookJson(s, dir, (d) => { d.book = { title: 'Fake Book' }; d.pdfs[SHA_A] = { label: 'Vol 1', pages: 300 }; });
     const a = await readBookJson(s, dir), b = await readBookJson(s, dir);
     await updateBookJson(s, dir, (d) => { d.pdfs[SHA_B] = { label: 'Vol 2' }; d.ignored.push('a.jpg'); });
-    const merged = mergeBookJson(a.doc, { ...a.doc, pdfs: { ...a.doc.pdfs, [SHA_C]: { label: 'Vol 3' } }, ignored: ['b.jpg'] }, (await readBookJson(s, dir)).doc);
+    const merged = (await mergeBookJson(a.doc, { ...a.doc, pdfs: { ...a.doc.pdfs, [SHA_C]: { label: 'Vol 3' } }, ignored: ['b.jpg'] }, (await readBookJson(s, dir)).doc));
     assert.deepEqual(Object.keys(merged.pdfs).sort(), [SHA_A, SHA_B, SHA_C]);
     assert.deepEqual(merged.ignored.sort(), ['a.jpg', 'b.jpg']);
     assert.equal(b.doc.pdfs[SHA_A].pages, 300);
