@@ -661,7 +661,9 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         rig::rig_select,
         #[cfg(target_os = "linux")]
         rig::rig_transpose,
+        #[cfg(target_os = "linux")]
         rig::rig_volume,
+        #[cfg(target_os = "linux")]
         rig::rig_backing,
         #[cfg(target_os = "linux")]
         rig::rig_status,
