@@ -670,7 +670,7 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         #[cfg(target_os = "linux")]
         rig::rig_measure,
         #[cfg(target_os = "linux")]
-        rig::rig_fit,
+        
         #[cfg(target_os = "linux")]
         rig::rig_pick_capture,
         #[cfg(target_os = "linux")]

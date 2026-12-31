@@ -17,7 +17,7 @@ import { adopt, adoptPreset, exportRigBytes, readCapture, findSongRig, readPick,
 import { showToast } from '../utils/toast.js';
 import { addRig, chooseRig, isEdited, readRigs, removeRig, renameRig, revertRig, saveRig, storedRig } from './rigs.js';
 import { PEDALS, PRESET_KNOBS } from './pedals.js';
-import { findAdaptTuning, getTabAdaptPref } from '../utils/tabAdapter.js';
+import { getTabAdaptPref } from '../utils/tabAdapter.js';
 import { rigHtml, shown, turn, volumeText } from './rigView.js';
 
 const STORE = 'majestictab_rig';
@@ -490,42 +490,14 @@ function songParts() {
     return { guitars: current.guitars, ranges: ranges(toneMapNow(current), fixed), fixed: Object.keys(fixed).length > 0 };
 }
 
-/** The open strings of the tab's main guitar, lowest first: an electric rhythm part before any other. */
-function tabTuning() {
-    const score = fretboardController?.activeScore;
-    if (!score || !fretboardController.isScoreAvailable) return null;
-    const parts = guitarParts(score);
-    const electric = parts.filter((t) => (t.originalProgram ?? t.playbackInfo?.program) >= 26);
-    const main = electric.find((t) => /rhythm/i.test(t.name)) || electric[0] || parts[0];
-    const staff = main?.staves.find((s) => !s.isPercussion);
-    // The file's own strings, whatever the reader shows
-    const notes = staff?._originalTunings?.length ? staff._originalTunings : staff?.stringTuning?.tunings?.length ? staff.stringTuning.tunings : staff?.tuning;
-    return notes?.length >= 6 ? [...notes].reverse() : null;
-}
-
-/**
- * Guitar's "Shift my sound": the tab stays as written and the guitar in your hands, in the tuning picked there, is
- * shifted to its tuning. Says how, under the choice.
- */
+/** Guitar's "Shift my sound": the shift worked out for the tab on screen (utils/tabAdapter.js, soundFit). */
 async function followTuning() {
     const pref = getTabAdaptPref(window.gpState?.currentFile);
-    const guitar = pref?.method === 'sound' ? findAdaptTuning(pref.tuningName) : null;
-    const tab = guitar ? tabTuning() : null;
-    let shift = 0;
-    let note = '';
-    if (guitar && tab) {
-        const fit = await invoke('rig_fit', { guitar: [...guitar.midi].reverse(), tab });
-        shift = fit.semitones;
-        const signed = (n) => `${n > 0 ? 'up' : 'down'} ${Math.abs(n)}`;
-        note = shift ? `Your sound is shifted ${signed(shift)}` : 'No shift needed';
-        for (const [string, by] of fit.retune) note += ` · retune string ${string} ${signed(by)}`;
-        if (!running) note += ' · turn the rig on to hear it';
-    }
+    const score = window.gpState?.canvases?.[0]?.api?.score;
+    const shift = pref?.method === 'sound' ? score?._adaptSummary?.soundShift || 0 : 0;
     const moved = shift !== semitones;
     semitones = shift;
     if (moved && running) await invoke('rig_transpose', { semitones });
-    const el = $('adaptSummary');
-    if (guitar && el) el.textContent = note;
 }
 
 /**

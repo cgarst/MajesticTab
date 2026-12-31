@@ -10,7 +10,6 @@ pub mod preset;
 #[cfg(target_os = "linux")]
 pub mod route;
 pub mod shift;
-pub mod tuning;
 
 pub use calibration::Calibration;
 pub use engine::{Engine, MAX_BLOCK, SAMPLE_RATE};

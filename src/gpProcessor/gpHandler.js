@@ -1189,6 +1189,16 @@ function describeAdaptation(summary, pref) {
     const tuning = findAdaptTuning(pref.tuningName);
     const fromName = formatTuningFromMidi(summary.from);
     const parts = [];
+    const signed = (n) => `${n > 0 ? 'up' : 'down'} ${Math.abs(n)}`;
+    if (pref.method === 'sound') {
+        parts.push(summary.soundShift ? `Your sound is shifted ${signed(summary.soundShift)}` : 'No shift needed');
+        for (const [string, by] of summary.retune) parts.push(`retune string ${string} ${signed(by)}`);
+        if (summary.refingered) parts.push('tab rewritten to reach its lowest notes');
+        if (summary.remapped) parts.push(`${summary.remapped} note${summary.remapped === 1 ? '' : 's'} moved to another string`);
+        if (summary.unplayable) parts.push(`${summary.unplayable} out of range`);
+        parts.push('heard with the rig on');
+        return parts.join(' · ');
+    }
     if (fromName) parts.push(`Adapted from ${fromName}`);
     if (pref.method === 'transpose') {
         const toName = tuning?.shortName || 'your tuning';

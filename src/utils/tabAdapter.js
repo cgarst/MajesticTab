@@ -419,15 +419,63 @@ function adaptStaff(track, staff, pref, tuning) {
 }
 
 /**
+ * "Shift my sound": how far the guitar rig shifts the player's sound for this tab. Tunings are open strings, highest
+ * first, matched from the top. Strings that differ from the common shift are the player's to retune. When the tab goes
+ * lower than the guitar can then reach (it has strings the guitar lacks), the whole guitar is shifted down far enough
+ * for the lowest note instead, and the tab needs refingering for it.
+ */
+export function soundFit(guitar, tab, lowest) {
+    const shared = Math.min(guitar.length, tab.length);
+    const offsets = Array.from({ length: shared }, (_, i) => tab[i] - guitar[i]);
+    const count = (x) => offsets.filter((o) => o === x).length;
+    const common = offsets.reduce((best, o) => (count(o) > count(best) || (count(o) === count(best) && Math.abs(o) < Math.abs(best)) ? o : best), offsets[0] || 0);
+    const reach = Math.min(...guitar.map((open, i) => (i < shared ? tab[i] : open + common)));
+    if (lowest < reach) return { semitones: Math.max(-12, Math.min(common, lowest - Math.min(...guitar))), retune: [], refinger: true };
+    return { semitones: common, retune: offsets.flatMap((o, i) => (o === common ? [] : [[i + 1, o - common]])), refinger: false };
+}
+
+/** The tab's side of soundFit: the tuning of the guitar staff that goes lowest, and how low that is. */
+function lowestOfScore(score, instrumentMode) {
+    const staves = getPitchedStaves(score, instrumentMode);
+    // Vocals are often written on strings too, so guitar sounds are taken first
+    const guitars = staves.filter(({ track }) => track.playbackInfo?.program >= 24 && track.playbackInfo?.program <= 31);
+    let low = null;
+    for (const { staff } of guitars.length ? guitars : staves) {
+        const tunings = staff.stringTuning.tunings || [];
+        if (!tunings.length) continue;
+        let note = Infinity;
+        forEachNote(staff, (beat, notes) => {
+            for (const n of notes) {
+                if (isStringedNote(n) && n.string >= 1 && n.string <= tunings.length) note = Math.min(note, tunings[tunings.length - n.string] + n.fret + (staff.capo || 0));
+            }
+        });
+        if (note !== Infinity && (!low || note < low.lowest)) low = { tunings: [...tunings], lowest: note };
+    }
+    return low;
+}
+
+/**
  * Applies (or, with a null pref, removes) the adaptation on every pitched staff of the active
  * instrument. Returns a summary of what changed, or null when nothing was adapted.
  */
 export function applyScoreAdaptation(score, pref, instrumentMode = getInstrumentMode()) {
     if (!score || !Array.isArray(score.tracks)) return null;
     restoreScoreAdaptation(score, instrumentMode);
-    // 'sound' leaves the tab as written: the guitar rig shifts the player's sound to it instead (rig/rig.js)
-    const tuning = pref?.enabled && pref.method !== 'sound' ? findAdaptTuning(pref.tuningName) : null;
+    let tuning = pref?.enabled ? findAdaptTuning(pref.tuningName) : null;
     if (!tuning) return null;
+
+    // 'sound': the guitar rig shifts the player's sound (rig/rig.js). The tab stays as written unless it goes too low
+    let sound = null;
+    if (pref.method === 'sound') {
+        const low = lowestOfScore(score, instrumentMode);
+        if (!low) return null;
+        const fit = soundFit(tuning.midi, low.tunings, low.lowest);
+        sound = { soundShift: fit.semitones, retune: fit.retune, refingered: fit.refinger };
+        if (!fit.refinger) return { notes: 0, remapped: 0, unplayable: 0, harmonics: 0, capo: 0, from: low.tunings, to: low.tunings, ...sound };
+        // Refinger for the guitar as it will sound
+        tuning = { shortName: `${tuning.shortName}, down ${-fit.semitones}`, midi: tuning.midi.map((m) => m + fit.semitones) };
+        pref = { ...pref, method: 'shift' };
+    }
 
     const total = { notes: 0, remapped: 0, unplayable: 0, harmonics: 0, capo: 0, from: null, to: tuning.midi };
     let adapted = false;
@@ -454,5 +502,5 @@ export function applyScoreAdaptation(score, pref, instrumentMode = getInstrument
         adapted = true;
     }
     if (adapted && pref.method === 'transpose') transposeRemainingStaves(score, adaptedStaves, semitones);
-    return adapted ? total : null;
+    return adapted ? { ...total, ...sound } : null;
 }

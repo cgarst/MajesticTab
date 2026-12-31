@@ -250,18 +250,6 @@ pub async fn rig_measure(state: State<'_, Rig>) -> Result<Level, String> {
     Ok(Level { peak, gain_db, clipped })
 }
 
-#[derive(Serialize)]
-pub struct Fit {
-    semitones: i32,
-    retune: Vec<(usize, i32)>,
-}
-
-#[tauri::command]
-pub fn rig_fit(guitar: Vec<u8>, tab: Vec<u8>) -> Fit {
-    let fit = rig::tuning::fit(&guitar, &tab);
-    Fit { semitones: fit.semitones, retune: fit.retune }
-}
-
 /// A free name in `dir` for this capture: its own, or numbered when another file has it.
 /// A kept capture's bytes, for a rig file, a pack or a song's folder.
 #[tauri::command]
