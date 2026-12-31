@@ -441,23 +441,32 @@ function applyBacking() {
 
 let androidAsking = null;
 
-/** Android: asks for the microphone, and names the interface or headset the guitar is plugged into. */
-async function androidDevice() {
+/** The inputs and outputs to choose from. Android's come from the activity. */
+async function loadDevices() {
+    const found = await invoke('rig_devices');
+    devices = window.AndroidRig ? { ...found, ...JSON.parse(window.AndroidRig.devices()), android: true } : found;
+}
+
+/** Android: asks for the microphone, and turns the chosen devices into AAudio's ids for them. */
+async function androidDevice({ input, output }) {
     androidAsking ||= new Promise((resolve) => {
         window.__onAndroidRigPermission = resolve;
         window.AndroidRig.requestPermission();
     }).finally(() => { androidAsking = null; });
     if (!await androidAsking) throw 'Allow MajesticTab to use the microphone in the Settings app';
-    const found = JSON.parse(window.AndroidRig.devices());
-    if (!found.input) throw "Plug your guitar's audio interface into this device";
-    return found;
+    const { inputs, outputs } = JSON.parse(window.AndroidRig.devices());
+    // With nothing chosen, or the chosen one unplugged: the best input, and a USB output or the system's own
+    const from = inputs.find((d) => d.id === input) || inputs[0];
+    if (!from) throw "Plug your guitar's audio interface into this device";
+    const to = outputs.find((d) => d.id === output) || outputs.find((d) => d.usb);
+    return { input: from.device, output: to?.device || '' };
 }
 
 async function apply() {
     try {
         prepareAudioBridge();
         const wanted = config();
-        if (window.AndroidRig) wanted.device = { ...wanted.device, ...await androidDevice() };
+        if (window.AndroidRig) wanted.device = { ...wanted.device, ...await androidDevice(wanted.device) };
         const sound = await invoke('rig_apply', { config: wanted });
         setAudioBridge(sound.bridge);
         turnDown = sound.turn_down;
@@ -1172,7 +1181,7 @@ export async function openRigModal() {
     firstSamples();
     queueLibrary();
     try {
-        devices = await invoke('rig_devices');
+        await loadDevices();
     } catch (error) {
         message = String(error);
     }

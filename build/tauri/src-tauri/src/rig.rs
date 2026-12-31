@@ -8,7 +8,8 @@
 //! macOS shares the output, and nothing there can move the webview's sound to another one, so the page only turns it
 //! down when it plays where the guitar does (audioBridge.js). iOS is the same, and the system chooses the input and the
 //! output there: the app sets up the audio session (rig_ios.rs) and stops the rig when the input moves.
-//! Android is like iOS there, but the activity names the devices (android-MainActivity.kt, `AndroidRig`), asks for the
+//! Android is like iOS there, but the input and output can be chosen: the activity lists them
+//! (android-MainActivity.kt, `AndroidRig`), asks for the
 //! microphone and says the rig is not for TVs; rig/src/live/aaudio.rs opens them.
 
 use std::path::{Path, PathBuf};
@@ -169,7 +170,7 @@ pub struct Devices {
     /// The app's other sound can be moved to an output of its own.
     moves: bool,
     default_output: String,
-    /// The system chooses the input and output (iOS, Android).
+    /// The system chooses the input and output (iOS).
     fixed: bool,
 }
 
@@ -217,7 +218,7 @@ pub async fn rig_devices() -> Result<Devices, String> {
         exclusive: live::EXCLUSIVE,
         moves: cfg!(target_os = "linux"),
         default_output: live::default_output(),
-        fixed: cfg!(any(target_os = "ios", target_os = "android")),
+        fixed: cfg!(target_os = "ios"),
     })
 }
 

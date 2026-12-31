@@ -182,7 +182,7 @@ pub fn devices() -> Result<(Vec<Device>, Vec<Device>), String> {
         }
         Ok((inputs, outputs))
     }
-    // The system routes the devices (see aaudio.rs)
+    // The activity lists them (android-MainActivity.kt)
     #[cfg(target_os = "android")]
     return Ok(Default::default());
     #[cfg(not(any(windows, target_os = "android")))]

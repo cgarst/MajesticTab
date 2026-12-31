@@ -152,18 +152,38 @@ class MainActivity : TauriActivity() {
     }
   }
 
-  // The interface or wired headset to play through, by AAudio device id. The phone's own microphone and Bluetooth
-  // are left out: they would howl, or lag too far to play through.
+  // The inputs and outputs NAM Rig can be given, best first. An id names a device by its kind and product, which
+  // stays the same when it is plugged in again; `device` is AAudio's id for it now. The phone's own microphone and
+  // Bluetooth inputs are left out: they would howl, or lag too far to play through.
   private fun rigDevices(): String {
     val audio = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
-    val usb = intArrayOf(android.media.AudioDeviceInfo.TYPE_USB_DEVICE, android.media.AudioDeviceInfo.TYPE_USB_HEADSET)
-    val inputs = audio.getDevices(android.media.AudioManager.GET_DEVICES_INPUTS)
-    val input = inputs.firstOrNull { it.type in usb }
-      ?: inputs.firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET }
-    val output = audio.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type in usb }
+    fun list(direction: Int, kinds: Map<Int, String?>): org.json.JSONArray {
+      val order = kinds.keys.toList()
+      val usb = setOf(android.media.AudioDeviceInfo.TYPE_USB_DEVICE, android.media.AudioDeviceInfo.TYPE_USB_HEADSET)
+      return org.json.JSONArray(audio.getDevices(direction).filter { it.type in kinds }.sortedBy { order.indexOf(it.type) }
+        // A built-in or wired device's product name is the phone's model: its kind says more
+        .distinctBy { "${it.type}:${it.productName}" }
+        .map { d ->
+          org.json.JSONObject().put("id", "${d.type}:${d.productName}").put("name", kinds[d.type] ?: d.productName.toString())
+            .put("device", d.id.toString()).put("usb", d.type in usb)
+        })
+    }
     return org.json.JSONObject()
-      .put("input", input?.id?.toString() ?: "")
-      .put("output", output?.id?.toString() ?: "")
+      .put("inputs", list(android.media.AudioManager.GET_DEVICES_INPUTS, mapOf(
+        android.media.AudioDeviceInfo.TYPE_USB_DEVICE to null,
+        android.media.AudioDeviceInfo.TYPE_USB_HEADSET to null,
+        android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET to "Wired headset",
+      )))
+      .put("outputs", list(android.media.AudioManager.GET_DEVICES_OUTPUTS, mapOf(
+        android.media.AudioDeviceInfo.TYPE_USB_DEVICE to null,
+        android.media.AudioDeviceInfo.TYPE_USB_HEADSET to null,
+        android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET to "Wired headset",
+        android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES to "Wired headphones",
+        android.media.AudioDeviceInfo.TYPE_LINE_ANALOG to "Line out",
+        android.media.AudioDeviceInfo.TYPE_HDMI to null,
+        android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER to "Speaker",
+        android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP to null,
+      )))
       .toString()
   }
 

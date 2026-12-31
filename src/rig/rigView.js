@@ -294,8 +294,8 @@ function soundView({ settings, devices, running, calibrating, latency }) {
     const system = hasAsio ? field('Audio system', `<select class="form-select" data-system data-f="system">${option('', 'WASAPI', asio ? 'asio' : '')}${option('asio', 'ASIO®', asio ? 'asio' : '')}</select>`) : '';
     const ends = asio
         ? field('Driver', select('asio', `<option value="">Choose your interface</option>${ofKind(devices.inputs).map((x) => option(x.id, x.name, d.input)).join('')}`))
-        : `${field('Input', select('input', `<option value="">Choose your guitar's input</option>${ofKind(devices.inputs).map((x) => option(x.id, x.name, d.input)).join('')}`))}
-      ${field('Output', select('output', `<option value="">System default</option>${ofKind(devices.outputs).map((x) => option(x.id, x.name, d.output)).join('')}`))}`;
+        : `${field('Input', select('input', `<option value="">${devices.android ? 'Automatic' : "Choose your guitar's input"}</option>${ofKind(devices.inputs).map((x) => option(x.id, x.name, d.input)).join('')}`))}
+      ${field('Output', select('output', `<option value="">${devices.android ? 'Automatic' : 'System default'}</option>${ofKind(devices.outputs).map((x) => option(x.id, x.name, d.output)).join('')}`))}`;
     const chosen = devices.fixed
         ? '<p class="rig-note">NAM Rig plays through the audio interface or headset plugged into this device.</p>'
         : ends;
@@ -324,6 +324,8 @@ const level = (key, label, db, min, max) => `<label class="rig-volume">${label}<
 
 /** Whether the app's other sound shares the guitar's output: only then is there a balance to set. */
 const together = ({ background: to, device }, devices) => {
+    // Android plays the app's sound wherever the system does, which no chosen output's id can be checked against
+    if (devices.android) return true;
     // Where the rig takes its output over, the app's sound is mixed in when that output is the one it plays on
     // Where nothing can move the app's sound, it stays on the system's default
     if (!devices.moves) return !device.output || device.output === devices.default_output;
