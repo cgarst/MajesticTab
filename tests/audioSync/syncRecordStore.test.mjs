@@ -1,9 +1,12 @@
 // Run with: node --test tests/audioSync/syncRecordStore.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as fflate from 'fflate';
+import { createRequire } from 'node:module';
 import { packValue, unpackValue } from '../../src/audioSync/syncRecordStore.js';
 import { saveRecord, loadRecord, listRecords } from '../../src/audioSync/syncStore.js';
+
+// The app's own pinned copy, installed with its build dependencies (npm ci in build/tauri)
+const fflate = createRequire(new URL('../../build/tauri/package.json', import.meta.url))('fflate');
 
 const points = Array.from({ length: 700 }, (_, i) => ({ id: `p_${i}`, page: 1 + (i % 40), x: 0.12431, y: 0.07143, timeMs: 5000 + i * 1593, source: 'manual' }));
 const text = JSON.stringify({ version: 2, media: { kind: 'local', audioId: 'u1' }, anchorType: 'pdf', points, savedAt: 1 });

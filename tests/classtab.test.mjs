@@ -3,11 +3,14 @@
 // With CLASSTAB_ZIP=/path/to/classtab.zip it also checks the real archive's counts.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import * as fflate from 'fflate';
+import { createRequire } from 'node:module';
 import { parseClasstabIndex, catalogCounts, decodeEntities } from '../src/classtab/parse.js';
 import { browse, composerList, pieceFacts, composerEras, catalogEras } from '../src/classtab/catalog.js';
 import { readCatalogFromZip, diffCatalogs, getCatalogRecord, installArchive, readArchiveEntry, removeArchive, ARCHIVE_PATH } from '../src/classtab/archive.js';
 import { createMemoryStore } from './helpers/memoryStore.js';
+
+// The app's own pinned copy, installed with its build dependencies (npm ci in build/tauri)
+const fflate = createRequire(new URL('../build/tauri/package.json', import.meta.url))('fflate');
 
 globalThis.fflate = fflate;
 
