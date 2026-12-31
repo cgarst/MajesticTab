@@ -196,6 +196,13 @@ function songView({ settings, parts, width, song }) {
 /** An ASIO device's id starts like this; its driver serves the input and the output together. */
 export const isAsio = (id) => String(id || '').startsWith('asio:');
 
+/** 'asio' or '' (the system's own): what the chosen devices are on, else what was picked. ASIO until then, where a
+ * driver for it is installed. */
+export function systemOf(d, devices) {
+    if (d.input || d.output) return isAsio(d.input) || isAsio(d.output) ? 'asio' : '';
+    return d.system ?? (devices.inputs.some((x) => isAsio(x.id)) ? 'asio' : '');
+}
+
 /** Steinberg asks for its mark wherever ASIO is chosen. */
 const asioMark = `<p class="rig-note rig-asio-mark"><img src="img/asio-compatible.svg" width="65" height="60" alt="ASIO compatible">
   <span>ASIO is a registered trademark of Steinberg Media Technologies GmbH.</span></p>`;
@@ -246,7 +253,7 @@ function latencyView({ step, report, error }) {
 function soundView({ settings, devices, running, calibrating, latency }) {
     if (latency) return latencyView(latency);
     const d = settings.device;
-    const asio = isAsio(d.input) || isAsio(d.output);
+    const asio = systemOf(d, devices) === 'asio';
     const buffers = (asio ? devices.asio_buffers : devices.buffers) || [64, 128, 256];
     // A size from another system shows as the next one up, which is what the driver gives
     const shown = buffers.find((n) => n >= d.buffer) || buffers.at(-1);

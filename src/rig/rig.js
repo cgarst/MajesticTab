@@ -19,7 +19,7 @@ import { showToast } from '../utils/toast.js';
 import { addRig, chooseRig, isEdited, readRigs, removeRig, renameRig, revertRig, saveRig, storedRig } from './rigs.js';
 import { PEDALS, PRESET_KNOBS } from './pedals.js';
 import { getTabAdaptPref } from '../utils/tabAdapter.js';
-import { isAsio, rigHtml, shown, turn, volumeText } from './rigView.js';
+import { isAsio, rigHtml, shown, systemOf, turn, volumeText } from './rigView.js';
 
 const STORE = 'majestictab_rig';
 // The dock's Full band | Backing | Guitars buttons, by part
@@ -729,11 +729,12 @@ function leaveLatency() {
 /** Each audio system keeps its own choice of devices. */
 function chooseSystem(system) {
     const { input, output } = settings.device;
-    const was = isAsio(input) || isAsio(output) ? 'asio' : 'wasapi';
+    const was = systemOf(settings.device, devices) || 'wasapi';
     const kept = { ...settings.device.kept, [was]: { input, output } };
     const only = devices.inputs.filter((x) => isAsio(x.id));
     const first = system === 'asio' && only.length === 1 ? { input: only[0].id, output: only[0].id } : { input: '', output: '' };
-    settings.device = { ...settings.device, ...(kept[system || 'wasapi'] || first), kept };
+    const last = kept[system || 'wasapi'];
+    settings.device = { ...settings.device, ...(last?.input ? last : first), system, kept };
 }
 
 /** Closes the Add pedal menu, letting it fade out first. */
@@ -957,7 +958,11 @@ function onChange(e) {
     else if ('system' in d) {
         chooseSystem(el.value);
         // No device yet on that system: nothing to move the rig to
-        if (running && !settings.device.input) stop().catch(() => {});
+        if (running && !settings.device.input) {
+            save();
+            stop().catch(() => {});
+            return;
+        }
     }
     else if (d.device === 'asio') settings.device = { ...settings.device, input: el.value, output: el.value };
     else if ('partOn' in d) settings.part = el.value;
