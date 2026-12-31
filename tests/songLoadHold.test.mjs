@@ -10,7 +10,8 @@ test('a quick read starts no task; slow reads close together share one', async (
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const calls = [];
     const had = globalThis.window;
-    globalThis.window = { AndroidBackgroundTasks: { begin: (id, kind, title, detail) => calls.push(['begin', kind, detail]), update() {}, end: (id, outcome) => calls.push(['end', outcome]) } };
+    // canRequestNotificationPermission is asked only when the permission question is about to be put (notificationPermission.js)
+    globalThis.window = { AndroidBackgroundTasks: { begin: (id, kind, title, detail) => calls.push(['begin', kind, detail]), update() {}, end: (id, outcome) => calls.push(['end', outcome]), canRequestNotificationPermission: () => { calls.push(['ask']); return false; } } };
     try {
         assert.equal(await holdForSongLoad('A', async () => 1), 1);
         t.mock.timers.tick(SONG_LOAD_DELAY_MS * 2);
@@ -28,7 +29,7 @@ test('a quick read starts no task; slow reads close together share one', async (
         await assert.rejects(second);
         await tick();
         t.mock.timers.tick(SONG_LOAD_LINGER_MS);
-        assert.deepEqual(calls, [['begin', 'song', 'B'], ['end', 'done']]);
+        assert.deepEqual(calls, [['begin', 'song', 'B'], ['end', 'done'], ['ask']]);   // asked only once the slow load is over
     } finally { globalThis.window = had; }
 });
 

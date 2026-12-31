@@ -36,7 +36,7 @@ const NOOP_HANDLE = Object.freeze({
 
 /**
  * Android shows a task's notification only with permission: explains that and asks, once per device (notificationPermission.js).
- * For work whose task does not ask by itself (the first library read, whose task is mostly the native side's). No-op elsewhere.
+ * For work whose task does not ask by itself (the first library read, whose task is mostly the native side's, and a slow song load, once it is in). No-op elsewhere.
  */
 export function askToShowBackgroundTasks() {
     maybePromptNotificationPermission(androidBridge());
@@ -77,7 +77,7 @@ export function startBackgroundTask({
             cancelHandlers.delete(taskId);
             return NOOP_HANDLE;
         }
-        if (kind !== 'library' && kind !== 'song') {   // opening a song never asks a question
+        if (kind !== 'library' && kind !== 'song') {   // opening a song asks no question: songLoadHold.js asks after a slow one
             maybePromptNotificationPermission(api);
         }
 

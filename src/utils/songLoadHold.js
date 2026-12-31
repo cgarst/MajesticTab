@@ -1,12 +1,13 @@
 // songLoadHold.js
 // Keeps a slow read of a song (from a cloud folder: the file is downloaded first) going when the phone app is left or the screen is locked.
 // The read runs under the platform's background task (backgroundTask.js, kind 'song'). A read that is done quickly starts none, so a song
-// that is on the device shows nothing. A song is several reads (the score, then each recording or stem), so the task is kept over the gap
+// that is on the device shows nothing. After a slow one, Android is asked (once per device) to allow the notification, so the
+// question never holds up opening the song. A song is several reads (the score, then each recording or stem), so the task is kept over the gap
 // between them: Android does not let a new one start once the app is in the background.
 // iOS may suspend the page in the background, so there the download is not left to these reads: fetchSongFiles has the app ask for all of the
 // song's files at once, and the native side waits for them under its own task (song_fetch_ios.rs), or, from a library server,
 // downloads them itself (server_fetch_commands.rs; on Android too, under the task held here until the last file is in).
-import { startBackgroundTask } from './backgroundTask.js';
+import { startBackgroundTask, askToShowBackgroundTasks } from './backgroundTask.js';
 import { isIOSDevice } from './iosAudioUnlock.js';
 
 export const SONG_LOAD_DELAY_MS = 500;
@@ -56,7 +57,7 @@ export async function holdForSongLoad(title, read) {
         if (!--pending) {
             clearTimeout(startTimer);
             startTimer = null;
-            if (task) endTimer = setTimeout(() => { task?.end('done'); task = null; shown = null; }, SONG_LOAD_LINGER_MS);
+            if (task) endTimer = setTimeout(() => { task?.end('done'); task = null; shown = null; askToShowBackgroundTasks(); }, SONG_LOAD_LINGER_MS);
             else shown = null;
         }
     }
