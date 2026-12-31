@@ -52,9 +52,6 @@ pub struct Config {
     /// Where the rest of the app's sound goes while the rig runs: empty with the rig, "default", or an output's id.
     #[serde(default)]
     background: String,
-    /// The master volume, in decibels.
-    #[serde(default)]
-    volume_db: f32,
     /// How loud the app's other sound plays while the rig is on, in decibels (0 or less).
     #[serde(default)]
     backing_db: f32,
@@ -163,7 +160,6 @@ pub async fn rig_apply(app: AppHandle, state: State<'_, Rig>, config: Config) ->
             r.live.control.set_calibration(config.calibration);
             r.live.control.wanted.store(config.active, Relaxed);
             r.live.control.transpose.store(config.transpose, Relaxed);
-            r.live.control.set_volume(config.volume_db);
             r.live.control.replace(engine);
         }
         _ => {
@@ -179,7 +175,6 @@ pub async fn rig_apply(app: AppHandle, state: State<'_, Rig>, config: Config) ->
             };
             let live = live::start(engine, &options)?;
             live.control.transpose.store(config.transpose, Relaxed);
-            live.control.set_volume(config.volume_db);
             *running = Some(Running { live, device: config.device, route: None, together: false, level: 1.0 });
         }
     }
@@ -204,13 +199,6 @@ pub fn rig_select(state: State<'_, Rig>, preset: usize) {
 pub fn rig_transpose(state: State<'_, Rig>, semitones: i32) {
     if let Some(c) = control(&state) {
         c.transpose.store(semitones, Relaxed);
-    }
-}
-
-#[tauri::command]
-pub fn rig_volume(state: State<'_, Rig>, db: f32) {
-    if let Some(c) = control(&state) {
-        c.set_volume(db);
     }
 }
 

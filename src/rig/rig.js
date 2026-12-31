@@ -10,13 +10,18 @@ import { getTabStorageId } from '../utils/sessionOverrides.js';
 import { safeId } from '../looseStorage.js';
 import { describeTrack, mainPart, ranges } from './toneMap.js';
 import { toneChangesOf, withToneChanges } from './rigFile.js';
+import { clearScoreMarks, drawScoreMarks } from './scoreMarks.js';
 import { adopt, exportRigBytes, findSongRig, readPick, readRigFile, removeSongRig, saveSongRig, scoreHash, songPath, tabKey, writePick } from './songRig.js';
 import { showToast } from '../utils/toast.js';
-import { addRig, chooseRig, readRigs, removeRig, renameRig } from './rigs.js';
+import { addRig, chooseRig, isEdited, readRigs, removeRig, renameRig, revertRig, saveRig, storedRig } from './rigs.js';
 import { PEDALS, PRESET_KNOBS, TUNINGS } from './pedals.js';
 import { rigHtml, shown, turn, volumeText } from './rigView.js';
 
 const STORE = 'majestictab_rig';
+// The dock's Full band | Backing | Guitars buttons, by part
+const PART_BUTTONS = { full: 'dockFullBandBtn', backing: 'dockBackingBtn', solo: 'dockSoloBtn' };
+// While the rig is on: what the dock plays, and how loud it is beside the guitar
+const WHILE_ON = { part: 'backing', backingDb: -9 };
 const $ = (id) => document.getElementById(id);
 const invoke = (command, args) => window.__TAURI__.core.invoke(command, args);
 
@@ -35,8 +40,8 @@ function defaults() {
         device: { input: '', output: '', channel: 0, buffer: 64 },
         background: '', // where the rest of the app's sound goes: '' with the rig, 'default', or an output's id
         calibration: { input_db: 0 },
-        guitarDb: 0,
-        backingDb: -9, // the rest of the app while the rig is on: a mastered track leaves a guitar no room at full level
+        // What plays beside the guitar, and how loud: a mastered track leaves a guitar no room at full level
+        ...WHILE_ON,
         guitar: 'e',
         match: false,
         auto: true
@@ -57,6 +62,10 @@ settings.current ||= settings.rigs[settings.rig].id;
 let song = null;
 let songKey = null;
 let songTimer = 0;
+// The tab whose dock the rig has set: { key, part, before }, `before` being what to go back to
+let dockSet = null;
+// Unsaved turns of a song's rig, by tab, so that another tab and back does not lose them
+const songDrafts = new Map();
 let running = false;
 let view = 'presets'; // 'presets' | 'song' | 'sound'
 let openPedal = null; // 'pre.0': the pedal showing its knobs in the narrow chain
@@ -111,6 +120,8 @@ function refreshSong(force = false) {
 
 async function loadSong(key) {
     const before = settings.presets;
+    if (song?.rig && isEdited(song.rig)) songDrafts.set(song.key, song.rig.presets);
+    else if (song) songDrafts.delete(song.key);
     const found = await findSongRig();
     const sha = found ? await scoreHash() : null;
     if (key !== songKey) return;
@@ -120,6 +131,10 @@ async function loadSong(key) {
         rig = (await adopt({ ...found, rigs: found.rigs.slice(0, 1) }, () => defaults().presets)).rigs[0];
     }
     if (key !== songKey) return;
+    if (rig) {
+        saveRig(rig);
+        if (songDrafts.has(key)) rig.presets = songDrafts.get(key);
+    }
     song = found && { key, path: songPath(), source: found.source, bundle: found, rig, sha, changes: found.tones.find((t) => t.scoreSha256 === sha)?.changes };
     showExportRow();
     chooseForTab();
@@ -152,16 +167,43 @@ async function writeSong(path, rig, sha = song?.sha) {
     await saveSongRig(path, rig, [...others, ...(changes && sha ? [{ scoreSha256: sha, changes }] : [])]);
 }
 
-/** Changes to the song's own rig go to its folder, once they settle. */
+/** The song's saved rig and tone changes go to its folder, once they settle. */
 function keepSong() {
     if (!songInForce() || !song.path) return;
     const { path, sha } = song;
-    const rig = { name: song.rig.name, presets: settings.presets };
+    const rig = storedRig(song.rig);
     clearTimeout(songTimer);
     songTimer = setTimeout(() => {
         writeSong(path, rig, sha).then(() => { if (song?.path === path) song.source = 'saved'; })
             .catch((error) => { message = `The song's rig was not saved: ${error}`; render(); });
     }, 600);
+}
+
+/** The rig whose presets are being turned: the song's own, else one of the person's. */
+const rigNow = () => (songInForce() ? song.rig : settings.rigs[settings.rig]);
+
+function saveEdits() {
+    saveRig(rigNow());
+    save();
+    keepSong();
+    render();
+}
+
+function resetEdits() {
+    const rig = rigNow();
+    revertRig(rig);
+    if (rig === song?.rig) songDrafts.delete(song.key);
+    settings.presets = rig.presets;
+    openPedal = null;
+    changed();
+    render();
+}
+
+/** Save and Reset wake as soon as something is turned, also while a knob is held. */
+function markEdited() {
+    const edited = isEdited(rigNow());
+    for (const b of document.querySelectorAll('#rigModalBody [data-rig-keep], #rigModalBody [data-rig-revert]')) b.disabled = !edited;
+    document.querySelector('#rigModalBody .rig-edited')?.classList.toggle('setting-changed', edited);
 }
 
 async function saveToSong() {
@@ -226,12 +268,13 @@ const failed = (what) => (error) => { message = `${what}: ${error.message || err
 
 function save() {
     const { presets, ...stored } = settings; // they are in `rigs`
+    stored.rigs = settings.rigs.map(storedRig);
     try { localStorage.setItem(STORE, JSON.stringify(stored)); } catch { /* storage can be blocked */ }
 }
 
 function config() {
     const { presets, active, device, background, calibration } = settings;
-    return { presets, active, device, background, calibration, transpose: semitones, volume_db: settings.guitarDb, backing_db: settings.backingDb };
+    return { presets, active, device, background, calibration, transpose: semitones, backing_db: settings.backingDb };
 }
 
 async function apply() {
@@ -249,7 +292,7 @@ async function apply() {
 /** Saves, and gives a running rig the change once the knob has stopped moving. */
 function changed() {
     save();
-    keepSong();
+    markEdited();
     clearTimeout(applyTimer);
     if (running) applyTimer = setTimeout(apply, 200);
 }
@@ -330,7 +373,7 @@ function toneMap() {
 function followTab() {
     const current = toneMap();
     const api = window.gpApi;
-    if (!current || !api) return;
+    if (!current || !api) return clearScoreMarks();
     const recording = getAudioSyncSession()?.tickNow();
     const playing = recording != null || isSynthPlaying();
     const speed = Number(api.playbackSpeed) || 1;
@@ -343,10 +386,22 @@ function followTab() {
         bar = b;
     }
     if (!bar) return;
-    const slot = corrections()[bar.barIndex + 1] ?? toneMapNow(current)[bar.barIndex]?.slot;
-    if (slot === undefined || slot === followed) return;
-    followed = slot;
-    select(slot, false);
+    const fixed = corrections();
+    const slots = toneMapNow(current).map((b, i) => fixed[i + 1] ?? b.slot);
+    const slot = slots[bar.barIndex];
+    if (slot !== undefined && slot !== followed) {
+        followed = slot;
+        select(slot, false);
+    }
+    drawScoreMarks({ slots, bar: bar.barIndex, active: settings.active, names: settings.presets.map((p) => p.name), pick: pickStretch });
+}
+
+/** A preset chosen on the score for one stretch of bars (counted from 0). */
+function pickStretch(from, to, slot) {
+    const next = corrections();
+    for (let bar = from; bar <= to; bar++) next[bar + 1] = slot;
+    correct(next);
+    render();
 }
 
 /** The tab's parts and the preset each one plays, or null with no guitar tab open. */
@@ -391,11 +446,35 @@ async function followTuning() {
     }
 }
 
+/**
+ * Sets the dock to the part chosen for playing along, once for each tab while the rig is on, so that a press by hand
+ * stays. A part the tab cannot play yet is left alone until it can.
+ */
+function followPart() {
+    const key = tabKey();
+    if (dockSet?.key === key && dockSet.part === settings.part) return;
+    const button = $(PART_BUTTONS[settings.part]);
+    if (!button || button.disabled || button.classList.contains('is-offer')) return;
+    const before = dockSet?.key === key ? dockSet.before : Object.keys(PART_BUTTONS).find((p) => $(PART_BUTTONS[p])?.getAttribute('aria-pressed') === 'true');
+    dockSet = { key, part: settings.part, before };
+    if (button.getAttribute('aria-pressed') !== 'true') button.click();
+}
+
+/** The rig is off: the dock goes back, unless it was changed by hand since. */
+function restorePart() {
+    const was = dockSet;
+    dockSet = null;
+    if (!was?.before || was.before === was.part || was.key !== tabKey()) return;
+    if ($(PART_BUTTONS[was.part])?.getAttribute('aria-pressed') === 'true') $(PART_BUTTONS[was.before])?.click();
+}
+
 /** Keeps the tuning in step with the tab while the rig is on or on screen. */
 function sync() {
     refreshSong();
     const open = $('rigModal') && $('rigModal').style.display !== 'none';
     $('rigToggleBtn')?.classList.toggle('rig-on', running);
+    $('toolsToggleBtn')?.classList.toggle('has-rig', running);
+    if (running) followPart(); else if (dockSet) restorePart();
     const label = $('rigStatusLabel');
     if (label) label.textContent = running ? `On · ${settings.presets[settings.active]?.name || ''}` : 'Play through amp captures';
     if ((running || open) && !pollTimer) {
@@ -411,6 +490,7 @@ function sync() {
     } else if ((!running || !settings.auto) && followTimer) {
         clearInterval(followTimer);
         followTimer = 0;
+        clearScoreMarks();
     }
     // The list of parts follows the open tab
     if (open && settings.auto && view === 'song') {
@@ -436,7 +516,8 @@ function render() {
     body.innerHTML = rigHtml({
         view, running, message, menu, open: openPedal, settings, devices, calibrating, tuningNote, width,
         coarse: matchMedia('(pointer: coarse)').matches,
-        song: songState(),
+        song: songState(), soloName: $('dockSoloBtn')?.textContent.trim() || 'Guitars',
+        partsDefault: isDefaultWhileOn(), edited: isEdited(rigNow()),
         parts: view === 'song' && settings.auto ? songParts() : null, naming, deleting });
     body.scrollTop = scroll;
     if (focused) body.querySelector(`[data-f="${focused}"]`)?.focus({ preventScroll: true });
@@ -456,6 +537,8 @@ function songState() {
         mine: settings.rigs[rigIndex(settings.current)]?.name || settings.rigs[settings.rig].name
     };
 }
+
+const isDefaultWhileOn = () => settings.part === WHILE_ON.part && settings.backingDb === WHILE_ON.backingDb;
 
 const presetNow = () => settings.presets[settings.active];
 
@@ -500,6 +583,15 @@ function onClick(e) {
     const d = b.dataset;
     if (deleting && !('rigDelete' in d)) { deleting = false; render(); }
     if ('power' in d) { if (running) stop(); else refreshSong().then(apply); }
+    else if ('rigKeep' in d) saveEdits();
+    else if ('partReset' in d) {
+        Object.assign(settings, WHILE_ON);
+        save();
+        if (running) invoke('rig_backing', { db: settings.backingDb }).catch(() => {});
+        sync();
+        render();
+    }
+    else if ('rigRevert' in d) resetEdits();
     else if (d.songRig === 'save') saveToSong().catch(failed('Not saved'));
     else if (d.songRig === 'remove') removeFromSong().catch(failed('Not removed'));
     else if (d.answer) answerSong(d.answer).catch(failed('The song\'s rig could not be used'));
@@ -590,12 +682,13 @@ function onInput(e) {
     const el = e.target;
     if ('rigName' in el.dataset) { naming = el.value; return; }
     if (el.dataset.level) {
-        const backing = el.dataset.level === 'backing';
         const db = Number(el.value);
-        settings[backing ? 'backingDb' : 'guitarDb'] = db;
+        settings.backingDb = db;
+        const reset = document.querySelector('#rigModalBody [data-part-reset]');
+        if (reset) reset.disabled = isDefaultWhileOn();
         el.nextElementSibling.textContent = volumeText(db);
         save();
-        if (running) invoke(backing ? 'rig_backing' : 'rig_volume', { db }).catch(() => {});
+        if (running) invoke('rig_backing', { db }).catch(() => {});
         return;
     }
     if (!el.dataset.knob) return;
@@ -687,6 +780,7 @@ function onChange(e) {
     else if ('auto' in d) settings.auto = el.checked;
     else if ('guitar' in d) settings.guitar = el.value;
     else if ('background' in d) settings.background = el.value;
+    else if ('partOn' in d) settings.part = el.value;
     else if (d.device) settings.device = { ...settings.device, [d.device]: d.device === 'buffer' ? Number(el.value) : el.value };
     else if ('gain' in d) settings.calibration = { input_db: clampGain(Number(el.value) || 0) };
     else return;
