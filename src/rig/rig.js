@@ -1,8 +1,11 @@
 // rig.js
-// The guitar rig (the native app on Linux, Windows and macOS): live guitar through amp captures and pedals. The audio runs in Rust
+// The guitar rig (the native app on Linux, Windows, macOS and iOS): live guitar through amp captures and pedals. The audio runs in Rust
 // (build/tauri/src-tauri/src/rig.rs); this is its screen and its settings, which stay on this device.
 
 import { prepareAudioBridge, setAudioBridge, setAudioBridgeLevel } from './audioBridge.js';
+import { isIOSDevice, setAudioSessionCapture } from '../utils/iosAudioUnlock.js';
+import { openFileInput } from '../utils/iosPick.js';
+import { setScreenAwake } from '../utils/screenAwake.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
 import { getAudioSyncSession, getScoreContext } from '../audioSync/audioSyncController.js';
 import { tickToScoreMs } from '../audioSync/scorePositions.js';
@@ -286,7 +289,30 @@ function pickRigFile(read = importRig) {
     input.addEventListener('change', () => {
         if (input.files[0]) read(input.files[0]).catch(failed('Could not import'));
     });
-    input.click();
+    openFileInput(input);
+}
+
+/** Takes an amp capture for a preset: the system's dialog, or on iOS the document picker and a copy. */
+function pickCapture() {
+    if (!isIOSDevice()) return invoke('rig_pick_capture');
+    return new Promise((resolve, reject) => {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = '.nam';
+        input.addEventListener('change', async () => {
+            const file = input.files[0];
+            if (!file) return resolve(null);
+            try {
+                if (!file.name.toLowerCase().endsWith('.nam')) throw new Error('Choose a .nam amp capture');
+                const data = Array.from(new Uint8Array(await file.arrayBuffer()));
+                resolve(await invoke('rig_capture_write', { name: file.name, data }));
+            } catch (error) {
+                reject(error);
+            }
+        });
+        input.addEventListener('cancel', () => resolve(null));
+        openFileInput(input);
+    });
 }
 
 const failed = (what) => (error) => { message = `${what}: ${error.message || error}`; render(); };
@@ -351,7 +377,7 @@ function config() {
     return { presets, active, device, background, calibration, transpose: semitones, backing_db: settings.backingDb };
 }
 
-/** On macOS the page turns the app's sound down itself, when it plays where the guitar does. */
+/** On macOS and iOS the page turns the app's sound down itself, when it plays where the guitar does. */
 let turnDown = false;
 const levelSound = () => setAudioBridgeLevel(turnDown ? 10 ** (Math.min(0, settings.backingDb) / 20) : 1);
 
@@ -370,6 +396,7 @@ async function apply() {
         levelSound();
         running = true;
         message = '';
+        holdDevice(true);
     } catch (error) {
         message = String(error);
     }
@@ -399,8 +426,16 @@ async function stop() {
     turnDown = false;
     levelSound();
     running = false;
+    holdDevice(false);
     sync();
     render();
+}
+
+/** On iOS the page's sound must share a session with the guitar, and a locked screen would stop both. */
+function holdDevice(on) {
+    if (!isIOSDevice()) return;
+    setAudioSessionCapture(on, 'rig');
+    setScreenAwake('rig', on);
 }
 
 function select(index, byHand = true) {
@@ -608,7 +643,8 @@ function buildGuitarSection() {
 /** A rig whose device has gone is turned off, which gives the app its sound back. */
 async function watchDevice() {
     const status = await invoke('rig_status').catch(() => null);
-    if (!status?.lost || !running) return;
+    // Not running: a device that went could not be opened again
+    if (!status || (status.running && !status.lost) || !running) return;
     await stop();
     message = 'NAM Rig turned off: its audio device was disconnected.';
     showToast(message, 'warning', 8000, 'rig-lost');
@@ -832,7 +868,7 @@ function onClick(e) {
     } else if ('resetMap' in d) { if (song) song.changes = null; correct({}); render(); }
     else if ('pick' in d) {
         const p = presetNow();
-        invoke('rig_pick_capture').then((name) => {
+        pickCapture().then((name) => {
             if (!name) return;
             p.nam = name;
             changed();
@@ -1031,7 +1067,7 @@ export function closeRigModal() {
     sync();
 }
 
-/** The commands exist only where the rig does: the native app on Linux, Windows and macOS. */
+/** The commands exist only where the rig does: the native app on Linux, Windows, macOS and iOS. */
 export async function rigAvailable() {
     if (!window.__TAURI__?.core) return false;
     try {
@@ -1050,6 +1086,8 @@ export async function initRig() {
     for (const id of ['rigControlsRow', 'rigPresetControlsRow']) $(id)?.style.removeProperty('display');
     buildGuitarSection();
     queueLibrary();
+    // iOS stops the app's audio once it is left
+    if (isIOSDevice()) document.addEventListener('visibilitychange', () => { if (document.hidden && running) stop().catch(() => {}); });
     // A build with ASIO is a GPL one, and the About page says so
     invoke('rig_asio').then((asio) => { if (asio) document.querySelectorAll('[data-asio]').forEach((el) => { el.hidden = false; }); }).catch(() => {});
     // Another device's changes arrive with the library's own reads

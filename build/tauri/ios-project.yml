@@ -104,10 +104,13 @@ targets:
       - framework: libapp.a
         embed: false
       - sdk: Accelerate.framework
+      - sdk: AudioToolbox.framework
       - sdk: AuthenticationServices.framework
+      - sdk: AVFoundation.framework
       - sdk: BackgroundTasks.framework
       - sdk: CoreML.framework
       - sdk: libc++.tbd
+      - sdk: CoreAudio.framework
       - sdk: CoreGraphics.framework
       - sdk: Metal.framework
       - sdk: MetalKit.framework

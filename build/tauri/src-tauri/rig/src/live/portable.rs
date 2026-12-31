@@ -82,7 +82,9 @@ pub(super) fn start(
         buffer = buffer.clamp(min, max);
     }
     let format = |own: SampleFormat| if cfg!(windows) { own } else { SampleFormat::F32 };
-    let config = |channels| StreamConfig { channels, sample_rate: SAMPLE_RATE, buffer_size: BufferSize::Fixed(buffer) };
+    // On iOS the app sets the session's buffer (src/rig_ios.rs): cpal takes no size under 256 there
+    let size = if cfg!(target_os = "ios") { BufferSize::Default } else { BufferSize::Fixed(buffer) };
+    let config = |channels| StreamConfig { channels, sample_rate: SAMPLE_RATE, buffer_size: size };
     let control = capture.control.clone();
 
     let recording = {
@@ -159,6 +161,17 @@ fn play<T: SizedSample + FromSample<f32>>(
 fn counting(control: Arc<Control>) -> impl FnMut(cpal::Error) {
     move |e| {
         control.errors.fetch_add(1, Relaxed);
+        // iOS moves to another device by itself: unplugging the interface would leave the phone's microphone playing
+        // through its speaker. Its other route changes, such as the webview's own, leave the streams running
+        if cfg!(target_os = "ios") {
+            if matches!(e.kind(), cpal::ErrorKind::DeviceChanged) {
+                control.muted.store(true, Relaxed);
+                control.lost.store(true, Relaxed);
+            } else if matches!(e.kind(), cpal::ErrorKind::DeviceNotAvailable) {
+                control.lost.store(true, Relaxed);
+            }
+            return;
+        }
         if matches!(e.kind(), cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::StreamInvalidated) {
             control.lost.store(true, Relaxed);
         }

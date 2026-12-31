@@ -69,6 +69,7 @@ export function usesSilentChannel() {
     return isIOSDevice() || Boolean(window.navigator?.standalone) || isMacApp();
 }
 
+const captureOwners = new Set(); // the tuner and NAM Rig
 let captureActive = false;
 
 /**
@@ -91,11 +92,13 @@ export function configureAudioSession() {
 }
 
 /**
- * Switch the audio session for microphone capture (tuner) and back to playback afterwards.
+ * Switch the audio session for capture (the tuner, NAM Rig) and back to playback once neither wants it.
  */
-export function setAudioSessionCapture(active) {
-    captureActive = active;
-    if (active || playbackActive) configureAudioSession();
+export function setAudioSessionCapture(active, owner = 'tuner') {
+    if (active) captureOwners.add(owner);
+    else captureOwners.delete(owner);
+    captureActive = captureOwners.size > 0;
+    if (captureActive || playbackActive) configureAudioSession();
     else releaseAudioSession();
 }
 

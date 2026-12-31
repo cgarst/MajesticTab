@@ -279,9 +279,12 @@ function soundView({ settings, devices, running, calibrating, latency }) {
         ? field('Driver', select('asio', `<option value="">Choose your interface</option>${ofKind(devices.inputs).map((x) => option(x.id, x.name, d.input)).join('')}`))
         : `${field('Input', select('input', `<option value="">Choose your guitar's input</option>${ofKind(devices.inputs).map((x) => option(x.id, x.name, d.input)).join('')}`))}
       ${field('Output', select('output', `<option value="">System default</option>${ofKind(devices.outputs).map((x) => option(x.id, x.name, d.output)).join('')}`))}`;
+    const chosen = devices.fixed
+        ? '<p class="rig-note">NAM Rig plays through the audio interface or headset plugged into this device.</p>'
+        : ends;
     return `<div class="rig-list rig-sound">
       ${system}
-      ${ends}
+      ${chosen}
       ${asio ? '' : driverNotes(d, devices)}
       ${devices.moves ? field('Background audio output', `<select class="form-select" data-background data-f="background">${[['', 'Same as NAM Rig'], ['default', 'System default'], ...devices.outputs.map((x) => [x.id, x.name])].map(([id, label]) => option(id, label, settings.background)).join('')}</select>`) : ''}
       ${field('Buffer', select('buffer', buffers.map((n) => option(n, `${n} samples`, shown)).join('')))}

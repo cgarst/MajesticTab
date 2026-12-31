@@ -1,5 +1,5 @@
-//! The guitar rig (rig/): live guitar through amp captures and pedals, on Linux, Windows and macOS. The page holds the
-//! settings (src/rig/rig.js) and sends them whole; captures are copied into the app's data folder and named by file.
+//! The guitar rig (rig/): live guitar through amp captures and pedals, on Linux, Windows, macOS and iOS. The page
+//! holds the settings (src/rig/rig.js) and sends them whole; captures are copied into the app's data folder and named by file.
 //!
 //! The other platforms. Each also needs this module and its commands compiled in (the `target_os` gates in lib.rs and
 //! Cargo.toml), its own way to do what rig/src/route.rs does with the app's other sound (move it to the chosen output,
@@ -10,11 +10,8 @@
 //! feature ASIO drivers are offered too, and the app's sound is mixed into those the same way.
 //!
 //! macOS shares the output, and nothing there can move the webview's sound to another one, so the page only turns it
-//! down when it plays where the guitar does (audioBridge.js).
-//!
-//! TODO(rig, iOS): set the audio session natively before starting (`playAndRecord`, measurement mode, buffer
-//! duration), since cpal never sets the category, and keep the webview's playback working in it. Handle interruptions
-//! and route changes, and reword the microphone usage string.
+//! down when it plays where the guitar does (audioBridge.js). iOS is the same, and the system chooses the input and the
+//! output there: the app sets up the audio session (rig_ios.rs) and stops the rig when the input moves.
 //!
 //! TODO(rig, Android): cpal's AAudio needs API 26 (we default to 24), and exposes neither sharing mode nor input
 //! preset, so it may need a patch or Oboe. Ask for the microphone permission at power on. Latency varies widely by device.
@@ -33,7 +30,10 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(windows)]
 use crate::rig_bridge::Bridge;
+#[cfg(target_os = "ios")]
+use crate::rig_ios;
 use tauri::{AppHandle, Manager, State};
+#[cfg(not(target_os = "ios"))]
 use tauri_plugin_dialog::DialogExt;
 
 #[derive(Clone, PartialEq, Deserialize)]
@@ -63,6 +63,9 @@ pub struct Config {
 
 struct Running {
     live: live::Live,
+    /// After `live`, so that the streams close before the session does.
+    #[cfg(target_os = "ios")]
+    session: rig_ios::Session,
     device: Device,
     /// What holds the app's other sound, and the sink it was started with.
     #[cfg(target_os = "linux")]
@@ -88,13 +91,22 @@ fn gain(db: f32) -> f32 {
 }
 
 impl Running {
+    /// A device went away, or on iOS the input moved.
+    fn lost(&self) -> bool {
+        #[cfg(target_os = "ios")]
+        if !self.session.current() {
+            return true;
+        }
+        self.live.control.lost.load(Relaxed)
+    }
+
     /// Whether the app plays where the guitar does. On Windows the rig has that output alone, so the app's sound comes
-    /// through it; on macOS the two share it.
+    /// through it; on macOS and iOS the two share it.
     #[cfg(not(target_os = "linux"))]
     fn route(&mut self, _background: &str, backing_db: f32) {
         let output = &self.device.output;
         // An ASIO driver is not one of Windows' outputs, and may not leave Windows any sound on its interface.
-        // macOS has no such ids
+        // macOS and iOS have no such ids
         self.together = output.is_empty() || output.starts_with(live::ASIO_PREFIX) || *output == live::default_output();
         self.level = gain(backing_db);
         self.live.control.set_backing_gain(self.level);
@@ -139,6 +151,8 @@ pub struct Devices {
     /// The app's other sound can be moved to an output of its own.
     moves: bool,
     default_output: String,
+    /// The system chooses the input and output (iOS).
+    fixed: bool,
 }
 
 #[derive(Serialize)]
@@ -163,7 +177,8 @@ fn captures(app: &AppHandle) -> Result<PathBuf, String> {
 
 #[tauri::command]
 pub async fn rig_devices() -> Result<Devices, String> {
-    let (inputs, outputs) = live::devices()?;
+    // cpal's one iOS device only has an input once the session is set up
+    let (inputs, outputs) = if cfg!(target_os = "ios") { Default::default() } else { live::devices()? };
     Ok(Devices {
         inputs,
         outputs,
@@ -173,6 +188,7 @@ pub async fn rig_devices() -> Result<Devices, String> {
         exclusive: live::EXCLUSIVE,
         moves: cfg!(target_os = "linux"),
         default_output: live::default_output(),
+        fixed: cfg!(target_os = "ios"),
     })
 }
 
@@ -181,7 +197,7 @@ pub async fn rig_devices() -> Result<Devices, String> {
 pub struct Backing {
     /// Where to send it, when the rig has taken the output it plays on (Windows).
     bridge: Option<String>,
-    /// The page turns it down itself (macOS).
+    /// The page turns it down itself (macOS and iOS).
     turn_down: bool,
 }
 
@@ -189,9 +205,11 @@ pub struct Backing {
 #[tauri::command]
 pub async fn rig_apply(app: AppHandle, state: State<'_, Rig>, config: Config) -> Result<Backing, String> {
     // The system's default input is often a microphone, which would howl through the speakers
-    if config.device.input.is_empty() {
+    if config.device.input.is_empty() && !cfg!(target_os = "ios") {
         return Err("Choose the input your guitar is on".into());
     }
+    #[cfg(target_os = "ios")]
+    tauri::async_runtime::spawn_blocking(rig_ios::permission).await.map_err(|e| e.to_string())??;
     let dir = captures(&app)?;
     let mut presets = config.presets;
     for p in &mut presets {
@@ -204,7 +222,7 @@ pub async fn rig_apply(app: AppHandle, state: State<'_, Rig>, config: Config) ->
     engine.start_at(config.active);
     let mut running = state.0.lock().map_err(|e| e.to_string())?;
     match running.as_ref() {
-        Some(r) if r.device == config.device && !r.live.control.lost.load(Relaxed) => {
+        Some(r) if r.device == config.device && !r.lost() => {
             r.live.control.set_calibration(config.calibration);
             r.live.control.wanted.store(config.active, Relaxed);
             r.live.control.transpose.store(config.transpose, Relaxed);
@@ -221,10 +239,14 @@ pub async fn rig_apply(app: AppHandle, state: State<'_, Rig>, config: Config) ->
                 channel: d.channel,
                 buffer: d.buffer.clamp(32, 2048),
             };
+            #[cfg(target_os = "ios")]
+            let session = rig_ios::Session::open(options.buffer)?;
             let live = live::start(engine, &options)?;
             live.control.transpose.store(config.transpose, Relaxed);
             *running = Some(Running {
                 live,
+                #[cfg(target_os = "ios")]
+                session,
                 device: config.device,
                 #[cfg(target_os = "linux")]
                 route: None,
@@ -242,7 +264,7 @@ pub async fn rig_apply(app: AppHandle, state: State<'_, Rig>, config: Config) ->
             return Ok(Backing { bridge: Some(state.1.address()?), turn_down: false });
         }
     }
-    Ok(Backing { bridge: None, turn_down: cfg!(target_os = "macos") && r.together })
+    Ok(Backing { bridge: None, turn_down: cfg!(any(target_os = "macos", target_os = "ios")) && r.together })
 }
 
 fn control(state: &State<'_, Rig>) -> Option<Arc<live::Control>> {
@@ -278,12 +300,13 @@ pub fn rig_backing(state: State<'_, Rig>, db: f32) {
 
 #[tauri::command]
 pub fn rig_status(state: State<'_, Rig>) -> Status {
-    match control(&state) {
-        Some(c) => Status {
+    let running = state.0.lock().ok();
+    match running.as_ref().and_then(|r| r.as_ref()) {
+        Some(r) => Status {
             running: true,
-            active: c.wanted.load(Relaxed),
-            errors: c.errors.load(Relaxed),
-            lost: c.lost.load(Relaxed),
+            active: r.live.control.wanted.load(Relaxed),
+            errors: r.live.control.errors.load(Relaxed),
+            lost: r.lost(),
         },
         None => Status { running: false, active: 0, errors: 0, lost: false },
     }
@@ -374,7 +397,8 @@ fn place(dir: &Path, name: &str, data: &[u8]) -> String {
     candidate
 }
 
-/// Asks for a `.nam` file and keeps a copy of it. None when the person cancels.
+/// Asks for a `.nam` file and keeps a copy of it. None when the person cancels. On iOS the page picks it.
+#[cfg(not(target_os = "ios"))]
 #[tauri::command]
 pub async fn rig_pick_capture(app: AppHandle) -> Result<Option<String>, String> {
     let Some(picked) = app.dialog().file().add_filter("Amp capture", &["nam"]).blocking_pick_file() else {

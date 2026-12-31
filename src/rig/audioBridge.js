@@ -4,12 +4,13 @@
 // caught here rather than in each player: a connection to a context's speakers goes through a bus of this module's,
 // which can be turned from the speakers to the rig.
 //
-// On macOS the rig shares the output and nothing is sent: the same bus only turns the app's sound down.
+// On macOS and iOS the rig shares the output and nothing is sent: the same bus only turns the app's sound down.
 //
 // installAudioBridge() must run before any sound is made. setAudioBridge(address) turns the sending on, with null off;
 // setAudioBridgeLevel(gain) sets how loud the sound plays, 1 being as it is.
 
 import { getContext } from '../audioSync/decodedAudioSource.js';
+import { isIOSDevice, isSilentChannelElement } from '../utils/iosAudioUnlock.js';
 
 const SLOTS = 8;   // rig/src/backing.rs
 const TAP_URL = new URL('./bridgeTap.worklet.js', import.meta.url);
@@ -97,7 +98,7 @@ export function installAudioBridge() {
     // An iPad also calls itself a Mac, and has touch
     const mac = /Mac/i.test(navigator.platform) && !navigator.maxTouchPoints;
     const windows = /Win/i.test(navigator.platform) && !!window.AudioContext?.prototype.setSinkId;
-    if (native || !window.__TAURI__ || !(mac || windows)) return;
+    if (native || !window.__TAURI__ || !(mac || windows || isIOSDevice())) return;
     const node = AudioNode.prototype;
     const { createMediaElementSource } = AudioContext.prototype;
     const { play } = HTMLMediaElement.prototype;
@@ -128,7 +129,8 @@ export function installAudioBridge() {
         return source;
     };
     HTMLMediaElement.prototype.play = function () {
-        if (this instanceof HTMLAudioElement) {
+        // The silent channel holds the Now Playing entry and makes no sound to turn down
+        if (this instanceof HTMLAudioElement && !isSilentChannelElement(this)) {
             elements.add(this);
             if (address || level !== 1) route(this);
         }
