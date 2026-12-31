@@ -104,6 +104,8 @@ Open a file input with `openFileInput(input)` (`src/utils/iosPick.js`), not `inp
   2. Open Safari and go to menu **Develop -> iPhone 17 (Simulator) -> MajesticTab** (or the target page title/URL, such as `localhost`).
   3. Once Web Inspector opens, inspect elements, evaluate scripts in the console, view CSS rules, and monitor network requests inside the simulator's WKWebViews.
 
+**On a device:** `build/build-ios-debug.sh [device-udid]` (team and default device from `.env`) builds with `debug-tools`, signs for development and installs over the app, keeping its data. The debug bridge is reachable through `iproxy`.
+
 ## iOS share extension (`ios-share-extension/`)
 
 Safari's share sheet does not offer the app for its document types, so a share extension puts MajesticTab there for one `.mpak` or Guitar Pro file. It only copies the file into the app group's `Inbox` (`group.net.zathu.majestictab`); the app takes it at launch and on each return to the front (`src-tauri/src/shared_inbox.rs`, `take_shared_files`). It then opens `majestictab://shared` through the responder chain, which Apple does not support; if that fails it asks the person to open the app. The target is in `ios-project.yml`, and `build-tauri.mjs` copies the sources into `gen/apple/ShareExtension`, so run the Node build once before a direct `tauri ios build`. It has its own bundle id (`net.zathu.majestictab.share`) and so needs its own provisioning profile. With manual signing (CI: `IOS_MOBILE_PROVISION` and `IOS_SHARE_MOBILE_PROVISION`, both base64) Tauri only archives and `build-tauri.mjs` runs the export, because Tauri's export options name the app's profile alone. The app group must be on both app ids and in both profiles.
