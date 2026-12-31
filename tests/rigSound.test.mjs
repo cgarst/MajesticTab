@@ -45,7 +45,7 @@ class Note {
     get stringTuning() { const t = this.staff.stringTuning.tunings; return t[t.length - this.string]; }
 }
 
-test('by section, only the low one is shifted and rewritten, and every note keeps its pitch', () => {
+test('by bar, only the low one is shifted and rewritten, and every note keeps its pitch', () => {
     const staff = { capo: 0, stringTuning: { tunings: [...E8], name: 'Drop E', finish() {} } };
     // strings counted from the lowest: an open-string chord up high, then a riff on the 8th string
     const chord = [[5, 9], [7, 0], [8, 0]].map(([s, f]) => new Note(staff, s, f));
@@ -63,4 +63,26 @@ test('by section, only the low one is shifted and rewritten, and every note keep
     restoreScoreAdaptation(score, 'guitar');
     assert.deepEqual(sounded(), before);
     assert.deepEqual([...chord, ...riff].map((n) => n.string), [5, 7, 8, 1, 1]);
+});
+
+/** Which bars (from 0) are shifted for a song with low notes in `lows`, sections starting at `starts`. */
+function shifted(count, lows, starts = [], tie = null) {
+    const staff = { capo: 0, stringTuning: { tunings: [...E8], name: 'Drop E', finish() {} } };
+    const notes = Array.from({ length: count }, (_, i) => new Note(staff, lows.includes(i) ? 1 : 4, 2));
+    if (tie !== null) Object.assign(notes[tie], { isTieDestination: true, tieOrigin: notes[tie - 1] });
+    staff.bars = notes.map((n) => ({ voices: [{ beats: [{ playbackStart: 0, notes: [n] }] }] }));
+    const score = { masterBars: notes.map((_, i) => (i === 0 || starts.includes(i) ? { section: {} } : {})), tracks: [{ name: 'Guitar', staves: [staff], tuning: [...E8], playbackInfo: {} }] };
+    return applyScoreAdaptation(score, { enabled: true, tuningName: '7-String Standard', method: 'sound', sections: true }, 'guitar').sections.map((s) => [s.from, s.to]);
+}
+
+test('the shift comes and goes two bars at a time, counted from the section', () => {
+    assert.deepEqual(shifted(8, [3]), [[2, 3]]); // the second bar of a pair takes the first
+    assert.deepEqual(shifted(8, [0, 2, 4]), [[0, 5]]); // a two-bar riff three times stays down throughout
+    assert.deepEqual(shifted(8, [4], [3]), [[3, 4]]); // pairs restart with a section
+    assert.deepEqual(shifted(8, [6], [3]), [[5, 7]]); // an odd bar out joins the pair before it
+});
+
+test('no single bar is let go between two shifted ones, and a tie carries the shift on', () => {
+    assert.deepEqual(shifted(8, [0, 3], [3]), [[0, 4]]);
+    assert.deepEqual(shifted(8, [1], [], 2), [[0, 2]]);
 });

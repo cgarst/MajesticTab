@@ -11,7 +11,7 @@ const MAX_LIFT = 40; // px above its own place
 let drawn = null; // { key, lookup, host, menu }
 let els = [];
 
-const shiftText = (n) => (n ? `Sound ${n < 0 ? 'down' : 'up'} ${Math.abs(n)}` : 'Sound normal');
+const shiftText = (n) => (n ? `Pitch ${n > 0 ? '+' : ''}${n}` : 'Real pitch');
 
 /** Where to say what: every change, and the first bar of every other line. */
 export function markedBars(slots, lineStarts) {

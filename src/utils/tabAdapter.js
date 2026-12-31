@@ -457,11 +457,47 @@ function lowestOfScore(score, instrumentMode, from = 0, to = Infinity) {
     return low;
 }
 
-/** The written bars of each section of the song, [first, last]; every bar alone where the tab marks none. */
-function sectionsOf(score, count) {
-    const starts = (score.masterBars || []).flatMap((m, i) => (i && m.section ? [i] : []));
-    if (!starts.length) return Array.from({ length: count }, (_, i) => [i, i]);
-    return [0, ...starts].map((from, i) => [from, (starts[i] ?? count) - 1]);
+/**
+ * Which written bars are played shifted. The shift comes and goes two bars at a time, counted from each section's start
+ * (riffs mostly run in twos): a pair is shifted when either bar goes below the guitar's reach. No single unshifted bar is
+ * left between two shifted ones, and a bar a note is tied into or out of a shifted one goes with it, since a ringing note
+ * cannot change pitch.
+ */
+function barsToShift(score, staves, count, needs) {
+    const shift = Array(count).fill(false);
+    const starts = [0, ...(score.masterBars || []).flatMap((m, i) => (i && i < count && m.section ? [i] : [])), count];
+    for (let s = 0; s + 1 < starts.length; s++) {
+        const end = starts[s + 1];
+        for (let from = starts[s]; from < end;) {
+            const to = end - from <= 3 ? end : from + 2; // an odd bar out joins the pair before it
+            let any = false;
+            for (let bar = from; bar < to; bar++) any ||= needs(bar);
+            if (any) shift.fill(true, from, to);
+            from = to;
+        }
+    }
+    for (let bar = 1; bar + 1 < count; bar++) {
+        if (!shift[bar] && shift[bar - 1] && shift[bar + 1]) shift[bar] = true;
+    }
+    const barOf = new Map(), ties = [];
+    for (const { staff } of staves) {
+        staff.bars.forEach((bar, i) => forEachNote(staff, (beat, notes) => {
+            for (const note of notes) {
+                barOf.set(note, i);
+                if (note.isTieDestination && note.tieOrigin) ties.push([note.tieOrigin, i]);
+            }
+        }, [bar]));
+    }
+    for (let spread = true; spread;) {
+        spread = false;
+        for (const [origin, to] of ties) {
+            const from = barOf.get(origin);
+            if (from === undefined || shift[from] === shift[to]) continue;
+            shift[from] = shift[to] = true;
+            spread = true;
+        }
+    }
+    return shift;
 }
 
 /**
@@ -477,18 +513,16 @@ function shiftNote(note, by) {
 }
 
 /**
- * "Shift only where needed": the sound keeps the guitar's common shift, and only the sections that go below what it can
+ * "Shift only where needed": the sound keeps the guitar's common shift, and only the passages that go below what it can
  * reach are shifted down to the tab's tuning. Bars whose strings the guitar has are left as written.
  */
-function adaptBySections(score, guitar, instrumentMode, low) {
+function adaptByBars(score, guitar, instrumentMode, low) {
     const staves = getPitchedStaves(score, instrumentMode).filter(({ staff }) => staff.stringTuning.tunings?.length);
     const count = Math.max(...staves.map(({ staff }) => staff.bars.length));
     const common = soundFit(guitar.midi, low.tunings, Infinity).semitones;
-    const shifts = Array(count).fill(common);
-    for (const [from, to] of sectionsOf(score, count)) {
-        const lowest = lowestOfScore(score, instrumentMode, from, to)?.lowest ?? Infinity;
-        shifts.fill(soundFit(guitar.midi, low.tunings, lowest).semitones, from, to + 1);
-    }
+    const down = soundFit(guitar.midi, low.tunings, low.lowest).semitones;
+    const shifts = barsToShift(score, staves, count, (bar) => soundFit(guitar.midi, low.tunings, lowestOfScore(score, instrumentMode, bar, bar)?.lowest ?? Infinity).refinger)
+        .map((needed) => (needed ? down : common));
     const stretches = [];
     shifts.forEach((semitones, bar) => {
         const last = stretches[stretches.length - 1];
@@ -554,7 +588,7 @@ export function applyScoreAdaptation(score, pref, instrumentMode = getInstrument
         const fit = soundFit(tuning.midi, low.tunings, low.lowest);
         sound = { soundShift: fit.semitones, retune: fit.retune, refingered: fit.refinger };
         if (!fit.refinger) return { notes: 0, remapped: 0, unplayable: 0, harmonics: 0, capo: 0, from: low.tunings, to: low.tunings, ...sound };
-        if (pref.sections) return adaptBySections(score, tuning, instrumentMode, low);
+        if (pref.sections) return adaptByBars(score, tuning, instrumentMode, low);
         // Refinger for the guitar as it will sound
         tuning = { shortName: `${tuning.shortName}, down ${-fit.semitones}`, midi: tuning.midi.map((m) => m + fit.semitones) };
         pref = { ...pref, method: 'shift' };

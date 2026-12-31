@@ -17,6 +17,7 @@ const MOVE_COST = 6;
 const MAX_SPAN = 5; // frets between the lowest and highest finger
 const HIGH_FRET = 15; // past here, chords are not played unless the tab itself goes there
 const HIGH_COST = 40;
+const SKIP_COST = 40; // a string left out in the middle of a chord that was written on neighbouring ones
 const OPEN_FROM_FRETTED_COST = 12;
 const SRC_POS_COST = 4;
 const LINK_COST = 300;
@@ -65,6 +66,9 @@ function thinned(gen, notes, reachable) {
     }
     return [];
 }
+
+/** Strings passed over between a chord's outermost ones. */
+const skipped = (strings) => (strings.length ? Math.max(...strings) - Math.min(...strings) + 1 - new Set(strings).size : 0);
 
 function shiftCost(d) {
     return d <= 4 ? 3 * d : 12 + 6 * (d - 4);
@@ -200,6 +204,7 @@ export function planFingering({ units, player, capo = 0, maxFret = 24 }) {
                     if (n.srcFretted && x.fret === 0) base += OPEN_FROM_FRETTED_COST;
                 }
             });
+            if (!skipped(activeNotes.map((n) => n.staticJ))) base += SKIP_COST * skipped(activeC.filter((x) => !x.dropped).map((x) => x.j));
             const pos = f.length ? Math.min(...f) : null;
             if (pos !== null && srcPos[ui] !== null) base += SRC_POS_COST * Math.abs(pos - srcPos[ui]);
             const singleJ = activeC.length === 1 && !activeNotes[0].fixed ? activeC[0].j : m;

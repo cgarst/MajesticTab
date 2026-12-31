@@ -238,3 +238,16 @@ test('a chord that would only fit far up the neck is played lower, without its u
     assert.equal(placed[0].dropped, false);
     assert.equal(low7[placed[0].j] + placed[0].fret, 54); // the bass keeps its pitch
 });
+
+test('a power chord moved to a lower-sounding guitar stays on neighbouring strings', () => {
+    // B1 F#2 B2, written on the three lowest strings it has, after a palm-muted root
+    const low7 = [57, 52, 48, 43, 38, 33, 28];
+    const root = { notes: [{ pitch: 35, srcFret: 0, srcFretted: false, staticJ: 6 }] };
+    const chord = { notes: [[35, 0, 6], [42, 2, 5], [47, 2, 4]].map(([pitch, srcFret, staticJ]) => ({ pitch, srcFret, srcFretted: srcFret > 0, staticJ })) };
+    const { units } = planFingering({ units: [root, chord, root, chord], player: low7 });
+    for (const placed of [units[1], units[3]]) {
+        const strings = placed.map((p) => p.j).sort();
+        assert.equal(strings[2] - strings[0], 2, JSON.stringify(placed));
+        assert.equal(placed[0].j, units[0][0].j, 'the muted root stays under the same finger');
+    }
+});

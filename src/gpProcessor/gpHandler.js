@@ -1191,9 +1191,9 @@ function describeAdaptation(summary, pref) {
     const parts = [];
     const signed = (n) => `${n > 0 ? 'up' : 'down'} ${Math.abs(n)}`;
     if (pref.method === 'sound') {
-        if (summary.sections) {
-            for (const s of summary.sections) parts.push(`${signed(s.semitones)} for bar${s.from === s.to ? ` ${s.from + 1}` : `s ${s.from + 1} to ${s.to + 1}`}`);
-            parts[0] = `Your sound is shifted ${parts[0]}`;
+        if (summary.sections?.length) {
+            const bars = summary.sections.map((s) => (s.from === s.to ? `${s.from + 1}` : `${s.from + 1}–${s.to + 1}`)).join(', ');
+            parts.push(`Your sound is shifted ${signed(summary.sections[0].semitones)} in bars ${bars}`);
             if (summary.soundShift) parts.push(`${signed(summary.soundShift)} elsewhere`);
         } else parts.push(summary.soundShift ? `Your sound is shifted ${signed(summary.soundShift)}` : 'No shift needed');
         for (const [string, by] of summary.retune) parts.push(`retune string ${string} ${signed(by)}`);
