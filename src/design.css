@@ -6912,10 +6912,12 @@ html.native-vertical body.native-tabbar.library-view-active .lib-status.is-large
 .rig-while label:first-child { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ink2); font-size: 14px; }
 .rig-while .form-select { width: auto; min-height: 44px; }
 .rig-modal-body .rig-while-reset { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; }
-.guitar-menu-rig { display: flex; flex-direction: column; gap: 4px; }
+/* NAM Rig heads the Guitar menu as its own section: a tone step down from the panel, the name as a section title */
+.guitar-menu-rig { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 12px; background: var(--s1); border-radius: var(--r-card); }
 .guitar-menu-rig[hidden] { display: none; }
-.guitar-rig-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; margin: 0; color: var(--ink); }
-.guitar-rig-row b { overflow-wrap: anywhere; }
+.guitar-rig-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.guitar-rig-text h3 { margin: 0; font: 700 22px/1.1 var(--font-display); color: var(--ink); }
+.guitar-rig-text span { font-size: 13px; color: var(--ink2); overflow-wrap: anywhere; }
 .adapt-sections { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; color: var(--ink); }
 .adapt-sections[hidden] { display: none; }
 span.rig-mark { pointer-events: none; }

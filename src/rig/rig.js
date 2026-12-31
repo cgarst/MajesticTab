@@ -562,10 +562,12 @@ function showInGuitar() {
 function buildGuitarSection() {
     const section = $('guitarRig');
     if (!section) return;
+    section.setAttribute('role', 'group');
+    section.setAttribute('aria-labelledby', 'guitarRigTitle');
     section.innerHTML = `
-      <div class="guitar-rig-row"><span class="guitar-menu-label">NAM Rig</span>
-        <button type="button" class="btn btn-theme-outline rig-power-btn" id="guitarRigPower" aria-pressed="false" aria-label="NAM Rig power" title="Turn NAM Rig on"><i class="bi-power" aria-hidden="true"></i></button></div>
-      <div class="guitar-rig-row"><b id="guitarRigNow"></b><button type="button" class="btn btn-sm btn-theme-outline" id="guitarRigEdit">Edit rig</button></div>`;
+      <div class="guitar-rig-text"><h3 id="guitarRigTitle">NAM Rig</h3><span id="guitarRigNow"></span></div>
+      <button type="button" class="btn btn-sm reader-menu-foot-btn" id="guitarRigEdit" aria-label="Edit NAM Rig">Edit</button>
+      <button type="button" class="btn btn-theme-outline rig-power-btn" id="guitarRigPower" aria-pressed="false" aria-label="NAM Rig power" title="Turn NAM Rig on"><i class="bi-power" aria-hidden="true"></i></button>`;
     section.hidden = false;
     $('guitarRigPower').addEventListener('click', async () => {
         if (running) return stop();
