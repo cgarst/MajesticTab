@@ -1201,7 +1201,7 @@ function describeAdaptation(summary, pref) {
         if (summary.remapped) parts.push(`${summary.remapped} note${summary.remapped === 1 ? '' : 's'} moved to another string`);
         if (summary.unplayable) parts.push(`${summary.unplayable} out of range`);
         if (summary.dropped) parts.push(`${summary.dropped} left out of chords`);
-        parts.push('heard with the rig on');
+        parts.push('heard with NAM Rig on');
         return parts.join(' · ');
     }
     if (fromName) parts.push(`Adapted from ${fromName}`);

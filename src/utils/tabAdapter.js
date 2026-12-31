@@ -423,8 +423,9 @@ function adaptStaff(track, staff, pref, tuning, bars = staff.bars) {
 /**
  * "Shift my sound": how far the guitar rig shifts the player's sound for this tab. Tunings are open strings, highest
  * first, matched from the top. Strings that differ from the common shift are the player's to retune. When the tab goes
- * lower than the guitar can then reach (it has strings the guitar lacks), the whole guitar is shifted down far enough
- * for the lowest note instead, and the tab needs refingering for it.
+ * lower than the guitar can then reach (it has strings the guitar lacks), the whole guitar is shifted down to the tab's
+ * lowest string instead, and the tab needs refingering for it. There is no step in between: a sound is at the guitar's
+ * own tuning or at the one it stands in for.
  */
 export function soundFit(guitar, tab, lowest) {
     const shared = Math.min(guitar.length, tab.length);
@@ -432,7 +433,7 @@ export function soundFit(guitar, tab, lowest) {
     const count = (x) => offsets.filter((o) => o === x).length;
     const common = offsets.reduce((best, o) => (count(o) > count(best) || (count(o) === count(best) && Math.abs(o) < Math.abs(best)) ? o : best), offsets[0] || 0);
     const reach = Math.min(...guitar.map((open, i) => (i < shared ? tab[i] : open + common)));
-    if (lowest < reach) return { semitones: Math.max(-12, Math.min(common, lowest - Math.min(...guitar))), retune: [], refinger: true };
+    if (lowest < reach) return { semitones: Math.max(-12, Math.min(common, Math.min(...tab) - Math.min(...guitar))), retune: [], refinger: true };
     return { semitones: common, retune: offsets.flatMap((o, i) => (o === common ? [] : [[i + 1, o - common]])), refinger: false };
 }
 
@@ -477,7 +478,7 @@ function shiftNote(note, by) {
 
 /**
  * "Shift only where needed": the sound keeps the guitar's common shift, and only the sections that go below what it can
- * reach are shifted further, each no more than its lowest note asks. Bars whose strings the guitar has are left as written.
+ * reach are shifted down to the tab's tuning. Bars whose strings the guitar has are left as written.
  */
 function adaptBySections(score, guitar, instrumentMode, low) {
     const staves = getPitchedStaves(score, instrumentMode).filter(({ staff }) => staff.stringTuning.tunings?.length);

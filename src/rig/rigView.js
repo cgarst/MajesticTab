@@ -200,7 +200,7 @@ function soundView({ settings, devices, running, calibrating }) {
     return `<div class="rig-list rig-sound">
       ${field('Input', select('input', `<option value="">Choose your guitar's input</option>${devices.inputs.map((x) => option(x.id, x.name, d.input)).join('')}`))}
       ${field('Output', select('output', `<option value="">System default</option>${devices.outputs.map((x) => option(x.id, x.name, d.output)).join('')}`))}
-      ${field('Background audio output', `<select class="form-select" data-background data-f="background">${[['', 'Same as the guitar rig'], ['default', 'System default'], ...devices.outputs.map((x) => [x.id, x.name])].map(([id, label]) => option(id, label, settings.background)).join('')}</select>`)}
+      ${field('Background audio output', `<select class="form-select" data-background data-f="background">${[['', 'Same as NAM Rig'], ['default', 'System default'], ...devices.outputs.map((x) => [x.id, x.name])].map(([id, label]) => option(id, label, settings.background)).join('')}</select>`)}
       ${field('Buffer', select('buffer', [64, 128, 256].map((n) => option(n, `${n} samples`, d.buffer)).join('')))}
       <div class="rig-field"><span aria-hidden="true">Input gain (dB)</span>
         <div class="rig-stepper">
@@ -238,7 +238,7 @@ export function rigHtml(state) {
       <div class="rig-bar">
         <div class="rig-tabs" role="tablist">${tabs.map(([id, label]) => `<button type="button" role="tab" data-view="${id}" data-f="view.${id}" aria-selected="${view === id}">${label}</button>`).join('')}</div>
         <span class="rig-power"><span class="rig-status">${esc(status)}</span>
-        <button type="button" class="btn ${running ? 'btn-theme-primary' : 'btn-theme-outline'} rig-power-btn" data-power data-f="power" aria-pressed="${running}" aria-label="Guitar rig power" title="${running ? 'Turn the rig off' : 'Turn the rig on'}"><i class="bi-power" aria-hidden="true"></i></button></span>
+        <button type="button" class="btn ${running ? 'btn-theme-primary' : 'btn-theme-outline'} rig-power-btn" data-power data-f="power" aria-pressed="${running}" aria-label="NAM Rig power" title="${running ? 'Turn NAM Rig off' : 'Turn NAM Rig on'}"><i class="bi-power" aria-hidden="true"></i></button></span>
       </div>
       ${whileOnHtml(state)}
       ${message ? `<p class="rig-note rig-error" role="alert">${esc(message)}</p>` : ''}

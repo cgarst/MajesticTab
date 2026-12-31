@@ -236,7 +236,7 @@ pub fn release(app: &AppHandle) {
 /// Listens to the input for ten seconds with the output off.
 #[tauri::command]
 pub async fn rig_measure(state: State<'_, Rig>) -> Result<Level, String> {
-    let c = control(&state).ok_or("Turn the rig on first")?;
+    let c = control(&state).ok_or("Turn NAM Rig on first")?;
     c.muted.store(true, Relaxed);
     c.reset_input_peak();
     let _ = tauri::async_runtime::spawn_blocking(|| std::thread::sleep(Duration::from_secs(10))).await;

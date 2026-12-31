@@ -140,7 +140,7 @@ async function loadSong(key) {
     showExportRow();
     chooseForTab();
     if (song?.source === 'pack' && song.bundle.rigs.length && !readPick()) {
-        showToast('This song comes with a guitar rig', 'info', 8000, 'rig-song', { label: 'Show', onClick: openRigModal });
+        showToast('This song comes with a NAM Rig', 'info', 8000, 'rig-song', { label: 'Show', onClick: openRigModal });
     }
     if (running && settings.presets !== before) apply();
     render();
@@ -550,7 +550,10 @@ function showInGuitar() {
     $('guitarToggleBtn')?.classList.toggle('has-rig', running);
     const power = $('guitarRigPower');
     if (!power) return;
-    power.checked = running;
+    power.classList.toggle('btn-theme-primary', running);
+    power.classList.toggle('btn-theme-outline', !running);
+    power.setAttribute('aria-pressed', String(running));
+    power.title = running ? 'Turn NAM Rig off' : 'Turn NAM Rig on';
     const rig = songInForce() ? song.rig : settings.rigs[settings.rig];
     const text = `${rig.name} · ${settings.presets[settings.active]?.name || ''}`;
     if ($('guitarRigNow').textContent !== text) $('guitarRigNow').textContent = text;
@@ -560,12 +563,12 @@ function buildGuitarSection() {
     const section = $('guitarRig');
     if (!section) return;
     section.innerHTML = `
-      <label class="guitar-rig-row" for="guitarRigPower"><span class="guitar-menu-label">Rig</span>
-        <span class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" role="switch" id="guitarRigPower"></span></label>
+      <div class="guitar-rig-row"><span class="guitar-menu-label">NAM Rig</span>
+        <button type="button" class="btn btn-theme-outline rig-power-btn" id="guitarRigPower" aria-pressed="false" aria-label="NAM Rig power" title="Turn NAM Rig on"><i class="bi-power" aria-hidden="true"></i></button></div>
       <div class="guitar-rig-row"><b id="guitarRigNow"></b><button type="button" class="btn btn-sm btn-theme-outline" id="guitarRigEdit">Edit rig</button></div>`;
     section.hidden = false;
-    $('guitarRigPower').addEventListener('change', async (e) => {
-        if (!e.target.checked) return stop();
+    $('guitarRigPower').addEventListener('click', async () => {
+        if (running) return stop();
         await start();
         // Nothing to play through yet: the rig says what it needs
         if (!running) { $('guitarToggleBtn').click(); openRigModal(); }

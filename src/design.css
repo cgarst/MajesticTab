@@ -6769,7 +6769,7 @@ html.native-vertical body.native-tabbar.library-view-active .lib-status.is-large
 .rig-picker .form-select, .rig-picker .form-control { flex: 1 1 180px; max-width: 320px; min-height: 44px; }
 .rig-modal-body .rig-picker .btn { min-height: 44px; }
 /* Lit while the rig is on, like the switch on an amp */
-.rig-modal-body .rig-power-btn { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; font-size: 20px; }
+:is(.rig-modal-body, .guitar-menu) .rig-power-btn { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; font-size: 20px; }
 .rig-note { margin: 4px 0 8px; font-size: 14px; color: var(--ink2); overflow-wrap: anywhere; }
 .rig-picker .rig-note { flex: 1 1 220px; margin: 0; }
 .rig-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; }

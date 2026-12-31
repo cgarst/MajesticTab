@@ -295,7 +295,7 @@
   <div class="tools-row" id="rigPill" style="display:none;">
     <button class="tools-item" id="rigToggleBtn" type="button" role="menuitem">
       <i class="bi-sliders"></i>
-      <span class="tools-item-text"><span>Guitar rig</span><small id="rigStatusLabel">Play through amp captures</small></span>
+      <span class="tools-item-text"><span>NAM Rig</span><small id="rigStatusLabel">Play through amp captures</small></span>
       <kbd>A</kbd>
     </button>
   </div>
@@ -437,7 +437,7 @@
           <input type="radio" class="btn-check" name="adaptMethodRadio" id="adaptMethodTranspose" value="transpose" autocomplete="off">
           <label class="btn btn-sm" for="adaptMethodTranspose" style="flex: 1;" title="Keep the same frets and retune, so the song sounds lower or higher">Transpose</label>
           <input type="radio" class="btn-check" name="adaptMethodRadio" id="adaptMethodSound" value="sound" autocomplete="off">
-          <label class="btn btn-sm" for="adaptMethodSound" style="flex: 1; display: none;" id="adaptMethodSoundLabel" title="Leave the tab as written and have the guitar rig shift your sound to its tuning">Shift my sound</label>
+          <label class="btn btn-sm" for="adaptMethodSound" style="flex: 1; display: none;" id="adaptMethodSoundLabel" title="Leave the tab as written and have NAM Rig shift your sound to its tuning">Shift my sound</label>
         </div>
         <div class="align-items-center gap-2 mb-2" id="adaptCapoRow" style="display: none;">
           <label class="small text-muted mb-0" for="adaptCapoSelect">Capo:</label>
@@ -491,7 +491,7 @@
       </div>
       <div id="rigExportRow" style="display: none;">
         <label class="d-flex justify-content-between align-items-center gap-2" for="rigExportInclude">
-          <span>Include guitar rig</span>
+          <span>Include NAM Rig</span>
           <span class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" role="switch" id="rigExportInclude" checked></span>
         </label>
         <p class="small text-muted mb-0">Amp captures are often shared on terms that don't allow passing them on. Check yours before you share the file.</p>
@@ -1723,11 +1723,11 @@
               <div class="sc controls-ref-keys"><span class="badge-key">J</span></div>
             </div>
             <div class="srow controls-ref-row" id="rigControlsRow" style="display:none;">
-              <div class="st"><b>Toggle guitar rig</b></div>
+              <div class="st"><b>Toggle NAM Rig</b></div>
               <div class="sc controls-ref-keys"><span class="badge-key">A</span></div>
             </div>
             <div class="srow controls-ref-row" id="rigPresetControlsRow" style="display:none;">
-              <div class="st"><b>Guitar rig preset</b><span>While the rig is on</span></div>
+              <div class="st"><b>NAM Rig preset</b><span>While NAM Rig is on</span></div>
               <div class="sc controls-ref-keys"><span class="badge-key">Alt</span> <span class="badge-key">1</span> <span class="badge-key">2</span> <span class="badge-key">3</span></div>
             </div>
           </div>
@@ -2037,7 +2037,7 @@
   <section class="theme-modal-card rig-modal-card">
     <header class="theme-modal-header d-flex align-items-center justify-content-between">
       <div class="theme-modal-titles">
-        <h2 class="theme-modal-title mb-0 fs-6 fw-bold text-white" id="rigModalTitle">Guitar rig</h2>
+        <h2 class="theme-modal-title mb-0 fs-6 fw-bold text-white" id="rigModalTitle">NAM Rig</h2>
       </div>
       <div class="theme-modal-actions d-flex align-items-center gap-2">
         <button type="button" class="brand-btn theme-modal-close-btn p-1 px-2" id="rigModalCloseBtn" aria-label="Close modal">

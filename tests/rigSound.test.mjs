@@ -14,9 +14,9 @@ test('a drop tuning asks for one string to be retuned', () => {
     assert.deepEqual(soundFit(E, [64, 59, 55, 50, 45, 38], 38), { semitones: 0, retune: [[6, -2]], refinger: false });
 });
 
-test('strings the guitar lacks shift it far enough for the lowest note, and no further', () => {
+test('a note on strings the guitar lacks shifts it to the tab\'s tuning, never part of the way', () => {
     assert.deepEqual(soundFit(B7, E8, 28), { semitones: -7, retune: [], refinger: true });
-    assert.deepEqual(soundFit(B7, E8, 32), { semitones: -3, retune: [], refinger: true });
+    assert.deepEqual(soundFit(B7, E8, 32), { semitones: -7, retune: [], refinger: true });
     assert.deepEqual(soundFit(E, B7, 35), { semitones: -5, retune: [], refinger: true });
 });
 
