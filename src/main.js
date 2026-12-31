@@ -1,4 +1,6 @@
 // main.js
+// first, so what the other modules warn of while they load is kept
+import './utils/appLog.js';
 import { initScoreCursor, syncScoreCursor } from './utils/scoreCursor.js';
 import './utils/pointerFocus.js';
 import './utils/functionKeyGuard.js';

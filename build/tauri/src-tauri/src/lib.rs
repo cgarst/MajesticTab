@@ -706,6 +706,8 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         #[cfg(target_os = "ios")]
         library_task_ios::library_task_end,
         #[cfg(target_os = "ios")]
+        library_task_ios::native_log,
+        #[cfg(target_os = "ios")]
         song_fetch_ios::song_fetch,
         #[cfg(any(target_os = "ios", target_os = "android"))]
         server_fetch_commands::server_fetch,

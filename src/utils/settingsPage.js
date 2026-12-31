@@ -15,6 +15,7 @@ import { getDefaultShowTurnCount, setShowTurnCount } from './turnCount.js';
 import { getDefaultBarNumbers, setBarNumbers, getDefaultBarNumberColor, setBarNumberColor } from './barNumbers.js';
 import { getDefaultTabTrackColors, setDefaultTabTrackColors } from './trackColors.js';
 import { canQuitApp } from './quitApp.js';
+import { shareAppLog, sharesLog } from './appLogShare.js';
 import { isNative } from '../webSearch.js';
 import { initWebSearchSettings } from './webSearchSettings.js';
 import { canWatch, watchSetting, setWatchSetting, enableWatch } from '../downloadsWatch.js';
@@ -963,6 +964,11 @@ export function initSettingsPage() {
     abt.push(row('User guide', 'How to use MajesticTab, step by step.', guide));
     if (privacy) { privacy.className = 'btn btn-sm btn-theme-outline'; privacy.textContent = 'Read'; abt.push(row('Privacy policy', 'What stays on your device.', privacy)); }
     if (support) { support.className = 'btn btn-sm btn-theme-outline'; support.textContent = 'Report'; abt.push(row('Support', 'Report a problem or ask for a feature.', support)); }
+    const logBtn = el('button', 'btn btn-sm btn-theme-outline', sharesLog() ? 'Share' : 'Save');
+    logBtn.type = 'button';
+    logBtn.id = 'shareLogBtn';
+    logBtn.addEventListener('click', () => shareAppLog().catch((err) => console.warn('[log] could not be handed over', err)));
+    abt.push(row('App log', 'Recent errors and activity.', logBtn));
     if (quitBtn && canQuitApp()) {
         // Quitting is not destructive: a plain row at the end of the list, not a colored button or its own group
         quitBtn.className = 'btn btn-sm btn-theme-outline';

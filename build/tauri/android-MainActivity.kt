@@ -592,6 +592,41 @@ class MainActivity : TauriActivity() {
         }
       }
 
+      /** Opens the share sheet for the one text file just sent. False when it could not. */
+      @JavascriptInterface
+      @Synchronized
+      fun share(): Boolean {
+        val last = file ?: return false
+        return try {
+          out?.close()
+          out = null
+          // out of the staging folder, which the next begin() empties while the other app may still be reading
+          val dir = java.io.File(cacheDir, "sharing")
+          dir.deleteRecursively()
+          dir.mkdirs()
+          val shared = java.io.File(dir, last.name)
+          if (!last.renameTo(shared)) return false
+          val uri = androidx.core.content.FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", shared)
+          val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            clipData = android.content.ClipData.newRawUri(last.name, uri)
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+          }
+          runOnUiThread {
+            try {
+              startActivity(android.content.Intent.createChooser(send, null))
+            } catch (e: Exception) {
+              android.util.Log.w("MajesticTab", "No share sheet", e)
+            }
+          }
+          true
+        } catch (e: Exception) {
+          android.util.Log.w("MajesticTab", "Share could not start", e)
+          false
+        }
+      }
+
       /** Saves what was just sent (begin, add, append) where the person chooses. False when no screen could open. */
       @JavascriptInterface
       @Synchronized

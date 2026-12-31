@@ -22,6 +22,13 @@ async function sendToAndroid(bridge, list) {
     return true;
 }
 
+/** Opens the share sheet for a File. False where the app cannot, so the caller saves it instead. */
+export async function shareViaAndroid(file) {
+    const bridge = globalThis.window?.AndroidSave;
+    if (typeof bridge?.share !== 'function' || window.__onAndroidSave) return false;
+    return (await sendToAndroid(bridge, [file])) && bridge.share();
+}
+
 /**
  * Saves a File, or several, where the person chooses. Resolves 'saved' once everything is written, or 'cancelled' when they closed
  * the screen. Throws when it could not be saved.

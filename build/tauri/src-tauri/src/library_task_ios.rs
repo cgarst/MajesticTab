@@ -32,6 +32,14 @@ fn log(line: &str) {
     }
 }
 
+/// The newest lines of that file, for the log the person shares (src/utils/appLog.js).
+#[tauri::command]
+pub fn native_log() -> String {
+    let text = std::fs::read(std::env::temp_dir().join("majestictab-ios.log")).unwrap_or_default();
+    let tail = String::from_utf8_lossy(&text[text.len().saturating_sub(20_000)..]).into_owned();
+    tail
+}
+
 /// Of a thousand, over the whole read.
 static DONE: AtomicUsize = AtomicUsize::new(0);
 /// The task that is wanted; 0 is none. A task that starts late sees that it is over.

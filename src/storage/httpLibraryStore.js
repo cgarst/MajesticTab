@@ -71,6 +71,7 @@ export function createHttpLibraryStore({ url, key, fetch: send = (...a) => globa
                 const response = await send(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ v: 1, key, op, gzip: typeof DecompressionStream === 'function', ...body }) });
                 reply = JSON.parse(await response.text());
             } catch (err) {
+                console.warn(`[library] a ${op} request failed, attempt ${attempt}${page?.visibilityState === 'hidden' ? ', app left' : ''}:`, err?.message || err);
                 if (safe && attempt < 3) { await wait(1000 * attempt); continue; }
                 // the app was left during these attempts: once it is in front again, they start over
                 if (safe && (away || left !== seen)) {

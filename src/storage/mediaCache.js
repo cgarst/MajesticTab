@@ -122,7 +122,10 @@ export function withMediaCache(store, { place, limit = CACHE_LIMIT, onProgress =
         return wanted.map(({ name, size }) => {
             const work = counted(size, 1, async (count) => {
                 let had = 0;
-                if (!await wait(name, (got) => { if (got > had) { count(got - had); arrived += got - had; had = got; onProgress(arrived, bytesWanted); } })) return;
+                if (!await wait(name, (got) => { if (got > had) { count(got - had); arrived += got - had; had = got; onProgress(arrived, bytesWanted); } })) {
+                    console.warn(`[library] a download ahead did not arrive, after ${had} of ${size} bytes`);
+                    return;
+                }
                 await inTurn(async () => {
                     await record(at, name, size);
                     await at.fs.rename(`${incoming}/${name}`, `${at.root}/${name}`);
