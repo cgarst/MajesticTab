@@ -21,6 +21,8 @@ cpal = "=0.18.2"
 # PipeWire: cpal's default on Linux is ALSA, which reaches the sound server with far more delay
 [target.'cfg(target_os = "linux")'.dependencies]
 cpal = { version = "=0.18.2", features = ["pipewire"] }
+# The version cpal brings; used to send the rest of the app's sound to the rig's output (src/route.rs)
+pipewire = "=0.10.1"
 
 [profile.release]
 lto = true

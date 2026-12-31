@@ -6754,7 +6754,15 @@ html.native-vertical body.native-tabbar.library-view-active .lib-status.is-large
 .rig-tabs { display: flex; gap: 4px; flex: 1 0 auto; }
 .rig-modal-body .rig-tabs button { min-height: 44px; padding: 0 10px; color: var(--ink2); white-space: nowrap; }
 .rig-modal-body .rig-tabs button[aria-selected="true"] { background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); }
-.rig-power { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.rig-power { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 12px; margin-left: auto; }
+.rig-volume { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0; color: var(--ink2); font-size: 14px; }
+.rig-volume .form-range { width: 120px; }
+.rig-volume:first-child { margin-left: auto; }
+/* style.css gives every range thumb a ring and a glow */
+.rig-volume input[type=range]::-webkit-slider-thumb { width: 18px; height: 18px; margin-top: -6px; border: 0; box-shadow: none; background: var(--hue); }
+.rig-volume input[type=range]::-webkit-slider-thumb:hover { transform: none; box-shadow: none; }
+.rig-volume input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border: 0; box-shadow: none; background: var(--hue); }
+.rig-volume output { min-width: 52px; color: var(--ink); }
 .rig-status { color: var(--ink2); font-size: 14px; }
 .rig-note { margin: 4px 0 8px; font-size: 14px; color: var(--ink2); overflow-wrap: anywhere; }
 .rig-error { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); border-radius: var(--r-control); padding: 8px 12px; }

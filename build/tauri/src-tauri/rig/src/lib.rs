@@ -7,6 +7,8 @@ pub mod engine;
 pub mod fx;
 pub mod live;
 pub mod preset;
+#[cfg(target_os = "linux")]
+pub mod route;
 pub mod shift;
 pub mod tuning;
 

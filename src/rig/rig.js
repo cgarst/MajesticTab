@@ -10,7 +10,7 @@ import { getTabStorageId } from '../utils/sessionOverrides.js';
 import { safeId } from '../looseStorage.js';
 import { describeTrack, mainPart, ranges } from './toneMap.js';
 import { PEDALS, PRESET_KNOBS, TUNINGS } from './pedals.js';
-import { rigHtml, shown, turn } from './rigView.js';
+import { rigHtml, shown, turn, volumeText } from './rigView.js';
 
 const STORE = 'majestictab_rig';
 const $ = (id) => document.getElementById(id);
@@ -29,7 +29,10 @@ function defaults() {
         presets: [preset('Clean', [pedal('reverb')]), preset('Rhythm', []), preset('Lead', [pedal('delay')])],
         active: 0,
         device: { input: '', output: '', channel: 0, buffer: 64 },
+        background: '', // where the rest of the app's sound goes: '' with the rig, 'default', or an output's id
         calibration: { input_db: 0 },
+        guitarDb: 0,
+        backingDb: -9, // the rest of the app while the rig is on: a mastered track leaves a guitar no room at full level
         guitar: 'e',
         match: false,
         auto: true
@@ -70,8 +73,8 @@ function save() {
 }
 
 function config() {
-    const { presets, active, device, calibration } = settings;
-    return { presets, active, device, calibration, transpose: semitones };
+    const { presets, active, device, background, calibration } = settings;
+    return { presets, active, device, background, calibration, transpose: semitones, volume_db: settings.guitarDb, backing_db: settings.backingDb };
 }
 
 async function apply() {
@@ -394,6 +397,15 @@ function knobTarget(el) {
 /** A knob was turned: its dial and readout are updated in place. */
 function onInput(e) {
     const el = e.target;
+    if (el.dataset.level) {
+        const backing = el.dataset.level === 'backing';
+        const db = Number(el.value);
+        settings[backing ? 'backingDb' : 'guitarDb'] = db;
+        el.nextElementSibling.textContent = volumeText(db);
+        save();
+        if (running) invoke(backing ? 'rig_backing' : 'rig_volume', { db }).catch(() => {});
+        return;
+    }
     if (!el.dataset.knob) return;
     const { target, key, k } = knobTarget(el);
     target[key] = Number(el.value);
@@ -445,6 +457,7 @@ function onChange(e) {
     if ('match' in d) { settings.match = el.checked; tuningNote = ''; }
     else if ('auto' in d) settings.auto = el.checked;
     else if ('guitar' in d) settings.guitar = el.value;
+    else if ('background' in d) settings.background = el.value;
     else if (d.device) settings.device = { ...settings.device, [d.device]: d.device === 'buffer' ? Number(el.value) : el.value };
     else if ('gain' in d) settings.calibration = { input_db: clampGain(Number(el.value) || 0) };
     else return;

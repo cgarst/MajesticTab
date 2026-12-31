@@ -1,5 +1,24 @@
 //! The guitar rig (rig/): live guitar through amp captures and pedals, on Linux only so far. The page holds the
 //! settings (src/rig/rig.js) and sends them whole; captures are copied into the app's data folder and named by file.
+//!
+//! The other platforms. Each also needs this module and its commands compiled in (the `target_os = "linux"` gates in
+//! lib.rs and Cargo.toml), its own way to do what rig/src/route.rs does with the app's other sound (move it to the
+//! chosen output, turn it down), or those two settings hidden, and a test by ear on real hardware.
+//!
+//! TODO(rig, Windows): cpal only opens WASAPI in shared mode, too slow to play through. Add ASIO (cpal's `asio`
+//! feature: the ASIO SDK and clang at build time; check the SDK's licence against ours and the Store's first), or our
+//! own low-latency WASAPI path for interfaces without an ASIO driver.
+//!
+//! TODO(rig, macOS): CoreAudio through cpal should need little. Reword the microphone usage string, which names only
+//! the tuner, and check the sandboxed App Store build can open an interface.
+//!
+//! TODO(rig, iOS): set the audio session natively before starting (`playAndRecord`, measurement mode, buffer
+//! duration), since cpal never sets the category, and keep the webview's playback working in it. Handle interruptions
+//! and route changes, and reword the microphone usage string.
+//!
+//! TODO(rig, Android): cpal's AAudio needs API 26 (we default to 24), and exposes neither sharing mode nor input
+//! preset, so it may need a patch or Oboe. Ask for the microphone permission at Start. Latency varies widely by device.
+//! Keep the rig off TV.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::Relaxed;
@@ -7,6 +26,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rig::calibration::{Measured, measure};
+use rig::route::Route;
 use rig::{Calibration, Engine, Preset, live};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
@@ -29,11 +49,61 @@ pub struct Config {
     device: Device,
     calibration: Calibration,
     transpose: i32,
+    /// Where the rest of the app's sound goes while the rig runs: empty with the rig, "default", or an output's id.
+    #[serde(default)]
+    background: String,
+    /// The master volume, in decibels.
+    #[serde(default)]
+    volume_db: f32,
+    /// How loud the app's other sound plays while the rig is on, in decibels (0 or less).
+    #[serde(default)]
+    backing_db: f32,
 }
 
 struct Running {
     live: live::Live,
     device: Device,
+    /// What holds the app's other sound, and the sink it was started with.
+    route: Option<(Option<String>, Route)>,
+    /// Whether that sound shares the rig's output, and its gain.
+    together: bool,
+    level: f32,
+}
+
+/// The name the webview's sound streams carry.
+const APP: &str = "MajesticTab";
+
+/// The sink for the app's other sound, or None to leave it on the system default.
+fn sink(background: &str, rig_output: &str) -> Option<String> {
+    let chosen = if background.is_empty() { rig_output } else { background };
+    chosen.strip_prefix("pipewire:").map(str::to_owned)
+}
+
+fn gain(db: f32) -> f32 {
+    10f32.powf(db.clamp(-60.0, 0.0) / 20.0)
+}
+
+impl Running {
+    /// The app's other sound is only turned down when it shares an output with the guitar.
+    fn route(&mut self, background: &str, backing_db: f32) {
+        let sink = sink(background, &self.device.output);
+        self.together = background.is_empty() || sink.as_deref() == self.device.output.strip_prefix("pipewire:");
+        let level = if self.together { gain(backing_db) } else { 1.0 };
+        match &self.route {
+            Some((s, route)) if *s == sink => {
+                if level != self.level {
+                    route.set_level(level);
+                }
+            }
+            _ => {
+                // Released first, so the old route cannot undo the new one
+                self.route = None;
+                let route = Route::start(sink.as_deref(), APP, level);
+                self.route = Some((sink, route));
+            }
+        }
+        self.level = level;
+    }
 }
 
 #[derive(Default)]
@@ -93,6 +163,7 @@ pub async fn rig_apply(app: AppHandle, state: State<'_, Rig>, config: Config) ->
             r.live.control.set_calibration(config.calibration);
             r.live.control.wanted.store(config.active, Relaxed);
             r.live.control.transpose.store(config.transpose, Relaxed);
+            r.live.control.set_volume(config.volume_db);
             r.live.control.replace(engine);
         }
         _ => {
@@ -108,8 +179,12 @@ pub async fn rig_apply(app: AppHandle, state: State<'_, Rig>, config: Config) ->
             };
             let live = live::start(engine, &options)?;
             live.control.transpose.store(config.transpose, Relaxed);
-            *running = Some(Running { live, device: config.device });
+            live.control.set_volume(config.volume_db);
+            *running = Some(Running { live, device: config.device, route: None, together: false, level: 1.0 });
         }
+    }
+    if let Some(r) = running.as_mut() {
+        r.route(&config.background, config.backing_db);
     }
     Ok(())
 }
@@ -133,6 +208,23 @@ pub fn rig_transpose(state: State<'_, Rig>, semitones: i32) {
 }
 
 #[tauri::command]
+pub fn rig_volume(state: State<'_, Rig>, db: f32) {
+    if let Some(c) = control(&state) {
+        c.set_volume(db);
+    }
+}
+
+#[tauri::command]
+pub fn rig_backing(state: State<'_, Rig>, db: f32) {
+    let Ok(mut running) = state.0.lock() else { return };
+    let Some(r) = running.as_mut().filter(|r| r.together) else { return };
+    r.level = gain(db);
+    if let Some((_, route)) = &r.route {
+        route.set_level(r.level);
+    }
+}
+
+#[tauri::command]
 pub fn rig_status(state: State<'_, Rig>) -> Status {
     match control(&state) {
         Some(c) => Status { running: true, active: c.wanted.load(Relaxed), errors: c.errors.load(Relaxed) },
@@ -144,6 +236,13 @@ pub fn rig_status(state: State<'_, Rig>) -> Status {
 pub async fn rig_stop(state: State<'_, Rig>) -> Result<(), String> {
     *state.0.lock().map_err(|e| e.to_string())? = None;
     Ok(())
+}
+
+/// Stops the rig as the app quits.
+pub fn release(app: &AppHandle) {
+    if let Ok(mut running) = app.state::<Rig>().0.lock() {
+        *running = None;
+    }
 }
 
 /// Listens to the input for ten seconds with the output off.

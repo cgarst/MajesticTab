@@ -154,6 +154,7 @@ function soundView({ settings, devices, running, calibrating }) {
     return `<div class="rig-list rig-sound">
       ${field('Input', select('input', `<option value="">Choose your guitar's input</option>${devices.inputs.map((x) => option(x.id, x.name, d.input)).join('')}`))}
       ${field('Output', select('output', `<option value="">System default</option>${devices.outputs.map((x) => option(x.id, x.name, d.output)).join('')}`))}
+      ${field('Background audio output', `<select class="form-select" data-background data-f="background">${[['', 'Same as the guitar rig'], ['default', 'System default'], ...devices.outputs.map((x) => [x.id, x.name])].map(([id, label]) => option(id, label, settings.background)).join('')}</select>`)}
       ${field('Buffer', select('buffer', [64, 128, 256].map((n) => option(n, `${n} samples`, d.buffer)).join('')))}
       <div class="rig-field"><span aria-hidden="true">Input gain (dB)</span>
         <div class="rig-stepper">
@@ -166,6 +167,13 @@ function soundView({ settings, devices, running, calibrating }) {
     </div>`;
 }
 
+export const volumeText = (db) => `${db > 0 ? '+' : ''}${db} dB`;
+
+const level = (key, label, db, min, max) => `<label class="rig-volume">${label}<input type="range" class="form-range" data-level="${key}" data-f="level.${key}" min="${min}" max="${max}" step="1" value="${db}"><output>${volumeText(db)}</output></label>`;
+
+/** Whether the app's other sound shares the guitar's output: only then is there a balance to set. */
+const together = ({ background: to, device }) => !to || to === device.output || (to === 'default' && !device.output);
+
 export function rigHtml(state) {
     const { view, running, message, width, settings } = state;
     const tabs = [['presets', 'Presets'], ['song', width < 520 ? 'This song' : 'Song switching'], ['sound', 'Audio device']];
@@ -173,7 +181,7 @@ export function rigHtml(state) {
     return `
       <div class="rig-bar">
         <div class="rig-tabs" role="tablist">${tabs.map(([id, label]) => `<button type="button" role="tab" data-view="${id}" data-f="view.${id}" aria-selected="${view === id}">${label}</button>`).join('')}</div>
-        <span class="rig-power"><span class="rig-status">${esc(status)}</span>
+        <span class="rig-power">${level('guitar', 'Guitar', settings.guitarDb, -24, 18)}${together(settings) ? level('backing', 'Backing', settings.backingDb, -30, 0) : ''}<span class="rig-status">${esc(status)}</span>
         <button type="button" class="btn btn-sm btn-theme-primary px-4" data-power data-f="power">${running ? 'Stop' : 'Start'}</button></span>
       </div>
       ${message ? `<p class="rig-note rig-error" role="alert">${esc(message)}</p>` : ''}

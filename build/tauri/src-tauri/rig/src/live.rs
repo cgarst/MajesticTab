@@ -19,6 +19,8 @@ pub struct Control {
     pub active: AtomicUsize,
     /// Semitones of pitch shift, negative down.
     pub transpose: AtomicI32,
+    /// The master volume in decibels, as `f32` bits. 0 until set.
+    volume_db: AtomicU32,
     /// Silences the output, for measuring the input.
     pub muted: AtomicBool,
     /// The calibration's `input_db`, as `f32` bits, and the interface level it goes with.
@@ -46,6 +48,14 @@ impl Control {
             input_db: f32::from_bits(self.input_db.load(Relaxed)),
             interface_dbu: (!dbu.is_nan()).then_some(dbu),
         }
+    }
+
+    pub fn set_volume(&self, db: f32) {
+        self.volume_db.store(db.clamp(-60.0, 24.0).to_bits(), Relaxed);
+    }
+
+    fn volume(&self) -> f32 {
+        10f32.powf(f32::from_bits(self.volume_db.load(Relaxed)) / 20.0)
     }
 
     pub fn input_peak(&self) -> f32 {
@@ -186,6 +196,7 @@ pub fn start(mut engine: Engine, options: &Options) -> Result<Live, String> {
     let mut mono = vec![0.0; MAX_BLOCK].into_boxed_slice();
     let mut started = false;
     let mut calibration = Calibration::default();
+    let mut volume = None;
     let playback = output
         .build_output_stream(
             config(2),
@@ -214,6 +225,8 @@ pub fn start(mut engine: Engine, options: &Options) -> Result<Live, String> {
                         c.missing.fetch_add(n - got, Relaxed);
                     }
                     engine.process(&mono[..n], out);
+                    let target = c.volume();
+                    louder(out, volume.get_or_insert(target), target);
                     if c.muted.load(Relaxed) {
                         out.fill(0.0);
                     }
@@ -230,8 +243,34 @@ pub fn start(mut engine: Engine, options: &Options) -> Result<Live, String> {
     Ok(Live { control, input_name: label(&input), output_name: label(&output), _streams: (capture, playback) })
 }
 
+/// Applies the master volume to stereo frames, gliding to it so a change does not click. Peaks the boost would
+/// push past full scale are rounded off instead of clipped.
+fn louder(out: &mut [f32], gain: &mut f32, target: f32) {
+    const KNEE: f32 = 0.8;
+    for frame in out.chunks_mut(2) {
+        *gain += (target - *gain) * 0.002;
+        for s in frame {
+            let x = *s * *gain;
+            *s = if x.abs() <= KNEE { x } else { (KNEE + (1.0 - KNEE) * ((x.abs() - KNEE) / (1.0 - KNEE)).tanh()).copysign(x) };
+        }
+    }
+}
+
 fn counting(control: Arc<Control>) -> impl FnMut(cpal::Error) {
     move |_| {
         control.errors.fetch_add(1, Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::louder;
+
+    #[test]
+    fn the_volume_boosts_and_never_passes_full_scale() {
+        let mut out = [0.1, -0.1, 0.9, -0.9];
+        louder(&mut out, &mut 3.0, 3.0);
+        assert!((out[0] - 0.3).abs() < 1e-6 && (out[1] + 0.3).abs() < 1e-6);
+        assert!(out[2] > 0.99 && out[2] <= 1.0 && out[3] == -out[2]);
     }
 }

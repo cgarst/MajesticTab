@@ -661,6 +661,8 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         rig::rig_select,
         #[cfg(target_os = "linux")]
         rig::rig_transpose,
+        rig::rig_volume,
+        rig::rig_backing,
         #[cfg(target_os = "linux")]
         rig::rig_status,
         #[cfg(target_os = "linux")]
@@ -810,6 +812,11 @@ P.prototype=W.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(functio
         .expect("error while building MajesticTab");
 
     app.run(|_app_handle, _event| {
+        // The rig moved the app's sound to its output; give it back, or the sound server remembers the move
+        #[cfg(target_os = "linux")]
+        if matches!(_event, tauri::RunEvent::Exit) {
+            rig::release(_app_handle);
+        }
         // Opening the running app again (Finder, Spotlight, the Dock) brings its window back
         #[cfg(target_os = "macos")]
         if let RunEvent::Reopen { .. } = _event {
