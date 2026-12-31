@@ -10,6 +10,7 @@
     "generate:icons": "node generate-icons.mjs",
     "generate:steam": "node ../../support/tools/generate-steam-artwork.mjs",
     "tauri:dev": "node prepare-tauri-frontend.mjs && node generate-icons.mjs && tauri dev",
+    "ios:sync": "node ../../build/build-tauri.mjs ios --sync-only",
     "tauri:build": "node prepare-tauri-frontend.mjs && node generate-icons.mjs && tauri build"
   },
   "dependencies": {

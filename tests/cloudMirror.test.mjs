@@ -161,3 +161,52 @@ test('a server whose versions are not SHA-256 has its unindexed scores fetched t
     assert.ok(fs.existsSync(path.join(root, 'files/Band/Album/Plain/Plain.gp5')));
     assert.equal(place.listing[0].sha256, undefined);
 });
+
+test('cloud library: a request that fails after the app was left is asked again when it is back', async () => {
+    const server = createFakeServer({});
+    const page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+    const turn = (state) => { page.visibilityState = state; page.dispatchEvent(new Event('visibilitychange')); };
+    let failures = 0;
+    const fetch = async (...args) => {
+        if (failures-- > 0) throw new Error('connection lost');
+        return server.fetch(...args);
+    };
+    const store = createHttpLibraryStore({ url: URL_, key: KEY, fetch, wait: async () => {}, page });
+    await store.open({ create: true });
+
+    failures = 3;
+    await assert.rejects(() => store.list(), /could not be reached/, 'in front the whole time: it gives up');
+
+    // left, and every attempt fails: nothing is thrown until the app is back, and then it succeeds
+    failures = 3;
+    turn('hidden');
+    let settled = false;
+    const listing = store.list().then((out) => { settled = true; return out; });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(settled, false);
+    turn('visible');
+    assert.deepEqual(await listing, []);
+});
+
+test('cloud library: the first read holds one background task from before the listing to the end', async () => {
+    const server = createFakeServer({});
+    const store = createHttpLibraryStore({ url: URL_, key: KEY, fetch: server.fetch, wait: async () => {} });
+    await store.open({ create: true });
+    const order = [];
+    Object.assign(store, {
+        libraryPlace: { kind: 'server', root: 'server', name: 'server' },
+        cacheName: 'task-order',
+        prepareRead: async () => { order.push('list'); return { kind: 'mirror', root: '', listing: [] }; },
+    });
+    const nativeRead = async (place, state, known, onEvent, { announce }) => {
+        order.push(`read announce=${announce}`);
+        onEvent({ type: 'reconciled', result: { roots: [], unfiled: [], issues: [], state: { table: {} } } });
+        return { status: 'done', hashes: {} };
+    };
+    globalThis.window = { __TAURI__: {}, AndroidBackgroundTasks: { begin: () => order.push('begin'), update() {}, end: (id, outcome) => order.push(`end ${outcome}`) } };
+    try {
+        const lib = createFolderLibrary({ storage: { getItem: () => null, setItem() {}, removeItem() {} }, ...createFakeIndexedDb(), createStore: () => store, nativeRead });
+        await lib.refresh();
+    } finally { delete globalThis.window; }
+    assert.deepEqual(order, ['begin', 'list', 'read announce=false', 'end done']);
+});

@@ -87,17 +87,18 @@ if (!validTargets.includes(target)
   || !isValidChannel(channel)
   || !channels[channel].platforms.includes(target)
   || (buildOptions.includes('--appstore') && channelOption && channel !== 'appstore-mac')
-  || buildOptions.some((option) => option !== '--debug-tools' && option !== '--debug' && option !== '--x86_64' && option !== '--arm64' && option !== '--appstore' && option !== '--no-asio')
+  || buildOptions.some((option) => option !== '--debug-tools' && option !== '--debug' && option !== '--x86_64' && option !== '--arm64' && option !== '--appstore' && option !== '--no-asio' && option !== '--sync-only')
   || new Set(buildOptions).size !== buildOptions.length
   || (buildOptions.includes('--debug-tools') && buildOptions.includes('--debug'))
   || (debugTools && (target === 'android' || target === 'ios') && buildOptions.includes('--debug-tools'))
   || (macosX64 && target !== 'macos')
   || (buildOptions.includes('--no-asio') && target !== 'windows')
+  || (buildOptions.includes('--sync-only') && target !== 'ios')
   || (arm64Only && target !== 'windows' && target !== 'android')
   // Play carries every ABI, and fdroid picks its one with --abi.
   || (arm64Only && target === 'android' && (channel === 'play' || channel === 'fdroid'))
   || (macosAppStore && (target !== 'macos' || macosX64))) {
-  console.error(`Usage: node build/build-tauri.mjs [${validTargets.join('|')}] [--debug-tools|--debug] [--x86_64 (macos only)] [--arm64 (windows, or an arm64-only android APK; not play or fdroid)] [--no-asio (windows)] [--appstore (macos only, sandboxed Mac App Store build)] [--channel=<${Object.keys(channels).join('|')}> (default ${DEFAULT_CHANNEL}; must match the target platform)]`);
+  console.error(`Usage: node build/build-tauri.mjs [${validTargets.join('|')}] [--debug-tools|--debug] [--x86_64 (macos only)] [--arm64 (windows, or an arm64-only android APK; not play or fdroid)] [--no-asio (windows)] [--appstore (macos only, sandboxed Mac App Store build)] [--sync-only (ios: update gen/apple from the templates and stop)] [--channel=<${Object.keys(channels).join('|')}> (default ${DEFAULT_CHANNEL}; must match the target platform)]`);
   process.exit(2);
 }
 
@@ -868,6 +869,8 @@ ${gpPaths}
     await rm(iosAppIcon, { recursive: true, force: true });
     await cp(path.join(tauriDir, 'src-tauri', 'icons', 'ios'), iosAppIcon, { recursive: true });
   }
+  // for `tauri ios dev` and a direct `tauri ios build`, which read gen/apple as it is
+  if (buildOptions.includes('--sync-only')) process.exit(0);
   const buildArgs = ['run', 'tauri', '--', 'ios', 'build', '--target', 'aarch64', '--ci'];
   if (debugTools) {
     buildArgs.push('--debug');

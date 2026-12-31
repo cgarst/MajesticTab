@@ -82,15 +82,16 @@ Open a file input with `openFileInput(input)` (`src/utils/iosPick.js`), not `inp
 - **Boot Simulator & Run App:**
   ```bash
   xcrun simctl boot "iPhone 17"
-  # From build/tauri:
-  npm run prepare:frontend
+  # From build/tauri. Updates src-tauri/gen/apple from ios-project.yml, ios-Info.plist and the other templates (and prepares
+  # the frontend); run it before every direct `tauri ios build` or `tauri ios dev`, which read gen/apple as it is:
+  npm run ios:sync
   # Build for Apple Silicon simulator (fast, unoptimized debug):
   npx tauri ios build --target aarch64-sim --debug --no-sign --features debug-tools
   # Install the built app bundle into the booted simulator:
   xcrun simctl install booted src-tauri/gen/apple/build/majestictab_iOS.xcarchive/Products/Applications/MajesticTab.app
   # Launch installed app:
   xcrun simctl launch booted net.zathu.majestictab
-  # Or run interactive dev mode:
+  # Or run interactive dev mode (after `npm run ios:sync`):
   npx tauri ios dev "iPhone 17" --features debug-tools
   ```
 - **Inspect Simulator WebViews via Safari Web Inspector** (needs the `debug-tools` feature above; release and App Store builds ship without devtools):

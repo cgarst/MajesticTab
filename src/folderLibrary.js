@@ -386,27 +386,34 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
 
     /** Reads the library natively (libraryReadNative.js) and merges each song folder with `loadSongView`. */
     async function readTree(firstRead, saved = null) {
+        // A server library is read by the page, so the page asks for the background task, and keeps it until the whole read is done:
+        // a phone refuses a new one once the app is left
+        const held = { task: null };
+        try {
+            await readTreeUnder(held, firstRead, saved);
+        } catch (err) {
+            held.task?.end('error');
+            throw err;
+        }
+        held.task?.end('done');
+    }
+
+    async function readTreeUnder(held, firstRead, saved) {
         // a server library is first copied down as far as the reader needs it (storage/cloudMirror.js)
-        // The copy is made by the page, so it asks for the background task the native read has for its own part
-        let task = null;
+        // asked for before the server lists its files, which alone can take longer than the person stays
+        if (!saved && firstRead && store?.prepareRead) held.task = startBackgroundTask({ kind: 'library', title: 'Getting your library' });
         // A later read asks only for a large update, so a few changed files do not post the system's progress display
         const fetching = (current, total, unit) => {
             const title = firstRead ? 'Getting your library' : 'Updating your library';
             const large = total > (unit === 'bytes' ? LARGE_BYTES : LARGE_FILES);
-            if (firstRead || large) task ||= startBackgroundTask({ kind: 'library', title });
-            task?.update({ title, percent: total ? Math.floor((current / total) * 100) : 0 });
-            if (!firstRead) return sayUpdating({ phase: 'fetching', current, total, unit, large: Boolean(task) });
+            if (firstRead || large) held.task ||= startBackgroundTask({ kind: 'library', title });
+            held.task?.update({ title, percent: total ? Math.floor((current / total) * 100) : 0 });
+            if (!firstRead) return sayUpdating({ phase: 'fetching', current, total, unit, large: Boolean(held.task) });
             Object.assign(reading, { scanPhase: 'fetching', current, total, unit }); sayReading();
         };
         let place;
         const written = pinWrites, setlistsWritten = setlistWrites;
-        try {
-            place = saved ? saved : store?.prepareRead ? await store.prepareRead({ onProgress: fetching }) : nativePlaceOf(store?.libraryPlace) || (nativeRead !== defaultNativeRead ? { kind: 'path', root: '', stubs: false } : null);
-        } catch (err) {
-            task?.end('error');
-            throw err;
-        }
-        task?.end('done');
+        place = saved ? saved : store?.prepareRead ? await store.prepareRead({ onProgress: fetching }) : nativePlaceOf(store?.libraryPlace) || (nativeRead !== defaultNativeRead ? { kind: 'path', root: '', stubs: false } : null);
         if (!saved) { copyHas = written; copySetlists = setlistsWritten; }
         if (store?.prepareRead && firstRead) { Object.assign(reading, { scanPhase: 'listing', current: 0, total: 0 }); sayReading(); }
         if (!place || !nativeRead) throw new Error('Native library read is unavailable');
@@ -432,8 +439,9 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
             } else if (m.type === 'song') songs.set(m.path, m);
             else if (m.type === 'progress' && firstRead) { reading.scanPhase = 'songs'; reading.current = m.done; sayReading(); }
         };
-        // only the first read says so on the system (a notification); a later one has a list to show and runs without a task
-        const options = { announce: firstRead };
+        // only the first read says so on the system (a notification); a later one has a list to show and runs without a task.
+        // Where the page holds a task already, the native read asks for none: it would take the place of that one
+        const options = { announce: firstRead && !held.task };
         const finish = await nativeRead(place, state, known, onEvent, options);
         if (finish?.status === 'cancelled') return;
         if (finish?.status !== 'done' || !result) throw new Error(finish?.why || 'The library could not be read');

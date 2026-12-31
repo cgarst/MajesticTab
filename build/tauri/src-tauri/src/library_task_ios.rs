@@ -216,13 +216,15 @@ fn keep(app: AppHandle, id: u32, task: &AnyObject) {
         let progress: Retained<AnyObject> = msg_send![task, progress];
         let _: () = msg_send![&*progress, setTotalUnitCount: 1000i64];
         let mut waited = 0;
+        let mut shown = 0;
         while CURRENT.load(Ordering::SeqCst) == id {
-            // iOS ends a task that seems to stand still, and listing a large folder says nothing for a while
+            // iOS ends a task that seems to stand still, and listing a large folder, or one large reply from a library server,
+            // says nothing for a while: the bar then creeps on from where it is
             waited += 1;
             // A song from a folder is a few large files with no count inside each, so its bar creeps between them
-            let creep = if SONG.load(Ordering::SeqCst) == id && CREEPS.load(Ordering::SeqCst) { (waited * 8).min(900) } else { waited.min(9) };
-            let done = DONE.load(Ordering::SeqCst).max(creep);
-            let _: () = msg_send![&*progress, setCompletedUnitCount: done as i64];
+            let creep = if SONG.load(Ordering::SeqCst) == id && CREEPS.load(Ordering::SeqCst) { (waited * 8).min(900) } else { (shown + 1).min(990) };
+            shown = DONE.load(Ordering::SeqCst).max(creep);
+            let _: () = msg_send![&*progress, setCompletedUnitCount: shown as i64];
             sleep(Duration::from_secs(1));
         }
         let _: () = msg_send![task, setTaskCompletedWithSuccess: Bool::new(SUCCEEDED.load(Ordering::SeqCst))];

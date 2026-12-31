@@ -35,8 +35,20 @@ function errorOf(error) {
     return out;
 }
 
-export function createHttpLibraryStore({ url, key, fetch: send = (...a) => globalThis.fetch(...a), wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+export function createHttpLibraryStore({ url, key, fetch: send = (...a) => globalThis.fetch(...a), wait = (ms) => new Promise((r) => setTimeout(r, ms)), page = globalThis.document }) {
     let info = null;
+    // A phone app that is left can be suspended and its connections cut, so what fails then says nothing about the server
+    let left = 0;   // how often the app has been left
+    page?.addEventListener?.('visibilitychange', () => { if (page.visibilityState === 'hidden') left++; });
+    const inFront = () => new Promise((resolve) => {
+        if (page?.visibilityState !== 'hidden') return resolve();
+        const back = () => {
+            if (page.visibilityState === 'hidden') return;
+            page.removeEventListener('visibilitychange', back);
+            resolve();
+        };
+        page.addEventListener('visibilitychange', back);
+    });
     // one limit for every file being read at once, as the server limits its runs per person and not per file
     let reading = 0;
     const queue = [];
@@ -52,6 +64,7 @@ export function createHttpLibraryStore({ url, key, fetch: send = (...a) => globa
 
     // `safe` calls change nothing, so a lost reply is asked for again
     async function call(op, body = {}, { safe = false } = {}) {
+        let seen = left, away = page?.visibilityState === 'hidden';
         for (let attempt = 1; ; attempt++) {
             let reply;
             try {
@@ -59,6 +72,12 @@ export function createHttpLibraryStore({ url, key, fetch: send = (...a) => globa
                 reply = JSON.parse(await response.text());
             } catch (err) {
                 if (safe && attempt < 3) { await wait(1000 * attempt); continue; }
+                // the app was left during these attempts: once it is in front again, they start over
+                if (safe && (away || left !== seen)) {
+                    await inFront();
+                    seen = left; away = false; attempt = 0;
+                    continue;
+                }
                 throw new StorageError(`The library server could not be reached: ${err?.message || err}`, { cause: err });
             }
             if (reply.gz) reply = await gunzip(reply.gz);

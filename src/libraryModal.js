@@ -26,6 +26,7 @@ import { pathLibrary, getFolderLibrary } from './folderLibraryPath.js';
 import { folderRecents, removeFolderRecent, clearFolderRecents, restoreFolderRecents } from './folderLibraryRecents.js';
 import { updateFolderAlbumMetadata } from './folderLibraryMusicBrainz.js';
 import { folderLibrarySong, markFolderLibraryStale, folderLibraryReadError, BOOK_NOT_OPENED, BOOKS_NOT_CHANGED, folderLibrarySongs } from './folderLibrarySongs.js';
+import { libraryServer } from './libraryServer.js';
 import { isIcloudDriveSupported } from './icloudDrive.js';
 import { libraryHere, isWebRemote } from './libraryHere.js';
 import { renderSetlistsView, openAddToSetlistModal } from './setlistUi.js';
@@ -3323,7 +3324,18 @@ export function libraryEmptyStateHtml({ icon, title, message, actionsHtml = '' }
         </div>`;
 }
 
-export function libraryReadErrorHtml() {
+export function libraryReadErrorHtml(server = libraryServer()) {
+    if (server) return `
+    <div class="empty-welcome-container" role="region" aria-label="Library could not be read">
+      <div class="empty-welcome-hero">
+        <h2 class="empty-welcome-title">The library could not be read</h2>
+        <p class="empty-welcome-sub">Check your connection to the library server.</p>
+        <div class="lib-read-error-actions">
+          <button type="button" class="btn btn-sm btn-theme-primary px-4" id="libReadErrorRetryBtn">Try again</button>
+          <button type="button" class="btn btn-sm btn-theme-outline px-3" id="libReadErrorChooseBtn">Library settings</button>
+        </div>
+      </div>
+    </div>`;
     const syncHint = isIcloudDriveSupported()
         ? 'If you keep your library in a folder synced by iCloud Drive or another sync provider, choose that folder again in Settings.'
         : 'If you keep your library in a synced folder, choose that folder again in Settings.';
