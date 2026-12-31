@@ -2,6 +2,7 @@
 //!
 //! `engine` is the signal path and knows nothing about devices; `live` connects it to the sound card with cpal.
 
+pub mod backing;
 pub mod calibration;
 pub mod engine;
 pub mod fx;

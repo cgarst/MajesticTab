@@ -28,6 +28,10 @@ pub(super) fn devices() -> Result<(Vec<Device>, Vec<Device>), String> {
     Ok((inputs, outputs))
 }
 
+pub(super) fn default_output() -> String {
+    String::new()
+}
+
 fn host() -> Result<cpal::Host, String> {
     #[cfg(target_os = "linux")]
     if let Ok(host) = cpal::host_from_id(cpal::HostId::PipeWire) {

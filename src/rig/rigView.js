@@ -203,9 +203,7 @@ function soundView({ settings, devices, running, calibrating }) {
     return `<div class="rig-list rig-sound">
       ${field('Input', select('input', `<option value="">Choose your guitar's input</option>${devices.inputs.map((x) => option(x.id, x.name, d.input)).join('')}`))}
       ${field('Output', select('output', `<option value="">System default</option>${devices.outputs.map((x) => option(x.id, x.name, d.output)).join('')}`))}
-      ${devices.exclusive
-        ? '<p class="rig-note">NAM Rig takes over its output, so set Windows to another device to hear the song.</p>'
-        : field('Background audio output', `<select class="form-select" data-background data-f="background">${[['', 'Same as NAM Rig'], ['default', 'System default'], ...devices.outputs.map((x) => [x.id, x.name])].map(([id, label]) => option(id, label, settings.background)).join('')}</select>`)}
+      ${devices.exclusive ? '' : field('Background audio output', `<select class="form-select" data-background data-f="background">${[['', 'Same as NAM Rig'], ['default', 'System default'], ...devices.outputs.map((x) => [x.id, x.name])].map(([id, label]) => option(id, label, settings.background)).join('')}</select>`)}
       ${field('Buffer', select('buffer', buffers.map((n) => option(n, `${n} samples`, shown)).join('')))}
       <div class="rig-field"><span aria-hidden="true">Input gain (dB)</span>
         <div class="rig-stepper">
@@ -223,14 +221,18 @@ export const volumeText = (db) => `${db > 0 ? '+' : ''}${db} dB`;
 const level = (key, label, db, min, max) => `<label class="rig-volume">${label}<input type="range" class="form-range" data-level="${key}" data-f="level.${key}" min="${min}" max="${max}" step="1" value="${db}"><output>${volumeText(db)}</output></label>`;
 
 /** Whether the app's other sound shares the guitar's output: only then is there a balance to set. */
-const together = ({ background: to, device }) => !to || to === device.output || (to === 'default' && !device.output);
+const together = ({ background: to, device }, devices) => {
+    // Where the rig takes its output over, the app's sound is mixed in when that output is the one it plays on
+    if (devices.exclusive) return !device.output || device.output === devices.default_output;
+    return !to || to === device.output || (to === 'default' && !device.output);
+};
 
 /** What the app plays while the rig is on, and how loud, with one way back to the defaults for both. */
 function whileOnHtml({ settings, devices, soloName, partsDefault }) {
     const parts = [['full', 'Full band'], ['backing', 'Backing'], ['solo', soloName]];
     return `<div class="rig-while">
       <label>While on, play <select class="form-select" data-part-on data-f="parton">${parts.map(([id, label]) => option(id, label, settings.part)).join('')}</select></label>
-      ${!devices.exclusive && together(settings) ? level('backing', 'Volume', settings.backingDb, -30, 0) : ''}
+      ${together(settings, devices) ? level('backing', 'Volume', settings.backingDb, -30, 0) : ''}
       <button type="button" class="btn btn-theme-outline rig-while-reset" data-part-reset data-f="partreset" aria-label="Reset to default" title="Reset to default" ${partsDefault ? 'disabled' : ''}><i class="bi-arrow-counterclockwise" aria-hidden="true"></i></button>
     </div>`;
 }

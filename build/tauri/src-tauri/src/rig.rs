@@ -5,8 +5,8 @@
 //! Cargo.toml), its own way to do what rig/src/route.rs does with the app's other sound (move it to the chosen output,
 //! turn it down), or those two settings hidden, and a test by ear on real hardware.
 //!
-//! TODO(rig, Windows): the rig has its output to itself (exclusive mode, rig/src/live/wasapi.rs), so the app's other
-//! sound has to go to another device. To play it on the same one, the page would send its sound here to be mixed in.
+//! On Windows the rig has its output to itself (exclusive mode, rig/src/live/wasapi.rs). When that is the output the app
+//! plays on, the page sends its sound here to be mixed in (src/rig/audioBridge.js, rig_bridge.rs).
 //!
 //! TODO(rig, macOS): CoreAudio through cpal should need little. Reword the microphone usage string, which names only
 //! the tuner, and check the sandboxed App Store build can open an interface.
@@ -29,6 +29,9 @@ use rig::calibration::{Measured, measure};
 use rig::route::Route;
 use rig::{Calibration, Engine, Preset, live};
 use serde::{Deserialize, Serialize};
+
+#[cfg(windows)]
+use crate::rig_bridge::Bridge;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
@@ -84,9 +87,14 @@ fn gain(db: f32) -> f32 {
 }
 
 impl Running {
-    /// Windows gives the rig its output alone, so there is no other sound to move or turn down.
+    /// Windows gives the rig its output alone. If the app plays there too, its sound comes through the rig.
     #[cfg(not(target_os = "linux"))]
-    fn route(&mut self, _background: &str, _backing_db: f32) {}
+    fn route(&mut self, _background: &str, backing_db: f32) {
+        let output = &self.device.output;
+        self.together = output.is_empty() || *output == live::default_output();
+        self.level = gain(backing_db);
+        self.live.control.set_backing_gain(self.level);
+    }
 
     /// The app's other sound is only turned down when it shares an output with the guitar.
     #[cfg(target_os = "linux")]
@@ -112,7 +120,7 @@ impl Running {
 }
 
 #[derive(Default)]
-pub struct Rig(Mutex<Option<Running>>);
+pub struct Rig(Mutex<Option<Running>>, #[cfg(windows)] Bridge);
 
 #[derive(Serialize)]
 pub struct Devices {
@@ -121,6 +129,7 @@ pub struct Devices {
     buffers: &'static [u32],
     /// The rig has its output to itself.
     exclusive: bool,
+    default_output: String,
 }
 
 #[derive(Serialize)]
@@ -145,12 +154,19 @@ fn captures(app: &AppHandle) -> Result<PathBuf, String> {
 #[tauri::command]
 pub async fn rig_devices() -> Result<Devices, String> {
     let (inputs, outputs) = live::devices()?;
-    Ok(Devices { inputs, outputs, buffers: live::BUFFERS, exclusive: live::EXCLUSIVE })
+    Ok(Devices {
+        inputs,
+        outputs,
+        buffers: live::BUFFERS,
+        exclusive: live::EXCLUSIVE,
+        default_output: live::default_output(),
+    })
 }
 
-/// Starts the rig, or gives the running one these presets.
+/// Starts the rig, or gives the running one these presets. Returns where the page is to send its sound, when the rig has
+/// taken the output it plays on.
 #[tauri::command]
-pub async fn rig_apply(app: AppHandle, state: State<'_, Rig>, config: Config) -> Result<(), String> {
+pub async fn rig_apply(app: AppHandle, state: State<'_, Rig>, config: Config) -> Result<Option<String>, String> {
     // The system's default input is often a microphone, which would howl through the speakers
     if config.device.input.is_empty() {
         return Err("Choose the input your guitar is on".into());
@@ -196,10 +212,16 @@ pub async fn rig_apply(app: AppHandle, state: State<'_, Rig>, config: Config) ->
             });
         }
     }
-    if let Some(r) = running.as_mut() {
-        r.route(&config.background, config.backing_db);
+    let Some(r) = running.as_mut() else { return Ok(None) };
+    r.route(&config.background, config.backing_db);
+    #[cfg(windows)]
+    {
+        state.1.feed(Some(r.live.backing.clone()));
+        if r.together {
+            return state.1.address().map(Some);
+        }
     }
-    Ok(())
+    Ok(None)
 }
 
 fn control(state: &State<'_, Rig>) -> Option<Arc<live::Control>> {
@@ -225,6 +247,8 @@ pub fn rig_backing(state: State<'_, Rig>, db: f32) {
     let Ok(mut running) = state.0.lock() else { return };
     let Some(r) = running.as_mut().filter(|r| r.together) else { return };
     r.level = gain(db);
+    #[cfg(windows)]
+    r.live.control.set_backing_gain(r.level);
     #[cfg(target_os = "linux")]
     if let Some((_, route)) = &r.route {
         route.set_level(r.level);
@@ -242,6 +266,8 @@ pub fn rig_status(state: State<'_, Rig>) -> Status {
 #[tauri::command]
 pub async fn rig_stop(state: State<'_, Rig>) -> Result<(), String> {
     *state.0.lock().map_err(|e| e.to_string())? = None;
+    #[cfg(windows)]
+    state.1.feed(None);
     Ok(())
 }
 

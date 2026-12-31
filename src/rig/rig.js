@@ -2,6 +2,7 @@
 // The guitar rig (the native app on Linux): live guitar through amp captures and pedals. The audio runs in Rust
 // (build/tauri/src-tauri/src/rig.rs); this is its screen and its settings, which stay on this device.
 
+import { prepareAudioBridge, setAudioBridge } from './audioBridge.js';
 import { fretboardController } from '../fretboard/fretboardController.js';
 import { getAudioSyncSession, getScoreContext } from '../audioSync/audioSyncController.js';
 import { tickToScoreMs } from '../audioSync/scorePositions.js';
@@ -351,7 +352,8 @@ function config() {
 
 async function apply() {
     try {
-        await invoke('rig_apply', { config: config() });
+        prepareAudioBridge();
+        setAudioBridge(await invoke('rig_apply', { config: config() }) || null);
         running = true;
         message = '';
     } catch (error) {
@@ -378,6 +380,7 @@ function changed() {
 async function stop() {
     clearTimeout(applyTimer);
     await invoke('rig_stop');
+    setAudioBridge(null);
     running = false;
     sync();
     render();

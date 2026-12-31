@@ -77,6 +77,11 @@ pub(super) fn devices() -> Result<(Vec<Device>, Vec<Device>), String> {
     Ok((entries(eCapture)?, entries(eRender)?))
 }
 
+pub(super) fn default_output() -> String {
+    let found = enumerator().ok().and_then(|e| unsafe { e.GetDefaultAudioEndpoint(eRender, eConsole) }.ok());
+    found.map(|d| id(&d)).unwrap_or_default()
+}
+
 fn find(want: &str, flow: EDataFlow) -> Result<IMMDevice, String> {
     let side = if flow == eCapture { "input" } else { "output" };
     if want.is_empty() {

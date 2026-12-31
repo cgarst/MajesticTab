@@ -26,6 +26,8 @@ pub(crate) use web_core::provider_api;
 mod provider_commands;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod rig;
+#[cfg(target_os = "windows")]
+mod rig_bridge;
 mod library_task;
 #[cfg(target_os = "android")]
 mod library_source_saf;

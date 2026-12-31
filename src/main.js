@@ -60,6 +60,7 @@ import { isTvMode } from './tvMode.js';
 import { initFretboard } from './fretboard/fretboardController.js';
 import { initTuner } from './tuner/tuner.js';
 import { initRig } from './rig/rig.js';
+import { installAudioBridge } from './rig/audioBridge.js';
 import { initMetronome, metronome } from './metronome/metronome.js';
 import { getDefaultMetronome, setDefaultMetronome, getDefaultCountIn, setDefaultCountIn } from './metronome/practiceDefaults.js';
 import { initToolsMenu } from './utils/toolsMenu.js';
@@ -101,6 +102,7 @@ document.documentElement?.classList?.toggle?.('no-library', !libraryHere());   /
 
 // Initialize iOS audio unlock and session configuration as early as possible
 initIOSAudioUnlock();
+installAudioBridge();
 initMediaControls();
 if (isIOSDevice()) {
     const isNativeIOS = Boolean(window.__TAURI__);

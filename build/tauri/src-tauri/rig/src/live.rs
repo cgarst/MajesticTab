@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering:
 use ringbuf::traits::{Consumer, Observer, Producer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
 
+use crate::backing::{self, Feed, Mix};
 use crate::calibration::Calibration;
 use crate::engine::{Engine, MAX_BLOCK};
 
@@ -24,6 +25,8 @@ pub struct Control {
     interface_dbu: AtomicU32,
     /// Highest input sample so far, as `f32` bits.
     input_peak: AtomicU32,
+    /// How loud the backing is mixed in, as a linear gain in `f32` bits.
+    backing_gain: AtomicU32,
     /// Samples that were not there when the output needed them.
     pub missing: AtomicUsize,
     pub errors: AtomicUsize,
@@ -44,6 +47,10 @@ impl Control {
             input_db: f32::from_bits(self.input_db.load(Relaxed)),
             interface_dbu: (!dbu.is_nan()).then_some(dbu),
         }
+    }
+
+    pub fn set_backing_gain(&self, gain: f32) {
+        self.backing_gain.store(gain.to_bits(), Relaxed);
     }
 
     pub fn input_peak(&self) -> f32 {
@@ -103,6 +110,12 @@ pub fn devices() -> Result<(Vec<Device>, Vec<Device>), String> {
     backend::devices()
 }
 
+/// The system's default output, where an exclusive rig would silence the rest of the app. Empty when there is none, or
+/// where the rig does not take its output over.
+pub fn default_output() -> String {
+    backend::default_output()
+}
+
 pub struct Options {
     pub calibration: Calibration,
     /// An input device's id, or part of its name or id; the system default when empty.
@@ -118,12 +131,16 @@ pub struct Live {
     pub control: Arc<Control>,
     pub input_name: String,
     pub output_name: String,
+    /// Sound to mix into the output along with the guitar.
+    pub backing: Arc<Feed>,
     _streams: backend::Streams,
 }
 
 pub fn start(engine: Engine, options: &Options) -> Result<Live, String> {
     let control = Arc::new(Control::default());
     control.set_calibration(options.calibration);
+    control.set_backing_gain(1.0);
+    let (feed, mix) = backing::channel();
     control.wanted.store(engine.active(), Relaxed);
     control.active.store(engine.active(), Relaxed);
     let (tx, rx) = HeapRb::<f32>::new(4 * MAX_BLOCK).split();
@@ -132,12 +149,13 @@ pub fn start(engine: Engine, options: &Options) -> Result<Live, String> {
         control: control.clone(),
         ring: rx,
         engine,
+        backing: mix,
         mono: vec![0.0; MAX_BLOCK].into_boxed_slice(),
         started: false,
         calibration: Calibration::default(),
     };
     let (streams, input_name, output_name) = backend::start(capture, playback, options)?;
-    Ok(Live { control, input_name, output_name, _streams: streams })
+    Ok(Live { control, input_name, output_name, backing: feed, _streams: streams })
 }
 
 /// The input's side of the ring, fed one sample of the guitar's channel at a time.
@@ -161,6 +179,7 @@ struct Playback {
     control: Arc<Control>,
     ring: HeapCons<f32>,
     engine: Engine,
+    backing: Mix,
     mono: Box<[f32]>,
     started: bool,
     calibration: Calibration,
@@ -203,6 +222,7 @@ impl Playback {
             if c.muted.load(Relaxed) {
                 out.fill(0.0);
             }
+            self.backing.add(out, f32::from_bits(c.backing_gain.load(Relaxed)));
         }
         c.active.store(self.engine.active(), Relaxed);
     }
