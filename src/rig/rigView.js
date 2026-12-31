@@ -132,7 +132,7 @@ function songView({ settings, parts, tuningNote, width }) {
             const words = span / bars >= 0.07 ? `<b>${esc(name(r.slot))}</b><small>${esc(title(r))}</small>` : '';
             return `<span style="flex:${span} 1 0" title="${esc(`${name(r.slot)}: bars ${r.from} to ${r.to}`)}">${words}</span>`;
         };
-        list = `<p class="rig-note">Following ${esc(parts.track)}</p>
+        list = `<p class="rig-note">${parts.guitars > 1 ? `The main part, from all ${parts.guitars} guitars` : "The tab's guitar part"}</p>
           ${width >= 600 ? `<div class="rig-timeline" aria-hidden="true">${stretches.map(block).join('')}</div>` : ''}
           ${parts.ranges.map((r) => `<div class="rig-row"><span>${esc(title(r))} <small>${esc(detail(r))}</small></span>
             <span class="rig-segs" role="group" aria-label="Preset for ${esc(title(r))}">${SLOTS.map((_, i) => `<button type="button" class="rig-seg" data-part="${r.from}.${r.to}.${i}" data-f="part.${r.from}.${i}" aria-pressed="${r.slot === i}">${esc(name(i))}</button>`).join('')}</span></div>`).join('')}

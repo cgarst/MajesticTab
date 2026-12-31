@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classify, ranges, CLEAN, RHYTHM, LEAD } from '../src/rig/toneMap.js';
+import { classify, mainPart, ranges, CLEAN, RHYTHM, LEAD } from '../src/rig/toneMap.js';
 import { parseGpifSounds } from '../src/gpProcessor/gpSoundHints.js';
 
 const chugs = { noteBeats: 8, singles: 0.2, chords: 0.6, fret: 2, expression: 0, density: 2, palmMute: 0.8, letRing: 0 };
@@ -47,4 +47,12 @@ test('a rhythm part stays rhythm under a solo, and a lead part still plays riffs
     const solo = [bar({ section: 'Guitar Solo' })];
     assert.deepEqual(slots(track(solo, { name: 'Rhythm Guitar' })), [RHYTHM]);
     assert.deepEqual(slots(track([bar(), bar({ notes: shred })], { name: 'Lead Guitar' })), [RHYTHM, LEAD]);
+});
+
+test('the main part takes in every guitar: clean alone, rhythm when driven comes in, lead for solos', () => {
+    const rest = { noteBeats: 0 };
+    const acoustic = track([bar({ section: 'Intro' }), bar(), bar({ section: 'Guitar Solo' }), bar(), bar({ section: 'Organ Solo' })], { program: 25 });
+    const rhythm = track([bar({ section: 'Intro', notes: rest }), bar(), bar({ section: 'Guitar Solo' }), bar(), bar({ section: 'Organ Solo' })], { name: 'Rhythm Guitar' });
+    const lead = track([bar({ section: 'Intro', notes: rest }), bar({ notes: rest }), bar({ section: 'Guitar Solo' }), bar({ notes: rest }), bar({ section: 'Organ Solo', notes: rest })], { name: 'Lead Guitar' });
+    assert.deepEqual(mainPart([acoustic, rhythm, lead]).map((b) => b.slot), [CLEAN, RHYTHM, LEAD, LEAD, RHYTHM]);
 });

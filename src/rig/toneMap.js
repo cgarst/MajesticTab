@@ -1,5 +1,6 @@
 // toneMap.js
 // Which preset each bar of a tab wants: clean, rhythm or lead. Pure: no DOM; `describeTrack` reads an AlphaTab score.
+// The person playing follows one main part made from every guitar track, not any single track (`mainPart`).
 // Two questions, asked apart: clean or driven, and rhythm or lead. The strongest evidence wins: the file's own sound
 // names, then programs and written words, then the track's name, then how the notes are played.
 
@@ -14,6 +15,8 @@ export const LEAD = 2;
 const DRIVEN = /dist|overdr|crunch|drive|fuzz|high.?gain|metal/i;
 const LEAD_WORDS = /\b(solo|lead)\b/i;
 const RHYTHM_WORDS = /\brhythm\b/i;
+// Someone else's solo: the guitars are not soloing there
+const OTHERS_SOLO = /\b(organ|synth|keys?|keyboards?|piano|bass|drums?|sax\w*|violin|flute|vocals?)\b[^,&+]*\bsolo\b/i;
 const INSTRUMENT_AUTOMATION = 2; // AlphaTab AutomationType.Instrument
 const SHORTEST_GUESS = 2; // bars: a shorter guessed change is a fill, not a new part
 
@@ -60,7 +63,7 @@ export function classify(track) {
         const words = bar.words.join(' ');
         if (bar.section !== null) {
             section = bar.section;
-            marked = sectionKind(section)?.family === 'solo' || LEAD_WORDS.test(section) ? 'lead' : null;
+            marked = isGuitarSolo(section) ? 'lead' : null;
         }
         const named = bar.sounds[bar.sounds.length - 1];
         const program = bar.programs[bar.programs.length - 1];
@@ -95,6 +98,41 @@ export function classify(track) {
         last = b.slot;
     }
     smooth(out, track.bars);
+    return out;
+}
+
+const isGuitarSolo = (section) => !OTHERS_SOLO.test(section) && (sectionKind(section)?.family === 'solo' || LEAD_WORDS.test(section));
+
+/**
+ * The part to play, from all the guitars: lead while any of them solos, else rhythm while any of them is driven,
+ * else clean. A track only counts in the bars where it has notes.
+ * @param {Array<Parameters<typeof classify>[0]>} tracks
+ */
+export function mainPart(tracks) {
+    // A track called lead is not soloing all song: only solos and the notes themselves say when
+    const maps = tracks.map((t) => classify({ ...t, name: t.name.replace(/\blead\b/ig, '') }));
+    const bars = tracks[0]?.bars || [];
+    let section = '';
+    const out = bars.map((bar, i) => {
+        if (bar.section !== null) section = bar.section;
+        const playing = maps.filter((_, t) => tracks[t].bars[i]?.notes?.noteBeats).map((map) => map[i]);
+        const best = playing.reduce((a, b) => (!a || b.slot > a.slot ? b : a), null);
+        return best ? { slot: best.slot, why: best.why, section } : { slot: null, why: 'nobody playing', section };
+    });
+    let last = out.find((b) => b.slot !== null)?.slot ?? CLEAN;
+    for (const b of out) {
+        if (b.slot === null) b.slot = last;
+        last = b.slot;
+    }
+    // A solo section stays lead through the bars where the soloist takes a breath
+    for (let start = 0; start < out.length;) {
+        let end = start + 1;
+        while (end < out.length && bars[end].section === null) end++;
+        const lead = isGuitarSolo(out[start].section) && out.slice(start, end).find((b) => b.slot === LEAD);
+        if (lead) for (let i = start; i < end; i++) out[i] = { ...lead, section: out[i].section };
+        start = end;
+    }
+    smooth(out, bars);
     return out;
 }
 

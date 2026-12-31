@@ -8,7 +8,7 @@ import { tickToScoreMs } from '../audioSync/scorePositions.js';
 import { getAudioLatencyMs, isSynthPlaying } from '../gpProcessor/gpPlayer.js';
 import { getTabStorageId } from '../utils/sessionOverrides.js';
 import { safeId } from '../looseStorage.js';
-import { classify, describeTrack, ranges } from './toneMap.js';
+import { describeTrack, mainPart, ranges } from './toneMap.js';
 import { PEDALS, PRESET_KNOBS, TUNINGS } from './pedals.js';
 import { rigHtml, shown, turn } from './rigView.js';
 
@@ -140,16 +140,25 @@ function shownGuitar(score) {
     return shown.find(sounds) || shown[0] || score.tracks?.find(sounds) || score.tracks?.find(strings) || null;
 }
 
-/** The map for the guitar on screen, rebuilt when the tab or the track changes. Null for no tab, or for bass. */
+/** The tab's guitar parts. Vocals are often written on strings too, so guitar sounds are taken first. */
+function guitarParts(score) {
+    const strings = (score.tracks || []).filter((t) => !t.isPercussion && t.staves?.some((x) => !x.isPercussion && (x.tuning?.length || 0) >= 6));
+    const guitars = strings.filter((t) => {
+        const program = t.originalProgram ?? t.playbackInfo?.program;
+        return program >= 24 && program <= 31;
+    });
+    return guitars.length ? guitars : strings;
+}
+
+/** The main part of the tab on screen, made from all its guitars. Null for no tab, or no guitar. */
 function toneMap() {
     const score = fretboardController?.activeScore;
     if (!score || !fretboardController.isScoreAvailable) return null;
-    const track = shownGuitar(score);
-    if (!track) return null;
-    if (tone?.score !== score || tone.track !== track) {
+    if (tone?.score !== score) {
         const timeline = getScoreContext()?.timeline;
-        if (!timeline) return null;
-        tone = { score, track, timeline, map: classify(describeTrack(score, track)) };
+        const parts = guitarParts(score);
+        if (!timeline || !parts.length) return null;
+        tone = { score, timeline, map: mainPart(parts.map((t) => describeTrack(score, t))), guitars: parts.length };
         followed = null;
     }
     return tone;
@@ -183,19 +192,19 @@ function songParts() {
     const current = toneMap();
     if (!current) return null;
     const fixed = corrections();
-    return { track: current.track.name, ranges: ranges(current.map, fixed), fixed: Object.keys(fixed).length > 0 };
+    return { guitars: current.guitars, ranges: ranges(current.map, fixed), fixed: Object.keys(fixed).length > 0 };
 }
 
-/** The open strings of the tab's first shown guitar, lowest first. */
+/** The open strings of the tab's main guitar, lowest first: an electric rhythm part before any other. */
 function tabTuning() {
     const score = fretboardController?.activeScore;
     if (!score || !fretboardController.isScoreAvailable) return null;
-    for (const track of [shownGuitar(score)]) {
-        const staff = track?.staves?.find((s) => !s.isPercussion);
-        const notes = staff?.stringTuning?.tunings?.length ? staff.stringTuning.tunings : staff?.tuning;
-        if (notes?.length >= 6) return [...notes].reverse();
-    }
-    return null;
+    const parts = guitarParts(score);
+    const electric = parts.filter((t) => (t.originalProgram ?? t.playbackInfo?.program) >= 26);
+    const main = electric.find((t) => /rhythm/i.test(t.name)) || electric[0] || parts[0];
+    const staff = main?.staves.find((s) => !s.isPercussion);
+    const notes = staff?.stringTuning?.tunings?.length ? staff.stringTuning.tunings : staff?.tuning;
+    return notes?.length >= 6 ? [...notes].reverse() : null;
 }
 
 async function followTuning() {
@@ -243,7 +252,7 @@ function sync() {
     // The list of parts follows the open tab
     if (open && settings.auto && view === 'song') {
         const current = toneMap();
-        const shownNow = current ? `${mapKey()}:${current.track.index}` : '';
+        const shownNow = current ? `${mapKey()}:${current.map.length}` : '';
         if (shownNow !== shownTone) {
             shownTone = shownNow;
             render();
