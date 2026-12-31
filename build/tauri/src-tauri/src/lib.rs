@@ -306,6 +306,9 @@ fn macos_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "ios")]
+    library_task_ios::log_panics();
+
     #[cfg(all(stem_split, not(any(target_os = "android", target_os = "ios"))))]
     stem_split::run_helper_if_asked();
 

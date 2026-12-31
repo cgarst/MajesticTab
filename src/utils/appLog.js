@@ -118,7 +118,7 @@ export async function appLogText() {
     } catch { /* a browser has no build-info.js */ }
     let native = '';
     try { native = await globalThis.window?.__TAURI__?.core?.invoke('native_log') || ''; } catch { /* only iOS has one */ }
-    return `${head}\n\n${log?.text() || ''}${native ? `\nBackground tasks (times are seconds)\n${redact(native)}` : ''}`;
+    return `${head}\n\n${log?.text() || ''}${native ? `\nNative log (times are seconds)\n${redact(native)}` : ''}`;
 }
 
 if (globalThis.window?.document && globalThis.window.addEventListener) start();

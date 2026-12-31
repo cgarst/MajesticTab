@@ -23,12 +23,27 @@ use tauri::{AppHandle, Emitter};
 #[link(name = "BackgroundTasks", kind = "framework")]
 extern "C" {}
 
-/// Appends a line to `tmp/majestictab-ios.log` in the app's container, the file the split writes to.
 fn log(line: &str) {
+    append(&format!("library read: {line}"));
+}
+
+/// Writes a panic to the same file before the usual handling: its message and the place in the code. A command that
+/// panics only never answers the page, and stderr cannot be read on a phone.
+pub fn log_panics() {
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let thread = std::thread::current();
+        append(&format!("thread '{}' {info}", thread.name().unwrap_or("unnamed")).replace('\n', " "));
+        before(info);
+    }));
+}
+
+/// Appends a line to `tmp/majestictab-ios.log` in the app's container, the file the split writes to.
+pub fn append(line: &str) {
     use std::io::Write;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() % 100_000);
     if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("majestictab-ios.log")) {
-        let _ = writeln!(file, "{now} library read: {line}");
+        let _ = writeln!(file, "{now} {line}");
     }
 }
 

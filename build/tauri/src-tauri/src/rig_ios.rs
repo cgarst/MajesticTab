@@ -15,13 +15,9 @@ use objc2_avf_audio::{
 
 use rig::SAMPLE_RATE;
 
-/// Appends a line to `tmp/majestictab-ios.log`, which the shared log includes and a computer can read.
+/// A line of the rig's in the app's iOS log.
 pub fn log(line: &str) {
-    use std::io::Write;
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() % 100_000);
-    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("majestictab-ios.log")) {
-        let _ = writeln!(file, "{now} rig: {line}");
-    }
+    crate::library_task_ios::append(&format!("rig: {line}"));
 }
 
 /// Asks for the microphone, which an audio interface's input counts as. Blocks until the person answers.
