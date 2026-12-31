@@ -297,6 +297,8 @@ class BackgroundTaskService : Service() {
       .setOngoing(true)
       .setOnlyAlertOnce(true)
       .setSilent(true)
+      // Android 12 and newer otherwise hold a foreground service's notification back for up to ten seconds
+      .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
       .setContentIntent(launchAppPendingIntent())
       .setProgress(100, info.percent, info.indeterminate)
 

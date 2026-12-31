@@ -35,6 +35,14 @@ const NOOP_HANDLE = Object.freeze({
 });
 
 /**
+ * Android shows a task's notification only with permission: explains that and asks, once per device (notificationPermission.js).
+ * For work whose task does not ask by itself (the first library read, whose task is mostly the native side's). No-op elsewhere.
+ */
+export function askToShowBackgroundTasks() {
+    maybePromptNotificationPermission(androidBridge());
+}
+
+/**
  * Starts a platform background task / progress notification for a long-running operation.
  * @param {object} options
  * @param {string} [options.id] - Stable task id (Android); auto-generated if omitted.

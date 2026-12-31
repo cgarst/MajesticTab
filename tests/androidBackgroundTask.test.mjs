@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { startBackgroundTask } from '../src/utils/backgroundTask.js';
+import { startBackgroundTask, askToShowBackgroundTasks } from '../src/utils/backgroundTask.js';
 
 test('startBackgroundTask is a safe no-op without AndroidBackgroundTasks', () => {
     const prev = globalThis.window;
@@ -196,5 +196,29 @@ test('notification permission: Continue marks prompted and triggers system permi
         globalThis.document = prevDoc;
         globalThis.localStorage = prevStorage;
         globalThis.matchMedia = prevMatchMedia;
+    }
+});
+
+test('askToShowBackgroundTasks asks once, for work whose task does not ask by itself', () => {
+    const prevWin = globalThis.window;
+    const prevDoc = globalThis.document;
+    const prevStorage = globalThis.localStorage;
+    try {
+        const { doc, body } = createMockDom();
+        globalThis.document = doc;
+        globalThis.localStorage = createMockStorage();
+        globalThis.window = {};
+        askToShowBackgroundTasks();
+        assert.equal(body.children.length, 0);
+
+        globalThis.window = { AndroidBackgroundTasks: { canRequestNotificationPermission: () => true } };
+        askToShowBackgroundTasks();
+        askToShowBackgroundTasks();
+        assert.equal(body.children.length, 1);
+        body.children[0].querySelectorAll('[data-notif-dismiss]')[0].dispatch('click');
+    } finally {
+        globalThis.window = prevWin;
+        globalThis.document = prevDoc;
+        globalThis.localStorage = prevStorage;
     }
 });

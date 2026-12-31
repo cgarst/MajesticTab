@@ -10,7 +10,7 @@
 import { readSongRig, SONG_RIG_FILE } from './rig/rigFile.js';
 import { readBookJson, updateBookJson, putBookIndex, unindexedPdfs } from './storage/bookJson.js';
 import { sha256 } from './utils/sha256.js';
-import { startBackgroundTask } from './utils/backgroundTask.js';
+import { startBackgroundTask, askToShowBackgroundTasks } from './utils/backgroundTask.js';
 import { libraryCounts, libraryUsage } from './folderLibraryUsage.js';
 import { libraryHere } from './libraryHere.js';
 import { createIndexedDbStore, INDEXED_DB_STORE_NAME } from './storage/indexedDbStore.js';
@@ -364,11 +364,15 @@ export function createFolderLibrary({ storage, indexedDB: factory, IDBKeyRange: 
         // A server library is read by the page, so the page asks for the background task, and keeps it until the whole read is done:
         // a phone refuses a new one once the app is left
         const held = { task: null };
+        // A first read long enough to have a notification (library-read's START_AFTER_MS) asks to be allowed to show it
+        const ask = firstRead ? setTimeout(askToShowBackgroundTasks, 2000) : null;
         try {
             await readTreeUnder(held, firstRead, saved);
         } catch (err) {
             held.task?.end('error');
             throw err;
+        } finally {
+            clearTimeout(ask);
         }
         held.task?.end('done');
     }
