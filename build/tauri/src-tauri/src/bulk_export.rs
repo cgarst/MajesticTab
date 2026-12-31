@@ -3,7 +3,9 @@
 //! or into `app_cache_dir` for the page to hand to the share sheet.
 
 use crate::library_read::{source_of, Place};
-use library_read::export::export_packs;
+use base64::Engine as _;
+use library_read::export::{bar_time_scores, export_packs};
+use library_read::song_data::PlayedBars;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::PathBuf;
@@ -31,11 +33,25 @@ pub fn bulk_export_cancel() {
     CANCEL.store(true, Ordering::SeqCst);
 }
 
+/// The scores of `views` that a list of bar times maps a recording to, as `{ sha256, data (base64) }`: the page reads the bars
+/// they play with alphaTab and gives them to `bulk_export_packs`.
+#[tauri::command]
+pub async fn bulk_export_bar_scores(app: AppHandle, place: Place, views: Vec<Value>) -> Result<Vec<Value>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let source = source_of(&app, place)?;
+        let scores = bar_time_scores(source.as_ref(), &views)?;
+        Ok(scores.into_iter().map(|s| json!({ "sha256": s.sha256, "data": base64::engine::general_purpose::STANDARD.encode(s.data) })).collect())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn bulk_export_packs(
     app: AppHandle,
     place: Place,
     views: Vec<Value>,
+    played_bars: Option<PlayedBars>,
     dir: Option<String>,
     now_ms: Option<u64>,
     on_event: Channel<Value>,
@@ -58,7 +74,7 @@ pub async fn bulk_export_packs(
 
         let mut sink = crate::library_task::sink_with_id(&app, "bulk-export");
         let mut last_sent = std::time::Instant::now() - std::time::Duration::from_secs(1);
-        let summary = export_packs(source.as_ref(), &views, &out_dir, now_ms, sink.as_mut(), &CANCEL, |current, total, name| {
+        let summary = export_packs(source.as_ref(), &views, &played_bars.unwrap_or_default(), &out_dir, now_ms, sink.as_mut(), &CANCEL, |current, total, name| {
             if current == total || last_sent.elapsed() >= std::time::Duration::from_millis(200) {
                 last_sent = std::time::Instant::now();
                 let _ = on_event.send(json!({ "type": "progress", "current": current, "total": total, "name": name }));

@@ -24,7 +24,7 @@ impl<S: ByteSource> Opened<S> {
         let Some(e) = self.entries.iter().find(|e| e.name == path).cloned() else { return msg(format!("missing entry {path}")) };
         read_entry(&mut self.source, &e, max_size)
     }
-    fn has(&self, path: &str) -> bool {
+    pub(crate) fn has(&self, path: &str) -> bool {
         self.entries.iter().any(|e| e.name == path)
     }
 }

@@ -1,5 +1,8 @@
-//! `library-read-cli reconcile|list|gather <root> [--state <file.json>] [--stubs]`: prints the reconcile (or just the listing) of a folder as JSON. Used by
+//! `library-read-cli reconcile|list|gather|read|export|bar-scores <root> [--state <file.json>] [--stubs]`: prints the reconcile (or just the listing) of a folder as JSON. Used by
 //! tests/libraryReadParity.test.mjs, which runs the same folder through the JavaScript reconcile and compares.
+//!
+//! `library-read-cli export <root> --views <file.json> --out <dir> [--played <file.json>] [--now <ms>]` and
+//! `bar-scores <root> --views <file.json>` run the bulk export, for tests/nativeExport.test.mjs.
 
 use library_read::hash::sha256_hex;
 use library_read::path_source::{MirrorSource, PathSource};
@@ -9,8 +12,8 @@ use library_read::source::Source;
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let command = args.get(1).map(String::as_str);
-    if !matches!(command, Some("reconcile" | "list" | "gather" | "read")) || args.len() < 3 {
-        eprintln!("usage: library-read-cli reconcile|list|gather <root> [--state <file.json>] [--stubs]");
+    if !matches!(command, Some("reconcile" | "list" | "gather" | "read" | "export" | "bar-scores")) || args.len() < 3 {
+        eprintln!("usage: library-read-cli reconcile|list|gather|read|export|bar-scores <root> [--state <file.json>] [--stubs]");
         std::process::exit(2);
     }
     let root = &args[2];
@@ -32,6 +35,11 @@ fn main() {
     } else {
         Box::new(PathSource::new(root, stubs))
     };
+    // before the listing below: the export has to list the source itself, as it does in the app
+    if matches!(command, Some("export" | "bar-scores")) {
+        export_command(command.unwrap(), source.as_ref(), &args);
+        return;
+    }
     let listing = source.list().unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(1)
@@ -100,4 +108,27 @@ fn main() {
             std::process::exit(1)
         }
     }
+}
+
+fn export_command(command: &str, source: &(dyn Source + Sync), args: &[String]) {
+    let value = |flag: &str| args.iter().position(|a| a == flag).map(|i| args[i + 1].clone());
+    let json = |file: String| -> serde_json::Value { serde_json::from_str(&std::fs::read_to_string(file).expect("json file")).expect("json") };
+    let fail = |e: String| -> ! {
+        eprintln!("{e}");
+        std::process::exit(1)
+    };
+    let views: Vec<serde_json::Value> = serde_json::from_value(json(value("--views").expect("--views"))).expect("a list of views");
+    if command == "bar-scores" {
+        let scores = library_read::export::bar_time_scores(source, &views).unwrap_or_else(|e| fail(e));
+        let hex = |data: &[u8]| data.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let out: Vec<_> = scores.iter().map(|s| serde_json::json!({ "sha256": s.sha256, "hex": hex(&s.data) })).collect();
+        println!("{}", serde_json::json!(out));
+        return;
+    }
+    let played = value("--played").map(|f| serde_json::from_value(json(f)).expect("played bars")).unwrap_or_default();
+    let now = value("--now").map(|n| n.parse().expect("--now"));
+    let out_dir = std::path::PathBuf::from(value("--out").expect("--out"));
+    let mut sink = library_read::task::NoTask::default();
+    let summary = library_read::export::export_packs(source, &views, &played, &out_dir, now, &mut sink, &Default::default(), |_, _, _| {}).unwrap_or_else(|e| fail(e));
+    println!("{}", serde_json::to_string(&summary).unwrap());
 }

@@ -1,17 +1,20 @@
 //! Native bulk export (port of `src/storage/folderExport.js`):
 //! `export_packs` writes one spec-valid `.mpak` per song view into a folder, streaming each to disk so large libraries never sit in memory.
+//! A list of bar times needs the bars its score plays, which only alphaTab knows: `bar_time_scores` hands the page those scores,
+//! and the page gives `export_packs` their played bars. tests/nativeExport.test.mjs compares the packs with the JavaScript export's.
 
+use crate::check::{validate_manifest, validate_sync};
 use crate::hash::sha256_hex;
+use crate::jsval::{is_int, truthy};
+use crate::song_data::{add_to_pack, clean_provenance, fail_str, is_bar_times, place_bar_times, read_song_rig, Library, PackSyncs, PlayedBars};
 use crate::source::Source;
 use crate::task::{Outcome, TaskSink};
 use crate::zip::{read_directory, read_entry, FileSource, ZipEntry};
 use crate::zip_write::ZipWriter;
-use crate::fail::Fail;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::Read;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -65,8 +68,8 @@ fn safe_entry_name(name: &str) -> String {
 
 fn make_id(raw: &str, used: &mut HashSet<String>, fallback: &str) -> String {
     let base: String = raw
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '-' })
+        .encode_utf16()
+        .map(|u| match char::from_u32(u as u32) { Some(c) if c.is_ascii_alphanumeric() || c == '_' || c == '-' => c, _ => '-' })
         .take(56)
         .collect();
     let id = if base.is_empty() { fallback.to_string() } else { base };
@@ -197,16 +200,9 @@ struct OpenedPack {
     manifest: Value,
 }
 
-fn fail_str(f: Fail) -> String {
-    match f {
-        Fail::Message(s) | Fail::NeedsJs(s) => s,
-    }
-}
-
 impl OpenedPack {
-    fn open(source: &dyn Source, path: &str) -> Result<Self, String> {
-        let f = source.open_seekable(path).map_err(|e| format!("{path}: {e}"))?;
-        let mut fs_src = FileSource::new(f).map_err(|e| format!("{path}: {e}"))?;
+    fn open(lib: &Library, path: &str) -> Result<Self, String> {
+        let mut fs_src = lib.zip_source(path)?;
         let entries = read_directory(&mut fs_src).map_err(fail_str)?;
         let man_entry = entries.iter().find(|e| e.name == "manifest.json").ok_or_else(|| format!("{path}: missing manifest.json"))?.clone();
         let man_bytes = read_entry(&mut fs_src, &man_entry, 1 << 20).map_err(fail_str)?;
@@ -219,21 +215,99 @@ impl OpenedPack {
         read_entry(&mut self.file, &entry, u64::MAX).map_err(fail_str)
     }
 
-    fn score_bytes(&mut self, score_id: &str) -> Result<Vec<u8>, String> {
+    /// None for a score the pack keeps outside itself (`externalPath`).
+    fn score_bytes(&mut self, score_id: &str) -> Result<Option<Vec<u8>>, String> {
         let scores = self.manifest.get("scores").and_then(|v| v.as_array()).ok_or_else(|| "pack has no scores".to_string())?;
-        let path = scores
-            .iter()
-            .find(|s| s.get("id").and_then(|v| v.as_str()) == Some(score_id))
-            .and_then(|s| s.get("path").and_then(|v| v.as_str()))
-            .ok_or_else(|| format!("score {score_id} not in pack"))?
-            .to_string();
-        self.read_path(&path)
+        let score = scores.iter().find(|s| s.get("id").and_then(|v| v.as_str()) == Some(score_id)).ok_or_else(|| format!("score {score_id} not in pack"))?;
+        let Some(path) = score.get("path").and_then(|v| v.as_str()).map(str::to_string) else { return Ok(None) };
+        self.read_path(&path).map(Some)
     }
 }
 
+/// A score's bytes and the source they came from: the first source that yields bytes with the right hash.
+fn read_score<'v>(
+    lib: &Library,
+    view_path: &str,
+    sc: &'v Value,
+    packs: &mut HashMap<String, OpenedPack>,
+    warn: &mut dyn FnMut(&str, Value),
+) -> Option<(Vec<u8>, &'v Value)> {
+    let sha_raw = sc.get("sha256").and_then(|v| v.as_str()).unwrap_or("");
+    // a text tab's id is its name (`file:<name>`): its bytes are checked against nothing
+    let want = if sha_raw.starts_with("file:") || sha_raw.is_empty() { None } else { Some(sha_raw) };
+    for src in sc.get("sources").and_then(|v| v.as_array()).into_iter().flatten() {
+        let text = |k: &str| src.get(k).and_then(|v| v.as_str()).unwrap_or("");
+        let src_name = src.get("path").and_then(|v| v.as_str()).unwrap_or_else(|| text("pack"));
+        let got: Result<Option<Vec<u8>>, String> = match text("kind") {
+            "loose" | "tab-folder" => lib.read(&format!("{view_path}/{}", text("path"))).map(Some).map_err(|e| e.to_string()),
+            "pack" => {
+                let pack_rel = text("pack");
+                if !packs.contains_key(pack_rel) {
+                    match OpenedPack::open(lib, &format!("{view_path}/{pack_rel}")) {
+                        Ok(p) => { packs.insert(pack_rel.to_string(), p); }
+                        Err(e) => {
+                            warn("score-unreadable", json!({ "sha256": sha_raw, "source": src_name, "reason": e }));
+                            continue;
+                        }
+                    }
+                }
+                packs.get_mut(pack_rel).unwrap().score_bytes(text("packScoreId"))
+            }
+            "book" if !text("pdf").is_empty() => lib.read(&format!("{}/{}", text("book"), text("pdf"))).map(Some).map_err(|e| e.to_string()),
+            _ => continue,
+        };
+        match got {
+            Ok(Some(buf)) => {
+                if want.is_some_and(|w| sha256_hex(&buf[..]).ok().as_deref() != Some(w)) {
+                    warn("score-hash-differs", json!({ "sha256": sha_raw, "source": src_name }));
+                    continue;
+                }
+                return Some((buf, src));
+            }
+            Ok(None) => {}
+            Err(e) => warn("score-unreadable", json!({ "sha256": sha_raw, "source": src_name, "reason": e })),
+        }
+    }
+    None
+}
+
+/// A score the page has to read the played bars of.
+pub struct BarScore {
+    pub sha256: String,
+    pub data: Vec<u8>,
+}
+
+/// The scores of `views` that a list of bar times maps a recording to, each once.
+pub fn bar_time_scores(source: &dyn Source, views: &[Value]) -> Result<Vec<BarScore>, String> {
+    let lib = Library::new(source)?;
+    let list = |v: &Value, k: &str| v.get(k).and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let mut out: Vec<BarScore> = Vec::new();
+    for view in views {
+        let view_path = view.get("path").and_then(|v| v.as_str()).unwrap_or("");
+        let (mut syncs, mut packs, mut asked) = (PackSyncs::default(), HashMap::new(), HashSet::new());
+        for entry in list(view, "recordings").iter().flat_map(|r| list(r, "syncs")) {
+            if !is_bar_times(&syncs.resolve(&lib, view_path, &entry)) {
+                continue;
+            }
+            for sc in list(view, "scores").iter().filter(|sc| sc.get("sha256") == entry.get("score")) {
+                if !asked.insert(sc.get("sha256").cloned().unwrap_or(Value::Null).to_string()) {
+                    continue;
+                }
+                let Some((data, _)) = read_score(&lib, view_path, sc, &mut packs, &mut |_, _| {}) else { continue };
+                let sha256 = sha256_hex(&data[..]).map_err(|e| e.to_string())?;
+                if !out.iter().any(|s| s.sha256 == sha256) {
+                    out.push(BarScore { sha256, data });
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
 fn build_song_mpak(
-    source: &dyn Source,
+    lib: &Library,
     view: &Value,
+    played_bars: &PlayedBars,
     mpak_path: &Path,
     now_ms: u64,
     warnings: &mut Vec<Value>,
@@ -256,11 +330,11 @@ fn build_song_mpak(
         let safe = safe_entry_name(name);
         let mut p = format!("{dir}/{safe}");
         let mut n = 2usize;
-        while used_archive.contains(&p.to_ascii_lowercase()) {
+        while used_archive.contains(&p.to_lowercase()) {
             p = format!("{dir}/{n}-{safe}");
             n += 1;
         }
-        used_archive.insert(p.to_ascii_lowercase());
+        used_archive.insert(p.to_lowercase());
         p
     };
 
@@ -296,76 +370,10 @@ fn build_song_mpak(
             }
         }
         let want = if sha_raw.starts_with("file:") || sha_raw.is_empty() { None } else { Some(sha_raw) };
-        let mut bytes: Option<Vec<u8>> = None;
-        let mut used_src: Option<&Value> = None;
-
-        if let Some(sources) = sc.get("sources").and_then(|v| v.as_array()) {
-            for src in sources {
-                let kind = src.get("kind").and_then(|v| v.as_str()).unwrap_or("");
-                let got = match kind {
-                    "loose" | "tab-folder" => {
-                        let rel = src.get("path").and_then(|v| v.as_str()).unwrap_or("");
-                        let full = format!("{view_path}/{rel}");
-                        source.open(&full).and_then(|mut f| {
-                            let mut v = Vec::new();
-                            f.read_to_end(&mut v)?;
-                            Ok(v)
-                        }).map_err(|e| e.to_string())
-                    }
-                    "pack" => {
-                        let pack_rel = src.get("pack").and_then(|v| v.as_str()).unwrap_or("");
-                        let score_id = src.get("packScoreId").and_then(|v| v.as_str()).unwrap_or("");
-                        let full = format!("{view_path}/{pack_rel}");
-                        if !packs.contains_key(pack_rel) {
-                            match OpenedPack::open(source, &full) {
-                                Ok(p) => { packs.insert(pack_rel.to_string(), p); }
-                                Err(e) => {
-                                    warn("score-unreadable", json!({ "sha256": sha_raw, "source": pack_rel, "reason": e }));
-                                    continue;
-                                }
-                            }
-                        }
-                        packs.get_mut(pack_rel).unwrap().score_bytes(score_id)
-                    }
-                    "book" => {
-                        let book = src.get("book").and_then(|v| v.as_str()).unwrap_or("");
-                        let pdf = src.get("pdf").and_then(|v| v.as_str()).unwrap_or("");
-                        if pdf.is_empty() { continue; }
-                        let full = format!("{book}/{pdf}");
-                        source.open(&full).and_then(|mut f| {
-                            let mut v = Vec::new();
-                            f.read_to_end(&mut v)?;
-                            Ok(v)
-                        }).map_err(|e| e.to_string())
-                    }
-                    _ => continue,
-                };
-                match got {
-                    Ok(buf) => {
-                        let actual = sha256_hex(&buf[..]).map_err(|e| e.to_string())?;
-                        if let Some(w) = want {
-                            if actual != w {
-                                let src_name = src.get("path").or_else(|| src.get("pack")).and_then(|v| v.as_str()).unwrap_or("");
-                                warn("score-hash-differs", json!({ "sha256": sha_raw, "source": src_name }));
-                                continue;
-                            }
-                        }
-                        bytes = Some(buf);
-                        used_src = Some(src);
-                        break;
-                    }
-                    Err(e) => {
-                        let src_name = src.get("path").or_else(|| src.get("pack")).and_then(|v| v.as_str()).unwrap_or("");
-                        warn("score-unreadable", json!({ "sha256": sha_raw, "source": src_name, "reason": e }));
-                    }
-                }
-            }
-        }
-        let Some(buf) = bytes else {
+        let Some((buf, used_src)) = read_score(lib, view_path, sc, &mut packs, &mut warn) else {
             warn("score-skipped", json!({ "sha256": sha_raw, "reason": "its file could not be read" }));
             continue;
         };
-        let used_src = used_src.unwrap();
         let sha = match want {
             Some(w) => w.to_string(),
             None => sha256_hex(&buf[..]).map_err(|e| e.to_string())?,
@@ -392,6 +400,9 @@ fn build_song_mpak(
             if !label.is_empty() {
                 entry.insert("label".into(), Value::String(label.to_string()));
             }
+        }
+        if let Some(claim) = clean_provenance(sc.get("meta").and_then(|m| m.get("provenance")).filter(|v| !v.is_null()).or_else(|| sc.get("provenance"))) {
+            entry.insert("provenance".into(), claim);
         }
         if used_src.get("kind").and_then(|v| v.as_str()) == Some("book") {
             if let Some(range) = sc.get("bookRange") {
@@ -424,8 +435,11 @@ fn build_song_mpak(
     }
 
     struct PackState<'a> {
-        source: &'a dyn Source,
+        lib: &'a Library<'a>,
         view_path: &'a str,
+        played_bars: &'a PlayedBars,
+        pack_syncs: PackSyncs,
+        score_sha: HashMap<String, String>,
         used_archive: &'a mut HashSet<String>,
         files: &'a mut Vec<(String, ArchiveData)>,
         packs: &'a mut HashMap<String, OpenedPack>,
@@ -451,11 +465,11 @@ fn build_song_mpak(
             let safe = safe_entry_name(name);
             let mut p = format!("{dir}/{safe}");
             let mut n = 2usize;
-            while self.used_archive.contains(&p.to_ascii_lowercase()) {
+            while self.used_archive.contains(&p.to_lowercase()) {
                 p = format!("{dir}/{n}-{safe}");
                 n += 1;
             }
-            self.used_archive.insert(p.to_ascii_lowercase());
+            self.used_archive.insert(p.to_lowercase());
             p
         }
 
@@ -471,14 +485,14 @@ fn build_song_mpak(
             }
             if pack_rel.is_some() && pack_is_fallback {
                 let folder_path = format!("{}/{src_path}", self.view_path);
-                if self.source.open(&folder_path).is_ok() {
+                if self.lib.size(&folder_path).is_some() {
                     pack_rel = None;
                 }
             }
             let (data_ref, size, sha) = if let Some(pr) = pack_rel {
                 let full = format!("{}/{pr}", self.view_path);
                 if !self.packs.contains_key(&pr) {
-                    self.packs.insert(pr.clone(), OpenedPack::open(self.source, &full)?);
+                    self.packs.insert(pr.clone(), OpenedPack::open(self.lib, &full)?);
                 }
                 let pack = self.packs.get_mut(&pr).unwrap();
                 let entry = pack.entries.iter().find(|e| e.name == src_path).ok_or_else(|| format!("{src_path} not in {pr}"))?.clone();
@@ -493,11 +507,11 @@ fn build_song_mpak(
                 (ArchiveData::PackEntry { pack_rel: pr, entry_path: src_path.to_string() }, sz, computed_sha)
             } else {
                 let full = format!("{}/{src_path}", self.view_path);
-                let mut f = self.source.open(&full).map_err(|_| format!("{src_path} is gone"))?;
-                let sz = f.metadata().map_err(|e| e.to_string())?.len();
+                // the listing's size: a file from a picked folder may be a pipe, which has none
+                let sz = self.lib.size(&full).ok_or_else(|| format!("{src_path} is gone"))?;
                 let computed_sha = match src_sha {
                     Some(s) if !s.is_empty() => s.to_string(),
-                    _ => sha256_hex(&mut f).map_err(|e| e.to_string())?,
+                    _ => sha256_hex(self.lib.open(&full).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?,
                 };
                 (ArchiveData::StoreFile(full), sz, computed_sha)
             };
@@ -527,12 +541,12 @@ fn build_song_mpak(
                         let mut obj = Map::new();
                         obj.insert("type".into(), json!("url"));
                         obj.insert("url".into(), json!(url));
-                        if let Some(m) = src.get("mime") { obj.insert("mime".into(), m.clone()); }
+                        if let Some(m) = src.get("mime").filter(|m| truthy(m)) { obj.insert("mime".into(), m.clone()); }
                         if let Some(off) = src.get("offsetMs") { obj.insert("offsetMs".into(), off.clone()); }
                         out.push(Value::Object(obj));
                         continue;
                     }
-                } else if ty == "file" && src.get("path").and_then(|v| v.as_str()).is_some() {
+                } else if ty == "file" && src.get("path").and_then(|v| v.as_str()).is_some_and(|p| !p.is_empty()) {
                     let key = src.get("key").and_then(|v| v.as_str()).unwrap_or("");
                     let pack_of = if let Some(rest) = key.strip_prefix("pf:") {
                         rest.find('#').map(|i| rest[..i].to_string())
@@ -548,7 +562,7 @@ fn build_song_mpak(
                             obj.insert("path".into(), json!(meta.path));
                             obj.insert("size".into(), json!(meta.size));
                             obj.insert("sha256".into(), json!(meta.sha256));
-                            if let Some(m) = src.get("mime") { obj.insert("mime".into(), m.clone()); }
+                            if let Some(m) = src.get("mime").filter(|m| truthy(m)) { obj.insert("mime".into(), m.clone()); }
                             if let Some(off) = src.get("offsetMs") { obj.insert("offsetMs".into(), off.clone()); }
                             if let Some(dur) = src.get("durationMs") { obj.insert("durationMs".into(), dur.clone()); }
                             out.push(Value::Object(obj));
@@ -583,27 +597,32 @@ fn build_song_mpak(
                 if sync_map.contains_key(&score_id) {
                     continue;
                 }
-                let Some(raw) = s.get("data").and_then(|v| v.as_object()) else { continue; };
-                let anchor_type = raw.get("anchorType").and_then(|v| v.as_str()).unwrap_or("");
+                let mut raw = self.pack_syncs.resolve(self.lib, self.view_path, s);
                 let fmt = score_format.get(&score_id).map(String::as_str).unwrap_or("");
-                if anchor_for_format(fmt) != Some(anchor_type) {
-                    self.warn("sync-invalid", json!({ "recording": rec_id, "score": score_id, "reason": format!("anchorType {anchor_type} does not match score format {fmt}") }));
-                    continue;
+                if is_bar_times(&raw) {
+                    let played = self.score_sha.get(&score_id).and_then(|sha| self.played_bars.get(sha)).map(Vec::as_slice).unwrap_or_default();
+                    let Some(placed) = place_bar_times(&raw, fmt, played) else {
+                        self.warn("sync-invalid", json!({ "recording": rec_id, "score": score_id, "reason": "the list of bar times does not fit the bars the score plays" }));
+                        continue;
+                    };
+                    raw = placed;
                 }
                 let mut out = Map::new();
                 out.insert("version".into(), json!(1));
                 out.insert("recording".into(), json!(rec_id));
                 out.insert("score".into(), json!(score_id));
-                out.insert("anchorType".into(), json!(anchor_type));
-                for k in ["updatedAt", "revisionId", "videoId"] {
+                for k in ["anchorType", "updatedAt", "revisionId", "videoId", "points"] {
                     if let Some(v) = raw.get(k) {
                         out.insert(k.into(), v.clone());
                     }
                 }
-                if let Some(pts) = raw.get("points") {
-                    out.insert("points".into(), pts.clone());
+                let out = Value::Object(out);
+                let errors = validate_sync(&out, Some(fmt)).unwrap_or_else(|()| vec!["unsupported key name".into()]);
+                if let Some(reason) = errors.first() {
+                    self.warn("sync-invalid", json!({ "recording": rec_id, "score": score_id, "reason": reason }));
+                    continue;
                 }
-                let text = format!("{}\n", serde_json::to_string_pretty(&Value::Object(out)).unwrap_or_default());
+                let text = format!("{}\n", serde_json::to_string_pretty(&out).unwrap_or_default());
                 let bytes = text.into_bytes();
                 let sha = sha256_hex(&bytes[..]).unwrap_or_default();
                 let arch = self.archive_path("sync", &format!("{rec_id}-{score_id}.json"));
@@ -617,9 +636,13 @@ fn build_song_mpak(
 
     drop(warn);
     drop(archive_path);
+    let score_sha = manifest_scores.iter().filter_map(|s| Some((s.get("id")?.as_str()?.to_string(), s.get("sha256")?.as_str()?.to_string()))).collect();
     let mut ctx = PackState {
-        source,
+        lib,
         view_path,
+        played_bars,
+        pack_syncs: PackSyncs::default(),
+        score_sha,
         used_archive: &mut used_archive,
         files: &mut files,
         packs: &mut packs,
@@ -662,14 +685,15 @@ fn build_song_mpak(
     for rec in recs {
         let orig_id = rec.get("id").and_then(|v| v.as_str()).unwrap_or("");
         let role = rec.get("role").and_then(|v| v.as_str()).unwrap_or("");
-        let is_stem_group = rec.get("stemGroup").and_then(|v| v.as_bool()).unwrap_or(false)
+        let is_stem_group = rec.get("stemGroup").is_some_and(truthy)
             || (role == "stem" && rec.get("stems").and_then(|v| v.as_array()).is_some_and(|a| !a.is_empty()));
         if is_stem_group {
             let mut lead_id: Option<String> = None;
             let mut lead_has_sync = false;
             if let Some(stems) = rec.get("stems").and_then(|v| v.as_array()) {
                 for st in stems {
-                    let st_label = st.get("label").or_else(|| st.get("id")).and_then(|v| v.as_str()).unwrap_or("");
+                    let st_text = |k: &str| st.get(k).and_then(|v| v.as_str()).filter(|s| !s.is_empty());
+                    let st_label = st_text("label").or_else(|| st_text("id")).unwrap_or("");
                     let id = make_id(&format!("{orig_id}-{st_label}"), &mut rec_ids, "stem");
                     let sources = ctx.spec_sources(st.get("sources").and_then(|v| v.as_array()), None, &id, false);
                     if sources.is_empty() {
@@ -679,8 +703,11 @@ fn build_song_mpak(
                     out.insert("id".into(), json!(id));
                     out.insert("role".into(), json!("stem"));
                     out.insert("label".into(), json!(st.get("label").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).unwrap_or(&id)));
+                    if let Some(claim) = clean_provenance(st.get("provenance")) {
+                        out.insert("provenance".into(), claim);
+                    }
                     out.insert("sources".into(), Value::Array(sources));
-                    if let Some(inst) = st.get("stem").and_then(|s| s.get("instrument")).and_then(|v| v.as_str()) {
+                    if let Some(inst) = st.get("stem").and_then(|s| s.get("instrument")).and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
                         out.insert("stem".into(), json!({ "instrument": inst }));
                     }
                     if lead_id.is_none() {
@@ -712,6 +739,9 @@ fn build_song_mpak(
         if let Some(label) = rec.get("label").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
             out.insert("label".into(), json!(label));
         }
+        if let Some(claim) = clean_provenance(rec.get("provenance")) {
+            out.insert("provenance".into(), claim);
+        }
         let sources = ctx.spec_sources(rec.get("sources").and_then(|v| v.as_array()), pack_origin, &id, true);
         out.insert("sources".into(), Value::Array(sources));
         if let (Some(stems_arr), Some(po)) = (rec.get("stems").and_then(|v| v.as_array()), pack_origin) {
@@ -725,8 +755,11 @@ fn build_song_mpak(
                     if let Some(l) = st.get("label").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
                         st_obj.insert("label".into(), json!(l));
                     }
+                    if let Some(claim) = clean_provenance(st.get("provenance")) {
+                        st_obj.insert("provenance".into(), claim);
+                    }
                     st_obj.insert("sources".into(), Value::Array(s_sources));
-                    if let Some(st_meta) = st.get("stem") {
+                    if let Some(st_meta) = st.get("stem").filter(|m| truthy(m)) {
                         st_obj.insert("stem".into(), st_meta.clone());
                     }
                     stems.push(Value::Object(st_obj));
@@ -739,8 +772,8 @@ fn build_song_mpak(
         if let Some(sync) = ctx.export_syncs(&id, rec.get("syncs").and_then(|v| v.as_array()), &score_id_by_sha, &score_format) {
             out.insert("sync".into(), sync);
         }
-        let sync_from = rec.get("syncFrom").and_then(|v| v.as_str()).map(|from| {
-            let off = rec.get("syncOffsetMs").and_then(|v| v.as_i64());
+        let sync_from = rec.get("syncFrom").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(|from| {
+            let off = rec.get("syncOffsetMs").filter(|v| is_int(Some(v))).and_then(|v| v.as_f64()).map(|v| v as i64);
             (from.to_string(), off)
         });
         manifest_recs.push((Value::Object(out), sync_from));
@@ -844,7 +877,22 @@ fn build_song_mpak(
         manifest.insert("entries".into(), Value::Object(entries));
     }
 
-    let manifest_bytes = format!("{}\n", serde_json::to_string_pretty(&Value::Object(manifest)).map_err(|e| e.to_string())?).into_bytes();
+    // The song's rig and tone changes (SPEC section 15)
+    match read_song_rig(lib, view_path) {
+        Ok(Some(bundle)) => files.extend(add_to_pack(&mut manifest, bundle).into_iter().map(|(path, bytes)| (path, ArchiveData::Bytes(bytes)))),
+        Ok(None) => {}
+        Err(e) => {
+            eprintln!("[rig] could not be read for the export: {e}");
+            warnings.push(json!({ "path": view_path, "code": "rig-unreadable" }));
+        }
+    }
+    let manifest = Value::Object(manifest);
+    let errors = validate_manifest(&manifest).unwrap_or_else(|()| vec!["unsupported key name".into()]);
+    if let Some(reason) = errors.first() {
+        return Err(format!("the pack would not be valid: {reason}"));
+    }
+
+    let manifest_bytes = format!("{}\n", serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?).into_bytes();
 
     // 4. Write the .mpak to `mpak_path`
     let mpak_file = File::create(mpak_path).map_err(|e| e.to_string())?;
@@ -857,7 +905,7 @@ fn build_song_mpak(
         match data {
             ArchiveData::Bytes(b) => writer.add_bytes(&arch_path, &b).map_err(|e| e.to_string())?,
             ArchiveData::StoreFile(full) => {
-                let mut f = source.open(&full).map_err(|e| e.to_string())?;
+                let mut f = lib.open(&full).map_err(|e| e.to_string())?;
                 writer.add_reader(&arch_path, &mut f).map_err(|e| e.to_string())?;
             }
             ArchiveData::PackEntry { pack_rel, entry_path } => {
@@ -889,6 +937,7 @@ fn pack_file_name(view: &Value, out_dir: &Path, used: &mut HashSet<String>) -> S
 pub fn export_packs<F>(
     source: &dyn Source,
     views: &[Value],
+    played_bars: &PlayedBars,
     out_dir: &Path,
     now_ms: Option<u64>,
     sink: &mut dyn TaskSink,
@@ -904,6 +953,13 @@ where
         return Ok(out);
     }
     sink.begin("Exporting song packs", &format!("0 of {total}"));
+    let lib = match Library::new(source) {
+        Ok(lib) => lib,
+        Err(e) => {
+            sink.end(Outcome::Error, "Export failed");
+            return Err(e);
+        }
+    };
     let now = now_ms.unwrap_or_else(now_ms_fallback);
     let mut used = HashSet::new();
 
@@ -925,11 +981,13 @@ where
         }
         let dest = out_dir.join(pack_file_name(view, out_dir, &mut used));
         let part = dest.with_extension("mpak.part");
-        let made = build_song_mpak(source, view, &part, now, &mut out.warnings)
+        let mut warnings = Vec::new();
+        let made = build_song_mpak(&lib, view, played_bars, &part, now, &mut warnings)
             .and_then(|()| fs::rename(&part, &dest).map_err(|e| e.to_string()));
         match made {
             Ok(()) => {
                 out.exported += 1;
+                out.warnings.append(&mut warnings);
                 out.files.push(dest.to_string_lossy().into_owned());
             }
             Err(reason) => {
