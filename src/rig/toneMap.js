@@ -59,10 +59,12 @@ export function classify(track) {
     let marked = null; // a solo named by a section or a note above the staff, up to the next section
     let soundRole = LEAD_WORDS.test(track.sound || '') ? 'lead' : null;
     let section = '';
+    let asked = null; // clean or driven as written above the staff, up to the next section
     const out = track.bars.map((bar) => {
         const words = bar.words.join(' ');
         if (bar.section !== null) {
             section = bar.section;
+            asked = null;
             marked = isGuitarSolo(section) ? 'lead' : null;
         }
         const named = bar.sounds[bar.sounds.length - 1];
@@ -75,11 +77,12 @@ export function classify(track) {
         } else if (gainOfProgram(program)) {
             gain = gainOfProgram(program); gainWhy = 'instrument';
         }
-        if (gainOfName(written)) { gain = gainOfName(written); gainWhy = 'written in the tab'; }
+        if (gainOfName(written)) asked = gainOfName(written);
+        else if (named !== undefined || program !== undefined) asked = null;
         if (LEAD_WORDS.test(words)) marked = 'lead';
         else if (RHYTHM_WORDS.test(words)) marked = null;
 
-        if (gain === 'clean') return { slot: CLEAN, why: gainWhy, section };
+        if ((asked || gain) === 'clean') return { slot: CLEAN, why: asked ? 'written in the tab' : gainWhy, section };
         // A part called rhythm keeps playing rhythm under someone else's solo; only a note above its own staff says not
         if (trackRole === 'rhythm' && !LEAD_WORDS.test(words)) return { slot: RHYTHM, why: 'track name', section };
         if (marked || soundRole) return { slot: LEAD, why: marked ? 'marked as a solo' : 'sound name', section };
@@ -159,6 +162,12 @@ function melodyOver(tracks, i) {
 
 /** Guessed runs shorter than a part take the preset before them, unless a section starts there. */
 function smooth(out, bars) {
+    // A solo that holds back for one bar, still a single line, is still the solo
+    const line = (n) => n?.singles > 0.85 && n.palmMute <= 0.3;
+    for (let i = 1; i + 1 < out.length; i++) {
+        if (out[i].why === 'guessed from the notes' && out[i].slot === RHYTHM && line(bars[i].notes) && bars[i].section === null && bars[i + 1].section === null
+            && out[i - 1].slot === LEAD && out[i + 1].slot === LEAD) out[i] = { ...out[i], slot: LEAD };
+    }
     for (let start = 1; start < out.length;) {
         let end = start + 1;
         while (end < out.length && out[end].slot === out[start].slot) end++;

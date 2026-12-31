@@ -73,3 +73,14 @@ test('a last chord ringing into a new section does not hold its preset', () => {
     const clean = track([bar({ notes: rest }), bar({ section: 'III' }), bar()], { program: 25 });
     assert.deepEqual(mainPart([guitar, clean]).map((b) => b.slot), [RHYTHM, CLEAN, CLEAN]);
 });
+
+test('a clean written above the staff lasts until the next section', () => {
+    const t = track([bar({ section: 'Clean Interlude' }), bar(), bar({ section: 'Build up' }), bar({ words: ['clean'] }), bar(), bar({ section: 'III' })]);
+    assert.deepEqual(slots(t), [CLEAN, CLEAN, RHYTHM, CLEAN, CLEAN, RHYTHM]);
+});
+
+test('a solo that holds back for one bar is lead from its first bar', () => {
+    const held = { ...shred, fret: 12, expression: 1, density: 1.3 };
+    const t = track([bar(), bar({ notes: shred }), bar({ notes: held }), bar({ notes: shred }), bar({ notes: shred })]);
+    assert.deepEqual(slots(t), [RHYTHM, LEAD, LEAD, LEAD, LEAD]);
+});
