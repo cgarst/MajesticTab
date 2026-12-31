@@ -18,11 +18,29 @@ the JSON files. `tests/cloudLibrary.test.mjs` runs that client against this serv
 5. Deploy > New deployment > Web app, with **Execute as: Me** and **Who has access: Anyone**. Copy the address.
 
 The address and the key are what a device needs to connect. **Anyone who has both can read and change your
-library.** To disconnect every device, run `replaceKey`. To update the server, paste the new code and choose
+library**, unless it is read-only (below). To disconnect every device, run `replaceKey`. To update the server, paste the new code and choose
 Deploy > Manage deployments > edit > New version, which keeps the address.
 
 The script can reach your whole Drive, as Apps Script has no narrower access that sees files added by other apps. It
 touches only your library folder and a folder it makes, `MajesticTab server cache`.
+
+## Read-only
+
+Set `READ_ONLY` at the top of the script, then deploy a new version.
+
+| `READ_ONLY` | No key | With the key |
+|---|---|---|
+| `'off'` (as shipped) | Refused | Read and change |
+| `'without_key'` | Read | Read and change |
+| `'always'` | Refused | Read |
+
+With `'without_key'`, **anyone who has the address can read your whole library.** A wrong key is refused, not treated
+as none. In the app, leave Key empty to connect without one, and use Change server to add it later.
+
+The server refuses every change with the error `read_only`, and says in `hello` (`capabilities.write`) whether this
+key can change anything. The app then hides what would write to the library, as it does over web access with Allow
+changes off, and asks again when it comes back to the front. A server that says nothing takes changes. Changes made
+straight in the Drive folder are not affected.
 
 ## What to expect
 

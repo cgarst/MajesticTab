@@ -121,7 +121,7 @@ async function render(slot) {
     const server = await import('./libraryServer.js');
     const connected = !isWebRemote() && server.libraryServer();
     if (connected) {
-        box.append(el('p', 'conv-lead', `Your library is on a server: ${connected.label || 'your server'}.`));
+        box.append(el('p', 'conv-lead', `Your library is on a server: ${connected.label || 'your server'}.${connected.readOnly ? ' It is read-only.' : ''}`));
         box.append(actions(button('Change server', () => serverForm(box, server)), button('Use a folder on this device', () => leaveServer(box, server))));
         return;
     }
@@ -162,6 +162,7 @@ function field(label, type) {
 
 function serverForm(box, server) {
     const address = field('Server address', 'url'), key = field('Key', 'password');
+    key.input.placeholder = 'Empty if the server allows reading without one';
     address.input.value = server.libraryServer()?.url || '';
     const status = el('div');
     const connect = button('Connect', () => form.requestSubmit(), { primary: true });
@@ -181,7 +182,7 @@ function serverForm(box, server) {
     });
     const help = el('a', 'conv-link', 'How to set up a server');
     Object.assign(help, { href: 'https://majestictab.zathu.net/guide/own-server.html', target: '_blank', rel: 'noopener noreferrer' });
-    form.append(address.wrap, key.wrap, help, el('p', 'conv-notes', 'Anyone with the address and key can read and change your library.'),
+    form.append(address.wrap, key.wrap, help, el('p', 'conv-notes', 'Keep the address and key private.'),
         actions(connect, button('Cancel', () => render(box.parentElement))), status);
     box.replaceChildren(form);
     address.input.focus();

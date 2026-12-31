@@ -6668,7 +6668,7 @@ html.jam-web-guest .reader-menu-foot [data-defaults] { display: none; }
 .web-code-row[hidden] { display: none; }
 .web-code { display: flex; gap: .3em; font-family: var(--font-display); font-size: 36px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; color: var(--ink); user-select: text; }
 
-/* Web access with Allow changes off (webReadOnly.js): nothing that writes to the library is offered */
+/* Web access with Allow changes off, or a read-only library server (webReadOnly.js): nothing that writes to the library is offered */
 html.web-read-only :is(
   /* Adding music */
   .catalog-album-batch-btn, .catalog-song-get-tab-btn, .local-song-find-tab-btn, .add-single-track-btn, .song-tabs-add,

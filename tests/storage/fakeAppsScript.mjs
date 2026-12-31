@@ -9,7 +9,7 @@ const FOLDER = 'application/vnd.google-apps.folder';
 export const KEY = 'k'.repeat(64);
 export const URL_ = 'fake:exec';
 
-export function createFakeServer({ limits = {} } = {}) {
+export function createFakeServer({ limits = {}, readOnly = 'off' } = {}) {
     const files = new Map();      // id -> { id, name, parents, mimeType, bytes, createdTime, modifiedTime, trashed }
     const changes = [];
     const sessions = new Map();
@@ -118,7 +118,8 @@ export function createFakeServer({ limits = {} } = {}) {
         },
     };
     vm.createContext(context);
-    const source = SOURCE.replace("const LIBRARY_FOLDER_ID = ''", `const LIBRARY_FOLDER_ID = '${library.id}'`);
+    const source = SOURCE.replace("const LIBRARY_FOLDER_ID = ''", `const LIBRARY_FOLDER_ID = '${library.id}'`)
+        .replace("const READ_ONLY = 'off'", `const READ_ONLY = '${readOnly}'`);
     vm.runInContext(`${source}\nObject.assign(LIMITS, ${JSON.stringify(limits)});`, context);
 
     const post = (body) => JSON.parse(context.doPost({ postData: { contents: typeof body === 'string' ? body : JSON.stringify(body) } }).s);

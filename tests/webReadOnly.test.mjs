@@ -30,3 +30,25 @@ test('outside web access nothing is marked', async () => {
     await initWebReadOnly(p);
     assert.equal(p.readOnly(), false);
 });
+
+test('a library server: marked from its last answer, then asked again, but not on every return', async (t) => {
+    let saved = JSON.stringify({ url: 'fake:exec', key: '', readOnly: true });
+    globalThis.localStorage = { getItem: () => saved };
+    t.after(() => { delete globalThis.localStorage; });
+    let allowed = false, asked = 0, time = 0;
+    const p = page(undefined);
+    const ready = initWebReadOnly({ ...p, askServer: async () => { asked++; return allowed; }, now: () => time });
+    assert.equal(p.readOnly(), true);
+    await ready;
+    allowed = true;
+    await p.on.focus();
+    assert.equal(asked, 1);
+    time = 61000;
+    await p.on.focus();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(p.readOnly(), false);
+    saved = null;
+    const local = page(undefined);
+    await initWebReadOnly(local);
+    assert.equal(local.readOnly(), false);
+});

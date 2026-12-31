@@ -35,6 +35,39 @@ test('cloud library: a wrong key, version or operation is refused and nothing is
     await assert.rejects(() => wrong.open(), /did not accept the key/);
 });
 
+test('cloud library: a read-only server takes reads and refuses every change', async () => {
+    const changes = ['write', 'uploadBegin', 'uploadPart', 'uploadCommit', 'uploadAbort', 'delete', 'move', 'copy'];
+    const cases = [
+        // mode, key sent, may read, may change
+        ['off', KEY, true, true], ['off', '', false, false],
+        ['without_key', KEY, true, true], ['without_key', '', true, false], ['without_key', undefined, true, false], ['without_key', 'x', false, false],
+        ['always', KEY, true, false], ['always', '', false, false],
+    ];
+    for (const [readOnly, key, reads, writes] of cases) {
+        const { post, live } = createFakeServer({ readOnly });
+        const about = `${readOnly} with ${key === KEY ? 'the key' : JSON.stringify(key)}`;
+        const hello = post({ v: 1, key, op: 'hello' });
+        assert.equal(hello.ok, reads, about);
+        if (!reads) { assert.equal(hello.error.code, 'unauthorized', about); continue; }
+        assert.equal(hello.capabilities.write, writes, about);
+        assert.equal(post({ v: 1, key, op: 'list' }).ok, true, about);
+        if (writes) continue;
+        const before = live().length;
+        for (const op of changes) assert.equal(post({ v: 1, key, op, path: 'a.txt', from: 'a.txt', to: 'b.txt', data: '', size: 1 }).error.code, 'read_only', `${op}, ${about}`);
+        assert.equal(live().length, before, about);
+    }
+    assert.equal(createFakeServer({ readOnly: 'yes' }).post({ v: 1, key: KEY, op: 'hello' }).error.code, 'server');
+});
+
+test('cloud library: the app is told whether it can change anything, and connects without a key', async () => {
+    const server = createFakeServer({ readOnly: 'without_key' });
+    const reader = createServerStore({ key: '', fetch: server.fetch });
+    await reader.open();
+    assert.equal(await reader.canWrite(), false);
+    await assert.rejects(() => reader.write('a.txt', u8('x')), { code: 'read_only' });
+    assert.equal(await createServerStore({ key: KEY, fetch: server.fetch }).canWrite(), true);
+});
+
 test('cloud library: files of one name are numbered, hidden and odd names are left out, folders of one name are one', async () => {
     const { server, store } = await setup();
     const { make, library, FOLDER } = server;

@@ -3,6 +3,7 @@
 // and no stems, in artist, album and track order, and splits them one after another on this device (audioSync/stemSplit.js). Only builds that can
 // split show it. What a split saves and chooses is what the reader's own Split into stems does (audioSync/splitSheet.js).
 
+import { libraryServer } from '../libraryServer.js';
 import { folderLibrarySongs } from '../folderLibrarySongs.js';
 import { getFolderLibrary, fileForPath } from '../folderLibraryPath.js';
 import { readEmbeddedAudioCache, checkEmbeddedTabs } from '../storage/embeddedAudioCache.js';
@@ -142,7 +143,7 @@ const remoteRun = () => (run ||= createRemoteRun({ remote: window.__MT_REMOTE__,
 
 /** What this page can split with: this device's separator, or over web access the computer's while it allows changes. */
 export async function canSplit() {
-    if (!isWebRemote()) return splitStatus({ fresh: true });
+    if (!isWebRemote()) return libraryServer()?.readOnly ? null : splitStatus({ fresh: true });
     if (!await window.__MT_REMOTE__.allowsChanges()) return null;
     return (await window.__MT_REMOTE__.splitState())?.info ?? null;
 }

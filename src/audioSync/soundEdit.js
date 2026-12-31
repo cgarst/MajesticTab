@@ -15,7 +15,7 @@ import { openModal, closeModal } from '../gpProcessor/mixerPanel.js';
 import { pauseSynthPlayer, clearSynthHighlights } from '../gpProcessor/gpPlayer.js';
 import { setActiveAudioMode } from '../utils/navigationUtils.js';
 import { showToast } from '../utils/toast.js';
-import { READ_ONLY_CLASS } from '../webReadOnly.js';
+import { READ_ONLY_CLASS, readOnlyReason } from '../webReadOnly.js';
 import { offerMapping, openMapping } from './mapRow.js';
 import { isShown } from '../utils/readerPanels.js';
 import { getInstrumentMode } from '../utils/tuningUtils.js';
@@ -422,9 +422,9 @@ export function openSoundEdit(target = { view: 'home' }) {
         if (!isShown($('ytDropdownPanel'))) $('soundToggleBtn')?.click();
         return;
     }
-    // Web access with changes off (webReadOnly.js): this dialog only changes recordings
+    // Changes are off (webReadOnly.js): this dialog only changes recordings
     if (document.documentElement.classList.contains(READ_ONLY_CLASS)) {
-        showToast('Changes are off. Turn on Allow changes on the computer.', 'info');
+        showToast(readOnlyReason(), 'info');
         return;
     }
     songAtOpen = getSongKey();

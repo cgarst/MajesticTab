@@ -143,13 +143,22 @@
 <ol>
   <li>Open <strong>Settings</strong>, <strong>Data management</strong>, <strong>Library folder</strong>.</li>
   <li>Select <strong>Connect to your own server</strong>.</li>
-  <li>Enter the address and the key, and then select <strong>Connect</strong>.</li>
+  <li>Enter the address and the key, and then select <strong>Connect</strong>. If the server allows reading without a key, you can leave the key empty.</li>
 </ol>
 <p>The app restarts with the server's library. The first read of a large library takes several minutes. To go back, select <strong>Use a folder on this device</strong>.</p>
 
+<h2 id="make-it-read-only">Make it read-only</h2>
+<p>Set <code>READ_ONLY</code> at the top of the script, and then deploy a new version.</p>
+<ul>
+  <li><code>'off'</code>: the key is needed, and you can change the library. This is how the script comes.</li>
+  <li><code>'without_key'</code>: anyone with the address can read the library, and you need the key to change it.</li>
+  <li><code>'always'</code>: the key is needed, and nothing can be changed.</li>
+</ul>
+<p>When the library is read-only, the app hides the controls that change it. To change from reading without a key to using one, open <strong>Library folder</strong>, and then select <strong>Change server</strong>.</p>
+
 <h2 id="keep-it-safe">Keep it safe</h2>
 <ul>
-  <li>Anyone who has both the address and the key can read and change your library.</li>
+  <li>Anyone who has both the address and the key can read your library, and change it unless it is read-only.</li>
   <li>The script is allowed to reach your whole Drive. It uses only your library folder and a cache folder that it makes.</li>
   <li>To replace the key, run the <code>replaceKey</code> function. Every device then needs the new key.</li>
   <li>To update the script, paste the new code, and then select <strong>Deploy</strong>, <strong>Manage deployments</strong>, edit, <strong>New version</strong>. The address stays the same.</li>
@@ -169,7 +178,7 @@
       </nav>
       <p class="gedit small muted">If something on this page is wrong or out of date, <a href="https://github.com/cgarst/MajesticTab/edit/main/support/guide/pages/own-server.html">edit this page on GitHub</a> or <a href="https://github.com/cgarst/MajesticTab/issues">report an issue</a>.</p>
     </main>
-    <nav class="gtoc" aria-label="On this page"><h2 class="gtoc-title">On this page</h2><ul><li><a href="#what-you-need">What you need</a></li><li><a href="#set-up-the-server">Set up the server</a></li><li><a href="#connect-the-app">Connect the app</a></li><li><a href="#keep-it-safe">Keep it safe</a></li><li><a href="#what-to-expect">What to expect</a></li></ul></nav>
+    <nav class="gtoc" aria-label="On this page"><h2 class="gtoc-title">On this page</h2><ul><li><a href="#what-you-need">What you need</a></li><li><a href="#set-up-the-server">Set up the server</a></li><li><a href="#connect-the-app">Connect the app</a></li><li><a href="#make-it-read-only">Make it read-only</a></li><li><a href="#keep-it-safe">Keep it safe</a></li><li><a href="#what-to-expect">What to expect</a></li></ul></nav>
 </div>
 <footer class="foot">
   <div class="wrap gwrap">

@@ -1,6 +1,8 @@
 // libraryServer.js
 // The library on a server the person hosts (storage/httpLibraryStore.js; the server is build/cloud-library/). Its address
-// and key are kept on this device only: they are not settings that sync, and are not in a backup.
+// and key are kept on this device only: they are not settings that sync, and are not in a backup. A server may let a
+// device read and not change: the app then offers no changes (webReadOnly.js).
+import { StorageError } from './storage/contract.js';
 import { createHttpLibraryStore } from './storage/httpLibraryStore.js';
 import { prepareMirror, savedMirror, savedCopy } from './storage/cloudMirror.js';
 import { withMediaCache } from './storage/mediaCache.js';
@@ -11,15 +13,27 @@ import { phonePlatform } from './phoneLibraryFolder.js';
 
 export const LIBRARY_SERVER_KEY = 'majestictab_library_server';
 
-/** { url, key, label } of the server this device uses, or null. */
+/** { url, key, label, readOnly } of the server this device uses, or null. `key` is '' where reading needs none. */
 export function libraryServer() {
     try {
         const saved = JSON.parse(globalThis.localStorage?.getItem(LIBRARY_SERVER_KEY) || 'null');
-        return saved?.url && saved?.key ? saved : null;
+        return saved?.url && typeof saved.key === 'string' ? saved : null;
     } catch { return null; }
 }
 
 export const forgetLibraryServer = () => globalThis.localStorage.removeItem(LIBRARY_SERVER_KEY);
+
+const keep = (server) => globalThis.localStorage.setItem(LIBRARY_SERVER_KEY, JSON.stringify(server));
+
+/** Asks the server again whether it takes changes, and keeps the answer. */
+export async function serverAllowsChanges({ tauri } = {}) {
+    const saved = libraryServer();
+    if (!saved) return true;
+    const allows = await createHttpLibraryStore({ url: saved.url, key: saved.key, tauri, page: null }).canWrite();
+    const now = libraryServer();   // it may have been changed or left meanwhile
+    if (now?.url === saved.url && now.key === saved.key) keep({ ...now, readOnly: !allows });
+    return allows;
+}
 
 /** Checks that the server answers at `url` and takes `key`, then keeps them. Throws with the reason, keeping nothing. */
 export async function connectLibraryServer({ url, key }, { tauri } = {}) {
@@ -27,10 +41,12 @@ export async function connectLibraryServer({ url, key }, { tauri } = {}) {
     let protocol = '';
     try { protocol = new URL(address).protocol; } catch { /* said below */ }
     if (protocol !== 'https:') throw new Error('The server address must be a full address that starts with https');
-    if (!secret) throw new Error('The key is needed');
     const store = createHttpLibraryStore({ url: address, key: secret, tauri });
-    await store.open();
-    globalThis.localStorage.setItem(LIBRARY_SERVER_KEY, JSON.stringify({ url: address, key: secret, label: store.label }));
+    try { await store.open(); } catch (err) {
+        if (!secret && err?.code === 'unauthorized') throw new Error('This server needs its key');
+        throw err;
+    }
+    keep({ url: address, key: secret, label: store.label, readOnly: !await store.canWrite() });
     return store.label;
 }
 
@@ -106,6 +122,14 @@ export function libraryServerStore(saved, { tauri } = {}) {
         const cache = String(await tauri.path.appCacheDir()).replace(/[\\/]+$/, '');
         return { fs: tauri.fs, root: `${cache}/cloud-library/${tag(saved.url)}` };
     };
+    // refused here, so that the app's own upkeep sends a read-only server nothing
+    for (const name of ['write', 'delete', 'move', 'copy']) {
+        const send = store[name];
+        store[name] = async (...args) => {
+            if (libraryServer()?.readOnly) throw Object.assign(new StorageError('This library is read-only'), { code: 'read_only' });
+            return send(...args);
+        };
+    }
     withKnownFiles(store);
     wakeOnReturn(store);
     const open = store.open;

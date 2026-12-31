@@ -3,6 +3,12 @@
 
 const LIBRARY_FOLDER_ID = ''   // the last part of your library folder's address in Drive
 
+// Who may change the library:
+//   'off'          the key is needed, and it can change everything
+//   'without_key'  anyone with the address can read; changes need the key
+//   'always'       the key is needed, and nothing can be changed
+const READ_ONLY = 'off'
+
 const PROTOCOL = 1
 const LIMITS = { parallelReads: 8, readBytes: 8 * 1048576, writeBytes: 8 * 1048576, partBytes: 8 * 1048576, batchFiles: 100, pageFiles: 20000 }
 const COPY_IN_PLACE = 25 * 1048576   // a replaced file up to this size keeps its Drive ID; a larger one is swapped for the new file
@@ -10,6 +16,7 @@ const FOLDER = 'application/vnd.google-apps.folder'
 const FIELDS = 'id,name,mimeType,size,sha256Checksum,md5Checksum,parents,createdTime,modifiedTime'
 const API = 'https://www.googleapis.com/'
 const GROUP = 18   // folders in one query: Apps Script refuses an address much over 2,000 characters
+const READS = ['hello', 'list', 'stat', 'read', 'details']   // every other operation changes the library
 
 /** Run once from the editor: makes the key, checks the folder and logs the key. */
 function setup() {
@@ -37,12 +44,14 @@ function doPost(e) {
   let out, gzip = false
   try {
     const req = JSON.parse(e.postData.contents)
-    if (!sameKey(req.key)) out = errorReply('unauthorized', 'Wrong or missing key')
+    const may = access(req.key)
+    if (!may) out = errorReply('unauthorized', 'Wrong or missing key')
     else if (req.v !== PROTOCOL) out = errorReply('unsupported', 'This server speaks version ' + PROTOCOL)
     else if (!OPS[req.op]) out = errorReply('unsupported', 'Unknown operation: ' + req.op)
+    else if (may !== 'write' && READS.indexOf(req.op) < 0) out = errorReply('read_only', 'This library is read-only')
     else {
       gzip = req.gzip === true
-      out = Object.assign({ ok: true }, OPS[req.op](req))
+      out = Object.assign({ ok: true }, OPS[req.op](req, may === 'write'))
     }
   } catch (err) {
     if (err.code) out = errorReply(err.code, err.message, err.extra)
@@ -63,6 +72,14 @@ function sameKey(given) {
   return diff === 0
 }
 
+// What the request's key allows: 'write', 'read' or null (nothing)
+function access(given) {
+  if (['off', 'without_key', 'always'].indexOf(READ_ONLY) < 0) fail('server', "READ_ONLY in the script must be 'off', 'without_key' or 'always'")
+  if (sameKey(given)) return READ_ONLY === 'always' ? 'read' : 'write'
+  // a wrong key is refused, so that a mistyped one does not pass for none
+  return READ_ONLY === 'without_key' && (given === undefined || given === '') ? 'read' : null
+}
+
 const errorReply = (code, message, extra) => ({ ok: false, error: Object.assign({ code, message }, extra || {}) })
 function fail(code, message, extra) {
   const err = new Error(message)
@@ -73,9 +90,9 @@ function fail(code, message, extra) {
 const conflict = (message, current) => fail('conflict', message, { current: current === undefined ? null : current })
 
 const OPS = {
-  hello: () => ({
+  hello: (req, write) => ({
     protocol: PROTOCOL, server: 'mt-appsscript/1', label: 'Google Drive',
-    capabilities: { conditionalWrite: false, changes: false, move: true, copy: true, directDownload: false, directUpload: true, details: true, sha256Versions: true },
+    capabilities: { write, conditionalWrite: false, changes: false, move: true, copy: true, directDownload: false, directUpload: true, details: true, sha256Versions: true },
     limits: LIMITS,
   }),
   list: req => list(req.prefix || '', req.cursor || null),

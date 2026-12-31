@@ -69,6 +69,8 @@ export function createHttpLibraryStore({ url, key, tauri = globalThis.window?.__
         },
         list: async (prefix = '') => call('list', { prefix: checkStorePrefix(prefix) }),
         stat: async (path) => call('stat', { path: checkStorePath(path) }),
+        /** Whether the server takes changes made with this key. A server that does not say takes them. */
+        canWrite: async () => (await hello()).capabilities?.write !== false,
         /** Whether a file's version is the SHA-256 of its bytes, where it is 64 hex digits. */
         sha256Versions: async () => !!(await hello()).capabilities?.sha256Versions,
         limits: async () => (await hello()).limits,
