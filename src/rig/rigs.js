@@ -1,0 +1,44 @@
+// rigs.js
+// The saved rigs: each is a named set of presets. `settings.presets` is always the chosen rig's own array, so the
+// rest of the rig reads and edits it there. Pure: no DOM, no storage.
+
+const copy = (value) => JSON.parse(JSON.stringify(value));
+
+/** A name no rig has yet: `base`, or `base 2`, `base 3` and so on. */
+export function freeName(rigs, base) {
+    let name = base;
+    for (let n = 2; rigs.some((r) => r.name === name); n++) name = `${base} ${n}`;
+    return name;
+}
+
+export function chooseRig(settings, index) {
+    settings.rig = settings.rigs[index] ? index : 0;
+    settings.presets = settings.rigs[settings.rig].presets;
+}
+
+/** Saved settings over the defaults. Settings from before rigs had names become the first rig. */
+export function readRigs(saved, defaults) {
+    const { presets, ...base } = defaults;
+    const { presets: single, ...kept } = saved || {};
+    const settings = { ...base, ...kept };
+    if (!settings.rigs?.length) settings.rigs = [{ name: 'My rig', presets: single?.length ? single : presets }];
+    chooseRig(settings, settings.rig);
+    return settings;
+}
+
+/** Adds a rig with these presets and chooses it. */
+export function addRig(settings, base, presets) {
+    settings.rigs.push({ name: freeName(settings.rigs, base), presets: copy(presets) });
+    chooseRig(settings, settings.rigs.length - 1);
+}
+
+export function renameRig(settings, name) {
+    if (name.trim()) settings.rigs[settings.rig].name = name.trim();
+}
+
+/** Removes the chosen rig. The last one stays. */
+export function removeRig(settings) {
+    if (settings.rigs.length < 2) return;
+    settings.rigs.splice(settings.rig, 1);
+    chooseRig(settings, Math.min(settings.rig, settings.rigs.length - 1));
+}

@@ -9,6 +9,7 @@ import { getAudioLatencyMs, isSynthPlaying } from '../gpProcessor/gpPlayer.js';
 import { getTabStorageId } from '../utils/sessionOverrides.js';
 import { safeId } from '../looseStorage.js';
 import { describeTrack, mainPart, ranges } from './toneMap.js';
+import { addRig, chooseRig, readRigs, removeRig, renameRig } from './rigs.js';
 import { PEDALS, PRESET_KNOBS, TUNINGS } from './pedals.js';
 import { rigHtml, shown, turn, volumeText } from './rigView.js';
 
@@ -41,10 +42,9 @@ function defaults() {
 
 function load() {
     try {
-        const saved = JSON.parse(localStorage.getItem(STORE) || 'null');
-        if (saved?.presets?.length) return { ...defaults(), ...saved };
+        return readRigs(JSON.parse(localStorage.getItem(STORE) || 'null'), defaults());
     } catch { /* unreadable: start again */ }
-    return defaults();
+    return readRigs(null, defaults());
 }
 
 let settings = load();
@@ -52,6 +52,8 @@ let running = false;
 let view = 'presets'; // 'presets' | 'song' | 'sound'
 let openPedal = null; // 'pre.0': the pedal showing its knobs in the narrow chain
 let menu = false; // the Add pedal menu
+let naming = null; // the name being typed for the chosen rig
+let deleting = false; // Delete was pressed once
 let drag = null; // a knob being turned: nothing is redrawn under it
 let drawnWidth = 0;
 let devices = { inputs: [], outputs: [] };
@@ -69,7 +71,8 @@ let applyTimer = 0;
 let pollTimer = 0;
 
 function save() {
-    try { localStorage.setItem(STORE, JSON.stringify(settings)); } catch { /* storage can be blocked */ }
+    const { presets, ...stored } = settings; // they are in `rigs`
+    try { localStorage.setItem(STORE, JSON.stringify(stored)); } catch { /* storage can be blocked */ }
 }
 
 function config() {
@@ -276,8 +279,7 @@ function render() {
     body.innerHTML = rigHtml({
         view, running, message, menu, open: openPedal, settings, devices, calibrating, tuningNote, width,
         coarse: matchMedia('(pointer: coarse)').matches,
-        parts: view === 'song' && settings.auto ? songParts() : null
-    });
+        parts: view === 'song' && settings.auto ? songParts() : null, naming, deleting });
     body.scrollTop = scroll;
     if (focused) body.querySelector(`[data-f="${focused}"]`)?.focus({ preventScroll: true });
 }
@@ -323,9 +325,19 @@ function onClick(e) {
     if (menu && !e.target.closest('.rig-menu-wrap')) closeMenu();
     if (!b) return;
     const d = b.dataset;
+    if (deleting && !('rigDelete' in d)) { deleting = false; render(); }
     if ('power' in d) { if (running) stop(); else apply(); }
     else if (d.view) { view = d.view; menu = false; followed = null; render(); }
     else if (d.select !== undefined) select(Number(d.select));
+    else if ('rigNew' in d) { addRig(settings, 'New rig', defaults().presets); rigChanged(true); }
+    else if ('rigCopy' in d) { addRig(settings, `${settings.rigs[settings.rig].name} copy`, settings.presets); rigChanged(true); }
+    else if ('rigRename' in d) startNaming();
+    else if ('rigSave' in d) finishNaming(true);
+    else if ('rigCancel' in d) finishNaming(false);
+    else if ('rigDelete' in d) {
+        if (!deleting) { deleting = true; render(); }
+        else { removeRig(settings); rigChanged(false); }
+    }
     else if ('menu' in d) { if (menu) closeMenu(); else { menu = true; render(); } }
     else if (d.add) {
         const [where, type] = d.add.split('.');
@@ -397,6 +409,7 @@ function knobTarget(el) {
 /** A knob was turned: its dial and readout are updated in place. */
 function onInput(e) {
     const el = e.target;
+    if ('rigName' in el.dataset) { naming = el.value; return; }
     if (el.dataset.level) {
         const backing = el.dataset.level === 'backing';
         const db = Number(el.value);
@@ -450,10 +463,40 @@ function onDoubleClick(e) {
 
 const clampGain = (db) => Math.max(-36, Math.min(36, db));
 
+// ---- Rigs -------------------------------------------------------------------
+
+function startNaming() {
+    naming = settings.rigs[settings.rig].name;
+    render();
+    const input = $('rigModalBody').querySelector('[data-rig-name]');
+    input?.focus({ preventScroll: true });
+    input?.select();
+}
+
+function finishNaming(keep) {
+    if (keep) { renameRig(settings, naming); save(); }
+    naming = null;
+    render();
+    $('rigModalBody').querySelector('[data-f="rig"]')?.focus({ preventScroll: true });
+}
+
+/** Another rig is chosen: the running one takes its presets. */
+function rigChanged(nameIt) {
+    naming = null;
+    deleting = false;
+    openPedal = null;
+    menu = false;
+    followed = null;
+    changed();
+    render();
+    if (nameIt) startNaming();
+}
+
 function onChange(e) {
     const el = e.target;
     const d = el.dataset;
-    if (d.knob) return;
+    if (d.knob || 'rigName' in d) return;
+    if ('rig' in d) { chooseRig(settings, Number(el.value)); rigChanged(false); return; }
     if ('match' in d) { settings.match = el.checked; tuningNote = ''; }
     else if ('auto' in d) settings.auto = el.checked;
     else if ('guitar' in d) settings.guitar = el.value;
@@ -473,6 +516,8 @@ export async function openRigModal() {
     modal.setAttribute('aria-hidden', 'false');
     document.body.classList.add('modal-open');
     view = 'presets';
+    naming = null;
+    deleting = false;
     menu = false;
     openPedal = null;
     render();
@@ -520,6 +565,9 @@ export async function initRig() {
     body.addEventListener('click', onClick);
     body.addEventListener('input', onInput);
     body.addEventListener('change', onChange);
+    body.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && 'rigName' in e.target.dataset) { e.preventDefault(); finishNaming(true); }
+    });
     body.addEventListener('pointerdown', onPointerDown);
     body.addEventListener('pointermove', onPointerMove);
     body.addEventListener('pointerup', onPointerEnd);
@@ -529,11 +577,15 @@ export async function initRig() {
     new ResizeObserver(() => { if (body.clientWidth && body.clientWidth !== drawnWidth) render(); }).observe(body);
     // Escape closes the Add pedal menu alone: caught before the app's Back closes the whole dialog
     window.addEventListener('keydown', (e) => {
-        if (e.key !== 'Escape' || !menu || modal.style.display === 'none') return;
+        if (e.key !== 'Escape' || !(menu || naming !== null || deleting) || modal.style.display === 'none') return;
         e.preventDefault();
         e.stopImmediatePropagation();
-        closeMenu();
-        body.querySelector('[data-f="menu"]')?.focus({ preventScroll: true });
+        if (naming !== null) finishNaming(false);
+        else if (deleting) { deleting = false; render(); }
+        else {
+            closeMenu();
+            body.querySelector('[data-f="menu"]')?.focus({ preventScroll: true });
+        }
     }, true);
     window.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && modal.style.display !== 'none' && !modal.classList.contains('tool-embedded')) closeRigModal();

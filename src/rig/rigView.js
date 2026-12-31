@@ -89,7 +89,20 @@ function menuHtml(state) {
 /** The knobs open in the vertical chain, as the layout wants them. */
 const openAt = (path) => (path ? [path.split('.')[0], Number(path.split('.')[1])] : null);
 
-function presetsView({ settings, running, menu, open, width, coarse }) {
+function rigPicker({ settings, naming, deleting }) {
+    const button = (data, label, extra = 'btn-theme-outline', disabled = false) => `<button type="button" class="btn btn-sm ${extra}" data-rig-${data} data-f="rig${data}" ${disabled ? 'disabled' : ''}>${label}</button>`;
+    if (naming !== null) {
+        return `<div class="rig-picker"><label for="rigName">Rig name</label>
+          <input type="text" class="form-control" id="rigName" data-rig-name data-f="rigname" maxlength="60" value="${esc(naming)}">
+          ${button('save', 'Save')}${button('cancel', 'Cancel')}</div>`;
+    }
+    return `<div class="rig-picker"><label for="rigChoice">Rig</label>
+      <select class="form-select" id="rigChoice" data-rig data-f="rig">${settings.rigs.map((r, i) => option(i, r.name, settings.rig)).join('')}</select>
+      ${button('new', 'New')}${button('copy', 'Duplicate')}${button('rename', 'Rename')}
+      ${button('delete', deleting ? 'Delete this rig?' : 'Delete', deleting ? 'btn-theme-danger is-confirming' : 'btn-theme-outline', settings.rigs.length < 2)}</div>`;
+}
+
+function presetsView({ settings, running, menu, open, width, coarse, naming, deleting }) {
     const p = settings.presets[settings.active];
     const counts = (list) => list.map((x) => PEDALS[x.type].knobs.length);
     const layout = boardLayout({ width, pre: counts(p.pre), post: counts(p.post), open: openAt(open), coarse });
@@ -97,6 +110,7 @@ function presetsView({ settings, running, menu, open, width, coarse }) {
     const pedals = (where) => p[where].map((item, i) => pedalHtml(item, layout[where][i], where, i, p[where].length, column, open === `${where}.${i}`)).join('');
     const jack = (at, text) => `<span class="rig-jack${at.centred ? ' is-centred' : ''}" style="left:${at.x}px;top:${at.y}px">${text}</span>`;
     return `
+      ${rigPicker({ settings, naming, deleting })}
       <div class="rig-cards" role="group" aria-label="Presets">${settings.presets.map((x, i) => cardHtml(x, i, settings.active)).join('')}</div>
       <div class="rig-head"><h3>${esc(p.name)} signal chain</h3>${menuHtml({ menu })}</div>
       <div class="rig-scroll"><div class="rig-board" style="width:${layout.width}px;height:${layout.height}px">
